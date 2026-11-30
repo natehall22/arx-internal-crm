@@ -17,6 +17,7 @@ import { orgTimeZone } from '@/lib/timezone'
  * lib/job-payments.ts import it). Spread `collectionInvoiceFields(facts)` into evaluateJobCollection.
  */
 export type JobInvoiceFacts = {
+  /** Owed on top of `sale_amount`: invoice sales tax, plus (a priced builder's lot) the issued lot-work invoices before tax. */
   taxCents: number
   /** Non-void invoices' total_cents (tax included). */
   invoicedTotalCents: number
@@ -52,21 +53,23 @@ export async function loadJobInvoiceFacts(client: SupabaseClient, jobIds: readon
     const chunk = ids.slice(i, i + 200)
     // Filters are applied here, not in SQL, so the query is the simplest shape (select + in) every caller's client supports.
     // org-scope-ok: job ids were loaded company-scoped by every caller; job_invoices.org_id only after migration 202611100040
-    let res: { data: unknown[] | null; error: { code?: string; message?: string } | null } = await client.from('job_invoices').select('job_id, status, tax_cents, total_cents').in('job_id', chunk)
+    let res: { data: unknown[] | null; error: { code?: string; message?: string } | null } = await client.from('job_invoices').select('id, job_id, status, tax_cents, total_cents').in('job_id', chunk)
     let taxReady = true
     if (res.error && missingColumn(res.error, 'tax_cents')) {
       taxReady = false
       // org-scope-ok: same company-scoped job ids; before migration 202611110040 there is no invoice tax
-      res = await client.from('job_invoices').select('job_id, status, total_cents').in('job_id', chunk)
+      res = await client.from('job_invoices').select('id, job_id, status, total_cents').in('job_id', chunk)
     }
     if (res.error) throw new Error(`invoice facts: ${res.error.message}`)
     const drafts = new Set<string>()
-    for (const r of (res.data ?? []) as Array<{ job_id: string; status: string | null; tax_cents?: number | null; total_cents: number | null }>) {
+    const invoiceRows: Array<{ id: string; job_id: string; draft: boolean; total: number; tax: number }> = []
+    for (const r of (res.data ?? []) as Array<{ id: string; job_id: string; status: string | null; tax_cents?: number | null; total_cents: number | null }>) {
       if (r.status === 'void') continue
       const f = facts(r.job_id)
       const row = { total_cents: Number(r.total_cents) || 0, tax_cents: taxReady && Number(r.tax_cents) > 0 ? Number(r.tax_cents) : 0 }
       f.invoicedTotalCents += row.total_cents
       f.invoicedPreTaxCents += invoicedPreTaxCents([row])
+      invoiceRows.push({ id: r.id, job_id: r.job_id, draft: r.status === 'draft', total: row.total_cents, tax: row.tax_cents })
       if (r.status === 'draft') {
         drafts.add(r.job_id)
         continue
@@ -77,13 +80,20 @@ export async function loadJobInvoiceFacts(client: SupabaseClient, jobIds: readon
       f.issuedPreTaxCents += invoicedPreTaxCents([row])
     }
     // org-scope-ok: same company-scoped job ids (the caller loaded them for its own company)
-    const jobs = await client.from('production_jobs').select('id, billing_mode, property_id, sale_amount').in('id', chunk)
+    let jobs: { data: unknown[] | null; error: { code?: string; message?: string } | null } = await client.from('production_jobs').select('id, billing_mode, property_id, sale_amount').in('id', chunk)
+    // Without property_id (migration 202611110010 not applied) only the lot part goes: hourly marking still works.
+    let lotsReady = true
+    if (jobs.error && missingColumn(jobs.error, 'property_id')) {
+      lotsReady = false
+      // org-scope-ok: same company-scoped job ids
+      jobs = await client.from('production_jobs').select('id, billing_mode, sale_amount').in('id', chunk)
+    }
     if (jobs.error) {
-      if (missingColumn(jobs.error, 'billing_mode') || missingColumn(jobs.error, 'property_id')) continue // migration 202611120030 / 202611110010 not applied: no job is billed by the hour or a lot
+      if (missingColumn(jobs.error, 'billing_mode')) continue // migration 202611120030 not applied: no job is billed by the hour
       throw new Error(`invoice facts: ${jobs.error.message}`)
     }
     const tm: string[] = []
-    const rows = (jobs.data ?? []) as Array<{ id: string; billing_mode: string | null; property_id?: string | null; sale_amount?: number | null }>
+    const rows = (jobs.data ?? []) as unknown as Array<{ id: string; billing_mode: string | null; property_id?: string | null; sale_amount?: number | null }>
     for (const j of rows) {
       if (j.billing_mode !== 'time_materials') continue
       tm.push(j.id)
@@ -91,23 +101,39 @@ export async function loadJobInvoiceFacts(client: SupabaseClient, jobIds: readon
       f.timeAndMaterials = true
       if (drafts.has(j.id)) f.pending = true
     }
-    // A builder's LOT job (its property is in a development) that is billed by its work lines or has no contract price is billed by
-    // invoices too: it owes what its issued invoices total, and it is still being billed while a draft invoice or un-invoiced lot work
-    // exists (lib/lot-jobs.ts). A development job sold at a contract price with no lot work (the master-invoice flow) is unchanged.
-    const lotJobs = await lotJobIds(client, rows.filter((j) => j.billing_mode !== 'time_materials' && j.property_id))
-    for (const id of lotJobs.ids) {
-      const f = facts(id)
-      f.timeAndMaterials = true
-      if (drafts.has(id) || lotJobs.unbilled.has(id)) f.pending = true
+    // A builder's LOT job (its property is in a development), lib/lot-jobs.ts:
+    //  - NO contract price: billed by invoices like a T&M job — owes its issued invoices' total; a draft or un-invoiced lot work = still being billed.
+    //  - Contract price: the contract is owed as always, PLUS the issued invoices that bill lot work (extras on top, tax is already in
+    //    `taxCents`); un-invoiced lot work or a draft lot-work invoice = still being billed. A priced job with no lot work is unchanged.
+    const lotJobs = lotsReady ? await lotJobIds(client, rows.filter((j) => j.billing_mode !== 'time_materials' && j.property_id)) : null
+    if (lotJobs) {
+      for (const id of lotJobs.noPrice) {
+        const f = facts(id)
+        f.timeAndMaterials = true
+        if (drafts.has(id) || lotJobs.unbilled.has(id)) f.pending = true
+      }
+      for (const id of lotJobs.priced) {
+        const f = facts(id)
+        if (lotJobs.unbilled.has(id)) f.pending = true
+        for (const inv of invoiceRows) {
+          if (inv.job_id !== id || !lotJobs.lotInvoiceIds.has(inv.id)) continue
+          if (inv.draft) f.pending = true
+          else f.taxCents += inv.total - inv.tax // owed on top of the contract (its tax is already in taxCents)
+        }
+      }
     }
     if (tm.length) for (const id of Array.from(await jobsWithUnbilledClockTime(client, tm))) facts(id).pending = true
   }
   return out
 }
 
-/** The lot jobs among `jobs` (property has a community), and which of them still have lot work not on an invoice. Reads that fail = no lots (a normal job). */
-async function lotJobIds(client: SupabaseClient, jobs: ReadonlyArray<{ id: string; property_id?: string | null; sale_amount?: number | null }>): Promise<{ ids: string[]; unbilled: Set<string> }> {
-  const none = { ids: [] as string[], unbilled: new Set<string>() }
+/**
+ * The lot jobs among `jobs` (property has a community) with work lines or no contract price: `noPrice` (billed by invoices) and
+ * `priced` (contract + extras), which still have un-invoiced lot work, and which invoices bill lot work.
+ * Reads that fail = no lots (a normal job).
+ */
+async function lotJobIds(client: SupabaseClient, jobs: ReadonlyArray<{ id: string; property_id?: string | null; sale_amount?: number | null }>): Promise<{ noPrice: string[]; priced: string[]; unbilled: Set<string>; lotInvoiceIds: Set<string> }> {
+  const none = { noPrice: [] as string[], priced: [] as string[], unbilled: new Set<string>(), lotInvoiceIds: new Set<string>() }
   const propIds = Array.from(new Set(jobs.map((j) => j.property_id).filter((x): x is string => !!x)))
   if (propIds.length === 0) return none
   // org-scope-ok: property ids come from company-scoped jobs
@@ -120,8 +146,13 @@ async function lotJobIds(client: SupabaseClient, jobs: ReadonlyArray<{ id: strin
   const { data: lines, error: lineErr } = await client.from('lot_work_lines').select('job_id, invoice_id').in('job_id', inDev.map((j) => j.id)).is('removed_at', null)
   const rows = lineErr ? [] : ((lines ?? []) as Array<{ job_id: string; invoice_id: string | null }>)
   const withLines = new Set(rows.map((l) => l.job_id))
-  const ids = inDev.filter((j) => withLines.has(j.id) || !(Number(j.sale_amount) > 0)).map((j) => j.id)
-  return { ids, unbilled: new Set(rows.filter((l) => !l.invoice_id).map((l) => l.job_id)) }
+  const hasPrice = (j: { sale_amount?: number | null }) => Number(j.sale_amount) > 0
+  return {
+    noPrice: inDev.filter((j) => !hasPrice(j)).map((j) => j.id),
+    priced: inDev.filter((j) => hasPrice(j) && withLines.has(j.id)).map((j) => j.id),
+    unbilled: new Set(rows.filter((l) => !l.invoice_id).map((l) => l.job_id)),
+    lotInvoiceIds: new Set(rows.map((l) => l.invoice_id).filter((x): x is string => !!x)),
+  }
 }
 
 /**
@@ -155,6 +186,6 @@ export function collectionInvoiceFields(f: JobInvoiceFacts | null | undefined): 
   return {
     invoiceTaxCents: f?.taxCents ?? 0,
     timeAndMaterialsInvoicedCents: f?.timeAndMaterials ? f.issuedTotalCents : null,
-    timeAndMaterialsPending: f?.timeAndMaterials ? f.pending : false,
+    timeAndMaterialsPending: f?.pending ?? false, // set only for T&M and builder's-lot jobs
   }
 }

@@ -346,6 +346,51 @@ describe('review round: invoice built from the claim, price audit, one paid rule
       const r = await facts([], [], 1500)
       expect(r.timeAndMaterials).toBe(false)
     })
+    const priced = async (lines: Array<Record<string, unknown>>, invoices: Array<Record<string, unknown>>, collectedCents: number) => {
+      const db = createFakeDb({
+        production_jobs: [{ id: 'j1', org_id: O, billing_mode: 'fixed', property_id: 'p1', sale_amount: 9000 }],
+        properties: [{ id: 'p1', org_id: O, community: 'Oak Ridge' }],
+        job_invoices: invoices.map((i) => ({ job_id: 'j1', tax_cents: 0, ...i })),
+        lot_work_lines: lines,
+      })
+      const f = (await loadJobInvoiceFacts(db.client as never, ['j1'])).get('j1')
+      return evaluateJobCollection({ saleAmount: 9000, collectedCents, ...collectionInvoiceFields(f) })
+    }
+    it('a PRICED job with a lot extra: the contract AND the extra must be paid; extra work not yet billed holds it open', async () => {
+      const contractOnly = 900000
+      const lines = [line('l1', { invoice_id: 'i1' })]
+      const inv = [{ id: 'i1', status: 'sent', total_cents: 30000 }]
+      // contract paid, extra invoiced but unpaid: NOT paid in full (this was released early before)
+      expect((await priced(lines, inv, contractOnly)).paidInFull).toBe(false)
+      expect((await priced(lines, inv, contractOnly)).requiredCents).toBe(930000)
+      expect((await priced(lines, inv, 930000)).paidInFull).toBe(true)
+      // the extra paid but the contract not: not paid
+      expect((await priced(lines, inv, 30000)).paidInFull).toBe(false)
+      // un-invoiced lot work or a draft lot invoice: still being billed even when everything so far is paid
+      expect((await priced([line('l1', { invoice_id: 'i1' }), line('l2')], inv, 930000)).paidInFull).toBe(false)
+      expect((await priced(lines, [{ id: 'i1', status: 'draft', total_cents: 30000 }], 900000)).waitingOnBilling).toBe(true)
+    })
+    it('a priced job with no lot work is the old rule, and a missing property_id column only drops the lot part', async () => {
+      expect((await priced([], [], 900000)).paidInFull).toBe(true)
+      const stub = (calls: string[]) => ({
+        from: (t: string) => {
+          const q: Record<string, unknown> = {}
+          let cols = ''
+          for (const m of ['eq', 'in', 'is']) q[m] = () => q
+          q.select = (c: string) => { cols = c; return q }
+          q.then = (res: (v: unknown) => void) => {
+            calls.push(`${t}:${cols}`)
+            if (t === 'production_jobs' && cols.includes('property_id')) return res({ data: null, error: { code: '42703', message: 'column production_jobs.property_id does not exist' } })
+            if (t === 'production_jobs') return res({ data: [{ id: 'h1', billing_mode: 'time_materials', sale_amount: null }], error: null })
+            return res({ data: [], error: null })
+          }
+          return q
+        },
+      })
+      const calls: string[] = []
+      const f = (await loadJobInvoiceFacts(stub(calls) as never, ['h1'])).get('h1')
+      expect(f?.timeAndMaterials).toBe(true) // hourly marking survives
+    })
     it('lotStageIndex takes the one answer: paid only when told so', () => {
       const job = { status: 'collected', scheduled_date: null, completed_at: null }
       expect(lotStageIndex(job, [{ status: 'paid' }], false)).toBe(2)
