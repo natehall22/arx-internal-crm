@@ -88,4 +88,24 @@ describe('property wording', () => {
     expect(src).toContain('Marked no longer serviced')
     expect(src).not.toMatch(/Turn off|Turn back on|turned-off/)
   })
+  it('server strings about a property use the same words', async () => {
+    const fs = await import('fs')
+    for (const f of ['lib/properties-db.ts', 'lib/service-plans-db.ts', 'lib/properties.ts']) {
+      const text = fs.readFileSync(f, 'utf8')
+      expect(text).not.toMatch(/propert[^'\n]*(turned off|turn it back on)|(turned off|turn it back on)[^'\n]*propert/i)
+    }
+    expect(fs.readFileSync('lib/properties-db.ts', 'utf8')).toContain('Serviced again')
+  })
+})
+
+describe('header button placement', () => {
+  it('only a company that is not roofing gets the header button; the card hides its own add button then', async () => {
+    const fs = await import('fs')
+    const read = (f: string) => fs.readFileSync(f, 'utf8')
+    expect(read('app/c/[customerId]/d/[dealId]/layout.tsx')).toContain("propertySlot={orgProfile.id !== 'roofing'}")
+    expect(read('components/customer-file/TabBody.tsx')).toContain("headerSlot={orgProfile.id !== 'roofing'}")
+    expect(read('app/c/[customerId]/page.tsx')).toContain("headerSlot={orgProfile.id !== 'roofing'}")
+    expect(read('components/customer-file/FileHeader.tsx')).toContain('{propertySlot ? <PropertyActionsSlot /> : null}')
+    expect(read('components/customer-file/PropertiesCard.tsx')).toContain('{slot ? null : (')
+  })
 })

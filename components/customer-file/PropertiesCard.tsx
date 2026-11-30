@@ -338,9 +338,11 @@ export default function PropertiesCard({
                 Add lots
               </Button>
             ) : null}
-            <Button size="sm" onClick={openNew}>
-              + Add property
-            </Button>
+            {slot ? null : (
+              <Button size="sm" onClick={openNew}>
+                + Add property
+              </Button>
+            )}
           </div>
         ) : null}
       </CardHeader>

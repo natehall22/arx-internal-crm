@@ -65,6 +65,8 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
   const { job, deal, customer } = ctx
   // Checkups are job-side: only people with the job board see them (field roles never do).
   const admin = createServiceClient()
+  // Roofing keeps its "+ Add another property" link where it was; other companies get the header button (PropertyActionsSlot).
+  const orgProfile = await loadOrgProfile(admin, ctx.viewer.orgId)
   const [checkups, extras] = await Promise.all([
     ctx.viewer.jobBoard || ctx.viewer.ownerLike
       ? loadCheckups(admin, ctx.viewer.orgId, { customerId: customer.id }).catch(() => null)
@@ -121,7 +123,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
         />
       )}
 
-      {extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} headerSlot />}
+      {extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} headerSlot={orgProfile.id !== 'roofing'} />}
 
       {checkups && checkups.length > 0 && (
         <Card>

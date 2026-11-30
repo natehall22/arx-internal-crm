@@ -1006,7 +1006,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
       // /c/<id>/d/<deal>/overview: the deal header (actions live there) over the same contact card.
       return (
         <div className="min-h-screen bg-surface-subtle">
-          <FileHeader ctx={HARNESS_FILE_CTX as never} canEditCustomer />
+          <FileHeader ctx={HARNESS_FILE_CTX as never} canEditCustomer propertySlot />
           <main className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
             <PropertiesCard customerId="c1" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'c1' }]} ready canEdit accessNotes propertyFields={[]} headerSlot />
             <CustomerInfoCard customer={{ id: 'c1', name: 'Ashley Gaines', phone: '7045550102', email: 'ashley@example.com', address_text: '9 Elm St, Concord, NC' }} canEdit={false} />

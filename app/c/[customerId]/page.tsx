@@ -68,10 +68,11 @@ export default async function CustomerFileIndex({ params }: { params: { customer
           access={extras.access}
           canViewJobBilling={canViewJobBilling}
           proposalWord={orgProfile.terms.proposal}
+          propertySlot={orgProfile.id !== 'roofing'}
           category={await loadCategoryState(viewer.orgId, c.id, extras.access.edit && canEditRecords && !isRepLikeCustomerRecordRole(profile.role))}
         />
         <p className="px-1 text-ui-base text-ink">No deals yet.</p>
-        <CustomerRecords customerId={c.id} extras={extras} headerSlot />
+        <CustomerRecords customerId={c.id} extras={extras} headerSlot={orgProfile.id !== 'roofing'} />
         <CustomerDocuments customerId={c.id} orgId={viewer.orgId} extras={extras} />
         <JobberHistoryCard entries={jobberHistory} />
       </main>

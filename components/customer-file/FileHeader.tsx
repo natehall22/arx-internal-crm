@@ -11,7 +11,7 @@ import { TAB_LABELS } from '@/lib/customer-file/access'
 
 /** Sticky identity block: who, where, how to reach them, which deal, where the deal stands, what's next, pinned alerts. */
 /** `lastContact`: undefined = don't show the line (roofing); null = show "No contact logged". */
-export default function FileHeader({ ctx, canSendForSignature = false, canEditCustomer = false, lastContact }: { ctx: FileContext; canSendForSignature?: boolean; canEditCustomer?: boolean; lastContact?: LastContact | null }) {
+export default function FileHeader({ ctx, canSendForSignature = false, canEditCustomer = false, lastContact, propertySlot = false }: { ctx: FileContext; propertySlot?: boolean; canSendForSignature?: boolean; canEditCustomer?: boolean; lastContact?: LastContact | null }) {
   const { customer, deal, deals, job, stages, next, pinned } = ctx
   const base = `/c/${customer.id}/d/${deal.id}`
   const signHref = `/signing/new?${new URLSearchParams({ customerId: customer.id, opportunityId: deal.id, ...(customer.name ? { name: customer.name } : {}), ...(customer.email ? { email: customer.email } : {}) }).toString()}`
@@ -28,7 +28,7 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
                 {maps}
               </a>
             )}
-            <PropertyActionsSlot />
+            {propertySlot ? <PropertyActionsSlot /> : null}
           </div>
           <div className="flex flex-wrap gap-2">
             <ContactActions dealId={deal.id} phone={customer.phone} email={customer.email} surface={job ? 'job' : 'overview'} />

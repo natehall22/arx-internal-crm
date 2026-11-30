@@ -197,7 +197,7 @@ export const PROPERTIES_NOT_READY = 'Properties turn on once the database update
 /**
  * How the Customer File shows a customer's properties, so a company that never uses them sees nothing new:
  *  'full' — a Properties card: the customer has 2+ properties, a property carries anything beyond its address (name,
- *           notes, access notes, field values), a property is turned off, or the company has property fields;
+ *           notes, access notes, field values), a property is no longer serviced, or the company has property fields;
  *  'link' — only a small "Add another property" link, for people who may edit (the everyday one-home customer);
  *  'none' — nothing (not set up yet, or a viewer who may not edit and there is nothing beyond the address to show).
  */

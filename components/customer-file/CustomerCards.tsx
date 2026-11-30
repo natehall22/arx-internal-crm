@@ -83,6 +83,7 @@ export default async function CustomerCards({
   canViewJobBilling,
   proposalWord,
   dealId = null,
+  propertySlot = false,
   category,
 }: {
   viewer: ThreadViewer
@@ -92,6 +93,8 @@ export default async function CustomerCards({
   proposalWord: string
   /** The deal the viewer is on. null = no deal: the contact card carries Call / Text / Email (there is no deal header, and nowhere to log). */
   dealId?: string | null
+  /** No-deal page of a company that uses the header "+ Add property" button: leave its spot under the address. */
+  propertySlot?: boolean
   /** Work category field, shown when the company uses categories or this customer has one. */
   category?: { value: string | null; list: Category[]; canEdit: boolean }
 }) {
@@ -121,7 +124,7 @@ export default async function CustomerCards({
         customer={customer}
         // With a deal the file header carries Edit (every tab); with none there is no header, so the card does.
         canEdit={access.edit && canEditRecords && !dealId}
-        propertySlot={!dealId}
+        propertySlot={!dealId && propertySlot}
         actions={dealId ? null : <ContactActions dealId={null} phone={customer.phone} email={customer.email} surface="overview" />}
       />
 

@@ -4,7 +4,7 @@ import * as React from 'react'
 
 import DevelopmentPicker from '@/components/customer-file/DevelopmentPicker'
 import { Button, Dialog, DialogContent, DialogFooter, Field, FileDropZone, Textarea, toast } from '@/components/ui'
-import { LOTS_BATCH, parseLots } from '@/lib/lots'
+import { LOTS_BATCH, lotsToast, parseLots } from '@/lib/lots'
 
 type Totals = { added: number; existed: number; jobsCreated: number; jobsSkipped: number; failed: Array<{ lot: string; error: string }> }
 
@@ -88,10 +88,7 @@ export default function AddLotsSheet({
     }
     setBusy(null)
     if (totals.failed.length === 0) {
-      const lots = totals.added + totals.existed
-      toast.success(
-        `${lots} lot${lots === 1 ? '' : 's'} ${totals.added === 0 ? 'already on file' : 'added'} to ${development.trim()}${totals.jobsCreated ? ` and ${totals.jobsCreated} job${totals.jobsCreated === 1 ? '' : 's'}` : ''}`
-      )
+      toast.success(lotsToast(totals, development.trim()))
       onDone(true)
       return
     }
