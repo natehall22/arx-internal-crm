@@ -35,6 +35,7 @@ import {
   type JobSoldScope,
 } from '@/lib/job-sold-scope'
 import { buildMaterialsOrderList } from '@/lib/materials-order-list'
+import { loadOrgFeatures } from '@/lib/org-features'
 import {
   applyMaterialOrderOverrides,
   type DisplayMaterialsOrderItem,
@@ -329,6 +330,19 @@ function makeField(
   }
 }
 
+/**
+ * The job's computed materials list. A company that is not priced by the roof (lawn, cleaning, builder: `squaresPricing` off)
+ * has none: no shingles, pipe boots or "no supplier yet" warning on a job with no roof. Roofing is unchanged.
+ */
+export function buildCompanyMaterialOrder(
+  roofMaterials: boolean,
+  input: Parameters<typeof buildMaterialsOrderList>[0],
+  overrides: JobMaterialOrderOverrideRow[]
+): DisplayMaterialsOrderItem[] {
+  if (!roofMaterials) return []
+  return applyMaterialOrderOverrides(buildMaterialsOrderList(input), overrides)
+}
+
 export async function buildJobRunSheet(
   admin: SupabaseClient,
   orgId: string,
@@ -400,8 +414,11 @@ export async function buildJobRunSheet(
     proposalId: contractProposalId,
     opportunityId: contractOpportunityId,
   })
-  const materialOrder = applyMaterialOrderOverrides(
-    buildMaterialsOrderList({
+  // The computed shingle / starter / cap / vent list is a roofing idea: only a company priced by the roof (squaresPricing) gets it.
+  const roofMaterials = (await loadOrgFeatures(admin, orgId)).squaresPricing
+  const materialOrder = buildCompanyMaterialOrder(
+    roofMaterials,
+    {
       totalSquaresWithWaste: scope?.total_squares ?? null,
       linear: scope?.roof_measurement_linear ?? null,
       ridgeSegmentCount: scope?.materials_extras?.ridge_segment_count ?? null,
@@ -409,11 +426,11 @@ export async function buildJobRunSheet(
       lowSlopeFacetCount: scope?.materials_extras?.low_slope_facet_count ?? null,
       penetrationCount: scope?.materials_extras?.penetration_count ?? null,
       coverageOverrides: coverage,
-    }),
+    },
     (orderOverridesRes.data ?? []) as JobMaterialOrderOverrideRow[]
   )
 
-  const measurements = buildMeasurementStrip(scope, materialOrder)
+  const measurements = buildMeasurementStrip(roofMaterials ? scope : null, materialOrder)
   const review = parseProjectReviewStored(project?.project_review)?.answers ?? null
 
   const computedHeadsUp: RunSheetHeadsUpBlock[] = []

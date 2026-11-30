@@ -2259,7 +2259,7 @@ export default function JobDetailClient({
 
             {/* MATERIALS TAB */}
             <div id="materials-section" className={blockCls('materials', 'materials')} style={ord(1)}>
-              {v2 && (
+              {v2 && orgFeatures.materialOrdering && (
                 <div className="mb-3 rounded-xl border bg-white p-3 shadow-sm" data-testid="materials-status">
                   <p className="text-sm font-medium uppercase tracking-wide text-[#2c2c2a]">Materials</p>
                   <p className={`text-xl font-bold ${materialsState.color}`}>
@@ -2290,7 +2290,8 @@ export default function JobDetailClient({
                   coverageOverrides={materialsCoverageOverrides ?? null}
                 />
               ) : null}
-              <SupplierOrdersCard jobId={job.id} onState={setMaterialsState} onChanged={() => void reloadJob()} />
+              {/* The computed roofing order list (and its supplier cards) exists only for a company priced by the roof. */}
+              {orgFeatures.squaresPricing && <SupplierOrdersCard jobId={job.id} onState={setMaterialsState} onChanged={() => void reloadJob()} />}
               <PurchaseOrdersCard jobId={job.id} onChanged={() => void reloadJob()} />
               {!v2 && jobMaterialsCard}
             </div>
