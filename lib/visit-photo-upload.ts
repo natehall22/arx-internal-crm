@@ -4,7 +4,7 @@
  * (office, signed in) or `/api/crew/day/<token>/visits/<id>/photos` (crew phone link). Client only.
  */
 import type { UploadSteps } from '@/lib/job-photo-queue'
-import { shrinkImage } from '@/lib/photo-shrink'
+import { shrinkFileForUpload } from '@/lib/photo-shrink'
 import { createClientBrowser } from '@/lib/supabase/client'
 
 async function post(url: string, body: unknown): Promise<Record<string, unknown>> {
@@ -37,9 +37,9 @@ export async function uploadVisitPhotos(base: string, files: File[]): Promise<{ 
   let uploaded = 0
   for (const file of files) {
     try {
-      const blob = await shrinkImage(file)
-      const mime = blob.type || file.type || 'image/jpeg'
-      const name = mime === 'image/jpeg' && !/\.jpe?g$/i.test(file.name) ? `${file.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg` : file.name || 'photo.jpg'
+      const blob = await shrinkFileForUpload(file)
+      const mime = blob.type || 'image/jpeg'
+      const name = blob.name || 'photo.jpg'
       const reg = await steps.register('', name)
       await steps.upload(reg, blob, mime)
       await steps.finalize('', { photoId: reg.photoId, photo_tag: 'visit', mime_type: mime, file_size: blob.size, work_order_id: null })
@@ -61,9 +61,9 @@ export async function uploadTaggedPhotos(base: string, files: File[], tag: strin
   const ids: string[] = []
   for (const file of files) {
     try {
-      const blob = await shrinkImage(file)
-      const mime = blob.type || file.type || 'image/jpeg'
-      const name = mime === 'image/jpeg' && !/\.jpe?g$/i.test(file.name) ? `${file.name.replace(/\.[^.]+$/, '') || 'photo'}.jpg` : file.name || 'photo.jpg'
+      const blob = await shrinkFileForUpload(file)
+      const mime = blob.type || 'image/jpeg'
+      const name = blob.name || 'photo.jpg'
       const reg = await steps.register('', name)
       await steps.upload(reg, blob, mime)
       await steps.finalize('', { photoId: reg.photoId, photo_tag: tag, mime_type: mime, file_size: blob.size, work_order_id: null })

@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react'
 
 import { createClientBrowser } from '@/lib/supabase/client'
-import { shrinkImage } from '@/lib/photo-shrink'
+import { shrinkFileForUpload } from '@/lib/photo-shrink'
 import { REQUIRED_FINAL_PHOTO_TAGS } from '@/lib/final-photo-tags'
 import type { DocumentBrand } from '@/lib/org-brand'
 import DailyLogForm from '@/components/project-tools/DailyLogForm'
@@ -80,9 +80,9 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
   async function uploadOne(file: File, tag: string, label: string): Promise<boolean> {
     setUpload({ status: 'uploading', label })
     try {
-      const body = await shrinkImage(file)
+      const body = await shrinkFileForUpload(file)
       const reg = await postJson(`/api/crew/${token}/photos/register`, {
-        filename: body === file ? file.name || 'photo.jpg' : 'photo.jpg',
+        filename: body.name || 'photo.jpg',
       })
       const { error } = await createClientBrowser()
         .storage.from(String(reg.bucket))

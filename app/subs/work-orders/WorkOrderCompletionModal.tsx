@@ -2,6 +2,7 @@
 
 import { useState, useRef } from 'react'
 import { useSubPortalLanguage } from '@/lib/i18n/SubPortalLanguageContext'
+import { shrinkFileForUpload } from '@/lib/photo-shrink'
 
 interface WorkOrder {
   id: string
@@ -105,12 +106,14 @@ export default function WorkOrderCompletionModal({
       const formData = new FormData()
       formData.append('completion_note', completionNote)
       
-      workDonePhotos.forEach((photo, index) => {
-        formData.append(`work_done_photo_${index}`, photo.file)
+      // Phones send 3-8MB originals and the request body is capped near 4.5MB: shrink each picture first.
+      const workDoneFiles = await Promise.all(workDonePhotos.map((photo) => shrinkFileForUpload(photo.file)))
+      workDoneFiles.forEach((file, index) => {
+        formData.append(`work_done_photo_${index}`, file)
       })
-      
-      cleanupPhotos.forEach((photo, index) => {
-        formData.append(`cleanup_photo_${index}`, photo.file)
+      const cleanupFiles = await Promise.all(cleanupPhotos.map((photo) => shrinkFileForUpload(photo.file)))
+      cleanupFiles.forEach((file, index) => {
+        formData.append(`cleanup_photo_${index}`, file)
       })
 
       const response = await fetch(`/api/subs/work-orders/${workOrder.id}/complete`, {

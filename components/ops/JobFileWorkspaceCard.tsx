@@ -4,6 +4,7 @@ import { useRoofingWord } from '@/hooks/useOrgFeatures'
 import type { DragEvent } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { multipartFilenameForUpload } from '@/lib/files/storage'
+import { shrinkFileForUpload } from '@/lib/photo-shrink'
 import PhotoQueueNotice from '@/components/job/PhotoQueueNotice'
 import { useJobPhotoQueue } from '@/components/job/useJobPhotoQueue'
 import { createClientBrowser } from '@/lib/supabase/client'
@@ -482,13 +483,14 @@ export default function JobFileWorkspaceCard({
     let ok = 0
     let firstError = ''
     for (let i = 0; i < files.length; i++) {
-      const file = files[i]
+      const original = files[i]
       try {
+        const file = await shrinkFileForUpload(original) // pictures only; PDFs and other files pass through
         const safeName = multipartFilenameForUpload(file, `document_${i + 1}`)
         const baseTitle =
           files.length === 1 && documentTitle.trim()
             ? documentTitle.trim()
-            : file.name.replace(/\.[^.]+$/, '') || file.name
+            : original.name.replace(/\.[^.]+$/, '') || original.name
 
         const regBody: Record<string, string | null | undefined> = { filename: safeName }
         if (documentRole) regBody.document_role = documentRole
@@ -559,8 +561,9 @@ export default function JobFileWorkspaceCard({
     let ok = 0
     let firstError = ''
     for (let i = 0; i < files.length; i++) {
-      const file = files[i]
+      const original = files[i]
       try {
+        const file = await shrinkFileForUpload(original) // receipts shot on a phone: pictures only
         const safeName = multipartFilenameForUpload(file, `attachment_${i + 1}`)
         const reg = await fetchOpsJson(`/api/ops/jobs/${jobId}/cost-attachments/register`, {
           method: 'POST',
@@ -614,11 +617,12 @@ export default function JobFileWorkspaceCard({
     if (costAttachmentInputRef.current) costAttachmentInputRef.current.value = ''
   }
 
-  const handleReplaceDocument = async (documentId: string, file?: File | null) => {
-    if (!file) return
+  const handleReplaceDocument = async (documentId: string, picked?: File | null) => {
+    if (!picked) return
     setReplacingDocumentId(documentId)
     setStatusMessage(null)
     try {
+      const file = await shrinkFileForUpload(picked)
       const safeName = multipartFilenameForUpload(file, 'document')
       const reg = await fetchOpsJson(`/api/ops/jobs/${jobId}/documents/${documentId}/replace/register`, {
         method: 'POST',

@@ -6,6 +6,7 @@ import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { JOB_COST_TYPE_LABELS, JOB_COST_TYPES } from '@/lib/job-cost-ledger'
 import { PO_STATUS_LABELS, formatMoney, formatQuantity, poTotalCents, type PoStatus } from '@/lib/purchase-orders'
 import type { DirectoryVendor, PurchaseOrder } from '@/lib/purchase-orders-db'
+import { shrinkFileForUpload } from '@/lib/photo-shrink'
 
 type Line = { id?: string | null; description: string; quantity: string; unit: string; unitCost: string; costType: string; costCode: string; pricebookItemId?: string | null }
 type Draft = { id: string | null; vendorId: string; lines: Line[]; date: string; dateKind: 'delivery' | 'start'; address: string; note: string }
@@ -239,7 +240,7 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
     let fileNote = ''
     if (billing.file && json.costLineId && billing.po.jobId) {
       const fd = new FormData()
-      fd.append('file', billing.file)
+      fd.append('file', await shrinkFileForUpload(billing.file))
       fd.append('job_cost_line_id', json.costLineId)
       const up = await fetch(`/api/ops/jobs/${billing.po.jobId}/cost-attachments`, { method: 'POST', body: fd })
       if (!up.ok) fileNote = ' The bill is recorded but its file did not upload — add it from the job costs.'
