@@ -562,6 +562,8 @@ export async function addInvoiceItem(
       ...(item.taxable === true ? { taxable: true } : {}),
       // Hours / service day / visit links: only sent when set, so a plain line saves before migration 202611110060.
       ...lineFields.value,
+      // Only sent when set, so every other line saves before migration 202612010070.
+      ...(item.lot_work_line_id ? { lot_work_line_id: item.lot_work_line_id } : {}),
     })
     .select()
     .single()
@@ -575,6 +577,8 @@ export async function addInvoiceItem(
 
   return newItem as JobInvoiceItem
 }
+
+export const LOT_ITEM_READ_ONLY = 'This line comes from the lot’s work list. Change it there (remove the invoice first to edit it).'
 
 /**
  * Update a line item on a draft invoice. `invoiceId` must be an invoice the caller already verified
@@ -601,6 +605,7 @@ export async function updateInvoiceItem(
   if ((currentItem as any).job_invoices?.status !== 'draft') {
     throw new Error('Cannot update items on non-draft invoice')
   }
+  if ((currentItem as { lot_work_line_id?: string | null }).lot_work_line_id) throw new Error(LOT_ITEM_READ_ONLY)
 
   const lineFields = invoiceItemLineFields({ ...updates, qty: updates.qty ?? currentItem.qty, unit: updates.unit === undefined ? currentItem.unit : updates.unit })
   if ('error' in lineFields) throw new Error(lineFields.error)
@@ -643,12 +648,10 @@ export async function deleteInvoiceItem(
   invoiceId: string,
   itemId: string
 ): Promise<void> {
-  const { data: item } = await supabase
-    .from('job_invoice_items')
-    .select('invoice_id, job_invoices!inner(status)')
-    .eq('id', itemId)
-    .eq('invoice_id', invoiceId)
-    .maybeSingle()
+  // Before migration 202612010070 there is no lot_work_line_id: read without it (no item is lot-derived yet).
+  let read = await supabase.from('job_invoice_items').select('invoice_id, lot_work_line_id, job_invoices!inner(status)').eq('id', itemId).eq('invoice_id', invoiceId).maybeSingle()
+  if (read.error && isMissingColumn(read.error, 'lot_work_line_id')) read = await supabase.from('job_invoice_items').select('invoice_id, job_invoices!inner(status)').eq('id', itemId).eq('invoice_id', invoiceId).maybeSingle()
+  const item = read.data as ({ invoice_id: string; lot_work_line_id?: string | null } & Record<string, unknown>) | null
 
   if (!item) {
     throw new Error('Invoice item not found')
@@ -657,6 +660,7 @@ export async function deleteInvoiceItem(
   if ((item as any).job_invoices?.status !== 'draft') {
     throw new Error('Cannot delete items from non-draft invoice')
   }
+  if ((item as { lot_work_line_id?: string | null }).lot_work_line_id) throw new Error(LOT_ITEM_READ_ONLY)
 
   const { error } = await supabase
     .from('job_invoice_items')
@@ -1197,6 +1201,14 @@ export async function duplicateInvoiceAsDraft(
     return copy as JobInvoice
   }
 
+  // A builder's lot: its copy needs the builder's PO #, and an invoice holding lot work lines is copied only once it is void (a live
+  // invoice and its copy would bill the same work twice). The lines go to the copy with a conditional claim, below.
+  await assertLotPo(supabase, original.job_id)
+  const lotItems = original.items.filter((i) => i.lot_work_line_id)
+  if (lotItems.length > 0 && original.status !== 'void') {
+    throw new Error(`Void ${original.invoice_number} first — its lot work is billed on it. Then make the copy.`)
+  }
+
   // Create new invoice on the same job.
   const { data: newInvoice, error: invoiceError } = await supabase
     .from('job_invoices')
@@ -1218,8 +1230,20 @@ export async function duplicateInvoiceAsDraft(
   }
 
   // Copy line items (job invoices: never visit links — those only exist on invoices without a job).
+  // Lot items: the void original freed its lines; the copy takes back only the ones nobody has billed since (conditional claim, and
+  // the items are built from the rows the claim returned). A line already billed elsewhere is simply not copied.
+  const claimedLot = new Set<string>()
+  if (lotItems.length > 0) {
+    const ids = lotItems.map((i) => i.lot_work_line_id as string)
+    // org-scope-ok: the line ids come from the verified original's own items
+    const { data: claimed } = await supabase.from('lot_work_lines').update({ invoice_id: newInvoice.id, updated_at: new Date().toISOString() }).in('id', ids).is('invoice_id', null).is('removed_at', null).select('id')
+    for (const r of (claimed ?? []) as Array<{ id: string }>) claimedLot.add(r.id)
+  }
   for (const item of original.items) {
+    const lotId = (item as { lot_work_line_id?: string | null }).lot_work_line_id ?? null
+    if (lotId && !claimedLot.has(lotId)) continue
     await addInvoiceItem(supabase, newInvoice.id, {
+      ...(lotId ? { lot_work_line_id: lotId } : {}),
       description: item.description,
       qty: item.qty,
       unit_price_cents: item.unit_price_cents,

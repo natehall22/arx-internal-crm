@@ -17,7 +17,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (b.lineDate !== undefined) { if (typeof b.lineDate !== 'string') return NextResponse.json({ error: 'The date is not valid' }, { status: 400 }); patch.lineDate = b.lineDate }
   if (b.priceCents !== undefined) { if (typeof b.priceCents !== 'number') return NextResponse.json({ error: 'A price is not valid' }, { status: 400 }); patch.priceCents = b.priceCents; patch.reason = typeof b.reason === 'string' ? b.reason : null }
   if (Object.keys(patch).length === 0) return NextResponse.json({ error: 'Nothing to change' }, { status: 400 })
-  const r = await updateLotWorkLine(c.admin, c.orgId, params.id, params.lineId, patch, c.mayChangePrice)
+  const r = await updateLotWorkLine(c.admin, c.orgId, c.userId, params.id, params.lineId, patch, c.mayChangePrice)
   return r.ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: r.error }, { status: r.status })
 }
 

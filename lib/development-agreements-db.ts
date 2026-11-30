@@ -29,6 +29,14 @@ export async function loadAgreementStatuses(admin: SupabaseClient, orgId: string
     if (reqErr) throw new Error(`development agreements: ${reqErr.message}`)
     for (const r of asRows<AgreementRequestFacts>(reqs)) facts.set(r.id, r)
   }
+  // Signed means the BUILDER signed: at least one non-company signer with status signed (a company countersigner alone does not count).
+  const builderSigned = new Set<string>()
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data: signers, error: sErr } = await db.from('signature_request_signers').select('request_id, is_company, status').in('request_id', ids.slice(i, i + 100))
+    if (sErr) throw new Error(`development agreements: ${sErr.message}`)
+    for (const sg of asRows<{ request_id: string; is_company: boolean; status: string }>(signers)) if (!sg.is_company && sg.status === 'signed') builderSigned.add(sg.request_id)
+  }
+  for (const f of Array.from(facts.values())) f.builder_signed = builderSigned.has(f.id)
   const tz = await loadOrgTimeZone(admin, orgId)
   const by = new Map<string, AgreementRequestFacts[]>()
   for (const l of links) {

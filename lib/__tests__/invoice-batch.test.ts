@@ -207,6 +207,17 @@ describe('Bill finished jobs', () => {
     expect(await createInvoiceBatch(db.client as never, ORG, U1, { customerId: 'c1', jobIds: ['j7'] })).toMatchObject({ ok: true, number: 'B-0002' })
   })
 
+  it('a lot with no builder PO # stops the whole batch before ANY invoice is made', async () => {
+    const db = seed()
+    wireCreate(db)
+    ;(db.tables.production_jobs as Array<{ id: string; customer_po: string | null }>).find((j) => j.id === 'j2')!.customer_po = null
+    const r = await createInvoiceBatch(db.client as never, ORG, U1, { customerId: 'c1', jobIds: ['j1', 'j2'] })
+    expect(r).toMatchObject({ ok: false, status: 409 })
+    expect((r as { error: string }).error).toContain('PO')
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(db.tables.invoice_batches).toHaveLength(0)
+  })
+
   it('refuses a reused draft whose total differs and offers the real amount; "Use" sets the draft to it', async () => {
     const db = seed()
     wireCreate(db)

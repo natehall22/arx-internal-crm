@@ -18,7 +18,9 @@ import { AGREEMENT_NEEDED, agreementKey, agreementLabel, agreementStatusFrom, co
 import { agreementStatusFor, checkAgreementSend, loadAgreementStatuses } from '@/lib/development-agreements-db'
 import { PIPELINE_STAGES, getJobPipelineCurrentIndex, pipelineFor } from '@/lib/job-pipeline'
 import { lotStageIndex } from '@/lib/lot-job-info'
-import { LOT_PO_MESSAGE, lotPoRefusal, lotPoRefusalFor } from '@/lib/lot-jobs'
+import { evaluateJobCollection } from '@/lib/job-collection'
+import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
+import { LOT_PO_MESSAGE, LOT_PO_UNKNOWN_MESSAGE, assertLotPo, lotPoRefusal, lotPoRefusalFor } from '@/lib/lot-jobs'
 import { setDevelopmentPo } from '@/lib/lot-po'
 import { checkLotQty, priceChangeRefusal, workToBillCents } from '@/lib/lot-work'
 import { addLotWorkLine, invoiceLotWork, loadLotWork, loadWorkToBillByJob, removeLotWorkLine, updateLotWorkLine } from '@/lib/lot-work-db'
@@ -56,6 +58,7 @@ describe('agreement status per development', () => {
         { id: 'a3', org_id: 'other', customer_id: 'c1', community_key: 'elm', signature_request_id: 'r3' },
       ],
       signature_requests: [req('r1', 'completed', { completed_at: '2026-11-30T09:00:00Z' }), req('r2', 'pending'), req('r3', 'completed', { org_id: 'other', completed_at: '2026-11-30T09:00:00Z' })],
+      signature_request_signers: [{ org_id: O, request_id: 'r1', is_company: false, status: 'signed' }, { org_id: 'other', request_id: 'r3', is_company: false, status: 'signed' }],
     })
     const m = await loadAgreementStatuses(db.client as never, O)
     expect(m.get(agreementKey('c1', 'Oak Ridge'))?.state).toBe('signed')
@@ -63,6 +66,16 @@ describe('agreement status per development', () => {
     expect(m.get('c1|pine hollow')?.state).toBe('sent')
     expect(m.has('c1|elm')).toBe(false)
     expect((await agreementStatusFor(db.client as never, O, 'c1', 'Elm')).state).toBe('needed')
+  })
+  it('counts as signed only when the builder signed: a company countersigner alone does not cover the development', async () => {
+    const db = createFakeDb({
+      development_agreements: [{ id: 'a1', org_id: O, customer_id: 'c1', community_key: 'oak ridge', signature_request_id: 'r1' }],
+      signature_requests: [req('r1', 'completed', { completed_at: '2026-11-30T09:00:00Z' })],
+      signature_request_signers: [{ org_id: O, request_id: 'r1', is_company: true, status: 'signed' }, { org_id: O, request_id: 'r1', is_company: false, status: 'pending' }],
+    })
+    expect((await agreementStatusFor(db.client as never, O, 'c1', 'Oak Ridge')).state).toBe('needed')
+    db.tables.signature_request_signers[1].status = 'signed'
+    expect((await agreementStatusFor(db.client as never, O, 'c1', 'Oak Ridge')).state).toBe('signed')
   })
   it('refuses a second agreement while one is signed or waiting, and a development the builder has no lots in', async () => {
     const db = createFakeDb({
@@ -76,6 +89,7 @@ describe('agreement status per development', () => {
         { id: 'a2', org_id: O, customer_id: 'c1', community_key: 'pine hollow', signature_request_id: 'r2' },
       ],
       signature_requests: [req('r1', 'completed', { completed_at: '2026-11-30T09:00:00Z' }), req('r2', 'pending')],
+      signature_request_signers: [{ org_id: O, request_id: 'r1', is_company: false, status: 'signed' }],
     })
     const c = db.client as never
     expect(await checkAgreementSend(c, O, 'c1', 'oak ridge')).toMatchObject({ ok: false, status: 409 })
@@ -89,11 +103,11 @@ describe('agreement status per development', () => {
 describe('lot job progress and the PO rule', () => {
   it('a lot goes Scheduled → Done → Invoiced → Paid (a draft invoice is not billed yet)', () => {
     expect(lotPipelineIndex({ scheduled: true, done: false, invoiced: false, paid: false })).toBe(0)
-    expect(lotStageIndex({ status: 'complete', scheduled_date: '2026-11-01', completed_at: null }, [])).toBe(1)
-    expect(lotStageIndex({ status: 'complete', scheduled_date: null, completed_at: null }, [{ status: 'draft' }])).toBe(1)
-    expect(lotStageIndex({ status: 'complete', scheduled_date: null, completed_at: null }, [{ status: 'sent' }, { status: 'void' }])).toBe(2)
-    expect(lotStageIndex({ status: 'collected', scheduled_date: null, completed_at: null }, [{ status: 'paid' }, { status: 'paid' }])).toBe(3)
-    expect(lotStageIndex({ status: 'collected', scheduled_date: null, completed_at: null }, [{ status: 'paid' }, { status: 'sent' }])).toBe(2)
+    expect(lotStageIndex({ status: 'complete', scheduled_date: '2026-11-01', completed_at: null }, [], false)).toBe(1)
+    expect(lotStageIndex({ status: 'complete', scheduled_date: null, completed_at: null }, [{ status: 'draft' }], false)).toBe(1)
+    expect(lotStageIndex({ status: 'complete', scheduled_date: null, completed_at: null }, [{ status: 'sent' }, { status: 'void' }], false)).toBe(2)
+    expect(lotStageIndex({ status: 'collected', scheduled_date: null, completed_at: null }, [{ status: 'paid' }, { status: 'paid' }], true)).toBe(3)
+    expect(lotStageIndex({ status: 'collected', scheduled_date: null, completed_at: null }, [{ status: 'paid' }, { status: 'sent' }], false)).toBe(2)
   })
   it('roofing keeps its five steps exactly; another industry drops Deposit only when none applies', () => {
     const jobs = [{ status: 'sold' }, { status: 'sold', sale_amount: 1000, deposit: 0 }, { status: 'scheduled', scheduled_date: '2026-11-01', sale_amount: 1000, deposit: 500 }, { status: 'complete', completed_at: 'x' }]
@@ -192,8 +206,8 @@ describe('lot work lines', () => {
     expect(db.tables.lot_work_lines[0]).toMatchObject({ unit_price_cents: 700, list_price_cents: 900, price_reason: 'Builder agreed' })
     // a later edit of the price on an existing line follows the same rule
     const id = db.tables.lot_work_lines[0].id as string
-    expect(await updateLotWorkLine(c, O, 'j1', id, { priceCents: 600, reason: 'again' }, false)).toMatchObject({ ok: false, status: 403 })
-    expect(await updateLotWorkLine(c, O, 'j1', id, { qty: 3 }, false)).toEqual({ ok: true })
+    expect(await updateLotWorkLine(c, O, U, 'j1', id, { priceCents: 600, reason: 'again' }, false)).toMatchObject({ ok: false, status: 403 })
+    expect(await updateLotWorkLine(c, O, U, 'j1', id, { qty: 3 }, false)).toEqual({ ok: true })
     expect(db.tables.lot_work_lines[0].qty).toBe(3)
   })
   it('money is hidden from people without money access', async () => {
@@ -207,7 +221,7 @@ describe('lot work lines', () => {
   it('invoiced lines are locked: no edit, no remove', async () => {
     const db = createFakeDb(base({ lot_work_lines: [{ id: 'l1', org_id: O, job_id: 'j1', description: 'x', unit: 'each', qty: 1, unit_price_cents: 100, list_price_cents: 100, taxable: false, line_date: '2026-11-01', invoice_id: 'inv-old', removed_at: null }] }))
     const c = db.client as never
-    expect(await updateLotWorkLine(c, O, 'j1', 'l1', { qty: 2 }, true)).toMatchObject({ ok: false, status: 409 })
+    expect(await updateLotWorkLine(c, O, U, 'j1', 'l1', { qty: 2 }, true)).toMatchObject({ ok: false, status: 409 })
     expect(await removeLotWorkLine(c, O, 'j1', 'l1')).toMatchObject({ ok: false, status: 409 })
     expect(db.tables.lot_work_lines[0]).toMatchObject({ qty: 1, removed_at: null })
     const view = await loadLotWork(c, O, 'j1', true)
@@ -254,6 +268,110 @@ describe('lot work lines', () => {
     const m = await loadWorkToBillByJob(db.client as never, O, ['j1', 'j2'])
     expect(m.get('j1')).toBe(2000)
     expect(m.get('j2')).toBe(2000)
+  })
+})
+
+describe('review round: invoice built from the claim, price audit, one paid rule, PO fails closed', () => {
+  const base = (extra: Record<string, unknown[]> = {}) => ({
+    production_jobs: [{ id: 'j1', org_id: O, customer_id: 'c1', property_id: 'p1', customer_po: 'PO-1' }],
+    properties: [{ id: 'p1', org_id: O, customer_id: 'c1', community: 'Oak Ridge' }],
+    users: [{ id: U, org_id: O, full_name: 'Dana Ops' }],
+    lot_work_lines: [],
+    ...extra,
+  })
+  beforeEach(() => { mockCreate.mockReset().mockResolvedValue({ id: 'inv1' }); mockAddItem.mockClear(); mockVoid.mockClear() })
+  const line = (id: string, over = {}) => ({ id, org_id: O, job_id: 'j1', description: `Work ${id}`, unit: 'yard', qty: 2, unit_price_cents: 1000, list_price_cents: 1000, taxable: false, line_date: '2026-11-01', invoice_id: null, removed_at: null, created_at: id, ...over })
+
+  it('the invoice items come from the rows the claim returned, not the earlier read', async () => {
+    const db = createFakeDb(base({ lot_work_lines: [line('l1')] }))
+    // between our read and our claim the line is edited (qty 2 -> 5): the invoice must bill what we really own now
+    mockCreate.mockImplementation(async () => {
+      db.tables.lot_work_lines[0].qty = 5
+      return { id: 'inv1' }
+    })
+    mockAddItem.mockClear()
+    const r = await invoiceLotWork(db.client as never, O, U, 'j1')
+    expect(r.ok).toBe(true)
+    expect(mockAddItem.mock.calls[0][2]).toMatchObject({ qty: 5, lot_work_line_id: 'l1' })
+  })
+
+  it('a price change to the same price writes nothing; a real one is audited with its reason', async () => {
+    const db = createFakeDb(base({ lot_work_lines: [line('l1')], production_job_changes: [] }))
+    const c = db.client as never
+    const before = JSON.stringify(db.tables.lot_work_lines)
+    expect(await updateLotWorkLine(c, O, U, 'j1', 'l1', { priceCents: 1000, reason: 'same' }, true)).toEqual({ ok: true })
+    expect(JSON.stringify(db.tables.lot_work_lines)).toBe(before)
+    expect(db.tables.production_job_changes).toHaveLength(0)
+    expect(await updateLotWorkLine(c, O, U, 'j1', 'l1', { priceCents: 800, reason: 'Builder agreed' }, true)).toEqual({ ok: true })
+    expect(db.tables.lot_work_lines[0]).toMatchObject({ unit_price_cents: 800, price_reason: 'Builder agreed' })
+    expect(db.tables.production_job_changes).toHaveLength(1)
+    expect(JSON.stringify(db.tables.production_job_changes[0])).toContain('Builder agreed')
+  })
+
+  describe('one paid rule for a lot job', () => {
+    const facts = async (lines: Array<Record<string, unknown>>, invoices: Array<Record<string, unknown>>, sale: number | null = null) => {
+      const db = createFakeDb({
+        production_jobs: [{ id: 'j1', org_id: O, billing_mode: 'fixed', property_id: 'p1', sale_amount: sale }],
+        properties: [{ id: 'p1', org_id: O, community: 'Oak Ridge' }],
+        job_invoices: invoices.map((i) => ({ job_id: 'j1', tax_cents: 0, ...i })),
+        lot_work_lines: lines,
+      })
+      const f = (await loadJobInvoiceFacts(db.client as never, ['j1'])).get('j1')
+      return evaluateJobCollection({ saleAmount: sale, collectedCents: 0, ...collectionInvoiceFields(f) })
+    }
+    const paid = async (lines: Array<Record<string, unknown>>, invoices: Array<Record<string, unknown>>, collectedCents: number) => {
+      const db = createFakeDb({
+        production_jobs: [{ id: 'j1', org_id: O, billing_mode: 'fixed', property_id: 'p1', sale_amount: null }],
+        properties: [{ id: 'p1', org_id: O, community: 'Oak Ridge' }],
+        job_invoices: invoices.map((i) => ({ job_id: 'j1', tax_cents: 0, ...i })),
+        lot_work_lines: lines,
+      })
+      const f = (await loadJobInvoiceFacts(db.client as never, ['j1'])).get('j1')
+      return evaluateJobCollection({ saleAmount: null, collectedCents, ...collectionInvoiceFields(f) })
+    }
+    it('un-invoiced lot work or a draft invoice = still being billed, never paid', async () => {
+      expect((await facts([line('l1')], [])).paidInFull).toBe(false)
+      const r = await paid([line('l1', { invoice_id: 'i1' }), line('l2')], [{ id: 'i1', status: 'sent', total_cents: 2000 }], 2000)
+      expect(r).toMatchObject({ paidInFull: false, waitingOnBilling: true })
+      const d = await paid([line('l1', { invoice_id: 'i1' })], [{ id: 'i1', status: 'sent', total_cents: 2000 }, { id: 'i2', status: 'draft', total_cents: 500 }], 2000)
+      expect(d.paidInFull).toBe(false)
+    })
+    it('all work on issued invoices and the money in = paid; part paid is not', async () => {
+      const lines = [line('l1', { invoice_id: 'i1' })]
+      const inv = [{ id: 'i1', status: 'sent', total_cents: 2000 }]
+      expect((await paid(lines, inv, 2000)).paidInFull).toBe(true)
+      expect((await paid(lines, inv, 1000)).paidInFull).toBe(false)
+    })
+    it('a development job sold at a contract price with no lot work keeps the sale-amount rule (master-invoice flow)', async () => {
+      const r = await facts([], [], 1500)
+      expect(r.timeAndMaterials).toBe(false)
+    })
+    it('lotStageIndex takes the one answer: paid only when told so', () => {
+      const job = { status: 'collected', scheduled_date: null, completed_at: null }
+      expect(lotStageIndex(job, [{ status: 'paid' }], false)).toBe(2)
+      expect(lotStageIndex(job, [{ status: 'paid' }], true)).toBe(3)
+    })
+  })
+
+  describe('the PO rule fails closed', () => {
+    const broken = (code = '500', message = 'boom') => ({
+      from: () => {
+        const q: Record<string, unknown> = {}
+        for (const m of ['select', 'eq', 'in', 'is']) q[m] = () => q
+        q.maybeSingle = async () => ({ data: null, error: { code, message } })
+        return q
+      },
+    })
+    it('a read error refuses with "couldn\'t check", it never lets a lot through', async () => {
+      expect(await lotPoRefusal(broken() as never, 'j1', O)).toBe(LOT_PO_UNKNOWN_MESSAGE)
+      await expect(assertLotPo(broken() as never, 'j1')).rejects.toThrow(LOT_PO_UNKNOWN_MESSAGE)
+    })
+    it('a job that is simply not a lot is allowed, and a lot with a PO is allowed', async () => {
+      const db = createFakeDb({ production_jobs: [{ id: 'n', org_id: O, customer_id: 'c1', property_id: null, customer_po: null }] })
+      expect(await lotPoRefusal(db.client as never, 'n', O)).toBeNull()
+      const lot = createFakeDb({ production_jobs: [{ id: 'l', org_id: O, customer_id: 'c1', property_id: 'p1', customer_po: 'PO-1' }], properties: [{ id: 'p1', org_id: O, community: 'Oak' }] })
+      expect(await lotPoRefusal(lot.client as never, 'l', O)).toBeNull()
+    })
   })
 })
 

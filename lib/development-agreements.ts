@@ -9,11 +9,11 @@ export type AgreementState = 'signed' | 'sent' | 'needed'
 export type AgreementStatus = { state: AgreementState; /** The company's calendar day it was signed (YYYY-MM-DD). */ signedYmd: string | null; requestId: string | null }
 export const AGREEMENT_NEEDED: AgreementStatus = { state: 'needed', signedYmd: null, requestId: null }
 
-export type AgreementRequestFacts = { id: string; status: string; expires_at: string; completed_at: string | null; created_at: string }
+export type AgreementRequestFacts = { id: string; status: string; expires_at: string; completed_at: string | null; created_at: string; /** false = no non-company signer (the builder) has signed: staff signing their own side does not cover a development. */ builder_signed?: boolean }
 
 /** One development's status from every request ever sent for it: signed wins, then a live pending one (newest), else needed. */
 export function agreementStatusFrom(requests: readonly AgreementRequestFacts[], ymd: (iso: string) => string, now: Date = new Date()): AgreementStatus {
-  const signed = requests.filter((r) => r.status === 'completed').sort((a, b) => (a.completed_at ?? a.created_at).localeCompare(b.completed_at ?? b.created_at))[0]
+  const signed = requests.filter((r) => r.status === 'completed' && r.builder_signed !== false).sort((a, b) => (a.completed_at ?? a.created_at).localeCompare(b.completed_at ?? b.created_at))[0]
   if (signed) return { state: 'signed', signedYmd: ymd(signed.completed_at ?? signed.created_at), requestId: signed.id }
   const waiting = requests.filter((r) => r.status === 'pending' && new Date(r.expires_at).getTime() > now.getTime()).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
   return waiting ? { state: 'sent', signedYmd: null, requestId: waiting.id } : AGREEMENT_NEEDED

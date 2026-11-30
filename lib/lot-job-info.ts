@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { AGREEMENT_NEEDED, lotPipelineIndex, type AgreementStatus } from '@/lib/development-agreements'
 import { agreementStatusFor, maySendDevelopmentAgreement } from '@/lib/development-agreements-db'
+import { jobCollections } from '@/lib/job-collection-db'
 import { loadLotContext } from '@/lib/lot-jobs'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -18,14 +19,17 @@ export type LotJobInfo = {
 
 export type LotJobFacts = { status: string | null; scheduled_date: string | null; completed_at: string | null }
 
-/** Pure: the four-step position. Invoiced = an issued invoice exists (a draft is not billed yet); Paid = every issued invoice is paid. */
-export function lotStageIndex(job: LotJobFacts, invoices: ReadonlyArray<{ status: string; total_cents?: number | null }>): number {
+/**
+ * Pure: the four-step position. Invoiced = an issued invoice exists (a draft is not billed yet). Paid is NOT worked out here: it is
+ * the one paid-in-full answer (lib/job-collection.ts; lot jobs are billed by their issued invoices, work not yet billed = still being billed).
+ */
+export function lotStageIndex(job: LotJobFacts, invoices: ReadonlyArray<{ status: string }>, paidInFull: boolean): number {
   const issued = invoices.filter((i) => i.status !== 'draft' && i.status !== 'void')
   return lotPipelineIndex({
     scheduled: !!job.scheduled_date,
     done: job.status === 'complete' || job.status === 'collected' || !!job.completed_at,
     invoiced: issued.length > 0,
-    paid: issued.length > 0 && issued.every((i) => i.status === 'paid'),
+    paid: paidInFull,
   })
 }
 
@@ -41,6 +45,6 @@ export async function loadLotJobInfo(admin: SupabaseClient, orgId: string, user:
     agreement,
     sendHref: canSend && lot.customerId ? `/signing/new?customerId=${lot.customerId}&development=${encodeURIComponent(lot.community)}` : null,
     po: lot.po,
-    stageIndex: lotStageIndex(job, (data ?? []) as Array<{ status: string }>),
+    stageIndex: lotStageIndex(job, (data ?? []) as Array<{ status: string }>, (await jobCollections(admin, orgId, [job.id]).catch(() => new Map())).get(job.id)?.paidInFull === true),
   }
 }

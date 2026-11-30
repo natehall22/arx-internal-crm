@@ -14,6 +14,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { tryOrgAppUrl } from '@/lib/company-links'
+import { lotPoRefusal } from '@/lib/lot-jobs'
 import { computeInvoiceBalance, createCustomAmountInvoice, finalizeAndSendInvoice, issueDatesFor, updateInvoiceItem, voidInvoice, type CustomerPaymentMethod, CUSTOMER_PAYMENT_METHODS } from '@/lib/invoices'
 import { evaluateJobCollection } from '@/lib/job-collection'
 import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
@@ -136,6 +137,11 @@ export async function createInvoiceBatch(admin: SupabaseClient, orgId: string, u
   const picked = jobIds.map((id) => byId.get(id))
   if (picked.some((j) => !j)) return { ok: false, status: 409, error: 'One of those jobs is already billed, paid, or not finished. Refresh the list.' }
   const chosen = picked as BillableJob[]
+  // A builder's lot needs its PO # before ANY invoice is made: ask every member first, so nothing is half-made.
+  for (const j of chosen) {
+    const refusal = await lotPoRefusal(admin, j.jobId, orgId)
+    if (refusal) return { ok: false, status: 409, error: `Job ${j.jobNumber}: ${refusal}` }
+  }
 
   // A draft that disagrees with what is really owed: ask before anything is made or changed.
   const use = new Set(input.useBillable ?? [])

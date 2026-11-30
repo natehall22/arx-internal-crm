@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { lineTotalCents } from '@/lib/invoice-lines'
 import { addInvoiceItem, createInvoiceForJob, voidInvoice } from '@/lib/invoices'
+import { recordJobChanges } from '@/lib/job-changes'
 import { checkLotQty, priceChangeRefusal, workToBillCents, type LotWorkLine } from '@/lib/lot-work'
 import { LotPoRequiredError, loadLotContext } from '@/lib/lot-jobs'
 import { loadCustomerCatalog } from '@/lib/one-off-invoice'
@@ -16,6 +17,7 @@ type Fail = { ok: false; status: number; error: string }
 const NOT_READY: Fail = { ok: false, status: 503, error: 'Lot work needs a database update first (migration 202612010070).' }
 const COLS = 'id, job_id, item_id, description, unit, qty, unit_price_cents, list_price_cents, taxable, line_date, price_reason, added_by, invoice_id'
 const YMD = /^\d{4}-\d{2}-\d{2}$/
+const dollars = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 const asRows = <T,>(v: unknown) => (Array.isArray(v) ? (v as T[]) : [])
 
 type Row = { id: string; job_id: string; item_id: string | null; description: string; unit: string | null; qty: number | string; unit_price_cents: number; list_price_cents: number | null; taxable: boolean; line_date: string; price_reason: string | null; added_by: string | null; invoice_id: string | null }
@@ -96,13 +98,15 @@ export async function addLotWorkLine(admin: SupabaseClient, orgId: string, userI
     .select('id')
     .single()
   if (error || !data) return isMissingTable(error) ? NOT_READY : { ok: false, status: 500, error: 'Could not add the line' }
+  // A price different from the list is a money decision: it goes on the job's history with its reason (who, when, old → new).
+  if (changed) await recordJobChanges(admin, orgId, jobId, userId, 'billing', [{ field: 'lot_work_price', label: `Lot work price: ${item.name}`, old: dollars(listCents), new: dollars(input.priceCents as number) }], `Price changed on a lot work line: ${input.reason ?? ''}`)
   return { ok: true, id: String((data as { id: string }).id) }
 }
 
 export type LotWorkPatch = { qty?: number; lineDate?: string; priceCents?: number; reason?: string | null }
 
 /** Change a line that is not invoiced yet. Quantity and date: anyone who may edit jobs. Price: money access + a reason. */
-export async function updateLotWorkLine(admin: SupabaseClient, orgId: string, jobId: string, lineId: string, patch: LotWorkPatch, mayChangePrice: boolean): Promise<{ ok: true } | Fail> {
+export async function updateLotWorkLine(admin: SupabaseClient, orgId: string, userId: string, jobId: string, lineId: string, patch: LotWorkPatch, mayChangePrice: boolean): Promise<{ ok: true } | Fail> {
   const db = orgDb(admin, orgId)
   const { data: cur, error } = await db.from('lot_work_lines').select(COLS).eq('id', lineId).eq('job_id', jobId).is('removed_at', null).maybeSingle()
   if (error) return isMissingTable(error) ? NOT_READY : { ok: false, status: 500, error: 'Could not read the line' }
@@ -119,18 +123,27 @@ export async function updateLotWorkLine(admin: SupabaseClient, orgId: string, jo
     if (!YMD.test(patch.lineDate)) return { ok: false, status: 400, error: 'The date is not valid' }
     set.line_date = patch.lineDate
   }
+  // The price is only a change when it differs from what is saved: the same price sent again writes nothing and needs no reason.
+  let priceChange: { from: number; to: number } | null = null
   if (patch.priceCents !== undefined) {
     if (!Number.isInteger(patch.priceCents) || patch.priceCents < 0 || patch.priceCents > 100_000_000) return { ok: false, status: 400, error: 'A price is not valid' }
-    const base = row.list_price_cents ?? row.unit_price_cents
-    const refusal = priceChangeRefusal({ listCents: row.unit_price_cents, priceCents: patch.priceCents, mayChangePrice, reason: patch.reason })
-    if (refusal) return { ok: false, status: mayChangePrice ? 400 : 403, error: refusal }
-    set.unit_price_cents = patch.priceCents
-    set.price_reason = patch.priceCents === base ? null : (patch.reason ?? '').trim().slice(0, 300) || null
+    if (patch.priceCents !== row.unit_price_cents) {
+      const refusal = priceChangeRefusal({ listCents: row.unit_price_cents, priceCents: patch.priceCents, mayChangePrice, reason: patch.reason })
+      if (refusal) return { ok: false, status: mayChangePrice ? 400 : 403, error: refusal }
+      const base = row.list_price_cents ?? row.unit_price_cents
+      set.unit_price_cents = patch.priceCents
+      set.price_reason = patch.priceCents === base ? null : (patch.reason ?? '').trim().slice(0, 300) || null
+      priceChange = { from: row.unit_price_cents, to: patch.priceCents }
+    }
   }
+  if (patch.qty !== undefined && Number(row.qty) === set.qty) delete set.qty
+  if (patch.lineDate !== undefined && row.line_date === set.line_date) delete set.line_date
+  if (Object.keys(set).length === 1) return { ok: true } // nothing differs: no write
   // Conditional: a line another tap just invoiced is not changed.
   const { data: done, error: upErr } = await db.from('lot_work_lines').update(set).eq('id', lineId).is('invoice_id', null).is('removed_at', null).select('id')
   if (upErr) return { ok: false, status: 500, error: 'Could not save the line' }
   if (asRows(done).length === 0) return { ok: false, status: 409, error: 'This line is already on an invoice.' }
+  if (priceChange) await recordJobChanges(admin, orgId, jobId, userId, 'billing', [{ field: 'lot_work_price', label: `Lot work price: ${row.description}`, old: dollars(priceChange.from), new: dollars(priceChange.to) }], `Price changed on a lot work line: ${(patch.reason ?? '').trim()}`)
   return { ok: true }
 }
 
@@ -162,14 +175,15 @@ export async function invoiceLotWork(admin: SupabaseClient, orgId: string, userI
     if (e instanceof LotPoRequiredError) return { ok: false, status: 409, error: e.message }
     throw e
   }
-  const { data: claimed, error: claimErr } = await db.from('lot_work_lines').update({ invoice_id: invoice.id, updated_at: new Date().toISOString() }).in('id', rows.map((r) => r.id)).is('invoice_id', null).is('removed_at', null).select('id')
-  const claimedIds = new Set(asRows<{ id: string }>(claimed).map((r) => r.id))
-  if (claimErr || claimedIds.size !== rows.length) {
+  const { data: claimed, error: claimErr } = await db.from('lot_work_lines').update({ invoice_id: invoice.id, updated_at: new Date().toISOString() }).in('id', rows.map((r) => r.id)).is('invoice_id', null).is('removed_at', null).select(COLS)
+  // The invoice is built from the rows the claim RETURNED (what is really ours now), never from the read before it.
+  const mine = asRows<Row>(claimed).sort((a, b) => a.line_date.localeCompare(b.line_date) || a.id.localeCompare(b.id))
+  if (claimErr || mine.length !== rows.length) {
     await voidInvoice(admin, invoice.id, 'Lot work was billed by someone else at the same time').catch((e) => console.error('[lot-work] could not void the empty draft', invoice.id, e))
     return { ok: false, status: 409, error: 'That work was just billed. Refresh the lot.' }
   }
   try {
-    for (const r of rows) await addInvoiceItem(admin, invoice.id, { description: r.description, qty: Number(r.qty), unit_price_cents: r.unit_price_cents, taxable: r.taxable })
+    for (const r of mine) await addInvoiceItem(admin, invoice.id, { description: r.description, qty: Number(r.qty), unit_price_cents: r.unit_price_cents, taxable: r.taxable, lot_work_line_id: r.id })
   } catch (e) {
     // Void frees the lines again; nothing was sent.
     await voidInvoice(admin, invoice.id, 'Could not add the lot work lines').catch((v) => console.error('[lot-work] could not void a half-made draft', invoice.id, v))
