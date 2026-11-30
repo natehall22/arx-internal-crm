@@ -42,7 +42,7 @@ export default function InsuranceClaimsSettingsCard() {
     const res = await fetch('/api/admin/insurance-claims', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nextSteps: s.nextSteps, steps: s.steps, packageReminderDays: s.packageReminderDays, portalShowClaim: s.portalShowClaim }),
+      body: JSON.stringify({ nextSteps: s.nextSteps, steps: s.steps, packageReminderDays: s.packageReminderDays, portalShowClaim: s.portalShowClaim, packageEnabled: s.packageEnabled }),
     }).catch(() => null)
     const data = res ? ((await res.json().catch(() => ({}))) as { settings?: InsuranceClaimSettings; error?: string }) : null
     setBusy(false)
@@ -124,6 +124,11 @@ export default function InsuranceClaimsSettingsCard() {
                 </label>
               </div>
             ) : null}
+            <label className="flex min-h-tap items-start gap-3 text-ui-base text-ink">
+              <input type="checkbox" className="mt-1 h-5 w-5" checked={s.packageEnabled} onChange={(e) => setS({ ...s, packageEnabled: e.target.checked })} />
+              {/* roofing-ok: insurance-gated */}
+              <span>Let staff email the depreciation package to the adjuster. Off until you turn it on. Have the wording reviewed first: North Carolina and South Carolina have rules about help with insurance claims.</span>
+            </label>
             <Button className="min-h-tap self-start" loading={busy} onClick={() => void save()}>Save</Button>
           </>
         )}

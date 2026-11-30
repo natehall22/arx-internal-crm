@@ -1,5 +1,5 @@
 -- Insurance claims: a next step + due date per claim, the claim's money follows its stages, a mortgage-company check status,
--- the adjuster meeting date, the depreciation package, and an append-only STAGE LOG (so reports can say how long a claim sat in each stage).
+-- the depreciation package, and an append-only STAGE LOG (so reports can say how long a claim sat in each stage).
 -- Feature: `insurance` (Settings -> Features). Roofing/ARX data is not changed: the existing production_jobs / opportunities insurance
 -- columns are untouched; everything here is NEW and NULLABLE and nothing reads it until the code ships.
 --
@@ -34,12 +34,6 @@ CREATE TABLE IF NOT EXISTS public.job_insurance_claims (
   mortgage_company text NULL CHECK (mortgage_company IS NULL OR char_length(mortgage_company) <= 120),
   mortgage_check_status text NULL CHECK (mortgage_check_status IS NULL OR mortgage_check_status IN ('received', 'sent_for_endorsement', 'endorsed', 'deposited')),
   mortgage_check_updated_at timestamptz NULL,
-  -- Adjuster meeting: a date on the claim + a calendar event, NOT a scheduled_appointments row (those are counted as sales appointments).
-  adjuster_meeting_at timestamptz NULL,
-  adjuster_meeting_minutes integer NULL CHECK (adjuster_meeting_minutes IS NULL OR adjuster_meeting_minutes BETWEEN 15 AND 480),
-  adjuster_meeting_user_id uuid NULL REFERENCES public.users(id) ON DELETE SET NULL,
-  adjuster_meeting_event_id text NULL,
-  adjuster_meeting_sync_error text NULL,
   -- Depreciation package (certificate + final invoice + photos), sent only by an explicit click.
   package_sending_at timestamptz NULL,
   package_sent_at timestamptz NULL,

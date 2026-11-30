@@ -139,15 +139,15 @@ const yardScreenMock = async (p: Page) => {
 const CLAIM_VIEW = {
   ready: true, version: '2026-11-11T10:00:00Z', jobId: 'job-1', stage: 'job_complete', stageLabel: 'Job complete', stageEnteredOn: '2026-11-08',
   next: { step: 'File the depreciation request', dueOn: '2026-11-10', source: 'default', state: 'overdue', overdueDays: 1 }, manualStep: null,
-  settings: { nextSteps: true, packageReminderDays: 7 }, claimNumber: 'C-1001', insuranceCompany: 'Example Mutual', adjusterEmail: 'adjuster@example.test',
-  mortgage: { company: 'Example Bank', status: 'received' }, meeting: null, package: { sentAt: null, sentTo: null, followUpDue: false, daysSince: 0, sending: false }, timeZone: 'America/New_York',
+  settings: { nextSteps: true, packageReminderDays: 7, packageEnabled: true }, claimNumber: 'C-1001', insuranceCompany: 'Example Mutual', adjusterEmail: 'adjuster@example.test',
+  mortgage: { company: 'Example Bank', status: 'received' }, meetings: [{ id: 'a1', at: '2026-12-12T16:00:00Z', localDate: '2026-12-12', localTime: '11:00 AM', status: 'scheduled', attendee: 'Dana Whitfield' }], package: { sentAt: null, sentTo: null, followUpDue: false, daysSince: 0, sending: false }, timeZone: 'America/New_York',
   money: { rows: [{ kind: 'acv', label: 'First payment', payer: 'carrier', expectedCents: 900000, invoice: null, owedCents: 900000 }, { kind: 'deductible', label: 'Deductible', payer: 'homeowner', expectedCents: 100000, invoice: null, owedCents: 100000 }], carrierOwedCents: 900000, homeownerOwedCents: 100000, deductibleCents: 100000, supplementRequestedCents: null, invoices: [] },
 }
 const CLAIM_PREVIEW = { to: 'adjuster@example.test', subject: 'Claim C-1001 - completion documents - 1 Main St', text: 'Hello,\n\nAttached is the completion documentation.', attachments: [{ kind: 'certificate', name: 'Certificate of completion' }], blockers: [], warnings: ['No final invoice has been made for this claim yet, so none is attached.'], fingerprint: 'fp', alreadySentAt: null }
 const claimScreenMock = async (p: Page) => {
   await p.route('**/api/ops/jobs/*/claim', (route) => route.fulfill(json({ claim: CLAIM_VIEW })))
   await p.route('**/api/ops/jobs/*/claim/package', (route) => route.fulfill(json({ preview: CLAIM_PREVIEW })))
-  await p.route('**/api/admin/insurance-claims', (route) => route.fulfill(json({ settings: { nextSteps: true, packageReminderDays: 7, portalShowClaim: true, steps: Object.fromEntries(['contingency_signed', 'claim_filed', 'claim_approved', 'acv_received', 'job_complete', 'depreciation_filed', 'depreciation_received', 'supplements_filed', 'fully_collected'].map((k) => [k, { step: 'Next step', days: 3 }])) } })))
+  await p.route('**/api/admin/insurance-claims', (route) => route.fulfill(json({ settings: { nextSteps: true, packageReminderDays: 7, portalShowClaim: false, packageEnabled: false, steps: Object.fromEntries(['contingency_signed', 'claim_filed', 'claim_approved', 'acv_received', 'job_complete', 'depreciation_filed', 'depreciation_received', 'supplements_filed', 'fully_collected'].map((k) => [k, { step: 'Next step', days: 3 }])) } })))
   await p.route('**/api/admin/customer-messages', (route) => route.fulfill(json({ settings: { claimAcvReceived: false, claimDepreciationFiled: true } })))
 }
 

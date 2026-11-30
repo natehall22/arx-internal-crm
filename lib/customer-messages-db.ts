@@ -1231,8 +1231,20 @@ export async function scanClaimUpdates(ctx: SendContext): Promise<void> {
       items.push({ kind, channel: 'email', key: messageKey.claimUpdate(kind, r.job_id), customerId: null, refs: { jobId: r.job_id, stage, enteredAt: r.entered_at }, sendAfter: ctx.now, expiresAt: new Date(new Date(r.entered_at).getTime() + STEP_GRACE_DAYS * 86_400_000) })
     }
   }
-  await enqueueMissing(ctx, items)
+  try {
+    await enqueueMissing(ctx, items)
+  } catch (e) {
+    // Migration 202612010132 (the two claim kinds in the kind CHECK) is not applied yet: not ready, not an error. Said once per process.
+    if (e instanceof Error && e.message.includes('customer_messages_kind_check')) {
+      if (!claimKindsWarned) console.warn('[customer-messages] claim updates are waiting for migration 202612010132') // roofing-ok: insurance-gated
+      claimKindsWarned = true
+      return
+    }
+    throw e
+  }
 }
+
+let claimKindsWarned = false
 
 async function buildClaimUpdate(ctx: SendContext, row: MessageRow): Promise<Built> {
   const kind = row.kind as ClaimMessageKind

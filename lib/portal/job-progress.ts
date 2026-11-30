@@ -78,10 +78,10 @@ export async function loadPortalJobs(
   const jobsWithOpenInvoice = new Set(openInvoices.map((r) => r.job_id))
 
   // Claim progress: only for a company with the insurance switch on AND the owner's portal switch, only for insurance jobs.
-  let claimWords: typeof import('@/lib/insurance-claims/rules').HOMEOWNER_STAGE_WORDS | null = null
+  let claimRules: typeof import('@/lib/insurance-claims/rules') | null = null
   if (jobs.some((j) => j.job_source === 'insurance' && j.insurance_stage)) {
     const [{ isOrgFeatureOn }, { loadClaimSettings }, rules] = await Promise.all([import('@/lib/org-features-server'), import('@/lib/insurance-claims/db'), import('@/lib/insurance-claims/rules')])
-    if ((await isOrgFeatureOn(orgId, 'insurance')) && (await loadClaimSettings(admin, orgId).catch(() => null))?.portalShowClaim) claimWords = rules.HOMEOWNER_STAGE_WORDS
+    if ((await isOrgFeatureOn(orgId, 'insurance')) && (await loadClaimSettings(admin, orgId).catch(() => null))?.portalShowClaim) claimRules = rules
   }
   const materialsStep = await (await import('@/lib/org-features-server')).isOrgFeatureOn(orgId, 'materialOrdering')
   const out: PortalJob[] = []
@@ -116,7 +116,8 @@ export async function loadPortalJobs(
           return { label: tradeLabel(t.trade, ctx.trades), when, done, inProgress: !done && !when && !!t.scheduled_date && t.scheduled_date < ctx.today }
         })
         .filter((t) => t.done || t.when || t.inProgress),
-      claim: claimWords && j.job_source === 'insurance' ? (claimWords as Record<string, { now: string; next: string }>)[j.insurance_stage ?? ''] ?? null : null,
+      // Hidden on a finished job whose stage was never moved past the early ones (it would say something untrue), and always with the owner switch off.
+      claim: claimRules && j.job_source === 'insurance' && claimRules.portalClaimVisible(j.status, (j.insurance_stage ?? null) as never) ? (claimRules.HOMEOWNER_STAGE_WORDS as Record<string, { now: string; next: string }>)[j.insurance_stage ?? ''] ?? null : null,
       money: collection.missingSaleAmount
         ? null
         : {

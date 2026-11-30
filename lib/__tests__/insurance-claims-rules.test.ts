@@ -3,6 +3,8 @@ import {
   DEFAULT_STEP_RULES,
   HOMEOWNER_STAGE_WORDS,
   claimMoney,
+  claimNeedsAttention,
+  portalClaimVisible,
   claimQueueReasons,
   defaultClaimSettings,
   effectiveNextStep,
@@ -97,6 +99,40 @@ describe('who owes what', () => {
     expect(m2.carrierOwedCents).toBe(500000)
     expect(m2.homeownerOwedCents).toBe(100000)
     expect(claimMoney({ stage: 'fully_collected', acvAmount: 8000, supplementAmount: 1, depreciationAmount: 1, deductibleCents: 5, invoices: {} })).toMatchObject({ carrierOwedCents: 0, homeownerOwedCents: 0 })
+  })
+})
+
+describe('everything beyond the card is off by default', () => {
+  it('next steps, the portal and the package are all off until an owner turns them on', () => {
+    expect(readClaimSettings(undefined)).toMatchObject({ nextSteps: false, portalShowClaim: false, packageEnabled: false })
+    expect(parseClaimSettingsPatch({ packageEnabled: true })).toEqual({ set: { packageEnabled: true } })
+    expect(parseClaimSettingsPatch({ packageEnabled: 'yes' })).toHaveProperty('error')
+  })
+  it('collected and cancelled jobs, and finished jobs stuck at an early stage, need no chasing', () => {
+    expect(claimNeedsAttention('collected', 'depreciation_filed')).toBe(false)
+    expect(claimNeedsAttention('cancelled', 'claim_filed')).toBe(false)
+    expect(claimNeedsAttention('complete', 'acv_received')).toBe(false)
+    expect(claimNeedsAttention('complete', 'job_complete')).toBe(true)
+    expect(claimNeedsAttention('scheduled', 'claim_filed')).toBe(true)
+    expect(portalClaimVisible('complete', 'claim_approved')).toBe(false)
+    expect(portalClaimVisible('collected', 'acv_received')).toBe(false)
+    expect(portalClaimVisible('complete', 'job_complete')).toBe(true)
+    expect(portalClaimVisible('sold', 'claim_filed')).toBe(true)
+    expect(portalClaimVisible('on_hold', 'claim_filed')).toBe(false)
+  })
+})
+
+describe('owed money follows THE collection rule', () => {
+  const base = { stage: 'job_complete' as const, acvAmount: 8000, supplementAmount: 1500, depreciationAmount: 3000, deductibleCents: 100000, invoices: {} }
+  it('a job paid in full owes nothing', () => {
+    expect(claimMoney({ ...base, paidInFull: true })).toMatchObject({ carrierOwedCents: 0, homeownerOwedCents: 0 })
+  })
+  it('no combination of steps owes more than the job still has to collect (ACV, deductible, supplement, final order)', () => {
+    const m = claimMoney({ ...base, remainingCents: 950000 })
+    expect(m.rows.map((r) => [r.kind, r.owedCents])).toEqual([['acv', 800000], ['deductible', 100000], ['supplement', 50000], ['final', 0]])
+    expect(m.carrierOwedCents + m.homeownerOwedCents).toBe(950000)
+    expect(claimMoney({ ...base, remainingCents: 5000000 }).carrierOwedCents).toBe(800000 + 150000 + 300000)
+    expect(claimMoney({ ...base, remainingCents: null }).carrierOwedCents).toBe(800000 + 150000 + 300000)
   })
 })
 

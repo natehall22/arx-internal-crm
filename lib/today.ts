@@ -540,26 +540,6 @@ export function insuranceClaimsFailedQueue(): Queue {
   return { id: 'insurance-claims', title: 'Insurance claims needing a next step', count: 0, empty: 'Insurance claims couldn’t load today.', items: [] } // roofing-ok: insurance-gated
 }
 
-/** Adjuster meetings in the next week (the claim's date, set from the claim card). `userId` = one closer's own meetings. */
-export async function loadAdjusterMeetingsQueue(admin: SupabaseClient, orgId: string, opts: { userId?: string; now?: Date; cap?: number } = {}): Promise<Queue> {
-  const { loadMeetingRows } = await import('@/lib/insurance-claims/db')
-  const { rows, count } = await loadMeetingRows(admin, orgId, opts.now ?? new Date(), { userId: opts.userId, cap: opts.cap ?? LIST_CAP })
-  return {
-    id: 'adjuster-meetings',
-    title: 'Adjuster meetings this week', // roofing-ok: insurance-gated
-    count,
-    empty: 'No adjuster meetings this week.', // roofing-ok: insurance-gated
-    items: rows.map((r) => ({
-      id: r.jobId,
-      title: `Job ${r.jobNumber}`.trim(),
-      detail: [r.address, r.whenText].filter(Boolean).join(' · '),
-      href: `/ops/jobs/${r.jobId}`,
-      ref: `Job ${r.jobNumber}`.trim(),
-      note: r.whenText,
-    })),
-  }
-}
-
 /**
  * Service-plan visits (lib/service-plans-db.ts) for companies with the servicePlans switch on: today's visits, one line
  * per crew, and visits skipped in the last 7 days. Email-safe: crew names, plan names and counts, no customer or address.

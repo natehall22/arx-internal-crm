@@ -36,7 +36,14 @@ export async function PATCH(request: Request) {
   if ('error' in o) return o.error
   const parsed = parseClaimSettingsPatch(await request.json().catch(() => null))
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
-  const { error } = await mergeOrgSettings(o.admin, o.orgId, { ...parsed.set }, { path: [INSURANCE_CLAIMS_SETTINGS_KEY] })
+  const set: Record<string, unknown> = { ...parsed.set }
+  // A save that names only some stages changes only those: the stored steps are merged stage by stage, never replaced.
+  if (set.steps) {
+    const { data: org } = await o.admin.from('orgs').select('settings').eq('id', o.orgId).maybeSingle()
+    const stored = ((org?.settings as Record<string, unknown> | null)?.[INSURANCE_CLAIMS_SETTINGS_KEY] as { steps?: Record<string, unknown> } | undefined)?.steps
+    set.steps = { ...(stored && typeof stored === 'object' ? stored : {}), ...(set.steps as Record<string, unknown>) }
+  }
+  const { error } = await mergeOrgSettings(o.admin, o.orgId, set, { path: [INSURANCE_CLAIMS_SETTINGS_KEY] })
   if (error) return NextResponse.json({ error: 'Could not save' }, { status: 500 })
   return NextResponse.json({ settings: await loadClaimSettings(o.admin, o.orgId) })
 }

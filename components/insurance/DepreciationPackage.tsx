@@ -11,6 +11,7 @@ type Preview = {
   warnings: string[]
   fingerprint: string
   alreadySentAt: string | null
+  mayHaveGone?: boolean
 }
 
 const btn = 'min-h-[44px] rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-900 disabled:opacity-50'
@@ -75,14 +76,14 @@ export default function DepreciationPackage({
     setBusy('send')
     setMsg(null)
     const res = await fetch(`/api/ops/jobs/${jobId}/claim/package`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fingerprint: preview.fingerprint, resend: confirmResend }) }).catch(() => null)
-    const d = res ? ((await res.json().catch(() => ({}))) as { error?: string; to?: string }) : null
+    const d = res ? ((await res.json().catch(() => ({}))) as { error?: string; to?: string; warning?: string }) : null
     setBusy(null)
     if (!res?.ok) {
       setMsg({ ok: false, text: d?.error || 'Could not send' })
       if (res?.status === 409) setPreview(null)
       return
     }
-    setMsg({ ok: true, text: `Sent to ${d?.to}.` })
+    setMsg({ ok: !d?.warning, text: d?.warning ? d.warning : `Sent to ${d?.to}.` })
     setPreview(null)
     await onChanged()
   }
@@ -127,13 +128,13 @@ export default function DepreciationPackage({
           </ul>
           {preview.warnings.map((w) => <p key={w} className="text-amber-900">{w}</p>)}
           {preview.blockers.map((w) => <p key={w} className="text-red-800">{w}</p>)}
-          {preview.alreadySentAt ? (
+          {preview.alreadySentAt || preview.mayHaveGone ? (
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" className="h-5 w-5" checked={confirmResend} onChange={(e) => setConfirmResend(e.target.checked)} />
-              This was already sent. Send it again.
+              {preview.mayHaveGone ? 'An earlier send may have gone out. Send it again.' : 'This was already sent. Send it again.'}
             </label>
           ) : null}
-          <button className={btn} disabled={busy === 'send' || preview.blockers.length > 0 || (!!preview.alreadySentAt && !confirmResend)} onClick={() => void send()}>
+          <button className={btn} disabled={busy === 'send' || preview.blockers.length > 0 || ((!!preview.alreadySentAt || !!preview.mayHaveGone) && !confirmResend)} onClick={() => void send()}>
             {/* roofing-ok: insurance-gated */}
             {busy === 'send' ? 'Sending…' : 'Send to the adjuster'}
           </button>

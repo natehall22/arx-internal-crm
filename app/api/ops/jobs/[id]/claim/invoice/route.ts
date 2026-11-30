@@ -28,14 +28,14 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   if (!(await callerCanAccessJobBilling(admin, profile))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const access = await resolveOpsAccess(admin, ctx.authUser.id, profile)
   if (!access.canEditJobs && !access.canJobBoard) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  const body = (await req.json().catch(() => null)) as { kind?: unknown; amount?: unknown } | null
+  const body = (await req.json().catch(() => null)) as { kind?: unknown; amount?: unknown; confirmOver?: unknown } | null
   if (!body || !isClaimInvoiceKind(body.kind)) return NextResponse.json({ error: 'Pick which invoice to make' }, { status: 400 })
   let amountCents: number | null = null
   if (body.amount !== undefined && body.amount !== null && body.amount !== '') {
     amountCents = dollarsToCents(body.amount)
     if (amountCents === null || amountCents <= 0) return NextResponse.json({ error: 'Use a dollar amount above zero' }, { status: 400 })
   }
-  const res = await createStageInvoice(admin, profile.org_id, profile.id, params.id, body.kind, amountCents)
-  if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status })
+  const res = await createStageInvoice(admin, profile.org_id, profile.id, params.id, body.kind, amountCents, { confirmOver: body.confirmOver === true })
+  if (!res.ok) return NextResponse.json({ error: res.error, ...(res.needsConfirm ? { needsConfirm: true } : {}) }, { status: res.status })
   return NextResponse.json({ success: true, invoiceId: res.invoiceId, number: res.number, amountCents: res.amountCents })
 }

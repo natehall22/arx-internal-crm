@@ -6,19 +6,18 @@
  * Money: invoices are made through createCustomAmountInvoice (lib/invoices.ts) as billing of the contract. Nothing here touches
  * the sale amount, the commission base or paid-in-full.
  */
-import { randomUUID } from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
+import { formatInTimeZone } from 'date-fns-tz'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isMissingTable } from '@/lib/supabase/errors'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { ymdInZone } from '@/lib/payroll-week-schedule'
 import { computeInvoiceBalance, createCustomAmountInvoice } from '@/lib/invoices'
 import { isTimeAndMaterialsJob } from '@/lib/job-commission-base'
-import { getCalendarClient } from '@/lib/calendar/connection'
-import { syncAdjusterMeetingToGoogle } from '@/lib/adjuster-meeting-calendar'
-import { normalizeAdjusterMeetingDuration } from '@/lib/adjuster-meeting'
-import { calendarSendUpdates } from '@/lib/demo-org'
+import { evaluateJobCollection } from '@/lib/job-collection'
+import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
+import { ADJUSTER_MEETING_APPOINTMENT_TYPE } from '@/lib/adjuster-meeting'
+import { resolveJobOpportunityId, resolveJobProposalId } from '@/lib/job-sold-scope'
 import type { InsuranceStage } from '@/lib/types/database'
 import {
   CLAIM_INVOICE_KINDS,
@@ -27,6 +26,7 @@ import {
   INSURANCE_CLAIMS_SETTINGS_KEY,
   claimInvoiceLine,
   claimMoney,
+  claimNeedsAttention,
   claimQueueReasons,
   effectiveNextStep,
   isClaimStage,
@@ -41,7 +41,7 @@ import {
 } from '@/lib/insurance-claims/rules'
 
 const CLAIM_COLS =
-  'id, job_id, next_step, next_due_on, next_step_set_on, next_step_set_by, deductible_cents, supplement_requested_cents, adjuster_email, mortgage_company, mortgage_check_status, mortgage_check_updated_at, adjuster_meeting_at, adjuster_meeting_minutes, adjuster_meeting_user_id, adjuster_meeting_event_id, adjuster_meeting_sync_error, package_sending_at, package_sent_at, package_sent_by, package_sent_to, package_followup_at, updated_at'
+  'id, job_id, next_step, next_due_on, next_step_set_on, next_step_set_by, deductible_cents, supplement_requested_cents, adjuster_email, mortgage_company, mortgage_check_status, mortgage_check_updated_at, package_sending_at, package_sent_at, package_sent_by, package_sent_to, package_followup_at, updated_at'
 
 export type ClaimRow = {
   id: string
@@ -56,11 +56,6 @@ export type ClaimRow = {
   mortgage_company: string | null
   mortgage_check_status: string | null
   mortgage_check_updated_at: string | null
-  adjuster_meeting_at: string | null
-  adjuster_meeting_minutes: number | null
-  adjuster_meeting_user_id: string | null
-  adjuster_meeting_event_id: string | null
-  adjuster_meeting_sync_error: string | null
   package_sending_at: string | null
   package_sent_at: string | null
   package_sent_by: string | null
@@ -83,9 +78,14 @@ export type ClaimJob = {
   address_text: string | null
   customer_id: string | null
   project_id: string | null
+  linked_proposal_id: string | null
+  accepted_proposal_id: string | null
+  sale_amount: number | null
+  allow_close_with_balance: boolean | null
+  close_balance_by: string | null
 }
 
-const JOB_COLS = 'id, job_number, status, job_source, insurance_stage, acv_amount, depreciation_amount, supplement_amount, claim_number, insurance_company, address_text, customer_id, project_id'
+const JOB_COLS = 'id, job_number, status, job_source, insurance_stage, acv_amount, depreciation_amount, supplement_amount, claim_number, insurance_company, address_text, customer_id, project_id, linked_proposal_id, accepted_proposal_id, sale_amount, allow_close_with_balance, close_balance_by'
 
 const LIVE_JOB_STATUS_NOT = 'cancelled'
 
@@ -177,16 +177,58 @@ export type ClaimView = {
   stageEnteredOn: string | null
   next: NextStep | null
   manualStep: { step: string | null; dueOn: string | null } | null
-  settings: { nextSteps: boolean; packageReminderDays: number }
+  settings: { nextSteps: boolean; packageReminderDays: number; packageEnabled: boolean }
   claimNumber: string | null
   insuranceCompany: string | null
   adjusterEmail: string | null
   mortgage: { company: string | null; status: string | null } | null
-  meeting: { at: string; minutes: number; userId: string | null; userName: string | null; syncError: string | null; localDate: string; localTime: string } | null
+  /** The job's adjuster meetings, read from the existing appointments (booked by inside sales); nothing is stored on the claim. */
+  meetings: ClaimMeeting[]
   package: { sentAt: string | null; sentTo: string | null; followUpDue: boolean; daysSince: number; sending: boolean }
   timeZone: string
   /** Money parts: null when the viewer may not see job billing. */
   money: (ClaimMoney & { deductibleCents: number | null; supplementRequestedCents: number | null; invoices: ClaimStepInvoice[] }) | null
+}
+
+export type ClaimMeeting = { id: string; at: string; localDate: string; localTime: string; status: string; attendee: string | null }
+
+/** The job's paid-in-full / still-to-collect answer from THE one rule (lib/job-collection.ts); null when the job has no sale amount to compare against. */
+export async function loadJobCollectionFacts(admin: SupabaseClient, job: Pick<ClaimJob, 'id' | 'sale_amount' | 'allow_close_with_balance' | 'close_balance_by'>): Promise<{ paidInFull: boolean; remainingCents: number } | null> {
+  // org-scope-ok: the job id was loaded company-scoped by the caller (job_payments has no org_id)
+  const { data: pay } = await admin.from('job_payments').select('amount_cents, funding_status').eq('job_id', job.id)
+  const facts = await loadJobInvoiceFacts(admin, [job.id])
+  const c = evaluateJobCollection({
+    ...collectionInvoiceFields(facts.get(job.id)),
+    saleAmount: job.sale_amount,
+    payments: ((pay ?? []) as { amount_cents: number | null; funding_status: string | null }[]).map((p) => ({ amount_cents: p.amount_cents, funding_status: p.funding_status })),
+    allowCloseWithBalance: job.allow_close_with_balance,
+    closeBalanceBy: job.close_balance_by,
+  })
+  if (c.missingSaleAmount) return null
+  return { paidInFull: c.paidInFull, remainingCents: Math.max(0, c.remainingCents) }
+}
+
+/** The job's adjuster meetings: the appointments inside sales already books (type adjuster_meeting) on the job's deal. Read only. */
+export async function loadJobMeetings(admin: SupabaseClient, orgId: string, job: ClaimJob, tz: string): Promise<ClaimMeeting[]> {
+  const proposalId = await resolveJobProposalId(admin, orgId, job)
+  const oppId = await resolveJobOpportunityId(admin, orgId, proposalId, job.project_id, job.address_text)
+  if (!oppId) return []
+  const { data } = await orgDb(admin, orgId)
+    .from('scheduled_appointments')
+    .select('id, scheduled_for, status, closer_user_id')
+    .eq('opportunity_id', oppId)
+    .eq('appointment_type', ADJUSTER_MEETING_APPOINTMENT_TYPE)
+    .neq('status', 'cancelled')
+    .order('scheduled_for', { ascending: false })
+    .limit(5)
+  const rows = (data ?? []) as { id: string; scheduled_for: string; status: string; closer_user_id: string | null }[]
+  const names = new Map<string, string>()
+  const ids = Array.from(new Set(rows.map((r) => r.closer_user_id).filter((x): x is string => !!x)))
+  if (ids.length) {
+    const { data: u } = await orgDb(admin, orgId).from('users').select('id, full_name').in('id', ids)
+    for (const x of (u ?? []) as { id: string; full_name: string | null }[]) if (x.full_name) names.set(x.id, x.full_name)
+  }
+  return rows.map((r) => ({ id: r.id, at: r.scheduled_for, localDate: formatInTimeZone(new Date(r.scheduled_for), tz, 'yyyy-MM-dd'), localTime: formatInTimeZone(new Date(r.scheduled_for), tz, 'h:mm a'), status: r.status, attendee: r.closer_user_id ? names.get(r.closer_user_id) ?? null : null }))
 }
 
 export async function loadClaimView(admin: SupabaseClient, orgId: string, jobId: string, opts: { canBill: boolean; now?: Date }): Promise<ClaimView | null> {
@@ -197,36 +239,20 @@ export async function loadClaimView(admin: SupabaseClient, orgId: string, jobId:
   const enteredMap = await loadStageEnteredOn(admin, orgId, [{ id: job.id, stage: job.insurance_stage }], tz).catch(() => new Map<string, string>())
   const enteredOn = enteredMap.get(job.id) ?? null
   const row = claim.row
-  const next = settings.nextSteps
-    ? effectiveNextStep({ stage: job.insurance_stage, enteredOn, manual: row ? { step: row.next_step, dueOn: row.next_due_on, setOn: row.next_step_set_on } : null, settings, today })
-    : null
-  let meeting: ClaimView['meeting'] = null
-  if (row?.adjuster_meeting_at) {
-    let userName: string | null = null
-    if (row.adjuster_meeting_user_id) {
-      const { data: u } = await orgDb(admin, orgId).from('users').select('full_name').eq('id', row.adjuster_meeting_user_id).maybeSingle()
-      userName = (u as { full_name?: string } | null)?.full_name ?? null
-    }
-    const at = new Date(row.adjuster_meeting_at)
-    meeting = {
-      at: row.adjuster_meeting_at,
-      minutes: row.adjuster_meeting_minutes ?? 60,
-      userId: row.adjuster_meeting_user_id,
-      userName,
-      syncError: row.adjuster_meeting_sync_error,
-      localDate: formatInTimeZone(at, tz, 'yyyy-MM-dd'),
-      localTime: formatInTimeZone(at, tz, 'HH:mm'),
-    }
-  }
+  // With next steps off only a step a person typed shows (no stage defaults, so a job's stage never nags on its own).
+  const stepSettings: InsuranceClaimSettings = settings.nextSteps ? settings : { ...settings, steps: Object.fromEntries(Object.keys(settings.steps).map((k) => [k, { step: '', days: 0 }])) as InsuranceClaimSettings['steps'] }
+  const next = effectiveNextStep({ stage: job.insurance_stage, enteredOn, manual: row ? { step: row.next_step, dueOn: row.next_due_on, setOn: row.next_step_set_on } : null, settings: stepSettings, today })
+  const meetings = await loadJobMeetings(admin, orgId, job, tz).catch(() => [] as ClaimMeeting[])
   const sentOn = row?.package_sent_at ? ymdInZone(new Date(row.package_sent_at), tz) : null
   const followOn = row?.package_followup_at ? ymdInZone(new Date(row.package_followup_at), tz) : null
-  const pkg = packageFollowUpDue({ stage: job.insurance_stage, sentOn, followUpOn: followOn, today, everyDays: settings.packageReminderDays })
+  const pkg = packageFollowUpDue({ stage: job.insurance_stage, sentOn, followUpOn: followOn, today, everyDays: settings.packageEnabled ? settings.packageReminderDays : 0 })
   let money: ClaimView['money'] = null
   if (opts.canBill) {
     const invoices = await loadClaimInvoices(admin, orgId, jobId).catch(() => [] as ClaimStepInvoice[])
     const byKind: Partial<Record<ClaimInvoiceKind, ClaimInvoiceFacts>> = {}
     for (const i of invoices) byKind[i.kind] = i
-    const m = claimMoney({ stage: job.insurance_stage, acvAmount: job.acv_amount, supplementAmount: job.supplement_amount, depreciationAmount: job.depreciation_amount, deductibleCents: row?.deductible_cents ?? null, invoices: byKind })
+    const coll = await loadJobCollectionFacts(admin, job).catch(() => null)
+    const m = claimMoney({ stage: job.insurance_stage, acvAmount: job.acv_amount, supplementAmount: job.supplement_amount, depreciationAmount: job.depreciation_amount, deductibleCents: row?.deductible_cents ?? null, invoices: byKind, paidInFull: coll?.paidInFull, remainingCents: coll?.remainingCents ?? null })
     money = { ...m, deductibleCents: row?.deductible_cents ?? null, supplementRequestedCents: row?.supplement_requested_cents ?? null, invoices }
   }
   return {
@@ -238,12 +264,12 @@ export async function loadClaimView(admin: SupabaseClient, orgId: string, jobId:
     stageEnteredOn: enteredOn,
     next,
     manualStep: row ? { step: row.next_step, dueOn: row.next_due_on } : null,
-    settings: { nextSteps: settings.nextSteps, packageReminderDays: settings.packageReminderDays },
+    settings: { nextSteps: settings.nextSteps, packageReminderDays: settings.packageReminderDays, packageEnabled: settings.packageEnabled },
     claimNumber: job.claim_number,
     insuranceCompany: job.insurance_company,
     adjusterEmail: row?.adjuster_email ?? null,
     mortgage: row && (row.mortgage_company || row.mortgage_check_status) ? { company: row.mortgage_company, status: row.mortgage_check_status } : null,
-    meeting,
+    meetings,
     package: { sentAt: row?.package_sent_at ?? null, sentTo: row?.package_sent_to ?? null, followUpDue: pkg.due, daysSince: pkg.daysSince, sending: !!row?.package_sending_at && !row.package_sent_at },
     timeZone: tz,
     money,
@@ -378,7 +404,7 @@ export async function saveClaimPatch(
 
 export type StageInvoiceResult =
   | { ok: true; invoiceId: string; number: string; amountCents: number }
-  | { ok: false; status: number; error: string }
+  | { ok: false; status: number; error: string; needsConfirm?: boolean }
 
 export async function createStageInvoice(
   admin: SupabaseClient,
@@ -386,7 +412,8 @@ export async function createStageInvoice(
   userId: string,
   jobId: string,
   kind: ClaimInvoiceKind,
-  amountOverrideCents: number | null
+  amountOverrideCents: number | null,
+  opts: { confirmOver?: boolean } = {}
 ): Promise<StageInvoiceResult> {
   const job = await loadClaimJob(admin, orgId, jobId)
   if (!job) return { ok: false, status: 404, error: 'Job not found' }
@@ -400,6 +427,17 @@ export async function createStageInvoice(
   const expectedCents = kind === 'deductible' ? row?.deductible_cents ?? null : expectedDollars == null ? null : Math.round(Number(expectedDollars) * 100)
   const amountCents = amountOverrideCents ?? expectedCents
   if (!amountCents || !Number.isFinite(amountCents) || amountCents <= 0) return { ok: false, status: 400, error: 'Enter the amount first' }
+
+  // Running total, not just this invoice: everything already billed on the job (any kind, not void) plus this one may not pass the contract
+  // plus approved supplements without the person saying so. (createCustomAmountInvoice only caps one invoice at the contract.)
+  if (!opts.confirmOver) {
+    const { data: billed } = await admin.from('job_invoices').select('total_cents').eq('job_id', jobId).neq('status', 'void') // org-scope-ok: job id loaded company-scoped above
+    const already = ((billed ?? []) as { total_cents: number | null }[]).reduce((n, r) => n + Number(r.total_cents ?? 0), 0)
+    const limit = Math.round(Number(job.sale_amount ?? 0) * 100) + Math.round(Number(job.supplement_amount ?? 0) * 100)
+    if (limit > 0 && already + amountCents > limit) {
+      return { ok: false, status: 409, needsConfirm: true, error: `This would bring the invoices on this job to ${fmtCents(already + amountCents)}, more than the contract plus approved supplements (${fmtCents(limit)}).` }
+    }
+  }
 
   const db = orgDb(admin, orgId)
   // The insert IS the claim (unique per job + step). A step whose invoice was voided can be made again; one in flight cannot.
@@ -425,7 +463,14 @@ export async function createStageInvoice(
   }
   try {
     const invoice = await createCustomAmountInvoice(admin, jobId, userId, amountCents, claimInvoiceLine(kind, job.claim_number))
-    await db.from('job_claim_invoices').update({ invoice_id: invoice.id }).eq('id', linkId as string)
+    const link = await db.from('job_claim_invoices').update({ invoice_id: invoice.id }).eq('id', linkId as string).is('invoice_id', null).select('id')
+    if (link.error || !link.data || link.data.length === 0) {
+      // The invoice exists but the step could not be tied to it: take the unused draft back so a retry cannot bill the step twice.
+      // org-scope-ok: invoice.id was just made for this company's job above
+      await admin.from('job_invoice_items').delete().eq('invoice_id', invoice.id)
+      await admin.from('job_invoices').delete().eq('id', invoice.id).eq('status', 'draft') // org-scope-ok: just made above
+      throw new Error('Could not record the invoice against the claim. Nothing was billed; try again.') // roofing-ok: insurance-gated
+    }
     return { ok: true, invoiceId: invoice.id, number: invoice.invoice_number, amountCents }
   } catch (e) {
     await db.from('job_claim_invoices').delete().eq('id', linkId as string).is('invoice_id', null)
@@ -433,124 +478,10 @@ export async function createStageInvoice(
   }
 }
 
+const fmtCents = (c: number) => `$${(c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
 function kindLabel(kind: ClaimInvoiceKind): string {
   return kind === 'acv' ? 'ACV' : kind === 'deductible' ? 'Deductible' : kind === 'supplement' ? 'Supplement' : 'Final'
-}
-
-// ── Adjuster meeting: a date on the claim + a calendar event (never a scheduled_appointments row) ─────────────────────
-
-export async function closerForJob(admin: SupabaseClient, orgId: string, job: ClaimJob): Promise<string | null> {
-  if (!job.project_id) return null
-  const { data: p } = await orgDb(admin, orgId).from('projects').select('opportunity_id').eq('id', job.project_id).maybeSingle()
-  const oppId = (p as { opportunity_id?: string | null } | null)?.opportunity_id
-  if (!oppId) return null
-  const { data: o } = await orgDb(admin, orgId).from('opportunities').select('owner_user_id').eq('id', oppId).maybeSingle()
-  return (o as { owner_user_id?: string | null } | null)?.owner_user_id ?? null
-}
-
-export async function bookAdjusterMeeting(
-  admin: SupabaseClient,
-  orgId: string,
-  actor: { id: string; full_name?: string | null },
-  jobId: string,
-  input: { date: string; time: string; minutes?: unknown; attendeeUserId?: string | null; version: string | null }
-): Promise<{ ok: true; syncError: string | null } | { ok: false; status: number; error: string }> {
-  if (!YMD_RE.test(input.date) || !/^\d{2}:\d{2}$/.test(input.time)) return { ok: false, status: 400, error: 'Pick a date and time' }
-  const job = await loadClaimJob(admin, orgId, jobId)
-  if (!job || job.job_source !== 'insurance' || job.status === LIVE_JOB_STATUS_NOT) return { ok: false, status: 404, error: 'Job not found' }
-  const tz = await loadOrgTimeZone(admin, orgId)
-  const at = fromZonedTime(`${input.date}T${input.time}:00`, tz)
-  if (Number.isNaN(at.getTime())) return { ok: false, status: 400, error: 'Pick a real date and time' }
-  const minutes = normalizeAdjusterMeetingDuration(input.minutes)
-  const attendeeId = input.attendeeUserId || (await closerForJob(admin, orgId, job)) || actor.id
-  const { data: att } = await orgDb(admin, orgId).from('users').select('id, full_name').eq('id', attendeeId).eq('active', true).maybeSingle()
-  if (!att) return { ok: false, status: 400, error: 'That person is not an active user' }
-
-  const { row, ready } = await loadClaimRow(admin, orgId, jobId)
-  if (!ready) return { ok: false, status: 409, error: 'Claim tracking is not set up yet' } // roofing-ok: insurance-gated
-  // Moving a meeting keeps its calendar event (updated in place); a different person starts a fresh event.
-  const keepEvent = row?.adjuster_meeting_user_id === attendeeId ? row.adjuster_meeting_event_id : null
-  const saved = await saveMeetingFields(admin, orgId, jobId, { at: at.toISOString(), minutes, userId: attendeeId, eventId: keepEvent, error: null }, input.version, row)
-  if (!saved.ok) return saved
-  // The meeting is saved first and never rolled back: a calendar failure is shown on the card with the reason.
-  const eventIdentity = randomUUID()
-  const customerName = await customerNameFor(admin, orgId, job.customer_id)
-  const result = await syncAdjusterMeetingToGoogle(
-    {
-      getClient: (userId) => getCalendarClient(admin, userId),
-      getTimezone: async () => tz,
-      formatLocal: (d, zone) => formatInTimeZone(d, zone, "yyyy-MM-dd'T'HH:mm:ss"),
-      createEvent: async (client, event, calendarId, sendUpdates) => client.createEvent(event, calendarId, await calendarSendUpdates(admin, orgId, sendUpdates)),
-      updateEvent: (client, eventId, event) => client.updateEvent(eventId, event),
-      getUserEmail: async (userId) => {
-        const { data } = await orgDb(admin, orgId).from('users').select('email').eq('id', userId).eq('active', true).maybeSingle()
-        return (data as { email?: string | null } | null)?.email ?? null
-      },
-      saveSuccess: async (_id, eventId) => {
-        await orgDb(admin, orgId).from('job_insurance_claims').update({ adjuster_meeting_event_id: eventId, adjuster_meeting_sync_error: null }).eq('job_id', jobId)
-      },
-      saveFailure: async (_id, message, knownEventId) => {
-        await orgDb(admin, orgId).from('job_insurance_claims').update({ adjuster_meeting_sync_error: message, ...(knownEventId ? { adjuster_meeting_event_id: knownEventId } : {}) }).eq('job_id', jobId)
-      },
-    },
-    {
-      appointmentId: eventIdentity,
-      attendeeUserId: attendeeId,
-      bookerUserId: actor.id === attendeeId ? null : actor.id,
-      scheduledForIso: at.toISOString(),
-      durationMinutes: minutes,
-      customerName,
-      address: job.address_text,
-      bookedByName: actor.full_name ?? null,
-      existingEventId: keepEvent,
-    }
-  )
-  return { ok: true, syncError: result.ok ? null : result.error }
-}
-
-async function customerNameFor(admin: SupabaseClient, orgId: string, customerId: string | null): Promise<string> {
-  if (!customerId) return 'Customer'
-  const { data } = await orgDb(admin, orgId).from('customers').select('name').eq('id', customerId).maybeSingle()
-  return (data as { name?: string | null } | null)?.name || 'Customer'
-}
-
-async function saveMeetingFields(
-  admin: SupabaseClient,
-  orgId: string,
-  jobId: string,
-  m: { at: string | null; minutes: number | null; userId: string | null; eventId: string | null; error: string | null },
-  version: string | null,
-  row: ClaimRow | null
-): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
-  const set = { adjuster_meeting_at: m.at, adjuster_meeting_minutes: m.minutes, adjuster_meeting_user_id: m.userId, adjuster_meeting_event_id: m.eventId, adjuster_meeting_sync_error: m.error, updated_at: new Date().toISOString() }
-  const db = orgDb(admin, orgId)
-  if (!row) {
-    const { error } = await db.from('job_insurance_claims').insert({ job_id: jobId, ...set })
-    if (error) return error.code === '23505' ? { ok: false, status: 409, error: 'This claim was just changed. Reload and try again.' } : (() => { throw new Error(error.message) })() // roofing-ok: insurance-gated
-    return { ok: true }
-  }
-  if (version && version !== row.updated_at) return { ok: false, status: 409, error: 'This claim was changed by someone else. Reload and try again.' } // roofing-ok: insurance-gated
-  const { data, error } = await db.from('job_insurance_claims').update(set).eq('id', row.id).eq('updated_at', row.updated_at).select('id')
-  if (error) throw new Error(error.message)
-  if (!data || data.length === 0) return { ok: false, status: 409, error: 'This claim was changed by someone else. Reload and try again.' } // roofing-ok: insurance-gated
-  return { ok: true }
-}
-
-/** Take the meeting off the claim and delete its calendar event (best effort; the claim is cleared either way). */
-export async function clearAdjusterMeeting(admin: SupabaseClient, orgId: string, jobId: string, version: string | null): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
-  const { row, ready } = await loadClaimRow(admin, orgId, jobId)
-  if (!ready || !row?.adjuster_meeting_at) return { ok: true }
-  const saved = await saveMeetingFields(admin, orgId, jobId, { at: null, minutes: null, userId: null, eventId: null, error: null }, version, row)
-  if (!saved.ok) return saved
-  if (row.adjuster_meeting_event_id && row.adjuster_meeting_user_id) {
-    try {
-      const client = await getCalendarClient(admin, row.adjuster_meeting_user_id)
-      if (client) await client.deleteEvent(row.adjuster_meeting_event_id, 'primary', await calendarSendUpdates(admin, orgId, 'none'))
-    } catch (e) {
-      console.warn('insurance claim: calendar event not deleted', e)
-    }
-  }
-  return { ok: true }
 }
 
 // ── Queues (Today "Needs you" + morning email) ──────────────────────────────────────────────────────────────────────
@@ -560,7 +491,7 @@ export type ClaimQueueRow = { jobId: string; jobNumber: string; address: string 
 /** Open insurance claims that need a person today. Company-wide; the caller adds scope. Empty when the switch for next steps is off. */
 export async function loadClaimQueueRows(admin: SupabaseClient, orgId: string, now = new Date(), cap = 25): Promise<{ rows: ClaimQueueRow[]; count: number }> {
   const [tz, settings] = await Promise.all([loadOrgTimeZone(admin, orgId), loadClaimSettings(admin, orgId)])
-  if (!settings.nextSteps && settings.packageReminderDays <= 0) return { rows: [], count: 0 }
+  if (!settings.nextSteps && !settings.packageEnabled) return { rows: [], count: 0 }
   const today = ymdInZone(now, tz)
   const { data, error } = await orgDb(admin, orgId)
     .from('production_jobs')
@@ -571,7 +502,7 @@ export async function loadClaimQueueRows(admin: SupabaseClient, orgId: string, n
     .neq('status', LIVE_JOB_STATUS_NOT)
     .limit(1000)
   if (error) throw new Error(`claims queue read failed: ${error.message}`) // roofing-ok: insurance-gated
-  const jobs = ((data ?? []) as { id: string; job_number: string | null; address_text: string | null; insurance_stage: string }[]).filter((j) => isClaimStage(j.insurance_stage))
+  const jobs = ((data ?? []) as { id: string; job_number: string | null; address_text: string | null; insurance_stage: string; status: string | null }[]).filter((j) => isClaimStage(j.insurance_stage))
   if (jobs.length === 0) return { rows: [], count: 0 }
   const entered = await loadStageEnteredOn(admin, orgId, jobs.map((j) => ({ id: j.id, stage: j.insurance_stage as InsuranceStage })), tz)
   const claims = new Map<string, ClaimRow>()
@@ -586,52 +517,16 @@ export async function loadClaimQueueRows(admin: SupabaseClient, orgId: string, n
   const out: ClaimQueueRow[] = []
   for (const j of jobs) {
     const stage = j.insurance_stage as InsuranceStage
+    if (!claimNeedsAttention(j.status, stage)) continue
     const c = claims.get(j.id) ?? null
     const next = settings.nextSteps ? effectiveNextStep({ stage, enteredOn: entered.get(j.id) ?? null, manual: c ? { step: c.next_step, dueOn: c.next_due_on, setOn: c.next_step_set_on } : null, settings, today }) : null
     const sentOn = c?.package_sent_at ? ymdInZone(new Date(c.package_sent_at), tz) : null
     const followOn = c?.package_followup_at ? ymdInZone(new Date(c.package_followup_at), tz) : null
-    const pkg = packageFollowUpDue({ stage, sentOn, followUpOn: followOn, today, everyDays: settings.packageReminderDays })
+    const pkg = packageFollowUpDue({ stage, sentOn, followUpOn: followOn, today, everyDays: settings.packageEnabled ? settings.packageReminderDays : 0 })
     const reasons = claimQueueReasons({ stage, next, package: pkg })
     if (reasons.length === 0) continue
     out.push({ jobId: j.id, jobNumber: j.job_number ?? '', address: j.address_text, stage, reasons, manualStep: next?.source === 'manual' ? next.step : null, overdueDays: next?.overdueDays ?? 0 })
   }
   out.sort((a, b) => b.overdueDays - a.overdueDays)
   return { rows: out.slice(0, cap), count: out.length }
-}
-
-export type MeetingQueueRow = { jobId: string; jobNumber: string; address: string | null; whenText: string; userId: string | null }
-
-/** Adjuster meetings from the start of today through the next 7 days (company zone). `userId` limits to one person's meetings. */
-export async function loadMeetingRows(admin: SupabaseClient, orgId: string, now = new Date(), opts: { userId?: string; cap?: number } = {}): Promise<{ rows: MeetingQueueRow[]; count: number }> {
-  const tz = await loadOrgTimeZone(admin, orgId)
-  const today = ymdInZone(now, tz)
-  const start = fromZonedTime(`${today}T00:00:00`, tz)
-  const end = new Date(start.getTime() + 8 * 86_400_000)
-  let q = orgDb(admin, orgId)
-    .from('job_insurance_claims')
-    .select('job_id, adjuster_meeting_at, adjuster_meeting_user_id', { count: 'exact' })
-    .gte('adjuster_meeting_at', start.toISOString())
-    .lt('adjuster_meeting_at', end.toISOString())
-    .order('adjuster_meeting_at')
-    .limit(opts.cap ?? 25)
-  if (opts.userId) q = q.eq('adjuster_meeting_user_id', opts.userId)
-  const { data, error, count } = await q
-  if (error) {
-    if (isMissingTable(error)) return { rows: [], count: 0 }
-    throw new Error(`meetings read failed: ${error.message}`)
-  }
-  const claims = (data ?? []) as { job_id: string; adjuster_meeting_at: string; adjuster_meeting_user_id: string | null }[]
-  if (claims.length === 0) return { rows: [], count: 0 }
-  const { data: jobs } = await orgDb(admin, orgId).from('production_jobs').select('id, job_number, address_text, status').in('id', claims.map((c) => c.job_id))
-  const byId = new Map(((jobs ?? []) as { id: string; job_number: string | null; address_text: string | null; status: string }[]).map((j) => [j.id, j]))
-  const rows: MeetingQueueRow[] = []
-  for (const c of claims) {
-    const j = byId.get(c.job_id)
-    if (!j || j.status === LIVE_JOB_STATUS_NOT) continue
-    const at = new Date(c.adjuster_meeting_at)
-    const day = formatInTimeZone(at, tz, 'yyyy-MM-dd')
-    const t = formatInTimeZone(at, tz, 'h:mm a')
-    rows.push({ jobId: c.job_id, jobNumber: j.job_number ?? '', address: j.address_text, whenText: day === today ? `today ${t}` : `${formatInTimeZone(at, tz, 'EEE MMM d')} ${t}`, userId: c.adjuster_meeting_user_id })
-  }
-  return { rows, count: rows.length }
 }

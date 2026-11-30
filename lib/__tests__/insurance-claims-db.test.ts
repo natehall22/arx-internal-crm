@@ -15,17 +15,18 @@ jest.mock('@/lib/invoices', () => ({
 }))
 let hourly = false
 jest.mock('@/lib/job-commission-base', () => ({ isTimeAndMaterialsJob: jest.fn(async () => hourly) }))
-jest.mock('@/lib/calendar/connection', () => ({ getCalendarClient: jest.fn(async () => null) }))
-jest.mock('@/lib/demo-org', () => ({ calendarSendUpdates: jest.fn(async (_a: unknown, _o: string, v: string) => v) }))
+jest.mock('@/lib/job-sold-scope', () => ({ resolveJobProposalId: jest.fn(async () => null), resolveJobOpportunityId: jest.fn(async () => 'o1') }))
 
-import { createStageInvoice, loadClaimQueueRows, loadMeetingRows, parseClaimPatch, saveClaimPatch, bookAdjusterMeeting } from '@/lib/insurance-claims/db'
+import { createStageInvoice, loadClaimQueueRows, loadJobMeetings, parseClaimPatch, saveClaimPatch } from '@/lib/insurance-claims/db'
 
 const NOW = new Date('2026-12-10T15:00:00Z')
 
-function seed(extra: Record<string, Record<string, unknown>[]> = {}) {
+const ON = { insuranceClaims: { nextSteps: true, packageEnabled: true } }
+
+function seed(extra: Record<string, Record<string, unknown>[]> = {}, settings: Record<string, unknown> = ON) {
   return createFakeDb(
     {
-      orgs: [{ id: ORG, timezone: 'America/Chicago', settings: {} }, { id: OTHER, timezone: 'America/Chicago', settings: {} }],
+      orgs: [{ id: ORG, timezone: 'America/Chicago', settings }, { id: OTHER, timezone: 'America/Chicago', settings: {} }],
       production_jobs: [
         { id: 'j1', org_id: ORG, job_number: '26-0001', status: 'sold', job_source: 'insurance', insurance_stage: 'claim_filed', acv_amount: 8000, depreciation_amount: 2000, supplement_amount: null, claim_number: 'C-1', address_text: '1 Main St', customer_id: null, project_id: null },
         { id: 'j2', org_id: ORG, job_number: '26-0002', status: 'sold', job_source: 'insurance', insurance_stage: 'fully_collected', address_text: '2 Main St' },
@@ -140,18 +141,55 @@ describe('stage invoice (money follows the stages)', () => {
   })
 })
 
-describe('adjuster meeting is a claim date, never a sales appointment', () => {
-  it('saves the date in the company time zone and writes no scheduled_appointments row', async () => {
-    const db = seed({ users: [{ id: 'u1', org_id: ORG, full_name: 'Closer', email: 'c@x.test', active: true }] })
-    const r = await bookAdjusterMeeting(db.client, ORG, { id: 'u1', full_name: 'Closer' }, 'j1', { date: '2026-12-12', time: '10:00', attendeeUserId: 'u1', version: null })
-    expect(r.ok).toBe(true)
-    const w = db.writes
-    expect(w.some((x) => x.table === 'scheduled_appointments')).toBe(false)
-    const meetings = await loadMeetingRows(db.client, ORG, NOW)
-    expect(meetings.rows[0]).toMatchObject({ jobNumber: '26-0001', whenText: expect.stringContaining('10:00 AM') })
+describe('adjuster meetings are the appointments inside sales already books', () => {
+  it('lists only this deal\'s adjuster_meeting appointments, not cancelled, and writes nothing', async () => {
+    const db = seed({
+      scheduled_appointments: [
+        { id: 'a1', org_id: ORG, opportunity_id: 'o1', appointment_type: 'adjuster_meeting', status: 'scheduled', scheduled_for: '2026-12-12T16:00:00Z', closer_user_id: 'u1' },
+        { id: 'a2', org_id: ORG, opportunity_id: 'o1', appointment_type: 'inspection', status: 'scheduled', scheduled_for: '2026-12-13T16:00:00Z', closer_user_id: 'u1' },
+        { id: 'a3', org_id: ORG, opportunity_id: 'o1', appointment_type: 'adjuster_meeting', status: 'cancelled', scheduled_for: '2026-12-14T16:00:00Z', closer_user_id: 'u1' },
+        { id: 'a4', org_id: ORG, opportunity_id: 'o2', appointment_type: 'adjuster_meeting', status: 'scheduled', scheduled_for: '2026-12-15T16:00:00Z', closer_user_id: 'u1' },
+        { id: 'a5', org_id: OTHER, opportunity_id: 'o1', appointment_type: 'adjuster_meeting', status: 'scheduled', scheduled_for: '2026-12-16T16:00:00Z', closer_user_id: 'u1' },
+      ],
+      users: [{ id: 'u1', org_id: ORG, full_name: 'Closer One' }],
+    })
+    const job = { id: 'j1', project_id: null, address_text: '1 Main St', linked_proposal_id: null, accepted_proposal_id: null } as never
+    const rows = await loadJobMeetings(db.client, ORG, job, 'America/Chicago')
+    expect(rows.map((r) => r.id)).toEqual(['a1'])
+    expect(rows[0]).toMatchObject({ localTime: '10:00 AM', attendee: 'Closer One' })
+    expect(db.writes.length).toBe(0)
   })
-  it('refuses a person who is not an active user of the company', async () => {
-    const db = seed({ users: [{ id: 'u9', org_id: OTHER, full_name: 'Else', active: true }] })
-    expect(await bookAdjusterMeeting(db.client, ORG, { id: 'u1' }, 'j1', { date: '2026-12-12', time: '10:00', attendeeUserId: 'u9', version: null })).toMatchObject({ ok: false, status: 400 })
+})
+
+describe('what a company with nothing turned on sees (ARX on deploy)', () => {
+  it('no next-step or package row for any claim, whatever its stage', async () => {
+    const jobs = ['contingency_signed', 'claim_approved', 'acv_received', 'job_complete', 'depreciation_filed'].map((st, i) => ({ id: `a${i}`, org_id: ORG, job_number: `26-1${i}`, status: i % 2 ? 'collected' : 'complete', job_source: 'insurance', insurance_stage: st, address_text: 'x' }))
+    const log = jobs.map((j) => ({ id: `l-${j.id}`, org_id: ORG, job_id: j.id, to_stage: j.insurance_stage, entered_at: '2026-09-01T15:00:00Z', source: 'trigger' }))
+    const db = seed({ production_jobs: jobs, job_insurance_stage_log: log }, {})
+    expect(await loadClaimQueueRows(db.client, ORG, NOW)).toEqual({ rows: [], count: 0 })
+  })
+  it('even with next steps on, collected jobs, cancelled jobs and finished jobs stuck at an early stage are left out', async () => {
+    const mk = (id: string, status: string, stage: string) => ({ id, org_id: ORG, job_number: id, status, job_source: 'insurance', insurance_stage: stage, address_text: 'x' })
+    const jobs = [mk('collected-early', 'collected', 'acv_received'), mk('complete-early', 'complete', 'claim_approved'), mk('collected-late', 'collected', 'depreciation_filed'), mk('cancelled', 'cancelled', 'claim_filed'), mk('live', 'scheduled', 'claim_filed'), mk('complete-chase', 'complete', 'job_complete')]
+    const log = jobs.map((j) => ({ id: `l-${j.id}`, org_id: ORG, job_id: j.id, to_stage: j.insurance_stage, entered_at: '2026-09-01T15:00:00Z', source: 'trigger' }))
+    const q = await loadClaimQueueRows(seed({ production_jobs: jobs, job_insurance_stage_log: log }).client, ORG, NOW)
+    expect(q.rows.map((r) => r.jobNumber).sort()).toEqual(['complete-chase', 'live'])
+  })
+})
+
+describe('stage invoice: running total and clean failure', () => {
+  beforeEach(() => { invoiceCalls = 0; invoiceFail = false; hourly = false })
+  it('asks first when the invoices on the job would pass the contract plus approved supplements', async () => {
+    const db = seed({
+      production_jobs: [{ id: 'j1', org_id: ORG, job_number: '26-0001', status: 'sold', job_source: 'insurance', insurance_stage: 'job_complete', acv_amount: 8000, depreciation_amount: 2000, supplement_amount: 500, sale_amount: 10000, claim_number: 'C-1' }],
+      job_invoices: [{ id: 'i1', job_id: 'j1', status: 'sent', total_cents: 900000 }, { id: 'i2', job_id: 'j1', status: 'void', total_cents: 900000 }],
+    })
+    const refused = await createStageInvoice(db.client, ORG, 'u1', 'j1', 'final', 300000)
+    expect(refused).toMatchObject({ ok: false, status: 409, needsConfirm: true })
+    expect(invoiceCalls).toBe(0)
+    expect(db.tables.job_claim_invoices.length).toBe(0)
+    expect((await createStageInvoice(db.client, ORG, 'u1', 'j1', 'final', 150000)).ok).toBe(true)
+    const db2 = seed({ production_jobs: [{ id: 'j1', org_id: ORG, job_number: '26-0001', status: 'sold', job_source: 'insurance', insurance_stage: 'job_complete', sale_amount: 10000, claim_number: 'C-1' }], job_invoices: [{ id: 'i1', job_id: 'j1', status: 'sent', total_cents: 900000 }] })
+    expect((await createStageInvoice(db2.client, ORG, 'u1', 'j1', 'final', 300000, { confirmOver: true })).ok).toBe(true)
   })
 })

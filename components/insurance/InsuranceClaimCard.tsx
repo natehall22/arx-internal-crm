@@ -38,8 +38,8 @@ export default function InsuranceClaimCard({ jobId, stage, canEdit }: { jobId: s
   const [ded, setDed] = useState('')
   const [supReq, setSupReq] = useState('')
   const [mortCo, setMortCo] = useState('')
-  const [mDate, setMDate] = useState('')
-  const [mTime, setMTime] = useState('10:00')
+  // The invoice step the person must confirm because it passes the contract plus approved supplements.
+  const [overKind, setOverKind] = useState<ClaimInvoiceKind | null>(null)
 
   const apply = useCallback((c: ClaimView) => {
     setClaim(c)
@@ -48,8 +48,6 @@ export default function InsuranceClaimCard({ jobId, stage, canEdit }: { jobId: s
     setDed(dollars(c.money?.deductibleCents))
     setSupReq(dollars(c.money?.supplementRequestedCents))
     setMortCo(c.mortgage?.company ?? '')
-    setMDate(c.meeting?.localDate ?? '')
-    setMTime(c.meeting?.localTime ?? '10:00')
   }, [])
 
   const load = useCallback(async () => {
@@ -67,14 +65,15 @@ export default function InsuranceClaimCard({ jobId, stage, canEdit }: { jobId: s
     void load()
   }, [load, stage])
 
-  async function call(key: string, url: string, method: string, body: unknown, okText: string) {
+  async function call(key: string, url: string, method: string, body: unknown, okText: string, onNeedsConfirm?: () => void) {
     setBusy(key)
     setMsg(null)
     const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
-    const d = res ? ((await res.json().catch(() => ({}))) as { error?: string; claim?: ClaimView; syncError?: string | null; number?: string }) : null
+    const d = res ? ((await res.json().catch(() => ({}))) as { error?: string; claim?: ClaimView; syncError?: string | null; number?: string; needsConfirm?: boolean }) : null
     setBusy(null)
     if (!res?.ok) {
       setMsg({ ok: false, text: d?.error || 'Could not save' })
+      if (d?.needsConfirm && onNeedsConfirm) onNeedsConfirm()
       if (res?.status === 409) void load()
       return false
     }
@@ -172,9 +171,9 @@ export default function InsuranceClaimCard({ jobId, stage, canEdit }: { jobId: s
                       <button
                         className={btnPrimary}
                         disabled={busy === `inv-${kind}`}
-                        onClick={() => void call(`inv-${kind}`, `/api/ops/jobs/${jobId}/claim/invoice`, 'POST', { kind, ...(row.expectedCents == null ? { amount: amounts[kind] } : {}) }, `${info.label} invoice made as a draft. Send it from Invoices.`)}
+                        onClick={() => void call(`inv-${kind}`, `/api/ops/jobs/${jobId}/claim/invoice`, 'POST', { kind, ...(row.expectedCents == null ? { amount: amounts[kind] } : {}), ...(overKind === kind ? { confirmOver: true } : {}) }, `${info.label} invoice made as a draft. Send it from Invoices.`, () => setOverKind(kind))}
                       >
-                        Make {info.label} invoice
+                        {overKind === kind ? "Make it anyway" : `Make ${info.label} invoice`}
                       </button>
                     </div>
                   ) : null}
@@ -212,27 +211,26 @@ export default function InsuranceClaimCard({ jobId, stage, canEdit }: { jobId: s
         )}
       </section>
 
-      {/* Adjuster meeting */}
+      {/* Adjuster meeting: the appointments inside sales already books; nothing is stored on the claim */}
       <section className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold text-gray-900">Adjuster meeting</h3> {/* roofing-ok: insurance-gated */}
-        {claim.meeting ? (
-          <p className="text-sm text-gray-900">
-            {longDayFmt.format(new Date(`${claim.meeting.localDate}T12:00:00Z`))} at {claim.meeting.localTime} ({claim.timeZone}){claim.meeting.userName ? ` · ${claim.meeting.userName}` : ''}
-          </p>
+        {claim.meetings.length > 0 ? (
+          <ul className="flex flex-col gap-1 text-sm text-gray-900">
+            {claim.meetings.map((m) => (
+              <li key={m.id}>
+                {longDayFmt.format(new Date(`${m.localDate}T12:00:00Z`))} at {m.localTime} ({claim.timeZone}){m.attendee ? ` · ${m.attendee}` : ''} · {m.status}
+              </li>
+            ))}
+          </ul>
         ) : (
-          <p className="text-sm text-gray-700">Not booked.</p>
+          <p className="text-sm text-gray-700">None booked.</p>
         )}
-        {claim.meeting?.syncError ? <p className="text-sm text-amber-900">Calendar: {claim.meeting.syncError}</p> : null}
         {canEdit ? (
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input aria-label="Meeting day" type="date" className={field} value={mDate} onChange={(e) => setMDate(e.target.value)} />
-            <input aria-label="Meeting time" type="time" className={field} value={mTime} onChange={(e) => setMTime(e.target.value)} />
-            <button className={btn} disabled={busy === 'meet' || !mDate || !mTime} onClick={() => void call('meet', `/api/ops/jobs/${jobId}/claim/meeting`, 'POST', { date: mDate, time: mTime, version: claim.version ?? undefined }, 'Meeting saved and sent to the closer’s calendar.')}>{claim.meeting ? 'Move meeting' : 'Book meeting'}</button> {/* roofing-ok: insurance-gated */}
-            {claim.meeting ? <button className={btn} disabled={busy === 'unmeet'} onClick={() => void call('unmeet', `/api/ops/jobs/${jobId}/claim/meeting`, 'DELETE', { version: claim.version ?? undefined }, 'Meeting removed.')}>Remove</button> : null}
-          </div>
+          <a className={`${btn} inline-flex items-center justify-center`} href="/inside-sales">Book in Inside sales</a>
         ) : null}
       </section>
 
+      {claim.settings.packageEnabled ? (
       <DepreciationPackage
         jobId={jobId}
         canEdit={canEdit}
@@ -244,6 +242,7 @@ export default function InsuranceClaimCard({ jobId, stage, canEdit }: { jobId: s
         version={claim.version ?? null}
         onChanged={load}
       />
+      ) : null}
     </div>
   )
 }

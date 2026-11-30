@@ -79,14 +79,18 @@ export type InsuranceClaimSettings = {
   packageReminderDays: number
   /** The homeowner sees their claim's stage on their job in the customer portal. */
   portalShowClaim: boolean
+  /** The depreciation package can be sent from the claim card (its wording is for counsel to review before a company turns this on). */
+  packageEnabled: boolean
 }
 
 export function defaultClaimSettings(): InsuranceClaimSettings {
   return {
-    nextSteps: true,
+    // Every claim feature that reaches beyond the card is OFF until an owner turns it on (a company's live claims are never nagged on deploy).
+    nextSteps: false,
     steps: Object.fromEntries(CLAIM_STAGES.map((s) => [s, { ...DEFAULT_STEP_RULES[s] }])) as Record<InsuranceStage, StepRule>,
     packageReminderDays: DEFAULT_PACKAGE_REMINDER_DAYS,
-    portalShowClaim: true,
+    portalShowClaim: false,
+    packageEnabled: false,
   }
 }
 
@@ -118,6 +122,7 @@ export function readClaimSettings(stored: unknown): InsuranceClaimSettings {
     steps: d.steps,
     packageReminderDays: isInt(s.packageReminderDays) && s.packageReminderDays >= 0 && s.packageReminderDays <= PACKAGE_REMINDER_DAYS_MAX ? s.packageReminderDays : d.packageReminderDays,
     portalShowClaim: typeof s.portalShowClaim === 'boolean' ? s.portalShowClaim : d.portalShowClaim,
+    packageEnabled: typeof s.packageEnabled === 'boolean' ? s.packageEnabled : d.packageEnabled,
   }
 }
 
@@ -126,7 +131,7 @@ export function parseClaimSettingsPatch(body: unknown): { set: Record<string, un
   const b = asObject(body)
   const set: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(b)) {
-    if (k === 'nextSteps' || k === 'portalShowClaim') {
+    if (k === 'nextSteps' || k === 'portalShowClaim' || k === 'packageEnabled') {
       if (typeof v !== 'boolean') return { error: 'Use on or off' }
       set[k] = v
     } else if (k === 'packageReminderDays') {
@@ -305,6 +310,9 @@ const toCents = (dollars: number | null | undefined): number | null => (dollars 
  * A live (not void) invoice owes its total less what was applied; a step with no invoice owes what the claim expects;
  * a finished claim (fully collected) owes nothing.
  */
+/** Order payments are applied in: ACV, deductible, supplement, final. A shortfall in what is left to collect lands on the LAST ones. */
+export const CLAIM_PAY_ORDER: readonly ClaimInvoiceKind[] = ['acv', 'deductible', 'supplement', 'final']
+
 export function claimMoney(i: {
   stage: InsuranceStage | null
   acvAmount: number | null
@@ -312,6 +320,10 @@ export function claimMoney(i: {
   depreciationAmount: number | null
   deductibleCents: number | null
   invoices: Partial<Record<ClaimInvoiceKind, ClaimInvoiceFacts | null>>
+  /** THE collection rule (lib/job-collection.ts) says the job is paid in full (or a super admin forced it): nothing is owed. */
+  paidInFull?: boolean
+  /** What the job still has to collect (the same rule), cents. Payments and non-claim invoices on the job are already in it, so no step can owe more than this in total. null = unknown (no cap). */
+  remainingCents?: number | null
 }): ClaimMoney {
   const expected: Record<ClaimInvoiceKind, number | null> = {
     acv: toCents(i.acvAmount),
@@ -319,7 +331,7 @@ export function claimMoney(i: {
     final: toCents(i.depreciationAmount),
     deductible: i.deductibleCents,
   }
-  const closed = i.stage === 'fully_collected'
+  const closed = i.stage === 'fully_collected' || i.paidInFull === true
   const rows: ClaimMoneyRow[] = CLAIM_INVOICE_KINDS.map((kind) => {
     const inv = i.invoices[kind]
     const live = inv && inv.status !== 'void' ? inv : null
@@ -327,6 +339,15 @@ export function claimMoney(i: {
     const owed = closed ? 0 : live ? Math.max(0, live.totalCents - live.paidCents) : Math.max(0, exp ?? 0)
     return { kind, label: CLAIM_INVOICE_INFO[kind].label, payer: CLAIM_INVOICE_INFO[kind].payer, expectedCents: exp, invoice: live, owedCents: owed }
   })
+  if (!closed && i.remainingCents != null) {
+    let left = Math.max(0, i.remainingCents)
+    for (const kind of CLAIM_PAY_ORDER) {
+      const r = rows.find((x) => x.kind === kind)
+      if (!r) continue
+      r.owedCents = Math.min(r.owedCents, left)
+      left -= r.owedCents
+    }
+  }
   const sum = (p: Payer) => rows.filter((r) => r.payer === p).reduce((n, r) => n + r.owedCents, 0)
   return { rows, carrierOwedCents: sum('carrier'), homeownerOwedCents: sum('homeowner') }
 }
@@ -372,3 +393,24 @@ export const HOMEOWNER_STAGE_WORDS: Record<InsuranceStage, { now: string; next: 
 /** The two stages a homeowner can be emailed about (each is its own owner switch). */
 export const CLAIM_MESSAGE_STAGES = ['acv_received', 'depreciation_filed'] as const
 export type ClaimMessageStage = (typeof CLAIM_MESSAGE_STAGES)[number]
+
+const DONE_JOB_STATUSES: readonly string[] = ['complete', 'collected']
+const STAGES_BEFORE_COMPLETE: readonly InsuranceStage[] = ['contingency_signed', 'claim_filed', 'claim_approved', 'acv_received']
+
+/**
+ * Does a job still need a person to chase its claim (Needs you / morning email)? Cancelled jobs never; a collected job (paid in
+ * full) never; a completed job whose stage is still before "job complete" is stale data (the stage was never moved), so no nag.
+ * A completed job at job complete or later is exactly the depreciation chase and stays.
+ */
+export function claimNeedsAttention(status: string | null | undefined, stage: InsuranceStage | null): boolean {
+  if (status === 'cancelled' || status === 'collected') return false
+  if (status && DONE_JOB_STATUSES.includes(status) && stage && STAGES_BEFORE_COMPLETE.includes(stage)) return false
+  return true
+}
+
+/** The portal hides claim wording on a finished job whose stage is still earlier than job complete (it would say something untrue). */
+export function portalClaimVisible(status: string | null | undefined, stage: InsuranceStage | null): boolean {
+  if (!stage) return false
+  if (status === 'cancelled' || status === 'on_hold') return false
+  return !(status && DONE_JOB_STATUSES.includes(status) && STAGES_BEFORE_COMPLETE.includes(stage))
+}

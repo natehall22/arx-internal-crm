@@ -24,6 +24,11 @@ function load(jobs: Record<string, unknown>[]) {
 beforeEach(() => { insuranceOn = true; showClaim = true })
 
 describe('portal claim progress', () => {
+  it('is hidden on a finished job whose stage was never moved past the early ones, shown once it reaches job complete', async () => {
+    expect((await load([job('j1', { status: 'collected', insurance_stage: 'acv_received' })]))[0].claim ?? null).toBeNull()
+    expect((await load([job('j1', { status: 'complete', insurance_stage: 'claim_approved' })]))[0].claim ?? null).toBeNull()
+    expect((await load([job('j1', { status: 'complete', insurance_stage: 'job_complete' })]))[0].claim?.now).toMatch(/project is complete/)
+  })
   it('shows the stage in plain words and nothing else about the claim', async () => {
     const [j] = await load([job('j1')])
     expect(j.claim?.now).toMatch(/first payment has arrived/)

@@ -24,8 +24,6 @@ jest.mock('@/lib/insurance-claims/db', () => ({
   parseClaimPatch: jest.requireActual('@/lib/insurance-claims/db').parseClaimPatch,
   saveClaimPatch: jest.fn(async () => ({ ok: true })),
   createStageInvoice: (...a: unknown[]) => (invoice as unknown as (...x: unknown[]) => unknown)(...a),
-  bookAdjusterMeeting: jest.fn(async () => ({ ok: true, syncError: null })),
-  clearAdjusterMeeting: jest.fn(async () => ({ ok: true })),
   loadClaimSettings: jest.fn(async () => ({})),
 }))
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: jest.fn(async () => 'America/Chicago') }))
