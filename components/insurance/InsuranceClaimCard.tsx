@@ -1,5 +1,6 @@
 'use client'
 
+import DepreciationPackage from '@/components/insurance/DepreciationPackage'
 import { useCallback, useEffect, useState } from 'react'
 
 import type { ClaimView } from '@/lib/insurance-claims/db'
@@ -232,6 +233,17 @@ export default function InsuranceClaimCard({ jobId, stage, canEdit }: { jobId: s
         ) : null}
       </section>
 
+      <DepreciationPackage
+        jobId={jobId}
+        canEdit={canEdit}
+        adjusterEmail={claim.adjusterEmail}
+        sentAt={claim.package.sentAt}
+        sentTo={claim.package.sentTo}
+        followUpDue={claim.package.followUpDue}
+        daysSince={claim.package.daysSince}
+        version={claim.version ?? null}
+        onChanged={load}
+      />
     </div>
   )
 }
