@@ -15,6 +15,8 @@ import { loadNeedsYouForViewer, type DataHealthReport } from '@/lib/data-health'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import OpsDashboardView from '@/components/ops/OpsDashboardView'
 import { isOwnerProfile } from '@/lib/super-admin'
+import { loadOrgProfile, profileHasRoofMaterials } from '@/lib/org-profile'
+import { orgDb } from '@/lib/supabase/org-db'
 
 export default async function OpsDashboardPage() {
   const { authUser, profile } = await requireAuth()
@@ -149,6 +151,20 @@ export default async function OpsDashboardPage() {
   const todaysJobsList = todaysJobs?.map(transformJob) || []
   const upcomingJobsList = upcomingJobs?.map(transformJob) || []
 
+  // No materials-ordering step (lawn, cleaning): no "Materials Needed" card and no Materials pipeline tile.
+  const materialsStep = await isOrgFeatureOn(profile.org_id, 'materialOrdering')
+  // The legacy `crews` table is roofing-only (Known Redundancy 29a / 36). Every other profile's crews are its subcontractors,
+  // "Our own crew" (time-tracked) first.
+  let crewList: any[] | null = crews
+  if (!profileHasRoofMaterials(await loadOrgProfile(admin, profile.org_id))) {
+    const db = orgDb(admin, profile.org_id)
+    let res = await db.from('sub_contractors').select('id, company_name, tracks_time').eq('active', true).order('company_name')
+    if (res.error) res = await db.from('sub_contractors').select('id, company_name').eq('active', true).order('company_name')
+    const rows = ((res.data ?? []) as Array<{ id: string; company_name: string | null; tracks_time?: boolean | null }>)
+    rows.sort((a, b) => Number(!!b.tracks_time) - Number(!!a.tracks_time))
+    crewList = rows.map((r) => ({ id: r.id, name: r.company_name ?? 'Crew', color: '#6b7280', crew_type: r.tracks_time ? 'our own crew' : 'sub' }))
+  }
+
   return (
     <OpsDashboardView
       scheduleBoardHref={(await isOrgFeatureOn(profile.org_id, 'servicePlans')) ? '/ops/schedule?view=board' : '/ops/schedule'}
@@ -163,7 +179,9 @@ export default async function OpsDashboardPage() {
       onHoldJobs={onHoldJobs}
       todaysJobsList={todaysJobsList}
       upcomingJobsList={upcomingJobsList}
-      crews={crews}
+      crews={crewList}
+      crewsManageHref={crewList === crews ? '/admin/crews' : '/admin/subs'}
+      materialsStep={materialsStep}
       materialsNeeded={materialsNeeded}
       recentNotes={recentNotes}
     />

@@ -1942,6 +1942,7 @@ export default function JobDetailClient({
                   : `${jobTrades.filter((t) => t.scheduled_date).length}/${jobTrades.length} scheduled`}
               </span>
             </div>
+            {orgFeatures.materialOrdering && (
             <div>
               <span className="text-gray-700 text-xs block">Materials</span>
               <span className={`font-medium ${v2 ? materialsState.color : materials.color}`}>
@@ -1949,6 +1950,7 @@ export default function JobDetailClient({
                 {v2 && materialsState.detail ? ` (${materialsState.detail})` : ''}
               </span>
             </div>
+            )}
           </div>
         </div>
 
@@ -2106,6 +2108,7 @@ export default function JobDetailClient({
           onMarkMaterialsOrdered={job.status === 'cancelled' ? undefined : () => void setMaterialsOrdered(true)}
           onUndoMaterialsOrdered={job.status === 'cancelled' ? undefined : () => void setMaterialsOrdered(false)}
           markingMaterials={saving}
+          showMaterialsRow={orgFeatures.materialOrdering}
         />
         )}
 

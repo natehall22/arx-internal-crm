@@ -89,3 +89,26 @@ describe('run sheet + supplier context by company', () => {
     else expect(loaded.reason).toBeDefined()
   })
 })
+
+import { evaluateJobHealth, formatYmdWeekday } from '@/lib/data-health'
+
+describe('"materials aren\'t ordered" problem follows the materialOrdering switch', () => {
+  const base = {
+    job: { id: 'j', status: 'scheduled', scheduled_date: '2026-12-02', materials_status: 'not_ordered' } as any,
+    contractTotal: null, changeOrderDelta: 0, commissionableChangeOrderDelta: 0, paidCents: 0, costLineCount: 0, deal: null, trades: [], todayYmd: '2026-11-30',
+  }
+  const codes = (materialsStep?: boolean) => evaluateJobHealth({ ...base, materialsStep }).map((p) => p.code)
+  it('roofing (on or unspecified) still gets it, with a readable date', () => {
+    expect(codes(undefined)).toContain('materials_not_ordered')
+    expect(codes(true)).toContain('materials_not_ordered')
+    const p = evaluateJobHealth({ ...base }).find((x) => x.code === 'materials_not_ordered')
+    expect(p?.message).toBe("Crew starts Wed, Dec 2 and materials aren't marked ordered.")
+  })
+  it('a lawn company (switch off) never does', () => {
+    expect(codes(false)).not.toContain('materials_not_ordered')
+  })
+  it('formats a date-only day without a zone shift', () => {
+    expect(formatYmdWeekday('2026-12-02')).toBe('Wed, Dec 2')
+    expect(formatYmdWeekday('bad')).toBe('bad')
+  })
+})

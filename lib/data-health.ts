@@ -23,6 +23,7 @@
  * Read-only. Never writes.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { readOrgFeatureSettings, resolveOrgFeatures } from '@/lib/org-features'
 
 import { addDaysToDateOnly } from '@/lib/date-only'
 import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
@@ -179,6 +180,25 @@ export type JobHealthInput = {
   /** The company's trades, for crew labels (`loadOrgTrades`); the default list when omitted. */
   orgTrades?: readonly Pick<OrgTrade, 'slug' | 'label'>[]
   todayYmd: string
+  /** false = the company has no materials-ordering step (`materialOrdering` switch off): no "materials aren't ordered" problem. Left out = true. */
+  materialsStep?: boolean
+}
+
+async function readMaterialsStep(admin: SupabaseClient, orgId: string): Promise<boolean> {
+  try {
+    const f = await readOrgFeatureSettings(admin, orgId)
+    return resolveOrgFeatures(f, f.entitlements).materialOrdering
+  } catch {
+    return true
+  }
+}
+
+/** A date-only day as "Wed, Dec 2" (no time zone shift: the day is already the company's). */
+export function formatYmdWeekday(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd)
+  if (!m) return ymd
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+  return new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(d)
 }
 
 function num(value: unknown): number | null {
@@ -373,6 +393,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
   const scheduled = typeof job.scheduled_date === 'string' ? job.scheduled_date : null
   const soonCutoff = addDaysToDateOnly(input.todayYmd, MATERIALS_LEAD_DAYS)
   if (
+    input.materialsStep !== false &&
     PRE_INSTALL_STATUSES.has(job.status) &&
     scheduled &&
     scheduled <= soonCutoff &&
@@ -381,7 +402,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
     problems.push({
       code: 'materials_not_ordered',
       area: 'ops',
-      message: `Crew starts ${scheduled} and materials aren't marked ordered.`,
+      message: `Crew starts ${formatYmdWeekday(scheduled)} and materials aren't marked ordered.`,
       fixLabel: 'Mark materials ordered',
       fixHref: href,
       blocksPay: false,
@@ -607,10 +628,13 @@ export async function loadDataHealth(
 export async function loadDataHealthWithRows(
   admin: SupabaseClient,
   orgId: string,
-  opts: { now?: Date; jobIds?: string[]; includeAppointments?: boolean } = {}
+  opts: { now?: Date; jobIds?: string[]; includeAppointments?: boolean; materialsStep?: boolean } = {}
 ): Promise<{ report: DataHealthReport; rows: { trades: HealthTradeDbRow[]; payments: HealthPaymentRow[]; changeOrders: HealthChangeOrderRow[]; invoiceFacts: Map<string, JobInvoiceFacts> } }> {
   const now = opts.now ?? new Date()
   const todayYmd = ymdInBusinessTz(now)
+  // Companies with no materials-ordering step (lawn, cleaning) never get a "materials aren't ordered" problem.
+  // Display data people act on: an unreadable switch keeps the problem (never silently hides it).
+  const materialsStep = opts.materialsStep ?? (await readMaterialsStep(admin, orgId))
   const includeAppointments = opts.includeAppointments ?? !opts.jobIds
 
   // `*` on purpose: force columns from the money-inputs work may or may not exist yet.
@@ -738,6 +762,7 @@ export async function loadDataHealthWithRows(
       trades: tradesByJob.get(job.id) ?? [],
       orgTrades,
       todayYmd,
+      materialsStep,
     })
     jobHealth.push({
       kind: 'job',

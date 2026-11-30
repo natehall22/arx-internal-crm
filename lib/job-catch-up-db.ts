@@ -154,9 +154,11 @@ export async function loadJobCatchUps(
   const projectIds = Array.from(new Set(jobs.map((j) => j.project_id).filter((v): v is string => !!v)))
   const ownerIds = Array.from(new Set(jobs.map((j) => j.owner_user_id).filter((v): v is string => !!v)))
 
+  // No materials-ordering step: no materials problem in data health, no Materials tab loads below.
+  const materialsStep = await (await import('@/lib/org-features-server')).isOrgFeatureOn(orgId, 'materialOrdering')
   // Crews, payments and signed change orders come back from data health — read once, not twice.
   const [health, projects, supplierOrders, photos, owners, orgTrades] = await Promise.all([
-    loadDataHealthWithRows(admin, orgId, { jobIds: jobIdsFound, includeAppointments: false, now }),
+    loadDataHealthWithRows(admin, orgId, { jobIds: jobIdsFound, includeAppointments: false, now, materialsStep }),
     selectIn<{ id: string; opportunity_id: string | null }>(projectIds, (chunk) => admin.from('projects').select('id, opportunity_id').eq('org_id', orgId).in('id', chunk)),
     // Materials orders only: a general purchase order to a vendor is not "the materials step" (kind column; missing = all materials).
     selectIn<{ job_id: string; status: string; last_sent_at: string | null; received_at: string | null; kind?: string | null }>(jobIdsFound, (chunk) =>
@@ -203,7 +205,6 @@ export async function loadJobCatchUps(
   const materialsByJob = new Map<string, MaterialsState>()
   // Capped: each one is the full Materials tab load. Beyond the cap the recorded status answers (Known Redundancy #26).
   // A company with no materials-ordering step never loads the Materials tab per job.
-  const materialsStep = await (await import('@/lib/org-features-server')).isOrgFeatureOn(orgId, 'materialOrdering')
   const roofMaterials = materialsStep ? await (await import('@/lib/org-profile')).loadHasRoofMaterials(admin, orgId) : true
   const needMaterials = (materialsStep ? jobs : []).filter((j) => MATERIALS_STEP_STATUSES.has(j.status)).slice(0, MATERIALS_MAX_JOBS)
   for (let i = 0; i < needMaterials.length; i += MATERIALS_CONCURRENCY) {
