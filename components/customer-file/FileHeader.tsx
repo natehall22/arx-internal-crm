@@ -6,6 +6,7 @@ import EditCustomerButton from '@/components/customers/EditCustomerSheet'
 import { StatusPill } from '@/components/ui'
 import { describeLastContact, type LastContact } from '@/lib/customer-last-contact'
 import type { FileContext } from '@/lib/customer-file/load'
+import PropertyActionsSlot from '@/components/customer-file/PropertyActionsSlot'
 import { TAB_LABELS } from '@/lib/customer-file/access'
 
 /** Sticky identity block: who, where, how to reach them, which deal, where the deal stands, what's next, pinned alerts. */
@@ -27,6 +28,7 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
                 {maps}
               </a>
             )}
+            <PropertyActionsSlot />
           </div>
           <div className="flex flex-wrap gap-2">
             <ContactActions dealId={deal.id} phone={customer.phone} email={customer.email} surface={job ? 'job' : 'overview'} />

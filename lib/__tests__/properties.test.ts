@@ -1,4 +1,4 @@
-import { cleanPropertyInput, formatPropertyAddress, propertiesDisplayMode, propertyDisplayName, propertyMapHref, type Property } from '@/lib/properties'
+import { cleanPropertyInput, formatPropertyAddress, propertiesDisplayMode, propertyDisplayName, propertyMapHref, propertyRowLines, type Property } from '@/lib/properties'
 
 const prop = (over: Partial<Property> = {}): Property => ({
   id: 'p1', customer_id: 'c1', label: null, community: null, lot: null, address_line1: null, address_line2: null, city: null, state: null, zip: null,
@@ -64,4 +64,28 @@ it('display name and map link', () => {
   expect(propertyDisplayName(prop({ label: 'Office' }))).toBe('Office · 12 Oak St, Concord, NC 28025')
   expect(propertyMapHref(prop())).toContain('query=12%20Oak%20St')
   expect(propertyMapHref(prop({ lat: 30.1, lng: -84.3 }))).toContain('query=30.1%2C-84.3')
+})
+
+describe('propertyRowLines (a lot with no street address shows once)', () => {
+  const base = { label: null, community: 'Cherry Oaks', lot: '1' }
+  it('the made-up "Lot 1, Cherry Oaks" address is not repeated under "Lot 1 · Cherry Oaks"', () => {
+    expect(propertyRowLines({ ...base, address_text: 'Lot 1, Cherry Oaks' })).toEqual({ lot: null, title: 'Lot 1 · Cherry Oaks' })
+    expect(propertyRowLines({ ...base, address_text: ' lot 1,  cherry oaks ' })).toEqual({ lot: null, title: 'Lot 1 · Cherry Oaks' })
+  })
+  it('a lot with a real address or a name keeps both lines', () => {
+    expect(propertyRowLines({ ...base, address_text: '120 Oak Ridge Dr, Concord, NC' })).toEqual({ lot: 'Lot 1 · Cherry Oaks', title: '120 Oak Ridge Dr, Concord, NC' })
+    expect(propertyRowLines({ ...base, label: 'Model home', address_text: 'Lot 1, Cherry Oaks' })).toEqual({ lot: 'Lot 1 · Cherry Oaks', title: 'Model home' })
+  })
+  it('a plain property is just its address', () => {
+    expect(propertyRowLines({ label: null, community: null, lot: null, address_text: '5 Main St' })).toEqual({ lot: null, title: '5 Main St' })
+  })
+})
+
+describe('property wording', () => {
+  it('uses "No longer serviced" / "Serviced again" and never the old Turn off words', async () => {
+    const src = (await import('fs')).readFileSync('components/customer-file/PropertiesCard.tsx', 'utf8') as string
+    expect(src).toContain("'No longer serviced' : 'Serviced again'")
+    expect(src).toContain('Marked no longer serviced')
+    expect(src).not.toMatch(/Turn off|Turn back on|turned-off/)
+  })
 })

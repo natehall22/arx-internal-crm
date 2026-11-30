@@ -75,6 +75,17 @@ export function lotLabel(p: { community?: string | null; lot?: string | null } |
   return [lot, community].filter(Boolean).join(' · ') || null
 }
 
+/**
+ * The heading lines of a property row. A lot with no street address is stored with the made-up address "Lot 1, Cherry Oaks":
+ * that is the same thing as its "Lot 1 · Cherry Oaks" label, so it shows once. A lot with a real address (or a name) keeps both.
+ */
+export function propertyRowLines(p: { label?: string | null; address_text: string; community?: string | null; lot?: string | null }): { lot: string | null; title: string } {
+  const lot = lotLabel(p)
+  const squash = (v: string) => v.replace(/[\s,·]+/g, ' ').trim().toLowerCase()
+  if (lot && !p.label?.trim() && squash(p.address_text) === squash(lot)) return { lot: null, title: lot }
+  return { lot, title: p.label || p.address_text }
+}
+
 /** "Oak Ridge" and " oak  ridge " are the same development: the one comparison key (case and spacing ignored). */
 export function developmentKey(name: string | null | undefined): string {
   return (name ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
@@ -198,6 +209,9 @@ export function propertiesDisplayMode(input: { ready: boolean; properties: Prope
   if (ps.length >= 2 || ps.some(rich) || input.hasPropertyFields) return 'full'
   return input.canEdit ? 'link' : 'none'
 }
+
+/** DOM id of the page-header spot where PropertiesCard puts its "+ Add property" button (one per page). */
+export const PROPERTY_ACTIONS_SLOT_ID = 'property-actions-slot'
 
 /** Google Maps search link for a property (coordinates when known, else the address). */
 export function propertyMapHref(p: Pick<Property, 'lat' | 'lng' | 'address_text'>): string {

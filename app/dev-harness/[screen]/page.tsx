@@ -375,6 +375,14 @@ export default function Harness({ params }: { params: { screen: string } }) {
           />
         </div>
       )
+    case 'lots-link':
+      // A builder with one plain property: the card is in its small "link" layout, which turns into the full card after lots are added.
+      return (
+        <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
+          <h1 className="text-ui-xl font-bold text-ink">Maple Homes</h1>
+          <PropertiesCard customerId="cust-3" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'cust-3' }]} ready canEdit accessNotes propertyFields={[]} lots={{ developments: ['Oak Ridge'], trades: [], canCreateJobs: false }} />
+        </div>
+      )
     case 'development-board':
       return (
         <div className="mx-auto max-w-6xl p-4">
@@ -975,9 +983,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
       // /c/<id> for a customer with no deal (most customers at a lawn company): the same contact card, with Call / Text / Email on it.
       return (
         <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
-          <CustomerInfoCard customer={{ id: 'cust-1', name: 'Dana Whitfield', phone: '7045550101', email: 'dana@example.com', address_text: '412 Oak Ridge Rd, Concord, NC 28025' }} canEdit actions={<ContactActions dealId={null} phone="7045550101" email="dana@example.com" surface="overview" />} />
+          <CustomerInfoCard customer={{ id: 'cust-1', name: 'Dana Whitfield', phone: '7045550101', email: 'dana@example.com', address_text: '412 Oak Ridge Rd, Concord, NC 28025' }} canEdit propertySlot actions={<ContactActions dealId={null} phone="7045550101" email="dana@example.com" surface="overview" />} />
           <p className="px-1 text-ui-base text-ink">No deals yet.</p>
-          <PropertiesCard customerId="cust-1" initial={HARNESS_PROPERTIES as Property[]} ready canEdit accessNotes propertyFields={[]} />
+          <PropertiesCard customerId="cust-1" initial={HARNESS_PROPERTIES as Property[]} ready canEdit accessNotes propertyFields={[]} headerSlot />
         </div>
       )
     case 'customer-account':
@@ -1000,6 +1008,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
         <div className="min-h-screen bg-surface-subtle">
           <FileHeader ctx={HARNESS_FILE_CTX as never} canEditCustomer />
           <main className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
+            <PropertiesCard customerId="c1" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'c1' }]} ready canEdit accessNotes propertyFields={[]} headerSlot />
             <CustomerInfoCard customer={{ id: 'c1', name: 'Ashley Gaines', phone: '7045550102', email: 'ashley@example.com', address_text: '9 Elm St, Concord, NC' }} canEdit={false} />
           </main>
         </div>

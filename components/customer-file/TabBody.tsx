@@ -121,7 +121,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
         />
       )}
 
-      {extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} />}
+      {extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} headerSlot />}
 
       {checkups && checkups.length > 0 && (
         <Card>

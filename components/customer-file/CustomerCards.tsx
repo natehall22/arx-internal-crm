@@ -121,6 +121,7 @@ export default async function CustomerCards({
         customer={customer}
         // With a deal the file header carries Edit (every tab); with none there is no header, so the card does.
         canEdit={access.edit && canEditRecords && !dealId}
+        propertySlot={!dealId}
         actions={dealId ? null : <ContactActions dealId={null} phone={customer.phone} email={customer.email} surface="overview" />}
       />
 

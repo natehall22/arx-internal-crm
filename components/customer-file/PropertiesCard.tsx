@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { createPortal } from 'react-dom'
 
 import { CustomFieldInputs, draftFrom, patchFrom, saveCustomFieldValues, type DraftValues } from '@/components/custom-fields/CustomFieldsCard'
 import AddLotsSheet from '@/components/customer-file/AddLotsSheet'
@@ -8,7 +9,7 @@ import DevelopmentPicker from '@/components/customer-file/DevelopmentPicker'
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Dialog, DialogContent, DialogFooter, Field, Input, Textarea, toast } from '@/components/ui'
 import { displayFieldValue, fieldsToShow, type CustomFieldDefinition } from '@/lib/custom-fields'
 import type { CustomerExtras } from '@/lib/customer-file/customer-extras'
-import { PROPERTY_LIMITS, developmentKey, lotLabel, propertiesDisplayMode, propertyMapHref, type Property } from '@/lib/properties'
+import { PROPERTY_ACTIONS_SLOT_ID, PROPERTY_LIMITS, developmentKey, propertiesDisplayMode, propertyMapHref, propertyRowLines, type Property } from '@/lib/properties'
 
 type Form = {
   label: string
@@ -56,6 +57,7 @@ export default function PropertiesCard({
   accessNotes,
   propertyFields,
   lots = null,
+  headerSlot = false,
 }: {
   customerId: string
   initial: Property[]
@@ -65,6 +67,8 @@ export default function PropertiesCard({
   propertyFields: CustomFieldDefinition[]
   /** Developments + lots tools (property tools on): the development pick-list, trades, and whether the viewer may make jobs. Null = off. */
   lots?: CustomerExtras['lots']
+  /** The page header has a `PropertyActionsSlot`: the "+ Add property" button and the "N properties" jump live there (the dialog stays here). */
+  headerSlot?: boolean
 }) {
   const [properties, setProperties] = React.useState(initial)
   const [editing, setEditing] = React.useState<{ id: string | null; form: Form; fields: DraftValues } | null>(null)
@@ -75,6 +79,12 @@ export default function PropertiesCard({
   const [addingLots, setAddingLots] = React.useState(false)
   const [openDevs, setOpenDevs] = React.useState<string[]>([])
   const [devNames, setDevNames] = React.useState(lots?.developments ?? [])
+  // Lots were saved while the sheet stays open on its result: refresh the list only when it closes (switching the card's layout earlier would remount the sheet and reset it).
+  const lotsDirty = React.useRef(false)
+  const [slot, setSlot] = React.useState<HTMLElement | null>(null)
+  React.useEffect(() => {
+    setSlot(headerSlot ? document.getElementById(PROPERTY_ACTIONS_SLOT_ID) : null)
+  }, [headerSlot])
 
   const activeFields = propertyFields.filter((d) => d.active)
   const mode = propertiesDisplayMode({ ready, properties, hasPropertyFields: activeFields.length > 0, canEdit })
@@ -147,7 +157,7 @@ export default function PropertiesCard({
     const saved = await send(`/api/properties/${p.id}`, 'PATCH', { active })
     if (saved) {
       setProperties((ps) => upsert(ps, saved))
-      toast.success(active ? 'Property turned back on' : 'Property turned off')
+      toast.success(active ? 'Marked serviced again' : 'Marked no longer serviced')
     }
   }
 
@@ -161,7 +171,7 @@ export default function PropertiesCard({
     }
   }
 
-  const lotsSheet = addingLots && lots ? <AddLotsSheet customerId={customerId} developments={devNames} trades={lots.trades} canCreateJobs={lots.canCreateJobs} onClose={() => setAddingLots(false)} onDone={() => void reloadAfterLots()} /> : null
+  const lotsSheet = addingLots && lots ? <AddLotsSheet customerId={customerId} developments={devNames} trades={lots.trades} canCreateJobs={lots.canCreateJobs} onClose={() => { setAddingLots(false); if (lotsDirty.current) { lotsDirty.current = false; void reloadAfterLots() } }} onDone={(finished) => { if (finished) { setAddingLots(false); lotsDirty.current = false; void reloadAfterLots() } else lotsDirty.current = true }} /> : null
 
   const dialog = editing ? (
     <Dialog open onOpenChange={(open) => !open && !saving && setEditing(null)}>
@@ -211,6 +221,25 @@ export default function PropertiesCard({
     </Dialog>
   ) : null
 
+  const activeCount = properties.filter((p) => p.active).length
+  // Header: the same add flow (openNew → this dialog), where people look for it — beside the address.
+  const headerActions =
+    slot && canEdit
+      ? createPortal(
+          <>
+            {activeCount >= 2 && mode === 'full' ? (
+              <a href="#properties" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline">
+                {activeCount} properties
+              </a>
+            ) : null}
+            <Button type="button" variant="secondary" className="min-h-tap" onClick={openNew}>
+              + Add property
+            </Button>
+          </>,
+          slot
+        )
+      : null
+
   const plain = visible.filter((p) => !p.community)
   const groups = Array.from(
     visible
@@ -226,13 +255,14 @@ export default function PropertiesCard({
 
   const renderRow = (p: Property) => {
               const shown = fieldsToShow(propertyFields, 'property', p.custom_fields).filter((d) => p.custom_fields[d.id] !== undefined)
+              const lines = propertyRowLines(p)
               return (
                 <li key={p.id} className="flex flex-col gap-2 py-3">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      {lotLabel(p) ? <p className="text-ui-sm font-semibold text-ink">{lotLabel(p)}</p> : null}
+                      {lines.lot ? <p className="text-ui-sm font-semibold text-ink">{lines.lot}</p> : null}
                       <p className="break-words text-ui-base font-semibold text-ink">
-                        {p.label || p.address_text} {!p.active ? <Badge>Off</Badge> : null}
+                        {lines.title} {!p.active ? <Badge>No longer serviced</Badge> : null}
                       </p>
                       {p.label ? <p className="break-words text-ui-base text-ink">{p.address_text}</p> : null}
                     </div>
@@ -263,7 +293,7 @@ export default function PropertiesCard({
                         Edit
                       </Button>
                       <Button size="sm" variant="secondary" onClick={() => void setActive(p, !p.active)}>
-                        {p.active ? 'Turn off' : 'Turn back on'}
+                        {p.active ? 'No longer serviced' : 'Serviced again'}
                       </Button>
                     </div>
                   ) : null}
@@ -272,18 +302,25 @@ export default function PropertiesCard({
 }
 
   if (mode === 'link' && !expanded) {
+    // With the header button the buried link is redundant; "Add lots" stays here.
+    const inline = !(slot && canEdit)
     return (
       <div>
-        <div className="flex flex-wrap gap-x-4">
-          <Button type="button" variant="ghost" className="px-0 text-brand-800 underline" onClick={openNew}>
-            + Add another property
-          </Button>
-          {lots ? (
-            <Button type="button" variant="ghost" className="px-0 text-brand-800 underline" onClick={() => setAddingLots(true)}>
-              Add lots
-            </Button>
-          ) : null}
-        </div>
+        {inline || lots ? (
+          <div className="flex flex-wrap gap-x-4">
+            {inline ? (
+              <Button type="button" variant="ghost" className="px-0 text-brand-800 underline" onClick={openNew}>
+                + Add another property
+              </Button>
+            ) : null}
+            {lots ? (
+              <Button type="button" variant="ghost" className="px-0 text-brand-800 underline" onClick={() => setAddingLots(true)}>
+                Add lots
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {headerActions}
         {dialog}
         {lotsSheet}
       </div>
@@ -291,7 +328,7 @@ export default function PropertiesCard({
   }
 
   return (
-    <Card>
+    <Card id="properties" className="scroll-mt-24">
       <CardHeader>
         <CardTitle>Properties</CardTitle>
         {canEdit ? (
@@ -340,10 +377,11 @@ export default function PropertiesCard({
         )}
         {offCount > 0 ? (
           <Button type="button" variant="ghost" className="mt-2 px-0 underline" onClick={() => setShowOff((v) => !v)}>
-            {showOff ? 'Hide turned-off properties' : `Show turned-off properties (${offCount})`}
+            {showOff ? 'Hide properties no longer serviced' : `Show properties no longer serviced (${offCount})`}
           </Button>
         ) : null}
       </CardContent>
+      {headerActions}
       {dialog}
       {lotsSheet}
     </Card>
