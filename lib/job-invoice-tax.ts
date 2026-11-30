@@ -29,6 +29,8 @@ export type JobInvoiceFacts = {
   issuedPreTaxCents: number
   /** T&M only: a draft invoice or clocked time not yet billed — the job is still being billed. */
   pending: boolean
+  /** A priced builder's lot: the issued lot-work invoices before tax (extras on top of the contract; ALSO inside `taxCents` for what is owed). Revenue / profit read this one. */
+  lotExtrasPreTaxCents: number
 }
 
 /** THE "invoiced minus tax" rule: each row's total − its tax, summed (rows already filtered by the caller). Pure. */
@@ -36,7 +38,7 @@ export function invoicedPreTaxCents(rows: ReadonlyArray<{ total_cents: number | 
   return rows.reduce((sum, r) => sum + (Number(r.total_cents) || 0) - (Number(r.tax_cents) || 0), 0)
 }
 
-export const NO_INVOICE_FACTS: Readonly<JobInvoiceFacts> = Object.freeze({ taxCents: 0, invoicedTotalCents: 0, invoicedPreTaxCents: 0, timeAndMaterials: false, issuedTotalCents: 0, issuedPreTaxCents: 0, pending: false })
+export const NO_INVOICE_FACTS: Readonly<JobInvoiceFacts> = Object.freeze({ taxCents: 0, invoicedTotalCents: 0, invoicedPreTaxCents: 0, timeAndMaterials: false, issuedTotalCents: 0, issuedPreTaxCents: 0, pending: false, lotExtrasPreTaxCents: 0 })
 
 const missingColumn = (error: { code?: string; message?: string }, column: string) =>
   (error.code === '42703' || error.code === 'PGRST204') && String(error.message ?? '').includes(column)
@@ -118,7 +120,10 @@ export async function loadJobInvoiceFacts(client: SupabaseClient, jobIds: readon
         for (const inv of invoiceRows) {
           if (inv.job_id !== id || !lotJobs.lotInvoiceIds.has(inv.id)) continue
           if (inv.draft) f.pending = true
-          else f.taxCents += inv.total - inv.tax // owed on top of the contract (its tax is already in taxCents)
+          else {
+            f.taxCents += inv.total - inv.tax // owed on top of the contract (its tax is already in taxCents)
+            f.lotExtrasPreTaxCents += inv.total - inv.tax
+          }
         }
       }
     }

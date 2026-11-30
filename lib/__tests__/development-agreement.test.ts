@@ -363,6 +363,11 @@ describe('review round: invoice built from the claim, price audit, one paid rule
       // contract paid, extra invoiced but unpaid: NOT paid in full (this was released early before)
       expect((await priced(lines, inv, contractOnly)).paidInFull).toBe(false)
       expect((await priced(lines, inv, contractOnly)).requiredCents).toBe(930000)
+      // the profit tracker / reports read the extras before tax from their OWN field (taxCents also carries them for what is owed)
+      const dbF = createFakeDb({ production_jobs: [{ id: 'j1', org_id: O, billing_mode: 'fixed', property_id: 'p1', sale_amount: 9000 }], properties: [{ id: 'p1', org_id: O, community: 'Oak Ridge' }], job_invoices: [{ id: 'i1', job_id: 'j1', status: 'sent', total_cents: 32000, tax_cents: 2000 }], lot_work_lines: lines })
+      const facts = (await loadJobInvoiceFacts(dbF.client as never, ['j1'])).get('j1')
+      expect(facts?.lotExtrasPreTaxCents).toBe(30000)
+      expect(facts?.taxCents).toBe(32000)
       expect((await priced(lines, inv, 930000)).paidInFull).toBe(true)
       // the extra paid but the contract not: not paid
       expect((await priced(lines, inv, 30000)).paidInFull).toBe(false)
