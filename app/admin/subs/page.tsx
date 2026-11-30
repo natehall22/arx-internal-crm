@@ -230,7 +230,7 @@ export default function SubContractorsPage() {
 
   const saveSub = async () => {
     if (!formData.company_name) {
-      toast.error('Company name is required')
+      toast.error(isBase ? 'Company name is required' : 'Company name / crew name is required')
       return
     }
 
@@ -415,7 +415,7 @@ export default function SubContractorsPage() {
           </div>
         ) : (
           <DataTable
-            columns={subColumns}
+            columns={isBase ? subColumns : subColumns.map((c) => (c.id === 'company' ? { ...c, header: 'Company / crew' } : c))}
             data={subs}
             tableKey="subs"
             getRowId={(x) => x.id}
@@ -447,7 +447,7 @@ export default function SubContractorsPage() {
               <div className="p-6 space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Company Name *</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">{isBase ? 'Company Name *' : 'Company name / crew name *'}</label>
                     <input
                       type="text"
                       value={formData.company_name}
