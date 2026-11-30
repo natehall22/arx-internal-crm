@@ -142,7 +142,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
         </div>
       ) : null}
 
-      {view.required.length > 0 || view.hiddenRequiredCents > 0 ? (
+      {view.required.length > 0 ? (
         <section className="mt-6" aria-label="Included">
           <h2 className="text-lg font-bold text-[#2c2c2a]">Included</h2>
           <ul className="mt-2 divide-y divide-[#e5e3dc] rounded-xl border border-[#d6d3c9]">
@@ -152,12 +152,6 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
                 <span className="shrink-0 text-base font-semibold tabular-nums text-[#2c2c2a]">{money(l.cents)}</span>
               </li>
             ))}
-            {view.hiddenRequiredCents > 0 ? (
-              <li className="flex items-start justify-between gap-3 p-3">
-                <span className="text-base font-semibold text-[#2c2c2a]">Other included work</span>
-                <span className="shrink-0 text-base font-semibold tabular-nums text-[#2c2c2a]">{money(view.hiddenRequiredCents)}</span>
-              </li>
-            ) : null}
           </ul>
         </section>
       ) : null}
