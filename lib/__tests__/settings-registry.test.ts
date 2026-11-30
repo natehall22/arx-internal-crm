@@ -48,7 +48,7 @@ describe('settings registry', () => {
   })
   it('a page description lists only the cards this viewer can open', () => {
     expect(pageItem(visibleSettingsGroups(all), '/admin/s/jobs')?.description).toBe('Job catch-up, Customer checkups')
-    expect(pageItem(visibleSettingsGroups({ ...all, canSuperAdmin: true, features: { servicePlans: true } }), '/admin/s/jobs')?.description).toBe('Service plans, Nightly schedule, Job catch-up, Customer checkups')
+    expect(pageItem(visibleSettingsGroups({ ...all, canSuperAdmin: true, features: { servicePlans: true, insurance: false } }), '/admin/s/jobs')?.description).toBe('Service plans, Nightly schedule, Job catch-up, Customer checkups')
   })
   it('only leadership roles open the hub', () => {
     expect(canOpenSettingsHub('owner')).toBe(true)

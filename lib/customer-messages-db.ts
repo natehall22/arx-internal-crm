@@ -55,6 +55,11 @@ import {
   ON_THE_WAY_EXPIRES_MINUTES,
   PHOTO_LINK_DAYS,
   anyMessageOn,
+  CLAIM_MESSAGE_KINDS,
+  claimKindSentOn,
+  renderClaimUpdate,
+  STEP_GRACE_DAYS,
+  type ClaimMessageKind,
   dueStep,
   hourInZone,
   isQuietHour,
@@ -90,6 +95,8 @@ import { SERVICE_STEP, SERVICE_VISIT_TYPE } from '@/lib/service-plans'
 import { signingTokenOf } from '@/lib/signing-tokens'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
+import { CLAIM_STAGES, HOMEOWNER_STAGE_WORDS, type ClaimMessageStage } from '@/lib/insurance-claims/rules'
+import type { InsuranceStage } from '@/lib/types/database'
 import { orgTimeZone } from '@/lib/timezone'
 import { listUnsignedProposals, type Queue as TodayQueue } from '@/lib/today'
 
@@ -673,6 +680,9 @@ async function build(ctx: SendContext, row: MessageRow): Promise<Built> {
       return buildQuoteFollowUp(ctx, row)
     case 'invoice_reminder':
       return buildInvoiceReminder(ctx, row)
+    case 'claim_acv_received': // roofing-ok: insurance-gated
+    case 'claim_depreciation_filed': // roofing-ok: insurance-gated
+      return buildClaimUpdate(ctx, row)
     case 'staff_reply':
       return buildStaffReply(ctx, row)
     case 'pay_link':
@@ -1189,6 +1199,76 @@ export async function scanInvoiceReminders(ctx: SendContext): Promise<void> {
   await enqueueMissing(ctx, items)
 }
 
+const CLAIM_STAGE_OF: Record<ClaimMessageKind, ClaimMessageStage> = { claim_acv_received: 'acv_received', claim_depreciation_filed: 'depreciation_filed' } // roofing-ok: insurance-gated
+
+/**
+ * Insurance claim updates: a job that ENTERED the stage (a real change in the stage log, never the migration's 'seed' rows, so
+ * turning a switch on never mails old jobs) within the last STEP_GRACE_DAYS. One row per job per stage (message key).
+ */
+export async function scanClaimUpdates(ctx: SendContext): Promise<void> {
+  if (!(await loadOrgFeatures(ctx.admin, ctx.orgId)).insurance) return
+  const items: NewMessage[] = []
+  for (const kind of CLAIM_MESSAGE_KINDS) {
+    if (!claimKindSentOn(ctx.settings, kind, ctx.channel.channel)) continue
+    const stage = CLAIM_STAGE_OF[kind]
+    const since = new Date(ctx.now.getTime() - STEP_GRACE_DAYS * 86_400_000).toISOString()
+    const { data, error } = await orgDb(ctx.admin, ctx.orgId)
+      .from('job_insurance_stage_log')
+      .select('job_id, entered_at')
+      .eq('to_stage', stage)
+      .eq('source', 'trigger')
+      .gte('entered_at', since)
+      .order('entered_at', { ascending: false })
+      .limit(500)
+    if (error) {
+      if (isMissingTable(error)) return
+      throw new Error(`claim update scan: ${error.message}`) // roofing-ok: insurance-gated
+    }
+    const seen = new Set<string>()
+    for (const r of (data ?? []) as Array<{ job_id: string; entered_at: string }>) {
+      if (seen.has(r.job_id)) continue
+      seen.add(r.job_id)
+      items.push({ kind, channel: 'email', key: messageKey.claimUpdate(kind, r.job_id), customerId: null, refs: { jobId: r.job_id, stage, enteredAt: r.entered_at }, sendAfter: ctx.now, expiresAt: new Date(new Date(r.entered_at).getTime() + STEP_GRACE_DAYS * 86_400_000) })
+    }
+  }
+  try {
+    await enqueueMissing(ctx, items)
+  } catch (e) {
+    // Migration 202612010132 (the two claim kinds in the kind CHECK) is not applied yet: not ready, not an error. Said once per process.
+    if (e instanceof Error && e.message.includes('customer_messages_kind_check')) {
+      if (!claimKindsWarned) console.warn('[customer-messages] claim updates are waiting for migration 202612010132') // roofing-ok: insurance-gated
+      claimKindsWarned = true
+      return
+    }
+    throw e
+  }
+}
+
+let claimKindsWarned = false
+
+async function buildClaimUpdate(ctx: SendContext, row: MessageRow): Promise<Built> {
+  const kind = row.kind as ClaimMessageKind
+  const jobId = str(row.refs.jobId)
+  const stage = CLAIM_STAGE_OF[kind]
+  if (!jobId || !stage || row.refs.stage !== stage) return { send: false, status: 'cancelled', reason: 'bad_refs' }
+  if (!claimKindSentOn(ctx.settings, kind, ctx.channel.channel)) return { send: false, status: 'cancelled', reason: 'turned_off' }
+  if (!(await loadOrgFeatures(ctx.admin, ctx.orgId)).insurance) return { send: false, status: 'cancelled', reason: 'turned_off' }
+  const { data: job } = await orgDb(ctx.admin, ctx.orgId).from('production_jobs').select('customer_id, status, job_source, insurance_stage').eq('id', jobId).maybeSingle()
+  const j = job as { customer_id: string | null; status: string | null; job_source: string | null; insurance_stage: string | null } | null
+  if (!j || j.job_source !== 'insurance') return { send: false, status: 'cancelled', reason: 'job_gone' }
+  if (j.status === 'cancelled') return { send: false, status: 'cancelled', reason: 'job_cancelled' }
+  // A stage corrected back to an earlier one means the email would be untrue.
+  if (CLAIM_STAGES.indexOf(j.insurance_stage as InsuranceStage) < CLAIM_STAGES.indexOf(stage)) return { send: false, status: 'cancelled', reason: 'stage_changed' }
+  const customer = await loadCustomer(ctx.admin, ctx.orgId, j.customer_id)
+  const to = ctx.channel.addressFor({ email: customer?.email ?? null, phone: customer?.phone ?? null })
+  const timingCancel = customerTimingCancel(customer, kind)
+  if (timingCancel) return timingCancel
+  const refusal = await recipientRefusal(ctx, customer, to)
+  if (refusal) return { send: false, status: 'skipped', reason: refusal.reason, to }
+  const words = HOMEOWNER_STAGE_WORDS[stage]
+  return { send: true, customerId: j.customer_id, to: to!, render: (links) => renderClaimUpdate(msgCtx(ctx, customer, links), words) }
+}
+
 /** Rows stuck in `sending` (the process died mid-send): failed, never retried — the email may have gone out. */
 async function closeStaleSends(ctx: SendContext): Promise<void> {
   await orgDb(ctx.admin, ctx.orgId)
@@ -1231,6 +1311,7 @@ async function runChannel(ctx: SendContext): Promise<void> {
       [kindSentOn(s, 'visit_reminder', ch), scanVisitReminders, 'visit reminders'],
       [kindSentOn(s, 'invoice_reminder', ch), scanInvoiceReminders, 'invoice reminders'],
       [kindSentOn(s, 'quote_follow_up', ch), scanQuoteFollowUps, 'quote follow-ups'],
+      [claimKindSentOn(s, 'claim_acv_received', ch) || claimKindSentOn(s, 'claim_depreciation_filed', ch), scanClaimUpdates, 'claim updates'], // roofing-ok: insurance-gated
     ]
     for (const [on, scan, label] of scans) {
       if (!on) continue

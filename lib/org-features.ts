@@ -355,6 +355,7 @@ export const FEATURE_REPORT_DATASETS: Readonly<Partial<Record<OrgFeature, readon
   servicePlans: ['visits'],
   timeTracking: ['time'],
   quoteApproval: ['recurring_sales'],
+  insurance: ['insurance_claims', 'insurance_stage_history'],
 }
 
 /**

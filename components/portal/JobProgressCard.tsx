@@ -36,6 +36,13 @@ export default function JobProgressCard({ job, company, payInvoiceId, payOnline 
         ))}
       </ol>
 
+      {job.claim ? (
+        <div className="mt-3 border-t border-[#e5e3dc] pt-3 text-base">
+          <p className="font-bold">{job.claim.now}</p>
+          <p>{job.claim.next}</p>
+        </div>
+      ) : null}
+
       {job.installs.length > 0 ? (
         <ul className="mt-3 divide-y divide-[#e5e3dc] border-t border-[#e5e3dc]">
           {job.installs.map((i, idx) => (

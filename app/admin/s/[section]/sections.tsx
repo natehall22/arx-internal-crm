@@ -12,6 +12,7 @@ import ProposalContentCard from '@/components/admin/ProposalContentCard'
 import QuickBooksActivityCard from '@/components/admin/QuickBooksActivityCard'
 import QuickBooksSetup from '@/components/admin/QuickBooksSetup'
 import QuoteApprovalCard from '@/components/admin/QuoteApprovalCard'
+import InsuranceClaimsSettingsCard from '@/components/admin/InsuranceClaimsSettingsCard'
 import SalesTaxCard from '@/components/admin/SalesTaxCard'
 import SigningSettingsCard from '@/components/admin/SigningSettingsCard'
 import NightlyScheduleCard from '@/components/service-plans/NightlyScheduleCard'
@@ -100,6 +101,7 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
           </>
         ),
       },
+      { anchor: 'insurance-claims', render: () => <InsuranceClaimsSettingsCard /> },
       { anchor: 'nightly-schedule', render: () => <NightlyScheduleCard /> },
       {
         anchor: 'job-catch-up',

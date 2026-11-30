@@ -68,6 +68,8 @@ import { filesDocHref } from '@/lib/files/files-object'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { profileHasRoofMaterials, roofingOr, type ClientOrgProfile } from '@/lib/org-profile'
 import type { OrgFeatures } from '@/lib/org-features'
+import InsuranceClaimCard from '@/components/insurance/InsuranceClaimCard'
+import { CLAIM_STAGE_LABELS } from '@/lib/insurance-claims/rules'
 
 
 interface Job {
@@ -439,15 +441,15 @@ interface OrgUser {
 
 // ─── Insurance Card ────────────────────────────────────────────────────────────
 const INSURANCE_STAGES: { value: string; label: string; probability: number }[] = [
-  { value: 'contingency_signed',    label: 'Contingency signed',       probability: 35 },
-  { value: 'claim_filed',           label: 'Claim filed',              probability: 50 }, // roofing-ok: insurance-gated
-  { value: 'claim_approved',        label: 'Claim approved',           probability: 88 }, // roofing-ok: insurance-gated
-  { value: 'acv_received',          label: 'ACV received',             probability: 95 },
-  { value: 'job_complete',          label: 'Job complete',             probability: 95 },
-  { value: 'depreciation_filed',    label: 'Depreciation filed',       probability: 82 },
-  { value: 'depreciation_received', label: 'Depreciation received',    probability: 100 },
-  { value: 'supplements_filed',     label: 'Supplements filed',        probability: 55 },
-  { value: 'fully_collected',       label: 'Fully collected',          probability: 100 },
+  { value: 'contingency_signed',    label: CLAIM_STAGE_LABELS.contingency_signed,       probability: 35 },
+  { value: 'claim_filed',           label: CLAIM_STAGE_LABELS.claim_filed,              probability: 50 }, // roofing-ok: insurance-gated
+  { value: 'claim_approved',        label: CLAIM_STAGE_LABELS.claim_approved,           probability: 88 }, // roofing-ok: insurance-gated
+  { value: 'acv_received',          label: CLAIM_STAGE_LABELS.acv_received,             probability: 95 },
+  { value: 'job_complete',          label: CLAIM_STAGE_LABELS.job_complete,             probability: 95 },
+  { value: 'depreciation_filed',    label: CLAIM_STAGE_LABELS.depreciation_filed,       probability: 82 },
+  { value: 'depreciation_received', label: CLAIM_STAGE_LABELS.depreciation_received,    probability: 100 },
+  { value: 'supplements_filed',     label: CLAIM_STAGE_LABELS.supplements_filed,        probability: 55 },
+  { value: 'fully_collected',       label: CLAIM_STAGE_LABELS.fully_collected,          probability: 100 },
 ]
 
 function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial<Job>) => void }) {
@@ -2729,6 +2731,7 @@ export default function JobDetailClient({
                 body: JSON.stringify(fields),
               })
             }} />
+            {job.job_source === 'insurance' && <div className="mt-4"><InsuranceClaimCard jobId={job.id} stage={job.insurance_stage ?? null} canEdit={canEditJobs} /></div>}
             </div>
             )}
 

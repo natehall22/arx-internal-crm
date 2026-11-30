@@ -26,8 +26,15 @@ export type MessageKind = (typeof MESSAGE_KINDS)[number]
  */
 export const SYSTEM_KINDS = ['staff_reply', 'sms_compliance', 'pay_link'] as const
 export type SystemKind = (typeof SYSTEM_KINDS)[number]
+/**
+ * Insurance claim updates (email only, each its own owner switch, OFF by default, only for a company with the `insurance`
+ * switch on). Not in MESSAGE_KINDS on purpose: that list drives the generic Settings samples; these two are switched on from
+ * Settings -> Insurance claims. Row kinds need migration 202612010132.
+ */
+export const CLAIM_MESSAGE_KINDS = ['claim_acv_received', 'claim_depreciation_filed'] as const // roofing-ok: insurance-gated
+export type ClaimMessageKind = (typeof CLAIM_MESSAGE_KINDS)[number]
 /** Every kind a `customer_messages` row can have. */
-export type RowKind = MessageKind | SystemKind
+export type RowKind = MessageKind | SystemKind | ClaimMessageKind
 
 /** Channels a message can go on (lib/customer-message-channels.ts has one sender each). */
 export const MESSAGE_CHANNELS = ['email', 'sms'] as const
@@ -53,6 +60,9 @@ export type CustomerMessageSettings = {
   /** Days after the quote was sent (1–60, ≤ 3 of them). */
   quoteFollowUpDays: number[]
   invoiceReminder: boolean
+  /** Insurance claim updates (email only; the first payment arrived / the remaining payment was asked for). */
+  claimAcvReceived: boolean // roofing-ok: insurance-gated
+  claimDepreciationFiled: boolean // roofing-ok: insurance-gated
   /** Days from the due date (−30…120; 0 = on the due day, 7 = a week overdue; ≤ 4 of them). */
   invoiceReminderDays: number[]
   /** A receipt goes to the customer right after their payment is recorded (lib/payment-receipt.ts). Sent at once, never scheduled: no "how", no quiet hours. */
@@ -79,6 +89,8 @@ export const DEFAULT_CUSTOMER_MESSAGE_SETTINGS: Readonly<CustomerMessageSettings
   quoteFollowUp: false,
   quoteFollowUpDays: [3, 7],
   invoiceReminder: false,
+  claimAcvReceived: false,
+  claimDepreciationFiled: false,
   invoiceReminderDays: [0, 7, 14],
   paymentReceipt: false,
   quietStart: 20,
@@ -156,6 +168,8 @@ export function readCustomerMessageSettings(stored: unknown): CustomerMessageSet
     quoteFollowUp: bool('quoteFollowUp'),
     quoteFollowUpDays: cleanDays(s.quoteFollowUpDays, LIMITS.quoteDays, LIMITS.quoteSteps) ?? [...d.quoteFollowUpDays],
     invoiceReminder: bool('invoiceReminder'),
+    claimAcvReceived: bool('claimAcvReceived'),
+    claimDepreciationFiled: bool('claimDepreciationFiled'),
     invoiceReminderDays: cleanDays(s.invoiceReminderDays, LIMITS.invoiceDays, LIMITS.invoiceSteps) ?? [...d.invoiceReminderDays],
     paymentReceipt: bool('paymentReceipt'),
     quietStart: hour('quietStart'),
@@ -185,14 +199,25 @@ export function kindSentOn(s: CustomerMessageSettings, kind: MessageKind, channe
   return v === 'both' || (channel === 'email' ? v === 'email' : v === 'text')
 }
 
+const CLAIM_KIND_KEYS: Record<ClaimMessageKind, keyof CustomerMessageSettings> = {
+  claim_acv_received: 'claimAcvReceived', // roofing-ok: insurance-gated
+  claim_depreciation_filed: 'claimDepreciationFiled', // roofing-ok: insurance-gated
+}
+
+/** Is this claim update turned on (it only ever goes by email)? */
+export function claimKindSentOn(s: CustomerMessageSettings, kind: ClaimMessageKind, channel: MessageChannel): boolean {
+  return channel === 'email' && (s[CLAIM_KIND_KEYS[kind]] as boolean)
+}
+
 /** Any message turned on (for this channel, when given)? The sender skips a company with none. */
 export function anyMessageOn(s: CustomerMessageSettings, channel?: MessageChannel): boolean {
   const kinds = Object.keys(KIND_KEYS) as MessageKind[]
-  return channel ? kinds.some((k) => kindSentOn(s, k, channel)) : kinds.some((k) => s[KIND_KEYS[k].on] as boolean)
+  const claims = (Object.keys(CLAIM_KIND_KEYS) as ClaimMessageKind[]).some((k) => (channel ? claimKindSentOn(s, k, channel) : (s[CLAIM_KIND_KEYS[k]] as boolean)))
+  return claims || (channel ? kinds.some((k) => kindSentOn(s, k, channel)) : kinds.some((k) => s[KIND_KEYS[k].on] as boolean))
 }
 
 const VIA_KEYS = ['visitReminderVia', 'onTheWayVia', 'visitDoneVia', 'quoteFollowUpVia', 'invoiceReminderVia'] as const
-const BOOL_KEYS = ['visitReminder', 'onTheWay', 'visitDone', 'visitDonePhotos', 'quoteFollowUp', 'invoiceReminder', 'paymentReceipt'] as const
+const BOOL_KEYS = ['visitReminder', 'onTheWay', 'visitDone', 'visitDonePhotos', 'quoteFollowUp', 'invoiceReminder', 'paymentReceipt', 'claimAcvReceived', 'claimDepreciationFiled'] as const
 
 /** A save from Settings: `{ customerMessages: { … } }` → the keys to merge (flat), or a plain-words refusal. */
 export function parseCustomerMessageSettingsPatch(body: unknown): { set: Partial<CustomerMessageSettings> } | { error: string } {
@@ -247,6 +272,8 @@ export const messageKey = {
   visitDone: (channel: MessageChannel, visitId: string) => `visit_done:${channel}:${visitId}`,
   quoteFollowUp: (channel: MessageChannel, proposalId: string, step: number) => `quote_follow_up:${channel}:${proposalId}:${step}`,
   invoiceReminder: (channel: MessageChannel, invoiceId: string, step: number) => `invoice_reminder:${channel}:${invoiceId}:${step}`,
+  /** Once per job per stage, ever (a stage entered again after a correction is not a second email). */
+  claimUpdate: (kind: ClaimMessageKind, jobId: string) => `${kind}:email:${jobId}`,
 }
 
 // ── Time ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -408,6 +435,16 @@ export function renderInvoiceReminder(
     ],
     button: v.payUrl ? { label: `Pay ${amount}`, href: v.payUrl } : null,
     footnote: 'Already paid? Thank you — please ignore this email.',
+  })
+}
+
+/** Insurance claim update: the stage in plain words and what comes next. No amounts, no notes, no internal words. */
+export function renderClaimUpdate(ctx: MessageContext, v: { now: string; next: string }): RenderedMessage {
+  return finish(ctx, v.now, `${v.now}. ${v.next}`, {
+    preheader: v.now,
+    heading: v.now,
+    paragraphs: [hi(ctx.customerName), `${v.now}.`, v.next],
+    footnote: `Questions? Reply to this email${ctx.company.phone ? ` or call ${ctx.company.phone}` : ''}.`,
   })
 }
 

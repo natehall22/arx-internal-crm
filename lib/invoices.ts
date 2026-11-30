@@ -322,11 +322,18 @@ export async function createCustomAmountInvoice(
       : `${job?.job_type || 'Roofing'} - Per Contract`
   const description = lineDescription?.trim() || defaultDesc
 
-  await addInvoiceItem(supabase, invoice.id, {
-    description,
-    qty: 1,
-    unit_price_cents: amountCents,
-  })
+  try {
+    await addInvoiceItem(supabase, invoice.id, {
+      description,
+      qty: 1,
+      unit_price_cents: amountCents,
+    })
+  } catch (e) {
+    // Never leave an empty $0 draft behind when the line could not be added (it is still a draft with no items, so nothing refers to it).
+    // org-scope-ok: invoice.id was just inserted above for this job
+    await supabase.from('job_invoices').delete().eq('id', invoice.id).eq('status', 'draft')
+    throw e
+  }
 
   const { data: refreshed } = await supabase
     .from('job_invoices')

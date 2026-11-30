@@ -95,6 +95,15 @@ const RAW_TEMPLATES: ReportTemplate[] = [
     spec: base('division_pnl', { groupBy: 'division', metric: { kind: 'sum', column: 'revenue' }, alsoSum: ['cost', 'profit'], alsoRatio: ['margin'], date: { preset: 'ytd' }, sortBy: '@group', sortDesc: false }) },
   { key: 'profit-by-division-and-code', title: 'Profit by division and cost code', group: 'Money', blurb: 'Each division: its revenue line, then its cost by cost code. Profit adds up per division (revenue less each cost line). Revenue is booked on the sale or invoice date and cost on the day it is spent. Crew time on service visits isn\'t a cost here yet — it needs pay rates.', chart: 'none', finance: true,
     spec: base('division_pnl', { groupBy: 'division_line', metric: { kind: 'sum', column: 'revenue' }, alsoSum: ['cost', 'profit'], date: { preset: 'ytd' }, sortBy: '@group', sortDesc: false }) },
+  // Insurance claims (the datasets are offered only with the insurance switch on and migration 202612010131 applied).
+  { key: 'claims-by-stage', title: 'Claims by stage', group: 'Pipeline', blurb: 'How many insurance claims sit in each stage right now, in claim order.', chart: 'bar', // roofing-ok: insurance-gated
+    spec: base('insurance_claims', { groupBy: 'stage', date: { preset: 'all' }, sortBy: '@group', sortDesc: false }) },
+  { key: 'insurer-money-outstanding', title: 'Insurer money outstanding', group: 'Money', blurb: 'What each insurance company still owes, and what homeowners still owe on those claims.', chart: 'bar', finance: true, // roofing-ok: insurance-gated
+    spec: base('insurance_claims', { groupBy: 'insurer', metric: { kind: 'sum', column: 'carrier_outstanding' }, alsoSum: ['homeowner_outstanding'], date: { preset: 'all' } }) },
+  { key: 'days-in-claim-stage', title: 'Days in each claim stage', group: 'Pipeline', blurb: 'Average days claims stayed in each stage, finished stays and current ones (history starts the day tracking began).', chart: 'bar', // roofing-ok: insurance-gated
+    spec: base('insurance_stage_history', { groupBy: 'stage', metric: { kind: 'avg', column: 'days_in_stage' }, date: { preset: 'all' }, sortBy: '@group', sortDesc: false }) },
+  { key: 'supplements-requested-vs-approved', title: 'Supplements: requested vs approved', group: 'Money', blurb: 'Extra items asked of each insurance company against what they approved.', chart: 'bar', finance: true, // roofing-ok: insurance-gated
+    spec: base('insurance_claims', { groupBy: 'insurer', metric: { kind: 'sum', column: 'supplement_requested' }, alsoSum: ['supplement_approved'], date: { preset: 'all' } }) },
   { key: 'payroll-by-week', title: 'Payroll by pay date', group: 'Payroll', blurb: 'Gross pay per pay period.', chart: 'bar', finance: true,
     spec: base('payroll_lines', { groupBy: 'period_label', metric: { kind: 'sum', column: 'gross_amount' }, date: { preset: 'all' } }) },
   { key: 'payroll-by-person', title: 'Pay by person', group: 'Payroll', blurb: 'Gross pay per person.', chart: 'bar', finance: true,
