@@ -1043,7 +1043,7 @@ const SCREENS: Screen[] = [
         words: [{ key: 'proposal', now: 'Quote', after: 'Proposal' }],
         other: ['Menu order: Today · Work · Customers · Pipeline · Money · Insights'],
         noChange: false,
-      } })))
+      }, fingerprint: 'fp-test' })))
     },
     states: [
       { name: 'other-company', run: async (p) => { await p.getByLabel('Company').selectOption('o2'); await p.waitForSelector('text=No plan set yet') } },
