@@ -1,4 +1,5 @@
 import { assertLotPo, freeLotWorkLines } from '@/lib/lot-jobs'
+import { syncLotExtrasCommissionBase } from '@/lib/job-commission-base'
 import { isMissingFunction } from './org-settings'
 import { SupabaseClient } from '@supabase/supabase-js'
 import {
@@ -803,6 +804,8 @@ export async function finalizeAndSendInvoice(
   }
 
   await queueInvoiceForQuickBooks(supabase, updated, 'invoice.upserted')
+  // A builder's lot: an issued lot-work invoice counts toward the commission base (no-op for any other job).
+  await syncLotExtrasCommissionBase(supabase, updated.job_id)
 
   return updated as JobInvoice
 }
@@ -1155,6 +1158,8 @@ export async function voidInvoice(
 
   await queueInvoiceForQuickBooks(supabase, updated, 'invoice.voided')
   await freeLotWorkLines(supabase, invoiceId)
+  // The lines are free again, so the base drops by what this invoice added (no-op for any other job).
+  await syncLotExtrasCommissionBase(supabase, (updated as JobInvoice).job_id)
   return updated as JobInvoice
 }
 
