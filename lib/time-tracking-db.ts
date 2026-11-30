@@ -126,6 +126,9 @@ export async function clockWeekPrevCutoff(admin: SupabaseClient, orgId: string, 
 // Crews
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** Who a tap may name. `readOnly` = a plain crew member whose crew HAS a lead: only the lead clocks that crew (server-enforced in applyClockTap). */
+export type ClockPersonInfo = { name: string; subId: string | null; isLead: boolean; readOnly?: boolean }
+
 export type CrewMember = { userId: string; name: string; isLead: boolean }
 export type CrewRoster = { subId: string; name: string; tracksTime: boolean; members: CrewMember[] }
 
@@ -349,8 +352,8 @@ export type ClockActor =
   | { via: 'signed_in'; orgId: string; userId: string }
 
 /** Who this actor may tap for: userId → the crew the entry is filed under (null = themselves, no crew). */
-export async function allowedPeople(admin: SupabaseClient, actor: ClockActor, opts: { settings?: TimeTrackingSettings } = {}): Promise<{ people: Map<string, { name: string; subId: string | null; isLead: boolean }>; crews: CrewRoster[] }> {
-  const people = new Map<string, { name: string; subId: string | null; isLead: boolean }>()
+export async function allowedPeople(admin: SupabaseClient, actor: ClockActor, opts: { settings?: TimeTrackingSettings } = {}): Promise<{ people: Map<string, ClockPersonInfo>; crews: CrewRoster[] }> {
+  const people = new Map<string, ClockPersonInfo>()
   if (actor.via === 'crew_link') {
     const crew = await loadCrewRoster(admin, actor.orgId, actor.subId)
     if (!crew || !crew.tracksTime) return { people, crews: [] }
@@ -371,9 +374,17 @@ export async function allowedPeople(admin: SupabaseClient, actor: ClockActor, op
     const roleSlug = String(meRow.role ?? '').toLowerCase()
     // A Field Tech (isCrewFieldRole, incl. a custom role of that name) clocks only as a member of a time-tracked crew: on no crew, no clock.
     const allowedRole = !isCrewFieldRole(roleInput) && (opts.settings?.selfClockRoles ?? []).includes(roleSlug)
-    if (memberOf || allowedRole) people.set(actor.userId, { name: meRow.full_name || 'Me', subId: memberOf, isLead: false })
+    // Only the crew lead clocks the crew (day, lunch, jobs). A member of a crew that has a lead gets a read-only status;
+    // a crew with no lead at all keeps self-clocking so nobody is locked out (the owner is told to name a lead).
+    const readOnly = !!memberOf && (await crewHasLead(admin, actor.orgId, memberOf))
+    if (memberOf || allowedRole) people.set(actor.userId, { name: meRow.full_name || 'Me', subId: memberOf, isLead: false, ...(readOnly ? { readOnly: true } : {}) })
   }
   return { people, crews }
+}
+
+async function crewHasLead(admin: SupabaseClient, orgId: string, subId: string): Promise<boolean> {
+  const { data } = await orgDb(admin, orgId).from('crew_members').select('user_id').eq('sub_id', subId).eq('is_lead', true).limit(1)
+  return ((data ?? []) as unknown[]).length > 0
 }
 
 /**
@@ -536,6 +547,51 @@ async function insertEntry(ctx: TapCtx, row: Record<string, unknown>, tapId: str
   return 'inserted'
 }
 
+/**
+ * Start the day for these people (Start day tap, or a first job clock-in when the company clocks the day first).
+ * One open day per person: a second tap, a second phone or a replayed queue changes nothing. Returns people started.
+ */
+async function startDays(
+  ctx: TapCtx,
+  a: { actor: ClockActor; config: ClockConfig; people: Map<string, ClockPersonInfo>; picked: string[]; at: Date; tapId: string; fallbackSubId?: string | null }
+): Promise<number> {
+  const { actor, config, people, picked, at, tapId } = a
+  const admin = ctx.admin
+  let started = 0
+  // The day clock: no stop needed. One open shift per person (a second tap, a second phone or a replayed queue
+  // changes nothing); a break left open is closed first.
+  const [openShift, openBreak] = await Promise.all([loadOpen(admin, actor.orgId, picked, 'shift'), loadOpen(admin, actor.orgId, picked, 'break')])
+  // A day left open from an earlier date (org time zone) was forgotten: stop it first, flagged like any forgotten clock.
+  const tapDay = localYmd(at.getTime(), config.timeZone)
+  const forgotten = Array.from(openShift.values()).filter((sh) => localYmd(Date.parse(sh.startedAt), config.timeZone) < tapDay)
+  if (forgotten.length) {
+    await closeAsForgotten(admin, actor.orgId, forgotten, at, config.timeZone)
+    for (const sh of forgotten) if (sh.userId) openShift.delete(sh.userId)
+  }
+  // Filed under the crew link's own crew; signed in: the crew of today's first stop, else the person's first crew (a tech on two crews has one day).
+  const todaysStops = await orgDb(admin, actor.orgId)
+    .from('time_entries')
+    .select('user_id, sub_id, started_at')
+    .in('user_id', picked)
+    .eq('kind', 'work')
+    .is('removed_at', null)
+    .not('sub_id', 'is', null)
+    .gte('started_at', new Date(at.getTime() - 36 * 3_600_000).toISOString())
+    .order('started_at', { ascending: true })
+  const firstStopCrew = new Map<string, string>()
+  for (const r of (todaysStops.data ?? []) as Array<{ user_id: string; sub_id: string; started_at: string }>) {
+    if (localYmd(Date.parse(r.started_at), config.timeZone) === tapDay && !firstStopCrew.has(r.user_id)) firstStopCrew.set(r.user_id, r.sub_id)
+  }
+  for (const userId of picked) {
+    if (openShift.has(userId)) continue // already started
+    const b = openBreak.get(userId)
+    if (b) await closeEntry(ctx, b)
+    const r = await insertEntry(ctx, { user_id: userId, sub_id: actor.via === 'crew_link' ? actor.subId : firstStopCrew.get(userId) ?? a.fallbackSubId ?? people.get(userId)?.subId ?? null, kind: 'shift' }, tapId)
+    if (r === 'inserted') started++
+  }
+  return started
+}
+
 export type TapResult = { ok: true; done: number } | (Fail & { permanent?: boolean })
 
 /**
@@ -548,6 +604,11 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
   if ('error' in time) return { ok: false, status: 400, error: time.error, permanent: true }
   const { people, crews } = await allowedPeople(admin, actor, { settings: config.settings })
   if (people.size === 0) return { ok: false, status: 403, error: 'This crew doesn’t use the time clock', permanent: true }
+  // Only the crew lead clocks the crew. A plain member (signed in, no crew of their own to lead) never writes a clock entry,
+  // for themselves or anyone: the office fixes time on the Time page, the lead taps on the crew link or the job card.
+  if (actor.via === 'signed_in' && crews.length === 0 && people.get(actor.userId)?.readOnly) {
+    return { ok: false, status: 403, error: 'Your crew lead clocks the crew in.', permanent: true }
+  }
   const scopeSubIds = await crewScopeFor(admin, actor)
 
   // Who is tapping: on a crew link, the lead the phone named (must be on this crew); signed in, the person.
@@ -594,6 +655,8 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
       case 'clock_in': {
         const where = await resolveWhere(admin, actor, tap, scopeSubIds)
         if ('ok' in where) return { ...where, permanent: where.status !== 500 }
+        // Day first: a job clock-in with no day started starts the day at the same moment (never blocks the crew).
+        if (config.settings.dayFirst) await startDays(ctx, { actor, config, people, picked, at: time.at, tapId: tap.tapId, fallbackSubId: scopeSubIds && where.subId ? where.subId : null })
         const [openWork, openBreak] = await Promise.all([loadOpen(admin, actor.orgId, picked, 'work'), loadOpen(admin, actor.orgId, picked, 'break')])
         for (const userId of picked) {
           const b = openBreak.get(userId)
@@ -652,37 +715,7 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
         break
       }
       case 'day_start': {
-        // The day clock: no stop needed. One open shift per person (a second tap, a second phone or a replayed queue
-        // changes nothing); a break left open is closed first.
-        const [openShift, openBreak] = await Promise.all([loadOpen(admin, actor.orgId, picked, 'shift'), loadOpen(admin, actor.orgId, picked, 'break')])
-        // A day left open from an earlier date (org time zone) was forgotten: stop it first, flagged like any forgotten clock.
-        const tapDay = localYmd(time.at.getTime(), config.timeZone)
-        const forgotten = Array.from(openShift.values()).filter((sh) => localYmd(Date.parse(sh.startedAt), config.timeZone) < tapDay)
-        if (forgotten.length) {
-          await closeAsForgotten(admin, actor.orgId, forgotten, time.at, config.timeZone)
-          for (const sh of forgotten) if (sh.userId) openShift.delete(sh.userId)
-        }
-        // Filed under the crew link's own crew; signed in: the crew of today's first stop, else the person's first crew (a tech on two crews has one day).
-        const todaysStops = await orgDb(admin, actor.orgId)
-          .from('time_entries')
-          .select('user_id, sub_id, started_at')
-          .in('user_id', picked)
-          .eq('kind', 'work')
-          .is('removed_at', null)
-          .not('sub_id', 'is', null)
-          .gte('started_at', new Date(time.at.getTime() - 36 * 3_600_000).toISOString())
-          .order('started_at', { ascending: true })
-        const firstStopCrew = new Map<string, string>()
-        for (const r of (todaysStops.data ?? []) as Array<{ user_id: string; sub_id: string; started_at: string }>) {
-          if (localYmd(Date.parse(r.started_at), config.timeZone) === tapDay && !firstStopCrew.has(r.user_id)) firstStopCrew.set(r.user_id, r.sub_id)
-        }
-        for (const userId of picked) {
-          if (openShift.has(userId)) continue // already started
-          const b = openBreak.get(userId)
-          if (b) await closeEntry(ctx, b)
-          const r = await insertEntry(ctx, { user_id: userId, sub_id: actor.via === 'crew_link' ? actor.subId : firstStopCrew.get(userId) ?? people.get(userId)?.subId ?? null, kind: 'shift' }, tap.tapId)
-          if (r === 'inserted') done++
-        }
+        done += await startDays(ctx, { actor, config, people, picked, at: time.at, tapId: tap.tapId })
         break
       }
       case 'day_end': {
@@ -987,7 +1020,9 @@ export type ClockPerson = {
   /** Left a stop "going to the next one" today and not clocked in since. */
   travelling: boolean
   /** The day clock: started and not ended (no stop needed). */
-  shift: { entryId: string; startedAt: string } | null
+  shift: { entryId: string; startedAt: string; /** Who started the day (name), when known. */ startedBy?: string | null } | null
+  /** A plain crew member: sees the status, no buttons (only the crew lead clocks the crew). */
+  readOnly?: boolean
   /** The day clock has run long enough that the phone asks "still working?" (shortly before the system stops it). */
   shiftLate: boolean
   /** Paid seconds today so far (company time zone): day clock ∪ stops ∪ travel, minus breaks, an open clock counted to now. Optional: older servers omit it. */
@@ -1049,7 +1084,8 @@ export async function loadClockState(admin: SupabaseClient, actor: ClockActor, n
       const e = entryFromRow(r)
       if (e.userId) byUser.set(e.userId, [...(byUser.get(e.userId) ?? []), e])
     }
-    const paidToday = (userId: string) => Math.round(totalSeconds(clipIntervals(paidTime(byUser.get(userId) ?? [], { timeZone: config.timeZone, now: now.getTime() }).paid, dayStartMs, now.getTime())))
+    const paidToday = (userId: string) => Math.round(totalSeconds(clipIntervals(paidTime(byUser.get(userId) ?? [], { timeZone: config.timeZone, now: now.getTime(), dayFirst: config.settings.dayFirst }).paid, dayStartMs, now.getTime())))
+    const starters = await loadAnyNames(admin, actor.orgId, Array.from(openShift.values()).map((e) => e.tappedBy ?? ''))
     return {
       ...empty,
       people: ids.map((userId) => {
@@ -1064,7 +1100,8 @@ export async function loadClockState(admin: SupabaseClient, actor: ClockActor, n
           open: w ? { entryId: w.id, workOrderId: w.workOrderId, jobId: w.jobId, startedAt: w.startedAt } : null,
           onBreak: openBreak.has(userId),
           travelling: !w && !!last && last.travel && localYmd(Date.parse(last.at), config.timeZone) === today,
-          shift: sh ? { entryId: sh.id, startedAt: sh.startedAt } : null,
+          shift: sh ? { entryId: sh.id, startedAt: sh.startedAt, startedBy: sh.tappedBy ? starters.get(sh.tappedBy) ?? null : null } : null,
+          ...(p.readOnly ? { readOnly: true } : {}),
           paidTodaySeconds: paidToday(userId),
           shiftLate: !!sh && now.getTime() - Date.parse(sh.startedAt) >= shiftReminderAfterHours(config.settings) * 3_600_000,
         }
@@ -1130,6 +1167,18 @@ export type TimeListEntry = {
   equipment: string | null
 }
 
+/** One local day that has a day clock: the day's span, the jobs inside it and the "Shop / travel" rest (paid, not costed). */
+export type TimeDayView = {
+  day: string
+  startedAt: string
+  endedAt: string | null
+  /** Day clock minus breaks. */
+  daySeconds: number
+  breakSeconds: number
+  jobs: Array<{ label: string; seconds: number }>
+  shopSeconds: number
+}
+
 export type TimeListPerson = {
   userId: string
   name: string
@@ -1143,6 +1192,8 @@ export type TimeListPerson = {
   /** Hours the office typed for this week that the clock is standing in for (null = none), shown "typed vs clocked". */
   typedHours: number | null
   warnings: TimeWarning[]
+  /** Days that have a day clock (empty for old days / crews that never tapped Start day). */
+  days: TimeDayView[]
   entries: TimeListEntry[]
 }
 
@@ -1238,7 +1289,7 @@ export async function loadTimeWeek(admin: SupabaseClient, orgId: string, ref: st
   for (const [userId, entries] of Array.from(byUser.entries())) {
     const shown = entries.filter(inWeek)
     if (shown.length === 0) continue
-    const t = paidTime(entries, { timeZone: config.timeZone })
+    const t = paidTime(entries, { timeZone: config.timeZone, dayFirst: config.settings.dayFirst })
     const paid = totalSeconds(clipIntervals(t.paid, from, to))
     const split = splitOvertime(paid, config.settings.overtimeAfterHours)
     base.people.push({
@@ -1252,12 +1303,43 @@ export async function loadTimeWeek(admin: SupabaseClient, orgId: string, ref: st
       payrollHours: payroll.has(userId) ? payroll.get(userId)! : null,
       typedHours: typedAside.has(userId) ? typedAside.get(userId)! : null,
       warnings: weekWarnings(entries, { timeZone: config.timeZone, settings: config.settings, weekFrom: from, weekTo: to, now: now.getTime() }),
+      days: dayViews(shown, view, config.timeZone, from, to),
       entries: shown.map((e) => ({ ...view(e), tappedBy: e.tappedBy ? names.get(e.tappedBy) ?? null : null })),
     })
   }
   base.people.sort((a, b) => Number(b.warnings.some((w) => w.code === 'needs_review')) - Number(a.warnings.some((w) => w.code === 'needs_review')) || a.name.localeCompare(b.name))
   base.equipment = all.filter((e) => e.kind === 'equipment' && inWeek(e)).map((e) => ({ ...view(e), tappedBy: e.tappedBy ? names.get(e.tappedBy) ?? null : null }))
   return base
+}
+
+/** Each day clock of the week with the job time inside it (by place) and the Shop / travel rest. Display only. */
+function dayViews(entries: TimeEntry[], view: (e: TimeEntry) => TimeListEntry, timeZone: string, from: number, to: number): TimeDayView[] {
+  const breaks = entries.filter((e) => e.kind === 'break' && e.endedAt).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) }))
+  const out: TimeDayView[] = []
+  for (const sh of entries.filter((e) => e.kind === 'shift' && e.endedAt && Date.parse(e.endedAt) > from && Date.parse(e.startedAt) <= to)) {
+    const span = [{ start: Date.parse(sh.startedAt), end: Date.parse(sh.endedAt!) }]
+    const net = subtractIntervals(span, breaks)
+    const jobs = new Map<string, number>()
+    let covered: Array<{ start: number; end: number }> = []
+    for (const e of entries.filter((x) => x.kind === 'work' && x.endedAt)) {
+      const inside = clipIntervals(subtractIntervals([{ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) }], breaks), span[0].start, span[0].end)
+      const secs = totalSeconds(inside)
+      if (secs <= 0) continue
+      const label = view(e).where
+      jobs.set(label, (jobs.get(label) ?? 0) + secs)
+      covered = [...covered, ...inside]
+    }
+    out.push({
+      day: localYmd(span[0].start, timeZone),
+      startedAt: sh.startedAt,
+      endedAt: sh.endedAt,
+      daySeconds: totalSeconds(net),
+      breakSeconds: totalSeconds(clipIntervals(breaks, span[0].start, span[0].end)),
+      jobs: Array.from(jobs, ([label, seconds]) => ({ label, seconds })),
+      shopSeconds: totalSeconds(subtractIntervals(net, covered)),
+    })
+  }
+  return out.sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1))
 }
 
 /** "Stop label" per work order and "Job 26-0141" per job, for the list. */
@@ -1531,7 +1613,7 @@ export async function syncTimeFeeds(
         // One recompute per person at a time: two taps landing together can't write an older total over a newer one.
         const res = await withFeedLock(admin, orgId, userId, async () => {
           const entries = await loadPersonEntries(admin, orgId, userId, earliestFrom - 86_400_000, to + 86_400_000)
-          const t = paidTime(entries, { timeZone: config.timeZone })
+          const t = paidTime(entries, { timeZone: config.timeZone, dayFirst: config.settings.dayFirst })
           let paid = totalSeconds(clipIntervals(t.paid, from, to))
           let carried = 0
           // "Already paid" is measured per approved week of the run, newest first: an end recorded before an approval was paid by the
@@ -1552,7 +1634,7 @@ export async function syncTimeFeeds(
             // then (a day still open then paid nothing for itself). A day clock that ends after approval carries only the
             // time no stop already paid, never the whole day twice.
             const owed = clipIntervals(t.paid, w.from, w.to)
-            const paidThen = clipIntervals(paidTime(knownThen, { timeZone: config.timeZone }).paid, w.from, w.to)
+            const paidThen = clipIntervals(paidTime(knownThen, { timeZone: config.timeZone, dayFirst: config.settings.dayFirst }).paid, w.from, w.to)
             carried += totalSeconds(subtractIntervals(owed, paidThen))
           }
           paid += carried
@@ -1593,7 +1675,7 @@ export async function syncTimeFeeds(
         const { data: jobs } = await orgDb(admin, orgId).from('production_jobs').select('id, estimated_duration_hours').in('id', jobIdsOf)
         for (const j of (jobs ?? []) as Array<{ id: string; estimated_duration_hours: number | null }>) if (Number(j.estimated_duration_hours) > 0) expected.set(j.id, Number(j.estimated_duration_hours))
       }
-      const { stops } = allocateShiftTime(entries, { from, to, expectedHours: (st) => (st.jobId ? expected.get(st.jobId) ?? null : null) })
+      const { stops } = allocateShiftTime(entries, { from, to, dayFirst: config.settings.dayFirst, expectedHours: (st) => (st.jobId ? expected.get(st.jobId) ?? null : null) })
       const byJob = new Map<string, number>()
       for (const st of stops) if (st.jobId) byJob.set(st.jobId, (byJob.get(st.jobId) ?? 0) + st.allocatedSeconds)
       allocCache.set(userId, byJob)

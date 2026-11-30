@@ -13,13 +13,14 @@ jest.mock('@/lib/payroll-hours', () => ({
   loadPlanForWeek: async () => ({ hourly_rate_override: 20, comp_plans: null }),
 }))
 
-import { addTimeEntry, applyClockTap, autoCloseForgotten, editTimeEntry, loadClockState, loadOpenShiftsQueue, loadWorkSecondsByStop, removeTimeEntry, syncTimeFeeds, type ClockActor } from '@/lib/time-tracking-db'
+import { addTimeEntry, applyClockTap, autoCloseForgotten, editTimeEntry, loadClockState, loadOpenShiftsQueue, loadTimeWeek, loadWorkSecondsByStop, removeTimeEntry, syncTimeFeeds, type ClockActor } from '@/lib/time-tracking-db'
 import {
   allocateShiftTime,
   localTimeToInstant,
   paidTime,
   parseClockTap,
   parseEntryEdit,
+  parseTimeTrackingSettingsPatch,
   shiftReminderAfterHours,
   splitOvertime,
   totalSeconds,
@@ -418,22 +419,34 @@ describe('office edits and who may use it', () => {
     expect(JSON.stringify(state)).not.toMatch(/rate|wage|pay|amount|cost/i)
   })
 
-  it('signed in: a crew member starts and ends only their own day; a lead starts the crew; a setter gets nothing', async () => {
+  it('signed in: only the crew lead clocks the crew — a member is refused (day, lunch, job); a lead starts the crew; a setter gets nothing', async () => {
     const db = seed()
     const carla: ClockActor = { via: 'signed_in', orgId: 'org1', userId: U2 }
-    await applyClockTap(db.client, carla, tap('day_start', T('06:00'), { userIds: [U2, U1] }), T('06:00'))
-    expect(open(db, 'shift').map((e) => [e.user_id, e.source])).toEqual([[U2, 'lead_tap']]) // asked for Larry too: not hers to start
-    const db2 = seed()
-    await applyClockTap(db2.client, carla, tap('day_start', T('06:00'), { userIds: [U2] }), T('06:00'))
-    expect(open(db2, 'shift')[0]).toMatchObject({ source: 'self_tap', tapped_via: 'signed_in', sub_id: 's1' })
-    await applyClockTap(db2.client, carla, tap('day_end', T('15:00'), { userIds: [U2] }), T('15:00'))
-    expect(open(db2, 'shift')).toHaveLength(0)
+    for (const t of [tap('day_start', T('06:00'), { userIds: [U2] }), tap('clock_in', T('06:05'), { jobId: JOB1, userIds: [U2] }), tap('break_start', T('06:10'), { userIds: [U2] }), tap('day_end', T('06:15'), { userIds: [U2] })]) {
+      expect(await applyClockTap(db.client, carla, t, T('06:20'))).toMatchObject({ ok: false, status: 403 })
+    }
+    expect(db.tables.time_entries).toHaveLength(0)
     const larry: ClockActor = { via: 'signed_in', orgId: 'org1', userId: U1 }
     const db3 = seed()
     await applyClockTap(db3.client, larry, tap('day_start', T('06:00')), T('06:00'))
     expect(open(db3, 'shift').map((e) => e.user_id).sort()).toEqual([U1, U2])
+    expect(await applyClockTap(db3.client, larry, tap('day_end', T('15:00')), T('15:00'))).toMatchObject({ ok: true })
     const setter: ClockActor = { via: 'signed_in', orgId: 'org1', userId: U9 }
     expect(await applyClockTap(db3.client, setter, tap('day_start', T('06:00'), { userIds: [U9] }), T('06:00'))).toMatchObject({ ok: false, status: 403 })
+  })
+  it('a crew with NO lead keeps self-clocking (nobody is locked out); the member sees a read-only status when a lead exists', async () => {
+    const leadless = seed()
+    leadless.tables.crew_members.forEach((m) => { m.is_lead = false })
+    const carla: ClockActor = { via: 'signed_in', orgId: 'org1', userId: U2 }
+    await applyClockTap(leadless.client, carla, tap('day_start', T('06:00'), { userIds: [U2] }), T('06:00'))
+    expect(open(leadless, 'shift')[0]).toMatchObject({ source: 'self_tap', tapped_via: 'signed_in', sub_id: 's1' })
+    await applyClockTap(leadless.client, carla, tap('day_end', T('15:00'), { userIds: [U2] }), T('15:00'))
+    expect(open(leadless, 'shift')).toHaveLength(0)
+    const db = seed()
+    await applyClockTap(db.client, { via: 'signed_in', orgId: 'org1', userId: U1 }, tap('day_start', T('06:42')), T('06:42'))
+    const st = await loadClockState(db.client, carla, T('07:00'))
+    expect(st.people).toHaveLength(1)
+    expect(st.people[0]).toMatchObject({ userId: U2, readOnly: true, shift: expect.objectContaining({ startedBy: 'Lead Larry' }) })
   })
 })
 
@@ -505,6 +518,7 @@ describe('Field Tech on the day clock', () => {
   it('a Field Tech on no crew can’t clock; on a crew they start their own day', async () => {
     const F = 'aaaaaaaa-0000-4000-8000-0000000000f1'
     const db = seed({ users: [{ id: F, org_id: 'org1', full_name: 'Tech Tim', role: 'field_tech', active: true }, { id: U1, org_id: 'org1', full_name: 'Lead Larry', active: true }] })
+    db.tables.crew_members.forEach((m) => { m.is_lead = false }) // a crew with no lead: members clock themselves
     const tim: ClockActor = { via: 'signed_in', orgId: 'org1', userId: F }
     expect(await applyClockTap(db.client, tim, tap('day_start', T('06:00'), { userIds: [F] }), T('06:00'))).toMatchObject({ ok: false, status: 403 })
     db.tables.crew_members.push({ id: 'cm9', org_id: 'org1', sub_id: 's1', user_id: F, is_lead: false })
@@ -539,7 +553,7 @@ describe('a tech on two crews has one day, filed under one crew', () => {
         { id: 's2', org_id: 'org1', company_name: 'Mulch Team', tracks_time: true, active: true },
       ],
       crew_members: [
-        { id: 'cm1', org_id: 'org1', sub_id: 's1', user_id: U1, is_lead: true },
+        { id: 'cm1', org_id: 'org1', sub_id: 's1', user_id: U1, is_lead: false },
         { id: 'cm2', org_id: 'org1', sub_id: 's1', user_id: U2, is_lead: false },
         { id: 'cm3', org_id: 'org1', sub_id: 's2', user_id: U2, is_lead: false },
       ],
@@ -820,5 +834,101 @@ describe('approved weeks: late ends, late breaks, spanning the cutoff, several w
     const c = lastFor(U1)
     expect(c.regular_hours + c.overtime_hours).toBe(0)
     expect(c.reason).toBe('Time clock')
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------------------------
+// "Crews clock in for the day, then at each job" (settings.timeTracking.dayFirst)
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('day first: pay = the day minus lunch; job taps are costing only', () => {
+  const dayFirstOrg = { orgs: [{ id: 'org1', timezone: TZ, settings: { timeTracking: { dayFirst: true } } }] }
+  const paidDF = (list: TimeEntry[]) => totalSeconds(paidTime(list, { timeZone: TZ, dayFirst: true }).paid) / 3600
+
+  it('day + jobs: paid is Start day → End day minus lunch (no double count); the rest is shop / travel', () => {
+    const list = [entry('shift', T('06:00'), T('16:00')), stop(WO1, JOB1, T('07:00'), T('09:00')), stop(WO2, JOB2, T('13:00'), T('15:00')), entry('break', T('12:00'), T('12:30'))]
+    expect(paidDF(list)).toBe(9.5)
+    const t = paidTime(list, { timeZone: TZ, dayFirst: true })
+    expect(totalSeconds(t.work) / 3600).toBe(4) // job time for costing
+    expect(totalSeconds(t.shopTravel) / 3600).toBe(5.5) // 9.5 − 4
+  })
+  it('a drive gap between stops is NOT added on a day that has a day clock; the old union rule on a day without one', () => {
+    const drive = [stop(WO1, JOB1, T('07:00'), T('09:00'), { closedForTravel: true }), stop(WO2, JOB2, T('09:30'), T('12:00'))]
+    expect(paidDF([entry('shift', T('06:00'), T('13:00')), ...drive])).toBe(7)
+    expect(paidDF(drive)).toBe(5) // no day clock: stops + the tapped gap, exactly as before
+    expect(paidH(drive)).toBe(5)
+  })
+  it('setting off (default): the union rule is unchanged, a stop outside the day still pays', () => {
+    const list = [entry('shift', T('08:00'), T('12:00')), stop(WO1, JOB1, T('13:00'), T('14:00'))]
+    expect(paidH(list)).toBe(5)
+    expect(paidDF(list)).toBe(4) // dayFirst: job time outside the day is not paid…
+    expect(weekWarnings(list, { timeZone: TZ, settings: { ...DEFAULT_TIME_TRACKING_SETTINGS, dayFirst: true }, weekFrom: T('00:00').getTime(), weekTo: T('23:59').getTime(), now: T('18:00').getTime() }).map((w) => w.code)).toContain('outside_day') // …and says so
+  })
+  it('job costing: no allocation of day time to jobs under day first; the old rule allocates', () => {
+    const list = [entry('shift', T('06:00'), T('16:00')), stop(WO1, JOB1, T('07:00'), T('09:00'))]
+    expect(allocateShiftTime(list, { dayFirst: true }).stops).toEqual([])
+    expect(allocateShiftTime(list, {}).stops[0].allocatedSeconds).toBeGreaterThan(0)
+  })
+  it('settings: parsed as a boolean only, default off', () => {
+    expect(DEFAULT_TIME_TRACKING_SETTINGS.dayFirst).toBe(false)
+    expect(parseTimeTrackingSettingsPatch({ timeTracking: { dayFirst: true } })).toEqual({ set: { dayFirst: true } })
+    expect(parseTimeTrackingSettingsPatch({ timeTracking: { dayFirst: 'yes' } })).toEqual({ error: 'Day clock must be on or off' })
+  })
+
+  it('clocking in at a job with no day started starts the day at the same moment; replays change nothing', async () => {
+    const db = seed(dayFirstOrg)
+    const t1 = tap('clock_in', T('07:00'), { workOrderId: WO1, userIds: [U1, U2] })
+    expect(await applyClockTap(db.client, crew, t1, T('07:00'))).toMatchObject({ ok: true, done: 2 })
+    expect(open(db, 'shift').map((e) => [e.user_id, e.started_at]).sort()).toEqual([[U1, T('07:00').toISOString()], [U2, T('07:00').toISOString()]])
+    expect(open(db, 'work')).toHaveLength(2)
+    await applyClockTap(db.client, crew, t1, T('07:01')) // the offline queue resends the same tap
+    expect(db.tables.time_entries).toHaveLength(4)
+    // a second job tap later does not start a second day
+    await applyClockTap(db.client, crew, tap('clock_in', T('10:00'), { workOrderId: WO2, userIds: [U1, U2] }), T('10:00'))
+    expect(db.tables.time_entries.filter((e) => e.kind === 'shift')).toHaveLength(2)
+  })
+  it('setting off: a job clock-in starts no day (as before)', async () => {
+    const db = seed()
+    await applyClockTap(db.client, crew, tap('clock_in', T('07:00'), { workOrderId: WO1, userIds: [U1] }), T('07:00'))
+    expect(db.tables.time_entries.filter((e) => e.kind === 'shift')).toHaveLength(0)
+  })
+  it('end day closes the open job entry too; payroll = day minus lunch and job cost = job taps only', async () => {
+    const db = seed(dayFirstOrg)
+    await applyClockTap(db.client, crew, tap('day_start', T('06:00'), { userIds: [U1] }), T('06:00'))
+    await applyClockTap(db.client, crew, tap('clock_in', T('07:00'), { workOrderId: WO1, userIds: [U1] }), T('07:00'))
+    await applyClockTap(db.client, crew, tap('clock_out', T('09:00'), { userIds: [U1] }), T('09:00'))
+    await applyClockTap(db.client, crew, tap('break_start', T('12:00'), { userIds: [U1] }), T('12:00'))
+    await applyClockTap(db.client, crew, tap('break_end', T('12:30'), { userIds: [U1] }), T('12:30'))
+    await applyClockTap(db.client, crew, tap('clock_in', T('13:00'), { workOrderId: WO2, userIds: [U1] }), T('13:00'))
+    await applyClockTap(db.client, crew, tap('day_end', T('16:00'), { userIds: [U1] }), T('16:00'))
+    expect(open(db, 'work')).toHaveLength(0)
+    expect(open(db, 'shift')).toHaveLength(0)
+    expect(lastFor(U1).regular_hours).toBe(9.5)
+    // JOB1 = 2 h, JOB2 = 3 h (13:00 → the day's end), measured only: nothing from the 4.5 h of shop / travel.
+    const lines = db.tables.job_cost_lines.filter((l) => !l.deleted_at)
+    expect(lines.map((l) => [l.job_id, l.amount]).sort()).toEqual([[JOB1, 40], [JOB2, 60]])
+  })
+  it('forgot to end the day: auto-close stops the day entry at the last tap, flagged', async () => {
+    const db = seed(dayFirstOrg)
+    await applyClockTap(db.client, crew, tap('clock_in', T('07:00'), { workOrderId: WO1, userIds: [U1] }), T('07:00'))
+    await applyClockTap(db.client, crew, tap('clock_out', T('11:00'), { userIds: [U1] }), T('11:00'))
+    expect(await autoCloseForgotten(db.client, 'org1', { now: T('06:30', '2026-06-11') })).toBeGreaterThan(0)
+    expect(db.tables.time_entries.find((e) => e.kind === 'shift')).toMatchObject({ end_source: 'auto_closed', needs_review: true, ended_at: T('11:00').toISOString() })
+  })
+  it('old data unchanged: days with no day entry pay exactly as before even with the setting on', async () => {
+    const db = seed(dayFirstOrg)
+    db.tables.time_entries.push({ id: 'old1', org_id: 'org1', user_id: U1, sub_id: 's1', kind: 'work', work_order_id: WO1, production_job_id: JOB1, started_at: T('07:00', '2026-06-08').toISOString(), ended_at: T('09:00', '2026-06-08').toISOString(), source: 'lead_tap', end_source: 'lead_tap', closed_for_travel: true })
+    db.tables.time_entries.push({ id: 'old2', org_id: 'org1', user_id: U1, sub_id: 's1', kind: 'work', work_order_id: WO2, production_job_id: JOB2, started_at: T('09:30', '2026-06-08').toISOString(), ended_at: T('11:30', '2026-06-08').toISOString(), source: 'lead_tap', end_source: 'lead_tap', closed_for_travel: false })
+    const week = await loadTimeWeek(db.client, 'org1', '2026-06-08', T('18:00', '2026-06-10'))
+    expect(week.people[0].paidSeconds).toBe(4.5 * 3600) // 2 h + 2 h + the 0.5 h tapped drive
+    expect(week.people[0].days).toEqual([])
+  })
+  it('the office page lists each day with its jobs and the Shop / travel rest', async () => {
+    const db = seed(dayFirstOrg)
+    await applyClockTap(db.client, crew, tap('day_start', T('06:00'), { userIds: [U1] }), T('06:00'))
+    await applyClockTap(db.client, crew, tap('clock_in', T('07:00'), { workOrderId: WO1, userIds: [U1] }), T('07:00'))
+    await applyClockTap(db.client, crew, tap('day_end', T('15:00'), { userIds: [U1] }), T('15:00'))
+    const week = await loadTimeWeek(db.client, 'org1', '2026-06-10', T('18:00'))
+    expect(week.people[0].days).toEqual([expect.objectContaining({ daySeconds: 9 * 3600, shopSeconds: 1 * 3600, jobs: [{ label: 'Mow', seconds: 8 * 3600 }] })])
   })
 })

@@ -138,12 +138,18 @@ describe('crew taps', () => {
     expect(await applyClockTap(db.client, crew, tap('clock_out', T('09:00'), { tappedBy: '99999999-9999-4999-8999-999999999999' }), T('09:00'))).toMatchObject({ ok: false, status: 400 })
   })
 
-  it('signed in: a non-lead clocks only themselves (self_tap) on a job', async () => {
+  it('signed in: a non-lead clocks only themselves (self_tap) on a job — on a crew with no lead; with a lead they are refused', async () => {
+    const withLead = seed()
+    const me0: ClockActor = { via: 'signed_in', orgId: 'org1', userId: U2 }
+    expect(await applyClockTap(withLead.client, me0, tap('clock_in', T('07:00'), { jobId: JOB1, userIds: [U2] }), T('07:00'))).toMatchObject({ ok: false, status: 403 })
+    expect(open(withLead)).toEqual([])
     const db = seed()
+    db.tables.crew_members.forEach((m) => { m.is_lead = false })
     const me: ClockActor = { via: 'signed_in', orgId: 'org1', userId: U2 }
     await applyClockTap(db.client, me, tap('clock_in', T('07:00'), { jobId: JOB1, userIds: [U2, U1] }), T('07:00'))
     expect(open(db).map((e) => [e.user_id, e.source, e.tapped_via])).toEqual([[U2, 'lead_tap', 'signed_in']])
     const db2 = seed()
+    db2.tables.crew_members.forEach((m) => { m.is_lead = false })
     await applyClockTap(db2.client, me, tap('clock_in', T('07:00'), { jobId: JOB1, userIds: [U2] }), T('07:00'))
     expect(open(db2)[0]).toMatchObject({ source: 'self_tap', sub_id: 's1', production_job_id: JOB1 }) // filed under their crew
   })
@@ -274,6 +280,7 @@ describe('Field Tech (crew member, signed in)', () => {
   const ftActor: ClockActor = { via: 'signed_in', orgId: 'org1', userId: FT }
   function withFieldTech(onCrew: boolean) {
     const db = seed()
+    db.tables.crew_members.forEach((m) => { m.is_lead = false }) // scope tests: a crew with no lead (members self-clock)
     db.tables.users.push({ id: FT, org_id: 'org1', full_name: 'Field Fran', role: 'field_tech', active: true })
     if (onCrew) db.tables.crew_members.push({ id: 'cm9', org_id: 'org1', sub_id: 's1', user_id: FT, is_lead: false })
     db.tables.work_orders.push({ id: '11111111-1111-4111-8111-000000000003', org_id: 'org1', assigned_sub_id: 's2', job_id: '22222222-2222-4222-8222-000000000002', status: 'scheduled', title: 'Other crew' })

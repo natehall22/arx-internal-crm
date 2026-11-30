@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 
 import { ClockNotices } from './ClockPanel'
-import { clockTime, type Clock } from './useClock'
+import { clockTime, type Clock, type ClockPerson } from './useClock'
 
 const btn = 'inline-flex min-h-[48px] items-center justify-center rounded-lg px-4 text-base font-semibold disabled:opacity-50'
 const primary = `${btn} bg-[#2c2c2a] text-white`
@@ -23,6 +23,21 @@ function useNow(everyMs = 30_000): number {
 export function runningTime(startedAt: string, now: number): string {
   const mins = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 60_000))
   return `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`
+}
+
+/** What a crew member sees when only their lead clocks the crew: no buttons. */
+export function ReadOnlyDayStatus({ person, tz, title = 'My day' }: { person: ClockPerson; tz: string; title?: string }) {
+  const sh = person.shift
+  return (
+    <section aria-label={title} className="flex flex-col gap-2 rounded-xl border-2 border-[#2c2c2a] bg-white p-4 text-[#2c2c2a]">
+      <h2 className="text-lg font-bold">{title}</h2>
+      <p className="text-base font-semibold">
+        {sh ? `Day started${sh.startedBy ? ` by ${sh.startedBy}` : ''} at ${clockTime(sh.startedAt, tz)} · you’re on the clock` : 'Your lead hasn’t started the day.'}
+      </p>
+      {person.onBreak ? <p className="text-base">On lunch.</p> : null}
+      <p className="text-base">Your crew lead clocks the crew in and out.</p>
+    </section>
+  )
 }
 
 /** Paid hours today so far for these people, as the server counted them (paid time rule; breaks out). Undefined servers count 0. */
@@ -73,6 +88,8 @@ export function DayClockCard({
   if (!state || shown.length === 0) return null
   if (!state.ready) return <p className="rounded-lg border-2 border-[#2c2c2a] bg-white p-3 text-base">The time clock isn’t ready yet — ask the office.</p>
   const tz = state.timeZone
+  // A plain crew member (their crew has a lead): the status only — the lead starts and ends the day and clocks the crew in.
+  if (shown.every((p) => p.readOnly)) return <ReadOnlyDayStatus person={shown[0]} tz={tz} title={title} />
   const people = shown
   const multi = people.length > 1
   const onShift = people.filter((p) => !!p.shift)

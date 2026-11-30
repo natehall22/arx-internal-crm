@@ -859,6 +859,11 @@ export const HARNESS_CLOCK_STATE_DAY_LATE = {
   ...HARNESS_CLOCK_STATE_DAY,
   people: HARNESS_CLOCK_STATE_DAY.people.map((p) => (p.shift ? { ...p, shiftLate: true } : p)),
 }
+/** A plain crew member: their lead started the day, they get a status and no buttons. */
+export const HARNESS_CLOCK_STATE_MEMBER = {
+  ...HARNESS_CLOCK_STATE_DAY,
+  people: [{ ...HARNESS_CLOCK_STATE_DAY.people[1], readOnly: true, shift: { entryId: 'bbbbbbbb-0000-4000-8000-000000000039', startedAt: '2026-11-10T11:42:00.000Z', startedBy: 'Marcus Lead' } }],
+}
 export const HARNESS_JOB_CLOCK_SELF = {
   ...HARNESS_CLOCK_STATE,
   finishQuestions: [],
@@ -886,6 +891,7 @@ export const HARNESS_TIME_WEEK = {
       payrollHours: 31.33,
       typedHours: 30,
       warnings: [{ code: 'needs_review', day: '2026-11-09', text: 'Forgot to clock out — stopped at the last tap. Ask what time they finished.' }],
+      days: [{ day: '2026-11-10', startedAt: '2026-11-10T11:30:00.000Z', endedAt: '2026-11-10T20:45:00.000Z', daySeconds: 8 * 3600 + 45 * 60, breakSeconds: 30 * 60, jobs: [{ label: 'Job 26-0141', seconds: 8 * 3600 + 13 * 60 }], shopSeconds: 32 * 60 }],
       entries: [
         { id: 'bbbbbbbb-0000-4000-8000-000000000001', kind: 'work', startedAt: '2026-11-09T12:00:00.000Z', endedAt: '2026-11-09T17:30:00.000Z', where: 'Weekly mowing — 2410 Crawfordville Hwy', workOrderId: 'v1', jobId: null, source: 'lead_tap', endSource: 'auto_closed', needsReview: true, reviewNote: 'Forgot to clock out — stopped at the last tap. Ask what time they finished.', tappedBy: 'Marcus Lead', equipment: null },
         { id: 'bbbbbbbb-0000-4000-8000-000000000002', kind: 'work', startedAt: '2026-11-10T12:02:00.000Z', endedAt: '2026-11-10T20:15:00.000Z', where: 'Job 26-0141', workOrderId: null, jobId: 'dddddddd-0000-4000-8000-000000000001', source: 'lead_tap', endSource: 'lead_tap', needsReview: false, reviewNote: null, tappedBy: 'Marcus Lead', equipment: null },
@@ -902,6 +908,7 @@ export const HARNESS_TIME_WEEK = {
       payrollHours: null,
       typedHours: null,
       warnings: [{ code: 'no_break', day: '2026-11-10', text: '9 h with no break' }, { code: 'overtime', day: null, text: 'Overtime: 4 h' }],
+      days: [],
       entries: [{ id: 'bbbbbbbb-0000-4000-8000-000000000003', kind: 'work', startedAt: '2026-11-10T11:00:00.000Z', endedAt: '2026-11-10T20:00:00.000Z', where: 'Job 26-0141', workOrderId: null, jobId: 'dddddddd-0000-4000-8000-000000000001', source: 'self_tap', endSource: 'self_tap', needsReview: false, reviewNote: null, tappedBy: 'Marcus Lead', equipment: null }],
     },
   ],
