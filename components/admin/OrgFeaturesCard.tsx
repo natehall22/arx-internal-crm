@@ -3,7 +3,7 @@
 import { useState } from 'react'
 
 import { Button, Card, CardContent, CardHeader, CardTitle, toast } from '@/components/ui'
-import { ORG_FEATURE_DEFS, ORG_FEATURE_KEYS, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
+import { coerceOrgFeatures, featureRequires, ORG_FEATURE_DEFS, ORG_FEATURE_KEYS, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 
 /**
  * Settings → Features card (owners only — the Settings page renders it for super admins, and the save is refused for
@@ -26,6 +26,13 @@ export default function OrgFeaturesCard({ initial, entitled }: { initial: OrgFea
     const data = res ? await res.json().catch(() => ({})) : {}
     if (!res || !res.ok) return toast.error((data as { error?: string }).error || 'Could not save')
     setFeatures((f) => ({ ...f, [key]: next }))
+    // A switch other switches depend on (Door knocking → its map layers): their real state follows it, so ask the server
+    // for the settled map instead of guessing what was saved for them.
+    if (ORG_FEATURE_KEYS.some((k) => featureRequires(k) === key)) {
+      const fresh = await fetch('/api/me/effective-permissions', { cache: 'no-store', credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      const map = (fresh as { flags?: { features?: unknown } } | null)?.flags?.features
+      if (map && typeof map === 'object') setFeatures(coerceOrgFeatures(map))
+    }
     toast.success(`${ORG_FEATURE_DEFS[key].label} turned ${next ? 'on' : 'off'}`)
   }
 
@@ -41,10 +48,14 @@ export default function OrgFeaturesCard({ initial, entitled }: { initial: OrgFea
         <ul className="divide-y divide-surface-line">
           {ORG_FEATURE_KEYS.map((key) => {
             const on = features[key]
+            // A dependent switch (a Canvass map layer) sits under the one it needs, indented, and is locked while that one is off.
+            const needs = featureRequires(key)
+            const needsOff = needs !== null && !features[needs]
+            const nest = needs ? 'ml-4 border-l-2 border-surface-line pl-4' : ''
             // Not in the company's plan (set by the platform owner): no switch, whatever is stored. The server refuses it too.
             if (entitled && !entitled[key]) {
               return (
-                <li key={key} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <li key={key} className={`flex flex-wrap items-center justify-between gap-3 py-3 ${nest}`}>
                   <div className="min-w-0 flex-1">
                     <p className="text-ui-base font-semibold text-ink">{ORG_FEATURE_DEFS[key].label}</p>
                     <p className="text-ui-sm text-ink">{ORG_FEATURE_DEFS[key].description}</p>
@@ -54,18 +65,19 @@ export default function OrgFeaturesCard({ initial, entitled }: { initial: OrgFea
               )
             }
             return (
-              <li key={key} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <li key={key} className={`flex flex-wrap items-center justify-between gap-3 py-3 ${nest}`}>
                 <div className="min-w-0 flex-1">
                   <p className="text-ui-base font-semibold text-ink">
                     {ORG_FEATURE_DEFS[key].label} <span className={on ? 'text-brand-700' : 'text-danger'}>· {on ? 'On' : 'Off'}</span>
                   </p>
                   <p className="text-ui-sm text-ink">{ORG_FEATURE_DEFS[key].description}</p>
+                  {needs && needsOff ? <p className="mt-1 text-ui-sm font-semibold text-ink">Turn on {ORG_FEATURE_DEFS[needs].label} first</p> : null}
                 </div>
                 <Button
                   variant={on ? 'secondary' : 'primary'}
                   className="min-h-tap min-w-[7rem]"
                   loading={saving === key}
-                  disabled={saving !== null && saving !== key}
+                  disabled={needsOff || (saving !== null && saving !== key)}
                   aria-pressed={on}
                   aria-label={`${on ? 'Turn off' : 'Turn on'} ${ORG_FEATURE_DEFS[key].label}`}
                   onClick={() => void toggle(key)}

@@ -34,7 +34,17 @@ export const ORG_FEATURES_SETTINGS_KEY = 'features'
 export const ORG_FEATURE_DEFS = {
   canvassing: {
     label: 'Door knocking (Canvass app)',
-    description: 'The Canvass map for reps, pins, storm and roof-age layers, and canvass work areas.',
+    description: 'The Canvass map for reps, pins and canvass work areas. The roof-age and storm layers are separate switches below.',
+  },
+  canvassRoofAge: {
+    label: 'Roof-age layer (Canvass map)',
+    description: 'Colors homes on the Canvass map by estimated roof age, from county records. Needs Door knocking.',
+    requires: 'canvassing',
+  },
+  canvassWeather: {
+    label: 'Storm and hail layer (Canvass map)',
+    description: 'Recent hail and wind reports and warnings on the Canvass map, with the storm card on a pin. Needs Door knocking. Storm alerts on deals are a separate switch.',
+    requires: 'canvassing',
   },
   insurance: {
     label: 'Insurance claims',
@@ -135,7 +145,7 @@ export const ORG_FEATURE_DEFS = {
     description: 'Send customers a quote link: they tick the optional items, watch the total and tax update, approve with their name, and pay a deposit by card. An approved quote becomes the signed sale.',
     defaultOn: false,
   },
-} as const satisfies Record<string, { label: string; description: string; defaultOn?: boolean }>
+} as const satisfies Record<string, { label: string; description: string; defaultOn?: boolean; requires?: string }>
 
 export type OrgFeature = keyof typeof ORG_FEATURE_DEFS
 export type OrgFeatures = Record<OrgFeature, boolean>
@@ -144,6 +154,15 @@ export const ORG_FEATURE_KEYS = Object.keys(ORG_FEATURE_DEFS) as OrgFeature[]
 
 export function isOrgFeature(v: unknown): v is OrgFeature {
   return typeof v === 'string' && (ORG_FEATURE_KEYS as string[]).includes(v)
+}
+
+/**
+ * The feature this one depends on (`requires` in its definition), if any. A dependent feature is ON only while the feature it
+ * requires is ON, whatever is saved for it — enforced once, in `resolveOrgFeatures`, so every gate, hook and API sees it.
+ */
+export function featureRequires(k: OrgFeature): OrgFeature | null {
+  const r = (ORG_FEATURE_DEFS[k] as { requires?: string }).requires
+  return r && isOrgFeature(r) ? r : null
 }
 
 /** A feature's value when nothing is stored for it: ON unless its definition says `defaultOn: false`. */
@@ -198,6 +217,11 @@ export function resolveOrgFeatures(stored: unknown, entitlements?: unknown): Org
   }
   const plan = resolveOrgEntitlements(entitlements)
   for (const k of ORG_FEATURE_KEYS) if (!plan[k]) out[k] = false
+  // A dependent feature (the Canvass map layers) follows the feature it needs: off there = off here. The saved switch is kept.
+  for (const k of ORG_FEATURE_KEYS) {
+    const needs = featureRequires(k)
+    if (needs && !out[needs]) out[k] = false
+  }
   return out
 }
 

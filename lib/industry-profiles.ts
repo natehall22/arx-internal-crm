@@ -244,7 +244,7 @@ const roofing: IndustryProfile = {
 }
 
 /** Off for every non-roofing profile: roof-only features. */
-const ROOF_ONLY_OFF = { insurance: false, roofMeasure: false, stormAlerts: false, squaresPricing: false } as const
+const ROOF_ONLY_OFF = { insurance: false, roofMeasure: false, stormAlerts: false, squaresPricing: false, canvassRoofAge: false, canvassWeather: false } as const
 
 /** Reports that make sense without door knocking or setters. */
 const SERVICE_REPORTS = [
@@ -334,7 +334,7 @@ const lawnLandscape: IndustryProfile = {
   id: 'lawn_landscape',
   siteVisitType: { name: 'Estimate Visit', description: 'On-site visit to look at the property and give a quote', durationMinutes: 45 },
   proposalContent: LAWN_LANDSCAPE_PROPOSAL_CONTENT,
-  version: 9,
+  version: 10,
   label: 'Lawn & landscape',
   description: 'Recurring lawn maintenance, landscape projects, land work, clean-ups and soft washing.',
   features: { canvassing: false, incentives: false, servicePlans: true, timeTracking: true, hourlyBilling: true, customerMessages: true, customerPortal: true, quoteApproval: true, areaMeasure: true, materialOrdering: false, ...ROOF_ONLY_OFF },
@@ -425,7 +425,7 @@ const exteriorCleaning: IndustryProfile = {
   id: 'exterior_cleaning',
   siteVisitType: { name: 'Estimate Visit', description: 'On-site visit to look at the property and give a quote', durationMinutes: 30 },
   proposalContent: EXTERIOR_CLEANING_PROPOSAL_CONTENT,
-  version: 6,
+  version: 7,
   label: 'Exterior cleaning',
   description: 'Pressure washing, soft washing, window and gutter cleaning — one-off and repeat.',
   // Door knocking stays on: many cleaning companies sell door to door.
@@ -520,7 +520,7 @@ const HOME_BUILDER_SCHEDULE_TEMPLATES: readonly ScheduleTemplate[] = [
 const homeBuilder: IndustryProfile = {
   id: 'home_builder',
   proposalContent: HOME_BUILDER_PROPOSAL_CONTENT,
-  version: 6,
+  version: 7,
   label: 'Home builder',
   description: 'New homes and major remodels run as projects with many trades and subcontractors.',
   features: { canvassing: false, incentives: false, projectTools: true, customerPortal: true, masterInvoices: true, ...ROOF_ONLY_OFF },

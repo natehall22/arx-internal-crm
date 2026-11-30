@@ -847,6 +847,14 @@ export default function CanvassMap({
     }
   }, [weatherWindowDays, weatherLayer, weatherOverlayEnabled, fetchWeatherForLayer])
 
+  // Layer switched off for the company (or its features settled after first paint): drop what is painted and tell the page.
+  useEffect(() => {
+    if (weatherOverlayEnabled) return
+    weatherAbortRef.current?.abort()
+    clearWeatherFeatures()
+    onWeatherContextChangeRef.current?.(null)
+  }, [weatherOverlayEnabled, clearWeatherFeatures])
+
   useEffect(() => {
     return () => {
       weatherAbortRef.current?.abort()
@@ -1038,6 +1046,13 @@ export default function CanvassMap({
     if (!roofAgeEnabled || !mapLoaded || !mapInstanceRef.current) return
     if (roofAgeOnRef.current) void fetchRoofAgeRef.current()
   }, [mapLoaded, roofAgeEnabled])
+
+  // Layer switched off for the company: stop any request and remove the circles.
+  useEffect(() => {
+    if (roofAgeEnabled) return
+    roofAgeAbortRef.current?.abort()
+    clearRoofAgeCircles()
+  }, [roofAgeEnabled, clearRoofAgeCircles])
 
   useEffect(() => {
     return () => {

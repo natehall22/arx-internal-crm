@@ -101,7 +101,7 @@ export async function GET(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
-  const featureOff = await orgFeatureOffResponse(orgId, 'canvassing')
+  const featureOff = await orgFeatureOffResponse(orgId, 'canvassWeather')
   if (featureOff) return featureOff
 
   const searchParams = request.nextUrl.searchParams
