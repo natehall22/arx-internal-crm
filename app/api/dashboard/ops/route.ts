@@ -67,7 +67,10 @@ export async function GET() {
       .in('status', ['sold', 'materials', 'scheduled', 'in_progress'])
       .in('materials_status', ['ordered', 'partial'])
     if (pendingMaterialsError) throw pendingMaterialsError
-    const resolvedPendingMaterialsCount = pendingMaterialsCount || 0
+    // No materials-ordering step for this company (switch off): nothing is pending. A job that is ordered / received always has the
+    // step (lib/job-materials-need.ts), so this count needs no per-job narrowing.
+    const materialsPolicy = await (await import('@/lib/job-materials-need')).loadMaterialsPolicy(supabase, profile.org_id).catch(() => 'always' as const)
+    const resolvedPendingMaterialsCount = materialsPolicy === 'off' ? 0 : pendingMaterialsCount || 0
 
     // Get outstanding payments (sum of remaining balances on active jobs)
     const { data: activeJobs } = await supabase
@@ -136,7 +139,7 @@ export async function GET() {
       .not('status', 'in', '("completed","cancelled")')
 
     // Materials ordered 3+ days ago and still not delivered (job-level delivery status).
-    const resolvedOldOrders = (jobsWithIssues || [])
+    const resolvedOldOrders = (materialsPolicy === 'off' ? [] : jobsWithIssues || [])
       .filter(
         (job: any) =>
           job.materials_status === 'ordered' &&

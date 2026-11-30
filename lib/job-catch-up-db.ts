@@ -9,7 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { isMissingColumn } from '@/lib/supabase/errors'
 
 import { loadDataHealthWithRows, shapeNeedsYou, type HealthProblem } from '@/lib/data-health'
-import { deriveMaterialsState, type MaterialsState } from '@/lib/job-materials-state'
+import { deriveMaterialsState, jobHasMaterialsStep, MATERIALS_NEED_ALWAYS, type MaterialsState } from '@/lib/job-materials-state'
 import { paymentStatusChip } from '@/lib/job-status'
 import { sumCollectedCents } from '@/lib/job-collection'
 import { collectionInvoiceFields, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
@@ -52,12 +52,14 @@ export const jobCatchUpDeps = {
 }
 
 const BASE_JOB_COLUMNS =
-  'id, status, project_id, customer_id, scheduled_date, materials_status, permit_required, permit_status, sale_date, materials_ordered_at, finance_submitted_at, started_at, completed_at, close_balance_at, cancelled_at, created_at, updated_at, sale_amount, allow_close_with_balance, close_balance_by'
+  'id, status, project_id, linked_proposal_id, accepted_proposal_id, customer_id, scheduled_date, materials_status, permit_required, permit_status, sale_date, materials_ordered_at, finance_submitted_at, started_at, completed_at, close_balance_at, cancelled_at, created_at, updated_at, sale_amount, allow_close_with_balance, close_balance_by'
 /** Added by migration 202611060020 (applied after merge); until then the column is missing and treated as null. */
 export const JOB_OWNER_COLUMN = 'owner_user_id'
 
 type JobRow = CatchUpJob & {
   project_id: string | null
+  linked_proposal_id?: string | null
+  accepted_proposal_id?: string | null
   customer_id: string | null
   materials_status: string | null
   sale_amount: number | null
@@ -154,11 +156,9 @@ export async function loadJobCatchUps(
   const projectIds = Array.from(new Set(jobs.map((j) => j.project_id).filter((v): v is string => !!v)))
   const ownerIds = Array.from(new Set(jobs.map((j) => j.owner_user_id).filter((v): v is string => !!v)))
 
-  // No materials-ordering step: no materials problem in data health, no Materials tab loads below.
-  const materialsStep = await (await import('@/lib/org-features-server')).isOrgFeatureOn(orgId, 'materialOrdering')
   // Crews, payments and signed change orders come back from data health — read once, not twice.
   const [health, projects, supplierOrders, photos, owners, orgTrades] = await Promise.all([
-    loadDataHealthWithRows(admin, orgId, { jobIds: jobIdsFound, includeAppointments: false, now, materialsStep }),
+    loadDataHealthWithRows(admin, orgId, { jobIds: jobIdsFound, includeAppointments: false, now }),
     selectIn<{ id: string; opportunity_id: string | null }>(projectIds, (chunk) => admin.from('projects').select('id, opportunity_id').eq('org_id', orgId).in('id', chunk)),
     // Materials orders only: a general purchase order to a vendor is not "the materials step" (kind column; missing = all materials).
     selectIn<{ job_id: string; status: string; last_sent_at: string | null; received_at: string | null; kind?: string | null }>(jobIdsFound, (chunk) =>
@@ -205,8 +205,12 @@ export async function loadJobCatchUps(
   const materialsByJob = new Map<string, MaterialsState>()
   // Capped: each one is the full Materials tab load. Beyond the cap the recorded status answers (Known Redundancy #26).
   // A company with no materials-ordering step never loads the Materials tab per job.
-  const roofMaterials = materialsStep ? await (await import('@/lib/org-profile')).loadHasRoofMaterials(admin, orgId) : true
-  const needMaterials = (materialsStep ? jobs : []).filter((j) => MATERIALS_STEP_STATUSES.has(j.status)).slice(0, MATERIALS_MAX_JOBS)
+  // Per job (lib/job-materials-need.ts): a lawn job that sold nothing needing an order has no step; roofing keeps it on every job.
+  // Read once with data health (same jobs), not twice.
+  const materialsNeed = health.rows.materialsNeed ?? MATERIALS_NEED_ALWAYS
+  const needMaterials = jobs.filter((j) => jobHasMaterialsStep(materialsNeed, j.id) && MATERIALS_STEP_STATUSES.has(j.status)).slice(0, MATERIALS_MAX_JOBS)
+  // The computed roofing list belongs to roofing only (rel30's rule): a per-job company never gets it.
+  const roofMaterials = materialsNeed.policy !== 'per_job'
   for (let i = 0; i < needMaterials.length; i += MATERIALS_CONCURRENCY) {
     await Promise.all(
       needMaterials.slice(i, i + MATERIALS_CONCURRENCY).map(async (j) => {
@@ -278,7 +282,7 @@ export async function loadJobCatchUps(
       job: { ...job, owner_name: job.owner_user_id ? ownerName.get(job.owner_user_id) ?? null : null },
       trades: jobTrades,
       materials: materialsByJob.get(job.id) ?? deriveMaterialsState({ stored: job.materials_status }),
-      materialsStep,
+      materialsStep: jobHasMaterialsStep(materialsNeed, job.id),
       payment: chip?.label ?? null,
       problems: problemsByJob.get(job.id) ?? [],
       events,

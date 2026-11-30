@@ -5,7 +5,7 @@
  */
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_York' }))
 const featureOn = jest.fn(async () => true)
-jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: (...a: unknown[]) => (featureOn as unknown as (...x: unknown[]) => Promise<boolean>)(...a) }))
+jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }), isOrgFeatureOn: (...a: unknown[]) => (featureOn as unknown as (...x: unknown[]) => Promise<boolean>)(...a) }))
 
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { applyVisitAction } from '@/lib/service-plans-db'

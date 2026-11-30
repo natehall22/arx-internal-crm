@@ -8,7 +8,7 @@ import * as React from 'react'
 import { notFound } from 'next/navigation'
 import { NextResponse } from 'next/server'
 
-import { DEFAULT_ORG_FEATURES, loadOrgFeatures, ORG_FEATURE_DEFS, resolveOrgFeatures, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
+import { loadOrgFeaturesAndProfile, ORG_FEATURE_DEFS, resolveOrgFeatures, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 import { DEMO_LOCKED_FEATURES, isDemoOrg } from '@/lib/demo-org'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -16,20 +16,25 @@ import { createServiceClient } from '@/lib/supabase/service'
 const perRequest: <F extends (...args: never[]) => unknown>(fn: F) => F =
   typeof (React as { cache?: unknown }).cache === 'function' ? (React as unknown as { cache: <F>(fn: F) => F }).cache : (fn) => fn
 
-/** One read per org per server render (layout + page share it). */
-export const getOrgFeatures = perRequest(async (orgId: string | null | undefined): Promise<OrgFeatures> => {
+/** One read per org per server render (layout + page share it): the features and the stored profile id (null = unreadable). */
+export const getOrgFeatureState = perRequest(async (orgId: string | null | undefined): Promise<{ features: OrgFeatures; profileId: string | null }> => {
   let client: ReturnType<typeof createServiceClient>
   try {
     client = createServiceClient()
   } catch (e) {
     console.error('[PLAN] getOrgFeatures: no database client, treating every module as NOT entitled', e)
-    return resolveOrgFeatures({}, {})
+    return { features: resolveOrgFeatures({}, {}), profileId: null }
   }
-  const features = await loadOrgFeatures(client, orgId)
+  const state = await loadOrgFeaturesAndProfile(client, orgId)
   // A demo company can never have these on, whatever is stored (lib/demo-org.ts).
-  if (await isDemoOrg(client, orgId)) for (const k of DEMO_LOCKED_FEATURES) features[k] = false
-  return features
+  if (await isDemoOrg(client, orgId)) for (const k of DEMO_LOCKED_FEATURES) state.features[k] = false
+  return state
 })
+
+/** One read per org per server render (layout + page share it). */
+export async function getOrgFeatures(orgId: string | null | undefined): Promise<OrgFeatures> {
+  return (await getOrgFeatureState(orgId)).features
+}
 
 export async function isOrgFeatureOn(orgId: string | null | undefined, feature: OrgFeature): Promise<boolean> {
   return (await getOrgFeatures(orgId))[feature]

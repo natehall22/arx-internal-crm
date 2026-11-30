@@ -26,6 +26,7 @@ export type OpsDashboardViewProps = {
   /** false = no materials-ordering step: no Materials Needed card, no Materials pipeline tile. Left out = true. */
   materialsStep?: boolean
   materialsNeeded: any[] | null
+  /** false = the company has no materials-ordering step (`materialOrdering` off): no Material Ordering tile, no Materials Needed card. Left out = true. */
   recentNotes: any[] | null
   /** Service-plans company: "Install Schedule" must open the install Board, not the Visits view the page opens on. */
   scheduleBoardHref?: string

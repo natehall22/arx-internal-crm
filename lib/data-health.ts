@@ -23,7 +23,6 @@
  * Read-only. Never writes.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { readOrgFeatureSettings, resolveOrgFeatures } from '@/lib/org-features'
 
 import { addDaysToDateOnly } from '@/lib/date-only'
 import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
@@ -35,6 +34,7 @@ import { loadOrgTrades, tradeLabel, type OrgTrade } from '@/lib/org-trades'
 import { REQUIRED_FINAL_PHOTO_TAGS, missingRequiredPhotoTags } from '@/lib/final-photo-tags'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { evaluateJobCollection, sumCollectedCents } from '@/lib/job-collection'
+import { jobHasMaterialsStep, type MaterialsNeed } from '@/lib/job-materials-state'
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 
 /** Base-vs-sale tolerance, same $0.05. */
@@ -179,18 +179,9 @@ export type JobHealthInput = {
   trades: HealthTradeRow[]
   /** The company's trades, for crew labels (`loadOrgTrades`); the default list when omitted. */
   orgTrades?: readonly Pick<OrgTrade, 'slug' | 'label'>[]
-  todayYmd: string
-  /** false = the company has no materials-ordering step (`materialOrdering` switch off): no "materials aren't ordered" problem. Left out = true. */
+  /** false = this job has no materials step (switch off, or a non-roofing job that sold nothing needing an order): no "materials aren't marked ordered" row. Left out = true. */
   materialsStep?: boolean
-}
-
-async function readMaterialsStep(admin: SupabaseClient, orgId: string): Promise<boolean> {
-  try {
-    const f = await readOrgFeatureSettings(admin, orgId)
-    return resolveOrgFeatures(f, f.entitlements).materialOrdering
-  } catch {
-    return true
-  }
+  todayYmd: string
 }
 
 /** A date-only day as "Wed, Dec 2" (no time zone shift: the day is already the company's). */
@@ -628,13 +619,10 @@ export async function loadDataHealth(
 export async function loadDataHealthWithRows(
   admin: SupabaseClient,
   orgId: string,
-  opts: { now?: Date; jobIds?: string[]; includeAppointments?: boolean; materialsStep?: boolean } = {}
-): Promise<{ report: DataHealthReport; rows: { trades: HealthTradeDbRow[]; payments: HealthPaymentRow[]; changeOrders: HealthChangeOrderRow[]; invoiceFacts: Map<string, JobInvoiceFacts> } }> {
+  opts: { now?: Date; jobIds?: string[]; includeAppointments?: boolean } = {}
+): Promise<{ report: DataHealthReport; rows: { trades: HealthTradeDbRow[]; payments: HealthPaymentRow[]; changeOrders: HealthChangeOrderRow[]; invoiceFacts: Map<string, JobInvoiceFacts>; materialsNeed: MaterialsNeed } }> {
   const now = opts.now ?? new Date()
   const todayYmd = ymdInBusinessTz(now)
-  // Companies with no materials-ordering step (lawn, cleaning) never get a "materials aren't ordered" problem.
-  // Display data people act on: an unreadable switch keeps the problem (never silently hides it).
-  const materialsStep = opts.materialsStep ?? (await readMaterialsStep(admin, orgId))
   const includeAppointments = opts.includeAppointments ?? !opts.jobIds
 
   // `*` on purpose: force columns from the money-inputs work may or may not exist yet.
@@ -739,6 +727,9 @@ export async function loadDataHealthWithRows(
     (t) => t.job_id
   )
 
+  // Which jobs have a materials step at all (lib/job-materials-need.ts): roofing = all, a lawn job only when what it sold needs ordering.
+  const materialsNeed = await (await import('@/lib/job-materials-need')).loadMaterialsNeed(admin, orgId, allJobs)
+
   const jobHealth: JobHealth[] = []
   for (const job of jobs) {
     const opportunityId = typeof job.project_id === 'string' ? oppByProject.get(job.project_id) ?? null : null
@@ -761,8 +752,8 @@ export async function loadDataHealthWithRows(
       deal: opportunityId ? dealById.get(opportunityId) ?? null : null,
       trades: tradesByJob.get(job.id) ?? [],
       orgTrades,
+      materialsStep: jobHasMaterialsStep(materialsNeed, job.id),
       todayYmd,
-      materialsStep,
     })
     jobHealth.push({
       kind: 'job',
@@ -829,7 +820,7 @@ export async function loadDataHealthWithRows(
       endedPlans,
       count: flaggedJobs.length + appointmentHealth.length + payPlans.length + (endedPlans.length > 0 ? 1 : 0),
     },
-    rows: { trades, payments, changeOrders, invoiceFacts },
+    rows: { trades, payments, changeOrders, invoiceFacts, materialsNeed },
   }
 }
 

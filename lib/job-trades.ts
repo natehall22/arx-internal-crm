@@ -180,7 +180,7 @@ export type DerivedJobSchedule = {
 export function deriveJobSchedule(
   job: { status: string },
   trades: Pick<JobTradeRow, 'trade' | 'status' | 'assigned_sub_id' | 'scheduled_date' | 'install_days'>[],
-  opts: { revertToMaterials?: boolean } = {}
+  opts: { revertToMaterials?: boolean; /** Where "revert" goes for a job with no materials step: back to Sold. Left out = Material Ordering. */ revertTo?: 'materials' | 'sold' } = {}
 ): DerivedJobSchedule {
   const active = trades.filter(isTradeActive)
   const scheduled = active
@@ -205,7 +205,7 @@ export function deriveJobSchedule(
       completed.length === 0 &&
       job.status === 'scheduled'
     ) {
-      status = 'materials'
+      status = opts.revertTo ?? 'materials'
     }
   }
 

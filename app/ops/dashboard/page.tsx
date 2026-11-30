@@ -37,6 +37,10 @@ export default async function OpsDashboardPage() {
   const todayStr = today.toISOString().split('T')[0]
   const weekFromNow = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
 
+  // Which jobs have a materials step: all (roofing), none (switch off), or per job (lawn: only what sold something needing an order).
+  const { loadMaterialsPolicy, loadMaterialsNeed } = await import('@/lib/job-materials-need')
+  const materialsPolicy = await loadMaterialsPolicy(admin, profile.org_id).catch(() => 'always' as const)
+
   // Fetch all ops data in parallel
   const [
     { data: allJobs },
@@ -89,12 +93,12 @@ export default async function OpsDashboardPage() {
     // Jobs needing materials attention
     supabase
       .from('production_jobs')
-      .select('id, job_number, address_text, materials_status, materials_eta')
+      .select('id, job_number, address_text, materials_status, materials_eta, project_id, linked_proposal_id, accepted_proposal_id')
       .eq('org_id', profile.org_id)
       .in('materials_status', ['not_ordered', 'ordered'])
       .in('status', ['sold', 'materials', 'scheduled'])
       .order('created_at')
-      .limit(5),
+      .limit(materialsPolicy === 'per_job' ? 200 : 5),
     // Recent job notes
     // Messages in the deal threads (Production/Crew); the session client keeps RLS (message_visible_to) in force.
     supabase
@@ -148,11 +152,36 @@ export default async function OpsDashboardPage() {
     customer: Array.isArray(job.customer) ? job.customer[0] : job.customer,
   })
 
+  // "Materials needed": only jobs with a materials step (switch off: none; lawn: jobs that sold something needing an order).
+  let materialsRows = (materialsNeeded ?? []) as Array<{ id: string } & Record<string, unknown>>
+  if (materialsPolicy === 'off') materialsRows = []
+  else if (materialsPolicy === 'per_job') {
+    // Keep paging the waiting jobs (200 at a time, oldest first) until five that have a materials step are found: the needing jobs
+    // are picked BEFORE the cut, never from the first 200 only.
+    const kept: typeof materialsRows = []
+    let page = materialsRows
+    for (let from = 0, pages = 0; ; pages++) {
+      const need = await loadMaterialsNeed(admin, profile.org_id, page)
+      for (const j of page) if (need.jobIds.has(j.id) && kept.length < 5) kept.push(j)
+      if (kept.length >= 5 || page.length < 200 || pages >= 9) break
+      from += 200
+      const next = await supabase
+        .from('production_jobs')
+        .select('id, job_number, address_text, materials_status, materials_eta, project_id, linked_proposal_id, accepted_proposal_id')
+        .eq('org_id', profile.org_id)
+        .in('materials_status', ['not_ordered', 'ordered'])
+        .in('status', ['sold', 'materials', 'scheduled'])
+        .order('created_at')
+        .range(from, from + 199)
+      if (next.error) break
+      page = (next.data ?? []) as typeof materialsRows
+    }
+    materialsRows = kept
+  }
+
   const todaysJobsList = todaysJobs?.map(transformJob) || []
   const upcomingJobsList = upcomingJobs?.map(transformJob) || []
 
-  // No materials-ordering step (lawn, cleaning): no "Materials Needed" card and no Materials pipeline tile.
-  const materialsStep = await isOrgFeatureOn(profile.org_id, 'materialOrdering')
   // The legacy `crews` table is roofing-only (Known Redundancy 29a / 36). Every other profile's crews are its subcontractors,
   // "Our own crew" (time-tracked) first.
   let crewList: any[] | null = crews
@@ -181,8 +210,8 @@ export default async function OpsDashboardPage() {
       upcomingJobsList={upcomingJobsList}
       crews={crewList}
       crewsManageHref={crewList === crews ? '/admin/crews' : '/admin/subs'}
-      materialsStep={materialsStep}
-      materialsNeeded={materialsNeeded}
+      materialsStep={materialsPolicy !== 'off'}
+      materialsNeeded={materialsRows}
       recentNotes={recentNotes}
     />
   )

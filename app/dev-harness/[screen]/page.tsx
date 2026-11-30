@@ -437,6 +437,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <div className="p-3"><SupplierOrdersCard jobId="job-1" /></div>
     case 'purchase-orders':
       return <div className="p-3"><PurchaseOrdersCard jobId="job-1" /></div>
+    case 'purchase-orders-sold':
+      return <div className="p-3"><PurchaseOrdersCard jobId="job-sold" /></div>
     case 'job-payments':
       return <div className="p-3"><JobPaymentsCard jobId="job-1" saleAmount={16325} /></div>
     case 'pay-banners': {

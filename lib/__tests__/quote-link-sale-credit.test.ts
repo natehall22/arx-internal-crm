@@ -3,7 +3,7 @@
 let role = 'sales_rep'
 jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ authUser: { id: 'u1' }, profile: { id: 'u1', org_id: 'org-1', role } }) }))
 jest.mock('@/lib/online-payments/access', () => ({ crossSiteWrite: () => false }))
-jest.mock('@/lib/org-features-server', () => ({ orgFeatureOffResponse: async () => null }))
+jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }), orgFeatureOffResponse: async () => null }))
 jest.mock('@/lib/sales-doc-access', () => ({ resolveSalesDocAccessBarred: async () => false }))
 jest.mock('@/lib/super-admin', () => ({ isSuperAdmin: () => false }))
 jest.mock('@/lib/org-profile', () => ({ loadOrgProfile: async () => ({}), t: () => 'quote' }))

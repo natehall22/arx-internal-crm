@@ -75,6 +75,8 @@ function emptyAdderForm(showToCustomer = false) {
     show_to_customer: showToCustomer,  // Roofing (false): adders hidden from the customer proposal by default; other companies pass true: every line is listed
     // Sales tax default for lines added from this item (lib/sales-tax.ts)
     is_taxable: true,
+    // "Needs ordering": a job that sells this item needs a materials order (companies that are not roofing; migration 202612010090)
+    needs_ordering: false,
     // Size options (e.g. Small lot $45): typed rows; empty = the one price above
     price_options: [] as Array<{ key?: string; label: string; price: string }>,
     // Conditions in plain words, shown on the quote line
@@ -236,8 +238,11 @@ export default function AdminProposalsPage() {
     setSaving(true)
     console.log('Saving adder with finalUnitPrice:', finalUnitPrice, 'editing:', editingAdder?.id)
     try {
+      const { needs_ordering: needsOrdering, ...adderFields } = adderForm
       const dataToSave = {
-        ...adderForm,
+        ...adderFields,
+        // Only a company that is not roofing has the flag (roofing keeps its materials step on every job): nothing is sent for it.
+        ...(orgProfile.id !== 'roofing' ? { needs_ordering: needsOrdering } : {}),
         unit_price: finalUnitPrice.toString(),
         price_options: optionRows.map((o) => ({ ...(o.key ? { key: o.key } : {}), label: o.label.trim(), price: o.price })),
         pricebook_id: listId,
@@ -256,6 +261,7 @@ export default function AdminProposalsPage() {
       console.log('Response result:', result)
       
       if (response.ok) {
+        if (result.warning) toast.error(result.warning)
         console.log('Success! Closing modal and reloading data...')
         setShowAddAdder(false)
         setEditingAdder(null)
@@ -353,6 +359,7 @@ export default function AdminProposalsPage() {
       manager_spo_percent: adder.manager_spo_percent != null ? String(adder.manager_spo_percent) : '',
       show_to_customer: (adder as any).show_to_customer ?? false,
       is_taxable: (adder as any).is_taxable !== false,
+      needs_ordering: (adder as any).needs_ordering === true,
       price_options: readPriceOptions(adder.price_options).map((o) => ({ key: o.key, label: o.label, price: String(o.price) })),
       description: adder.description ?? '',
     })
@@ -1063,6 +1070,27 @@ export default function AdminProposalsPage() {
                     </div>
                   </label>
                 </div>
+
+                {/* Needs ordering: the sold line decides whether a job has a materials step (not for roofing, which orders on every job) */}
+                {orgProfile.id !== 'roofing' && (
+                  <div className="pt-4 border-t">
+                    <label className="flex min-h-[44px] items-start gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all hover:border-indigo-200">
+                      <input
+                        type="checkbox"
+                        checked={adderForm.needs_ordering}
+                        onChange={(e) => setAdderForm(prev => ({ ...prev, needs_ordering: e.target.checked }))}
+                        className="w-5 h-5 mt-0.5 rounded border-gray-300 text-indigo-600"
+                        data-testid="needs-ordering"
+                      />
+                      <div>
+                        <span className="text-sm font-medium text-gray-900">Needs ordering</span>
+                        <p className="text-sm text-[#2c2c2a] mt-0.5">
+                          A job that sells this item needs materials ordered (sod, plants, mulch). Jobs without one skip the ordering step.
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+                )}
 
                 {/* Customer Visibility Toggle */}
                 <div className="pt-4 border-t">

@@ -1,6 +1,6 @@
 /** "Billed per hour" on a plan / template / tier only while the company has hourly billing on (lib/service-plans-db.ts). */
 const on = { value: false }
-jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => on.value }))
+jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }), isOrgFeatureOn: async () => on.value }))
 
 import { hourlyBasisRefusal } from '@/lib/service-plans-db'
 import { billingBasisChoices } from '@/lib/service-plans'

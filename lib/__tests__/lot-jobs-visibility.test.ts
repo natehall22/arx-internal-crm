@@ -4,7 +4,7 @@ import { readFileSync } from 'fs'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'UTC' }))
-jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => true }))
+jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }), isOrgFeatureOn: async () => true }))
 jest.mock('@/lib/org-trades', () => {
   const actual = jest.requireActual('@/lib/org-trades')
   return {

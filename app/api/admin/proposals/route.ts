@@ -7,8 +7,23 @@ import { stripPricebookCosts } from '@/lib/pricebook-costs'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { cleanPriceOptions, optionsFloorPrice } from '@/lib/price-list'
 import { loadPriceLists, ownListIdOrNull } from '@/lib/price-list-server'
+import { isMissingColumn } from '@/lib/supabase/errors'
 
 export const dynamic = 'force-dynamic'
+
+/**
+ * "Needs ordering" (migration 202612010090) is saved on its own, after the item itself, so the item saves whether or not the column
+ * exists yet. Sent only for companies that are not roofing. Returns a plain warning when the person ticked it and it could not be
+ * saved; a false value on a database without the column is nothing to report.
+ */
+async function saveNeedsOrdering(adminClient: ReturnType<typeof createServiceClient>, orgId: string, id: string, value: unknown): Promise<string | null> {
+  if (typeof value !== 'boolean') return null
+  const { error } = await adminClient.from('pricebook_items').update({ needs_ordering: value }).eq('id', id).eq('org_id', orgId)
+  if (!error) return null
+  if (isMissingColumn(error, 'needs_ordering')) return value ? 'The item was saved, but "Needs ordering" could not be saved yet (a database update is pending).' : null
+  console.error('Error saving needs_ordering:', error)
+  return 'The item was saved, but "Needs ordering" could not be saved. Try again.'
+}
 
 function getSessionFromRequest(req: NextRequest) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
@@ -238,7 +253,8 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: `Failed to create adder: ${adderError.message}` }, { status: 500 })
       }
 
-      return NextResponse.json({ adder: newAdder })
+      const needsOrderingWarning = await saveNeedsOrdering(adminClient, profile.org_id, (newAdder as { id: string }).id, data.needs_ordering)
+      return NextResponse.json({ adder: newAdder, ...(needsOrderingWarning ? { warning: needsOrderingWarning } : {}) })
     }
 
     if (type === 'template') {
@@ -451,7 +467,8 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json({ error: `Failed to update adder: ${updateError.message}` }, { status: 500 })
       }
 
-      return NextResponse.json({ adder: updatedAdder })
+      const needsOrderingWarning = await saveNeedsOrdering(adminClient, profile.org_id, data.id, data.needs_ordering)
+      return NextResponse.json({ adder: updatedAdder, ...(needsOrderingWarning ? { warning: needsOrderingWarning } : {}) })
     }
 
     return NextResponse.json({ error: 'Invalid type' }, { status: 400 })

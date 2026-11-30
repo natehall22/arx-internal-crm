@@ -16,7 +16,7 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }))
 jest.mock('@/lib/auth', () => ({ requireAuth: async () => ({ profile: { id: 'u1', org_id: 'org-1', role } }) }))
-jest.mock('@/lib/org-features-server', () => ({ getOrgFeatures: async () => ({ incentives: true, canvassing: true }) }))
+jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }), getOrgFeatures: async () => ({ incentives: true, canvassing: true }) }))
 jest.mock('@/components/Nav', () => ({ __esModule: true, default: () => <nav data-testid="nav" /> }))
 jest.mock('@/app/admin/bonuses/BonusApprovalClient', () => ({
   __esModule: true,

@@ -37,6 +37,10 @@ export const getJobSummary: McpTool = {
       const { data: c } = await db.from('customers').select('name').eq('id', j.customer_id).maybeSingle()
       customerName = (c as { name?: string | null } | null)?.name ?? null
     }
+    // No materials step on this job (switch off, or nothing sold needs ordering): say so instead of a misleading "not_ordered".
+    const { loadMaterialsNeedByIds } = await import('@/lib/job-materials-need')
+    const { jobHasMaterialsStep } = await import('@/lib/job-materials-state')
+    const materialsStep = jobHasMaterialsStep(await loadMaterialsNeedByIds(ctx.admin, ctx.orgId, [args.job_id]), args.job_id)
     const { data: wos } = await db.from('work_orders').select('id, trade, status, scheduled_date, work_order_type').eq('job_id', args.job_id).neq('work_order_type', 'service_visit').order('scheduled_date').limit(20)
     return {
       data: {
@@ -50,7 +54,7 @@ export const getJobSummary: McpTool = {
           scheduled_date: j.scheduled_date ?? null,
           sale_date: j.sale_date ?? null,
           completed_at: j.completed_at ?? null,
-          materials_status: j.materials_status ?? null,
+          materials_status: materialsStep ? j.materials_status ?? null : 'none_needed',
           ...(ops.canViewJobFinancials ? { sale_amount: j.sale_amount ?? null } : {}),
         },
         crews: ((wos ?? []) as Array<Record<string, unknown>>).map((w) => ({ id: w.id, trade: w.trade, status: w.status, scheduled_date: w.scheduled_date })),

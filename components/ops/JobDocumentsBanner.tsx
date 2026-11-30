@@ -32,6 +32,7 @@ export default function JobDocumentsBanner({
   roofReportId?: string | null
   /** Gate identical to MaterialsOrderCard: job.sold_scope && job.job_type === 'roofing'. */
   showOrderSheet: boolean
+  /** false = this job has no materials step: no "Materials not ordered yet" strip. Left out = shown. */
   /** `production_jobs.materials_status`. Recorded here, where the order is sent (desire path). */
   materialsStatus?: string | null
   materialsOrderedAt?: string | null

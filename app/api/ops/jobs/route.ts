@@ -15,6 +15,7 @@ import { enrichOpsJobsWithPayrollSentAt } from '@/lib/ops-payroll-enrich'
 import { categoryScopeOf, filterJobsToScope, projectHiddenFrom } from '@/lib/category-scope'
 import { enrichJobsWithCategory } from '@/lib/categories-db'
 import { enrichJobsWithCostLedger } from '@/lib/job-cost-ledger'
+import { enrichJobsWithMaterialsNeed } from '@/lib/job-materials-need'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import {
   enrichOpsJobsWithMeasureSoldSquaresFallback,
@@ -327,6 +328,8 @@ export async function GET(request: Request) {
     await enrichOpsJobsWithMeasureSoldSquaresFallback(adminClient, profile.org_id, jobList)
     await enrichJobsWithCategory(adminClient, profile.org_id, jobList)
     await enrichJobsWithDevelopment(adminClient, profile.org_id, jobList)
+    // Which jobs have a materials step (a lawn job only when what it sold needs an order; roofing: all). Sets `needs_materials` only for such companies.
+    await enrichJobsWithMaterialsNeed(adminClient, profile.org_id, jobList)
     if (canViewJobFinancials) await enrichJobsWithCostLedger(adminClient, profile.org_id, jobList)
     // The board's refresh asks for catch-up (`?catch_up=1`); attached only when the org has it on. Other callers unchanged.
     // `catch_up_failed` lets the board show the same "couldn't load" notice as the first render.

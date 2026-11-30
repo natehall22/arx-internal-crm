@@ -285,8 +285,8 @@ export async function loadOrgEntitlements(client: SupabaseClient, orgId: string)
  * "no plan system yet" = plan NULL = everything allowed, so the original company keeps every module on deploy. This repo has no
  * `orgs.original_brand` marker, so there is no way to tell "the original company" from any other on a missing column.
  */
-export async function loadOrgFeatures(client: SupabaseClient, orgId: string | null | undefined): Promise<OrgFeatures> {
-  if (!orgId) return { ...DEFAULT_ORG_FEATURES }
+export async function loadOrgFeaturesAndProfile(client: SupabaseClient, orgId: string | null | undefined): Promise<{ features: OrgFeatures; profileId: string | null }> {
+  if (!orgId) return { features: { ...DEFAULT_ORG_FEATURES }, profileId: null }
   try {
     let s
     try {
@@ -297,7 +297,7 @@ export async function loadOrgFeatures(client: SupabaseClient, orgId: string | nu
       await new Promise((resolve) => setTimeout(resolve, 150))
       s = await readOrgFeatureSettings(client, orgId)
     }
-    return resolveOrgFeatures(s, s.entitlements)
+    return { features: resolveOrgFeatures(s, s.entitlements), profileId: storedProfileId(s) }
   } catch (e) {
     // FAIL CLOSED (after the one retry above): if the plan cannot be read we cannot know what the company is entitled to, so every plan-governed module is
     // treated as not entitled (a transient error must never hand out paid modules). A missing column is NOT an error here: it is
@@ -310,13 +310,17 @@ export async function loadOrgFeatures(client: SupabaseClient, orgId: string | nu
       if (!res.error) {
         const row = (res.data ?? {}) as { features?: unknown; profile?: unknown }
         const stored = row.profile == null ? { features: row.features ?? {} } : { features: row.features ?? {}, profile: row.profile }
-        if (storedProfileId(stored) === 'roofing') return resolveOrgFeatures(stored, null)
+        if (storedProfileId(stored) === 'roofing') return { features: resolveOrgFeatures(stored, null), profileId: 'roofing' }
       }
     } catch {
       /* fall through to closed */
     }
-    return resolveOrgFeatures({}, {})
+    return { features: resolveOrgFeatures({}, {}), profileId: null }
   }
+}
+
+export async function loadOrgFeatures(client: SupabaseClient, orgId: string | null | undefined): Promise<OrgFeatures> {
+  return (await loadOrgFeaturesAndProfile(client, orgId)).features
 }
 
 /** Job / opportunity columns that only mean something for insurance work (PATCH allow-lists in ops jobs + opportunities). */

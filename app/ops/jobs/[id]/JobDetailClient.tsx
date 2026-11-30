@@ -91,6 +91,8 @@ interface Job {
   settled_externally_reason?: string | null
   sale_date: string | null
   materials_status: string
+  /** false = this job has no materials step (a lawn job that sold nothing needing an order); left out = it has one (lib/job-materials-need.ts). */
+  needs_materials?: boolean
   materials_ordered_at: string | null
   materials_eta: string | null
   materials_notes: string | null
@@ -240,6 +242,8 @@ function renderWorkflowButton(
     goToCrews: () => void
     updateStatus: (newStatus: JobStatus, extraUpdates?: Record<string, unknown>) => void | Promise<void>
     markMaterialsOrdered: () => void | Promise<void>
+    /** A company that is not roofing orders through a purchase order: the button opens the Materials tab instead of recording a tap. Left out = the one tap. */
+    goToMaterials?: () => void
     handleCompleteClick: () => void
     handleCollectedClick: () => void
     markCollectedDisabled: boolean
@@ -257,7 +261,7 @@ function renderWorkflowButton(
   const pc = isPrimary ? primaryIndigo : outline
   const pcGreen = isPrimary ? primaryGreen : outline
   const pcGray = isPrimary ? primaryGray : outline
-  const { saving, goToCrews, updateStatus, markMaterialsOrdered, handleCompleteClick, handleCollectedClick, markCollectedDisabled, markCollectedTitle } = opts
+  const { saving, goToCrews, updateStatus, markMaterialsOrdered, goToMaterials, handleCompleteClick, handleCollectedClick, markCollectedDisabled, markCollectedTitle } = opts
 
   switch (id) {
     case 'resume': {
@@ -279,11 +283,11 @@ function renderWorkflowButton(
         <button
           key={id}
           type="button"
-          onClick={() => void markMaterialsOrdered()}
+          onClick={() => (goToMaterials ? goToMaterials() : void markMaterialsOrdered())}
           disabled={saving}
           className={pc}
         >
-          Mark materials ordered
+          {goToMaterials ? 'Order materials' : 'Mark materials ordered'}
         </button>
       )
     case 'startJob':
@@ -652,6 +656,10 @@ export default function JobDetailClient({
   const [job, setJob] = useState<Job>(initialJob)
   /** Company feature switches (Settings → Features): Insurance off hides the Job Source / claim card. */
   const orgFeatures = useOrgFeatures(serverOrgFeatures)
+  // This job's materials step: the company switch AND (for a company that is not roofing) what was sold. A company with a switch on
+  // that is not roofing has `needs_materials` set on every job; roofing never does, so its answer is the switch alone, as before.
+  const materialsStep = orgFeatures.materialOrdering && job.needs_materials !== false
+  const orderViaPurchaseOrder = job.needs_materials !== undefined
   /** The company's words (industry profile; server-resolved by JobView so the first paint is right). */
   const clientProfile = useOrgProfile(serverOrgProfile)
   const resolvedProfile = clientProfile
@@ -1078,6 +1086,13 @@ export default function JobDetailClient({
     if (changed) void reloadJobRef.current()
   }, [])
 
+  /** "Order materials" for a company that is not roofing: open the Materials tab, where "Order what was sold" starts the purchase order. */
+  const goToMaterials = () => {
+    if (v2) selectJobTab('materials')
+    else setMobileTab('materials')
+    setTimeout(() => document.getElementById('materials-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100)
+  }
+
   const goToCrews = () => {
     setMobileTab('overview')
     requestAnimationFrame(() =>
@@ -1138,8 +1153,8 @@ export default function JobDetailClient({
   const todayYmd = useMemo(() => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }), [])
   const unpaidForTabs = canViewJobBilling && paymentSummary ? unpaidContractCents : null
   const v2Attention = useMemo(
-    () => tabsNeedingAttention({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, materialsStep: orgFeatures.materialOrdering }).filter((t) => v2Tabs.includes(t)),
-    [job.status, materialsState.key, jobTrades, todayYmd, unpaidForTabs, v2Tabs, orgFeatures.materialOrdering]
+    () => tabsNeedingAttention({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, materialsStep }).filter((t) => v2Tabs.includes(t)),
+    [job.status, materialsState.key, jobTrades, todayYmd, unpaidForTabs, v2Tabs, materialsStep]
   )
   // Until the person picks a tab (or arrives by a deep link), follow the next thing that needs doing as the data arrives.
   useEffect(() => {
@@ -1149,9 +1164,9 @@ export default function JobDetailClient({
     let last: string | null = null
     try { last = localStorage.getItem(LAST_TAB_KEY) } catch { /* private mode */ }
     setJobTabState(
-      pickDefaultJobTab({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, allowed: v2Tabs.filter((t) => t !== 'notes'), lastTab: last, materialsStep: orgFeatures.materialOrdering })
+      pickDefaultJobTab({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, allowed: v2Tabs.filter((t) => t !== 'notes'), lastTab: last, materialsStep })
     )
-  }, [v2, job.status, materialsState.key, jobTrades, tradesLoaded, canViewJobBilling, paymentSummary, todayYmd, unpaidForTabs, v2Tabs, orgFeatures.materialOrdering])
+  }, [v2, job.status, materialsState.key, jobTrades, tradesLoaded, canViewJobBilling, paymentSummary, todayYmd, unpaidForTabs, v2Tabs, materialsStep])
 
   const handleCompleteClick = () => {
     // Warn, don't block: crews finish out one at a time, and ops may know a
@@ -1810,12 +1825,13 @@ export default function JobDetailClient({
           {/* Desktop: one primary CTA + outlined secondaries + More (pause/delete) */}
           <div className="hidden lg:flex flex-wrap items-center gap-2 pt-4 border-t">
             {(() => {
-              const { primary: primaryId, secondary: secondaryIds } = getWorkflowPrimaryAndSecondaryIds(job, orgFeatures.materialOrdering)
+              const { primary: primaryId, secondary: secondaryIds } = getWorkflowPrimaryAndSecondaryIds(job, materialsStep)
               const wfOpts = {
                 saving,
                 goToCrews,
                 updateStatus,
                 markMaterialsOrdered: () => setMaterialsOrdered(true),
+                goToMaterials: orderViaPurchaseOrder ? goToMaterials : undefined,
                 handleCompleteClick,
                 handleCollectedClick,
                 markCollectedDisabled,
@@ -1883,12 +1899,13 @@ export default function JobDetailClient({
         <div className="lg:hidden mb-4 bg-white rounded-xl shadow-sm border p-4">
           <div className="flex flex-col gap-2">
             {(() => {
-              const { primary: primaryId, secondary: secondaryIds } = getWorkflowPrimaryAndSecondaryIds(job, orgFeatures.materialOrdering)
+              const { primary: primaryId, secondary: secondaryIds } = getWorkflowPrimaryAndSecondaryIds(job, materialsStep)
               const wfOpts = {
                 saving,
                 goToCrews,
                 updateStatus,
                 markMaterialsOrdered: () => setMaterialsOrdered(true),
+                goToMaterials: orderViaPurchaseOrder ? goToMaterials : undefined,
                 handleCompleteClick,
                 handleCollectedClick,
                 markCollectedDisabled,
@@ -1961,7 +1978,7 @@ export default function JobDetailClient({
                   : `${jobTrades.filter((t) => t.scheduled_date).length}/${jobTrades.length} scheduled`}
               </span>
             </div>
-            {orgFeatures.materialOrdering && (
+            {materialsStep && (
             <div>
               <span className="text-gray-700 text-xs block">Materials</span>
               <span className={`font-medium ${v2 ? materialsState.color : materials.color}`}>
@@ -2127,7 +2144,7 @@ export default function JobDetailClient({
           onMarkMaterialsOrdered={job.status === 'cancelled' ? undefined : () => void setMaterialsOrdered(true)}
           onUndoMaterialsOrdered={job.status === 'cancelled' ? undefined : () => void setMaterialsOrdered(false)}
           markingMaterials={saving}
-          showMaterialsRow={orgFeatures.materialOrdering}
+          showMaterialsRow={materialsStep}
         />
         )}
 
@@ -2283,7 +2300,14 @@ export default function JobDetailClient({
 
             {/* MATERIALS TAB */}
             <div id="materials-section" className={blockCls('materials', 'materials')} style={ord(1)}>
-              {v2 && orgFeatures.materialOrdering && (
+              {v2 && !materialsStep && orgFeatures.materialOrdering && (
+                <div className="mb-3 rounded-xl border bg-white p-3 shadow-sm" data-testid="materials-not-needed">
+                  <p className="text-sm font-medium uppercase tracking-wide text-[#2c2c2a]">Materials</p>
+                  <p className="text-base font-semibold text-[#2c2c2a]">Nothing sold on this job needs ordering</p>
+                  <p className="mt-1 text-sm text-[#2c2c2a]">If you do order something for it, add a purchase order below and the job picks up its materials step.</p>
+                </div>
+              )}
+              {v2 && materialsStep && (
                 <div className="mb-3 rounded-xl border bg-white p-3 shadow-sm" data-testid="materials-status">
                   <p className="text-sm font-medium uppercase tracking-wide text-[#2c2c2a]">Materials</p>
                   <p className={`text-xl font-bold ${materialsState.color}`}>
@@ -2292,7 +2316,7 @@ export default function JobDetailClient({
                   </p>
                   {materialsState.source === 'recorded' && (
                     <div className="mt-1 flex flex-wrap items-center gap-3">
-                      <p className="text-sm text-[#2c2c2a]">Recorded on the job. No supplier orders are on file for it.</p>
+                      <p className="text-sm text-[#2c2c2a]">{orderViaPurchaseOrder ? 'Order it with a purchase order below, or record that it was ordered another way.' : 'Recorded on the job. No supplier orders are on file for it.'}</p>
                       {job.status !== 'cancelled' && materialsState.key === 'not_ordered' && (
                         <button type="button" disabled={saving} onClick={() => void setMaterialsOrdered(true)} className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a] disabled:opacity-60">
                           {saving ? 'Saving…' : 'Mark materials ordered'}
