@@ -12,7 +12,7 @@ import { loadCheckupSettings } from '@/lib/checkups'
 import { loadOpenShiftsQueue } from '@/lib/time-tracking-db'
 import { loadCommissionChangesWaitingQueue } from '@/lib/payroll-commission-change'
 import { loadPaymentReversalsQueue } from '@/lib/online-payments/summary'
-import { loadCheckupsDueQueue, loadCrewWeekQueue, loadOpsQueues, loadOwnerExceptions, loadServiceVisitQueues, loadStormHitsQueue, loadUnpaidInvoicesQueue, unpaidInvoicesFailedQueue, type Queue } from '@/lib/today'
+import { insuranceClaimsFailedQueue, loadAdjusterMeetingsQueue, loadInsuranceClaimsQueue, loadCheckupsDueQueue, loadCrewWeekQueue, loadOpsQueues, loadOwnerExceptions, loadServiceVisitQueues, loadStormHitsQueue, loadUnpaidInvoicesQueue, unpaidInvoicesFailedQueue, type Queue } from '@/lib/today'
 import { loadOrgFeatures, type OrgFeatures } from '@/lib/org-features'
 import { applyTodayProfile, loadOrgProfile } from '@/lib/org-profile'
 import { PRODUCT_NAME } from '@/lib/product'
@@ -248,11 +248,16 @@ export async function loadMorningTodayQueues(
     console.error('morning update: unpaid invoices failed', error)
     return unpaidInvoicesFailedQueue()
   })
+  // Insurance claims whose next step is late + adjuster meetings this week (job numbers and day counts only; insurance switch on).
+  const claims = orgProfile.features.insurance ? await loadInsuranceClaimsQueue(supabase, orgId, now).catch((error) => { console.error('morning update: insurance claims failed', error); return insuranceClaimsFailedQueue() }) : null
+  const meetings = orgProfile.features.insurance ? await loadAdjusterMeetingsQueue(supabase, orgId, { now }).catch((error) => { console.error('morning update: adjuster meetings failed', error); return null }) : null
   return asProfile([
     ...(reversals && (reversals.count > 0 || reversalsFailed) ? [reversals] : []),
     ...(storm.count > 0 || stormFailed ? [storm] : []),
     ...(unpaid && (unpaid.count > 0 || unpaid.empty.includes('couldn’t load')) ? [unpaid] : []),
     ...(commissionWaiting ? [commissionWaiting] : []),
+    ...(meetings && meetings.count > 0 ? [meetings] : []),
+    ...(claims && (claims.count > 0 || claims.empty.includes('couldn’t load')) ? [claims] : []),
     ...visits,
     ...owner.filter((q) => q.id !== 'no-outcome'),
     ...(checkups && (checkups.count > 0 || checkupsFailed) ? [checkups] : []),
