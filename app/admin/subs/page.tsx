@@ -107,6 +107,12 @@ export default function SubContractorsPage() {
   const subsTerm = useOrgProfile().terms.subs
   const brandNames = useOrgBrandNames()
   const subsHeading = subsTerm === BASE_TERMS.subs ? 'Sub-Contractors' : subsTerm
+  // One entry's word: the default profile keeps this page's own spelling ("Sub-Contractor").
+  const subTerm = useOrgProfile().terms.sub
+  const isBase = subsTerm === BASE_TERMS.subs
+  const oneWord = isBase ? 'Sub-Contractor' : subTerm
+  const oneLower = isBase ? 'sub-contractor' : subTerm.toLowerCase()
+  const manyLower = isBase ? 'sub-contractors' : subsTerm.toLowerCase()
   const [subs, setSubs] = useState<SubContractor[]>([])
   /** The company account crews share their calendar with — server-resolved, see the API route. */
   const [installSchedulingEmail, setInstallSchedulingEmail] = useState<string | null>(null)
@@ -321,7 +327,7 @@ export default function SubContractorsPage() {
       await loadSubs()
     } catch (error: any) {
       console.error('Error saving sub:', error)
-      toast.error(error.message || 'Failed to save sub-contractor')
+      toast.error(error.message || 'Failed to save ' + oneLower)
     } finally {
       setSaving(false)
     }
@@ -389,7 +395,7 @@ export default function SubContractorsPage() {
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-3xl font-bold text-gray-900">{subsHeading}</h1>
-            <p className="text-gray-700 mt-1">Manage your sub-contractor network</p>
+            <p className="text-gray-700 mt-1">{isBase ? 'Manage your sub-contractor network' : `Manage your ${manyLower}`}</p>
           </div>
           <button
             onClick={() => openModal()}
@@ -398,7 +404,7 @@ export default function SubContractorsPage() {
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
             </svg>
-            Add Sub-Contractor
+            {`Add ${oneWord}`}
           </button>
         </div>
 
@@ -406,7 +412,7 @@ export default function SubContractorsPage() {
         <div className="grid grid-cols-3 gap-4 mb-6">
           <div className="bg-white rounded-xl shadow-sm border p-4">
             <div className="text-2xl font-bold text-gray-900">{subs.length}</div>
-            <div className="text-sm text-gray-700">Total Subs</div>
+            <div className="text-sm text-gray-700">{isBase ? 'Total Subs' : 'Total'}</div>
           </div>
           <div className="bg-white rounded-xl shadow-sm border p-4">
             <div className="text-2xl font-bold text-green-600">
@@ -430,13 +436,13 @@ export default function SubContractorsPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
               </svg>
             </div>
-            <h3 className="text-lg font-medium text-gray-900 mb-2">No sub-contractors yet</h3>
-            <p className="text-gray-700 mb-4">Add your first sub-contractor to get started</p>
+            <h3 className="text-lg font-medium text-gray-900 mb-2">{`No ${manyLower} yet`}</h3>
+            <p className="text-gray-700 mb-4">{`Add your first ${oneLower} to get started`}</p>
             <button
               onClick={() => openModal()}
               className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
             >
-              Add Sub-Contractor
+              {`Add ${oneWord}`}
             </button>
           </div>
         ) : (
@@ -457,7 +463,7 @@ export default function SubContractorsPage() {
                 <Button variant="ghost" size="sm" onClick={() => deleteSub(sub)} aria-label={`Delete ${sub.company_name}`}>Delete</Button>
               </div>
             )}
-            empty={{ title: 'No sub-contractors match', body: 'Try another view.' }}
+            empty={{ title: `No ${manyLower} match`, body: 'Try another view.' }}
           />
         )}
 
@@ -467,7 +473,7 @@ export default function SubContractorsPage() {
             <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
               <div className="p-6 border-b">
                 <h2 className="text-xl font-bold text-gray-900">
-                  {editingSub ? 'Edit Sub-Contractor' : 'Add Sub-Contractor'}
+                  {editingSub ? `Edit ${oneWord}` : `Add ${oneWord}`}
                 </h2>
               </div>
               <div className="p-6 space-y-4">
