@@ -107,8 +107,21 @@ export function compPlanRoleLabelFor(role: string, original: boolean): string {
  * would sit unused there; tiers already saved on the plan always stay visible so nothing is hidden from the owner.
  * (Sit-count tiers need door knocking: the basis list handles that in the screen.)
  */
-export function showBonusTiersSection(a: { planType: string; hasTiers: boolean }): boolean {
-  return a.hasTiers || a.planType !== 'hourly'
+export function showBonusTiersSection(a: { planType: string; hasTiers: boolean; original: boolean }): boolean {
+  return a.original || a.hasTiers || a.planType !== 'hourly'
+}
+
+/** What the save error says when the database function behind "assign plan" is the old, role-checking one (migration not applied yet). */
+export function assignPlanErrorMessage(raw: string | undefined | null): string {
+  if (raw && /not compatible with the recipient role/i.test(raw)) {
+    return 'This plan is tagged for other roles, and the database still needs its update before it can be assigned to this person. Pick a plan tagged for their role, or ask support to finish the update.'
+  }
+  return raw || 'Failed to assign comp plan'
+}
+
+/** The "Applies to" list a NEW plan starts with: the original company's historic sales role; everyone else = anyone. */
+export function defaultApplicableRoles(original: boolean): string[] {
+  return original ? ['sales_rep'] : []
 }
 
 /**
@@ -117,8 +130,15 @@ export function showBonusTiersSection(a: { planType: string; hasTiers: boolean }
  */
 export function assignablePlans<P extends { is_active: boolean; plan_purpose: string; applicable_roles: string[] | null; name: string }>(
   plans: P[],
-  role: string | undefined
+  role: string | undefined,
+  /** The original company keeps its old strict list (only plans tagged with the person's role, in saved order, no notes). */
+  strict = false
 ): { plan: P; note: string[] | null }[] {
+  if (strict) {
+    return plans
+      .filter((p) => p.is_active && p.plan_purpose !== 'management_overlay' && (!role || (p.applicable_roles ?? []).includes(role)))
+      .map((plan) => ({ plan, note: null }))
+  }
   const rows = plans
     .filter((p) => p.is_active && p.plan_purpose !== 'management_overlay')
     .map((plan) => {

@@ -38,11 +38,14 @@ describe('comp plan role options', () => {
 
 describe('bonus tiers visibility', () => {
   it('hidden on hourly plans unless tiers are already saved', () => {
-    expect(showBonusTiersSection({ planType: 'hourly', hasTiers: false })).toBe(false)
-    expect(showBonusTiersSection({ planType: 'hourly', hasTiers: true })).toBe(true)
+    expect(showBonusTiersSection({ planType: 'hourly', hasTiers: false, original: false })).toBe(false)
+    expect(showBonusTiersSection({ planType: 'hourly', hasTiers: true, original: false })).toBe(true)
+  })
+  it('the original company always sees them', () => {
+    expect(showBonusTiersSection({ planType: 'hourly', hasTiers: false, original: true })).toBe(true)
   })
   it('commission plans keep them for every company', () => {
-    expect(showBonusTiersSection({ planType: 'percentage', hasTiers: false })).toBe(true)
+    expect(showBonusTiersSection({ planType: 'percentage', hasTiers: false, original: false })).toBe(true)
   })
 })
 
@@ -55,7 +58,7 @@ describe('comp plans screen copy is gated', () => {
   })
 })
 
-import { assignablePlans } from '@/lib/comp-plan-roles'
+import { assignablePlans, assignPlanErrorMessage, defaultApplicableRoles } from '@/lib/comp-plan-roles'
 
 describe('assign dropdown', () => {
   const plan = (name: string, roles: string[], over: object = {}) => ({ name, applicable_roles: roles, is_active: true, plan_purpose: 'primary', ...over })
@@ -68,5 +71,23 @@ describe('assign dropdown', () => {
   it('plans tagged for the role sort first', () => {
     const out = assignablePlans([plan('A open', []), plan('B other', ['setter']), plan('C mine', ['field_tech'])], 'field_tech')
     expect(out.map((o) => o.plan.name)).toEqual(['C mine', 'A open', 'B other'])
+  })
+})
+
+describe('original company stays strict; non-original fallbacks', () => {
+  const plan = (name: string, roles: string[]) => ({ name, applicable_roles: roles, is_active: true, plan_purpose: 'primary' })
+  it('strict list = only plans tagged with the role, saved order, no notes', () => {
+    const out = assignablePlans([plan('B', ['setter']), plan('A', ['sales_rep']), plan('Open', [])], 'sales_rep', true)
+    expect(out.map((o) => o.plan.name)).toEqual(['A'])
+    expect(out[0].note).toBeNull()
+  })
+  it('new plans: original keeps sales_rep, others start as anyone', () => {
+    expect(defaultApplicableRoles(true)).toEqual(['sales_rep'])
+    expect(defaultApplicableRoles(false)).toEqual([])
+  })
+  it('old database refusal reads plainly, other errors pass through', () => {
+    const msg = assignPlanErrorMessage('active primary plan is not compatible with the recipient role')
+    expect(msg).not.toMatch(/primary plan is not compatible|recipient/)
+    expect(assignPlanErrorMessage('change reason is required')).toBe('change reason is required')
   })
 })

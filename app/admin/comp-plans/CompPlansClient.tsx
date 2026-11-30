@@ -21,6 +21,8 @@ import { formatNumericDraft, parseDraftFloat } from '@/lib/numeric-input-draft'
 import {
   compPlanRoleLabelFor,
   assignablePlans,
+  assignPlanErrorMessage,
+  defaultApplicableRoles,
   compPlanRoleOptionsFor,
   isCompPlanManagerRole,
   showBonusTiersSection,
@@ -280,7 +282,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
     personal_sales_enabled: true,
     team_override_enabled: false,
     team_overrides: [] as OverrideTierForm[],
-    applicable_roles: ['sales_rep'],
+    applicable_roles: defaultApplicableRoles(original),
     is_active: true,
     is_default: false,
     readme: '',
@@ -572,14 +574,14 @@ export default function CompPlansPage({ original = false }: { original?: boolean
           user_id: assignForm.user_id,
           comp_plan_id: assignForm.comp_plan_id,
           effective_from: assignForm.effective_from,
-          override_percentage: assignForm.override_percentage ? parseFloat(assignForm.override_percentage) : null,
+          override_percentage: assignForm.override_percentage && !(!original && compPlans.find((pl) => pl.id === assignForm.comp_plan_id)?.plan_type === 'hourly') ? parseFloat(assignForm.override_percentage) : null,
           change_reason: assignForm.change_reason,
         }),
       })
 
       if (!response.ok) {
         const data = await response.json()
-        toast.error(data.error || 'Failed to assign comp plan')
+        toast.error(assignPlanErrorMessage(data.error))
         return
       }
 
@@ -735,7 +737,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
       personal_sales_enabled: true,
       team_override_enabled: false,
       team_overrides: [],
-      applicable_roles: ['sales_rep'],
+      applicable_roles: defaultApplicableRoles(original),
       is_active: true,
       is_default: false,
       readme: '',
@@ -789,7 +791,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
         max_team_volume: o.max_team_volume == null ? '' : formatNumericDraft(o.max_team_volume),
         override_value: formatNumericDraft(o.override_value),
       })),
-      applicable_roles: plan.applicable_roles || ['sales_rep'],
+      applicable_roles: plan.applicable_roles || defaultApplicableRoles(original),
       is_active: plan.is_active,
       is_default: plan.is_default,
       readme: plan.readme || '',
@@ -2094,7 +2096,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
 
                 {/* Bonus tiers - sliding scale. Hourly plans pay no per-sale commission (tiers would sit unused); sit count / close
                     rate only exist for sales lanes. Tiers already saved on a plan stay visible so nothing is hidden. */}
-                {showBonusTiersSection({ planType: planForm.plan_type, hasTiers: planForm.volume_bonuses.length > 0 }) && (
+                {showBonusTiersSection({ planType: planForm.plan_type, hasTiers: planForm.volume_bonuses.length > 0, original }) && (
                 <div className="border-t pt-4">
                   <div className="flex items-center justify-between mb-2">
                     <div>
@@ -2378,7 +2380,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                     <option value="">Select user...</option>
                     {users.map((user) => (
                       <option key={user.id} value={user.id}>
-                        {user.full_name} ({user.role})
+                        {user.full_name} ({compPlanRoleLabelFor(user.role, original)})
                       </option>
                     ))}
                   </select>
@@ -2388,18 +2390,18 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                   <label className="block text-sm font-medium text-gray-700 mb-1">Comp Plan</label>
                   <select
                     value={assignForm.comp_plan_id}
-                    onChange={(e) => setAssignForm(prev => ({ ...prev, comp_plan_id: e.target.value }))}
+                    onChange={(e) => setAssignForm(prev => ({ ...prev, comp_plan_id: e.target.value, ...(!original && compPlans.find((pl) => pl.id === e.target.value)?.plan_type === 'hourly' ? { override_percentage: '' } : {}) }))}
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg"
                   >
                     <option value="">Select plan...</option>
-                    {assignablePlans(compPlans, users.find((user) => user.id === assignForm.user_id)?.role).map(({ plan, note }) => (
+                    {assignablePlans(compPlans, users.find((user) => user.id === assignForm.user_id)?.role, original).map(({ plan, note }) => (
                       <option key={plan.id} value={plan.id}>
                         {plan.name}{note ? ` (usually for ${note.map((r) => compPlanRoleLabelFor(r, original)).join(', ')})` : ''}
                       </option>
                     ))}
                   </select>
-                  {assignForm.user_id && assignablePlans(compPlans, undefined).length === 0 && (
-                    <p className="mt-1 text-xs text-amber-700">No active plan yet. Create one first.</p>
+                  {assignForm.user_id && assignablePlans(compPlans, users.find((user) => user.id === assignForm.user_id)?.role, original).length === 0 && (
+                    <p className="mt-1 text-xs text-amber-700">{original ? 'No active primary plan applies to this user\'s role.' : 'No active plan yet. Create one first.'}</p>
                   )}
                 </div>
 

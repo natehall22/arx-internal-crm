@@ -31,7 +31,7 @@ describe('lawn_landscape company: hourly crew + commission salesperson + manager
   it('Hourly plan (crew): payable, no tiers section, and assignable to an admin with no roles ticked', () => {
     const hourly = { plan_type: 'hourly', hourly_rate: '22' }
     expect(hasBlockingCompPlanWarning(getCompPlanPayabilityWarnings(hourly))).toBe(false)
-    expect(showBonusTiersSection({ planType: 'hourly', hasTiers: false })).toBe(false)
+    expect(showBonusTiersSection({ planType: 'hourly', hasTiers: false, original: false })).toBe(false)
     const plans = [{ name: 'Landscaping Crew', is_active: true, plan_purpose: 'primary', applicable_roles: [] as string[] }]
     expect(assignablePlans(plans, 'admin').map((p) => p.plan.name)).toEqual(['Landscaping Crew'])
     expect(assignablePlans(plans, 'field_tech')[0].note).toBeNull()
@@ -39,7 +39,7 @@ describe('lawn_landscape company: hourly crew + commission salesperson + manager
 
   it('Commission % plan (salesperson): payable, keeps bonus tiers, sorts first for sales_rep', () => {
     expect(hasBlockingCompPlanWarning(getCompPlanPayabilityWarnings({ plan_type: 'percentage', base_percentage: '5' }))).toBe(false)
-    expect(showBonusTiersSection({ planType: 'percentage', hasTiers: false })).toBe(true)
+    expect(showBonusTiersSection({ planType: 'percentage', hasTiers: false, original: false })).toBe(true)
     const plans = [
       { name: 'Crew', is_active: true, plan_purpose: 'primary', applicable_roles: [] as string[] },
       { name: 'Sales 5%', is_active: true, plan_purpose: 'primary', applicable_roles: ['sales_rep'] },
