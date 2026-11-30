@@ -9,7 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { evaluateJobCollection } from '@/lib/job-collection'
 import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
-import { deriveMaterialsState } from '@/lib/job-materials-state'
+import { deriveMaterialsState, jobHasMaterialsStep } from '@/lib/job-materials-state'
 import { isTradeActive } from '@/lib/job-trades'
 import { resolveJobOpportunityId, resolveJobProposalId } from '@/lib/job-sold-scope'
 import type { Terms } from '@/lib/industry-profiles'
@@ -75,7 +75,8 @@ export async function loadPortalJobs(
   ])
   const jobsWithOpenInvoice = new Set(openInvoices.map((r) => r.job_id))
 
-  const materialsStep = await (await import('@/lib/org-features-server')).isOrgFeatureOn(orgId, 'materialOrdering')
+  // Per job (lib/job-materials-need.ts): a "Materials ordered" stage only on a job that has a materials step.
+  const materialsNeed = await (await import('@/lib/job-materials-need')).loadMaterialsNeed(admin, orgId, jobs)
   const out: PortalJob[] = []
   for (const j of jobs) {
     const quiet = isQuietJobStatus(j.status)
@@ -86,8 +87,9 @@ export async function loadPortalJobs(
     }
     const myTrades = trades.filter((t) => t.job_id === j.id && isTradeActive(t))
     const hasScheduledTrade = myTrades.some((t) => !!t.scheduled_date)
+    const materialsStep = jobHasMaterialsStep(materialsNeed, j.id)
     const early = j.status === 'sold' || j.status === 'materials'
-    const materials = early ? await ctx.materialsOf(j.id, j.materials_status).catch(() => deriveMaterialsState({ stored: j.materials_status })) : deriveMaterialsState({ stored: j.materials_status })
+    const materials = early && materialsStep ? await ctx.materialsOf(j.id, j.materials_status).catch(() => deriveMaterialsState({ stored: j.materials_status })) : deriveMaterialsState({ stored: j.materials_status })
     const jobFacts = facts.get(j.id)
     const collection = evaluateJobCollection({
       ...collectionInvoiceFields(jobFacts),

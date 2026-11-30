@@ -35,6 +35,10 @@ export default async function OpsDashboardPage() {
   const todayStr = today.toISOString().split('T')[0]
   const weekFromNow = new Date(today.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
 
+  // Which jobs have a materials step: all (roofing), none (switch off), or per job (lawn: only what sold something needing an order).
+  const { loadMaterialsPolicy, loadMaterialsNeed } = await import('@/lib/job-materials-need')
+  const materialsPolicy = await loadMaterialsPolicy(admin, profile.org_id).catch(() => 'always' as const)
+
   // Fetch all ops data in parallel
   const [
     { data: allJobs },
@@ -87,12 +91,12 @@ export default async function OpsDashboardPage() {
     // Jobs needing materials attention
     supabase
       .from('production_jobs')
-      .select('id, job_number, address_text, materials_status, materials_eta')
+      .select('id, job_number, address_text, materials_status, materials_eta, project_id, linked_proposal_id, accepted_proposal_id')
       .eq('org_id', profile.org_id)
       .in('materials_status', ['not_ordered', 'ordered'])
       .in('status', ['sold', 'materials', 'scheduled'])
       .order('created_at')
-      .limit(5),
+      .limit(materialsPolicy === 'per_job' ? 200 : 5),
     // Recent job notes
     // Messages in the deal threads (Production/Crew); the session client keeps RLS (message_visible_to) in force.
     supabase
@@ -146,6 +150,14 @@ export default async function OpsDashboardPage() {
     customer: Array.isArray(job.customer) ? job.customer[0] : job.customer,
   })
 
+  // "Materials needed": only jobs with a materials step (switch off: none; lawn: jobs that sold something needing an order).
+  let materialsRows = (materialsNeeded ?? []) as Array<{ id: string } & Record<string, unknown>>
+  if (materialsPolicy === 'off') materialsRows = []
+  else if (materialsPolicy === 'per_job') {
+    const need = await loadMaterialsNeed(admin, profile.org_id, materialsRows)
+    materialsRows = materialsRows.filter((j) => need.jobIds.has(j.id)).slice(0, 5)
+  }
+
   const todaysJobsList = todaysJobs?.map(transformJob) || []
   const upcomingJobsList = upcomingJobs?.map(transformJob) || []
 
@@ -164,7 +176,8 @@ export default async function OpsDashboardPage() {
       todaysJobsList={todaysJobsList}
       upcomingJobsList={upcomingJobsList}
       crews={crews}
-      materialsNeeded={materialsNeeded}
+      materialsNeeded={materialsRows}
+      materialsStepOn={materialsPolicy !== 'off'}
       recentNotes={recentNotes}
     />
   )

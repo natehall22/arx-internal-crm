@@ -14,6 +14,8 @@ import { canEditCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole 
 import { buildStages, nextAction, type StageStep } from '@/lib/customer-file/stage'
 import { dealRefsFor, getPinned, loadDeal, type ThreadMessage } from '@/lib/threads/get-thread'
 import { canOpenDeal } from '@/lib/threads/api'
+import { loadMaterialsNeed } from '@/lib/job-materials-need'
+import { jobHasMaterialsStep } from '@/lib/job-materials-state'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import type { ThreadViewer } from '@/lib/threads/visibility'
 
@@ -30,6 +32,8 @@ export type FileJob = {
   payroll_sent_at: string | null
   materials_status: string | null
   materials_eta: string | null
+  /** false = no materials step on this job (switch off, or nothing sold needs ordering): the overview shows no Materials row. Left out = shown. */
+  materials_step?: boolean
 }
 
 export type FileContext = {
@@ -87,13 +91,17 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   if (projectId) {
     const { data } = await admin
       .from('production_jobs')
-      .select('id, job_number, status, project_id, sale_amount, scheduled_date, completed_at, payroll_sent_at, materials_status, materials_eta')
+      .select('id, job_number, status, project_id, linked_proposal_id, accepted_proposal_id, sale_amount, scheduled_date, completed_at, payroll_sent_at, materials_status, materials_eta')
       .eq('project_id', projectId)
       .eq('org_id', viewer.orgId)
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()
     job = (data as FileJob | null) ?? null
+    if (job) {
+      const need = await loadMaterialsNeed(admin, viewer.orgId, [{ ...job, id: job.id } as unknown as { id: string } & Record<string, unknown>])
+      job = { ...job, materials_step: jobHasMaterialsStep(need, job.id) }
+    }
     // The job may carry its own category (override); outside the person's categories it is not shown on the file.
     if (job && viewer.categoryScope?.limited && !(await jobInScope(admin, viewer.orgId, viewer.categoryScope, job.id))) job = null
   }

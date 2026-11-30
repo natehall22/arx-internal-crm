@@ -19,6 +19,7 @@ export default function JobDocumentsBanner({
   jobNumber,
   roofReportId,
   showOrderSheet,
+  showMaterialsStrip = true,
   materialsStatus,
   materialsOrderedAt,
   onMarkMaterialsOrdered,
@@ -31,6 +32,8 @@ export default function JobDocumentsBanner({
   roofReportId?: string | null
   /** Gate identical to MaterialsOrderCard: job.sold_scope && job.job_type === 'roofing'. */
   showOrderSheet: boolean
+  /** false = this job has no materials step: no "Materials not ordered yet" strip. Left out = shown. */
+  showMaterialsStrip?: boolean
   /** `production_jobs.materials_status`. Recorded here, where the order is sent (desire path). */
   materialsStatus?: string | null
   materialsOrderedAt?: string | null
@@ -158,6 +161,7 @@ export default function JobDocumentsBanner({
       {/* Materials ordered — one fact, recorded where the order is placed. Replaces the
           not ordered / ordered / partial / delivered picker (39 of 42 jobs were never moved off
           "not ordered"). Shown for every job, including ones with no printable order sheet. */}
+      {showMaterialsStrip && (
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2.5">
         <p className="text-sm font-semibold text-[#2c2c2a]">
           {materialsOrdered
@@ -185,6 +189,7 @@ export default function JobDocumentsBanner({
           </button>
         )}
       </div>
+      )}
     </div>
   )
 }

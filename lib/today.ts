@@ -303,13 +303,28 @@ export async function loadOpsQueues(admin: SupabaseClient, orgId: string, opts: 
     return [await jobsToScheduleQueue(admin, orgId, (n) => base().in('status', ['sold', 'materials']).is('scheduled_date', null).order('sale_date', { ascending: true }).limit(n))]
   }
   // No materials-ordering step (mowing, grading): there is no "Orders to send" queue, here or in the morning email.
-  const materialsStep = await (await import('@/lib/org-features-server')).isOrgFeatureOn(orgId, 'materialOrdering')
-  const [toScheduleQueue, toOrder, awaiting] = await Promise.all([
+  // A company that is not roofing has the step per job (lib/job-materials-need.ts): only jobs that sold something needing an order are listed.
+  const materialsPolicy = await (await import('@/lib/job-materials-need')).loadMaterialsPolicy(admin, orgId).catch(() => 'always' as const)
+  const materialsStep = materialsPolicy !== 'off'
+  const perJob = materialsPolicy === 'per_job'
+  const toOrderCols = 'id, job_number, address_text, scheduled_date, project_id, linked_proposal_id, accepted_proposal_id, materials_status'
+  const [toScheduleQueue, toOrderRaw, awaiting] = await Promise.all([
     jobsToScheduleQueue(admin, orgId, (n) => base().in('status', ['sold', 'materials']).is('scheduled_date', null).order('sale_date', { ascending: true }).limit(n)),
-    base().in('status', ['sold', 'materials', 'scheduled', 'in_progress']).eq('materials_status', 'not_ordered').order('scheduled_date', { ascending: true, nullsFirst: false }).limit(LIST_CAP),
+    // Roofing: unchanged (8 rows + the count). Per job: a wider read, narrowed below to the jobs that need materials.
+    perJob
+      ? admin.from('production_jobs').select(toOrderCols, { count: 'exact' }).eq('org_id', orgId).neq('status', 'cancelled').in('status', ['sold', 'materials', 'scheduled', 'in_progress']).eq('materials_status', 'not_ordered').order('scheduled_date', { ascending: true, nullsFirst: false }).limit(1000)
+      : base().in('status', ['sold', 'materials', 'scheduled', 'in_progress']).eq('materials_status', 'not_ordered').order('scheduled_date', { ascending: true, nullsFirst: false }).limit(LIST_CAP),
     base().eq('status', 'complete').order('sale_date', { ascending: true }).limit(LIST_CAP),
   ])
-  ;[toOrder, awaiting].forEach(ok)
+  ;[toOrderRaw, awaiting].forEach(ok)
+  let toOrder: { data: unknown[] | null; count: number | null } = toOrderRaw
+  if (perJob) {
+    const rows = (toOrderRaw.data ?? []) as Array<JobRow & { project_id?: string | null; linked_proposal_id?: string | null; accepted_proposal_id?: string | null; materials_status?: string | null }>
+    const need = await (await import('@/lib/job-materials-need')).loadMaterialsNeed(admin, orgId, rows)
+    const { jobHasMaterialsStep } = await import('@/lib/job-materials-state')
+    const keep = rows.filter((r) => jobHasMaterialsStep(need, r.id))
+    toOrder = { data: keep, count: keep.length }
+  }
   // Finished jobs not yet collected: the same paid-in-full rule as everywhere (lib/job-collection.ts), so a job whose money is
   // all in never sits here even if its status was not moved on. Works for any job-based company, no service-plans needed.
   const finished = (awaiting.data ?? []) as JobRow[]

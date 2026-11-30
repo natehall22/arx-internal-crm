@@ -29,6 +29,7 @@ import type { JobCatchUpResult } from '@/lib/job-catch-up'
 import { getOrgBrand } from '@/lib/org-brand'
 import { lotLabel } from '@/lib/properties'
 import { orgDb } from '@/lib/supabase/org-db'
+import { loadMaterialsNeed } from '@/lib/job-materials-need'
 
 interface PageProps {
   params: { id: string }
@@ -534,6 +535,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
     soldScope = null
   }
 
+  const materialsNeed = await loadMaterialsNeed(admin, profile.org_id, [jobRes.data as { id: string } & Record<string, unknown>])
   const transformedJob = redactProductionJobFinancialSummaryFields(
     {
       ...jobRes.data,
@@ -561,6 +563,8 @@ export default async function JobView({ params, embedded = false, initialTab = n
       payroll_attribution: payrollAttribution,
       roof_report: roofReport,
       sold_scope: soldScope,
+      // false = no materials step on this job (a lawn job that sold nothing needing an order). Left out for roofing.
+      ...(materialsNeed.policy === 'per_job' ? { needs_materials: materialsNeed.jobIds.has(jobRes.data.id) } : {}),
     } as Record<string, unknown>,
     canViewJobFinancials
   )

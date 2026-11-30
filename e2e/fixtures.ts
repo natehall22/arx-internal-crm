@@ -1067,6 +1067,13 @@ export const PO_LIST = {
   canEdit: true, canBill: true, showMoney: true,
   target: { reference: '26-0042', address: '12 Elm Street, Concord NC 28025', scheduledDate: '2026-11-20', cancelled: false, jobId: 'job-1', workOrderId: null },
 }
+// A job with something sold that needs ordering and no purchase order yet: the "Order what was sold" banner.
+export const PO_LIST_SOLD = {
+  ...PO_LIST,
+  orders: [],
+  suggestedLines: [{ description: 'Sod, Bermuda (pallet)', quantity: 6, unit: 'pallet', unitCost: 0, pricebookItemId: 'pb-sod' }],
+  target: { ...PO_LIST.target, jobId: 'job-sold' },
+}
 export const PO_PREVIEW = {
   preview: {
     vendorName: 'Concord Lumber Supply', kind: 'order', poLabel: '26-0042-C', to: 'orders@concord-lumber.example.test', cc: ['crm@green.example.test'], subject: 'Purchase order 26-0042-C',

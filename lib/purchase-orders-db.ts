@@ -16,6 +16,7 @@ import { createHash, randomBytes } from 'crypto'
 
 import { tryOrgAppUrl } from '@/lib/company-links'
 import { enqueueRecordEvent } from '@/lib/integrations'
+import { syncMaterialsFromPurchaseOrders } from '@/lib/job-status-events'
 import { addJobCostLine, loadJobCostLedger } from '@/lib/job-cost-ledger'
 import {
   canonicalContent,
@@ -547,6 +548,10 @@ export async function refreshPoStatus(admin: SupabaseClient, orgId: string, id: 
   if (!allReceived && po.receivedAt) patch.received_at = null
   if (Object.keys(patch).length > 0) {
     await admin.from('supplier_orders').update(patch).eq('org_id', orgId).eq('id', id)
+  }
+  // A sent / received order is "materials ordered / received" on a job of a company that is not roofing (a side effect: never fails the status).
+  if (po.jobId) {
+    await syncMaterialsFromPurchaseOrders(admin, orgId, po.jobId).catch((e) => console.error('[purchase-orders] materials record not updated', e))
   }
   return status
 }

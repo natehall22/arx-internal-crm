@@ -10,7 +10,8 @@ import type { DirectoryVendor, PurchaseOrder } from '@/lib/purchase-orders-db'
 type Line = { id?: string | null; description: string; quantity: string; unit: string; unitCost: string; costType: string; costCode: string; pricebookItemId?: string | null }
 type Draft = { id: string | null; vendorId: string; lines: Line[]; date: string; dateKind: 'delivery' | 'start'; address: string; note: string }
 type Preview = { vendorName: string; kind: string; poLabel: string; to: string; cc: string[]; subject: string; body: string; changes: string[]; totalCents: number; lineCount: number; confirmMessage: string | null; blockers: string[]; previewToken: string; sendButtonLabel: string; hasPdf: boolean }
-type Loaded = { orders: PurchaseOrder[]; vendors: DirectoryVendor[]; canEdit: boolean; canBill: boolean; showMoney: boolean; target: { reference: string; address: string | null; scheduledDate: string | null; cancelled: boolean; jobId: string | null; workOrderId: string | null } }
+type SuggestedLine = { description: string; quantity: number; unit: string | null; unitCost: number | null; pricebookItemId: string }
+type Loaded = { orders: PurchaseOrder[]; vendors: DirectoryVendor[]; suggestedLines?: SuggestedLine[]; canEdit: boolean; canBill: boolean; showMoney: boolean; target: { reference: string; address: string | null; scheduledDate: string | null; cancelled: boolean; jobId: string | null; workOrderId: string | null } }
 
 const ctl = 'block w-full min-h-[44px] rounded-lg border border-[#8a877d] bg-white px-3 py-2 text-base text-[#2c2c2a]'
 const btn = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#5f5e5a] bg-white px-4 py-2 text-sm font-semibold text-[#2c2c2a] disabled:opacity-50'
@@ -86,11 +87,13 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
     return v?.vendorType === 'sub' ? { dateKind: 'start', date: sched && sched >= new Date().toISOString().slice(0, 10) ? sched : '' } : { dateKind: 'delivery', date: dayBefore(sched) }
   }
 
-  const startNew = () => {
+  const startNew = (fromSold = false) => {
     if (!data) return
     const only = data.vendors.length === 1 ? data.vendors[0].id : ''
     setDraftError(null)
-    setDraft({ id: null, vendorId: only, lines: [blankLine()], address: data.target.address ?? '', note: '', ...(only ? defaultsFor(only) : { date: '', dateKind: 'delivery' as const }) })
+    // "Order what was sold": the sold lines on price book items marked "Needs ordering", pre-filled; the person picks the vendor and reviews.
+    const sold: Line[] = fromSold ? (data.suggestedLines ?? []).map((l) => ({ description: l.description, quantity: formatQuantity(l.quantity), unit: l.unit ?? '', unitCost: l.unitCost ? l.unitCost.toFixed(2) : '', costType: 'material', costCode: '', pricebookItemId: l.pricebookItemId })) : []
+    setDraft({ id: null, vendorId: only, lines: sold.length > 0 ? sold : [blankLine()], address: data.target.address ?? '', note: '', ...(only ? defaultsFor(only) : { date: '', dateKind: 'delivery' as const }) })
   }
 
   const editOrder = (po: PurchaseOrder) => {
@@ -267,9 +270,16 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="m-0 text-lg font-bold">Purchase orders</h3>
         {data.canEdit && !data.target.cancelled && (
-          <button type="button" className={primary} onClick={startNew}>+ Purchase order</button>
+          <button type="button" className={primary} onClick={() => startNew()}>+ Purchase order</button>
         )}
       </div>
+      {data.canEdit && !data.target.cancelled && (data.suggestedLines?.length ?? 0) > 0 && general.length === 0 && (
+        <div className="mt-3 rounded-lg border border-[#8a877d] bg-[#f7f6f2] p-3" data-testid="order-what-was-sold">
+          <p className="m-0 text-base font-semibold">This job sold items that need ordering</p>
+          <p className="mb-0 mt-1 text-sm">{(data.suggestedLines ?? []).map((l) => `${formatQuantity(l.quantity)}${l.unit ? ` ${l.unit}` : ''} ${l.description}`).join(', ')}</p>
+          <button type="button" className={`${primary} mt-3 w-full sm:w-auto`} onClick={() => startNew(true)}>Order what was sold</button>
+        </div>
+      )}
       {message && <p role="status" className="mb-0 mt-3 rounded-lg border border-[#d3d1c7] bg-[#f7f6f2] p-3 text-sm">{message}</p>}
       {general.length === 0 && materials.length === 0 && <p className="mb-0 mt-3 text-sm">No purchase orders on this {jobId ? 'job' : 'visit'} yet.</p>}
 
