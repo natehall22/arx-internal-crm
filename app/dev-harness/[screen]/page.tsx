@@ -36,6 +36,8 @@ import { WHATS_NEW_SHOTS } from '@/lib/whats-new-shots'
 import ConnectAiCard from '@/components/ai-connector/ConnectAiCard'
 import SupplierOrdersCard from '@/components/ops/SupplierOrdersCard'
 import PurchaseOrdersCard from '@/components/ops/PurchaseOrdersCard'
+import InsuranceClaimCard from '@/components/insurance/InsuranceClaimCard'
+import InsuranceClaimsSettingsCard from '@/components/admin/InsuranceClaimsSettingsCard'
 import JobReadyToPayBanner from '@/components/ops/JobReadyToPayBanner'
 import JobPaymentsCard from '@/components/ops/JobPaymentsCard'
 import SuppliersClient from '@/app/admin/suppliers/SuppliersClient'
@@ -416,6 +418,13 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <div className="p-3"><JobMaterialsCard jobId="job-1" userRole="admin" title="Materials" /></div>
     case 'supplier-orders':
       return <div className="p-3"><SupplierOrdersCard jobId="job-1" /></div>
+    case 'insurance-claim':
+      return (
+        <div className="flex flex-col gap-4 p-3">
+          <InsuranceClaimCard jobId="job-1" stage="job_complete" canEdit />
+          <InsuranceClaimsSettingsCard />
+        </div>
+      )
     case 'purchase-orders':
       return <div className="p-3"><PurchaseOrdersCard jobId="job-1" /></div>
     case 'job-payments':
