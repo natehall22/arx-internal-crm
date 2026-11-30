@@ -9,6 +9,7 @@
  */
 import { addWorkdays, isWorkday, nextWorkdayOnOrAfter } from '@/lib/job-schedule'
 import { calendarDaySpan } from '@/lib/job-trades'
+import { addDaysYmd } from '@/lib/service-plans'
 
 export const ROLL_REASONS = ['site_not_ready', 'weather', 'builder_asked', 'other'] as const
 export type RollReason = (typeof ROLL_REASONS)[number]
@@ -33,6 +34,28 @@ export const COUNTED_ROLL_KIND: MoveKind = 'roll'
 /** The nightly carry-over lands on the first working day on or after today (never tomorrow when today is a workday: it was due earlier). */
 export function autoRollTargetDay(today: string): string {
   return nextWorkdayOnOrAfter(today)
+}
+
+/**
+ * The nightly carry-over lands a JOB's crew on the next working day AFTER today — never today, so a sub is not surprised the same
+ * morning (visits keep `autoRollTargetDay`).
+ */
+export function autoRollTradeTargetDay(today: string): string {
+  return rollTargetDay(today, today)
+}
+
+/** Job states whose crew work the nightly run may move (an allow-list: complete, collected, cancelled, on hold and anything new never move). */
+export const AUTO_ROLL_JOB_STATUSES = ['sold', 'materials', 'scheduled', 'in_progress'] as const
+export function jobAllowsAutoRoll(job: { status: string | null; cancelled_at?: string | null }): boolean {
+  return !job.cancelled_at && (AUTO_ROLL_JOB_STATUSES as readonly string[]).includes(job.status ?? '')
+}
+
+/**
+ * Auto-roll moves a piece of work AT MOST ONCE until a person acts on it: an 'auto_roll' move with no later person move means
+ * "already carried over once" — it stays put and is listed for the office ("mark done or move it").
+ */
+export function autoRollSpent(autoAt: string | null | undefined, personAt: string | null | undefined): boolean {
+  return !!autoAt && !(personAt && personAt > autoAt)
 }
 
 export function isRollReason(v: unknown): v is RollReason {
@@ -78,4 +101,18 @@ export type MoveHistoryEntry = {
 export function canRollTrade(t: { status: string; scheduled_date: string | null; install_days: unknown }, today: string): boolean {
   if (t.status !== 'scheduled' || !t.scheduled_date) return false
   return !(calendarDaySpan(t.install_days) > 1 && t.scheduled_date < today)
+}
+
+/** The last calendar day a trade work order is booked on (a 1½ / 2 day crew spans two consecutive dates; the invite does the same). */
+export function tradeLastDay(t: { scheduled_date: string; install_days: unknown }): string {
+  return addDaysYmd(t.scheduled_date, calendarDaySpan(t.install_days) - 1)
+}
+
+/**
+ * May the NIGHTLY carry-over move this trade? Scheduled, with a day, and its LAST day has passed (so a multi-day crew is never
+ * moved in the middle of its work). The length is kept by the writer.
+ */
+export function canAutoRollTrade(t: { status: string; scheduled_date: string | null; install_days: unknown }, today: string): boolean {
+  if (t.status !== 'scheduled' || !t.scheduled_date) return false
+  return tradeLastDay({ scheduled_date: t.scheduled_date, install_days: t.install_days }) < today
 }

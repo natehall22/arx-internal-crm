@@ -76,7 +76,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     id: 'operations',
     title: 'Operations',
     items: [
-      { title: 'Jobs & plans', description: 'Service plans, job catch-up, customer checkups and crew incentives', href: '/admin/s/jobs', access: 'leadership', cards: ['/admin/s/jobs#plan-templates', '/admin/s/jobs#job-catch-up', '/admin/s/jobs#checkups', '/admin/s/jobs#crew-incentives'], keywords: 'recurring stuck bonus' },
+      { title: 'Jobs & plans', description: 'Service plans, job catch-up, customer checkups and crew incentives', href: '/admin/s/jobs', access: 'leadership', cards: ['/admin/s/jobs#plan-templates', '/admin/s/jobs#nightly-schedule', '/admin/s/jobs#job-catch-up', '/admin/s/jobs#checkups', '/admin/s/jobs#crew-incentives'], keywords: 'recurring stuck bonus' },
       { title: 'Job setup', description: 'Your trades list and work categories: Residential, Commercial, New build and your own (owners only)', href: '/admin/job-setup', access: 'superAdmin', keywords: 'trades crews gutters siding windows categories category residential commercial new build' },
       { title: 'Subcontractors', description: 'Sub network, contacts and calendar sharing', href: '/admin/subs', access: 'leadership', keywords: 'subs crews installers' },
       { title: 'Crews', description: 'In-house installation crews', href: '/admin/crews', access: 'leadership' },
@@ -107,6 +107,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
  * entry's `cards`. Their access/feature/profile is the gate for the card AND for whether the page lists it.
  */
 export const SETTINGS_CARDS: SettingsItem[] = [
+      { title: 'Nightly schedule', description: 'Roll unfinished visits and job crew work to the next working day, and the end-of-day reminder (owners only)', href: '/admin/s/jobs#nightly-schedule', access: 'superAdmin', feature: 'projectTools', keywords: 'roll unfinished carry over end of day reminder crew not ready' },
       { title: 'Service plans', description: 'Recurring services like weekly or bi-weekly mowing: seasons, prices, what’s included', href: '/admin/s/jobs#plan-templates', access: 'superAdmin', feature: 'servicePlans', keywords: 'mowing recurring plan template weekly biweekly season' },
       { title: 'E-sign settings', description: 'The e-sign notice, decline, filing, reminders and signed-copy emails (owners only)', href: '/admin/s/quotes#signing', access: 'superAdmin', keywords: 'signature signing esign reminder decline signed copy notice' },
       { title: 'Payment terms', description: 'When invoices are due: due on receipt, Net 15 or Net 30 (a customer can have their own; owners only)', href: '/admin/s/payments#payment-terms', access: 'superAdmin', keywords: 'net 30 net 15 due date overdue invoice terms' },

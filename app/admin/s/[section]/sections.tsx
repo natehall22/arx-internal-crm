@@ -93,13 +93,15 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
     cards: [
       {
         anchor: 'plan-templates',
-        render: () => (
+        // Companies with project tools get the nightly card as its own entry (they may have no service plans).
+        render: ({ orgProfile }) => (
           <>
             <ServicePlanTemplatesCard />
-            <NightlyScheduleCard />
+            {orgProfile.features.projectTools ? null : <NightlyScheduleCard />}
           </>
         ),
       },
+      { anchor: 'nightly-schedule', render: () => <NightlyScheduleCard /> },
       {
         anchor: 'job-catch-up',
         render: async ({ admin, profile }) => {
