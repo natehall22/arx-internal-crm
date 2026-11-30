@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DB test for migration 202612010070 (assign_primary_comp_plan accepts any role). Needs a THROWAWAY local Postgres 16+; drops schema public.
+# DB test for migration 202612010120 (assign_primary_comp_plan accepts any role). Needs a THROWAWAY local Postgres 16+; drops schema public.
 #   ALLOW_SCHEMA_RESET=1 PGHOST=/tmp/pg PGPORT=55432 PGUSER=postgres supabase/tests/run-assign-primary-comp-plan.sh
 set -euo pipefail
 [ "${ALLOW_SCHEMA_RESET:-}" = 1 ] || { echo "refusing: this test drops schema public. Use a throwaway database and set ALLOW_SCHEMA_RESET=1" >&2; exit 2; }

@@ -1,4 +1,4 @@
--- Minimal schema + migration 202612010070, then assertions. Run by run-assign-primary-comp-plan.sh (drops schema public).
+-- Minimal schema + migration 202612010120, then assertions. Run by run-assign-primary-comp-plan.sh (drops schema public).
 DROP SCHEMA public CASCADE; CREATE SCHEMA public;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 DO $$ BEGIN CREATE ROLE service_role; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
@@ -8,8 +8,8 @@ CREATE TABLE users (id uuid PRIMARY KEY, org_id uuid, role text, active boolean 
 CREATE TABLE comp_plans (id uuid PRIMARY KEY, org_id uuid, plan_purpose text DEFAULT 'primary', is_active boolean DEFAULT true, applicable_roles text[]);
 CREATE TABLE user_comp_plans (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, user_id uuid, comp_plan_id uuid, replaced_assignment_id uuid,
   effective_from date, effective_to date, override_percentage numeric, created_by_user_id uuid, change_reason text);
-\i supabase/migrations/202612010070_assign_primary_comp_plan_any_role.sql
-\i supabase/migrations/202612010070_assign_primary_comp_plan_any_role.sql
+\i supabase/migrations/202612010120_assign_primary_comp_plan_any_role.sql
+\i supabase/migrations/202612010120_assign_primary_comp_plan_any_role.sql
 
 INSERT INTO users VALUES
  ('00000000-0000-4000-8000-0000000000a1','11111111-1111-4111-8111-111111111111','admin',true),
