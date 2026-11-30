@@ -78,7 +78,8 @@ struct ContentView: View {
                 tabRoot(.canvass) {
                     CanvassView(
                         onOpenSettings: { showSettings = true },
-                        weatherOverlayAvailable: mobileCaps?.weatherOverlay == true
+                        weatherOverlayAvailable: mobileCaps?.weatherOverlay == true,
+                        roofAgeAvailable: mobileCaps?.roofAgeLayer == true
                     )
                 }
                 if mobileCaps?.opportunitiesTab == true {

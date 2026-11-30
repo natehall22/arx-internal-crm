@@ -12,6 +12,7 @@ describe('Canvass map layer switches', () => {
   it('both layers need door knocking and are their own keys (not stormAlerts)', () => {
     expect(featureRequires('canvassRoofAge')).toBe('canvassing')
     expect(featureRequires('canvassWeather')).toBe('canvassing')
+    expect(featureRequires('canvassSolar')).toBe('canvassing')
     expect(featureRequires('canvassing')).toBeNull()
     expect(featureRequires('stormAlerts')).toBeNull()
   })
@@ -19,7 +20,7 @@ describe('Canvass map layer switches', () => {
   it('ARX / no profile / roofing: both layers on, as before', () => {
     for (const s of [{}, { profile: { id: 'roofing' } }]) {
       const f = resolveOrgFeatures(s, null)
-      expect(f.canvassing && f.canvassRoofAge && f.canvassWeather).toBe(true)
+      expect(f.canvassing && f.canvassRoofAge && f.canvassWeather && f.canvassSolar).toBe(true)
     }
   })
 
@@ -29,6 +30,8 @@ describe('Canvass map layer switches', () => {
     expect(base.canvassing).toBe(true)
     expect(base.canvassRoofAge).toBe(false)
     expect(base.canvassWeather).toBe(false)
+    expect(base.canvassSolar).toBe(false)
+    expect(resolveOrgFeatures({ ...lawn, features: { canvassing: true, canvassSolar: true } }, null).canvassSolar).toBe(true)
     const on = resolveOrgFeatures({ ...lawn, features: { canvassing: true, canvassRoofAge: true, canvassWeather: true } }, null)
     expect(on.canvassRoofAge && on.canvassWeather).toBe(true)
   })
@@ -54,20 +57,28 @@ describe('Canvass map layer switches', () => {
 
   it('seeds: roofing plan includes the layers, other profiles leave them out', () => {
     const roof = seedEntitlements({ profile: 'roofing', demo: false, entitlements: null })
-    expect(roof.canvassRoofAge && roof.canvassWeather).toBe(true)
+    expect(roof.canvassRoofAge && roof.canvassWeather && roof.canvassSolar).toBe(true)
     for (const p of ['lawn_landscape', 'exterior_cleaning', 'home_builder'] as const) {
       const s = seedEntitlements({ profile: p, demo: false, entitlements: null })
       expect(s.canvassRoofAge).toBe(false)
       expect(s.canvassWeather).toBe(false)
+      expect(s.canvassSolar).toBe(false)
     }
   })
 
   it('routes, page and capabilities are gated on the layer keys', () => {
     expect(read('app/api/canvass/roof-age/route.ts')).toMatch(/orgFeatureOffResponse\(orgId, 'canvassRoofAge'\)/)
     expect(read('app/api/canvass/weather/route.ts')).toMatch(/orgFeatureOffResponse\(orgId, 'canvassWeather'\)/)
-    expect(read('app/api/mobile/capabilities/route.ts')).toMatch(/features\.canvassWeather/)
+    expect(read('app/api/canvass/solar/route.ts')).toMatch(/orgFeatureOffResponse\(orgId, 'canvassSolar'\)/)
+    expect(read('app/api/canvass/solar/verify/route.ts')).toMatch(/'canvassSolar'/)
+    const caps = read('app/api/mobile/capabilities/route.ts')
+    expect(caps).toMatch(/features\.canvassWeather/)
+    expect(caps).toMatch(/roof_age_layer: process\.env\.NEXT_PUBLIC_CANVASS_ROOF_AGE === 'true' && features\.canvassRoofAge/)
+    expect(caps).toMatch(/solar_layer: process\.env\.NEXT_PUBLIC_CANVASS_SOLAR === 'true' && features\.canvassSolar/)
+    expect(read('ARX Sales/ARX Sales/CanvassLayers.swift')).toMatch(/if roofAgeAvailable/)
     const page = read('app/(canvass-app)/canvass/page.tsx')
     expect(page).toMatch(/NEXT_PUBLIC_CANVASS_WEATHER_OVERLAY === 'true' && orgFeatures\.canvassWeather/)
+    expect(page).toMatch(/NEXT_PUBLIC_CANVASS_SOLAR === 'true' && orgFeatures\.canvassSolar/)
     expect(page).toMatch(/NEXT_PUBLIC_CANVASS_ROOF_AGE === 'true' && orgFeatures\.canvassRoofAge/)
   })
 })

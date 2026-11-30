@@ -244,7 +244,7 @@ const roofing: IndustryProfile = {
 }
 
 /** Off for every non-roofing profile: roof-only features. */
-const ROOF_ONLY_OFF = { insurance: false, roofMeasure: false, stormAlerts: false, squaresPricing: false, canvassRoofAge: false, canvassWeather: false } as const
+const ROOF_ONLY_OFF = { insurance: false, roofMeasure: false, stormAlerts: false, squaresPricing: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false } as const
 
 /** Reports that make sense without door knocking or setters. */
 const SERVICE_REPORTS = [

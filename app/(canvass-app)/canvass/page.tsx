@@ -115,7 +115,7 @@ export default function CanvassPage() {
   const orgFeatures = useOrgFeatures()
   const weatherOverlayEnabled = process.env.NEXT_PUBLIC_CANVASS_WEATHER_OVERLAY === 'true' && orgFeatures.canvassWeather
   const roofAgeEnabled = process.env.NEXT_PUBLIC_CANVASS_ROOF_AGE === 'true' && orgFeatures.canvassRoofAge
-  const solarEnabled = process.env.NEXT_PUBLIC_CANVASS_SOLAR === 'true'
+  const solarEnabled = process.env.NEXT_PUBLIC_CANVASS_SOLAR === 'true' && orgFeatures.canvassSolar
   const [solarPeek, setSolarPeek] = useState<SolarCandidatePeek | null>(null)
   const [answeredSolarCandidateId, setAnsweredSolarCandidateId] = useState<string | null>(null)
 

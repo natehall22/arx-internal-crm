@@ -41,6 +41,11 @@ export const ORG_FEATURE_DEFS = {
     description: 'Colors homes on the Canvass map by estimated roof age, from county records. Needs Door knocking.',
     requires: 'canvassing',
   },
+  canvassSolar: {
+    label: 'Solar panel layer (Canvass map)',
+    description: 'Homes with solar panels on the Canvass map, to check and mark for the solar mailer. Needs Door knocking.',
+    requires: 'canvassing',
+  },
   canvassWeather: {
     label: 'Storm and hail layer (Canvass map)',
     description: 'Recent hail and wind reports and warnings on the Canvass map, with the storm card on a pin. Needs Door knocking. Storm alerts on deals are a separate switch.',

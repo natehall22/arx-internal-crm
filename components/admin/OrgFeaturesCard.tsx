@@ -71,7 +71,7 @@ export default function OrgFeaturesCard({ initial, entitled }: { initial: OrgFea
                     {ORG_FEATURE_DEFS[key].label} <span className={on ? 'text-brand-700' : 'text-danger'}>· {on ? 'On' : 'Off'}</span>
                   </p>
                   <p className="text-ui-sm text-ink">{ORG_FEATURE_DEFS[key].description}</p>
-                  {needs && needsOff ? <p className="mt-1 text-ui-sm font-semibold text-ink">Turn on {ORG_FEATURE_DEFS[needs].label} first</p> : null}
+                  {needs && needsOff ? <p className="mt-1 text-ui-sm font-semibold text-ink">{entitled && !entitled[needs] ? `Needs ${ORG_FEATURE_DEFS[needs].label} (not in your plan)` : `Turn on ${ORG_FEATURE_DEFS[needs].label} first`}</p> : null}
                 </div>
                 <Button
                   variant={on ? 'secondary' : 'primary'}

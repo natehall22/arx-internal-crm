@@ -72,7 +72,7 @@ export async function GET(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
-  const featureOff = await orgFeatureOffResponse(orgId, 'canvassing')
+  const featureOff = await orgFeatureOffResponse(orgId, 'canvassSolar')
   if (featureOff) return featureOff
 
   const bbox = parseBbox(request.nextUrl.searchParams)
