@@ -16,6 +16,9 @@ export default function ProfileSwitch({ orgId, companyName, currentId, onApplied
   const [to, setTo] = useState<IndustryProfileId | ''>('')
   const [resetFeatures, setResetFeatures] = useState(false)
   const [plan, setPlan] = useState<ProfileSwitchPlan | null>(null)
+  const [fingerprint, setFingerprint] = useState('')
+  /** Set synchronously on the first tap: a fast double click cannot start two applies. */
+  const busy = useRef(false)
   const [loading, setLoading] = useState(false)
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -31,6 +34,7 @@ export default function ProfileSwitch({ orgId, companyName, currentId, onApplied
     setTo(next)
     setResetFeatures(reset)
     setPlan(null)
+    setFingerprint('')
     setError(null)
     setDone(null)
     if (!next) return setLoading(false)
@@ -41,21 +45,25 @@ export default function ProfileSwitch({ orgId, companyName, currentId, onApplied
     setLoading(false)
     if (!res || !res.ok) return setError((data as { error?: string }).error || 'Could not load what would change')
     const got = (data as { plan?: ProfileSwitchPlan }).plan
+    const fp = (data as { fingerprint?: string }).fingerprint
     // Only a plan for exactly what is on screen.
-    if (!got || got.to.id !== next || got.resetFeatures !== reset) return setError('Could not load what would change')
+    if (!got || !fp || got.to.id !== next || got.resetFeatures !== reset) return setError('Could not load what would change')
     setPlan(got)
+    setFingerprint(fp)
   }
 
   async function apply() {
     // Apply exactly what the shown plan was built for, for the company it was built for.
-    if (!plan) return
+    if (!plan || busy.current) return
+    busy.current = true
     setApplying(true)
     setError(null)
-    const res = await fetch('/api/support/profile', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orgId, profile: plan.to.id, resetFeatures: plan.resetFeatures }) }).catch(() => null)
+    const res = await fetch('/api/support/profile', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orgId, profile: plan.to.id, resetFeatures: plan.resetFeatures, fingerprint }) }).catch(() => null)
     const data = res ? await res.json().catch(() => ({})) : {}
+    busy.current = false
     setApplying(false)
     if (!res || !res.ok) return setError((data as { error?: string }).error || 'Could not switch')
-    setDone(`${companyName} is now ${plan.to.label}.`)
+    setDone(`${companyName} is now ${plan.to.label}.${(data as { warning?: string }).warning ? ` ${(data as { warning?: string }).warning}` : ''}`)
     onApplied(plan.to.id)
     setTo('')
     setPlan(null)

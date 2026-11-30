@@ -24,14 +24,14 @@ describe('/support → Plans → Business type', () => {
       }
       gets.push(url)
       const to = new URL(url, 'http://x').searchParams.get('to') as 'home_builder'
-      return { ok: true, json: async () => ({ plan: planProfileSwitch({ features: {} }, [...DEFAULT_ORG_TRADES], to) }) }
+      return { ok: true, json: async () => ({ plan: planProfileSwitch({ features: {} }, [...DEFAULT_ORG_TRADES], to), fingerprint: 'fp1' }) }
     }) as never
     render(<SupportPlans companies={companies} />)
     fireEvent.change(screen.getByLabelText('Switch to'), { target: { value: 'home_builder' } })
     await waitFor(() => screen.getByText('What changes with Home builder'))
     expect(gets[0]).toContain('orgId=o1')
     fireEvent.click(screen.getByRole('button', { name: 'Switch Summit Lawn Care to Home builder' }))
-    await waitFor(() => expect(posts).toEqual([{ orgId: 'o1', profile: 'home_builder', resetFeatures: false }]))
+    await waitFor(() => expect(posts).toEqual([{ orgId: 'o1', profile: 'home_builder', resetFeatures: false, fingerprint: 'fp1' }]))
     await waitFor(() => screen.getByText('Summit Lawn Care is now Home builder.'))
     expect(screen.getByText('Home builder', { selector: 'span' })).toBeTruthy()
   })
@@ -40,7 +40,7 @@ describe('/support → Plans → Business type', () => {
     global.fetch = jest.fn(async (_u: string, init?: RequestInit) =>
       init?.method === 'POST'
         ? { ok: false, json: async () => ({ error: 'Could not log the change, so nothing was changed' }) }
-        : { ok: true, json: async () => ({ plan: planProfileSwitch({ features: {} }, [...DEFAULT_ORG_TRADES], 'home_builder') }) }
+        : { ok: true, json: async () => ({ plan: planProfileSwitch({ features: {} }, [...DEFAULT_ORG_TRADES], 'home_builder'), fingerprint: 'fp1' }) }
     ) as never
     render(<SupportPlans companies={companies} />)
     fireEvent.change(screen.getByLabelText('Switch to'), { target: { value: 'home_builder' } })
