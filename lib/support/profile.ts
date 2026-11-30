@@ -39,7 +39,7 @@ async function findCompany(admin: SupabaseClient, orgId: string): Promise<{ orig
   return data ? { original: (data as { original_brand?: unknown }).original_brand === true } : null
 }
 
-const ORIGINAL_REFUSAL = 'The original company stays on Roofing. Change it by hand in the database if that is really intended.'
+const ORIGINAL_REFUSAL = 'The original company stays on Roofing. Change it by hand in the database if that is really intended.' // roofing-ok: platform-staff-only message about the original (roofing) company
 
 /** What switching `orgId` to `to` would change. Reads only. */
 export async function previewCompanyProfile(admin: SupabaseClient, orgId: unknown, to: unknown, resetFeatures: boolean): Promise<ProfileChangeResult> {
