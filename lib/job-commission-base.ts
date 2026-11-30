@@ -26,6 +26,11 @@
  * is kept. As of 2026-10-21 every CO in prod is commissionable, so base = sale amount on
  * every job.
  *
+ * Builder's lot (Nathan, 2026-11-30): the ISSUED lot-work invoices (lot_work_lines, lib/lot-jobs.ts) before tax COUNT toward the
+ * commission base of a priced job, on top of contract + change orders (drafts and void never). The sale amount stays the contract.
+ * Re-synced when a lot-work invoice is issued or voided (`syncLotExtrasCommissionBase`, called from lib/invoices.ts); lines are
+ * locked once invoiced, so there is no re-pricing after issue. Payroll follows through the commission-change lines like any base move.
+ *
  * Time & materials jobs (`billing_mode = 'time_materials'`, lib/hourly-billing.ts; coordinator decision 2026-11-12): the
  * commission base is what was INVOICED minus its sales tax (issued job invoices' total − tax_cents; drafts and void out) — the hours billed,
  * not the estimate. The sale amount stays the signed quote (the estimate). Re-synced after hours are approved and after a
@@ -37,6 +42,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { enqueueRecordEvent } from '@/lib/integrations'
 import { roundMoney } from '@/lib/money'
 import { loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
+import { isMissingTable } from '@/lib/supabase/errors'
+import { orgDb } from '@/lib/supabase/org-db'
 
 /** Sale agreements: the contracts a customer pays on. A contingency carries no price. */
 export const SALE_AGREEMENT_TYPES = ['installation', 'repair'] as const
@@ -94,6 +101,8 @@ export function computeJobSaleTotals(input: {
   changeOrders: SignedChangeOrderAmount[]
   /** Sales tax inside the signed total (proposal tax_amount). Default 0. */
   salesTax?: number | null
+  /** A builder's lot (Nathan, 2026-11-30): ISSUED lot-work invoices before tax. They move the commission base only, never the sale amount. Default 0. */
+  lotExtrasPreTax?: number | null
 }): JobSaleTotals {
   const contractRows = input.contracts.filter((c) => money(c.projectCost) > 0)
   const changeOrders = [...input.changeOrders].sort((a, b) =>
@@ -140,7 +149,7 @@ export function computeJobSaleTotals(input: {
     commissionableChangeOrdersTotal,
     saleAmount: Math.max(0, roundMoney(contractTotal + changeOrdersTotal)),
     salesTax,
-    commissionBase: Math.max(0, roundMoney(contractTotal + commissionableChangeOrdersTotal - salesTax)),
+    commissionBase: Math.max(0, roundMoney(contractTotal + commissionableChangeOrdersTotal + money(input.lotExtrasPreTax) - salesTax)),
   }
 }
 
@@ -312,10 +321,13 @@ export async function syncJobSaleAndCommissionBase(
     if ('error' in inputs) return { status: 'error', error: inputs.error }
     const { contracts, changeOrders, salesTax } = inputs
 
+    const lotExtrasPreTax = await lotExtrasPreTaxDollars(admin, orgId, jobId)
+    if (typeof lotExtrasPreTax !== 'number') return { status: 'error', error: lotExtrasPreTax.error }
     const totals = computeJobSaleTotals({
       salesTax,
       contracts,
       changeOrders,
+      lotExtrasPreTax,
     })
     if (!totals.ok) {
       console.warn('[job-commission-base] not written', { orgId, jobId, reason: totals.reason })
@@ -352,6 +364,44 @@ export async function syncJobSaleAndCommissionBase(
     return { status: 'updated', totals }
   } catch (error) {
     return { status: 'error', error }
+  }
+}
+
+/**
+ * Issued lot-work invoices before tax (dollars) for a priced builder's-lot job. Cheap gate first (no invoiced lot line = 0, one
+ * small read, so every other job and every company without lot work is untouched); a missing table = 0. A read that fails is an error
+ * (never a silent 0 on a job that may have extras).
+ */
+async function lotExtrasPreTaxDollars(admin: SupabaseClient, orgId: string, jobId: string): Promise<number | { error: unknown }> {
+  const { data, error } = await orgDb(admin, orgId).from('lot_work_lines').select('id').eq('job_id', jobId).not('invoice_id', 'is', null).is('removed_at', null).limit(1)
+  if (error) return isMissingTable(error) ? 0 : { error }
+  if (!data || data.length === 0) return 0
+  const facts = (await loadJobInvoiceFacts(admin, [jobId])).get(jobId)
+  return roundMoney((facts?.lotExtrasPreTaxCents ?? 0) / 100)
+}
+
+/**
+ * After a lot-work invoice is ISSUED or VOIDED (lib/invoices.ts): re-sync the base of a job that has (or had) lot work lines, and let
+ * payroll follow (a rise pays once the job is paid in full again, a drop is clawed back). Any other job: nothing (one read).
+ * Never throws; an error marks the job for the morning retry.
+ */
+export async function syncLotExtrasCommissionBase(admin: SupabaseClient, jobId: string | null | undefined): Promise<void> {
+  if (!jobId) return
+  try {
+    // org-scope-ok: jobId comes from an invoice the caller already verified in its own company; the org read here is the job's own
+    const { data: job } = await admin.from('production_jobs').select('org_id').eq('id', jobId).maybeSingle()
+    const orgId = (job as { org_id?: string } | null)?.org_id
+    if (!orgId) return
+    // Any lot line at all, freed ones included: a void just freed its lines and the base must drop.
+    const { data, error } = await orgDb(admin, orgId).from('lot_work_lines').select('id').eq('job_id', jobId).limit(1)
+    if (error || !data || data.length === 0) return
+    const r = await syncJobSaleAndCommissionBase(admin, { orgId, jobId })
+    if (r.status === 'error') {
+      const { markCommissionChangeRetry } = await import('@/lib/payroll-commission-change')
+      await markCommissionChangeRetry(admin, orgId, jobId, r.error)
+    }
+  } catch (error) {
+    console.error('[job-commission-base] lot extras base sync failed', { jobId, error })
   }
 }
 
