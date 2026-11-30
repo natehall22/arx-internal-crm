@@ -73,7 +73,7 @@ describe('Canvass map layer switches', () => {
     expect(read('app/api/canvass/solar/verify/route.ts')).toMatch(/'canvassSolar'/)
     const caps = read('app/api/mobile/capabilities/route.ts')
     expect(caps).toMatch(/features\.canvassWeather/)
-    expect(caps).toMatch(/roof_age_layer: process\.env\.NEXT_PUBLIC_CANVASS_ROOF_AGE === 'true' && features\.canvassRoofAge/)
+    expect(caps).toMatch(/roof_age_layer: features\.canvassRoofAge,/)
     expect(caps).toMatch(/solar_layer: process\.env\.NEXT_PUBLIC_CANVASS_SOLAR === 'true' && features\.canvassSolar/)
     expect(read('ARX Sales/ARX Sales/CanvassLayers.swift')).toMatch(/if roofAgeAvailable/)
     const page = read('app/(canvass-app)/canvass/page.tsx')

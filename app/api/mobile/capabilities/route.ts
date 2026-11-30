@@ -47,8 +47,8 @@ export async function GET() {
       opportunities_tab: canViewOpportunities,
       measure_tab: canUseMeasure,
       weather_overlay: weatherOverlayFeatureEnabled() && features.canvassWeather,
-      // Same rule for the other Canvass map layers: the global env switch AND the company's own (add-on) switch.
-      roof_age_layer: process.env.NEXT_PUBLIC_CANVASS_ROOF_AGE === 'true' && features.canvassRoofAge,
+      // The roof-age route never checked the web env flag, so the app follows only what the route enforces: the company switch.
+      roof_age_layer: features.canvassRoofAge,
       solar_layer: process.env.NEXT_PUBLIC_CANVASS_SOLAR === 'true' && features.canvassSolar,
       // Referred By decides who is paid on a deal: only payroll-attribution roles / partner managers set it.
       referred_by_edit: canSetReferredBy(profile.role, await getPartnerAccess(admin, authContext.authUser.id, profile)),
