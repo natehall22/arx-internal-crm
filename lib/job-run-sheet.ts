@@ -35,7 +35,7 @@ import {
   type JobSoldScope,
 } from '@/lib/job-sold-scope'
 import { buildMaterialsOrderList } from '@/lib/materials-order-list'
-import { loadOrgFeatures } from '@/lib/org-features'
+import { loadHasRoofMaterials } from '@/lib/org-profile'
 import {
   applyMaterialOrderOverrides,
   type DisplayMaterialsOrderItem,
@@ -346,7 +346,8 @@ export function buildCompanyMaterialOrder(
 export async function buildJobRunSheet(
   admin: SupabaseClient,
   orgId: string,
-  jobId: string
+  jobId: string,
+  opts: { roofMaterials?: boolean } = {}
 ): Promise<JobRunSheetData | null> {
   const { data: job } = await admin
     .from('production_jobs')
@@ -414,8 +415,8 @@ export async function buildJobRunSheet(
     proposalId: contractProposalId,
     opportunityId: contractOpportunityId,
   })
-  // The computed shingle / starter / cap / vent list is a roofing idea: only a company priced by the roof (squaresPricing) gets it.
-  const roofMaterials = (await loadOrgFeatures(admin, orgId)).squaresPricing
+  // The computed shingle / starter / cap / vent list belongs to the roofing profile (no profile = roofing); a failed read keeps it.
+  const roofMaterials = opts.roofMaterials ?? (await loadHasRoofMaterials(admin, orgId))
   const materialOrder = buildCompanyMaterialOrder(
     roofMaterials,
     {

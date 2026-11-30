@@ -63,7 +63,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { formatPhone, telHref } from '@/lib/format'
 import { filesDocHref } from '@/lib/files/files-object'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
-import type { ClientOrgProfile } from '@/lib/org-profile'
+import { profileHasRoofMaterials, type ClientOrgProfile } from '@/lib/org-profile'
 import type { OrgFeatures } from '@/lib/org-features'
 
 
@@ -644,7 +644,9 @@ export default function JobDetailClient({
   /** Company feature switches (Settings → Features): Insurance off hides the Job Source / claim card. */
   const orgFeatures = useOrgFeatures(serverOrgFeatures)
   /** The company's words (industry profile; server-resolved by JobView so the first paint is right). */
-  const orgTerms = useOrgProfile(serverOrgProfile).terms
+  const clientProfile = useOrgProfile(serverOrgProfile)
+  const orgTerms = clientProfile.terms
+  const roofMaterials = profileHasRoofMaterials(clientProfile)
   /** The job cost ledger summary (`lib/job-cost-ledger.ts`), reported by the Materials card. */
   const [costSummary, setCostSummary] = useState<JobCostSummary | null>(null)
   /** What payroll paid / computes for this job's commission (undefined = loading, null = not priced yet). */
@@ -2291,7 +2293,7 @@ export default function JobDetailClient({
                 />
               ) : null}
               {/* The computed roofing order list (and its supplier cards) exists only for a company priced by the roof. */}
-              {orgFeatures.squaresPricing && <SupplierOrdersCard jobId={job.id} onState={setMaterialsState} onChanged={() => void reloadJob()} />}
+              {roofMaterials && <SupplierOrdersCard jobId={job.id} onState={setMaterialsState} onChanged={() => void reloadJob()} />}
               <PurchaseOrdersCard jobId={job.id} onChanged={() => void reloadJob()} />
               {!v2 && jobMaterialsCard}
             </div>

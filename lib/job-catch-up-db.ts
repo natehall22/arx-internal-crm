@@ -47,8 +47,8 @@ const MATERIALS_MAX_JOBS = 25
  * lazily so this module doesn't pull the supplier PDF code into every importer.
  */
 export const jobCatchUpDeps = {
-  materialsState: async (admin: SupabaseClient, orgId: string, jobId: string, stored: string | null): Promise<MaterialsState> =>
-    (await import('@/lib/supplier-orders')).loadJobMaterialsState(admin, orgId, jobId, stored),
+  materialsState: async (admin: SupabaseClient, orgId: string, jobId: string, stored: string | null, opts?: { roofMaterials?: boolean }): Promise<MaterialsState> =>
+    (await import('@/lib/supplier-orders')).loadJobMaterialsState(admin, orgId, jobId, stored, opts),
 }
 
 const BASE_JOB_COLUMNS =
@@ -204,12 +204,13 @@ export async function loadJobCatchUps(
   // Capped: each one is the full Materials tab load. Beyond the cap the recorded status answers (Known Redundancy #26).
   // A company with no materials-ordering step never loads the Materials tab per job.
   const materialsStep = await (await import('@/lib/org-features-server')).isOrgFeatureOn(orgId, 'materialOrdering')
+  const roofMaterials = materialsStep ? await (await import('@/lib/org-profile')).loadHasRoofMaterials(admin, orgId) : true
   const needMaterials = (materialsStep ? jobs : []).filter((j) => MATERIALS_STEP_STATUSES.has(j.status)).slice(0, MATERIALS_MAX_JOBS)
   for (let i = 0; i < needMaterials.length; i += MATERIALS_CONCURRENCY) {
     await Promise.all(
       needMaterials.slice(i, i + MATERIALS_CONCURRENCY).map(async (j) => {
         try {
-          materialsByJob.set(j.id, await jobCatchUpDeps.materialsState(admin, orgId, j.id, j.materials_status))
+          materialsByJob.set(j.id, await jobCatchUpDeps.materialsState(admin, orgId, j.id, j.materials_status, { roofMaterials }))
         } catch (error) {
           console.error('[job-catch-up] materials state failed; using the recorded status', j.id, error)
         }
