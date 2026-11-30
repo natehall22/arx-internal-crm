@@ -126,7 +126,7 @@ import SigningSettingsCard from '@/components/admin/SigningSettingsCard'
 import CheckupSettingsCard from '@/components/admin/CheckupSettingsCard'
 import OrgFeaturesCard from '@/components/admin/OrgFeaturesCard'
 import OrgProfileCard from '@/components/admin/OrgProfileCard'
-import { INDUSTRY_PROFILE_IDS, INDUSTRY_PROFILES } from '@/lib/industry-profiles'
+import { INDUSTRY_PROFILES } from '@/lib/industry-profiles'
 import SalesTaxCard from '@/components/admin/SalesTaxCard'
 import TaxExemptionCard from '@/components/customer/TaxExemptionCard'
 import PriceListCard from '@/components/customer/PriceListCard'
@@ -576,8 +576,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
         <div className="mx-auto max-w-3xl p-4">
           <SupportPlans
             companies={[
-              { orgId: 'o1', name: 'Summit Lawn Care', profileLabel: 'Lawn & landscape', entitlements: { ...all, quickbooks: false, texting: false }, unrestricted: false },
-              { orgId: 'o2', name: 'Acme Roofing', profileLabel: 'Roofing', entitlements: all, unrestricted: true },
+              { orgId: 'o1', name: 'Summit Lawn Care', profileId: 'lawn_landscape', profileLabel: 'Lawn & landscape', entitlements: { ...all, quickbooks: false, texting: false }, unrestricted: false },
+              { orgId: 'o2', name: 'Acme Roofing', profileId: 'roofing', profileLabel: 'Roofing', entitlements: all, unrestricted: true },
             ]}
           />
         </div>
@@ -587,8 +587,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return (
         <div className="mx-auto max-w-2xl p-4">
           <OrgProfileCard
-            current={{ id: 'roofing', label: INDUSTRY_PROFILES.roofing.label, description: INDUSTRY_PROFILES.roofing.description }}
-            profiles={INDUSTRY_PROFILE_IDS.map((id) => ({ id, label: INDUSTRY_PROFILES[id].label, description: INDUSTRY_PROFILES[id].description }))}
+            current={{ id: 'lawn_landscape', label: INDUSTRY_PROFILES.lawn_landscape.label, description: INDUSTRY_PROFILES.lawn_landscape.description }}
           />
         </div>
       )

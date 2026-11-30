@@ -2,11 +2,14 @@
 
 import { useState } from 'react'
 
+import { INDUSTRY_PROFILES, type IndustryProfileId } from '@/lib/industry-profiles'
 import { ORG_FEATURE_DEFS, ORG_FEATURE_KEYS, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 
-export type PlanCompanyRow = { orgId: string; name: string; profileLabel: string; entitlements: OrgFeatures; unrestricted: boolean }
+import ProfileSwitch from './ProfileSwitch'
 
-/** /support → Plans: pick a company, switch each module's entitlement. Platform staff only (the page and PATCH /api/support/plans both check). */
+export type PlanCompanyRow = { orgId: string; name: string; profileId: IndustryProfileId; profileLabel: string; entitlements: OrgFeatures; unrestricted: boolean }
+
+/** /support → Plans: pick a company, set its business type (industry profile) and switch each module's entitlement. Platform staff only (the page and PATCH /api/support/plans both check). */
 export default function SupportPlans({ companies }: { companies: PlanCompanyRow[] }) {
   const [rows, setRows] = useState<PlanCompanyRow[]>(companies)
   const [orgId, setOrgId] = useState(companies[0]?.orgId ?? '')
@@ -34,7 +37,7 @@ export default function SupportPlans({ companies }: { companies: PlanCompanyRow[
   return (
     <section aria-labelledby="plans-h" className="mt-8 rounded-xl border border-gray-300 bg-white p-4">
       <h2 id="plans-h" className="text-[18px] font-semibold text-[#2c2c2a]">Plans</h2>
-      <p className="mb-3 text-[16px] text-[#2c2c2a]">Which modules a company may use. A module that is not in the plan is off for that company and its owner cannot turn it on. Nothing is deleted. Every change is logged.</p>
+      <p className="mb-3 text-[16px] text-[#2c2c2a]">Which modules a company may use, and its business type. A module that is not in the plan is off for that company and its owner cannot turn it on. Nothing is deleted. Every change is logged.</p>
       <label className="mb-1 block text-[14px] font-semibold text-[#2c2c2a]" htmlFor="plans-company">Company</label>
       <select id="plans-company" value={orgId} onChange={(e) => setOrgId(e.target.value)} className="mb-3 min-h-[44px] w-full rounded-lg border border-gray-400 bg-white px-3 text-[16px] text-[#2c2c2a]">
         {rows.map((c) => (
@@ -47,6 +50,13 @@ export default function SupportPlans({ companies }: { companies: PlanCompanyRow[
             Profile: <span className="font-semibold">{company.profileLabel}</span>
             {company.unrestricted ? ' · No plan set yet (every module allowed)' : ''}
           </p>
+          <ProfileSwitch
+            key={company.orgId}
+            orgId={company.orgId}
+            companyName={company.name}
+            currentId={company.profileId}
+            onApplied={(id) => setRows((all) => all.map((c) => (c.orgId === company.orgId ? { ...c, profileId: id, profileLabel: INDUSTRY_PROFILES[id].label } : c)))}
+          />
           {error ? <p role="alert" className="mb-2 text-[16px] font-semibold text-red-800">{error}</p> : null}
           <ul className="divide-y divide-gray-200">
             {ORG_FEATURE_KEYS.map((key) => {

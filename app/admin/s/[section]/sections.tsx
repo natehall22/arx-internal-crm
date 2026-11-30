@@ -20,7 +20,7 @@ import ServicePlanTemplatesCard from '@/components/service-plans/ServicePlanTemp
 import type { User } from '@/lib/types/database'
 import { loadCheckupSettings } from '@/lib/checkups'
 import { canEditCheckupSettings } from '@/lib/checkups-settings'
-import { INDUSTRY_PROFILE_IDS, INDUSTRY_PROFILES } from '@/lib/industry-profiles'
+import { INDUSTRY_PROFILES } from '@/lib/industry-profiles'
 import { loadJobCatchUpSettings } from '@/lib/job-catch-up-db'
 import { canEditJobCatchUpSettings } from '@/lib/job-catch-up-settings'
 import { loadOrgEntitlements, resolveOrgEntitlements } from '@/lib/org-features'
@@ -48,7 +48,6 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
         render: ({ orgProfile }) => (
           <OrgProfileCard
             current={{ id: orgProfile.id, label: orgProfile.label, description: INDUSTRY_PROFILES[orgProfile.id].description, unknownStoredId: orgProfile.unknownStoredId }}
-            profiles={INDUSTRY_PROFILE_IDS.map((id) => ({ id, label: INDUSTRY_PROFILES[id].label, description: INDUSTRY_PROFILES[id].description }))}
           />
         ),
       },

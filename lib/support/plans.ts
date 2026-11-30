@@ -7,10 +7,10 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { INDUSTRY_PROFILES, storedProfileId } from '@/lib/industry-profiles'
+import { INDUSTRY_PROFILES, storedProfileId, type IndustryProfileId } from '@/lib/industry-profiles'
 import { isOrgFeature, ORG_FEATURE_KEYS, resolveOrgEntitlements, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 
-export type PlanCompany = { orgId: string; name: string; profileLabel: string; entitlements: OrgFeatures; unrestricted: boolean }
+export type PlanCompany = { orgId: string; name: string; profileId: IndustryProfileId; profileLabel: string; entitlements: OrgFeatures; unrestricted: boolean }
 
 /** Every company with its plan (NULL plan = unrestricted: every module allowed). Platform staff only. */
 export async function listPlanCompanies(admin: SupabaseClient): Promise<PlanCompany[]> {
@@ -21,6 +21,7 @@ export async function listPlanCompanies(admin: SupabaseClient): Promise<PlanComp
     .map((o) => ({
       orgId: o.id,
       name: o.name || 'Company',
+      profileId: storedProfileId({ profile: o.profile }),
       profileLabel: INDUSTRY_PROFILES[storedProfileId({ profile: o.profile })].label,
       entitlements: resolveOrgEntitlements(o.plan),
       unrestricted: o.plan === null || o.plan === undefined,

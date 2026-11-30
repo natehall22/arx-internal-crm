@@ -88,7 +88,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     id: 'system',
     title: 'System',
     items: [
-      { title: 'Company & features', description: 'Your type of business, and which parts of the app are on (owners only)', href: '/admin/s/company', access: 'superAdmin', cards: ['/admin/s/company#industry-profile', '/admin/s/company#features'], keywords: 'industry profile switch' },
+      { title: 'Company & features', description: 'Your type of business (set by the product team), and which parts of the app are on (owners only)', href: '/admin/s/company', access: 'superAdmin', cards: ['/admin/s/company#industry-profile', '/admin/s/company#features'], keywords: 'industry profile switch' },
       { title: 'Company settings', description: 'Workflows, dispositions and system options', href: '/admin/settings', access: 'leadership' },
       { title: 'Move from Jobber', description: 'Bring customers, properties, plans, invoices and your price book over from Jobber (owners only)', href: '/admin/import/jobber', access: 'superAdmin', keywords: 'import migrate csv export switch move jobber clients data' },
       { title: 'Move signed documents', description: 'Bring contracts already signed in DocuSign, Dropbox Sign or PandaDoc into customer documents (owners only)', href: '/admin/import/signed-documents', access: 'superAdmin', keywords: 'import docusign dropbox sign pandadoc signed contracts envelopes zip pdf move' },
@@ -121,7 +121,7 @@ export const SETTINGS_CARDS: SettingsItem[] = [
       { title: 'Draft invoice when a visit is done', description: 'Make a draft invoice for a per-visit plan visit the moment it is marked done; nothing is sent (owners only)', href: '/admin/s/payments#auto-draft-invoice', access: 'superAdmin', feature: 'servicePlans', keywords: 'auto invoice automatic invoicing complete done visit draft' },
       { title: 'Job catch-up', description: 'One line per job: who has it, what’s next, what’s stuck', href: '/admin/s/jobs#job-catch-up', access: 'leadership', keywords: 'asana stuck board status where this stands owner working days' },
       { title: 'Customer checkups', description: 'Inspections and check-in calls after every install', href: '/admin/s/jobs#checkups', access: 'leadership', keywords: 'maintenance mid year annual inspection follow up past customers' },
-      { title: 'Industry profile', description: 'Your type of business: sets the starting features, trades, words and menu (owners only)', href: '/admin/s/company#industry-profile', access: 'superAdmin', keywords: 'roofing lawn landscape cleaning builder template industry terminology' },
+      { title: 'Industry profile', description: 'Your type of business (set by the product team; owners can see it, not change it)', href: '/admin/s/company#industry-profile', access: 'superAdmin', keywords: 'roofing lawn landscape cleaning builder template industry terminology' },
       { title: 'Features', description: 'Turn whole parts of the app on or off for your company (owners only)', href: '/admin/s/company#features', access: 'superAdmin', keywords: 'canvass insurance roof measure sisu incentives squares switch hide' },
 ]
 
