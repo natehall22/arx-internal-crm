@@ -280,7 +280,6 @@ describe('loadMaterialsNeed', () => {
   })
 
   it('the starter reports for non-roofing companies do not include the materials-ordered report', () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { INDUSTRY_PROFILES } = require('@/lib/industry-profiles')
     for (const id of Object.keys(INDUSTRY_PROFILES).filter((k) => k !== 'roofing')) {
       const list = INDUSTRY_PROFILES[id].starterReports as string[] | null
