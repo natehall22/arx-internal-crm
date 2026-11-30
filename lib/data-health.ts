@@ -29,7 +29,7 @@ import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { loadEndedPlanPeople, loadPayPlanGaps, type EndedPlanPerson, type PayPlanGap } from '@/lib/comp-plan-defaults-db'
-import { calendarDaySpan } from '@/lib/job-trades'
+import { calendarDaySpan, crewLastDay } from '@/lib/job-trades'
 import { loadOrgTrades, tradeLabel, type OrgTrade } from '@/lib/org-trades'
 import { REQUIRED_FINAL_PHOTO_TAGS, missingRequiredPhotoTags } from '@/lib/final-photo-tags'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
@@ -155,10 +155,8 @@ export type HealthTradeRow = {
 }
 
 /** Last calendar day a crew works: 1 or ½ day = its date, 1½ or 2 days = the next day too. */
-export function crewLastDay(t: Pick<HealthTradeRow, 'scheduled_date' | 'install_days'>): string | null {
-  if (!t.scheduled_date) return null
-  return calendarDaySpan(t.install_days) > 1 ? addDaysToDateOnly(t.scheduled_date, 1) : t.scheduled_date
-}
+// crewLastDay lives in lib/job-trades.ts (client-safe: client screens import it without pulling this server module in).
+export { crewLastDay }
 
 export type JobHealthInput = {
   job: HealthJobRow

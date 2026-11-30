@@ -25,7 +25,8 @@
  *
  * Pure. No dollar amounts ever leave this module (a note that looks like pricing is shown as "mentions pricing").
  */
-import { crewLastDay, type HealthProblem } from '@/lib/data-health'
+import type { HealthProblem } from '@/lib/data-health'
+import { crewLastDay } from '@/lib/job-trades'
 import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
 import { formatDateShort } from '@/lib/format'
 import type { MaterialsState } from '@/lib/job-materials-state'

@@ -27,6 +27,7 @@
  */
 
 import { getAppUrl } from '@/lib/app-url'
+import { addDaysToDateOnly } from '@/lib/date-only'
 import type { Trade } from '@/lib/org-trades'
 
 /* ------------------------------------------------------------------------ *
@@ -215,4 +216,10 @@ export function deriveJobSchedule(
     assigned_sub_id: (roofing ?? earliest)?.assigned_sub_id ?? null,
     status,
   }
+}
+
+/** A crew's last day: its scheduled day, or the next day for a crew booked over two calendar days (1½ / 2 days). Client-safe. */
+export function crewLastDay(t: { scheduled_date?: string | null; install_days?: number | string | null }): string | null {
+  if (!t.scheduled_date) return null
+  return calendarDaySpan(t.install_days) > 1 ? addDaysToDateOnly(t.scheduled_date, 1) : t.scheduled_date
 }
