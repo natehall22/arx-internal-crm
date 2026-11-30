@@ -44,7 +44,7 @@ export type Dataset = {
 
 export const DATASET_KEYS = [
   'jobs', 'sales', 'payments', 'invoices', 'revenue', 'job_costs', 'payroll_lines', 'canvass_doors', 'appointments', 'leads',
-  'opportunities', 'referral_partners', 'inspection_sets', 'sits', 'instant_estimate_accuracy', 'recurring_sales', 'visits', 'time', 'division_pnl',
+  'opportunities', 'referral_partners', 'inspection_sets', 'sits', 'instant_estimate_accuracy', 'recurring_sales', 'visits', 'time', 'division_pnl', 'insurance_claims', 'insurance_stage_history',
 ] as const
 export type DatasetKey = (typeof DATASET_KEYS)[number]
 
@@ -134,6 +134,28 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
       c('revenue', 'Revenue', 'money'), c('cost', 'Cost', 'money'), c('profit', 'Profit', 'money'),
     ],
     ratios: [{ key: 'margin', label: 'Margin %', numerator: 'profit', denominator: 'revenue' }],
+  },
+  // Insurance claims (migration 202612010131, NOT applied: viewPending). Stage counts and days are open to anyone who can run reports;
+  // the money columns are 'money' type, so only people with reports:financials see them. Offered only when the insurance switch is on.
+  insurance_claims: {
+    idColumn: 'job_id', key: 'insurance_claims', label: 'Insurance claims', // roofing-ok: insurance-gated
+    description: 'One row per insurance job: its stage, days in the stage, the insurance company, what the carrier and the homeowner still owe, and supplements requested and approved.', // roofing-ok: insurance-gated
+    view: 'rpt_insurance_claims', dateColumn: 'stage_entered_on', dateColumnIsDay: true, ownerColumn: null, groupSortColumn: 'stage_sort', viewPending: true,
+    columns: [
+      c('job_number', 'Job #'), c('job_status', 'Job status'), c('stage', 'Claim stage'), c('stage_sort', 'Stage order', 'number'), c('insurer', 'Insurance company'), // roofing-ok: insurance-gated
+      c('stage_entered_on', 'In this stage since', 'date'), c('days_in_stage', 'Days in stage', 'number'), c('is_tracked', 'Stage date tracked', 'bool'),
+      c('acv', 'ACV', 'money'), c('depreciation', 'Depreciation', 'money'), c('supplement_approved', 'Supplement approved', 'money'), c('supplement_requested', 'Supplement requested', 'money'),
+      c('carrier_outstanding', 'Owed by the carrier', 'money'), c('homeowner_outstanding', 'Owed by the homeowner', 'money'), c('mortgage_check', 'Mortgage check'), // roofing-ok: insurance-gated
+    ],
+  },
+  insurance_stage_history: {
+    idColumn: 'stay_id', key: 'insurance_stage_history', label: 'Claim stage history', // roofing-ok: insurance-gated
+    description: 'Every stay in a claim stage, with the days it lasted. A stay with no end is the current one. History starts the day tracking began.', // roofing-ok: insurance-gated
+    view: 'rpt_insurance_stage_history', dateColumn: 'entered_on', dateColumnIsDay: true, ownerColumn: null, groupSortColumn: 'stage_sort', viewPending: true,
+    columns: [
+      c('job_number', 'Job #'), c('insurer', 'Insurance company'), c('stage', 'Claim stage'), c('stage_sort', 'Stage order', 'number'), c('entered_on', 'Entered', 'date'), // roofing-ok: insurance-gated
+      c('left_on', 'Left', 'date'), c('days_in_stage', 'Days in stage', 'number'), c('is_current', 'Current stage', 'bool'), c('is_tracked', 'Tracked', 'bool'),
+    ],
   },
   job_costs: {
     idColumn: 'cost_line_id', key: 'job_costs', label: 'Job costs', description: 'Every cost line on every job.',
