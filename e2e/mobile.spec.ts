@@ -56,6 +56,23 @@ async function mockApi(page: Page) {
   })
 }
 
+/** The Schedule & Crews card: the "Add a trade" select and every control in it stay inside the card's right edge. */
+async function expectTradesCardContained(p: Page, afterReload?: () => Promise<void>) {
+  await p.route('**/api/ops/jobs/*/trades', (route) => route.fulfill(json({ ...HARNESS_TRADES_0037, canEdit: true, orgTrades: [...HARNESS_TRADES_0037.orgTrades, { slug: 'long', label: 'Soft wash, pressure washing and exterior cleaning', active: true }] })))
+  await p.reload()
+  await afterReload?.()
+  await p.waitForSelector('#add-trade')
+  const bad = await p.evaluate(() => {
+    const card = document.getElementById('job-trades') as HTMLElement
+    const c = card.getBoundingClientRect()
+    return Array.from(card.querySelectorAll('select, input, button')).filter((el) => {
+      const r = el.getBoundingClientRect()
+      return r.width > 0 && (r.right > c.right + 0.5 || r.left < c.left - 0.5)
+    }).map((el) => `${el.tagName.toLowerCase()} ${(el.textContent || (el as HTMLElement).id).trim().slice(0, 20)}`)
+  })
+  expect(bad, `controls past the Schedule & Crews card edge:\n${bad.join('\n')}`).toEqual([])
+}
+
 /** Answers for a job shaped like 26-0037. Registered after mockApi, so these win. */
 async function mockJob0037(page: Page) {
   await page.route('**/api/ops/jobs/*/trades', (route) => route.fulfill(json(HARNESS_TRADES_0037)))
@@ -265,8 +282,9 @@ const SCREENS: Screen[] = [
       { name: 'board-view', run: async (p) => { await p.getByRole('button', { name: 'Board', exact: true }).click(); await p.waitForSelector('text=Oak Ridge Estates >> visible=true') } },
       { name: 'lots-open', run: async (p) => { await p.getByRole('button', { name: 'Board', exact: true }).click(); await p.getByRole('button', { name: 'Show lots' }).click(); await p.waitForSelector('text=26-0047 >> visible=true') } },
     ] },
-  { name: 'job-page', path: '/dev-harness/job-page', ready: 'text=26-0042',
+  { name: 'job-page', path: '/dev-harness/job-page', ready: 'text=26-0042', mock: mockJob0037,
     states: [
+      { name: 'trades-card-contained', run: async (p: Page) => { await expectTradesCardContained(p) } },
       ...['Details', 'Materials', 'Financials', 'Photos & files', 'Notes'].map((tab) => ({
         name: `tab-${tab.toLowerCase().replace(/[^a-z]+/g, '-')}`,
         run: async (p: Page) => { await p.getByRole('button', { name: tab, exact: true }).click(); await p.waitForTimeout(500) },
@@ -889,6 +907,7 @@ const SCREENS: Screen[] = [
       { name: 'materials', run: async (p) => { await p.getByRole('tab', { name: 'Materials' }).click(); await p.waitForSelector('#materials-section') } },
       { name: 'money', run: async (p) => { await p.getByRole('tab', { name: 'Money' }).click(); await p.waitForSelector('[data-testid=money-head]') } },
       { name: 'files', run: async (p) => { await p.getByRole('tab', { name: 'Files' }).click(); await p.waitForSelector('#job-files-section') } },
+      { name: 'trades-card-contained', run: async (p) => { await expectTradesCardContained(p, async () => { await p.getByRole('tab', { name: 'Crews' }).click() }) } },
       { name: 'run-sheet-email', run: async (p) => { await p.getByRole('tab', { name: 'Crews' }).click(); await p.getByRole('button', { name: 'Email' }).click(); await p.waitForSelector('text=Send the run sheet to') } },
     ],
   })),
