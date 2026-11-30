@@ -3,6 +3,8 @@
 import * as React from 'react'
 
 import { CustomFieldInputs, draftFrom, patchFrom, saveCustomFieldValues, type DraftValues } from '@/components/custom-fields/CustomFieldsCard'
+import AgreementBit from '@/components/ops/AgreementBit'
+import { AGREEMENT_NEEDED } from '@/lib/development-agreements'
 import AddLotsSheet from '@/components/customer-file/AddLotsSheet'
 import DevelopmentPicker from '@/components/customer-file/DevelopmentPicker'
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Dialog, DialogContent, DialogFooter, Field, Input, Textarea, toast } from '@/components/ui'
@@ -322,6 +324,9 @@ export default function PropertiesCard({
                       {g.name} · {g.items.length} lot{g.items.length === 1 ? '' : 's'}
                     </p>
                     <div className="flex flex-wrap gap-2">
+                      {lots ? (
+                        <AgreementBit status={lots.agreements?.[g.key] ?? AGREEMENT_NEEDED} sendHref={lots.canSendAgreement ? `/signing/new?customerId=${customerId}&development=${encodeURIComponent(g.name)}` : null} />
+                      ) : null}
                       {lots ? (
                         <a href={`/ops/developments?customer=${customerId}&development=${encodeURIComponent(g.name)}`} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline">
                           Board

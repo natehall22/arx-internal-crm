@@ -1,0 +1,234 @@
+'use client'
+
+import Link from 'next/link'
+import * as React from 'react'
+
+import { agreementLabel, coveredLabel } from '@/lib/development-agreements'
+import type { LotJobInfo } from '@/lib/lot-job-info'
+import type { LotWorkLine } from '@/lib/lot-work'
+import { unitAllowsFraction, unitLabel } from '@/lib/price-list'
+
+type CatalogItem = { id: string; name: string; unit: string; unitPriceCents: number | null; options: Array<{ key: string; label: string; priceCents: number | null }> }
+type Loaded = { lines: LotWorkLine[]; workToBillCents: number | null; po: string | null; canEdit: boolean; mayChangePrice: boolean; catalog: CatalogItem[] }
+
+const money = (c: number | null) => (c == null ? '' : (c / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' }))
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const day = (ymd: string) => `${MONTHS[Number(ymd.slice(5, 7)) - 1] ?? ''} ${Number(ymd.slice(8, 10))}`
+const field = 'min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-base text-gray-900'
+
+/**
+ * A builder's lot job: the development agreement that covers it (no quote, signature or deposit here), the builder's PO # (needed before
+ * it can be invoiced), and the priced work added as it goes. Prices come from the builder's price list on the server; only people with
+ * money access see or change dollars.
+ */
+export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; info: LotJobInfo; canEdit: boolean }) {
+  const covered = coveredLabel(info.agreement)
+  const [data, setData] = React.useState<Loaded | null>(null)
+  const [error, setError] = React.useState<string | null>(null)
+  const [po, setPo] = React.useState(info.po ?? '')
+  const [savedPo, setSavedPo] = React.useState(info.po ?? '')
+  const [busy, setBusy] = React.useState(false)
+  const [msg, setMsg] = React.useState<string | null>(null)
+  const [adding, setAdding] = React.useState(false)
+  const [form, setForm] = React.useState({ itemId: '', optionKey: '', qty: '1', date: '', price: '', reason: '' })
+
+  const load = React.useCallback(async () => {
+    const res = await fetch(`/api/ops/jobs/${jobId}/lot-work`, { cache: 'no-store' })
+    const d = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      setError(d.error ?? 'Could not load the work')
+      return
+    }
+    setError(null)
+    setData(d as Loaded)
+  }, [jobId])
+  React.useEffect(() => {
+    void load()
+  }, [load])
+
+  const call = async (url: string, method: string, body?: unknown): Promise<boolean> => {
+    setBusy(true)
+    setMsg(null)
+    try {
+      const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setMsg(d.error ?? 'Something went wrong')
+        return false
+      }
+      return true
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const savePo = async () => {
+    if (await call(`/api/ops/jobs/${jobId}`, 'PATCH', { customer_po: po })) {
+      setSavedPo(po.trim())
+      setMsg('PO saved')
+      void load()
+    }
+  }
+  const item = data?.catalog.find((i) => i.id === form.itemId)
+  const addLine = async () => {
+    const qty = Number(form.qty)
+    const priceCents = form.price.trim() === '' ? undefined : Math.round(Number(form.price) * 100)
+    const ok = await call(`/api/ops/jobs/${jobId}/lot-work`, 'POST', { itemId: form.itemId, optionKey: form.optionKey || undefined, qty, lineDate: form.date || undefined, priceCents, reason: form.reason || undefined })
+    if (ok) {
+      setForm({ itemId: '', optionKey: '', qty: '1', date: '', price: '', reason: '' })
+      setAdding(false)
+      void load()
+    }
+  }
+  const billIt = async () => {
+    if (await call(`/api/ops/jobs/${jobId}/invoices`, 'POST', { invoice_kind: 'lot_work' })) {
+      setMsg('Invoice made. Open Money to send it.')
+      void load()
+    }
+  }
+
+  const needPo = !savedPo.trim()
+  return (
+    <section className="mt-3 rounded-lg border border-gray-200 bg-white p-3 sm:p-4" data-testid="lot-job-card" aria-label="Lot job">
+      <div className="flex flex-wrap items-center gap-2" data-testid="lot-agreement">
+        {covered ? (
+          <p className="rounded-lg border border-emerald-700 bg-emerald-50 px-3 py-2 text-sm font-semibold text-gray-900" data-testid="lot-covered">{covered}</p>
+        ) : (
+          <>
+            <p className="rounded-lg border border-amber-600 bg-amber-50 px-3 py-2 text-sm font-semibold text-gray-900" data-testid="lot-needed">
+              {info.agreement.state === 'sent' ? `Development agreement for ${info.community}: ${agreementLabel(info.agreement)}` : `Development agreement needed for ${info.community}`}
+            </p>
+            {info.sendHref ? (
+              <Link href={info.sendHref} className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 px-3 text-sm font-semibold text-indigo-700 underline" data-testid="lot-send-agreement">
+                Send development agreement
+              </Link>
+            ) : null}
+          </>
+        )}
+      </div>
+
+      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+        <label className="flex flex-1 flex-col gap-1 text-sm font-semibold text-gray-900">
+          Builder PO #
+          <input className={field} value={po} maxLength={60} onChange={(e) => setPo(e.target.value)} disabled={!canEdit} />
+        </label>
+        {canEdit ? (
+          <button type="button" className="min-h-[44px] rounded-lg bg-gray-900 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || po.trim() === savedPo.trim()} onClick={() => void savePo()}>
+            Save PO
+          </button>
+        ) : null}
+      </div>
+      {needPo ? <p className="mt-1 text-sm font-semibold text-gray-900" data-testid="lot-po-needed">The builder’s PO # is needed before this lot can be invoiced.</p> : null}
+
+      <div className="mt-4 border-t border-gray-200 pt-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-base font-bold text-gray-900">Work on this lot</h2>
+          {data?.workToBillCents != null ? <p className="text-base font-bold text-gray-900" data-testid="work-to-bill">Work to bill: {money(data.workToBillCents)}</p> : null}
+        </div>
+        {error ? <p className="mt-2 text-sm text-gray-900" role="alert">{error}</p> : null}
+        {data && data.lines.length === 0 ? <p className="mt-2 text-sm text-gray-900">No work added yet.</p> : null}
+        <ul className="mt-2 divide-y divide-gray-200">
+          {(data?.lines ?? []).map((l) => (
+            <li key={l.id} className="flex flex-col gap-1 py-2" data-testid="lot-line">
+              <p className="break-words text-sm font-semibold text-gray-900">{l.description}</p>
+              <p className="text-sm text-gray-900">
+                {l.qty} {l.unit ? unitLabel(l.unit) : ''} · {day(l.lineDate)}
+                {l.addedByName ? ` · ${l.addedByName}` : ''}
+                {l.totalCents != null ? ` · ${money(l.unitPriceCents)} each · ${money(l.totalCents)}` : ''}
+              </p>
+              {l.priceReason ? <p className="text-sm text-gray-900">Price changed: {l.priceReason}</p> : null}
+              {l.locked ? (
+                <p className="text-sm font-semibold text-gray-900">On an invoice</p>
+              ) : canEdit ? (
+                <button type="button" className="min-h-[44px] self-start rounded-lg border border-gray-300 px-3 text-sm font-semibold text-gray-900" disabled={busy} onClick={() => void call(`/api/ops/jobs/${jobId}/lot-work/${l.id}`, 'DELETE').then((ok) => { if (ok) void load() })}>
+                  Remove
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+
+        {canEdit && data ? (
+          adding ? (
+            <div className="mt-3 flex flex-col gap-2 rounded-lg border border-gray-200 p-3" data-testid="lot-add-form">
+              <label className="flex flex-col gap-1 text-sm font-semibold text-gray-900">
+                Item
+                <select className={field} value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value, optionKey: '' })}>
+                  <option value="">Pick from the price list</option>
+                  {data.catalog.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name}
+                      {i.unit ? ` (${unitLabel(i.unit)})` : ''}
+                      {i.unitPriceCents != null && i.options.length === 0 ? ` · ${money(i.unitPriceCents)}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {item && item.options.length > 0 ? (
+                <label className="flex flex-col gap-1 text-sm font-semibold text-gray-900">
+                  Size
+                  <select className={field} value={form.optionKey} onChange={(e) => setForm({ ...form, optionKey: e.target.value })}>
+                    <option value="">Pick a size</option>
+                    {item.options.map((o) => (
+                      <option key={o.key} value={o.key}>
+                        {o.label}
+                        {o.priceCents != null ? ` · ${money(o.priceCents)}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="flex flex-col gap-1 text-sm font-semibold text-gray-900">
+                  Quantity
+                  <input className={field} inputMode="decimal" value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value })} aria-describedby="qty-hint" />
+                </label>
+                <label className="flex flex-col gap-1 text-sm font-semibold text-gray-900">
+                  Date
+                  <input className={field} type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+                </label>
+              </div>
+              <p id="qty-hint" className="text-sm text-gray-900">{item && unitAllowsFraction(item.unit) ? 'Part amounts are fine (1.5).' : 'Whole numbers.'} Leave the date blank for today.</p>
+              {data.mayChangePrice ? (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1 text-sm font-semibold text-gray-900">
+                    Different price (each), optional
+                    <input className={field} inputMode="decimal" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
+                  </label>
+                  {form.price.trim() ? (
+                    <label className="flex flex-col gap-1 text-sm font-semibold text-gray-900">
+                      Why is it different?
+                      <input className={field} value={form.reason} maxLength={300} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
+                    </label>
+                  ) : null}
+                </div>
+              ) : null}
+              <div className="flex gap-2">
+                <button type="button" className="min-h-[44px] rounded-lg bg-gray-900 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || !form.itemId} onClick={() => void addLine()}>
+                  Add work
+                </button>
+                <button type="button" className="min-h-[44px] rounded-lg border border-gray-300 px-4 text-sm font-semibold text-gray-900" onClick={() => setAdding(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" className="mt-3 min-h-[44px] rounded-lg border border-gray-300 px-4 text-sm font-semibold text-gray-900" onClick={() => setAdding(true)} data-testid="lot-add-work">
+              + Add work
+            </button>
+          )
+        ) : null}
+
+        {data?.workToBillCents != null && data.workToBillCents > 0 ? (
+          <div className="mt-3">
+            <button type="button" className="min-h-[44px] rounded-lg bg-indigo-700 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || needPo} onClick={() => void billIt()} data-testid="lot-bill">
+              Bill this work
+            </button>
+            {needPo ? <p className="mt-1 text-sm text-gray-900">Add the builder’s PO # first.</p> : null}
+          </div>
+        ) : null}
+        {msg ? <p className="mt-2 text-sm font-semibold text-gray-900" role="status">{msg}</p> : null}
+      </div>
+    </section>
+  )
+}

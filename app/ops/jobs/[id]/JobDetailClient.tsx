@@ -20,7 +20,7 @@ import JobPaymentsCard from '@/components/ops/JobPaymentsCard'
 import JobInvoicesCard from '@/components/ops/JobInvoicesCard'
 import CompleteJobModal from '@/components/ops/CompleteJobModal'
 import { PAID_IN_FULL_TOLERANCE_CENTS } from '@/lib/job-collection'
-import JobPaymentMethodBanner from '@/components/ops/JobPaymentMethodBanner'
+import JobPaymentMethodBanner, { normalizeJobPaymentMethod } from '@/components/ops/JobPaymentMethodBanner'
 import JobDocumentsBanner from '@/components/ops/JobDocumentsBanner'
 import JobCustomerRow from '@/components/job/JobCustomerRow'
 import JobCategory from '@/components/categories/JobCategory'
@@ -37,7 +37,10 @@ import AINoteSummary from '@/components/jobs/AINoteSummary'
 import LinkCustomerButton from '@/components/customers/LinkCustomerButton'
 import CopyableContact from '@/components/CopyableContact'
 import JobWorkOrdersCard from '@/components/ops/JobWorkOrdersCard'
-import { PIPELINE_STAGES, getJobPipelineCurrentIndex } from '@/lib/job-pipeline'
+import { pipelineFor } from '@/lib/job-pipeline'
+import LotJobCard from '@/components/ops/LotJobCard'
+import type { LotJobInfo } from '@/lib/lot-job-info'
+import { LOT_STAGES } from '@/lib/development-agreements'
 import SoldScopeCard from '@/components/ops/SoldScopeCard'
 import { noteMentionHighlightRegex } from '@/lib/note-mentions'
 import JobMaterialsCard from '@/components/ops/JobMaterialsCard'
@@ -63,7 +66,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { formatPhone, telHref } from '@/lib/format'
 import { filesDocHref } from '@/lib/files/files-object'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
-import type { ClientOrgProfile } from '@/lib/org-profile'
+import { roofingOr, type ClientOrgProfile } from '@/lib/org-profile'
 import type { OrgFeatures } from '@/lib/org-features'
 
 
@@ -400,6 +403,10 @@ interface JobDetailClientProps {
   detailsSlot?: React.ReactNode
   /** "Lot 14 · Oak Ridge" when the job's property is a builder's lot (property tools on). Null = nothing. */
   lotLabel?: string | null
+  /** A builder's lot job (property tools on): its development agreement, PO # and where it stands. Null = not a lot job. */
+  lotJob?: LotJobInfo | null
+  /** The trade name for the type tag (other industries). undefined = the original behaviour (the raw type); null = hide the tag. */
+  jobTypeLabel?: string | null
 }
 
 /** Old six-tab keys -> the five job tabs, so every "jump to X" in this file works on both pages. */
@@ -638,13 +645,17 @@ export default function JobDetailClient({
   quotePlanCount = 0,
   orgProfile: serverOrgProfile = null,
   lotLabel = null,
+  lotJob = null,
+  jobTypeLabel,
 }: JobDetailClientProps) {
   const router = useRouter()
   const [job, setJob] = useState<Job>(initialJob)
   /** Company feature switches (Settings → Features): Insurance off hides the Job Source / claim card. */
   const orgFeatures = useOrgFeatures(serverOrgFeatures)
   /** The company's words (industry profile; server-resolved by JobView so the first paint is right). */
-  const orgTerms = useOrgProfile(serverOrgProfile).terms
+  const resolvedProfile = useOrgProfile(serverOrgProfile)
+  const orgTerms = resolvedProfile.terms
+  const isRoofingProfile = roofingOr(resolvedProfile, true, false)
   /** The job cost ledger summary (`lib/job-cost-ledger.ts`), reported by the Materials card. */
   const [costSummary, setCostSummary] = useState<JobCostSummary | null>(null)
   /** What payroll paid / computes for this job's commission (undefined = loading, null = not priced yet). */
@@ -1572,7 +1583,8 @@ export default function JobDetailClient({
       {!embedded && <Nav />}
 
       {/* Full-bleed, outside the container, so the stripe really does run all the way across. */}
-      <JobPaymentMethodBanner paymentMethod={paymentMethod} />
+      {/* Roofing keeps the stripe (incl. "not set"); other industries and lots show it only when a method is really known. */}
+      {(isRoofingProfile && !lotJob) || normalizeJobPaymentMethod(paymentMethod) ? <JobPaymentMethodBanner paymentMethod={paymentMethod} /> : null}
 
       <div className="max-w-6xl mx-auto px-3 sm:px-4 py-4 sm:py-6">
         {/* Catch-up on and nobody owns the job: red banner above everything, both bodies (owner picker inside). */}
@@ -1660,6 +1672,8 @@ export default function JobDetailClient({
               </div>
               )}
 
+              {lotJob ? <LotJobCard jobId={job.id} info={lotJob} canEdit={canEditJobs} /> : null}
+
               {isCancelled && (
                 <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2">
                   <p className="text-sm font-semibold text-rose-900">
@@ -1685,8 +1699,11 @@ export default function JobDetailClient({
               {/** Pipeline — milestones; vertical on small screens, horizontal on lg+. Meaningless on a cancelled job. */}
               {(() => {
                 if (isCancelled) return null
-                const pipelineCurrentIdx = getJobPipelineCurrentIndex(job)
-                const currentLabel = PIPELINE_STAGES[pipelineCurrentIdx] ?? '—'
+                // A lot job: Scheduled → Done → Invoiced → Paid (the development agreement covers the quote and signature; no deposit).
+                const pipe = lotJob ? { stages: LOT_STAGES as readonly string[], index: lotJob.stageIndex } : pipelineFor(job, { roofing: isRoofingProfile })
+                const stages: readonly string[] = pipe.stages
+                const pipelineCurrentIdx = pipe.index
+                const currentLabel = stages[pipelineCurrentIdx] ?? '—'
                 return (
                   <>
                     <div className="mt-3 pt-3 border-t border-gray-100 lg:hidden">
@@ -1699,10 +1716,10 @@ export default function JobDetailClient({
                         </span>
                       </div>
                       <ol className="space-y-0" aria-label="Job pipeline steps">
-                        {PIPELINE_STAGES.map((label, i) => {
+                        {stages.map((label, i) => {
                           const isDone = i < pipelineCurrentIdx
                           const isCurrent = i === pipelineCurrentIdx
-                          const isLast = i === PIPELINE_STAGES.length - 1
+                          const isLast = i === stages.length - 1
                           return (
                             <li key={label} className="flex gap-3">
                               <div className="flex flex-col items-center w-7 flex-shrink-0 pt-0.5">
@@ -1746,7 +1763,7 @@ export default function JobDetailClient({
 
                     <div className="mt-3 pt-3 border-t border-gray-100 overflow-x-auto pb-0.5 hidden lg:block">
                       <div className="flex items-center min-w-[520px]">
-                        {PIPELINE_STAGES.map((label, i) => (
+                        {stages.map((label, i) => (
                           <div key={label} className="flex items-center flex-1 min-w-0">
                             {i > 0 && (
                               <div
@@ -1776,14 +1793,16 @@ export default function JobDetailClient({
                 )
               })()}
             </div>
+            {jobTypeLabel === null ? null : (
             <span className={`text-sm px-3 py-1 rounded-full whitespace-nowrap self-start ${
               job.job_type === 'roofing' ? 'bg-blue-100 text-blue-700' :
               job.job_type === 'siding' ? 'bg-green-100 text-green-700' :
               job.job_type === 'windows' ? 'bg-purple-100 text-purple-700' :
               'bg-gray-100 text-gray-700'
             }`}>
-              {job.job_type}
+              {jobTypeLabel ?? job.job_type}
             </span>
+            )}
           </div>
 
           {/* Desktop: one primary CTA + outlined secondaries + More (pause/delete) */}

@@ -3,6 +3,7 @@
  * (not scheduled / a date / done). Pure and client-safe; the read is lib/development-board-db.ts.
  * "Needs <trade> next" = the first trade in the company's own order (org_trades.sort) that the lot has and has not finished.
  */
+import type { AgreementStatus } from '@/lib/development-agreements'
 import { developmentKey } from '@/lib/properties'
 
 export type CellState = 'none' | 'not_scheduled' | 'scheduled' | 'done'
@@ -20,6 +21,10 @@ export type BoardLot = {
   jobId: string | null
   cells: Record<string, LotCell>
   nextTrade: string | null
+  /** The builder's PO # on the lot's job (null = none yet, or the lot has no job). Filled by the database side. */
+  po: string | null
+  /** Work added to the lot and not yet invoiced, in cents. null = the person has no money access, or no work table yet. */
+  workCents: number | null
 }
 
 /** The ONE "this job is live" rule for crew rows on a property: not cancelled. ("Before you" also leaves out jobs already closed out.) */
@@ -35,6 +40,12 @@ export type BoardData = {
   truncated: boolean
   /** What the two server-side filters offer (the whole company's, or the chosen builder's developments). */
   options: { builders: Array<{ id: string; name: string }>; developments: string[] }
+  /** Development agreement status per builder + development (`agreementKey`); a key that is missing means "needed". */
+  agreements: Record<string, AgreementStatus>
+  /** May send a development agreement (contracts:send) / set PO numbers (jobs:edit) / see dollars (money access). */
+  canSendAgreement: boolean
+  canEditPo: boolean
+  withMoney: boolean
 }
 
 export type BoardProperty = { id: string; customer_id: string; community: string; lot: string | null; address_text: string }
@@ -87,6 +98,8 @@ export function buildBoard(
       jobId: mine.find((c) => c.job_id)?.job_id ?? null,
       cells,
       nextTrade: next?.slug ?? null,
+      po: null,
+      workCents: null,
     }
   })
   return lots.sort((a, b) => naturally(a.customerName, b.customerName) || naturally(a.community, b.community) || naturally(a.lot ?? a.address, b.lot ?? b.address))
@@ -112,6 +125,8 @@ export type DevelopmentGroup = {
   lots: BoardLot[]
   /** Per trade: lots that have the trade, and how many of those are done ("Sod 40/120 done"). */
   progress: Array<{ slug: string; label: string; done: number; total: number }>
+  /** Sum of the lots' un-invoiced work (cents); null when no lot has a figure (no money access). */
+  workCents: number | null
 }
 
 /** Pure. Builder, then development (the default view): lot counts and per-trade progress. */
@@ -119,7 +134,7 @@ export function groupByBuilderAndDevelopment(lots: readonly BoardLot[], trades: 
   const groups = new Map<string, DevelopmentGroup>()
   for (const l of lots) {
     const key = `${l.customerId}|${developmentKey(l.community)}`
-    const g = groups.get(key) ?? { key, customerId: l.customerId, customerName: l.customerName, development: l.community, lots: [], progress: [] }
+    const g = groups.get(key) ?? { key, customerId: l.customerId, customerName: l.customerName, development: l.community, lots: [], progress: [], workCents: null }
     g.lots.push(l)
     groups.set(key, g)
   }
@@ -127,6 +142,8 @@ export function groupByBuilderAndDevelopment(lots: readonly BoardLot[], trades: 
     g.progress = trades
       .map((t) => ({ slug: t.slug, label: t.label, total: g.lots.filter((l) => l.cells[t.slug].state !== 'none').length, done: g.lots.filter((l) => l.cells[t.slug].state === 'done').length }))
       .filter((p) => p.total > 0)
+    const figures = g.lots.map((l) => l.workCents).filter((c): c is number => c != null)
+    g.workCents = figures.length ? figures.reduce((t, c) => t + c, 0) : null
   }
   return Array.from(groups.values())
 }
