@@ -381,7 +381,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return (
         <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
           <h1 className="text-ui-xl font-bold text-ink">Maple Homes</h1>
-          <PropertiesCard customerId="cust-3" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'cust-3' }]} ready canEdit accessNotes propertyFields={[]} lots={{ developments: ['Oak Ridge'], trades: [], canCreateJobs: false }} />
+          <PropertiesCard customerId="cust-3" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'cust-3' }]} ready canEdit accessNotes propertyFields={[]} lots={{ developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: false }} />
         </div>
       )
     case 'lot-job':
