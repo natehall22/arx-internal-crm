@@ -8,15 +8,29 @@ export type ShareProvider = 'google' | 'microsoft'
 
 export type ShareInstructions =
   | { ready: true; text: string }
-  | { ready: false; reason: 'no_account' | 'no_address'; message: string }
+  | { ready: false; reason: 'no_account' | 'no_address' | 'account_problem'; message: string }
+
+/** A saved install account that cannot be used now (see `loadInstallAccountState`). */
+export type ShareAccountProblem = { kind: 'missing' | 'disconnected' | 'inactive'; name: string | null } | null
 
 const KIND: Record<ShareProvider, string> = { google: 'Google', microsoft: 'Outlook' }
 
 export function buildCalendarShareInstructions(
   shareEmail: string | null,
   company: string,
-  provider: ShareProvider | null
+  provider: ShareProvider | null,
+  problem: ShareAccountProblem = null
 ): ShareInstructions {
+  if (problem) {
+    const who = problem.name ?? 'The saved account'
+    const message =
+      problem.kind === 'disconnected'
+        ? `${who}'s calendar isn't connected — reconnect it or pick someone else.`
+        : problem.kind === 'inactive'
+          ? `${who} is no longer active — pick someone else.`
+          : 'The saved account is not a person in this company — pick someone else.'
+    return { ready: false, reason: 'account_problem', message }
+  }
   const address = (shareEmail ?? '').trim()
   if (!provider) {
     return { ready: false, reason: 'no_account', message: 'Pick who crews share with first (the box at the top of this page).' }

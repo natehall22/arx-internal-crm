@@ -15,7 +15,7 @@ import PhoneLink from '@/components/PhoneLink'
 import { DEFAULT_ORG_TRADES, serviceIsTrade, tradeOptions, type OrgTradeOption } from '@/lib/org-trades'
 import CrewTimeSetup from '@/components/time/CrewTimeSetup'
 import InstallAccountCard from '@/components/subs/InstallAccountCard'
-import { buildCalendarShareInstructions } from '@/lib/calendar-share-instructions'
+import { buildCalendarShareInstructions, type ShareAccountProblem } from '@/lib/calendar-share-instructions'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 
 interface SubContractor {
@@ -81,7 +81,8 @@ export default function SubContractorsPage() {
   const [installSchedulingEmail, setInstallSchedulingEmail] = useState<string | null>(null)
   /** Which calendar that account has connected (Google or Outlook), so the share steps match what the crew will see. */
   const [installSchedulingProvider, setInstallSchedulingProvider] = useState<'google' | 'microsoft' | null>(null)
-  const shareInstructions = buildCalendarShareInstructions(installSchedulingEmail, brandNames.shortName, installSchedulingProvider)
+  const [installSchedulingProblem, setInstallSchedulingProblem] = useState<ShareAccountProblem>(null)
+  const shareInstructions = buildCalendarShareInstructions(installSchedulingEmail, brandNames.shortName, installSchedulingProvider, installSchedulingProblem)
   const calendarShareInstructions = shareInstructions.ready ? shareInstructions.text : ''
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
@@ -163,6 +164,7 @@ export default function SubContractorsPage() {
         typeof data.installSchedulingEmail === 'string' ? data.installSchedulingEmail : null
       )
       setInstallSchedulingProvider(data.installSchedulingProvider === 'microsoft' ? 'microsoft' : data.installSchedulingProvider === 'google' ? 'google' : null)
+      setInstallSchedulingProblem(data.installSchedulingProblem ?? null)
       setOrgId(data.orgId)
       setLoading(false)
     } catch (err) {

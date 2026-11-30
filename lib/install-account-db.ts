@@ -21,10 +21,17 @@ export type InstallAccountOption = {
   shareEmail: string | null
 }
 
+export type InstallAccountProblem = { kind: 'missing' | 'disconnected' | 'inactive'; name: string | null }
+
 export type InstallAccountState = {
+  /** The saved account when it is a person of this company with a calendar (even if inactive — see `problem`). */
   current: InstallAccountOption | null
-  /** Set but not usable now (person gone / inactive / calendar disconnected): shown so the owner sees why. */
+  /** Saved but not usable now (person gone / inactive / calendar disconnected). */
+  problem: InstallAccountProblem | null
+  /** The same, in words for the card. */
   currentProblem: string | null
+  /** Future install events written to a calendar — shown while an account is saved so the owner knows what a change leaves behind. */
+  upcomingInstalls: number | null
   options: InstallAccountOption[]
 }
 
@@ -51,16 +58,26 @@ export async function loadInstallAccountState(admin: SupabaseClient, orgId: stri
   const currentId: string | null = org?.install_scheduling_user_id ?? null
 
   let current: InstallAccountOption | null = null
+  let problem: InstallAccountProblem | null = null
   let currentProblem: string | null = null
   if (currentId) {
     const { data: u } = await db.from('users').select('id, full_name, email, active').eq('id', currentId).maybeSingle()
-    if (!u) currentProblem = 'The saved account is not a person in this company. Pick another.'
-    else {
+    if (!u) {
+      problem = { kind: 'missing', name: null }
+      currentProblem = 'The saved account is not a person in this company. Pick another.'
+    } else {
       current = await optionFor(admin, u as UserRow)
-      if (!current) currentProblem = `${nameOf(u as UserRow)} has no calendar connected. Connect it again or pick someone else.`
-      else if ((u as UserRow).active === false) currentProblem = `${nameOf(u as UserRow)} is no longer active. Pick another.`
+      const name = nameOf(u as UserRow)
+      if (!current) {
+        problem = { kind: 'disconnected', name }
+        currentProblem = `${name}'s calendar isn't connected. Reconnect it or pick someone else.`
+      } else if ((u as UserRow).active === false) {
+        problem = { kind: 'inactive', name }
+        currentProblem = `${name} is no longer active. Pick someone else.`
+      }
     }
   }
+  const upcomingInstalls = currentId && withOptions ? await upcomingInstallEventCount(admin, orgId) : null
 
   const options: InstallAccountOption[] = []
   if (withOptions) {
@@ -70,14 +87,21 @@ export async function loadInstallAccountState(admin: SupabaseClient, orgId: stri
     const found = await Promise.all(rows.filter((r) => connected.has(r.id)).map((r) => optionFor(admin, r)))
     for (const o of found) if (o) options.push(o)
   }
-  return { current, currentProblem, options }
+  return { current, problem, currentProblem, upcomingInstalls, options }
 }
 
 export type SaveInstallAccountResult =
   | { ok: true; unchanged?: boolean }
-  | { ok: false; status: 400 | 404 | 409 | 500; error: string }
+  | { ok: false; status: 400 | 404 | 409 | 500; error: string; canOverride?: boolean; upcomingInstalls?: number }
 
-export async function saveInstallAccount(admin: SupabaseClient, orgId: string, userId: string): Promise<SaveInstallAccountResult> {
+const MIN_REASON = 5
+
+export async function saveInstallAccount(
+  admin: SupabaseClient,
+  orgId: string,
+  userId: string,
+  opts: { actorId?: string; overrideReason?: string } = {}
+): Promise<SaveInstallAccountResult> {
   if (typeof userId !== 'string' || !/^[0-9a-f-]{36}$/i.test(userId)) return { ok: false, status: 400, error: 'Pick a person from the list.' }
   const db = orgDb(admin, orgId)
   const { data: u } = await db.from('users').select('id, full_name, email, active').eq('id', userId).maybeSingle()
@@ -92,14 +116,25 @@ export async function saveInstallAccount(admin: SupabaseClient, orgId: string, u
   if (currentId === userId) return { ok: true, unchanged: true }
 
   if (currentId) {
-    // Events live on the old account's calendar; the new account's token could neither move nor remove them.
-    const count = await upcomingInstallEventCount(admin, orgId)
-    if (count === null) return { ok: false, status: 500, error: 'Could not check upcoming installs. Try again.' }
-    if (count > 0) {
-      return {
-        ok: false,
-        status: 409,
-        error: `${count} upcoming install${count === 1 ? ' is' : 's are'} on the current account's calendar. Move or unschedule them first, then change the account.`,
+    // The block exists because events live on the CURRENT account's calendar and the new account's token could neither move
+    // nor remove them. It never traps the owner: a current account that cannot be used (gone, inactive, disconnected) has
+    // nothing the guard protects, and for a working one the owner can override with a typed reason.
+    const state = await loadInstallAccountState(admin, orgId, false)
+    if (!state.problem) {
+      const count = await upcomingInstallEventCount(admin, orgId)
+      if (count === null) return { ok: false, status: 500, error: 'Could not check upcoming installs. Try again.' }
+      if (count > 0) {
+        const reason = (opts.overrideReason ?? '').trim()
+        if (reason.length < MIN_REASON) {
+          return {
+            ok: false,
+            status: 409,
+            canOverride: true,
+            upcomingInstalls: count,
+            error: `${count} upcoming install${count === 1 ? ' is' : 's are'} on ${state.current?.name ?? 'the current account'}'s calendar. Their invites stay on that calendar and will not follow the change. Move or unschedule them first, or change it anyway and say why.`,
+          }
+        }
+        console.warn('install account changed over upcoming installs', JSON.stringify({ orgId, actorId: opts.actorId ?? null, from: currentId, to: userId, upcomingInstalls: count, reason: reason.slice(0, 300) }))
       }
     }
   }

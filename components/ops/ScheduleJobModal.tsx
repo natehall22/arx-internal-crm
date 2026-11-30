@@ -1,5 +1,6 @@
 'use client'
 
+import { useSubWords } from '@/hooks/useSubWords'
 import { useState } from 'react'
 
 import { INSTALL_DAY_OPTIONS, formatInstallDays, type InstallDays } from '@/lib/job-trades'
@@ -53,6 +54,7 @@ function todayIsoLocal(): string {
  * Goes through the single install write path, which syncs that trade's invite.
  */
 export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSave }: Props) {
+  const w = useSubWords()
   const [selectedSubId, setSelectedSubId] = useState(trade.assigned_sub_id || '')
   const [scheduledDate, setScheduledDate] = useState(trade.scheduled_date || '')
   const [installDays, setInstallDays] = useState<InstallDays>(
@@ -71,7 +73,7 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
 
   const handleSave = async () => {
     if (!scheduledDate) return setError('Pick a date')
-    if (!selectedSubId) return setError('Pick a sub-contractor')
+    if (!selectedSubId) return setError(`Pick a ${w('sub-contractor', 'one', { lower: true })}`)
     setError(null)
     setSaving(true)
     try {
@@ -179,13 +181,13 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
           )}
 
           <div>
-            <span className="block text-sm font-medium text-[#2c2c2a] mb-2">Sub-contractor *</span>
+            <span className="block text-sm font-medium text-[#2c2c2a] mb-2">{w('Sub-contractor *', 'one', { suffix: ' *' })}</span>
             <div className="space-y-2">
               {visibleSubs.length === 0 ? (
                 <div className="text-center py-5 bg-gray-50 rounded-lg">
-                  <p className="text-[#2c2c2a] text-sm">No sub-contractors are tagged for {trade.label}.</p>
+                  <p className="text-[#2c2c2a] text-sm">No {w('sub-contractors', 'many', { lower: true })} are tagged for {trade.label}.</p>
                   <a href="/admin/subs" className="text-indigo-700 text-sm hover:underline">
-                    Manage sub-contractors →
+                    Manage {w('sub-contractors', 'many', { lower: true })} →
                   </a>
                 </div>
               ) : (

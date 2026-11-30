@@ -1,5 +1,6 @@
 'use client'
 
+import { useSubWords } from '@/hooks/useSubWords'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
@@ -58,6 +59,7 @@ export default function NewWorkOrderClient({
   initialJobId,
   initialAddress,
 }: NewWorkOrderClientProps) {
+  const w = useSubWords()
   const router = useRouter()
   const [saving, setSaving] = useState(false)
 
@@ -451,7 +453,7 @@ export default function NewWorkOrderClient({
                       checked={formData.assignee_type === 'sub'}
                       onChange={(e) => setFormData(prev => ({ ...prev, assignee_type: e.target.value }))}
                     />
-                    <span className="text-sm text-gray-700">Sub-Contractor</span>
+                    <span className="text-sm text-gray-700">{w('Sub-Contractor', 'one')}</span>
                   </label>
                 </div>
 
