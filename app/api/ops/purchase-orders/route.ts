@@ -12,6 +12,7 @@ import { crossSiteWrite } from '@/lib/online-payments/access'
 import { isUuid, parsePoDraft } from '@/lib/purchase-orders'
 import { listPurchaseOrders, loadPoTarget, loadVendorDirectory, savePoDraft, isPurchaseOrdersNotReady } from '@/lib/purchase-orders-db'
 import { authorizePo } from '@/lib/purchase-orders-route'
+import { loadFlaggedSoldLines } from '@/lib/job-materials-need'
 
 export const dynamic = 'force-dynamic'
 
@@ -51,9 +52,12 @@ export async function GET(request: NextRequest) {
       listPurchaseOrders(admin, orgId, scope, { showMoney: access.canSeeMoney }),
       access.canEdit ? loadVendorDirectory(admin, orgId) : Promise.resolve([]),
     ])
+    // A lawn job: the sold lines on "Needs ordering" items, to start an order from (nothing for roofing / a visit).
+    const suggestedLines = 'jobId' in scope && access.canEdit && !target.cancelled ? await loadFlaggedSoldLines(admin, orgId, scope.jobId, { withCost: access.canSeeMoney }).catch(() => []) : []
     return NextResponse.json({
       orders,
       vendors,
+      suggestedLines,
       canEdit: access.canEdit,
       canBill: access.canBill,
       showMoney: access.canSeeMoney,

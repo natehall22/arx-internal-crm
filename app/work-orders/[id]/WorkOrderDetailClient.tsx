@@ -1,5 +1,6 @@
 'use client'
 
+import { useSubWords } from '@/hooks/useSubWords'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
@@ -98,6 +99,7 @@ export default function WorkOrderDetailClient({
   userId,
   orgId,
 }: WorkOrderDetailClientProps) {
+  const w = useSubWords()
   const router = useRouter()
   const [workOrder, setWorkOrder] = useState<WorkOrder>(initialWorkOrder)
   const [comments, setComments] = useState<Comment[]>(initialComments)
@@ -434,7 +436,7 @@ export default function WorkOrderDetailClient({
                   </div>
                   <div>
                     <div className="font-medium text-gray-900">{workOrder.assigned_sub.company_name}</div>
-                    <div className="text-sm text-gray-700">Sub-Contractor</div>
+                    <div className="text-sm text-gray-700">{w('Sub-Contractor', 'one')}</div>
                     {workOrder.assigned_sub.phone && (
                       <div className="text-sm text-gray-700"><PhoneLink value={workOrder.assigned_sub.phone} /></div>
                     )}

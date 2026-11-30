@@ -191,12 +191,25 @@ export async function getAiChatRecordContextAppendix(
     }
 
     if (job) {
+      // A job with no materials step (switch off, or nothing sold on it needs ordering) has no materials status to report.
+      let hasStep = true // unreadable = show the stored status, as before
+      try {
+        const { createServiceClient } = await import('@/lib/supabase/service')
+        const { loadMaterialsNeedByIds } = await import('@/lib/job-materials-need')
+        const { jobHasMaterialsStep } = await import('@/lib/job-materials-state')
+        hasStep = jobHasMaterialsStep(await loadMaterialsNeedByIds(createServiceClient(), orgId, [recordId]), recordId)
+      } catch (e) {
+        console.error('[chat-record-context] materials step not readable', e)
+      }
+      const materialsLine = hasStep
+        ? `Materials status: ${job.materials_status || 'Not set'}`
+        : 'Materials: none needed (nothing sold on this job needs ordering)'
       return wrapRecordContext(
         'Current Ops Job Context:',
         `- Job #: ${job.job_number ?? 'Not set'}
 - Address: ${job.address_text || 'Not set'}
 - Status: ${job.status}
-- Materials status: ${job.materials_status || 'Not set'}
+- ${materialsLine}
 - Labor cost entry: Materials tab → + Job Cost, type Labor (no separate Labor Cost box) on this job (/ops/jobs/${recordId})
 - Cost lines & photos: Photos & files tab → Job Files Workspace`
       )

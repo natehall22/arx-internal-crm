@@ -65,12 +65,14 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
   const { job, deal, customer } = ctx
   // Checkups are job-side: only people with the job board see them (field roles never do).
   const admin = createServiceClient()
-  const [checkups, extras] = await Promise.all([
+  // Roofing keeps its "+ Add another property" link where it was; other companies get the header button (PropertyActionsSlot).
+  const [checkups, extras, orgProfile] = await Promise.all([
     ctx.viewer.jobBoard || ctx.viewer.ownerLike
       ? loadCheckups(admin, ctx.viewer.orgId, { customerId: customer.id }).catch(() => null)
       : Promise.resolve(null),
     // The customer's own records: properties and the company's custom fields (lib/customer-file/customer-extras.ts).
     loadCustomerExtras(admin, ctx.viewer, customer.id).catch(() => null),
+    loadOrgProfile(admin, ctx.viewer.orgId),
   ])
   const access = extras?.access ?? (await resolveCustomerAccess(admin, ctx.viewer, customer.id).catch(() => null))
   return (
@@ -101,7 +103,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
           <CardContent>
             <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-ui-base text-ink">
               <dt className="text-ink-muted">Install date</dt><dd>{job.scheduled_date ? new Date(`${job.scheduled_date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : 'Not scheduled'}</dd>
-              <dt className="text-ink-muted">Materials</dt><dd>{job.materials_status || '—'}{job.materials_eta ? ` · ETA ${job.materials_eta}` : ''}</dd>
+              {job.materials_step !== false && (<><dt className="text-ink-muted">Materials</dt><dd>{job.materials_status || '—'}{job.materials_eta ? ` · ETA ${job.materials_eta}` : ''}</dd></>)}
             </dl>
             {ctx.tabs.includes('job') && <Link href={`${base}/job`} className="mt-3 inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline">Open the job ▸</Link>}
           </CardContent>
@@ -121,7 +123,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
         />
       )}
 
-      {extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} />}
+      {extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} headerSlot={orgProfile.id !== 'roofing'} />}
 
       {checkups && checkups.length > 0 && (
         <Card>

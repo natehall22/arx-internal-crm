@@ -259,7 +259,14 @@ export async function syncJobScheduleFromTrades(
   ])
   if (!job) return null
 
-  const derived = deriveJobSchedule(job, (trades || []) as JobTradeRow[], opts)
+  // Taking a booking off sends a scheduled job back a stage: to Material Ordering when it has that step, else to Sold.
+  let revertTo: 'materials' | 'sold' = 'materials'
+  if (opts.revertToMaterials && job.status === 'scheduled') {
+    const { loadMaterialsNeedByIds } = await import('@/lib/job-materials-need')
+    const { jobHasMaterialsStep } = await import('@/lib/job-materials-state')
+    if (!jobHasMaterialsStep(await loadMaterialsNeedByIds(admin, orgId, [jobId]), jobId)) revertTo = 'sold'
+  }
+  const derived = deriveJobSchedule(job, (trades || []) as JobTradeRow[], { ...opts, revertTo })
   const update: Record<string, unknown> = {}
   if (derived.scheduled_date !== job.scheduled_date) update.scheduled_date = derived.scheduled_date
   if (derived.install_days !== job.install_days) update.install_days = derived.install_days

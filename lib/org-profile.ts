@@ -294,3 +294,30 @@ export function applyTodayProfile<Q extends TodayQueueLike>(queues: readonly Q[]
 export function roofingOr<T>(profile: { id: string } | null | undefined, roofing: T, other: T): T {
   return !profile || profile.id === DEFAULT_INDUSTRY_PROFILE ? roofing : other
 }
+
+/** New price-book add-ons: roofing hides them from the customer proposal by default (the original behaviour); every other company lists every line. */
+export function defaultShowToCustomer(profile: { id: string } | null | undefined): boolean {
+  return roofingOr(profile, false, true)
+}
+
+/** The computed roofing materials list (shingles, starter, caps...) belongs to the roofing profile only. Pure. */
+export function profileHasRoofMaterials(profile: { id: string } | null | undefined): boolean {
+  return roofingOr(profile, true, false)
+}
+
+/**
+ * Does this company get the roofing materials list? Reads ONLY the stored profile (never the plan), and a failed or
+ * missing read answers "yes, roofing": this is display data people act on (live supplier orders), so a blip must
+ * not make a sent order look cancellable. Callers in loops read it once and pass it down.
+ */
+export async function loadHasRoofMaterials(client: SupabaseClient, orgId: string): Promise<boolean> {
+  try {
+    const res = await client.from('orgs').select('profile:settings->profile').eq('id', orgId).maybeSingle()
+    if (res.error || !res.data) return true
+    const raw = (res.data as { profile?: unknown }).profile
+    return profileHasRoofMaterials({ id: storedProfileId(raw == null ? {} : { profile: raw }) })
+  } catch (e) {
+    console.error('[materials] profile read failed; keeping the roofing list', orgId, e)
+    return true
+  }
+}

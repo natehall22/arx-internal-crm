@@ -42,9 +42,14 @@ export function ClockPanel({
 }) {
   const { state, tap, latestOpen } = clock
   // Right before a clock-out, re-read who is clocked in (a stale screen must not miss or invent anyone).
-  const clockOut = async (forTravel: boolean) => {
+  const clockOut = async (forTravel: boolean, endOfDay = false) => {
     const ids = await latestOpen()
-    if (ids.length) void tap('clock_out', { userIds: ids, forTravel })
+    if (ids.length) void tap('clock_out', { userIds: ids, forTravel, ...(endOfDay ? { endOfDay: true } : {}) })
+  }
+  // "Done for the day" while the day clock runs ends the DAY too (a job tap alone would leave it running into a forgotten-clock flag).
+  const endDay = async () => {
+    const ids = await clock.latestOnClock()
+    if (ids.length) void tap('day_end', { userIds: ids })
   }
   const [confirmOut, setConfirmOut] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
@@ -114,11 +119,25 @@ export function ClockPanel({
                 className={primary}
                 onClick={() => {
                   setConfirmOut(false)
-                  void clockOut(false)
+                  // Not "done for the day" while a day clock is showing; otherwise the server (day first) decides whether that ends the day too.
+                  void clockOut(false, !dayOn)
                 }}
               >
                 {dayOn ? 'Yes — done here (the day clock keeps running)' : 'Yes — done for the day'}
               </button>
+              {dayOn ? (
+                <button
+                  type="button"
+                  className={primary}
+                  onClick={() => {
+                    setConfirmOut(false)
+                    void endDay()
+                  }}
+                >
+                  Done here — and end the day
+                </button>
+              ) : null}
+              {dayOn ? <p className="text-base">{`Ending the day clocks out: ${state.people.filter((p) => p.open || p.shift).map((p) => p.name).join(', ')}.`}</p> : null}
               <button
                 type="button"
                 className={outline}

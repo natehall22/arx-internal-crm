@@ -15,6 +15,7 @@ import { redactProductionJobFinancialSummaryFields, resolveOpsAccess } from '@/l
 import { opsBoardJobsSelectEmbedded } from '@/lib/ops-board-query'
 import { enrichOpsJobsWithPayrollSentAt } from '@/lib/ops-payroll-enrich'
 import { enrichJobsWithCostLedger } from '@/lib/job-cost-ledger'
+import { enrichJobsWithMaterialsNeed } from '@/lib/job-materials-need'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { attachBoardCatchUps } from '@/lib/job-catch-up-db'
 import {
@@ -48,6 +49,8 @@ export default async function OpsPage() {
   await enrichJobsWithCategory(admin, profile.org_id, rawJobs)
   // A builder's lots: one card per development on the board (no-op when no job is on a lot — every roofing job today).
   await enrichJobsWithDevelopment(admin, profile.org_id, rawJobs)
+  // Which jobs have a materials step (a lawn job only when what it sold needs an order; roofing: all). Sets `needs_materials` only for such companies.
+  await enrichJobsWithMaterialsNeed(admin, profile.org_id, rawJobs)
   const categories = await loadOrgCategories(admin, profile.org_id)
   if (ops.canViewJobFinancials) await enrichJobsWithCostLedger(admin, profile.org_id, rawJobs)
   // Off by default (org setting): when off this is one settings read and the board renders exactly as before.

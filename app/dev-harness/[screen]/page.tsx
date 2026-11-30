@@ -26,6 +26,7 @@ import MyDayClock from '@/components/time/MyDayClock'
 import TimeWeekClient from '@/components/time/TimeWeekClient'
 import TimeClockSettingsCard from '@/components/time/TimeClockSettingsCard'
 import CrewTimeSetup from '@/components/time/CrewTimeSetup'
+import InstallAccountCard from '@/components/subs/InstallAccountCard'
 import type { ClockState } from '@/components/time/useClock'
 import type { TimeWeek } from '@/lib/time-tracking-db'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
@@ -101,6 +102,7 @@ import JobSetupClient from '@/app/admin/job-setup/JobSetupClient'
 import CategoryField from '@/components/categories/CategoryField'
 import CustomFieldsClient from '@/app/admin/custom-fields/CustomFieldsClient'
 import CustomFieldsCard from '@/components/custom-fields/CustomFieldsCard'
+import LotJobCard from '@/components/ops/LotJobCard'
 import PropertiesCard from '@/components/customer-file/PropertiesCard'
 import DevelopmentBoard from '@/components/ops/DevelopmentBoard'
 import CustomerDocumentsCard from '@/components/customer-file/CustomerDocumentsCard'
@@ -126,7 +128,7 @@ import SigningSettingsCard from '@/components/admin/SigningSettingsCard'
 import CheckupSettingsCard from '@/components/admin/CheckupSettingsCard'
 import OrgFeaturesCard from '@/components/admin/OrgFeaturesCard'
 import OrgProfileCard from '@/components/admin/OrgProfileCard'
-import { INDUSTRY_PROFILE_IDS, INDUSTRY_PROFILES } from '@/lib/industry-profiles'
+import { INDUSTRY_PROFILES } from '@/lib/industry-profiles'
 import SalesTaxCard from '@/components/admin/SalesTaxCard'
 import TaxExemptionCard from '@/components/customer/TaxExemptionCard'
 import PriceListCard from '@/components/customer/PriceListCard'
@@ -305,7 +307,6 @@ const HARNESS_QUOTE_VIEW: QuoteView = {
   number: 'P-00042',
   scope: 'Weekly mowing, edging and bed cleanup.',
   required: [{ id: 'r1', name: 'Mowing, edging and blowing (weekly)', description: 'April to October', cents: 120000, quantity: 30, unit: 'visit' }],
-  hiddenRequiredCents: 0,
   options: [
     { id: 'o1', name: 'Mulch refresh (6 yards)', description: 'Hardwood mulch, spread by hand', cents: 48000, defaultOn: true },
     { id: 'o2', name: 'Driveway pressure wash', description: '', cents: 22000, defaultOn: false },
@@ -373,8 +374,22 @@ export default function Harness({ params }: { params: { screen: string } }) {
             canEdit
             accessNotes
             propertyFields={[]}
-            lots={{ developments: ['Oak Ridge', 'Pine Hollow'], trades: [{ slug: 'grading', label: 'Grading' }, { slug: 'sod', label: 'Sod' }], canCreateJobs: true }}
+            lots={{ developments: ['Oak Ridge', 'Pine Hollow'], trades: [{ slug: 'grading', label: 'Grading' }, { slug: 'sod', label: 'Sod' }], canCreateJobs: true, agreements: { 'oak ridge': { state: 'needed', signedYmd: null, requestId: null } }, canSendAgreement: true }}
           />
+        </div>
+      )
+    case 'lots-link':
+      // A builder with one plain property: the card is in its small "link" layout, which turns into the full card after lots are added.
+      return (
+        <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
+          <h1 className="text-ui-xl font-bold text-ink">Maple Homes</h1>
+          <PropertiesCard customerId="cust-3" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'cust-3' }]} ready canEdit accessNotes propertyFields={[]} lots={{ developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: false }} />
+        </div>
+      )
+    case 'lot-job':
+      return (
+        <div className="mx-auto max-w-3xl p-3">
+          <LotJobCard jobId="j1" canEdit info={{ community: 'Oak Ridge', customerId: 'c1', agreement: { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' }, sendHref: null, po: null, stageIndex: 1 }} />
         </div>
       )
     case 'development-board':
@@ -386,9 +401,13 @@ export default function Harness({ params }: { params: { screen: string } }) {
               total: 2,
               options: { builders: [{ id: 'c1', name: 'Maple Homes' }], developments: ['Oak Ridge', 'Pine Hollow'] },
               trades: [{ slug: 'grading', label: 'Grading' }, { slug: 'sod', label: 'Sod' }, { slug: 'landscaping', label: 'Landscaping' }],
+              agreements: { 'c1|oak ridge': { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' } },
+              canSendAgreement: true,
+              canEditPo: true,
+              withMoney: true,
               lots: [
-                { propertyId: 'p1', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '14', address: '120 Oak Ridge Dr', jobId: 'j1', nextTrade: 'sod', cells: { grading: { state: 'done', date: '2026-11-12', jobId: 'j1' }, sod: { state: 'scheduled', date: '2026-11-20', jobId: 'j1' }, landscaping: { state: 'not_scheduled', date: null, jobId: 'j1' } } },
-                { propertyId: 'p2', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '15', address: '124 Oak Ridge Dr', jobId: null, nextTrade: null, cells: { grading: { state: 'none', date: null, jobId: null }, sod: { state: 'none', date: null, jobId: null }, landscaping: { state: 'none', date: null, jobId: null } } },
+                { propertyId: 'p1', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '14', address: '120 Oak Ridge Dr', jobId: 'j1', po: null, workCents: 125000, nextTrade: 'sod', cells: { grading: { state: 'done', date: '2026-11-12', jobId: 'j1' }, sod: { state: 'scheduled', date: '2026-11-20', jobId: 'j1' }, landscaping: { state: 'not_scheduled', date: null, jobId: 'j1' } } },
+                { propertyId: 'p2', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '15', address: '124 Oak Ridge Dr', jobId: null, po: null, workCents: 0, nextTrade: null, cells: { grading: { state: 'none', date: null, jobId: null }, sod: { state: 'none', date: null, jobId: null }, landscaping: { state: 'none', date: null, jobId: null } } },
               ],
             }}
           />
@@ -427,6 +446,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
       )
     case 'purchase-orders':
       return <div className="p-3"><PurchaseOrdersCard jobId="job-1" /></div>
+    case 'purchase-orders-sold':
+      return <div className="p-3"><PurchaseOrdersCard jobId="job-sold" /></div>
     case 'job-payments':
       return <div className="p-3"><JobPaymentsCard jobId="job-1" saleAmount={16325} /></div>
     case 'pay-banners': {
@@ -547,7 +568,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'org-features':
       return (
         <div className="mx-auto max-w-2xl p-4">
-          <OrgFeaturesCard initial={{ canvassing: false, insurance: false, roofMeasure: true, incentives: false, stormAlerts: false, squaresPricing: true, servicePlans: true, timeTracking: false, hourlyBilling: false, projectTools: false, masterInvoices: false, onlinePayments: false, quickbooks: false, customerMessages: false, texting: false, aiConnector: false, aiConnectorWrites: false, customerPortal: false, quoteApproval: false, areaMeasure: false, reminders: false, materialOrdering: true }} />
+          <OrgFeaturesCard initial={{ canvassing: false, insurance: false, roofMeasure: true, incentives: false, stormAlerts: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false, squaresPricing: true, servicePlans: true, timeTracking: false, hourlyBilling: false, projectTools: false, masterInvoices: false, onlinePayments: false, quickbooks: false, customerMessages: false, texting: false, aiConnector: false, aiConnectorWrites: false, customerPortal: false, quoteApproval: false, areaMeasure: false, reminders: false, materialOrdering: true }} />
         </div>
       )
     case 'org-features-plan': {
@@ -566,8 +587,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
         <div className="mx-auto max-w-3xl p-4">
           <SupportPlans
             companies={[
-              { orgId: 'o1', name: 'Summit Lawn Care', profileLabel: 'Lawn & landscape', entitlements: { ...all, quickbooks: false, texting: false }, unrestricted: false },
-              { orgId: 'o2', name: 'Acme Roofing', profileLabel: 'Roofing', entitlements: all, unrestricted: true },
+              { orgId: 'o1', name: 'Summit Lawn Care', profileId: 'lawn_landscape', profileLabel: 'Lawn & landscape', entitlements: { ...all, quickbooks: false, texting: false }, unrestricted: false },
+              { orgId: 'o2', name: 'Acme Roofing', profileId: 'roofing', profileLabel: 'Roofing', entitlements: all, unrestricted: true },
             ]}
           />
         </div>
@@ -577,8 +598,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return (
         <div className="mx-auto max-w-2xl p-4">
           <OrgProfileCard
-            current={{ id: 'roofing', label: INDUSTRY_PROFILES.roofing.label, description: INDUSTRY_PROFILES.roofing.description }}
-            profiles={INDUSTRY_PROFILE_IDS.map((id) => ({ id, label: INDUSTRY_PROFILES[id].label, description: INDUSTRY_PROFILES[id].description }))}
+            current={{ id: 'lawn_landscape', label: INDUSTRY_PROFILES.lawn_landscape.label, description: INDUSTRY_PROFILES.lawn_landscape.description }}
           />
         </div>
       )
@@ -976,6 +996,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <TimeClockSettingsCard />
         </div>
       )
+    case 'install-account':
+      return <div className="mx-auto max-w-lg p-4"><InstallAccountCard /></div>
     case 'crew-time-setup':
       return <div className="mx-auto max-w-lg p-4"><CrewTimeSetup subId="s1" /></div>
     case 'plan-templates':
@@ -984,9 +1006,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
       // /c/<id> for a customer with no deal (most customers at a lawn company): the same contact card, with Call / Text / Email on it.
       return (
         <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
-          <CustomerInfoCard customer={{ id: 'cust-1', name: 'Dana Whitfield', phone: '7045550101', email: 'dana@example.com', address_text: '412 Oak Ridge Rd, Concord, NC 28025' }} canEdit actions={<ContactActions dealId={null} phone="7045550101" email="dana@example.com" surface="overview" />} />
+          <CustomerInfoCard customer={{ id: 'cust-1', name: 'Dana Whitfield', phone: '7045550101', email: 'dana@example.com', address_text: '412 Oak Ridge Rd, Concord, NC 28025' }} canEdit propertySlot actions={<ContactActions dealId={null} phone="7045550101" email="dana@example.com" surface="overview" />} />
           <p className="px-1 text-ui-base text-ink">No deals yet.</p>
-          <PropertiesCard customerId="cust-1" initial={HARNESS_PROPERTIES as Property[]} ready canEdit accessNotes propertyFields={[]} />
+          <PropertiesCard customerId="cust-1" initial={HARNESS_PROPERTIES as Property[]} ready canEdit accessNotes propertyFields={[]} headerSlot />
         </div>
       )
     case 'customer-account':
@@ -1007,8 +1029,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
       // /c/<id>/d/<deal>/overview: the deal header (actions live there) over the same contact card.
       return (
         <div className="min-h-screen bg-surface-subtle">
-          <FileHeader ctx={HARNESS_FILE_CTX as never} canEditCustomer />
+          <FileHeader ctx={HARNESS_FILE_CTX as never} canEditCustomer propertySlot />
           <main className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
+            <PropertiesCard customerId="c1" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'c1' }]} ready canEdit accessNotes propertyFields={[]} headerSlot />
             <CustomerInfoCard customer={{ id: 'c1', name: 'Ashley Gaines', phone: '7045550102', email: 'ashley@example.com', address_text: '9 Elm St, Concord, NC' }} canEdit={false} />
           </main>
         </div>

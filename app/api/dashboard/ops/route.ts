@@ -8,6 +8,7 @@ import { loadRecentJobCostLines } from '@/lib/job-cost-ledger'
 import { SERVICE_VISIT_TYPE } from '@/lib/service-plans'
 import { resolveIsFieldRole } from '@/lib/effective-permissions'
 import { resolveOpsAccess } from '@/lib/ops-access'
+import { isOrgFeatureOn } from '@/lib/org-features-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,6 +32,8 @@ export async function GET() {
     if (await resolveIsFieldRole(supabase, profile)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    // No materials-ordering step (lawn, cleaning): no pending-materials count and no "material ordered 3+ days" flag.
+    const materialsStep = await isOrgFeatureOn(profile.org_id, 'materialOrdering')
     const access = await resolveOpsAccess(supabase, profile.id, profile)
     if (!access.canOpsDashboard) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
@@ -64,7 +67,10 @@ export async function GET() {
       .in('status', ['sold', 'materials', 'scheduled', 'in_progress'])
       .in('materials_status', ['ordered', 'partial'])
     if (pendingMaterialsError) throw pendingMaterialsError
-    const resolvedPendingMaterialsCount = pendingMaterialsCount || 0
+    // No materials-ordering step for this company (switch off): nothing is pending. A job that is ordered / received always has the
+    // step (lib/job-materials-need.ts), so this count needs no per-job narrowing.
+    const materialsPolicy = await (await import('@/lib/job-materials-need')).loadMaterialsPolicy(supabase, profile.org_id).catch(() => 'always' as const)
+    const resolvedPendingMaterialsCount = materialsPolicy === 'off' ? 0 : pendingMaterialsCount || 0
 
     // Get outstanding payments (sum of remaining balances on active jobs)
     const { data: activeJobs } = await supabase
@@ -133,7 +139,7 @@ export async function GET() {
       .not('status', 'in', '("completed","cancelled")')
 
     // Materials ordered 3+ days ago and still not delivered (job-level delivery status).
-    const resolvedOldOrders = (jobsWithIssues || [])
+    const resolvedOldOrders = (materialsPolicy === 'off' ? [] : jobsWithIssues || [])
       .filter(
         (job: any) =>
           job.materials_status === 'ordered' &&
@@ -175,7 +181,7 @@ export async function GET() {
         else if (jobWOs.length > 0) issues.push('Open work order')
 
         // Check for old material orders
-        if (oldOrdersByJob.has(job.id)) {
+        if (materialsStep && oldOrdersByJob.has(job.id)) {
           issues.push('Material ordered 3+ days')
         }
 
@@ -249,7 +255,8 @@ export async function GET() {
       stats: {
         activeJobs: activeJobsCount || 0,
         openWorkOrders: openWorkOrdersCount || 0,
-        pendingMaterials: resolvedPendingMaterialsCount,
+        pendingMaterials: materialsStep ? resolvedPendingMaterialsCount : 0,
+        materialsStep,
         outstandingPayments,
       },
       jobsNeedingAttention,

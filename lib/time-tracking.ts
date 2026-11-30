@@ -84,6 +84,14 @@ export type TimeTrackingSettings = {
    * Crew members always can. Field roles (setters, canvassers, inside sales) never can, even if listed.
    */
   selfClockRoles: string[]
+  /**
+   * "Crews clock in for the day, then at each job." ON: a person's pay on a day with a day clock is Start day → End day
+   * minus breaks (job taps and drive gaps inside it add nothing and are never paid twice); job taps are for job costing
+   * and hourly billing only; the rest of the day is "Shop / travel" (paid, not costed to any job); clocking in at a job
+   * with no day started starts the day at that moment. OFF (the default, and what every company had before): pay is the
+   * union of day clock, stop taps and tapped travel, and day time no stop covers is shared over that day's stops for costing.
+   */
+  dayFirst: boolean
 }
 
 export const DEFAULT_TIME_TRACKING_SETTINGS: Readonly<TimeTrackingSettings> = Object.freeze({
@@ -92,6 +100,7 @@ export const DEFAULT_TIME_TRACKING_SETTINGS: Readonly<TimeTrackingSettings> = Ob
   overtimeAfterHours: 40,
   breakWarningAfterHours: 6,
   selfClockRoles: [],
+  dayFirst: false,
 }) as Readonly<TimeTrackingSettings>
 
 const LIMITS = {
@@ -115,6 +124,7 @@ export function readTimeTrackingSettings(stored: unknown): TimeTrackingSettings 
     overtimeAfterHours: numberIn(t.overtimeAfterHours, LIMITS.overtimeAfterHours) ?? DEFAULT_TIME_TRACKING_SETTINGS.overtimeAfterHours,
     breakWarningAfterHours: numberIn(t.breakWarningAfterHours, LIMITS.breakWarningAfterHours) ?? DEFAULT_TIME_TRACKING_SETTINGS.breakWarningAfterHours,
     selfClockRoles: cleanRoles(t.selfClockRoles) ?? [],
+    dayFirst: t.dayFirst === true,
   }
 }
 
@@ -137,6 +147,9 @@ export function parseTimeTrackingSettingsPatch(body: unknown): { set: Partial<Ti
     } else if (k === 'captureLocation') {
       if (typeof v !== 'boolean') return { error: 'Location must be on or off' }
       set.captureLocation = v
+    } else if (k === 'dayFirst') {
+      if (typeof v !== 'boolean') return { error: 'Day clock must be on or off' }
+      set.dayFirst = v
     } else if (k in LIMITS) {
       const key = k as keyof typeof LIMITS
       const n = numberIn(v, LIMITS[key])
@@ -242,13 +255,15 @@ export type PaidTime = {
   /** Shift ∪ work ∪ travel − breaks: what payroll pays. */
   paid: Interval[]
   breaks: Interval[]
+  /** Inside the day clock but on no job tap (shop, loading, driving): paid, never costed to a job. */
+  shopTravel: Interval[]
 }
 
 /**
  * One person's paid time from their entries (any order, removed ones already left out). Open entries run to `now`
  * when given, else they don't count yet (payroll only takes closed time).
  */
-export function paidTime(entries: TimeEntry[], opts: { timeZone: string; now?: number }): PaidTime {
+export function paidTime(entries: TimeEntry[], opts: { timeZone: string; now?: number; dayFirst?: boolean }): PaidTime {
   const end = (e: TimeEntry) => (e.endedAt ? ms(e.endedAt) : opts.now ?? null)
   const work: Interval[] = []
   const shifts: Interval[] = []
@@ -275,7 +290,38 @@ export function paidTime(entries: TimeEntry[], opts: { timeZone: string; now?: n
   const workNet = subtractIntervals(work, breaks)
   const shiftNet = subtractIntervals(shifts, breaks)
   const travelNet = subtractIntervals(subtractIntervals(travel, work), breaks)
-  return { shift: shiftNet, work: workNet, travel: travelNet, paid: mergeIntervals([...shiftNet, ...workNet, ...travelNet]), breaks: mergeIntervals(breaks) }
+  const shopTravel = subtractIntervals(shiftNet, workNet)
+  if (opts.dayFirst) {
+    // A day with a day clock is paid as Start day → End day minus breaks: stop taps and tapped drive gaps that START on
+    // such a local day are job costing only. Days with no day clock (old data, a crew that never tapped Start day) keep
+    // the union rule exactly.
+    const dayKeys = daysOfShifts(shifts, opts.timeZone)
+    const onOtherDay = (i: Interval) => !dayKeys.has(localYmd(i.start, opts.timeZone))
+    return { shift: shiftNet, work: workNet, travel: travelNet, paid: mergeIntervals([...shiftNet, ...workNet.filter(onOtherDay), ...travelNet.filter(onOtherDay)]), breaks: mergeIntervals(breaks), shopTravel }
+  }
+  return { shift: shiftNet, work: workNet, travel: travelNet, paid: mergeIntervals([...shiftNet, ...workNet, ...travelNet]), breaks: mergeIntervals(breaks), shopTravel }
+}
+
+/**
+ * The local days that have a day clock, keyed on the shift's START day only (a 10 PM – 2 AM shift is Monday's day; Tuesday
+ * morning's job taps are not inside "a day that has a day clock"). Same rule as hourly billing's day.
+ */
+export function daysOfShifts(shifts: Interval[], timeZone: string): Set<string> {
+  const out = new Set<string>()
+  for (const i of shifts) out.add(localYmd(i.start, timeZone))
+  return out
+}
+
+/**
+ * Day first, job costing: job time that starts on a day with a day clock counts only inside the day (the same part payroll
+ * pays); job time on days with no day clock is untouched.
+ */
+export function workInsideDays(work: Interval[], shifts: Interval[], timeZone: string): Interval[] {
+  const dayKeys = daysOfShifts(shifts, timeZone)
+  return work.flatMap((w) => {
+    if (!dayKeys.has(localYmd(w.start, timeZone))) return [w]
+    return subtractIntervals([w], subtractIntervals([w], shifts))
+  })
 }
 
 /** Hours an open day clock may run before the phone asks "still working?": 2 h before the system stops it (never under 1 h). */
@@ -301,8 +347,10 @@ export type StopShare = {
  */
 export function allocateShiftTime(
   entries: TimeEntry[],
-  opts: { expectedHours?: (stop: { workOrderId: string | null; jobId: string | null }) => number | null | undefined; from?: number; to?: number; now?: number }
+  opts: { expectedHours?: (stop: { workOrderId: string | null; jobId: string | null }) => number | null | undefined; from?: number; to?: number; now?: number; dayFirst?: boolean }
 ): { stops: StopShare[]; unallocatedSeconds: number } {
+  // "Day first": time inside the day on no job is Shop / travel — paid, never given to a job.
+  if (opts.dayFirst) return { stops: [], unallocatedSeconds: 0 }
   const t = paidTime(entries, { timeZone: 'UTC', now: opts.now })
   const from = opts.from ?? -Infinity
   const to = opts.to ?? Infinity
@@ -353,12 +401,24 @@ export function splitOvertime(paidSeconds: number, overtimeAfterHours: number): 
 // Wage-law warnings (warnings only — nothing is ever deducted or changed by them)
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type TimeWarning = { code: 'no_break' | 'long_day' | 'overtime' | 'open_clock' | 'needs_review'; day: string | null; text: string }
+export type TimeWarning = { code: 'no_break' | 'long_day' | 'overtime' | 'open_clock' | 'needs_review' | 'outside_day'; day: string | null; text: string }
 
 /** Warnings for one person's week. `days` = the local dates in the week, oldest first. */
 export function weekWarnings(entries: TimeEntry[], opts: { timeZone: string; settings: TimeTrackingSettings; weekFrom: number; weekTo: number; now: number }): TimeWarning[] {
   const out: TimeWarning[] = []
-  const t = paidTime(entries, { timeZone: opts.timeZone })
+  const t = paidTime(entries, { timeZone: opts.timeZone, dayFirst: opts.settings.dayFirst })
+  if (opts.settings.dayFirst) {
+    // Job time outside the day clock on a day that has one is NOT paid under this rule: say so loudly.
+    const shifts = t.shift.length ? entries.filter((e) => e.kind === 'shift' && e.endedAt).map((e) => ({ start: ms(e.startedAt), end: ms(e.endedAt!) })) : []
+    const dayKeys = daysOfShifts(shifts, opts.timeZone)
+    for (const e of entries) {
+      if (e.kind !== 'work' || !e.endedAt || ms(e.startedAt) < opts.weekFrom || ms(e.startedAt) > opts.weekTo) continue
+      const day = localYmd(ms(e.startedAt), opts.timeZone)
+      if (!dayKeys.has(day)) continue
+      const outside = subtractIntervals([{ start: ms(e.startedAt), end: ms(e.endedAt) }], shifts)
+      if (totalSeconds(outside) >= 60) out.push({ code: 'outside_day', day, text: `${formatDuration(totalSeconds(outside))} of job time is outside the day clock — not paid. Fix the day times.` })
+    }
+  }
   const byDay = new Map<string, { paid: number; breaks: number }>()
   for (const i of clipIntervals(t.paid, opts.weekFrom, opts.weekTo)) {
     const d = localYmd(i.start, opts.timeZone)
@@ -419,6 +479,8 @@ export type ClockTap = {
   userIds: string[]
   /** clock_out: leaving for the next stop (the drive is paid). */
   forTravel: boolean
+  /** clock_out: the "done for the day" button. Under day first the server ends the day too (the phone can't know what a queued tap started). */
+  endOfDay: boolean
   pricebookItemId: string | null
   /** equipment_stop / finish_answer. */
   entryId: string | null
@@ -468,6 +530,7 @@ export function parseClockTap(body: unknown): { tap: ClockTap } | { error: strin
       jobId,
       userIds: Array.from(new Set(userIds as string[])),
       forTravel: b.forTravel === true,
+      endOfDay: b.endOfDay === true,
       pricebookItemId,
       entryId,
       finishTime,

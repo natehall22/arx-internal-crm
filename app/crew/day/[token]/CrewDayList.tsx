@@ -101,6 +101,7 @@ export default function CrewDayList({
   const [error, setError] = useState<string | null>(null)
   const [skipping, setSkipping] = useState<{ id: string; reason: SkipReason | ''; notes: string } | null>(null)
   const [finishing, setFinishing] = useState<string | null>(null)
+  const [confirmEndDay, setConfirmEndDay] = useState(false)
   const [askPhoto, setAskPhoto] = useState<string | null>(null)
   // "Mark done anyway?" when services are still unchecked (it never blocks: the crew decides).
   const [confirmDone, setConfirmDone] = useState<string | null>(null)
@@ -653,17 +654,39 @@ export default function CrewDayList({
                     />
                     {crewHere.length ? (
                       <>
-                        <button
-                          type="button"
-                          className={`${btn} bg-[#2c2c2a] text-white`}
-                          onClick={() => {
-                            setAskPhoto(null)
-                            // Fresh list of who is clocked in here (not the list painted when Done was tapped).
-                            void clock.latestOpen(v.id).then((ids) => { if (ids.length) void clock.tap('clock_out', { userIds: ids }) })
-                          }}
-                        >
-                          Clock out crew — done for the day
-                        </button>
+                        {confirmEndDay ? (
+                          <div className="flex flex-col gap-2 rounded-lg border-2 border-[#2c2c2a] p-3">
+                            <p className="text-base font-bold">{`End the day for everyone on the clock: ${(clock.state?.people ?? []).filter((p) => p.open || p.shift).map((p) => p.name).join(', ')}?`}</p>
+                            <button
+                              type="button"
+                              className={`${btn} bg-[#2c2c2a] text-white`}
+                              onClick={() => {
+                                setConfirmEndDay(false)
+                                setAskPhoto(null)
+                                void clock.latestOnClock().then((ids) => { if (ids.length) void clock.tap('day_end', { userIds: ids }) })
+                              }}
+                            >
+                              Yes — end the day
+                            </button>
+                            <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white`} onClick={() => setConfirmEndDay(false)}>
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className={`${btn} bg-[#2c2c2a] text-white`}
+                            onClick={() => {
+                              // A day showing on screen: confirm, then End day for everyone. Otherwise (or when a queued tap started it unseen) the
+                              // server decides: "done for the day" ends the day too under day first.
+                              if (clock.state?.people.some((p) => p.shift)) return setConfirmEndDay(true)
+                              setAskPhoto(null)
+                              void clock.latestOpen(v.id).then((ids) => { if (ids.length) void clock.tap('clock_out', { userIds: ids, endOfDay: true }) })
+                            }}
+                          >
+                            {clock.state?.people.some((p) => p.shift) ? 'End the day for the crew' : 'Clock out crew — done for the day'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           className={`${btn} border-2 border-[#2c2c2a] bg-white`}

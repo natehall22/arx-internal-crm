@@ -27,6 +27,7 @@
  */
 
 import { getAppUrl } from '@/lib/app-url'
+import { addDaysToDateOnly } from '@/lib/date-only'
 import type { Trade } from '@/lib/org-trades'
 
 /* ------------------------------------------------------------------------ *
@@ -180,7 +181,7 @@ export type DerivedJobSchedule = {
 export function deriveJobSchedule(
   job: { status: string },
   trades: Pick<JobTradeRow, 'trade' | 'status' | 'assigned_sub_id' | 'scheduled_date' | 'install_days'>[],
-  opts: { revertToMaterials?: boolean } = {}
+  opts: { revertToMaterials?: boolean; /** Where "revert" goes for a job with no materials step: back to Sold. Left out = Material Ordering. */ revertTo?: 'materials' | 'sold' } = {}
 ): DerivedJobSchedule {
   const active = trades.filter(isTradeActive)
   const scheduled = active
@@ -205,7 +206,7 @@ export function deriveJobSchedule(
       completed.length === 0 &&
       job.status === 'scheduled'
     ) {
-      status = 'materials'
+      status = opts.revertTo ?? 'materials'
     }
   }
 
@@ -215,4 +216,10 @@ export function deriveJobSchedule(
     assigned_sub_id: (roofing ?? earliest)?.assigned_sub_id ?? null,
     status,
   }
+}
+
+/** A crew's last day: its scheduled day, or the next day for a crew booked over two calendar days (1½ / 2 days). Client-safe. */
+export function crewLastDay(t: { scheduled_date?: string | null; install_days?: number | string | null }): string | null {
+  if (!t.scheduled_date) return null
+  return calendarDaySpan(t.install_days) > 1 ? addDaysToDateOnly(t.scheduled_date, 1) : t.scheduled_date
 }

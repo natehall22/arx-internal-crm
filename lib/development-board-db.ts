@@ -1,6 +1,9 @@
 /** Database side of the Development board (server only; rules in lib/development-board.ts). Everything company-scoped through orgDb. */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { loadAgreementStatuses } from '@/lib/development-agreements-db'
+import { loadWorkToBillByJob } from '@/lib/lot-work-db'
+import { isMissingColumn } from '@/lib/supabase/errors'
 import { listDevelopments } from '@/lib/developments-db'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { buildBoard, jobIsCancelled, type BoardCrew, type BoardData, type BoardProperty } from '@/lib/development-board'
@@ -29,7 +32,7 @@ const likeExact = (name: string) => name.replace(/[\\%_]/g, (c) => `\\${c}`)
  * The board for a builder and/or development (filtered IN the query, so a big company narrows before the cap, not after).
  * Over the cap the first lots are shown and `total` says how many match.
  */
-export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string, filter: { customerId?: string; development?: string } = {}): Promise<BoardData> {
+export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string, filter: { customerId?: string; development?: string } = {}, caps: { canSendAgreement?: boolean; canEditPo?: boolean; withMoney?: boolean } = {}): Promise<BoardData> {
   const db = orgDb(admin, orgId)
   let q = db.from('properties').select('id, customer_id, community, lot, address_text', { count: 'exact' }).eq('active', true).not('community', 'is', null)
   if (filter.customerId) q = q.eq('customer_id', filter.customerId)
@@ -60,5 +63,24 @@ export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string,
     builders: builderNames.map((c) => ({ id: c.id, name: c.name ?? 'Customer' })).sort((a, b) => a.name.localeCompare(b.name)),
     developments: (mine ?? everyone).map((d) => d.name),
   }
-  return { trades, lots: buildBoard(properties, crews, jobsOpen, names, trades, (at) => ymdInZone(new Date(at), tz)), total, truncated, options }
+  const lots = buildBoard(properties, crews, jobsOpen, names, trades, (at) => ymdInZone(new Date(at), tz))
+  // Each lot's job: the builder's PO # (shown to everyone who sees the board) and, with money access, the work not yet invoiced.
+  const lotJobIds = Array.from(new Set(lots.map((l) => l.jobId).filter((j): j is string => !!j)))
+  const poByJob = new Map<string, string>()
+  if (lotJobIds.length) {
+    let rows: Array<{ id: string; customer_po?: string | null }> = []
+    try {
+      rows = await inChunks<{ id: string; customer_po?: string | null }>(lotJobIds, (ids) => db.from('production_jobs').select('id, customer_po').in('id', ids))
+    } catch (e) {
+      if (!isMissingColumn(e as { code?: string; message?: string }, 'customer_po')) throw e
+    }
+    for (const r of rows) if (r.customer_po?.trim()) poByJob.set(r.id, r.customer_po.trim())
+  }
+  const work = caps.withMoney && lotJobIds.length ? await loadWorkToBillByJob(admin, orgId, lotJobIds) : null
+  const filled = lots.map((l) => ({ ...l, po: l.jobId ? poByJob.get(l.jobId) ?? null : null, workCents: work ? (l.jobId ? work.get(l.jobId) ?? 0 : 0) : null }))
+  const statuses = await loadAgreementStatuses(admin, orgId, filter.customerId || undefined).catch((e) => {
+    console.error('[developments] agreements failed', e)
+    return new Map()
+  })
+  return { trades, lots: filled, total, truncated, options, agreements: Object.fromEntries(statuses), canSendAgreement: caps.canSendAgreement === true, canEditPo: caps.canEditPo === true, withMoney: caps.withMoney === true }
 }

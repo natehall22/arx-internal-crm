@@ -8,6 +8,8 @@ interface OpsStats {
   activeJobs: number
   openWorkOrders: number
   pendingMaterials: number
+  /** false = no materials-ordering step: the Pending Materials tile is not shown. Left out = true. */
+  materialsStep?: boolean
   /** null = this viewer has no job financials (the API leaves money out). */
   outstandingPayments: number | null
 }
@@ -226,6 +228,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
         </div>
 
         {/* Pending Materials */}
+        {stats.materialsStep !== false && (
         <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">
           <div className="flex items-center justify-between">
             <div className="min-w-0 flex-1">
@@ -239,6 +242,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
             </div>
           </div>
         </div>
+        )}
 
         {/* Outstanding Payments */}
         <div className="bg-white rounded-xl shadow-sm p-3 sm:p-5 border border-gray-100">

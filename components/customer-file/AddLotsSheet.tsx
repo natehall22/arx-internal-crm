@@ -4,7 +4,7 @@ import * as React from 'react'
 
 import DevelopmentPicker from '@/components/customer-file/DevelopmentPicker'
 import { Button, Dialog, DialogContent, DialogFooter, Field, FileDropZone, Textarea, toast } from '@/components/ui'
-import { LOTS_BATCH, parseLots } from '@/lib/lots'
+import { LOTS_BATCH, lotsToast, parseLots } from '@/lib/lots'
 
 type Totals = { added: number; existed: number; jobsCreated: number; jobsSkipped: number; failed: Array<{ lot: string; error: string }> }
 
@@ -26,7 +26,8 @@ export default function AddLotsSheet({
   trades: Array<{ slug: string; label: string }>
   canCreateJobs: boolean
   onClose: () => void
-  onDone: () => void
+  /** `finished` = everything saved and the sheet is done (the card closes it and refreshes the list); otherwise the sheet stays open on its result. */
+  onDone: (finished: boolean) => void
 }) {
   const [development, setDevelopment] = React.useState('')
   const [text, setText] = React.useState('')
@@ -34,6 +35,7 @@ export default function AddLotsSheet({
   const [picked, setPicked] = React.useState<string[]>([])
   const [busy, setBusy] = React.useState<{ done: number; total: number } | null>(null)
   const [result, setResult] = React.useState<Totals | null>(null)
+  const running = React.useRef(false)
 
   const parsed = React.useMemo(() => parseLots(text), [text])
   const ready = development.trim() !== '' && parsed.rows.length > 0 && (!makeJobs || picked.length > 0)
@@ -49,6 +51,16 @@ export default function AddLotsSheet({
   }
 
   async function run() {
+    if (running.current) return // a double tap must not send the list twice
+    running.current = true
+    try {
+      await runBatches()
+    } finally {
+      running.current = false
+    }
+  }
+
+  async function runBatches() {
     const rows = parsed.rows
     const totals: Totals = { added: 0, existed: 0, jobsCreated: 0, jobsSkipped: 0, failed: [] }
     setBusy({ done: 0, total: rows.length })
@@ -64,7 +76,7 @@ export default function AddLotsSheet({
         toast.error(`${data.error || 'Could not save'}${i > 0 ? ` — ${totals.added + totals.existed} lots were saved before this` : ''}. Run it again to finish; lots already added are skipped.`)
         setBusy(null)
         setResult(totals)
-        onDone()
+        onDone(false)
         return
       }
       totals.added += data.added ?? 0
@@ -75,8 +87,14 @@ export default function AddLotsSheet({
       setBusy({ done: Math.min(i + LOTS_BATCH, rows.length), total: rows.length })
     }
     setBusy(null)
+    if (totals.failed.length === 0) {
+      toast.success(lotsToast(totals, development.trim()))
+      onDone(true)
+      return
+    }
+    // Some lines failed: stay open and say which.
     setResult(totals)
-    onDone()
+    onDone(false)
   }
 
   return (

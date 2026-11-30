@@ -393,7 +393,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
       )}
 
       {editable && !loading && !loadError && (
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-4">
+        <div className="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4 sm:flex-row sm:items-center">
           <label htmlFor="add-trade" className="sr-only">
             Add a trade
           </label>
@@ -401,7 +401,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
             id="add-trade"
             value={addTrade}
             onChange={(e) => setAddTrade(e.target.value as Trade | '')}
-            className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm text-[#2c2c2a]"
+            className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base text-[#2c2c2a] sm:w-auto sm:max-w-xs sm:flex-1"
           >
             <option value="">Add a trade…</option>
             {orgTrades
@@ -416,7 +416,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
             type="button"
             disabled={!addTrade || busyId === 'add'}
             onClick={() => void submitAddTrade()}
-            className="min-h-[44px] rounded-lg border border-indigo-300 px-3 text-sm font-medium text-indigo-800 hover:bg-indigo-50 disabled:opacity-50"
+            className="min-h-[44px] w-full shrink-0 rounded-lg border border-indigo-400 px-4 text-sm font-medium text-indigo-900 hover:bg-indigo-50 disabled:opacity-60 sm:w-auto"
           >
             + Add
           </button>

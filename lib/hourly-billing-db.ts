@@ -38,6 +38,7 @@ import {
 import { sameValue, type FieldChange } from '@/lib/change-log'
 import { recordJobChanges } from '@/lib/job-changes'
 import { copyCustomerPo } from '@/lib/invoices'
+import { lotPoRefusal } from '@/lib/lot-jobs'
 import { sendCustomerInvoiceOnline } from '@/lib/online-payments/autopay'
 import { syncJobSaleAndCommissionBase, syncTimeAndMaterialsCommissionBase } from '@/lib/job-commission-base'
 import { lineTotalCents } from '@/lib/invoice-lines'
@@ -525,6 +526,11 @@ export async function approveHours(admin: SupabaseClient, orgId: string, userId:
   // Outside the person's categories answers exactly like a job / visit that is not billed by the hour.
   if (!target || target.id !== req.target.id || visible.length === 0) return { ok: false, status: 404, error: req.target.kind === 'job' ? 'That job is not billed by the hour' : 'That visit is not on a plan billed by the hour' }
   if (target.visitBilled) return { ok: false, status: 409, error: 'This visit is already on an invoice' }
+  // A builder's lot job is invoiced only with the builder's PO # (lib/lot-jobs.ts).
+  if (req.target.kind === 'job') {
+    const refusal = await lotPoRefusal(admin, req.target.id, orgId)
+    if (refusal) return { ok: false, status: 409, error: refusal }
+  }
   const ctx = billContext(l.facts, l.items, target.labor)
 
   const days: Array<{ work_date: string; source: 'clock' | 'typed' | 'edited'; edit_reason: string | null; clocked_seconds: number; billable_hours: number; lines: unknown }> = []

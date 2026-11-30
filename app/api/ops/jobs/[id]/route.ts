@@ -1,4 +1,5 @@
 import { jobHiddenFrom } from '@/lib/category-scope'
+import { enrichJobsWithMaterialsNeed } from '@/lib/job-materials-need'
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getJobPaymentSummary } from '@/lib/job-payments'
@@ -254,6 +255,9 @@ export async function GET(
     if (error || !job) {
       return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     }
+
+    // Does this job have a materials step? (A lawn job only when what it sold needs an order, or a purchase order exists; roofing: always.)
+    await enrichJobsWithMaterialsNeed(adminClient, profile.org_id, [job as unknown as { id: string } & Record<string, unknown>])
 
     return NextResponse.json({
       job: redactProductionJobFinancialSummaryFields(

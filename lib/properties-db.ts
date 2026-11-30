@@ -102,7 +102,7 @@ const LOTS_NOT_READY = 'Developments and lots turn on once the database update f
 export type PropertySave = { ok: true; property: Property } | { ok: false; status: number; error: string }
 
 function saveError(error: { code?: string; message?: string }): PropertySave {
-  if (error.code === '23505') return { ok: false, status: 409, error: 'This customer already has a property at that address (it may be turned off — turn it back on instead).' }
+  if (error.code === '23505') return { ok: false, status: 409, error: 'This customer already has a property at that address (it may be marked no longer serviced — mark it Serviced again instead).' }
   if (isPropertiesNotReadyError(error)) return { ok: false, status: 503, error: PROPERTIES_NOT_READY }
   if (error.code === '23514') return { ok: false, status: 400, error: 'Check the address and try again' }
   console.error('[properties] save failed', error)

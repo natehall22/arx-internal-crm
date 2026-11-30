@@ -29,11 +29,12 @@ import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { loadEndedPlanPeople, loadPayPlanGaps, type EndedPlanPerson, type PayPlanGap } from '@/lib/comp-plan-defaults-db'
-import { calendarDaySpan } from '@/lib/job-trades'
+import { calendarDaySpan, crewLastDay } from '@/lib/job-trades'
 import { loadOrgTrades, tradeLabel, type OrgTrade } from '@/lib/org-trades'
 import { REQUIRED_FINAL_PHOTO_TAGS, missingRequiredPhotoTags } from '@/lib/final-photo-tags'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
 import { evaluateJobCollection, sumCollectedCents } from '@/lib/job-collection'
+import { jobHasMaterialsStep, type MaterialsNeed } from '@/lib/job-materials-state'
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 
 /** Base-vs-sale tolerance, same $0.05. */
@@ -154,10 +155,8 @@ export type HealthTradeRow = {
 }
 
 /** Last calendar day a crew works: 1 or ½ day = its date, 1½ or 2 days = the next day too. */
-export function crewLastDay(t: Pick<HealthTradeRow, 'scheduled_date' | 'install_days'>): string | null {
-  if (!t.scheduled_date) return null
-  return calendarDaySpan(t.install_days) > 1 ? addDaysToDateOnly(t.scheduled_date, 1) : t.scheduled_date
-}
+// crewLastDay lives in lib/job-trades.ts (client-safe: client screens import it without pulling this server module in).
+export { crewLastDay }
 
 export type JobHealthInput = {
   job: HealthJobRow
@@ -178,7 +177,17 @@ export type JobHealthInput = {
   trades: HealthTradeRow[]
   /** The company's trades, for crew labels (`loadOrgTrades`); the default list when omitted. */
   orgTrades?: readonly Pick<OrgTrade, 'slug' | 'label'>[]
+  /** false = this job has no materials step (switch off, or a non-roofing job that sold nothing needing an order): no "materials aren't marked ordered" row. Left out = true. */
+  materialsStep?: boolean
   todayYmd: string
+}
+
+/** A date-only day as "Wed, Dec 2" (no time zone shift: the day is already the company's). */
+export function formatYmdWeekday(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd)
+  if (!m) return ymd
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+  return new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(d)
 }
 
 function num(value: unknown): number | null {
@@ -373,6 +382,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
   const scheduled = typeof job.scheduled_date === 'string' ? job.scheduled_date : null
   const soonCutoff = addDaysToDateOnly(input.todayYmd, MATERIALS_LEAD_DAYS)
   if (
+    input.materialsStep !== false &&
     PRE_INSTALL_STATUSES.has(job.status) &&
     scheduled &&
     scheduled <= soonCutoff &&
@@ -381,7 +391,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
     problems.push({
       code: 'materials_not_ordered',
       area: 'ops',
-      message: `Crew starts ${scheduled} and materials aren't marked ordered.`,
+      message: `Crew starts ${formatYmdWeekday(scheduled)} and materials aren't marked ordered.`,
       fixLabel: 'Mark materials ordered',
       fixHref: href,
       blocksPay: false,
@@ -608,7 +618,7 @@ export async function loadDataHealthWithRows(
   admin: SupabaseClient,
   orgId: string,
   opts: { now?: Date; jobIds?: string[]; includeAppointments?: boolean } = {}
-): Promise<{ report: DataHealthReport; rows: { trades: HealthTradeDbRow[]; payments: HealthPaymentRow[]; changeOrders: HealthChangeOrderRow[]; invoiceFacts: Map<string, JobInvoiceFacts> } }> {
+): Promise<{ report: DataHealthReport; rows: { trades: HealthTradeDbRow[]; payments: HealthPaymentRow[]; changeOrders: HealthChangeOrderRow[]; invoiceFacts: Map<string, JobInvoiceFacts>; materialsNeed: MaterialsNeed } }> {
   const now = opts.now ?? new Date()
   const todayYmd = ymdInBusinessTz(now)
   const includeAppointments = opts.includeAppointments ?? !opts.jobIds
@@ -715,6 +725,9 @@ export async function loadDataHealthWithRows(
     (t) => t.job_id
   )
 
+  // Which jobs have a materials step at all (lib/job-materials-need.ts): roofing = all, a lawn job only when what it sold needs ordering.
+  const materialsNeed = await (await import('@/lib/job-materials-need')).loadMaterialsNeed(admin, orgId, allJobs)
+
   const jobHealth: JobHealth[] = []
   for (const job of jobs) {
     const opportunityId = typeof job.project_id === 'string' ? oppByProject.get(job.project_id) ?? null : null
@@ -737,6 +750,7 @@ export async function loadDataHealthWithRows(
       deal: opportunityId ? dealById.get(opportunityId) ?? null : null,
       trades: tradesByJob.get(job.id) ?? [],
       orgTrades,
+      materialsStep: jobHasMaterialsStep(materialsNeed, job.id),
       todayYmd,
     })
     jobHealth.push({
@@ -804,7 +818,7 @@ export async function loadDataHealthWithRows(
       endedPlans,
       count: flaggedJobs.length + appointmentHealth.length + payPlans.length + (endedPlans.length > 0 ? 1 : 0),
     },
-    rows: { trades, payments, changeOrders, invoiceFacts },
+    rows: { trades, payments, changeOrders, invoiceFacts, materialsNeed },
   }
 }
 

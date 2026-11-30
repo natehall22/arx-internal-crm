@@ -121,6 +121,65 @@ export async function unmarkMaterialsOrdered(
 }
 
 /* ------------------------------------------------------------------------ *
+ * Purchase orders -> the materials record (non-roofing jobs, owner decision 2026-11-30)
+ * ------------------------------------------------------------------------ */
+
+const PO_SENT_STATUSES = new Set(['sent', 'acknowledged', 'partially_received', 'received', 'billed'])
+
+/**
+ * Pure: what a job's stored materials status should become from its purchase orders. A PO counts as ordered once it was sent
+ * (or marked "I sent it myself"); received once every sent PO is fully received. Drafts and cancelled orders order nothing.
+ * Returns null = leave the record alone (nothing sent yet, or already right). "partial" is never written.
+ */
+export function purchaseOrderMaterialsTarget(
+  orders: ReadonlyArray<{ status: string | null; received_at: string | null }>,
+  stored: string | null | undefined
+): 'ordered' | 'received' | null {
+  const sent = orders.filter((o) => o.status && PO_SENT_STATUSES.has(o.status))
+  if (sent.length === 0) return null
+  const current = stored || 'not_ordered'
+  const allReceived = sent.every((o) => !!o.received_at)
+  if (current === 'partial') return null
+  if (allReceived) return current === 'received' ? null : 'received'
+  return current === 'not_ordered' || current === 'received' ? 'ordered' : null
+}
+
+/**
+ * Called by the one purchase-order status writer (`refreshPoStatus`). Only for a company that is not roofing (a roofing job's
+ * general purchase orders - a sub, a dumpster - never counted as "materials ordered", and still do not). Records "ordered" through
+ * `markMaterialsOrdered` (so a sold job moves to Material Ordering exactly as the one tap does) and "received" by a guarded
+ * update. Never unmarks: a cancelled order leaves the record for a person to correct.
+ */
+export async function syncMaterialsFromPurchaseOrders(admin: SupabaseClient, orgId: string, jobId: string): Promise<{ changed: boolean }> {
+  const { jobMaterialsNeedDeps } = await import('@/lib/job-materials-need')
+  if ((await jobMaterialsNeedDeps.policy(admin, orgId).catch(() => 'always' as const)) !== 'per_job') return { changed: false }
+  const [{ data: orders, error: oe }, { data: job, error: je }] = await Promise.all([
+    admin.from('supplier_orders').select('status, received_at, vendor_id').eq('org_id', orgId).eq('job_id', jobId).eq('kind', 'general'),
+    admin.from('production_jobs').select('status, materials_status').eq('id', jobId).eq('org_id', orgId).maybeSingle(),
+  ])
+  if (oe || je || !job || (job as { status: string }).status === 'cancelled') return { changed: false }
+  const stored = (job as { materials_status: string | null }).materials_status
+  // Only an order to a vendor that supplies (supplier / both): a sub's labor order is not materials ordered.
+  const rows = (orders ?? []) as Array<{ status: string | null; received_at: string | null; vendor_id: string | null }>
+  const { supplierPoVendorIds } = await import('@/lib/job-materials-need')
+  const suppliers = await supplierPoVendorIds(admin, orgId, rows.map((r) => String(r.vendor_id ?? '')))
+  const target = purchaseOrderMaterialsTarget(rows.filter((r) => !r.vendor_id || suppliers.has(String(r.vendor_id))), stored)
+  if (!target) return { changed: false }
+  if (stored === null || stored === 'not_ordered' || !stored) {
+    const marked = await markMaterialsOrdered(admin, { orgId, jobId, source: 'supplier_order' })
+    if (!marked.changed) return { changed: false }
+    if (target !== 'received') return { changed: true }
+  }
+  const from = target === 'received' ? 'ordered' : 'received'
+  const { data, error } = await admin.from('production_jobs').update({ materials_status: target }).eq('id', jobId).eq('org_id', orgId).eq('materials_status', from).select('id')
+  if (error) {
+    console.error('[materials from purchase orders]', jobId, error.message)
+    return { changed: false }
+  }
+  return { changed: (data ?? []).length > 0 }
+}
+
+/* ------------------------------------------------------------------------ *
  * Permit
  * ------------------------------------------------------------------------ */
 

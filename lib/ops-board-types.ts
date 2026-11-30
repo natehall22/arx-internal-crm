@@ -32,6 +32,8 @@ export interface OpsBoardJob {
   started_at?: string | null
   completed_at?: string | null
   materials_status: string
+  /** false = this job has no materials step (a non-roofing job that sold nothing needing an order); left out = it has one (lib/job-materials-need.ts). */
+  needs_materials?: boolean
   permit_status: string
   priority: string
   /** Work category slug that counts for this job (its own override, else the customer's); null = not set (lib/categories.ts). */

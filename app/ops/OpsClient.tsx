@@ -106,8 +106,8 @@ function matchesActiveSearch(job: OpsBoardJob, query: string): boolean {
 function sortSoldColumn(jobs: OpsBoardJob[]): OpsBoardJob[] {
   const priorityWeight: Record<string, number> = { urgent: 3, high: 2, normal: 1 }
   return [...jobs].sort((a, b) => {
-    const aNeedsMaterials = a.materials_status === 'not_ordered' ? 1 : 0
-    const bNeedsMaterials = b.materials_status === 'not_ordered' ? 1 : 0
+    const aNeedsMaterials = a.materials_status === 'not_ordered' && a.needs_materials !== false ? 1 : 0
+    const bNeedsMaterials = b.materials_status === 'not_ordered' && b.needs_materials !== false ? 1 : 0
     if (aNeedsMaterials !== bNeedsMaterials) return bNeedsMaterials - aNeedsMaterials
 
     const aPriority = priorityWeight[a.priority] ?? 0
@@ -136,13 +136,15 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
   const orgFeatures = useOrgFeatures()
   const squaresOn = orgFeatures.squaresPricing
   // No materials-ordering step (mowing, grading): no "Material Ordering" column; those jobs go Sold → Scheduled.
-  const materialsOn = orgFeatures.materialOrdering
   const catchUpOn = catchUp?.enabled === true
   const viewerId = catchUp?.viewerId ?? null
   // Same notice as the first render when a refresh couldn't build the lines.
   const [catchUpFailed, setCatchUpFailed] = useState(catchUp?.failed === true)
   const router = useRouter()
   const [jobs, setJobs] = useState<OpsBoardJob[]>(initialJobs)
+  // A company that is not roofing has the step per job (`needs_materials`, from what was sold): when no job on the board needs
+  // one, there is no column either. Roofing / any job needing one: unchanged.
+  const materialsOn = orgFeatures.materialOrdering && !(jobs.length > 0 && jobs.every((j) => j.needs_materials === false))
   const [viewMode, setViewMode] = useState<'board' | 'list'>('board')
 
   // Default to list view on mobile — board's 5 columns stack awkwardly on small screens
@@ -249,7 +251,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
         accessorFn: (j) => paymentStatusChip(j)?.label ?? '',
         cell: (c) => c.getValue() || '—',
       },
-      ...(materialsOn ? [{ id: 'materials', header: 'Materials', accessorFn: (j: OpsBoardJob) => (materialsConfig[j.materials_status] || materialsConfig.not_ordered).label }] : []),
+      ...(materialsOn ? [{ id: 'materials', header: 'Materials', accessorFn: (j: OpsBoardJob) => (j.needs_materials === false ? '' : (materialsConfig[j.materials_status] || materialsConfig.not_ordered).label), cell: (c: { getValue: () => unknown }) => (c.getValue() as string) || '—' }] : []),
       { id: 'assigned', header: 'Assigned', accessorFn: (j) => j.assigned_crew?.name ?? j.assigned_sub?.company_name ?? 'Unassigned' },
       {
         id: 'scheduled',
@@ -343,7 +345,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
       { key: 'status', label: 'Status', options: Object.keys(JOB_STATUS_CONFIG).filter((k) => k !== 'collected' && k !== CANCELLED_JOB_STATUS && (materialsOn || k !== 'materials')).map((k) => ({ value: k, label: JOB_STATUS_CONFIG[k as JobStatus].label })), accessor: (j) => j.status },
       { key: 'type', label: 'Type', options: jobTypeOptions.map((t) => ({ value: t, label: formatJobTypeLabel(t) })), accessor: (j) => j.job_type },
       ...(categoryOptions.length > 0 ? [{ key: 'category', label: 'Category', options: [...categoryOptions, { value: 'none', label: 'Not set' }], accessor: (j: OpsBoardJob) => j.effective_category || 'none' }] : []),
-      ...(materialsOn ? [{ key: 'materials', label: 'Materials', options: Object.entries(materialsConfig).map(([value, m]) => ({ value, label: m.label })), accessor: (j: OpsBoardJob) => j.materials_status }] : []),
+      ...(materialsOn ? [{ key: 'materials', label: 'Materials', options: Object.entries(materialsConfig).map(([value, m]) => ({ value, label: m.label })), accessor: (j: OpsBoardJob) => (j.needs_materials === false ? 'none' : j.materials_status) }] : []),
       { key: 'scheduled', label: 'Scheduled', options: [{ value: 'no', label: 'Not scheduled' }, { value: 'yes', label: 'Scheduled' }, { value: 'late', label: 'Past due' }], accessor: (j) => (isJobPastDue(j) ? 'late' : j.scheduled_date ? 'yes' : 'no') },
       ...(catchUpOn
         ? [
@@ -364,7 +366,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
       complete: [],
     }
     for (const job of filteredActiveJobs) {
-      const col = boardColumnForStatus(job.status, materialsOn)
+      const col = boardColumnForStatus(job.status, materialsOn && job.needs_materials !== false)
       if (col) base[col].push(job)
     }
     base.sold = sortSoldColumn(base.sold)
@@ -643,7 +645,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
                   onMarkOrdered={onBoardMarkOrdered}
                   onJobStatus={updateJobStatus}
                   squaresOn={squaresOn}
-                  materialsOn={materialsOn}
+                  materialsOn={materialsOn && job.needs_materials !== false}
                 />
               ))}
             </div>
@@ -687,7 +689,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
                             onMarkOrdered={onBoardMarkOrdered}
                             onJobStatus={updateJobStatus}
                     squaresOn={squaresOn}
-                            materialsOn={materialsOn}
+                            materialsOn={materialsOn && job.needs_materials !== false}
                           />
                         )
                         return entry.kind === 'job' ? (

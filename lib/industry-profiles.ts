@@ -38,11 +38,12 @@ export function isIndustryProfileId(v: unknown): v is IndustryProfileId {
  * - job / jobs: customer file Job tab, Nav "Jobs" section
  * - jobBoard: Nav link to /ops · productionBoard: the /ops page heading
  * - inspection / proposal / install / installed: customer file progress steps + "Next:" button
+ * - sub: one entry on that list ("Add Sub-Contractor", "Edit Sub-Contractor")
  * - leadName: the name field label on the New Lead form (roofing: "Homeowner Name")
- * - subs: Settings → Subcontractors + the /admin/subs heading. "Crews" is NOT used for subs: crews are the per-trade
- *   crews on a job (work_orders), so a profile that renamed subs to "Crews" would clash.
+ * - subs: Settings → Subcontractors + the /admin/subs heading. Roofing never says "Crews" here (crews = the per-trade
+ *   crews on a job). Lawn says "Crews & subcontractors" (Nathan, 2026-11-30): its own crews live on this list.
  */
-export const TERM_KEYS = ['job', 'jobs', 'jobBoard', 'productionBoard', 'inspection', 'proposal', 'install', 'installed', 'subs', 'leadName'] as const
+export const TERM_KEYS = ['job', 'jobs', 'jobBoard', 'productionBoard', 'inspection', 'proposal', 'install', 'installed', 'subs', 'sub', 'leadName'] as const
 export type TermKey = (typeof TERM_KEYS)[number]
 export type Terms = Record<TermKey, string>
 
@@ -57,6 +58,7 @@ export const TERM_LABELS: Readonly<Record<TermKey, string>> = Object.freeze({
   install: 'Install step',
   installed: 'Installed step',
   subs: 'Subcontractors (Settings)',
+  sub: 'One subcontractor (Add button on Settings → Subcontractors)',
   leadName: 'Name on the New Lead form',
 })
 
@@ -79,6 +81,7 @@ export const BASE_TERMS: Readonly<Terms> = Object.freeze({
   install: 'Install',
   installed: 'Installed',
   subs: 'Subcontractors',
+  sub: 'Sub-Contractor',
   leadName: 'Homeowner Name',
 })
 
@@ -244,7 +247,7 @@ const roofing: IndustryProfile = {
 }
 
 /** Off for every non-roofing profile: roof-only features. */
-const ROOF_ONLY_OFF = { insurance: false, roofMeasure: false, stormAlerts: false, squaresPricing: false } as const
+const ROOF_ONLY_OFF = { insurance: false, roofMeasure: false, stormAlerts: false, squaresPricing: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false } as const
 
 /** Reports that make sense without door knocking or setters. */
 const SERVICE_REPORTS = [
@@ -334,7 +337,7 @@ const lawnLandscape: IndustryProfile = {
   id: 'lawn_landscape',
   siteVisitType: { name: 'Estimate Visit', description: 'On-site visit to look at the property and give a quote', durationMinutes: 45 },
   proposalContent: LAWN_LANDSCAPE_PROPOSAL_CONTENT,
-  version: 9,
+  version: 10,
   label: 'Lawn & landscape',
   description: 'Recurring lawn maintenance, landscape projects, land work, clean-ups and soft washing.',
   features: { canvassing: false, incentives: false, servicePlans: true, timeTracking: true, hourlyBilling: true, customerMessages: true, customerPortal: true, quoteApproval: true, areaMeasure: true, materialOrdering: false, ...ROOF_ONLY_OFF },
@@ -346,6 +349,8 @@ const lawnLandscape: IndustryProfile = {
     { label: 'Soft wash / pressure washing', matchKeywords: ['soft ?wash', 'pressure ?wash', 'power ?wash'] },
   ],
   terms: {
+    subs: 'Crews & subcontractors',
+    sub: 'Crew or sub',
     leadName: 'Customer / company name',
     job: 'Project',
     jobs: 'Work',
@@ -371,6 +376,8 @@ const lawnLandscape: IndustryProfile = {
     '/admin/teams': 'Groups of people in your company',
     '/admin/regions': 'The areas your company works in',
     '/admin/email-blasts': 'Who gets sale and payment emails, and the owner morning update',
+    '/admin/subs': 'Your own crews and outside subs: members, phone links and calendar sharing',
+    '/admin/time': 'Crew time for the pay week; who clocks in is set on each crew under Crews & subcontractors',
   },
   today: {
     order: ['todays-visits', 'skipped-visits', 'leads-waiting', 'unsigned-proposals', 'jobs-to-schedule', 'unscheduled-jobs', 'overdue-installs', 'door-collections', 'unpaid-invoices', 'awaiting-payment', 'today-appointments', 'outcomes-to-log', 'no-outcome'],
@@ -425,7 +432,7 @@ const exteriorCleaning: IndustryProfile = {
   id: 'exterior_cleaning',
   siteVisitType: { name: 'Estimate Visit', description: 'On-site visit to look at the property and give a quote', durationMinutes: 30 },
   proposalContent: EXTERIOR_CLEANING_PROPOSAL_CONTENT,
-  version: 6,
+  version: 7,
   label: 'Exterior cleaning',
   description: 'Pressure washing, soft washing, window and gutter cleaning — one-off and repeat.',
   // Door knocking stays on: many cleaning companies sell door to door.
@@ -520,7 +527,7 @@ const HOME_BUILDER_SCHEDULE_TEMPLATES: readonly ScheduleTemplate[] = [
 const homeBuilder: IndustryProfile = {
   id: 'home_builder',
   proposalContent: HOME_BUILDER_PROPOSAL_CONTENT,
-  version: 6,
+  version: 7,
   label: 'Home builder',
   description: 'New homes and major remodels run as projects with many trades and subcontractors.',
   features: { canvassing: false, incentives: false, projectTools: true, customerPortal: true, masterInvoices: true, ...ROOF_ONLY_OFF },
@@ -534,7 +541,7 @@ const homeBuilder: IndustryProfile = {
     { label: 'HVAC', matchKeywords: ['hvac', 'duct'] },
     { label: 'Finishes', matchKeywords: ['drywall', 'paint', 'trim', 'floor', 'cabinet'] },
   ],
-  terms: { job: 'Project', jobs: 'Projects', jobBoard: 'Project board', productionBoard: 'Project board', inspection: 'Site visit', proposal: 'Bid', install: 'Build', installed: 'Built', subs: 'Trade partners', leadName: 'Client / company name' },
+  terms: { job: 'Project', jobs: 'Projects', jobBoard: 'Project board', productionBoard: 'Project board', inspection: 'Site visit', proposal: 'Bid', install: 'Build', installed: 'Built', subs: 'Trade partners', sub: 'Trade partner', leadName: 'Client / company name' },
   nav: { order: ['today', 'dashboard', 'jobs', 'customers', 'pipeline', 'money', 'reports', 'sisu'], hidden: ['/inside-sales', '/ops/checkups', '/projects', '/opportunities'] },
   dashboard: { cards: PROJECT_DASHBOARD_CARDS },
   settingsHidden: [LEGACY_CREWS_SCREEN],

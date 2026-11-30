@@ -6,7 +6,7 @@
  *   2. a crew's last day has passed and it is not done            -> Crews
  *   3. the job is finished and money is still owed                -> Money
  */
-import { crewLastDay } from '@/lib/data-health'
+import { crewLastDay } from '@/lib/job-trades'
 import type { MaterialsStateKey } from '@/lib/job-materials-state'
 
 export const JOB_TABS = ['crews', 'materials', 'money', 'notes', 'files'] as const

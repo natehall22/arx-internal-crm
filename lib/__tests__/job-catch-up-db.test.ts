@@ -6,7 +6,10 @@ import type { ThreadViewer } from '@/lib/threads/visibility'
 
 const viewerFor: { current: ThreadViewer } = { current: null as never }
 const mockMaterialOrdering = { current: true }
-jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: jest.fn(async () => mockMaterialOrdering.current) }))
+jest.mock('@/lib/org-features-server', () => ({
+  isOrgFeatureOn: jest.fn(async () => mockMaterialOrdering.current),
+  getOrgFeatureState: jest.fn(async () => ({ features: { materialOrdering: mockMaterialOrdering.current }, profileId: 'roofing' })),
+}))
 jest.mock('@/lib/threads/viewer', () => ({ resolveThreadViewer: jest.fn(async () => viewerFor.current) }))
 
 import { attachBoardCatchUps, jobCatchUpDeps, loadJobCatchUps } from '@/lib/job-catch-up-db'

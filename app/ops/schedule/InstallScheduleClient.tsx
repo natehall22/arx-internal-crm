@@ -1,5 +1,6 @@
 'use client'
 
+import { useSubWords } from '@/hooks/useSubWords'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import Nav from '@/components/Nav'
@@ -339,6 +340,7 @@ interface PendingAssignConfirm {
 }
 
 export default function InstallScheduleClient({ embedded = false }: { /** Inside Jobs → Schedule: no Nav (the page provides it). */ embedded?: boolean } = {}) {
+  const w = useSubWords()
   const rw = useRoofingWord()
   const brandNames = useOrgBrandNames()
   const [windowStart, setWindowStart] = useState<string>(() => startOfWeekISO(todayISO()))
@@ -952,9 +954,9 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
               </div>
             ) : subs.length === 0 && !loading ? (
               <div className="rounded-lg border border-[#e5e3dc] bg-white p-8 text-center text-sm text-[#57574f]">
-                No sub-contractors configured yet.{' '}
+                No {w('sub-contractors', 'many', { lower: true })} configured yet.{' '}
                 <a href="/admin/subs" className="text-indigo-600 hover:underline">
-                  Add one in Admin → Sub-Contractors
+                  Add one in Admin → {w('Sub-Contractors', 'many')}
                 </a>
                 .
               </div>
@@ -968,7 +970,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
                         className="sticky left-0 z-10 shrink-0 border-r border-[#e5e3dc] bg-[#f7f6f2] px-3 py-2 text-xs font-semibold uppercase tracking-wide text-[#57574f]"
                         style={{ width: LABEL_COL_W }}
                       >
-                        Subcontractor
+                        {w('Subcontractor', 'one')}
                       </div>
                       {windowDays.map((dateIso) => {
                         const isToday = dateIso === todayIso

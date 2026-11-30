@@ -2,6 +2,8 @@
  * What the Customer File needs for a customer's own records (Properties card, customer Details card, Customer documents),
  * in one place for the deal Overview, the Files tab and the no-deal customer page. Server only.
  */
+import { loadAgreementStatuses, maySendDevelopmentAgreement } from '@/lib/development-agreements-db'
+import type { AgreementStatus } from '@/lib/development-agreements'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { resolveCustomerAccess, type CustomerAccess } from '@/lib/customer-file/customer-access'
@@ -30,7 +32,7 @@ export type CustomerExtras = {
   /** Yard measurement card (lawn & landscape companies only; null = the company doesn't use it). */
   areaMeasure: { rows: AreaMeasurementRow[]; canMeasure: boolean } | null
   /** Developments + lots (property tools on, viewer may edit): the company's development names and trades for the property form and "Add lots". Null = off. */
-  lots: { developments: string[]; trades: Array<{ slug: string; label: string }>; canCreateJobs: boolean } | null
+  lots: { developments: string[]; trades: Array<{ slug: string; label: string }>; canCreateJobs: boolean; /** This builder's development agreement status per development (`developmentKey`). */ agreements: Record<string, AgreementStatus>; canSendAgreement: boolean } | null
 }
 
 /** The ONE rule for making a job without a sale, the same the server applies (resolveOpsAccess.canCreateProductionJob). A failed read says no. */
@@ -38,6 +40,13 @@ async function canMakeJobs(admin: SupabaseClient, viewer: ThreadViewer): Promise
   const { data } = await orgDb(admin, viewer.orgId).from('users').select('role, custom_role_id').eq('id', viewer.userId).maybeSingle()
   if (!data) return false
   return (await resolveOpsAccess(admin, viewer.userId, data as { role: string; custom_role_id?: string | null })).canCreateProductionJob
+}
+
+/** Contracts:send plus the company's own-documents switch (the send route's two rules). A failed read says no. */
+async function canSendAgreementFor(admin: SupabaseClient, viewer: ThreadViewer): Promise<boolean> {
+  const { data } = await orgDb(admin, viewer.orgId).from('users').select('role, custom_role_id').eq('id', viewer.userId).maybeSingle()
+  if (!data) return false
+  return maySendDevelopmentAgreement(admin, viewer.orgId, { id: viewer.userId, ...(data as { role: string; custom_role_id?: string | null }) }).catch(() => false)
 }
 
 /** null = the viewer may not read this customer's records (or no such customer in their company). */
@@ -57,6 +66,8 @@ export async function loadCustomerExtras(admin: SupabaseClient, viewer: ThreadVi
         developments: (await listDevelopments(admin, viewer.orgId)).map((d) => d.name),
         trades: activeTrades(await loadOrgTrades(admin, viewer.orgId)).map((t) => ({ slug: t.slug, label: t.label })),
         canCreateJobs: await canMakeJobs(admin, viewer),
+        agreements: Object.fromEntries(Array.from(await loadAgreementStatuses(admin, viewer.orgId, customerId).catch(() => new Map<string, AgreementStatus>())).map(([k, v]) => [k.split('|')[1] ?? k, v])),
+        canSendAgreement: await canSendAgreementFor(admin, viewer),
       }
     : null
   // A failed read (e.g. the table is not there yet) hides the card; it never breaks the Customer File.

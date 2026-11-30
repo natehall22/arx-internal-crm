@@ -111,6 +111,13 @@ describe('computeJobSaleTotals — base excludes sales tax ONLY, never the deale
     expect(t.commissionBase).toBe(10000)
   })
 
+  it('issued lot-work extras (builder developments, Nathan 2026-11-30) add to the base only: sale amount stays, tax still comes off, a fee still never reduces it', () => {
+    const t = computeJobSaleTotals({ contracts: [{ id: 'c', projectCost: 10000 }], changeOrders: [], salesTax: 500, lotExtrasPreTax: 300, dealerFee: 900 } as never)
+    if (!t.ok) throw new Error('expected ok')
+    expect(t.saleAmount).toBe(10000)
+    expect(t.commissionBase).toBe(9800)
+  })
+
   it('never goes negative', () => {
     const t = computeJobSaleTotals({ contracts: [{ id: 'c', projectCost: 100 }], changeOrders: [], salesTax: 150 })
     if (!t.ok) throw new Error('expected ok')

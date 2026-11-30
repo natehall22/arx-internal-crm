@@ -28,7 +28,10 @@ import { loadJobCatchUpSettings, loadJobCatchUps } from '@/lib/job-catch-up-db'
 import type { JobCatchUpResult } from '@/lib/job-catch-up'
 import { getOrgBrand } from '@/lib/org-brand'
 import { lotLabel } from '@/lib/properties'
+import { loadLotJobInfo, type LotJobInfo } from '@/lib/lot-job-info'
+import { MIXED_JOB_TYPE, loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { orgDb } from '@/lib/supabase/org-db'
+import { loadMaterialsNeed } from '@/lib/job-materials-need'
 
 interface PageProps {
   params: { id: string }
@@ -534,6 +537,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
     soldScope = null
   }
 
+  const materialsNeed = await loadMaterialsNeed(admin, profile.org_id, [jobRes.data as { id: string } & Record<string, unknown>])
   const transformedJob = redactProductionJobFinancialSummaryFields(
     {
       ...jobRes.data,
@@ -561,6 +565,8 @@ export default async function JobView({ params, embedded = false, initialTab = n
       payroll_attribution: payrollAttribution,
       roof_report: roofReport,
       sold_scope: soldScope,
+      // false = no materials step on this job (a lawn job that sold nothing needing an order). Left out for roofing.
+      ...(materialsNeed.policy === 'per_job' ? { needs_materials: materialsNeed.jobIds.has(jobRes.data.id) } : {}),
     } as Record<string, unknown>,
     canViewJobFinancials
   )
@@ -649,8 +655,22 @@ export default async function JobView({ params, embedded = false, initialTab = n
     lot = lotLabel(prop as { community: string | null; lot: string | null } | null)
   }
 
+  // A builder's lot job: its development agreement, PO # and four-step progress (lib/lot-job-info.ts). Only with property tools on.
+  let lotJob: LotJobInfo | null = null
+  if (orgProfile.features.projectTools && propertyId) {
+    lotJob = await loadLotJobInfo(admin, profile.org_id, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id }, jobRes.data as { id: string; status: string | null; scheduled_date: string | null; completed_at: string | null }).catch((e) => {
+      console.error('[lot-job] load failed', e)
+      return null
+    })
+  }
+  // The type tag: the original company keeps the raw type. Other industries show the trade's own name, and a job of several trades shows nothing (no raw "mixed").
+  const jobTypeLabel: string | null | undefined =
+    orgProfile.id === 'roofing' ? undefined : (jobRes.data as { job_type?: string | null }).job_type === MIXED_JOB_TYPE ? null : tradeLabel((jobRes.data as { job_type?: string | null }).job_type, await loadOrgTrades(admin, profile.org_id))
+
   return (
     <JobDetailClient
+      lotJob={lotJob}
+      jobTypeLabel={jobTypeLabel}
       lotLabel={lot}
       detailsSlot={detailsSlot}
       orgFeatures={orgProfile.features}

@@ -14,6 +14,8 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import PhoneLink from '@/components/PhoneLink'
 import { DEFAULT_ORG_TRADES, serviceIsTrade, tradeOptions, type OrgTradeOption } from '@/lib/org-trades'
 import CrewTimeSetup from '@/components/time/CrewTimeSetup'
+import InstallAccountCard from '@/components/subs/InstallAccountCard'
+import { buildCalendarShareInstructions, type ShareAccountProblem } from '@/lib/calendar-share-instructions'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 
 interface SubContractor {
@@ -62,57 +64,26 @@ const SUB_VIEWS: TableView[] = [
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-// Plain-language steps a sub can follow with no Google/tech background.
-// Written so Nathan can paste this whole block into a text message to a crew
-// as-is. Keep the free/busy-only reassurance explicit — that's the line that
-// gets a crew to actually do this instead of ignoring it.
-//
-// The address comes from the server (`orgs.install_scheduling_user_id`), which
-// is the SAME account the availability read acts as. Hardcoding it, or reading a
-// separate env var, would let the address crews are told drift away from the
-// calendar anyone actually looks at.
-function buildCalendarShareInstructions(shareEmail: string | null, company: string, provider: 'google' | 'microsoft' | null = null): string {
-  const address = shareEmail || (provider === 'microsoft' ? '[add the email crews should share with]' : '[set an install scheduling account in Ops settings]')
-  if (provider === 'microsoft') {
-    return `Share your calendar with ${company} (optional)
-
-This lets us see when your crew is already busy so we don't double-book you. ${company} will only ever see that a time is "busy" — never the appointment details, never what the job is.
-
-1. On a computer, open Outlook on the web (outlook.office.com/calendar).
-2. At the top, click "Share", then choose your calendar.
-3. Enter this address: ${address}
-4. Set the permission to "Can view when I'm busy".
-5. Click "Share".
-
-That's it. ${company} will only see when you're busy, never any details about the appointment. This is optional — it just helps us schedule installs more accurately around your other jobs.`
-  }
-  return `Share your calendar with ${company} (optional)
-
-This lets us see when your crew is already busy so we don't double-book you. ${company} will only ever see that a time is "busy" — never the appointment details, never what the job is.
-
-1. On a computer, open Google Calendar (calendar.google.com).
-2. Click the gear icon in the top right, then "Settings".
-3. On the left, under "Settings for my calendars", click your calendar's name.
-4. Click "Share with specific people or groups".
-5. Click "Add people and groups" and enter this address: ${address}
-6. Under permissions, choose "See only free/busy (hide details)".
-7. Click "Send".
-
-That's it. ${company} will only see when you're busy, never any details about the appointment. This is optional — it just helps us schedule installs more accurately around your other jobs.`
-}
-
 export default function SubContractorsPage() {
   const router = useRouter()
   // The company's word for subcontractors (industry profile). The default profile keeps this page's own spelling.
   const subsTerm = useOrgProfile().terms.subs
   const brandNames = useOrgBrandNames()
   const subsHeading = subsTerm === BASE_TERMS.subs ? 'Sub-Contractors' : subsTerm
+  // One entry's word: the default profile keeps this page's own spelling ("Sub-Contractor").
+  const subTerm = useOrgProfile().terms.sub
+  const isBase = subsTerm === BASE_TERMS.subs
+  const oneWord = isBase ? 'Sub-Contractor' : subTerm
+  const oneLower = isBase ? 'sub-contractor' : subTerm.toLowerCase()
+  const manyLower = isBase ? 'sub-contractors' : subsTerm.toLowerCase()
   const [subs, setSubs] = useState<SubContractor[]>([])
   /** The company account crews share their calendar with — server-resolved, see the API route. */
   const [installSchedulingEmail, setInstallSchedulingEmail] = useState<string | null>(null)
   /** Which calendar that account has connected (Google or Outlook), so the share steps match what the crew will see. */
   const [installSchedulingProvider, setInstallSchedulingProvider] = useState<'google' | 'microsoft' | null>(null)
-  const calendarShareInstructions = buildCalendarShareInstructions(installSchedulingEmail, brandNames.shortName, installSchedulingProvider)
+  const [installSchedulingProblem, setInstallSchedulingProblem] = useState<ShareAccountProblem>(null)
+  const shareInstructions = buildCalendarShareInstructions(installSchedulingEmail, brandNames.shortName, installSchedulingProvider, installSchedulingProblem)
+  const calendarShareInstructions = shareInstructions.ready ? shareInstructions.text : ''
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [editingSub, setEditingSub] = useState<SubContractor | null>(null)
@@ -193,6 +164,7 @@ export default function SubContractorsPage() {
         typeof data.installSchedulingEmail === 'string' ? data.installSchedulingEmail : null
       )
       setInstallSchedulingProvider(data.installSchedulingProvider === 'microsoft' ? 'microsoft' : data.installSchedulingProvider === 'google' ? 'google' : null)
+      setInstallSchedulingProblem(data.installSchedulingProblem ?? null)
       setOrgId(data.orgId)
       setLoading(false)
     } catch (err) {
@@ -258,7 +230,7 @@ export default function SubContractorsPage() {
 
   const saveSub = async () => {
     if (!formData.company_name) {
-      toast.error('Company name is required')
+      toast.error(isBase ? 'Company name is required' : 'Company name / crew name is required')
       return
     }
 
@@ -321,7 +293,7 @@ export default function SubContractorsPage() {
       await loadSubs()
     } catch (error: any) {
       console.error('Error saving sub:', error)
-      toast.error(error.message || 'Failed to save sub-contractor')
+      toast.error(error.message || 'Failed to save ' + oneLower)
     } finally {
       setSaving(false)
     }
@@ -389,7 +361,7 @@ export default function SubContractorsPage() {
         <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-3xl font-bold text-gray-900">{subsHeading}</h1>
-            <p className="text-gray-700 mt-1">Manage your sub-contractor network</p>
+            <p className="text-gray-700 mt-1">{isBase ? 'Manage your sub-contractor network' : `Manage your ${manyLower}`}</p>
           </div>
           <button
             onClick={() => openModal()}
@@ -398,15 +370,17 @@ export default function SubContractorsPage() {
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
             </svg>
-            Add Sub-Contractor
+            {`Add ${oneWord}`}
           </button>
         </div>
+
+        <InstallAccountCard onChanged={loadSubs} />
 
         {/* Stats */}
         <div className="grid grid-cols-3 gap-4 mb-6">
           <div className="bg-white rounded-xl shadow-sm border p-4">
             <div className="text-2xl font-bold text-gray-900">{subs.length}</div>
-            <div className="text-sm text-gray-700">Total Subs</div>
+            <div className="text-sm text-gray-700">{isBase ? 'Total Subs' : 'Total'}</div>
           </div>
           <div className="bg-white rounded-xl shadow-sm border p-4">
             <div className="text-2xl font-bold text-green-600">
@@ -430,18 +404,18 @@ export default function SubContractorsPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
               </svg>
             </div>
-            <h3 className="text-lg font-medium text-gray-900 mb-2">No sub-contractors yet</h3>
-            <p className="text-gray-700 mb-4">Add your first sub-contractor to get started</p>
+            <h3 className="text-lg font-medium text-gray-900 mb-2">{`No ${manyLower} yet`}</h3>
+            <p className="text-gray-700 mb-4">{`Add your first ${oneLower} to get started`}</p>
             <button
               onClick={() => openModal()}
               className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
             >
-              Add Sub-Contractor
+              {`Add ${oneWord}`}
             </button>
           </div>
         ) : (
           <DataTable
-            columns={subColumns}
+            columns={isBase ? subColumns : subColumns.map((c) => (c.id === 'company' ? { ...c, header: 'Company / crew' } : c))}
             data={subs}
             tableKey="subs"
             getRowId={(x) => x.id}
@@ -457,7 +431,7 @@ export default function SubContractorsPage() {
                 <Button variant="ghost" size="sm" onClick={() => deleteSub(sub)} aria-label={`Delete ${sub.company_name}`}>Delete</Button>
               </div>
             )}
-            empty={{ title: 'No sub-contractors match', body: 'Try another view.' }}
+            empty={{ title: `No ${manyLower} match`, body: 'Try another view.' }}
           />
         )}
 
@@ -467,13 +441,13 @@ export default function SubContractorsPage() {
             <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
               <div className="p-6 border-b">
                 <h2 className="text-xl font-bold text-gray-900">
-                  {editingSub ? 'Edit Sub-Contractor' : 'Add Sub-Contractor'}
+                  {editingSub ? `Edit ${oneWord}` : `Add ${oneWord}`}
                 </h2>
               </div>
               <div className="p-6 space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Company Name *</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">{isBase ? 'Company Name *' : 'Company name / crew name *'}</label>
                     <input
                       type="text"
                       value={formData.company_name}
@@ -579,24 +553,30 @@ export default function SubContractorsPage() {
 
                   {(!editingSub || !editingSub.calendar_share_verified_at) && (
                     <div className="mt-3">
-                      <p className="text-sm" style={{ color: '#2c2c2a' }}>
-                        Text or read these steps to the crew so {brandNames.shortName} can see when they&apos;re already
-                        busy before booking a new install:
-                      </p>
-                      <pre
-                        className="mt-2 whitespace-pre-wrap text-sm p-3 bg-white border border-gray-200 rounded-lg"
-                        style={{ color: '#2c2c2a', fontFamily: 'inherit' }}
-                      >
-                        {calendarShareInstructions}
-                      </pre>
-                      <button
-                        type="button"
-                        onClick={copyInstructions}
-                        className="mt-2 min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100"
-                        style={{ color: '#2c2c2a' }}
-                      >
-                        {instructionsCopied ? 'Copied ✓' : 'Copy instructions'}
-                      </button>
+                      {shareInstructions.ready ? (
+                        <>
+                          <p className="text-sm" style={{ color: '#2c2c2a' }}>
+                            Text or read these steps to the crew so {brandNames.shortName} can see when they&apos;re already
+                            busy before booking a new install:
+                          </p>
+                          <pre
+                            className="mt-2 whitespace-pre-wrap text-sm p-3 bg-white border border-gray-200 rounded-lg"
+                            style={{ color: '#2c2c2a', fontFamily: 'inherit' }}
+                          >
+                            {calendarShareInstructions}
+                          </pre>
+                          <button
+                            type="button"
+                            onClick={copyInstructions}
+                            className="mt-2 min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100"
+                            style={{ color: '#2c2c2a' }}
+                          >
+                            {instructionsCopied ? 'Copied ✓' : 'Copy instructions'}
+                          </button>
+                        </>
+                      ) : (
+                        <p className="text-sm font-medium" style={{ color: '#2c2c2a' }}>{shareInstructions.message}</p>
+                      )}
                     </div>
                   )}
                 </div>

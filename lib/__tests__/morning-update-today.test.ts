@@ -1,4 +1,4 @@
-jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: jest.fn(async () => true) }))
+jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: jest.fn(async () => true), getOrgFeatureState: jest.fn(async () => ({ features: { materialOrdering: true }, profileId: 'lawn_landscape' })) }))
 import { morningUpdateFocusFor, normalizeOrgEmailBlastSettings } from '../admin-email-blasts'
 import { buildTodayHtml, loadMorningTodayQueues } from '../morning-update-email'
 import { jobQueue, loadStormHitsQueue, proposalQueue, type Queue } from '../today'
