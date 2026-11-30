@@ -19,6 +19,7 @@ const mockVisits = jest.fn()
 jest.mock('@/lib/service-plans-db', () => ({ ...jest.requireActual('@/lib/service-plans-db'), loadVisits: (...a: unknown[]) => mockVisits(...a) }))
 
 const ORG = 'org-1'
+let fakeNow = '' // the SQL gives moved_at its own default (now()); the fake stamps the run's time
 const TZ = 'America/New_York'
 const on = { scheduling: { autoRoll: { enabled: true, hour: 1 }, endOfDay: { enabled: true, hour: 18 } } }
 const org = (settings: Record<string, unknown> | null = on) => ({ id: ORG, settings, timezone: TZ })
@@ -45,7 +46,7 @@ function seed(over: Record<string, unknown> = {}) {
     {
       rpc: {
         record_work_order_moves: (args, t) => {
-          for (const m of args.p_moves as Array<Record<string, unknown>>) (t.work_order_moves ??= []).push({ org_id: args.p_org_id, ...m })
+          for (const m of args.p_moves as Array<Record<string, unknown>>) (t.work_order_moves ??= []).push({ org_id: args.p_org_id, moved_at: fakeNow || new Date().toISOString(), ...m })
           return 1
         },
       },
@@ -145,7 +146,7 @@ describe('auto-roll', () => {
 
   describe('a job’s trade work orders (install)', () => {
     const trade = (id: string, over: Record<string, unknown> = {}) => ({ id, org_id: ORG, job_id: 'j1', trade: 'grading', trade_source: 'manual', work_order_type: 'install', status: 'scheduled', assigned_sub_id: 's1', scheduled_date: '2026-11-12', scheduled_time_start: null, install_days: 1, crew_link_token: 'tok', install_google_event_id: null, ...over })
-    const run = async (db: ReturnType<typeof seed>, o = org(), now = SAT_1AM) => (await import('@/lib/schedule-nightly-db')).runAutoRollForOrg(db.client, o, now)
+    const run = async (db: ReturnType<typeof seed>, o = org(), now = SAT_1AM) => ((fakeNow = now.toISOString()), await import('@/lib/schedule-nightly-db')).runAutoRollForOrg(db.client, o, now)
 
     it('a past unfinished trade rolls to the next working day, through the install writer: job schedule follows, crew link kept, logged auto_roll, job status untouched; a second run is a no-op', async () => {
       const db = seed({ work_orders: [trade('w1')] })
@@ -203,6 +204,34 @@ describe('auto-roll', () => {
       expect(await run(db)).toMatchObject({ rolled: 1, failed: 0 })
       expect(db.tables.work_orders[0].scheduled_date).toBe('2026-11-16')
       expect(JSON.stringify(db.tables)).toContain('Calendar invite still shows the old day')
+    })
+
+    it('lands on the next working day AFTER today, never today (Monday 1 AM run, Friday crew → Tuesday); visits still land today', async () => {
+      const mon = new Date('2026-11-16T06:00:00Z') // Monday 01:00 EST
+      const db = seed({ work_orders: [trade('w1', { scheduled_date: '2026-11-13' }), visit('v1', { scheduled_date: '2026-11-13' })] })
+      expect(await run(db, org(), mon)).toMatchObject({ rolled: 2 })
+      expect(db.tables.work_orders.map((w) => w.scheduled_date)).toEqual(['2026-11-17', '2026-11-16'])
+    })
+
+    it('rolls at most ONCE: after an auto_roll with no later person move it stays put; a person move re-arms it', async () => {
+      const db = seed({ work_orders: [trade('w1'), visit('v1', { scheduled_date: '2026-11-12' })] })
+      expect(await run(db)).toMatchObject({ rolled: 2 })
+      // Two days later both are in the past again (the Monday date passed).
+      const wed = new Date('2026-11-18T06:00:00Z')
+      expect(await run(db, org(), wed)).toMatchObject({ rolled: 0, left: 2 })
+      expect(db.tables.work_order_moves.filter((m) => m.kind === 'auto_roll')).toHaveLength(2)
+      // The office moves the crew work (a person move after the auto roll): it may be carried over again later.
+      db.tables.work_orders.find((w) => w.id === 'w1')!.scheduled_date = '2026-11-12'
+      db.tables.work_order_moves.push({ id: 'pm', org_id: ORG, work_order_id: 'w1', kind: 'move', moved_at: '2026-11-17T15:00:00Z' })
+      expect(await run(db, org(), wed)).toMatchObject({ rolled: 1 })
+    })
+
+    it('only jobs in sold / materials / scheduled / in_progress move: complete, collected, on hold, cancelled and unknown never do', async () => {
+      const mk = (id: string, status: string) => ({ id, org_id: ORG, job_number: `26-${id}`, status, cancelled_at: null })
+      const statuses = ['sold', 'materials', 'scheduled', 'in_progress', 'complete', 'collected', 'on_hold', 'cancelled', 'weird']
+      const db = seed({ production_jobs: statuses.map((st) => mk(st, st)), work_orders: statuses.map((st) => trade(`w-${st}`, { job_id: st })) })
+      expect(await run(db)).toMatchObject({ rolled: 4, left: 5 })
+      expect(db.tables.work_orders.filter((w) => w.scheduled_date === '2026-11-16').map((w) => w.job_id)).toEqual(['sold', 'materials', 'scheduled', 'in_progress'])
     })
 
     it('setting off: nothing moves', async () => {
@@ -356,6 +385,72 @@ describe('end-of-day nudge', () => {
     expect(await runEndOfDayNudgeForOrg(db.client, org(), SIX_PM, { timeTracking: false })).toEqual({ rung: 1 })
     expect(db.tables.notifications[0].body).toBe('Rolls to the next working day if not done: Job 26-0201 · Grading')
     expect(JSON.stringify(db.tables.notifications)).not.toMatch(/Lot Ln|Builder/)
+  })
+
+  describe('job crew work in the bell', () => {
+    const wo = (id: string, over: Record<string, unknown> = {}) => ({ id, org_id: ORG, job_id: 'j1', trade: 'grading', work_order_type: 'install', status: 'scheduled', assigned_sub_id: 's1', scheduled_date: '2026-11-10', install_days: 1, ...over })
+    const owner = [{ id: 'owner', org_id: ORG, role: 'owner', is_super_admin: true, active: true }]
+    beforeEach(() => mockVisits.mockResolvedValue([]))
+
+    it('day 1 of a two-day crew is not listed as rolling; day 2 is; only crew-only work links to the Board', async () => {
+      const { runEndOfDayNudgeForOrg } = await import('@/lib/schedule-nightly-db')
+      const db1 = seed({ users: owner, work_orders: [wo('a', { install_days: 2 })] })
+      expect(await runEndOfDayNudgeForOrg(db1.client, org(), SIX_PM, { timeTracking: false })).toEqual({ skipped: 'nothing_open' })
+      const db2 = seed({ users: owner, work_orders: [wo('a', { install_days: 2, scheduled_date: '2026-11-09' })] })
+      expect(await runEndOfDayNudgeForOrg(db2.client, org(), SIX_PM, { timeTracking: false })).toEqual({ rung: 1 })
+      expect(db2.tables.notifications[0]).toMatchObject({ link_url: '/ops/schedule', body: 'Rolls to the next working day if not done: Job 26-0201 · Grading' })
+    })
+
+    it('a job that is complete / on hold is not listed', async () => {
+      const { runEndOfDayNudgeForOrg } = await import('@/lib/schedule-nightly-db')
+      const db = seed({ users: owner, work_orders: [wo('a')] })
+      db.tables.production_jobs[0].status = 'complete'
+      expect(await runEndOfDayNudgeForOrg(db.client, org(), SIX_PM, { timeTracking: false })).toEqual({ skipped: 'nothing_open' })
+    })
+
+    it('crew work already carried over once and still not done is listed for the office, with its crew lead', async () => {
+      const { runEndOfDayNudgeForOrg } = await import('@/lib/schedule-nightly-db')
+      const db = seed({
+        users: [...owner, { id: 'lead1', org_id: ORG, role: 'field_tech', is_super_admin: false, active: true }],
+        crew_members: [{ org_id: ORG, sub_id: 's1', user_id: 'lead1', is_lead: true }],
+        work_orders: [wo('a', { scheduled_date: '2026-11-05' })],
+        work_order_moves: [{ id: 'm1', org_id: ORG, work_order_id: 'a', kind: 'auto_roll', moved_at: '2026-11-04T06:00:00Z' }],
+      })
+      expect(await runEndOfDayNudgeForOrg(db.client, org(), SIX_PM, { timeTracking: false })).toEqual({ rung: 2 })
+      for (const n of db.tables.notifications) expect(n.body).toBe('Crew work not marked done: Job 26-0201 · Grading — mark done or move it')
+    })
+
+    it('a failed lookup is said out loud in the bell, never silently left out', async () => {
+      const { runEndOfDayNudgeForOrg } = await import('@/lib/schedule-nightly-db')
+      const db = seed({ users: owner, work_orders: [wo('a')] })
+      const base = db.client as unknown as { from: (t: string) => Record<string, unknown> }
+      const client = {
+        ...base,
+        from: (t: string) => {
+          if (t !== 'production_jobs') return base.from(t)
+          const chain: Record<string, unknown> = {}
+          for (const m of ['select', 'in', 'eq']) chain[m] = () => chain
+          chain.then = (res: (v: unknown) => unknown) => res({ data: null, error: { code: '57014', message: 'timeout' } })
+          return chain
+        },
+      } as unknown as typeof db.client
+      expect(await runEndOfDayNudgeForOrg(client, org(), SIX_PM, { timeTracking: false })).toEqual({ rung: 1 })
+      expect(db.tables.notifications[0].body).toContain('Job crew work list couldn’t load')
+    })
+
+    it('Today’s "Crew work not marked done" list and the job lookup handles more than 200 jobs in chunks', async () => {
+      const jobs = Array.from({ length: 250 }, (_, i) => ({ id: `j${i}`, org_id: ORG, job_number: `26-${i}`, status: 'scheduled', cancelled_at: null }))
+      const work = jobs.map((j, i) => wo(`w${i}`, { job_id: j.id, scheduled_date: '2026-11-05' }))
+      const moves = work.map((w, i) => ({ id: `m${i}`, org_id: ORG, work_order_id: w.id, kind: 'auto_roll', moved_at: '2026-11-04T06:00:00Z' }))
+      const db = seed({ production_jobs: jobs, work_orders: work, work_order_moves: moves })
+      let jobSelects = 0
+      const base = db.client as unknown as { from: (t: string) => unknown }
+      const client = { ...base, from: (t: string) => { if (t === 'production_jobs') jobSelects++; return base.from(t) } } as unknown as typeof db.client
+      const { loadCrewNotDoneQueue } = await import('@/lib/today')
+      const q = await loadCrewNotDoneQueue(client, ORG, SIX_PM)
+      expect(q.count).toBe(250)
+      expect(jobSelects).toBe(2) // 250 jobs → two lookups of ≤ 200 ids
+    })
   })
 
   it('nothing open and nobody clocked in: no bell', async () => {

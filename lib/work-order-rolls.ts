@@ -36,6 +36,28 @@ export function autoRollTargetDay(today: string): string {
   return nextWorkdayOnOrAfter(today)
 }
 
+/**
+ * The nightly carry-over lands a JOB's crew on the next working day AFTER today — never today, so a sub is not surprised the same
+ * morning (visits keep `autoRollTargetDay`).
+ */
+export function autoRollTradeTargetDay(today: string): string {
+  return rollTargetDay(today, today)
+}
+
+/** Job states whose crew work the nightly run may move (an allow-list: complete, collected, cancelled, on hold and anything new never move). */
+export const AUTO_ROLL_JOB_STATUSES = ['sold', 'materials', 'scheduled', 'in_progress'] as const
+export function jobAllowsAutoRoll(job: { status: string | null; cancelled_at?: string | null }): boolean {
+  return !job.cancelled_at && (AUTO_ROLL_JOB_STATUSES as readonly string[]).includes(job.status ?? '')
+}
+
+/**
+ * Auto-roll moves a piece of work AT MOST ONCE until a person acts on it: an 'auto_roll' move with no later person move means
+ * "already carried over once" — it stays put and is listed for the office ("mark done or move it").
+ */
+export function autoRollSpent(autoAt: string | null | undefined, personAt: string | null | undefined): boolean {
+  return !!autoAt && !(personAt && personAt > autoAt)
+}
+
 export function isRollReason(v: unknown): v is RollReason {
   return typeof v === 'string' && (ROLL_REASONS as readonly string[]).includes(v)
 }

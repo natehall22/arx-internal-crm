@@ -18,7 +18,8 @@ import { isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadClockedInUserIds } from '@/lib/time-tracking-db'
 import { rollWorkOrder } from '@/lib/work-order-roll'
-import { canAutoRollTrade, tradeLastDay } from '@/lib/work-order-rolls'
+import { autoRollSpent, canAutoRollTrade, jobAllowsAutoRoll, tradeLastDay } from '@/lib/work-order-rolls'
+import { chunk200, loadAutoRollState, loadCrewWorkNotDone } from '@/lib/auto-roll-state'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 
 export type NightlyOrg = { id: string; settings: Record<string, unknown> | null; timezone: string }
@@ -40,8 +41,6 @@ export const dayStartInstant = (ymd: string, timeZone: string): Date => fromZone
 
 type RollRow = { id: string; scheduled_date: string | null; job_id?: string | null; install_days?: unknown }
 
-/** A job in one of these states keeps its crew days where they are (the office decides). */
-const JOB_HOLDS_CREW_DAYS = new Set(['cancelled', 'on_hold'])
 
 /**
  * Auto-roll moves SERVICE VISITS and a JOB's trade work orders (one per trade). Every move is the existing `rollWorkOrder`
@@ -85,37 +84,42 @@ export async function runAutoRollForOrg(admin: SupabaseClient, org: NightlyOrg, 
       // "Unstarted" (visits): nobody clocked time on it. "Nobody moved it today": no move by a person since the company's midnight.
       const ids = rows.map((r) => r.id)
       const started = new Set<string>()
-      const movedToday = new Set<string>()
       const heldJobs = new Set<string>()
       const fail = (what: string, message: string): AutoRollResult => {
         console.error(`[schedule-nightly] ${what} lookup failed; skipping company`, { orgId: org.id, message })
         return { error: true, ...tally }
       }
-      for (const part of chunks(ids)) {
+      for (const part of chunk200(ids)) {
         if (kind === 'visit') {
           const t = await db.from('time_entries').select('work_order_id').in('work_order_id', part).is('removed_at', null)
           if (t.error && !isMissingTable(t.error)) return fail('clock-time', t.error.message)
           if (!t.error) for (const r of (t.data ?? []) as Array<{ work_order_id: string | null }>) if (r.work_order_id) started.add(r.work_order_id)
         }
-        const m = await db.from('work_order_moves').select('work_order_id').in('work_order_id', part).neq('kind', 'auto_roll').gte('moved_at', dayStart)
-        if (m.error && !isMissingTable(m.error)) return fail('move-log', m.error.message)
-        if (!m.error) for (const r of (m.data ?? []) as Array<{ work_order_id: string }>) movedToday.add(r.work_order_id)
+      }
+      let state: Awaited<ReturnType<typeof loadAutoRollState>>
+      try {
+        state = await loadAutoRollState(admin, org.id, ids, dayStart)
+      } catch (e) {
+        return fail('move-log', (e as { message?: string }).message ?? 'error')
       }
       if (kind === 'trade') {
         const jobIds = Array.from(new Set(rows.map((r) => r.job_id).filter((x): x is string => !!x)))
-        for (const part of chunks(jobIds)) {
+        for (const part of chunk200(jobIds)) {
           const j = await db.from('production_jobs').select('id, status, cancelled_at').in('id', part)
           if (j.error) return fail('job', j.error.message)
-          for (const r of (j.data ?? []) as Array<{ id: string; status: string | null; cancelled_at: string | null }>) if (r.cancelled_at || JOB_HOLDS_CREW_DAYS.has(r.status ?? '')) heldJobs.add(r.id)
+          for (const r of (j.data ?? []) as Array<{ id: string; status: string | null; cancelled_at: string | null }>) if (!jobAllowsAutoRoll(r)) heldJobs.add(r.id)
         }
       }
 
       for (const w of rows) {
         if (tally.rolled >= cap) break
         // Work with clock time, work a person just moved, a job on hold / cancelled, or a crew still inside its days stays for the office.
+        const st = state.get(w.id)
         if (
           started.has(w.id) ||
-          movedToday.has(w.id) ||
+          (st?.personAt && st.personAt >= dayStart) || // a person moved it today
+          autoRollSpent(st?.autoAt, st?.personAt) || // already carried over once; it waits for a person (listed on Today)
+
           !w.scheduled_date ||
           (kind === 'trade' && ((w.job_id && heldJobs.has(w.job_id)) || !canAutoRollTrade({ status: 'scheduled', scheduled_date: w.scheduled_date, install_days: w.install_days }, today)))
         ) {
@@ -157,7 +161,7 @@ export async function runAutoRollForOrg(admin: SupabaseClient, org: NightlyOrg, 
 export type NudgeResult = { skipped?: 'off' | 'not_time' | 'nothing_open'; rung?: number }
 
 /** The bell text: counts and work order numbers only — never a name, address or phone. */
-export function nudgeText(visitNumbers: string[], clockedIn: number, jobCrew: string[] = [], willRoll = false): { title: string; body: string } {
+export function nudgeText(visitNumbers: string[], clockedIn: number, jobCrew: string[] = [], willRoll = false, notDone: string[] = [], crewListFailed = false): { title: string; body: string } {
   const parts: string[] = []
   if (visitNumbers.length) {
     const shown = visitNumbers.slice(0, 6).join(', ')
@@ -167,11 +171,20 @@ export function nudgeText(visitNumbers: string[], clockedIn: number, jobCrew: st
     const shown = jobCrew.slice(0, 4).join(', ')
     parts.push(`${willRoll ? 'Rolls to the next working day if not done' : 'Job crew work still open'}: ${shown}${jobCrew.length > 4 ? `, +${jobCrew.length - 4} more` : ''}`)
   }
+  if (notDone.length) {
+    const shown = notDone.slice(0, 4).join(', ')
+    parts.push(`Crew work not marked done: ${shown}${notDone.length > 4 ? `, +${notDone.length - 4} more` : ''} — mark done or move it`)
+  }
+  if (crewListFailed) parts.push('Job crew work list couldn’t load')
   if (clockedIn) parts.push(`${clockedIn} still clocked in`)
   return { title: 'Close out today’s work', body: parts.join(' · ') }
 }
 
-/** Job crew work booked today (or still inside its days) and not done: "Job 26-0003 · Landscaping", with the crew it belongs to. Job numbers and trade names only. */
+/**
+ * Job crew work whose LAST day is today and is not done: "Job 26-0003 · Landscaping", with its crew. These are what tonight's
+ * roll would move; day 1 of a two-day crew is not listed. Only jobs the roll may touch. Throws on a lookup error (the bell then
+ * says the list couldn’t load instead of leaving it out).
+ */
 async function loadOpenJobCrewToday(admin: SupabaseClient, orgId: string, today: string): Promise<Array<{ subId: string | null; label: string }>> {
   const db = orgDb(admin, orgId)
   const { data, error } = await db
@@ -184,21 +197,21 @@ async function loadOpenJobCrewToday(admin: SupabaseClient, orgId: string, today:
     .not('trade', 'is', null)
     .not('job_id', 'is', null)
     .limit(500)
-  if (error) {
-    console.error('[schedule-nightly] open job crew lookup failed', { orgId, message: error.message })
-    return []
-  }
-  const rows = ((data ?? []) as Array<{ trade: string; job_id: string; assigned_sub_id: string | null; scheduled_date: string; install_days: unknown }>).filter((r) => tradeLastDay(r) >= today)
+  if (error) throw error
+  const rows = ((data ?? []) as Array<{ trade: string; job_id: string; assigned_sub_id: string | null; scheduled_date: string; install_days: unknown }>).filter((r) => tradeLastDay(r) === today)
   if (rows.length === 0) return []
-  const jobs = await db.from('production_jobs').select('id, job_number, status, cancelled_at').in('id', Array.from(new Set(rows.map((r) => r.job_id))))
-  if (jobs.error) return []
-  const jobById = new Map(((jobs.data ?? []) as Array<{ id: string; job_number: string | null; status: string | null; cancelled_at: string | null }>).map((j) => [j.id, j]))
+  const jobById = new Map<string, { id: string; job_number: string | null; status: string | null; cancelled_at: string | null }>()
+  for (const part of chunk200(Array.from(new Set(rows.map((r) => r.job_id))))) {
+    const jobs = await db.from('production_jobs').select('id, job_number, status, cancelled_at').in('id', part)
+    if (jobs.error) throw jobs.error
+    for (const j of (jobs.data ?? []) as Array<{ id: string; job_number: string | null; status: string | null; cancelled_at: string | null }>) jobById.set(j.id, j)
+  }
   const trades = await loadOrgTrades(admin, orgId)
   const out: Array<{ subId: string | null; label: string }> = []
   for (const r of rows) {
     const j = jobById.get(r.job_id)
-    if (!j || j.cancelled_at || JOB_HOLDS_CREW_DAYS.has(j.status ?? '')) continue
-    out.push({ subId: r.assigned_sub_id, label: `Job ${j.job_number ?? ''} · ${tradeLabel(r.trade, trades)}`.replace('Job  ·', 'Job ·') })
+    if (!j || !jobAllowsAutoRoll(j)) continue
+    out.push({ subId: r.assigned_sub_id, label: `Job ${j.job_number ?? ''}`.trim() + ` · ${tradeLabel(r.trade, trades)}` })
   }
   return out
 }
@@ -212,12 +225,23 @@ export async function runEndOfDayNudgeForOrg(admin: SupabaseClient, org: Nightly
 
   const open = (await loadVisits(admin, org.id, { from: today, to: today, accessNotes: false })).filter((v) => v.status === 'scheduled')
   const clocked = opts.timeTracking ? await loadClockedInUserIds(admin, org.id) : []
-  const jobCrew = await loadOpenJobCrewToday(admin, org.id, today)
+  let crewListFailed = false
+  const guard = async <T,>(what: string, f: () => Promise<T[]>): Promise<T[]> => {
+    try {
+      return await f()
+    } catch (e) {
+      crewListFailed = true
+      console.error(`[schedule-nightly] ${what} lookup failed`, { orgId: org.id, message: (e as { message?: string }).message })
+      return []
+    }
+  }
+  const jobCrew = await guard('open job crew', () => loadOpenJobCrewToday(admin, org.id, today))
+  const notDone = await guard('crew work not done', () => loadCrewWorkNotDone(admin, org.id, today, dayStartInstant(today, org.timezone).toISOString()))
   const willRoll = readNightlySettings(org.settings?.scheduling).autoRoll.enabled
-  if (open.length === 0 && clocked.length === 0 && jobCrew.length === 0) return { skipped: 'nothing_open' }
+  if (open.length === 0 && clocked.length === 0 && jobCrew.length === 0 && notDone.length === 0 && !crewListFailed) return { skipped: 'nothing_open' }
 
   // Which crews each open clock belongs to, and who leads each crew.
-  const crewIds = Array.from(new Set([...open.map((v) => v.subId), ...jobCrew.map((c) => c.subId)].filter((x): x is string => !!x)))
+  const crewIds = Array.from(new Set([...open.map((v) => v.subId), ...jobCrew.map((c) => c.subId), ...notDone.map((c) => c.subId)].filter((x): x is string => !!x)))
   const memberRows: Array<{ sub_id: string; user_id: string; is_lead: boolean }> = []
   if (crewIds.length || clocked.length) {
     const a = crewIds.length ? await db.from('crew_members').select('sub_id, user_id, is_lead').in('sub_id', crewIds) : { data: [], error: null }
@@ -238,16 +262,17 @@ export async function runEndOfDayNudgeForOrg(admin: SupabaseClient, org: Nightly
   }
 
   const numberOf = (v: (typeof open)[number]) => v.workOrderNumber ?? 'Visit'
-  const toRing = new Map<string, { visits: string[]; clocked: number; crew: string[] }>()
-  for (const id of Array.from(office)) toRing.set(id, { visits: open.map(numberOf), clocked: clocked.length, crew: jobCrew.map((c) => c.label) })
+  const toRing = new Map<string, { visits: string[]; clocked: number; crew: string[]; notDone: string[] }>()
+  for (const id of Array.from(office)) toRing.set(id, { visits: open.map(numberOf), clocked: clocked.length, crew: jobCrew.map((c) => c.label), notDone: notDone.map((c) => c.label) })
   for (const subId of Array.from(new Set([...crewIds, ...Array.from(crewOfClocked.keys())]))) {
     const visits = open.filter((v) => v.subId === subId).map(numberOf)
     const n = crewOfClocked.get(subId)?.size ?? 0
     const crew = jobCrew.filter((c) => c.subId === subId).map((c) => c.label)
-    if (visits.length === 0 && n === 0 && crew.length === 0) continue
+    const stuck = notDone.filter((c) => c.subId === subId).map((c) => c.label)
+    if (visits.length === 0 && n === 0 && crew.length === 0 && stuck.length === 0) continue
     for (const lead of Array.from(leadsOf.get(subId) ?? [])) {
       if (!activeIds.has(lead) || toRing.has(lead)) continue // office already got everything
-      toRing.set(lead, { visits, clocked: n, crew })
+      toRing.set(lead, { visits, clocked: n, crew, notDone: stuck })
     }
   }
 
@@ -266,7 +291,7 @@ export async function runEndOfDayNudgeForOrg(admin: SupabaseClient, org: Nightly
   let rung = 0
   for (const [userId, what] of Array.from(toRing.entries())) {
     if (already.has(userId)) continue
-    const { title, body } = nudgeText(what.visits, what.clocked, what.crew, willRoll)
+    const { title, body } = nudgeText(what.visits, what.clocked, what.crew, willRoll, what.notDone, crewListFailed)
     // The notification goes in FIRST; the unique index (person + company day) turns a second run into a no-op.
     const { error } = await db.from('notifications').insert({
       recipient_user_id: userId,
@@ -274,7 +299,7 @@ export async function runEndOfDayNudgeForOrg(admin: SupabaseClient, org: Nightly
       type: 'eod_open_work',
       title,
       body,
-      link_url: what.visits.length || what.crew.length ? '/ops/schedule?view=visits' : '/admin/time',
+      link_url: what.visits.length ? '/ops/schedule?view=visits' : what.crew.length || what.notDone.length ? '/ops/schedule' : '/admin/time',
       data: { day: today },
     })
     if (error) {

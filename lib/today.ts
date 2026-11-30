@@ -195,6 +195,21 @@ export function jobQueue(id: string, title: string, rows: JobRow[], count: numbe
   }
 }
 
+/** Crew work the nightly run carried over once and nobody has marked done or moved since: the office decides. Job number + trade only. Throws on a failed read (the page shows nothing rather than a false all-clear card). */
+export async function loadCrewNotDoneQueue(admin: SupabaseClient, orgId: string, now = new Date()): Promise<Queue> {
+  const { loadOrgTimeZone } = await import('@/lib/cron-orgs')
+  const { loadCrewWorkNotDone } = await import('@/lib/auto-roll-state')
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: await loadOrgTimeZone(admin, orgId) }).format(now)
+  const rows = await loadCrewWorkNotDone(admin, orgId, today, now.toISOString())
+  return {
+    id: 'crew-not-done',
+    title: 'Crew work not marked done',
+    count: rows.length,
+    empty: 'Nothing waiting.',
+    items: rows.slice(0, LIST_CAP).map((r) => ({ id: r.workOrderId, title: r.label, detail: 'Mark it done or move it', href: `/ops/jobs/${r.jobId}`, ref: r.label, note: 'Mark it done or move it' })),
+  }
+}
+
 type CrewRow = { id: string; job_id: string | null; trade: string | null; scheduled_date: string; assigned_sub_id: string | null }
 
 /** Every crew (trade) on the calendar from today through the next 6 days, soonest first. Cancelled jobs are left out. */
