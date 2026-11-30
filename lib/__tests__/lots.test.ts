@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { canonicalDevelopment } from '@/lib/developments-db'
-import { parseLots, placeholderLotAddress } from '@/lib/lots'
+import { lotsToast, parseLots, placeholderLotAddress } from '@/lib/lots'
 import { cleanPropertyInput, developmentKey, lotLabel } from '@/lib/properties'
 
 describe('lotLabel', () => {
@@ -59,5 +59,15 @@ describe('parseLots', () => {
   it('placeholder address is unique per development', () => {
     expect(placeholderLotAddress('14', 'Oak Ridge')).toBe('Lot 14, Oak Ridge')
     expect(placeholderLotAddress('Lot 14', 'Oak Ridge')).toBe('Lot 14, Oak Ridge')
+  })
+})
+
+describe('lotsToast', () => {
+  const z = { added: 0, existed: 0, jobsCreated: 0, jobsSkipped: 0 }
+  it('says what really happened, with every non-zero count', () => {
+    expect(lotsToast({ ...z, added: 4, jobsCreated: 4 }, 'Oak Ridge')).toBe('4 lots added to Oak Ridge and 4 jobs')
+    expect(lotsToast({ ...z, added: 1, existed: 3, jobsSkipped: 2 }, 'Oak Ridge')).toBe('1 lot added to Oak Ridge, 3 were already on file, 2 already had a job')
+    expect(lotsToast({ ...z, existed: 3, jobsCreated: 2 }, 'Oak Ridge')).toBe('2 jobs made for existing lots in Oak Ridge, 3 were already on file')
+    expect(lotsToast({ ...z, existed: 1 }, 'Oak Ridge')).toBe('No new lots added to Oak Ridge, 1 was already on file')
   })
 })

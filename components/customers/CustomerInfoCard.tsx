@@ -2,6 +2,7 @@
 
 import EditCustomerButton from '@/components/customers/EditCustomerSheet'
 import PhoneLink from '@/components/PhoneLink'
+import PropertyActionsSlot from '@/components/customer-file/PropertyActionsSlot'
 
 interface Customer {
   id: string
@@ -17,9 +18,11 @@ interface CustomerInfoCardProps {
   canEdit?: boolean
   /** Call / Text / Email buttons under the details (the Customer File passes them when there is no deal header to carry them). */
   actions?: React.ReactNode
+  /** The Customer File with no deal: the "+ Add property" button goes under the address (the deal file has it in its header). */
+  propertySlot?: boolean
 }
 
-export default function CustomerInfoCard({ customer, canEdit = true, actions }: CustomerInfoCardProps) {
+export default function CustomerInfoCard({ customer, canEdit = true, actions, propertySlot = false }: CustomerInfoCardProps) {
   return (
     <div className="bg-white shadow rounded-lg p-6">
       <div className="flex items-center justify-between mb-2">
@@ -51,6 +54,7 @@ export default function CustomerInfoCard({ customer, canEdit = true, actions }: 
         <div className="md:col-span-2">
           <span className="font-medium">Address:</span>{' '}
           {customer.address_text || <span className="text-gray-600">No address</span>}
+          {propertySlot ? <PropertyActionsSlot /> : null}
         </div>
       </div>
       {actions ? <div className="mt-4">{actions}</div> : null}

@@ -181,6 +181,22 @@ const SCREENS: Screen[] = [
       { name: 'add-lots-sheet', run: async (p) => { await p.getByRole('button', { name: 'Add lots' }).click(); await p.waitForSelector('[role=dialog] >> text=A builder’s lots in one development') } },
       { name: 'add-lots-paste', run: async (p) => { await p.getByRole('button', { name: 'Add lots' }).click(); await p.getByLabel('Lots', { exact: true }).fill('1, 120 Oak Ridge Dr\n2\n3'); await p.waitForSelector('text=3 lots ready') } },
     ] },
+  { name: 'lots-link', path: '/dev-harness/lots-link', ready: 'text=Add lots',
+    mock: async (p) => {
+      await p.route(/\/api\/customers\/[^/]+\/lots$/, (route) => route.fulfill(json({ added: 2, existed: 0, jobsCreated: 0, jobsSkipped: 0, failed: [] })))
+      await p.route(/\/api\/customers\/[^/]+\/properties\?all=1/, (route) => route.fulfill(json({ properties: [HARNESS_PROPERTIES[1], { ...HARNESS_PROPERTIES[1], id: 'lot-a', community: 'Oak Ridge', lot: '1', address_text: 'Lot 1, Oak Ridge' }, { ...HARNESS_PROPERTIES[1], id: 'lot-b', community: 'Oak Ridge', lot: '2', address_text: 'Lot 2, Oak Ridge' }] })))
+    },
+    states: [
+      // The sheet closes when the lots are saved (it used to remount and reset), and the list refreshes.
+      { name: 'add-lots-closes', run: async (p) => {
+        await p.getByRole('button', { name: 'Add lots' }).click()
+        await p.getByLabel('Development *').selectOption({ index: 1 })
+        await p.getByLabel('Lots', { exact: true }).fill('1\n2')
+        await p.getByRole('button', { name: /^Add 2 lots/ }).click()
+        await p.waitForSelector('text=Oak Ridge · 2 lots')
+        if ((await p.locator('[role=dialog]').count()) !== 0) throw new Error('the Add lots sheet is still open')
+      } },
+    ] },
   { name: 'development-board', path: '/dev-harness/development-board', ready: 'text=Maple Homes · Oak Ridge · 2 lots',
     states: [{ name: 'filtered', run: async (p) => { await p.getByLabel('Needs next').selectOption('sod'); await p.waitForSelector('text=Grading 1/1 done') } }] },
   { name: 'job-documents-banner', path: '/dev-harness/job-documents', ready: 'text=Job documents' },
@@ -473,16 +489,26 @@ const SCREENS: Screen[] = [
       { name: 'property-sheet', run: async (p) => { await p.getByRole('button', { name: 'Edit' }).nth(1).click(); await p.waitForSelector('[role=dialog] >> text=Gate / access notes') } },
       { name: 'add-property', run: async (p) => { await p.getByRole('button', { name: '+ Add property' }).click(); await p.waitForSelector('[role=dialog] >> text=Street address *') } },
       { name: 'details-editing', run: async (p) => { await p.getByRole('button', { name: 'Edit' }).first().click(); await p.waitForSelector('text=Payment terms *') } },
-      { name: 'turned-off', run: async (p) => { await p.getByRole('button', { name: /Show turned-off properties/ }).click(); await p.waitForSelector('text=5 Old Shell Rd, Medart, FL 32327') } },
+      { name: 'turned-off', run: async (p) => { await p.getByRole('button', { name: /Show properties no longer serviced/ }).click(); await p.waitForSelector('text=5 Old Shell Rd, Medart, FL 32327') } },
     ] },
   { name: 'customer-page-no-deal', path: '/dev-harness/customer-page-no-deal', ready: 'text=No deals yet.',
-    states: [{ name: 'edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'Edit', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } }] },
+    states: [{ name: 'header-add-property', run: async (p) => { const b = p.getByRole('button', { name: '+ Add property' }).first(); await b.waitFor(); await b.click(); await p.waitForSelector('[role=dialog] >> text=Street address *') } }, { name: 'edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'Edit', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } }] },
   { name: 'customer-account', path: '/dev-harness/customer-account', ready: 'text=Account',
     mock: async (p) => { await p.route('**/api/referrals/from-customer**', (route) => route.fulfill(json({ referrals: [], default_bonus: 250 }))) },
     states: [{ name: 'activity-open', run: async (p) => { await p.getByText('Account activity (1)').click(); await p.waitForSelector('text=Left a voicemail') } }] },
   { name: 'customer-page-with-deal', path: '/dev-harness/customer-page-with-deal', ready: 'text=ashley@example.com',
     states: [
       { name: 'header-edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'Edit', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } },
+      // "+ Add property" sits in the header beside the address (44px tall), the buried link is gone, and it opens the one add form.
+      { name: 'header-add-property', run: async (p) => {
+        const btn = p.getByRole('button', { name: '+ Add property' })
+        await btn.waitFor()
+        const box = await btn.boundingBox()
+        if (!box || box.height < 44) throw new Error(`+ Add property is ${box?.height}px tall`)
+        if ((await p.getByText('+ Add another property').count()) !== 0) throw new Error('the buried add link is still shown')
+        await btn.click()
+        await p.waitForSelector('[role=dialog] >> text=Street address *')
+      } },
     ] },
   { name: 'customer-records-plain', path: '/dev-harness/customer-records-plain', ready: 'text=+ Add another property' },
   { name: 'service-plans', path: '/dev-harness/service-plans', ready: 'text=Weekly mowing & edging', mock: async (p) => {

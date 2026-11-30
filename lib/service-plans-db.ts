@@ -220,7 +220,7 @@ async function checkRefs(admin: SupabaseClient, orgId: string, customerId: strin
         status: 400,
         error: 'That property is not this customer’s',
       }
-    if ((data as { active?: boolean }).active === false) return { ok: false, status: 400, error: 'That property is turned off' }
+    if ((data as { active?: boolean }).active === false) return { ok: false, status: 400, error: 'That property is no longer serviced' }
   }
   if (v.trade !== undefined) {
     const trades = await loadOrgTrades(admin, orgId)
