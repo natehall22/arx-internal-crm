@@ -189,11 +189,11 @@ export async function loadMaterialsNeed(admin: SupabaseClient, orgId: string, jo
   try {
     policy = await jobMaterialsNeedDeps.policy(admin, orgId)
   } catch (e) {
-    // The company itself (switch + stored profile) could not be read at all: it is unknown whether this is a roofing company, and a
-    // roofing company must keep its "materials not ordered" problem, so it stays "every job" (the original behaviour). Only a failed
-    // read of WHAT WAS SOLD (below) never floods: there the stored facts and the legs that were read decide.
-    console.error('[materials-need] could not read the company setting; treating it as the roofing company (the original behaviour)', e)
-    return MATERIALS_NEED_ALWAYS
+    // The company itself could not be read (in practice getOrgFeatureState never throws: a failed read returns every module off, so
+    // this is the import failing). Never "every job": that floods Today, the morning email and the customer portal. Keep only the
+    // jobs whose own record already says materials are in motion (the stored facts).
+    console.error('[materials-need] could not read the company setting; using stored materials status only', e)
+    return storedFactsOnly(jobs)
   }
   if (policy === 'off') return MATERIALS_NEED_OFF
   if (policy === 'always') return MATERIALS_NEED_ALWAYS
@@ -228,10 +228,17 @@ export async function loadMaterialsNeed(admin: SupabaseClient, orgId: string, jo
   return { policy, jobIds: needs }
 }
 
+/** A failed company read: only jobs whose stored materials status is past not-ordered keep the step. */
+function storedFactsOnly(jobs: MaterialsNeedJob[]): MaterialsNeed {
+  const jobIds = new Set<string>()
+  for (const j of jobs) { const st = str(j.materials_status); if (st && st !== 'not_ordered') jobIds.add(j.id) }
+  return { policy: 'per_job', jobIds }
+}
+
 /** Jobs whose id/status only are known: reads the proposal links and stored status itself (one extra query). */
 export async function loadMaterialsNeedByIds(admin: SupabaseClient, orgId: string, jobIds: string[]): Promise<MaterialsNeed> {
-  const policy = await jobMaterialsNeedDeps.policy(admin, orgId).catch((e) => { console.error('[materials-need] company setting not readable', e); return 'always' as MaterialsPolicy })
-  if (policy !== 'per_job') return policy === 'off' ? MATERIALS_NEED_OFF : MATERIALS_NEED_ALWAYS
+  const policy = await jobMaterialsNeedDeps.policy(admin, orgId).catch((e) => { console.error('[materials-need] company setting not readable', e); return null })
+  if (policy !== null && policy !== 'per_job') return policy === 'off' ? MATERIALS_NEED_OFF : MATERIALS_NEED_ALWAYS
   const jobs: MaterialsNeedJob[] = []
   for (const chunk of chunks(Array.from(new Set(jobIds)))) {
     const { data, error } = await orgDb(admin, orgId).from('production_jobs').select('id, project_id, linked_proposal_id, accepted_proposal_id, materials_status').in('id', chunk)
@@ -241,6 +248,7 @@ export async function loadMaterialsNeedByIds(admin: SupabaseClient, orgId: strin
     }
     jobs.push(...((data ?? []) as MaterialsNeedJob[]))
   }
+  if (policy === null) return storedFactsOnly(jobs) // company unreadable: stored facts only, never every job
   return loadMaterialsNeed(admin, orgId, jobs)
 }
 

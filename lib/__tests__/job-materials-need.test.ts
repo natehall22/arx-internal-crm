@@ -187,14 +187,15 @@ describe('loadMaterialsNeed', () => {
     }
   })
 
-  it('a failed read of what was sold NEVER turns the step on for every job: the legs that were read still count; an unreadable company stays roofing', async () => {
+  it('a failed read of what was sold NEVER turns the step on for every job: the legs that were read still count; an unreadable company keeps only stored facts (never every job)', async () => {
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
-    // (a) the company itself cannot be read at all (unknown profile): treated as the roofing company, the original behaviour
+    // (a) the company itself cannot be read at all: only jobs whose stored status is past not-ordered keep the step (no flood)
     jobMaterialsNeedDeps.policy = async () => {
       throw new Error('boom')
     }
     const a = await loadMaterialsNeed(createFakeDb(lawnSeed()).client as never, ORG, jobs)
-    expect(a).toBe(MATERIALS_NEED_ALWAYS)
+    expect(a.policy).toBe('per_job')
+    for (const j of jobs) expect(jobHasMaterialsStep(a, j.id)).toBe(typeof j.materials_status === 'string' && j.materials_status !== 'not_ordered')
     // (b) the quote-line read fails: the purchase-order leg and the stored status still count, nothing is added for the rest
     setPolicy('per_job')
     const db = createFakeDb(lawnSeed({ supplier_orders: [{ id: 'po1', org_id: ORG, job_id: 'job-mow', kind: 'general', status: 'sent' }] }))
