@@ -294,3 +294,8 @@ export function applyTodayProfile<Q extends TodayQueueLike>(queues: readonly Q[]
 export function roofingOr<T>(profile: { id: string } | null | undefined, roofing: T, other: T): T {
   return !profile || profile.id === DEFAULT_INDUSTRY_PROFILE ? roofing : other
 }
+
+/** New price-book add-ons: roofing hides them from the customer proposal by default (the original behaviour); every other company lists every line. */
+export function defaultShowToCustomer(profile: { id: string } | null | undefined): boolean {
+  return roofingOr(profile, false, true)
+}
