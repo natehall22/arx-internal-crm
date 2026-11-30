@@ -187,14 +187,87 @@ describe('loadMaterialsNeed', () => {
     }
   })
 
-  it('a failed policy read keeps the step on every job (what the app did before), never hides a nag', async () => {
+  it('a failed read NEVER turns the step on for every job: stored facts and the legs that were read still count', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    // (a) the company answer cannot be read: only a job the record already marks ordered keeps the step
     jobMaterialsNeedDeps.policy = async () => {
       throw new Error('boom')
     }
-    const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
-    const need = await loadMaterialsNeed(createFakeDb(lawnSeed()).client as never, ORG, jobs)
+    const withOrdered = [...jobs, { id: 'job-done', project_id: null, materials_status: 'ordered' }]
+    const a = await loadMaterialsNeed(createFakeDb(lawnSeed()).client as never, ORG, withOrdered)
+    expect(jobHasMaterialsStep(a, 'job-mow')).toBe(false)
+    expect(jobHasMaterialsStep(a, 'job-sod')).toBe(false)
+    expect(jobHasMaterialsStep(a, 'job-done')).toBe(true)
+    // (b) the quote-line read fails: the purchase-order leg and the stored status still count, nothing is added for the rest
+    setPolicy('per_job')
+    const db = createFakeDb(lawnSeed({ supplier_orders: [{ id: 'po1', org_id: ORG, job_id: 'job-mow', kind: 'general', status: 'sent' }] }))
+    const real = (db.client as unknown as { from: (t: string) => unknown }).from.bind(db.client) as (t: string) => unknown
+    const client = { from: (t: string) => (t === 'proposal_line_items' ? { select: () => ({ in: () => ({ in: () => ({ order: () => ({ range: async () => ({ data: null, error: { message: 'boom' } }) }) }) }) }) } : real(t)) }
+    const b = await loadMaterialsNeed(client as never, ORG, jobs)
     spy.mockRestore()
-    expect(jobHasMaterialsStep(need, 'job-mow')).toBe(true)
+    expect(jobHasMaterialsStep(b, 'job-mow')).toBe(true) // its PO
+    expect(jobHasMaterialsStep(b, 'job-sod')).toBe(false) // sold line unknown: not added
+  })
+
+  it('nothing flagged: no line, lot or proposal read at all', async () => {
+    setPolicy('per_job')
+    const seen: string[] = []
+    const seed = lawnSeed()
+    seed.pricebook_items = seed.pricebook_items.map((r) => ({ ...r, needs_ordering: false }))
+    await loadMaterialsNeed(createFakeDb(seed, { onSelect: (t) => seen.push(t) }).client as never, ORG, jobs)
+    expect(seen).not.toContain('proposal_line_items')
+    expect(seen).not.toContain('lot_work_lines')
+    expect(seen).not.toContain('proposals')
+  })
+
+  it('a purchase order to a sub (labor) does not make a job need materials or mark it ordered; supplier and both do', async () => {
+    setPolicy('per_job')
+    const vendors = [
+      { id: 'v-sub', org_id: ORG, vendor_type: 'sub' },
+      { id: 'v-sup', org_id: ORG, vendor_type: 'supplier' },
+      { id: 'v-both', org_id: ORG, vendor_type: 'both' },
+    ]
+    const seed = lawnSeed({
+      vendors,
+      supplier_orders: [
+        { id: 'p1', org_id: ORG, job_id: 'job-mow', kind: 'general', status: 'sent', vendor_id: 'v-sub' },
+        { id: 'p2', org_id: ORG, job_id: 'job-x', kind: 'general', status: 'sent', vendor_id: 'v-sup' },
+        { id: 'p3', org_id: ORG, job_id: 'job-y', kind: 'general', status: 'sent', vendor_id: 'v-both' },
+      ],
+    })
+    const need = await loadMaterialsNeed(createFakeDb(seed).client as never, ORG, [{ id: 'job-mow', project_id: 'proj-mow', materials_status: 'not_ordered' }, { id: 'job-x', materials_status: 'not_ordered' }, { id: 'job-y', materials_status: 'not_ordered' }])
+    expect(jobHasMaterialsStep(need, 'job-mow')).toBe(false)
+    expect(jobHasMaterialsStep(need, 'job-x')).toBe(true)
+    expect(jobHasMaterialsStep(need, 'job-y')).toBe(true)
+    // and it never marks the job ordered
+    const db = createFakeDb({ vendors, production_jobs: [{ id: 'job-s', org_id: ORG, status: 'sold', materials_status: 'not_ordered' }], supplier_orders: [{ id: 'p', org_id: ORG, job_id: 'job-s', kind: 'general', status: 'sent', vendor_id: 'v-sub' }] })
+    expect((await syncMaterialsFromPurchaseOrders(db.client as never, ORG, 'job-s')).changed).toBe(false)
+    expect(db.tables.production_jobs[0].materials_status).toBe('not_ordered')
+  })
+
+  it('an unticked optional quote line was not sold', async () => {
+    setPolicy('per_job')
+    const seed = lawnSeed()
+    seed.proposal_line_items = [{ id: 'o1', org_id: ORG, proposal_id: 'p-sod', pricebook_item_id: 'sod', name: 'Sod', quantity: 1, is_optional: true, optional_default_on: false }]
+    const need = await loadMaterialsNeed(createFakeDb(seed).client as never, ORG, jobs)
+    expect(jobHasMaterialsStep(need, 'job-sod')).toBe(false)
+  })
+
+  it('a long job list is read past the 1000-row cut (every row of a chunk, not the first 1000)', async () => {
+    setPolicy('per_job')
+    const manyJobs = Array.from({ length: 150 }, (_, i) => ({ id: `lot-${i}`, project_id: null, materials_status: 'not_ordered' }))
+    const lines = Array.from({ length: 1500 }, (_, i) => ({ id: `w${i}`, org_id: ORG, job_id: `lot-${i % 150}`, item_id: 'sod', removed_at: null, description: 'Sod', qty: 1, unit: 'pallet' }))
+    const need = await loadMaterialsNeed(createFakeDb(lawnSeed({ lot_work_lines: lines })).client as never, ORG, manyJobs)
+    expect(manyJobs.every((j) => jobHasMaterialsStep(need, j.id))).toBe(true)
+  })
+
+  it('the starter reports for non-roofing companies do not include the materials-ordered report', () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { INDUSTRY_PROFILES } = require('@/lib/industry-profiles')
+    for (const id of Object.keys(INDUSTRY_PROFILES).filter((k) => k !== 'roofing')) {
+      const list = INDUSTRY_PROFILES[id].starterReports as string[] | null
+      expect(list ?? []).not.toContain('materials-status')
+    }
   })
 
   it('the board gets needs_materials on each row, from a fixed number of reads whatever the job count', async () => {

@@ -154,12 +154,16 @@ export async function syncMaterialsFromPurchaseOrders(admin: SupabaseClient, org
   const { jobMaterialsNeedDeps } = await import('@/lib/job-materials-need')
   if ((await jobMaterialsNeedDeps.policy(admin, orgId).catch(() => 'always' as const)) !== 'per_job') return { changed: false }
   const [{ data: orders, error: oe }, { data: job, error: je }] = await Promise.all([
-    admin.from('supplier_orders').select('status, received_at').eq('org_id', orgId).eq('job_id', jobId).eq('kind', 'general'),
+    admin.from('supplier_orders').select('status, received_at, vendor_id').eq('org_id', orgId).eq('job_id', jobId).eq('kind', 'general'),
     admin.from('production_jobs').select('status, materials_status').eq('id', jobId).eq('org_id', orgId).maybeSingle(),
   ])
   if (oe || je || !job || (job as { status: string }).status === 'cancelled') return { changed: false }
   const stored = (job as { materials_status: string | null }).materials_status
-  const target = purchaseOrderMaterialsTarget((orders ?? []) as Array<{ status: string | null; received_at: string | null }>, stored)
+  // Only an order to a vendor that supplies (supplier / both): a sub's labor order is not materials ordered.
+  const rows = (orders ?? []) as Array<{ status: string | null; received_at: string | null; vendor_id: string | null }>
+  const { supplierPoVendorIds } = await import('@/lib/job-materials-need')
+  const suppliers = await supplierPoVendorIds(admin, orgId, rows.map((r) => String(r.vendor_id ?? '')))
+  const target = purchaseOrderMaterialsTarget(rows.filter((r) => !r.vendor_id || suppliers.has(String(r.vendor_id))), stored)
   if (!target) return { changed: false }
   if (stored === null || stored === 'not_ordered' || !stored) {
     const marked = await markMaterialsOrdered(admin, { orgId, jobId, source: 'supplier_order' })

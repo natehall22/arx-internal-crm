@@ -184,6 +184,14 @@ export type JobHealthInput = {
   todayYmd: string
 }
 
+/** A date-only day as "Wed, Dec 2" (no time zone shift: the day is already the company's). */
+export function formatYmdWeekday(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd)
+  if (!m) return ymd
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+  return new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(d)
+}
+
 function num(value: unknown): number | null {
   if (value == null || value === '') return null
   const n = typeof value === 'number' ? value : Number(value)
@@ -385,7 +393,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
     problems.push({
       code: 'materials_not_ordered',
       area: 'ops',
-      message: `Crew starts ${scheduled} and materials aren't marked ordered.`,
+      message: `Crew starts ${formatYmdWeekday(scheduled)} and materials aren't marked ordered.`,
       fixLabel: 'Mark materials ordered',
       fixHref: href,
       blocksPay: false,

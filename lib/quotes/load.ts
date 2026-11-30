@@ -230,10 +230,8 @@ export type QuoteView = {
   title: string
   number: string
   scope: string
-  /** Required lines the customer sees by name. */
+  /** Every required line, by name: a customer must see what they are approving. (`show_to_customer` is the roofing proposal PDF's own flag and is not read here; price-book add-ons default it to false.) */
   required: Array<{ id: string; name: string; description: string; cents: number; quantity?: number | null; unit?: string }>
-  /** Required lines the office chose not to itemize, as one amount (so the total still adds up). */
-  hiddenRequiredCents: number
   options: Array<{ id: string; name: string; description: string; cents: number; defaultOn: boolean; quantity?: number | null; unit?: string }>
   /** Recurring service lines (a service plan is made on approval); shown apart from the one-time lines and total. */
   recurring: Array<{ id: string; name: string; description: string; detail: string; optional: boolean; defaultOn: boolean }>
@@ -277,7 +275,6 @@ export function buildQuoteView(args: {
   const all = priceForSelection(ctx, ctx.lines.filter(isOptionalLine).map((l) => l.id))
   const required: QuoteView['required'] = []
   const options: QuoteView['options'] = []
-  let hiddenRequiredCents = 0
   const recurring: QuoteView['recurring'] = []
   const terms: string[] = []
   for (const l of ctx.lines) {
@@ -292,7 +289,6 @@ export function buildQuoteView(args: {
     }
     const cents = all.lineCents[l.id] ?? 0
     if (isOptionalLine(l)) options.push({ id: l.id, name: l.name, description: l.description ?? '', cents, defaultOn: l.optional_default_on === true, quantity: l.quantity ?? null, unit: l.unit ?? '' })
-    else if (l.show_to_customer === false) hiddenRequiredCents += cents
     else required.push({ id: l.id, name: l.name, description: l.description ?? '', cents, quantity: l.quantity ?? null, unit: l.unit ?? '' })
   }
   const p = ctx.proposal
@@ -308,7 +304,6 @@ export function buildQuoteView(args: {
     number: p.proposal_number ?? '',
     scope: p.scope_of_work ?? '',
     required,
-    hiddenRequiredCents,
     options,
     recurring,
     recurringTerms: terms,

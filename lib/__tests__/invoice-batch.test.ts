@@ -207,6 +207,34 @@ describe('Bill finished jobs', () => {
     expect(await createInvoiceBatch(db.client as never, ORG, U1, { customerId: 'c1', jobIds: ['j7'] })).toMatchObject({ ok: true, number: 'B-0002' })
   })
 
+  it('a lot with no builder PO # stops the whole batch before ANY invoice is made', async () => {
+    const db = seed()
+    wireCreate(db)
+    ;(db.tables.production_jobs as Array<{ id: string; customer_po: string | null }>).find((j) => j.id === 'j2')!.customer_po = null
+    const r = await createInvoiceBatch(db.client as never, ORG, U1, { customerId: 'c1', jobIds: ['j1', 'j2'] })
+    expect(r).toMatchObject({ ok: false, status: 409 })
+    expect((r as { error: string }).error).toContain('PO')
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(db.tables.invoice_batches).toHaveLength(0)
+  })
+
+  it('a job holding a lot-work invoice is not offered, and "use the amount owed" never rewrites that draft', async () => {
+    const db = seed()
+    wireCreate(db)
+    db.tables.lot_work_lines = [{ id: 'l1', org_id: ORG, job_id: 'j3', invoice_id: 'inv3', removed_at: null }]
+    const { jobs } = await loadBillableJobs(db.client as never, ORG, 'c1')
+    expect(jobs.map((j) => j.jobNumber)).toEqual(['1', '2', '7'])
+    const items = JSON.stringify(db.tables.job_invoice_items ?? [])
+    const r = await createInvoiceBatch(db.client as never, ORG, U1, { customerId: 'c1', jobIds: ['j1', 'j3'], useBillable: ['j3'] })
+    expect(r).toMatchObject({ ok: false, status: 409 })
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockUpdateItem).not.toHaveBeenCalled()
+    expect(JSON.stringify(db.tables.job_invoice_items ?? [])).toBe(items)
+    // a voided lot invoice freed its lines: the job is billable again
+    db.tables.lot_work_lines[0].invoice_id = null
+    expect((await loadBillableJobs(db.client as never, ORG, 'c1')).jobs.map((j) => j.jobNumber)).toEqual(['1', '2', '3', '7'])
+  })
+
   it('refuses a reused draft whose total differs and offers the real amount; "Use" sets the draft to it', async () => {
     const db = seed()
     wireCreate(db)

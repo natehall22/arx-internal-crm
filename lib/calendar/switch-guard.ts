@@ -16,6 +16,25 @@ import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 const NAME: Record<CalendarProviderId, string> = { google: 'Google Calendar', microsoft: 'Outlook Calendar' }
 
 /**
+ * Future install events the company has written to a calendar (the ONE rule behind every "don't move the account" refusal).
+ * null when the lookup failed — callers treat that as "not confirmed", never as a block.
+ */
+export async function upcomingInstallEventCount(admin: SupabaseClient, orgId: string): Promise<number | null> {
+  const today = formatInTimeZone(new Date(), DEFAULT_TIMEZONE, 'yyyy-MM-dd')
+  const { count, error } = await admin
+    .from('work_orders')
+    .select('id', { count: 'exact', head: true })
+    .eq('org_id', orgId)
+    .not('install_google_event_id', 'is', null)
+    .gte('scheduled_date', today)
+  if (error) {
+    console.error('upcomingInstallEventCount failed', error.message)
+    return null
+  }
+  return count ?? 0
+}
+
+/**
  * A plain-words reason the user may not connect `target` now, or null when switching (or first connecting) is fine.
  * It blocks ONLY on a confirmed non-empty count of future install events; a failed lookup never blocks (a first-time
  * connect must always get through, and the save path re-checks).
@@ -48,18 +67,9 @@ export async function calendarSwitchBlockReason(
       if (!(await resolveOpsAccess(admin, userId, profile as { role: string; custom_role_id?: string | null })).canEditJobs) return null
     }
 
-    const today = formatInTimeZone(new Date(), DEFAULT_TIMEZONE, 'yyyy-MM-dd')
-    const { count, error } = await admin
-      .from('work_orders')
-      .select('id', { count: 'exact', head: true })
-      .eq('org_id', orgId)
-      .not('install_google_event_id', 'is', null)
-      .gte('scheduled_date', today)
-    if (error) {
-      console.error('calendarSwitchBlockReason: install count failed', error.message)
-      return null
-    }
-    if ((count ?? 0) > 0) {
+    const count = await upcomingInstallEventCount(admin, orgId)
+    if (count === null) return null
+    if (count > 0) {
       const n = `${count} upcoming install${count === 1 ? '' : 's'}`
       return nominated
         ? `Your ${NAME[current]} holds ${n}. Move or unschedule upcoming installs first, or keep using ${NAME[current]}.`

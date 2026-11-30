@@ -37,7 +37,7 @@ export async function GET() {
 
     const canViewOpportunities = effectiveHasPermission(effective, 'opportunities:view') && !isInsideSalesQueueWorker
     // v1: LiDAR measure flow is part of the closer opportunity workflow; keep aligned with list access.
-    // Company feature switches (Settings → Features): Roof measuring off hides Measure; door knocking off hides the
+    // Company feature switches (Settings → Features): Roof measuring off hides Measure; the Storm and hail layer switch (which needs door knocking) decides the
     // weather layer. `features` is the full map for app builds that read it (older builds ignore unknown keys).
     const features = await loadOrgFeatures(admin, profile.org_id)
     const canUseMeasure = canViewOpportunities && features.roofMeasure
@@ -46,7 +46,10 @@ export async function GET() {
       app_access: !isInsideSalesQueueWorker,
       opportunities_tab: canViewOpportunities,
       measure_tab: canUseMeasure,
-      weather_overlay: weatherOverlayFeatureEnabled() && features.canvassing,
+      weather_overlay: weatherOverlayFeatureEnabled() && features.canvassWeather,
+      // The roof-age route never checked the web env flag, so the app follows only what the route enforces: the company switch.
+      roof_age_layer: features.canvassRoofAge,
+      solar_layer: process.env.NEXT_PUBLIC_CANVASS_SOLAR === 'true' && features.canvassSolar,
       // Referred By decides who is paid on a deal: only payroll-attribution roles / partner managers set it.
       referred_by_edit: canSetReferredBy(profile.role, await getPartnerAccess(admin, authContext.authUser.id, profile)),
       features,

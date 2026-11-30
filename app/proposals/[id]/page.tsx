@@ -100,6 +100,8 @@ export default function ProposalDetailPage() {
   const params = useParams()
   const orgFeatures = useOrgFeatures()
   const orgProfile = useOrgProfile()
+  // The per-line "show to customer" switch only does something on the roofing PDF; other companies list every line.
+  const showVisibilityToggle = roofingOr(orgProfile, true, false)
   const builtInContracts = builtInContractsAvailable(orgProfile, useOrgBrandNames().original)
   // Roofing keeps its exact words; other companies get their own visit word and a neutral example.
   const visitWord = t(orgProfile, 'inspection')
@@ -985,7 +987,7 @@ export default function ProposalDetailPage() {
                         <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 uppercase">Qty</th>
                         <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 uppercase">Unit Price</th>
                         <th className="px-4 py-3 text-right text-xs font-medium text-gray-700 uppercase">Total</th>
-                        <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase">Show to Customer</th>
+                        {showVisibilityToggle ? <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase">Show to Customer</th> : null}
                       </tr>
                     </thead>
                     <tbody className="divide-y">
@@ -998,7 +1000,7 @@ export default function ProposalDetailPage() {
                           <td className="px-4 py-3 text-right text-gray-900">{item.quantity} {item.unit}</td>
                           <td className="px-4 py-3 text-right text-gray-900">${item.unit_price.toFixed(2)}</td>
                           <td className="px-4 py-3 text-right font-medium text-gray-900">${item.line_total.toFixed(2)}</td>
-                          <td className="px-4 py-3 text-center">
+                          {showVisibilityToggle ? <td className="px-4 py-3 text-center">
                             <button
                               onClick={() => toggleItemVisibility(item.id, !item.show_to_customer)}
                               disabled={savingVisibility === item.id || hasCompletedInstallationContract}
@@ -1012,16 +1014,16 @@ export default function ProposalDetailPage() {
                                 }`}
                               />
                             </button>
-                          </td>
+                          </td> : null}
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-                <p className="text-xs text-gray-700 mt-2">
+                {showVisibilityToggle ? <p className="text-xs text-gray-700 mt-2">
                   Items with "Show to Customer" enabled will be itemized on the customer-facing proposal. 
                   Hidden items are still included in the total price.
-                </p>
+                </p> : null}
               </div>
             )}
 

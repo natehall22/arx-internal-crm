@@ -4,7 +4,9 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import * as React from 'react'
 
-import { Field, Select } from '@/components/ui'
+import AgreementBit from '@/components/ops/AgreementBit'
+import { Button, Field, Select } from '@/components/ui'
+import { AGREEMENT_NEEDED, agreementKey, agreementLabel } from '@/lib/development-agreements'
 import { shortYmd } from '@/lib/before-you'
 import { NO_FILTERS, filterLots, groupByBuilderAndDevelopment, type BoardData, type BoardFilters, type BoardLot, type LotCell } from '@/lib/development-board'
 import { developmentKey, lotLabel } from '@/lib/properties'
@@ -42,7 +44,8 @@ function Cell({ cell, label }: { cell: LotCell; label?: string }) {
 /**
  * Developments → builder → development (the default view: lot counts and per-trade progress) → lots. Filters: builder,
  * development, trade, "needs <trade> next". Wide screens: a table (lots down, the company's trades across). Phones: one
- * card per lot, each trade a full-width tap to the job. No money anywhere on this screen.
+ * card per lot, each trade a full-width tap to the job. Each development shows its agreement status (the builder signs once for the
+ * whole development) and each lot its builder PO #. Dollars ("Work to bill") only for people with money access.
  */
 export default function DevelopmentBoard({ board, customerId = '', development = '' }: { board: BoardData; customerId?: string; development?: string }) {
   const router = useRouter()
@@ -132,7 +135,18 @@ export default function DevelopmentBoard({ board, customerId = '', development =
               {g.customerName} · {g.development} · {g.lots.length} lot{g.lots.length === 1 ? '' : 's'}
             </span>
             <span className="text-ui-sm text-ink">{g.progress.length ? g.progress.map((p) => `${p.label} ${p.done}/${p.total} done`).join(' · ') : 'No crews yet'}</span>
+            <span className="text-ui-sm font-semibold text-ink" data-testid="group-agreement-text">
+              {agreementLabel(board.agreements[agreementKey(g.customerId, g.development)] ?? AGREEMENT_NEEDED)}
+              {g.workCents != null ? ` · Work to bill: ${money(g.workCents)}` : ''}
+            </span>
           </summary>
+          <div className="flex flex-col gap-3 border-t border-surface-line px-4 py-3" data-testid="agreement-row">
+            <AgreementBit
+              status={board.agreements[agreementKey(g.customerId, g.development)] ?? AGREEMENT_NEEDED}
+              sendHref={board.canSendAgreement ? `/signing/new?customerId=${g.customerId}&development=${encodeURIComponent(g.development)}` : null}
+            />
+            {board.canEditPo ? <BulkPo group={g} onDone={() => router.refresh()} /> : null}
+          </div>
           <div className="border-t border-surface-line">
             <div className="hidden overflow-x-auto sm:block">
               <table className="w-full min-w-[40rem] text-left text-ui-base text-ink">
@@ -152,6 +166,7 @@ export default function DevelopmentBoard({ board, customerId = '', development =
                       <th scope="row" className="sticky left-0 bg-surface px-3 py-1 text-left font-semibold">
                         <span className="block">{lotLabel({ lot: l.lot }) ?? l.address}</span>
                         <span className="block text-ui-sm font-normal">{l.lot ? l.address : ''}</span>
+                        <PoText lot={l} />
                       </th>
                       {board.trades.map((t) => (
                         <td key={t.slug} className="px-2 py-1">
@@ -181,7 +196,53 @@ function LotCard({ lot, trades }: { lot: BoardLot; trades: BoardData['trades'] }
     <li className="flex flex-col gap-1 px-4 py-3" data-testid="lot-card">
       <p className="text-ui-base font-bold text-ink">{lotLabel({ lot: lot.lot }) ?? lot.address}</p>
       {lot.lot ? <p className="break-words text-ui-sm text-ink">{lot.address}</p> : null}
+      <PoText lot={lot} />
       {has.length === 0 ? <p className="text-ui-base text-ink">No crews yet</p> : has.map((t) => <Cell key={t.slug} cell={lot.cells[t.slug]} label={t.label} />)}
     </li>
+  )
+}
+
+const money = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+
+/** The lot job's builder PO #, or "PO needed" (a lot cannot be invoiced without it). Nothing for a lot with no job yet. */
+function PoText({ lot }: { lot: BoardLot }) {
+  if (!lot.jobId) return null
+  return lot.po ? <span className="block text-ui-sm font-normal">PO # {lot.po}</span> : <span className="block text-ui-sm font-semibold" data-testid="po-needed">PO needed</span>
+}
+
+/** One PO number for every lot of the development that has none yet (never overwrites a PO already typed). */
+function BulkPo({ group, onDone }: { group: { customerId: string; development: string; lots: BoardLot[] }; onDone: () => void }) {
+  const missing = group.lots.filter((l) => l.jobId && !l.po)
+  const [po, setPo] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+  const [msg, setMsg] = React.useState<string | null>(null)
+  if (missing.length === 0) return null
+  const save = async () => {
+    setBusy(true)
+    setMsg(null)
+    try {
+      const res = await fetch('/api/ops/developments/po', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customerId: group.customerId, development: group.development, po, jobIds: missing.map((l) => l.jobId) }) })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) setMsg(d.error ?? 'Could not save')
+      else {
+        setMsg(`PO added to ${d.updated} lot${d.updated === 1 ? '' : 's'}`)
+        setPo('')
+        onDone()
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-end" data-testid="bulk-po">
+      <label className="flex flex-1 flex-col gap-1 text-ui-sm font-semibold text-ink">
+        Builder PO # for the {missing.length} lot{missing.length === 1 ? '' : 's'} without one
+        <input value={po} onChange={(e) => setPo(e.target.value)} maxLength={60} inputMode="text" className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink" />
+      </label>
+      <Button type="button" onClick={() => void save()} disabled={busy || !po.trim()}>
+        {busy ? 'Saving…' : 'Set PO'}
+      </Button>
+      {msg ? <p className="text-ui-sm text-ink" role="status">{msg}</p> : null}
+    </div>
   )
 }

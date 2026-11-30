@@ -38,6 +38,8 @@ export type ProposalPdfContent = {
   proposalWord: string
   /** Title of the inspection-notes section: roofing keeps "Inspection Findings"; others "<their inspection word> notes". */
   findingsTitle?: string
+  /** Set only for a non-roofing company: the PDF lists every line (what the customer's quote page lists), whatever each line's show_to_customer says. Absent for roofing, so its snapshots and PDF are unchanged. */
+  listAllLines?: true
 }
 
 function obj(v: unknown): Record<string, unknown> {
@@ -103,6 +105,7 @@ export function resolveProposalContent(org: { settings?: unknown } | null | unde
     detailsSubtitle: d.detailsSubtitle,
     proposalWord: profile.terms.proposal,
     findingsTitle: profile.terms.inspection && profile.terms.inspection !== BASE_TERMS.inspection ? `${profile.terms.inspection} notes` : 'Inspection Findings',
+    ...(profile.id !== 'roofing' ? { listAllLines: true as const } : {}),
   }
 }
 

@@ -115,6 +115,20 @@ export default function TimeWeekClient({ initial }: { initial?: TimeWeek | null 
                 ))}
               </ul>
             ) : null}
+            {week.dayFirst && p.days.length ? (
+              <ul aria-label="Days" className="flex flex-col gap-2">
+                {p.days.map((d) => (
+                  <li key={d.startedAt} className="rounded-lg border-2 border-[#2c2c2a] px-3 py-2 text-base">
+                    <p className="font-bold">{`${dayLabel(d.startedAt, tz)} · day ${hm12(d.startedAt, tz)} – ${d.endedAt ? hm12(d.endedAt, tz) : 'still on'} · ${formatDuration(d.daySeconds)} paid`}</p>
+                    {d.jobs.map((j) => (
+                      <p key={j.label}>{`${j.label}: ${formatDuration(j.seconds)}`}</p>
+                    ))}
+                    <p>{`Shop / travel: ${formatDuration(d.shopSeconds)}`}</p>
+                    {d.breakSeconds ? <p>{`Lunch: ${formatDuration(d.breakSeconds)} (not paid)`}</p> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             <ul className="flex flex-col gap-2">
               {p.entries.map((e) => (
                 <li key={e.id}>

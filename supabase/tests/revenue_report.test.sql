@@ -67,6 +67,13 @@ ALTER TABLE job_invoices ADD COLUMN IF NOT EXISTS paid_outside_cents integer NOT
 \i supabase/migrations/202611240020_work_categories.sql
 -- Idempotent re-apply.
 \i supabase/migrations/202611240020_work_categories.sql
+-- A builder's lot (202612010070): the one table the lot-work report migration reads (the harness keeps a minimal copy).
+CREATE TABLE lot_work_lines (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, job_id uuid, invoice_id uuid, removed_at timestamptz);
+CREATE TEMP TABLE rpt_cols_before_lot AS SELECT 'jobs'::text v, attnum, attname FROM pg_attribute WHERE attrelid = 'rpt_jobs'::regclass AND attnum > 0 AND NOT attisdropped
+  UNION ALL SELECT 'revenue', attnum, attname FROM pg_attribute WHERE attrelid = 'rpt_revenue'::regclass AND attnum > 0 AND NOT attisdropped;
+\i supabase/migrations/202612010080_lot_work_reports.sql
+-- Idempotent re-apply.
+\i supabase/migrations/202612010080_lot_work_reports.sql
 
 -- Test helper: totals as the app sends them (tax passed in; lib/sales-tax.ts is tested in jest).
 CREATE FUNCTION bill(o uuid, c uuid, p uuid, u uuid, lines jsonb, tax int DEFAULT 0) RETURNS jsonb LANGUAGE sql AS $$
@@ -231,6 +238,43 @@ BEGIN
       ASSERT false, 'T10 an empty string is not a category (the writers send NULL)';
     EXCEPTION WHEN check_violation THEN NULL;
     END;
+  END;
+  -- T11 a builder's lot (202612010080). The migration kept both views' columns, same order.
+  ASSERT (SELECT count(*) FROM rpt_cols_before_lot) = (SELECT count(*) FROM pg_attribute WHERE attrelid IN ('rpt_jobs'::regclass, 'rpt_revenue'::regclass) AND attnum > 0 AND NOT attisdropped)
+     AND NOT EXISTS (SELECT 1 FROM rpt_cols_before_lot b JOIN pg_attribute a ON a.attrelid = (CASE b.v WHEN 'jobs' THEN 'rpt_jobs' ELSE 'rpt_revenue' END)::regclass AND a.attnum = b.attnum WHERE a.attname <> b.attname), 'T11 same columns, same order';
+  DECLARE
+    j6 uuid; j7 uuid; li uuid; lu uuid; b_before numeric; bal_j1 numeric; bal_j4 numeric;
+  BEGIN
+    SELECT balance_due INTO bal_j1 FROM rpt_jobs WHERE job_id = j1;
+    SELECT balance_due INTO bal_j4 FROM rpt_jobs WHERE job_id = j4;
+    SELECT sum(billed) INTO b_before FROM rpt_revenue WHERE org_id = o1;
+    -- J6: PRICED $9,000 contract, paid in full, plus ONE lot extra invoiced: $300 + $20 tax (issued). A DRAFT lot invoice ($77) bills nothing.
+    INSERT INTO production_jobs (org_id, job_number, sale_date, sale_amount) VALUES (o1, '26-0006', '2026-06-01', 9000) RETURNING id INTO j6;
+    INSERT INTO job_payments (job_id, paid_at, amount_cents, payment_type, method, payer, funding_status) VALUES (j6, '2026-06-05', 900000, 'final', 'ach', 'homeowner', 'cleared');
+    INSERT INTO job_invoices (job_id, created_by, status, issued_at, subtotal_cents, total_cents, tax_cents) VALUES (j6, u1, 'sent', '2026-06-10', 30000, 32000, 2000) RETURNING id INTO li;
+    INSERT INTO job_invoices (job_id, created_by, status, issued_at, subtotal_cents, total_cents, tax_cents) VALUES (j6, u1, 'draft', '2026-06-11', 7700, 7700, 0) RETURNING id INTO lu;
+    INSERT INTO lot_work_lines (org_id, job_id, invoice_id) VALUES (o1, j6, li), (o1, j6, lu);
+    -- the contract-only invoice (deposit-style, same dollars as the contract) has no lot line: it adds nothing
+    INSERT INTO job_invoices (job_id, created_by, status, issued_at, subtotal_cents, total_cents, tax_cents) VALUES (j6, u1, 'paid', '2026-06-02', 900000, 900000, 0);
+    ASSERT (SELECT sum(billed) FROM rpt_revenue WHERE org_id = o1 AND reference = '26-0006' AND entry = 'Billed') = 9000, 'T11 the contract bills once';
+    ASSERT (SELECT sum(billed) FROM rpt_revenue WHERE org_id = o1 AND service = 'Lot work (extras)') = 300, 'T11 the issued lot-work invoice bills before tax, on top; the draft bills nothing';
+    ASSERT (SELECT sum(billed) FROM rpt_revenue WHERE org_id = o1 AND service = 'Sales tax' AND reference = (SELECT invoice_number FROM job_invoices WHERE id = li)) = 20, 'T11 its tax is its own row, once';
+    ASSERT (SELECT balance_due FROM rpt_jobs WHERE job_id = j6) = 320, 'T11 contract paid; the lot extra + its tax are still owed';
+    -- the same figure the TS rule gives: contract + issued tax + issued lot invoices before tax - collected
+    INSERT INTO job_payments (job_id, paid_at, amount_cents, payment_type, method, payer, funding_status) VALUES (j6, '2026-06-20', 32000, 'other', 'ach', 'homeowner', 'cleared');
+    ASSERT (SELECT balance_due FROM rpt_jobs WHERE job_id = j6) = 0, 'T11 paid in full once the extra is paid too';
+    -- a removed line no longer makes its invoice a lot invoice
+    UPDATE lot_work_lines SET removed_at = now() WHERE invoice_id = li;
+    ASSERT NOT EXISTS (SELECT 1 FROM rpt_revenue WHERE org_id = o1 AND service = 'Lot work (extras)'), 'T11 no lot line, no lot-work row';
+    UPDATE lot_work_lines SET removed_at = NULL WHERE invoice_id = li;
+    -- J7: UNPRICED lot job billed by its invoices: still the 'tm:' branch (nothing double counted, no extras row)
+    INSERT INTO production_jobs (org_id, job_number, sale_date, sale_amount) VALUES (o1, '26-0007', '2026-06-01', NULL) RETURNING id INTO j7;
+    INSERT INTO job_invoices (job_id, created_by, status, issued_at, subtotal_cents, total_cents, tax_cents) VALUES (j7, u1, 'sent', '2026-06-12', 10000, 10000, 0) RETURNING id INTO li;
+    INSERT INTO lot_work_lines (org_id, job_id, invoice_id) VALUES (o1, j7, li);
+    ASSERT (SELECT sum(billed) FROM rpt_revenue WHERE org_id = o1 AND reference = (SELECT invoice_number FROM job_invoices WHERE id = li)) = 100, 'T11 an unpriced lot job bills its invoice once';
+    ASSERT (SELECT balance_due FROM rpt_jobs WHERE job_id = j7) = 100, 'T11 ... and owes it';
+    ASSERT (SELECT sum(billed) FROM rpt_revenue WHERE org_id = o1) = b_before + 9000 + 300 + 20 + 100, 'T11 totals moved by exactly the new jobs';
+    ASSERT (SELECT balance_due FROM rpt_jobs WHERE job_id = j1) = bal_j1 AND (SELECT balance_due FROM rpt_jobs WHERE job_id = j4) = bal_j4, 'T11 jobs with no lot work read as before';
   END;
   -- T9 the view is closed to the browser roles like every rpt_* view.
   ASSERT NOT has_table_privilege('anon', 'rpt_revenue', 'select') AND NOT has_table_privilege('authenticated', 'rpt_revenue', 'select'), 'T9 revoked from anon / authenticated';

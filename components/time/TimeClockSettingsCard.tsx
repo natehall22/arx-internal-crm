@@ -39,6 +39,13 @@ export default function TimeClockSettingsCard({ canvassing = true }: { canvassin
       {num('overtimeAfterHours', 'Overtime after (hours a week)', '0 = never split into overtime.')}
       {num('breakWarningAfterHours', 'Warn about no lunch after (hours)', 'A warning only — no time is ever taken off.')}
       <label className="flex min-h-[48px] items-center gap-3 text-base">
+        <input type="checkbox" className="h-6 w-6" checked={s.dayFirst} onChange={(e) => setS({ ...s, dayFirst: e.target.checked })} />
+        <span>
+          <span className="font-semibold">Crews clock in for the day, then at each job</span>
+          <span className="block text-sm">Pay is Start day to End day minus lunch. Job taps are for job cost and billing only. Time between jobs is “Shop / travel”: paid, not charged to a job. Clocking in at a job starts the day if nobody did. Off = pay follows the day clock and job taps together, as before.</span>
+        </span>
+      </label>
+      <label className="flex min-h-[48px] items-center gap-3 text-base">
         <input type="checkbox" className="h-6 w-6" checked={s.captureLocation} onChange={(e) => setS({ ...s, captureLocation: e.target.checked })} />
         <span>
           <span className="font-semibold">Save the phone’s location at each tap</span>
@@ -48,7 +55,7 @@ export default function TimeClockSettingsCard({ canvassing = true }: { canvassin
       {roles.length ? (
         <fieldset className="flex flex-col gap-1 text-base">
           <legend className="font-semibold">Who else may clock themselves in on a job page</legend>
-          <span className="text-sm">Crew members always can. {canvassing ? 'Setters and other field sales roles never can.' : 'Sales roles never can.'}</span>
+          <span className="text-sm">Crew members always can. Don’t list the role your crew members have, or they’ll clock themselves. {canvassing ? 'Setters and other field sales roles never can.' : 'Sales roles never can.'}</span>
           {roles.map((r) => (
             <label key={r} className="flex min-h-[44px] items-center gap-3">
               <input

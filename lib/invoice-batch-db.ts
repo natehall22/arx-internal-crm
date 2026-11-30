@@ -14,6 +14,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { tryOrgAppUrl } from '@/lib/company-links'
+import { lotPoRefusal } from '@/lib/lot-jobs'
 import { computeInvoiceBalance, createCustomAmountInvoice, finalizeAndSendInvoice, issueDatesFor, updateInvoiceItem, voidInvoice, type CustomerPaymentMethod, CUSTOMER_PAYMENT_METHODS } from '@/lib/invoices'
 import { evaluateJobCollection } from '@/lib/job-collection'
 import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
@@ -84,6 +85,12 @@ export async function loadBillableJobs(admin: SupabaseClient, orgId: string, cus
   if (invErr) throw new Error(`master invoice: read invoices: ${invErr.message}`)
   const live = asRows<{ id: string; job_id: string; status: string; invoice_kind: string; batch_id?: string | null; subtotal_cents: number | null }>(invs).filter((i) => i.invoice_kind !== 'deposit')
   const blocked = new Set<string>()
+  // A builder's lot job that holds lot-work invoices (extras on its own list: lib/lot-jobs.ts) is billed from the lot, never from a
+  // master invoice: its lot-work drafts must never be reused or rewritten here, and the contract + extras would be billed twice.
+  // Void the lot invoice (or bill the lot) first. A missing table (migration 202612010070 not applied) = no lot work.
+  const { data: lotLines, error: lotErr } = await db.from('lot_work_lines').select('job_id').in('job_id', ids).not('invoice_id', 'is', null).is('removed_at', null)
+  if (lotErr && !isMissingTable(lotErr)) throw new Error(`master invoice: read lot work: ${lotErr.message}`)
+  for (const l of lotErr ? [] : asRows<{ job_id: string }>(lotLines)) blocked.add(l.job_id)
   const draftOf = new Map<string, { id: string; cents: number }>()
   for (const i of live) {
     if (i.status === 'draft' && !i.batch_id && !draftOf.has(i.job_id)) draftOf.set(i.job_id, { id: i.id, cents: i.subtotal_cents ?? 0 })
@@ -136,6 +143,11 @@ export async function createInvoiceBatch(admin: SupabaseClient, orgId: string, u
   const picked = jobIds.map((id) => byId.get(id))
   if (picked.some((j) => !j)) return { ok: false, status: 409, error: 'One of those jobs is already billed, paid, or not finished. Refresh the list.' }
   const chosen = picked as BillableJob[]
+  // A builder's lot needs its PO # before ANY invoice is made: ask every member first, so nothing is half-made.
+  for (const j of chosen) {
+    const refusal = await lotPoRefusal(admin, j.jobId, orgId)
+    if (refusal) return { ok: false, status: 409, error: `Job ${j.jobNumber}: ${refusal}` }
+  }
 
   // A draft that disagrees with what is really owed: ask before anything is made or changed.
   const use = new Set(input.useBillable ?? [])

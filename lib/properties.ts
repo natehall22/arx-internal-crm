@@ -75,6 +75,17 @@ export function lotLabel(p: { community?: string | null; lot?: string | null } |
   return [lot, community].filter(Boolean).join(' · ') || null
 }
 
+/**
+ * The heading lines of a property row. A lot with no street address is stored with the made-up address "Lot 1, Cherry Oaks":
+ * that is the same thing as its "Lot 1 · Cherry Oaks" label, so it shows once. A lot with a real address (or a name) keeps both.
+ */
+export function propertyRowLines(p: { label?: string | null; address_text: string; community?: string | null; lot?: string | null }): { lot: string | null; title: string } {
+  const lot = lotLabel(p)
+  const squash = (v: string) => v.replace(/[\s,·]+/g, ' ').trim().toLowerCase()
+  if (lot && !p.label?.trim() && squash(p.address_text) === squash(lot)) return { lot: null, title: lot }
+  return { lot, title: p.label || p.address_text }
+}
+
 /** "Oak Ridge" and " oak  ridge " are the same development: the one comparison key (case and spacing ignored). */
 export function developmentKey(name: string | null | undefined): string {
   return (name ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
@@ -186,7 +197,7 @@ export const PROPERTIES_NOT_READY = 'Properties turn on once the database update
 /**
  * How the Customer File shows a customer's properties, so a company that never uses them sees nothing new:
  *  'full' — a Properties card: the customer has 2+ properties, a property carries anything beyond its address (name,
- *           notes, access notes, field values), a property is turned off, or the company has property fields;
+ *           notes, access notes, field values), a property is no longer serviced, or the company has property fields;
  *  'link' — only a small "Add another property" link, for people who may edit (the everyday one-home customer);
  *  'none' — nothing (not set up yet, or a viewer who may not edit and there is nothing beyond the address to show).
  */
@@ -198,6 +209,9 @@ export function propertiesDisplayMode(input: { ready: boolean; properties: Prope
   if (ps.length >= 2 || ps.some(rich) || input.hasPropertyFields) return 'full'
   return input.canEdit ? 'link' : 'none'
 }
+
+/** DOM id of the page-header spot where PropertiesCard puts its "+ Add property" button (one per page). */
+export const PROPERTY_ACTIONS_SLOT_ID = 'property-actions-slot'
 
 /** Google Maps search link for a property (coordinates when known, else the address). */
 export function propertyMapHref(p: Pick<Property, 'lat' | 'lng' | 'address_text'>): string {

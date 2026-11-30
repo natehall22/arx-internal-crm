@@ -10,7 +10,7 @@ import { LIMITS, type PlacedField, type RoleDef } from '@/lib/signing/requests/t
 
 type Row = { key: string; label: string; name: string; email: string; company?: boolean }
 type TemplateLite = { id: string; name: string; page_count: number; roles: RoleDef[] }
-type Prefill = { templateId?: string; customerId?: string; opportunityId?: string; jobId?: string; name?: string; email?: string }
+type Prefill = { templateId?: string; customerId?: string; opportunityId?: string; jobId?: string; name?: string; email?: string; /** A builder's development: this send is its development agreement (lib/development-agreements.ts). */ development?: string }
 
 /** Straight from the browser to storage through a one-time signed URL (no PDF in a function body; our cap is LIMITS.maxPdfBytes). */
 async function uploadPdf(file: File): Promise<string> {
@@ -41,7 +41,7 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
   const [templateFields, setTemplateFields] = useState<PlacedField[]>([])
   const [file, setFile] = useState<File | null>(null)
   const [bytes, setBytes] = useState<ArrayBuffer | null>(null)
-  const [title, setTitle] = useState('')
+  const [title, setTitle] = useState(prefill.development ? `Development agreement: ${prefill.development}` : '')
   const [rows, setRows] = useState<Row[]>([{ key: 'customer', label: mode === 'template' ? 'Signer' : 'Customer', name: prefill.name ?? '', email: prefill.email ?? '' }])
   const [message, setMessage] = useState('')
   const [days, setDays] = useState(14)
@@ -102,7 +102,7 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
       }
       const signers = roles.map((r, i) => ({ roleKey: r.key, name: rows[i].name.trim(), email: rows[i].email.trim() }))
       const uploadPath = !template && file ? await uploadPdf(file) : undefined
-      const res = await post('/api/signing/requests', { uploadPath, title: title.trim(), templateId: template?.id, roles, fields: template ? templateFields : fields, signers, message: message.trim() || undefined, expiresInDays: days, customerId: prefill.customerId, opportunityId: prefill.opportunityId, jobId: prefill.jobId })
+      const res = await post('/api/signing/requests', { uploadPath, title: title.trim(), templateId: template?.id, roles, fields: template ? templateFields : fields, signers, message: message.trim() || undefined, expiresInDays: days, customerId: prefill.customerId, opportunityId: prefill.opportunityId, jobId: prefill.jobId, development: prefill.development })
       const d = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(d.error || 'Could not send')
       toast.success(d.failed?.length ? `Created, but we could not email ${d.failed.join(', ')}. Use the list to send it again.` : 'Sent for signature')

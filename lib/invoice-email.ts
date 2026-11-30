@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { escapeHtml } from '@/lib/html'
 import { formatCurrency } from '@/lib/job-payments'
+import { lotPoRefusal } from '@/lib/lot-jobs'
 import { finalizeAndSendInvoice, issueDatesFor } from '@/lib/invoices'
 import { invoiceItemDateLabel, invoiceItemPriceLabel, invoiceItemQtyLabel } from '@/lib/invoice-lines'
 import { isUsableCustomerEmail, loadInvoiceDocument, type InvoiceDocument } from '@/lib/invoice-document'
@@ -140,6 +141,9 @@ export async function sendCustomerInvoice(
 ): Promise<SendInvoiceResult> {
   if (invoice.status === 'void') return { ok: false, status: 409, error: 'This invoice is void' }
   if (invoice.batch_id) return { ok: false, status: 409, error: ON_MASTER_INVOICE }
+  // A builder's lot job is invoiced only with the builder's PO # — asked BEFORE the email goes out.
+  const poRefusal = invoice.job_id ? await lotPoRefusal(admin, invoice.job_id, orgId) : null
+  if (poRefusal) return { ok: false, status: 409, error: poRefusal }
   const doc = await loadInvoiceDocument(admin, orgId, invoice)
   const address = (to ?? doc.billTo.email ?? '').trim()
   if (!isUsableCustomerEmail(address)) return { ok: false, status: 400, error: 'This customer has no email address' }

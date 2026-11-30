@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
 /**
- * Hourly: for companies with service plans AND the owner's switch on (Settings → Jobs → Nightly schedule; both default OFF) —
+ * Hourly: for companies with service plans OR project tools AND the owner's switch on (Settings → Jobs → Nightly schedule; both default OFF) —
  * (1) auto-roll unstarted work left on a passed day to the next working day, (2) the end-of-day "close out" bell. Each company
  * acts only inside its own local hour window (lib/schedule-nightly.ts); both steps are idempotent. One company or step failing
  * never stops the rest. Kill switch: env SCHEDULE_NIGHTLY_CRON=false.
@@ -30,11 +30,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'orgs fetch failed' }, { status: 500 })
   }
   const servicePlansOn = orgFeatureChecker('servicePlans')
+  const projectToolsOn = orgFeatureChecker('projectTools')
   const timeTrackingOn = orgFeatureChecker('timeTracking')
   const results: Array<Record<string, unknown>> = []
   let failed = false
   for (const org of orgs) {
-    if (!(await servicePlansOn(org.id))) continue
+    if (!(await servicePlansOn(org.id)) && !(await projectToolsOn(org.id))) continue
     const row: Record<string, unknown> = { orgId: org.id }
     try {
       row.autoRoll = await runAutoRollForOrg(admin, org, now)

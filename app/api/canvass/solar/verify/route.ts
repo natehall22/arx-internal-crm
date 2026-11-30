@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
-  const featureOff = await orgFeatureOffResponse(auth.profile.org_id, 'canvassing')
+  const featureOff = await orgFeatureOffResponse(auth.profile.org_id, 'canvassSolar')
   if (featureOff) return featureOff
 
   let body: { candidateId?: unknown; hasSolar?: unknown }

@@ -14,7 +14,7 @@ import { SERVICE_VISIT_TYPE, ymdInZone } from '@/lib/service-plans'
 import { applyVisitAction } from '@/lib/service-plans-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
-import { autoRollTargetDay, canRollTrade, rollTargetDay, type MoveKind, type RollReason } from '@/lib/work-order-rolls'
+import { autoRollTargetDay, autoRollTradeTargetDay, canAutoRollTrade, canRollTrade, rollTargetDay, type MoveKind, type RollReason } from '@/lib/work-order-rolls'
 
 export type RollResult = { ok: true; from: string; to: string; rolls: number } | { ok: false; status: 400 | 404 | 409 | 500; error: string }
 
@@ -52,8 +52,9 @@ export async function rollWorkOrder(
   const isTrade = !isVisit && !!wo.trade && !!wo.job_id
   if (!isVisit && !isTrade) return { ok: false, status: 400, error: 'This kind of work can’t be rolled here' }
   // A two-day crew already on its second day can't have its START rolled: the office moves it.
-  if (isTrade && !canRollTrade(wo, today)) return { ok: false, status: 409, error: 'This crew already started — ask the office to move it' }
-  const to = o.auto ? autoRollTargetDay(today) : rollTargetDay(from, today)
+  if (isTrade && o.auto && !canAutoRollTrade(wo, today)) return { ok: false, status: 409, error: 'This crew is not finished with its days yet' }
+  if (isTrade && !o.auto && !canRollTrade(wo, today)) return { ok: false, status: 409, error: 'This crew already started — ask the office to move it' }
+  const to = o.auto ? (isTrade ? autoRollTradeTargetDay(today) : autoRollTargetDay(today)) : rollTargetDay(from, today)
   const moveKind: MoveKind = o.auto ? 'auto_roll' : 'roll'
 
   if (isVisit) {

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { getCalendarConnectionStatus } from '@/lib/calendar/connection'
+import { loadInstallAccountState } from '@/lib/install-account-db'
+import { SUBS_ADMIN_ROLES } from '@/lib/subs-access'
 import { loadOrgTrades, tradeOptions } from '@/lib/org-trades'
 
 export const dynamic = 'force-dynamic'
@@ -52,8 +53,7 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const adminRoles = ['admin', 'regional_manager', 'operations', 'manager', 'sales_manager', 'owner']
-    if (!adminRoles.includes(profile.role)) {
+    if (!(SUBS_ADMIN_ROLES as readonly string[]).includes(profile.role)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
@@ -82,25 +82,15 @@ export async function GET() {
     // — see `resolveInstallGoogleToken` in lib/install-calendar.ts.
     let installSchedulingEmail: string | null = null
     let installSchedulingProvider: 'google' | 'microsoft' | null = null
+    let installSchedulingProblem: { kind: 'missing' | 'disconnected' | 'inactive'; name: string | null } | null = null
     try {
-      const { data: org } = await supabase
-        .from('orgs')
-        .select('install_scheduling_user_id')
-        .eq('id', profile.org_id)
-        .maybeSingle()
-      if (org?.install_scheduling_user_id) {
-        const { data: schedulingUser } = await supabase
-          .from('users')
-          .select('email')
-          .eq('id', org.install_scheduling_user_id)
-          .eq('org_id', profile.org_id)
-          .maybeSingle()
-        installSchedulingEmail = schedulingUser?.email ?? null
-        // Crews share with the account the server reads as. For Outlook that is the Microsoft account connected (its
-        // own address, from Graph /me at connect time), which can differ from the CRM login email.
-        const connection = await getCalendarConnectionStatus(supabase, org.install_scheduling_user_id)
-        installSchedulingProvider = connection?.provider ?? null
-        if (connection?.provider === 'microsoft') installSchedulingEmail = connection.account_email || null // never the CRM login: it may not be the Outlook account
+      // ONE answer (lib/install-account-db.ts): the same state the picker card shows. For Outlook the address is the
+      // connected Microsoft account, never the CRM login (it may not be the Outlook account).
+      const state = await loadInstallAccountState(supabase, profile.org_id, false)
+      installSchedulingProblem = state.problem
+      if (state.current && !state.problem) {
+        installSchedulingEmail = state.current.shareEmail
+        installSchedulingProvider = state.current.provider
       }
     } catch (e) {
       console.error('Subs API: could not resolve install scheduling account', e)
@@ -114,6 +104,7 @@ export async function GET() {
       orgId: profile.org_id,
       installSchedulingEmail,
       installSchedulingProvider,
+      installSchedulingProblem,
       trades,
     })
   } catch (error) {
@@ -131,8 +122,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const adminRoles = ['admin', 'regional_manager', 'operations', 'manager', 'sales_manager', 'owner']
-    if (!adminRoles.includes(profile.role)) {
+    if (!(SUBS_ADMIN_ROLES as readonly string[]).includes(profile.role)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
@@ -195,8 +185,7 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const adminRoles = ['admin', 'regional_manager', 'operations', 'manager', 'sales_manager', 'owner']
-    if (!adminRoles.includes(profile.role)) {
+    if (!(SUBS_ADMIN_ROLES as readonly string[]).includes(profile.role)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 

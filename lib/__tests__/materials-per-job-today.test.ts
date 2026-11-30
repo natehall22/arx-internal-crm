@@ -2,7 +2,7 @@
  * "Orders to send" (Today and the morning email) follows the per-job materials step: a lawn company lists only the jobs that sold
  * something needing an order (or have a purchase order); roofing lists every not-ordered job exactly as before; switch off = no queue.
  */
-jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: jest.fn(async () => true) }))
+jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: jest.fn(async () => true), getOrgFeatureState: jest.fn(async () => ({ features: { materialOrdering: true }, profileId: 'lawn_landscape' })) }))
 
 import { jobMaterialsNeedDeps } from '@/lib/job-materials-need'
 import type { MaterialsPolicy } from '@/lib/job-materials-state'

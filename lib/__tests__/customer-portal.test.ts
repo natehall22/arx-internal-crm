@@ -30,7 +30,7 @@ jest.mock('@/lib/company-host-server', () => ({
   getRequestHostFence: async () => (mockHostOrg ? { kind: 'org', orgId: mockHostOrg, source: 'host' } : { kind: 'open' }),
 }))
 jest.mock('@/lib/demo-org', () => ({ isDemoOrg: async () => false }))
-jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async (_org: string, f: string) => !mockFeatureOff.has(f) }))
+jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async (_org: string, f: string) => !mockFeatureOff.has(f), getOrgFeatureState: async () => ({ features: { materialOrdering: !mockFeatureOff.has('materialOrdering') }, profileId: 'roofing' }) }))
 jest.mock('@/lib/company-links', () => ({ orgAppUrl: async (org: string) => `https://${org}.crm.test`, tryOrgAppUrl: async (org: string) => `https://${org}.crm.test` }))
 const storage = { from: () => ({ createSignedUrl: async (p: string) => ({ data: { signedUrl: `https://storage.test/${p}` }, error: null }) }) }
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ ...(db.client as object), storage }) }))

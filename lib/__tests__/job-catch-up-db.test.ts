@@ -6,7 +6,10 @@ import type { ThreadViewer } from '@/lib/threads/visibility'
 
 const viewerFor: { current: ThreadViewer } = { current: null as never }
 const mockMaterialOrdering = { current: true }
-jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: jest.fn(async () => mockMaterialOrdering.current) }))
+jest.mock('@/lib/org-features-server', () => ({
+  isOrgFeatureOn: jest.fn(async () => mockMaterialOrdering.current),
+  getOrgFeatureState: jest.fn(async () => ({ features: { materialOrdering: mockMaterialOrdering.current }, profileId: 'roofing' })),
+}))
 jest.mock('@/lib/threads/viewer', () => ({ resolveThreadViewer: jest.fn(async () => viewerFor.current) }))
 
 import { attachBoardCatchUps, jobCatchUpDeps, loadJobCatchUps } from '@/lib/job-catch-up-db'
@@ -144,8 +147,7 @@ describe('loadJobCatchUps', () => {
     // Owner names: one more read only when some job has an owner.
     // +1 (2026-11-10): invoice sales tax for the paid chip (lib/job-invoice-tax.ts), one read for all jobs.
     // +1 (2026-11-12): which jobs are billed by the hour (production_jobs.billing_mode), one read for all jobs.
-    // +1 (2026-11-30): the company's industry profile (is the materials step per job?), read once with data health and shared.
-    expect(big.calls.length).toBe(19)
+    expect(big.calls.length).toBe(18)
     expect(big.calls.filter((t) => t === 'job_invoices')).toHaveLength(1)
     // The company's trade labels: read once, shared by data health and catch-up (cached per client).
     expect(big.calls.filter((t) => t === 'org_trades')).toHaveLength(1)

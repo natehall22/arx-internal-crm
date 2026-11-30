@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { REPORT_TEMPLATES } from '../lib/reporting/templates'
-import { HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC } from './fixtures'
+import { HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC } from './fixtures'
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
@@ -16,6 +16,7 @@ async function mockApi(page: Page) {
     if (/\/api\/ops\/jobs\/[^/]+\/payments$/.test(p)) return route.fulfill(json({ payments: [{ id: 'pay1', job_id: 'job-1', paid_at: '2026-10-10', amount_cents: 1632500, payment_type: 'final', method: 'financing', payer: 'financing', note: null, created_at: '2026-10-10T12:00:00Z', created_by: 'u1', funding_status: 'cleared' }], collected_cents: 1632500, collected_dollars: 16325, sale_amount_cents: 1632500, sale_amount_dollars: 16325, remaining_cents: 0, remaining_dollars: 0, payment_count: 1, paid_in_full: true, paid_by_payments: true }))
     if (/\/api\/ops\/jobs\/[^/]+\/history$/.test(p)) return route.fulfill(json({ entries: [{ id: 'h1', source: 'status', at: '2026-11-23T21:12:00Z', by: 'Dana Whitfield', lines: ['Status: Sold → Scheduled'], note: null }, { id: 'h2', source: 'schedule', at: '2026-11-22T15:00:00Z', by: null, lines: ['Gutters date: 2026-11-04 → 2026-11-06'], note: 'Moved by the crew (phone link)' }], hasMore: false, startsAt: '2026-11-20T12:00:00Z' }))
     if (/\/api\/ops\/jobs\/[^/]+\/notes$/.test(p)) return route.fulfill(json({ notes: [{ id: 'n1', note: 'Customer asked for the crew to park on the street, not the driveway. @Stevo Potts please confirm the dumpster drop.', is_internal: true, created_at: '2026-10-11T14:00:00Z', user: { full_name: 'Nathan Hall' } }] }))
+    if (/\/api\/ops\/jobs\/[^/]+\/lot-work$/.test(p)) return route.fulfill(json({ lines: [{ id: 'l1', jobId: 'j1', itemId: 'i1', description: 'Sod install', unit: 'yard', qty: 12.5, unitPriceCents: 900, listPriceCents: 900, totalCents: 11250, taxable: false, lineDate: '2026-11-28', addedBy: 'u1', addedByName: 'Dana Whitfield', priceReason: null, invoiceId: null, locked: false }], workToBillCents: 11250, po: null, canEdit: true, mayChangePrice: true, catalog: [{ id: 'i1', name: 'Sod install', unit: 'yard', unitPriceCents: 900, options: [] }] }))
     if (/\/api\/ops\/jobs\/[^/]+\/trades$/.test(p)) return route.fulfill(json({ trades: [] }))
     if (p === '/api/ops/purchase-orders/items') return route.fulfill(json({ items: [] }))
     if (/\/api\/ops\/purchase-orders\/[^/]+\/preview$/.test(p)) return route.fulfill(json(PO_PREVIEW))
@@ -54,6 +55,23 @@ async function mockApi(page: Page) {
     if (p.includes('/effective-permissions')) return route.fulfill(json({ permissions: [], fullAccess: true, org: { name: 'Summit Lawn Care', logoHref: null, logoDarkHref: null } }))
     return route.fulfill(json({}))
   })
+}
+
+/** The Schedule & Crews card: the "Add a trade" select and every control in it stay inside the card's right edge. */
+async function expectTradesCardContained(p: Page, afterReload?: () => Promise<void>) {
+  await p.route('**/api/ops/jobs/*/trades', (route) => route.fulfill(json({ ...HARNESS_TRADES_0037, canEdit: true, orgTrades: [...HARNESS_TRADES_0037.orgTrades, { slug: 'long', label: 'Soft wash, pressure washing and exterior cleaning', active: true }] })))
+  await p.reload()
+  await afterReload?.()
+  await p.waitForSelector('#add-trade')
+  const bad = await p.evaluate(() => {
+    const card = document.getElementById('job-trades') as HTMLElement
+    const c = card.getBoundingClientRect()
+    return Array.from(card.querySelectorAll('select, input, button')).filter((el) => {
+      const r = el.getBoundingClientRect()
+      return r.width > 0 && (r.right > c.right + 0.5 || r.left < c.left - 0.5)
+    }).map((el) => `${el.tagName.toLowerCase()} ${(el.textContent || (el as HTMLElement).id).trim().slice(0, 20)}`)
+  })
+  expect(bad, `controls past the Schedule & Crews card edge:\n${bad.join('\n')}`).toEqual([])
 }
 
 /** Answers for a job shaped like 26-0037. Registered after mockApi, so these win. */
@@ -164,8 +182,27 @@ const SCREENS: Screen[] = [
       { name: 'add-lots-sheet', run: async (p) => { await p.getByRole('button', { name: 'Add lots' }).click(); await p.waitForSelector('[role=dialog] >> text=A builder’s lots in one development') } },
       { name: 'add-lots-paste', run: async (p) => { await p.getByRole('button', { name: 'Add lots' }).click(); await p.getByLabel('Lots', { exact: true }).fill('1, 120 Oak Ridge Dr\n2\n3'); await p.waitForSelector('text=3 lots ready') } },
     ] },
+  { name: 'lots-link', path: '/dev-harness/lots-link', ready: 'text=Add lots',
+    mock: async (p) => {
+      await p.route(/\/api\/customers\/[^/]+\/lots$/, (route) => route.fulfill(json({ added: 2, existed: 0, jobsCreated: 0, jobsSkipped: 0, failed: [] })))
+      await p.route(/\/api\/customers\/[^/]+\/properties\?all=1/, (route) => route.fulfill(json({ properties: [HARNESS_PROPERTIES[1], { ...HARNESS_PROPERTIES[1], id: 'lot-a', community: 'Oak Ridge', lot: '1', address_text: 'Lot 1, Oak Ridge' }, { ...HARNESS_PROPERTIES[1], id: 'lot-b', community: 'Oak Ridge', lot: '2', address_text: 'Lot 2, Oak Ridge' }] })))
+    },
+    states: [
+      // The sheet closes when the lots are saved (it used to remount and reset), and the list refreshes.
+      { name: 'add-lots-closes', run: async (p) => {
+        await p.getByRole('button', { name: 'Add lots' }).click()
+        await p.getByLabel('Development *').selectOption({ index: 1 })
+        await p.getByLabel('Lots', { exact: true }).fill('1\n2')
+        await p.getByRole('button', { name: /^Add 2 lots/ }).click()
+        await p.waitForSelector('text=Oak Ridge · 2 lots')
+        if ((await p.locator('[role=dialog]').count()) !== 0) throw new Error('the Add lots sheet is still open')
+      } },
+    ] },
   { name: 'development-board', path: '/dev-harness/development-board', ready: 'text=Maple Homes · Oak Ridge · 2 lots',
-    states: [{ name: 'filtered', run: async (p) => { await p.getByLabel('Needs next').selectOption('sod'); await p.waitForSelector('text=Grading 1/1 done') } }] },
+    states: [{ name: 'filtered', run: async (p) => { await p.getByLabel('Needs next').selectOption('sod'); await p.waitForSelector('text=Grading 1/1 done') } },
+      { name: 'agreement-row', run: async (p) => { await p.waitForSelector('[data-testid=agreement-row]'); await p.waitForSelector('text=Agreement signed Nov 30'); await p.waitForSelector('[data-testid=bulk-po]') } }] },
+  { name: 'lot-job-card', path: '/dev-harness/lot-job', ready: 'text=Covered by development agreement (signed Nov 30)',
+    states: [{ name: 'add-work', run: async (p) => { await p.getByTestId('lot-add-work').click(); await p.waitForSelector('[data-testid=lot-add-form]'); await p.waitForSelector('text=Work to bill: $112.50') } }] },
   { name: 'job-documents-banner', path: '/dev-harness/job-documents', ready: 'text=Job documents' },
   { name: 'pay-banners', path: '/dev-harness/pay-banners', ready: 'text=Mark' },
   { name: 'settings-section', path: '/dev-harness/settings-section', ready: 'text=Quotes & signing',
@@ -265,8 +302,9 @@ const SCREENS: Screen[] = [
       { name: 'board-view', run: async (p) => { await p.getByRole('button', { name: 'Board', exact: true }).click(); await p.waitForSelector('text=Oak Ridge Estates >> visible=true') } },
       { name: 'lots-open', run: async (p) => { await p.getByRole('button', { name: 'Board', exact: true }).click(); await p.getByRole('button', { name: 'Show lots' }).click(); await p.waitForSelector('text=26-0047 >> visible=true') } },
     ] },
-  { name: 'job-page', path: '/dev-harness/job-page', ready: 'text=26-0042',
+  { name: 'job-page', path: '/dev-harness/job-page', ready: 'text=26-0042', mock: mockJob0037,
     states: [
+      { name: 'trades-card-contained', run: async (p: Page) => { await expectTradesCardContained(p) } },
       ...['Details', 'Materials', 'Financials', 'Photos & files', 'Notes'].map((tab) => ({
         name: `tab-${tab.toLowerCase().replace(/[^a-z]+/g, '-')}`,
         run: async (p: Page) => { await p.getByRole('button', { name: tab, exact: true }).click(); await p.waitForTimeout(500) },
@@ -459,16 +497,26 @@ const SCREENS: Screen[] = [
       { name: 'property-sheet', run: async (p) => { await p.getByRole('button', { name: 'Edit' }).nth(1).click(); await p.waitForSelector('[role=dialog] >> text=Gate / access notes') } },
       { name: 'add-property', run: async (p) => { await p.getByRole('button', { name: '+ Add property' }).click(); await p.waitForSelector('[role=dialog] >> text=Street address *') } },
       { name: 'details-editing', run: async (p) => { await p.getByRole('button', { name: 'Edit' }).first().click(); await p.waitForSelector('text=Payment terms *') } },
-      { name: 'turned-off', run: async (p) => { await p.getByRole('button', { name: /Show turned-off properties/ }).click(); await p.waitForSelector('text=5 Old Shell Rd, Medart, FL 32327') } },
+      { name: 'turned-off', run: async (p) => { await p.getByRole('button', { name: /Show properties no longer serviced/ }).click(); await p.waitForSelector('text=5 Old Shell Rd, Medart, FL 32327') } },
     ] },
   { name: 'customer-page-no-deal', path: '/dev-harness/customer-page-no-deal', ready: 'text=No deals yet.',
-    states: [{ name: 'edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'Edit', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } }] },
+    states: [{ name: 'header-add-property', run: async (p) => { const b = p.getByRole('button', { name: '+ Add property' }).first(); await b.waitFor(); await b.click(); await p.waitForSelector('[role=dialog] >> text=Street address *') } }, { name: 'edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'Edit', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } }] },
   { name: 'customer-account', path: '/dev-harness/customer-account', ready: 'text=Account',
     mock: async (p) => { await p.route('**/api/referrals/from-customer**', (route) => route.fulfill(json({ referrals: [], default_bonus: 250 }))) },
     states: [{ name: 'activity-open', run: async (p) => { await p.getByText('Account activity (1)').click(); await p.waitForSelector('text=Left a voicemail') } }] },
   { name: 'customer-page-with-deal', path: '/dev-harness/customer-page-with-deal', ready: 'text=ashley@example.com',
     states: [
       { name: 'header-edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'Edit', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } },
+      // "+ Add property" sits in the header beside the address (44px tall), the buried link is gone, and it opens the one add form.
+      { name: 'header-add-property', run: async (p) => {
+        const btn = p.getByRole('button', { name: '+ Add property' })
+        await btn.waitFor()
+        const box = await btn.boundingBox()
+        if (!box || box.height < 44) throw new Error(`+ Add property is ${box?.height}px tall`)
+        if ((await p.getByText('+ Add another property').count()) !== 0) throw new Error('the buried add link is still shown')
+        await btn.click()
+        await p.waitForSelector('[role=dialog] >> text=Street address *')
+      } },
     ] },
   { name: 'customer-records-plain', path: '/dev-harness/customer-records-plain', ready: 'text=+ Add another property' },
   { name: 'service-plans', path: '/dev-harness/service-plans', ready: 'text=Weekly mowing & edging', mock: async (p) => {
@@ -756,6 +804,11 @@ const SCREENS: Screen[] = [
       await p.route('**/api/time/clock', (route) => route.fulfill(route.request().method() === 'GET' ? json(HARNESS_CLOCK_STATE_DAY_LATE) : json({ ok: true, done: 2 })))
     },
     states: [{ name: 'late-reminder', run: async (p) => { await p.waitForSelector('text=Done for the day?') } }] },
+  { name: 'my-day-member-readonly', path: '/dev-harness/my-day-clock', ready: 'text=Your crew lead clocks the crew in and out.',
+    mock: async (p) => {
+      await p.route('**/api/time/clock', (route) => route.fulfill(route.request().method() === 'GET' ? json(HARNESS_CLOCK_STATE_MEMBER) : json({ ok: false, error: 'Your crew lead clocks the crew in.' }, 403)))
+    },
+    states: [{ name: 'no-buttons', run: async (p) => { await p.waitForSelector('text=Day started by Marcus Lead'); if ((await p.getByRole('button', { name: /Start day|End day|Break/ }).count()) > 0) throw new Error('a crew member must not see clock buttons') } }] },
   { name: 'crew-day-project', path: '/dev-harness/crew-day-project', ready: 'text=Project work today',
     mock: async (p) => {
       await p.route('**/api/crew/day/*/status', (route) => route.fulfill(json({ active: true })))
@@ -784,6 +837,18 @@ const SCREENS: Screen[] = [
       { name: 'edit-sheet', run: async (p) => { await p.getByRole('button', { name: /Forgot to clock out/ }).first().click(); await p.waitForSelector('[role=dialog] >> text=Why? (required)') } },
       { name: 'add-sheet', run: async (p) => { await p.getByRole('button', { name: '+ Add time', exact: true }).click(); await p.waitForSelector('[role=dialog] >> text=Why? (required)') } },
     ] },
+  { name: 'install-account', path: '/dev-harness/install-account', ready: 'text=Crews share their calendar with',
+    mock: async (p) => {
+      await p.route('**/api/admin/subs/install-account', (route) => route.fulfill(json({
+        canChange: true,
+        current: { userId: 'u1', name: 'Dee Owner', provider: 'microsoft', accountEmail: 'dee@example.com', shareEmail: 'dee@example.com' },
+        currentProblem: null,
+        options: [
+          { userId: 'u1', name: 'Dee Owner', provider: 'microsoft', accountEmail: 'dee@example.com', shareEmail: 'dee@example.com' },
+          { userId: 'u2', name: 'Sam Office', provider: 'google', accountEmail: null, shareEmail: 'sam@example.com' },
+        ],
+      })))
+    } },
   { name: 'crew-time-setup', path: '/dev-harness/crew-time-setup', ready: 'text=Crew lead ✓',
     mock: async (p) => { await p.route('**/api/admin/subs/*/crew', (route) => route.fulfill(json(HARNESS_CREW_SETUP))) } },
   { name: 'plan-templates', path: '/dev-harness/plan-templates', ready: 'text=Roof & gutter care', mock: async (p) => {
@@ -881,6 +946,7 @@ const SCREENS: Screen[] = [
       { name: 'materials', run: async (p) => { await p.getByRole('tab', { name: 'Materials' }).click(); await p.waitForSelector('#materials-section') } },
       { name: 'money', run: async (p) => { await p.getByRole('tab', { name: 'Money' }).click(); await p.waitForSelector('[data-testid=money-head]') } },
       { name: 'files', run: async (p) => { await p.getByRole('tab', { name: 'Files' }).click(); await p.waitForSelector('#job-files-section') } },
+      { name: 'trades-card-contained', run: async (p) => { await expectTradesCardContained(p, async () => { await p.getByRole('tab', { name: 'Crews' }).click() }) } },
       { name: 'run-sheet-email', run: async (p) => { await p.getByRole('tab', { name: 'Crews' }).click(); await p.getByRole('button', { name: 'Email' }).click(); await p.waitForSelector('text=Send the run sheet to') } },
     ],
   })),
@@ -967,22 +1033,24 @@ const SCREENS: Screen[] = [
   { name: 'catch-up-settings', path: '/dev-harness/catch-up-settings', ready: 'text=Flag a job as stuck' },
   { name: 'org-features-not-in-plan', path: '/dev-harness/org-features-plan', ready: 'text=Not in your plan — contact us to add it' },
   { name: 'support-plans', path: '/dev-harness/support-plans', ready: 'text=Which modules a company may use',
-    states: [{ name: 'other-company', run: async (p) => { await p.getByLabel('Company').selectOption('o2'); await p.waitForSelector('text=No plan set yet') } }] },
-  { name: 'org-features', path: '/dev-harness/org-features', ready: 'text=Turn off what your company doesn’t use' },
-  { name: 'org-profile', path: '/dev-harness/org-profile', ready: 'text=A profile sets the starting point',
     mock: async (p) => {
-      await p.route('**/api/admin/industry-profile**', (route) => route.fulfill(json({ plan: {
-        from: { id: 'roofing', label: 'Roofing' },
-        to: { id: 'lawn_landscape', label: 'Lawn & landscape', version: 1, description: 'Recurring lawn maintenance' },
+      await p.route('**/api/support/profile**', (route) => route.fulfill(json({ plan: {
+        from: { id: 'lawn_landscape', label: 'Lawn & landscape', unknownStoredId: null },
+        to: { id: 'home_builder', label: 'Home builder', version: 1, description: 'Builds homes' },
         resetFeatures: false,
-        features: [{ key: 'canvassing', label: 'Door knocking (Canvass app)', now: true, after: false, keptByOwnSwitch: false }],
-        trades: { add: ['Lawn care', 'Landscaping', 'Tractor / land work', 'Clean-up', 'Soft wash / pressure washing'], turnOn: [], keep: ['Roofing', 'Gutters', 'Siding', 'Windows', 'Other'] },
-        words: [{ key: 'proposal', now: 'Proposal', after: 'Quote' }, { key: 'inspection', now: 'Inspection', after: 'Estimate visit' }],
-        other: ['Menu order: Today · Work · Customers · Pipeline · Money · Insights', 'Price book units: Per visit, Per month, Per sq ft, Per hour, Each, Per job'],
+        features: [{ key: 'canvassing', label: 'Door knocking (Canvass app)', now: false, after: false, keptByOwnSwitch: false }],
+        trades: { add: ['Framing'], turnOn: [], keep: ['Lawn care'] },
+        words: [{ key: 'proposal', now: 'Quote', after: 'Proposal' }],
+        other: ['Menu order: Today · Work · Customers · Pipeline · Money · Insights'],
         noChange: false,
       } })))
     },
-    states: [{ name: 'preview', run: async (p) => { await p.getByLabel('Switch to').selectOption('lawn_landscape'); await p.waitForSelector('text=What changes with Lawn & landscape') } }] },
+    states: [
+      { name: 'other-company', run: async (p) => { await p.getByLabel('Company').selectOption('o2'); await p.waitForSelector('text=No plan set yet') } },
+      { name: 'business-type-preview', run: async (p) => { await p.getByLabel('Switch to').selectOption('home_builder'); await p.waitForSelector('text=What changes with Home builder') } },
+    ] },
+  { name: 'org-features', path: '/dev-harness/org-features', ready: 'text=Turn off what your company doesn’t use' },
+  { name: 'org-profile', path: '/dev-harness/org-profile', ready: 'text=Contact support to change it' },
   { name: 'sales-tax', path: '/dev-harness/sales-tax', ready: 'text=Rates stack' },
   { name: 'pay-page', path: '/dev-harness/pay-page', ready: 'text=Amount due',
     states: [

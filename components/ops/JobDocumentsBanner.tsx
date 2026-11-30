@@ -19,12 +19,12 @@ export default function JobDocumentsBanner({
   jobNumber,
   roofReportId,
   showOrderSheet,
-  showMaterialsStrip = true,
   materialsStatus,
   materialsOrderedAt,
   onMarkMaterialsOrdered,
   onUndoMaterialsOrdered,
   markingMaterials = false,
+  showMaterialsRow,
 }: {
   jobId: string
   jobNumber: string
@@ -33,7 +33,6 @@ export default function JobDocumentsBanner({
   /** Gate identical to MaterialsOrderCard: job.sold_scope && job.job_type === 'roofing'. */
   showOrderSheet: boolean
   /** false = this job has no materials step: no "Materials not ordered yet" strip. Left out = shown. */
-  showMaterialsStrip?: boolean
   /** `production_jobs.materials_status`. Recorded here, where the order is sent (desire path). */
   materialsStatus?: string | null
   materialsOrderedAt?: string | null
@@ -42,6 +41,8 @@ export default function JobDocumentsBanner({
   /** Undo a mistaken tap. Only offered while the status is plain "ordered". */
   onUndoMaterialsOrdered?: () => void
   markingMaterials?: boolean
+  /** false = the company has no materials-ordering step (`materialOrdering` off): no "Materials not ordered yet" row or button. Left out = true. */
+  showMaterialsRow?: boolean
 }) {
   const rw = useRoofingWord()
   const materialsOrdered = Boolean(materialsStatus && materialsStatus !== 'not_ordered')
@@ -161,7 +162,7 @@ export default function JobDocumentsBanner({
       {/* Materials ordered — one fact, recorded where the order is placed. Replaces the
           not ordered / ordered / partial / delivered picker (39 of 42 jobs were never moved off
           "not ordered"). Shown for every job, including ones with no printable order sheet. */}
-      {showMaterialsStrip && (
+      {showMaterialsRow !== false && (
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2.5">
         <p className="text-sm font-semibold text-[#2c2c2a]">
           {materialsOrdered

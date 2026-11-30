@@ -19,7 +19,7 @@ let db: ReturnType<typeof createFakeDb>
 
 jest.mock('next/headers', () => ({ cookies: () => ({ get: (n: string) => (n === 'portal_session' && mockCookie ? { name: n, value: mockCookie } : undefined) }), headers: () => new Headers() }))
 jest.mock('@/lib/company-host-server', () => ({ getRequestHostFence: async () => ({ kind: 'org', orgId: R, source: 'host' }) }))
-jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => true }))
+jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => true, getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }) }))
 jest.mock('@/lib/company-links', () => ({ orgAppUrl: async (org: string) => `https://${org}.crm.test`, tryOrgAppUrl: async (org: string) => `https://${org}.crm.test` }))
 jest.mock('@/lib/setter-email', () => ({
   getCrmEmailFrom: () => 'Co <info@co.test>',

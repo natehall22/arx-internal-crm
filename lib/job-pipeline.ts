@@ -85,3 +85,15 @@ export function getJobPipelineCurrentIndex(job: JobPipelineInput): number {
 export function getJobPipelineCurrentStage(job: JobPipelineInput): PipelineStage {
   return PIPELINE_STAGES[getJobPipelineCurrentIndex(job)]
 }
+
+/**
+ * The steps to SHOW for a job. Roofing (the original company) keeps all five exactly as before. A company whose work has no deposit step
+ * (any other industry profile, when this job has no deposit required or paid) drops "Deposit" instead of showing a step that can never apply.
+ * `index` is the step the job is IN, in the list returned.
+ */
+export function pipelineFor(job: JobPipelineInput, opts: { roofing: boolean }): { stages: readonly string[]; index: number } {
+  const index = getJobPipelineCurrentIndex(job)
+  const hasDeposit = normalizeDepositFraction(job.deposit_required_percent) != null || (job.deposit ?? 0) > 0
+  if (opts.roofing || hasDeposit) return { stages: PIPELINE_STAGES, index }
+  return { stages: PIPELINE_STAGES.filter((s) => s !== 'Deposit'), index: index >= 1 ? index - 1 : 0 }
+}

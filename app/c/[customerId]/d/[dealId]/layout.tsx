@@ -28,7 +28,7 @@ export default async function CustomerFileLayout({ children, params }: { childre
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
-      <FileHeader ctx={ctx} canSendForSignature={canSendForSignature} canEditCustomer={canEditCustomer} lastContact={lastContact} />
+      <FileHeader ctx={ctx} canSendForSignature={canSendForSignature} canEditCustomer={canEditCustomer} lastContact={lastContact} propertySlot={orgProfile.id !== 'roofing'} />
       <div className="sticky top-0 z-10">
         <FileTabs base={base} tabs={ctx.tabs} labels={ctx.tabLabels} />
       </div>

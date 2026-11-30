@@ -1,0 +1,36 @@
+import { NextRequest, NextResponse } from 'next/server'
+
+import { loadLotContext } from '@/lib/lot-jobs'
+import { lotWorkGate } from '@/lib/lot-work-access'
+import { addLotWorkLine, loadLotWork, parseAddLotWork } from '@/lib/lot-work-db'
+import { loadCustomerCatalog } from '@/lib/one-off-invoice'
+
+export const dynamic = 'force-dynamic'
+
+/** GET — the lot's work lines, "Work to bill" (money only for people with money access), the builder's PO # and, for editors, the price-list items to pick from. */
+export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+  const g = await lotWorkGate(params.id)
+  if (!g.ok) return g.res
+  const { c } = g
+  if (!c.canSeeBoard) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const lot = await loadLotContext(c.admin, params.id, c.orgId)
+  if (!lot) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
+  const work = await loadLotWork(c.admin, c.orgId, params.id, c.withMoney)
+  if (!work.ok) return NextResponse.json({ error: work.error }, { status: work.status })
+  const catalog = c.canEdit && lot.customerId ? (await loadCustomerCatalog(c.admin, c.orgId, lot.customerId)).map((i) => ({ ...i, unitPriceCents: c.withMoney ? i.unitPriceCents : null, options: i.options.map((o) => ({ ...o, priceCents: c.withMoney ? o.priceCents : null })) })) : []
+  return NextResponse.json({ lines: work.lines, workToBillCents: work.workToBillCents, po: lot.po, canEdit: c.canEdit, mayChangePrice: c.mayChangePrice, catalog })
+}
+
+/** POST — add a priced line from the builder's price list (jobs:edit). The price is read from the list here; a different price needs money access and a reason. */
+export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+  const g = await lotWorkGate(params.id)
+  if (!g.ok) return g.res
+  const { c } = g
+  if (!c.canEdit) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const body = await req.json().catch(() => null)
+  const parsed = parseAddLotWork(body)
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status })
+  const made = await addLotWorkLine(c.admin, c.orgId, c.userId, params.id, parsed.value, c.mayChangePrice)
+  if (!made.ok) return NextResponse.json({ error: made.error }, { status: made.status })
+  return NextResponse.json({ id: made.id }, { status: 201 })
+}

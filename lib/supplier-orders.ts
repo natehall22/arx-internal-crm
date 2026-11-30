@@ -158,9 +158,10 @@ export function supplierFromRow(row: Record<string, unknown>): SupplierRecord {
 export async function loadSupplierOrderContext(
   admin: SupabaseClient,
   orgId: string,
-  jobId: string
+  jobId: string,
+  opts: { roofMaterials?: boolean } = {}
 ): Promise<LoadResult> {
-  const sheet = await buildJobRunSheet(admin, orgId, jobId)
+  const sheet = await buildJobRunSheet(admin, orgId, jobId, opts)
   if (!sheet) return { ok: false, reason: 'not_found' }
 
   const [apiSettings, apiApprovals, orgTrades] = await Promise.all([loadSupplierApiSettings(admin, orgId), loadOpenApprovals(admin, orgId, jobId), loadOrgTrades(admin, orgId)])
@@ -1237,8 +1238,8 @@ export function materialsStateForContext(ctx: SupplierOrderContext, stored: stri
  * has no plan, isn't found, or the supplier tables aren't set up). Job catch-up uses this so its next step never
  * disagrees with the tab.
  */
-export async function loadJobMaterialsState(admin: SupabaseClient, orgId: string, jobId: string, stored: string | null) {
-  const loaded = await loadSupplierOrderContext(admin, orgId, jobId)
+export async function loadJobMaterialsState(admin: SupabaseClient, orgId: string, jobId: string, stored: string | null, opts: { roofMaterials?: boolean } = {}) {
+  const loaded = await loadSupplierOrderContext(admin, orgId, jobId, opts)
   return loaded.ok ? materialsStateForContext(loaded.ctx, stored) : deriveMaterialsState({ stored })
 }
 

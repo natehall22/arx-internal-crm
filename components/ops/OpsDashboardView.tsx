@@ -21,9 +21,12 @@ export type OpsDashboardViewProps = {
   todaysJobsList: any[]
   upcomingJobsList: any[]
   crews: any[] | null
+  /** Where "Manage" goes: the legacy crews screen (roofing) or Subcontractors (every other profile). */
+  crewsManageHref?: string
+  /** false = no materials-ordering step: no Materials Needed card, no Materials pipeline tile. Left out = true. */
+  materialsStep?: boolean
   materialsNeeded: any[] | null
   /** false = the company has no materials-ordering step (`materialOrdering` off): no Material Ordering tile, no Materials Needed card. Left out = true. */
-  materialsStepOn?: boolean
   recentNotes: any[] | null
   /** Service-plans company: "Install Schedule" must open the install Board, not the Visits view the page opens on. */
   scheduleBoardHref?: string
@@ -32,7 +35,7 @@ export type OpsDashboardViewProps = {
 /** The Operations Dashboard screen. Presentational only: the page loads the data, the phone check renders it with fixtures. */
 export default function OpsDashboardView({
   today, canJobBoard, canFixPayPlans, needsYou, needsYouAudience, pipelineStats, totalActive, urgentJobs, onHoldJobs,
-  todaysJobsList, upcomingJobsList, crews, materialsNeeded, materialsStepOn = true, recentNotes, scheduleBoardHref = '/ops/schedule',
+  todaysJobsList, upcomingJobsList, crews, materialsNeeded, recentNotes, scheduleBoardHref = '/ops/schedule', crewsManageHref = '/admin/crews', materialsStep = true,
 }: OpsDashboardViewProps) {
   return (
     <div className="min-h-screen bg-gray-50">
@@ -95,8 +98,8 @@ export default function OpsDashboardView({
               )}
             </div>
           </div>
-          <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 ${materialsStepOn ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
-            {(['sold', 'materials', 'scheduled', 'in_progress', 'complete'] as JobStatus[]).filter((status) => materialsStepOn || status !== 'materials').map((status) => {
+          <div className={`grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 ${materialsStep ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
+            {(['sold', 'materials', 'scheduled', 'in_progress', 'complete'] as JobStatus[]).filter((s) => materialsStep || s !== 'materials').map((status) => {
               const inner = (
                 <>
                   <div className={`text-3xl font-bold ${JOB_STATUS_CONFIG[status].color}`}>
@@ -198,7 +201,7 @@ export default function OpsDashboardView({
             <div className="bg-white rounded-xl shadow-sm border p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-semibold text-gray-900">Crews</h2>
-                <Link href="/admin/crews" className="inline-flex min-h-[44px] items-center text-sm text-indigo-600 hover:text-indigo-700">
+                <Link href={crewsManageHref} className="inline-flex min-h-[44px] items-center text-sm text-indigo-600 hover:text-indigo-700">
                   Manage
                 </Link>
               </div>
@@ -223,7 +226,7 @@ export default function OpsDashboardView({
             </div>
 
             {/* Materials Attention */}
-            {materialsStepOn && (
+            {materialsStep && (
             <div className="bg-white rounded-xl shadow-sm border p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-semibold text-gray-900">Materials Needed</h2>

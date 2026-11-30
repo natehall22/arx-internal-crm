@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { defaultShowToCustomer, loadOrgProfile } from '@/lib/org-profile'
 import { serviceUnitNotReadyMessage } from '@/lib/industry-profiles'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -206,7 +207,7 @@ export async function POST(request: NextRequest) {
         adder_category: data.adder_category || 'Other',
         price_type: data.price_type || 'fixed',
         is_commissionable: data.is_commissionable ?? true,
-        show_to_customer: data.show_to_customer ?? false,  // Customer visibility setting
+        show_to_customer: typeof data.show_to_customer === 'boolean' ? data.show_to_customer : defaultShowToCustomer(await loadOrgProfile(adminClient, profile.org_id)),  // Customer visibility: roofing hides add-ons by default, other companies list every line
         // Sales tax (lib/sales-tax.ts): the default for lines added from this item; changeable per line on a quote.
         is_taxable: data.is_taxable !== false,
         visibility: 'sales_reps',
@@ -425,7 +426,7 @@ export async function PATCH(request: NextRequest) {
         adder_category: data.adder_category || 'Other',
         price_type: data.price_type || 'fixed',
         is_commissionable: data.is_commissionable ?? true,
-        show_to_customer: data.show_to_customer ?? false,  // Customer visibility setting
+        show_to_customer: typeof data.show_to_customer === 'boolean' ? data.show_to_customer : defaultShowToCustomer(await loadOrgProfile(adminClient, profile.org_id)),  // Customer visibility: roofing hides add-ons by default, other companies list every line
         ...(typeof data.is_taxable === 'boolean' ? { is_taxable: data.is_taxable } : {}),
         commission_percent: commissionPercent,
         commission_cap: commissionCap,

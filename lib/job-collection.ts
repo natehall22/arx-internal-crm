@@ -27,6 +27,9 @@
  * (not paid). `timeAndMaterialsPending` (a draft invoice, or clocked days not billed yet) = still being billed: never
  * paid in full, whatever has come in (payroll waits; a super admin can still force it).
  * Fixed-price jobs pass null / leave it out: unchanged.
+ * A priced builder's lot (lot work lines, lib/lot-jobs.ts): the contract is owed as always; the issued invoices that bill lot work are
+ * extras owed ON TOP, folded into `invoiceTaxCents` by `loadJobInvoiceFacts` (it is "owed on top of the sale amount"); un-invoiced lot
+ * work or a draft lot-work invoice sets `timeAndMaterialsPending` (= still being billed). An unpriced lot job is billed like T&M.
  *
  * Client-safe: used by the job page, the ops board, payroll eligibility and the API guard.
  */
@@ -96,7 +99,8 @@ export function evaluateJobCollection(input: JobCollectionInput): JobCollection 
       : Math.round(Number(input.collectedCents) || 0)
   const remainingCents = requiredCents - collectedCents
   const missingSaleAmount = tm ? requiredCents <= 0 : saleCents <= 0
-  const waitingOnBilling = tm && input.timeAndMaterialsPending === true
+  // A priced builder's-lot job with un-invoiced lot work or a draft lot-work invoice passes the same flag: still being billed.
+  const waitingOnBilling = input.timeAndMaterialsPending === true && (tm || saleCents > 0)
   const paidByPayments = !missingSaleAmount && !waitingOnBilling && remainingCents <= PAID_IN_FULL_TOLERANCE_CENTS
   const hasForceFlag = Boolean(input.allowCloseWithBalance)
   const forcedPaidInFull = hasForceFlag && Boolean(input.closeBalanceBy)

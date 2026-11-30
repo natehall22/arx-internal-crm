@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
+import { checkAgreementSend, linkDevelopmentAgreement } from '@/lib/development-agreements-db'
+import { voidRequest } from '@/lib/signing/requests/sign'
 import { firstForeignRef } from '@/lib/supabase/org-db'
 import { canSendDocuments, canViewDocuments } from '@/lib/signing/access'
 import { createRequest, inviteSigners, type NewSigner } from '@/lib/signing/requests/db'
@@ -61,6 +63,16 @@ export async function POST(request: NextRequest) {
   if (payload.jobId) refs.jobId = ['production_jobs', String(payload.jobId)]
   if (await firstForeignRef(g.admin, orgId, refs)) return json({ error: 'Not found' }, 404)
 
+  // A development agreement: a builder's one signature for every lot in a development (lib/development-agreements.ts). It is this same
+  // request, plus a link row, so the builder + development must be real and not already signed or waiting.
+  let development: string | null = null
+  if (payload.development != null && payload.development !== '') {
+    if (typeof payload.development !== 'string' || !payload.customerId) return json({ error: 'Pick the builder and the development' }, 400)
+    const ok = await checkAgreementSend(g.admin, orgId, String(payload.customerId), payload.development)
+    if (!ok.ok) return json({ error: ok.error }, ok.status)
+    development = ok.name
+  }
+
   let source: { path: string; sha256: string; pageCount: number }
   let roles = payload.roles
   let fields = payload.fields
@@ -86,6 +98,14 @@ export async function POST(request: NextRequest) {
   })
   if (!made.ok) return json({ error: made.error }, made.status)
   const { request: row, signers } = made.created
+  if (development) {
+    // Nothing has been emailed yet: if the link cannot be saved, the request is voided so no unlinked agreement goes out.
+    const linked = await linkDevelopmentAgreement(g.admin, orgId, g.userId, { customerId: String(payload.customerId), community: development, requestId: row.id })
+    if (!linked) {
+      await voidRequest(g.admin, { orgId, requestId: row.id, reason: 'Could not link the development agreement', actor: { userId: g.userId } })
+      return json({ error: 'Could not save the development agreement. Development agreements need a database update first (migration 202612010070).' }, 503)
+    }
+  }
   const tokens = new Map(signers.map((s) => [s.id, s.token]))
   const result = await inviteSigners(g.admin, row, firstWave(row.signing_order, signers), tokens)
   const base = await tryOrgAppUrl(orgId, 'signature request links')

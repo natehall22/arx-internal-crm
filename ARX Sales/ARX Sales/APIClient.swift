@@ -1166,6 +1166,9 @@ struct MobileAppCapabilities: Decodable, Equatable {
     let opportunitiesTab: Bool
     let measureTab: Bool
     let weatherOverlay: Bool
+    /// Company's Roof-age layer add-on is on (older servers omit it: treated as off).
+    let roofAgeLayer: Bool
+    let solarLayer: Bool
     /// Referred By decides who is paid on a deal; only payroll-attribution roles may set it.
     let referredByEdit: Bool
 
@@ -1174,14 +1177,18 @@ struct MobileAppCapabilities: Decodable, Equatable {
         case opportunitiesTab = "opportunities_tab"
         case measureTab = "measure_tab"
         case weatherOverlay = "weather_overlay"
+        case roofAgeLayer = "roof_age_layer"
+        case solarLayer = "solar_layer"
         case referredByEdit = "referred_by_edit"
     }
 
-    init(appAccess: Bool = true, opportunitiesTab: Bool = false, measureTab: Bool = false, weatherOverlay: Bool = false, referredByEdit: Bool = false) {
+    init(appAccess: Bool = true, opportunitiesTab: Bool = false, measureTab: Bool = false, weatherOverlay: Bool = false, roofAgeLayer: Bool = false, solarLayer: Bool = false, referredByEdit: Bool = false) {
         self.appAccess = appAccess
         self.opportunitiesTab = opportunitiesTab
         self.measureTab = measureTab
         self.weatherOverlay = weatherOverlay
+        self.roofAgeLayer = roofAgeLayer
+        self.solarLayer = solarLayer
         self.referredByEdit = referredByEdit
     }
 
@@ -1191,6 +1198,8 @@ struct MobileAppCapabilities: Decodable, Equatable {
         opportunitiesTab = try c.decodeIfPresent(Bool.self, forKey: .opportunitiesTab) ?? false
         measureTab = try c.decodeIfPresent(Bool.self, forKey: .measureTab) ?? false
         weatherOverlay = try c.decodeIfPresent(Bool.self, forKey: .weatherOverlay) ?? false
+        roofAgeLayer = try c.decodeIfPresent(Bool.self, forKey: .roofAgeLayer) ?? false
+        solarLayer = try c.decodeIfPresent(Bool.self, forKey: .solarLayer) ?? false
         referredByEdit = try c.decodeIfPresent(Bool.self, forKey: .referredByEdit) ?? false
     }
 }
