@@ -7,7 +7,7 @@ const sendMail = jest.fn(async () => ({}))
 jest.mock('@/lib/setter-email', () => ({ getMailTransport: () => ({ sendMail }), getCrmEmailFrom: async () => 'decoy@product.example' }))
 jest.mock('@/lib/company-links', () => ({ orgAppUrl: async () => 'https://acme.crm.test', tryOrgAppUrl: async () => 'https://acme.crm.test' }))
 let featureOn = true
-jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => featureOn }))
+jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }), isOrgFeatureOn: async () => featureOn }))
 jest.mock('@/lib/integrations', () => ({ ...jest.requireActual('@/lib/integrations'), enqueuePaymentRecorded: async () => undefined }))
 jest.mock('@/lib/job-commission-base', () => ({ ...jest.requireActual('@/lib/job-commission-base'), syncTimeAndMaterialsCommissionBase: async () => null, followPaidCommissionBase: async () => undefined }))
 jest.mock('@/lib/job-payment-email', () => ({ notifyAdminOpsOfJobPayment: async () => undefined }))

@@ -104,10 +104,13 @@ export async function supplierPoVendorIds(admin: SupabaseClient, orgId: string, 
 
 /** Jobs whose lot work list (lot_work_lines) has a live line on a flagged price-book item. The table missing = none. */
 async function jobsWithFlaggedLotLines(admin: SupabaseClient, orgId: string, jobIds: string[], flagged: Set<string>): Promise<Set<string>> {
+  const byItem = flagged.size <= ITEM_FILTER_MAX
   const flaggedList = Array.from(flagged)
-  const rows = await pagedIn<{ job_id: string }>(jobIds, (chunk, from, to) =>
-    orgDb(admin, orgId).from('lot_work_lines').select('job_id').in('item_id', flaggedList).in('job_id', chunk).is('removed_at', null).order('id').range(from, to), 'lot_work_lines')
-  return new Set(rows.map((r) => r.job_id))
+  const rows = await pagedIn<{ job_id: string; item_id: string | null }>(jobIds, (chunk, from, to) => {
+    const q = orgDb(admin, orgId).from('lot_work_lines').select('job_id, item_id').in('job_id', chunk).is('removed_at', null)
+    return (byItem ? q.in('item_id', flaggedList) : q.not('item_id', 'is', null)).order('id').range(from, to)
+  }, 'lot_work_lines')
+  return new Set(rows.filter((r) => r.item_id != null && flagged.has(r.item_id)).map((r) => r.job_id))
 }
 
 /** Jobs (of these ids) with at least one live general purchase order to a supplier. The table / column missing = none. */
@@ -121,13 +124,19 @@ async function jobsWithPurchaseOrders(admin: SupabaseClient, orgId: string, jobI
   return out
 }
 
+/** Up to this many flagged items are sent as a filter beside the id chunk; more would make the request URL too long, so they are matched in memory. */
+const ITEM_FILTER_MAX = 50
+
 type ProposalLine = { proposal_id: string; pricebook_item_id: string; name?: string | null; quantity?: number | string | null; unit?: string | null; sort_order?: number | null; is_optional?: boolean | null; optional_default_on?: boolean | null }
 
 /** Counted quote lines on flagged items for these proposals (an unticked optional line was not sold). Optional columns missing = every line counts. */
 async function flaggedProposalLines(admin: SupabaseClient, orgId: string, proposalIds: string[], flagged: Set<string>, columns: string): Promise<ProposalLine[]> {
+  const byItem = flagged.size <= ITEM_FILTER_MAX
   const flaggedList = Array.from(flagged)
-  const read = (cols: string) => pagedIn<ProposalLine>(proposalIds, (chunk, from, to) =>
-    orgDb(admin, orgId).from('proposal_line_items').select(cols).in('pricebook_item_id', flaggedList).in('proposal_id', chunk).order('id').range(from, to))
+  const read = (cols: string) => pagedIn<ProposalLine>(proposalIds, (chunk, from, to) => {
+    const q = orgDb(admin, orgId).from('proposal_line_items').select(cols).in('proposal_id', chunk)
+    return (byItem ? q.in('pricebook_item_id', flaggedList) : q.not('pricebook_item_id', 'is', null)).order('id').range(from, to)
+  })
   let rows: ProposalLine[]
   try {
     rows = await read(`${columns}, is_optional, optional_default_on`)
@@ -135,7 +144,7 @@ async function flaggedProposalLines(admin: SupabaseClient, orgId: string, propos
     if (!isMissingColumn(e as Err, 'is_optional') && !isMissingColumn(e as Err, 'optional_default_on')) throw e
     rows = await read(columns)
   }
-  return rows.filter((l) => isCountedLine(l))
+  return rows.filter((l) => flagged.has(l.pricebook_item_id) && isCountedLine(l))
 }
 
 /**
@@ -180,9 +189,11 @@ export async function loadMaterialsNeed(admin: SupabaseClient, orgId: string, jo
   try {
     policy = await jobMaterialsNeedDeps.policy(admin, orgId)
   } catch (e) {
-    // Never "every job has the step" on a failure: that floods Today, the morning email and the portal. Stored facts only.
-    console.error('[materials-need] could not read the company setting; only jobs the record already marks ordered keep the step', e)
-    return { policy: 'per_job', jobIds: new Set(jobs.filter((j) => storedAsOrdered(j)).map((j) => j.id)) }
+    // The company itself (switch + stored profile) could not be read at all: it is unknown whether this is a roofing company, and a
+    // roofing company must keep its "materials not ordered" problem, so it stays "every job" (the original behaviour). Only a failed
+    // read of WHAT WAS SOLD (below) never floods: there the stored facts and the legs that were read decide.
+    console.error('[materials-need] could not read the company setting; treating it as the roofing company (the original behaviour)', e)
+    return MATERIALS_NEED_ALWAYS
   }
   if (policy === 'off') return MATERIALS_NEED_OFF
   if (policy === 'always') return MATERIALS_NEED_ALWAYS
@@ -217,11 +228,9 @@ export async function loadMaterialsNeed(admin: SupabaseClient, orgId: string, jo
   return { policy, jobIds: needs }
 }
 
-const storedAsOrdered = (j: MaterialsNeedJob): boolean => { const st = str(j.materials_status); return !!st && st !== 'not_ordered' }
-
 /** Jobs whose id/status only are known: reads the proposal links and stored status itself (one extra query). */
 export async function loadMaterialsNeedByIds(admin: SupabaseClient, orgId: string, jobIds: string[]): Promise<MaterialsNeed> {
-  const policy = await jobMaterialsNeedDeps.policy(admin, orgId).catch((e) => { console.error('[materials-need] company setting not readable', e); return 'per_job' as MaterialsPolicy })
+  const policy = await jobMaterialsNeedDeps.policy(admin, orgId).catch((e) => { console.error('[materials-need] company setting not readable', e); return 'always' as MaterialsPolicy })
   if (policy !== 'per_job') return policy === 'off' ? MATERIALS_NEED_OFF : MATERIALS_NEED_ALWAYS
   const jobs: MaterialsNeedJob[] = []
   for (const chunk of chunks(Array.from(new Set(jobIds)))) {

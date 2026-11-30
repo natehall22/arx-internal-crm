@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import ConnectAiCard, { CHATGPT_CONNECTORS_URL, CLAUDE_CONNECTORS_URL } from '@/components/ai-connector/ConnectAiCard'
 
 let mockOn = true
-jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => mockOn }))
+jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }), isOrgFeatureOn: async () => mockOn }))
 jest.mock('@/lib/org-brand', () => ({ getOrgBrand: async () => ({ name: 'Example Roofing' }) }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
 

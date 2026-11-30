@@ -90,7 +90,7 @@ jest.mock('@/lib/auth', () => ({
   requireAuthApi: async () => ({ profile: { id: 'u-me', org_id: ORG, role: 'admin', is_super_admin: superAdmin } }),
 }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => db.client }))
-jest.mock('@/lib/org-features-server', () => ({
+jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }),
   orgFeatureOffResponse: async () => (featureOn ? null : NextResponse.json({ error: 'off', code: 'feature_off' }, { status: 403 })),
   isOrgFeatureOn: async () => featureOn,
 }))

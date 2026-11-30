@@ -17,7 +17,7 @@ jest.mock('@/lib/org-brand', () => ({ getDocumentBrand: async () => ({ casualNam
 jest.mock('@/lib/visit-collections-db', () => ({ loadOwedByCustomer: async () => new Map() }))
 jest.mock('@/lib/crew-day-projects', () => ({ loadCrewProjectStops: (...a: unknown[]) => mockProjects(...a) }))
 jest.mock('@/lib/job-sold-scope', () => ({ buildJobSoldScope: (...a: unknown[]) => mockScope(...a) }))
-jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: (...a: unknown[]) => mockFeature(...a) }))
+jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }), isOrgFeatureOn: (...a: unknown[]) => mockFeature(...a) }))
 jest.mock('@/lib/area-measure-db', () => ({
   loadAreaMeasureSettings: async () => ({ mulchDepthIn: 3, strawSqftPerBale: 50 }),
   loadAreaMeasurements: (...a: unknown[]) => mockMeasure(...a),

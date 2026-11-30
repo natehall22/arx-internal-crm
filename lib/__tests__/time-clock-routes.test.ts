@@ -10,7 +10,7 @@ let profile: Record<string, unknown> | null = { id: 'u1', org_id: 'org1', role: 
 const applied: unknown[] = []
 
 jest.mock('@/lib/service-plans-access', () => ({ activeCrewDay: async () => crew }))
-jest.mock('@/lib/org-features-server', () => ({
+jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }),
   isOrgFeatureOn: async () => featureOn,
   orgFeatureOffResponse: async () => {
     const { NextResponse } = await import('next/server')

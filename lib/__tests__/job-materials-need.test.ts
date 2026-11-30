@@ -187,17 +187,14 @@ describe('loadMaterialsNeed', () => {
     }
   })
 
-  it('a failed read NEVER turns the step on for every job: stored facts and the legs that were read still count', async () => {
+  it('a failed read of what was sold NEVER turns the step on for every job: the legs that were read still count; an unreadable company stays roofing', async () => {
     const spy = jest.spyOn(console, 'error').mockImplementation(() => {})
-    // (a) the company answer cannot be read: only a job the record already marks ordered keeps the step
+    // (a) the company itself cannot be read at all (unknown profile): treated as the roofing company, the original behaviour
     jobMaterialsNeedDeps.policy = async () => {
       throw new Error('boom')
     }
-    const withOrdered = [...jobs, { id: 'job-done', project_id: null, materials_status: 'ordered' }]
-    const a = await loadMaterialsNeed(createFakeDb(lawnSeed()).client as never, ORG, withOrdered)
-    expect(jobHasMaterialsStep(a, 'job-mow')).toBe(false)
-    expect(jobHasMaterialsStep(a, 'job-sod')).toBe(false)
-    expect(jobHasMaterialsStep(a, 'job-done')).toBe(true)
+    const a = await loadMaterialsNeed(createFakeDb(lawnSeed()).client as never, ORG, jobs)
+    expect(a).toBe(MATERIALS_NEED_ALWAYS)
     // (b) the quote-line read fails: the purchase-order leg and the stored status still count, nothing is added for the rest
     setPolicy('per_job')
     const db = createFakeDb(lawnSeed({ supplier_orders: [{ id: 'po1', org_id: ORG, job_id: 'job-mow', kind: 'general', status: 'sent' }] }))
@@ -243,6 +240,27 @@ describe('loadMaterialsNeed', () => {
     const db = createFakeDb({ vendors, production_jobs: [{ id: 'job-s', org_id: ORG, status: 'sold', materials_status: 'not_ordered' }], supplier_orders: [{ id: 'p', org_id: ORG, job_id: 'job-s', kind: 'general', status: 'sent', vendor_id: 'v-sub' }] })
     expect((await syncMaterialsFromPurchaseOrders(db.client as never, ORG, 'job-s')).changed).toBe(false)
     expect(db.tables.production_jobs[0].materials_status).toBe('not_ordered')
+  })
+
+  it('400 flagged items: no .in() list longer than 200 (the id chunk) is sent, and the result is still right', async () => {
+    setPolicy('per_job')
+    const items = Array.from({ length: 400 }, (_, i) => ({ id: `it-${i}`, org_id: ORG, needs_ordering: true }))
+    const seed = lawnSeed({
+      pricebook_items: [...items, { id: 'mow', org_id: ORG, needs_ordering: false }],
+      proposal_line_items: [
+        { id: 'a', org_id: ORG, proposal_id: 'p-sod', pricebook_item_id: 'it-399', name: 'Sod', quantity: 1 },
+        { id: 'b', org_id: ORG, proposal_id: 'p-mow', pricebook_item_id: 'mow', name: 'Mow', quantity: 1 },
+      ],
+    })
+    const db = createFakeDb(seed)
+    const longest = { n: 0 }
+    const real = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from.bind(db.client)
+    const wrap = (q: unknown): unknown => new Proxy(q as object, { get: (t, k) => { const v = (t as Record<string | symbol, unknown>)[k]; if (typeof v !== 'function') return v; return (...args: unknown[]) => { if (k === 'in' && Array.isArray(args[1])) longest.n = Math.max(longest.n, (args[1] as unknown[]).length); return wrap(v.apply(t, args)) } } })
+    const client = { from: (t: string) => wrap(real(t)) }
+    const need = await loadMaterialsNeed(client as never, ORG, jobs)
+    expect(longest.n).toBeLessThanOrEqual(200)
+    expect(jobHasMaterialsStep(need, 'job-sod')).toBe(true)
+    expect(jobHasMaterialsStep(need, 'job-mow')).toBe(false)
   })
 
   it('an unticked optional quote line was not sold', async () => {
