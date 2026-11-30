@@ -13,7 +13,7 @@ export default function JobClockCard({ jobId, jobLabel }: { jobId: string; jobLa
   const [present, setPresent] = usePresence(clock)
   if (clock.loadError === 'off' || !clock.state || clock.state.people.length === 0) return null
   // Only the crew lead clocks the crew in at jobs: a plain member sees the status.
-  if (clock.state.people.every((p) => p.readOnly)) return <ReadOnlyDayStatus person={clock.state.people[0]} tz={clock.state.timeZone} title="My time" />
+  if (clock.state.people.every((p) => p.readOnly)) return <ReadOnlyDayStatus person={clock.state.people[0]} tz={clock.state.timeZone} title="My time" clock={clock} />
   const crew = clock.state.people.length > 1
   return (
     <div className="flex flex-col gap-2">

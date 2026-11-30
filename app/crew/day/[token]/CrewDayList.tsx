@@ -658,11 +658,13 @@ export default function CrewDayList({
                           className={`${btn} bg-[#2c2c2a] text-white`}
                           onClick={() => {
                             setAskPhoto(null)
+                            // With the day clock running, "done for the day" ENDS the day (and this stop). Without it, it clocks the stop out.
+                            if (clock.state?.people.some((p) => p.shift)) void clock.latestOnClock().then((ids) => { if (ids.length) void clock.tap('day_end', { userIds: ids }) })
                             // Fresh list of who is clocked in here (not the list painted when Done was tapped).
-                            void clock.latestOpen(v.id).then((ids) => { if (ids.length) void clock.tap('clock_out', { userIds: ids }) })
+                            else void clock.latestOpen(v.id).then((ids) => { if (ids.length) void clock.tap('clock_out', { userIds: ids }) })
                           }}
                         >
-                          Clock out crew — done for the day
+                          {clock.state?.people.some((p) => p.shift) ? 'End the day for the crew' : 'Clock out crew — done for the day'}
                         </button>
                         <button
                           type="button"

@@ -302,14 +302,26 @@ export function paidTime(entries: TimeEntry[], opts: { timeZone: string; now?: n
   return { shift: shiftNet, work: workNet, travel: travelNet, paid: mergeIntervals([...shiftNet, ...workNet, ...travelNet]), breaks: mergeIntervals(breaks), shopTravel }
 }
 
-/** The local days a day clock covers (its start day and, past midnight, its end day). */
+/**
+ * The local days that have a day clock, keyed on the shift's START day only (a 10 PM – 2 AM shift is Monday's day; Tuesday
+ * morning's job taps are not inside "a day that has a day clock"). Same rule as hourly billing's day.
+ */
 export function daysOfShifts(shifts: Interval[], timeZone: string): Set<string> {
   const out = new Set<string>()
-  for (const i of shifts) {
-    out.add(localYmd(i.start, timeZone))
-    out.add(localYmd(Math.max(i.start, i.end - 1), timeZone))
-  }
+  for (const i of shifts) out.add(localYmd(i.start, timeZone))
   return out
+}
+
+/**
+ * Day first, job costing: job time that starts on a day with a day clock counts only inside the day (the same part payroll
+ * pays); job time on days with no day clock is untouched.
+ */
+export function workInsideDays(work: Interval[], shifts: Interval[], timeZone: string): Interval[] {
+  const dayKeys = daysOfShifts(shifts, timeZone)
+  return work.flatMap((w) => {
+    if (!dayKeys.has(localYmd(w.start, timeZone))) return [w]
+    return subtractIntervals([w], subtractIntervals([w], shifts))
+  })
 }
 
 /** Hours an open day clock may run before the phone asks "still working?": 2 h before the system stops it (never under 1 h). */

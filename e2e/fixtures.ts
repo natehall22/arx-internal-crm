@@ -872,6 +872,7 @@ export const HARNESS_JOB_CLOCK_SELF = {
 }
 export const HARNESS_TIME_WEEK = {
   ready: true,
+  dayFirst: true,
   weekStart: '2026-11-05',
   weekEnd: '2026-11-11',
   cutoffAt: '2026-11-12T04:59:59.999Z',

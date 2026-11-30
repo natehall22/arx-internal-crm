@@ -41,6 +41,7 @@ import {
   resolveTapTime,
   splitOvertime,
   subtractIntervals,
+  workInsideDays,
   mergeIntervals,
   totalSeconds,
   weekWarnings,
@@ -370,21 +371,37 @@ export async function allowedPeople(admin: SupabaseClient, actor: ClockActor, op
   const crews = await loadCrewsLedBy(admin, actor.orgId, actor.userId)
   for (const c of crews) for (const m of c.members) if (!people.has(m.userId)) people.set(m.userId, { name: m.name, subId: c.subId, isLead: m.isLead })
   if (!people.has(actor.userId)) {
-    const memberOf = await loadCrewMembership(admin, actor.orgId, actor.userId)
+    const memberships = await loadCrewMemberships(admin, actor.orgId, actor.userId)
+    // On two crews: the crew with an active lead first (they are read-only there), else the first by id — never "whichever came back".
+    let memberOf: string | null = memberships[0] ?? null
+    let crewLed = false
+    for (const id of memberships) {
+      if (await crewHasLead(admin, actor.orgId, id)) {
+        memberOf = id
+        crewLed = true
+        break
+      }
+    }
     const roleSlug = String(meRow.role ?? '').toLowerCase()
     // A Field Tech (isCrewFieldRole, incl. a custom role of that name) clocks only as a member of a time-tracked crew: on no crew, no clock.
     const allowedRole = !isCrewFieldRole(roleInput) && (opts.settings?.selfClockRoles ?? []).includes(roleSlug)
     // Only the crew lead clocks the crew (day, lunch, jobs). A member of a crew that has a lead gets a read-only status;
     // a crew with no lead at all keeps self-clocking so nobody is locked out (the owner is told to name a lead).
-    const readOnly = !!memberOf && (await crewHasLead(admin, actor.orgId, memberOf))
+    // A person holding an owner-allowed self-clock role keeps clocking themselves even when they are also on a crew.
+    const readOnly = !!memberOf && crewLed && !allowedRole
     if (memberOf || allowedRole) people.set(actor.userId, { name: meRow.full_name || 'Me', subId: memberOf, isLead: false, ...(readOnly ? { readOnly: true } : {}) })
   }
   return { people, crews }
 }
 
+/** A crew has a lead only when one of its leads is an ACTIVE person (a deactivated sole lead must not lock the crew out). */
 async function crewHasLead(admin: SupabaseClient, orgId: string, subId: string): Promise<boolean> {
-  const { data } = await orgDb(admin, orgId).from('crew_members').select('user_id').eq('sub_id', subId).eq('is_lead', true).limit(1)
-  return ((data ?? []) as unknown[]).length > 0
+  const db = orgDb(admin, orgId)
+  const { data } = await db.from('crew_members').select('user_id').eq('sub_id', subId).eq('is_lead', true).limit(50)
+  const ids = ((data ?? []) as Array<{ user_id: string }>).map((r) => r.user_id)
+  if (ids.length === 0) return false
+  const { data: users } = await db.from('users').select('id, active').in('id', ids)
+  return ((users ?? []) as Array<{ id: string; active: boolean | null }>).some((u) => u.active !== false)
 }
 
 /**
@@ -396,7 +413,7 @@ async function crewScopeFor(admin: SupabaseClient, actor: ClockActor): Promise<s
   const db = orgDb(admin, actor.orgId)
   const { data: me } = await db.from('users').select('role, custom_role_id').eq('id', actor.userId).maybeSingle()
   if (!me || !isCrewFieldRole(await roleInputFor(admin, actor.orgId, me as { role: string | null; custom_role_id?: string | null }))) return null
-  // Same rule as loadCrewMembership: only active crews that track time.
+  // Same rule as loadCrewMemberships: only active crews that track time.
   const { data } = await db.from('crew_members').select('sub_id').eq('user_id', actor.userId)
   const subIds = ((data ?? []) as Array<{ sub_id: string }>).map((r) => r.sub_id)
   if (subIds.length === 0) return []
@@ -412,15 +429,14 @@ async function roleInputFor(admin: SupabaseClient, orgId: string, u: { role: str
   return { role, customRoleName: (cr?.name as string | null) ?? null, customRoleDisplayName: (cr?.display_name as string | null) ?? null }
 }
 
-/** The time-tracked, active crew this person is on (first found), or null. */
-async function loadCrewMembership(admin: SupabaseClient, orgId: string, userId: string): Promise<string | null> {
+/** The time-tracked, active crews this person is on, by id (a stable order). */
+async function loadCrewMemberships(admin: SupabaseClient, orgId: string, userId: string): Promise<string[]> {
   const db = orgDb(admin, orgId)
   const { data, error } = await db.from('crew_members').select('sub_id').eq('user_id', userId)
-  if (error || !data || (data as unknown[]).length === 0) return null
+  if (error || !data || (data as unknown[]).length === 0) return []
   const subIds = (data as Array<{ sub_id: string }>).map((r) => r.sub_id)
   const { data: subs } = await db.from('sub_contractors').select('id, tracks_time, active').in('id', subIds)
-  const live = ((subs ?? []) as Array<{ id: string; tracks_time: boolean | null; active: boolean | null }>).find((s) => s.tracks_time === true && s.active !== false)
-  return live?.id ?? null
+  return ((subs ?? []) as Array<{ id: string; tracks_time: boolean | null; active: boolean | null }>).filter((s) => s.tracks_time === true && s.active !== false).map((s) => s.id).sort()
 }
 
 type Where = { workOrderId: string | null; jobId: string | null; /** The crew of the stop (set only for a Field Tech's scoped taps): their hours are filed under it. */ subId?: string | null }
@@ -439,7 +455,7 @@ async function resolveWhere(admin: SupabaseClient, actor: ClockActor, tap: Pick<
     if (scopeSubIds && (!wo.assigned_sub_id || !scopeSubIds.includes(wo.assigned_sub_id))) return notOnList
     if (wo.status === 'cancelled') return { ok: false, status: 409, error: 'That stop was cancelled' }
     if (tap.jobId && wo.job_id && tap.jobId !== wo.job_id) return { ok: false, status: 400, error: 'That stop belongs to another job' }
-    return { workOrderId: wo.id, jobId: wo.job_id, subId: scopeSubIds ? wo.assigned_sub_id : null }
+    return { workOrderId: wo.id, jobId: wo.job_id, subId: wo.assigned_sub_id }
   }
   if (tap.jobId) {
     if (actor.via === 'crew_link') return { ok: false, status: 400, error: 'Pick a stop' }
@@ -553,7 +569,7 @@ async function insertEntry(ctx: TapCtx, row: Record<string, unknown>, tapId: str
  */
 async function startDays(
   ctx: TapCtx,
-  a: { actor: ClockActor; config: ClockConfig; people: Map<string, ClockPersonInfo>; picked: string[]; at: Date; tapId: string; fallbackSubId?: string | null }
+  a: { actor: ClockActor; config: ClockConfig; people: Map<string, ClockPersonInfo>; picked: string[]; at: Date; tapId: string; fallbackSubId?: string | null; /** A job clock-in started it: never closes another day (only the forgotten-clock rule does). */ autoStart?: boolean }
 ): Promise<number> {
   const { actor, config, people, picked, at, tapId } = a
   const admin = ctx.admin
@@ -563,7 +579,7 @@ async function startDays(
   const [openShift, openBreak] = await Promise.all([loadOpen(admin, actor.orgId, picked, 'shift'), loadOpen(admin, actor.orgId, picked, 'break')])
   // A day left open from an earlier date (org time zone) was forgotten: stop it first, flagged like any forgotten clock.
   const tapDay = localYmd(at.getTime(), config.timeZone)
-  const forgotten = Array.from(openShift.values()).filter((sh) => localYmd(Date.parse(sh.startedAt), config.timeZone) < tapDay)
+  const forgotten = a.autoStart ? [] : Array.from(openShift.values()).filter((sh) => localYmd(Date.parse(sh.startedAt), config.timeZone) < tapDay)
   if (forgotten.length) {
     await closeAsForgotten(admin, actor.orgId, forgotten, at, config.timeZone)
     for (const sh of forgotten) if (sh.userId) openShift.delete(sh.userId)
@@ -607,7 +623,11 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
   // Only the crew lead clocks the crew. A plain member (signed in, no crew of their own to lead) never writes a clock entry,
   // for themselves or anyone: the office fixes time on the Time page, the lead taps on the crew link or the job card.
   if (actor.via === 'signed_in' && crews.length === 0 && people.get(actor.userId)?.readOnly) {
-    return { ok: false, status: 403, error: 'Your crew lead clocks the crew in.', permanent: true }
+    // Cut-over: a clock the person started themselves before this rule (self tap) can still be ended by them — only that.
+    const ownStop = ['clock_out', 'day_end', 'break_end'].includes(tap.action) && tap.userIds.length > 0 && tap.userIds.every((id) => id === actor.userId)
+    const mine = ownStop ? await Promise.all((['work', 'shift', 'break'] as const).map((k) => loadOpen(admin, actor.orgId, [actor.userId], k))) : []
+    const selfStarted = mine.some((m) => m.get(actor.userId)?.source === 'self_tap')
+    if (!selfStarted) return { ok: false, status: 403, error: 'Your crew lead clocks the crew in.', permanent: true }
   }
   const scopeSubIds = await crewScopeFor(admin, actor)
 
@@ -655,8 +675,11 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
       case 'clock_in': {
         const where = await resolveWhere(admin, actor, tap, scopeSubIds)
         if ('ok' in where) return { ...where, permanent: where.status !== 500 }
+        // Entries are filed under the crew of the stop when it is one of this actor's crews (a person on two crews).
+        const validSubs = new Set<string>([...crewSubIds, ...(scopeSubIds ?? [])])
+        const stopSub = where.subId && validSubs.has(where.subId) ? where.subId : null
         // Day first: a job clock-in with no day started starts the day at the same moment (never blocks the crew).
-        if (config.settings.dayFirst) await startDays(ctx, { actor, config, people, picked, at: time.at, tapId: tap.tapId, fallbackSubId: scopeSubIds && where.subId ? where.subId : null })
+        if (config.settings.dayFirst) await startDays(ctx, { actor, config, people, picked, at: time.at, tapId: tap.tapId, fallbackSubId: stopSub, autoStart: true })
         const [openWork, openBreak] = await Promise.all([loadOpen(admin, actor.orgId, picked, 'work'), loadOpen(admin, actor.orgId, picked, 'break')])
         for (const userId of picked) {
           const b = openBreak.get(userId)
@@ -666,7 +689,7 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
           if (w) await closeEntry(ctx, w)
           let inserted: 'inserted' | 'exists'
           try {
-            inserted = await insertEntry(ctx, { user_id: userId, sub_id: (scopeSubIds && where.subId) || (people.get(userId)?.subId ?? null), work_order_id: where.workOrderId, production_job_id: where.jobId, kind: 'work' }, tap.tapId)
+            inserted = await insertEntry(ctx, { user_id: userId, sub_id: stopSub ?? people.get(userId)?.subId ?? null, work_order_id: where.workOrderId, production_job_id: where.jobId, kind: 'work' }, tap.tapId)
           } catch (e) {
             if (w) await reopenIfLeft(ctx, w)
             throw e
@@ -1023,6 +1046,8 @@ export type ClockPerson = {
   shift: { entryId: string; startedAt: string; /** Who started the day (name), when known. */ startedBy?: string | null } | null
   /** A plain crew member: sees the status, no buttons (only the crew lead clocks the crew). */
   readOnly?: boolean
+  /** A read-only member's own clock from before the lead-only rule: they may still end it. */
+  selfStarted?: boolean
   /** The day clock has run long enough that the phone asks "still working?" (shortly before the system stops it). */
   shiftLate: boolean
   /** Paid seconds today so far (company time zone): day clock ∪ stops ∪ travel, minus breaks, an open clock counted to now. Optional: older servers omit it. */
@@ -1101,7 +1126,7 @@ export async function loadClockState(admin: SupabaseClient, actor: ClockActor, n
           onBreak: openBreak.has(userId),
           travelling: !w && !!last && last.travel && localYmd(Date.parse(last.at), config.timeZone) === today,
           shift: sh ? { entryId: sh.id, startedAt: sh.startedAt, startedBy: sh.tappedBy ? starters.get(sh.tappedBy) ?? null : null } : null,
-          ...(p.readOnly ? { readOnly: true } : {}),
+          ...(p.readOnly ? { readOnly: true, selfStarted: [w, sh].some((e) => e?.source === 'self_tap') } : {}),
           paidTodaySeconds: paidToday(userId),
           shiftLate: !!sh && now.getTime() - Date.parse(sh.startedAt) >= shiftReminderAfterHours(config.settings) * 3_600_000,
         }
@@ -1199,6 +1224,8 @@ export type TimeListPerson = {
 
 export type TimeWeek = {
   ready: boolean
+  /** The company clocks the day first: show the Days block. */
+  dayFirst: boolean
   weekStart: string
   weekEnd: string
   cutoffAt: string
@@ -1225,6 +1252,7 @@ export async function loadTimeWeek(admin: SupabaseClient, orgId: string, ref: st
   const period = await findWeekNear(admin, orgId, cutoff, pw)
   const base: TimeWeek = {
     ready: true,
+    dayFirst: config.settings.dayFirst,
     weekStart: localYmd(from, config.timeZone),
     weekEnd: cutoffYmd(cutoff, pw),
     cutoffAt: cutoff.toISOString(),
@@ -1716,7 +1744,9 @@ export async function syncTimeFeeds(
       let unpricedSeconds = 0
       for (const userId of users) {
         const breaks = (await personEntries(userId)).filter((e) => e.kind === 'break' && e.endedAt)
-        const mine: Interval[] = mergeIntervals(work.filter((e) => e.userId === userId).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })))
+        let mine: Interval[] = mergeIntervals(work.filter((e) => e.userId === userId).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })))
+        // Day first: job time outside the day clock on a day that has one is not paid, so it is not costed either.
+        if (config.settings.dayFirst) mine = workInsideDays(mine, (await personEntries(userId)).filter((e) => e.kind === 'shift' && e.endedAt).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })), config.timeZone)
         const net = clipIntervals(subtractIntervals(mine, breaks.map((b) => ({ start: Date.parse(b.startedAt), end: Date.parse(b.endedAt!) }))), from, to)
         const measured = totalSeconds(net)
         const shared = Math.round((await allocationFor(userId)).get(jobId) ?? 0)

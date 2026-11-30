@@ -932,3 +932,102 @@ describe('day first: pay = the day minus lunch; job taps are costing only', () =
     expect(week.people[0].days).toEqual([expect.objectContaining({ daySeconds: 9 * 3600, shopSeconds: 1 * 3600, jobs: [{ label: 'Mow', seconds: 8 * 3600 }] })])
   })
 })
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Review fixes: day first + crew-lead-only
+// ---------------------------------------------------------------------------------------------------------------------
+
+describe('day first review fixes', () => {
+  const dayFirstOrg = { orgs: [{ id: 'org1', timezone: TZ, settings: { timeTracking: { dayFirst: true } } }] }
+  const carla: ClockActor = { via: 'signed_in', orgId: 'org1', userId: U2 }
+  const larry: ClockActor = { via: 'signed_in', orgId: 'org1', userId: U1 }
+
+  it('an auto-started day is ended by "done for the day" (End day): nothing left to be auto-closed or asked about', async () => {
+    const db = seed(dayFirstOrg)
+    await applyClockTap(db.client, crew, tap('clock_in', T('07:00'), { workOrderId: WO1, userIds: [U1] }), T('07:00'))
+    await applyClockTap(db.client, crew, tap('day_end', T('15:00'), { userIds: [U1] }), T('15:00')) // the button the crew page now sends
+    expect(open(db, 'shift')).toHaveLength(0)
+    expect(open(db, 'work')).toHaveLength(0)
+    expect(await autoCloseForgotten(db.client, 'org1', { now: T('06:30', '2026-06-11') })).toBe(0)
+    expect(db.tables.time_entries.some((e) => e.needs_review)).toBe(false)
+  })
+
+  it('day keys are the shift START day: a 10 PM – 2 AM shift does not wipe the next morning’s job time', () => {
+    const night = entry('shift', T('22:00', '2026-06-09'), T('02:00', '2026-06-10'))
+    const morning = stop(WO1, JOB1, T('08:00'), T('16:00'))
+    expect(totalSeconds(paidTime([night, morning], { timeZone: TZ, dayFirst: true }).paid) / 3600).toBe(12) // 4 h night + 8 h morning
+    // job time inside the night shift (after midnight) is still not added twice
+    expect(totalSeconds(paidTime([night, stop(WO1, JOB1, T('00:30', '2026-06-10'), T('01:30', '2026-06-10'))], { timeZone: TZ, dayFirst: true }).paid) / 3600).toBe(4)
+    expect(weekWarnings([night, morning], { timeZone: TZ, settings: { ...DEFAULT_TIME_TRACKING_SETTINGS, dayFirst: true }, weekFrom: T('00:00', '2026-06-09').getTime(), weekTo: T('23:59', '2026-06-10').getTime(), now: T('18:00').getTime() }).map((w) => w.code)).not.toContain('outside_day')
+  })
+
+  it('night crew: a 10 PM day with a job tap at 12:30 AM keeps the one day open (no early close, no second day)', async () => {
+    const db = seed(dayFirstOrg)
+    await applyClockTap(db.client, crew, tap('day_start', T('22:00', '2026-06-09'), { userIds: [U1] }), T('22:00', '2026-06-09'))
+    await applyClockTap(db.client, crew, tap('clock_in', T('00:30', '2026-06-10'), { workOrderId: WO1, userIds: [U1] }), T('00:30', '2026-06-10'))
+    const shifts = db.tables.time_entries.filter((e) => e.kind === 'shift')
+    expect(shifts).toHaveLength(1)
+    expect(shifts[0].ended_at ?? null).toBeNull()
+    expect(shifts[0].needs_review ?? false).toBe(false)
+    expect(open(db, 'work')).toHaveLength(1)
+  })
+
+  it('a deactivated sole lead does not lock the crew out: the member self-clocks again', async () => {
+    const db = seed()
+    db.tables.users.find((u) => u.id === U1)!.active = false
+    await applyClockTap(db.client, carla, tap('day_start', T('06:00'), { userIds: [U2] }), T('06:00'))
+    expect(open(db, 'shift')).toHaveLength(1)
+  })
+
+  it('on two crews: the crew with a lead wins (read-only) deterministically; stops are filed under the stop’s crew', async () => {
+    const two = () => seed({
+      sub_contractors: [
+        { id: 's1', org_id: 'org1', company_name: 'Green Team', tracks_time: true, active: true },
+        { id: 's2', org_id: 'org1', company_name: 'Mulch Team', tracks_time: true, active: true },
+      ],
+      crew_members: [
+        { id: 'cm1', org_id: 'org1', sub_id: 's2', user_id: U1, is_lead: true },
+        { id: 'cm2', org_id: 'org1', sub_id: 's1', user_id: U2, is_lead: false },
+        { id: 'cm3', org_id: 'org1', sub_id: 's2', user_id: U2, is_lead: false },
+      ],
+    })
+    const db = two()
+    const st = await loadClockState(db.client, carla, T('07:00'))
+    expect(st.people[0]).toMatchObject({ userId: U2, readOnly: true }) // s2 has a lead; s1 has none → s2 is the one
+    expect(await applyClockTap(db.client, carla, tap('day_start', T('06:00'), { userIds: [U2] }), T('06:00'))).toMatchObject({ ok: false, status: 403 })
+    // the lead of s2 clocks both of them in on an s2 stop → filed under s2
+    await applyClockTap(db.client, larry, tap('clock_in', T('07:00'), { workOrderId: WO2, userIds: [U1, U2] }), T('07:00'))
+    expect(open(db, 'work').map((e) => e.sub_id)).toEqual(['s2', 's2'])
+  })
+
+  it('cut-over: a member who clocked THEMSELVES in before the rule can still clock out; a lead-started clock they cannot touch', async () => {
+    const db = seed()
+    db.tables.time_entries.push({ id: 'self1', org_id: 'org1', user_id: U2, sub_id: 's1', kind: 'shift', started_at: T('06:00').toISOString(), ended_at: null, source: 'self_tap', client_tap_id: 'old-tap-1' })
+    const st = await loadClockState(db.client, carla, T('07:00'))
+    expect(st.people[0]).toMatchObject({ readOnly: true, selfStarted: true })
+    expect(await applyClockTap(db.client, carla, tap('day_end', T('15:00'), { userIds: [U2] }), T('15:00'))).toMatchObject({ ok: true })
+    expect(open(db, 'shift')).toHaveLength(0)
+    const db2 = seed()
+    await applyClockTap(db2.client, larry, tap('day_start', T('06:00')), T('06:00'))
+    expect(await applyClockTap(db2.client, carla, tap('day_end', T('15:00'), { userIds: [U2] }), T('15:00'))).toMatchObject({ ok: false, status: 403 })
+    expect(open(db2, 'shift')).toHaveLength(2)
+  })
+
+  it('a self-clock role holder who is also on a crew keeps clocking themselves', async () => {
+    const db = seed({ orgs: [{ id: 'org1', timezone: TZ, settings: { timeTracking: { selfClockRoles: ['operations'] } } }] })
+    db.tables.users.find((u) => u.id === U2)!.role = 'operations'
+    await applyClockTap(db.client, carla, tap('day_start', T('06:00'), { userIds: [U2] }), T('06:00'))
+    expect(open(db, 'shift')).toHaveLength(1)
+  })
+
+  it('job cost skips job time outside the day (not paid, not costed); the Days block flag follows the setting', async () => {
+    const db = seed(dayFirstOrg)
+    await applyClockTap(db.client, crew, tap('day_start', T('08:00'), { userIds: [U1] }), T('08:00'))
+    await applyClockTap(db.client, crew, tap('day_end', T('12:00'), { userIds: [U1] }), T('12:00'))
+    db.tables.time_entries.push({ id: 'late', org_id: 'org1', user_id: U1, sub_id: 's1', kind: 'work', work_order_id: WO1, production_job_id: JOB1, started_at: T('13:00').toISOString(), ended_at: T('14:00').toISOString(), source: 'lead_tap', end_source: 'lead_tap' })
+    await syncTimeFeeds(db.client, 'org1', { userIds: [U1], instants: [T('13:00').toISOString()], jobIds: [JOB1], actorUserId: null })
+    expect(db.tables.job_cost_lines.filter((l) => !l.deleted_at && Number(l.amount) > 0)).toHaveLength(0)
+    expect((await loadTimeWeek(db.client, 'org1', '2026-06-10', T('18:00'))).dayFirst).toBe(true)
+    expect((await loadTimeWeek(seed().client, 'org1', '2026-06-10', T('18:00'))).dayFirst).toBe(false)
+  })
+})

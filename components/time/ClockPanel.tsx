@@ -46,6 +46,11 @@ export function ClockPanel({
     const ids = await latestOpen()
     if (ids.length) void tap('clock_out', { userIds: ids, forTravel })
   }
+  // "Done for the day" while the day clock runs ends the DAY too (a job tap alone would leave it running into a forgotten-clock flag).
+  const endDay = async () => {
+    const ids = await clock.latestOnClock()
+    if (ids.length) void tap('day_end', { userIds: ids })
+  }
   const [confirmOut, setConfirmOut] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   if (!state || state.people.length === 0) return null
@@ -119,6 +124,18 @@ export function ClockPanel({
               >
                 {dayOn ? 'Yes — done here (the day clock keeps running)' : 'Yes — done for the day'}
               </button>
+              {dayOn ? (
+                <button
+                  type="button"
+                  className={primary}
+                  onClick={() => {
+                    setConfirmOut(false)
+                    void endDay()
+                  }}
+                >
+                  Done here — and end the day
+                </button>
+              ) : null}
               <button
                 type="button"
                 className={outline}

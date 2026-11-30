@@ -115,7 +115,7 @@ export default function TimeWeekClient({ initial }: { initial?: TimeWeek | null 
                 ))}
               </ul>
             ) : null}
-            {p.days.length ? (
+            {week.dayFirst && p.days.length ? (
               <ul aria-label="Days" className="flex flex-col gap-2">
                 {p.days.map((d) => (
                   <li key={d.startedAt} className="rounded-lg border-2 border-[#2c2c2a] px-3 py-2 text-base">
