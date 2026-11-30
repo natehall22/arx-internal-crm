@@ -41,6 +41,10 @@ type Props = {
   hasActiveOverlayPlan: boolean
   onAssign: () => void
   onCreateOverlayPlan: () => void
+  /** The company knocks doors (has setters). Default true = the original screen. */
+  setterLane?: boolean
+  /** The original company's own wording ("Closer production"). Default true. */
+  original?: boolean
 }
 
 export default function ManagerOverrideCard({
@@ -52,6 +56,8 @@ export default function ManagerOverrideCard({
   hasActiveOverlayPlan,
   onAssign,
   onCreateOverlayPlan,
+  setterLane = true,
+  original = true,
 }: Props) {
   const rows = summarizeManagerOverrides({
     assignments,
@@ -62,7 +68,9 @@ export default function ManagerOverrideCard({
     today,
   })
 
-  const lanes: OverlayLane[] = ['setter', 'closer']
+  // Door-knocking (setter) lane only for companies that knock doors — or one that already has setter rows, so nothing hides.
+  const lanes: OverlayLane[] = setterLane || rows.some((r) => r.lane === 'setter') ? ['setter', 'closer'] : ['closer']
+  const laneLabels = original ? LANE_LABELS : { ...LANE_LABELS, closer: 'Sales production' }
   const payingToday = rows.filter((row) => row.status === 'current' || row.status === 'ending')
 
   return (
@@ -120,11 +128,11 @@ export default function ManagerOverrideCard({
           return (
             <div key={lane} className="rounded-lg border border-gray-200 p-4">
               <h3 className="text-sm font-semibold uppercase tracking-wide" style={{ color: INK }}>
-                {LANE_LABELS[lane]}
+                {laneLabels[lane]}
               </h3>
               {laneRows.length === 0 ? (
                 <p className="mt-2 text-sm" style={{ color: INK }}>
-                  Nobody earns an override on {lane === 'setter' ? 'setter' : 'closer'} production.
+                  Nobody earns an override on {lane === 'setter' ? 'setter' : original ? 'closer' : 'sales'} production.
                 </p>
               ) : (
                 <ul className="mt-3 space-y-3">

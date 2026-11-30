@@ -124,7 +124,7 @@ describe('lawn: leads, dashboard, sale credit, comp plans, time clock', () => {
   })
 
   it('comp plans: hourly form is a plain note, no weekly minimum, rate required; lanes and units follow the switches', () => {
-    const src = read('app/admin/comp-plans/page.tsx')
+    const src = read('app/admin/comp-plans/CompPlansClient.tsx')
     expect(src).toContain('Pays clock hours × this rate (overtime per your time settings). No commission on sales.')
     expect(src).toContain("planForm.plan_type !== 'hourly' && (")
     expect(src).toContain('Enter the hourly rate.')

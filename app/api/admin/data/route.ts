@@ -3,6 +3,7 @@ import { hasUnsupportedBonusTier } from '@/lib/calculate-commission-from-plan'
 import { requireAuthApi } from '@/lib/auth'
 import { isTeamAdminRoleSlug } from '@/lib/org-role-constants'
 import { createServiceClient } from '@/lib/supabase/service'
+import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import { firstForeignRef } from '@/lib/supabase/org-db'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { validateWeeklyMinimumInput } from '@/lib/payroll-weekly-minimum'
@@ -60,6 +61,11 @@ async function getAuthenticatedUser(_req: NextRequest) {
  * versioned body: an approved week stores its top-up and never recalculates, so editing it only changes open weeks. Written in its
  * own update so a database without the column (migration 202611120010 not applied) keeps saving everything else.
  */
+/** A plan saved with no role list: the original company's historic sales roles; any other company = for anyone (empty). */
+async function defaultApplicableRoles(admin: ReturnType<typeof createServiceClient>, orgId: string): Promise<string[]> {
+  return usesOriginalCompanyAssets(await getOrgBrand(admin, orgId)) ? ['sales_rep', 'canvasser'] : []
+}
+
 async function saveWeeklyMinimum(adminClient: ReturnType<typeof createServiceClient>, orgId: string, planId: string, raw: unknown): Promise<NextResponse | null> {
   const v = validateWeeklyMinimumInput(raw)
   if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 })
@@ -404,7 +410,7 @@ export async function POST(request: NextRequest) {
         personal_sales_enabled: data.personal_sales_enabled,
         team_override_enabled: data.team_override_enabled || false,
         team_overrides: data.team_overrides || null,
-        applicable_roles: data.applicable_roles || ['sales_rep', 'canvasser'],
+        applicable_roles: data.applicable_roles || (await defaultApplicableRoles(adminClient, profile.org_id)),
         is_active: data.is_active ?? true,
         is_default: data.is_default || false,
         readme: data.readme || null,
@@ -772,7 +778,7 @@ export async function PATCH(request: NextRequest) {
         .update({
           name: data.name,
           description: data.description || null,
-          applicable_roles: data.applicable_roles || ['sales_rep', 'canvasser'],
+          applicable_roles: data.applicable_roles || (await defaultApplicableRoles(adminClient, profile.org_id)),
           is_active: data.is_active ?? true,
           is_default: data.is_default || false,
           readme: data.readme || null,
