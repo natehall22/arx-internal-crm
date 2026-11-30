@@ -13,13 +13,28 @@ import { CLAIM_STAGES, CLAIM_STAGE_LABELS, PACKAGE_REMINDER_DAYS_MAX, STEP_DAYS_
 export default function InsuranceClaimsSettingsCard() {
   const [s, setS] = useState<InsuranceClaimSettings | null>(null)
   const [busy, setBusy] = useState(false)
+  // Homeowner emails live in the customer-messages settings (one sender, one set of rules); null = that feature is off or not ours to change.
+  const [mail, setMail] = useState<{ claimAcvReceived: boolean; claimDepreciationFiled: boolean } | null>(null)
+  const [mailBusy, setMailBusy] = useState(false)
 
   useEffect(() => {
     void fetch('/api/admin/insurance-claims', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { settings?: InsuranceClaimSettings } | null) => d?.settings && setS(d.settings))
       .catch(() => null)
+    void fetch('/api/admin/customer-messages', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { settings?: { claimAcvReceived?: boolean; claimDepreciationFiled?: boolean } } | null) => d?.settings && setMail({ claimAcvReceived: !!d.settings.claimAcvReceived, claimDepreciationFiled: !!d.settings.claimDepreciationFiled }))
+      .catch(() => null)
   }, [])
+
+  async function setMailKey(key: 'claimAcvReceived' | 'claimDepreciationFiled', on: boolean) {
+    setMailBusy(true)
+    const res = await fetch('/api/admin/customer-messages', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ customerMessages: { [key]: on } }) }).catch(() => null)
+    setMailBusy(false)
+    if (!res?.ok) return toast.error('Could not save')
+    setMail((m) => (m ? { ...m, [key]: on } : m))
+  }
 
   async function save() {
     if (!s) return
@@ -93,6 +108,22 @@ export default function InsuranceClaimsSettingsCard() {
               {/* roofing-ok: insurance-gated */}
               Homeowners see their claim’s stage in the customer portal
             </label>
+            {mail ? (
+              <div className="flex flex-col gap-1 rounded-ui border border-surface-line p-3">
+                <span className="text-ui-base font-semibold text-ink">Emails to the homeowner</span> {/* roofing-ok: insurance-gated */}
+                <span className="text-ui-sm text-ink">Short, plain emails from your company. Off until you turn each on. They never mention money.</span>
+                <label className="flex min-h-tap items-center gap-3 text-ui-base text-ink">
+                  <input type="checkbox" className="h-5 w-5" disabled={mailBusy} checked={mail.claimAcvReceived} onChange={(e) => void setMailKey('claimAcvReceived', e.target.checked)} />
+                  {/* roofing-ok: insurance-gated */}
+                  When the insurance company’s first payment arrives
+                </label>
+                <label className="flex min-h-tap items-center gap-3 text-ui-base text-ink">
+                  <input type="checkbox" className="h-5 w-5" disabled={mailBusy} checked={mail.claimDepreciationFiled} onChange={(e) => void setMailKey('claimDepreciationFiled', e.target.checked)} />
+                  {/* roofing-ok: insurance-gated */}
+                  When we ask the insurance company for the remaining payment
+                </label>
+              </div>
+            ) : null}
             <Button className="min-h-tap self-start" loading={busy} onClick={() => void save()}>Save</Button>
           </>
         )}

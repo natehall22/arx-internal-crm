@@ -29,23 +29,23 @@ beforeEach(() => { Object.assign(state, { featureOn: true, canEdit: true, canBil
 describe('package route', () => {
   it('is closed when the insurance switch is off', async () => {
     state.featureOn = false
-    expect((await GET(new Request('http://x.test'), P)).status).toBe(403)
-    expect((await POST(post({ fingerprint: 'f' }), P)).status).toBe(403)
+    expect((await GET(new Request('http://x.test'), P))?.status).toBe(403)
+    expect((await POST(post({ fingerprint: 'f' }), P))?.status).toBe(403)
     expect(preview).not.toHaveBeenCalled()
     expect(send).not.toHaveBeenCalled()
   })
   it('needs billing access and job editing', async () => {
     state.canBill = false
-    expect((await POST(post({ fingerprint: 'f' }), P)).status).toBe(403)
+    expect((await POST(post({ fingerprint: 'f' }), P))?.status).toBe(403)
     state.canBill = true
     state.canEdit = false
-    expect((await GET(new Request('http://x.test'), P)).status).toBe(403)
+    expect((await GET(new Request('http://x.test'), P))?.status).toBe(403)
     expect(send).not.toHaveBeenCalled()
   })
   it('does not send without the fingerprint of a preview', async () => {
-    expect((await POST(post({}), P)).status).toBe(400)
+    expect((await POST(post({}), P))?.status).toBe(400)
     expect(send).not.toHaveBeenCalled()
-    expect((await POST(post({ fingerprint: 'f', resend: true }), P)).status).toBe(200)
+    expect((await POST(post({ fingerprint: 'f', resend: true }), P))?.status).toBe(200)
     expect(send).toHaveBeenCalledWith(expect.anything(), 'org-a', expect.anything(), 'j1', { fingerprint: 'f', resend: true })
   })
 })
