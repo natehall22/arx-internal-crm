@@ -831,8 +831,8 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
 
   // Selected add-ons (gutters, decking, ...) are part of the price, so they list with the rest of the scope.
   const visibleLineItems = [
-    ...lineItems.filter(i => i.show_to_customer && !i.is_adder),
-    ...lineItems.filter(i => i.show_to_customer && i.is_adder),
+    ...lineItems.filter(i => (content.listAllLines || i.show_to_customer) && !i.is_adder),
+    ...lineItems.filter(i => (content.listAllLines || i.show_to_customer) && i.is_adder),
   ]
 
   // The warranties list, Ways to Pay page and insurance line are the original company's own promises: another company never prints them.

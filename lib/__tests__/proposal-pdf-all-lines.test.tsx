@@ -1,0 +1,46 @@
+/** @jest-environment node */
+/**
+ * One document, one line list: a non-roofing company's proposal PDF lists every line like its quote page does (whatever the
+ * line's show_to_customer says); roofing keeps the flag and its resolved content has no new key (snapshots unchanged).
+ */
+jest.mock('@react-pdf/renderer', () => ({ Document: 'document', Page: 'page', Text: 'text', View: 'view', StyleSheet: { create: (s: unknown) => s }, Image: 'image' }))
+
+import { renderToStaticMarkup } from 'react-dom/server'
+
+import { ProposalPDFv2, type ProposalPDFData } from '@/components/ProposalPDFv2'
+import { resolveOrgProfile } from '@/lib/org-profile'
+import { resolveProposalContent } from '@/lib/proposal-content'
+
+const li = (name: string, show: boolean, adder: boolean) => ({ id: name, category: 'addons', name, unit: 'home', quantity: 1, unit_price: 400, line_total: 400, is_adder: adder, show_to_customer: show })
+const data = (settings: unknown): ProposalPDFData => ({
+  proposal: { id: 'p1', proposal_number: 'P-2', customer_name: 'Pat', customer_address: '1 Oak', title: 'Wash', status: 'sent', subtotal: 800, discount_amount: 0, discount_percent: 0, tax_rate: 0, tax_amount: 0, total: 800, created_at: '2026-11-01T12:00:00Z' },
+  lineItems: [li('Soft wash', false, true), li('Shown line', true, false)],
+  company: { name: 'Precision', short_name: 'Precision', original: false },
+  content: resolveProposalContent({ settings }, resolveOrgProfile(settings)),
+})
+const html = (d: ProposalPDFData) => renderToStaticMarkup(<ProposalPDFv2 data={d} />)
+
+describe('proposal PDF line list', () => {
+  it('non-roofing lists a hidden-flag add-on with no category-based filtering', () => {
+    const d = data({ profile: { id: 'lawn_landscape', version: 1 } })
+    expect(d.content?.listAllLines).toBe(true)
+    expect(html(d)).toContain('Soft wash')
+  })
+  it('roofing still hides a flagged line, and its content has no listAllLines key', () => {
+    const d = data({})
+    expect('listAllLines' in (d.content ?? {})).toBe(false)
+    const out = html(d)
+    expect(out).not.toContain('Soft wash')
+    expect(out).toContain('Shown line')
+  })
+})
+
+import { defaultShowToCustomer, defaultOrgProfile } from '@/lib/org-profile'
+
+describe('new price-book add-on default', () => {
+  it('roofing keeps hidden-by-default; every other profile lists the line', () => {
+    expect(defaultShowToCustomer(defaultOrgProfile())).toBe(false)
+    expect(defaultShowToCustomer(resolveOrgProfile({ profile: { id: 'lawn_landscape', version: 1 } }))).toBe(true)
+    expect(defaultShowToCustomer(resolveOrgProfile({ profile: { id: 'exterior_cleaning', version: 1 } }))).toBe(true)
+  })
+})

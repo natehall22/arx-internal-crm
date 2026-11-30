@@ -8,6 +8,7 @@ import { getManagerSpoRoleSummary } from '@/lib/manager-commission-roles'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
+import { defaultShowToCustomer } from '@/lib/org-profile'
 import { proposalTemplateHints } from '@/lib/industry-profiles-proposal'
 import { readPriceOptions, unitLabelForDisplay, type PriceOption } from '@/lib/price-list'
 import { canEditPriceLists, PRICE_LIST_NAME_MAX } from '@/lib/price-list-access'
@@ -52,7 +53,7 @@ const visibilityOptions = [
 ]
 
 /** A blank add-on form (new item, after save, cancel) — one definition instead of four copies. */
-function emptyAdderForm() {
+function emptyAdderForm(showToCustomer = false) {
   return {
     name: '',
     category: 'addons' as 'roofing' | 'siding' | 'windows' | 'addons',
@@ -71,7 +72,7 @@ function emptyAdderForm() {
     manager_spo_enabled: false,
     manager_spo_percent: '',
     // Customer visibility
-    show_to_customer: false,  // Default: adders hidden from customer proposal
+    show_to_customer: showToCustomer,  // Roofing (false): adders hidden from the customer proposal by default; other companies pass true: every line is listed
     // Sales tax default for lines added from this item (lib/sales-tax.ts)
     is_taxable: true,
     // Size options (e.g. Small lot $45): typed rows; empty = the one price above
@@ -107,7 +108,7 @@ export default function AdminProposalsPage() {
   const [editingAdder, setEditingAdder] = useState<PricebookItem | null>(null)
   
   // Form states
-  const [adderForm, setAdderForm] = useState(emptyAdderForm())
+  const [adderForm, setAdderForm] = useState(emptyAdderForm(defaultShowToCustomer(orgProfile)))
   
   const [templateForm, setTemplateForm] = useState({
     name: '',
@@ -258,7 +259,7 @@ export default function AdminProposalsPage() {
         console.log('Success! Closing modal and reloading data...')
         setShowAddAdder(false)
         setEditingAdder(null)
-        setAdderForm(emptyAdderForm())
+        setAdderForm(emptyAdderForm(defaultShowToCustomer(orgProfile)))
         await loadData()
         console.log('Data reloaded')
       } else {
@@ -574,7 +575,7 @@ export default function AdminProposalsPage() {
               <button
                 onClick={() => {
                   setEditingAdder(null)
-                  setAdderForm(emptyAdderForm())
+                  setAdderForm(emptyAdderForm(defaultShowToCustomer(orgProfile)))
                   setShowAddAdder(true)
                 }}
                 className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700"
@@ -596,7 +597,7 @@ export default function AdminProposalsPage() {
                   <button
                     onClick={() => {
                       setEditingAdder(null)
-                      setAdderForm(emptyAdderForm())
+                      setAdderForm(emptyAdderForm(defaultShowToCustomer(orgProfile)))
                       setShowAddAdder(true)
                     }}
                     className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700"
