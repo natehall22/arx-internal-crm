@@ -55,7 +55,7 @@ export default function TimeClockSettingsCard({ canvassing = true }: { canvassin
       {roles.length ? (
         <fieldset className="flex flex-col gap-1 text-base">
           <legend className="font-semibold">Who else may clock themselves in on a job page</legend>
-          <span className="text-sm">Crew members always can. {canvassing ? 'Setters and other field sales roles never can.' : 'Sales roles never can.'}</span>
+          <span className="text-sm">Crew members always can. Don’t list the role your crew members have, or they’ll clock themselves. {canvassing ? 'Setters and other field sales roles never can.' : 'Sales roles never can.'}</span>
           {roles.map((r) => (
             <label key={r} className="flex min-h-[44px] items-center gap-3">
               <input

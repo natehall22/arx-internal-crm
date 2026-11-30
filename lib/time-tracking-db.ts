@@ -620,6 +620,7 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
   if ('error' in time) return { ok: false, status: 400, error: time.error, permanent: true }
   const { people, crews } = await allowedPeople(admin, actor, { settings: config.settings })
   if (people.size === 0) return { ok: false, status: 403, error: 'This crew doesn’t use the time clock', permanent: true }
+  let selfOnly = false // the cut-over exception: only rows this person started themselves may be ended
   // Only the crew lead clocks the crew. A plain member (signed in, no crew of their own to lead) never writes a clock entry,
   // for themselves or anyone: the office fixes time on the Time page, the lead taps on the crew link or the job card.
   if (actor.via === 'signed_in' && crews.length === 0 && people.get(actor.userId)?.readOnly) {
@@ -628,6 +629,7 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
     const mine = ownStop ? await Promise.all((['work', 'shift', 'break'] as const).map((k) => loadOpen(admin, actor.orgId, [actor.userId], k))) : []
     const selfStarted = mine.some((m) => m.get(actor.userId)?.source === 'self_tap')
     if (!selfStarted) return { ok: false, status: 403, error: 'Your crew lead clocks the crew in.', permanent: true }
+    selfOnly = true
   }
   const scopeSubIds = await crewScopeFor(admin, actor)
 
@@ -661,6 +663,12 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
   const picked = tap.userIds.filter((id) => people.has(id))
   if (PEOPLE_ACTIONS.includes(tap.action) && picked.length === 0) return { ok: false, status: 400, error: 'Pick who is here', permanent: true }
   const crewSubIds = actor.via === 'crew_link' ? [actor.subId] : crews.map((c) => c.subId)
+  // Entries a tap may end: all of them, except for the cut-over exception (a read-only member ends only their own self-tapped rows, never a lead's day or break).
+  const loadEnding = async (ids: string[], kind: 'work' | 'break' | 'shift') => {
+    const m = await loadOpen(admin, actor.orgId, ids, kind)
+    if (selfOnly) for (const [k, e] of Array.from(m.entries())) if (e.source !== 'self_tap') m.delete(k)
+    return m
+  }
 
   // Forgotten clocks first, judged at the TAP's time: a Monday clock still open when Tuesday's tap arrives is stopped at
   // Monday's last tap (flagged), never at Tuesday's tap. A queued Monday-afternoon clock-out is inside the limit and
@@ -709,7 +717,10 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
         break
       }
       case 'clock_out': {
-        const [openWork, openBreak] = await Promise.all([loadOpen(admin, actor.orgId, picked, 'work'), loadOpen(admin, actor.orgId, picked, 'break')])
+        // "Done for the day" under day first ends the day too — decided HERE, so a clock-in that was queued offline (and so started
+        // the day on the server) is still ended by the button the phone showed.
+        const endDay = config.settings.dayFirst && tap.endOfDay && !tap.forTravel
+        const [openWork, openBreak, openShift] = await Promise.all([loadEnding(picked, 'work'), loadEnding(picked, 'break'), endDay ? loadEnding(picked, 'shift') : Promise.resolve(new Map<string, TimeEntry>())])
         for (const userId of picked) {
           const b = openBreak.get(userId)
           if (b) await closeEntry(ctx, b)
@@ -718,6 +729,8 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
             await closeEntry(ctx, w, { forTravel: tap.forTravel })
             done++
           }
+          const sh = openShift.get(userId)
+          if (sh) await closeEntry(ctx, sh)
         }
         // Machines stop once nobody this tap acts for is still clocked in.
         if ((await loadOpen(admin, actor.orgId, allIds, 'work')).size === 0) {
@@ -743,7 +756,7 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
       }
       case 'day_end': {
         // End the day: the break, the stop clock and the shift all stop at this tap (per person: only those named).
-        const [openWork, openBreak, openShift] = await Promise.all([loadOpen(admin, actor.orgId, picked, 'work'), loadOpen(admin, actor.orgId, picked, 'break'), loadOpen(admin, actor.orgId, picked, 'shift')])
+        const [openWork, openBreak, openShift] = await Promise.all([loadEnding(picked, 'work'), loadEnding(picked, 'break'), loadEnding(picked, 'shift')])
         for (const userId of picked) {
           const b = openBreak.get(userId)
           if (b) await closeEntry(ctx, b)
@@ -761,7 +774,7 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
         break
       }
       case 'break_end': {
-        const openBreak = await loadOpen(admin, actor.orgId, picked, 'break')
+        const openBreak = await loadEnding(picked, 'break')
         for (const userId of picked) {
           const b = openBreak.get(userId)
           if (b) {
@@ -1062,12 +1075,14 @@ export type ClockState = {
   finishQuestions: FinishQuestion[]
   captureLocation: boolean
   timeZone: string
+  /** The company clocks the day first (the phone's picture follows the same rules: a job tap starts the day, done-for-the-day ends it). */
+  dayFirst?: boolean
 }
 
 /** What the clock buttons show. Stops forgotten clocks first, so the lead is asked the same morning. */
 export async function loadClockState(admin: SupabaseClient, actor: ClockActor, now = new Date()): Promise<ClockState> {
   const config = await loadClockConfig(admin, actor.orgId)
-  const empty: ClockState = { ready: true, people: [], equipment: [], equipmentChoices: [], finishQuestions: [], captureLocation: config.settings.captureLocation, timeZone: config.timeZone }
+  const empty: ClockState = { ready: true, people: [], equipment: [], equipmentChoices: [], finishQuestions: [], captureLocation: config.settings.captureLocation, timeZone: config.timeZone, dayFirst: config.settings.dayFirst }
   const { people, crews } = await allowedPeople(admin, actor, { settings: config.settings })
   if (people.size === 0) return empty
   const ids = Array.from(people.keys())

@@ -479,6 +479,8 @@ export type ClockTap = {
   userIds: string[]
   /** clock_out: leaving for the next stop (the drive is paid). */
   forTravel: boolean
+  /** clock_out: the "done for the day" button. Under day first the server ends the day too (the phone can't know what a queued tap started). */
+  endOfDay: boolean
   pricebookItemId: string | null
   /** equipment_stop / finish_answer. */
   entryId: string | null
@@ -528,6 +530,7 @@ export function parseClockTap(body: unknown): { tap: ClockTap } | { error: strin
       jobId,
       userIds: Array.from(new Set(userIds as string[])),
       forTravel: b.forTravel === true,
+      endOfDay: b.endOfDay === true,
       pricebookItemId,
       entryId,
       finishTime,

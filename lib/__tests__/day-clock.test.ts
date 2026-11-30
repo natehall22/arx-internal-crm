@@ -13,6 +13,7 @@ jest.mock('@/lib/payroll-hours', () => ({
   loadPlanForWeek: async () => ({ hourly_rate_override: 20, comp_plans: null }),
 }))
 
+import { optimistic } from '@/components/time/useClock'
 import { addTimeEntry, applyClockTap, autoCloseForgotten, editTimeEntry, loadClockState, loadOpenShiftsQueue, loadTimeWeek, loadWorkSecondsByStop, removeTimeEntry, syncTimeFeeds, type ClockActor } from '@/lib/time-tracking-db'
 import {
   allocateShiftTime,
@@ -1029,5 +1030,46 @@ describe('day first review fixes', () => {
     expect(db.tables.job_cost_lines.filter((l) => !l.deleted_at && Number(l.amount) > 0)).toHaveLength(0)
     expect((await loadTimeWeek(db.client, 'org1', '2026-06-10', T('18:00'))).dayFirst).toBe(true)
     expect((await loadTimeWeek(seed().client, 'org1', '2026-06-10', T('18:00'))).dayFirst).toBe(false)
+  })
+})
+
+describe('review round 2: done-for-the-day is decided by the server; the cut-over exception ends only own rows', () => {
+  const dayFirstOrg = { orgs: [{ id: 'org1', timezone: TZ, settings: { timeTracking: { dayFirst: true } } }] }
+  const carla: ClockActor = { via: 'signed_in', orgId: 'org1', userId: U2 }
+
+  it('queued offline clock-in + "done for the day" replayed in order: the server-started day is ended, no open entry is left', async () => {
+    const db = seed(dayFirstOrg)
+    const t1 = tap('clock_in', T('07:00'), { workOrderId: WO1, userIds: [U1, U2] })
+    const t2 = tap('clock_out', T('15:00'), { userIds: [U1, U2], endOfDay: true })
+    for (const t of [t1, t2, t1, t2]) await applyClockTap(db.client, crew, t, T('15:05')) // in order, then a full replay
+    expect(db.tables.time_entries.filter((e) => !e.ended_at)).toHaveLength(0)
+    expect(await autoCloseForgotten(db.client, 'org1', { now: T('06:30', '2026-06-11') })).toBe(0)
+  })
+  it('"done for the day" ends the day only under day first; driving to the next stop never does', async () => {
+    const off = seed()
+    await applyClockTap(off.client, crew, tap('day_start', T('06:00'), { userIds: [U1] }), T('06:00'))
+    await applyClockTap(off.client, crew, tap('clock_in', T('07:00'), { workOrderId: WO1, userIds: [U1] }), T('07:00'))
+    await applyClockTap(off.client, crew, tap('clock_out', T('15:00'), { userIds: [U1], endOfDay: true }), T('15:00'))
+    expect(open(off, 'shift')).toHaveLength(1)
+    const on = seed(dayFirstOrg)
+    await applyClockTap(on.client, crew, tap('clock_in', T('07:00'), { workOrderId: WO1, userIds: [U1] }), T('07:00'))
+    await applyClockTap(on.client, crew, tap('clock_out', T('11:00'), { userIds: [U1], endOfDay: true, forTravel: true }), T('11:00'))
+    expect(open(on, 'shift')).toHaveLength(1)
+  })
+  it('the phone predicts the same: a queued job tap shows the day started, done-for-the-day ends it', () => {
+    const base = { ready: true, people: [{ userId: U1, name: 'L', isLead: true, open: null, onBreak: false, travelling: false, shift: null, shiftLate: false }], equipment: [], equipmentChoices: [], finishQuestions: [], captureLocation: false, timeZone: TZ, dayFirst: true } as never
+    const inn = optimistic(base, 'clock_in', { workOrderId: WO1, userIds: [U1] }, T('07:00').toISOString())
+    expect(inn.people[0].shift).not.toBeNull()
+    expect(optimistic(inn, 'clock_out', { userIds: [U1], endOfDay: true }, T('15:00').toISOString()).people[0].shift).toBeNull()
+    expect(optimistic({ ...inn, dayFirst: false } as never, 'clock_out', { userIds: [U1], endOfDay: true }, T('15:00').toISOString()).people[0].shift).not.toBeNull()
+  })
+  it('cut-over exception: a member ends only rows THEY started — never the lead’s day or break', async () => {
+    const db = seed()
+    const larry: ClockActor = { via: 'signed_in', orgId: 'org1', userId: U1 }
+    await applyClockTap(db.client, larry, tap('day_start', T('06:00')), T('06:00')) // Larry starts both days (lead_tap)
+    db.tables.time_entries.push({ id: 'mine', org_id: 'org1', user_id: U2, sub_id: 's1', kind: 'work', work_order_id: WO1, production_job_id: JOB1, started_at: T('07:00').toISOString(), ended_at: null, source: 'self_tap', client_tap_id: 'old-self-1' })
+    expect(await applyClockTap(db.client, carla, tap('day_end', T('15:00'), { userIds: [U2] }), T('15:00'))).toMatchObject({ ok: true })
+    expect(db.tables.time_entries.find((e) => e.id === 'mine')!.ended_at).toBeTruthy()
+    expect(open(db, 'shift').map((e) => e.user_id).sort()).toEqual([U1, U2]) // Carla's day, started by Larry, is still running
   })
 })

@@ -102,7 +102,7 @@ export function useClock(endpoint: string, opts: { tapperKey?: string; initial?:
   )
 
   const tap = useCallback(
-    async (action: ClockAction, extra: Where & { userIds?: string[]; forTravel?: boolean; pricebookItemId?: string; entryId?: string; finishTime?: string } = {}) => {
+    async (action: ClockAction, extra: Where & { userIds?: string[]; forTravel?: boolean; endOfDay?: boolean; pricebookItemId?: string; entryId?: string; finishTime?: string } = {}) => {
       const at = new Date().toISOString()
       const body: Record<string, unknown> = { tapId: newTapId(), action, at, ...extra, ...(tappedBy ? { tappedBy } : {}) }
       setState((s) => (s ? optimistic(s, action, extra, at) : s))
@@ -151,13 +151,13 @@ export function useClock(endpoint: string, opts: { tapperKey?: string; initial?:
 }
 
 /** What the screen shows right after a tap, before the server answers. */
-export function optimistic(s: ClockState, action: ClockAction, extra: Where & { userIds?: string[]; forTravel?: boolean; pricebookItemId?: string; entryId?: string }, at: string): ClockState {
+export function optimistic(s: ClockState, action: ClockAction, extra: Where & { userIds?: string[]; forTravel?: boolean; endOfDay?: boolean; pricebookItemId?: string; entryId?: string }, at: string): ClockState {
   const picked = (p: ClockPerson) => !extra.userIds?.length || extra.userIds.includes(p.userId)
   switch (action) {
     case 'clock_in':
-      return { ...s, people: s.people.map((p) => (picked(p) ? { ...p, open: { entryId: 'pending', workOrderId: extra.workOrderId ?? null, jobId: extra.jobId ?? null, startedAt: p.open && sameWhere(p.open, extra) ? p.open.startedAt : at }, onBreak: false, travelling: false } : p)), equipment: s.equipment.filter((e) => e.workOrderId === (extra.workOrderId ?? null)) }
+      return { ...s, people: s.people.map((p) => (picked(p) ? { ...p, open: { entryId: 'pending', workOrderId: extra.workOrderId ?? null, jobId: extra.jobId ?? null, startedAt: p.open && sameWhere(p.open, extra) ? p.open.startedAt : at }, onBreak: false, travelling: false, ...(s.dayFirst && !p.shift ? { shift: { entryId: 'pending', startedAt: at } } : {}) } : p)), equipment: s.equipment.filter((e) => e.workOrderId === (extra.workOrderId ?? null)) }
     case 'clock_out':
-      return { ...s, people: s.people.map((p) => (picked(p) && p.open ? { ...p, open: null, onBreak: false, travelling: extra.forTravel === true } : p)), equipment: [] }
+      return { ...s, people: s.people.map((p) => (picked(p) && p.open ? { ...p, open: null, onBreak: false, travelling: extra.forTravel === true, ...(s.dayFirst && extra.endOfDay && !extra.forTravel ? { shift: null } : {}) } : p)), equipment: [] }
     case 'break_start':
       return { ...s, people: s.people.map((p) => (picked(p) && (p.open || p.shift) ? { ...p, onBreak: true } : p)) }
     case 'day_start':
