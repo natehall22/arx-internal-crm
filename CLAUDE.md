@@ -946,6 +946,14 @@ in `lib/job-trades.ts` (client-safe), DB in `lib/job-trades-db.ts`.
 - **Legacy `/sub-portal/[token]` no longer works** — its anon RLS policy leaked every portal-enabled
   sub's token/phone/email and was dropped 2026-09-15. Deletion candidate (the crew link replaces it).
 
+## Install account picker — who crews share with (2026-11-30)
+Settings → Crews & subcontractors has a "Crews share their calendar with" card (`components/subs/InstallAccountCard.tsx`) that sets `orgs.install_scheduling_user_id` (before this there was no screen; the share box showed a bracket placeholder). No migration.
+- **ONE reader/writer** `lib/install-account-db.ts` (`loadInstallAccountState`, `saveInstallAccount`), route `/api/admin/subs/install-account` (GET: anyone who sees the crews page reads the current account, only owners get the list; PUT: owners only via `isSuperAdmin`, same-site). The pick must be an ACTIVE person of THIS company (`orgDb`) with a Google or Outlook connection (`getCalendarConnectionStatus`). Moving from one account to another is REFUSED (409) while future install events exist — the same count as the switch guard, now `upcomingInstallEventCount` in `lib/calendar/switch-guard.ts` (the guard uses it too); an unreadable count fails closed here. The first pick (nobody set) and re-picking the same person are never blocked. Connecting a calendar stays on `/admin/scheduling` (link on the card).
+- **Share steps** are `buildCalendarShareInstructions` (`lib/calendar-share-instructions.ts`, pure): with no account or no address there are NO steps, only "Pick who crews share with first" (never a placeholder crews could be sent). Outlook steps for an Outlook account (the address is the connected Microsoft account, not the CRM login), Google steps for Google; both say "Use the same kind of calendar as <company>: Google|Outlook."
+- **Cross-provider limits (verified in code, not told to crews):** Google free/busy reads any Google calendar shared with the account; it cannot read an Outlook calendar. Outlook reads through Graph `getSchedule` (`lib/calendar/microsoft-calendar.ts` `getFreeBusyForCalendars`): that returns busy times only for mailboxes the connected account may see (same Microsoft 365 tenant, or an external one federated with sharing); anything it cannot read comes back as an error and shows as "not shared", never "free" (`resultFromSchedule`). A Google crew calendar is unreadable from an Outlook account. Hence the "same kind" line.
+- Changing the account does NOT reset `sub_contractors.calendar_share_verified_at`; crews have shared with the old address and must share again (the card says so).
+- Mobile case `install-account` in `e2e/mobile.spec.ts` (harness screen `install-account`).
+
 ## Install Scheduling — deployment knobs
 `/ops/schedule` assigns installs to subcontractors and exports them to Google as
 all-day events. Three environment variables, and they are NOT interchangeable:

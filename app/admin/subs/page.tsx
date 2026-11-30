@@ -14,6 +14,8 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import PhoneLink from '@/components/PhoneLink'
 import { DEFAULT_ORG_TRADES, serviceIsTrade, tradeOptions, type OrgTradeOption } from '@/lib/org-trades'
 import CrewTimeSetup from '@/components/time/CrewTimeSetup'
+import InstallAccountCard from '@/components/subs/InstallAccountCard'
+import { buildCalendarShareInstructions } from '@/lib/calendar-share-instructions'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 
 interface SubContractor {
@@ -62,45 +64,6 @@ const SUB_VIEWS: TableView[] = [
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-// Plain-language steps a sub can follow with no Google/tech background.
-// Written so Nathan can paste this whole block into a text message to a crew
-// as-is. Keep the free/busy-only reassurance explicit — that's the line that
-// gets a crew to actually do this instead of ignoring it.
-//
-// The address comes from the server (`orgs.install_scheduling_user_id`), which
-// is the SAME account the availability read acts as. Hardcoding it, or reading a
-// separate env var, would let the address crews are told drift away from the
-// calendar anyone actually looks at.
-function buildCalendarShareInstructions(shareEmail: string | null, company: string, provider: 'google' | 'microsoft' | null = null): string {
-  const address = shareEmail || (provider === 'microsoft' ? '[add the email crews should share with]' : '[set an install scheduling account in Ops settings]')
-  if (provider === 'microsoft') {
-    return `Share your calendar with ${company} (optional)
-
-This lets us see when your crew is already busy so we don't double-book you. ${company} will only ever see that a time is "busy" — never the appointment details, never what the job is.
-
-1. On a computer, open Outlook on the web (outlook.office.com/calendar).
-2. At the top, click "Share", then choose your calendar.
-3. Enter this address: ${address}
-4. Set the permission to "Can view when I'm busy".
-5. Click "Share".
-
-That's it. ${company} will only see when you're busy, never any details about the appointment. This is optional — it just helps us schedule installs more accurately around your other jobs.`
-  }
-  return `Share your calendar with ${company} (optional)
-
-This lets us see when your crew is already busy so we don't double-book you. ${company} will only ever see that a time is "busy" — never the appointment details, never what the job is.
-
-1. On a computer, open Google Calendar (calendar.google.com).
-2. Click the gear icon in the top right, then "Settings".
-3. On the left, under "Settings for my calendars", click your calendar's name.
-4. Click "Share with specific people or groups".
-5. Click "Add people and groups" and enter this address: ${address}
-6. Under permissions, choose "See only free/busy (hide details)".
-7. Click "Send".
-
-That's it. ${company} will only see when you're busy, never any details about the appointment. This is optional — it just helps us schedule installs more accurately around your other jobs.`
-}
-
 export default function SubContractorsPage() {
   const router = useRouter()
   // The company's word for subcontractors (industry profile). The default profile keeps this page's own spelling.
@@ -118,7 +81,8 @@ export default function SubContractorsPage() {
   const [installSchedulingEmail, setInstallSchedulingEmail] = useState<string | null>(null)
   /** Which calendar that account has connected (Google or Outlook), so the share steps match what the crew will see. */
   const [installSchedulingProvider, setInstallSchedulingProvider] = useState<'google' | 'microsoft' | null>(null)
-  const calendarShareInstructions = buildCalendarShareInstructions(installSchedulingEmail, brandNames.shortName, installSchedulingProvider)
+  const shareInstructions = buildCalendarShareInstructions(installSchedulingEmail, brandNames.shortName, installSchedulingProvider)
+  const calendarShareInstructions = shareInstructions.ready ? shareInstructions.text : ''
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [editingSub, setEditingSub] = useState<SubContractor | null>(null)
@@ -408,6 +372,8 @@ export default function SubContractorsPage() {
           </button>
         </div>
 
+        <InstallAccountCard onChanged={loadSubs} />
+
         {/* Stats */}
         <div className="grid grid-cols-3 gap-4 mb-6">
           <div className="bg-white rounded-xl shadow-sm border p-4">
@@ -585,24 +551,30 @@ export default function SubContractorsPage() {
 
                   {(!editingSub || !editingSub.calendar_share_verified_at) && (
                     <div className="mt-3">
-                      <p className="text-sm" style={{ color: '#2c2c2a' }}>
-                        Text or read these steps to the crew so {brandNames.shortName} can see when they&apos;re already
-                        busy before booking a new install:
-                      </p>
-                      <pre
-                        className="mt-2 whitespace-pre-wrap text-sm p-3 bg-white border border-gray-200 rounded-lg"
-                        style={{ color: '#2c2c2a', fontFamily: 'inherit' }}
-                      >
-                        {calendarShareInstructions}
-                      </pre>
-                      <button
-                        type="button"
-                        onClick={copyInstructions}
-                        className="mt-2 min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100"
-                        style={{ color: '#2c2c2a' }}
-                      >
-                        {instructionsCopied ? 'Copied ✓' : 'Copy instructions'}
-                      </button>
+                      {shareInstructions.ready ? (
+                        <>
+                          <p className="text-sm" style={{ color: '#2c2c2a' }}>
+                            Text or read these steps to the crew so {brandNames.shortName} can see when they&apos;re already
+                            busy before booking a new install:
+                          </p>
+                          <pre
+                            className="mt-2 whitespace-pre-wrap text-sm p-3 bg-white border border-gray-200 rounded-lg"
+                            style={{ color: '#2c2c2a', fontFamily: 'inherit' }}
+                          >
+                            {calendarShareInstructions}
+                          </pre>
+                          <button
+                            type="button"
+                            onClick={copyInstructions}
+                            className="mt-2 min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium hover:bg-gray-100"
+                            style={{ color: '#2c2c2a' }}
+                          >
+                            {instructionsCopied ? 'Copied ✓' : 'Copy instructions'}
+                          </button>
+                        </>
+                      ) : (
+                        <p className="text-sm font-medium" style={{ color: '#2c2c2a' }}>{shareInstructions.message}</p>
+                      )}
                     </div>
                   )}
                 </div>

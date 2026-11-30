@@ -780,6 +780,18 @@ const SCREENS: Screen[] = [
       { name: 'edit-sheet', run: async (p) => { await p.getByRole('button', { name: /Forgot to clock out/ }).first().click(); await p.waitForSelector('[role=dialog] >> text=Why? (required)') } },
       { name: 'add-sheet', run: async (p) => { await p.getByRole('button', { name: '+ Add time', exact: true }).click(); await p.waitForSelector('[role=dialog] >> text=Why? (required)') } },
     ] },
+  { name: 'install-account', path: '/dev-harness/install-account', ready: 'text=Crews share their calendar with',
+    mock: async (p) => {
+      await p.route('**/api/admin/subs/install-account', (route) => route.fulfill(json({
+        canChange: true,
+        current: { userId: 'u1', name: 'Dee Owner', provider: 'microsoft', accountEmail: 'dee@example.com', shareEmail: 'dee@example.com' },
+        currentProblem: null,
+        options: [
+          { userId: 'u1', name: 'Dee Owner', provider: 'microsoft', accountEmail: 'dee@example.com', shareEmail: 'dee@example.com' },
+          { userId: 'u2', name: 'Sam Office', provider: 'google', accountEmail: null, shareEmail: 'sam@example.com' },
+        ],
+      })))
+    } },
   { name: 'crew-time-setup', path: '/dev-harness/crew-time-setup', ready: 'text=Crew lead ✓',
     mock: async (p) => { await p.route('**/api/admin/subs/*/crew', (route) => route.fulfill(json(HARNESS_CREW_SETUP))) } },
   { name: 'plan-templates', path: '/dev-harness/plan-templates', ready: 'text=Roof & gutter care', mock: async (p) => {
