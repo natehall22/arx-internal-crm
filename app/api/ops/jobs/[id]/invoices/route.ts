@@ -13,6 +13,8 @@ import {
   getDepositInfo,
 } from '@/lib/invoices'
 import { loadBatchNumbers } from '@/lib/service-billing-db'
+import { LotPoRequiredError } from '@/lib/lot-jobs'
+import { invoiceLotWork } from '@/lib/lot-work-db'
 
 // GET - List all invoices for a job
 export async function GET(
@@ -101,6 +103,12 @@ export async function POST(
       return NextResponse.json({ error: 'This job is billed by the hour — bill hours from Hours to bill; use a custom amount for extras' }, { status: 409 })
     }
 
+    // A builder's lot: bill every un-invoiced work line as ONE invoice (needs the builder's PO # first).
+    if (invoice_kind === 'lot_work') {
+      const made = await invoiceLotWork(adminClient, profile.org_id, profile.id, params.id)
+      return made.ok ? NextResponse.json({ success: true, invoice: made.invoice }) : NextResponse.json({ error: made.error }, { status: made.status })
+    }
+
     let invoice
 
     switch (invoice_kind) {
@@ -160,6 +168,7 @@ export async function POST(
     return NextResponse.json({ success: true, invoice })
 
   } catch (error) {
+    if (error instanceof LotPoRequiredError) return NextResponse.json({ error: error.message }, { status: 409 })
     console.error('Error in POST /api/ops/jobs/[id]/invoices:', error)
     const message = error instanceof Error ? error.message : 'Internal server error'
     return NextResponse.json({ error: message }, { status: 500 })

@@ -66,6 +66,8 @@ export interface JobInvoiceItem {
   billing_month?: string | null
   /** null = each; 'hour' = time & materials (qty = hours, unit_price_cents = hourly rate). */
   unit?: InvoiceItemUnit | null
+  /** A builder's lot: the work line this item bills (read-only on the draft; change it on the lot's work list). */
+  lot_work_line_id?: string | null
   created_at: string
 }
 
@@ -96,6 +98,8 @@ export interface InvoiceItemInput {
   /** Hours line: qty = hours, unit_price_cents = rate; service_date = the day worked. */
   unit?: InvoiceItemUnit | null
   service_date?: string | null
+  /** The lot work line this item bills (lib/lot-work.ts). Such an item is read-only on the invoice: change it on the lot's work list. */
+  lot_work_line_id?: string | null
 }
 
 export interface InvoiceBalance {

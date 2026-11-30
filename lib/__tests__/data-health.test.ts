@@ -113,13 +113,13 @@ describe('evaluateJobHealth', () => {
       ).toEqual(['collected_but_short'])
     })
     it('uses the one paid-in-full rule: issued invoice tax is owed on top of the sale amount', () => {
-      const tax = { taxCents: 50_000, invoicedTotalCents: 1_050_000, invoicedPreTaxCents: 1_000_000, timeAndMaterials: false, issuedTotalCents: 1_050_000, issuedPreTaxCents: 1_000_000, pending: false }
+      const tax = { taxCents: 50_000, invoicedTotalCents: 1_050_000, invoicedPreTaxCents: 1_000_000, timeAndMaterials: false, issuedTotalCents: 1_050_000, issuedPreTaxCents: 1_000_000, pending: false, lotExtrasPreTaxCents: 0 }
       expect(codes(input({ invoiceFacts: tax }))).toEqual(['collected_but_short'])
       expect(evaluateJobHealth(input({ invoiceFacts: tax }))[0].message).toContain('$500.00 short')
       expect(codes(input({ invoiceFacts: tax, paidCents: 1_050_000 }))).toEqual([])
     })
     it('a time & materials job owes its issued invoices, and is never paid while still being billed', () => {
-      const tm = { taxCents: 0, invoicedTotalCents: 400_000, invoicedPreTaxCents: 400_000, timeAndMaterials: true, issuedTotalCents: 400_000, issuedPreTaxCents: 400_000, pending: false }
+      const tm = { taxCents: 0, invoicedTotalCents: 400_000, invoicedPreTaxCents: 400_000, timeAndMaterials: true, issuedTotalCents: 400_000, issuedPreTaxCents: 400_000, pending: false, lotExtrasPreTaxCents: 0 }
       expect(codes(input({ invoiceFacts: tm, paidCents: 400_000 }))).toEqual([])
       const pending = evaluateJobHealth(input({ invoiceFacts: { ...tm, pending: true }, paidCents: 400_000 }))
       expect(pending.map((p) => p.code)).toEqual(['collected_but_short'])

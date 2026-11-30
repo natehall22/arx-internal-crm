@@ -100,6 +100,7 @@ import JobSetupClient from '@/app/admin/job-setup/JobSetupClient'
 import CategoryField from '@/components/categories/CategoryField'
 import CustomFieldsClient from '@/app/admin/custom-fields/CustomFieldsClient'
 import CustomFieldsCard from '@/components/custom-fields/CustomFieldsCard'
+import LotJobCard from '@/components/ops/LotJobCard'
 import PropertiesCard from '@/components/customer-file/PropertiesCard'
 import DevelopmentBoard from '@/components/ops/DevelopmentBoard'
 import CustomerDocumentsCard from '@/components/customer-file/CustomerDocumentsCard'
@@ -371,7 +372,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
             canEdit
             accessNotes
             propertyFields={[]}
-            lots={{ developments: ['Oak Ridge', 'Pine Hollow'], trades: [{ slug: 'grading', label: 'Grading' }, { slug: 'sod', label: 'Sod' }], canCreateJobs: true }}
+            lots={{ developments: ['Oak Ridge', 'Pine Hollow'], trades: [{ slug: 'grading', label: 'Grading' }, { slug: 'sod', label: 'Sod' }], canCreateJobs: true, agreements: { 'oak ridge': { state: 'needed', signedYmd: null, requestId: null } }, canSendAgreement: true }}
           />
         </div>
       )
@@ -383,6 +384,12 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <PropertiesCard customerId="cust-3" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'cust-3' }]} ready canEdit accessNotes propertyFields={[]} lots={{ developments: ['Oak Ridge'], trades: [], canCreateJobs: false }} />
         </div>
       )
+    case 'lot-job':
+      return (
+        <div className="mx-auto max-w-3xl p-3">
+          <LotJobCard jobId="j1" canEdit info={{ community: 'Oak Ridge', customerId: 'c1', agreement: { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' }, sendHref: null, po: null, stageIndex: 1 }} />
+        </div>
+      )
     case 'development-board':
       return (
         <div className="mx-auto max-w-6xl p-4">
@@ -392,9 +399,13 @@ export default function Harness({ params }: { params: { screen: string } }) {
               total: 2,
               options: { builders: [{ id: 'c1', name: 'Maple Homes' }], developments: ['Oak Ridge', 'Pine Hollow'] },
               trades: [{ slug: 'grading', label: 'Grading' }, { slug: 'sod', label: 'Sod' }, { slug: 'landscaping', label: 'Landscaping' }],
+              agreements: { 'c1|oak ridge': { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' } },
+              canSendAgreement: true,
+              canEditPo: true,
+              withMoney: true,
               lots: [
-                { propertyId: 'p1', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '14', address: '120 Oak Ridge Dr', jobId: 'j1', nextTrade: 'sod', cells: { grading: { state: 'done', date: '2026-11-12', jobId: 'j1' }, sod: { state: 'scheduled', date: '2026-11-20', jobId: 'j1' }, landscaping: { state: 'not_scheduled', date: null, jobId: 'j1' } } },
-                { propertyId: 'p2', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '15', address: '124 Oak Ridge Dr', jobId: null, nextTrade: null, cells: { grading: { state: 'none', date: null, jobId: null }, sod: { state: 'none', date: null, jobId: null }, landscaping: { state: 'none', date: null, jobId: null } } },
+                { propertyId: 'p1', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '14', address: '120 Oak Ridge Dr', jobId: 'j1', po: null, workCents: 125000, nextTrade: 'sod', cells: { grading: { state: 'done', date: '2026-11-12', jobId: 'j1' }, sod: { state: 'scheduled', date: '2026-11-20', jobId: 'j1' }, landscaping: { state: 'not_scheduled', date: null, jobId: 'j1' } } },
+                { propertyId: 'p2', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '15', address: '124 Oak Ridge Dr', jobId: null, po: null, workCents: 0, nextTrade: null, cells: { grading: { state: 'none', date: null, jobId: null }, sod: { state: 'none', date: null, jobId: null }, landscaping: { state: 'none', date: null, jobId: null } } },
               ],
             }}
           />

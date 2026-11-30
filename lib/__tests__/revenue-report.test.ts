@@ -131,6 +131,31 @@ describe('alsoSum (more totals beside the main one)', () => {
   })
 })
 
+describe('lot-work report migration (202612010080): the TS paid/owed rule and the SQL views move together', () => {
+  const m = read('supabase/migrations/202612010080_lot_work_reports.sql').replace(/--.*$/gm, '')
+  it('replaces exactly rpt_jobs and rpt_revenue, additive, closed to browser roles, and keeps the last column', () => {
+    expect(m.match(/create or replace view/gi)).toHaveLength(2)
+    expect(m).not.toMatch(/\b(alter|drop|insert|delete)\b/i)
+    expect(m).toMatch(/revoke all on public\.rpt_revenue from anon, authenticated/)
+    expect(m.slice(m.lastIndexOf('select org_id,'))).toMatch(/as category\s+from ev/)
+  })
+  it('a priced job bills its issued lot-work invoices (before tax) and owes them; drafts and voids never', () => {
+    const lot = m.slice(m.indexOf("'lotx:'"), m.indexOf("'tm:'"))
+    expect(lot).toMatch(/i\.status not in \('draft', 'void'\)/)
+    expect(lot).toMatch(/coalesce\(j\.sale_amount, 0\) > 0/)
+    expect(lot).toMatch(/exists \(select 1 from public\.lot_work_lines l where l\.invoice_id = i\.id and l\.removed_at is null\)/)
+    expect(m).toMatch(/lx\.lot_extra/)
+  })
+  it('the profit tracker reads the same extras from their own field', () => {
+    expect(read('app/admin/job-profit-tracker/page.tsx')).toContain('lotExtrasPreTaxCents')
+  })
+  it('the later migration is the latest definition of both views (nothing newer replaces them)', () => {
+    const fs = require('fs') as typeof import('fs')
+    const later = fs.readdirSync(join(process.cwd(), 'supabase/migrations')).filter((f) => f.slice(0, 12) > '202612010080' && f.endsWith('.sql') && !f.startsWith('FULL') && !f.startsWith('RESET') && !f.startsWith('RUN'))
+    for (const f of later) expect(read(`supabase/migrations/${f}`)).not.toMatch(/view (public\.)?rpt_(jobs|revenue)\b/i)
+  })
+})
+
 describe('rpt_revenue SQL: the no-double-count rule, kept in step with the views it must agree with', () => {
   const mig = read('supabase/migrations/202611230010_rpt_revenue.sql')
   const sql = mig.replace(/--.*$/gm, '')

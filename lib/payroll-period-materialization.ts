@@ -262,7 +262,7 @@ export function waitingReasonText(reason: string, collectedCents: number, saleAm
     // What the customer owes — the one rule's requiredCents (lib/job-collection.ts): sale + invoice tax, or for a time &
     // materials job what it was invoiced.
     const c = evaluateJobCollection({ saleAmount, invoiceTaxCents, timeAndMaterialsInvoicedCents: tmInvoicedCents ?? null, timeAndMaterialsPending: tmPending ?? null, collectedCents })
-    if (c.waitingOnBilling) return 'Hours still being billed (a draft invoice, or clocked days not billed yet)'
+    if (c.waitingOnBilling) return 'Hours or lot work still being billed (a draft invoice, clocked days not billed yet, or lot work not invoiced)'
     const sale = c.missingSaleAmount ? 0 : c.requiredCents
     if (tmInvoicedCents != null && sale === 0) return 'Nothing invoiced yet'
     const owed = Math.max(0, sale - collectedCents) / 100

@@ -21,7 +21,7 @@ describe('invoice tax is owed on top of sale_amount — every paid-in-full reade
       production_jobs: [{ id: 'j1', billing_mode: null }, { id: 'j2', billing_mode: 'time_materials' }],
     })
     const m = await loadJobInvoiceFacts(client, ['j1', 'j2'])
-    expect(m.get('j1')).toEqual({ taxCents: 4800, invoicedTotalCents: 109800, invoicedPreTaxCents: 105000, timeAndMaterials: false, issuedTotalCents: 109800, issuedPreTaxCents: 105000, pending: false })
+    expect(m.get('j1')).toEqual({ taxCents: 4800, invoicedTotalCents: 109800, invoicedPreTaxCents: 105000, timeAndMaterials: false, issuedTotalCents: 109800, issuedPreTaxCents: 105000, pending: false, lotExtrasPreTaxCents: 0 })
     expect(m.get('j2')?.taxCents ?? 0).toBe(0)
     expect(collectionInvoiceFields(m.get('j1'))).toEqual({ invoiceTaxCents: 4800, timeAndMaterialsInvoicedCents: null, timeAndMaterialsPending: false })
     expect(collectionInvoiceFields(m.get('j2'))).toEqual({ invoiceTaxCents: 0, timeAndMaterialsInvoicedCents: 100, timeAndMaterialsPending: false })
@@ -59,7 +59,7 @@ describe('invoice tax is owed on top of sale_amount — every paid-in-full reade
       },
     } as never
     const m = await loadJobInvoiceFacts(client, ['j1'])
-    expect(m.get('j1')).toEqual({ taxCents: 0, invoicedTotalCents: 500, invoicedPreTaxCents: 500, timeAndMaterials: false, issuedTotalCents: 500, issuedPreTaxCents: 500, pending: false })
+    expect(m.get('j1')).toEqual({ taxCents: 0, invoicedTotalCents: 500, invoicedPreTaxCents: 500, timeAndMaterials: false, issuedTotalCents: 500, issuedPreTaxCents: 500, pending: false, lotExtrasPreTaxCents: 0 })
     expect(collectionInvoiceFields(m.get('j1'))).toEqual({ invoiceTaxCents: 0, timeAndMaterialsInvoicedCents: null, timeAndMaterialsPending: false })
   })
 
