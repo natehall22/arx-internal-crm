@@ -72,8 +72,13 @@ export function placeholderLotAddress(lot: string, development: string): string 
 /** The toast after a clean "Add lots" run, from the real counts: "4 lots added to Oak Ridge, 1 was already on file, 2 already had a job". */
 export function lotsToast(t: { added: number; existed: number; jobsCreated: number; jobsSkipped: number }, development: string): string {
   const n = (c: number, one: string, many: string) => `${c} ${c === 1 ? one : many}`
-  const parts = [t.added > 0 ? `${n(t.added, 'lot', 'lots')} added to ${development}` : `No new lots added to ${development}`]
-  if (t.jobsCreated > 0) parts[0] += ` and ${n(t.jobsCreated, 'job', 'jobs')}`
+  const parts = [
+    t.added > 0
+      ? `${n(t.added, 'lot', 'lots')} added to ${development}${t.jobsCreated > 0 ? ` and ${n(t.jobsCreated, 'job', 'jobs')}` : ''}`
+      : t.jobsCreated > 0
+        ? `${n(t.jobsCreated, 'job', 'jobs')} made for existing lots in ${development}`
+        : `No new lots added to ${development}`,
+  ]
   if (t.existed > 0) parts.push(`${t.existed} ${t.existed === 1 ? 'was' : 'were'} already on file`)
   if (t.jobsSkipped > 0) parts.push(`${t.jobsSkipped} already had a job`)
   return parts.join(', ')
