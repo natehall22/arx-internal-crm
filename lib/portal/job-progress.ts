@@ -33,11 +33,13 @@ export type PortalJob = {
   stages: JobStage[]
   installs: PortalJobInstall[]
   money: PortalJobMoney | null
+  /** Insurance claim progress in plain words (owner switch `portalShowClaim`, insurance switch on). Never amounts, notes or who said what. */
+  claim?: { now: string; next: string } | null // roofing-ok: insurance-gated
 }
 export type PortalCheckup = { id: string; title: string; when: string; booked: boolean }
 
 const MAX_JOBS = 6
-const JOB_COLS = 'id, status, address_text, scheduled_date, materials_status, sale_amount, allow_close_with_balance, close_balance_by, project_id, linked_proposal_id, accepted_proposal_id, created_at'
+const JOB_COLS = 'id, status, address_text, scheduled_date, materials_status, sale_amount, allow_close_with_balance, close_balance_by, job_source, insurance_stage, project_id, linked_proposal_id, accepted_proposal_id, created_at'
 
 async function rows<T>(label: string, fn: () => PromiseLike<{ data: unknown; error: { message?: string } | null }>): Promise<T[]> {
   const { data, error } = await fn()
@@ -50,7 +52,7 @@ async function rows<T>(label: string, fn: () => PromiseLike<{ data: unknown; err
 
 type JobRow = {
   id: string; status: string; address_text: string | null; scheduled_date: string | null; materials_status: string | null; sale_amount: number | null
-  allow_close_with_balance: boolean | null; close_balance_by: string | null; project_id: string | null; linked_proposal_id: string | null; accepted_proposal_id: string | null; created_at: string
+  allow_close_with_balance: boolean | null; close_balance_by: string | null; job_source?: string | null; insurance_stage?: string | null; project_id: string | null; linked_proposal_id: string | null; accepted_proposal_id: string | null; created_at: string
 }
 
 export async function loadPortalJobs(
@@ -75,6 +77,12 @@ export async function loadPortalJobs(
   ])
   const jobsWithOpenInvoice = new Set(openInvoices.map((r) => r.job_id))
 
+  // Claim progress: only for a company with the insurance switch on AND the owner's portal switch, only for insurance jobs.
+  let claimWords: typeof import('@/lib/insurance-claims/rules').HOMEOWNER_STAGE_WORDS | null = null
+  if (jobs.some((j) => j.job_source === 'insurance' && j.insurance_stage)) {
+    const [{ isOrgFeatureOn }, { loadClaimSettings }, rules] = await Promise.all([import('@/lib/org-features-server'), import('@/lib/insurance-claims/db'), import('@/lib/insurance-claims/rules')])
+    if ((await isOrgFeatureOn(orgId, 'insurance')) && (await loadClaimSettings(admin, orgId).catch(() => null))?.portalShowClaim) claimWords = rules.HOMEOWNER_STAGE_WORDS
+  }
   const materialsStep = await (await import('@/lib/org-features-server')).isOrgFeatureOn(orgId, 'materialOrdering')
   const out: PortalJob[] = []
   for (const j of jobs) {
@@ -108,6 +116,7 @@ export async function loadPortalJobs(
           return { label: tradeLabel(t.trade, ctx.trades), when, done, inProgress: !done && !when && !!t.scheduled_date && t.scheduled_date < ctx.today }
         })
         .filter((t) => t.done || t.when || t.inProgress),
+      claim: claimWords && j.job_source === 'insurance' ? (claimWords as Record<string, { now: string; next: string }>)[j.insurance_stage ?? ''] ?? null : null,
       money: collection.missingSaleAmount
         ? null
         : {
