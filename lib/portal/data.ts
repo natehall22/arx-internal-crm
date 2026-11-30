@@ -18,7 +18,7 @@ import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { BILLING_BASIS_LABELS, scheduleSummary, ymdInZone, type BillingBasis, type Season } from '@/lib/service-plans'
 import { customerVisitIds, loadCustomerJobPhotos, loadCustomerVisitPhotos } from '@/lib/customer-visit-photos'
 import { customerSignedDocPath } from '@/lib/files/files-object'
-import { loadOrgProfile } from '@/lib/org-profile'
+import { loadOrgProfile, profileHasRoofMaterials } from '@/lib/org-profile'
 import { loadPortalCheckups, loadPortalJobs, type PortalCheckup, type PortalJob } from '@/lib/portal/job-progress'
 import { resolveJobOpportunityId, resolveJobProposalId } from '@/lib/job-sold-scope'
 import { isQuietJobStatus } from '@/lib/portal/job-stages'
@@ -229,7 +229,7 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
     terms: profile.terms,
     trades,
     oppIds: ids.oppIds,
-    materialsOf: async (jobId, stored) => (await import('@/lib/supplier-orders')).loadJobMaterialsState(admin, orgId, jobId, stored),
+    materialsOf: async (jobId, stored) => (await import('@/lib/supplier-orders')).loadJobMaterialsState(admin, orgId, jobId, stored, { roofMaterials: profileHasRoofMaterials(profile) }),
   })
   const paperwork: PortalPaperwork[] = []
   for (const part of chunk(ids.openJobIds).slice(0, 1)) {

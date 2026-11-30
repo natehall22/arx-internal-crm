@@ -81,7 +81,7 @@ function OpsBoardJobCardInner({
     soldWastePercent == null &&
     (enrichedTotal != null || measuredSquares != null)
 
-  const needsMaterials = job.materials_status === 'not_ordered'
+  const needsMaterials = materialsOn && job.materials_status === 'not_ordered'
   // Scheduled but nobody is going: installs go to subcontractors now, not crews.
   const needsAssignee = job.scheduled_date && !job.assigned_crew && !job.assigned_sub
   const isPastDue = isJobPastDue(job)

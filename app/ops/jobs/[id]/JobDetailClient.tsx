@@ -63,7 +63,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { formatPhone, telHref } from '@/lib/format'
 import { filesDocHref } from '@/lib/files/files-object'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
-import type { ClientOrgProfile } from '@/lib/org-profile'
+import { profileHasRoofMaterials, type ClientOrgProfile } from '@/lib/org-profile'
 import type { OrgFeatures } from '@/lib/org-features'
 
 
@@ -644,7 +644,9 @@ export default function JobDetailClient({
   /** Company feature switches (Settings → Features): Insurance off hides the Job Source / claim card. */
   const orgFeatures = useOrgFeatures(serverOrgFeatures)
   /** The company's words (industry profile; server-resolved by JobView so the first paint is right). */
-  const orgTerms = useOrgProfile(serverOrgProfile).terms
+  const clientProfile = useOrgProfile(serverOrgProfile)
+  const orgTerms = clientProfile.terms
+  const roofMaterials = profileHasRoofMaterials(clientProfile)
   /** The job cost ledger summary (`lib/job-cost-ledger.ts`), reported by the Materials card. */
   const [costSummary, setCostSummary] = useState<JobCostSummary | null>(null)
   /** What payroll paid / computes for this job's commission (undefined = loading, null = not priced yet). */
@@ -1940,6 +1942,7 @@ export default function JobDetailClient({
                   : `${jobTrades.filter((t) => t.scheduled_date).length}/${jobTrades.length} scheduled`}
               </span>
             </div>
+            {orgFeatures.materialOrdering && (
             <div>
               <span className="text-gray-700 text-xs block">Materials</span>
               <span className={`font-medium ${v2 ? materialsState.color : materials.color}`}>
@@ -1947,6 +1950,7 @@ export default function JobDetailClient({
                 {v2 && materialsState.detail ? ` (${materialsState.detail})` : ''}
               </span>
             </div>
+            )}
           </div>
         </div>
 
@@ -2104,6 +2108,7 @@ export default function JobDetailClient({
           onMarkMaterialsOrdered={job.status === 'cancelled' ? undefined : () => void setMaterialsOrdered(true)}
           onUndoMaterialsOrdered={job.status === 'cancelled' ? undefined : () => void setMaterialsOrdered(false)}
           markingMaterials={saving}
+          showMaterialsRow={orgFeatures.materialOrdering}
         />
         )}
 
@@ -2259,7 +2264,7 @@ export default function JobDetailClient({
 
             {/* MATERIALS TAB */}
             <div id="materials-section" className={blockCls('materials', 'materials')} style={ord(1)}>
-              {v2 && (
+              {v2 && orgFeatures.materialOrdering && (
                 <div className="mb-3 rounded-xl border bg-white p-3 shadow-sm" data-testid="materials-status">
                   <p className="text-sm font-medium uppercase tracking-wide text-[#2c2c2a]">Materials</p>
                   <p className={`text-xl font-bold ${materialsState.color}`}>
@@ -2290,7 +2295,8 @@ export default function JobDetailClient({
                   coverageOverrides={materialsCoverageOverrides ?? null}
                 />
               ) : null}
-              <SupplierOrdersCard jobId={job.id} onState={setMaterialsState} onChanged={() => void reloadJob()} />
+              {/* The computed roofing order list (and its supplier cards) exists only for a company priced by the roof. */}
+              {roofMaterials && <SupplierOrdersCard jobId={job.id} onState={setMaterialsState} onChanged={() => void reloadJob()} />}
               <PurchaseOrdersCard jobId={job.id} onChanged={() => void reloadJob()} />
               {!v2 && jobMaterialsCard}
             </div>
