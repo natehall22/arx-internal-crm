@@ -963,22 +963,24 @@ const SCREENS: Screen[] = [
   { name: 'catch-up-settings', path: '/dev-harness/catch-up-settings', ready: 'text=Flag a job as stuck' },
   { name: 'org-features-not-in-plan', path: '/dev-harness/org-features-plan', ready: 'text=Not in your plan — contact us to add it' },
   { name: 'support-plans', path: '/dev-harness/support-plans', ready: 'text=Which modules a company may use',
-    states: [{ name: 'other-company', run: async (p) => { await p.getByLabel('Company').selectOption('o2'); await p.waitForSelector('text=No plan set yet') } }] },
-  { name: 'org-features', path: '/dev-harness/org-features', ready: 'text=Turn off what your company doesn’t use' },
-  { name: 'org-profile', path: '/dev-harness/org-profile', ready: 'text=A profile sets the starting point',
     mock: async (p) => {
-      await p.route('**/api/admin/industry-profile**', (route) => route.fulfill(json({ plan: {
-        from: { id: 'roofing', label: 'Roofing' },
-        to: { id: 'lawn_landscape', label: 'Lawn & landscape', version: 1, description: 'Recurring lawn maintenance' },
+      await p.route('**/api/support/profile**', (route) => route.fulfill(json({ plan: {
+        from: { id: 'lawn_landscape', label: 'Lawn & landscape', unknownStoredId: null },
+        to: { id: 'home_builder', label: 'Home builder', version: 1, description: 'Builds homes' },
         resetFeatures: false,
-        features: [{ key: 'canvassing', label: 'Door knocking (Canvass app)', now: true, after: false, keptByOwnSwitch: false }],
-        trades: { add: ['Lawn care', 'Landscaping', 'Tractor / land work', 'Clean-up', 'Soft wash / pressure washing'], turnOn: [], keep: ['Roofing', 'Gutters', 'Siding', 'Windows', 'Other'] },
-        words: [{ key: 'proposal', now: 'Proposal', after: 'Quote' }, { key: 'inspection', now: 'Inspection', after: 'Estimate visit' }],
-        other: ['Menu order: Today · Work · Customers · Pipeline · Money · Insights', 'Price book units: Per visit, Per month, Per sq ft, Per hour, Each, Per job'],
+        features: [{ key: 'canvassing', label: 'Door knocking (Canvass app)', now: false, after: false, keptByOwnSwitch: false }],
+        trades: { add: ['Framing'], turnOn: [], keep: ['Lawn care'] },
+        words: [{ key: 'proposal', now: 'Quote', after: 'Proposal' }],
+        other: ['Menu order: Today · Work · Customers · Pipeline · Money · Insights'],
         noChange: false,
       } })))
     },
-    states: [{ name: 'preview', run: async (p) => { await p.getByLabel('Switch to').selectOption('lawn_landscape'); await p.waitForSelector('text=What changes with Lawn & landscape') } }] },
+    states: [
+      { name: 'other-company', run: async (p) => { await p.getByLabel('Company').selectOption('o2'); await p.waitForSelector('text=No plan set yet') } },
+      { name: 'business-type-preview', run: async (p) => { await p.getByLabel('Switch to').selectOption('home_builder'); await p.waitForSelector('text=What changes with Home builder') } },
+    ] },
+  { name: 'org-features', path: '/dev-harness/org-features', ready: 'text=Turn off what your company doesn’t use' },
+  { name: 'org-profile', path: '/dev-harness/org-profile', ready: 'text=Contact support to change it' },
   { name: 'sales-tax', path: '/dev-harness/sales-tax', ready: 'text=Rates stack' },
   { name: 'pay-page', path: '/dev-harness/pay-page', ready: 'text=Amount due',
     states: [

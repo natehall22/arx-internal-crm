@@ -1,12 +1,11 @@
 /** @jest-environment jsdom */
-import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
+import { render, renderHook, screen } from '@testing-library/react'
 
 import OrgProfileCard from '@/components/admin/OrgProfileCard'
 import { resetOrgFeaturesCacheForTests, useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { INDUSTRY_PROFILE_IDS, INDUSTRY_PROFILES } from '@/lib/industry-profiles'
 import { clientOrgProfile, resolveOrgProfile } from '@/lib/org-profile'
-import { planProfileSwitch } from '@/lib/org-profile-server'
-import { DEFAULT_ORG_TRADES } from '@/lib/org-trades'
+import { PRODUCT_NAME } from '@/lib/product'
 import { DEFAULT_ORG_FEATURES } from '@/lib/org-features'
 import { visibleNav } from '@/lib/nav-config'
 import { readFileSync } from 'fs'
@@ -54,38 +53,37 @@ describe('first paint', () => {
   })
 })
 
-describe('OrgProfileCard', () => {
-  const profiles = INDUSTRY_PROFILE_IDS.map((id) => ({ id, label: INDUSTRY_PROFILES[id].label, description: INDUSTRY_PROFILES[id].description }))
-  const plan = (to: 'lawn_landscape' | 'home_builder') => planProfileSwitch({ features: {} }, [...DEFAULT_ORG_TRADES], to)
+describe('OrgProfileCard (company side, read-only)', () => {
+  const lawnCurrent = { id: 'lawn_landscape' as const, label: INDUSTRY_PROFILES.lawn_landscape.label, description: INDUSTRY_PROFILES.lawn_landscape.description }
 
-  it('a slow, older preview never replaces the newer one, and Apply posts the shown plan’s profile', async () => {
-    const pending: Record<string, (v: unknown) => void> = {}
-    const posts: unknown[] = []
-    global.fetch = jest.fn((url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') {
-        posts.push(JSON.parse(String(init.body)))
-        return Promise.resolve({ ok: false, json: async () => ({ error: 'stop' }) })
-      }
-      const to = new URL(url, 'http://x').searchParams.get('to')!
-      return new Promise((resolve) => {
-        pending[to] = () => resolve({ ok: true, json: async () => ({ plan: plan(to as 'lawn_landscape') }) })
-      })
-    }) as never
-    render(<OrgProfileCard current={{ ...profiles[0] }} profiles={profiles} />)
-    const select = screen.getByLabelText('Switch to')
-    fireEvent.change(select, { target: { value: 'lawn_landscape' } })
-    fireEvent.change(select, { target: { value: 'home_builder' } })
-    await act(async () => pending.home_builder(null))
-    await waitFor(() => screen.getByText('What changes with Home builder'))
-    await act(async () => pending.lawn_landscape(null)) // the stale answer arrives last
-    expect(screen.queryByText('What changes with Lawn & landscape')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to Home builder' }))
-    await waitFor(() => expect(posts).toEqual([{ profile: 'home_builder', resetFeatures: false }]))
+  it('shows the business type and who sets it, with no control to change it', () => {
+    const fetchSpy = jest.fn()
+    global.fetch = fetchSpy as never
+    const { container } = render(<OrgProfileCard current={lawnCurrent} />)
+    expect(container.textContent).toContain(`Your business type: ${lawnCurrent.label} — ${lawnCurrent.description}`)
+    expect(container.textContent).toContain(`Set by ${PRODUCT_NAME}. Contact support to change it.`)
+    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(screen.queryByLabelText('Switch to')).toBeNull()
+    expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it('an unknown stored profile is called out and the current option is not marked current', () => {
-    render(<OrgProfileCard current={{ ...profiles[0], unknownStoredId: 'pool_service' }} profiles={profiles} />)
+  it('an unknown stored profile is called out and points to support', () => {
+    render(<OrgProfileCard current={{ ...INDUSTRY_PROFILES.roofing, id: 'roofing', unknownStoredId: 'pool_service' }} />)
     expect(screen.getByRole('status').textContent).toContain('pool_service')
-    expect(screen.queryByText(/\(current\)/)).toBeNull()
+    expect(screen.getByRole('status').textContent).toContain('Contact support')
+  })
+
+  it('the card takes no profile list and never posts anywhere (source check)', () => {
+    const src = read('components/admin/OrgProfileCard.tsx')
+    expect(src).not.toMatch(/fetch\(|'use client'|useState/)
+    expect(src).not.toMatch(/ARX/)
+    expect(src).toContain('PRODUCT_NAME')
+  })
+
+  it('the roofing company sees the same read-only card (nothing else about it changes)', () => {
+    const { container } = render(<OrgProfileCard current={{ id: 'roofing', label: INDUSTRY_PROFILES.roofing.label, description: INDUSTRY_PROFILES.roofing.description }} />)
+    expect(container.textContent).toContain(`Your business type: ${INDUSTRY_PROFILES.roofing.label}`)
   })
 })

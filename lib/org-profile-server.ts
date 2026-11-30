@@ -1,5 +1,7 @@
 /**
- * Switching a company's industry profile (Settings → Industry profile, owners only; API /api/admin/industry-profile).
+ * Switching a company's industry profile. The platform does it, never the company (owner decision 2026-11-30): /support → Plans,
+ * API /api/support/profile (lib/support/profile.ts adds the staff door + audit log around this ONE writer). Settings → Industry profile
+ * is read-only for the company.
  * Server only (service-role client). The pure planner says exactly what will change; applying never deletes data:
  *   - `settings.profile = { id, version }` (mergeOrgSettings path ['profile'] — the one writer of that key, with the seed);
  *   - trades: add-only (lib/org-trades-admin planOrgTradesAddOnly) — nothing renamed or turned off;
