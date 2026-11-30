@@ -2,7 +2,7 @@
   "app/(canvass-app)/canvass/components/LeadModal.tsx": {
     "timezone": 2
   },
-  "app/admin/comp-plans/page.tsx": {
+  "app/admin/comp-plans/CompPlansClient.tsx": {
     "timezone": 1
   },
   "app/admin/door-drop/DoorDropClient.tsx": {
