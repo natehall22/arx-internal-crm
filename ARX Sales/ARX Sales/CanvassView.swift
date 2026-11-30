@@ -8,6 +8,7 @@ import Combine
 struct CanvassView: View {
     var onOpenSettings: (() -> Void)? = nil
     var weatherOverlayAvailable: Bool = false
+    var roofAgeAvailable: Bool = false
 
     @StateObject private var vm = CanvassViewModel()
     @ObservedObject private var offlineBridge = OfflineLeadQueueBridge.shared
@@ -52,7 +53,7 @@ struct CanvassView: View {
     }
 
     private var visibleRoofAgeCircles: [RoofAgeCircleModel] {
-        guard showRoofAge, mapZoomLevel >= CanvassViewModel.minRoofAgeDisplayZoom else { return [] }
+        guard showRoofAge && roofAgeAvailable, mapZoomLevel >= CanvassViewModel.minRoofAgeDisplayZoom else { return [] }
         return vm.roofAgeCircles
     }
 
@@ -62,7 +63,7 @@ struct CanvassView: View {
                 pins: visiblePins,
                 territories: showTerritories ? vm.territories : [],
                 weatherPolygons: (showWeather && weatherOverlayAvailable) ? vm.weatherPolygons : [],
-                overlayPoints: vm.overlayPoints(showWeather: showWeather && weatherOverlayAvailable, showRoofAge: showRoofAge, showStormReports: showStormReports),
+                overlayPoints: vm.overlayPoints(showWeather: showWeather && weatherOverlayAvailable, showRoofAge: showRoofAge && roofAgeAvailable, showStormReports: showStormReports),
                 roofAgeCircles: visibleRoofAgeCircles,
                 userLocation: vm.userLocation,
                 hasInitiallyZoomed: $hasInitiallyZoomed,
@@ -74,7 +75,7 @@ struct CanvassView: View {
                     mapCoordinator.lastRegion = region
                     mapZoomLevel = CanvassViewModel.zoomLevel(for: region)
                     vm.loadPins(for: region)
-                    vm.loadOverlays(for: region, weather: showWeather && weatherOverlayAvailable, roofAge: showRoofAge)
+                    vm.loadOverlays(for: region, weather: showWeather && weatherOverlayAvailable, roofAge: showRoofAge && roofAgeAvailable)
                     vm.loadTerritoriesIfNeeded(show: showTerritories)
                 },
                 onZoom: { vm.invalidateBoundsCache() },
@@ -148,9 +149,9 @@ struct CanvassView: View {
                         } else if showWeather && weatherOverlayAvailable && !vm.weatherPolygons.isEmpty {
                             WeatherLegendChip(hasWarning: vm.weatherPolygons.contains { $0.kind == "warning" })
                         }
-                        if vm.roofAgeDegraded && showRoofAge {
+                        if vm.roofAgeDegraded && showRoofAge && roofAgeAvailable {
                             MapHUDChip { Text("Roof age unavailable (est.)") }
-                        } else if showRoofAge && mapZoomLevel < CanvassViewModel.minRoofAgeDisplayZoom {
+                        } else if showRoofAge && roofAgeAvailable && mapZoomLevel < CanvassViewModel.minRoofAgeDisplayZoom {
                             MapHUDChip { Text("Zoom in for parcel layer (est.)") }
                         }
                         if focusMode || myPinsOnly {
@@ -207,7 +208,7 @@ struct CanvassView: View {
         }
         .sheet(isPresented: $showPendingSheet) { PendingSyncSheet(bridge: offlineBridge).mediumSheetPresentation() }
         .sheet(isPresented: $showLayersSheet) {
-            LayersSheetView(weatherAvailable: weatherOverlayAvailable).mediumSheetPresentation()
+            LayersSheetView(weatherAvailable: weatherOverlayAvailable, roofAgeAvailable: roofAgeAvailable).mediumSheetPresentation()
         }
         .sheet(isPresented: $showLeadListSheet, onDismiss: {
             openLeadFromListIfNeeded()
@@ -237,12 +238,12 @@ struct CanvassView: View {
         // Reuse lastRegion the same defensive way onSyncSuccess above does.
         .onChange(of: showWeather) { _ in
             if let region = vm.lastRegion {
-                vm.loadOverlays(for: region, weather: showWeather && weatherOverlayAvailable, roofAge: showRoofAge)
+                vm.loadOverlays(for: region, weather: showWeather && weatherOverlayAvailable, roofAge: showRoofAge && roofAgeAvailable)
             }
         }
         .onChange(of: showRoofAge) { _ in
             if let region = vm.lastRegion {
-                vm.loadOverlays(for: region, weather: showWeather && weatherOverlayAvailable, roofAge: showRoofAge)
+                vm.loadOverlays(for: region, weather: showWeather && weatherOverlayAvailable, roofAge: showRoofAge && roofAgeAvailable)
             }
         }
         // The server leaves hidden pins out of the viewport response, so turning them back on

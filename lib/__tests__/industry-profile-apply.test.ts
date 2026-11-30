@@ -55,7 +55,7 @@ describe('applyIndustryProfile', () => {
   it('trades table missing: trades skipped, profile still recorded', async () => {
     trades = null
     await applyIndustryProfile({} as never, 'org-1', 'u1', 'exterior_cleaning')
-    expect(calls).toEqual(['merge ["profile"] set={"id":"exterior_cleaning","version":6} remove=0'])
+    expect(calls).toEqual(['merge ["profile"] set={"id":"exterior_cleaning","version":7} remove=0'])
   })
 
   it('a failed profile write throws (the old profile keeps showing; re-run is safe)', async () => {

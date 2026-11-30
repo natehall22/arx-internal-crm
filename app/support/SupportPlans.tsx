@@ -3,7 +3,7 @@
 import { useState } from 'react'
 
 import { INDUSTRY_PROFILES, type IndustryProfileId } from '@/lib/industry-profiles'
-import { ORG_FEATURE_DEFS, ORG_FEATURE_KEYS, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
+import { featureRequires, ORG_FEATURE_DEFS, ORG_FEATURE_KEYS, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 
 import ProfileSwitch from './ProfileSwitch'
 
@@ -62,7 +62,7 @@ export default function SupportPlans({ companies }: { companies: PlanCompanyRow[
             {ORG_FEATURE_KEYS.map((key) => {
               const on = company.entitlements[key]
               return (
-                <li key={key} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <li key={key} className={`flex flex-wrap items-center justify-between gap-3 py-3 ${featureRequires(key) ? 'ml-4 border-l-2 border-gray-300 pl-4' : ''}`}>
                   <div className="min-w-0 flex-1">
                     <p className="text-[16px] font-semibold text-[#2c2c2a]">
                       {ORG_FEATURE_DEFS[key].label} <span className={on ? 'text-green-800' : 'text-red-800'}>· {on ? 'In plan' : 'Not in plan'}</span>

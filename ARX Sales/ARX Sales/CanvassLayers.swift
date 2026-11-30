@@ -97,6 +97,7 @@ struct LayersSheetView: View {
     @AppStorage(AppSettings.Keys.mapStyle) private var mapStyleRaw = MapStyleSetting.hybrid.rawValue
 
     let weatherAvailable: Bool
+    var roofAgeAvailable: Bool = false
 
     var body: some View {
         NavigationView {
@@ -109,7 +110,9 @@ struct LayersSheetView: View {
                             Toggle("Storm report dots", isOn: $showStormReports)
                         }
                     }
-                    Toggle("Roof age (est.)", isOn: $showRoofAge)
+                    if roofAgeAvailable {
+                        Toggle("Roof age (est.)", isOn: $showRoofAge)
+                    }
                     Toggle("My pins only", isOn: $myPinsOnly)
                     if CanvassDisposition.solarHomeId != nil {
                         Toggle("Solar Home pins", isOn: Binding(

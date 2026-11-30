@@ -65,7 +65,8 @@ describe('resolveOrgFeatures (pure)', () => {
   })
   it('only an explicit false turns a feature off; junk values and unknown keys are ignored', () => {
     const f = resolveOrgFeatures({ features: { canvassing: false, insurance: 'false', roofMeasure: 0, incentives: null, bogus: false } })
-    expect(f).toEqual({ ...DEFAULT_ORG_FEATURES, canvassing: false })
+    // The Canvass map layers need door knocking, so they go off with it.
+    expect(f).toEqual({ ...DEFAULT_ORG_FEATURES, canvassing: false, canvassRoofAge: false, canvassWeather: false, canvassSolar: false })
   })
   it('accepts the whole settings object or the features object itself', () => {
     expect(resolveOrgFeatures({ features: { squaresPricing: false } }).squaresPricing).toBe(false)

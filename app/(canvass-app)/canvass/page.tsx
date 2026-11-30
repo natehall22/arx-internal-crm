@@ -19,6 +19,7 @@ import { useViewportLeads, ViewportPin, FullPinData } from './lib/useViewportLea
 import type { AssignedTerritoryMapPayload } from '@/lib/canvass-territories'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 import { formatPhone } from '@/lib/format'
+import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { registerCanvassServiceWorker, hasWaitingUpdate, applyWaitingUpdate } from '@/lib/service-worker-scope'
 
 // Global type declarations for Google Maps and MarkerClusterer
@@ -109,9 +110,12 @@ export default function CanvassPage() {
   const [assignedTerritories, setAssignedTerritories] = useState<AssignedTerritoryMapPayload[]>([])
   const [weatherContext, setWeatherContext] = useState<WeatherContext | null>(null)
   const [peekLocation, setPeekLocation] = useState<{ lat: number; lng: number } | null>(null)
-  const weatherOverlayEnabled = process.env.NEXT_PUBLIC_CANVASS_WEATHER_OVERLAY === 'true'
-  const roofAgeEnabled = process.env.NEXT_PUBLIC_CANVASS_ROOF_AGE === 'true'
-  const solarEnabled = process.env.NEXT_PUBLIC_CANVASS_SOLAR === 'true'
+  // A layer shows only when the global env switch is on AND the company's own switch is on (Settings → Features;
+  // both need Door knocking, which lib/org-features.ts enforces). The routes refuse the same way.
+  const orgFeatures = useOrgFeatures()
+  const weatherOverlayEnabled = process.env.NEXT_PUBLIC_CANVASS_WEATHER_OVERLAY === 'true' && orgFeatures.canvassWeather
+  const roofAgeEnabled = process.env.NEXT_PUBLIC_CANVASS_ROOF_AGE === 'true' && orgFeatures.canvassRoofAge
+  const solarEnabled = process.env.NEXT_PUBLIC_CANVASS_SOLAR === 'true' && orgFeatures.canvassSolar
   const [solarPeek, setSolarPeek] = useState<SolarCandidatePeek | null>(null)
   const [answeredSolarCandidateId, setAnsweredSolarCandidateId] = useState<string | null>(null)
 
