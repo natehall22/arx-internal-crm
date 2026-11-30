@@ -191,7 +191,7 @@ export default async function OpsDashboardPage() {
     if (res.error) res = await db.from('sub_contractors').select('id, company_name').eq('active', true).order('company_name')
     const rows = ((res.data ?? []) as Array<{ id: string; company_name: string | null; tracks_time?: boolean | null }>)
     rows.sort((a, b) => Number(!!b.tracks_time) - Number(!!a.tracks_time))
-    crewList = rows.map((r) => ({ id: r.id, name: r.company_name ?? 'Crew', color: '#6b7280', crew_type: r.tracks_time ? 'our own crew' : 'sub' }))
+    crewList = rows.map((r) => ({ id: r.id, name: r.company_name ?? 'Crew', color: '#374151', crew_type: r.tracks_time ? 'our own crew' : 'sub' }))
   }
 
   return (
