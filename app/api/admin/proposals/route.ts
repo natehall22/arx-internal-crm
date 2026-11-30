@@ -11,7 +11,7 @@ import { isMissingColumn } from '@/lib/supabase/errors'
 export const dynamic = 'force-dynamic'
 
 /**
- * "Needs ordering" (migration 202612010070) is saved on its own, after the item itself, so the item saves whether or not the column
+ * "Needs ordering" (migration 202612010090) is saved on its own, after the item itself, so the item saves whether or not the column
  * exists yet. Sent only for companies that are not roofing. Returns a plain warning when the person ticked it and it could not be
  * saved; a false value on a database without the column is nothing to report.
  */

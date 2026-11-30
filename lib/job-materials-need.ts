@@ -66,6 +66,21 @@ async function flaggedItemIds(admin: SupabaseClient, orgId: string, itemIds: str
 }
 
 /** Jobs (of these ids) that have at least one live general purchase order. The table / column missing = none. */
+/** Jobs whose lot work list (lot_work_lines, a builder's lot) has a live line on a flagged price-book item. The table may not exist yet = none. */
+async function jobsWithFlaggedLotLines(admin: SupabaseClient, orgId: string, jobIds: string[]): Promise<Set<string>> {
+  const rows: Array<{ job_id: string; item_id: string }> = []
+  for (const chunk of chunks(jobIds)) {
+    const { data, error } = await orgDb(admin, orgId).from('lot_work_lines').select('job_id, item_id').in('job_id', chunk).is('removed_at', null).not('item_id', 'is', null)
+    if (error) {
+      if ((error as Err)?.code === '42P01' || /lot_work_lines/.test(String((error as Err)?.message ?? ''))) return new Set()
+      throw error
+    }
+    rows.push(...((data ?? []) as Array<{ job_id: string; item_id: string }>))
+  }
+  if (rows.length === 0) return new Set()
+  const flagged = await flaggedItemIds(admin, orgId, Array.from(new Set(rows.map((r) => r.item_id))))
+  return new Set(rows.filter((r) => flagged.has(r.item_id)).map((r) => r.job_id))
+}
 async function jobsWithPurchaseOrders(admin: SupabaseClient, orgId: string, jobIds: string[]): Promise<Set<string>> {
   const out = new Set<string>()
   for (const chunk of chunks(jobIds)) {
@@ -145,12 +160,12 @@ export async function loadMaterialsNeed(admin: SupabaseClient, orgId: string, jo
   const ids = Array.from(new Set(jobs.map((j) => j.id).filter(Boolean)))
   if (ids.length === 0) return { policy, jobIds: new Set() }
   try {
-    const [byJob, withPo] = await Promise.all([proposalByJob(admin, orgId, jobs), jobsWithPurchaseOrders(admin, orgId, ids)])
+    const [byJob, withPo, withLot] = await Promise.all([proposalByJob(admin, orgId, jobs), jobsWithPurchaseOrders(admin, orgId, ids), jobsWithFlaggedLotLines(admin, orgId, ids)])
     const flaggedProposals = await proposalsWithFlaggedLines(admin, orgId, Array.from(new Set(byJob.values())))
     const needs = new Set<string>()
     for (const j of jobs) {
       const proposalId = byJob.get(j.id)
-      if (jobNeedsMaterialsFromFacts({ soldFlaggedLine: !!proposalId && flaggedProposals.has(proposalId), hasPurchaseOrder: withPo.has(j.id), storedStatus: str(j.materials_status) })) needs.add(j.id)
+      if (jobNeedsMaterialsFromFacts({ soldFlaggedLine: (!!proposalId && flaggedProposals.has(proposalId)) || withLot.has(j.id), hasPurchaseOrder: withPo.has(j.id), storedStatus: str(j.materials_status) })) needs.add(j.id)
     }
     return { policy, jobIds: needs }
   } catch (e) {
@@ -202,15 +217,23 @@ export async function loadFlaggedSoldLines(admin: SupabaseClient, orgId: string,
   const { data: job } = await orgDb(admin, orgId).from('production_jobs').select('id, project_id, linked_proposal_id, accepted_proposal_id').eq('id', jobId).maybeSingle()
   if (!job) return []
   const proposalId = (await proposalByJob(admin, orgId, [job as MaterialsNeedJob])).get(jobId)
-  if (!proposalId) return []
-  const { data: lines, error } = await orgDb(admin, orgId)
-    .from('proposal_line_items')
-    .select('name, quantity, unit, pricebook_item_id, sort_order')
-    .eq('proposal_id', proposalId)
-    .not('pricebook_item_id', 'is', null)
-    .order('sort_order', { ascending: true })
-  if (error || !lines?.length) return []
-  const ids = Array.from(new Set((lines as Array<{ pricebook_item_id: string }>).map((l) => l.pricebook_item_id)))
+  type SoldLine = { name: string | null; quantity: number | string | null; unit: string | null; pricebook_item_id: string }
+  const lines: SoldLine[] = []
+  if (proposalId) {
+    const { data, error } = await orgDb(admin, orgId)
+      .from('proposal_line_items')
+      .select('name, quantity, unit, pricebook_item_id, sort_order')
+      .eq('proposal_id', proposalId)
+      .not('pricebook_item_id', 'is', null)
+      .order('sort_order', { ascending: true })
+    if (error) return []
+    lines.push(...((data ?? []) as SoldLine[]))
+  }
+  // A builder's lot work list (lot_work_lines): same flag, same suggestion. A missing table adds nothing.
+  const { data: lot, error: lotErr } = await orgDb(admin, orgId).from('lot_work_lines').select('description, qty, unit, item_id').eq('job_id', jobId).is('removed_at', null).not('item_id', 'is', null)
+  if (!lotErr) lines.push(...((lot ?? []) as Array<{ description: string | null; qty: number | string | null; unit: string | null; item_id: string }>).map((l) => ({ name: l.description, quantity: l.qty, unit: l.unit, pricebook_item_id: l.item_id })))
+  if (!lines.length) return []
+  const ids = Array.from(new Set(lines.map((l) => l.pricebook_item_id)))
   const items = new Map<string, { cost: number | null }>()
   for (const chunk of chunks(ids)) {
     const cols = opts.withCost ? 'id, needs_ordering, cost_price, material_cost' : 'id, needs_ordering'
@@ -222,7 +245,7 @@ export async function loadFlaggedSoldLines(admin: SupabaseClient, orgId: string,
       items.set(r.id, { cost: opts.withCost && Number.isFinite(c) && c > 0 ? c : null })
     }
   }
-  return (lines as Array<{ name: string | null; quantity: number | string | null; unit: string | null; pricebook_item_id: string }>)
+  return lines
     .filter((l) => items.has(l.pricebook_item_id))
     .map((l) => ({
       description: l.name || 'Item',

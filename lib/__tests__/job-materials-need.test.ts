@@ -136,6 +136,28 @@ describe('loadMaterialsNeed', () => {
     expect(jobHasMaterialsStep(need, 'j-linked')).toBe(true)
   })
 
+  it('a lot work line on a flagged item makes the lot job need materials (removed lines and unflagged items do not); the suggestion includes it', async () => {
+    setPolicy('per_job')
+    const seed = lawnSeed({
+      lot_work_lines: [
+        { id: 'w1', org_id: ORG, job_id: 'job-mow', item_id: 'sod', description: 'Sod, lot 4', qty: 5, unit: 'pallet', removed_at: null },
+        { id: 'w2', org_id: ORG, job_id: 'job-lot2', item_id: 'sod', description: 'Sod, lot 5', qty: 2, unit: 'pallet', removed_at: '2026-11-02' },
+        { id: 'w3', org_id: ORG, job_id: 'job-lot3', item_id: 'mow', description: 'Mow lot 6', qty: 1, unit: 'visit', removed_at: null },
+      ],
+      production_jobs: [
+        { id: 'job-mow', org_id: ORG, project_id: 'proj-mow', materials_status: 'not_ordered' },
+        { id: 'job-lot2', org_id: ORG, project_id: null, materials_status: 'not_ordered' },
+        { id: 'job-lot3', org_id: ORG, project_id: null, materials_status: 'not_ordered' },
+      ],
+    })
+    const need = await loadMaterialsNeed(createFakeDb(seed).client as never, ORG, [{ id: 'job-mow', project_id: 'proj-mow' }, { id: 'job-lot2' }, { id: 'job-lot3' }])
+    expect(jobHasMaterialsStep(need, 'job-mow')).toBe(true)
+    expect(jobHasMaterialsStep(need, 'job-lot2')).toBe(false)
+    expect(jobHasMaterialsStep(need, 'job-lot3')).toBe(false)
+    const lines = await loadFlaggedSoldLines(createFakeDb(seed).client as never, ORG, 'job-mow', { withCost: false })
+    expect(lines.map((l) => l.description)).toEqual(['Sod, lot 4'])
+  })
+
   it('the price book column missing (migration not applied) = nothing flagged, no error', async () => {
     setPolicy('per_job')
     const db = createFakeDb(lawnSeed())

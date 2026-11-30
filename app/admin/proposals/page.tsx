@@ -74,7 +74,7 @@ function emptyAdderForm() {
     show_to_customer: false,  // Default: adders hidden from customer proposal
     // Sales tax default for lines added from this item (lib/sales-tax.ts)
     is_taxable: true,
-    // "Needs ordering": a job that sells this item needs a materials order (companies that are not roofing; migration 202612010070)
+    // "Needs ordering": a job that sells this item needs a materials order (companies that are not roofing; migration 202612010090)
     needs_ordering: false,
     // Size options (e.g. Small lot $45): typed rows; empty = the one price above
     price_options: [] as Array<{ key?: string; label: string; price: string }>,

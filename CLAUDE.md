@@ -1102,10 +1102,10 @@ Migrations `202611300190` (search), `…191` (reminders), `…192` (last contact
 - Known gap: history of status changes made by materials-ordered / permit taps, and by jobs created or signed, is not recorded. Service-plan visits have their own History (`service_plan_changes`).
 
 ## Materials per job (2026-11-30, Nathan) — non-roofing companies
-Whether a JOB has a materials step is decided by what was sold; no company switch, no per-job yes/no. Migration `202612010070_pricebook_needs_ordering.sql` (NOT applied; apply BEFORE the code; the code tolerates the column missing = nothing flagged).
+Whether a JOB has a materials step is decided by what was sold; no company switch, no per-job yes/no. Migration `202612010090_pricebook_needs_ordering.sql` (NOT applied; apply BEFORE the code; the code tolerates the column missing = nothing flagged).
 - **ONE rule** in `lib/job-materials-state.ts` (`jobHasMaterialsStep`, `MaterialsPolicy` off | always | per_job), loaded in batch by `lib/job-materials-need.ts` (`loadMaterialsNeed`; fixed query count). `materialOrdering` stays the master (off = nothing). Roofing / unknown profile = `always` = byte-identical, no per-job reads, no new row fields (test-locked).
 - **per_job:** a job needs materials when a sold proposal line is on a price-book item with `pricebook_items.needs_ordering = true`, OR a non-cancelled general PO exists, OR stored `materials_status` is not `not_ordered`. Jobs sold before anything is flagged need nothing. Any read failure keeps the step on (a hidden nag is worse than a shown one).
 - **No-step jobs** get no board stage, Needs-you row, order step, catch-up nag, chip, data-health problem, ops dashboard tile or portal materials stage. The job page says nothing sold needs ordering.
 - **Order action** = Purchase orders card "Order what was sold" (`suggestedLines` from `loadFlaggedSoldLines`) pre-filling `savePoDraft`; no new PO path. A sent PO marks the job ordered via `syncMaterialsFromPurchaseOrders` (called from `refreshPoStatus`; never unmarks).
 - **Price book:** "Needs ordering" checkbox (non-roofing profiles only), saved separately and tolerantly in `app/api/admin/proposals/route.ts`.
-- **Not built:** change-order and lot-work lines do not yet count as sold lines (proposal lines + POs only).
+- **Lot work lines** (`lot_work_lines.item_id`, table from the development-agreements branch; a missing table adds nothing) count as sold lines and feed the PO suggestion. **Change orders carry no price-book item link**, so they cannot count until one exists.
