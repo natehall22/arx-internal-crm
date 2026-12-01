@@ -89,7 +89,8 @@ export async function flushPhotoQueue(
       if (!item.reg && opts.prepare) {
         const smaller = await opts.prepare(item).catch(() => null) // a shrink problem never blocks the upload
         if (smaller) {
-          await store.update(item.id, smaller)
+          // Saving the smaller copy is an improvement only: if storage refuses it, upload the smaller copy unsaved.
+          await store.update(item.id, smaller).catch(() => undefined)
           item = { ...item, ...smaller }
         }
       }
