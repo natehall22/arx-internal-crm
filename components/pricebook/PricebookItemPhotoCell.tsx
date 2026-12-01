@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import { shrinkFileForUpload } from '@/lib/photo-shrink'
 
 interface Props {
   itemId: string
@@ -25,7 +26,7 @@ export default function PricebookItemPhotoCell({ itemId, itemName, initialImageU
     setError(null)
     try {
       const formData = new FormData()
-      formData.append('file', file)
+      formData.append('file', await shrinkFileForUpload(file))
       const res = await fetch(`/api/admin/pricing/items/${itemId}/image`, {
         method: 'POST',
         body: formData,

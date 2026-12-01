@@ -24,7 +24,7 @@ export interface PhotoQueueStore {
   put(item: QueuedPhoto): Promise<void>
   list(jobId?: string): Promise<QueuedPhoto[]>
   remove(id: string): Promise<void>
-  update(id: string, patch: Partial<Pick<QueuedPhoto, 'attempts' | 'lastError' | 'reg'>>): Promise<void>
+  update(id: string, patch: Partial<Pick<QueuedPhoto, 'attempts' | 'lastError' | 'reg' | 'blob' | 'mime' | 'size' | 'filename'>>): Promise<void>
 }
 
 export type UploadSteps = {
@@ -68,15 +68,32 @@ export type FlushResult = { uploaded: number; failed: number; remaining: number;
 export async function flushPhotoQueue(
   store: PhotoQueueStore,
   steps: UploadSteps,
-  opts: { jobId?: string; onUploaded?: (item: QueuedPhoto, photo: unknown) => void } = {}
+  opts: {
+    jobId?: string
+    onUploaded?: (item: QueuedPhoto, photo: unknown) => void
+    /**
+     * Runs once per photo, one at a time, right before its upload slot is requested (never at save time: the original is
+     * already safe on the phone). A returned replacement is stored in the queue so a retry uploads the same bytes.
+     */
+    prepare?: (item: QueuedPhoto) => Promise<Pick<QueuedPhoto, 'blob' | 'mime' | 'size' | 'filename'> | null>
+  } = {}
 ): Promise<FlushResult> {
   const items = (await store.list(opts.jobId)).sort((a, b) => a.createdAt - b.createdAt)
   let uploaded = 0
   let failed = 0
   let offline = false
-  for (const item of items) {
+  for (const queued of items) {
+    let item = queued
     if (item.attempts >= MAX_ATTEMPTS) { failed++; continue }
     try {
+      if (!item.reg && opts.prepare) {
+        const smaller = await opts.prepare(item).catch(() => null) // a shrink problem never blocks the upload
+        if (smaller) {
+          // Saving the smaller copy is an improvement only: if storage refuses it, upload the smaller copy unsaved.
+          await store.update(item.id, smaller).catch(() => undefined)
+          item = { ...item, ...smaller }
+        }
+      }
       const reg = item.reg ?? (await steps.register(item.jobId, item.filename))
       if (!item.reg) await store.update(item.id, { reg })
       try {

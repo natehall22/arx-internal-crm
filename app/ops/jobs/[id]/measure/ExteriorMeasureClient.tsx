@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { calculateElevationMeasure, calculateExteriorMeasureTotals } from '@/lib/exterior-measure'
+import { shrinkFileForUpload } from '@/lib/photo-shrink'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -295,7 +296,7 @@ export default function ExteriorMeasureClient({
     try {
       if (!report.id) { const ok = await saveMeasure(); if (!ok) return }
       const form = new FormData()
-      form.append('file', file)
+      form.append('file', await shrinkFileForUpload(file))
       if (elevId !== 'general') form.append('elevation_id', elevId)
       const res  = await fetch(photoApiBase, { method: 'POST', body: form })
       const data = await res.json().catch(() => ({}))

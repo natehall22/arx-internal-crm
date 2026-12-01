@@ -22,6 +22,7 @@ import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import PhoneLink from '@/components/PhoneLink'
 import { filesObjectHref, filesObjectHrefOrExternal } from '@/lib/files/files-object'
+import { shrinkFileForUpload } from '@/lib/photo-shrink'
 
 interface Proposal {
   id: string
@@ -363,7 +364,7 @@ export default function ProposalDetailPage() {
 
     try {
       const formData = new FormData()
-      formData.append('image', file)
+      formData.append('image', await shrinkFileForUpload(file))
 
       const response = await fetch(`/api/proposals/${proposalId}/image`, {
         method: 'POST',

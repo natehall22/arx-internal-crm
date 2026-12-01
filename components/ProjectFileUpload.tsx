@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from '@/components/ui/toast'
+import { shrinkFileForUpload } from '@/lib/photo-shrink'
 
 interface ProjectFileUploadProps {
   projectId: string
@@ -20,7 +21,7 @@ export default function ProjectFileUpload({ projectId }: ProjectFileUploadProps)
     setUploading(true)
     try {
       const formData = new FormData()
-      formData.append('file', file)
+      formData.append('file', await shrinkFileForUpload(file))
       formData.append('tag', selectedTag)
 
       const res = await fetch(`/api/projects/${projectId}/files`, {
