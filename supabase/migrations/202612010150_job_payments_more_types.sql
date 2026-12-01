@@ -11,5 +11,5 @@ ALTER TABLE public.job_payments ADD CONSTRAINT job_payments_payer_check
 
 -- The app asks this to know the new values are accepted (it offers them only then). Same file as the checks above.
 CREATE OR REPLACE FUNCTION public.payment_types_ready() RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT true $$;
-REVOKE ALL ON FUNCTION public.payment_types_ready() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.payment_types_ready() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.payment_types_ready() TO service_role;

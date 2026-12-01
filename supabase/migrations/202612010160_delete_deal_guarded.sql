@@ -51,5 +51,5 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.delete_deal_guarded(uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.delete_deal_guarded(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_deal_guarded(uuid, uuid) TO service_role;
