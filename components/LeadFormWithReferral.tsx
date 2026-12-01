@@ -290,7 +290,7 @@ export default function LeadFormWithReferral({
         return
       }
 
-      router.push(`/leads/${lead.id}`)
+      router.replace(`/leads/${lead.id}`)
     } else if (canScheduleInspection && hasSchedulableAddress) {
       setScheduleModalOpen(true)
     }
@@ -366,7 +366,7 @@ export default function LeadFormWithReferral({
         leadId={savedLeadId ?? ''}
         open={scheduleModalOpen && Boolean(savedLeadId)}
         onClose={() => setScheduleModalOpen(false)}
-        onScheduled={() => router.push(`/leads/${savedLeadId ?? ''}`)}
+        onScheduled={() => router.replace(`/leads/${savedLeadId ?? ''}`)}
       />
 
       {schedulingResources?.allowed && (

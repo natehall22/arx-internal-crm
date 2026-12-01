@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import PhotoLightbox from '@/components/PhotoLightbox'
 import { jobPhotoDownloadUrl } from '@/lib/ops-job-photo-url'
 import { createClientBrowser } from '@/lib/supabase/client'
+import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { multipartFilenameForUpload } from '@/lib/files/storage'
 import { FINAL_PHOTO_TAGS, REQUIRED_FINAL_PHOTO_TAGS, finalPhotoTagLabel } from '@/lib/final-photo-tags'
 import type { Trade } from '@/lib/org-trades'
@@ -116,8 +117,12 @@ export default function FinalPhotosCard({ jobId, trades }: FinalPhotosCardProps)
 
   // Saved on the phone first, then uploaded; waits for signal and retries on its own (lib/job-photo-queue.ts).
   const photoQueue = useJobPhotoQueue(jobId, () => void loadPhotos())
-  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? [])
+  const uploadFiles = async (picked: File[]) => {
+    // A dropped file is not checked against `accept`: keep images (HEIC/HEIF by extension when the browser gives no type) and
+    // say what was left out. The photo queue saves them one at a time.
+    const files = picked.filter((f) => f.type.startsWith('image/') || (!f.type && /\.(heic|heif)$/i.test(f.name)))
+    const skipped = picked.length - files.length
+    if (skipped > 0) toast.error(files.length === 0 ? 'Only photos can be added here.' : `${skipped} file${skipped === 1 ? ' was' : 's were'} skipped (photos only).`)
     if (files.length === 0) return
     setUploading(true)
     try {
@@ -172,13 +177,13 @@ export default function FinalPhotosCard({ jobId, trades }: FinalPhotosCardProps)
       </ul>
 
       <div className="mb-4 p-3 bg-gray-50 rounded-lg">
-        <div className="flex flex-col sm:flex-row gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3">
           {trades.length > 0 && (
             <select
               aria-label="Crew"
               value={selectedTradeId}
               onChange={(e) => setSelectedTradeId(e.target.value)}
-              className="min-h-[44px] text-base sm:text-sm border-gray-300 rounded-md shadow-sm text-[#2c2c2a]"
+              className="min-h-[44px] w-full min-w-0 text-base sm:w-auto sm:min-w-[10rem] sm:text-sm border-gray-300 rounded-md shadow-sm text-[#2c2c2a]"
             >
               {trades.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -191,7 +196,7 @@ export default function FinalPhotosCard({ jobId, trades }: FinalPhotosCardProps)
             aria-label="Photo"
             value={selectedTag}
             onChange={(e) => setSelectedTag(e.target.value)}
-            className="min-h-[44px] text-base sm:text-sm border-gray-300 rounded-md shadow-sm text-[#2c2c2a]"
+            className="min-h-[44px] w-full min-w-0 text-base sm:w-auto sm:min-w-[10rem] sm:text-sm border-gray-300 rounded-md shadow-sm text-[#2c2c2a]"
           >
             {FINAL_PHOTO_TAGS.map((tag) => (
               <option key={tag.value} value={tag.value}>
@@ -199,24 +204,24 @@ export default function FinalPhotosCard({ jobId, trades }: FinalPhotosCardProps)
               </option>
             ))}
           </select>
-          <label className="flex-1">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={handleUpload}
-              disabled={uploading}
-              className="hidden"
-            />
-            <span
-              className={`min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center px-4 py-2.5 text-sm font-medium rounded-lg cursor-pointer ${
-                uploading ? 'bg-gray-300 text-gray-600' : 'bg-indigo-600 text-white hover:bg-indigo-700 active:bg-indigo-800'
-              }`}
-            >
-              {uploading ? 'Saving…' : '📷 Upload Photo'}
-            </span>
-          </label>
+          <FileDropZone
+            compact
+            accept="image/*"
+            disabled={uploading}
+            label={uploading ? 'Saving…' : 'Upload a photo or drop one here'}
+            onFiles={(files) => void uploadFiles(files)}
+            className="min-w-0 flex-1 sm:min-w-[12rem]"
+          />
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
+            className="min-h-[44px] w-full rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700 disabled:bg-gray-300 disabled:text-gray-700 sm:w-auto"
+          >
+            📷 Take photo
+          </button>
+          {/* The camera picker: opened by "Take photo" and by the checklist tiles below (each for its own angle). */}
+          <input ref={fileInputRef} type="file" accept="image/*" capture="environment" onChange={(e) => void uploadFiles(Array.from(e.target.files ?? []))} disabled={uploading} className="hidden" />
         </div>
         <PhotoQueueNotice queue={photoQueue} className="mt-2" />
       </div>

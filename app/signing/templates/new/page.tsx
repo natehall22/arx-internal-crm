@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 
 import { redirect } from 'next/navigation'
 
+import BackLink from '@/components/BackLink'
 import Nav from '@/components/Nav'
 import SendDocumentFlow from '@/components/signing/SendDocumentFlow'
 import { PageHeader } from '@/components/ui/page-header'
@@ -17,6 +18,7 @@ export default async function NewTemplatePage() {
     <>
       <Nav />
       <main className="px-3 py-4">
+        <BackLink href="/signing" label="Signing" />
         <PageHeader title="New template" />
         <SendDocumentFlow mode="template" />
       </main>

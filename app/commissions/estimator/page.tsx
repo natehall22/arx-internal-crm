@@ -1,9 +1,9 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import BackLink from '@/components/BackLink'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
-import Link from 'next/link'
 import { createClientBrowser } from '@/lib/supabase/client'
 import { isManagerSpoEligibleRole } from '@/lib/manager-commission-roles'
 
@@ -249,9 +249,7 @@ export default function CommissionEstimatorPage() {
       <Nav />
       <div className="max-w-4xl mx-auto px-4 py-8">
         <div className="mb-6">
-          <Link href="/dashboard" className="text-indigo-600 hover:text-indigo-800 text-sm font-medium">
-            ← Back to Dashboard
-          </Link>
+          <BackLink href="/dashboard" label="Dashboard" />
         </div>
 
         <div className="mb-8">

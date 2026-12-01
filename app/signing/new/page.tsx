@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic'
 
 import { redirect } from 'next/navigation'
 
+import BackLink from '@/components/BackLink'
 import Nav from '@/components/Nav'
 import SendDocumentFlow from '@/components/signing/SendDocumentFlow'
 import { PageHeader } from '@/components/ui/page-header'
@@ -30,6 +31,7 @@ export default async function NewSignaturePage({ searchParams }: { searchParams:
     <>
       <Nav />
       <main className="px-3 py-4">
+        <BackLink href="/signing" label="Signing" />
         <PageHeader title={development ? "Send development agreement" : "Send for signature"} />
         <SendDocumentFlow mode="send" me={{ name: String((profile as { full_name?: string; name?: string }).full_name ?? (profile as { name?: string }).name ?? '').slice(0, 120), email: String((profile as { email?: string }).email ?? '').slice(0, 200) }} prefill={{ templateId: clip(searchParams.template, 40), customerId, opportunityId: clip(searchParams.opportunityId, 40), jobId: clip(searchParams.jobId, 40), name, email, development }} />
       </main>

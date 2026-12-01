@@ -1059,7 +1059,7 @@ export default function ProposalBuilderPage() {
       }
 
       const { proposal } = await response.json()
-      router.push(`/proposals/${proposal.id}`)
+      router.replace(`/proposals/${proposal.id}`)
     } catch (error) {
       console.error('Error saving proposal:', error)
       toast.error(`Failed to save ${pwLower}: ${error instanceof Error ? error.message : 'Unknown error'}`)

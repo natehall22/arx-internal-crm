@@ -125,7 +125,7 @@ export default function InsuranceClaimsSettingsCard() {
               </div>
             ) : null}
             <label className="flex min-h-tap items-start gap-3 text-ui-base text-ink">
-              <input type="checkbox" className="mt-1 h-5 w-5" checked={s.packageEnabled} onChange={(e) => setS({ ...s, packageEnabled: e.target.checked })} />
+              <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={s.packageEnabled} onChange={(e) => setS({ ...s, packageEnabled: e.target.checked })} />
               {/* roofing-ok: insurance-gated */}
               <span>Let staff email the depreciation package to the adjuster. Off until you turn it on. Have the wording reviewed first: North Carolina and South Carolina have rules about help with insurance claims.</span>
             </label>

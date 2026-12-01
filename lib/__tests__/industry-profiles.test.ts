@@ -381,7 +381,7 @@ describe('review fixes', () => {
     expect(read('app/ops/page.tsx')).toContain('orgProfile={clientOrgProfile(await loadOrgProfile(admin, profile.org_id))}')
     expect(read('app/ops/jobs/[id]/JobView.tsx')).toContain('orgProfile={clientOrgProfile(orgProfile)}')
     expect(read('app/layout.tsx')).not.toMatch(/loadOrgProfile|getAuthContext/) // the root layout stays static-friendly
-    expect(read('app/ops/jobs/[id]/JobDetailClient.tsx')).toContain('← Back to {orgTerms.productionBoard}')
+    expect(read('app/ops/jobs/[id]/JobDetailClient.tsx')).toContain('<BackLink href="/ops" label={orgTerms.productionBoard} />')
     expect(read('app/admin/subs/page.tsx')).toContain("subsTerm === BASE_TERMS.subs ? 'Sub-Contractors' : subsTerm")
     expect(BASE_TERMS.job.toLowerCase()).toBe('job')
   })

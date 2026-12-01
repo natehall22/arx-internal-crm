@@ -1,6 +1,7 @@
 'use client'
 
 import { useSubWords } from '@/hooks/useSubWords'
+import BackLink from '@/components/BackLink'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
@@ -187,9 +188,7 @@ export default function WorkOrderDetailClient({
       
       <div className="max-w-6xl mx-auto px-4 py-8">
         <div className="mb-6">
-          <Link href="/work-orders" className="text-indigo-600 hover:text-indigo-800 text-sm font-medium">
-            ← Back to Work Orders
-          </Link>
+          <BackLink href="/work-orders" label="Work Orders" />
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 
-import { Button, Card, Field, Input, Select } from '@/components/ui'
+import { Button, Card, Checkbox, Field, Input, Select } from '@/components/ui'
 import { DEFAULT_CREW_INCENTIVE_SETTINGS, SPLIT_LABELS, SPLIT_MODES, type CrewIncentiveSettings, type SplitMode } from '@/lib/crew-incentives'
 
 type Form = Record<string, string | boolean>
@@ -72,7 +72,7 @@ export default function CrewIncentivesSettingsCard() {
   )
   const toggle = (key: string, title: string, help: string) => (
     <label className="flex min-h-[48px] items-start gap-3 text-base">
-      <input type="checkbox" className="mt-1 h-6 w-6" checked={f[key] === true} onChange={(e) => set(key, e.target.checked)} />
+      <Checkbox className="mt-1" checked={f[key] === true} onChange={(e) => set(key, e.target.checked)} />
       <span>
         <span className="font-semibold">{title}</span>
         <span className="block text-sm">{help}</span>

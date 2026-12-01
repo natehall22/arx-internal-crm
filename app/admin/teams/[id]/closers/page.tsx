@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react'
 import Nav from '@/components/Nav'
-import Link from 'next/link'
+import BackLink from '@/components/BackLink'
 import { createClientBrowser } from '@/lib/supabase/client'
 import type { Team, User, TeamCloserQueue } from '@/lib/types/database'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
@@ -294,9 +294,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
         <div className="max-w-4xl mx-auto px-4 py-8">
           <div className="bg-white rounded-xl shadow-sm border p-8 text-center">
             <p className="text-red-600 mb-4">Team not found</p>
-            <Link href="/admin/teams" className="text-indigo-600 hover:underline">
-              Back to Teams
-            </Link>
+            <BackLink href="/admin/teams" label="Teams" className="justify-center" />
           </div>
         </div>
       </div>
@@ -309,15 +307,8 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="flex items-center justify-between mb-8">
           <div>
-            <div className="flex items-center gap-2 text-sm text-gray-700 mb-2">
-              <Link href="/admin" className="hover:text-indigo-600">Settings</Link>
-              <span>/</span>
-              <Link href="/admin/teams" className="hover:text-indigo-600">Teams</Link>
-              <span>/</span>
-              <span>{team.name}</span>
-              <span>/</span>
-              <span>Closer Queue</span>
-            </div>
+            <BackLink href="/admin/teams" label="Teams" />
+            <p className="text-sm text-gray-700">{team.name}</p>
             <h1 className="text-3xl font-bold text-gray-900">Closer Queue</h1>
             <p className="mt-1 text-gray-600">
               Drag to reorder priority. Higher position = assigned first.

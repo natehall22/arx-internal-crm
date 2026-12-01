@@ -393,7 +393,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
       )}
 
       {editable && !loading && !loadError && (
-        <div className="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4 sm:flex-row sm:items-center">
+        <div className="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4 sm:flex-row sm:flex-wrap sm:items-center">
           <label htmlFor="add-trade" className="sr-only">
             Add a trade
           </label>
@@ -401,7 +401,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
             id="add-trade"
             value={addTrade}
             onChange={(e) => setAddTrade(e.target.value as Trade | '')}
-            className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base text-[#2c2c2a] sm:w-auto sm:max-w-xs sm:flex-1"
+            className="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base text-[#2c2c2a] sm:w-auto sm:min-w-[11rem] sm:max-w-xs sm:flex-1"
           >
             <option value="">Add a trade…</option>
             {orgTrades

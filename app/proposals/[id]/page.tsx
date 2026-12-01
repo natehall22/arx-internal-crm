@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import BackLink from '@/components/BackLink'
 import { useRouter, useParams } from 'next/navigation'
 import Nav from '@/components/Nav'
 import Link from 'next/link'
@@ -566,12 +567,7 @@ export default function ProposalDetailPage() {
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
           <div>
-            <Link
-              href={proposal.opportunity_id ? `/opportunities/${proposal.opportunity_id}` : '/proposals'}
-              className="text-indigo-600 hover:text-indigo-800 text-sm font-medium mb-2 inline-block"
-            >
-              {proposal.opportunity_id ? '← Back to Opportunity' : '← Back to Proposals'}
-            </Link>
+            <BackLink href={proposal.opportunity_id ? `/opportunities/${proposal.opportunity_id}` : '/proposals'} label={proposal.opportunity_id ? 'Opportunity' : 'Proposals'} />
             <h1 className="text-2xl font-bold text-gray-900">{proposal.proposal_number}</h1>
             <p className="text-gray-700">Created {new Date(proposal.created_at).toLocaleDateString()}</p>
           </div>
