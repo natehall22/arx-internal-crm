@@ -1,6 +1,6 @@
 // Where a person's id can be recorded: every foreign key to users.id in prod (read from pg_constraint 2026-12-01)
 // plus the columns that hold a user id with no foreign key. ONLY the fallback of deleteUserIfNoHistory uses it,
-// while migration 202612010140 (the SQL function, which reads the catalog itself) is not applied.
+// while migration 202612010180 (the SQL function, which reads the catalog itself) is not applied.
 // The SQL function's own lists are the source of truth; if you add a table that records a user, the fallback
 // still refuses on the columns here, and the SQL function sees the new foreign key by itself.
 export const USER_HISTORY_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> = [

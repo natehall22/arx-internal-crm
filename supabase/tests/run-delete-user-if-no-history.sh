@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DB test for migration 202612010140 (mini schema). Needs a THROWAWAY local Postgres 16+; the test DROPS and rebuilds schema public.
+# DB test for migration 202612010180 (mini schema). Needs a THROWAWAY local Postgres 16+; the test DROPS and rebuilds schema public.
 #   ALLOW_SCHEMA_RESET=1 PGHOST=/tmp/pg PGPORT=55432 PGUSER=postgres supabase/tests/run-delete-user-if-no-history.sh
 set -euo pipefail
 [ "${ALLOW_SCHEMA_RESET:-}" = 1 ] || { echo "refusing: this test drops schema public. Use a throwaway database and set ALLOW_SCHEMA_RESET=1" >&2; exit 2; }

@@ -7,7 +7,7 @@ import { isMissingTable } from '@/lib/supabase/errors'
  * pay lines, time, leads, notes, contracts, audit rows, anything that names them — is turned off (deactivated), never
  * deleted: a delete cascades through payroll and nulls the owner on their leads.
  *
- * ONE door: SQL `delete_user_if_no_history` (migration 202612010140) locks the person, re-checks every table that
+ * ONE door: SQL `delete_user_if_no_history` (migration 202612010180) locks the person, re-checks every table that
  * names them and deletes the user + their login-time leftovers in one transaction. If the function is not applied yet
  * we run the same check from `USER_HISTORY_COLUMNS` and delete with one statement (the grants go with the person
  * through ON DELETE CASCADE in the same statement, so a failure can never leave a login with no grants).
