@@ -24,6 +24,7 @@ import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { hasFinancials } from '@/lib/financials-access'
 import JobClockCard from '@/components/time/JobClockCard'
 import JobHourlyCard from '@/components/billing/JobHourlyCard'
+import { resolveHourlyAccess } from '@/lib/hourly-billing-access'
 import { loadJobCatchUpSettings, loadJobCatchUps } from '@/lib/job-catch-up-db'
 import type { JobCatchUpResult } from '@/lib/job-catch-up'
 import { getOrgBrand } from '@/lib/org-brand'
@@ -634,8 +635,9 @@ export default async function JobView({ params, embedded = false, initialTab = n
   }
 
   // Billed by the hour (company switch on): this job's billing setup — as sold, or time & materials (lib/hourly-billing.ts).
-  // It lives in the Money tab (billingSlot), only for people with billing access (money:record); never on the overview.
-  const billingSlot: React.ReactNode = orgProfile.features.hourlyBilling && canViewJobBilling ? <JobHourlyCard jobId={jobRes.data.id} /> : null
+  // It lives in the Money tab (billingSlot), never on the overview, for the people the hourly module itself lets see a job's billing setup
+  // (resolveHourlyAccess.viewJob: money:record, or jobs:edit with reports:financials) — one rule, the card's own API uses it too.
+  const billingSlot: React.ReactNode = orgProfile.features.hourlyBilling && (await resolveHourlyAccess(admin, profile)).viewJob ? <JobHourlyCard jobId={jobRes.data.id} /> : null
 
   // Property tools: "Lot 14 · Oak Ridge" under the customer name when the job's property is a builder's lot.
   let lot: string | null = null

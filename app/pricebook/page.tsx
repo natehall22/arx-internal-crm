@@ -11,7 +11,7 @@ import { canSeeFinancials } from '@/lib/financials-access'
 import { readPriceOptions } from '@/lib/price-list'
 import { loadPriceLists } from '@/lib/price-list-server'
 
-// Matches the role gate on /api/admin/pricing/items/[id]/image
+// Same role rule as the item image route (/api/admin/pricing/items/[id]/image)
 const PRICEBOOK_IMAGE_EDIT_ROLES = new Set(['admin', 'operations'])
 
 export default async function PricebookPage() {

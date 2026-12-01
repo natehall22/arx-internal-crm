@@ -12,7 +12,7 @@ import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { defaultShowToCustomer } from '@/lib/org-profile'
 import { proposalTemplateHints } from '@/lib/industry-profiles-proposal'
 import { readPriceOptions, unitLabelForDisplay, type PriceOption } from '@/lib/price-list'
-import { canEditPriceLists, PRICE_LIST_NAME_MAX } from '@/lib/price-list-access'
+import { canEditPriceLists, canEditProposalSettings, PRICE_LIST_NAME_MAX } from '@/lib/price-list-access'
 
 interface PricebookItem {
   id: string
@@ -102,6 +102,8 @@ export default function AdminProposalsPage() {
   const [listId, setListId] = useState<string | null>(null)
   const [newListName, setNewListName] = useState<string | null>(null)
   const [myRole, setMyRole] = useState<string>('')
+  /** Same role rule as the API's POST / PATCH / DELETE (operations may look, not change). */
+  const canWrite = canEditProposalSettings(myRole)
   const [saving, setSaving] = useState(false)
   
   // Modal states
@@ -532,6 +534,7 @@ export default function AdminProposalsPage() {
                     <td className="px-6 py-4">
                       <select
                         value={item.visibility || 'sales_reps'}
+                        disabled={!canWrite}
                         onChange={(e) => updateItemVisibility(item.id, e.target.value)}
                         className="px-3 py-1 border border-gray-300 rounded-lg text-sm"
                       >
@@ -544,12 +547,13 @@ export default function AdminProposalsPage() {
                       <input
                         type="checkbox"
                         checked={item.is_adder}
+                        disabled={!canWrite}
                         onChange={(e) => toggleAdder(item.id, e.target.checked)}
                         className="w-4 h-4 rounded border-gray-300 text-indigo-600"
                       />
                     </td>
                     <td className="px-6 py-4 text-center">
-                      <div className="flex items-center justify-center gap-1">
+                      {canWrite && <div className="flex items-center justify-center gap-1">
                         <button
                           onClick={() => openEditAdder(item)}
                           className="p-1.5 text-gray-600 hover:text-indigo-600 hover:bg-indigo-50 rounded"
@@ -568,7 +572,7 @@ export default function AdminProposalsPage() {
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                           </svg>
                         </button>
-                      </div>
+                      </div>}
                     </td>
                   </tr>
                 ))}
@@ -580,7 +584,7 @@ export default function AdminProposalsPage() {
         {/* Adders Tab */}
         {activeTab === 'adders' && (
           <div>
-            <div className="flex justify-end mb-4">
+            {canWrite && <div className="flex justify-end mb-4">
               <button
                 onClick={() => {
                   setEditingAdder(null)
@@ -591,7 +595,7 @@ export default function AdminProposalsPage() {
               >
                 + Add New Adder
               </button>
-            </div>
+            </div>}
 
             <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
               <div className="p-4 bg-blue-50 border-b border-blue-100">
@@ -603,6 +607,7 @@ export default function AdminProposalsPage() {
               {listItems.filter(i => i.is_adder && i.active).length === 0 ? (
                 <div className="p-12 text-center">
                   <p className="text-gray-700 mb-4">No adders configured yet</p>
+                  {canWrite && (
                   <button
                     onClick={() => {
                       setEditingAdder(null)
@@ -613,6 +618,7 @@ export default function AdminProposalsPage() {
                   >
                     Create First Adder
                   </button>
+                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-6">
@@ -623,6 +629,7 @@ export default function AdminProposalsPage() {
                           <h3 className="font-medium text-gray-900">{item.name}</h3>
                           <p className="text-sm text-gray-700">{item.adder_category || item.category}</p>
                         </div>
+                        {canWrite && (
                         <div className="flex gap-1">
                           <button
                             onClick={() => openEditAdder(item)}
@@ -643,6 +650,7 @@ export default function AdminProposalsPage() {
                             </svg>
                           </button>
                         </div>
+                        )}
                       </div>
                       {item.price_type === 'percentage' ? (
                         <p className="text-lg font-bold text-indigo-600 mt-2">
@@ -702,7 +710,7 @@ export default function AdminProposalsPage() {
         {/* Templates Tab */}
         {activeTab === 'templates' && (
           <div>
-            <div className="flex justify-end mb-4">
+            {canWrite && <div className="flex justify-end mb-4">
               <button
                 onClick={() => {
                   setEditingTemplate(null)
@@ -721,7 +729,7 @@ export default function AdminProposalsPage() {
               >
                 + Create Template
               </button>
-            </div>
+            </div>}
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {templates.map((template) => (
@@ -740,7 +748,7 @@ export default function AdminProposalsPage() {
                       )}
                     </div>
                     <p className="text-sm text-gray-700 mb-4">{template.description || 'No description'}</p>
-                    <div className="flex gap-2">
+                    {canWrite && <div className="flex gap-2">
                       <button
                         onClick={() => openEditTemplate(template)}
                         className="flex-1 px-3 py-2 text-sm font-medium text-indigo-600 border border-indigo-200 rounded-lg hover:bg-indigo-50"
@@ -753,7 +761,7 @@ export default function AdminProposalsPage() {
                       >
                         Delete
                       </button>
-                    </div>
+                    </div>}
                   </div>
                 </div>
               ))}
@@ -761,12 +769,14 @@ export default function AdminProposalsPage() {
               {templates.length === 0 && (
                 <div className="col-span-full bg-white rounded-xl shadow-sm border p-12 text-center">
                   <p className="text-gray-700 mb-4">No templates created yet</p>
+                  {canWrite && (
                   <button
                     onClick={() => setShowAddTemplate(true)}
                     className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700"
                   >
                     Create First Template
                   </button>
+                  )}
                 </div>
               )}
             </div>
