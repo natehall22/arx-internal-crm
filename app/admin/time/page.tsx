@@ -7,6 +7,8 @@ import TimeWeekClient from '@/components/time/TimeWeekClient'
 import { PageHeader } from '@/components/ui'
 import { requireAuth } from '@/lib/auth'
 import { getOrgFeatures, requireOrgFeaturePage } from '@/lib/org-features-server'
+import { financialsSwitchedOff } from '@/lib/financials-access'
+import { createServiceClient } from '@/lib/supabase/service'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { isSuperAdmin } from '@/lib/super-admin'
 
@@ -17,6 +19,8 @@ export default async function TimePage() {
   const { profile } = await requireAuth()
   await requireOrgFeaturePage(profile.org_id, 'timeTracking')
   if (!isPayrollAdminRole(profile.role)) redirect('/today')
+  // Paid totals and pay rates: an owner's money OFF switch hides them.
+  if (await financialsSwitchedOff(createServiceClient(), profile)) redirect('/today')
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />

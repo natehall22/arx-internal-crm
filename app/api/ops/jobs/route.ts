@@ -1,3 +1,4 @@
+import { hasFinancials } from '@/lib/financials-access'
 import { sumCollectedCents } from '@/lib/job-collection'
 import { enrichJobsWithDevelopment } from '@/lib/lot-jobs-queue'
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
@@ -6,6 +7,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { importProjectReviewNoteToJob } from '@/lib/project-review'
 import {
   redactProductionJobFinancialSummaryFields,
+  resolveJobMoneyGates,
   redactProductionJobsFinancialSummaryRows,
   resolveOpsAccess,
 } from '@/lib/ops-access'
@@ -265,7 +267,8 @@ export async function POST(request: Request) {
       success: true,
       job: redactProductionJobFinancialSummaryFields(
         { ...(newJob as Record<string, unknown>) },
-        ops.canViewJobFinancials
+        ops.canViewJobFinancials,
+        await resolveJobMoneyGates(adminClient, profile, ops)
       ),
       message: `Production job ${newJob.job_number} created successfully`,
     })
@@ -281,7 +284,8 @@ export async function GET(request: Request) {
   try {
     const adminClient = createServiceClient()
     const { authUser, profile } = await requireAuthApi()
-    const { canJobBoard, canViewJobFinancials } = await resolveOpsAccess(adminClient, authUser.id, profile)
+    const listAccess = await resolveOpsAccess(adminClient, authUser.id, profile)
+    const { canJobBoard, canViewJobFinancials } = listAccess
     if (!canJobBoard) {
       return NextResponse.json({ error: 'Insufficient permissions' }, { status: 403 })
     }
@@ -359,7 +363,9 @@ export async function GET(request: Request) {
 
     const safeJobs = redactProductionJobsFinancialSummaryRows(
       withPayments as Array<Record<string, unknown>>,
-      canViewJobFinancials
+      canViewJobFinancials,
+      // books stays true: the board's paid chip reads collected_cents (TODO: server-side paid flag, then gate on money:record).
+      { financials: hasFinancials(listAccess.permissions), books: true }
     )
     return NextResponse.json(catchUp?.failed ? { jobs: safeJobs, catch_up_failed: true } : { jobs: safeJobs })
 

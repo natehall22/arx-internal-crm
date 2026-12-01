@@ -518,9 +518,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'ops-dashboard':
       return <OpsDashboardView {...(HARNESS_OPS_DASHBOARD as unknown as React.ComponentProps<typeof OpsDashboardView>)} />
     case 'ops-board':
-      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability />
+      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals />
     case 'ops-board-lots':
-      return <OpsClient initialJobs={HARNESS_LOT_JOBS as never} orgId="org-1" canViewProfitability />
+      return <OpsClient initialJobs={HARNESS_LOT_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals />
     case 'catch-up-board':
       return <OpsClient initialJobs={HARNESS_CATCH_UP_JOBS as never} orgId="org-1" canViewProfitability={false} catchUp={{ enabled: true, stuckDays: 7, viewerId: HARNESS_VIEWER_ID }} />
     case 'catch-up-job':

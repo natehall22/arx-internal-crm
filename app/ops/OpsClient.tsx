@@ -53,6 +53,8 @@ interface OpsClientProps {
   initialJobs: OpsBoardJob[]
   orgId: string
   canViewProfitability: boolean
+  /** `reports:financials`: company totals (the Pipeline Value tile). Decided on the server. */
+  canViewCompanyTotals?: boolean
   /** Job catch-up (org setting). Absent = off: the board renders exactly as before. */
   catchUp?: { enabled: boolean; stuckDays: number; failed?: boolean; viewerId?: string }
   /** The company's industry profile resolved on the server (lib/org-profile.ts), so the heading paints first time. */
@@ -130,7 +132,7 @@ function formatJobTypeLabel(jobType: string): string {
     .join(' ')
 }
 
-export default function OpsClient({ initialJobs, orgId, canViewProfitability, catchUp, orgProfile, categories = [] }: OpsClientProps) {
+export default function OpsClient({ initialJobs, orgId, canViewProfitability, canViewCompanyTotals = false, catchUp, orgProfile, categories = [] }: OpsClientProps) {
   // The company's words (industry profile, lib/org-profile.ts; server-resolved by the page so the first paint is right).
   const terms = useOrgProfile(orgProfile).terms
   const orgFeatures = useOrgFeatures()
@@ -395,9 +397,9 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
       scheduled: jobsByBoardStatus.scheduled.length,
       inProgress: jobsByBoardStatus.in_progress.length,
       complete: jobsByBoardStatus.complete.length,
-      totalValue: filteredActiveJobs.reduce((sum, j) => sum + (j.sale_amount || 0), 0),
+      totalValue: canViewCompanyTotals ? filteredActiveJobs.reduce((sum, j) => sum + (j.sale_amount || 0), 0) : 0,
     }),
-    [jobsByBoardStatus, filteredActiveJobs]
+    [jobsByBoardStatus, filteredActiveJobs, canViewCompanyTotals]
   )
 
   const knownGrossProfit = useMemo(() => {
@@ -547,12 +549,14 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
             <div className="text-2xl font-bold text-green-600">{stats.complete}</div>
             <div className="text-xs text-gray-700">Completed - Awaiting Final Collection</div>
           </div>
-          <div className="bg-white rounded-lg border p-4">
-            <div className="text-2xl font-bold text-gray-900">
-              ${(stats.totalValue / 1000).toFixed(0)}k
+          {canViewCompanyTotals && (
+            <div className="bg-white rounded-lg border p-4">
+              <div className="text-2xl font-bold text-gray-900">
+                ${(stats.totalValue / 1000).toFixed(0)}k
+              </div>
+              <div className="text-xs text-gray-700">Pipeline Value</div>
             </div>
-            <div className="text-xs text-gray-700">Pipeline Value</div>
-          </div>
+          )}
           {canViewProfitability && knownGrossProfit !== null && (
             <div className="bg-white rounded-lg border p-4">
               <div className="text-2xl font-bold text-green-700">${knownGrossProfit.toLocaleString()}</div>

@@ -40,9 +40,9 @@ const jobProps = {
 
 describe('catch-up OFF renders exactly as before', () => {
   it('Production Board', () => {
-    const html = renderToStaticMarkup(<OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability />)
+    const html = renderToStaticMarkup(<OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals />)
     expect(html).toMatchSnapshot()
-    expect(renderToStaticMarkup(<OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability catchUp={undefined} />)).toBe(html)
+    expect(renderToStaticMarkup(<OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals catchUp={undefined} />)).toBe(html)
     expect(html).not.toContain('catch-up')
   })
 

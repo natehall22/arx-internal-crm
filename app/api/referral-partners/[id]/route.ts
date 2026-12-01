@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { partnerApiError, partnerRequestContext } from '@/lib/referral-partner-api'
+import { canSeeFinancials } from '@/lib/financials-access'
 import { loadReferredJobs } from '@/lib/referral-partner-stats'
 import {
   PARTNER_SELECT,
@@ -31,9 +32,11 @@ async function loadPartner(
 
 export async function GET(_request: NextRequest, { params }: Ctx) {
   try {
-    const { supabase, userId, orgId, access } = await partnerRequestContext()
+    const { supabase, userId, profile, orgId, access } = await partnerRequestContext()
     const partner = await loadPartner(supabase, orgId, params.id)
     if (!partner) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    // Revenue sold is company financial data (reports:financials), like the manager reports; counts stay visible.
+    const money = await canSeeFinancials(supabase, { id: userId, role: profile.role, custom_role_id: profile.custom_role_id })
 
     const [touches, stats, log] = await Promise.all([
       supabase
@@ -68,7 +71,7 @@ export async function GET(_request: NextRequest, { params }: Ctx) {
       assignment_log: log.data ?? [],
       referred_count: stats.referredCount.get(partner.id) ?? 0,
       jobs_sold: stats.jobs.length,
-      revenue_sold: stats.jobs.reduce((sum, j) => sum + j.sale_amount, 0),
+      ...(money ? { revenue_sold: stats.jobs.reduce((sum, j) => sum + j.sale_amount, 0) } : {}),
     })
   } catch (error) {
     return partnerApiError(error, 'referral-partners detail')

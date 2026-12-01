@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
       access.canEdit ? loadVendorDirectory(admin, orgId) : Promise.resolve([]),
     ])
     // A lawn job: the sold lines on "Needs ordering" items, to start an order from (nothing for roofing / a visit).
-    const suggestedLines = 'jobId' in scope && access.canEdit && !target.cancelled ? await loadFlaggedSoldLines(admin, orgId, scope.jobId, { withCost: access.canSeeMoney }).catch(() => []) : []
+    const suggestedLines = 'jobId' in scope && access.canEdit && !target.cancelled ? await loadFlaggedSoldLines(admin, orgId, scope.jobId, { withCost: access.canSeePricebookCost }).catch(() => []) : []
     return NextResponse.json({
       orders,
       vendors,

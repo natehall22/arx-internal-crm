@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { canSeeFinancials } from '@/lib/financials-access'
 import { categoryScopeOf, limitCol } from '@/lib/category-scope'
 import {
   getOrgEmailBlastSettings,
@@ -80,14 +81,14 @@ function metricSection(
     insurance: number
   },
   /** Company feature switches (Settings → Features): door and insurance rows only while those features are on. */
-  show: { doors: boolean; insurance: boolean } = { doors: true, insurance: true }
+  show: { doors: boolean; insurance: boolean; revenue?: boolean } = { doors: true, insurance: true }
 ): string {
   const rows = [
     ...(show.doors ? [{ label: 'Doors knocked', value: formatInteger(metrics.doors) }] : []),
     { label: 'Inspections scheduled', value: formatInteger(metrics.inspections) },
     { label: 'Proposals shown', value: formatOptionalInteger(metrics.proposals) },
     { label: 'Sales', value: formatInteger(metrics.sales) },
-    { label: 'Revenue sold', value: formatCurrency(metrics.revenue) },
+    ...(show.revenue !== false ? [{ label: 'Revenue sold', value: formatCurrency(metrics.revenue) }] : []),
     ...(show.insurance ? [{ label: 'Inspections going through insurance', value: formatInteger(metrics.insurance) }] : []),
   ]
     .map(
@@ -329,11 +330,13 @@ export function buildMorningUpdateHtml(
     appUrl?: string | null
     /** The recipient company's own name (lib/org-brand): the heading reads "<name> Morning Update". */
     companyName?: string
+    /** Company revenue (sold, vs goal) is reports:financials data: false leaves it out. Default true (unchanged for callers that don't say). */
+    revenue?: boolean
   }
 ): string {
   const period = activityLabelPrefix(metrics.activityPeriodKind)
   // Missing = every feature on (the email is unchanged for a company that switched nothing off).
-  const show = { doors: options?.features?.canvassing !== false, insurance: options?.features?.insurance !== false }
+  const show = { doors: options?.features?.canvassing !== false, insurance: options?.features?.insurance !== false, revenue: options?.revenue !== false }
 
   const activitySubline =
     metrics.activityPeriodKind === 'weekend'
@@ -362,15 +365,17 @@ export function buildMorningUpdateHtml(
         label: 'Sales',
         value: formatGoalShareValue(w.sales.actual, w.sales.goal, w.sales.shareOfMonthPct, 'integer'),
       },
-      {
-        label: 'Revenue',
-        value: formatGoalShareValue(
-          w.revenue.actual,
-          w.revenue.goal,
-          w.revenue.shareOfMonthPct,
-          'currency'
-        ),
-      },
+      ...(show.revenue
+        ? [{
+            label: 'Revenue',
+            value: formatGoalShareValue(
+              w.revenue.actual,
+              w.revenue.goal,
+              w.revenue.shareOfMonthPct,
+              'currency'
+            ),
+          }]
+        : []),
     ]
       .map(
         (row) =>
@@ -420,7 +425,7 @@ export function buildMorningUpdateHtml(
         ${lastWeekSection}
         ${options?.needsYou ? buildNeedsYouHtml(options.needsYou, options?.appUrl) : ''}
         <p style="color: #6B7280; font-size: 12px; margin-top: 20px;">
-          Automated owner morning update from ${PRODUCT_NAME}. Proposals shown is based on unique opportunities with a generated proposal PDF during the period. Revenue reflects signed installation and repair agreements.${show.insurance ? ' Insurance inspections are counted when feedback is recorded as Insurance Follow Up or Waiting on Insurance.' : ''}
+          Automated owner morning update from ${PRODUCT_NAME}. Proposals shown is based on unique opportunities with a generated proposal PDF during the period. ${show.revenue ? ' Revenue reflects signed installation and repair agreements.' : ''}${show.insurance ? ' Insurance inspections are counted when feedback is recorded as Insurance Follow Up or Waiting on Insurance.' : ''}
         </p>
         <p style="color: #9CA3AF; font-size: 12px; font-style: italic; margin: 12px 0 0;">
           ${escapeHtml(MORNING_UPDATE_FOOTER_QUOTE)}
@@ -501,7 +506,7 @@ export async function sendMorningUpdateEmail(
   // row by email; an address with no user row is treated as having no role (no section).
   const { data: recipientRows, error: recipientError } = await supabase
     .from('users')
-    .select(`id, email, role, is_super_admin, active${await limitCol()}` as '*')
+    .select(`id, email, role, custom_role_id, is_super_admin, active${await limitCol()}` as '*')
     .eq('org_id', params.orgId)
   if (recipientError) {
     // Fail closed: without the user list nobody gets the section.
@@ -510,16 +515,16 @@ export async function sendMorningUpdateEmail(
     // company-wide numbers to someone who may be limited. The next run retries.
     return { sent: 0, skipped: true, reason: 'recipients_unreadable' }
   }
-  type Viewer = { id: string | null; role: string | null; is_super_admin: boolean | null; active: boolean | null }
+  type Viewer = { id: string | null; role: string | null; custom_role_id?: string | null; is_super_admin: boolean | null; active: boolean | null }
   const viewerByEmail = new Map<string, Viewer>()
   // A person limited to some work categories gets no morning update: it is company-wide totals (revenue, sales, doors) plus
   // storm hits and Needs-you rows that cannot be cut by category. Delete, don't half-filter (Nathan 2026-11-24: hide the rest everywhere).
   const limitedEmails = new Set<string>()
-  for (const u of (recipientRows || []) as Array<{ id: string; email: string | null; role: string | null; is_super_admin: boolean | null; active: boolean | null }>) {
+  for (const u of (recipientRows || []) as Array<{ id: string; email: string | null; role: string | null; custom_role_id?: string | null; is_super_admin: boolean | null; active: boolean | null }>) {
     const key = String(u.email || '').trim().toLowerCase()
     // Two user rows with one address: it is ambiguous who is reading, so fail closed (no section) — never the more privileged row.
     if (categoryScopeOf(u as { role: string; is_super_admin?: boolean | null; category_limit?: unknown }).limited) limitedEmails.add(key)
-    viewerByEmail.set(key, viewerByEmail.has(key) ? { id: null, role: null, is_super_admin: false, active: false } : { id: u.id, role: u.role, is_super_admin: u.is_super_admin, active: u.active })
+    viewerByEmail.set(key, viewerByEmail.has(key) ? { id: null, role: null, is_super_admin: false, active: false } : { id: u.id, role: u.role, custom_role_id: u.custom_role_id ?? null, is_super_admin: u.is_super_admin, active: u.active })
   }
   emails = emails.filter((e) => !limitedEmails.has(e.trim().toLowerCase()))
   if (emails.length === 0) return { sent: 0, skipped: true, reason: 'no_recipients' }
@@ -539,13 +544,24 @@ export async function sendMorningUpdateEmail(
 
   // Links open on this company's own address. Null (logged) = the builders fall back to / fail on NEXT_PUBLIC_APP_URL as before.
   const appUrl = await tryOrgAppUrl(params.orgId, 'morning update links')
+  // Company revenue goes only to a recipient who holds reports:financials (each run as themselves; the OFF switch counts).
+  // An address with no user row, an ambiguous one, a crews-focus recipient or a failed lookup gets none (fail closed).
+  const revenueFor = new Map<string, boolean>()
+  for (const to of emails) {
+    const v = viewerByEmail.get(to.trim().toLowerCase())
+    let ok = false
+    if (v?.id && v.role && v.active !== false && focusFor(to) !== 'crews') {
+      ok = await canSeeFinancials(supabase, { id: v.id, role: v.role, custom_role_id: v.custom_role_id ?? null }).catch(() => false)
+    }
+    revenueFor.set(to, ok)
+  }
   const htmlFor = (to: string): string => {
     const focus = focusFor(to)
     const today = todayByFocus.get(focus) ?? null
     let shaped = needsYou ? needsYouForEmailRecipient(needsYou, viewerByEmail.get(to.trim().toLowerCase())) : null
     // Crews focus only narrows: an owner on 'crews' gets the operational rows (no dollars), never more than their role allows.
     if (shaped && needsYou && focus === 'crews') shaped = shapeNeedsYou(needsYou, 'ops')
-    return buildMorningUpdateHtml(metrics, { test: isTest, needsYou: shaped, today, features, appUrl, companyName: brand.name })
+    return buildMorningUpdateHtml(metrics, { test: isTest, needsYou: shaped, today, features, appUrl, companyName: brand.name, revenue: revenueFor.get(to) === true })
   }
 
   let sent = 0

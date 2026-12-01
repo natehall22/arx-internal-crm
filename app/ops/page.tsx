@@ -11,6 +11,7 @@ import OpsClient from './OpsClient'
 import { enrichJobsWithDevelopment } from '@/lib/lot-jobs-queue'
 import { clientOrgProfile, loadOrgProfile } from '@/lib/org-profile'
 import { createServiceClient } from '@/lib/supabase/service'
+import { hasFinancials } from '@/lib/financials-access'
 import { redactProductionJobFinancialSummaryFields, resolveOpsAccess } from '@/lib/ops-access'
 import { opsBoardJobsSelectEmbedded } from '@/lib/ops-board-query'
 import { enrichOpsJobsWithPayrollSentAt } from '@/lib/ops-payroll-enrich'
@@ -70,6 +71,8 @@ export default async function OpsPage() {
     }
   }
 
+  const boardFinancials = hasFinancials(ops.permissions)
+
   // Transform data to handle Supabase's array returns for joins
   const transformedJobs = rawJobs.map((job: any) => {
     const rawProject = Array.isArray(job.project) ? job.project[0] : job.project
@@ -106,7 +109,9 @@ export default async function OpsPage() {
 
     return redactProductionJobFinancialSummaryFields(
       transformed as Record<string, unknown>,
-      ops.canViewJobFinancials
+      ops.canViewJobFinancials,
+      // books stays true here: the board's paid chip reads collected_cents (TODO: server-side paid flag, then gate it on money:record).
+      { financials: boardFinancials, books: true }
     )
   })
 
@@ -115,6 +120,7 @@ export default async function OpsPage() {
       initialJobs={transformedJobs as unknown as OpsBoardJob[]}
       orgId={profile.org_id}
       canViewProfitability={ops.canViewJobFinancials}
+      canViewCompanyTotals={boardFinancials}
       catchUp={catchUp.enabled ? { ...catchUp, viewerId: profile.id } : undefined}
       orgProfile={clientOrgProfile(await loadOrgProfile(admin, profile.org_id))}
       categories={categories}

@@ -40,10 +40,12 @@ export default function CrewScoreboardCard({ data }: { data: Scoreboard }) {
             {c.people.map((p) => (
               <li key={p.userId} className="flex min-h-[44px] items-center justify-between gap-3 py-2 text-base">
                 <span className="font-semibold">{p.name}{p.isMe ? ' (you)' : ''}</span>
-                <span className="text-right">
-                  <span className="block">Earned {dollars(p.earned)}</span>
-                  <span className="block text-sm">Pending {dollars(p.pending)}</span>
-                </span>
+                {p.earned !== undefined && p.pending !== undefined ? (
+                  <span className="text-right">
+                    <span className="block">Earned {dollars(p.earned)}</span>
+                    <span className="block text-sm">Pending {dollars(p.pending)}</span>
+                  </span>
+                ) : null}
               </li>
             ))}
           </ul>

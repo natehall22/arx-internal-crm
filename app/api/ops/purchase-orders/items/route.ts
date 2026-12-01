@@ -12,7 +12,8 @@ export async function GET(request: NextRequest) {
   if (q.length < 2) return NextResponse.json({ items: [] })
   const { data, error } = await a.ctx.admin
     .from('pricebook_items')
-    .select('id, name, unit, cost_price, material_cost')
+    // Costs are read only for a viewer who may see them (omitted from the query otherwise).
+    .select(a.ctx.access.canSeePricebookCost ? 'id, name, unit, cost_price, material_cost' : 'id, name, unit')
     .eq('org_id', a.ctx.orgId)
     .eq('active', true)
     .ilike('name', `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`)
@@ -24,7 +25,8 @@ export async function GET(request: NextRequest) {
       id: r.id as string,
       name: r.name as string,
       unit: (r.unit as string | null) ?? null,
-      unitCost: Number(r.cost_price ?? r.material_cost ?? 0) || 0,
+      // OUR cost is company financials (reports:financials); everyone else types the vendor's price.
+      unitCost: a.ctx.access.canSeePricebookCost ? Number(r.cost_price ?? r.material_cost ?? 0) || 0 : 0,
     })),
   })
 }

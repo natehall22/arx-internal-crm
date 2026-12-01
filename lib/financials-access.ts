@@ -32,3 +32,17 @@ export async function canSeeFinancials(admin: SupabaseClient, profile: Caller): 
 export async function canRecordMoney(admin: SupabaseClient, profile: Caller): Promise<boolean> {
   return hasMoneyRecord(await resolveEffectivePermissionNames(admin, profile.id, profile))
 }
+
+/**
+ * True when an owner has switched reports:financials OFF for this person. Payroll surfaces (still opened by role: PAYROLL_ADMIN_ROLES,
+ * where `operations` prepares pay without holding reports:financials) call this so the OFF switch hides other people's pay too.
+ * It is a denial check only - it never grants. Fails closed: an unreadable permission set counts as switched off.
+ */
+export async function financialsSwitchedOff(admin: SupabaseClient, profile: Caller): Promise<boolean> {
+  try {
+    const perms = await resolveEffectivePermissionNames(admin, profile.id, profile)
+    return perms.denied?.has(FINANCIALS_PERMISSION) === true
+  } catch {
+    return true
+  }
+}

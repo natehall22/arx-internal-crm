@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
+import { financialsSwitchedOff } from '@/lib/financials-access'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { isPayWeekEnabled } from '@/lib/payroll-flag'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -12,7 +13,10 @@ export async function requirePayrollAdminApi() {
   try {
     const { profile } = await requireAuthApi()
     if (!isPayrollAdminRole(profile.role)) return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) } as const
-    return { profile, admin: createServiceClient() } as const
+    const admin = createServiceClient()
+    // An owner's money OFF switch (reports:financials) hides everyone's pay.
+    if (await financialsSwitchedOff(admin, profile)) return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) } as const
+    return { profile, admin } as const
   } catch {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) } as const
   }

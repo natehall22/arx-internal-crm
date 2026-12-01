@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { User, UserRole } from '@/lib/types/database'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { financialsSwitchedOff } from '@/lib/financials-access'
+import { createServiceClient } from '@/lib/supabase/service'
 import { legacyRoleHierarchyLevels } from '@/lib/permissions'
 
 const MANAGER_STATEMENT_MIN_LEVEL = 50
@@ -49,7 +51,7 @@ export async function canViewPayrollStatement(
   targetUserId: string
 ): Promise<boolean> {
   if (viewer.id === targetUserId) return true
-  if (isPayrollAdminRole(viewer.role)) return true
+  if (isPayrollAdminRole(viewer.role)) return !(await financialsSwitchedOff(createServiceClient(), viewer as never))
   if (!canUseManagerStatementView(viewer.role)) return false
   return isUserInManagerHierarchy(supabase, viewer.org_id, viewer.id, targetUserId)
 }
