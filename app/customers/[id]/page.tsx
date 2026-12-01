@@ -1,4 +1,5 @@
 import { requireAuth } from '@/lib/auth'
+import BackLink from '@/components/BackLink'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import Nav from '@/components/Nav'
@@ -189,12 +190,7 @@ export default async function CustomerDetailPage({
       <Nav />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="mb-6">
-          <Link
-            href="/customers"
-            className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
-          >
-            ← Back to Customers
-          </Link>
+          <BackLink href="/customers" label="Customers" />
         </div>
 
         <div className="bg-white shadow rounded-lg p-6 mb-6">

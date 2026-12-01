@@ -76,7 +76,7 @@ export default function CheckupSettingsCard({ initial, users, timeZone = DEFAULT
             <span className="text-ui-lg font-bold">Customer checkups</span>
             <span className="flex items-center gap-2 text-ui-base font-semibold">
               {draft.enabled ? 'On' : 'Off'}
-              <input type="checkbox" role="switch" aria-label="Customer checkups" className="h-7 w-7" checked={draft.enabled} disabled={!canEdit || saving} onChange={(e) => change({ enabled: e.target.checked })} />
+              <input type="checkbox" role="switch" aria-label="Customer checkups" className="h-7 w-7 shrink-0" checked={draft.enabled} disabled={!canEdit || saving} onChange={(e) => change({ enabled: e.target.checked })} />
             </span>
           </label>
 

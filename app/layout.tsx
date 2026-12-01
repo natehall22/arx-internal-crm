@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { PRODUCT_NAME } from '@/lib/product'
 import './globals.css'
 import ServiceWorkerRegistration from '@/components/ServiceWorkerRegistration'
+import InAppHistoryTracker from '@/components/InAppHistoryTracker'
 import AppointmentFeedbackPrompt from '@/components/AppointmentFeedbackPrompt'
 import SetterFeedbackPrompt from '@/components/SetterFeedbackPrompt'
 import { AIAssistantProvider } from '@/components/AIAssistantProvider'
@@ -90,6 +91,7 @@ export default async function RootLayout({
         <AIAssistantProvider>
           {children}
           <ServiceWorkerRegistration />
+          <InAppHistoryTracker />
           <Toaster />
           <ConfirmHost />
           <SessionOnly>

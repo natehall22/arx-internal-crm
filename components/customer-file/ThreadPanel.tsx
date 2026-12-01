@@ -2,7 +2,7 @@
 
 import { useOrgBrandNames, useRoofingWord } from '@/hooks/useOrgFeatures'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useParams, usePathname } from 'next/navigation'
 
 import { TextBlockedNotice, useTextStatus } from '@/components/customer/TextCustomer'
@@ -44,6 +44,34 @@ const AUDIENCE_HINT: Record<Audience, string> = {
   private: 'Only you, owners and the people you pick below',
 }
 const AUDIENCE_TONE: Record<Audience, 'neutral' | 'info' | 'warning' | 'accent'> = { team: 'neutral', sales: 'accent', production: 'info', crew: 'warning', customer: 'warning', private: 'neutral' }
+
+/**
+ * The rail sits below the page header until you scroll, so a fixed max-height ("viewport minus a constant") runs off the
+ * bottom of the screen on load and pushes the composer out of sight. Fit it to the room that is actually left under
+ * its current top edge (and re-fit on scroll / resize), so the list scrolls inside and the composer stays on screen.
+ */
+function useFitToViewport(ref: RefObject<HTMLElement>, on: boolean) {
+  useEffect(() => {
+    const el = ref.current
+    if (!on || !el) return
+    let raf = 0
+    const fit = () => {
+      raf = 0
+      const room = window.innerHeight - Math.max(el.getBoundingClientRect().top, 0) - 16
+      el.style.maxHeight = `${Math.max(room, 360)}px`
+    }
+    const queue = () => { if (!raf) raf = requestAnimationFrame(fit) }
+    fit()
+    window.addEventListener('scroll', queue, { passive: true })
+    window.addEventListener('resize', queue)
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+      window.removeEventListener('scroll', queue)
+      window.removeEventListener('resize', queue)
+      el.style.maxHeight = ''
+    }
+  })
+}
 
 /** Newest-first union by id (a poll refreshes the head; older pages stay). */
 function mergeMessages(head: ThreadMessage[], rest: ThreadMessage[]): ThreadMessage[] {
@@ -181,12 +209,14 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail' }: { 
   }, [data])
 
   const [replyTo, setReplyTo] = useState<ThreadMessage | null>(null)
+  const railRef = useRef<HTMLElement>(null)
+  useFitToViewport(railRef, variant === 'rail')
 
   // On the phone's Notes tab at desktop width, the page panel is the one shown: don't mount a second poller + duplicate ids.
   if (variant === 'rail' && /\/notes(\/|$)/.test(pathname)) return null
 
   return (
-    <section aria-label="Notes" className={variant === 'rail' ? 'flex max-h-[calc(100vh-9rem)] flex-col rounded-ui border border-surface-line bg-surface' : 'rounded-ui border border-surface-line bg-surface'}>
+    <section ref={railRef} aria-label="Notes" className={variant === 'rail' ? 'flex max-h-[calc(100dvh-9rem)] flex-col rounded-ui border border-surface-line bg-surface' : 'rounded-ui border border-surface-line bg-surface'}>
       <header className="flex flex-wrap items-center gap-2 border-b border-surface-line p-3">
         <h2 className="mr-auto text-ui-base font-semibold text-ink">Notes</h2>
         <button type="button" onClick={() => setScope(scope === 'deal' ? 'customer' : 'deal')} className="min-h-tap rounded-ui border border-surface-line px-3 text-ui-sm text-ink" aria-pressed={scope === 'customer'}>

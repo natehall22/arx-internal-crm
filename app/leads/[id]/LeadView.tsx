@@ -1,4 +1,5 @@
 import { requireAuth } from '@/lib/auth'
+import BackLink from '@/components/BackLink'
 import { visibleActivities } from '@/lib/threads/legacy-feed'
 import { saleCreditLockBlock } from '@/lib/deal-sale-credit'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -734,12 +735,7 @@ export default async function LeadView({
       {!embedded && <Nav />}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="mb-6">
-          <Link
-            href="/leads"
-            className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
-          >
-            ← Back to Leads
-          </Link>
+          <BackLink href="/leads" label="Leads" />
         </div>
 
         <div className="bg-white shadow rounded-lg p-6 mb-6">

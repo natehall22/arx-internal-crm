@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import Nav from '@/components/Nav'
 import Link from 'next/link'
+import BackLink from '@/components/BackLink'
 import { createClientBrowser } from '@/lib/supabase/client'
 import type { Team, User, TeamCloserQueue } from '@/lib/types/database'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
@@ -294,9 +295,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
         <div className="max-w-4xl mx-auto px-4 py-8">
           <div className="bg-white rounded-xl shadow-sm border p-8 text-center">
             <p className="text-red-600 mb-4">Team not found</p>
-            <Link href="/admin/teams" className="text-indigo-600 hover:underline">
-              Back to Teams
-            </Link>
+            <BackLink href="/admin/teams" label="Teams" className="justify-center" />
           </div>
         </div>
       </div>
@@ -309,6 +308,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="flex items-center justify-between mb-8">
           <div>
+            <BackLink href="/admin/teams" label="Teams" />
             <div className="flex items-center gap-2 text-sm text-gray-700 mb-2">
               <Link href="/admin" className="hover:text-indigo-600">Settings</Link>
               <span>/</span>

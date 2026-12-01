@@ -1,6 +1,7 @@
 'use client'
 
 import JobHistoryButton from '@/components/ops/JobHistoryButton'
+import BackLink from '@/components/BackLink'
 import {
   JOB_STATUS_CONFIG,
   jobStatusConfig,
@@ -1610,9 +1611,7 @@ export default function JobDetailClient({
         {catchUp && <JobOwnerBanner catchUp={catchUp} canSetOwner={canEditJobs} />}
         {!embedded && (
           <div className="mb-4 sm:mb-6">
-            <Link href="/ops" className="text-indigo-600 hover:text-indigo-800 text-sm font-medium min-h-[44px] inline-flex items-center">
-              ← Back to {orgTerms.productionBoard}
-            </Link>
+            <BackLink href="/ops" label={orgTerms.productionBoard} />
           </div>
         )}
 
@@ -2226,7 +2225,9 @@ export default function JobDetailClient({
           </div>
         </div>
 
-        <div className={v2 ? 'lg:flex lg:items-start lg:gap-6' : 'grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6'}>
+        {/* Inside the Customer File the Notes rail already takes a column, so two more columns squeeze to ~200px each and the
+              crew / photo controls overflow: stack them there. The full-page job keeps its three columns. */}
+        <div className={v2 ? 'lg:flex lg:items-start lg:gap-6' : embedded ? 'grid grid-cols-1 gap-4 sm:gap-6' : 'grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6'}>
           <div className={v2 ? 'flex min-w-0 flex-1 flex-col gap-4' : 'contents'}>
           {v2 && jobTab === 'notes' && (
             <p className="hidden rounded-xl border bg-white p-3 text-sm text-[#2c2c2a] lg:block">Notes are in the panel on the right.</p>
@@ -2253,7 +2254,7 @@ export default function JobDetailClient({
           )}
             </>
           )}
-          <div className={v2 ? 'contents' : 'lg:col-span-2 space-y-4 sm:space-y-6'}>
+          <div className={v2 ? 'contents' : embedded ? 'min-w-0 space-y-4 sm:space-y-6' : 'lg:col-span-2 space-y-4 sm:space-y-6'}>
             {/* SCOPE TAB */}
             <div className={blockCls('scope', 'materials')} style={ord(3)}>
               <OperationsSnapshotCard

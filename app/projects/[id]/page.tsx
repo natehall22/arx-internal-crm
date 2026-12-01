@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { categoryScopeOf } from '@/lib/category-scope'
+import BackLink from '@/components/BackLink'
 import { sumCollectedCents } from '@/lib/job-collection'
 import { requireAuth } from '@/lib/auth'
 import { visibleActivities } from '@/lib/threads/legacy-feed'
@@ -415,12 +416,7 @@ export default async function ProjectDetailPage({
       <Nav />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="mb-6">
-          <Link
-            href="/projects"
-            className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
-          >
-            ← Back to Projects
-          </Link>
+          <BackLink href="/projects" label="Projects" />
         </div>
 
         <ProjectFinancialSnapshot
