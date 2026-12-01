@@ -14,7 +14,6 @@ import {
 import { formatCurrency } from '@/lib/job-payments'
 import AddPaymentModal from './AddPaymentModal'
 import { toast } from '@/components/ui/toast'
-import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { paymentPayerLabel, paymentTypeLabel } from '@/lib/payment-options'
 import { undoRefusal, undoKey } from '@/lib/job-payment-undo-rules'
 
@@ -25,9 +24,10 @@ interface JobPaymentsCardProps {
 }
 
 export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: JobPaymentsCardProps) {
-  const profileId = useOrgProfile().id
   const [summary, setSummary] = useState<JobPaymentSummary | null>(null)
   const [loading, setLoading] = useState(true)
+  // Words follow the company the payments API answered for (no flash of the roofing word while a profile loads).
+  const profileId = summary?.payment_options?.profileId
   const [showModal, setShowModal] = useState(false)
 
   const loadPayments = useCallback(async () => {
@@ -298,6 +298,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
           jobId={jobId}
           onClose={() => setShowModal(false)}
           onSave={handlePaymentAdded}
+          options={summary?.payment_options}
         />
       )}
     </div>

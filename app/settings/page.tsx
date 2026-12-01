@@ -386,7 +386,7 @@ export default function SettingsPage() {
                 </div>
               )}
               
-              <CalendarConnectCard />
+              <CalendarConnectCard onChange={(provider) => setSettings((prev) => (prev.google_calendar_connected === (provider === 'google') ? prev : { ...prev, google_calendar_connected: provider === 'google' }))} />
 
               <h3 className="font-medium text-gray-900 mb-3">Scheduling Preferences</h3>
               

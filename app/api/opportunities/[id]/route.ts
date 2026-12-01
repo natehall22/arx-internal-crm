@@ -9,7 +9,7 @@ import { canSetReferredBy, getPartnerAccess } from '@/lib/referral-partners'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isContactScoped, myLeadIds } from '@/lib/contact-scope'
-import { canDeleteDeal, dealDeleteBlock, loadDealDeleteFacts } from '@/lib/deal-delete-guard'
+import { canDeleteDeal, deleteDealGuarded, dealDeleteBlock, loadDealDeleteFacts } from '@/lib/deal-delete-guard'
 
 export const dynamic = 'force-dynamic'
 
@@ -284,7 +284,19 @@ export async function DELETE(
       return NextResponse.json({ error: 'Only admins can delete opportunities' }, { status: 403 })
     }
 
-    // A deal that became a sale (won, contract, job, payments, invoices) is never deleted: its records stay.
+    // Preferred: one database transaction that locks the deal, re-checks and deletes (no gap for a sale to slip into).
+    try {
+      const res = await deleteDealGuarded(adminClient, profile.org_id, params.id)
+      if (res.outcome === 'deleted') return NextResponse.json({ success: true })
+      if (res.outcome === 'not_found') return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })
+      if (res.outcome === 'blocked') return NextResponse.json({ error: res.message }, { status: 409 })
+    } catch (e) {
+      console.error('Opportunity delete failed', e)
+      return NextResponse.json({ error: 'Failed to delete opportunity' }, { status: 500 })
+    }
+
+    // Fallback (database update not applied yet): check first, then delete company-scoped.
+    // A deal that became a sale (won, contract, job, payments, invoices, approved quote) is never deleted: its records stay.
     try {
       const facts = await loadDealDeleteFacts(adminClient, profile.org_id, params.id)
       if (!facts) return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })

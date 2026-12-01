@@ -11,6 +11,7 @@ import { priceListDeleteBlock, priceListRetireBlock, type PriceListUse } from '@
 export type PriceListChange = { ok: true } | { ok: false; status: 400 | 404 | 409 | 500; error: string }
 
 const CHUNK = 200
+const PAGE = 1000
 
 type ListRow = { id: string; is_default: boolean | null; retired_at?: string | null }
 
@@ -34,22 +35,34 @@ async function countWhere(q: PromiseLike<{ count: number | null; error: { code?:
 /** How many things point at this list or at its items. Chunked: a list can hold hundreds of items. */
 export async function loadPriceListUse(admin: SupabaseClient, orgId: string, list: ListRow): Promise<PriceListUse> {
   const db = orgDb(admin, orgId)
-  const [customers, quotes, itemRows] = await Promise.all([
+  const [customers, quotes] = await Promise.all([
     countWhere(db.from('customers').select('id', { count: 'exact', head: true }).eq('pricebook_id', list.id), 'pricebook_id'),
     countWhere(db.from('proposals').select('id', { count: 'exact', head: true }).eq('pricebook_id', list.id), 'pricebook_id'),
-    db.from('pricebook_items').select('id').eq('pricebook_id', list.id).limit(5000),
   ])
-  if (itemRows.error) throw new Error(`price list: read items: ${itemRows.error.message}`)
-  const ids = ((itemRows.data ?? []) as Array<{ id: string }>).map((r) => r.id)
+  // Page the item ids (the API returns at most 1000 rows per read, so one read would silently miss items of a big list).
+  const ids: string[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db.from('pricebook_items').select('id').eq('pricebook_id', list.id).order('id').range(from, from + PAGE - 1)
+    if (error) throw new Error(`price list: read items: ${error.message}`)
+    const rows = (data ?? []) as Array<{ id: string }>
+    for (const r of rows) ids.push(r.id)
+    if (rows.length < PAGE) break
+  }
   let itemUses = 0
+  // The company's trip-charge setting (hourly billing) names an item by id inside orgs.settings.
+  const { data: orgRow } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+  const trip = (orgRow?.settings as { hourlyBilling?: { tripChargeItemId?: string | null } } | null)?.hourlyBilling?.tripChargeItemId
+  if (trip && ids.includes(trip)) itemUses += 1
   for (let i = 0; i < ids.length; i += CHUNK) {
     const chunk = ids.slice(i, i + CHUNK)
-    const [lines, jobs, time] = await Promise.all([
+    const [lines, jobs, time, lots, estimates] = await Promise.all([
       countWhere(db.from('proposal_line_items').select('id', { count: 'exact', head: true }).in('pricebook_item_id', chunk), 'pricebook_item_id'),
       countWhere(db.from('production_jobs').select('id', { count: 'exact', head: true }).in('hourly_rate_item_id', chunk), 'hourly_rate_item_id'),
       countWhere(db.from('time_entries').select('id', { count: 'exact', head: true }).in('pricebook_item_id', chunk), 'pricebook_item_id'),
+      countWhere(db.from('lot_work_lines').select('id', { count: 'exact', head: true }).in('item_id', chunk), 'item_id'),
+      countWhere(db.from('estimate_lines').select('id', { count: 'exact', head: true }).in('pricebook_item_id', chunk), 'pricebook_item_id'),
     ])
-    itemUses += lines + jobs + time
+    itemUses += lines + jobs + time + lots + estimates
   }
   return { isDefault: list.is_default === true, customers, quotes, itemUses }
 }

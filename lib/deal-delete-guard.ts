@@ -17,6 +17,8 @@ export type DealDeleteFacts = {
   jobs: number
   payments: number
   invoices: number
+  /** Approved online quotes (their proposal rows are protected by a database rule). */
+  approvals?: number
 }
 
 /** Why a deal cannot be deleted, in plain words (null = it may be). */
@@ -27,6 +29,7 @@ export function dealDeleteBlock(f: DealDeleteFacts): string | null {
   if (f.jobs > 0) has.push('it has a job')
   if (f.payments > 0) has.push('payments were recorded')
   if (f.invoices > 0) has.push('invoices were made')
+  if ((f.approvals ?? 0) > 0) has.push('a quote was approved')
   if (has.length === 0) return null
   return `This deal cannot be deleted because ${has.join(', ')}. Its records must stay. Use Cancel job if the work will not happen, or Mark as lost to close the deal.`
 }
@@ -67,12 +70,24 @@ export async function loadDealDeleteFacts(admin: SupabaseClient, orgId: string, 
     invoices = inv.count ?? 0
   }
 
+  // Approved online quotes: the table only exists once quote approval is set up, so a missing table counts as none.
+  let approvals = 0
+  const props = await db.from('proposals').select('id').eq('opportunity_id', opportunityId)
+  if (props.error) throw new Error(`deal delete guard: proposals: ${props.error.message}`)
+  const proposalIds = ((props.data ?? []) as Array<{ id: string }>).map((p) => p.id)
+  if (proposalIds.length) {
+    const ap = await db.from('quote_approvals').select('id', { count: 'exact', head: true }).in('proposal_id', proposalIds)
+    if (ap.error && ap.error.code !== '42P01' && ap.error.code !== 'PGRST205') throw new Error(`deal delete guard: approvals: ${ap.error.message}`)
+    approvals = ap.error ? 0 : ap.count ?? 0
+  }
+
   return {
     status: (opp as { status?: string | null }).status ?? null,
     contracts: contracts.count ?? 0,
     jobs: jobIds.length,
     payments,
     invoices,
+    approvals,
   }
 }
 
@@ -80,4 +95,20 @@ export async function loadDealDeleteFacts(admin: SupabaseClient, orgId: string, 
 export function canDeleteDeal(profile: { role?: string | null; is_super_admin?: boolean | null; active?: boolean | null } | null | undefined): boolean {
   if (!profile) return false
   return isOrgSuperuserRoleSlug(profile.role) || isSuperAdmin(profile)
+}
+
+export type GuardedDealDelete = { outcome: 'deleted' } | { outcome: 'not_found' } | { outcome: 'blocked'; message: string } | { outcome: 'unavailable' }
+
+/** Delete through the one-transaction SQL function. 'unavailable' = the migration is not applied yet (the caller uses the app-side path). Throws on any other failure. */
+export async function deleteDealGuarded(admin: SupabaseClient, orgId: string, opportunityId: string): Promise<GuardedDealDelete> {
+  const { data, error } = await admin.rpc('delete_deal_guarded', { p_org: orgId, p_opportunity: opportunityId })
+  if (error) {
+    if (error.code === '42883' || error.code === 'PGRST202') return { outcome: 'unavailable' }
+    throw new Error(`deal delete: ${error.message}`)
+  }
+  const r = (data ?? {}) as { found?: boolean; deleted?: boolean; status?: string | null; contracts?: number; jobs?: number; payments?: number; invoices?: number; approvals?: number }
+  if (!r.found) return { outcome: 'not_found' }
+  if (r.deleted) return { outcome: 'deleted' }
+  const message = dealDeleteBlock({ status: r.status ?? null, contracts: r.contracts ?? 0, jobs: r.jobs ?? 0, payments: r.payments ?? 0, invoices: r.invoices ?? 0, approvals: r.approvals ?? 0 })
+  return { outcome: 'blocked', message: message ?? 'This deal cannot be deleted.' }
 }

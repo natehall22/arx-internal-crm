@@ -1,4 +1,5 @@
 import { ALL_PAYMENT_PAYERS, ALL_PAYMENT_TYPES } from '@/lib/payment-options'
+import { loadPaymentOptions } from '@/lib/payment-options-server'
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
@@ -60,6 +61,7 @@ export async function GET(
       (payments || []) as JobPayment[]
     )
 
+    summary.payment_options = await loadPaymentOptions(adminClient, profile.org_id)
     return NextResponse.json(summary)
 
   } catch (error) {
@@ -97,6 +99,11 @@ export async function POST(
     }
     if (!ALL_PAYMENT_TYPES.includes(payment_type) || !ALL_PAYMENT_PAYERS.includes(payer)) {
       return NextResponse.json({ error: 'Pick a payment type and payer from the list' }, { status: 400 })
+    }
+    // Only what this company is offered (its industry, the Insurance feature, and whether the database takes the newer values).
+    const offered = await loadPaymentOptions(adminClient, profile.org_id)
+    if (!offered.types.includes(payment_type) || !offered.payers.includes(payer)) {
+      return NextResponse.json({ error: 'That payment type or payer is not available for this company' }, { status: 400 })
     }
 
     // The one job payment writer (append-only; outbox, payment email and the time & materials commission sync inside). It checks the job is this company's.

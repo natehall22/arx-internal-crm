@@ -8,3 +8,8 @@ ALTER TABLE public.job_payments ADD CONSTRAINT job_payments_payment_type_check
 ALTER TABLE public.job_payments DROP CONSTRAINT IF EXISTS job_payments_payer_check;
 ALTER TABLE public.job_payments ADD CONSTRAINT job_payments_payer_check
   CHECK (payer IN ('homeowner', 'insurance', 'financing', 'other', 'builder')) NOT VALID;
+
+-- The app asks this to know the new values are accepted (it offers them only then). Same file as the checks above.
+CREATE OR REPLACE FUNCTION public.payment_types_ready() RETURNS boolean LANGUAGE sql IMMUTABLE AS $$ SELECT true $$;
+REVOKE ALL ON FUNCTION public.payment_types_ready() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.payment_types_ready() TO service_role;

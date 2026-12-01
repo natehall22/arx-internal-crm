@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { 
   PaymentType, 
   PaymentMethod,
@@ -8,13 +8,14 @@ import {
   PAYMENT_METHOD_LABELS,
 } from '@/lib/types/job-payments'
 import { toast } from '@/components/ui/toast'
-import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
-import { defaultPaymentType, paymentPayerChoices, paymentPayerLabel, paymentTypeChoices, paymentTypeLabel } from '@/lib/payment-options'
+import { paymentOptionsFor, paymentPayerLabel, paymentTypeLabel, type PaymentOptions } from '@/lib/payment-options'
 
 interface AddPaymentModalProps {
   jobId: string
   onClose: () => void
   onSave: () => void
+  /** The company's choices from the payments API. Left out = the original (roofing) lists. */
+  options?: PaymentOptions
 }
 
 const PAYMENT_METHODS: PaymentMethod[] = [
@@ -27,33 +28,23 @@ const PAYMENT_METHODS: PaymentMethod[] = [
   'other',
 ]
 
-export default function AddPaymentModal({ jobId, onClose, onSave }: AddPaymentModalProps) {
-  // The choices come from ONE place per company (lib/payment-options.ts); roofing keeps the old lists and default.
-  const profileId = useOrgProfile().id
-  const choiceInput = { profileId, insuranceOn: useOrgFeatures().insurance }
-  const typeChoices = paymentTypeChoices(choiceInput)
-  const payerChoices = paymentPayerChoices(choiceInput)
+export default function AddPaymentModal({ jobId, onClose, onSave, options }: AddPaymentModalProps) {
+  // The choices come from ONE place per company (lib/payment-options.ts, resolved by the payments API); roofing keeps the old lists and default.
+  const opts = options ?? paymentOptionsFor({ profileId: 'roofing', insuranceOn: true })
+  const profileId = opts.profileId
+  const typeChoices = opts.types
+  const payerChoices = opts.payers
   const [saving, setSaving] = useState(false)
   // One key per opening of this form: a double tap or a retried request records the payment once (record_job_payment dedupes on it).
   const [idempotencyKey] = useState(() => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`))
   const [formData, setFormData] = useState({
     paid_at: new Date().toISOString().split('T')[0],
     amount: '',
-    payment_type: defaultPaymentType(choiceInput) as PaymentType,
+    payment_type: opts.defaultType as PaymentType,
     method: 'check' as PaymentMethod,
     payer: 'homeowner' as PaymentPayer,
     note: '',
   })
-
-  // The company's profile can arrive after the first paint: keep the picked values inside the company's lists.
-  useEffect(() => {
-    setFormData((f) => ({
-      ...f,
-      payment_type: typeChoices.includes(f.payment_type) ? f.payment_type : defaultPaymentType(choiceInput),
-      payer: payerChoices.includes(f.payer) ? f.payer : 'homeowner',
-    }))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profileId, choiceInput.insuranceOn])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()

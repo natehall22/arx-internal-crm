@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 
 type Provider = 'google' | 'microsoft'
@@ -85,6 +85,10 @@ export default function CalendarConnectCard({ onChange }: { onChange?: (provider
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // The parent's callback may change every render; keep the latest one without re-running the load.
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
+
   const load = useCallback(async () => {
     try {
       const res = await fetch('/api/settings', { credentials: 'same-origin' })
@@ -93,13 +97,13 @@ export default function CalendarConnectCard({ onChange }: { onChange?: (provider
       setOutlookAvailable(Boolean(data.microsoftAvailable))
       const next: Connection = data.calendarConnection ?? (data.googleToken ? { provider: 'google', expires_at: data.googleToken.expires_at, account_email: null } : null)
       setConnection(next)
-      onChange?.(next?.provider ?? null)
+      onChangeRef.current?.(next?.provider ?? null)
     } catch {
       /* the rows stay as they were */
     } finally {
       setLoaded(true)
     }
-  }, [onChange])
+  }, [])
 
   useEffect(() => {
     void load()

@@ -11,6 +11,7 @@ import type { Category } from '@/lib/categories'
 import { jobInScope } from '@/lib/category-scope'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canEditCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
+import { loadInspectionCompleted } from '@/lib/customer-file/visit'
 import { buildStages, nextAction, visitDone, type StageStep } from '@/lib/customer-file/stage'
 import { dealRefsFor, getPinned, loadDeal, type ThreadMessage } from '@/lib/threads/get-thread'
 import { canOpenDeal } from '@/lib/threads/api'
@@ -109,11 +110,12 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     if (job && viewer.categoryScope?.limited && !(await jobInScope(admin, viewer.orgId, viewer.categoryScope, job.id))) job = null
   }
 
-  const [proposals, contracts, orgProfile, outcomeRes] = await Promise.all([
+  const [proposals, contracts, orgProfile, outcomeRes, appointmentCompleted] = await Promise.all([
     admin.from('proposals').select('id, status').eq('opportunity_id', dealId).eq('org_id', viewer.orgId).limit(500),
     admin.from('order_form_contracts').select('id', { count: 'exact', head: true }).eq('opportunity_id', dealId).eq('org_id', viewer.orgId).eq('status', 'completed'),
     loadOrgProfile(admin, viewer.orgId),
     admin.from('opportunities').select('inspection_outcome').eq('id', dealId).eq('org_id', viewer.orgId).maybeSingle(),
+    loadInspectionCompleted(admin, viewer.orgId, dealId),
   ])
   const proposalRows = (proposals.data ?? []) as Array<{ status: string | null }>
   const proposalCount = proposalRows.length
@@ -124,7 +126,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   const cancelled = job?.status === 'cancelled'
   const stages = buildStages({
     // The same answer the Sales tab's Deal card reads (visitDone): done once an outcome is logged or the deal is past it.
-    inspectionSet: visitDone({ outcome: (outcomeRes.data as { inspection_outcome?: string | null } | null)?.inspection_outcome, hasProposal: proposalCount > 0, signed: signedContract, hasJob: !!job }),
+    inspectionSet: visitDone({ outcome: (outcomeRes.data as { inspection_outcome?: string | null } | null)?.inspection_outcome, hasProposal: proposalCount > 0, signed: signedContract, hasJob: !!job, appointmentCompleted }),
     hasProposal: proposalCount > 0,
     signed: signedContract,
     job: job

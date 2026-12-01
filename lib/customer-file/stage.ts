@@ -73,11 +73,11 @@ export function nextAction(steps: StageStep[], cancelled: boolean, terms: StageT
 
 /**
  * ONE answer to "is the visit (inspection / estimate visit) done?", read by the progress stepper and the Sales tab's Deal
- * card so they cannot disagree: an outcome was logged, or the deal is already past it (a quote exists, a contract is signed,
+ * card so they cannot disagree: an outcome was logged, an appointment on the deal was completed, or the deal is already past it (a quote exists, a contract is signed,
  * a job exists).
  */
-export function visitDone(i: { outcome: string | null | undefined; hasProposal: boolean; signed: boolean; hasJob: boolean }): boolean {
-  return !!i.outcome || i.hasProposal || i.signed || i.hasJob
+export function visitDone(i: { outcome: string | null | undefined; hasProposal: boolean; signed: boolean; hasJob: boolean; appointmentCompleted?: boolean }): boolean {
+  return !!i.outcome || !!i.appointmentCompleted || i.hasProposal || i.signed || i.hasJob
 }
 
 /**

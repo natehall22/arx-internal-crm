@@ -7,6 +7,9 @@ const recordJobPayment = jest.fn(async () => ({ ok: true, payment: { id: 'pay1' 
 jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ profile: { id: 'u1', org_id: 'org1', role: 'admin' } }) }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
 jest.mock('@/lib/finance-access', () => ({ callerCanAccessJobBilling: async () => true }))
+jest.mock('@/lib/payment-options-server', () => ({
+  loadPaymentOptions: async () => jest.requireActual('@/lib/payment-options').paymentOptionsFor({ profileId: 'roofing', insuranceOn: true, extended: false }),
+}))
 jest.mock('@/lib/job-payment-record', () => ({ recordJobPayment: (...a: unknown[]) => (recordJobPayment as unknown as (...x: unknown[]) => unknown)(...a) }))
 
 import { readFileSync } from 'fs'

@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle, StatusPill } from '@/componen
 import { requireAuth } from '@/lib/auth'
 import { loadFile } from '@/lib/customer-file/load'
 import { visitDone } from '@/lib/customer-file/stage'
+import { loadInspectionCompleted } from '@/lib/customer-file/visit'
 import { canDeleteDeal } from '@/lib/deal-delete-guard'
 import { formatDate, formatMoney } from '@/lib/format'
 import { getOrgFeatures } from '@/lib/org-features-server'
@@ -64,7 +65,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const base = `/c/${customerId}/d/${dealId}`
   const builderUrl = `/proposals/builder?opportunity_id=${dealId}&customer_name=${encodeURIComponent(ctx.customer.name || '')}&customer_address=${encodeURIComponent(opp.address_text || '')}`
   // Same answer as the progress stepper (visitDone): a deal with a quote, a signed contract or a job is past the visit.
-  const visited = visitDone({ outcome: opp.inspection_outcome, hasProposal: list.length > 0, signed: (contracts ?? []).some((c) => c.status === 'completed'), hasJob: !!ctx.job })
+  const visited = visitDone({ outcome: opp.inspection_outcome, hasProposal: list.length > 0, signed: (contracts ?? []).some((c) => c.status === 'completed'), hasJob: !!ctx.job, appointmentCompleted: await loadInspectionCompleted(admin, orgId, dealId) })
   const visitUrl = ctx.deal.lead_id ? `/appointments/feedback?lead_id=${ctx.deal.lead_id}` : null
 
   // Next step (short version of the opportunity page's): visit → quote → approval → work.

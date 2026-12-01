@@ -58,6 +58,8 @@ export interface JobPaymentSummary {
   /** A time & materials job still being billed (draft invoice / clocked days not approved): not paid yet. */
   tm_pending?: boolean | null
   payment_count: number
+  /** The company's Add payment choices (lib/payment-options.ts); the GET handler fills it. */
+  payment_options?: { profileId: string; types: PaymentType[]; payers: PaymentPayer[]; defaultType: PaymentType }
   /** lib/job-collection.ts: payments within $0.05 of the sale amount, or super-admin forced. */
   paid_in_full?: boolean
   paid_by_payments?: boolean

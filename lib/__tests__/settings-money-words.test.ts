@@ -1,6 +1,6 @@
 import { paymentPayerChoices, paymentPayerLabel, paymentTypeChoices, paymentTypeLabel, defaultPaymentType, ALL_PAYMENT_TYPES } from '@/lib/payment-options'
 import { priceListDeleteBlock, priceListRetireBlock } from '@/lib/price-list-access'
-import { dealDeleteBlock, canDeleteDeal, loadDealDeleteFacts } from '@/lib/deal-delete-guard'
+import { dealDeleteBlock, canDeleteDeal, loadDealDeleteFacts, deleteDealGuarded } from '@/lib/deal-delete-guard'
 import { resolveOrgProfile, t } from '@/lib/org-profile'
 import { BASE_TERMS } from '@/lib/industry-profiles'
 import { proposalCountLabel, visitDone } from '@/lib/customer-file/stage'
@@ -25,7 +25,7 @@ describe('payment options per company', () => {
   it('lawn: no insurance, Payment is the default, customer wording', () => {
     const i = { profileId: 'lawn_landscape', insuranceOn: false }
     expect(paymentTypeChoices(i)).toEqual(['deposit', 'payment', 'final', 'other'])
-    expect(paymentPayerChoices(i)).toEqual(['homeowner', 'other'])
+    expect(paymentPayerChoices(i)).toEqual(['homeowner', 'financing', 'other'])
     expect(defaultPaymentType(i)).toBe('payment')
     expect(paymentPayerLabel('lawn_landscape', 'homeowner')).toBe('Customer')
     expect(paymentTypeLabel('lawn_landscape', 'final')).toBe('Final payment')
@@ -35,10 +35,17 @@ describe('payment options per company', () => {
     expect(paymentTypeChoices(i)).toEqual(['deposit', 'insurance_acv', 'insurance_supplement', 'deductible', 'payment', 'final', 'other'])
     expect(paymentPayerChoices(i)).toEqual(['homeowner', 'insurance', 'financing', 'other'])
   })
+  it('until the database takes the newer values, only the older ones are offered (default Other)', () => {
+    const i = { profileId: 'home_builder', insuranceOn: false, extended: false }
+    expect(paymentTypeChoices(i)).toEqual(['deposit', 'final', 'other'])
+    expect(paymentPayerChoices(i)).toEqual(['homeowner', 'financing', 'other'])
+    expect(defaultPaymentType(i)).toBe('other')
+    expect(paymentTypeChoices({ profileId: 'roofing', insuranceOn: true, extended: false })).toContain('insurance_acv')
+  })
   it('home builder also gets Draw and Builder', () => {
     const i = { profileId: 'home_builder', insuranceOn: false }
     expect(paymentTypeChoices(i)).toEqual(['deposit', 'payment', 'draw', 'final', 'other'])
-    expect(paymentPayerChoices(i)).toEqual(['homeowner', 'builder', 'other'])
+    expect(paymentPayerChoices(i)).toEqual(['homeowner', 'builder', 'financing', 'other'])
   })
   it('every offered value is a known stored value (route + DB check list)', () => {
     for (const id of ['roofing', 'lawn_landscape', 'exterior_cleaning', 'home_builder']) {
@@ -97,6 +104,7 @@ describe('deal delete guard', () => {
       opportunities: { data: { id: 'o1', status: 'won' } },
       order_form_contracts: { count: 1 },
       projects: { data: [{ id: 'p1' }] },
+      proposals: { data: [] },
       production_jobs: { data: [{ id: 'j1' }] },
       job_payments: { count: 2 },
       job_invoices: { count: 1 },
@@ -107,13 +115,16 @@ describe('deal delete guard', () => {
     }
     const admin: any = { from: (t: string) => chain(tables[t]) }
     const facts = await loadDealDeleteFacts(admin, 'org1', 'o1')
-    expect(facts).toEqual({ status: 'won', contracts: 1, jobs: 1, payments: 2, invoices: 1 })
+    expect(facts).toEqual({ status: 'won', contracts: 1, jobs: 1, payments: 2, invoices: 1, approvals: 0 })
     expect(dealDeleteBlock(facts!)).toMatch(/won/)
   })
   it('the route checks the guard before any child delete', () => {
     const src = readFileSync(join(__dirname, '../../app/api/opportunities/[id]/route.ts'), 'utf8')
     const del = src.slice(src.indexOf('export async function DELETE'))
+    expect(del.indexOf('deleteDealGuarded(')).toBeGreaterThan(0)
     expect(del.indexOf('dealDeleteBlock(')).toBeGreaterThan(0)
+    // both the one-transaction path and the fallback check come before any child delete
+    expect(del.indexOf('deleteDealGuarded(')).toBeLessThan(del.indexOf('dealDeleteBlock('))
     expect(del.indexOf('dealDeleteBlock(')).toBeLessThan(del.indexOf('.delete()'))
   })
 })
@@ -140,6 +151,7 @@ describe('customer file consistency', () => {
     expect(visitDone({ outcome: 'x', hasProposal: false, signed: false, hasJob: false })).toBe(true)
     expect(visitDone({ outcome: null, hasProposal: true, signed: false, hasJob: false })).toBe(true)
     expect(visitDone({ outcome: null, hasProposal: false, signed: true, hasJob: false })).toBe(true)
+    expect(visitDone({ outcome: null, hasProposal: false, signed: false, hasJob: false, appointmentCompleted: true })).toBe(true)
   })
   it('quotes read by status; a signed contract reads accepted', () => {
     expect(proposalCountLabel(1, 0, false)).toBe('1 · open')
@@ -155,6 +167,25 @@ describe('time zone label', () => {
     expect(timeZoneLabel('America/New_York')).toBe('Eastern Time')
     expect(timeZoneLabel('America/Chicago')).toBe('Central Time')
     expect(timeZoneLabel('Not/AZone')).toBe('AZone')
+    expect(timeZoneLabel('UTC')).toBe('UTC')
     expect(timeZoneLabel('')).toBe('')
+  })
+})
+
+describe('guarded deal delete (one transaction)', () => {
+  const rpc = (result: { data?: unknown; error?: { code?: string; message: string } | null }) =>
+    ({ rpc: jest.fn().mockResolvedValue({ data: result.data ?? null, error: result.error ?? null }) }) as never
+
+  it('reports deleted, not found and blocked from the function answer', async () => {
+    expect(await deleteDealGuarded(rpc({ data: { found: true, deleted: true } }), 'o', 'd')).toEqual({ outcome: 'deleted' })
+    expect(await deleteDealGuarded(rpc({ data: { found: false, deleted: false } }), 'o', 'd')).toEqual({ outcome: 'not_found' })
+    const blocked = await deleteDealGuarded(rpc({ data: { found: true, deleted: false, status: 'open', approvals: 1 } }), 'o', 'd')
+    expect(blocked.outcome).toBe('blocked')
+    expect((blocked as { message: string }).message).toMatch(/a quote was approved/)
+  })
+
+  it('says unavailable when the function is not installed, and throws on any other failure', async () => {
+    expect(await deleteDealGuarded(rpc({ error: { code: 'PGRST202', message: 'missing' } }), 'o', 'd')).toEqual({ outcome: 'unavailable' })
+    await expect(deleteDealGuarded(rpc({ error: { code: 'XX000', message: 'boom' } }), 'o', 'd')).rejects.toThrow()
   })
 })

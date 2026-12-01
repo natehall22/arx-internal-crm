@@ -12,31 +12,50 @@ import { DEFAULT_INDUSTRY_PROFILE } from '@/lib/industry-profiles'
 import type { PaymentPayer, PaymentType } from '@/lib/types/job-payments'
 import { PAYMENT_PAYER_LABELS, PAYMENT_TYPE_LABELS } from '@/lib/types/job-payments'
 
-export type PaymentChoiceInput = { profileId: string | null | undefined; insuranceOn: boolean }
+export type PaymentChoiceInput = {
+  profileId: string | null | undefined
+  insuranceOn: boolean
+  /**
+   * The database accepts the newer values ('payment', 'draw', 'builder': migration 202612010150). False = offer only the
+   * older ones, so a payment can never be refused by the database. Roofing never uses the new values.
+   */
+  extended?: boolean
+}
 
 const isRoofing = (id: string | null | undefined) => !id || id === DEFAULT_INDUSTRY_PROFILE
 
 export function paymentTypeChoices(i: PaymentChoiceInput): PaymentType[] {
   if (isRoofing(i.profileId)) return ['deposit', 'insurance_acv', 'insurance_supplement', 'deductible', 'final', 'other']
+  const extended = i.extended !== false
   const out: PaymentType[] = ['deposit']
   if (i.insuranceOn) out.push('insurance_acv', 'insurance_supplement', 'deductible')
-  out.push('payment')
-  if (i.profileId === 'home_builder') out.push('draw')
+  if (extended) out.push('payment')
+  if (extended && i.profileId === 'home_builder') out.push('draw')
   out.push('final', 'other')
   return out
 }
 
+/** Roofing: Deposit, as before. Others: Payment; until the database accepts it, Other (neutral: never mislabels a payment as a deposit or the final one). */
 export function defaultPaymentType(i: PaymentChoiceInput): PaymentType {
-  return isRoofing(i.profileId) ? 'deposit' : 'payment'
+  if (isRoofing(i.profileId)) return 'deposit'
+  return i.extended !== false ? 'payment' : 'other'
 }
 
+/** Insurance only for roofing or the Insurance feature; Financing (a lender) is for every company. */
 export function paymentPayerChoices(i: PaymentChoiceInput): PaymentPayer[] {
   if (isRoofing(i.profileId)) return ['homeowner', 'insurance', 'financing', 'other']
   const out: PaymentPayer[] = ['homeowner']
-  if (i.profileId === 'home_builder') out.push('builder')
-  if (i.insuranceOn) out.push('insurance', 'financing')
-  out.push('other')
+  if (i.extended !== false && i.profileId === 'home_builder') out.push('builder')
+  if (i.insuranceOn) out.push('insurance')
+  out.push('financing', 'other')
   return out
+}
+
+/** What the payments API hands the Add payment form: the company's lists, default and word set. */
+export type PaymentOptions = { profileId: string; types: PaymentType[]; payers: PaymentPayer[]; defaultType: PaymentType }
+
+export function paymentOptionsFor(i: PaymentChoiceInput): PaymentOptions {
+  return { profileId: i.profileId || DEFAULT_INDUSTRY_PROFILE, types: paymentTypeChoices(i), payers: paymentPayerChoices(i), defaultType: defaultPaymentType(i) }
 }
 
 /** The word for a payment type: roofing keeps "Final Payment"; other companies read "Final payment". */
