@@ -791,9 +791,14 @@ const SCREENS: Screen[] = [
       { name: 'one-person', run: async (p) => { await p.getByRole('button', { name: 'End day for one person' }).click(); await p.waitForSelector('text=End day: Dee Crew') } },
     ] },
   { name: 'crew-day-start-day', path: '/dev-harness/crew-day-clock', ready: 'text=Start day',
+    // Stateful like the server: after Start day, the re-read shows the day running (else a re-read races the optimistic view: flaky).
     mock: async (p) => {
+      let started = false
       await p.route('**/api/crew/day/*/status', (route) => route.fulfill(json({ active: true })))
-      await p.route('**/api/crew/day/*/clock', (route) => route.fulfill(route.request().method() === 'GET' ? json(HARNESS_CLOCK_STATE) : json({ ok: true, done: 3 })))
+      await p.route('**/api/crew/day/*/clock', (route) => {
+        if (route.request().method() !== 'GET') { started = true; return route.fulfill(json({ ok: true, done: 3 })) }
+        return route.fulfill(json(started ? HARNESS_CLOCK_STATE_DAY : HARNESS_CLOCK_STATE))
+      })
     },
     states: [
       { name: 'untick-absent', run: async (p) => { await p.getByRole('button', { name: /Tony Crew/ }).first().click(); await p.waitForSelector('text=2 on the crew') } },
