@@ -13,6 +13,8 @@ struct FaceEditView: View {
 
     var onSaveRoof: ((RoofFace) -> Void)? = nil
     var onSaveWall: ((WallFace) -> Void)? = nil
+    /// Called when the rep taps "Remove This Face" on a wall. Set with `.onRemoveWall { ... }` by the screen that owns the faces.
+    var removeWallHandler: (() -> Void)? = nil
 
     @State private var editedRoof: RoofFace?
     @State private var editedWall: WallFace?
@@ -32,6 +34,13 @@ struct FaceEditView: View {
         self.wallFace = wallFace
         self.onSaveWall = onSave
         _editedWall = State(initialValue: wallFace)
+    }
+
+    /// Returns a copy that removes the wall through `action` (the owning screen deletes it from the scan).
+    func onRemoveWall(_ action: @escaping () -> Void) -> FaceEditView {
+        var copy = self
+        copy.removeWallHandler = action
+        return copy
     }
 
     var body: some View {
@@ -163,7 +172,11 @@ struct FaceEditView: View {
             }
 
             Section {
-                Button(role: .destructive) { dismiss() } label: {
+                Button(role: .destructive) {
+                    // Wall faces: actually remove it from the scan (this used to only close the sheet).
+                    removeWallHandler?()
+                    dismiss()
+                } label: {
                     Label("Remove This Face", systemImage: "trash")
                 }
             }

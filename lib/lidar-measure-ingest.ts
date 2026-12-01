@@ -15,12 +15,22 @@
  *   Authorization: Bearer <supabase_access_token>
  *
  * The iOS app should call these endpoints after the rep finishes an ARKit
- * measurement session. The server merges the LiDAR data into any existing
- * elevation records or creates new ones; the web form then shows the
- * pre-filled values for ops review.
+ * measurement session. The server merges the LiDAR data into untouched wall
+ * records or creates new ones; the web form then shows the pre-filled values
+ * for ops review.
+ *
+ * Matching and protection rules (siding scan PR0)
+ * ───────────────────────────────────────────────
+ * - A wall is matched by `client_face_id` (a stable id the phone may send), else by name ONLY when exactly one
+ *   row and exactly one incoming wall carry that name. Anything ambiguous becomes a NEW wall with a numbered
+ *   label ("Front 2"); a scan never overwrites one wall with another.
+ * - A scan never overwrites a wall that a person reviewed or changed (report reviewed/final, a hand edit since
+ *   the last scan, or numbers entered before scans were tracked). The scan's values go to `pending_scan`
+ *   ("new scan available") for a person to accept or dismiss.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { isMissingColumn } from '@/lib/supabase/errors'
 
 // ─── Payload types (match these in the iOS Swift structs) ─────────────────────
 
@@ -39,8 +49,10 @@ export type LidarOpeningMeasurement = {
 }
 
 export type LidarElevationMeasurement = {
-  /** Matches the elevation_name in the form — "Front", "Right", "Rear", "Left" or custom */
+  /** A label for the wall — "Front", "Right", "Rear", "Left" or custom. Names may repeat; see the matching rules above. */
   elevation_name: string
+  /** Optional stable wall id (UUID) from the phone. Preferred over the name when present. */
+  client_face_id?: string
   /**
    * Overall wall width in feet. ARKit can measure this if the rep walks the
    * full length with the camera tracking the baseline.
@@ -70,11 +82,7 @@ export type LidarElevationMeasurement = {
 }
 
 export type LidarMeasurePayload = {
-  /**
-   * If supplied, the server will find (or create) the elevation with this name
-   * and merge the LiDAR data into it. If omitted, all elevations in the array
-   * are processed in order.
-   */
+  /** The walls the phone measured. Each is matched, created or held back as described above. */
   elevations: LidarElevationMeasurement[]
   /** Device model string from UIDevice.current.model, e.g. "iPhone 15 Pro" */
   device_model?: string
@@ -82,116 +90,218 @@ export type LidarMeasurePayload = {
   arkit_session_id?: string
 }
 
-// ─── Ingestion logic ──────────────────────────────────────────────────────────
+/** A scan that was held back instead of written (see `pending_scan`). */
+export type HeldScan = {
+  elevationId: string
+  name: string
+  reason: 'report_reviewed' | 'hand_edited' | 'has_values'
+  /** False when the `pending_scan` column does not exist yet: the values are only in this reply. */
+  stored: boolean
+  values: Record<string, number>
+}
 
-function clampNum(value: number | undefined, min = 0, max = 9999): number | undefined {
-  if (value === undefined || !Number.isFinite(value)) return undefined
+export type LidarIngestResult = {
+  reportId: string
+  /** Every wall touched by this scan (created, updated or held back). */
+  elevationIds: string[]
+  created: string[]
+  updated: string[]
+  held: HeldScan[]
+  /** Walls in the payload that carried no measurements at all and were ignored. */
+  skipped: number
+}
+
+// ─── Pure helpers (exported for tests) ────────────────────────────────────────
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export const SCAN_VALUE_KEYS = [
+  'wall_width_ft', 'wall_height_ft', 'gable_width_ft', 'gable_height_ft', 'soffit_depth_ft', 'soffit_length_ft',
+  'fascia_lf', 'gutter_lf', 'starter_strip_lf', 'j_channel_lf', 'inside_corners', 'outside_corners',
+] as const
+const INT_KEYS = new Set<string>(['inside_corners', 'outside_corners'])
+const OPENING_TYPES = ['window', 'door', 'garage_door', 'other']
+
+function clampNum(value: unknown, min = 0, max = 9999): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
   return Math.max(min, Math.min(max, value))
 }
 
-function clampInt(value: number | undefined): number | undefined {
-  const n = clampNum(value)
-  return n !== undefined ? Math.round(n) : undefined
+/** The scan's measurements that are present and sane, clamped; counts rounded. Nothing for a missing value. */
+export function incomingValues(e: LidarElevationMeasurement): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const k of SCAN_VALUE_KEYS) {
+    const n = clampNum((e as Record<string, unknown>)[k])
+    if (n !== undefined) out[k] = INT_KEYS.has(k) ? Math.round(n) : n
+  }
+  return out
 }
 
+function cleanOpenings(list: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(list)) return []
+  return list.map((o: Partial<LidarOpeningMeasurement>) => ({
+    opening_type: OPENING_TYPES.includes(String(o?.opening_type)) ? o.opening_type : 'window',
+    label: typeof o?.label === 'string' ? o.label.slice(0, 80) : null,
+    quantity: Math.max(1, Math.round(Number(o?.quantity) || 1)),
+    width_ft: clampNum(o?.width_ft) ?? 0,
+    height_ft: clampNum(o?.height_ft) ?? 0,
+  }))
+}
+
+/** A wall with no usable number and no opening carries nothing (the app's empty "Front" row). */
+export function faceHasData(e: LidarElevationMeasurement): boolean {
+  return Object.values(incomingValues(e)).some((n) => n > 0) || cleanOpenings(e.openings).length > 0
+}
+
+const normName = (s: unknown) => String(s ?? '').trim().toLowerCase()
+
+export type ExistingFace = { id: string; elevation_name: string; client_face_id?: string | null }
+export type FacePlan =
+  | { index: number; action: 'update'; existingId: string; clientFaceId: string | null }
+  | { index: number; action: 'create'; name: string; clientFaceId: string | null }
+
 /**
- * Merges one LiDAR elevation payload into an existing elevation row (or creates
- * a new one). Only fields present in the payload are written — existing values
- * are not overwritten with undefined/null.
+ * Decides, for each incoming wall, which existing row it belongs to or that it is new. Never matches two incoming
+ * walls to one row, never matches by an ambiguous name, never renames an existing wall.
  */
-async function mergeElevation(
+export function planFaceMatches(
+  existing: ExistingFace[],
+  incoming: Array<{ elevation_name: string; client_face_id?: string }>
+): FacePlan[] {
+  const claimed = new Set<string>()
+  const plans: Array<FacePlan | null> = incoming.map(() => null)
+
+  // A phone id used twice in one payload belongs to the first wall only.
+  const seenClientIds = new Set<string>()
+  const clientIds = incoming.map((e) => {
+    const id = typeof e.client_face_id === 'string' && UUID_RE.test(e.client_face_id) ? e.client_face_id.toLowerCase() : null
+    if (!id || seenClientIds.has(id)) return null
+    seenClientIds.add(id)
+    return id
+  })
+
+  // 1. Stable id.
+  incoming.forEach((_e, i) => {
+    const id = clientIds[i]
+    if (!id) return
+    const row = existing.find((r) => String(r.client_face_id ?? '').toLowerCase() === id && !claimed.has(r.id))
+    if (row) {
+      claimed.add(row.id)
+      plans[i] = { index: i, action: 'update', existingId: row.id, clientFaceId: id }
+    }
+  })
+
+  // 2. Name, only when it is unambiguous on both sides and the row is not another phone wall.
+  const payloadNameCount = new Map<string, number>()
+  for (const e of incoming) payloadNameCount.set(normName(e.elevation_name), (payloadNameCount.get(normName(e.elevation_name)) ?? 0) + 1)
+  incoming.forEach((e, i) => {
+    if (plans[i]) return
+    const key = normName(e.elevation_name)
+    const sameName = existing.filter((r) => normName(r.elevation_name) === key)
+    const row = sameName.length === 1 ? sameName[0] : null
+    if (row && payloadNameCount.get(key) === 1 && !claimed.has(row.id) && !row.client_face_id) {
+      claimed.add(row.id)
+      plans[i] = { index: i, action: 'update', existingId: row.id, clientFaceId: clientIds[i] }
+    }
+  })
+
+  // 3. Everything else is a new wall with a label no other wall in the report (or this scan) uses.
+  const taken = new Set(existing.map((r) => normName(r.elevation_name)))
+  incoming.forEach((e, i) => {
+    if (plans[i]) return
+    const base = (String(e.elevation_name ?? '').trim() || 'Wall').slice(0, 70)
+    let name = base
+    for (let n = 2; taken.has(normName(name)); n += 1) name = `${base} ${n}`
+    taken.add(normName(name))
+    plans[i] = { index: i, action: 'create', name, clientFaceId: clientIds[i] }
+  })
+  return plans as FacePlan[]
+}
+
+export type ProtectionRow = {
+  hand_edited_at?: string | null
+  lidar_ingested_at?: string | null
+  hasContent: boolean
+}
+
+/** Why a scan must not overwrite this wall, or null when it may. */
+export function protectionReason(
+  reportStatus: string | null | undefined,
+  row: ProtectionRow
+): HeldScan['reason'] | null {
+  if (reportStatus === 'reviewed' || reportStatus === 'final') return 'report_reviewed'
+  const ingested = row.lidar_ingested_at ? new Date(row.lidar_ingested_at).getTime() : null
+  const edited = row.hand_edited_at ? new Date(row.hand_edited_at).getTime() : null
+  if (edited !== null && (ingested === null || edited > ingested)) return 'hand_edited'
+  // Never written by a scan (or scans were not tracked yet) and already holds numbers: a person typed them.
+  if (ingested === null && row.hasContent) return 'has_values'
+  return null
+}
+
+/** True when the wall holds any measurement, opening or note (waste % is a default the blank web rows carry, so it does not count). Used for protection and for the web's hand-edit mark. */
+export function rowHasContent(row: Record<string, unknown>, openingCount: number): boolean {
+  return (
+    openingCount > 0 ||
+    SCAN_VALUE_KEYS.some((k) => Number(row[k]) > 0) ||
+    (typeof row.notes === 'string' && row.notes.trim() !== '')
+  )
+}
+
+// ─── Ingestion logic ──────────────────────────────────────────────────────────
+
+const OPTIONAL_COLUMNS = ['client_face_id', 'lidar_ingested_at', 'hand_edited_at', 'pending_scan'] as const
+
+/**
+ * Runs a write; if it fails only because an optional scan-safety column is missing (migration not applied yet), drops
+ * that column and retries. `dropped` names the columns that were not written.
+ */
+async function withOptionalColumns(
+  payload: Record<string, unknown>,
+  run: (p: Record<string, unknown>) => PromiseLike<{ error: { code?: string; message?: string } | null }>
+): Promise<{ error: { code?: string; message?: string } | null; dropped: string[] }> {
+  const current = { ...payload }
+  const dropped: string[] = []
+  for (let attempt = 0; attempt <= OPTIONAL_COLUMNS.length; attempt += 1) {
+    const { error } = await run(current)
+    const missing = OPTIONAL_COLUMNS.find((c) => c in current && isMissingColumn(error, c))
+    if (!error || !missing) return { error, dropped }
+    delete current[missing]
+    dropped.push(missing)
+  }
+  return { error: null, dropped }
+}
+
+async function replaceOpenings(
   supabase: SupabaseClient,
-  opts: {
-    orgId: string
-    reportId: string
-    opportunityId: string
-    jobId: string | null
-    elevation: LidarElevationMeasurement
-    sortOrder: number
-  }
+  ctx: { orgId: string; reportId: string; opportunityId: string; jobId: string | null },
+  elevationId: string,
+  openings: Array<Record<string, unknown>>
 ) {
-  const { orgId, reportId, opportunityId, jobId, elevation, sortOrder } = opts
-
-  // Find existing elevation by name (case-insensitive)
-  const { data: existing } = await supabase
-    .from('job_measure_elevations')
+  if (openings.length === 0) return
+  const { data: old, error: oldError } = await supabase
+    .from('job_measure_openings')
     .select('id')
-    .eq('org_id', orgId)
-    .eq('report_id', reportId)
-    .ilike('elevation_name', elevation.elevation_name.trim())
-    .maybeSingle()
-
-  const elevationId = existing?.id ?? crypto.randomUUID()
-
-  // Build the upsert payload — only include defined values so we don't clobber
-  // fields that ops already filled in manually
-  const payload: Record<string, unknown> = {
-    id: elevationId,
-    org_id: orgId,
-    report_id: reportId,
-    opportunity_id: opportunityId,
-    job_id: jobId,
-    elevation_name: elevation.elevation_name.trim().slice(0, 80),
-    sort_order: sortOrder,
-  }
-
-  const num = (v?: number) => clampNum(v)
-  const int = (v?: number) => clampInt(v)
-
-  if (num(elevation.wall_width_ft)    !== undefined) payload.wall_width_ft    = num(elevation.wall_width_ft)
-  if (num(elevation.wall_height_ft)   !== undefined) payload.wall_height_ft   = num(elevation.wall_height_ft)
-  if (num(elevation.gable_width_ft)   !== undefined) payload.gable_width_ft   = num(elevation.gable_width_ft)
-  if (num(elevation.gable_height_ft)  !== undefined) payload.gable_height_ft  = num(elevation.gable_height_ft)
-  if (num(elevation.soffit_depth_ft)  !== undefined) payload.soffit_depth_ft  = num(elevation.soffit_depth_ft)
-  if (num(elevation.soffit_length_ft) !== undefined) payload.soffit_length_ft = num(elevation.soffit_length_ft)
-  if (num(elevation.fascia_lf)        !== undefined) payload.fascia_lf        = num(elevation.fascia_lf)
-  if (num(elevation.gutter_lf)        !== undefined) payload.gutter_lf        = num(elevation.gutter_lf)
-  if (num(elevation.starter_strip_lf) !== undefined) payload.starter_strip_lf = num(elevation.starter_strip_lf)
-  if (num(elevation.j_channel_lf)     !== undefined) payload.j_channel_lf     = num(elevation.j_channel_lf)
-  if (int(elevation.inside_corners)   !== undefined) payload.inside_corners   = int(elevation.inside_corners)
-  if (int(elevation.outside_corners)  !== undefined) payload.outside_corners  = int(elevation.outside_corners)
-
-  const { data: savedElevation, error } = await supabase
-    .from('job_measure_elevations')
-    .upsert(payload, { onConflict: 'id' })
-    .select('id')
-    .single()
-
-  if (error) throw error
-
-  // Upsert openings if provided — replace the entire set for this elevation
-  if (Array.isArray(elevation.openings) && elevation.openings.length > 0) {
-    // Remove old openings
-    await supabase
-      .from('job_measure_openings')
-      .delete()
-      .eq('org_id', orgId)
-      .eq('elevation_id', savedElevation.id)
-
-    const openingInserts = elevation.openings.map((o) => ({
+    .eq('org_id', ctx.orgId)
+    .eq('elevation_id', elevationId)
+  if (oldError) throw oldError
+  // New set first, old set removed only after the new one is saved: a failed insert never leaves a wall with no openings.
+  const { error: insertError } = await supabase.from('job_measure_openings').insert(
+    openings.map((o) => ({
       id: crypto.randomUUID(),
-      org_id: orgId,
-      report_id: reportId,
-      elevation_id: savedElevation.id,
-      opportunity_id: opportunityId,
-      job_id: jobId,
-      opening_type: ['window', 'door', 'garage_door', 'other'].includes(o.opening_type)
-        ? o.opening_type
-        : 'window',
-      label: typeof o.label === 'string' ? o.label.slice(0, 80) : null,
-      quantity: Math.max(1, Math.round(Number(o.quantity) || 1)),
-      width_ft: clampNum(o.width_ft) ?? 0,
-      height_ft: clampNum(o.height_ft) ?? 0,
+      org_id: ctx.orgId,
+      report_id: ctx.reportId,
+      elevation_id: elevationId,
+      opportunity_id: ctx.opportunityId,
+      job_id: ctx.jobId,
+      ...o,
     }))
-
-    const { error: openingError } = await supabase
-      .from('job_measure_openings')
-      .insert(openingInserts)
-
-    if (openingError) throw openingError
+  )
+  if (insertError) throw insertError
+  const oldIds = (old || []).map((r: { id: string }) => r.id)
+  if (oldIds.length > 0) {
+    const { error: deleteError } = await supabase.from('job_measure_openings').delete().eq('org_id', ctx.orgId).in('id', oldIds)
+    if (deleteError) throw deleteError
   }
-
-  return savedElevation.id
 }
 
 export async function ingestLidarPayload(
@@ -203,17 +313,28 @@ export async function ingestLidarPayload(
     userId: string
     payload: LidarMeasurePayload
   }
-) {
+): Promise<LidarIngestResult> {
   const { orgId, opportunityId, jobId, userId, payload } = opts
+  const now = new Date().toISOString()
 
-  // Ensure a measure report exists
-  let { data: report } = await supabase
-    .from('job_measure_reports')
-    .select('id')
-    .eq('org_id', orgId)
-    .eq('opportunity_id', opportunityId)
-    .maybeSingle()
+  const faces = (payload.elevations || []).filter((e) => e && typeof e.elevation_name === 'string')
+  const withData = faces.filter(faceHasData)
+  const skipped = faces.length - withData.length
+  // Nothing measurable (the app's empty "Front" row): write nothing, not even an empty report.
+  if (withData.length === 0) return { reportId: '', elevationIds: [], created: [], updated: [], held: [], skipped }
 
+  // Ensure a measure report exists. A lookup error is an error, never "no report" (that made a second report / duplicate walls).
+  const findReport = async () => {
+    const { data, error } = await supabase
+      .from('job_measure_reports')
+      .select('id, status')
+      .eq('org_id', orgId)
+      .eq('opportunity_id', opportunityId)
+      .maybeSingle()
+    if (error) throw error
+    return data as { id: string; status: string } | null
+  }
+  let report = await findReport()
   if (!report) {
     const { data: created, error } = await supabase
       .from('job_measure_reports')
@@ -228,31 +349,125 @@ export async function ingestLidarPayload(
         created_by: userId,
         updated_by: userId,
       })
-      .select('id')
+      .select('id, status')
       .single()
-
-    if (error) throw error
-    report = created
+    if (error) {
+      if (error.code !== '23505') throw error
+      report = await findReport() // lost a race with another upload: use the report it made
+      if (!report) throw error
+    } else {
+      report = created as { id: string; status: string }
+    }
   }
+  const reportId = report.id
 
-  // Update updated_by
-  await supabase
-    .from('job_measure_reports')
-    .update({ updated_by: userId })
-    .eq('id', report.id)
+  const [{ data: existingRows, error: rowsError }, { data: openingRows, error: openingsError }] = await Promise.all([
+    supabase.from('job_measure_elevations').select('*').eq('org_id', orgId).eq('report_id', reportId),
+    supabase.from('job_measure_openings').select('id, elevation_id').eq('org_id', orgId).eq('report_id', reportId),
+  ])
+  if (rowsError) throw rowsError
+  if (openingsError) throw openingsError
+  const existing = (existingRows || []) as Array<Record<string, unknown> & { id: string; elevation_name: string }>
+  const openingCount = new Map<string, number>()
+  for (const o of (openingRows || []) as Array<{ elevation_id: string }>) openingCount.set(o.elevation_id, (openingCount.get(o.elevation_id) ?? 0) + 1)
 
-  const elevationIds: string[] = []
-  for (let i = 0; i < payload.elevations.length; i++) {
-    const id = await mergeElevation(supabase, {
-      orgId,
-      reportId: report.id,
-      opportunityId,
-      jobId,
-      elevation: payload.elevations[i],
-      sortOrder: i,
+  const plans = planFaceMatches(existing, withData)
+  let nextSort = existing.reduce((m, r) => Math.max(m, Number(r.sort_order) || 0), -1) + 1
+
+  const ctx = { orgId, reportId, opportunityId, jobId }
+  const created: string[] = []
+  const updated: string[] = []
+  const held: HeldScan[] = []
+
+  const writeUpdate = async (row: Record<string, unknown> & { id: string; elevation_name: string }, e: LidarElevationMeasurement) => {
+    const values = incomingValues(e)
+    const openings = cleanOpenings(e.openings)
+    const reason = protectionReason(report!.status, {
+      hand_edited_at: row.hand_edited_at as string | null | undefined,
+      lidar_ingested_at: row.lidar_ingested_at as string | null | undefined,
+      hasContent: rowHasContent(row, openingCount.get(row.id) ?? 0),
     })
-    elevationIds.push(id)
+    if (reason) {
+      const pending = {
+        received_at: now,
+        captured_at: typeof e.captured_at === 'string' ? e.captured_at.slice(0, 40) : null,
+        device_model: typeof payload.device_model === 'string' ? payload.device_model.slice(0, 80) : null,
+        values,
+        openings,
+      }
+      const { error, dropped } = await withOptionalColumns({ pending_scan: pending, updated_at: now }, (p) =>
+        supabase.from('job_measure_elevations').update(p).eq('id', row.id).eq('org_id', orgId).eq('report_id', reportId)
+      )
+      if (error) throw error
+      const stored = !dropped.includes('pending_scan')
+      held.push({ elevationId: row.id, name: row.elevation_name, reason, stored, values })
+      return
+    }
+    const { error } = await withOptionalColumns({ ...values, lidar_ingested_at: now, updated_at: now }, (p) =>
+      supabase.from('job_measure_elevations').update(p).eq('id', row.id).eq('org_id', orgId).eq('report_id', reportId)
+    )
+    if (error) throw error
+    await replaceOpenings(supabase, ctx, row.id, openings)
+    updated.push(row.id)
   }
 
-  return { reportId: report.id, elevationIds }
+  for (const plan of plans) {
+    const e = withData[plan.index]
+    if (plan.action === 'update') {
+      const row = existing.find((r) => r.id === plan.existingId)!
+      await writeUpdate(row, e)
+      continue
+    }
+    const id = crypto.randomUUID()
+    const row = {
+      id,
+      org_id: orgId,
+      report_id: reportId,
+      opportunity_id: opportunityId,
+      job_id: jobId,
+      elevation_name: plan.name,
+      sort_order: nextSort,
+      ...incomingValues(e),
+      client_face_id: plan.clientFaceId,
+      lidar_ingested_at: now,
+      updated_at: now,
+    }
+    const { error } = await withOptionalColumns(row, (p) => supabase.from('job_measure_elevations').insert(p))
+    if (error) {
+      // Same phone wall id uploaded twice at once: the other request made it, so treat this as an update of that row.
+      if (error.code === '23505' && plan.clientFaceId) {
+        const { data: winner, error: winnerError } = await supabase
+          .from('job_measure_elevations')
+          .select('*')
+          .eq('org_id', orgId)
+          .eq('report_id', reportId)
+          .eq('client_face_id', plan.clientFaceId)
+          .maybeSingle()
+        if (winnerError) throw winnerError
+        if (winner) {
+          await writeUpdate(winner as Record<string, unknown> & { id: string; elevation_name: string }, e)
+          continue
+        }
+      }
+      throw error
+    }
+    nextSort += 1
+    await replaceOpenings(supabase, ctx, id, cleanOpenings(e.openings))
+    created.push(id)
+  }
+
+  if (created.length + updated.length + held.length > 0) {
+    // The report's updated_at is the version an open web page checks before it saves.
+    const { error } = await supabase.from('job_measure_reports').update({ updated_by: userId, updated_at: now }).eq('id', reportId).eq('org_id', orgId)
+    if (error) throw error
+  }
+
+  return {
+    reportId,
+    elevationIds: [...created, ...updated, ...held.map((h) => h.elevationId)],
+    created,
+    updated,
+    held,
+    skipped,
+  }
 }

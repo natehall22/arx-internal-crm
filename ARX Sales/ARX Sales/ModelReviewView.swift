@@ -116,6 +116,10 @@ struct ModelReviewView: View {
                     }
                     selectedWallFace = updated
                 }
+                .onRemoveWall {
+                    scanResult.wallFaces.removeAll { $0.id == face.id }
+                    selectedWallFace = nil
+                }
             }
         }
         .sheet(isPresented: $showSaveSheet) {
@@ -554,6 +558,12 @@ struct SaveScanSheet: View {
                     }
                     FormValueRow(label: "Method", value: scanResult.usedLiDAR ? "LiDAR Scan" : "AR Scan")
                 }
+                if sidingNeedsCustomer {
+                    Section {
+                        Text("Siding scans have to be saved to a customer. Close this, open the customer's opportunity, and start the siding scan from there.")
+                            .foregroundColor(.red).font(.caption)
+                    }
+                }
                 if let error = saveError {
                     Section {
                         Text(error).foregroundColor(.red).font(.caption)
@@ -574,8 +584,8 @@ struct SaveScanSheet: View {
                                 .fontWeight(.semibold).frame(maxWidth: .infinity).foregroundColor(.white)
                         }
                     }
-                    .disabled(isSaving || address.isEmpty)
-                    .listRowBackground(isSaving ? Color.gray : Color.blue)
+                    .disabled(isSaving || address.isEmpty || sidingNeedsCustomer)
+                    .listRowBackground((isSaving || sidingNeedsCustomer) ? Color.gray : Color.blue)
                 }
             }
             .navigationTitle("Save").navigationBarTitleDisplayMode(.inline)
@@ -583,7 +593,13 @@ struct SaveScanSheet: View {
         }
     }
 
+    /// A siding scan with no customer has nowhere to live in the CRM (it used to land among the roof measurements).
+    private var sidingNeedsCustomer: Bool {
+        scanType == .siding && opportunityId == nil
+    }
+
     private func save() async {
+        guard !sidingNeedsCustomer else { return }
         isSaving = true
         saveError = nil
         var result = scanResult

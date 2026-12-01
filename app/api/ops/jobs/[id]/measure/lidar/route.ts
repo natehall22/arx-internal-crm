@@ -46,13 +46,24 @@ export async function POST(
       )
     }
 
-    const { reportId, elevationIds } = await ingestLidarPayload(supabase, {
+    if (body.elevations.length > 60) {
+      return NextResponse.json({ error: 'A scan can carry at most 60 walls.' }, { status: 400 })
+    }
+
+    const { reportId, elevationIds, created, updated, held, skipped } = await ingestLidarPayload(supabase, {
       orgId: profile.org_id,
       opportunityId: context.opportunityId,
       jobId: context.jobId,
       userId: authUser.id,
       payload: body,
     })
+
+    if (elevationIds.length === 0) {
+      return NextResponse.json(
+        { error: 'The scan did not contain any measurable walls. Nothing was saved.' },
+        { status: 400 }
+      )
+    }
 
     const measure = await loadExteriorMeasure(supabase, {
       orgId: profile.org_id,
@@ -64,6 +75,11 @@ export async function POST(
       success: true,
       reportId,
       elevationIds,
+      created,
+      updated,
+      // Walls a person already reviewed or edited keep their numbers; the scan waits as "new scan available".
+      held,
+      skipped,
       ...measure,
     })
   } catch (error: unknown) {

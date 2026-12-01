@@ -88,6 +88,14 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json()
     const { measurements, opportunityId } = body
+    // A siding scan belongs to a customer's job: this table is for ROOF measurements, so an unattached siding scan
+    // would sit among them looking like a roof. (Only the phone sends scan_type; the web roof tool never does.)
+    if (measurements?.scan_type === 'siding' && !opportunityId) {
+      return NextResponse.json(
+        { error: 'A siding scan must be saved to a customer. Open the customer\'s opportunity and start the siding scan from there.' },
+        { status: 400 }
+      )
+    }
     if (opportunityId && (await dealHiddenFrom(adminClient, profile, opportunityId))) {
       return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })
     }

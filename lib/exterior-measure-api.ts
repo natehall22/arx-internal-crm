@@ -1,5 +1,7 @@
 import { createServiceClient } from '@/lib/supabase/service'
 import { FILES_BUCKET, safeUploadFilename } from '@/lib/files/storage'
+import { isMissingColumn } from '@/lib/supabase/errors'
+import { SCAN_VALUE_KEYS, rowHasContent } from '@/lib/lidar-measure-ingest'
 
 export type MeasureContext = {
   orgId: string
@@ -22,6 +24,19 @@ function numberOrZero(value: unknown): number {
 
 function intOrZero(value: unknown): number {
   return Math.round(numberOrZero(value))
+}
+
+/** The page was opened before a scan or another save changed the report. The person reloads; nothing was written. */
+export class ExteriorMeasureConflictError extends Error {
+  readonly status = 409
+  constructor(message = 'This measure changed since you opened it (a new scan or another save). Reload to see the latest, then make your change again.') {
+    super(message)
+    this.name = 'ExteriorMeasureConflictError'
+  }
+}
+
+export function exteriorMeasureErrorStatus(error: unknown): number {
+  return error instanceof ExteriorMeasureConflictError ? 409 : 500
 }
 
 export function exteriorMeasureErrorMessage(error: unknown, fallback: string): string {
@@ -247,6 +262,29 @@ export async function loadExteriorMeasure(
   }
 }
 
+const sameInstant = (a: unknown, b: unknown) => {
+  if (a == null || b == null) return a == null && b == null
+  const x = new Date(String(a)).getTime()
+  const y = new Date(String(b)).getTime()
+  return Number.isFinite(x) && Number.isFinite(y) ? x === y : String(a) === String(b)
+}
+
+/** Stored numerics may come back as 10 or "10.00": compare numbers as numbers, blank and null alike. */
+const sameVal = (a: unknown, b: unknown) => {
+  const x = a == null ? '' : String(a)
+  const y = b == null ? '' : String(b)
+  if (x === y) return true
+  return x !== '' && y !== '' && Number.isFinite(Number(x)) && Number.isFinite(Number(y)) && Number(x) === Number(y)
+}
+
+const OPENING_COMPARE_KEYS = ['opening_type', 'label', 'quantity', 'width_ft', 'height_ft', 'notes'] as const
+
+/**
+ * Saves what the web page has. Walls the page did not send are NEVER removed implicitly (a scan can land while the page
+ * is open): only ids in `deleted_elevation_ids` are deleted. When the page sends the versions it loaded
+ * (`expected_report_updated_at`, each wall's `updated_at`) and something changed since, nothing is written and a
+ * conflict is raised so the person reloads. An old page that sends no versions saves as before, minus the deletes.
+ */
 export async function saveExteriorMeasure(args: {
   supabase: ReturnType<typeof createServiceClient>
   context: MeasureContext
@@ -256,15 +294,44 @@ export async function saveExteriorMeasure(args: {
   const { supabase, context, authUserId, body } = args
   const incomingReport = body?.report || {}
   const incomingElevations = Array.isArray(body?.elevations) ? body.elevations : []
+  const deletedIds: string[] = Array.isArray(body?.deleted_elevation_ids)
+    ? body.deleted_elevation_ids.filter((id: unknown): id is string => typeof id === 'string')
+    : []
+  const checksVersion = !!body && Object.prototype.hasOwnProperty.call(body, 'expected_report_updated_at')
+  const now = new Date().toISOString()
 
   const { data: existingReport, error: existingError } = await supabase
     .from('job_measure_reports')
-    .select('id')
+    .select('id, updated_at')
     .eq('org_id', context.orgId)
     .eq('opportunity_id', context.opportunityId)
     .maybeSingle()
 
   if (existingError) throw existingError
+
+  // The page's idea of "this report" must still be the stored one (created by a scan meanwhile, or changed since).
+  if (checksVersion && !sameInstant(body.expected_report_updated_at, existingReport?.updated_at ?? null)) {
+    throw new ExteriorMeasureConflictError()
+  }
+
+  const [{ data: existingElevations, error: elevationsLoadError }, { data: existingOpenings, error: openingsLoadError }] = existingReport
+    ? await Promise.all([
+        supabase.from('job_measure_elevations').select('*').eq('org_id', context.orgId).eq('report_id', existingReport.id),
+        supabase.from('job_measure_openings').select('*').eq('org_id', context.orgId).eq('report_id', existingReport.id),
+      ])
+    : [{ data: [], error: null }, { data: [], error: null }]
+  if (elevationsLoadError) throw elevationsLoadError
+  if (openingsLoadError) throw openingsLoadError
+  const existingById = new Map<string, any>((existingElevations || []).map((row: any) => [row.id, row]))
+  const existingOpeningById = new Map<string, any>((existingOpenings || []).map((row: any) => [row.id, row]))
+
+  // Every wall the page loaded must be unchanged before anything is written.
+  for (const elevation of incomingElevations) {
+    const row = typeof elevation?.id === 'string' ? existingById.get(elevation.id) : null
+    if (row && checksVersion && elevation.updated_at !== undefined && !sameInstant(elevation.updated_at, row.updated_at ?? null)) {
+      throw new ExteriorMeasureConflictError()
+    }
+  }
 
   const reportPayload = {
     org_id: context.orgId,
@@ -278,43 +345,39 @@ export async function saveExteriorMeasure(args: {
     waste_percent: numberOrZero(incomingReport.waste_percent ?? 10),
     notes: typeof incomingReport.notes === 'string' ? incomingReport.notes : null,
     updated_by: authUserId,
+    updated_at: now,
     ...(existingReport ? {} : { created_by: authUserId }),
   }
 
-  const reportMutation = existingReport
-    ? supabase
-        .from('job_measure_reports')
-        .update(reportPayload)
-        .eq('id', existingReport.id)
-        .eq('org_id', context.orgId)
-        .select('*')
-        .single()
-    : supabase.from('job_measure_reports').insert(reportPayload).select('*').single()
-
-  const { data: report, error: reportError } = await reportMutation
-  if (reportError) throw reportError
-
-  const [{ data: existingElevations }, { data: existingOpenings }] = await Promise.all([
-    supabase
-      .from('job_measure_elevations')
-      .select('id')
+  let report: any
+  if (existingReport) {
+    // Compare-and-set on the version just read: a scan that lands now makes this match nothing instead of being overwritten.
+    let update = supabase
+      .from('job_measure_reports')
+      .update(reportPayload)
+      .eq('id', existingReport.id)
       .eq('org_id', context.orgId)
-      .eq('report_id', report.id),
-    supabase
-      .from('job_measure_openings')
-      .select('id')
-      .eq('org_id', context.orgId)
-      .eq('report_id', report.id),
-  ])
-  const existingElevationIds = new Set((existingElevations || []).map((row) => row.id))
-  const existingOpeningIds = new Set((existingOpenings || []).map((row) => row.id))
+    update = existingReport.updated_at ? update.eq('updated_at', existingReport.updated_at) : update.is('updated_at', null)
+    const { data: updatedRows, error: reportError } = await update.select('*')
+    if (reportError) throw reportError
+    if (!updatedRows || updatedRows.length === 0) throw new ExteriorMeasureConflictError()
+    report = updatedRows[0]
+  } else {
+    const { data: created, error: reportError } = await supabase.from('job_measure_reports').insert(reportPayload).select('*').single()
+    if (reportError) {
+      // A scan created the report between the check and the insert (one report per opportunity).
+      if (reportError.code === '23505') throw new ExteriorMeasureConflictError()
+      throw reportError
+    }
+    report = created
+  }
 
-  const keptElevationIds: string[] = []
+  const keptElevationIds = new Set<string>()
   for (let index = 0; index < incomingElevations.length; index += 1) {
     const elevation = incomingElevations[index] || {}
-    const elevationId =
-      typeof elevation.id === 'string' && existingElevationIds.has(elevation.id) ? elevation.id : crypto.randomUUID()
-    const elevationPayload = {
+    const previous = typeof elevation.id === 'string' ? existingById.get(elevation.id) : null
+    const elevationId = previous ? previous.id : crypto.randomUUID()
+    const elevationPayload: Record<string, unknown> = {
       id: elevationId,
       org_id: context.orgId,
       report_id: report.id,
@@ -339,27 +402,20 @@ export async function saveExteriorMeasure(args: {
       inside_corners: intOrZero(elevation.inside_corners),
       outside_corners: intOrZero(elevation.outside_corners),
       notes: typeof elevation.notes === 'string' ? elevation.notes : null,
+      updated_at: now,
     }
 
-    const { data: savedElevation, error: elevationError } = await supabase
-      .from('job_measure_elevations')
-      .upsert(elevationPayload, { onConflict: 'id' })
-      .select('id')
-      .single()
-
-    if (elevationError) throw elevationError
-    keptElevationIds.push(savedElevation.id)
-
-    const incomingOpenings = Array.isArray(elevation.openings) ? elevation.openings : []
-    const keptOpeningIds: string[] = []
-    for (const opening of incomingOpenings) {
+    const incomingOpenings: any[] = Array.isArray(elevation.openings) ? elevation.openings : []
+    const openingPayloads = incomingOpenings.map((opening) => {
       const openingId =
-        typeof opening?.id === 'string' && existingOpeningIds.has(opening.id) ? opening.id : crypto.randomUUID()
-      const openingPayload = {
+        typeof opening?.id === 'string' && existingOpeningById.get(opening.id)?.elevation_id === elevationId
+          ? opening.id
+          : crypto.randomUUID()
+      return {
         id: openingId,
         org_id: context.orgId,
         report_id: report.id,
-        elevation_id: savedElevation.id,
+        elevation_id: elevationId,
         opportunity_id: context.opportunityId,
         job_id: context.jobId,
         opening_type: ['window', 'door', 'garage_door', 'other'].includes(opening?.opening_type)
@@ -371,34 +427,57 @@ export async function saveExteriorMeasure(args: {
         height_ft: numberOrZero(opening?.height_ft),
         notes: typeof opening?.notes === 'string' ? opening.notes : null,
       }
-      const { data: savedOpening, error: openingError } = await supabase
-        .from('job_measure_openings')
-        .upsert(openingPayload, { onConflict: 'id' })
-        .select('id')
-        .single()
+    })
 
+    // A person changed this wall (or typed a new one): a later scan must wait for their decision (see lidar-measure-ingest).
+    const previousOpenings = (existingOpenings || []).filter((o: any) => o.elevation_id === elevationId)
+    const changed = previous
+      ? ['elevation_name', 'waste_percent', 'notes', ...SCAN_VALUE_KEYS].some((k) => !sameVal(previous[k], (elevationPayload as any)[k])) ||
+        previousOpenings.length !== openingPayloads.length ||
+        openingPayloads.some((o) => {
+          const old = existingOpeningById.get(o.id)
+          return !old || OPENING_COMPARE_KEYS.some((k) => !sameVal(old[k], (o as any)[k]))
+        })
+      : rowHasContent(elevationPayload, openingPayloads.length)
+    if (changed) elevationPayload.hand_edited_at = now
+
+    let elevationError: { code?: string; message?: string } | null = null
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      ;({ error: elevationError } = await supabase.from('job_measure_elevations').upsert(elevationPayload, { onConflict: 'id' }))
+      if (!(elevationError && 'hand_edited_at' in elevationPayload && isMissingColumn(elevationError, 'hand_edited_at'))) break
+      delete elevationPayload.hand_edited_at // migration not applied yet: save without the mark
+    }
+    if (elevationError) throw elevationError
+    keptElevationIds.add(elevationId)
+
+    const keptOpeningIds: string[] = []
+    for (const openingPayload of openingPayloads) {
+      const { error: openingError } = await supabase.from('job_measure_openings').upsert(openingPayload, { onConflict: 'id' })
       if (openingError) throw openingError
-      keptOpeningIds.push(savedOpening.id)
+      keptOpeningIds.push(openingPayload.id)
     }
 
     let deleteOpenings = supabase
       .from('job_measure_openings')
       .delete()
       .eq('org_id', context.orgId)
-      .eq('elevation_id', savedElevation.id)
+      .eq('elevation_id', elevationId)
     if (keptOpeningIds.length > 0) deleteOpenings = deleteOpenings.not('id', 'in', `(${keptOpeningIds.join(',')})`)
     const { error: deleteOpeningsError } = await deleteOpenings
     if (deleteOpeningsError) throw deleteOpeningsError
   }
 
-  let deleteElevations = supabase
-    .from('job_measure_elevations')
-    .delete()
-    .eq('org_id', context.orgId)
-    .eq('report_id', report.id)
-  if (keptElevationIds.length > 0) deleteElevations = deleteElevations.not('id', 'in', `(${keptElevationIds.join(',')})`)
-  const { error: deleteElevationsError } = await deleteElevations
-  if (deleteElevationsError) throw deleteElevationsError
+  // Explicit deletes only, and only walls of this report that the page did not just save.
+  const toDelete = deletedIds.filter((id) => existingById.has(id) && !keptElevationIds.has(id))
+  if (toDelete.length > 0) {
+    const { error: deleteElevationsError } = await supabase
+      .from('job_measure_elevations')
+      .delete()
+      .eq('org_id', context.orgId)
+      .eq('report_id', report.id)
+      .in('id', toDelete)
+    if (deleteElevationsError) throw deleteElevationsError
+  }
 
   return loadExteriorMeasure(supabase, context)
 }
