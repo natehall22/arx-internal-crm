@@ -345,7 +345,7 @@ const lawnLandscape: IndustryProfile = {
   id: 'lawn_landscape',
   siteVisitType: { name: 'Estimate Visit', description: 'On-site visit to look at the property and give a quote', durationMinutes: 45 },
   proposalContent: LAWN_LANDSCAPE_PROPOSAL_CONTENT,
-  version: 11,
+  version: 12,
   label: 'Lawn & landscape',
   description: 'Recurring lawn maintenance, landscape projects, land work, clean-ups and soft washing.',
   features: { canvassing: false, incentives: false, servicePlans: true, timeTracking: true, hourlyBilling: true, customerMessages: true, customerPortal: true, quoteApproval: true, areaMeasure: true, materialOrdering: false, ...ROOF_ONLY_OFF },
