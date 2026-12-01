@@ -21,7 +21,7 @@ const COLUMNS = `${BASE_COLUMNS}, vendor_type, phone, contact_name, trades, sub_
 async function authorize() {
   try {
     const { profile } = await requireAuthApi()
-    if (!canManageSuppliers(profile)) return { error: NextResponse.json({ error: 'Only owners can manage suppliers' }, { status: 403 }) }
+    if (!canManageSuppliers(profile)) return { error: NextResponse.json({ error: 'Only owners can manage vendors' }, { status: 403 }) }
     return { profile, admin: createServiceClient() }
   } catch {
     return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }

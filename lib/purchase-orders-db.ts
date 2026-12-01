@@ -685,7 +685,7 @@ export function buildPoPreview(ctx: PoContext, req: PoPreviewRequest, sender: Su
     if (!req.manual) blockers.push(`${vendor.name} is set up to order through an API. Send general orders by email: ask an owner to switch it in Settings → Vendors, or use "I sent this myself".`)
   } else {
     const channel = req.manual ? null : supplierChannelProblem(vendor)
-    if (channel) blockers.push(channel.replace('Settings → Suppliers', 'Settings → Vendors'))
+    if (channel) blockers.push(channel)
   }
 
   const decision = decideSend({ requested: req.requested, order: ctx.order, contentHash, lastSend: ctx.lastSend, now, timeZone: DEFAULT_TIMEZONE })

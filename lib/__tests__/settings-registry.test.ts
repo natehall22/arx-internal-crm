@@ -13,9 +13,9 @@ describe('settings registry', () => {
     expect(new Set(all).size).toBe(all.length)
   })
   it('hides what a role cannot open (same gates the old Admin cards used)', () => {
-    expect(hrefs(visibleSettingsGroups(none))).not.toEqual(expect.arrayContaining(['/admin/pricing', '/admin/payroll', '/admin/goals', '/canvass?areas=1']))
+    expect(hrefs(visibleSettingsGroups(none))).not.toEqual(expect.arrayContaining(['/admin/payroll', '/admin/goals', '/canvass?areas=1']))
     const full = hrefs(visibleSettingsGroups(all))
-    expect(full).toEqual(expect.arrayContaining(['/admin/pricing', '/admin/payroll', '/admin/goals', '/canvass?areas=1']))
+    expect(full).toEqual(expect.arrayContaining(['/admin/payroll', '/admin/goals', '/canvass?areas=1']))
   })
   it('search matches title, description and keywords; every word must match', () => {
     const g = visibleSettingsGroups(all)
@@ -49,6 +49,23 @@ describe('settings registry', () => {
   it('a page description lists only the cards this viewer can open', () => {
     expect(pageItem(visibleSettingsGroups(all), '/admin/s/jobs')?.description).toBe('Job catch-up, Customer checkups')
     expect(pageItem(visibleSettingsGroups({ ...all, canSuperAdmin: true, features: { servicePlans: true, insurance: false } }), '/admin/s/jobs')?.description).toBe('Service plans, Nightly schedule, Job catch-up, Customer checkups')
+  })
+  it('one price entry and one Vendors entry; the old split names are gone', () => {
+    const items = SETTINGS_GROUPS.flatMap((g) => g.items)
+    const titles = items.map((i) => i.title)
+    expect(titles).toContain('Pricing & price book')
+    expect(titles).toContain('Vendors')
+    for (const old of ['Pricing & costs', 'Proposals & add-ons', 'Suppliers']) expect(titles).not.toContain(old)
+    expect(items.map((i) => i.href)).not.toContain('/admin/pricing')
+    expect(items.find((i) => i.title === 'Vendors')?.href).toBe('/admin/suppliers')
+    const price = items.find((i) => i.title === 'Pricing & price book')
+    expect(price?.access).toBe('leadership')
+    expect(price?.description).not.toMatch(/dump|overhead/i)
+    // search still finds it by the old words
+    const g = visibleSettingsGroups(all)
+    expect(hrefs(filterSettingsGroups(g, 'adders'))).toContain('/admin/proposals')
+    expect(hrefs(filterSettingsGroups(g, 'price per square'))).toContain('/admin/proposals')
+    expect(hrefs(filterSettingsGroups(g, 'suppliers'))).toContain('/admin/suppliers')
   })
   it('only leadership roles open the hub', () => {
     expect(canOpenSettingsHub('owner')).toBe(true)

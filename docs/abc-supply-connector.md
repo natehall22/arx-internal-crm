@@ -36,7 +36,7 @@ can place an order (test-enforced), so no status change, cron or automation can.
 1. Vercel env vars (mark Sensitive): `ABC_CLIENT_ID_SANDBOX`, `ABC_CLIENT_SECRET_SANDBOX`, `ABC_WEBHOOK_SECRET`.
    (Production later: `ABC_CLIENT_ID_PRODUCTION`, `ABC_CLIENT_SECRET_PRODUCTION`.) Do **not** set `SUPPLIER_API_ORDERING` yet.
 2. Apply `202610230010_abc_supply_connector.sql` (before deploying this code).
-3. Settings → Suppliers → ABC Supply: set "How orders are sent" to API.
+3. Settings → Vendors → ABC Supply: set "How orders are sent" to API.
 4. As an owner, `PUT /api/admin/suppliers/<ABC vendor id>/api`:
    `{ "settings": { "environment": "sandbox", "orderingEnabled": true, "shipToNumber": "...", "branchNumber": "...", "deliveryService": "OTR" },
       "org": { "orderingEnabled": true, "secondApprovalCents": 1000000 },

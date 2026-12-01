@@ -20,7 +20,7 @@ type Setup = {
 /**
  * Job page: how this job is billed. "As sold" (the contract — every job until now) or "By the hour" (time & materials):
  * crew and machine hours go to Hours to bill. Turning it on fills the estimate and labor rate from the job's quote when
- * the quote had hourly lines. Hidden from people who can neither edit jobs nor record money (the API answers 403).
+ * the quote had hourly lines. Rendered in the job's Money tab, and only for people `resolveHourlyAccess` lets see a job's billing setup; the API answers 403 to anyone else.
  */
 export default function JobHourlyCard({ jobId }: { jobId: string }) {
   const [s, setS] = React.useState<Setup | null>(null)

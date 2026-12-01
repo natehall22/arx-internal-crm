@@ -41,7 +41,7 @@ beforeEach(() => {
 describe('applyIndustryProfile', () => {
   it('trades (add-only) first, then the profile key last; feature switches untouched by default', async () => {
     const { plan } = await applyIndustryProfile({} as never, 'org-1', 'u1', 'lawn_landscape')
-    expect(calls).toEqual(['trades +5 on0 off0', 'merge ["profile"] set={"id":"lawn_landscape","version":10} remove=0'])
+    expect(calls).toEqual(['trades +5 on0 off0', 'merge ["profile"] set={"id":"lawn_landscape","version":11} remove=0'])
     expect(plan.to.id).toBe('lawn_landscape')
   })
 
@@ -49,7 +49,7 @@ describe('applyIndustryProfile', () => {
     storedSettings = { features: { canvassing: true } }
     await applyIndustryProfile({} as never, 'org-1', 'u1', 'lawn_landscape', { resetFeatures: true })
     // Every switch key is removed (one per feature in lib/org-features.ts).
-    expect(calls.slice(1)).toEqual([`merge ["features"] set={} remove=${ORG_FEATURE_KEYS.length}`, 'merge ["profile"] set={"id":"lawn_landscape","version":10} remove=0'])
+    expect(calls.slice(1)).toEqual([`merge ["features"] set={} remove=${ORG_FEATURE_KEYS.length}`, 'merge ["profile"] set={"id":"lawn_landscape","version":11} remove=0'])
   })
 
   it('trades table missing: trades skipped, profile still recorded', async () => {

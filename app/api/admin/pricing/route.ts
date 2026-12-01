@@ -11,11 +11,6 @@ export const dynamic = 'force-dynamic'
 
 // Body fields an edit may change. Never id, org_id or pricebook_id (security audit C2, 2026-11-07).
 const PRICEBOOK_EDITABLE = ['name'] as const
-const PRICEBOOK_ITEM_EDITABLE = [
-  'category', 'item_type', 'name', 'unit', 'unit_price', 'cost_price', 'is_labor', 'is_taxable', 'active',
-  'price_type', 'is_commissionable', 'commission_percent', 'commission_cap', 'material_cost', 'labor_cost',
-  'profit_margin_percent',
-] as const
 
 function pickEditable(data: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {}
@@ -182,7 +177,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST - Create pricebook or item
+// POST - Create a price list (items are written only by /api/admin/proposals)
 export async function POST(request: NextRequest) {
   try {
     const { client: authClient, accessToken } = getAuthClient(request)
@@ -236,41 +231,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ pricebook })
     }
 
-    if (type === 'item') {
-      const { data: pricebook } = await adminClient
-        .from('pricebooks')
-        .select('id')
-        .eq('id', data.pricebook_id)
-        .eq('org_id', profile.org_id)
-        .maybeSingle()
-      if (!pricebook) {
-        return NextResponse.json({ error: 'Pricebook not found' }, { status: 404 })
-      }
-
-      const { data: item, error } = await adminClient
-        .from('pricebook_items')
-        .insert({
-          pricebook_id: data.pricebook_id,
-          org_id: profile.org_id,
-          category: data.category,
-          item_type: data.item_type,
-          name: data.name,
-          unit: data.unit,
-          unit_price: data.unit_price,
-          cost_price: data.cost_price || null,
-          is_labor: data.is_labor || false,
-          is_taxable: data.is_taxable !== false,
-          active: true,
-        })
-        .select()
-        .single()
-
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 400 })
-      }
-      return NextResponse.json({ item })
-    }
-
     return NextResponse.json({ error: 'Invalid type' }, { status: 400 })
   } catch (error) {
     console.error('Pricing API error:', error)
@@ -280,7 +240,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// PATCH - Update pricebook, item, or org settings
+// PATCH - Rename a price list or make one the default
 export async function PATCH(request: NextRequest) {
   try {
     const { client: authClient, accessToken } = getAuthClient(request)
@@ -355,23 +315,6 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ success: true })
     }
 
-    if (type === 'item') {
-      const updates = pickEditable(data, PRICEBOOK_ITEM_EDITABLE)
-      if (Object.keys(updates).length === 0) {
-        return NextResponse.json({ error: 'Nothing to update' }, { status: 400 })
-      }
-      const { error } = await adminClient
-        .from('pricebook_items')
-        .update(updates)
-        .eq('id', id)
-        .eq('org_id', profile.org_id)
-
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 400 })
-      }
-      return NextResponse.json({ success: true })
-    }
-
     return NextResponse.json({ error: 'Invalid type' }, { status: 400 })
   } catch (error) {
     console.error('Pricing API error:', error)
@@ -381,7 +324,7 @@ export async function PATCH(request: NextRequest) {
   }
 }
 
-// DELETE - Delete pricebook or item
+// DELETE - Delete a price list
 export async function DELETE(request: NextRequest) {
   try {
     const { client: authClient, accessToken } = getAuthClient(request)
@@ -419,19 +362,6 @@ export async function DELETE(request: NextRequest) {
       // Only when nothing uses the list (customers, quotes, lines made from its items); otherwise 409 with the reason.
       const out = await deletePriceList(adminClient, profile.org_id, id)
       if (!out.ok) return NextResponse.json({ error: out.error }, { status: out.status })
-      return NextResponse.json({ success: true })
-    }
-
-    if (type === 'item') {
-      const { error } = await adminClient
-        .from('pricebook_items')
-        .delete()
-        .eq('id', id)
-        .eq('org_id', profile.org_id)
-
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 400 })
-      }
       return NextResponse.json({ success: true })
     }
 

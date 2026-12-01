@@ -76,7 +76,7 @@ export default function SettingsPage() {
   const [aiEnabled, setAiEnabled] = useState(defaultSettings.ai_enabled)
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null)
   const [aiConnector, setAiConnector] = useState<AiConnectorInfo>(null)
-  const [activeTab, setActiveTab] = useState<'notifications' | 'calendar' | 'ai' | 'connect' | 'reports' | 'suppliers' | 'announcements' | 'display'>('notifications')
+  const [activeTab, setActiveTab] = useState<'notifications' | 'calendar' | 'ai' | 'connect' | 'reports' | 'announcements' | 'display'>('notifications')
   const [calendarMessage, setCalendarMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
   useEffect(() => {
@@ -226,7 +226,7 @@ export default function SettingsPage() {
       : []),
     ...(aiConnector ? [{ id: 'connect', label: 'Connect your AI', icon: '🔌' }] : []),
     { id: 'reports', label: 'My Reports', icon: '📊' },
-    ...(userProfile?.isOwner ? [{ id: 'suppliers', label: 'Suppliers', icon: '🚚' }, { id: 'announcements', label: 'Announcements', icon: '📣' }] : []),
+    ...(userProfile?.isOwner ? [{ id: 'announcements', label: 'Announcements', icon: '📣' }] : []),
     { id: 'display', label: 'Display', icon: '🎨' },
   ] as const
 
@@ -587,19 +587,6 @@ export default function SettingsPage() {
                 </div>
               </div>
             </div>
-          </div>
-        )}
-
-        {/* Display Tab */}
-        {activeTab === 'suppliers' && userProfile?.isOwner && (
-          <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-6">
-            <h2 className="text-lg font-semibold text-[#2c2c2a] mb-2">Suppliers</h2>
-            <p className="text-sm text-[#2c2c2a] mb-4">
-              Where purchase orders are emailed, who the default supplier is for each trade, and a log of every change.
-            </p>
-            <a href="/admin/suppliers" className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center rounded-lg bg-indigo-700 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-800">
-              Open Suppliers
-            </a>
           </div>
         )}
 

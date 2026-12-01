@@ -44,3 +44,15 @@ export function priceListDeleteBlock(use: PriceListUse): string | null {
 export function priceListRetireBlock(use: Pick<PriceListUse, 'isDefault'>): string | null {
   return use.isDefault ? 'This is the default price list, which new quotes fall back to. Make another list the default first.' : null
 }
+
+/** Proposals & add-ons screen (/api/admin/proposals): who may open it, and who may change it. ONE list for the API and the page (operations reads, never writes). */
+export const PROPOSAL_SETTINGS_VIEW_ROLES: readonly string[] = ['admin', 'regional_manager', 'sales_manager', 'operations']
+export const PROPOSAL_SETTINGS_WRITE_ROLES: readonly string[] = ['admin', 'regional_manager', 'sales_manager']
+
+export function canViewProposalSettings(role: string | null | undefined): boolean {
+  return !!role && PROPOSAL_SETTINGS_VIEW_ROLES.includes(role)
+}
+
+export function canEditProposalSettings(role: string | null | undefined): boolean {
+  return !!role && PROPOSAL_SETTINGS_WRITE_ROLES.includes(role)
+}

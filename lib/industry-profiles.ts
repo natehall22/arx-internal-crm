@@ -382,8 +382,7 @@ const lawnLandscape: IndustryProfile = {
   },
   dispositionText: { bad_roof: 'Not a fit (no contact)' },
   settingsText: {
-    '/admin/pricing': 'Service prices, overhead and price book items',
-    '/admin/proposals': 'Price book add-ons, price visibility and quote templates',
+    '/admin/proposals': 'Price book items and add-ons, price visibility, quote templates and service prices',
     '/admin/scheduling': 'Who takes estimate visits and your calendar settings',
     '/admin/teams': 'Groups of people in your company',
     '/admin/regions': 'The areas your company works in',

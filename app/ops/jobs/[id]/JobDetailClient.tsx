@@ -400,6 +400,8 @@ interface JobDetailClientProps {
   initialTab?: string | null
   /** The Customer File thread, used as the Notes tab on a phone. */
   notesSlot?: React.ReactNode
+  /** The job's "Billing" (as sold / by the hour) card. Passed only to people with billing access; rendered in the Money tab / Financials area. */
+  billingSlot?: React.ReactNode
   /** "Where this stands" (lib/job-catch-up.ts). Null/absent = the org has it off: nothing renders. */
   catchUp?: JobCatchUpResult | null
   /** Company feature switches resolved on the server (lib/org-features.ts), so a switched-off card never flashes. */
@@ -646,6 +648,7 @@ export default function JobDetailClient({
   v2 = false,
   initialTab = null,
   notesSlot,
+  billingSlot = null,
   catchUp = null,
   detailsSlot = null,
   orgFeatures: serverOrgFeatures = null,
@@ -2628,6 +2631,12 @@ export default function JobDetailClient({
                 />
               </div>
             )}
+
+            {billingSlot ? (
+              <div id="billing-setup-section" className={v2 && jobTab !== 'money' ? 'hidden' : undefined} style={ord(2)}>
+                {billingSlot}
+              </div>
+            ) : null}
 
             <div id="payments-section" className={`scroll-mt-20 ${v2 && jobTab !== 'money' ? 'hidden' : ''}`} style={ord(3)}>
               {canViewJobBilling ? (

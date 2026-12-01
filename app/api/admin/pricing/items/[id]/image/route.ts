@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic'
 const BUCKET = 'pricebook-item-images'
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
 const MAX_BYTES = 5 * 1024 * 1024 // 5 MB
-// Matches the role gate on the sibling pricebook_items mutation endpoints in /api/admin/pricing
+// Same admin / operations rule as price lists (lib/price-list-access.ts canEditPriceLists)
 const ADMIN_ROLES = new Set(['admin', 'operations'])
 
 export async function POST(

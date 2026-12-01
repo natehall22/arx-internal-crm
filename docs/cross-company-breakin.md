@@ -136,7 +136,7 @@ On A's address or with A's company code, 44 handlers still answer B with **B's o
 | `/api/admin/pricing` | DELETE | 200/400 | 200/400 | 200/400 | yes |
 | `/api/admin/pricing` | GET | 200 | 200 | 200 | yes |
 | `/api/admin/pricing` | PATCH | 200 | 200 | 200 | yes |
-| `/api/admin/pricing` | POST | 200/404/400 | 200/404/400 | 200/404/400 | yes |
+| `/api/admin/pricing` | POST | 200/400 | 200/400 | 200/400 | yes |
 | `/api/admin/pricing/items/[id]/image` | DELETE | 404 | 401 | 401 | yes |
 | `/api/admin/pricing/items/[id]/image` | POST | 404 | 401 | 401 | yes |
 | `/api/admin/proposals` | DELETE | 200/400 | 200/400 | 200/400 | yes |

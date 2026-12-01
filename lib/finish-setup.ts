@@ -23,7 +23,7 @@ export function buildFinishSetupItems(facts: {
 }): FinishSetupItem[] {
   const items: FinishSetupItem[] = [
     { id: 'logo', label: 'Upload your logo', done: facts.hasLogo, href: '/admin/settings' },
-    { id: 'pricebook', label: 'Add something to your price book', done: facts.pricebookItems > 0, href: '/admin/pricing' },
+    { id: 'pricebook', label: 'Add something to your price book', done: facts.pricebookItems > 0, href: '/admin/proposals' },
     { id: 'crew', label: 'Add a crew', done: facts.crews > 0, href: '/admin/subs' },
   ]
   if (facts.servicePlansOn) items.push({ id: 'plan', label: 'Create a service plan', done: facts.planTemplates > 0, href: '/admin/s/jobs#plan-templates' })
