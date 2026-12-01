@@ -5,26 +5,18 @@ import {
   PaymentType, 
   PaymentMethod,
   PaymentPayer,
-  PAYMENT_TYPE_LABELS, 
   PAYMENT_METHOD_LABELS,
-  PAYMENT_PAYER_LABELS,
 } from '@/lib/types/job-payments'
 import { toast } from '@/components/ui/toast'
+import { paymentOptionsFor, paymentPayerLabel, paymentTypeLabel, type PaymentOptions } from '@/lib/payment-options'
 
 interface AddPaymentModalProps {
   jobId: string
   onClose: () => void
   onSave: () => void
+  /** The company's choices from the payments API. Left out = the original (roofing) lists. */
+  options?: PaymentOptions
 }
-
-const PAYMENT_TYPES: PaymentType[] = [
-  'deposit',
-  'insurance_acv',
-  'insurance_supplement',
-  'deductible',
-  'final',
-  'other',
-]
 
 const PAYMENT_METHODS: PaymentMethod[] = [
   'check',
@@ -36,21 +28,19 @@ const PAYMENT_METHODS: PaymentMethod[] = [
   'other',
 ]
 
-const PAYMENT_PAYERS: PaymentPayer[] = [
-  'homeowner',
-  'insurance',
-  'financing',
-  'other',
-]
-
-export default function AddPaymentModal({ jobId, onClose, onSave }: AddPaymentModalProps) {
+export default function AddPaymentModal({ jobId, onClose, onSave, options }: AddPaymentModalProps) {
+  // The choices come from ONE place per company (lib/payment-options.ts, resolved by the payments API); roofing keeps the old lists and default.
+  const opts = options ?? paymentOptionsFor({ profileId: 'roofing', insuranceOn: true })
+  const profileId = opts.profileId
+  const typeChoices = opts.types
+  const payerChoices = opts.payers
   const [saving, setSaving] = useState(false)
   // One key per opening of this form: a double tap or a retried request records the payment once (record_job_payment dedupes on it).
   const [idempotencyKey] = useState(() => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`))
   const [formData, setFormData] = useState({
     paid_at: new Date().toISOString().split('T')[0],
     amount: '',
-    payment_type: 'deposit' as PaymentType,
+    payment_type: opts.defaultType as PaymentType,
     method: 'check' as PaymentMethod,
     payer: 'homeowner' as PaymentPayer,
     note: '',
@@ -148,9 +138,9 @@ export default function AddPaymentModal({ jobId, onClose, onSave }: AddPaymentMo
               onChange={(e) => setFormData({ ...formData, payment_type: e.target.value as PaymentType })}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
             >
-              {PAYMENT_TYPES.map((type) => (
+              {typeChoices.map((type) => (
                 <option key={type} value={type}>
-                  {PAYMENT_TYPE_LABELS[type]}
+                  {paymentTypeLabel(profileId, type)}
                 </option>
               ))}
             </select>
@@ -182,9 +172,9 @@ export default function AddPaymentModal({ jobId, onClose, onSave }: AddPaymentMo
               onChange={(e) => setFormData({ ...formData, payer: e.target.value as PaymentPayer })}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
             >
-              {PAYMENT_PAYERS.map((payer) => (
+              {payerChoices.map((payer) => (
                 <option key={payer} value={payer}>
-                  {PAYMENT_PAYER_LABELS[payer]}
+                  {paymentPayerLabel(profileId, payer)}
                 </option>
               ))}
             </select>

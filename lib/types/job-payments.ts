@@ -5,6 +5,8 @@ export type PaymentType =
   | 'deductible'
   | 'final'
   | 'other'
+  | 'payment'
+  | 'draw'
 
 export type PaymentMethod = 
   | 'check'
@@ -20,6 +22,7 @@ export type PaymentPayer =
   | 'insurance'
   | 'financing'
   | 'other'
+  | 'builder'
 
 /** See `lib/weekly-payroll/explicit-rules.ts` — cleared counts toward fully funded; pending does not. */
 export type FundingStatus = 'pending' | 'cleared'
@@ -55,6 +58,8 @@ export interface JobPaymentSummary {
   /** A time & materials job still being billed (draft invoice / clocked days not approved): not paid yet. */
   tm_pending?: boolean | null
   payment_count: number
+  /** The company's Add payment choices (lib/payment-options.ts); the GET handler fills it. */
+  payment_options?: { profileId: string; types: PaymentType[]; payers: PaymentPayer[]; defaultType: PaymentType }
   /** lib/job-collection.ts: payments within $0.05 of the sale amount, or super-admin forced. */
   paid_in_full?: boolean
   paid_by_payments?: boolean
@@ -70,6 +75,8 @@ export const PAYMENT_TYPE_LABELS: Record<PaymentType, string> = {
   deductible: 'Deductible',
   final: 'Final Payment',
   other: 'Other',
+  payment: 'Payment',
+  draw: 'Draw',
 }
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -87,4 +94,5 @@ export const PAYMENT_PAYER_LABELS: Record<PaymentPayer, string> = {
   insurance: 'Insurance',
   financing: 'Financing',
   other: 'Other',
+  builder: 'Builder',
 }

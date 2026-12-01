@@ -70,3 +70,26 @@ export function nextAction(steps: StageStep[], cancelled: boolean, terms: StageT
   }
   return { label: label[cur.key] ?? cur.label, tab: cur.tab }
 }
+
+/**
+ * ONE answer to "is the visit (inspection / estimate visit) done?", read by the progress stepper and the Sales tab's Deal
+ * card so they cannot disagree: an outcome was logged, an appointment on the deal was completed, or the deal is already past it (a quote exists, a contract is signed,
+ * a job exists).
+ */
+export function visitDone(i: { outcome: string | null | undefined; hasProposal: boolean; signed: boolean; hasJob: boolean; appointmentCompleted?: boolean }): boolean {
+  return !!i.outcome || !!i.appointmentCompleted || i.hasProposal || i.signed || i.hasJob
+}
+
+/**
+ * The Overview's quote line, by status (a signed contract also counts as an accepted quote: signing accepts only the linked
+ * quote, so a deal can have a signed contract and other quotes still "open"). "1 · open", "1 · accepted", "3 · 1 accepted, 1 open, 1 declined".
+ */
+export function proposalCountLabel(count: number, acceptedCount: number, signed: boolean, declinedCount = 0): string {
+  if (count <= 0) return '0'
+  const accepted = Math.min(count, Math.max(acceptedCount, signed ? 1 : 0))
+  const declined = Math.min(count - accepted, declinedCount)
+  const open = count - accepted - declined
+  if (count === 1) return accepted ? '1 · accepted' : declined ? '1 · declined' : '1 · open'
+  const parts = [accepted && `${accepted} accepted`, open && `${open} open`, declined && `${declined} declined`].filter(Boolean)
+  return `${count} · ${parts.join(', ')}`
+}

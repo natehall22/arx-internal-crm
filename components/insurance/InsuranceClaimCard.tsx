@@ -4,6 +4,7 @@ import DepreciationPackage from '@/components/insurance/DepreciationPackage'
 import { useCallback, useEffect, useState } from 'react'
 
 import type { ClaimView } from '@/lib/insurance-claims/db'
+import { timeZoneLabel } from '@/lib/timezone'
 import { CLAIM_INVOICE_INFO, CLAIM_INVOICE_KINDS, MORTGAGE_CHECK_LABELS, MORTGAGE_CHECK_STATUSES, suggestedInvoiceKinds, type ClaimInvoiceKind } from '@/lib/insurance-claims/rules'
 
 const field = 'min-h-[44px] rounded-lg border border-gray-300 px-3 text-base text-gray-900 bg-white'
@@ -218,7 +219,7 @@ export default function InsuranceClaimCard({ jobId, stage, canEdit }: { jobId: s
           <ul className="flex flex-col gap-1 text-sm text-gray-900">
             {claim.meetings.map((m) => (
               <li key={m.id}>
-                {longDayFmt.format(new Date(`${m.localDate}T12:00:00Z`))} at {m.localTime} ({claim.timeZone}){m.attendee ? ` · ${m.attendee}` : ''} · {m.status}
+                {longDayFmt.format(new Date(`${m.localDate}T12:00:00Z`))} at {m.localTime} ({timeZoneLabel(claim.timeZone)}){m.attendee ? ` · ${m.attendee}` : ''} · {m.status}
               </li>
             ))}
           </ul>

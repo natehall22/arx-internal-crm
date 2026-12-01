@@ -9,11 +9,13 @@ import { Card, CardContent, CardHeader, CardTitle, StatusPill } from '@/componen
 import { requireAuth } from '@/lib/auth'
 import { workStepLink } from '@/lib/customer-file/next-step'
 import { loadFile } from '@/lib/customer-file/load'
+import { visitDone } from '@/lib/customer-file/stage'
+import { loadInspectionCompleted } from '@/lib/customer-file/visit'
+import { canDeleteDeal } from '@/lib/deal-delete-guard'
 import { formatDate, formatMoney } from '@/lib/format'
 import { getOrgFeatures } from '@/lib/org-features-server'
 import { loadOrgProfile, outcomeLabel, pageHidden, t } from '@/lib/org-profile'
 import { markOpportunityLost } from '@/lib/opportunity-lost'
-import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
 import { assignedToLabel, canSetReferredBy, getPartnerAccess, type ReferralPartnerRow } from '@/lib/referral-partners'
 import { creditLaneWords } from '@/lib/sale-credit-words'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -63,6 +65,8 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const list = proposals ?? []
   const base = `/c/${customerId}/d/${dealId}`
   const builderUrl = `/proposals/builder?opportunity_id=${dealId}&customer_name=${encodeURIComponent(ctx.customer.name || '')}&customer_address=${encodeURIComponent(opp.address_text || '')}`
+  // Same answer as the progress stepper (visitDone): a deal with a quote, a signed contract or a job is past the visit.
+  const visited = visitDone({ outcome: opp.inspection_outcome, hasProposal: list.length > 0, signed: (contracts ?? []).some((c) => c.status === 'completed'), hasJob: !!ctx.job, appointmentCompleted: await loadInspectionCompleted(admin, orgId, dealId) })
   const visitUrl = ctx.deal.lead_id ? `/appointments/feedback?lead_id=${ctx.deal.lead_id}` : null
 
   const work = workStepLink({ hasJobTab: ctx.tabs.includes('job'), jobStatus: ctx.job?.status ?? null, base, boardWord: t(orgProfile, 'jobBoard') })
@@ -73,7 +77,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
     : { title: 'Won', body: work.kind === 'job' ? 'Schedule the work on the job.' : `Schedule the work from the ${lower(t(orgProfile, 'jobBoard'))}.`, href: work.href, label: work.label }
   else if (opp.status === 'lost') step = { title: 'Marked as lost', body: 'You can reopen this if the customer comes back.' }
   // A deal with no lead has nothing to log a visit against: go straight to the quote (the header says the same).
-  else if (!opp.inspection_outcome && visitUrl) step = { title: `${inspWord} needed`, body: `Do the ${lower(inspWord)} and log what you found.`, ...(visitUrl ? { href: visitUrl, label: `Log the ${lower(inspWord)}` } : {}) }
+  else if (!visited && visitUrl) step = { title: `${inspWord} needed`, body: `Do the ${lower(inspWord)} and log what you found.`, ...(visitUrl ? { href: visitUrl, label: `Log the ${lower(inspWord)}` } : {}) }
   else if (list.length === 0) step = { title: `Build the ${lower(propWord)}`, body: opp.inspection_outcome ? `The ${lower(inspWord)} is done.` : 'Build it and send it to the customer.', href: builderUrl, label: `Build the ${lower(propWord)}` }
   else if (!list.some((p) => p.status === 'accepted')) step = { title: `Send the ${lower(propWord)} for approval`, body: features.quoteApproval ? 'Open it to send the customer their approval link.' : 'Open it to send it to the customer.', href: `/proposals/${list[0].id}`, label: `Open the ${lower(propWord)}` }
   else step = work.kind === 'cancelled' ? { title: 'Job cancelled', body: 'This job was cancelled, so there is nothing to schedule.' } : { title: `${propWord} approved`, body: 'Schedule the work.', href: work.href, label: work.label }
@@ -97,21 +101,21 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
             {(lane.showSetter || opp.setter_user_id) && (<><dt className="text-ink-muted">Set by</dt><dd>{nameOf(opp.setter_user_id)}</dd></>)}
             {opp.project_type && opp.project_type !== 'roofing' && opp.project_type !== 'other' && (<><dt className="text-ink-muted">Type</dt><dd className="capitalize">{opp.project_type}</dd></>)}
             <dt className="text-ink-muted">{inspWord}</dt>
-            <dd>{opp.inspection_outcome ? outcomeLabel(orgProfile, opp.inspection_outcome, opp.inspection_outcome.replace(/_/g, ' ')) : 'Not done yet'}</dd>
+            <dd>{opp.inspection_outcome ? outcomeLabel(orgProfile, opp.inspection_outcome, opp.inspection_outcome.replace(/_/g, ' ')) : visited ? 'Done' : 'Not done yet'}</dd>
           </dl>
           {showReferredBy && (
             <div className="mt-3">
               <ReferredByPicker opportunityId={dealId} current={referredBy} canEdit={canSetReferredBy(profile.role, await getPartnerAccess(admin, authUser.id, profile))} />
             </div>
           )}
-          {(open || isOrgSuperuserRoleSlug(profile.role)) && (
+          {(open || canDeleteDeal(profile)) && (
             <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-surface-line pt-3">
               {open && (
                 <form action={lostAction}>
                   <button type="submit" className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-4 text-ui-sm font-semibold text-ink hover:bg-surface-sunken">Mark as lost</button>
                 </form>
               )}
-              {isOrgSuperuserRoleSlug(profile.role) && <DeleteOpportunityButton opportunityId={dealId} customerName={ctx.customer.name ?? undefined} />}
+              {canDeleteDeal(profile) && <DeleteOpportunityButton opportunityId={dealId} customerName={ctx.customer.name ?? undefined} />}
             </div>
           )}
         </CardContent>

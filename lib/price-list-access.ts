@@ -14,3 +14,33 @@ export function cleanPriceListName(raw: unknown): { ok: true; name: string } | {
   if (name.length > PRICE_LIST_NAME_MAX) return { ok: false, error: `The name can be up to ${PRICE_LIST_NAME_MAX} characters` }
   return { ok: true, name }
 }
+
+/** What points at a price list (counts); the one input of the delete / retire rules below. Client-safe and pure. */
+export type PriceListUse = {
+  isDefault: boolean
+  customers: number
+  quotes: number
+  /** Quote lines, hourly-rate pointers and time entries that name one of the list's items. */
+  itemUses: number
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/**
+ * Why a list cannot be DELETED, in plain words (null = it may be). Deleting removes its items and clears every pointer,
+ * so it is refused while anything still uses it: the answer is to retire it (hidden from new quotes, nothing else changes).
+ */
+export function priceListDeleteBlock(use: PriceListUse): string | null {
+  if (use.isDefault) return 'This is the default price list. Make another list the default first, or retire this one later.'
+  const parts: string[] = []
+  if (use.customers > 0) parts.push(plural(use.customers, 'customer is', 'customers are') + ' set to it')
+  if (use.quotes > 0) parts.push(plural(use.quotes, 'quote was', 'quotes were') + ' made from it')
+  if (use.itemUses > 0) parts.push(plural(use.itemUses, 'line or setting uses', 'lines and settings use') + ' its items')
+  if (parts.length === 0) return null
+  return `It cannot be deleted because ${parts.join(' and ')}. Retire it instead: it is hidden from new quotes and everything already made keeps working.`
+}
+
+/** Why a list cannot be RETIRED (null = it may be): the default list is what quotes fall back to. */
+export function priceListRetireBlock(use: Pick<PriceListUse, 'isDefault'>): string | null {
+  return use.isDefault ? 'This is the default price list, which new quotes fall back to. Make another list the default first.' : null
+}

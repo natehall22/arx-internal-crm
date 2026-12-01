@@ -61,9 +61,11 @@ async function loadTaxExemptionCard(orgId: string, customerId: string) {
 /** Price list card: billing staff, and only once the company keeps more than one list (nothing to choose otherwise). */
 async function loadPriceListCard(orgId: string, customerId: string) {
   const admin = createServiceClient()
-  const lists = await loadPriceLists(admin, orgId)
-  if (lists.length < 2) return null
-  return { lists, listId: (await loadCustomerPriceListId(admin, orgId, customerId)) ?? '' }
+  const [all, current] = await Promise.all([loadPriceLists(admin, orgId, { includeRetired: true }), loadCustomerPriceListId(admin, orgId, customerId)])
+  // Retired lists are not offered, except the one this customer already has (it keeps showing).
+  const lists = all.filter((l) => !l.retired_at || l.id === current)
+  if (all.length < 2 || lists.length < 2) return null
+  return { lists, listId: current ?? '' }
 }
 
 type CustomerLike = { id: string; name: string | null; phone: string | null; email: string | null; address_text: string | null }

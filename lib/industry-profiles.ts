@@ -43,7 +43,7 @@ export function isIndustryProfileId(v: unknown): v is IndustryProfileId {
  * - subs: Settings → Subcontractors + the /admin/subs heading. Roofing never says "Crews" here (crews = the per-trade
  *   crews on a job). Lawn says "Crews & subcontractors" (Nathan, 2026-11-30): its own crews live on this list.
  */
-export const TERM_KEYS = ['job', 'jobs', 'jobBoard', 'productionBoard', 'inspection', 'proposal', 'install', 'installed', 'subs', 'sub', 'leadName'] as const
+export const TERM_KEYS = ['job', 'jobs', 'jobBoard', 'productionBoard', 'inspection', 'proposal', 'install', 'installed', 'subs', 'sub', 'leadName', 'addOn', 'addOns', 'proposalSettings', 'subLabel'] as const
 export type TermKey = (typeof TERM_KEYS)[number]
 export type Terms = Record<TermKey, string>
 
@@ -60,6 +60,10 @@ export const TERM_LABELS: Readonly<Record<TermKey, string>> = Object.freeze({
   subs: 'Subcontractors (Settings)',
   sub: 'One subcontractor (Add button on Settings → Subcontractors)',
   leadName: 'Name on the New Lead form',
+  addOn: 'One price-book add-on ("Is adder", Add New Adder)',
+  addOns: 'Price-book add-ons (tab and list)',
+  proposalSettings: 'Quotes & price book settings heading',
+  subLabel: 'Assigned crew on a job card ("Sub: …")',
 })
 
 /**
@@ -83,6 +87,10 @@ export const BASE_TERMS: Readonly<Terms> = Object.freeze({
   subs: 'Subcontractors',
   sub: 'Sub-Contractor',
   leadName: 'Homeowner Name',
+  addOn: 'Adder',
+  addOns: 'Adders',
+  proposalSettings: 'Proposal Settings',
+  subLabel: 'Sub',
 })
 
 export type NavSectionId = 'today' | 'dashboard' | 'pipeline' | 'jobs' | 'customers' | 'money' | 'reports' | 'sisu'
@@ -337,7 +345,7 @@ const lawnLandscape: IndustryProfile = {
   id: 'lawn_landscape',
   siteVisitType: { name: 'Estimate Visit', description: 'On-site visit to look at the property and give a quote', durationMinutes: 45 },
   proposalContent: LAWN_LANDSCAPE_PROPOSAL_CONTENT,
-  version: 10,
+  version: 11,
   label: 'Lawn & landscape',
   description: 'Recurring lawn maintenance, landscape projects, land work, clean-ups and soft washing.',
   features: { canvassing: false, incentives: false, servicePlans: true, timeTracking: true, hourlyBilling: true, customerMessages: true, customerPortal: true, quoteApproval: true, areaMeasure: true, materialOrdering: false, ...ROOF_ONLY_OFF },
@@ -360,6 +368,10 @@ const lawnLandscape: IndustryProfile = {
     proposal: 'Quote',
     install: 'Work',
     installed: 'Done',
+    addOn: 'Add-on',
+    addOns: 'Add-ons',
+    proposalSettings: 'Quotes & price book',
+    subLabel: 'Crew',
   },
   // Referral partners stay on (Nathan, 2026-11-19): lawn companies track builders, property managers and agents too.
   nav: { order: SERVICE_NAV_ORDER, hidden: SERVICE_NAV_HIDDEN },
@@ -432,7 +444,7 @@ const exteriorCleaning: IndustryProfile = {
   id: 'exterior_cleaning',
   siteVisitType: { name: 'Estimate Visit', description: 'On-site visit to look at the property and give a quote', durationMinutes: 30 },
   proposalContent: EXTERIOR_CLEANING_PROPOSAL_CONTENT,
-  version: 7,
+  version: 8,
   label: 'Exterior cleaning',
   description: 'Pressure washing, soft washing, window and gutter cleaning — one-off and repeat.',
   // Door knocking stays on: many cleaning companies sell door to door.
@@ -443,7 +455,7 @@ const exteriorCleaning: IndustryProfile = {
     { label: 'Window cleaning', matchKeywords: ['\\bwindows?\\b'] },
     { label: 'Gutter cleaning', matchKeywords: ['gutter'] },
   ],
-  terms: { inspection: 'Estimate', proposal: 'Quote', install: 'Service', installed: 'Done', leadName: 'Customer / company name' },
+  terms: { inspection: 'Estimate', proposal: 'Quote', install: 'Service', installed: 'Done', leadName: 'Customer / company name', addOn: 'Add-on', addOns: 'Add-ons', proposalSettings: 'Quotes & price book', subLabel: 'Crew' },
   nav: { order: SERVICE_NAV_ORDER, hidden: SERVICE_NAV_HIDDEN },
   settingsHidden: [LEGACY_CREWS_SCREEN],
   outcomeText: {
@@ -527,7 +539,7 @@ const HOME_BUILDER_SCHEDULE_TEMPLATES: readonly ScheduleTemplate[] = [
 const homeBuilder: IndustryProfile = {
   id: 'home_builder',
   proposalContent: HOME_BUILDER_PROPOSAL_CONTENT,
-  version: 7,
+  version: 8,
   label: 'Home builder',
   description: 'New homes and major remodels run as projects with many trades and subcontractors.',
   features: { canvassing: false, incentives: false, projectTools: true, customerPortal: true, masterInvoices: true, ...ROOF_ONLY_OFF },
@@ -541,7 +553,7 @@ const homeBuilder: IndustryProfile = {
     { label: 'HVAC', matchKeywords: ['hvac', 'duct'] },
     { label: 'Finishes', matchKeywords: ['drywall', 'paint', 'trim', 'floor', 'cabinet'] },
   ],
-  terms: { job: 'Project', jobs: 'Projects', jobBoard: 'Project board', productionBoard: 'Project board', inspection: 'Site visit', proposal: 'Bid', install: 'Build', installed: 'Built', subs: 'Trade partners', sub: 'Trade partner', leadName: 'Client / company name' },
+  terms: { job: 'Project', jobs: 'Projects', jobBoard: 'Project board', productionBoard: 'Project board', inspection: 'Site visit', proposal: 'Bid', install: 'Build', installed: 'Built', subs: 'Trade partners', sub: 'Trade partner', leadName: 'Client / company name', addOn: 'Add-on', addOns: 'Add-ons', proposalSettings: 'Quotes & price book', subLabel: 'Trade partner' },
   nav: { order: ['today', 'dashboard', 'jobs', 'customers', 'pipeline', 'money', 'reports', 'sisu'], hidden: ['/inside-sales', '/ops/checkups', '/projects', '/opportunities'] },
   dashboard: { cards: PROJECT_DASHBOARD_CARDS },
   settingsHidden: [LEGACY_CREWS_SCREEN],

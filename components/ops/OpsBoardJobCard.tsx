@@ -1,6 +1,7 @@
 'use client'
 
-import { useRoofingWord } from '@/hooks/useOrgFeatures'
+import { useOrgProfile, useRoofingWord } from '@/hooks/useOrgFeatures'
+import { t } from '@/lib/org-profile'
 import Link from 'next/link'
 import { memo } from 'react'
 import { handoffPreviewForJobBoard } from '@/lib/project-review'
@@ -47,6 +48,7 @@ function OpsBoardJobCardInner({
   materialsOn = true,
 }: OpsBoardJobCardProps) {
   const rw = useRoofingWord()
+  const orgProfile = useOrgProfile()
   const priority = priorityConfig[job.priority] || priorityConfig.normal
   const handoffPreview = handoffPreviewForJobBoard(job.project ?? null)
   const hasOpsSnapshot = hasOperationsSnapshotData(job.project ?? null)
@@ -201,7 +203,7 @@ function OpsBoardJobCardInner({
           )}
           {job.assigned_sub && (
             <span className="text-xs px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 truncate max-w-[120px]">
-              Sub: {job.assigned_sub.company_name}
+              {t(orgProfile, 'subLabel')}: {job.assigned_sub.company_name}
             </span>
           )}
           {!job.assigned_crew && !job.assigned_sub && <span className="text-xs text-gray-700">Not assigned</span>}

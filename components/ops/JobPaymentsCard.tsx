@@ -14,6 +14,7 @@ import {
 import { formatCurrency } from '@/lib/job-payments'
 import AddPaymentModal from './AddPaymentModal'
 import { toast } from '@/components/ui/toast'
+import { paymentPayerLabel, paymentTypeLabel } from '@/lib/payment-options'
 import { undoRefusal, undoKey } from '@/lib/job-payment-undo-rules'
 
 interface JobPaymentsCardProps {
@@ -25,6 +26,8 @@ interface JobPaymentsCardProps {
 export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: JobPaymentsCardProps) {
   const [summary, setSummary] = useState<JobPaymentSummary | null>(null)
   const [loading, setLoading] = useState(true)
+  // Words follow the company the payments API answered for (no flash of the roofing word while a profile loads).
+  const profileId = summary?.payment_options?.profileId
   const [showModal, setShowModal] = useState(false)
 
   const loadPayments = useCallback(async () => {
@@ -98,7 +101,8 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">Payments</h2>
         <button
           onClick={() => setShowModal(true)}
-          className="min-h-[44px] text-sm px-3 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+          disabled={!summary?.payment_options}
+          className="min-h-[44px] text-sm px-3 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
         >
           + Add Payment
         </button>
@@ -179,10 +183,10 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
                 </div>
                 <div className="flex flex-wrap gap-2 text-xs">
                   <span className="px-2 py-1 bg-white rounded text-gray-700">
-                    {PAYMENT_TYPE_LABELS[payment.payment_type as PaymentType]}
+                    {paymentTypeLabel(profileId, payment.payment_type)}
                   </span>
                   <span className="px-2 py-1 bg-white rounded text-gray-700">
-                    {PAYMENT_PAYER_LABELS[payment.payer as PaymentPayer]}
+                    {paymentPayerLabel(profileId, payment.payer)}
                   </span>
                   <span className="px-2 py-1 bg-white rounded text-gray-700">
                     {PAYMENT_METHOD_LABELS[payment.method as PaymentMethod]}
@@ -221,10 +225,10 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
                       })}
                     </td>
                     <td className="py-2 text-gray-700">
-                      {PAYMENT_TYPE_LABELS[payment.payment_type as PaymentType]}
+                      {paymentTypeLabel(profileId, payment.payment_type)}
                     </td>
                     <td className="py-2 text-gray-700">
-                      {PAYMENT_PAYER_LABELS[payment.payer as PaymentPayer]}
+                      {paymentPayerLabel(profileId, payment.payer)}
                     </td>
                     <td className="py-2 text-gray-700">
                       {PAYMENT_METHOD_LABELS[payment.method as PaymentMethod]}
@@ -295,6 +299,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
           jobId={jobId}
           onClose={() => setShowModal(false)}
           onSave={handlePaymentAdded}
+          options={summary?.payment_options}
         />
       )}
     </div>

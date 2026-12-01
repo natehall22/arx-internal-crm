@@ -121,7 +121,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       pricebookItems: stripPricebookCosts(items, await canSeeFinancials(adminClient, { id: user.id, role: profile.role, custom_role_id: (profile as { custom_role_id?: string | null }).custom_role_id })),
       templates: templates || [],
-      priceLists: await loadPriceLists(adminClient, profile.org_id),
+      priceLists: await loadPriceLists(adminClient, profile.org_id, { includeRetired: true }),
       orgId: profile.org_id,
       role: profile.role,
     })
@@ -162,6 +162,9 @@ export async function POST(request: NextRequest) {
     if (type === 'adder') {
       // The price list this item goes in: the one chosen (must be this company's), else the default.
       const chosenListId = await ownListIdOrNull(adminClient, profile.org_id, data.pricebook_id)
+      if (data.pricebook_id && !chosenListId) {
+        return NextResponse.json({ error: 'That price list is retired or does not exist. Restore it to add items.' }, { status: 409 })
+      }
       const { data: pricebook } = chosenListId
         ? { data: { id: chosenListId } }
         : await adminClient

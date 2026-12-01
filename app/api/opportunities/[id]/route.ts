@@ -7,7 +7,9 @@ import { saveDealSaleCredit, SALE_CREDIT_EDIT_ROLES, type SaleCreditChange } fro
 import { isSuperAdmin } from '@/lib/super-admin'
 import { canSetReferredBy, getPartnerAccess } from '@/lib/referral-partners'
 import { createServiceClient } from '@/lib/supabase/service'
+import { orgDb } from '@/lib/supabase/org-db'
 import { isContactScoped, myLeadIds } from '@/lib/contact-scope'
+import { canDeleteDeal, deleteDealGuarded, dealDeleteBlock, loadDealDeleteFacts } from '@/lib/deal-delete-guard'
 
 export const dynamic = 'force-dynamic'
 
@@ -277,9 +279,32 @@ export async function DELETE(
     const profile = authContext.profile
     const adminClient = createServiceClient()
 
-    // Only admins can delete opportunities
-    if (profile.role !== 'admin') {
+    // Only admins / owners can delete opportunities (the same people the Delete button is shown to).
+    if (!canDeleteDeal(profile)) {
       return NextResponse.json({ error: 'Only admins can delete opportunities' }, { status: 403 })
+    }
+
+    // Preferred: one database transaction that locks the deal, re-checks and deletes (no gap for a sale to slip into).
+    try {
+      const res = await deleteDealGuarded(adminClient, profile.org_id, params.id)
+      if (res.outcome === 'deleted') return NextResponse.json({ success: true })
+      if (res.outcome === 'not_found') return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })
+      if (res.outcome === 'blocked') return NextResponse.json({ error: res.message }, { status: 409 })
+    } catch (e) {
+      console.error('Opportunity delete failed', e)
+      return NextResponse.json({ error: 'Failed to delete opportunity' }, { status: 500 })
+    }
+
+    // Fallback (database update not applied yet): check first, then delete company-scoped.
+    // A deal that became a sale (won, contract, job, payments, invoices, approved quote) is never deleted: its records stay.
+    try {
+      const facts = await loadDealDeleteFacts(adminClient, profile.org_id, params.id)
+      if (!facts) return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })
+      const block = dealDeleteBlock(facts)
+      if (block) return NextResponse.json({ error: block }, { status: 409 })
+    } catch (e) {
+      console.error('Opportunity delete guard failed', e)
+      return NextResponse.json({ error: 'Could not check whether this deal has sales records, so it was not deleted.' }, { status: 500 })
     }
 
     // First, check if the opportunity exists and belongs to the org
@@ -294,36 +319,15 @@ export async function DELETE(
       return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })
     }
 
-    // Delete related records first (if any)
-    // Delete proposals linked to this opportunity
-    await adminClient
-      .from('proposals')
-      .delete()
-      .eq('opportunity_id', params.id)
-
-    // Delete projects linked to this opportunity
-    await adminClient
-      .from('projects')
-      .delete()
-      .eq('opportunity_id', params.id)
-
-    // Delete activities linked to this opportunity
-    await adminClient
-      .from('activities')
-      .delete()
-      .eq('opportunity_id', params.id)
-
-    // Delete appointments linked to this opportunity
-    await adminClient
-      .from('scheduled_appointments')
-      .delete()
-      .eq('opportunity_id', params.id)
-
-    // Delete roof measurements linked to this opportunity
-    await adminClient
-      .from('roof_measurements')
-      .delete()
-      .eq('opportunity_id', params.id)
+    // Delete related records first, each company-scoped (the guard above already refused a deal with a job, contract or money).
+    const db = orgDb(adminClient, profile.org_id)
+    for (const table of ['proposals', 'projects', 'activities', 'scheduled_appointments', 'roof_measurements']) {
+      const { error: childError } = await db.from(table).delete().eq('opportunity_id', params.id)
+      if (childError) {
+        console.error(`Opportunity delete: ${table}`, childError)
+        return NextResponse.json({ error: 'Failed to delete opportunity' }, { status: 500 })
+      }
+    }
 
     // Now delete the opportunity
     const { error: deleteError } = await adminClient

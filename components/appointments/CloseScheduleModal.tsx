@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, type ReactNode } from 'react'
+import { timeZoneLabel } from '@/lib/timezone'
 
 type TimeSlot = {
   time: string
@@ -264,7 +265,7 @@ export default function CloseScheduleModal({
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <label className="block text-sm font-medium text-gray-900">
-                      Time ({closerTimezone.replace('America/', '').replace('_', ' ')})
+                      Time ({timeZoneLabel(closerTimezone)})
                     </label>
                     {!loadingSlots && selectedCloser && (
                       <button

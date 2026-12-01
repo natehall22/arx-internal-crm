@@ -11,7 +11,7 @@
     "app/admin/payroll/LegacyPayrollPage.tsx": 5,
     "app/admin/pricing/page.tsx": 4,
     "app/admin/proposals/page.tsx": 1,
-    "app/admin/scheduling/page.tsx": 14,
+    "app/admin/scheduling/page.tsx": 13,
     "app/admin/settings/page.tsx": 18,
     "app/admin/teams/[id]/closers/page.tsx": 17,
     "app/admin/teams/page.tsx": 3,

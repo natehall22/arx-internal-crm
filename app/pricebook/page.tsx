@@ -71,7 +71,7 @@ export default async function PricebookPage() {
   const items = stripPricebookCosts((itemsRaw ?? []) as Array<Record<string, any>>, await canSeeFinancials(admin, profile))
 
   // Several price lists: each list's items are grouped under its own name (one list = unchanged).
-  const lists = await loadPriceLists(admin, profile.org_id)
+  const lists = await loadPriceLists(admin, profile.org_id, { includeRetired: true })
   const listName = new Map(lists.map((l) => [l.id, l.name]))
 
   const canEditPhotos = PRICEBOOK_IMAGE_EDIT_ROLES.has(profile.role)

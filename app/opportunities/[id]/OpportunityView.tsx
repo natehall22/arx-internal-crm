@@ -13,6 +13,7 @@ import { notFound } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import ContractUpload from '@/components/ContractUpload'
 import DeleteOpportunityButton from '@/components/DeleteOpportunityButton'
+import { canDeleteDeal } from '@/lib/deal-delete-guard'
 import LinkCustomerButton from '@/components/customers/LinkCustomerButton'
 import CreateContractButton from '@/components/contracts/CreateContractButton'
 import ContractListItem from '@/components/contracts/ContractListItem'
@@ -904,7 +905,7 @@ export default async function OpportunityView({
                   )}
                 </div>
               </div>
-              {isOrgSuperuserRoleSlug(profile.role) && (
+              {canDeleteDeal(profile) && (
                 <div className="shrink-0">
                   <DeleteOpportunityButton
                     opportunityId={params.id}

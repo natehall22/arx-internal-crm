@@ -177,3 +177,20 @@ export function orgTimeZone(raw: unknown): string {
     return DEFAULT_TIMEZONE
   }
 }
+
+/**
+ * A zone for people to read, never the raw id. Display only: stored values stay IANA ids.
+ * The platform's own generic name; a zone with no name of its own (UTC) or an invalid one reads as the id's last part
+ * (its city). Client-safe.
+ */
+export function timeZoneLabel(zone: string | null | undefined): string {
+  const z = (zone ?? '').trim()
+  if (!z) return ''
+  try {
+    const part = new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'longGeneric' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')
+    if (part?.value && !/^GMT[+-]?/.test(part.value)) return part.value
+  } catch {
+    /* not a zone: fall through to the city */
+  }
+  return (z.split('/').pop() ?? z).replace(/_/g, ' ')
+}

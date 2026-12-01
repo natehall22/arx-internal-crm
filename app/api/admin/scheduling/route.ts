@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient as createAnonClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
-import { disconnectCalendar, getCalendarConnectionStatus } from '@/lib/calendar/connection'
+import { getCalendarConnectionStatus } from '@/lib/calendar/connection'
 import { microsoftConfigured } from '@/lib/calendar/microsoft-calendar'
 
 export const dynamic = 'force-dynamic'
@@ -101,44 +101,6 @@ export async function GET(request: NextRequest) {
 
   } catch (error) {
     console.error('Scheduling API error:', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
-  }
-}
-
-// Disconnect Google Calendar
-export async function DELETE(request: NextRequest) {
-  try {
-    const { client: authClient, accessToken } = getAuthClient(request)
-    
-    if (!accessToken) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-    
-    const { data: { user }, error: userError } = await authClient.auth.getUser(accessToken)
-    
-    if (userError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-
-    const adminClient = createServiceClient()
-
-    // Delete Google token for current user
-    const requested = request.nextUrl.searchParams.get('provider')
-    const deleteError = await disconnectCalendar(
-      adminClient,
-      user.id,
-      requested === 'google' || requested === 'microsoft' ? requested : undefined
-    )
-
-    if (deleteError) {
-      console.error('Failed to disconnect calendar:', deleteError)
-      return NextResponse.json({ error: 'Failed to disconnect calendar' }, { status: 500 })
-    }
-
-    return NextResponse.json({ success: true })
-
-  } catch (error) {
-    console.error('Scheduling DELETE error:', error)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }
