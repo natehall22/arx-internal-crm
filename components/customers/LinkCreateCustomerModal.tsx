@@ -134,7 +134,7 @@ export default function LinkCreateCustomerModal({
     if (!preselectedSource) {
       // Just close modal if no source to link
       onClose()
-      router.push(`/customers/${customer.id}`)
+      router.replace(`/customers/${customer.id}`)
       return
     }
 

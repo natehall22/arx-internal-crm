@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 
 import { cn } from '@/lib/cn'
-import { canGoBackInApp, inAppNavigationCount } from '@/lib/in-app-history'
+import { canGoBackInApp, installHistoryMarker, previousInAppPath } from '@/lib/in-app-history'
 
 /**
  * The ONE back link. Goes to the previous page of this app when there is one (so it returns to wherever the person
@@ -19,7 +19,9 @@ export default function BackLink({ href, label, tone = 'light', className, testI
   const [canBack, setCanBack] = useState(false)
 
   useEffect(() => {
-    setCanBack(canGoBackInApp({ navCount: inAppNavigationCount(), referrer: document.referrer, origin: window.location.origin, currentPath: pathname || '' }))
+    // Children's effects run before the layout-level tracker's on a first load: mark the entry here too (idempotent).
+    installHistoryMarker(window, document.referrer)
+    setCanBack(canGoBackInApp({ prev: previousInAppPath(window.history.state), historyLength: window.history.length, currentPath: pathname || '' }))
   }, [pathname])
 
   return (

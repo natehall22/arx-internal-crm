@@ -192,7 +192,7 @@ export default function SettingsPage() {
         const data = await response.json()
         toast.error(data.error || 'Failed to save settings')
       } else {
-        toast.error('Settings saved!')
+        toast.success('Settings saved!')
       }
     } catch (error) {
       console.error('Failed to save settings:', error)
@@ -272,7 +272,7 @@ export default function SettingsPage() {
     <div className="min-h-screen bg-gray-50">
       <Nav />
       <div className="max-w-4xl mx-auto px-4 py-8">
-        <BackLink href="/dashboard" label="Dashboard" />
+        <BackLink href="/today" label="Today" />
         <div className="flex items-center gap-3 mb-8">
           <div className="w-12 h-12 bg-gray-200 rounded-full flex items-center justify-center">
             <svg className="w-6 h-6 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">

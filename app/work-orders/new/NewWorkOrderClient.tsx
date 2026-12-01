@@ -275,7 +275,7 @@ export default function NewWorkOrderClient({
         }
       }
 
-      router.push(`/work-orders/${workOrder.id}`)
+      router.replace(`/work-orders/${workOrder.id}`)
     } catch (error) {
       console.error('Error creating work order:', error)
       toast.error('Failed to create work order')

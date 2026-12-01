@@ -117,7 +117,12 @@ export default function FinalPhotosCard({ jobId, trades }: FinalPhotosCardProps)
 
   // Saved on the phone first, then uploaded; waits for signal and retries on its own (lib/job-photo-queue.ts).
   const photoQueue = useJobPhotoQueue(jobId, () => void loadPhotos())
-  const uploadFiles = async (files: File[]) => {
+  const uploadFiles = async (picked: File[]) => {
+    // A dropped file is not checked against `accept`: keep images only, one at a time, and say what was left out.
+    const images = picked.filter((f) => f.type.startsWith('image/'))
+    const files = images.slice(0, 1)
+    const skipped = picked.length - files.length
+    if (skipped > 0) toast.error(images.length === 0 ? 'Only photos can be added here.' : `Added 1 photo; ${skipped} other file${skipped === 1 ? ' was' : 's were'} skipped (one photo at a time, images only).`)
     if (files.length === 0) return
     setUploading(true)
     try {
@@ -201,14 +206,21 @@ export default function FinalPhotosCard({ jobId, trades }: FinalPhotosCardProps)
           </select>
           <FileDropZone
             compact
-            multiple={false}
             accept="image/*"
             disabled={uploading}
-            label={uploading ? 'Saving…' : '📷 Upload photo or drop one here'}
+            label={uploading ? 'Saving…' : 'Upload a photo or drop one here'}
             onFiles={(files) => void uploadFiles(files)}
             className="min-w-0 flex-1 sm:min-w-[12rem]"
           />
-          {/* The checklist tiles below open this camera picker for their own angle. */}
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => fileInputRef.current?.click()}
+            className="min-h-[44px] w-full rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700 disabled:bg-gray-300 disabled:text-gray-700 sm:w-auto"
+          >
+            📷 Take photo
+          </button>
+          {/* The camera picker: opened by "Take photo" and by the checklist tiles below (each for its own angle). */}
           <input ref={fileInputRef} type="file" accept="image/*" capture="environment" onChange={(e) => void uploadFiles(Array.from(e.target.files ?? []))} disabled={uploading} className="hidden" />
         </div>
         <PhotoQueueNotice queue={photoQueue} className="mt-2" />

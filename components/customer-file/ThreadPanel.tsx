@@ -58,19 +58,23 @@ function useFitToViewport(ref: RefObject<HTMLElement>, on: boolean) {
     const fit = () => {
       raf = 0
       const room = window.innerHeight - Math.max(el.getBoundingClientRect().top, 0) - 16
-      el.style.maxHeight = `${Math.max(room, 360)}px`
+      el.style.maxHeight = `${Math.max(room, 240)}px`
     }
     const queue = () => { if (!raf) raf = requestAnimationFrame(fit) }
     fit()
     window.addEventListener('scroll', queue, { passive: true })
     window.addEventListener('resize', queue)
+    // The header above can change height after load (banners, a tab switch): re-fit when the page itself resizes.
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(queue) : null
+    ro?.observe(document.documentElement)
     return () => {
+      ro?.disconnect()
       if (raf) cancelAnimationFrame(raf)
       window.removeEventListener('scroll', queue)
       window.removeEventListener('resize', queue)
       el.style.maxHeight = ''
     }
-  })
+  }, [ref, on])
 }
 
 /** Newest-first union by id (a poll refreshes the head; older pages stay). */
@@ -210,7 +214,7 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail' }: { 
 
   const [replyTo, setReplyTo] = useState<ThreadMessage | null>(null)
   const railRef = useRef<HTMLElement>(null)
-  useFitToViewport(railRef, variant === 'rail')
+  useFitToViewport(railRef, variant === 'rail' && !/\/notes(\/|$)/.test(pathname))
 
   // On the phone's Notes tab at desktop width, the page panel is the one shown: don't mount a second poller + duplicate ids.
   if (variant === 'rail' && /\/notes(\/|$)/.test(pathname)) return null

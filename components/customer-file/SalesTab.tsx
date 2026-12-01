@@ -65,16 +65,18 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const builderUrl = `/proposals/builder?opportunity_id=${dealId}&customer_name=${encodeURIComponent(ctx.customer.name || '')}&customer_address=${encodeURIComponent(opp.address_text || '')}`
   const visitUrl = ctx.deal.lead_id ? `/appointments/feedback?lead_id=${ctx.deal.lead_id}` : null
 
-  const work = workStepLink({ jobId: ctx.job?.id ?? null, canOpenJob: ctx.viewer.jobBoard || ctx.viewer.ownerLike, boardWord: t(orgProfile, 'jobBoard') })
+  const work = workStepLink({ hasJobTab: ctx.tabs.includes('job'), jobStatus: ctx.job?.status ?? null, base, boardWord: t(orgProfile, 'jobBoard') })
   // Next step (short version of the opportunity page's): visit → quote → approval → work.
   let step: { title: string; body: string; href?: string; label?: string } | null = null
-  if (opp.status === 'won') step = { title: 'Won', body: work.label === 'Open this job' ? 'Schedule the work on the job.' : `Schedule the work from the ${lower(t(orgProfile, 'jobBoard'))}.`, href: work.href, label: work.label }
+  if (opp.status === 'won') step = work.kind === 'cancelled'
+    ? { title: 'Job cancelled', body: 'This job was cancelled, so there is nothing to schedule.' }
+    : { title: 'Won', body: work.kind === 'job' ? 'Schedule the work on the job.' : `Schedule the work from the ${lower(t(orgProfile, 'jobBoard'))}.`, href: work.href, label: work.label }
   else if (opp.status === 'lost') step = { title: 'Marked as lost', body: 'You can reopen this if the customer comes back.' }
   // A deal with no lead has nothing to log a visit against: go straight to the quote (the header says the same).
   else if (!opp.inspection_outcome && visitUrl) step = { title: `${inspWord} needed`, body: `Do the ${lower(inspWord)} and log what you found.`, ...(visitUrl ? { href: visitUrl, label: `Log the ${lower(inspWord)}` } : {}) }
   else if (list.length === 0) step = { title: `Build the ${lower(propWord)}`, body: opp.inspection_outcome ? `The ${lower(inspWord)} is done.` : 'Build it and send it to the customer.', href: builderUrl, label: `Build the ${lower(propWord)}` }
   else if (!list.some((p) => p.status === 'accepted')) step = { title: `Send the ${lower(propWord)} for approval`, body: features.quoteApproval ? 'Open it to send the customer their approval link.' : 'Open it to send it to the customer.', href: `/proposals/${list[0].id}`, label: `Open the ${lower(propWord)}` }
-  else step = { title: `${propWord} approved`, body: 'Schedule the work.', href: work.href, label: work.label }
+  else step = work.kind === 'cancelled' ? { title: 'Job cancelled', body: 'This job was cancelled, so there is nothing to schedule.' } : { title: `${propWord} approved`, body: 'Schedule the work.', href: work.href, label: work.label }
 
   const lostAction = async () => {
     'use server'
