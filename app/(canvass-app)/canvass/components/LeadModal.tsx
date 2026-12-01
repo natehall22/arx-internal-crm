@@ -6,6 +6,7 @@ import type { CanvassPin } from '../page'
 import { lookupPinStorm, type WeatherContext } from '../lib/weather-overlay'
 import StormCard from './StormCard'
 import { useBackToClose } from '../lib/useBackToClose'
+import { timeZoneLabel } from '@/lib/timezone'
 
 // Disposition config from admin settings
 interface DispositionConfig {
@@ -511,7 +512,7 @@ export default function LeadModal({
                   <div>
                     <div className="flex items-center justify-between mb-2">
                       <label className="block text-sm font-medium text-gray-900">
-                        Time ({closerTimezone.replace('America/', '').replace('_', ' ')})
+                        Time ({timeZoneLabel(closerTimezone)})
                       </label>
                       {!loadingSlots && selectedCloser && (
                         <button

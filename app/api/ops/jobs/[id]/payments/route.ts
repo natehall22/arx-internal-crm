@@ -1,3 +1,4 @@
+import { ALL_PAYMENT_PAYERS, ALL_PAYMENT_TYPES } from '@/lib/payment-options'
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
@@ -93,6 +94,9 @@ export async function POST(
     // Validate required fields
     if (!paid_at || amount_cents === undefined || !payment_type || !method || !payer) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
+    }
+    if (!ALL_PAYMENT_TYPES.includes(payment_type) || !ALL_PAYMENT_PAYERS.includes(payer)) {
+      return NextResponse.json({ error: 'Pick a payment type and payer from the list' }, { status: 400 })
     }
 
     // The one job payment writer (append-only; outbox, payment email and the time & materials commission sync inside). It checks the job is this company's.

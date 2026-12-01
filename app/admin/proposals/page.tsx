@@ -8,7 +8,7 @@ import { getManagerSpoRoleSummary } from '@/lib/manager-commission-roles'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
-import { defaultShowToCustomer } from '@/lib/org-profile'
+import { defaultShowToCustomer, roofingOr, t } from '@/lib/org-profile'
 import { proposalTemplateHints } from '@/lib/industry-profiles-proposal'
 import { readPriceOptions, unitLabelForDisplay, type PriceOption } from '@/lib/price-list'
 import { canEditPriceLists, PRICE_LIST_NAME_MAX } from '@/lib/price-list-access'
@@ -91,13 +91,18 @@ export default function AdminProposalsPage() {
   /** Add-on categories and units come from the company's industry profile (lib/industry-profiles.ts; roofing = the old lists). */
   const orgProfile = useOrgProfile()
   const pricebookProfile = orgProfile.pricebook
+  /** The company's words for a price-book add-on and the page heading (roofing: Adder / Adders / Proposal Settings, as before). */
+  const addOn = t(orgProfile, 'addOn')
+  const addOns = t(orgProfile, 'addOns')
+  const addOnLc = addOn.toLowerCase()
+  const addOnsLc = addOns.toLowerCase()
   const templateHints = proposalTemplateHints(orgProfile.id)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<Tab>('pricing')
   const [pricebookItems, setPricebookItems] = useState<PricebookItem[]>([])
   const [templates, setTemplates] = useState<ProposalTemplate[]>([])
   /** Price lists (e.g. Standard, Builder). Items belong to one; the page shows the chosen list's items. */
-  const [priceLists, setPriceLists] = useState<Array<{ id: string; name: string; is_default: boolean }>>([])
+  const [priceLists, setPriceLists] = useState<Array<{ id: string; name: string; is_default: boolean; retired_at?: string | null }>>([])
   const [listId, setListId] = useState<string | null>(null)
   const [newListName, setNewListName] = useState<string | null>(null)
   const [myRole, setMyRole] = useState<string>('')
@@ -150,7 +155,7 @@ export default function AdminProposalsPage() {
       setPricebookItems(data.pricebookItems || [])
       setTemplates(data.templates || [])
       setMyRole(data.role || '')
-      const lists: Array<{ id: string; name: string; is_default: boolean }> = data.priceLists || []
+      const lists: Array<{ id: string; name: string; is_default: boolean; retired_at?: string | null }> = data.priceLists || []
       setPriceLists(lists)
       setListId((cur) => (cur && lists.some((l) => l.id === cur) ? cur : (lists.find((l) => l.is_default) ?? lists[0])?.id ?? null))
       setLoading(false)
@@ -217,7 +222,7 @@ export default function AdminProposalsPage() {
     console.log('Validation check:', { name: adderForm.name, finalUnitPrice, materialCost, laborCost, profitMargin, totalCost, unit_price: adderForm.unit_price })
 
     if (!adderForm.name) {
-      toast.error('Please enter a name for the adder')
+      toast.error(`Please enter a name for the ${addOnLc}`)
       return
     }
 
@@ -271,11 +276,11 @@ export default function AdminProposalsPage() {
       } else {
         console.error('API error:', result)
         // A service unit the database doesn't have yet gets its own plain message (lib/industry-profiles.ts).
-        toast.error(result.code === 'unit_not_ready' ? result.error : `Failed to save adder: ${result.error || 'Unknown error'}`)
+        toast.error(result.code === 'unit_not_ready' ? result.error : `Failed to save ${addOnLc}: ${result.error || 'Unknown error'}`)
       }
     } catch (err) {
       console.error('Error saving adder:', err)
-      toast.error('Failed to save adder. Please try again.')
+      toast.error(`Failed to save ${addOnLc}. Please try again.`)
     }
     setSaving(false)
   }
@@ -316,7 +321,7 @@ export default function AdminProposalsPage() {
   }
 
   const deleteAdder = async (id: string) => {
-    if (!(await confirmDialog({ title: 'Delete this adder?', destructive: true }))) return
+    if (!(await confirmDialog({ title: `Delete this ${addOnLc}?`, destructive: true }))) return
     
     try {
       const response = await fetch(`/api/admin/proposals?type=adder&id=${id}`, {
@@ -430,6 +435,41 @@ export default function AdminProposalsPage() {
     setSaving(false)
   }
 
+  const selectedList = priceLists.find((l) => l.id === listId) ?? null
+
+  const retireSelectedList = async (retired: boolean) => {
+    if (!selectedList) return
+    if (retired && !(await confirmDialog({ title: `Retire "${selectedList.name}"?`, description: 'It is hidden from new quotes and from the price list pickers. Customers and quotes already using it keep it, and old quotes and invoices do not change. You can restore it any time.' }))) return
+    setSaving(true)
+    try {
+      const res = await fetch('/api/admin/pricing', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'pricebook_retire', id: selectedList.id, retired }) })
+      const out = await res.json().catch(() => ({}))
+      if (!res.ok) toast.error(out.error || (retired ? 'Could not retire the price list' : 'Could not restore the price list'))
+      else await loadData()
+    } catch {
+      toast.error('Could not save. Try again.')
+    }
+    setSaving(false)
+  }
+
+  const deleteSelectedList = async () => {
+    if (!selectedList) return
+    if (!(await confirmDialog({ title: `Delete "${selectedList.name}"?`, description: 'This removes the list and its items. It is only allowed when no customer, quote or job uses it; otherwise retire it instead.', destructive: true }))) return
+    setSaving(true)
+    try {
+      const res = await fetch(`/api/admin/pricing?type=pricebook&id=${encodeURIComponent(selectedList.id)}`, { method: 'DELETE' })
+      const out = await res.json().catch(() => ({}))
+      if (!res.ok) toast.error(out.error || 'Could not delete the price list')
+      else {
+        setListId(null)
+        await loadData()
+      }
+    } catch {
+      toast.error('Could not delete. Try again.')
+    }
+    setSaving(false)
+  }
+
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
@@ -441,8 +481,8 @@ export default function AdminProposalsPage() {
 
         <div className="flex items-center justify-between mb-8">
           <div>
-            <h1 className="text-3xl font-bold text-gray-900">Proposal Settings</h1>
-            <p className="text-gray-700 mt-1">Manage pricing visibility, adders, and templates</p>
+            <h1 className="text-3xl font-bold text-gray-900">{t(orgProfile, 'proposalSettings')}</h1>
+            <p className="text-gray-700 mt-1">Manage pricing visibility, {addOnsLc}, and templates</p>
           </div>
         </div>
 
@@ -458,11 +498,37 @@ export default function AdminProposalsPage() {
                   onChange={(e) => setListId(e.target.value)}
                   className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-base text-gray-900"
                 >
-                  {priceLists.map((l) => (
+                  {priceLists.filter((l) => !l.retired_at).map((l) => (
                     <option key={l.id} value={l.id}>{l.name}{l.is_default ? ' (standard)' : ''}</option>
                   ))}
+                  {priceLists.some((l) => l.retired_at) && (
+                    <optgroup label="Retired">
+                      {priceLists.filter((l) => l.retired_at).map((l) => (
+                        <option key={l.id} value={l.id}>{l.name} (retired)</option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
               </div>
+            )}
+            {priceLists.length > 1 && canEditPriceLists(myRole) && selectedList && !selectedList.is_default && (
+              <>
+                {selectedList.retired_at ? (
+                  <button type="button" disabled={saving} onClick={() => void retireSelectedList(false)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50">
+                    Restore
+                  </button>
+                ) : (
+                  <button type="button" disabled={saving} onClick={() => void retireSelectedList(true)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50">
+                    Retire
+                  </button>
+                )}
+                <button type="button" disabled={saving} onClick={() => void deleteSelectedList()} className="min-h-[44px] px-4 border border-red-200 rounded-lg text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50">
+                  Delete
+                </button>
+              </>
+            )}
+            {selectedList?.retired_at && (
+              <p className="basis-full text-sm text-gray-900">This list is retired: it is hidden from new quotes. Customers and quotes already using it keep it. Restore it to add items.</p>
             )}
             {!canEditPriceLists(myRole) ? null : newListName === null ? (
               <button type="button" onClick={() => setNewListName('')} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50">
@@ -485,7 +551,7 @@ export default function AdminProposalsPage() {
         <div className="flex gap-1 mb-6 border-b">
           {[
             { id: 'pricing', label: 'Pricing Visibility' },
-            { id: 'adders', label: 'Adders' },
+            { id: 'adders', label: addOns },
             { id: 'templates', label: 'PDF Templates' },
           ].map((tab) => (
             <button
@@ -517,7 +583,7 @@ export default function AdminProposalsPage() {
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">Category</th>
                   <th className="px-6 py-3 text-right text-xs font-medium text-gray-700 uppercase">Price</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">Visibility</th>
-                  <th className="px-6 py-3 text-center text-xs font-medium text-gray-700 uppercase">Is Adder</th>
+                  <th className="px-6 py-3 text-center text-xs font-medium text-gray-700 uppercase">Is {addOn}</th>
                   <th className="px-6 py-3 text-center text-xs font-medium text-gray-700 uppercase">Actions</th>
                 </tr>
               </thead>
@@ -587,20 +653,20 @@ export default function AdminProposalsPage() {
                 }}
                 className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700"
               >
-                + Add New Adder
+                + Add New {addOn}
               </button>
             </div>
 
             <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
               <div className="p-4 bg-blue-50 border-b border-blue-100">
                 <p className="text-sm text-blue-800">
-                  Adders are add-on items that sales reps can quickly add to proposals. They appear in a separate section for easy selection.
+                  {roofingOr(orgProfile, 'Adders are add-on items', 'Add-ons are items')} that sales reps can quickly add to proposals. They appear in a separate section for easy selection.
                 </p>
               </div>
               
               {listItems.filter(i => i.is_adder && i.active).length === 0 ? (
                 <div className="p-12 text-center">
-                  <p className="text-gray-700 mb-4">No adders configured yet</p>
+                  <p className="text-gray-700 mb-4">No {addOnsLc} configured yet</p>
                   <button
                     onClick={() => {
                       setEditingAdder(null)
@@ -609,7 +675,7 @@ export default function AdminProposalsPage() {
                     }}
                     className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700"
                   >
-                    Create First Adder
+                    Create First {addOn}
                   </button>
                 </div>
               ) : (
@@ -776,7 +842,7 @@ export default function AdminProposalsPage() {
           <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
             <div className="bg-white rounded-2xl shadow-xl max-w-md w-full max-h-[90vh] overflow-y-auto">
               <div className="p-6 border-b sticky top-0 bg-white z-10">
-                <h2 className="text-xl font-bold text-gray-900">{editingAdder ? 'Edit Adder' : 'Add New Adder'}</h2>
+                <h2 className="text-xl font-bold text-gray-900">{editingAdder ? `Edit ${addOn}` : `Add New ${addOn}`}</h2>
               </div>
               <div className="p-6 space-y-4">
                 <div>
@@ -1048,7 +1114,7 @@ export default function AdminProposalsPage() {
                       <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-600">%</span>
                     </div>
                     <p className="text-xs text-gray-700 mt-1">
-                      This adder will be calculated as a percentage of the proposal subtotal
+                      This {addOnLc} will be calculated as a percentage of the proposal subtotal
                     </p>
                   </div>
                 )}
@@ -1104,7 +1170,7 @@ export default function AdminProposalsPage() {
                     <div>
                       <span className="text-sm font-medium text-gray-900">Show to Customer on Proposal</span>
                       <p className="text-xs text-gray-700 mt-0.5">
-                        When enabled, this adder will be itemized on the customer-facing proposal. 
+                        When enabled, this {addOnLc} will be itemized on the customer-facing proposal. 
                         When disabled, it will only be included in the total price.
                       </p>
                     </div>
@@ -1137,7 +1203,7 @@ export default function AdminProposalsPage() {
                       <div>
                         <span className="text-sm font-medium text-gray-900">Yes - Regular Commission</span>
                         <p className="text-xs text-gray-700 mt-0.5">
-                          This adder flows through the regular commission structure from compensation plans.
+                          This {addOnLc} flows through the regular commission structure from compensation plans.
                         </p>
                       </div>
                     </label>
@@ -1163,7 +1229,7 @@ export default function AdminProposalsPage() {
                       <div>
                         <span className="text-sm font-medium text-gray-900">Yes - Custom Commission</span>
                         <p className="text-xs text-gray-700 mt-0.5">
-                          Set a specific % or cap for this adder (does NOT flow through regular comp plan).
+                          Set a specific % or cap for this {addOnLc} (does NOT flow through regular comp plan).
                         </p>
                       </div>
                     </label>
@@ -1191,7 +1257,7 @@ export default function AdminProposalsPage() {
                       <div>
                         <span className="text-sm font-medium text-gray-900">No - Not Commissionable</span>
                         <p className="text-xs text-gray-700 mt-0.5">
-                          No commission paid on this adder (e.g., dumpsters, permits, pass-through costs).
+                          No commission paid on this {addOnLc} (e.g., dumpsters, permits, pass-through costs).
                         </p>
                       </div>
                     </label>
@@ -1215,7 +1281,7 @@ export default function AdminProposalsPage() {
                         <div>
                           <span className="text-sm font-medium text-gray-900">Manager SPO</span>
                           <p className="text-xs text-gray-600 mt-0.5">
-                            When enabled, eligible management roles earn a separate % of this adder&apos;s selling
+                            When enabled, eligible management roles earn a separate % of this {addOnLc}&apos;s selling
                             price (sales performance override). Roles: {getManagerSpoRoleSummary()}.
                           </p>
                         </div>
@@ -1241,7 +1307,7 @@ export default function AdminProposalsPage() {
                             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-600 text-sm">%</span>
                           </div>
                           <p className="text-xs text-gray-700 mt-1">
-                            % of this adder line&apos;s selling price for eligible managers (independent of rep
+                            % of this {addOnLc} line&apos;s selling price for eligible managers (independent of rep
                             commission settings above).
                           </p>
                         </div>
@@ -1272,7 +1338,7 @@ export default function AdminProposalsPage() {
                           <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-600 text-sm">%</span>
                         </div>
                         <p className="text-xs text-gray-700 mt-1">
-                          What percentage of this adder counts toward commission (e.g., 50% means rep earns on half the value)
+                          What percentage of this {addOnLc} counts toward commission (e.g., 50% means rep earns on half the value)
                         </p>
                       </div>
 
@@ -1293,7 +1359,7 @@ export default function AdminProposalsPage() {
                           />
                         </div>
                         <p className="text-xs text-gray-700 mt-1">
-                          Maximum amount of this adder that counts toward commission. Leave empty for no cap.
+                          Maximum amount of this {addOnLc} that counts toward commission. Leave empty for no cap.
                         </p>
                       </div>
 
@@ -1348,7 +1414,7 @@ export default function AdminProposalsPage() {
                   disabled={saving || !adderForm.name}
                   className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
                 >
-                  {saving ? 'Saving...' : (editingAdder ? 'Save Changes' : 'Add Adder')}
+                  {saving ? 'Saving...' : (editingAdder ? 'Save Changes' : `Add ${addOn}`)}
                 </button>
               </div>
             </div>

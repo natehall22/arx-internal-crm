@@ -5,6 +5,8 @@ export type PaymentType =
   | 'deductible'
   | 'final'
   | 'other'
+  | 'payment'
+  | 'draw'
 
 export type PaymentMethod = 
   | 'check'
@@ -20,6 +22,7 @@ export type PaymentPayer =
   | 'insurance'
   | 'financing'
   | 'other'
+  | 'builder'
 
 /** See `lib/weekly-payroll/explicit-rules.ts` — cleared counts toward fully funded; pending does not. */
 export type FundingStatus = 'pending' | 'cleared'
@@ -70,6 +73,8 @@ export const PAYMENT_TYPE_LABELS: Record<PaymentType, string> = {
   deductible: 'Deductible',
   final: 'Final Payment',
   other: 'Other',
+  payment: 'Payment',
+  draw: 'Draw',
 }
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
@@ -87,4 +92,5 @@ export const PAYMENT_PAYER_LABELS: Record<PaymentPayer, string> = {
   insurance: 'Insurance',
   financing: 'Financing',
   other: 'Other',
+  builder: 'Builder',
 }

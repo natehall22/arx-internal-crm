@@ -4,6 +4,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { stripPricebookCosts } from '@/lib/pricebook-costs'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { canEditPriceLists, cleanPriceListName } from '@/lib/price-list-access'
+import { deletePriceList, setPriceListRetired } from '@/lib/price-list-admin'
+import { ownListIdOrNull } from '@/lib/price-list-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -324,7 +326,16 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ success: true })
     }
 
+    if (type === 'pricebook_retire') {
+      const out = await setPriceListRetired(adminClient, profile.org_id, String(id), data.retired !== false)
+      if (!out.ok) return NextResponse.json({ error: out.error }, { status: out.status })
+      return NextResponse.json({ success: true })
+    }
+
     if (type === 'pricebook_default') {
+      if (!(await ownListIdOrNull(adminClient, profile.org_id, id))) {
+        return NextResponse.json({ error: 'That price list is retired or does not exist. Restore it first.' }, { status: 409 })
+      }
       // Unset all defaults
       await adminClient
         .from('pricebooks')
@@ -405,15 +416,9 @@ export async function DELETE(request: NextRequest) {
     }
 
     if (type === 'pricebook') {
-      const { error } = await adminClient
-        .from('pricebooks')
-        .delete()
-        .eq('id', id)
-        .eq('org_id', profile.org_id)
-
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 400 })
-      }
+      // Only when nothing uses the list (customers, quotes, lines made from its items); otherwise 409 with the reason.
+      const out = await deletePriceList(adminClient, profile.org_id, id)
+      if (!out.ok) return NextResponse.json({ error: out.error }, { status: out.status })
       return NextResponse.json({ success: true })
     }
 

@@ -177,3 +177,33 @@ export function orgTimeZone(raw: unknown): string {
     return DEFAULT_TIMEZONE
   }
 }
+
+const US_ZONE_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  'America/New_York': 'Eastern Time',
+  'America/Detroit': 'Eastern Time',
+  'America/Chicago': 'Central Time',
+  'America/Denver': 'Mountain Time',
+  'America/Boise': 'Mountain Time',
+  'America/Phoenix': 'Arizona Time',
+  'America/Los_Angeles': 'Pacific Time',
+  'America/Anchorage': 'Alaska Time',
+  'Pacific/Honolulu': 'Hawaii Time',
+})
+
+/**
+ * A zone for people to read: "Eastern Time", never "America/New_York". Display only — stored values stay IANA ids.
+ * US zones by name, any other valid zone by the browser's own generic name, anything else by its city ("New York").
+ * Client-safe.
+ */
+export function timeZoneLabel(zone: string | null | undefined): string {
+  const z = (zone ?? '').trim()
+  if (!z) return ''
+  if (US_ZONE_LABELS[z]) return US_ZONE_LABELS[z]
+  try {
+    const part = new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'longGeneric' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')
+    if (part?.value && !part.value.startsWith('GMT')) return part.value
+  } catch {
+    /* not a zone: fall through to the city */
+  }
+  return (z.split('/').pop() ?? z).replace(/_/g, ' ')
+}

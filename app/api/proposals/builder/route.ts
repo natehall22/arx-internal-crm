@@ -262,7 +262,7 @@ export async function GET(request: NextRequest) {
       .eq('active', true)
       .order('category')
       .order('name')
-    const items = itemsForList((itemsAll ?? []) as Array<{ pricebook_id?: string | null }>, priceList.lists.length, priceList.id)
+    const items = itemsForList((itemsAll ?? []) as Array<{ pricebook_id?: string | null }>, priceList.listCount, priceList.id)
 
     // Filter based on visibility
     const costsOk = await canSeeFinancials(adminClient, { id: user.id, role: profile.role, custom_role_id: profile.custom_role_id })
@@ -752,7 +752,7 @@ export async function PUT(request: NextRequest) {
     }
 
     // Price list this quote was built from (only when the browser sent one that is this company's own).
-    const quoteListId = await ownListIdOrNull(adminClient, profile.org_id, proposal.pricebook_id)
+    const quoteListId = await ownListIdOrNull(adminClient, profile.org_id, proposal.pricebook_id, { allowRetired: true })
     if (quoteListId) cleanProposal.pricebook_id = quoteListId
     const stampedLines = Array.isArray(lineItems) ? await stampLineOptions(adminClient, profile.org_id, lineItems as Record<string, unknown>[]) : lineItems
     // Recurring (service plan) lines: checked against the template + company switches, saved with no one-time amount.

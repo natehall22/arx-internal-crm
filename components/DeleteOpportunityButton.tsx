@@ -24,8 +24,10 @@ export default function DeleteOpportunityButton({ opportunityId, customerName }:
       })
 
       if (!response.ok) {
-        const data = await response.json()
-        toast.error(`Failed to delete: ${data.error}`)
+        const data = await response.json().catch(() => ({}))
+        // A refusal (409) is already a full sentence that says what to do instead.
+        toast.error(response.status === 409 ? data.error : `Failed to delete: ${data.error}`)
+        setShowConfirm(false)
         setDeleting(false)
         return
       }
@@ -70,7 +72,7 @@ export default function DeleteOpportunityButton({ opportunityId, customerName }:
 
             <div className="mb-6 p-4 bg-red-50 rounded-lg border border-red-200">
               <p className="text-sm text-red-800">
-                <strong>Warning:</strong> Deleting this opportunity will also delete:
+                <strong>Warning:</strong> Deleting this deal will also delete (only possible while it has no contract, job, payments or invoices):
               </p>
               <ul className="text-sm text-red-700 mt-2 ml-4 list-disc">
                 <li>All proposals linked to this opportunity</li>

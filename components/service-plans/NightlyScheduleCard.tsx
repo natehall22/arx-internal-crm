@@ -4,6 +4,7 @@ import * as React from 'react'
 
 import { Button, Card, Field, Select } from '@/components/ui'
 import type { NightlySettings } from '@/lib/schedule-nightly'
+import { timeZoneLabel } from '@/lib/timezone'
 
 const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? 'AM' : 'PM'}`
 
@@ -65,7 +66,7 @@ export default function NightlyScheduleCard() {
     <Card className="space-y-4 p-4" id="nightly-schedule">
       <div>
         <h3 className="text-lg font-semibold">Nightly schedule</h3>
-        <p className="text-sm">Times are {tz || 'your company time zone'}.</p>
+        <p className="text-sm">Times are {timeZoneLabel(tz) || 'your company time zone'}.</p>
       </div>
       {row('autoRoll', 'Roll unfinished work to the next working day', 'Visits and job crew work still scheduled on a day that has passed move to the next working day (Mon–Fri). A two-day crew moves only after its last day, and then moves in full. Job crews land on the next working day after today. Work moves once; if it is still not marked done, it is listed on Today for the office. Visits with clock time, jobs that are cancelled or on hold, and anything someone moved today stay put. These moves are not counted as “Rolled N×”.', 'Roll at or after')}
       {row('endOfDay', 'End-of-day reminder to close out', 'Crew leads and the office get a notification listing visits and job crew work still open, and anyone still clocked in.', 'Remind at')}

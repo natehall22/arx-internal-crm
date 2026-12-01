@@ -5,7 +5,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isMissingColumn } from '@/lib/supabase/errors'
-import { ownListIdOrNull } from '@/lib/price-list-server'
+import { loadCustomerPriceListId, ownListIdOrNull } from '@/lib/price-list-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,8 +29,10 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   if (!body || !('pricebook_id' in body)) return NextResponse.json({ error: 'Pick a price list' }, { status: 400 })
   let listId: string | null = null
   if (body.pricebook_id !== null && body.pricebook_id !== '') {
-    listId = await ownListIdOrNull(admin, profile.org_id, body.pricebook_id)
-    if (!listId) return NextResponse.json({ error: 'That price list does not exist' }, { status: 400 })
+    // A retired list cannot be newly assigned; a customer already on it may keep (re-save) it.
+    const current = await loadCustomerPriceListId(admin, profile.org_id, params.id)
+    listId = await ownListIdOrNull(admin, profile.org_id, body.pricebook_id, { keep: current })
+    if (!listId) return NextResponse.json({ error: 'That price list does not exist or is retired' }, { status: 400 })
   }
 
   const db = orgDb(admin, profile.org_id)

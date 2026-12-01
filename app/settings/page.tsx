@@ -1,6 +1,6 @@
 'use client'
 
-import OutlookConnectCard from '@/components/OutlookConnectCard'
+import CalendarConnectCard from '@/components/CalendarConnectCard'
 import { useState, useEffect } from 'react'
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { t as profileWord } from '@/lib/org-profile'
@@ -72,8 +72,6 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false)
   const [settings, setSettings] = useState<UserSettings>(defaultSettings)
   const [aiEnabled, setAiEnabled] = useState(defaultSettings.ai_enabled)
-  const [googleToken, setGoogleToken] = useState<any>(null)
-  const [outlookConnected, setOutlookConnected] = useState(false)
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null)
   const [aiConnector, setAiConnector] = useState<AiConnectorInfo>(null)
   const [activeTab, setActiveTab] = useState<'notifications' | 'calendar' | 'ai' | 'connect' | 'reports' | 'suppliers' | 'announcements' | 'display'>('notifications')
@@ -159,10 +157,7 @@ export default function SettingsPage() {
         setAiEnabled(data.userSettings.ai_enabled ?? defaultSettings.ai_enabled)
       }
 
-      setOutlookConnected(data.calendarConnection?.provider === 'microsoft')
-
       if (data.googleToken) {
-        setGoogleToken(data.googleToken)
         setSettings(prev => ({ ...prev, google_calendar_connected: true }))
       }
 
@@ -198,39 +193,6 @@ export default function SettingsPage() {
     }
     
     setSaving(false)
-  }
-
-  const connectGoogleCalendar = async () => {
-    if (outlookConnected && !(await confirmDialog({ title: 'Connect Google Calendar? This disconnects your Outlook Calendar. Only one calendar can be connected at a time.', destructive: true }))) return
-    window.location.href = '/api/auth/google'
-  }
-
-  const disconnectGoogleCalendar = async () => {
-    if (!(await confirmDialog({ title: 'Disconnect Google Calendar?' , destructive: true }))) return
-
-    try {
-      const response = await fetch('/api/settings', {
-        method: 'DELETE',
-        credentials: 'same-origin',
-      })
-
-      const data = await response.json().catch(() => ({}))
-
-      if (response.ok) {
-        setGoogleToken(null)
-        setSettings((prev) => ({ ...prev, google_calendar_connected: false }))
-        setCalendarMessage({ type: 'success', text: 'Google Calendar disconnected.' })
-      } else {
-        toast.error(
-          typeof data.error === 'string'
-            ? data.error
-            : 'Failed to disconnect Google Calendar. Try again or sign out and back in.'
-        )
-      }
-    } catch (error) {
-      console.error('Error disconnecting:', error)
-      toast.error('Failed to disconnect Google Calendar')
-    }
   }
 
   const toggleWorkingDay = (day: number) => {
@@ -424,40 +386,7 @@ export default function SettingsPage() {
                 </div>
               )}
               
-              <div className="p-4 bg-gray-50 rounded-lg mb-6">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center ${googleToken ? 'bg-green-100' : 'bg-gray-200'}`}>
-                      <svg className={`w-5 h-5 ${googleToken ? 'text-green-600' : 'text-gray-500'}`} viewBox="0 0 24 24">
-                        <path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
-                      </svg>
-                    </div>
-                    <div>
-                      <p className="font-medium text-gray-900">Google Calendar</p>
-                      <p className="text-sm text-gray-700">
-                        {googleToken ? 'Connected' : 'Not connected'}
-                      </p>
-                    </div>
-                  </div>
-                  {googleToken ? (
-                    <button
-                      onClick={disconnectGoogleCalendar}
-                      className="px-4 py-2 text-red-600 border border-red-200 rounded-lg hover:bg-red-50 text-sm font-medium"
-                    >
-                      Disconnect
-                    </button>
-                  ) : (
-                    <button
-                      onClick={connectGoogleCalendar}
-                      className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-medium"
-                    >
-                      Connect
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <OutlookConnectCard />
+              <CalendarConnectCard />
 
               <h3 className="font-medium text-gray-900 mb-3">Scheduling Preferences</h3>
               

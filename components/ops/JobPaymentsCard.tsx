@@ -14,6 +14,8 @@ import {
 import { formatCurrency } from '@/lib/job-payments'
 import AddPaymentModal from './AddPaymentModal'
 import { toast } from '@/components/ui/toast'
+import { useOrgProfile } from '@/hooks/useOrgFeatures'
+import { paymentPayerLabel, paymentTypeLabel } from '@/lib/payment-options'
 import { undoRefusal, undoKey } from '@/lib/job-payment-undo-rules'
 
 interface JobPaymentsCardProps {
@@ -23,6 +25,7 @@ interface JobPaymentsCardProps {
 }
 
 export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: JobPaymentsCardProps) {
+  const profileId = useOrgProfile().id
   const [summary, setSummary] = useState<JobPaymentSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
@@ -179,10 +182,10 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
                 </div>
                 <div className="flex flex-wrap gap-2 text-xs">
                   <span className="px-2 py-1 bg-white rounded text-gray-700">
-                    {PAYMENT_TYPE_LABELS[payment.payment_type as PaymentType]}
+                    {paymentTypeLabel(profileId, payment.payment_type)}
                   </span>
                   <span className="px-2 py-1 bg-white rounded text-gray-700">
-                    {PAYMENT_PAYER_LABELS[payment.payer as PaymentPayer]}
+                    {paymentPayerLabel(profileId, payment.payer)}
                   </span>
                   <span className="px-2 py-1 bg-white rounded text-gray-700">
                     {PAYMENT_METHOD_LABELS[payment.method as PaymentMethod]}
@@ -221,10 +224,10 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
                       })}
                     </td>
                     <td className="py-2 text-gray-700">
-                      {PAYMENT_TYPE_LABELS[payment.payment_type as PaymentType]}
+                      {paymentTypeLabel(profileId, payment.payment_type)}
                     </td>
                     <td className="py-2 text-gray-700">
-                      {PAYMENT_PAYER_LABELS[payment.payer as PaymentPayer]}
+                      {paymentPayerLabel(profileId, payment.payer)}
                     </td>
                     <td className="py-2 text-gray-700">
                       {PAYMENT_METHOD_LABELS[payment.method as PaymentMethod]}

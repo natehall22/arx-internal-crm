@@ -1718,7 +1718,7 @@ export default function ProposalBuilderPage() {
                   {isTearOff === true && tearOffOptions.length === 0 && (
                     <div className="mt-4 p-4 bg-white rounded-lg border border-amber-200">
                       <p className="text-sm text-amber-700">
-                        <strong>Note:</strong> {rw('No tear-off options are configured. You can add tear-off line items manually in the next step, or ask your admin to create tear-off adders in Admin → Proposal Settings → Adders.', 'No removal options are configured. You can add removal line items manually in the next step, or ask your admin to create removal adders in Admin → Proposal Settings → Adders.')}
+                        <strong>Note:</strong> {rw('No tear-off options are configured. You can add tear-off line items manually in the next step, or ask your admin to create tear-off adders in Admin → Proposal Settings → Adders.', 'No removal options are configured. You can add removal line items manually in the next step, or ask your admin to create removal add-ons in Admin → ' + t(orgProfile, 'proposalSettings') + ' → ' + t(orgProfile, 'addOns') + '.')}
                       </p>
                     </div>
                   )}

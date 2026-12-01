@@ -1,3 +1,6 @@
+/** The new payment type / payer values (migration 202612010150) are not in the database yet: the check constraint refuses them. */
+const NEEDS_UPDATE = 'This payment type needs a database update first (migration 202612010150). Pick Deposit, Final payment or Other for now.'
+
 /**
  * THE writer of a job payment — server only (it sends email and queues QuickBooks). Kept out of lib/job-payments.ts,
  * which client components import for formatCurrency and the payment summary.
@@ -43,7 +46,7 @@ export type RecordJobPaymentResult =
        */
       commissionFollowsPayments: boolean
     }
-  | { ok: false; status: 404 | 500; error: string }
+  | { ok: false; status: 404 | 409 | 500; error: string }
 
 /**
  * THE writer of a job payment (append-only): the office's "Add payment" (POST /api/ops/jobs/[id]/payments) and the online
@@ -86,6 +89,7 @@ export async function recordJobPayment(admin: SupabaseClient, p: RecordJobPaymen
     duplicate = legacy.duplicate
   } else if (error) {
     if (error.code === 'P0002') return { ok: false, status: 404, error: 'Job not found' }
+    if (error.code === '23514') return { ok: false, status: 409, error: NEEDS_UPDATE }
     console.error('recordJobPayment: record_job_payment failed', error)
     return { ok: false, status: 500, error: 'Failed to add payment' }
   } else {
@@ -151,7 +155,7 @@ async function legacyInsertThenEnqueue(
   p: RecordJobPaymentInput,
   key: string | null,
   j: { customer_id: string | null }
-): Promise<{ ok: true; payment: JobPayment; duplicate: boolean } | { ok: false; status: 500; error: string }> {
+): Promise<{ ok: true; payment: JobPayment; duplicate: boolean } | { ok: false; status: 409 | 500; error: string }> {
   const { data: payment, error } = await admin
     .from('job_payments')
     .insert({
@@ -173,6 +177,7 @@ async function legacyInsertThenEnqueue(
       const { data: first } = await admin.from('job_payments').select('*').eq('job_id', p.jobId).eq('idempotency_key', key).maybeSingle()
       if (first) return { ok: true, payment: first as JobPayment, duplicate: true }
     }
+    if (error?.code === '23514') return { ok: false, status: 409, error: NEEDS_UPDATE }
     console.error('recordJobPayment: insert failed', error)
     return { ok: false, status: 500, error: 'Failed to add payment' }
   }
