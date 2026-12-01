@@ -47,6 +47,10 @@ describe('installHistoryMarker', () => {
     const a = fakeWindow('/a')
     installHistoryMarker(a.win, 'https://x.test/ops')
     expect(previousInAppPath(a.win.history.state)).toBe('/ops')
+    const c = fakeWindow('/a')
+    ;(c.win.history as { length?: number }).length = 1
+    installHistoryMarker(c.win, 'https://x.test/ops')
+    expect(previousInAppPath(c.win.history.state)).toBe('')
     const b = fakeWindow('/a')
     installHistoryMarker(b.win, 'https://google.com/')
     expect(previousInAppPath(b.win.history.state)).toBe('')

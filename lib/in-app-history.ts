@@ -79,7 +79,9 @@ export function installHistoryMarker(win: WinLike, referrer: string): void {
     replace(keyOf(data) !== undefined || kept === undefined ? data : withKey(data, kept), unused, url)
   }
   // The entry this page was opened on: previous = the same-site page it came from, if any.
-  if (keyOf(h.state) === undefined) replace(withKey(h.state, referrerPath(referrer, win.location.origin)), '')
+  // A first entry in this tab (history.length 1) has no earlier page in it, whatever the referrer says (the opener is another tab).
+  const opened = (win.history as { length?: number }).length === 1 ? '' : referrerPath(referrer, win.location.origin)
+  if (keyOf(h.state) === undefined) replace(withKey(h.state, opened), '')
 }
 
 export function previousInAppPath(state: unknown): unknown {

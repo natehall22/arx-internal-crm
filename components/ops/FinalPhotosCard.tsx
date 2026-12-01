@@ -118,11 +118,11 @@ export default function FinalPhotosCard({ jobId, trades }: FinalPhotosCardProps)
   // Saved on the phone first, then uploaded; waits for signal and retries on its own (lib/job-photo-queue.ts).
   const photoQueue = useJobPhotoQueue(jobId, () => void loadPhotos())
   const uploadFiles = async (picked: File[]) => {
-    // A dropped file is not checked against `accept`: keep images only, one at a time, and say what was left out.
-    const images = picked.filter((f) => f.type.startsWith('image/'))
-    const files = images.slice(0, 1)
+    // A dropped file is not checked against `accept`: keep images (HEIC/HEIF by extension when the browser gives no type) and
+    // say what was left out. The photo queue saves them one at a time.
+    const files = picked.filter((f) => f.type.startsWith('image/') || (!f.type && /\.(heic|heif)$/i.test(f.name)))
     const skipped = picked.length - files.length
-    if (skipped > 0) toast.error(images.length === 0 ? 'Only photos can be added here.' : `Added 1 photo; ${skipped} other file${skipped === 1 ? ' was' : 's were'} skipped (one photo at a time, images only).`)
+    if (skipped > 0) toast.error(files.length === 0 ? 'Only photos can be added here.' : `${skipped} file${skipped === 1 ? ' was' : 's were'} skipped (photos only).`)
     if (files.length === 0) return
     setUploading(true)
     try {
