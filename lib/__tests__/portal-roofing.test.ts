@@ -384,7 +384,7 @@ describe('invite only (the roofing pilot)', () => {
     expect(mails[0].subject).toBe('Your Summit Roofing account is ready')
     expect(mails[0].text).toMatch(/\/portal\/enter\?t=[A-Za-z0-9_-]{43}/)
     expect(mails[0].text).toContain('https://org-roof.crm.test/portal and enter your email')
-    expect(mails[0].html).not.toMatch(/ARX/)
+    expect(mails[0].html.replace(/t=[A-Za-z0-9_-]+/g, 't=TOKEN')).not.toMatch(/ARX/)
     const s = await startPortalSession(admin(), R, 'r2')
     mockCookie = s.token
     expect(await getPortalSession(admin())).not.toBeNull()
