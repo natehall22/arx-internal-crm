@@ -107,14 +107,13 @@ export default function WorkOrderCompletionModal({
       formData.append('completion_note', completionNote)
       
       // Phones send 3-8MB originals and the request body is capped near 4.5MB: shrink each picture first.
-      const workDoneFiles = await Promise.all(workDonePhotos.map((photo) => shrinkFileForUpload(photo.file)))
-      workDoneFiles.forEach((file, index) => {
-        formData.append(`work_done_photo_${index}`, file)
-      })
-      const cleanupFiles = await Promise.all(cleanupPhotos.map((photo) => shrinkFileForUpload(photo.file)))
-      cleanupFiles.forEach((file, index) => {
-        formData.append(`cleanup_photo_${index}`, file)
-      })
+      // One at a time: several decoded phone photos at once crash older Android browsers.
+      for (let index = 0; index < workDonePhotos.length; index++) {
+        formData.append(`work_done_photo_${index}`, await shrinkFileForUpload(workDonePhotos[index].file))
+      }
+      for (let index = 0; index < cleanupPhotos.length; index++) {
+        formData.append(`cleanup_photo_${index}`, await shrinkFileForUpload(cleanupPhotos[index].file))
+      }
 
       const response = await fetch(`/api/subs/work-orders/${workOrder.id}/complete`, {
         method: 'POST',

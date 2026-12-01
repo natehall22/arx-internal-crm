@@ -7,6 +7,13 @@ import { shrinkFileForUpload } from '@/lib/photo-shrink'
 import { enqueuePhotos, flushPhotoQueue, MAX_ATTEMPTS, indexedDbPhotoStore, memoryPhotoStore, type UploadSteps } from '@/lib/job-photo-queue'
 import { createClientBrowser } from '@/lib/supabase/client'
 
+/** Shrinks one queued photo at upload time (the original was saved first). Null = nothing to change. */
+export async function shrinkQueuedPhoto(item: { blob: Blob; filename: string; mime: string | null }) {
+  const file = item.blob instanceof File ? item.blob : new File([item.blob], item.filename, { type: item.mime || item.blob.type })
+  const out = await shrinkFileForUpload(file)
+  return out === file ? null : { blob: out as Blob, filename: out.name, mime: out.type || null, size: out.size }
+}
+
 /** One flush at a time per job across every card on the page, so two cards never upload the same photo twice. */
 const flushLocks = new Map<string, Promise<unknown>>()
 const UPLOADED_EVENT = 'arx-job-photos-uploaded'
@@ -65,7 +72,7 @@ export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled 
     const run = prev.catch(() => undefined).then(async () => {
       setFlushing(true)
       try {
-        const r = await flushPhotoQueue(store, steps, { jobId })
+        const r = await flushPhotoQueue(store, steps, { jobId, prepare: shrinkQueuedPhoto })
         await refresh()
         if (r.uploaded > 0) window.dispatchEvent(new CustomEvent(UPLOADED_EVENT, { detail: jobId }))
         return r
@@ -86,10 +93,8 @@ export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled 
 
   const add = useCallback(
     async (files: File[], meta: { tag: string | null; workOrderId: string | null }) => {
-      const picked = files.filter((f) => f.size > 0)
-      if (picked.length === 0) return null
-      // Smaller on the phone too: the queue stores (and later uploads) the shrunk copy. Not an image / can't decode = the original.
-      const usable = await Promise.all(picked.map((f) => shrinkFileForUpload(f)))
+      const usable = files.filter((f) => f.size > 0)
+      if (usable.length === 0) return null
       try {
         await enqueuePhotos(store, usable.map((file, i) => ({ jobId, file, tag: meta.tag, workOrderId: meta.workOrderId, filename: multipartFilenameForUpload(file, `photo_${i + 1}`) })))
       } catch {

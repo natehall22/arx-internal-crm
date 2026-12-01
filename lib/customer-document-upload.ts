@@ -5,7 +5,7 @@
  * `documents` row). Used by the Customer File Documents card and Move from Jobber's file step. Returns the new document id.
  */
 import { multipartFilenameForUpload } from '@/lib/files/storage'
-import { shrinkFileForUpload } from '@/lib/photo-shrink'
+import { documentImageMayShrink, shrinkFileForUpload } from '@/lib/photo-shrink'
 import { createClientBrowser } from '@/lib/supabase/client'
 
 export async function uploadCustomerDocument(
@@ -13,8 +13,8 @@ export async function uploadCustomerDocument(
   original: File,
   opts: { category: string; title?: string | null; propertyId?: string | null; fallbackName?: string }
 ): Promise<string> {
-  // Pictures are shrunk (PDFs and other files pass through untouched); name, type and size sent below are the shrunk file's.
-  const file = await shrinkFileForUpload(original)
+  // Pictures in plain "misc" documents are shrunk (paperwork categories, PDFs and other files pass through untouched); name, type and size sent below are the shrunk file's.
+  const file = documentImageMayShrink(opts.category) ? await shrinkFileForUpload(original) : original
   const json = async (url: string, body: unknown) => {
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     const data = (await res.json().catch(() => ({}))) as Record<string, unknown>
