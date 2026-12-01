@@ -7,7 +7,7 @@ import type { RoleGroup } from '@/lib/announcements'
  */
 export const WHATS_NEW_SHOTS: Partial<Record<RoleGroup, Array<{ file: string; caption: string }>>> = {
   owner: [
-    { file: 'suppliers-admin-default.png', caption: 'Settings → Suppliers: add ABC’s order email' },
+    { file: 'suppliers-admin-default.png', caption: 'Settings → Vendors: add ABC’s order email' },
     { file: 'reports-explore-chart.png', caption: 'Reports: start from a template' },
   ],
   ops: [{ file: 'supplier-orders-default.png', caption: 'Each supplier gets its own purchase order' }],

@@ -72,9 +72,9 @@ export function supplierChannelProblem(supplier: SupplierRecord, lines?: LineSna
     const connector = connectorFor(supplier)
     return connector
       ? connector.problem?.(supplier, lines) ?? null
-      : `${supplier.name} is set to order by API, but no API connection is installed yet. Ask an owner to switch it to email in Settings → Suppliers.`
+      : `${supplier.name} is set to order by API, but no API connection is installed yet. Ask an owner to switch it to email in Settings → Vendors.`
   }
-  if (!supplier.orderEmail) return `${supplier.name} has no order email — ask an owner to add one in Settings → Suppliers (or use "I sent this myself")`
+  if (!supplier.orderEmail) return `${supplier.name} has no order email — ask an owner to add one in Settings → Vendors (or use "I sent this myself")`
   return null
 }
 

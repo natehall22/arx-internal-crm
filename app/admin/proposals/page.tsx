@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
+import PriceBookTabs from '@/components/admin/PriceBookTabs'
 import { getManagerSpoRoleSummary } from '@/lib/manager-commission-roles'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
@@ -438,6 +439,7 @@ export default function AdminProposalsPage() {
         <div className="mb-6">
           <SettingsBackLink />
         </div>
+        <PriceBookTabs active="items" showServicePrices={canEditPriceLists(myRole)} />
 
         <div className="flex items-center justify-between mb-8">
           <div>

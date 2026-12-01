@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
+import PriceBookTabs from '@/components/admin/PriceBookTabs'
 import Link from 'next/link'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
@@ -237,6 +238,8 @@ export default function AdminPricingPage() {
         <div className="mb-6">
           <SettingsBackLink />
         </div>
+        {/* This page only opens for admin / operations (its API says so), the same people who see the tab. */}
+        <PriceBookTabs active="prices" showServicePrices />
 
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-gray-900">Pricing Setup</h1>
@@ -372,12 +375,6 @@ export default function AdminPricingPage() {
         <div className="bg-gray-100 rounded-xl p-6">
           <h3 className="font-medium text-gray-900 mb-4">Related Settings</h3>
           <div className="flex flex-wrap gap-3">
-            <Link
-              href="/admin/proposals"
-              className="px-4 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:border-indigo-300 hover:text-indigo-600"
-            >
-              Manage Add-ons →
-            </Link>
             <Link
               href="/proposals/builder"
               className="px-4 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:border-indigo-300 hover:text-indigo-600"

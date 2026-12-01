@@ -36,8 +36,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
     title: 'Sales setup',
     items: [
       { title: 'Quotes & signing', description: 'Proposal wording, quote links and deposits, and the e-sign notice and reminders (owners only)', href: '/admin/s/quotes', access: 'superAdmin', cards: ['/admin/s/quotes#proposal-content', '/admin/s/quotes#quotes', '/admin/s/quotes#signing'], keywords: 'proposal quote deposit esign signature' },
-      { title: 'Pricing & costs', description: 'Price per square, dump costs, overhead and pricebook items', href: '/admin/pricing', access: 'cost' },
-      { title: 'Proposals & add-ons', description: 'Ventilation, gutters, skylights, price visibility, PDF templates', href: '/admin/proposals', access: 'leadership', keywords: 'adders' },
+      { title: 'Pricing & price book', description: 'Price book items and add-ons, price lists, price visibility, proposal PDF templates, and service types and prices', href: '/admin/proposals', access: 'leadership', keywords: 'adders pricing costs price per square service types pricebook ventilation gutters skylights' },
       { title: 'Financing programs', description: 'Lenders, APR, term and the dealer fee', href: '/admin/financing-programs', access: 'leadership' },
       { title: 'Appointment scheduling', description: 'Round-robin and appointment settings', href: '/admin/scheduling', access: 'leadership', keywords: 'calendar google' },
       { title: 'Contracts & templates', description: 'Your agreements and other documents to sign: upload once, place the fields, reuse.', href: '/signing#templates', access: 'leadership', keywords: 'signature sign esign agreement document template contract' },
@@ -81,7 +80,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
       { title: 'Subcontractors', description: 'Sub network, contacts and calendar sharing', href: '/admin/subs', access: 'leadership', keywords: 'subs crews installers' },
       { title: 'Crews', description: 'In-house installation crews', href: '/admin/crews', access: 'leadership' },
       { title: 'Time clock', description: 'Crew time for the pay week; who clocks in is set on each crew under Subcontractors', href: '/admin/time', access: 'payroll', keywords: 'hours clock in out timesheet lunch overtime', feature: 'timeTracking' },
-      { title: 'Suppliers', description: 'Supplier accounts and ordering', href: '/admin/suppliers', access: 'leadership', keywords: 'abc materials' },
+      { title: 'Vendors', description: 'Suppliers and subs you order from: order emails, default supplier per trade, accounts', href: '/admin/suppliers', access: 'leadership', keywords: 'suppliers abc materials purchase orders' },
     ],
   },
   {

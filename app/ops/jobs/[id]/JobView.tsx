@@ -634,18 +634,8 @@ export default async function JobView({ params, embedded = false, initialTab = n
   }
 
   // Billed by the hour (company switch on): this job's billing setup — as sold, or time & materials (lib/hourly-billing.ts).
-  // The card loads its own data and shows nothing to people who can neither edit jobs nor record money.
-  if (orgProfile.features.hourlyBilling) {
-    const hourlyCard = <JobHourlyCard jobId={jobRes.data.id} />
-    detailsSlot = detailsSlot ? (
-      <div className="flex flex-col gap-4">
-        {hourlyCard}
-        {detailsSlot}
-      </div>
-    ) : (
-      hourlyCard
-    )
-  }
+  // It lives in the Money tab (billingSlot), only for people with billing access (money:record); never on the overview.
+  const billingSlot: React.ReactNode = orgProfile.features.hourlyBilling && canViewJobBilling ? <JobHourlyCard jobId={jobRes.data.id} /> : null
 
   // Property tools: "Lot 14 · Oak Ridge" under the customer name when the job's property is a builder's lot.
   let lot: string | null = null
@@ -673,6 +663,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
       jobTypeLabel={jobTypeLabel}
       lotLabel={lot}
       detailsSlot={detailsSlot}
+      billingSlot={billingSlot}
       orgFeatures={orgProfile.features}
       quotePlanCount={orgProfile.features.servicePlans ? await livePlanCountForProposal(admin, profile.org_id, jobRow.accepted_proposal_id ?? null) : 0}
       orgProfile={clientOrgProfile(orgProfile)}

@@ -235,7 +235,7 @@ export const HARNESS_DASHBOARD_CARDS_API = {
 export const BANNER = {
   announcement: {
     id: '11111111-1111-4111-8111-111111111111', title: "What's new",
-    lines: ["Payroll is now one screen. Review 'Needs you', then press Approve.", 'Suppliers live in Settings → Suppliers: add ABC’s order email.', 'Reports: start from a template in Reports.'],
+    lines: ["Payroll is now one screen. Review 'Needs you', then press Approve.", 'Suppliers live in Settings → Vendors: add ABC’s order email.', 'Reports: start from a template in Reports.'],
     link: '/whats-new',
   },
 }

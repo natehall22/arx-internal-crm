@@ -159,9 +159,10 @@ describe('roofing / ARX copy is unchanged', () => {
     // topic pages (cards) list what this viewer can open, so their text is computed, not the registry's
     for (const i of seen.filter((s) => !s.cards)) expect(i.description).toBe(all.find((a) => a.href === i.href)?.description)
     const hrefs = seen.map((i) => i.href)
-    for (const h of ['/admin/print-kit', '/admin/door-drop', '/admin/financing-programs', '/admin/sisu/incentives', '/admin/inspection-feedback', '/admin/pricing', '/admin/proposals', '/admin/teams']) expect(hrefs).toContain(h)
-    expect(seen.find((i) => i.href === '/admin/pricing')?.description).toBe('Price per square, dump costs, overhead and pricebook items')
-    expect(seen.find((i) => i.href === '/admin/proposals')?.description).toBe('Ventilation, gutters, skylights, price visibility, PDF templates')
+    for (const h of ['/admin/print-kit', '/admin/door-drop', '/admin/financing-programs', '/admin/sisu/incentives', '/admin/inspection-feedback', '/admin/proposals', '/admin/teams']) expect(hrefs).toContain(h)
+    expect(hrefs).not.toContain('/admin/pricing')
+    expect(seen.find((i) => i.href === '/admin/proposals')?.title).toBe('Pricing & price book')
+    expect(seen.find((i) => i.href === '/admin/proposals')?.description).toBe('Price book items and add-ons, price lists, price visibility, proposal PDF templates, and service types and prices')
     expect(roof.nav.hidden).toEqual([])
     expect(roof.settingsHidden).toEqual([])
     expect(roof.settingsText).toEqual({})

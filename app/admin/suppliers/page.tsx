@@ -13,8 +13,8 @@ export default async function SuppliersPage() {
       <>
         <Nav />
         <main className="mx-auto max-w-xl p-6 text-[#2c2c2a]">
-          <h1 className="text-xl font-bold">Suppliers</h1>
-          <p className="mt-2">Only owners can manage suppliers.</p>
+          <h1 className="text-xl font-bold">Vendors</h1>
+          <p className="mt-2">Only owners can manage vendors.</p>
         </main>
       </>
     )

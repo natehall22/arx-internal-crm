@@ -1,0 +1,69 @@
+import { readFileSync } from 'fs'
+import { join } from 'path'
+import { render } from '@testing-library/react'
+
+import PriceBookTabs from '@/components/admin/PriceBookTabs'
+
+const read = (p: string) => readFileSync(join(__dirname, '..', '..', p), 'utf8')
+
+describe('Price book tabs (one Settings entry, two existing screens)', () => {
+  it('admin / operations see both tabs, the active one marked', () => {
+    const { container } = render(<PriceBookTabs active="prices" showServicePrices />)
+    const links = Array.from(container.querySelectorAll('a'))
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['/admin/proposals', '/admin/pricing'])
+    expect(links.map((a) => a.getAttribute('aria-current'))).toEqual([null, 'page'])
+  })
+  it('a manager who cannot open Service types & prices sees no tab bar at all', () => {
+    const { container } = render(<PriceBookTabs active="items" showServicePrices={false} />)
+    expect(container.querySelector('a')).toBeNull()
+  })
+  it('both screens render the bar, and the proposals page gates it with the one price-list role rule', () => {
+    expect(read('app/admin/pricing/page.tsx')).toContain('<PriceBookTabs active="prices"')
+    expect(read('app/admin/proposals/page.tsx')).toContain('<PriceBookTabs active="items" showServicePrices={canEditPriceLists(myRole)} />')
+    expect(read('app/admin/pricing/page.tsx')).not.toContain('Manage Add-ons')
+  })
+  it('price book items have ONE write API: /api/admin/pricing only makes and edits price lists', () => {
+    const route = read('app/api/admin/pricing/route.ts')
+    expect(route).not.toContain("type === 'item'")
+    expect(route).not.toContain("from('pricebook_items')\n        .insert")
+    expect(route).not.toContain('PRICEBOOK_ITEM_EDITABLE')
+  })
+})
+
+describe('Vendors naming', () => {
+  it('personal Settings has no Suppliers tab; company Settings and the page say Vendors', () => {
+    const page = read('app/settings/page.tsx')
+    expect(page).not.toMatch(/'suppliers'/)
+    expect(page).not.toContain('/admin/suppliers')
+    expect(read('app/admin/suppliers/page.tsx')).not.toContain('Suppliers</h1>')
+    expect(read('app/admin/suppliers/SuppliersClient.tsx')).toContain('>Vendors</h1>')
+  })
+  it('no error text points people at "Settings → Suppliers", and the .replace patch is gone', () => {
+    for (const f of ['lib/purchase-orders-db.ts', 'lib/material-sourcing.ts', 'lib/suppliers/send-order.ts']) {
+      expect(read(f)).not.toContain('Settings → Suppliers')
+      expect(read(f)).not.toContain(".replace('Settings →")
+    }
+  })
+})
+
+describe('Billing (hourly) card placement', () => {
+  const view = read('app/ops/jobs/[id]/JobView.tsx')
+  const client = read('app/ops/jobs/[id]/JobDetailClient.tsx')
+  it('is no longer in the details slot above every tab', () => {
+    const slotBlock = view.slice(view.indexOf('let detailsSlot'), view.indexOf('const billingSlot'))
+    expect(slotBlock).not.toContain('JobHourlyCard')
+  })
+  it('is handed down only with the company switch AND billing access (money:record)', () => {
+    expect(view).toContain('const billingSlot: React.ReactNode = orgProfile.features.hourlyBilling && canViewJobBilling ? <JobHourlyCard')
+    expect(view).toContain('billingSlot={billingSlot}')
+    expect(view).toContain('const canViewJobBilling = await callerCanAccessJobBilling(admin, profile)')
+  })
+  it('renders inside the Money tab / Financials area, hidden on other v2 tabs, before Payments', () => {
+    const at = client.indexOf('id="billing-setup-section"')
+    expect(at).toBeGreaterThan(client.indexOf('FINANCIALS TAB'))
+    expect(at).toBeLessThan(client.indexOf('id="payments-section"'))
+    expect(client.slice(at - 80, at + 120)).toContain("v2 && jobTab !== 'money' ? 'hidden'")
+    // the overview slot renders only detailsSlot
+    expect(client).toContain('{detailsSlot ? <div className="mb-4 sm:mb-6">{detailsSlot}</div> : null}')
+  })
+})
