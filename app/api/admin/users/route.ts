@@ -7,6 +7,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { loadOrgCategories } from '@/lib/categories-db'
 import { resolveCategoryLimitInput } from '@/lib/category-scope'
 import { isSuperAdmin } from '@/lib/super-admin'
+import { deleteUserIfNoHistory, HAS_HISTORY_MESSAGE } from '@/lib/user-delete'
 import { actorIsOwner, isMoneyPermissionName, lockMoneyPermissions, moneyPermissionIds } from '@/lib/money-permission-guard'
 
 export const dynamic = 'force-dynamic'
@@ -464,25 +465,21 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
     }
 
-    // Delete user permissions first
-    await adminClient
-      .from('user_permissions')
-      .delete()
-      .eq('user_id', userId)
-
-    // Delete user profile
-    const { error: profileDeleteError } = await adminClient
-      .from('users')
-      .delete()
-      .eq('id', userId)
-
-    if (profileDeleteError) {
-      console.error('Profile delete error:', profileDeleteError)
-      // time_entries.user_id is ON DELETE RESTRICT: clock time is a pay record and is never deleted with a person.
-      if ((profileDeleteError as { code?: string }).code === '23503' && /time_entries/.test(String(profileDeleteError.message ?? ''))) {
-        return NextResponse.json({ error: 'This person has time clock records. Turn their account off (deactivate) instead of deleting it.' }, { status: 409 })
+    // One door: refuses anyone with history (409), deletes the person and their grants in ONE transaction.
+    const result = await deleteUserIfNoHistory(adminClient, { userId, orgId: profile.org_id, actorId: user.id })
+    if (!result.ok) {
+      switch (result.code) {
+        case 'not_found':
+          return NextResponse.json({ error: 'User not found' }, { status: 404 })
+        case 'self':
+          return NextResponse.json({ error: 'Cannot delete your own account' }, { status: 400 })
+        case 'super_admin':
+          return NextResponse.json({ error: 'An owner cannot be deleted' }, { status: 403 })
+        case 'has_history':
+          return NextResponse.json({ error: HAS_HISTORY_MESSAGE, code: 'has_history', canDeactivate: true }, { status: 409 })
+        default:
+          return NextResponse.json({ error: 'Could not check this person\'s history, so nothing was deleted' }, { status: 500 })
       }
-      return NextResponse.json({ error: 'Failed to delete user profile' }, { status: 500 })
     }
 
     // Delete auth user
@@ -490,7 +487,7 @@ export async function DELETE(request: NextRequest) {
 
     if (authDeleteError) {
       console.error('Auth delete error:', authDeleteError)
-      // Profile already deleted, so just log the error
+      // The profile is already gone (no profile = no access); just log it
     }
 
     return NextResponse.json({ success: true })

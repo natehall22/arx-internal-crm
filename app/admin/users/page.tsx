@@ -419,15 +419,11 @@ export default function UsersPage() {
   }
 
   const handleDeleteUser = async (user: UserWithDetails) => {
-    const confirmMsg = `⚠️ WARNING: Permanently delete ${user.full_name || 'this user'}?\n\n` +
-      `This will:\n` +
-      `• Remove the user's login access\n` +
-      `• Delete their commission records\n` +
-      `• Delete their comp plan assignments\n\n` +
-      `Their leads, opportunities, and jobs will be preserved but unassigned.\n\n` +
-      `💡 TIP: Consider DEACTIVATING instead to preserve all history.\n\n` +
-      `Type "DELETE" in the next prompt to confirm permanent deletion.`
-    
+    const confirmMsg = `Permanently delete ${user.full_name || 'this user'}?\n` +
+      `Only works for someone with no history (for example, invited by mistake). ` +
+      `Anyone who has pay, time, leads, notes or other records can only be deactivated, which keeps their history.\n\n` +
+      `Type "DELETE" in the next prompt to confirm.`
+
     if (!(await confirmDialog({ title: confirmMsg }))) return
     
     const typed = prompt('Type DELETE to confirm permanent deletion:')
@@ -445,6 +441,27 @@ export default function UsersPage() {
 
       if (response.ok) {
         await loadData()
+      } else if (response.status === 409 && data.code === 'has_history') {
+        // Refused: this person has history. Offer the safe option instead.
+        if (user.active) {
+          const deactivate = await confirmDialog({
+            title: 'This person has history',
+            description: `${user.full_name || 'This person'} has pay, time, leads or other records, so they can't be deleted. Deactivate them instead? They lose access now and their history stays.`,
+            confirmLabel: 'Deactivate',
+            cancelLabel: 'Keep as is',
+          })
+          if (deactivate) {
+            const res = await fetch('/api/admin/users', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: user.id, active: false }),
+            })
+            if (res.ok) await loadData()
+            else toast.error((await res.json().catch(() => ({}))).error || 'Could not deactivate this user')
+          }
+        } else {
+          toast('This person has history, so they cannot be deleted. They are already deactivated.')
+        }
       } else {
         toast.error(data.error || 'Failed to delete user')
       }
