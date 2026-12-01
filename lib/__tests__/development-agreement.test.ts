@@ -156,7 +156,10 @@ describe('lot work lines', () => {
     mockCreate.mockReset().mockResolvedValue({ id: 'inv1' })
     mockAddItem.mockClear()
     mockVoid.mockClear()
+    // "today" for a line with no date is the company's day; pin the clock so the test is date-proof
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] }).setSystemTime(new Date('2026-11-30T17:00:00Z'))
   })
+  afterEach(() => { jest.useRealTimers() })
 
   it('pure rules: fractions only for acre / yard / hour, two decimals, price change needs money access and a reason', () => {
     expect(checkLotQty(1.5, 'yard')).toEqual({ ok: true, qty: 1.5 })
