@@ -1313,6 +1313,7 @@ const SCREENS: Screen[] = [
         const w2 = Number(two[1].replace(/,/g, ''))
         const w3 = Number((t ?? [])[1]?.replace(/,/g, ''))
         if (Math.abs(w3 - w2 * 1.5) > 3 || t?.[2] !== two[2]) throw new Error(`3 stories should be 1.5x the walls with the same eaves: ${w2} -> ${w3}`)
+        if (await p.getByTestId('yard-house-on-lawn').count()) throw new Error('no lawn drawn: no on-the-lawn note')
         await p.getByRole('button', { name: 'Done', exact: true }).click()
         await openDetails(p)
         await p.waitForSelector('[data-testid=yard-house-totals] >> text=House (est.)')

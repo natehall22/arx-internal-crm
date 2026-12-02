@@ -27,6 +27,8 @@ import {
   AREA_MEASURE_DEFAULTS,
   AREA_MEASURE_SETTING_FIELDS,
   GEOMETRY_FAILED_MESSAGE,
+  HOUSE_ON_LAWN_MIN_SQFT,
+  HOUSE_ON_LAWN_NOTE,
   HOUSE_STORIES,
   LINES_CROSS_DRAFT_MESSAGE,
   LINES_CROSS_MESSAGE,
@@ -42,6 +44,7 @@ import {
   formatFeet,
   formatSqft,
   houseEstimate,
+  houseOnLawnSqft,
   houseOutlinePerimeterFeet,
   houseSummaryText,
   isPolygonType,
@@ -706,6 +709,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
                   draftMeasure && draft.points.length >= 3 ? (
                     <p className="text-ui-base font-semibold text-ink" data-testid="yard-live">
                       {houseSummaryText({ ...houseEstimate(houseOutlinePerimeterFeet(draft.points), draft.stories, settings), stories: [draft.stories] })}
+                      {houseOnLawnSqft(draft.points, cutter?.lawnNet ?? []) > HOUSE_ON_LAWN_MIN_SQFT ? <span data-testid="yard-house-on-lawn" className="block">{HOUSE_ON_LAWN_NOTE}</span> : null}
                     </p>
                   ) : null
                 ) : draft.type === 'cutout' ? (
@@ -855,6 +859,11 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
                   <div className="rounded-ui border border-surface-line bg-surface-subtle p-3" data-testid="yard-house-totals">
                     <p className="text-ui-base font-semibold text-ink">House (est.)</p>
                     <p className="text-ui-base text-ink">{houseSummaryText(totals.house)}</p>
+                    {totals.house.onLawnSqft > HOUSE_ON_LAWN_MIN_SQFT ? (
+                      <p className="text-ui-base font-semibold text-ink" data-testid="yard-house-on-lawn-total">
+                        {HOUSE_ON_LAWN_NOTE}
+                      </p>
+                    ) : null}
                     <p className="text-ui-sm text-ink">
                       {totals.house.storyHeightFt} ft per story, calibration {totals.house.wallCalibration}, no window deduction. Eaves are the whole outline.
                     </p>

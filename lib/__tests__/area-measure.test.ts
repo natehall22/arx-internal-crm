@@ -15,6 +15,7 @@ import {
   GEOMETRY_FAILED_MESSAGE,
   bedMaterials,
   houseEstimate,
+  houseOnLawnSqft,
   houseOutlinePerimeterFeet,
   houseSummaryText,
   computeTotals,
@@ -488,6 +489,18 @@ describe('house outline (walls and eaves, est.)', () => {
     expect(houseSummaryText({ wallSqft: 2660, eavesFt: 140, stories: [2] })).toBe('Walls ≈ 2,660 sq ft (est.) · Eaves ≈ 140 ft (est.) · 2 stories')
     expect(houseSummaryText({ wallSqft: 1330, eavesFt: 140, stories: [1] })).toMatch(/· 1 story$/)
     expect(houseSummaryText({ wallSqft: 1995, eavesFt: 140, stories: [1.5] })).toMatch(/· 1.5 stories$/)
+  })
+  it('house on lawn: reported only for the part no cut-out has taken off', () => {
+    const lawn: AreaShape = { id: 'l', type: 'lawn', name: null, points: pts(100, 100) }
+    const inside = (w: number, h: number) => pts(w, h).map((p) => ({ lat: p.lat + 20 * FT, lng: p.lng + 20 * FT / Math.cos((lat * Math.PI) / 180) }))
+    const h: AreaShape = { id: 'h', type: 'house', name: null, points: inside(40, 30), stories: 2 }
+    expect(computeTotals([lawn, h]).house!.onLawnSqft).toBeCloseTo(1200, -1)
+    const cut: AreaShape = { id: 'c', type: 'cutout', name: null, points: inside(40, 30), takesFrom: 'lawn' }
+    expect(computeTotals([lawn, h, cut]).house!.onLawnSqft).toBeLessThan(1)
+    expect(computeTotals([h]).house!.onLawnSqft).toBe(0) // no lawn at all
+    const far = { ...h, points: pts(40, 30).map((p) => ({ lat: p.lat + 500 * FT, lng: p.lng })) }
+    expect(computeTotals([lawn, far]).house!.onLawnSqft).toBe(0)
+    expect(houseOnLawnSqft(h.points, [])).toBe(0)
   })
   it('parse: stories are required and checked; bad points are refused', () => {
     expect('shapes' in parseShapesInput([{ type: 'house', stories: 2, points: pts(40, 30) }])).toBe(true)

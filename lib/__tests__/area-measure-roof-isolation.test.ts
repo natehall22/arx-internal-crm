@@ -135,13 +135,18 @@ describe('area measure branch never touches roof measure / lidar paths', () => {
     if (!inRepo.ok) return console.warn('area-measure guard: git is not available here — diff check skipped')
     const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']).out
     if (!AREA_MEASURE_BRANCH.test(branch) && process.env.AREA_MEASURE_GUARD !== '1') return console.warn(`area-measure guard: on "${branch}", not an area-measure branch — diff check skipped`)
-    const candidates = [process.env.AREA_MEASURE_BASE, 'integration/multi-company', 'origin/integration/multi-company', 'origin/main'].filter((c): c is string => !!c)
+    const candidates = [process.env.AREA_MEASURE_BASE, 'origin/main', 'integration/multi-company', 'origin/integration/multi-company'].filter((c): c is string => !!c)
+    // Of the candidates that exist, use the NEWEST merge base (fewest commits from it to HEAD). A stale integration branch must not
+    // win over origin/main: its older base would list every file main changed since as "changed by this branch".
     let base: string | null = null
+    let fewest = Infinity
     for (const c of candidates) {
       const mb = git(['merge-base', 'HEAD', c])
-      if (mb.ok && mb.out) {
+      if (!mb.ok || !mb.out) continue
+      const n = Number(git(['rev-list', '--count', `${mb.out}..HEAD`]).out)
+      if (Number.isFinite(n) && n < fewest) {
+        fewest = n
         base = mb.out
-        break
       }
     }
     if (!base) return console.warn('area-measure guard: no merge base found (integration/multi-company missing) — diff check skipped')

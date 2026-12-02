@@ -315,6 +315,28 @@ export type HouseTotals = {
   stories: number[]
   storyHeightFt: number
   wallCalibration: number
+  /** Sq ft of the house outline(s) that sit on lawn no cut-out has taken off (0 = nothing to warn about). */
+  onLawnSqft: number
+}
+
+/** Shown beside the house numbers when the outline sits on lawn that no cut-out covers. */
+export const HOUSE_ON_LAWN_NOTE = 'Not taken off the lawn — add a Cut-out for that.'
+/** Smaller than this is a sliver from tracing, not a house on the lawn. */
+export const HOUSE_ON_LAWN_MIN_SQFT = 1
+
+/**
+ * Sq ft of a house outline that overlaps the lawn AFTER cut-outs (`cookieCutter(...).lawnNet`): lawn the house sits on that no
+ * cut-out covers. Flat local plane like `cookieCutter`. Never throws (the clipping library can on odd input): that is 0, the note is a hint.
+ */
+export function houseOnLawnSqft(houseRing: readonly LatLngPoint[], lawnNet: readonly Region[]): number {
+  if (houseRing.length < 3 || lawnNet.length === 0 || polygonSelfIntersects(houseRing)) return 0
+  try {
+    const plane = localPlane([...houseRing])
+    const lawn: Multi = lawnNet.map((rings) => rings.map((ring) => ring.map(plane.toXY)))
+    return regionsAreaSqft(plane.back(plane.intersection([plane.poly(houseRing)], lawn)))
+  } catch {
+    return 0
+  }
 }
 
 /** "Walls ≈ 2,660 sq ft (est.) · Eaves ≈ 140 ft (est.) · 2 stories": the one line the screen and the Customer File / lead card show. */
@@ -395,7 +417,7 @@ export function computeTotals(
 ): AreaTotals {
   let lineFeet = 0
   const counts: Record<ShapeType, number> = { lawn: 0, bed: 0, cutout: 0, line: 0, house: 0 }
-  const houses: HouseTotals = { count: 0, wallSqft: 0, eavesFt: 0, perimeterFt: 0, stories: [], storyHeightFt: settings.storyHeightFt, wallCalibration: settings.wallCalibration }
+  const houses: HouseTotals = { count: 0, wallSqft: 0, eavesFt: 0, perimeterFt: 0, stories: [], storyHeightFt: settings.storyHeightFt, wallCalibration: settings.wallCalibration, onLawnSqft: 0 }
   for (const s of shapes) {
     counts[s.type] += 1
     if (s.type === 'line') lineFeet += num(s.feet)
@@ -407,6 +429,7 @@ export function computeTotals(
       houses.eavesFt += e.eavesFt
       houses.perimeterFt += e.perimeterFt
       houses.stories.push(s.stories)
+      houses.onLawnSqft += houseOnLawnSqft(s.points, cc.lawnNet)
     }
   }
   const lawnGross = regionsAreaSqft(cc.lawnGross)
@@ -428,7 +451,7 @@ export function computeTotals(
     bedAcres: round(sqftToAcres(bed), 3),
     counts,
     materials: { ...bedMaterials(bed, settings), mulchDepthIn: settings.mulchDepthIn, strawSqftPerBale: settings.strawSqftPerBale },
-    ...(houses.count > 0 ? { house: { ...houses, wallSqft: round(houses.wallSqft, 1), eavesFt: round(houses.eavesFt, 1), perimeterFt: round(houses.perimeterFt, 1) } } : {}),
+    ...(houses.count > 0 ? { house: { ...houses, wallSqft: round(houses.wallSqft, 1), eavesFt: round(houses.eavesFt, 1), perimeterFt: round(houses.perimeterFt, 1), onLawnSqft: round(houses.onLawnSqft, 1) } } : {}),
   }
 }
 
