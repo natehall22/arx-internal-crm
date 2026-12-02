@@ -31,7 +31,11 @@ for (const filename of ['.env.local', '.env']) {
 }
 
 type Truth = { squares: number; pitchRise?: number; ridge?: number; hip?: number; cap?: number; valley?: number; eaves?: number }
-type Case = { tier: string; name: string; points: LocalPoint[]; truth: Truth; note?: string }
+/** `id` is stable across runs (carrier fixture name, ie-<check id prefix>, scene name) so rows can be named in a report. */
+type Case = { tier: string; id: string; name: string; points: LocalPoint[]; truth: Truth; note?: string }
+/** An address that has BOTH an in_house_reviewed and an in_house_manual truth (best of each, same rule as the cases). */
+type TruthPair = { address: string; reviewed: TruthRow; manual: TruthRow; lat: number; lng: number }
+type TruthRow = { id: string; squares: number; facets: number | null; measurementId: string | null; createdAt: string }
 const SQFT = 10.7639
 type Variant = 'v1' | 'v2' | 'v2s'
 const VARIANTS: Variant[] = ['v1', 'v2', 'v2s']
@@ -70,10 +74,10 @@ const pct = (x: number | null) => (x == null ? '   n/a' : `${x >= 0 ? '+' : ''}$
 const mean = (xs: (number | null)[]) => { const v = xs.filter((x): x is number => x != null).map(Math.abs); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null }
 const within = (xs: (number | null)[], t: number) => { const v = xs.filter((x): x is number => x != null); return v.length ? `${v.filter((x) => Math.abs(x) <= t).length}/${v.length}` : 'n/a' }
 
-async function dbCases(): Promise<Case[]> {
+async function dbCases(): Promise<{ cases: Case[]; pairs: TruthPair[] }> {
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.NEXT_PUBLIC_SUPABASE_URL) {
     console.log('[--db] no service key in the environment: skipping carrier fixtures and instant_estimate_checks (offline scenes only)\n')
-    return []
+    return { cases: [], pairs: [] }
   }
   const { createClient } = await import('@supabase/supabase-js')
   const { loadBuildingPointsNear } = await import('../lib/lidar/building-points')
@@ -93,7 +97,7 @@ async function dbCases(): Promise<Case[]> {
   ]
   for (const f of fixtures) {
     const l = await loadBuildingPointsNear(db, f.lat, f.lng)
-    if (l.status === 'ok') out.push({ tier: 'carrier', name: f.name, points: l.points, truth: f })
+    if (l.status === 'ok') out.push({ tier: 'carrier', id: f.name, name: f.name, points: l.points, truth: f })
   }
   // Truth rows that came from a lidar review grade lidar against itself: leave them out, and so are
   // checks marked untrusted ('untrusted:<old source>', see supabase/data-fixes/2026-12-02_untrust_bad_roof_truths.sql).
@@ -102,7 +106,7 @@ async function dbCases(): Promise<Case[]> {
   // newest. Facets come from the measurement the check points at ("measurement <id>" in notes).
   const { data } = await db
     .from('instant_estimate_checks')
-    .select('address,lat,lng,truth_source,truth_base_squares,notes,created_at')
+    .select('id,address,lat,lng,truth_source,truth_base_squares,notes,created_at')
     .eq('measure_source', 'lidar')
     .not('truth_base_squares', 'is', null)
     .neq('truth_source', 'lidar_reviewed')
@@ -129,37 +133,145 @@ async function dbCases(): Promise<Case[]> {
   }
   for (const row of Array.from(best.values())) {
     const l = await loadBuildingPointsNear(db, row.lat, row.lng)
-    if (l.status === 'ok') out.push({ tier: `ie-checks (${row.truth_source})`, name: String(row.address).slice(0, 28), points: l.points, truth: { squares: Number(row.truth_base_squares) } })
+    if (l.status === 'ok') out.push({ tier: `ie-checks (${row.truth_source})`, id: `ie-${String(row.id).slice(0, 8)}`, name: String(row.address), points: l.points, truth: { squares: Number(row.truth_base_squares) } })
+  }
+
+  // Reviewed vs manual truth on the same address: the best row of EACH source there (same rank as above).
+  const bestBy = new Map<string, Map<string, (typeof rows)[number]>>()
+  for (const row of rows) {
+    const addr = String(row.address ?? '').trim().toLowerCase()
+    const src = String(row.truth_source ?? '')
+    if (!addr || !(Number(row.truth_base_squares) > 0) || (src !== 'in_house_reviewed' && src !== 'in_house_manual')) continue
+    const m = bestBy.get(addr) ?? new Map()
+    const cur = m.get(src)
+    const [f, t] = rank(row)
+    const [cf, ct] = cur ? rank(cur) : [-1, -1]
+    if (!cur || f > cf || (f === cf && t > ct)) m.set(src, row)
+    bestBy.set(addr, m)
+  }
+  const truthRow = (r: (typeof rows)[number]): TruthRow => {
+    const mid = measureId(r.notes)
+    return { id: `ie-${String(r.id).slice(0, 8)}`, squares: Number(r.truth_base_squares), facets: mid ? (facets.get(mid) ?? null) : null, measurementId: mid, createdAt: String(r.created_at ?? '').slice(0, 10) }
+  }
+  const pairs: TruthPair[] = []
+  for (const m of Array.from(bestBy.values())) {
+    const rv = m.get('in_house_reviewed'), mn = m.get('in_house_manual')
+    if (!rv || !mn || rv.lat == null || rv.lng == null) continue
+    pairs.push({ address: String(rv.address), reviewed: truthRow(rv), manual: truthRow(mn), lat: Number(rv.lat), lng: Number(rv.lng) })
+  }
+  return { cases: out, pairs }
+}
+
+/**
+ * Plane pairs that share an outline boundary but got NO line in the result. Measured on the outlines (local metres): a
+ * point every 0.25 m along each plane's outline that lies within 0.35 m of another plane's outline counts toward that pair.
+ * Pieces of one plane (v2 originId) are not folds and are skipped. Lines are only made for ≥ ~2 m of shared cells
+ * (roof-planes.ts, samples < 4) and for non-parallel planes, so `short` = dropped as too short, `long` = something else.
+ */
+function unlinedBoundaries(r: LidarRoofResult): { short: { n: number; m: number }; long: { n: number; m: number } } {
+  type P = { x: number; y: number }
+  const segDist = (p: P, a: P, b: P) => {
+    const dx = b.x - a.x, dy = b.y - a.y
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)))
+    return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y)
+  }
+  const near = (p: P, ring: P[]) => ring.some((a, i) => segDist(p, a, ring[(i + 1) % ring.length]) < 0.35)
+  const lined = new Set(r.edges.map((e) => `${Math.min(e.planeA, e.planeB)}|${Math.max(e.planeA, e.planeB)}`))
+  const shared = new Map<string, number>()
+  r.planes.forEach((pi, i) => {
+    const ring = pi.outline
+    for (let k = 0; k < ring.length; k++) {
+      const a = ring[k], b = ring[(k + 1) % ring.length]
+      const len = Math.hypot(b.x - a.x, b.y - a.y)
+      for (let t = 0.125; t < len; t += 0.25) {
+        const p = { x: a.x + ((b.x - a.x) * t) / len, y: a.y + ((b.y - a.y) * t) / len }
+        r.planes.forEach((pj, j) => {
+          if (j === i || (pi.originId != null && pi.originId === pj.originId) || !near(p, pj.outline)) return
+          const key = `${Math.min(i, j)}|${Math.max(i, j)}`
+          shared.set(key, (shared.get(key) ?? 0) + 0.125) // both sides walk the same boundary: half each
+        })
+      }
+    }
+  })
+  const out = { short: { n: 0, m: 0 }, long: { n: 0, m: 0 } }
+  for (const [key, m] of Array.from(shared.entries())) {
+    if (lined.has(key) || m < 0.5) continue
+    const b = m < 2 ? out.short : out.long
+    b.n++
+    b.m += m
   }
   return out
 }
 
+/** Per-type LF (ft) beside the carrier's own per-type numbers where the report has them. */
+function lfLine(r: LidarRoofResult, c: Case, v: Variant): string {
+  const t = r.totals
+  const tr = (x: number | undefined) => (x == null ? '' : `/${Math.round(x)}`)
+  const capT = c.truth.cap ?? (c.truth.ridge != null && c.truth.hip != null ? c.truth.ridge + c.truth.hip : undefined)
+  const u = unlinedBoundaries(r)
+  const ft = (m: number) => Math.round(m * 3.28084)
+  return `   ${c.id.padEnd(12).slice(0, 12)} ${v.padEnd(3)}  ridge ${t.ridgeLf}${tr(c.truth.ridge)}  hip ${t.hipLf}${tr(c.truth.hip)}  cap ${t.ridgeLf + t.hipLf}${tr(capT)}  ` +
+    `valley ${t.valleyLf}${tr(c.truth.valley)}  step ${t.stepLf}  unknown ${t.unknownLf}  eave ${t.eaveLf}${tr(c.truth.eaves)}  ` +
+    `| no line: <2 m ${u.short.n} (${ft(u.short.m)} ft)  >=2 m ${u.long.n} (${ft(u.long.m)} ft)`
+}
+
 async function main() {
   const cases: Case[] = [
-    ...buildScenes().map((s) => ({ tier: 'synthetic', name: s.name, points: s.points, truth: { squares: s.trueSquares, pitchRise: s.truePitchRise }, note: s.note })),
+    ...buildScenes().map((s) => ({ tier: 'synthetic', id: s.name, name: s.name, points: s.points, truth: { squares: s.trueSquares, pitchRise: s.truePitchRise }, note: s.note })),
     // off the 0.5 m grid and turned: shows the edge-cell over-read, with analytic cap (ridge + hip) truth
-    ...buildOffGridScenes().map((s) => ({ tier: 'offgrid', name: s.name, points: s.points, truth: { squares: s.trueSquares, pitchRise: s.truePitchRise, cap: s.trueCapM != null ? s.trueCapM * 3.28084 : undefined }, note: s.note })),
+    ...buildOffGridScenes().map((s) => ({ tier: 'offgrid', id: s.name.replace('off-grid ', 'og-'), name: s.name, points: s.points, truth: { squares: s.trueSquares, pitchRise: s.truePitchRise, cap: s.trueCapM != null ? s.trueCapM * 3.28084 : undefined }, note: s.note })),
   ]
-  if (process.argv.includes('--db')) cases.push(...(await dbCases()))
+  let pairs: TruthPair[] = []
+  if (process.argv.includes('--db')) {
+    const db = await dbCases()
+    cases.push(...db.cases)
+    pairs = db.pairs
+  }
   const rows: Record<Variant, { c: Case; s: Row }[]> = { v1: [], v2: [], v2s: [] }
-  console.log(`${'case'.padEnd(30)} variant  sq-err  page-err  pitch-steps  cap-err  sections`)
+  const lfLines: string[] = []
+  console.log(`${'tier'.padEnd(20)} ${'row id'.padEnd(12)} variant  sq-err  page-err  pitch-steps  cap-err  sections  address / scene`)
   for (const c of cases) {
     for (const v of VARIANTS) {
       const r = measureRoofFromLidar(c.points, { v2: v !== 'v1', straighten: v === 'v2s' })
-      if (!r) { console.log(`${c.name.padEnd(30)} ${v}  no building`); continue }
+      if (!r) { console.log(`${c.tier.padEnd(20).slice(0, 20)} ${c.id.padEnd(12).slice(0, 12)} ${v}  no building   ${c.name}`); continue }
       const s = score(r, c, v)
       rows[v].push({ c, s })
-      console.log(`${`${c.tier}/${c.name}`.padEnd(30).slice(0, 30)} ${v}  ${pct(s.squares)}  ${pct(s.page)}   ${String(s.pitchSteps ?? 'n/a').padStart(6)}      ${pct(s.cap)}   ${s.sections}${c.note ? `   [${c.note}]` : ''}`)
+      console.log(`${c.tier.padEnd(20).slice(0, 20)} ${c.id.padEnd(12).slice(0, 12)} ${v.padEnd(3)}  ${pct(s.squares)}  ${pct(s.page)}   ${String(s.pitchSteps ?? 'n/a').padStart(6)}      ${pct(s.cap)}   ${String(s.sections).padStart(3)}   ${c.name}${c.note ? `   [${c.note}]` : ''}`)
+      if (c.tier === 'carrier' || c.tier === 'offgrid') lfLines.push(lfLine(r, c, v))
     }
   }
-  console.log('\nsummary (mean abs error; within 2% / 5% of truth)')
-  for (const tier of Array.from(new Set(cases.map((c) => c.tier.split(' ')[0])))) {
+  if (lfLines.length) {
+    console.log('\nlines by type, ft (lidar/truth where the report has it); "no line" = plane pairs sharing a boundary with no ridge/hip/valley/step/unknown line')
+    for (const l of lfLines) console.log(l)
+  }
+  if (pairs.length) {
+    console.log('\nsame address, both truths (best in_house_reviewed vs best in_house_manual; v2 page squares at that address)')
+    const { loadBuildingPointsNear } = await import('../lib/lidar/building-points')
+    const { createClient } = await import('@supabase/supabase-js')
+    const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { autoRefreshToken: false, persistSession: false } })
+    const diffs: number[] = []
+    for (const p of pairs) {
+      const d = (p.reviewed.squares - p.manual.squares) / p.manual.squares
+      diffs.push(d)
+      const l = await loadBuildingPointsNear(db, p.lat, p.lng)
+      const r = l.status === 'ok' ? measureRoofFromLidar(l.points, { v2: true }) : null
+      const page = r ? pageSquares(r, 'v2') : null
+      const fac = (x: number | null) => (x == null ? '?' : String(x))
+      console.log(`  reviewed ${p.reviewed.id} ${p.reviewed.squares.toFixed(2)} sq (${fac(p.reviewed.facets)} facets, ${p.reviewed.createdAt})  ` +
+        `manual ${p.manual.id} ${p.manual.squares.toFixed(2)} sq (${fac(p.manual.facets)} facets, ${p.manual.createdAt})  ` +
+        `reviewed vs manual ${pct(d)}  v2 page ${page == null ? 'n/a' : page.toFixed(2)}   ${p.address}`)
+    }
+    const med = (xs: number[]) => { const v = xs.slice().sort((a, b) => a - b); return v[Math.floor(v.length / 2)] }
+    console.log(`  ${pairs.length} addresses; reviewed vs manual median ${pct(med(diffs))}, mean abs ${pct(mean(diffs))}`)
+  }
+  console.log('\nsummary (mean abs error; page median signed = over (+) / under (-) bias; within 2% / 5% of truth)')
+  for (const tier of Array.from(new Set(cases.map((c) => c.tier)))) {
     for (const v of VARIANTS) {
-      const sel = rows[v].filter((x) => x.c.tier.startsWith(tier)).map((x) => x.s)
+      const sel = rows[v].filter((x) => x.c.tier === tier).map((x) => x.s)
       if (!sel.length) continue
       const f = (n: number | null) => (n == null ? 'n/a' : `${(n * 100).toFixed(1)}%`)
-      console.log(`${tier.padEnd(10)} ${v}  squares ${f(mean(sel.map((x) => x.squares)))}  page ${f(mean(sel.map((x) => x.page)))}  cap ${f(mean(sel.map((x) => x.cap)))}  ` +
-        `pitch-steps ${mean(sel.map((x) => x.pitchSteps))?.toFixed(2) ?? 'n/a'}  within2 ${within(sel.map((x) => x.page), 0.02)}  within5 ${within(sel.map((x) => x.page), 0.05)}  (n=${sel.length})`)
+      console.log(`${tier.padEnd(30)} ${v.padEnd(3)}  squares ${f(mean(sel.map((x) => x.squares)))}  page ${f(mean(sel.map((x) => x.page)))}  cap ${f(mean(sel.map((x) => x.cap)))}  ` +
+        `page median (signed) ${f(sel.map((x) => x.page).sort((a, b) => a - b)[Math.floor(sel.length / 2)])}  pitch-steps ${mean(sel.map((x) => x.pitchSteps))?.toFixed(2) ?? 'n/a'}  within2 ${within(sel.map((x) => x.page), 0.02)}  within5 ${within(sel.map((x) => x.page), 0.05)}  (n=${sel.length})`)
     }
   }
 }
