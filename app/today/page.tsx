@@ -4,8 +4,6 @@ import { headers } from 'next/headers'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
-import { canSeeAllReminders } from '@/lib/reminders'
-import { resolveServicePlanAccess } from '@/lib/service-plans-access'
 import Nav from '@/components/Nav'
 import MyDayClock from '@/components/time/MyDayClock'
 import WaitingOnYou from '@/components/threads/WaitingOnYou'
@@ -17,10 +15,8 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
 import { requireAuth } from '@/lib/auth'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
-import { loadNeedsYouForViewer } from '@/lib/data-health'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { hasFinancials } from '@/lib/financials-access'
-import { canBillService } from '@/lib/service-billing-access'
 import { canAccessJobBoardFromPermissionNames, isOrgSuperuserRoleSlug } from '@/lib/permissions'
 import { buildReportContext, runReport } from '@/lib/reporting/run'
 import { fetchPeriodMetricRows, getContactDispositionIdSet, summarizePeriodRows } from '@/lib/reporting/period-metrics'
@@ -30,20 +26,13 @@ import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { createServiceClient } from '@/lib/supabase/service'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { listWaiting } from '@/lib/threads/waiting'
-import { loadOpenShiftsQueue } from '@/lib/time-tracking-db'
 import CardGrid from '@/components/dashboard/CardGrid'
 import { loadMyDayCards } from '@/lib/dashboard-cards-server'
 import { applyDashboardWords, type CardData } from '@/lib/dashboard-cards'
-import { loadCommissionChangesWaitingQueue } from '@/lib/payroll-commission-change'
-import { loadCustomerMessagesBlockedQueue } from '@/lib/customer-messages-db'
-import { loadQuickBooksStuckQueue } from '@/lib/quickbooks/activity'
-import { loadQuickBooksNeedsYouQueue } from '@/lib/quickbooks/connection'
-import { loadPaymentReversalsQueue } from '@/lib/online-payments/summary'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { categoryScopeOf } from '@/lib/category-scope'
-import { scopeQueues, insuranceClaimsFailedQueue, loadInsuranceClaimsQueue, loadRemindersQueue, loadAiChangesQueue, loadCloserQueues, loadCrewNotDoneQueue, loadDoorCollectionsQueue, loadOpsQueues, loadOwnerExceptions, loadServiceVisitQueues, loadUnpaidInvoicesQueue, todayKindFor, unpaidInvoicesFailedQueue, type TodayKind } from '@/lib/today'
-import { applyTodayProfile, loadOrgProfile } from '@/lib/org-profile'
-import { leadsWaitingFailedQueue, loadLeadsWaitingQueue } from '@/lib/leads-waiting'
+import { todayKindFor, type TodayKind } from '@/lib/today'
+import { loadOrgProfile } from '@/lib/org-profile'
+import { loadTodayQueues } from '@/lib/needs-doing'
 
 const TITLE: Record<TodayKind, string> = {
   closer: 'Today',
@@ -79,46 +68,7 @@ export default async function TodayPage() {
   const opts = { setterLane: kind === 'setter', contactDispositionIdSet: getContactDispositionIdSet(undefined) }
   const mine = summarizePeriodRows(rows, kind === 'owner' || kind === 'ops' ? null : new Set([profile.id]), opts)
 
-  // Service-plan visits (only companies with the servicePlans switch on): ops and owners see today's crews + skips first.
-  // Every kind but setter loads the visit queue on a service company (the "Visits left today" tile); only ops / owners get the queue cards.
-  const visitsOn = kind !== 'setter' && orgProfile.features.servicePlans
-  const visitCardsOn = kind === 'ops' || kind === 'owner'
-  // Crew time clock: shifts the system stopped with no finish time (may be paying 0 h) — payroll admins (ops / owners).
-  const clockOn = (kind === 'ops' || kind === 'owner') && isPayrollAdminRole(profile.role) && orgProfile.features.timeTracking
-  // Hourly billing: commission changes waiting to be paid (owners only — it is pay).
-  const commissionWaiting = kind === 'owner' ? await loadCommissionChangesWaitingQueue(admin, profile.org_id).catch((e) => { console.error('today: commission changes failed', e); return null }) : null
-  // Customer emails switched on but the company's name / email / postal address is missing: nothing goes out (owners fix it).
-  const messagesBlocked = kind === 'owner' && orgProfile.features.customerMessages ? await loadCustomerMessagesBlockedQueue(admin, profile.org_id).catch((e) => { console.error('today: customer messages check failed', e); return null }) : null
-  // The one unpaid card (job and service invoices): ops / owners see it; amounts only for people who invoice (money:record) or see financials.
-  const invoicesOn = kind === 'ops' || kind === 'owner'
-  const invoiceMoney = invoicesOn && (hasFinancials(perms) || (await canBillService(admin, profile)).bill)
-  const unpaidInvoices = invoicesOn ? await loadUnpaidInvoicesQueue(admin, profile.org_id, new Date(), { money: invoiceMoney }).catch((e) => { console.error('today: unpaid invoices failed', e); return unpaidInvoicesFailedQueue() }) : null
-  // Cash / checks a crew took at the door, waiting for the office to confirm (money people only; companies with service plans).
-  const doorCollections = invoicesOn && invoiceMoney && orgProfile.features.servicePlans ? await loadDoorCollectionsQueue(admin, profile.org_id, { money: true }).catch((e) => { console.error('today: door collections failed', e); return null }) : null
-  // QuickBooks connection needs a person (reconnect): owners only, only while the switch is on.
-  const quickBooksQueue = kind === 'owner' && orgProfile.features.quickbooks ? await loadQuickBooksNeedsYouQueue(admin, profile.org_id).catch((e) => { console.error('today: quickbooks check failed', e); return null }) : null
-  // QuickBooks: records the CRM could not send without a person (Retry / Skip on Settings → QuickBooks).
-  const quickBooksStuck = kind === 'owner' && orgProfile.features.quickbooks ? await loadQuickBooksStuckQueue(admin, profile.org_id).catch((e) => { console.error('today: quickbooks stuck check failed', e); return null }) : null
-  const shiftsQueue = clockOn ? await loadOpenShiftsQueue(admin, profile.org_id).catch((e) => { console.error('today: open shifts failed', e); return null }) : null
-  // Online payments: a lost dispute on a job already collected / paid in payroll — payroll admins review commission.
-  const reversalsOn = (kind === 'ops' || kind === 'owner') && isPayrollAdminRole(profile.role) && orgProfile.features.onlinePayments
-  const reversals = reversalsOn ? await loadPaymentReversalsQueue(admin, profile.org_id).catch((e) => { console.error('today: payment reversals failed', e); return null }) : null
-  // Leads nobody has contacted: owners see them in the owner list (loadOwnerExceptions); everyone else but field roles sees their own.
-  const myLeadsWaiting = kind === 'closer' || kind === 'ops' ? await loadLeadsWaitingQueue(admin, profile.org_id, new Date(), { ownerUserId: profile.id }).catch((e) => { console.error('today: leads waiting failed', e); return leadsWaitingFailedQueue() }) : null
-  // Insurance (switch on): claims whose next step is late (adjuster meetings are ordinary appointments and show in the closer's own lists).
-  const insuranceOn = orgProfile.features.insurance
-  const claimsQueue = insuranceOn && (kind === 'owner' || kind === 'ops') ? await loadInsuranceClaimsQueue(admin, profile.org_id).catch((e) => { console.error('today: insurance claims failed', e); return insuranceClaimsFailedQueue() }) : null
-  const [visitQueues, closerQueues, opsQueues, ownerQueues, report] = await Promise.all([
-    visitsOn ? loadServiceVisitQueues(admin, profile.org_id, new Date(), categoryScopeOf(profile)).catch((e) => { console.error('today: visits failed', e); return [] }) : Promise.resolve([]),
-    kind === 'closer' ? loadCloserQueues(admin, profile.org_id, profile.id, new Date(), { money: true }) : Promise.resolve([]),
-    kind === 'ops' ? loadOpsQueues(admin, profile.org_id) : Promise.resolve([]),
-    kind === 'owner' ? loadOwnerExceptions(admin, profile.org_id, new Date(), { money: hasFinancials(perms) }) : Promise.resolve([]),
-    kind === 'ops' || kind === 'owner' ? loadNeedsYouForViewer(admin, profile.org_id, profile, canAccessJobBoardFromPermissionNames(perms)) : Promise.resolve(null),
-  ])
-  // The one Needs-you rule (lib/data-health.ts): owner everything, ops operational rows, anyone else nothing.
-  const needsYou = report?.report ?? null
-  const needsYouAudience: 'owner' | 'ops' = report?.audience === 'owner' ? 'owner' : 'ops'
-
+  const { queues, needsYou, needsYouAudience, visitsOn, visitQueues, unpaidInvoices } = await loadTodayQueues(admin, profile, { kind, perms, orgProfile })
   // Service companies (industry profile `today.ownerTiles`): this week in their own terms, each number from an existing
   // loader — today's visit queue, the unpaid-invoices card, and the revenue report (money only for people who see financials).
   const profileTiles = kind !== 'setter' ? orgProfile.today.ownerTiles : undefined
@@ -155,18 +105,6 @@ export default async function TodayPage() {
   const myDay = applyDashboardWords(await myDayPromise, orgProfile.terms)
   const myDayHasClock = myDay.some((c) => c.kind === 'list' && c.key === 'my-day' && c.clock === true)
   const waiting = await resolveThreadViewer(admin, profile).then((viewer) => listWaiting(admin, viewer)).catch(() => [])
-  // AI changes waiting for THIS person's Approve (the switch must be on; a failed read just hides the card).
-  const aiChanges = orgProfile.features.aiConnectorWrites ? await loadAiChangesQueue(admin, profile.org_id, profile.id).catch((e) => { console.error('today: AI changes failed', e); return null }) : null
-  // Reminders (company switch on): mine for everyone, everyone else's for owner / office (the same reader, lib/reminders.ts).
-  const remindersOn = orgProfile.features.reminders
-  // "Make a visit" on a reminder: service plans on AND the viewer may edit visits (lib/service-plans-access.ts).
-  const canMakeVisit = remindersOn && orgProfile.features.servicePlans ? (await resolveServicePlanAccess(admin, profile.id, profile).catch(() => null))?.edit === true : false
-  const myReminders = remindersOn ? await loadRemindersQueue(admin, profile.org_id, profile, 'mine', new Date(), { canMakeVisit }).catch((e) => { console.error('today: my reminders failed', e); return null }) : null
-  const otherReminders = remindersOn && canSeeAllReminders(profile) ? await loadRemindersQueue(admin, profile.org_id, profile, 'others', new Date(), { canMakeVisit }).catch((e) => { console.error('today: reminders failed', e); return null }) : null
-  const crewNotDone = visitCardsOn && (orgProfile.features.servicePlans || orgProfile.features.projectTools) ? await loadCrewNotDoneQueue(admin, profile.org_id).catch((e) => { console.error('today: crew work not done failed', e); return null }) : null
-  const queuesAll = [...(myReminders && (myReminders.count > 0 || (myReminders.upcoming?.length ?? 0) > 0) ? [myReminders] : []), ...(otherReminders && (otherReminders.count > 0 || (otherReminders.upcoming?.length ?? 0) > 0) ? [otherReminders] : []), ...(aiChanges && aiChanges.count > 0 ? [aiChanges] : []), ...applyTodayProfile([...(quickBooksQueue ? [quickBooksQueue] : []), ...(quickBooksStuck ? [quickBooksStuck] : []), ...(messagesBlocked ? [messagesBlocked] : []), ...(reversals && reversals.count > 0 ? [reversals] : []), ...(commissionWaiting ? [commissionWaiting] : []), ...(shiftsQueue ? [shiftsQueue] : []), ...(visitCardsOn ? visitQueues : []), ...(crewNotDone && crewNotDone.count > 0 ? [crewNotDone] : []), ...(doorCollections && doorCollections.count > 0 ? [doorCollections] : []), ...(unpaidInvoices && (unpaidInvoices.count > 0 || unpaidInvoices.empty.includes('couldn’t load')) ? [unpaidInvoices] : []), ...(myLeadsWaiting && (myLeadsWaiting.count > 0 || myLeadsWaiting.empty.includes('couldn’t load')) ? [myLeadsWaiting] : []), ...(claimsQueue && (claimsQueue.count > 0 || claimsQueue.empty.includes('couldn’t load')) ? [claimsQueue] : []), ...closerQueues, ...opsQueues, ...ownerQueues], orgProfile.today, orgProfile.terms)]
-  // A person limited to some work categories sees only rows inside them (owners and admins are never limited).
-  const queues = await scopeQueues(admin, profile.org_id, categoryScopeOf(profile), queuesAll)
 
   return (
     <div className="min-h-screen bg-surface-subtle">
