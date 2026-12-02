@@ -6,6 +6,9 @@ import { isUuid, loadJobPacketInput, loadNotesSummaryInput } from '@/lib/ai/job-
 import { jobPacketTask, notesSummaryTask } from '@/lib/ai/tasks'
 import { createServiceClient } from '@/lib/supabase/service'
 
+/** Above the slowest task timeout here (45 s), so the door can always settle and audit. */
+export const maxDuration = 60
+
 /**
  * The job page's two AI helpers, through the AI door (lib/ai/door.ts). The browser sends only the job id: the server
  * loads the job's notes / sold scope itself and checks the person may read them. Response: `{ result: <JSON string> }`,

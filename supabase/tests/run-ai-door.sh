@@ -16,6 +16,6 @@ done
 wait
 wins=$(cat /tmp/ai-door-race.$$.* | grep -c '^true$' || true)
 rm -f /tmp/ai-door-race.$$.*
-held=$(psql -X -q -At -c "SELECT coalesce(sum(amount_microusd),0) FROM public.ai_spend_reservations WHERE org_id = '$org'")
+held=$(psql -X -q -At -c "SELECT coalesce(sum(amount_microusd),0) FROM public.ai_spend_reservations WHERE org_id = '$org' AND status = 'held'")
 [ "$wins" = 10 ] && [ "$held" = 1000 ] || { echo "FAIL (race): expected 10 wins / 1000 held, got $wins / $held" >&2; exit 1; }
 echo "PASS ai_door (sequential + 40 concurrent reserves at the cap: 10 won, 1000 held)"

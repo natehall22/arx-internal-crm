@@ -17,6 +17,9 @@ const mockState = {
   providerCalls: [] as Array<Record<string, unknown>>,
   complete: null as null | ((req: { signal?: AbortSignal }) => Promise<{ text: string; usage: { inputTokens: number; outputTokens: number } | null }>),
   configured: true,
+  fieldRole: false,
+  rateOk: true,
+  rateKeys: [] as string[],
 }
 
 jest.mock('@/lib/supabase/service', () => ({
@@ -39,6 +42,13 @@ jest.mock('@/lib/supabase/service', () => ({
 jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async (_org: string, f: string) => (f === 'aiTasks' ? mockState.featureOn : true) }))
 jest.mock('@/lib/demo-org', () => ({ demoStatusOf: async () => mockState.demo }))
 jest.mock('@/lib/ops-access', () => ({ resolveOpsAccess: async () => ({ canJobBoard: mockState.jobBoard }) }))
+jest.mock('@/lib/effective-permissions', () => ({ resolveIsFieldRole: async () => mockState.fieldRole }))
+jest.mock('@/lib/ai-connector/rate-limit', () => ({
+  dbRateGate: () => async (key: string) => {
+    mockState.rateKeys.push(key)
+    return mockState.rateOk ? { ok: true } : { ok: false, retryAfterSec: 60 }
+  },
+}))
 jest.mock('@/lib/sales-doc-access', () => ({ resolveSalesDocAccessBarred: async () => mockState.salesBarred }))
 jest.mock('@/lib/ai-connector/audit', () => ({
   writeAudit: async (_admin: unknown, e: Record<string, unknown>) => {
@@ -94,6 +104,9 @@ beforeEach(() => {
     providerCalls: [],
     complete: async () => ({ text: '{"summary":"All good."}', usage: { inputTokens: 400, outputTokens: 30 } }),
     configured: true,
+    fieldRole: false,
+    rateOk: true,
+    rateKeys: [],
   })
   delete process.env.AI_DOOR
   delete process.env.AI_MONTHLY_CAP_USD
@@ -317,6 +330,34 @@ describe('runAi', () => {
   })
 })
 
+describe('owner decisions and limits', () => {
+  it('field roles are refused the assistant even with their own AI setting on (and it is audited)', async () => {
+    mockState.fieldRole = true
+    mockState.aiEnabled = true
+    const r = await streamAi(chatTask, caller, async () => ({ input: { systemPrompt: 's', messages: [] } }))
+    expect(r).toMatchObject({ ok: false, code: 'role_off', status: 403 })
+    expect(mockState.providerCalls).toHaveLength(0)
+    expect(mockState.audits[0]).toMatchObject({ result: 'denied', detail: 'role_off' })
+  })
+  it('the field-role rule is only on the assistant (job tasks are already closed to field roles by the job board)', () => {
+    expect(chatTask.refuseFieldRoles).toBe(true)
+    expect(notesSummaryTask.refuseFieldRoles).toBeFalsy()
+  })
+  it('per-person and per-company call limits use the connector counters and refuse with 429', async () => {
+    await runAi(notesSummaryTask, caller, load)
+    expect(mockState.rateKeys).toEqual(['door:user:u1', `door:org:${ORG}`])
+    mockState.rateOk = false
+    const r = await runAi(notesSummaryTask, caller, load)
+    expect(r).toMatchObject({ ok: false, code: 'rate_limited', status: 429 })
+    expect(mockState.audits.at(-1)).toMatchObject({ result: 'rate_limited', detail: 'rate_limited' })
+  })
+  it('refusals before a run never count against the call limits', async () => {
+    mockState.jobBoard = false
+    await runAi(notesSummaryTask, caller, load)
+    expect(mockState.rateKeys).toEqual([])
+  })
+})
+
 describe('streamAi', () => {
   it('streams tokens, then settles the real cost and audits', async () => {
     const r = await streamAi(chatTask, caller, async () => ({ input: { systemPrompt: 'sys', messages: [{ role: 'user', content: 'hi' }] }, recordIds: [] }))
@@ -328,6 +369,16 @@ describe('streamAi', () => {
     expect(mockState.rpcCalls.find((c) => c.name === 'ai_spend_settle')?.args.p_actual).toBe(costMicroUsd('gpt-4o-mini', 1000, 10))
     expect(mockState.audits[0]).toMatchObject({ tool: 'ai:chat', result: 'ok' })
   })
+  it('the person leaving mid-stream stops the provider, books what was used and audits', async () => {
+    const r = await streamAi(chatTask, caller, async () => ({ input: { systemPrompt: 'sys', messages: [{ role: 'user', content: 'hi' }] } }))
+    if (!r.ok) throw new Error(r.code)
+    const first = await r.tokens.next()
+    expect(first.value).toBe('Hello')
+    await r.tokens.return(undefined)
+    expect(mockState.rpcCalls.filter((c) => c.name === 'ai_spend_settle')).toHaveLength(1)
+    expect(mockState.audits).toHaveLength(1)
+  })
+
   it('chat keeps only the last 10 messages', () => {
     const messages = Array.from({ length: 14 }, (_, i) => ({ role: 'user' as const, content: `m${i}` }))
     const msgs = chatTask.buildPrompt({ systemPrompt: 's', messages })

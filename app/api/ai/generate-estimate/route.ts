@@ -6,6 +6,9 @@ import { estimateMatchTask } from '@/lib/ai/tasks'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
 
+/** Above the estimate task timeout (90 s), so the door can always settle and audit. */
+export const maxDuration = 120
+
 type RoofSection = {
   id?: string
   type?: string

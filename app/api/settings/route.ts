@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
       profile: {
         role: profile.role,
         full_name: profile.full_name,
-        aiAssistantAvailable: await aiAssistantAvailable(profile.org_id),
+        aiAssistantAvailable: await aiAssistantAvailable(profile),
         isOwner: isOwnerProfile(profile),
       },
     })
@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
   try {
     const auth = await requireAuthApi()
     const { authUser } = auth
-    const aiAssistantOn = await aiAssistantAvailable(auth.profile.org_id)
+    const aiAssistantOn = await aiAssistantAvailable(auth.profile)
 
     const adminClient = createServiceClient()
     const settings = await request.json()
@@ -119,7 +119,7 @@ export async function POST(request: NextRequest) {
       if (settings.ai_auto_notes !== undefined) settingsData.ai_auto_notes = settings.ai_auto_notes
     } else if (settings.ai_enabled === true) {
       return NextResponse.json(
-        { error: 'AI assistant is not available for your company.' },
+        { error: 'AI assistant is not available for your account.' },
         { status: 403 }
       )
     }

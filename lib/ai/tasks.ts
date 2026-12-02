@@ -45,6 +45,8 @@ export type AiTaskDef<I, O> = {
   permission: AiPermission
   /** Needs the person's own "AI assistant" switch (user_settings.ai_enabled). */
   needsUserOptIn: boolean
+  /** Refused to field roles (setter / canvasser / inside sales / field tech; `resolveIsFieldRole`) whatever their settings. */
+  refuseFieldRoles?: boolean
   /** One plain sentence for the audit log and the owner: what this task does. */
   label: string
   schema: z.ZodType<O>
@@ -170,6 +172,8 @@ export const chatTask = defineTask<ChatInput, string>({
   maxRunMicroUsd: 20_000,
   permission: 'signed_in',
   needsUserOptIn: true,
+  // Owner decision 2026-12-02: the assistant is for everyone except field roles.
+  refuseFieldRoles: true,
   schema: z.string(),
   buildPrompt: (input) => [{ role: 'system', content: input.systemPrompt }, ...input.messages.slice(-CHAT_MAX_MESSAGES)],
 })

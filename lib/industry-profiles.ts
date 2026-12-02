@@ -344,7 +344,7 @@ const lawnLandscape: IndustryProfile = {
   id: 'lawn_landscape',
   siteVisitType: { name: 'Estimate Visit', description: 'On-site visit to look at the property and give a quote', durationMinutes: 45 },
   proposalContent: LAWN_LANDSCAPE_PROPOSAL_CONTENT,
-  version: 13,
+  version: 14,
   label: 'Lawn & landscape',
   description: 'Recurring lawn maintenance, landscape projects, land work, clean-ups and soft washing.',
   features: { canvassing: false, incentives: false, servicePlans: true, timeTracking: true, hourlyBilling: true, customerMessages: true, customerPortal: true, quoteApproval: true, areaMeasure: true, materialOrdering: false, aiTasks: false, ...ROOF_ONLY_OFF },
@@ -442,7 +442,7 @@ const exteriorCleaning: IndustryProfile = {
   id: 'exterior_cleaning',
   siteVisitType: { name: 'Estimate Visit', description: 'On-site visit to look at the property and give a quote', durationMinutes: 30 },
   proposalContent: EXTERIOR_CLEANING_PROPOSAL_CONTENT,
-  version: 10,
+  version: 11,
   label: 'Exterior cleaning',
   description: 'Pressure washing, soft washing, window and gutter cleaning — one-off and repeat.',
   // Door knocking stays on: many cleaning companies sell door to door.
@@ -539,7 +539,7 @@ const HOME_BUILDER_SCHEDULE_TEMPLATES: readonly ScheduleTemplate[] = [
 const homeBuilder: IndustryProfile = {
   id: 'home_builder',
   proposalContent: HOME_BUILDER_PROPOSAL_CONTENT,
-  version: 10,
+  version: 11,
   label: 'Home builder',
   description: 'New homes and major remodels run as projects with many trades and subcontractors.',
   features: { canvassing: false, incentives: false, projectTools: true, customerPortal: true, masterInvoices: true, aiTasks: false, ...ROOF_ONLY_OFF },

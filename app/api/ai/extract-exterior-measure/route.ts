@@ -9,6 +9,8 @@ import { stitchElevationPhotos, type ImageBuffer } from '@/lib/stitch-elevation-
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+/** Above the scan task timeout (90 s) plus photo download/stitching. */
+export const maxDuration = 150
 
 // The prompt and the model live in the AI door's task registry (lib/ai/tasks.ts, `exteriorScanTask`); the door checks
 // the company switch, the job-board permission and the spend limits before any photo is downloaded.

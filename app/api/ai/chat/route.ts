@@ -24,6 +24,9 @@ import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
 
+/** Above the chat task timeout (60 s), so the stream ends and is settled/audited by the door, not cut by the platform. */
+export const maxDuration = 90
+
 interface Message {
   role: 'user' | 'assistant'
   content: string
@@ -105,16 +108,22 @@ async function persistAiConversation(
 }
 
 function createChatStreamingResponse(
-  tokens: AsyncIterable<string>,
+  tokens: AsyncGenerator<string, void, undefined>,
   persist: (assistantResponse: string) => Promise<string | null>
 ): Response {
   const encoder = new TextEncoder()
   let assistantResponse = ''
+  let closed = false
 
   const stream = new ReadableStream({
     async start(controller) {
       const send = (payload: string) => {
-        controller.enqueue(encoder.encode(payload))
+        if (closed) return
+        try {
+          controller.enqueue(encoder.encode(payload))
+        } catch {
+          closed = true
+        }
       }
 
       try {
@@ -141,8 +150,13 @@ function createChatStreamingResponse(
         console.error('AI chat stream error:', error)
         send(formatAiChatSseEvent({ type: 'error', error: 'Failed to process request' }))
       } finally {
-        controller.close()
+        if (!closed) controller.close()
       }
+    },
+    // The person closed the chat / navigated away: stop the AI stream (the door books what was spent and audits).
+    cancel() {
+      closed = true
+      void tokens.return(undefined)
     },
   })
 
@@ -206,6 +220,9 @@ export async function POST(request: NextRequest) {
     const access = await checkAiAccess(chatTask, caller, admin)
     if (access?.code === 'feature_off') {
       return NextResponse.json({ error: 'AI assistant is not available for your account yet.' }, { status: 403 })
+    }
+    if (access?.code === 'role_off') {
+      return NextResponse.json({ error: access.message }, { status: 403 })
     }
     if (access?.code === 'user_off') {
       return NextResponse.json(
@@ -299,7 +316,7 @@ export async function POST(request: NextRequest) {
           })
         })
       }
-      if (run.code === 'user_off' || run.code === 'feature_off') {
+      if (run.code === 'user_off' || run.code === 'feature_off' || run.code === 'role_off') {
         return NextResponse.json({ error: run.message, ...(run.code === 'user_off' ? { needsEnable: true } : {}) }, { status: 403 })
       }
       console.error('AI chat: model unavailable, using navigation fallback', run.code)

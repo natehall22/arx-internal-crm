@@ -29,17 +29,22 @@ CREATE TABLE IF NOT EXISTS public.ai_spend_month (
   CHECK (month = date_trunc('month', month)::date)
 );
 
--- A run in flight holds a reservation (its worst-case cost). A reservation older than its lease is a run that died
--- before settling: it stops counting and is cleared by the next reserve. Runs are capped well under the lease by the door.
+-- A run in flight holds a reservation (its worst-case cost). Rows are never deleted, so a reservation is booked exactly
+-- once: `settled` books the real cost; a reservation still `held` past its lease is a run that died before settling and
+-- is booked as SPENT at its full worst case (`expired`) by the next reserve — money is never dropped. Settling a row that
+-- is already settled or expired changes nothing (idempotent by reservation id). Runs are capped well under the lease.
 CREATE TABLE IF NOT EXISTS public.ai_spend_reservations (
   id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   org_id          uuid NOT NULL REFERENCES public.orgs(id) ON DELETE CASCADE,
   month           date NOT NULL,
   amount_microusd bigint NOT NULL CHECK (amount_microusd > 0),
+  status          text NOT NULL DEFAULT 'held' CHECK (status IN ('held', 'settled', 'expired')),
+  actual_microusd bigint CHECK (actual_microusd IS NULL OR actual_microusd >= 0),
   expires_at      timestamptz NOT NULL,
-  created_at      timestamptz NOT NULL DEFAULT now()
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  closed_at       timestamptz
 );
-CREATE INDEX IF NOT EXISTS ai_spend_reservations_org_month_idx ON public.ai_spend_reservations (org_id, month);
+CREATE INDEX IF NOT EXISTS ai_spend_reservations_held_idx ON public.ai_spend_reservations (org_id, month) WHERE status = 'held';
 
 ALTER TABLE public.ai_spend_month ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ai_spend_reservations ENABLE ROW LEVEL SECURITY;
@@ -64,9 +69,19 @@ BEGIN
     RAISE EXCEPTION 'ai_spend_reserve: bad arguments' USING ERRCODE = '22023';
   END IF;
   INSERT INTO public.ai_spend_month (org_id, month) VALUES (p_org_id, v_month) ON CONFLICT (org_id, month) DO NOTHING;
-  SELECT spent_microusd INTO v_spent FROM public.ai_spend_month WHERE org_id = p_org_id AND month = v_month FOR UPDATE;
-  DELETE FROM public.ai_spend_reservations WHERE org_id = p_org_id AND month = v_month AND expires_at <= now();
-  SELECT coalesce(sum(amount_microusd), 0) INTO v_held FROM public.ai_spend_reservations WHERE org_id = p_org_id AND month = v_month;
+  PERFORM 1 FROM public.ai_spend_month WHERE org_id = p_org_id AND month = v_month FOR UPDATE;
+  -- Runs that died without settling: book their worst case as spent (never dropped), in the month they were reserved in.
+  WITH gone AS (
+    UPDATE public.ai_spend_reservations SET status = 'expired', closed_at = now()
+     WHERE org_id = p_org_id AND status = 'held' AND expires_at <= now()
+     RETURNING month, amount_microusd
+  ), per_month AS (SELECT month, sum(amount_microusd) AS amt, count(*) AS n FROM gone GROUP BY month)
+  INSERT INTO public.ai_spend_month AS m (org_id, month, spent_microusd, runs, updated_at)
+    SELECT p_org_id, month, amt, n, now() FROM per_month
+  ON CONFLICT (org_id, month) DO UPDATE
+    SET spent_microusd = m.spent_microusd + EXCLUDED.spent_microusd, runs = m.runs + EXCLUDED.runs, updated_at = now();
+  SELECT spent_microusd INTO v_spent FROM public.ai_spend_month WHERE org_id = p_org_id AND month = v_month;
+  SELECT coalesce(sum(amount_microusd), 0) INTO v_held FROM public.ai_spend_reservations WHERE org_id = p_org_id AND month = v_month AND status = 'held';
   IF v_spent + v_held + p_amount > p_cap THEN
     RETURN jsonb_build_object('ok', false, 'month', v_month, 'used_microusd', v_spent + v_held);
   END IF;
@@ -77,8 +92,9 @@ BEGIN
 END
 $$;
 
--- 4. Settle: the run's real cost replaces its reservation (0 when nothing was spent). Once per reservation; a second call
--- (or a reservation already expired and cleared) still books the real cost against the month it was reserved in.
+-- 4. Settle: the run's real cost replaces its reservation (0 when nothing was spent). Idempotent by reservation id:
+-- only a `held` row of this company is booked; a second call, an expired row (already booked at its worst case) or
+-- another company's id changes nothing.
 CREATE OR REPLACE FUNCTION public.ai_spend_settle(p_org_id uuid, p_reservation_id uuid, p_actual bigint)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -91,17 +107,16 @@ BEGIN
   IF p_org_id IS NULL OR p_reservation_id IS NULL OR p_actual IS NULL OR p_actual < 0 THEN
     RAISE EXCEPTION 'ai_spend_settle: bad arguments' USING ERRCODE = '22023';
   END IF;
-  DELETE FROM public.ai_spend_reservations WHERE id = p_reservation_id AND org_id = p_org_id RETURNING month INTO v_month;
+  UPDATE public.ai_spend_reservations SET status = 'settled', actual_microusd = p_actual, closed_at = now()
+   WHERE id = p_reservation_id AND org_id = p_org_id AND status = 'held'
+   RETURNING month INTO v_month;
   IF v_month IS NULL THEN
-    IF p_actual = 0 THEN RETURN jsonb_build_object('ok', true, 'settled', false); END IF;
-    v_month := date_trunc('month', arx_private.org_date(p_org_id, now()))::date;
+    RETURN jsonb_build_object('ok', true, 'settled', false);
   END IF;
-  INSERT INTO public.ai_spend_month (org_id, month, spent_microusd, runs, updated_at)
+  INSERT INTO public.ai_spend_month AS m (org_id, month, spent_microusd, runs, updated_at)
     VALUES (p_org_id, v_month, p_actual, 1, now())
     ON CONFLICT (org_id, month) DO UPDATE
-      SET spent_microusd = public.ai_spend_month.spent_microusd + EXCLUDED.spent_microusd,
-          runs = public.ai_spend_month.runs + 1,
-          updated_at = now();
+      SET spent_microusd = m.spent_microusd + EXCLUDED.spent_microusd, runs = m.runs + 1, updated_at = now();
   RETURN jsonb_build_object('ok', true, 'settled', true, 'month', v_month);
 END
 $$;

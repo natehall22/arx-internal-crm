@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 
 import { aiDoorHealth } from "@/lib/ai/door";
+import { requireAuthApi } from "@/lib/auth";
 import { verifyCronSecret } from "@/lib/cron-auth";
+import { isOrgSuperuserRoleSlug } from "@/lib/org-role-constants";
+import { isSuperAdmin } from "@/lib/super-admin";
 import { createServiceClient } from "@/lib/supabase/service";
 
 export const dynamic = "force-dynamic";
@@ -18,6 +21,16 @@ async function columnReady(table: string, column: string): Promise<boolean | nul
   }
 }
 
+/** A signed-in admin / owner (the AI door's detail is not public). Never throws. */
+async function signedInAdmin(): Promise<boolean> {
+  try {
+    const { profile } = await requireAuthApi();
+    return isOrgSuperuserRoleSlug(profile.role) || isSuperAdmin(profile);
+  } catch {
+    return false;
+  }
+}
+
 export async function GET(request: Request) {
   // The schema block queries the database and says which release migrations are applied: only for a caller holding CRON_SECRET
   // (smoke test / deploy check). Everyone else gets the static answer, as before.
@@ -30,10 +43,10 @@ export async function GET(request: Request) {
     supabase: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL),
     maps: Boolean(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY),
     openai: Boolean(process.env.OPENAI_API_KEY),
-    // The AI door (lib/ai/door.ts): kill switch AI_DOOR and whether the provider key is present. No secrets.
-    ai: aiDoorHealth(),
     serviceRole: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     // Release migrations present in the database this deploy talks to (true / false / null = could not tell).
     ...(authorised ? { schema: { threads, payrollAtomicApprove: payroll, aiDoorSpend: aiSpend } } : {}),
+    // The AI door (lib/ai/door.ts): kill switch and provider key present. Only for the deploy check or a signed-in admin.
+    ...(authorised || (await signedInAdmin()) ? { ai: aiDoorHealth() } : {}),
   });
 }

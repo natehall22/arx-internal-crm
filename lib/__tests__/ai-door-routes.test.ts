@@ -24,6 +24,7 @@ const s = {
   providerUp: true,
   prompts: [] as string[],
   capReached: false,
+  pricingBarred: false,
 }
 let db: ReturnType<typeof createFakeDb>
 
@@ -58,8 +59,11 @@ jest.mock('@/lib/org-features-server', () => ({
 }))
 jest.mock('@/lib/demo-org', () => ({ demoStatusOf: async () => 'not_demo' }))
 jest.mock('@/lib/ops-access', () => ({ resolveOpsAccess: async () => ({ canJobBoard: s.jobBoard }) }))
-jest.mock('@/lib/sales-doc-access', () => ({ resolveSalesDocAccessBarred: async () => false }))
-jest.mock('@/lib/effective-permissions', () => ({ resolveEffectivePermissionNames: async () => ({ fullAccess: true, permissionNames: new Set<string>(), denied: new Set<string>() }) }))
+jest.mock('@/lib/sales-doc-access', () => ({ resolveSalesDocAccessBarred: async () => s.pricingBarred }))
+jest.mock('@/lib/effective-permissions', () => ({
+  resolveEffectivePermissionNames: async () => ({ fullAccess: true, permissionNames: new Set<string>(), denied: new Set<string>() }),
+  resolveIsFieldRole: async (_a: unknown, p: { role: string }) => p.role === 'setter',
+}))
 jest.mock('@/lib/category-scope', () => ({ jobHiddenFrom: async () => false, dealHiddenFrom: async () => false }))
 jest.mock('@/lib/org-brand', () => ({ getOrgBrand: async () => ({ name: 'Acme Roofing' }) }))
 jest.mock('@/lib/org-profile', () => ({ loadOrgProfile: async () => ({ id: 'roofing' }), dealTypeLabel: () => 'Deal' }))
@@ -70,6 +74,7 @@ jest.mock('@/lib/threads/job-notes', () => ({
   loadJobNotes: async (_a: unknown, org: string, jobId: string) =>
     org === ORG_A && jobId === JOB_A
       ? [
+          { id: 'n4', note: 'Margin is 42 percent', created_at: '2026-12-01T11:00:00Z', author_name: 'Owner', restricted_pricing: true },
           { id: 'n3', note: 'Permit filed', created_at: '2026-12-01T10:00:00Z', author_name: 'Sam' },
           { id: 'n2', note: 'Customer wants Monday', created_at: '2026-11-30T10:00:00Z', author_name: 'Ana' },
         ]
@@ -98,7 +103,7 @@ import { POST as estimatePost } from '@/app/api/ai/generate-estimate/route'
 const req = (url: string, body: unknown) => new Request(`http://x${url}`, { method: 'POST', body: JSON.stringify(body) })
 
 beforeEach(() => {
-  Object.assign(s, { capReached: false, profile: { id: 'u1', org_id: ORG_A, role: 'operations' }, featureOn: true, aiEnabled: true, jobBoard: true, providerUp: true, prompts: [], providerText: '{"summary":"Roof is scheduled; waiting on the permit."}' })
+  Object.assign(s, { pricingBarred: false, capReached: false, profile: { id: 'u1', org_id: ORG_A, role: 'operations' }, featureOn: true, aiEnabled: true, jobBoard: true, providerUp: true, prompts: [], providerText: '{"summary":"Roof is scheduled; waiting on the permit."}' })
   process.env.OPENAI_API_KEY = 'test'
   seed()
 })
@@ -114,16 +119,24 @@ describe('/api/ai', () => {
     const audit = db.tables.ai_audit_log ?? []
     expect(audit).toHaveLength(1)
     expect(audit[0]).toMatchObject({ org_id: ORG_A, tool: 'ai:notes_summary', result: 'ok', task: 'notes_summary', model: 'gpt-4o' })
-    expect(audit[0].record_ids).toEqual([JOB_A, 'n2', 'n3'])
+    expect(audit[0].record_ids).toEqual([JOB_A, 'n2', 'n3', 'n4'])
     expect(JSON.stringify(audit[0])).not.toContain('Permit filed')
   })
 
-  it('job_packet_summary: names and quantities only, never prices', async () => {
+  it('price-flagged notes are never sent for someone barred from sales docs', async () => {
+    s.pricingBarred = true
+    await aiPost(req('/api/ai', { action: 'notes_summary', jobId: JOB_A }))
+    expect(s.prompts[0]).toContain('Permit filed')
+    expect(s.prompts[0]).not.toContain('Margin is 42')
+  })
+
+  it('job_packet_summary: names and quantities only, never prices, never price-flagged notes', async () => {
     s.providerText = '{"bullets":["Bring 30 squares"]}'
     const res = await aiPost(req('/api/ai', { action: 'job_packet_summary', jobId: JOB_A }))
     expect(await res.json()).toEqual({ result: JSON.stringify({ bullets: ['Bring 30 squares'] }) })
     expect(s.prompts[0]).toContain('Architectural shingles')
     expect(s.prompts[0]).not.toContain('999')
+    expect(s.prompts[0]).not.toContain('Margin is 42')
   })
 
   it('another company’s job is not found and nothing is sent to the AI', async () => {
@@ -162,6 +175,15 @@ describe('/api/ai/chat', () => {
     const body = (await res.json()) as { response: string }
     expect(typeof body.response).toBe('string')
     expect(body.response.length).toBeGreaterThan(10)
+  })
+  it('a setter is refused the assistant even with their AI setting on (owner decision), and gets no Settings tab', async () => {
+    s.profile = { id: 'u1', org_id: ORG_A, role: 'setter' }
+    const res = await chatPost(req('/api/ai/chat', { message: 'hi' }) as never)
+    expect(res.status).toBe(403)
+    expect(s.prompts).toHaveLength(0)
+    const { aiAssistantAvailable } = await import('@/lib/ai/chat-access')
+    expect(await aiAssistantAvailable({ role: 'setter', org_id: ORG_A })).toBe(false)
+    expect(await aiAssistantAvailable({ role: 'operations', org_id: ORG_A })).toBe(true)
   })
   it('company switch off → 403, the person’s switch off → 403 needsEnable', async () => {
     s.featureOn = false

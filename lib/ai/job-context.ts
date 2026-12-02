@@ -13,6 +13,7 @@ import { INDUSTRY_PROFILES } from '@/lib/industry-profiles'
 import { buildJobSoldScope } from '@/lib/job-sold-scope'
 import { getOrgBrand } from '@/lib/org-brand'
 import { loadOrgProfile } from '@/lib/org-profile'
+import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadJobNotes } from '@/lib/threads/job-notes'
 
@@ -42,11 +43,20 @@ async function loadJobRow(admin: SupabaseClient, profile: Profile, jobId: string
   return (data as (Record<string, unknown> & { id: string; materials_notes: string | null; project: unknown }) | null) ?? null
 }
 
-/** The newest 10 job notes (Production + Crew, the job page's own reader), oldest first. */
-export async function loadNotesSummaryInput(admin: SupabaseClient, profile: Profile, jobId: string): Promise<AiLoaded<NotesSummaryInput>> {
+type NotesProfile = Profile & { id: string; role: string; custom_role_id?: string | null }
+
+/**
+ * The newest 10 job notes (Production + Crew, the job page's own reader), oldest first. Price-flagged notes are left out
+ * for anyone barred from sales docs (the thread's own `restricted_pricing` rule, lib/threads/visibility.ts).
+ */
+export async function loadNotesSummaryInput(admin: SupabaseClient, profile: NotesProfile, jobId: string): Promise<AiLoaded<NotesSummaryInput>> {
   const job = await loadJobRow(admin, profile, jobId)
   if (!job) return { notFound: true }
-  const notes = (await loadJobNotes(admin, profile.org_id, job.id, { limit: 10 })).slice().reverse()
+  const barred = await resolveSalesDocAccessBarred(admin, profile.id, profile)
+  const notes = (await loadJobNotes(admin, profile.org_id, job.id, { limit: 20 }))
+    .filter((n) => !(barred && n.restricted_pricing))
+    .slice(0, 10)
+    .reverse()
   return {
     input: { company: await companyLine(admin, profile.org_id), notes: notes.map((n) => ({ author: n.author_name, text: n.note, date: n.created_at })) },
     recordIds: [job.id, ...notes.map((n) => n.id)],
@@ -65,7 +75,8 @@ export async function loadJobPacketInput(admin: SupabaseClient, profile: Profile
     const p = data as { scope_of_work: string | null; accepted_at: string | null } | null
     proposalScope = p?.accepted_at ? p.scope_of_work : null
   }
-  const notes = await loadJobNotes(admin, profile.org_id, job.id, { limit: 3 })
+  // A crew briefing is meant to be handed to a crew: price-flagged notes never go into it, whoever asks.
+  const notes = (await loadJobNotes(admin, profile.org_id, job.id, { limit: 20 })).filter((n) => !n.restricted_pricing).slice(0, 3)
   return {
     input: {
       company: await companyLine(admin, profile.org_id),

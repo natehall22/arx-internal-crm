@@ -45,20 +45,31 @@ BEGIN
   PERFORM public.ai_spend_settle(a, rid, 250);
   SELECT spent_microusd INTO spent FROM public.ai_spend_month WHERE org_id = a;
   ASSERT spent = 250, 'settled cost booked';
-  SELECT count(*) INTO held FROM public.ai_spend_reservations WHERE org_id = a;
+  SELECT count(*) INTO held FROM public.ai_spend_reservations WHERE org_id = a AND status = 'held';
   ASSERT held = 0, 'reservation released';
-  -- 4. settling the same reservation again books nothing extra when actual = 0, and books a real cost once more otherwise (documented)
+  -- 4. settling the same reservation again changes nothing (idempotent by reservation id), whatever the amount
   r := public.ai_spend_settle(a, rid, 0);
-  ASSERT NOT (r->>'settled')::boolean, 'double settle of 0 is a no-op';
+  ASSERT NOT (r->>'settled')::boolean, 'double settle is a no-op';
+  r := public.ai_spend_settle(a, rid, 999);
+  ASSERT NOT (r->>'settled')::boolean, 'double settle with a cost is a no-op';
+  SELECT spent_microusd INTO spent FROM public.ai_spend_month WHERE org_id = a;
+  ASSERT spent = 250, 'still booked once';
   -- 5. company B is untouched by A
   r := public.ai_spend_reserve(b, 900, 1000, 300);
   ASSERT (r->>'ok')::boolean, 'B has its own month';
-  -- 6. an expired reservation stops counting and is cleared
+  -- 6. a reservation that outlived its lease is BOOKED AS SPENT at its worst case (never dropped), so the next
+  --    900 no longer fits; its late settle changes nothing
   UPDATE public.ai_spend_reservations SET expires_at = now() - interval '1 second' WHERE org_id = b;
+  rid := (SELECT id FROM public.ai_spend_reservations WHERE org_id = b);
   r := public.ai_spend_reserve(b, 900, 1000, 300);
-  ASSERT (r->>'ok')::boolean, 'expired reservation no longer counts';
-  SELECT count(*) INTO held FROM public.ai_spend_reservations WHERE org_id = b;
-  ASSERT held = 1, 'expired reservation deleted';
+  ASSERT NOT (r->>'ok')::boolean, 'expired reservation counts as spent';
+  SELECT spent_microusd INTO spent FROM public.ai_spend_month WHERE org_id = b;
+  ASSERT spent = 900, 'expired worst case booked';
+  ASSERT (SELECT status FROM public.ai_spend_reservations WHERE id = rid) = 'expired', 'marked expired';
+  r := public.ai_spend_settle(b, rid, 10);
+  ASSERT NOT (r->>'settled')::boolean, 'late settle of an expired run is a no-op';
+  r := public.ai_spend_reserve(b, 100, 1000, 300);
+  ASSERT (r->>'ok')::boolean, '900 + 100 fits exactly';
   -- 7. bad arguments refuse
   BEGIN PERFORM public.ai_spend_reserve(a, 0, 1000, 300); RAISE EXCEPTION 'zero amount accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
   BEGIN PERFORM public.ai_spend_settle(a, rid, -1); RAISE EXCEPTION 'negative cost accepted'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
@@ -67,8 +78,7 @@ BEGIN
   rid := (r->>'reservation_id')::uuid;
   r := public.ai_spend_settle(b, rid, 0);
   ASSERT NOT (r->>'settled')::boolean, 'B cannot settle A''s reservation';
-  SELECT count(*) INTO held FROM public.ai_spend_reservations WHERE id = rid;
-  ASSERT held = 1, 'A''s reservation still held';
+  ASSERT (SELECT status FROM public.ai_spend_reservations WHERE id = rid) = 'held', 'A''s reservation still held';
   -- 9. usage columns exist on the audit log
   PERFORM task, provider, model, input_tokens, output_tokens, cost_microusd, ms FROM public.ai_audit_log LIMIT 0;
 END $$;

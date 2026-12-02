@@ -84,10 +84,14 @@ export const openAiProvider: AiProvider = {
       const reader = bodyStream.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
+      let finished = false
       try {
         while (true) {
           const { done, value } = await reader.read()
-          if (done) break
+          if (done) {
+            finished = true
+            break
+          }
           buffer += decoder.decode(value, { stream: true })
           const lines = buffer.split('\n')
           buffer = lines.pop() ?? ''
@@ -108,6 +112,8 @@ export const openAiProvider: AiProvider = {
           }
         }
       } finally {
+        // Stopped early (person left, timeout, consumer returned): close the connection to OpenAI, not just our side.
+        if (!finished) await reader.cancel().catch(() => undefined)
         reader.releaseLock()
       }
     }

@@ -19,11 +19,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { writeAudit, type AuditEntry } from '@/lib/ai-connector/audit'
+import { dbRateGate } from '@/lib/ai-connector/rate-limit'
 import { costMicroUsd, estimateInputTokens, monthlyCapMicroUsd } from '@/lib/ai/pricing'
 import { getAiProvider } from '@/lib/ai/providers'
 import { AiProviderError, type AiMessage, type AiUsage } from '@/lib/ai/providers/types'
 import type { AiPermission, AiTaskDef } from '@/lib/ai/tasks'
 import { demoStatusOf } from '@/lib/demo-org'
+import { resolveIsFieldRole } from '@/lib/effective-permissions'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
@@ -39,6 +41,8 @@ export type AiRefusalCode =
   | 'feature_off'
   | 'user_off'
   | 'forbidden'
+  | 'role_off'
+  | 'rate_limited'
   | 'demo_unknown'
   | 'not_found'
   | 'rejected'
@@ -63,6 +67,8 @@ const REFUSALS: Record<AiRefusalCode, { status: number; message: string }> = {
   feature_off: { status: 403, message: 'AI helpers are turned off for this company.' },
   user_off: { status: 403, message: 'AI assistant is not enabled. Enable it in Settings.' },
   forbidden: { status: 403, message: 'Forbidden' },
+  role_off: { status: 403, message: 'The AI assistant is not available for your role.' },
+  rate_limited: { status: 429, message: 'Too many AI requests right now. Try again in a few minutes.' },
   demo_unknown: { status: 503, message: 'AI is not available right now. Try again in a minute.' },
   not_found: { status: 404, message: 'Not found' },
   rejected: { status: 400, message: 'Nothing to send to the AI.' },
@@ -80,8 +86,18 @@ export function refusal(code: AiRefusalCode): AiRefusal {
   return { ok: false, code, ...REFUSALS[code] }
 }
 
-/** Reservations outlive the slowest run; a run that died without settling stops counting after this. */
+/**
+ * A reservation outlives the slowest run (every task timeout is under 2 minutes, and each route's maxDuration sits above
+ * its task timeout). A run that died without settling is booked as SPENT at its full worst case once the lease ends
+ * (SQL ai_spend_reserve) — never dropped. Settling is idempotent by reservation id.
+ */
 const LEASE_SECONDS = 300
+
+/**
+ * Call limits, on top of the money caps: the connector's database counters (`dbRateGate` → SQL ai_rate_hit, memory
+ * fallback), never a second limiter. Defaults here; make them owner settings when someone asks.
+ */
+export const DOOR_RATE_LIMITS = { perPersonPerHour: 60, perCompanyPerHour: 600 } as const
 
 export function aiDoorOff(): boolean {
   return String(process.env.AI_DOOR ?? '').trim().toLowerCase() === 'off'
@@ -122,10 +138,22 @@ async function gate(task: AiTaskDef<unknown, unknown>, caller: AiCaller, admin: 
   if (aiDoorOff()) return { refusal: refusal('door_off'), isDemo: false }
   if (!(await isOrgFeatureOn(caller.profile.org_id, 'aiTasks'))) return { refusal: refusal('feature_off'), isDemo: false }
   if (task.needsUserOptIn && !(await userAiEnabled(admin, caller.userId))) return { refusal: refusal('user_off'), isDemo: false }
+  // Field roles (setter / canvasser / inside sales / field tech, the ONE resolver) are refused before anything else is
+  // read, even with their own AI setting on (owner decision 2026-12-02, for the assistant).
+  if (task.refuseFieldRoles && (await resolveIsFieldRole(admin, caller.profile))) return { refusal: refusal('role_off'), isDemo: false }
   if (!(await permits(admin, caller, task.permission))) return { refusal: refusal('forbidden'), isDemo: false }
   const demo = await demoStatusOf(admin, caller.profile.org_id)
   if (demo === 'unknown') return { refusal: refusal('demo_unknown'), isDemo: false }
   return { refusal: null, isDemo: demo === 'demo' }
+}
+
+/** One counted call per run, per person and per company (checked only when a run is about to happen). */
+async function withinRateLimits(admin: SupabaseClient, caller: AiCaller): Promise<boolean> {
+  const hit = dbRateGate(admin)
+  const person = await hit(`door:user:${caller.userId}`, DOOR_RATE_LIMITS.perPersonPerHour, 3600)
+  if (!person.ok) return false
+  const company = await hit(`door:org:${caller.profile.org_id}`, DOOR_RATE_LIMITS.perCompanyPerHour, 3600)
+  return company.ok
 }
 
 function promptChars(messages: AiMessage[]): number {
@@ -205,10 +233,10 @@ async function audit(
 }
 
 /** Refusals worth a line in the log (someone tried and was stopped by a gate or a limit). */
-const AUDITED_REFUSALS = new Set<AiRefusalCode>(['forbidden', 'run_cap', 'monthly_cap'])
+const AUDITED_REFUSALS = new Set<AiRefusalCode>(['forbidden', 'role_off', 'run_cap', 'monthly_cap', 'rate_limited'])
 
 async function refuse(admin: SupabaseClient, caller: AiCaller, task: AiTaskDef<unknown, unknown>, r: AiRefusal, recordIds: string[] = []): Promise<AiRefusal> {
-  if (AUDITED_REFUSALS.has(r.code)) await audit(admin, caller, task, r.code === 'forbidden' ? 'denied' : 'rate_limited', r.code, recordIds)
+  if (AUDITED_REFUSALS.has(r.code)) await audit(admin, caller, task, r.code === 'forbidden' || r.code === 'role_off' ? 'denied' : 'rate_limited', r.code, recordIds)
   return r
 }
 
@@ -226,6 +254,7 @@ async function prepare<I, O>(task: AiTaskDef<I, O>, caller: AiCaller, load: () =
   const messages = task.buildPrompt(loaded.input)
   const worstCase = costMicroUsd(task.model, estimateInputTokens(promptChars(messages), imageCount(messages) * (task.imageTokens ?? 0)), task.maxOutputTokens)
   if (worstCase > task.maxRunMicroUsd) return refuse(admin, caller, anyTask, refusal('run_cap'), recordIds)
+  if (!(await withinRateLimits(admin, caller))) return refuse(admin, caller, anyTask, refusal('rate_limited'), recordIds)
   const r = await reserve(admin, caller.profile.org_id, Math.max(1, worstCase), monthlyCapMicroUsd(g.isDemo))
   if ('ok' in r) return refuse(admin, caller, anyTask, r, recordIds)
   return { input: loaded.input, recordIds, messages, reservation: r }
@@ -332,8 +361,9 @@ export async function streamAi<I>(
     })
   } catch (e) {
     clearTimeout(timer)
-    const meter = meterOf(anyTask, null, 0, Date.now() - started)
-    await settle(admin, caller.profile.org_id, p.reservation, 0)
+    // Same rule as runAi: a timeout may have spent tokens (book the reservation), a refused start spent nothing.
+    const meter = meterOf(anyTask, null, e instanceof AiProviderError && e.kind === 'timeout' ? p.reservation.amount : 0, Date.now() - started)
+    await settle(admin, caller.profile.org_id, p.reservation, meter.costMicroUsd)
     await audit(admin, caller, anyTask, 'error', e instanceof AiProviderError ? e.kind : 'error', p.recordIds, meter)
     return providerRefusal(e)
   }
@@ -351,6 +381,8 @@ export async function streamAi<I>(
       throw e
     } finally {
       clearTimeout(timer)
+      // Consumer stopped early (the person closed the chat): stop the provider's stream too.
+      if (!controller.signal.aborted) controller.abort()
       const meter = meterOf(anyTask, stream.usage(), p.reservation.amount, Date.now() - started)
       await settle(admin, caller.profile.org_id, p.reservation, meter.costMicroUsd)
       const okText = task.schema.safeParse(text).success
