@@ -46,7 +46,8 @@ import { isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 
 /** Sale agreements: the contracts a customer pays on. A contingency carries no price. */
-export const SALE_AGREEMENT_TYPES = ['installation', 'repair'] as const
+export { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
+import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 
 /** Cents of disagreement tolerated before two money figures are called a conflict. */
 const MATCH_TOLERANCE = 0.05

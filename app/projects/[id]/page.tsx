@@ -42,6 +42,8 @@ import { isReviewEligibleStatus } from '@/lib/review-requests'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { redirectProjectToFile } from '@/lib/customer-file/redirects'
 import { filesDocHref, filesObjectHref } from '@/lib/files/files-object'
+import { resolveJobOpportunityId, resolveJobProposalId } from '@/lib/job-sold-scope'
+import { findJobSaleContracts, jobContractSeedTotal } from '@/lib/job-contract'
 
 export default async function ProjectDetailPage({
   params,
@@ -153,120 +155,32 @@ export default async function ProjectDetailPage({
   // Check if production job exists for this project
   const { data: productionJob } = await supabase
     .from('production_jobs')
-    .select('id, job_number, sale_amount, status')
+    .select('id, job_number, sale_amount, status, linked_proposal_id, accepted_proposal_id')
     .eq('project_id', params.id)
+    .eq('org_id', profile.org_id)
     .single()
 
-  // Fetch signed sale agreement PDF from order_form_contracts
-  // Try multiple methods to find the contract
-  let installationAgreement: { pdf_url: string | null; status: string; agreement_type?: string | null } | null = null
-  
-  try {
-    // Method 1: Find contract by matching project address to contract project_address
-      const { data: contractsByAddress } = await supabase
-        .from('order_form_contracts')
-        .select('pdf_url, status, agreement_type')
-        .eq('org_id', profile.org_id)
-        .eq('project_address', project.address_text)
-        .eq('status', 'completed')
-        .in('agreement_type', ['installation', 'repair'])
-        .order('created_at', { ascending: false })
-        .limit(1)
-    
-    if (contractsByAddress && contractsByAddress.length > 0) {
-      installationAgreement = {
-        pdf_url: contractsByAddress[0].pdf_url,
-        status: contractsByAddress[0].status,
-        agreement_type: contractsByAddress[0].agreement_type,
+  // The project's signed sale agreements: the same rule as the job page (lib/job-contract.ts) — its proposal, then its
+  // opportunity. Never an address match (two deals at one address showed the other deal's agreement and amount).
+  const contractProposalId = await resolveJobProposalId(supabase, profile.org_id, {
+    linked_proposal_id: productionJob?.linked_proposal_id ?? null,
+    accepted_proposal_id: productionJob?.accepted_proposal_id ?? null,
+    project_id: project.id,
+  })
+  const contractOppId = await resolveJobOpportunityId(supabase, profile.org_id, contractProposalId, project.id, project.address_text ?? null)
+  const saleContracts = await findJobSaleContracts(supabase, profile.org_id, { proposalId: contractProposalId, opportunityId: contractOppId })
+  const newestSaleContract = saleContracts.length > 0 ? saleContracts[saleContracts.length - 1] : null
+  const installationAgreement: { pdf_url: string | null; status: string; agreement_type?: string | null } | null = newestSaleContract
+    ? { pdf_url: newestSaleContract.pdfUrl, status: newestSaleContract.status, agreement_type: newestSaleContract.agreementType }
+    : null
+  const firstSaleContract = saleContracts[0] ?? null
+  const originalContract: { id: string; created_at: string; payment_method: string | null } | null = firstSaleContract
+    ? {
+        id: firstSaleContract.id,
+        created_at: firstSaleContract.createdAt,
+        payment_method: firstSaleContract.paymentMethod,
       }
-    }
-    
-    // Method 2: If not found, try to find via opportunity
-    if (!installationAgreement) {
-      const { data: opportunities } = await supabase
-        .from('opportunities')
-        .select('id')
-        .eq('org_id', profile.org_id)
-        .eq('address_text', project.address_text)
-        .limit(1)
-      
-      if (opportunities && opportunities.length > 0) {
-        const opportunityId = opportunities[0].id
-        
-        const { data: contracts } = await supabase
-          .from('order_form_contracts')
-          .select('pdf_url, status, agreement_type')
-          .eq('opportunity_id', opportunityId)
-          .eq('status', 'completed')
-          .in('agreement_type', ['installation', 'repair'])
-          .order('created_at', { ascending: false })
-          .limit(1)
-        
-        if (contracts && contracts.length > 0) {
-          installationAgreement = {
-            pdf_url: contracts[0].pdf_url,
-            status: contracts[0].status,
-            agreement_type: contracts[0].agreement_type,
-          }
-        }
-      }
-    }
-  } catch (e) {
-    // order_form_contracts table might not exist yet
-    console.log('Could not fetch installation agreement:', e)
-  }
-
-  // Fetch original sale agreement details for change orders
-  let originalContract: {
-    id: string
-    project_cost: number
-    created_at: string
-    payment_method: string | null
-  } | null = null
-
-  try {
-    // Try to find completed contract by address first
-    const { data: contractByAddress } = await supabase
-      .from('order_form_contracts')
-      .select('id, project_cost, created_at, payment_method')
-      .eq('org_id', profile.org_id)
-      .eq('project_address', project.address_text)
-      .eq('status', 'completed')
-      .in('agreement_type', ['installation', 'repair'])
-      .order('created_at', { ascending: false })
-      .limit(1)
-
-    if (contractByAddress && contractByAddress.length > 0) {
-      originalContract = contractByAddress[0]
-    }
-
-    // Fallback: find via opportunity
-    if (!originalContract) {
-      const { data: opportunities } = await supabase
-        .from('opportunities')
-        .select('id')
-        .eq('org_id', profile.org_id)
-        .eq('address_text', project.address_text)
-        .limit(1)
-
-      if (opportunities && opportunities.length > 0) {
-        const { data: contractByOpp } = await supabase
-          .from('order_form_contracts')
-          .select('id, project_cost, created_at, payment_method')
-          .eq('opportunity_id', opportunities[0].id)
-          .eq('status', 'completed')
-          .in('agreement_type', ['installation', 'repair'])
-          .order('created_at', { ascending: false })
-          .limit(1)
-
-        if (contractByOpp && contractByOpp.length > 0) {
-          originalContract = contractByOpp[0]
-        }
-      }
-    }
-  } catch (e) {
-    console.log('Could not fetch original contract:', e)
-  }
+    : null
 
   // Fetch change orders for this project
   let changeOrders: any[] = []
@@ -354,14 +268,12 @@ export default async function ProjectDetailPage({
   )
 
   // Get the current contract total (latest change order or original).
-  // Prefer the production job's sale_amount: originalContract is resolved by matching
-  // project_address across the org and taking the most recent completed agreement, so a
-  // second agreement signed for the same property (e.g. a lender doc written for only the
-  // financed portion of a split cash/finance deal) would otherwise out-rank the real
-  // contract total and understate both this display and the change-order baseline.
-  const currentContractTotal = changeOrders.length > 0
-    ? changeOrders[changeOrders.length - 1].updated_total
-    : (productionJob?.sale_amount || originalContract?.project_cost || 0)
+  // Same rule as the job page: latest change order, else the sale amount, else the agreements (lib/job-contract.ts).
+  const currentContractTotal = jobContractSeedTotal({
+    latestChangeOrderTotal: changeOrders.length > 0 ? changeOrders[changeOrders.length - 1].updated_total : null,
+    saleAmount: productionJob?.sale_amount,
+    saleContracts,
+  })
 
   const suggestedSendToOpsSale =
     currentContractTotal != null && Number(currentContractTotal) > 0
