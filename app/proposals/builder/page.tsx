@@ -1174,7 +1174,7 @@ export default function ProposalBuilderPage() {
                     ...(squaresOn ? [{ num: 2, label: 'Waste' }] : []),
                     { num: 3, label: rw('Roofing Type', 'Service Type') },
                     { num: 4, label: 'Items' },
-                    { num: 5, label: 'Add-Ons' },
+                    { num: 5, label: rw('Add-Ons', t(orgProfile, 'addOns')) },
                     { num: 6, label: 'Review' },
                   ]
               ).map((s, idx) => (
@@ -1718,7 +1718,7 @@ export default function ProposalBuilderPage() {
                   {isTearOff === true && tearOffOptions.length === 0 && (
                     <div className="mt-4 p-4 bg-white rounded-lg border border-amber-200">
                       <p className="text-sm text-amber-700">
-                        <strong>Note:</strong> {rw('No tear-off options are configured. You can add tear-off line items manually in the next step, or ask your admin to create tear-off adders in Admin → Proposal Settings → Adders.', 'No removal options are configured. You can add removal line items manually in the next step, or ask your admin to create removal add-ons in Admin → ' + t(orgProfile, 'proposalSettings') + ' → ' + t(orgProfile, 'addOns') + '.')}
+                        <strong>Note:</strong> {rw('No tear-off options are configured. You can add tear-off line items manually in the next step, or ask your admin to create tear-off adders in Admin → Proposal Settings → Adders.', 'No removal options are configured. You can add removal line items manually in the next step, or ask your admin to create removal items in Admin → ' + t(orgProfile, 'proposalSettings') + ' → ' + t(orgProfile, 'addOns') + '.')}
                       </p>
                     </div>
                   )}
@@ -1904,7 +1904,7 @@ export default function ProposalBuilderPage() {
                 onClick={() => setStep(5)}
                 className="px-8 py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700"
               >
-                Continue to Adders
+                {rw('Continue to Adders', `Continue to ${t(orgProfile, 'addOns')}`)}
               </button>
             </div>
           </div>
@@ -1914,12 +1914,12 @@ export default function ProposalBuilderPage() {
         {step === 5 && (
           <div className="space-y-6">
             <div className="bg-white rounded-2xl shadow-sm p-6 md:p-8">
-              <h2 className="text-2xl font-bold text-gray-900 mb-2">{simple ? 'Pick from your price list' : 'Add-Ons & Upgrades'}</h2>
+              <h2 className="text-2xl font-bold text-gray-900 mb-2">{simple ? 'Pick from your price list' : rw('Add-Ons & Upgrades', `${t(orgProfile, 'addOns')} & Upgrades`)}</h2>
               <p className="text-gray-700 mb-4">{simple ? 'Tap an item to add it, then set the amount on its line.' : 'Select additional items for this project'}</p>
               
               {!simple && <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg mb-6">
                 <p className="text-sm text-blue-800">
-                  <strong>Note:</strong> Add-on pricing is visible to you while building. The customer proposal will only show the <strong>final total price</strong> - individual add-ons will not be itemized.
+                  <strong>Note:</strong> {rw('Add-on pricing is visible to you while building. The customer proposal will only show the ', `${t(orgProfile, 'addOn')} pricing is visible to you while building. The customer proposal will only show the `)}<strong>final total price</strong> - individual {rw('add-ons', t(orgProfile, 'addOns').toLowerCase())} will not be itemized.
                 </p>
               </div>}
 
@@ -1949,7 +1949,7 @@ export default function ProposalBuilderPage() {
               {/* Selected adders */}
               {lineItems.filter(i => simple || i.is_adder).length > 0 && (
                 <div className="mb-6 p-4 bg-green-50 rounded-xl border border-green-200">
-                  <h3 className="font-medium text-green-800 mb-3">{simple ? 'On this quote' : 'Selected Add-Ons'}</h3>
+                  <h3 className="font-medium text-green-800 mb-3">{simple ? 'On this quote' : rw('Selected Add-Ons', `Selected ${t(orgProfile, 'addOns')}`)}</h3>
                   <div className="space-y-3">
                     {lineItems.filter(i => simple || i.is_adder).map((item) => {
                       const isPercent = isPercentageItem(item)
@@ -2108,7 +2108,7 @@ export default function ProposalBuilderPage() {
 
               {(simple ? simpleItems : adders).length === 0 && (
                 <div className="text-center py-8 text-gray-700">
-                  {simple ? 'Your price list has no items yet. Type a line below, or ask your admin to add price list items.' : 'No add-ons available. Contact admin to add items.'}
+                  {simple ? 'Your price list has no items yet. Type a line below, or ask your admin to add price list items.' : rw('No add-ons available. Contact admin to add items.', 'Nothing available. Contact admin to add items.')}
                 </div>
               )}
             </div>
@@ -2421,7 +2421,7 @@ export default function ProposalBuilderPage() {
                 {/* Adders breakdown */}
                 {lineItems.filter(i => i.is_adder).length > 0 && (
                   <div className="space-y-2">
-                    <p className="text-sm font-medium text-amber-800">Add-Ons Included:</p>
+                    <p className="text-sm font-medium text-amber-800">{rw('Add-Ons Included:', `${t(orgProfile, 'addOns')} Included:`)}</p>
                     {lineItems.filter(i => i.is_adder).map((item) => {
                       const isPercent = isPercentageItem(item)
                       const baseSubtotal = lineItems
@@ -2442,7 +2442,7 @@ export default function ProposalBuilderPage() {
                       )
                     })}
                     <div className="flex justify-between py-2 border-t border-amber-200">
-                      <span className="text-amber-900">Total Add-Ons</span>
+                      <span className="text-amber-900">{rw('Total Add-Ons', `Total ${t(orgProfile, 'addOns')}`)}</span>
                       <span className="font-medium text-amber-900">
                         ${(() => {
                           const baseSubtotal = lineItems

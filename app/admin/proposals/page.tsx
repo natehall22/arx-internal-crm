@@ -95,6 +95,8 @@ export default function AdminProposalsPage() {
   /** The company's words for a price-book add-on and the page heading (roofing: Adder / Adders / Proposal Settings, as before). */
   const addOn = t(orgProfile, 'addOn')
   const addOns = t(orgProfile, 'addOns')
+  /** Roofing keeps the Adder idea (flag column, "Adders are add-on items"); every other company has plain items. */
+  const isRoofing = roofingOr(orgProfile, true, false)
   const addOnLc = addOn.toLowerCase()
   const addOnsLc = addOns.toLowerCase()
   const templateHints = proposalTemplateHints(orgProfile.id)
@@ -587,7 +589,7 @@ export default function AdminProposalsPage() {
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">Category</th>
                   <th className="px-6 py-3 text-right text-xs font-medium text-gray-700 uppercase">Price</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">Visibility</th>
-                  <th className="px-6 py-3 text-center text-xs font-medium text-gray-700 uppercase">Is {addOn}</th>
+                  {isRoofing && <th className="px-6 py-3 text-center text-xs font-medium text-gray-700 uppercase">Is {addOn}</th>}
                   <th className="px-6 py-3 text-center text-xs font-medium text-gray-700 uppercase">Actions</th>
                 </tr>
               </thead>
@@ -609,7 +611,7 @@ export default function AdminProposalsPage() {
                         ))}
                       </select>
                     </td>
-                    <td className="px-6 py-4 text-center">
+                    {isRoofing && <td className="px-6 py-4 text-center">
                       <input
                         type="checkbox"
                         checked={item.is_adder}
@@ -617,7 +619,7 @@ export default function AdminProposalsPage() {
                         onChange={(e) => toggleAdder(item.id, e.target.checked)}
                         className="w-4 h-4 rounded border-gray-300 text-indigo-600"
                       />
-                    </td>
+                    </td>}
                     <td className="px-6 py-4 text-center">
                       {canWrite && <div className="flex items-center justify-center gap-1">
                         <button
@@ -666,11 +668,11 @@ export default function AdminProposalsPage() {
             <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
               <div className="p-4 bg-blue-50 border-b border-blue-100">
                 <p className="text-sm text-blue-800">
-                  {roofingOr(orgProfile, 'Adders are add-on items', 'Add-ons are items')} that sales reps can quickly add to proposals. They appear in a separate section for easy selection.
+                  {roofingOr(orgProfile, 'Adders are add-on items that sales reps can quickly add to proposals. They appear in a separate section for easy selection.', 'Items are what your reps pick from when they build a quote.')}
                 </p>
               </div>
               
-              {listItems.filter(i => i.is_adder && i.active).length === 0 ? (
+              {listItems.filter(i => (!isRoofing || i.is_adder) && i.active).length === 0 ? (
                 <div className="p-12 text-center">
                   <p className="text-gray-700 mb-4">No {addOnsLc} configured yet</p>
                   {canWrite && (
@@ -688,7 +690,7 @@ export default function AdminProposalsPage() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-6">
-                  {listItems.filter(i => i.is_adder && i.active).map((item) => (
+                  {listItems.filter(i => (!isRoofing || i.is_adder) && i.active).map((item) => (
                     <div key={item.id} className="border rounded-xl p-4 hover:border-indigo-200">
                       <div className="flex items-start justify-between">
                         <div>

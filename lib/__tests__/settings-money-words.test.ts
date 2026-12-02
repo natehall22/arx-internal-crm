@@ -138,7 +138,7 @@ describe('roofing words stay, other companies get theirs', () => {
   it('lawn, exterior cleaning and builder use neutral words', () => {
     for (const id of ['lawn_landscape', 'exterior_cleaning', 'home_builder']) {
       const p = prof(id)
-      expect([t(p, 'addOn'), t(p, 'addOns'), t(p, 'proposalSettings')]).toEqual(['Add-on', 'Add-ons', 'Quotes & price book'])
+      expect([t(p, 'addOn'), t(p, 'addOns'), t(p, 'proposalSettings')]).toEqual(['Item', 'Items', 'Quotes & price book'])
     }
     expect(t(prof('lawn_landscape'), 'subLabel')).toBe('Crew')
     expect(t(prof('home_builder'), 'subLabel')).toBe('Trade partner')

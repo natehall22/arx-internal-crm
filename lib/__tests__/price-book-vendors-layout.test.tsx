@@ -1,3 +1,4 @@
+/** @jest-environment jsdom */
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { render } from '@testing-library/react'
@@ -8,6 +9,9 @@ import { canEditProposalSettings, canViewProposalSettings } from '@/lib/price-li
 const read = (p: string) => readFileSync(join(__dirname, '..', '..', p), 'utf8')
 
 describe('Price book tabs (one Settings entry, two existing screens)', () => {
+  beforeEach(() => {
+    global.fetch = jest.fn(() => new Promise(() => {})) as never // the tabs read the company's words; the refresh never answers here
+  })
   it('admin / operations see both tabs, the active one marked', () => {
     const { container } = render(<PriceBookTabs active="prices" showServicePrices />)
     const links = Array.from(container.querySelectorAll('a'))

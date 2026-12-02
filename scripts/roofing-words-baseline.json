@@ -13,7 +13,7 @@
     "app/admin/proposals/page.tsx": 1,
     "app/admin/scheduling/page.tsx": 13,
     "app/admin/settings/page.tsx": 18,
-    "app/admin/teams/[id]/closers/page.tsx": 17,
+    "app/admin/teams/[id]/closers/page.tsx": 16,
     "app/admin/teams/page.tsx": 3,
     "app/api/admin/email-blasts/resend-today/route.ts": 1,
     "app/api/admin/payroll/deal-commission-roles/route.ts": 1,

@@ -1,6 +1,6 @@
 import { canEditProposalSettings, canViewProposalSettings } from '@/lib/price-list-access'
 import { NextRequest, NextResponse } from 'next/server'
-import { defaultShowToCustomer, loadOrgProfile } from '@/lib/org-profile'
+import { defaultShowToCustomer, loadOrgProfile, t } from '@/lib/org-profile'
 import { serviceUnitNotReadyMessage } from '@/lib/industry-profiles'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -254,7 +254,7 @@ export async function POST(request: NextRequest) {
         const notReady = serviceUnitNotReadyMessage(adderError, insertData.unit)
         if (notReady) return NextResponse.json({ error: notReady, code: 'unit_not_ready' }, { status: 409 })
         console.error('Error creating adder:', adderError)
-        return NextResponse.json({ error: `Failed to create adder: ${adderError.message}` }, { status: 500 })
+        return NextResponse.json({ error: `Failed to create ${t(await loadOrgProfile(adminClient, profile.org_id), 'addOn').toLowerCase()}: ${adderError.message}` }, { status: 500 })
       }
 
       const needsOrderingWarning = await saveNeedsOrdering(adminClient, profile.org_id, (newAdder as { id: string }).id, data.needs_ordering)
@@ -468,7 +468,7 @@ export async function PATCH(request: NextRequest) {
         const notReady = serviceUnitNotReadyMessage(updateError, updateData.unit)
         if (notReady) return NextResponse.json({ error: notReady, code: 'unit_not_ready' }, { status: 409 })
         console.error('Error updating adder:', updateError)
-        return NextResponse.json({ error: `Failed to update adder: ${updateError.message}` }, { status: 500 })
+        return NextResponse.json({ error: `Failed to update ${t(await loadOrgProfile(adminClient, profile.org_id), 'addOn').toLowerCase()}: ${updateError.message}` }, { status: 500 })
       }
 
       const needsOrderingWarning = await saveNeedsOrdering(adminClient, profile.org_id, data.id, data.needs_ordering)
