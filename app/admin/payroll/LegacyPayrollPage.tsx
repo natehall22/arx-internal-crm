@@ -127,18 +127,18 @@ export default function AdminPayrollPage({ features: serverFeatures = null }: { 
         <div className="bg-white rounded-xl shadow-sm border p-6 sm:p-8">
           <h1 className="text-2xl font-semibold text-gray-900">Payroll &amp; commission export</h1>
           <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-medium">
-            <Link href="/admin/payroll/periods" className="text-indigo-600 hover:text-indigo-800">
+            <Link href="/admin/payroll/periods" className="text-brand-700 hover:text-brand-900">
               Pay periods &amp; lock →
             </Link>
-            <Link href="/admin/payroll/statements" className="text-indigo-600 hover:text-indigo-800">
+            <Link href="/admin/payroll/statements" className="text-brand-700 hover:text-brand-900">
               Consultant statements →
             </Link>
-            <Link href="/admin/payroll/weekly" className="text-indigo-600 hover:text-indigo-800">
+            <Link href="/admin/payroll/weekly" className="text-brand-700 hover:text-brand-900">
               Weekly eligibility worksheet →
             </Link>
             <Link
               href="/admin/bonuses"
-              className="inline-flex items-center gap-1.5 text-indigo-600 hover:text-indigo-800"
+              className="inline-flex items-center gap-1.5 text-brand-700 hover:text-brand-900"
             >
               {bonusLinkLabel(features)} →
               {pendingBonusCount != null && pendingBonusCount > 0 && (
@@ -154,9 +154,9 @@ export default function AdminPayrollPage({ features: serverFeatures = null }: { 
             monthly sits or close rate. The org <strong>18% commission pool cap</strong> applies per job on top of the
             commissionable base below.
           </p>
-          <div className="mt-4 max-w-3xl rounded-lg border border-indigo-100 bg-indigo-50/80 px-4 py-3 text-sm text-indigo-950">
-            <p className="font-semibold text-indigo-950">Commissionable base</p>
-            <p className="mt-1 text-indigo-900/90">
+          <div className="mt-4 max-w-3xl rounded-lg border border-brand-100 bg-brand-50/80 px-4 py-3 text-sm text-brand-900">
+            <p className="font-semibold text-brand-900">Commissionable base</p>
+            <p className="mt-1 text-brand-900/90">
               Shown in the table as <strong>Commissionable base</strong>: signed contract + signed change orders, <strong>minus sales tax only</strong> — the dealer fee is never deducted{' '}
               (same number used for the pool cap). If the export used an estimate, a note appears on that row.
             </p>
@@ -185,7 +185,7 @@ export default function AdminPayrollPage({ features: serverFeatures = null }: { 
               type="button"
               onClick={load}
               disabled={loading}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 text-sm font-medium"
+              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50 text-sm font-medium"
             >
               {loading ? 'Loading…' : 'Preview'}
             </button>

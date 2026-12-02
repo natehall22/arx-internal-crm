@@ -196,7 +196,7 @@ export default function InspectionFeedbackAdmin() {
               <button
                 onClick={resendAll}
                 disabled={sending === 'all'}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 min-h-[44px]"
+                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50 min-h-[44px]"
               >
                 {sending === 'all' ? 'Sending...' : `Resend All (${sortedPending.length})`}
               </button>

@@ -23,7 +23,7 @@ export default function PriceBookTabs({ active, showServicePrices }: { active: '
           aria-current={t.id === active ? 'page' : undefined}
           className={cn(
             'inline-flex min-h-[44px] items-center rounded-lg border px-4 py-2 text-sm font-semibold',
-            t.id === active ? 'border-indigo-700 bg-indigo-700 text-white' : 'border-gray-300 bg-white text-[#2c2c2a] hover:border-indigo-400',
+            t.id === active ? 'border-brand-800 bg-brand-800 text-white' : 'border-gray-300 bg-white text-[#2c2c2a] hover:border-brand-500',
           )}
         >
           {t.label}

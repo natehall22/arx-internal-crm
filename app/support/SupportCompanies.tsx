@@ -34,7 +34,7 @@ export default function SupportCompanies({ companies }: { companies: Company[] }
           <h2 className="text-[18px] font-semibold text-[#2c2c2a]">{c.name}</h2>
           <p className="mb-3 text-[14px] text-[#2c2c2a]">{c.always ? 'Always on' : `Allowed until ${until(c.expiresAt!)}`}</p>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <button type="button" disabled={busy !== null} onClick={() => void enter(c.orgId, null)} className="min-h-[44px] rounded-lg bg-indigo-700 px-4 text-[16px] font-semibold text-white disabled:opacity-60">
+            <button type="button" disabled={busy !== null} onClick={() => void enter(c.orgId, null)} className="min-h-[44px] rounded-lg bg-brand-800 px-4 text-[16px] font-semibold text-white disabled:opacity-60">
               Enter as owner
             </button>
             <select aria-label={`User at ${c.name}`} value={picked[c.orgId] ?? ''} onChange={(e) => setPicked({ ...picked, [c.orgId]: e.target.value })} className="min-h-[44px] flex-1 rounded-lg border border-gray-400 bg-white px-3 text-[16px] text-[#2c2c2a]">
@@ -45,7 +45,7 @@ export default function SupportCompanies({ companies }: { companies: Company[] }
                 </option>
               ))}
             </select>
-            <button type="button" disabled={busy !== null || !picked[c.orgId]} onClick={() => void enter(c.orgId, picked[c.orgId])} className="min-h-[44px] rounded-lg border border-indigo-700 px-4 text-[16px] font-semibold text-indigo-800 disabled:opacity-60">
+            <button type="button" disabled={busy !== null || !picked[c.orgId]} onClick={() => void enter(c.orgId, picked[c.orgId])} className="min-h-[44px] rounded-lg border border-brand-800 px-4 text-[16px] font-semibold text-brand-900 disabled:opacity-60">
               Enter as user
             </button>
           </div>

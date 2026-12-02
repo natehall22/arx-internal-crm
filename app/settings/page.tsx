@@ -211,7 +211,7 @@ export default function SettingsPage() {
       <div className="min-h-screen bg-gray-50">
         <Nav />
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
         </div>
       </div>
     )
@@ -256,7 +256,7 @@ export default function SettingsPage() {
               onClick={() => setActiveTab(tab.id as any)}
               className={`min-h-[44px] px-4 py-3 font-medium text-sm border-b-2 -mb-px whitespace-nowrap flex items-center gap-2 ${
                 activeTab === tab.id
-                  ? 'border-indigo-600 text-indigo-600'
+                  ? 'border-brand-700 text-brand-700'
                   : 'border-transparent text-gray-700 hover:text-gray-900'
               }`}
             >
@@ -282,7 +282,7 @@ export default function SettingsPage() {
                     type="checkbox"
                     checked={settings.notifications_enabled}
                     onChange={(e) => setSettings(prev => ({ ...prev, notifications_enabled: e.target.checked }))}
-                    className="w-5 h-5 rounded border-gray-300 text-indigo-600"
+                    className="w-5 h-5 rounded border-gray-300 text-brand-700"
                   />
                 </label>
 
@@ -297,7 +297,7 @@ export default function SettingsPage() {
                         type="checkbox"
                         checked={settings.email_notifications}
                         onChange={(e) => setSettings(prev => ({ ...prev, email_notifications: e.target.checked }))}
-                        className="w-5 h-5 rounded border-gray-300 text-indigo-600"
+                        className="w-5 h-5 rounded border-gray-300 text-brand-700"
                       />
                     </label>
 
@@ -310,7 +310,7 @@ export default function SettingsPage() {
                         type="checkbox"
                         checked={settings.push_notifications}
                         onChange={(e) => setSettings(prev => ({ ...prev, push_notifications: e.target.checked }))}
-                        className="w-5 h-5 rounded border-gray-300 text-indigo-600"
+                        className="w-5 h-5 rounded border-gray-300 text-brand-700"
                       />
                     </label>
 
@@ -338,7 +338,7 @@ export default function SettingsPage() {
                                   [type.key]: e.target.checked
                                 }
                               }))}
-                              className="w-4 h-4 rounded border-gray-300 text-indigo-600"
+                              className="w-4 h-4 rounded border-gray-300 text-brand-700"
                             />
                           </label>
                         ))}
@@ -464,7 +464,7 @@ export default function SettingsPage() {
                       onClick={() => toggleWorkingDay(index)}
                       className={`w-12 h-12 rounded-lg font-medium text-sm ${
                         settings.working_days.includes(index)
-                          ? 'bg-indigo-600 text-white'
+                          ? 'bg-brand-700 text-white'
                           : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                       }`}
                     >
@@ -499,7 +499,7 @@ export default function SettingsPage() {
               </p>
 
               <div className="space-y-4">
-                <label className="flex items-center justify-between p-4 bg-gradient-to-r from-purple-50 to-indigo-50 rounded-lg border border-indigo-100">
+                <label className="flex items-center justify-between p-4 bg-gradient-to-r from-purple-50 to-brand-50 rounded-lg border border-brand-100">
                   <div>
                     <p className="font-medium text-gray-900">Enable AI Assistant</p>
                     <p className="text-sm text-gray-700">Turn on the chat assistant for CRM navigation and workflow guidance</p>
@@ -508,14 +508,14 @@ export default function SettingsPage() {
                     type="checkbox"
                     checked={aiEnabled}
                     onChange={(e) => setAiEnabled(e.target.checked)}
-                    className="w-5 h-5 rounded border-gray-300 text-indigo-600"
+                    className="w-5 h-5 rounded border-gray-300 text-brand-700"
                   />
                 </label>
 
                 {aiEnabled && (
-                  <div className="p-4 bg-indigo-50 rounded-lg border border-indigo-100">
-                      <h3 className="font-medium text-indigo-900 mb-2">What the assistant actually does:</h3>
-                      <ul className="text-sm text-indigo-700 space-y-1">
+                  <div className="p-4 bg-brand-50 rounded-lg border border-brand-100">
+                      <h3 className="font-medium text-brand-900 mb-2">What the assistant actually does:</h3>
+                      <ul className="text-sm text-brand-800 space-y-1">
                         <li>• Answers questions about where things are in the CRM</li>
                         <li>• Explains CRM workflows and suggests next steps</li>
                         <li>• Shows read-only context for the lead, opportunity, project, or job you have open</li>
@@ -540,18 +540,18 @@ export default function SettingsPage() {
               <div className="space-y-4">
                 <a
                   href="/reports/explore"
-                  className="flex items-center justify-between p-4 bg-indigo-50 rounded-lg hover:bg-indigo-100 transition-colors border border-indigo-100"
+                  className="flex items-center justify-between p-4 bg-brand-50 rounded-lg hover:bg-brand-100 transition-colors border border-brand-100"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 bg-indigo-100 rounded-full flex items-center justify-center">
+                    <div className="w-10 h-10 bg-brand-100 rounded-full flex items-center justify-center">
                       <span className="text-xl">📊</span>
                     </div>
                     <div>
-                      <p className="font-medium text-indigo-900">Open Reports</p>
-                      <p className="text-sm text-indigo-600">Ready-made reports, charts, CSV and email</p>
+                      <p className="font-medium text-brand-900">Open Reports</p>
+                      <p className="text-sm text-brand-700">Ready-made reports, charts, CSV and email</p>
                     </div>
                   </div>
-                  <svg className="w-5 h-5 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg className="w-5 h-5 text-brand-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                   </svg>
                 </a>
@@ -596,7 +596,7 @@ export default function SettingsPage() {
             <p className="text-sm text-[#2c2c2a] mb-4">
               The &quot;What&apos;s new&quot; banner: write short copy for each role, set the dates, and see who has closed it.
             </p>
-            <a href="/admin/announcements" className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center rounded-lg bg-indigo-700 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-800">
+            <a href="/admin/announcements" className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white hover:bg-brand-900">
               Open Announcements
             </a>
           </div>
@@ -622,7 +622,7 @@ export default function SettingsPage() {
                       onClick={() => setSettings(prev => ({ ...prev, theme: theme.id }))}
                       className={`flex-1 p-4 rounded-lg border-2 text-center ${
                         settings.theme === theme.id
-                          ? 'border-indigo-500 bg-indigo-50'
+                          ? 'border-brand-500 bg-brand-50'
                           : 'border-gray-200 hover:border-gray-300'
                       }`}
                     >
@@ -641,7 +641,7 @@ export default function SettingsPage() {
           <button
             onClick={saveSettings}
             disabled={saving}
-            className="px-6 py-3 bg-indigo-600 text-white font-medium rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+            className="px-6 py-3 bg-brand-700 text-white font-medium rounded-lg hover:bg-brand-800 disabled:opacity-50"
           >
             {saving ? 'Saving...' : 'Save Settings'}
           </button>

@@ -86,7 +86,7 @@ export default async function OpsReviewsPage() {
               Backstop for completed jobs a closer hasn&apos;t sent a Google review request for yet.
             </p>
           </div>
-          <Link href="/ops/dashboard" className="text-sm font-medium text-indigo-600 hover:text-indigo-800">
+          <Link href="/ops/dashboard" className="text-sm font-medium text-brand-700 hover:text-brand-900">
             ← Ops dashboard
           </Link>
         </div>

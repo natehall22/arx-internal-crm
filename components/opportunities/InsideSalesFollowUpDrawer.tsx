@@ -263,7 +263,7 @@ export default function InsideSalesFollowUpDrawer({
             </div>
             <p className="mt-2 text-sm text-gray-700">
               {customerPhone && phoneDigits ? (
-                <a href={`tel:${phoneDigits}`} className="font-medium text-indigo-700 hover:underline">
+                <a href={`tel:${phoneDigits}`} className="font-medium text-brand-800 hover:underline">
                   {formatPhone(customerPhone)}
                 </a>
               ) : (
@@ -319,7 +319,7 @@ export default function InsideSalesFollowUpDrawer({
                 <h2 className="mt-1 text-xl font-bold text-gray-900">{customerName}</h2>
                 <p className="mt-1 text-sm text-gray-600">
                   {customerPhone && phoneDigits ? (
-                    <a href={`tel:${phoneDigits}`} className="font-medium text-indigo-700 hover:underline">
+                    <a href={`tel:${phoneDigits}`} className="font-medium text-brand-800 hover:underline">
                       {formatPhone(customerPhone)}
                     </a>
                   ) : (
@@ -405,7 +405,7 @@ export default function InsideSalesFollowUpDrawer({
                     <button type="button" onClick={() => handleQuickAction('log_call')} className="rounded-lg bg-gray-100 px-3 py-2 text-sm font-medium text-gray-900 hover:bg-gray-200">Log call</button>
                     <button type="button" onClick={() => handleQuickAction('log_text')} className="rounded-lg bg-gray-100 px-3 py-2 text-sm font-medium text-gray-900 hover:bg-gray-200">Log text</button>
                     {followUpKind !== 'knockback' && (
-                      <button type="button" onClick={handleOpenSchedule} className="rounded-lg bg-indigo-100 px-3 py-2 text-sm font-medium text-indigo-900 hover:bg-indigo-200">Schedule back to closer</button>
+                      <button type="button" onClick={handleOpenSchedule} className="rounded-lg bg-brand-100 px-3 py-2 text-sm font-medium text-brand-900 hover:bg-brand-200">Schedule back to closer</button>
                     )}
                     <button type="button" onClick={() => handleQuickAction('mark_rescheduled')} className="rounded-lg bg-emerald-100 px-3 py-2 text-sm font-medium text-emerald-900 hover:bg-emerald-200">Rescheduled</button>
                     <button type="button" onClick={() => handleQuickAction('mark_unresponsive')} className="rounded-lg bg-amber-100 px-3 py-2 text-sm font-medium text-amber-900 hover:bg-amber-200">Unresponsive</button>
@@ -505,7 +505,7 @@ export default function InsideSalesFollowUpDrawer({
                           type="button"
                           onClick={() => handleSave(action)}
                           disabled={isPending}
-                          className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                          className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
                         >
                           {isPending ? 'Saving...' : 'Save'}
                         </button>

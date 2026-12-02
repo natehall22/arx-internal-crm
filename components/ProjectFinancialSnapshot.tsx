@@ -58,7 +58,7 @@ export default function ProjectFinancialSnapshot({
         {jobId && jobNumber && showJobDetailLink && (
           <Link 
             href={`/ops/jobs/${jobId}`}
-            className="text-xs text-indigo-600 hover:text-indigo-800"
+            className="text-xs text-brand-700 hover:text-brand-900"
           >
             View Job {jobNumber} →
           </Link>

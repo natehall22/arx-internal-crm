@@ -439,7 +439,7 @@ export default function InsideSalesPage() {
       <button
         type="button"
         onClick={() => handleCopyPhone(phone)}
-        className={`inline-flex min-h-tap items-center font-semibold text-indigo-700 hover:text-indigo-900 hover:underline ${
+        className={`inline-flex min-h-tap items-center font-semibold text-brand-800 hover:text-brand-900 hover:underline ${
           large ? 'text-2xl tracking-wide' : 'text-sm'
         }`}
         title="Tap to copy for the dialer"
@@ -628,7 +628,7 @@ export default function InsideSalesPage() {
           <button
             type="button"
             onClick={() => openScheduleBack(item)}
-            className="inline-flex min-h-tap items-center rounded-lg bg-indigo-100 px-3 text-sm font-medium text-indigo-900 hover:bg-indigo-200"
+            className="inline-flex min-h-tap items-center rounded-lg bg-brand-100 px-3 text-sm font-medium text-brand-900 hover:bg-brand-200"
           >
             Schedule Back
           </button>
@@ -797,9 +797,9 @@ export default function InsideSalesPage() {
             <p className="text-xs font-semibold uppercase tracking-wide text-gray-700">Ready now</p>
             <p className="mt-1 text-2xl font-bold text-gray-900">{counts?.readyToCall ?? 0}</p>
           </div>
-          <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
-            <p className="text-xs font-semibold uppercase tracking-wide text-indigo-800">Logged today</p>
-            <p className="mt-1 text-2xl font-bold text-indigo-950">{loggedToday}</p>
+          <div className="rounded-xl border border-brand-200 bg-brand-50 p-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-brand-900">Logged today</p>
+            <p className="mt-1 text-2xl font-bold text-brand-900">{loggedToday}</p>
           </div>
         </div>
 
@@ -914,7 +914,7 @@ export default function InsideSalesPage() {
                       onClick={() => pickCallResult(r)}
                       className={`rounded-lg border px-3 py-2.5 text-sm font-medium ${
                         callResult === r
-                          ? 'border-indigo-500 bg-indigo-50 text-indigo-900'
+                          ? 'border-brand-500 bg-brand-50 text-brand-900'
                           : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400'
                       }`}
                     >
@@ -994,7 +994,7 @@ export default function InsideSalesPage() {
                 type="button"
                 onClick={handleModalSubmit}
                 disabled={isPending}
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
               >
                 {isPending ? 'Saving…' : 'Save'}
               </button>

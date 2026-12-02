@@ -50,7 +50,7 @@ function BriefCell({
           <span className="text-sm text-gray-600">{emptyLabel}</span>
         )}
         {field.edited ? (
-          <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-900">
+          <span className="rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand-900">
             edited
           </span>
         ) : null}
@@ -135,7 +135,7 @@ export default function JobRoofingBrief({
           {fields.proposalHref ? (
             <Link
               href={fields.proposalHref}
-              className="text-xs font-medium text-indigo-700 underline hover:text-indigo-900"
+              className="text-xs font-medium text-brand-800 underline hover:text-brand-900"
             >
               {fields.proposalNumber ? `Proposal ${fields.proposalNumber}` : 'View proposal'}
             </Link>

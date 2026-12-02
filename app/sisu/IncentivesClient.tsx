@@ -119,7 +119,7 @@ function rankBubbleClass(entry: LeaderboardEntry, isCurrentUser: boolean) {
   if (entry.rank === 1) return 'bg-amber-500 text-white'
   if (entry.rank === 2) return 'bg-gray-400 text-gray-900'
   if (entry.rank === 3) return 'bg-amber-700 text-white'
-  if (isCurrentUser) return 'bg-indigo-500 text-white'
+  if (isCurrentUser) return 'bg-brand-500 text-white'
   return 'bg-gray-800 text-gray-300'
 }
 
@@ -376,7 +376,7 @@ function StatChip({
   return (
     <div
       className={`min-w-[5.5rem] flex-1 rounded-xl p-3 text-center ${
-        accent ? 'bg-indigo-900/40 border border-indigo-700/50' : 'bg-gray-800/60 border border-gray-700/40'
+        accent ? 'bg-brand-900/40 border border-brand-800/50' : 'bg-gray-800/60 border border-gray-700/40'
       }`}
     >
       <div className="text-lg sm:text-xl font-bold text-white truncate">{value}</div>
@@ -457,7 +457,7 @@ function ThisWeekHero({
       }}
     >
       {/* Top accent strip */}
-      <div className="h-1 w-full bg-gradient-to-r from-indigo-500 via-violet-500 to-purple-600" />
+      <div className="h-1 w-full bg-brand-700" />
 
       <div className="p-6">
         {/* Dominant earnings display */}
@@ -481,13 +481,13 @@ function ThisWeekHero({
           <button
             type="button"
             onClick={onOpenLeaderboard}
-            className="w-full mb-6 rounded-xl border border-indigo-500/40 bg-indigo-950/50 px-4 py-3 text-left transition hover:border-indigo-400/60 hover:bg-indigo-950/70 active:scale-[0.99]"
+            className="w-full mb-6 rounded-xl border border-brand-500/40 bg-brand-900/50 px-4 py-3 text-left transition hover:border-brand-500/60 hover:bg-brand-900/70 active:scale-[0.99]"
           >
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm font-bold text-white">
                 #{myRankEntry.rank} {roleTab === 'setters' ? 'Setters' : 'Closers'}
                 {myRankEntry.rank > 1 && gapBehind > 0 && personAbove != null && (
-                  <span className="text-indigo-300 font-medium">
+                  <span className="text-brand-500 font-medium">
                     {' '}
                     · {gapBehind} behind {firstNameOnly(personAbove.full_name)}
                   </span>
@@ -496,17 +496,17 @@ function ThisWeekHero({
                   <span className="text-amber-300 font-medium"> · Leading the pack</span>
                 )}
               </p>
-              <span className="text-xs font-semibold text-indigo-300 shrink-0">View →</span>
+              <span className="text-xs font-semibold text-brand-500 shrink-0">View →</span>
             </div>
             {leaderboardAsOf != null && (
-              <p className="mt-1.5 text-[10px] text-indigo-400/70 uppercase tracking-wide">
+              <p className="mt-1.5 text-[10px] text-brand-700/70 uppercase tracking-wide">
                 Rankings updated {formatDataRecency(leaderboardAsOf)}
               </p>
             )}
           </button>
         )}
 
-        <p className="text-xs font-semibold uppercase tracking-widest text-indigo-400 mb-4">
+        <p className="text-xs font-semibold uppercase tracking-widest text-brand-700 mb-4">
           This Week
         </p>
 
@@ -913,7 +913,7 @@ function SpiffCard({
       <div className="text-sm text-gray-300">
         <span className="font-medium text-white">{heatMetricLabel(spiff.trigger_metric)}</span>
         {': '}
-        <span className="text-indigo-400 font-bold">{spiff.threshold.toLocaleString()}</span>
+        <span className="text-brand-700 font-bold">{spiff.threshold.toLocaleString()}</span>
         {' target'}
       </div>
 
@@ -968,7 +968,7 @@ function SpiffsSection({
         <div className="flex items-center gap-2">
           <h2 className="text-base font-bold text-white">Active Heats</h2>
           {spiffs.length > 0 && (
-            <span className="rounded-full bg-indigo-600 text-white text-xs font-bold px-2 py-0.5">
+            <span className="rounded-full bg-brand-700 text-white text-xs font-bold px-2 py-0.5">
               {spiffs.length}
             </span>
           )}
@@ -1178,7 +1178,7 @@ function LeaderboardRow({
       onClick={onTap}
       className={`group w-full rounded-2xl border p-4 text-left transition hover:border-gray-600 ${
         isCurrentUser
-          ? 'border-indigo-500/70 bg-indigo-950/30'
+          ? 'border-brand-500/70 bg-brand-900/30'
           : 'border-gray-800 bg-gray-900'
       }`}
     >
@@ -1212,7 +1212,7 @@ function LeaderboardRow({
           </div>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-800">
             <div
-              className="h-full rounded-full bg-indigo-500 transition-all duration-700"
+              className="h-full rounded-full bg-brand-500 transition-all duration-700"
               style={{ width: `${clamp100(barPct)}%` }}
             />
           </div>
@@ -1260,7 +1260,7 @@ function LeaderboardMoverRow({
     <div
       className={`rounded-2xl border p-4 ${
         isCurrentUser
-          ? 'border-indigo-500/70 bg-indigo-950/30'
+          ? 'border-brand-500/70 bg-brand-900/30'
           : 'border-gray-800 bg-gray-900'
       }`}
     >
@@ -1293,7 +1293,7 @@ function LeaderboardFilterControls({
 }) {
   // Mirrors the dashboard's picker (select + two date inputs) in the Sisu dark theme.
   const controlClass =
-    'min-h-tap rounded-lg border border-gray-700 bg-gray-900 px-3 py-1.5 text-base font-semibold text-white sm:text-xs focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500'
+    'min-h-tap rounded-lg border border-gray-700 bg-gray-900 px-3 py-1.5 text-base font-semibold text-white sm:text-xs focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500'
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -1483,7 +1483,7 @@ export function LeaderboardSection({
               onClick={() => setActiveRoleTab(tab)}
               className={`min-h-tap rounded-full px-3 py-1.5 transition ${
                 activeRoleTab === tab
-                  ? 'bg-indigo-600 text-white'
+                  ? 'bg-brand-700 text-white'
                   : 'text-gray-400 hover:text-white'
               }`}
             >
@@ -1571,7 +1571,7 @@ export function LeaderboardSection({
             <button
               type="button"
               onClick={() => setShowFullList((current) => !current)}
-              className="w-full rounded-xl border border-gray-700 bg-gray-900/80 py-3 text-sm font-semibold text-indigo-300 transition hover:border-indigo-500/50 hover:text-white"
+              className="w-full rounded-xl border border-gray-700 bg-gray-900/80 py-3 text-sm font-semibold text-brand-500 transition hover:border-brand-500/50 hover:text-white"
             >
               {showFullList
                 ? 'Show my neighborhood'
@@ -1667,13 +1667,13 @@ function StatusBar({
             chip.amber
               ? 'border-amber-500/40 bg-amber-950/50 text-amber-300'
               : chip.onClick
-              ? 'border-indigo-500/40 bg-indigo-950/50 text-indigo-300 hover:border-indigo-400/60 cursor-pointer'
+              ? 'border-brand-500/40 bg-brand-900/50 text-brand-500 hover:border-brand-500/60 cursor-pointer'
               : 'border-gray-700 bg-gray-900 text-gray-300 cursor-default'
           }`}
         >
           <span className="text-gray-400 font-normal">{chip.label}</span>
           <span>{chip.value}</span>
-          {chip.onClick && <span className="text-indigo-400 ml-0.5">→</span>}
+          {chip.onClick && <span className="text-brand-700 ml-0.5">→</span>}
         </button>
       ))}
     </div>
@@ -1860,13 +1860,13 @@ export default function IncentivesClient({
     <main className="max-w-2xl mx-auto px-4 pb-16 pt-6 space-y-8">
       {/* Branded hero header + tab switcher */}
       <div className="space-y-3">
-        <div className="relative overflow-hidden rounded-2xl border border-indigo-500/20 bg-gradient-to-br from-gray-950 via-indigo-950/50 to-gray-950 px-4 py-4 shadow-lg shadow-indigo-950/25 sm:px-5 sm:py-4">
+        <div className="relative overflow-hidden rounded-2xl border border-brand-500/20 bg-gradient-to-br from-gray-950 via-indigo-950/50 to-gray-950 px-4 py-4 shadow-lg shadow-brand-900/25 sm:px-5 sm:py-4">
           <div
-            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-indigo-400/50 to-transparent"
+            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-500/50 to-transparent"
             aria-hidden="true"
           />
           <div
-            className="pointer-events-none absolute -right-6 -top-10 h-28 w-28 rounded-full bg-indigo-500/15 blur-3xl"
+            className="pointer-events-none absolute -right-6 -top-10 h-28 w-28 rounded-full bg-brand-500/15 blur-3xl"
             aria-hidden="true"
           />
           <div
@@ -1877,11 +1877,11 @@ export default function IncentivesClient({
           <div className="relative flex items-center gap-3 sm:gap-4">
             <div className="relative shrink-0">
               <div
-                className="absolute -inset-0.5 rounded-full bg-gradient-to-br from-indigo-400/70 to-violet-600/70 opacity-75 blur-[2px]"
+                className="absolute -inset-0.5 rounded-full bg-gradient-to-br from-brand-500/70 to-violet-600/70 opacity-75 blur-[2px]"
                 aria-hidden="true"
               />
               <div
-                className="relative flex h-11 w-11 items-center justify-center rounded-full border border-indigo-400/30 bg-gray-950 text-sm font-bold text-white ring-1 ring-indigo-500/40 sm:h-12 sm:w-12"
+                className="relative flex h-11 w-11 items-center justify-center rounded-full border border-brand-500/30 bg-gray-950 text-sm font-bold text-white ring-1 ring-brand-500/40 sm:h-12 sm:w-12"
                 aria-hidden="true"
               >
                 {initials}
@@ -1919,7 +1919,7 @@ export default function IncentivesClient({
               onClick={() => setMainView(view)}
               className={`min-h-tap rounded-xl px-4 py-2.5 transition-all duration-150 ${
                 mainView === view
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-950/50 ring-1 ring-indigo-400/30'
+                  ? 'bg-brand-700 text-white shadow-md shadow-brand-900/50 ring-1 ring-brand-500/30'
                   : 'text-gray-400 hover:bg-gray-800/60 hover:text-gray-200'
               }`}
             >

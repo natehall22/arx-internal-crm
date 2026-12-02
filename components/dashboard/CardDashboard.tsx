@@ -19,7 +19,7 @@ function EmptyStart() {
         <li>Add a customer and a quote or a plan.</li>
         <li>Schedule the first visit or job.</li>
       </ol>
-      <Link href="/today" className="mt-4 inline-flex items-center justify-center min-h-[44px] px-5 rounded-lg bg-indigo-600 text-white text-sm font-semibold">Finish setup</Link>
+      <Link href="/today" className="mt-4 inline-flex items-center justify-center min-h-[44px] px-5 rounded-lg bg-brand-700 text-white text-sm font-semibold">Finish setup</Link>
     </div>
   )
 }

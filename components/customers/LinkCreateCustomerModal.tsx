@@ -357,7 +357,7 @@ export default function LinkCreateCustomerModal({
                       <button
                         onClick={() => handleLinkCustomer(customer)}
                         disabled={isSubmitting}
-                        className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
+                        className="px-3 py-1.5 text-sm bg-brand-700 text-white rounded-md hover:bg-brand-800 disabled:opacity-50"
                       >
                         {preselectedSource ? 'Link' : 'View'}
                       </button>
@@ -566,7 +566,7 @@ export default function LinkCreateCustomerModal({
                 <button
                   onClick={handleManualCreate}
                   disabled={isSubmitting}
-                  className="px-4 py-2 text-sm bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
+                  className="px-4 py-2 text-sm bg-brand-700 text-white rounded-md hover:bg-brand-800 disabled:opacity-50"
                 >
                   {isSubmitting ? 'Creating...' : 'Create Customer (Manual)'}
                 </button>
@@ -574,7 +574,7 @@ export default function LinkCreateCustomerModal({
                 <button
                   onClick={handleCreateFromSource}
                   disabled={isSubmitting || !selectedSource.customer_name}
-                  className="px-4 py-2 text-sm bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50"
+                  className="px-4 py-2 text-sm bg-brand-700 text-white rounded-md hover:bg-brand-800 disabled:opacity-50"
                 >
                   {isSubmitting ? 'Creating...' : 'Create & Link Customer'}
                 </button>

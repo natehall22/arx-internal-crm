@@ -123,7 +123,7 @@ export default function ProjectsView({ projects, projectsError, closerByProjectI
                       <td className="px-4 py-2.5">
                         <Link
                           href={`/projects/${project.id}`}
-                          className="text-sm font-medium text-indigo-600 hover:text-indigo-800"
+                          className="text-sm font-medium text-brand-700 hover:text-brand-900"
                         >
                           {customerDisplayName(project)}
                         </Link>

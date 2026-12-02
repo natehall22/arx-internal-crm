@@ -61,7 +61,7 @@ const statusColors: Record<string, string> = {
   pending: 'bg-yellow-100 text-yellow-800',
   assigned: 'bg-blue-100 text-blue-800',
   scheduled: 'bg-purple-100 text-purple-800',
-  in_progress: 'bg-indigo-100 text-indigo-800',
+  in_progress: 'bg-brand-100 text-brand-900',
   completed: 'bg-green-100 text-green-800',
   cancelled: 'bg-gray-100 text-gray-800',
   on_hold: 'bg-orange-100 text-orange-800',
@@ -219,7 +219,7 @@ export default function WorkOrderDetailClient({
                 <div className="pt-4 border-t">
                   <Link
                     href={`/ops/jobs/${workOrder.job_id}#job-trades`}
-                    className="inline-flex min-h-[44px] items-center rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700"
+                    className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800"
                   >
                     Manage this crew on the job →
                   </Link>
@@ -230,7 +230,7 @@ export default function WorkOrderDetailClient({
                   <button
                     onClick={() => updateStatus('in_progress')}
                     disabled={saving}
-                    className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm"
+                    className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm"
                   >
                     Start Work
                   </button>
@@ -239,7 +239,7 @@ export default function WorkOrderDetailClient({
                   <button
                     onClick={() => updateStatus('in_progress')}
                     disabled={saving}
-                    className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm"
+                    className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm"
                   >
                     Start Work
                   </button>
@@ -336,7 +336,7 @@ export default function WorkOrderDetailClient({
                   <button
                     onClick={addComment}
                     disabled={saving || !newComment.trim()}
-                    className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm disabled:opacity-50"
+                    className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm disabled:opacity-50"
                   >
                     Add Comment
                   </button>
@@ -383,7 +383,7 @@ export default function WorkOrderDetailClient({
                   <div className="text-sm text-gray-700">Customer</div>
                   <Link
                     href={`/customers/${workOrder.customers.id}`}
-                    className="font-medium text-indigo-600 hover:text-indigo-800"
+                    className="font-medium text-brand-700 hover:text-brand-900"
                   >
                     {workOrder.customers.name}
                   </Link>
@@ -406,7 +406,7 @@ export default function WorkOrderDetailClient({
                   <div className="text-sm text-gray-700">Related Project</div>
                   <Link
                     href={`/projects/${workOrder.projects.id}`}
-                    className="text-indigo-600 hover:text-indigo-800 text-sm"
+                    className="text-brand-700 hover:text-brand-900 text-sm"
                   >
                     View Project →
                   </Link>
@@ -418,8 +418,8 @@ export default function WorkOrderDetailClient({
               <h2 className="text-lg font-semibold text-gray-900 mb-4">Assignment</h2>
               {workOrder.assigned_user ? (
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-indigo-100 rounded-full flex items-center justify-center">
-                    <span className="text-indigo-600 font-medium">
+                  <div className="w-10 h-10 bg-brand-100 rounded-full flex items-center justify-center">
+                    <span className="text-brand-700 font-medium">
                       {workOrder.assigned_user.full_name?.charAt(0) || '?'}
                     </span>
                   </div>

@@ -70,11 +70,11 @@ export default function CommissionStatementPage() {
       <Nav />
       <div className="max-w-7xl mx-auto px-4 py-8">
         <div className="mb-6 flex flex-wrap items-center gap-4">
-          <Link href="/dashboard" className="text-indigo-600 hover:text-indigo-800 text-sm font-medium">
+          <Link href="/dashboard" className="text-brand-700 hover:text-brand-900 text-sm font-medium">
             ← Dashboard
           </Link>
           {userIdParam && (
-            <Link href="/commissions/team" className="text-indigo-600 hover:text-indigo-800 text-sm font-medium">
+            <Link href="/commissions/team" className="text-brand-700 hover:text-brand-900 text-sm font-medium">
               Team pay
             </Link>
           )}

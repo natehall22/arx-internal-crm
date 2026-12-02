@@ -56,14 +56,14 @@ export default function NewEstimatePage() {
             {projectId ? (
               <Link
                 href={`/projects/${projectId}`}
-                className="text-indigo-600 hover:text-indigo-800 font-medium"
+                className="text-brand-700 hover:text-brand-900 font-medium"
               >
                 ← Back to Project
               </Link>
             ) : (
               <Link
                 href="/projects"
-                className="text-indigo-600 hover:text-indigo-800 font-medium"
+                className="text-brand-700 hover:text-brand-900 font-medium"
               >
                 ← Back to Projects
               </Link>
@@ -80,7 +80,7 @@ export default function NewEstimatePage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="flex items-center justify-center py-12">
           <div className="text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mx-auto mb-4"></div>
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-brand-700 mx-auto mb-4"></div>
             <p className="text-gray-600">Creating estimate...</p>
           </div>
         </div>

@@ -303,7 +303,7 @@ export function CloseVisitPhotoUpload({
             type="button"
             onClick={() => inputRef.current?.click()}
             disabled={uploadingCount > 0}
-            className="w-full py-3 border-2 border-dashed border-gray-300 rounded-lg text-sm text-gray-500 hover:border-indigo-400 hover:text-indigo-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full py-3 border-2 border-dashed border-gray-300 rounded-lg text-sm text-gray-500 hover:border-brand-500 hover:text-brand-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {uploadingCount > 0
               ? `Uploading ${uploadingCount} photo${uploadingCount > 1 ? 's' : ''}…`

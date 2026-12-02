@@ -390,7 +390,7 @@ export default async function AdminJobProfitTrackerPage({
         <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {[
             { label: sourceFilter === 'call_center' ? 'Call Center Contract' : 'Contract', value: totals.contract, className: 'border-sky-200 bg-sky-50 text-sky-950' },
-            { label: 'Finance costs', value: totals.finance, className: 'border-indigo-200 bg-indigo-50 text-indigo-950' },
+            { label: 'Finance costs', value: totals.finance, className: 'border-brand-200 bg-brand-50 text-brand-900' },
             { label: 'Expenses', value: totals.expenses, className: 'border-amber-200 bg-amber-50 text-amber-950' },
             { label: sourceFilter === 'call_center' ? 'Call Center Gross Profit' : 'Gross profit', value: totals.gross, className: 'border-emerald-200 bg-emerald-50 text-emerald-950' },
             { label: 'Commission', value: totals.commission, className: 'border-teal-200 bg-teal-50 text-teal-950' },

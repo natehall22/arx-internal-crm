@@ -224,7 +224,7 @@ export default function AdminPricingPage() {
       <div className="min-h-screen bg-gray-50">
         <Nav />
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
         </div>
       </div>
     )
@@ -248,16 +248,16 @@ export default function AdminPricingPage() {
 
         {/* Quick Start Guide - only show if no roofing types */}
         {roofingTypes.length === 0 && (
-          <div className="bg-gradient-to-r from-indigo-500 to-purple-600 rounded-2xl p-8 text-white mb-8">
+          <div className="bg-brand-700 rounded-2xl p-8 text-white mb-8">
             <h2 className="text-2xl font-bold mb-2">Welcome! Let's set up your pricing.</h2>
-            <p className="text-indigo-100 mb-6">
+            <p className="text-brand-100 mb-6">
               {squaresOn
                 ? 'Add your first service type to get started. You can price by square (100 sq ft), per sq ft, or per linear foot.'
                 : 'Add your first service type to get started.'}
             </p>
             <button
               onClick={openAddModal}
-              className="px-6 py-3 bg-white text-indigo-600 font-semibold rounded-xl hover:bg-indigo-50"
+              className="px-6 py-3 bg-white text-brand-700 font-semibold rounded-xl hover:bg-brand-50"
             >
               + Add Your First Service Type
             </button>
@@ -274,7 +274,7 @@ export default function AdminPricingPage() {
             {roofingTypes.length > 0 && (
               <button
                 onClick={openAddModal}
-                className="px-4 py-2 bg-indigo-600 text-white font-medium rounded-lg hover:bg-indigo-700"
+                className="px-4 py-2 bg-brand-700 text-white font-medium rounded-lg hover:bg-brand-800"
               >
                 + Add Type
               </button>
@@ -293,7 +293,7 @@ export default function AdminPricingPage() {
                   <div
                     key={type.id}
                     className={`flex items-center justify-between p-4 rounded-xl border-2 ${
-                      type.is_default ? 'border-indigo-200 bg-indigo-50' : 'border-gray-100 hover:border-gray-200'
+                      type.is_default ? 'border-brand-200 bg-brand-50' : 'border-gray-100 hover:border-gray-200'
                     }`}
                   >
                     <div className="flex items-center gap-4">
@@ -309,7 +309,7 @@ export default function AdminPricingPage() {
                         <div className="flex items-center gap-2">
                           <h3 className="font-semibold text-gray-900">{type.name}</h3>
                           {type.is_default && (
-                            <span className="px-2 py-0.5 bg-indigo-100 text-indigo-700 text-xs font-medium rounded-full">
+                            <span className="px-2 py-0.5 bg-brand-100 text-brand-800 text-xs font-medium rounded-full">
                               Default
                             </span>
                           )}
@@ -340,7 +340,7 @@ export default function AdminPricingPage() {
                         {!type.is_default && (
                           <button
                             onClick={() => setAsDefault(type.id)}
-                            className="px-3 py-1.5 text-sm text-gray-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg"
+                            className="px-3 py-1.5 text-sm text-gray-600 hover:text-brand-700 hover:bg-brand-50 rounded-lg"
                             title="Set as default"
                           >
                             Set Default
@@ -348,7 +348,7 @@ export default function AdminPricingPage() {
                         )}
                         <button
                           onClick={() => openEditModal(type)}
-                          className="p-2 text-gray-600 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg"
+                          className="p-2 text-gray-600 hover:text-brand-700 hover:bg-brand-50 rounded-lg"
                         >
                           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
@@ -377,7 +377,7 @@ export default function AdminPricingPage() {
           <div className="flex flex-wrap gap-3">
             <Link
               href="/proposals/builder"
-              className="px-4 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:border-indigo-300 hover:text-indigo-600"
+              className="px-4 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:border-brand-200 hover:text-brand-700"
             >
               Preview Proposal Builder →
             </Link>
@@ -438,11 +438,11 @@ export default function AdminPricingPage() {
                       onClick={() => setTypeForm(prev => ({ ...prev, pricing_unit: option.value as any }))}
                       className={`p-3 rounded-lg border-2 text-left transition-all ${
                         typeForm.pricing_unit === option.value
-                          ? 'border-indigo-600 bg-indigo-50'
+                          ? 'border-brand-700 bg-brand-50'
                           : 'border-gray-200 hover:border-gray-300'
                       }`}
                     >
-                      <p className={`font-medium text-sm ${typeForm.pricing_unit === option.value ? 'text-indigo-700' : 'text-gray-900'}`}>
+                      <p className={`font-medium text-sm ${typeForm.pricing_unit === option.value ? 'text-brand-800' : 'text-gray-900'}`}>
                         {option.label}
                       </p>
                       <p className="text-xs text-[#2c2c2a]/75">{option.desc}</p>
@@ -526,7 +526,7 @@ export default function AdminPricingPage() {
 
               {/* Calculated Selling Price */}
               {(typeForm.material_cost || typeForm.labor_cost) && typeForm.profit_margin_percent && (
-                <div className="p-4 bg-indigo-50 border border-indigo-300 rounded-lg">
+                <div className="p-4 bg-brand-50 border border-brand-200 rounded-lg">
                   <div className="flex justify-between items-center">
                     <div>
                       <p className="text-sm font-medium text-[#2c2c2a]">Calculated Selling Price</p>
@@ -612,7 +612,7 @@ export default function AdminPricingPage() {
               <button
                 onClick={saveRoofingType}
                 disabled={saving || !typeForm.name || (!typeForm.unit_price && !(typeForm.material_cost || typeForm.labor_cost))}
-                className="px-5 py-2.5 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 disabled:opacity-50"
+                className="px-5 py-2.5 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:opacity-50"
               >
                 {saving ? 'Saving...' : editingType ? 'Save Changes' : 'Add Service Type'}
               </button>

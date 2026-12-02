@@ -45,7 +45,7 @@ export default function CommissionsTeamPage() {
     <div className="min-h-screen bg-gray-50">
       <Nav />
       <div className="max-w-3xl mx-auto px-4 py-8">
-        <Link href="/dashboard" className="text-indigo-600 hover:text-indigo-800 text-sm font-medium">
+        <Link href="/dashboard" className="text-brand-700 hover:text-brand-900 text-sm font-medium">
           ← Dashboard
         </Link>
 
@@ -93,7 +93,7 @@ export default function CommissionsTeamPage() {
                   {selectedPeriod ? (
                     <Link
                       href={`/commissions/statement/${selectedPeriod}?user_id=${encodeURIComponent(m.id)}`}
-                      className="text-sm font-medium text-indigo-600 hover:text-indigo-800"
+                      className="text-sm font-medium text-brand-700 hover:text-brand-900"
                     >
                       View statement →
                     </Link>

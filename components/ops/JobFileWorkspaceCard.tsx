@@ -955,7 +955,7 @@ export default function JobFileWorkspaceCard({
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
                 disabled={uploadingPhoto || tableUnavailable}
-                className="text-sm px-3 py-2 rounded-lg border border-indigo-600 text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:opacity-50"
               >
                 {uploadingPhoto ? 'Uploading…' : compact ? 'Add photos' : 'Upload Photos'}
               </button>
@@ -980,7 +980,7 @@ export default function JobFileWorkspaceCard({
 
           <div
             className={`rounded-lg border-2 border-dashed transition-colors ${
-              photoDropActive ? 'border-indigo-500 bg-indigo-50/90' : 'border-gray-200'
+              photoDropActive ? 'border-brand-500 bg-brand-50/90' : 'border-gray-200'
             }`}
             onDragEnter={onPhotoDragEnter}
             onDragLeave={onPhotoDragLeave}
@@ -990,7 +990,7 @@ export default function JobFileWorkspaceCard({
             aria-label="Photo drop zone"
           >
             {photoDropActive && (
-              <p className="text-center text-sm font-medium text-indigo-800 py-2 border-b border-indigo-200/80">
+              <p className="text-center text-sm font-medium text-brand-900 py-2 border-b border-brand-200/80">
                 Drop images to upload with the selected photo type
               </p>
             )}
@@ -1007,7 +1007,7 @@ export default function JobFileWorkspaceCard({
                   <li key={photo.id}>
                     <button
                       type="button"
-                      className="relative block w-full aspect-square overflow-hidden rounded-lg bg-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      className="relative block w-full aspect-square overflow-hidden rounded-lg bg-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-500"
                       aria-label={`Open photo ${photo.filename}`}
                       onClick={() => {
                         setJobPhotoLightboxIndex(idx)
@@ -1041,7 +1041,7 @@ export default function JobFileWorkspaceCard({
                         <td className="px-3 py-2">
                           <button
                             type="button"
-                            className="text-indigo-700 hover:text-indigo-900 underline underline-offset-2 text-left"
+                            className="text-brand-800 hover:text-brand-900 underline underline-offset-2 text-left"
                             onClick={() => {
                               const idx = photos.findIndex((p) => p.id === photo.id)
                               setJobPhotoLightboxIndex(idx >= 0 ? idx : 0)
@@ -1084,7 +1084,7 @@ export default function JobFileWorkspaceCard({
               type="button"
               onClick={() => documentInputRef.current?.click()}
               disabled={uploadingDocument || tableUnavailable}
-              className="text-sm px-3 py-2 rounded-lg border border-indigo-600 text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+              className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:opacity-50"
             >
               Upload files
             </button>
@@ -1162,7 +1162,7 @@ export default function JobFileWorkspaceCard({
                   type="button"
                   onClick={handleDocumentUpload}
                   disabled={uploadingDocument || tableUnavailable}
-                  className="text-sm px-3 py-2 rounded-lg border border-indigo-600 text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                  className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:opacity-50"
                 >
                   {uploadingDocument ? 'Uploading...' : pendingDocumentFiles.length > 1 ? 'Save documents' : 'Save document'}
                 </button>
@@ -1269,7 +1269,7 @@ export default function JobFileWorkspaceCard({
 
           <div
             className={`rounded-lg border-2 border-dashed transition-colors ${
-              documentDropActive ? 'border-indigo-500 bg-indigo-50/90' : 'border-gray-200'
+              documentDropActive ? 'border-brand-500 bg-brand-50/90' : 'border-gray-200'
             }`}
             onDragEnter={onDocumentDragEnter}
             onDragLeave={onDocumentDragLeave}
@@ -1279,7 +1279,7 @@ export default function JobFileWorkspaceCard({
             aria-label="Document drop zone"
           >
             {documentDropActive && (
-              <p className="text-center text-sm font-medium text-indigo-800 py-2 border-b border-indigo-200/80">
+              <p className="text-center text-sm font-medium text-brand-900 py-2 border-b border-brand-200/80">
                 Drop files to queue them — add details, then save
               </p>
             )}
@@ -1298,7 +1298,7 @@ export default function JobFileWorkspaceCard({
                         href={`/api/ops/jobs/${jobId}/documents/${doc.id}/download`}
                         target="_blank"
                         rel="noreferrer"
-                        className="break-words font-medium text-indigo-700 underline underline-offset-2"
+                        className="break-words font-medium text-brand-800 underline underline-offset-2"
                       >
                         {doc.title || doc.filename}
                       </a>
@@ -1317,7 +1317,7 @@ export default function JobFileWorkspaceCard({
                       {doc.is_protected && !canReplaceProtectedDocuments ? (
                         <span className="text-xs text-gray-700">Restricted (protected doc)</span>
                       ) : (
-                        <label className="inline-flex min-h-[44px] cursor-pointer items-center text-indigo-700">
+                        <label className="inline-flex min-h-[44px] cursor-pointer items-center text-brand-800">
                           {replacingDocumentId === doc.id ? 'Replacing...' : 'Replace Version'}
                           <input
                             type="file"
@@ -1354,7 +1354,7 @@ export default function JobFileWorkspaceCard({
                               href={`/api/ops/jobs/${jobId}/documents/${doc.id}/download`}
                               target="_blank"
                               rel="noreferrer"
-                              className="text-indigo-700 hover:text-indigo-900 underline underline-offset-2"
+                              className="text-brand-800 hover:text-brand-900 underline underline-offset-2"
                             >
                               {doc.title || doc.filename}
                             </a>
@@ -1380,7 +1380,7 @@ export default function JobFileWorkspaceCard({
                           {doc.is_protected && !canReplaceProtectedDocuments ? (
                             <span className="text-xs text-gray-700">Restricted (protected doc)</span>
                           ) : (
-                            <label className="text-sm text-indigo-700 hover:text-indigo-900 cursor-pointer">
+                            <label className="text-sm text-brand-800 hover:text-brand-900 cursor-pointer">
                               {replacingDocumentId === doc.id ? 'Replacing...' : 'Replace Version'}
                               <input
                                 type="file"
@@ -1412,7 +1412,7 @@ export default function JobFileWorkspaceCard({
                   type="button"
                   onClick={() => setShowAddCostForm(true)}
                   disabled={tableUnavailable}
-                  className="min-h-[44px] text-sm px-3 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                  className="min-h-[44px] text-sm px-3 py-2 rounded-lg bg-brand-700 text-white hover:bg-brand-800 disabled:opacity-50"
                 >
                   + Add a cost
                 </button>
@@ -1435,7 +1435,7 @@ export default function JobFileWorkspaceCard({
                     type="button"
                     onClick={() => costAttachmentInputRef.current?.click()}
                     disabled={uploadingCostAttachment || !selectedCostLineId || tableUnavailable}
-                    className="min-h-[44px] text-sm px-3 py-2 rounded-lg border border-indigo-600 text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
+                    className="min-h-[44px] text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:opacity-50"
                   >
                     {uploadingCostAttachment ? 'Uploading...' : 'Attach receipts / invoices'}
                   </button>
@@ -1462,7 +1462,7 @@ export default function JobFileWorkspaceCard({
 
           <div
             className={`rounded-lg border-2 border-dashed transition-colors ${
-              costDropActive ? 'border-indigo-500 bg-indigo-50/90' : 'border-gray-200'
+              costDropActive ? 'border-brand-500 bg-brand-50/90' : 'border-gray-200'
             }`}
             onDragEnter={onCostDragEnter}
             onDragLeave={onCostDragLeave}
@@ -1472,7 +1472,7 @@ export default function JobFileWorkspaceCard({
             aria-label="Cost attachment drop zone"
           >
             {costDropActive && (
-              <p className="text-center text-sm font-medium text-indigo-800 py-2 border-b border-indigo-200/80">
+              <p className="text-center text-sm font-medium text-brand-900 py-2 border-b border-brand-200/80">
                 Drop files to attach to the selected cost line
               </p>
             )}
@@ -1583,14 +1583,14 @@ export default function JobFileWorkspaceCard({
                   type="button"
                   onClick={() => setShowAddCostForm(true)}
                   disabled={tableUnavailable}
-                  className="w-full min-h-[44px] rounded-lg border-2 border-dashed border-gray-200 p-4 text-left text-sm text-gray-600 transition-colors hover:border-indigo-400 hover:bg-indigo-50/50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none"
+                  className="w-full min-h-[44px] rounded-lg border-2 border-dashed border-gray-200 p-4 text-left text-sm text-gray-600 transition-colors hover:border-brand-500 hover:bg-brand-50/50 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none"
                 >
                   <p className="mb-1">
                     {costLines.length === 0
                       ? 'No job cost lines yet.'
                       : 'The lender fee is recorded from financing. Labor, materials, permits, and sub pay still need to be logged.'}
                   </p>
-                  <p className="font-semibold text-indigo-700">
+                  <p className="font-semibold text-brand-800">
                     + Add labor, material, permit, or miscellaneous cost
                   </p>
                 </button>

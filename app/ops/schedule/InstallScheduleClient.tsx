@@ -786,21 +786,21 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
         </div>
 
         {placingJob && (
-          <div className="sticky top-2 z-30 mb-4 flex flex-col gap-2 rounded-lg border border-indigo-300 bg-indigo-50 px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="sticky top-2 z-30 mb-4 flex flex-col gap-2 rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
             <div className="text-sm text-[#2c2c2a]">
               <span className="font-semibold">Placing:</span> {labelOf(placingJob.trade)} · {placingJob.job_number}
               {placingJob.customer_name ? ` · ${placingJob.customer_name}` : ''} — click (or tap) a day on a
               sub&apos;s row to schedule it.
             </div>
             <div className="flex items-center gap-3">
-              <div className="flex overflow-hidden rounded-md border border-indigo-300" role="group" aria-label="Crew time on site">
+              <div className="flex overflow-hidden rounded-md border border-brand-200" role="group" aria-label="Crew time on site">
                 {INSTALL_DAY_OPTIONS.map((d) => (
                   <button
                     key={d}
                     type="button"
                     aria-pressed={placingInstallDays === d}
                     onClick={() => setPlacingInstallDays(d)}
-                    className={`flex min-h-[44px] items-center justify-center px-2.5 text-xs font-medium ${placingInstallDays === d ? 'bg-indigo-600 text-white' : 'bg-white text-[#2c2c2a]'}`}
+                    className={`flex min-h-[44px] items-center justify-center px-2.5 text-xs font-medium ${placingInstallDays === d ? 'bg-brand-700 text-white' : 'bg-white text-[#2c2c2a]'}`}
                   >
                     {formatInstallDays(d)}
                   </button>
@@ -912,7 +912,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
                         }}
                         className={`min-h-[44px] cursor-pointer rounded-lg border p-2.5 text-left shadow-sm transition ${
                           selected
-                            ? 'border-indigo-500 bg-indigo-100 ring-2 ring-indigo-300'
+                            ? 'border-brand-500 bg-brand-100 ring-2 ring-brand-200'
                             : 'border-amber-200 bg-white hover:border-amber-400'
                         }`}
                       >
@@ -934,7 +934,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
                           {job.total_squares ? <span>{job.total_squares} sq</span> : null}
                         </div>
                         {selected && (
-                          <div className="mt-1 text-[10px] font-medium text-indigo-700">
+                          <div className="mt-1 text-[10px] font-medium text-brand-800">
                             Placing — tap a day to schedule
                           </div>
                         )}
@@ -955,7 +955,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
             ) : subs.length === 0 && !loading ? (
               <div className="rounded-lg border border-[#e5e3dc] bg-white p-8 text-center text-sm text-[#57574f]">
                 No {w('sub-contractors', 'many', { lower: true })} configured yet.{' '}
-                <a href="/admin/subs" className="text-indigo-600 hover:underline">
+                <a href="/admin/subs" className="text-brand-700 hover:underline">
                   Add one in Admin → {w('Sub-Contractors', 'many')}
                 </a>
                 .
@@ -978,13 +978,13 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
                         return (
                           <div
                             key={dateIso}
-                            className={`shrink-0 border-r border-[#e5e3dc] px-1 py-2 text-center ${weekend ? 'bg-[#efeee8]' : ''} ${isToday ? 'bg-indigo-100' : ''}`}
+                            className={`shrink-0 border-r border-[#e5e3dc] px-1 py-2 text-center ${weekend ? 'bg-[#efeee8]' : ''} ${isToday ? 'bg-brand-100' : ''}`}
                             style={{ width: DAY_COL_W }}
                           >
                             <div className="text-[10px] uppercase text-[#57574f]">
                               {formatWeekdayAbbrev(dateIso)}
                             </div>
-                            <div className={`text-sm font-semibold ${isToday ? 'text-indigo-700' : 'text-[#2c2c2a]'}`}>
+                            <div className={`text-sm font-semibold ${isToday ? 'text-brand-800' : 'text-[#2c2c2a]'}`}>
                               {formatDayNum(dateIso)}
                             </div>
                           </div>
@@ -1070,16 +1070,16 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
                                   className={[
                                     'relative h-full shrink-0 border-r border-[#e5e3dc] px-1 pt-1 text-left align-top',
                                     weekend ? 'bg-[#f7f6f2]' : 'bg-white',
-                                    isToday ? 'ring-2 ring-inset ring-indigo-300' : '',
-                                    placingJob ? 'cursor-pointer hover:bg-indigo-50' : 'cursor-default',
-                                    isDragTarget ? 'bg-indigo-100' : '',
+                                    isToday ? 'ring-2 ring-inset ring-brand-200' : '',
+                                    placingJob ? 'cursor-pointer hover:bg-brand-50' : 'cursor-default',
+                                    isDragTarget ? 'bg-brand-100' : '',
                                   ].join(' ')}
                                   style={busy ? { width: DAY_COL_W, ...BUSY_HATCH_STYLE } : { width: DAY_COL_W }}
                                 >
                                   {placingJob && (
                                     <span
                                       aria-hidden="true"
-                                      className="pointer-events-none absolute inset-0 flex items-center justify-center text-xl font-light text-indigo-300"
+                                      className="pointer-events-none absolute inset-0 flex items-center justify-center text-xl font-light text-brand-500"
                                     >
                                       +
                                     </span>
@@ -1223,11 +1223,11 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
                         className={`rounded-lg border border-[#e5e3dc] ${weekend ? 'bg-[#f7f6f2]' : 'bg-white'}`}
                       >
                         <div
-                          className={`flex items-center justify-between rounded-t-lg border-b border-[#e5e3dc] px-3 py-2 ${isToday ? 'bg-indigo-100' : ''}`}
+                          className={`flex items-center justify-between rounded-t-lg border-b border-[#e5e3dc] px-3 py-2 ${isToday ? 'bg-brand-100' : ''}`}
                         >
                           <div className="text-sm font-semibold text-[#2c2c2a]">{formatShortDate(dateIso)}</div>
                           {isToday && (
-                            <span className="text-[10px] font-semibold uppercase text-indigo-700">Today</span>
+                            <span className="text-[10px] font-semibold uppercase text-brand-800">Today</span>
                           )}
                         </div>
                         <div className="divide-y divide-[#efeee8]">
@@ -1252,7 +1252,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
                                 }}
                                 onDragOver={(e) => placingJob && e.preventDefault()}
                                 onDrop={(e) => handleDrop(e, sub.id, dateIso)}
-                                className={`flex min-h-[44px] w-full items-start gap-2 px-3 py-2 text-left ${placingJob ? 'cursor-pointer active:bg-indigo-50' : ''}`}
+                                className={`flex min-h-[44px] w-full items-start gap-2 px-3 py-2 text-left ${placingJob ? 'cursor-pointer active:bg-brand-50' : ''}`}
                                 style={busy ? BUSY_HATCH_STYLE : undefined}
                               >
                                 <span
@@ -1275,7 +1275,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
                                   )}
                                   {dayJobs.length === 0 ? (
                                     placingJob && (
-                                      <span className="text-xs text-indigo-600">
+                                      <span className="text-xs text-brand-700">
                                         Tap to place {labelOf(placingJob.trade)} · {placingJob.job_number} here
                                       </span>
                                     )

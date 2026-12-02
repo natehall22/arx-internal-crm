@@ -180,7 +180,7 @@ export default function AdminPayrollStatementsPage() {
     <div className="min-h-screen bg-gray-50">
       <Nav />
       <div className="max-w-7xl mx-auto px-4 py-8">
-        <Link href="/admin/payroll/periods" className="text-indigo-600 hover:text-indigo-800 text-sm font-medium">
+        <Link href="/admin/payroll/periods" className="text-brand-700 hover:text-brand-900 text-sm font-medium">
           ← Pay periods
         </Link>
 
@@ -209,7 +209,7 @@ export default function AdminPayrollStatementsPage() {
                 </span>
               )}
               {currentPeriod?.status === 'paid' && (
-                <span className="inline-flex items-center rounded-full bg-indigo-100 px-3 py-1 text-sm font-medium text-indigo-800">
+                <span className="inline-flex items-center rounded-full bg-brand-100 px-3 py-1 text-sm font-medium text-brand-900">
                   Period paid
                 </span>
               )}
@@ -218,7 +218,7 @@ export default function AdminPayrollStatementsPage() {
                   type="button"
                   disabled={emailLoading || loading || lockLoading || !statement || !periodId || !userId}
                   onClick={emailStatement}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg text-sm font-medium hover:bg-brand-800 disabled:opacity-50"
                 >
                   {emailLoading ? 'Sending…' : 'Email statement'}
                 </button>

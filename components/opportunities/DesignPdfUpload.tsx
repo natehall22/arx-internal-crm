@@ -46,12 +46,12 @@ export default function DesignPdfUpload({ opportunityId }: { opportunityId: stri
           accept="application/pdf,.pdf"
           required
           disabled={pending}
-          className="text-sm text-gray-700 file:mr-2 file:rounded-md file:border-0 file:bg-indigo-50 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-indigo-700"
+          className="text-sm text-gray-700 file:mr-2 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-brand-800"
         />
         <button
           type="submit"
           disabled={pending}
-          className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+          className="rounded-md bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-60"
         >
           {pending ? 'Uploading…' : 'Upload Design PDF'}
         </button>

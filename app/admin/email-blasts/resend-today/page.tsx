@@ -92,7 +92,7 @@ export default function ResendMorningEmailsPage() {
             type="button"
             onClick={() => resend(false)}
             disabled={sending}
-            className="mt-6 inline-flex items-center justify-center rounded-lg bg-indigo-600 px-5 py-2.5 font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+            className="mt-6 inline-flex items-center justify-center rounded-lg bg-brand-700 px-5 py-2.5 font-medium text-white hover:bg-brand-800 disabled:opacity-50"
           >
             {sending ? 'Resending…' : 'Resend both now'}
           </button>

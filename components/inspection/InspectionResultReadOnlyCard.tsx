@@ -126,7 +126,7 @@ export default function InspectionResultReadOnlyCard({
         {feedbackHref ? (
           <Link
             href={feedbackHref}
-            className="inline-flex items-center px-4 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700"
+            className="inline-flex items-center px-4 py-2 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800"
           >
             Open inspection feedback
           </Link>

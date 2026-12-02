@@ -33,7 +33,7 @@ const statusColors: Record<string, string> = {
   pending: 'bg-yellow-100 text-yellow-800',
   assigned: 'bg-blue-100 text-blue-800',
   scheduled: 'bg-purple-100 text-purple-800',
-  in_progress: 'bg-indigo-100 text-indigo-800',
+  in_progress: 'bg-brand-100 text-brand-900',
   completed: 'bg-green-100 text-green-800',
   cancelled: 'bg-gray-100 text-gray-800',
   on_hold: 'bg-orange-100 text-orange-800',
@@ -179,7 +179,7 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">Work Orders</h2>
         <Link
           href={`/work-orders/new?job_id=${jobId}${projectId ? `&project_id=${projectId}` : ''}`}
-          className="min-h-[44px] flex items-center text-sm text-indigo-600 hover:text-indigo-800 font-medium"
+          className="min-h-[44px] flex items-center text-sm text-brand-700 hover:text-brand-900 font-medium"
         >
           + New Work Order
         </Link>
@@ -268,7 +268,7 @@ export default function JobWorkOrdersCard({ jobId, projectId }: JobWorkOrdersCar
                           </div>
                           <Link
                             href={`/work-orders/${wo.id}`}
-                            className="text-xs text-indigo-600 hover:text-indigo-800"
+                            className="text-xs text-brand-700 hover:text-brand-900"
                           >
                             View →
                           </Link>

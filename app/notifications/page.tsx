@@ -144,7 +144,7 @@ export default function NotificationsPage() {
             {unreadCount > 0 && (
               <button
                 onClick={() => markAsRead()}
-                className="px-4 py-2 text-sm font-medium text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition"
+                className="px-4 py-2 text-sm font-medium text-brand-700 hover:text-brand-800 hover:bg-brand-50 rounded-lg transition"
               >
                 Mark all read
               </button>
@@ -156,7 +156,7 @@ export default function NotificationsPage() {
         <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
           {loading ? (
             <div className="p-8 text-center">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mx-auto"></div>
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700 mx-auto"></div>
               <p className="text-gray-700 mt-2">Loading notifications...</p>
             </div>
           ) : notifications.length === 0 ? (
@@ -187,7 +187,7 @@ export default function NotificationsPage() {
                       }
                     }}
                     className={`p-4 hover:bg-gray-50 transition cursor-pointer ${
-                      !notification.read_at ? 'bg-indigo-50/30' : ''
+                      !notification.read_at ? 'bg-brand-50/30' : ''
                     }`}
                   >
                     <div className="flex gap-4">
@@ -202,7 +202,7 @@ export default function NotificationsPage() {
                               {formatTime(notification.created_at)}
                             </span>
                             {!notification.read_at && (
-                              <div className="w-2 h-2 bg-indigo-500 rounded-full" />
+                              <div className="w-2 h-2 bg-brand-500 rounded-full" />
                             )}
                           </div>
                         </div>
@@ -217,7 +217,7 @@ export default function NotificationsPage() {
                           <div className="mt-3 flex gap-2">
                             <Link
                               href={`/leads/${data.lead_id}`}
-                              className="text-xs px-3 py-1.5 bg-indigo-100 text-indigo-700 rounded-lg hover:bg-indigo-200 transition"
+                              className="text-xs px-3 py-1.5 bg-brand-100 text-brand-800 rounded-lg hover:bg-brand-200 transition"
                               onClick={(e) => e.stopPropagation()}
                             >
                               View Lead
@@ -244,7 +244,7 @@ export default function NotificationsPage() {
 
         {/* Back to Dashboard */}
         <div className="mt-6 text-center">
-          <Link href="/dashboard" className="text-indigo-600 hover:text-indigo-700 text-sm font-medium">
+          <Link href="/dashboard" className="text-brand-700 hover:text-brand-800 text-sm font-medium">
             ← Back to Dashboard
           </Link>
         </div>

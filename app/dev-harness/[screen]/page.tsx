@@ -691,7 +691,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
         <div>
           <div className="bg-gray-800 p-4 text-white">Site header</div>
           <AnnouncementBanner />
-          <div className="p-4"><button type="button" className="min-h-[44px] rounded-lg bg-indigo-700 px-4 text-white">Page main action</button></div>
+          <div className="p-4"><button type="button" className="min-h-[44px] rounded-lg bg-brand-800 px-4 text-white">Page main action</button></div>
         </div>
       )
     case 'announcements-admin':
@@ -838,7 +838,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return (
         <div>
           <SupportBannerView company="Summit Lawn Care" user="Olive Owner" level="view" />
-          <div className="p-4"><button type="button" className="min-h-[44px] rounded-lg bg-indigo-700 px-4 text-white">Page main action</button></div>
+          <div className="p-4"><button type="button" className="min-h-[44px] rounded-lg bg-brand-800 px-4 text-white">Page main action</button></div>
         </div>
       )
     case 'default-plans':

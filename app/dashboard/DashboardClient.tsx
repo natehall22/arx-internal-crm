@@ -123,7 +123,7 @@ interface AttachedSalesResponse {
 const attachedSalesToneClasses: Record<string, { bar: string; chip: string; dot: string }> = {
   blue: { bar: 'bg-blue-500', chip: 'bg-blue-50 text-blue-700 border-blue-200', dot: 'bg-blue-500' },
   amber: { bar: 'bg-amber-500', chip: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
-  indigo: { bar: 'bg-indigo-500', chip: 'bg-indigo-50 text-indigo-700 border-indigo-200', dot: 'bg-indigo-500' },
+  indigo: { bar: 'bg-brand-500', chip: 'bg-brand-50 text-brand-800 border-brand-200', dot: 'bg-brand-500' },
   cyan: { bar: 'bg-cyan-500', chip: 'bg-cyan-50 text-cyan-700 border-cyan-200', dot: 'bg-cyan-500' },
   emerald: { bar: 'bg-emerald-500', chip: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' },
   green: { bar: 'bg-green-500', chip: 'bg-green-50 text-green-700 border-green-200', dot: 'bg-green-500' },
@@ -490,7 +490,7 @@ function MyGoalsWidget({ currentUserId }: { currentUserId?: string }) {
               <p className="text-sm text-gray-700">No goals set yet.</p>
               <Link
                 href="/reports/coaching"
-                className="text-xs text-indigo-600 hover:text-indigo-800 font-medium"
+                className="text-xs text-brand-700 hover:text-brand-900 font-medium"
               >
                 Set goals →
               </Link>
@@ -519,7 +519,7 @@ function MyGoalsWidget({ currentUserId }: { currentUserId?: string }) {
               </div>
               <Link
                 href="/reports/coaching"
-                className="text-xs text-indigo-600 hover:text-indigo-800 font-medium shrink-0"
+                className="text-xs text-brand-700 hover:text-brand-900 font-medium shrink-0"
               >
                 Edit goals →
               </Link>
@@ -950,11 +950,11 @@ export default function DashboardClient({
             {orgFeatures.incentives && badgeCount > 0 && !isDashboardPersonalKpiOrgWide(profile.role) && (
               <a
                 href="/sisu"
-                className="inline-flex items-center gap-1.5 mt-2 text-xs font-medium text-indigo-600 hover:text-indigo-800 transition-colors"
+                className="inline-flex items-center gap-1.5 mt-2 text-xs font-medium text-brand-700 hover:text-brand-900 transition-colors"
               >
                 <span>🏅</span>
                 <span>{badgeCount} {badgeCount === 1 ? 'badge' : 'badges'} earned</span>
-                <span className="text-indigo-400">→</span>
+                <span className="text-brand-700">→</span>
               </a>
             )}
           </div>
@@ -962,7 +962,7 @@ export default function DashboardClient({
             <select
               value={timeFrame}
               onChange={(e) => setTimeFrame(e.target.value as TimeFrame)}
-              className="text-base sm:text-sm min-h-[44px] sm:min-h-0 border border-gray-300 rounded-lg px-3 py-1.5 bg-white focus:ring-2 focus:ring-indigo-500"
+              className="text-base sm:text-sm min-h-[44px] sm:min-h-0 border border-gray-300 rounded-lg px-3 py-1.5 bg-white focus:ring-2 focus:ring-brand-500"
             >
               {TIME_FRAMES.map((tf) => (
                 <option key={tf} value={tf}>
@@ -978,7 +978,7 @@ export default function DashboardClient({
                   max={customEndDate || undefined}
                   onChange={(e) => setCustomStartDate(e.target.value)}
                   aria-label="Custom range start date"
-                  className="text-sm border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-gray-900 focus:ring-2 focus:ring-indigo-500"
+                  className="text-sm border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-gray-900 focus:ring-2 focus:ring-brand-500"
                 />
                 <span className="text-gray-600 text-sm">to</span>
                 <input
@@ -987,14 +987,14 @@ export default function DashboardClient({
                   min={customStartDate || undefined}
                   onChange={(e) => setCustomEndDate(e.target.value)}
                   aria-label="Custom range end date"
-                  className="text-sm border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-gray-900 focus:ring-2 focus:ring-indigo-500"
+                  className="text-sm border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-gray-900 focus:ring-2 focus:ring-brand-500"
                 />
               </div>
             )}
             {(profile.role === 'admin' || profile.role === 'regional_manager') && (
               <Link
                 href="/admin/dashboard-settings"
-                className="text-sm text-indigo-600 hover:text-indigo-700 flex items-center gap-1 min-h-[44px]"
+                className="text-sm text-brand-700 hover:text-brand-800 flex items-center gap-1 min-h-[44px]"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
@@ -1161,12 +1161,12 @@ export default function DashboardClient({
               <div className="flex items-center justify-between">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs sm:text-sm text-gray-700 truncate">Close Rate</p>
-                  <p className="text-xl sm:text-2xl font-bold text-indigo-600">
+                  <p className="text-xl sm:text-2xl font-bold text-brand-700">
                   {personalStats.closeRate != null ? `${personalStats.closeRate}%` : '—'}
                 </p>
                 </div>
-                <div className="w-10 h-10 sm:w-12 sm:h-12 bg-indigo-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
-                  <svg className="w-5 h-5 sm:w-6 sm:h-6 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <div className="w-10 h-10 sm:w-12 sm:h-12 bg-brand-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
+                  <svg className="w-5 h-5 sm:w-6 sm:h-6 text-brand-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
                   </svg>
                 </div>
@@ -1202,15 +1202,15 @@ export default function DashboardClient({
         {show('pay') && (
           <>
         {/* Estimated pay - prominent display for reps */}
-        <div className="bg-gradient-to-r from-indigo-600 to-purple-600 rounded-xl shadow-lg p-4 sm:p-6 mb-6 sm:mb-8 text-white">
+        <div className="bg-brand-700 rounded-xl shadow-lg p-4 sm:p-6 mb-6 sm:mb-8 text-white">
           <div className="flex items-center justify-between">
             <div className="min-w-0 flex-1">
-              <p className="text-indigo-100 text-xs sm:text-sm font-medium mb-1">Estimated Pay This Week</p>
+              <p className="text-brand-100 text-xs sm:text-sm font-medium mb-1">Estimated Pay This Week</p>
               <p className="text-2xl sm:text-4xl font-bold">${weeklyPay.toLocaleString()}</p>
               {hasCompPlan === false ? (
-                <p className="text-indigo-200 text-xs mt-1 sm:mt-2">Ask a manager to assign your comp plan.</p>
+                <p className="text-brand-200 text-xs mt-1 sm:mt-2">Ask a manager to assign your comp plan.</p>
               ) : (
-                <p className="text-indigo-200 text-xs mt-1 sm:mt-2">Based on funded/closed work this week.</p>
+                <p className="text-brand-200 text-xs mt-1 sm:mt-2">Based on funded/closed work this week.</p>
               )}
             </div>
             <div className="w-12 h-12 sm:w-16 sm:h-16 bg-white/20 rounded-full flex items-center justify-center flex-shrink-0 ml-3">
@@ -1305,8 +1305,8 @@ export default function DashboardClient({
                                 <span className="text-sm font-medium text-gray-700">#{index + 1}</span>
                               )}
                             </div>
-                            <div className="w-8 h-8 bg-indigo-100 rounded-full flex items-center justify-center flex-shrink-0">
-                              <span className="text-sm font-medium text-indigo-600">
+                            <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center flex-shrink-0">
+                              <span className="text-sm font-medium text-brand-700">
                                 {member.name.charAt(0).toUpperCase()}
                               </span>
                             </div>
@@ -1400,8 +1400,8 @@ export default function DashboardClient({
                               </td>
                               <td className="px-4 py-3">
                                 <div className="flex items-center gap-3">
-                                  <div className="w-8 h-8 bg-indigo-100 rounded-full flex items-center justify-center">
-                                    <span className="text-sm font-medium text-indigo-600">
+                                  <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center">
+                                    <span className="text-sm font-medium text-brand-700">
                                       {member.name.charAt(0).toUpperCase()}
                                     </span>
                                   </div>
@@ -1465,8 +1465,8 @@ export default function DashboardClient({
                                 <span className="text-sm font-medium text-gray-700">#{index + 1}</span>
                               )}
                             </div>
-                            <div className="w-8 h-8 bg-indigo-100 rounded-full flex items-center justify-center flex-shrink-0">
-                              <span className="text-sm font-medium text-indigo-600">
+                            <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center flex-shrink-0">
+                              <span className="text-sm font-medium text-brand-700">
                                 {member.name.charAt(0).toUpperCase()}
                               </span>
                             </div>
@@ -1519,7 +1519,7 @@ export default function DashboardClient({
                               <p className="text-xs text-gray-700">Sales</p>
                             </div>
                             <div>
-                              <p className={`text-base font-bold ${member.closeRate !== '—' && parseInt(member.closeRate) > 0 ? 'text-indigo-600' : 'text-gray-600'}`}>
+                              <p className={`text-base font-bold ${member.closeRate !== '—' && parseInt(member.closeRate) > 0 ? 'text-brand-700' : 'text-gray-600'}`}>
                                 {member.closeRate === '—' ? '—' : `${member.closeRate}%`}
                               </p>
                               <p className="text-xs text-gray-700">
@@ -1603,8 +1603,8 @@ export default function DashboardClient({
                               </td>
                               <td className="px-4 py-3">
                                 <div className="flex items-center gap-3">
-                                  <div className="w-8 h-8 bg-indigo-100 rounded-full flex items-center justify-center">
-                                    <span className="text-sm font-medium text-indigo-600">
+                                  <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center">
+                                    <span className="text-sm font-medium text-brand-700">
                                       {member.name.charAt(0).toUpperCase()}
                                     </span>
                                   </div>
@@ -1645,7 +1645,7 @@ export default function DashboardClient({
                                 </span>
                               </td>
                               <td className="px-4 py-3 text-center">
-                                <span className={`text-lg font-bold ${member.closeRate !== '—' && parseInt(member.closeRate) > 0 ? 'text-indigo-600' : 'text-gray-600'}`}>
+                                <span className={`text-lg font-bold ${member.closeRate !== '—' && parseInt(member.closeRate) > 0 ? 'text-brand-700' : 'text-gray-600'}`}>
                                   {member.closeRate === '—' ? '—' : `${member.closeRate}%`}
                                 </span>
                               </td>
@@ -1837,10 +1837,10 @@ export default function DashboardClient({
               ) : (
                 <div className="space-y-4 sm:space-y-6">
                   {/* Plan Name & Type */}
-                  <div className="bg-gradient-to-r from-indigo-500 to-purple-600 rounded-xl p-3 sm:p-4 text-white">
-                    <p className="text-indigo-100 text-xs sm:text-sm">Your Plan</p>
+                  <div className="bg-brand-700 rounded-xl p-3 sm:p-4 text-white">
+                    <p className="text-brand-100 text-xs sm:text-sm">Your Plan</p>
                     <h3 className="text-xl sm:text-2xl font-bold">{compPlanDetails.name}</h3>
-                    <p className="text-indigo-200 text-xs sm:text-sm mt-1 capitalize">{compPlanDetails.plan_type.replace('_', ' ')} Plan</p>
+                    <p className="text-brand-200 text-xs sm:text-sm mt-1 capitalize">{compPlanDetails.plan_type.replace('_', ' ')} Plan</p>
                   </div>
                   
                   {/* Base Rate - varies by plan type */}
@@ -2035,14 +2035,14 @@ export default function DashboardClient({
                       type="number"
                       value={calcHoursWorked}
                       onChange={(e) => setCalcHoursWorked(e.target.value)}
-                      className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 text-base"
+                      className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 text-base"
                     />
                     <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-2">
                       {[20, 30, 40, 50, 60].map(hrs => (
                         <button
                           key={hrs}
                           onClick={() => setCalcHoursWorked(String(hrs))}
-                          className={`px-2.5 sm:px-3 py-1 text-xs rounded-full ${calcHoursWorkedNum === hrs ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+                          className={`px-2.5 sm:px-3 py-1 text-xs rounded-full ${calcHoursWorkedNum === hrs ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
                         >
                           {hrs}hrs
                         </button>
@@ -2061,14 +2061,14 @@ export default function DashboardClient({
                       type="number"
                       value={calcUnits}
                       onChange={(e) => setCalcUnits(e.target.value)}
-                      className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 text-base"
+                      className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 text-base"
                     />
                     <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-2">
                       {[10, 20, 30, 50, 75, 100].map(u => (
                         <button
                           key={u}
                           onClick={() => setCalcUnits(String(u))}
-                          className={`px-2.5 sm:px-3 py-1 text-xs rounded-full ${calcUnitsNum === u ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+                          className={`px-2.5 sm:px-3 py-1 text-xs rounded-full ${calcUnitsNum === u ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
                         >
                           {u}
                         </button>
@@ -2085,14 +2085,14 @@ export default function DashboardClient({
                       type="number"
                       value={calcJobsClosed}
                       onChange={(e) => setCalcJobsClosed(e.target.value)}
-                      className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 text-base"
+                      className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 text-base"
                     />
                     <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-2">
                       {[2, 4, 6, 8, 10, 12, 15, 20].map(jobs => (
                         <button
                           key={jobs}
                           onClick={() => setCalcJobsClosed(String(jobs))}
-                          className={`px-2.5 sm:px-3 py-1 text-xs rounded-full ${calcJobsClosedNum === jobs ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+                          className={`px-2.5 sm:px-3 py-1 text-xs rounded-full ${calcJobsClosedNum === jobs ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
                         >
                           {jobs}
                         </button>
@@ -2118,14 +2118,14 @@ export default function DashboardClient({
                             type="number"
                             value={calcAvgSalePrice}
                             onChange={(e) => setCalcAvgSalePrice(e.target.value)}
-                            className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 text-base"
+                            className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 text-base"
                           />
                           <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-2">
                             {[8000, 10000, 13500, 18000, 25000].map(price => (
                               <button
                                 key={price}
                                 onClick={() => setCalcAvgSalePrice(String(price))}
-                                className={`px-2.5 sm:px-3 py-1 text-xs rounded-full ${calcAvgSalePriceNum === price ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+                                className={`px-2.5 sm:px-3 py-1 text-xs rounded-full ${calcAvgSalePriceNum === price ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
                               >
                                 ${(price/1000).toFixed(0)}k
                               </button>
@@ -2139,14 +2139,14 @@ export default function DashboardClient({
                             type="number"
                             value={calcJobsClosed}
                             onChange={(e) => setCalcJobsClosed(e.target.value)}
-                            className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 text-base"
+                            className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 text-base"
                           />
                           <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-2">
                             {[2, 4, 6, 8, 10, 12, 15, 20].map(jobs => (
                               <button
                                 key={jobs}
                                 onClick={() => setCalcJobsClosed(String(jobs))}
-                                className={`px-2.5 sm:px-3 py-1 text-xs rounded-full ${calcJobsClosedNum === jobs ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+                                className={`px-2.5 sm:px-3 py-1 text-xs rounded-full ${calcJobsClosedNum === jobs ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
                               >
                                 {jobs}
                               </button>

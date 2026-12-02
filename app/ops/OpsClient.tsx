@@ -540,7 +540,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
             <div className="text-xs text-gray-700">Scheduled</div>
           </div>
           <div className="bg-white rounded-lg border p-4">
-            <div className="text-2xl font-bold text-indigo-600">{stats.inProgress}</div>
+            <div className="text-2xl font-bold text-brand-700">{stats.inProgress}</div>
             <div className="text-xs text-gray-700">In Progress</div>
           </div>
           <div className="bg-white rounded-lg border p-4">
@@ -612,13 +612,13 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
               <div className="flex border border-gray-300 rounded-lg overflow-hidden">
                 <button
                   onClick={() => setViewMode('board')}
-                  className={`min-h-[44px] px-4 py-2 text-sm ${viewMode === 'board' ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700'}`}
+                  className={`min-h-[44px] px-4 py-2 text-sm ${viewMode === 'board' ? 'bg-brand-700 text-white' : 'bg-white text-gray-700'}`}
                 >
                   Board
                 </button>
                 <button
                   onClick={() => setViewMode('list')}
-                  className={`min-h-[44px] px-4 py-2 text-sm ${viewMode === 'list' ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700'}`}
+                  className={`min-h-[44px] px-4 py-2 text-sm ${viewMode === 'list' ? 'bg-brand-700 text-white' : 'bg-white text-gray-700'}`}
                 >
                   List
                 </button>
@@ -790,7 +790,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
                       >
                         Email completion certificate
                       </Link>
-                      <Link href={`/ops/jobs/${job.id}`} className="text-xs text-indigo-600 hover:text-indigo-800 font-medium text-center py-2">
+                      <Link href={`/ops/jobs/${job.id}`} className="text-xs text-brand-700 hover:text-brand-900 font-medium text-center py-2">
                         View Job
                       </Link>
                     </div>
@@ -841,7 +841,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
                           >
                             Email certificate
                           </Link>
-                          <Link href={`/ops/jobs/${job.id}`} className="text-xs text-indigo-600 hover:text-indigo-800">
+                          <Link href={`/ops/jobs/${job.id}`} className="text-xs text-brand-700 hover:text-brand-900">
                             View
                           </Link>
                         </div>
@@ -876,7 +876,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
                   </div>
                   <div className="flex items-center gap-3 shrink-0 text-xs text-gray-600">
                     {job.cancelled_at && <span>{new Date(job.cancelled_at).toLocaleDateString()}</span>}
-                    <Link href={`/ops/jobs/${job.id}`} className="text-indigo-700 hover:underline font-medium">
+                    <Link href={`/ops/jobs/${job.id}`} className="text-brand-800 hover:underline font-medium">
                       View
                     </Link>
                   </div>
@@ -912,7 +912,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
                 </button>
                 <Link
                   href={`/ops/jobs/${snapshotJob.id}`}
-                  className="text-sm font-medium text-indigo-600 hover:text-indigo-800"
+                  className="text-sm font-medium text-brand-700 hover:text-brand-900"
                 >
                   Open job →
                 </Link>
@@ -926,7 +926,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
                   headerAction={
                     <Link
                       href={`/projects/${snapshotJob.project_id}`}
-                      className="text-sm font-medium text-indigo-600 hover:text-indigo-800 shrink-0"
+                      className="text-sm font-medium text-brand-700 hover:text-brand-900 shrink-0"
                     >
                       View project →
                     </Link>
@@ -935,7 +935,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
               ) : (
                 <p className="text-sm text-gray-700">
                   No operations snapshot on the linked project yet. Add details or a project review on the{' '}
-                  <Link href={`/projects/${snapshotJob.project_id}`} className="text-indigo-600 hover:underline">
+                  <Link href={`/projects/${snapshotJob.project_id}`} className="text-brand-700 hover:underline">
                     project page
                   </Link>
                   .

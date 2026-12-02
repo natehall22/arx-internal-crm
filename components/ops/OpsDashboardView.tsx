@@ -75,7 +75,7 @@ export default function OpsDashboardView({
             </Link>
             <Link
               href="/ops/schedule?view=calendar"
-              className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium"
+              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium"
             >
               Calendar
             </Link>
@@ -201,7 +201,7 @@ export default function OpsDashboardView({
             <div className="bg-white rounded-xl shadow-sm border p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-semibold text-gray-900">Crews</h2>
-                <Link href={crewsManageHref} className="inline-flex min-h-[44px] items-center text-sm text-indigo-600 hover:text-indigo-700">
+                <Link href={crewsManageHref} className="inline-flex min-h-[44px] items-center text-sm text-brand-700 hover:text-brand-800">
                   Manage
                 </Link>
               </div>
@@ -277,7 +277,7 @@ export default function OpsDashboardView({
           <div className="bg-white rounded-xl shadow-sm border p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold text-gray-900">Upcoming This Week</h2>
-              <Link href="/ops/schedule?view=calendar" className="inline-flex min-h-[44px] items-center text-sm text-indigo-600 hover:text-indigo-700">
+              <Link href="/ops/schedule?view=calendar" className="inline-flex min-h-[44px] items-center text-sm text-brand-700 hover:text-brand-800">
                 View Calendar
               </Link>
             </div>
@@ -347,7 +347,7 @@ export default function OpsDashboardView({
                         {canJobBoard ? (
                           <Link 
                             href={`/ops/jobs/${job?.id}`}
-                            className="inline-flex min-h-[44px] items-center text-sm font-medium text-indigo-600 hover:text-indigo-700"
+                            className="inline-flex min-h-[44px] items-center text-sm font-medium text-brand-700 hover:text-brand-800"
                           >
                             #{job?.job_number}
                           </Link>

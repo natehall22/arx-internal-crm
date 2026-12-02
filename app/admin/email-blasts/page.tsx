@@ -187,7 +187,7 @@ export default function EmailBlastsPage() {
             <button
               onClick={saveSettings}
               disabled={loading || saving || !settings}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-white hover:bg-indigo-700 disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-brand-700 px-4 py-2 text-white hover:bg-brand-800 disabled:opacity-50"
             >
               {saving ? 'Saving...' : 'Save changes'}
             </button>
@@ -244,7 +244,7 @@ export default function EmailBlastsPage() {
                           type="checkbox"
                           checked={config.enabled}
                           onChange={(e) => updateConfig(definition.id, (current) => ({ ...current, enabled: e.target.checked }))}
-                          className="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                          className="h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
                         />
                         Enable this blast
                       </label>
@@ -254,7 +254,7 @@ export default function EmailBlastsPage() {
                             type="button"
                             onClick={() => sendMorningUpdateTest()}
                             disabled={loading || sendingTest}
-                            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-brand-200 bg-brand-50 px-4 py-2 text-sm font-medium text-brand-800 hover:bg-brand-100 disabled:opacity-50"
                           >
                             {sendingTest ? 'Sending test…' : 'Send test to my email'}
                           </button>
@@ -285,7 +285,7 @@ export default function EmailBlastsPage() {
                               type="checkbox"
                               checked={config.role_targets.includes(option.role)}
                               onChange={() => toggleRole(definition.id, option.role)}
-                              className="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                              className="h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
                             />
                             <span>{option.label}</span>
                           </label>
@@ -306,7 +306,7 @@ export default function EmailBlastsPage() {
                                   type="checkbox"
                                   checked={config.user_targets.includes(user.id)}
                                   onChange={() => toggleUser(definition.id, user.id)}
-                                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
                                 />
                                 <span className="min-w-0 flex-1">
                                   <span className="block font-medium text-gray-900">{user.full_name || user.email}</span>

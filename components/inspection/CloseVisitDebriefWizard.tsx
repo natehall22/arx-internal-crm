@@ -159,7 +159,7 @@ export default function CloseVisitDebriefWizard({
           <button
             type="button"
             onClick={onFinishLater}
-            className="text-indigo-600 font-medium hover:underline"
+            className="text-brand-700 font-medium hover:underline"
           >
             Finish later
           </button>
@@ -315,15 +315,15 @@ export default function CloseVisitDebriefWizard({
             <div
               className={`flex items-center justify-center w-7 h-7 rounded-full text-xs font-bold border-2 ${
                 i < currentStepIndex
-                  ? 'border-indigo-600 bg-indigo-600 text-white'
+                  ? 'border-brand-700 bg-brand-700 text-white'
                   : i === currentStepIndex
-                    ? 'border-indigo-600 text-indigo-600'
+                    ? 'border-brand-700 text-brand-700'
                     : 'border-gray-300 text-gray-600'
               }`}
             >
               {i < currentStepIndex ? '✓' : i + 1}
             </div>
-            <span className={`text-xs font-medium ${i === currentStepIndex ? 'text-indigo-600' : 'text-gray-600'}`}>
+            <span className={`text-xs font-medium ${i === currentStepIndex ? 'text-brand-700' : 'text-gray-600'}`}>
               {label}
             </span>
             {i < steps.length - 1 && <div className="w-6 h-px bg-gray-200" />}
@@ -338,17 +338,17 @@ export default function CloseVisitDebriefWizard({
           onClick={() => setIsSelfClose((v) => !v)}
           className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm font-medium transition-colors w-full justify-between ${
             isSelfClose
-              ? 'bg-indigo-50 border-indigo-300 text-indigo-800'
+              ? 'bg-brand-50 border-brand-200 text-brand-900'
               : 'border-gray-200 text-gray-600 hover:bg-gray-50'
           }`}
         >
           <span>I&apos;m the closer on this deal (self-close)</span>
-          <span className={`w-9 h-5 rounded-full transition-colors flex items-center shrink-0 ${isSelfClose ? 'bg-indigo-600' : 'bg-gray-300'}`}>
+          <span className={`w-9 h-5 rounded-full transition-colors flex items-center shrink-0 ${isSelfClose ? 'bg-brand-700' : 'bg-gray-300'}`}>
             <span className={`w-4 h-4 bg-white rounded-full shadow transition-transform mx-0.5 ${isSelfClose ? 'translate-x-4' : 'translate-x-0'}`} />
           </span>
         </button>
         {isSelfClose && (
-          <p className="text-xs text-indigo-600 mt-1.5 px-1">
+          <p className="text-xs text-brand-700 mt-1.5 px-1">
             Briefing email will be skipped — you&apos;ll go straight to submit.
           </p>
         )}
@@ -374,7 +374,7 @@ export default function CloseVisitDebriefWizard({
                 value={absentDMName}
                 onChange={(e) => setAbsentDMName(e.target.value)}
                 placeholder="e.g. John Smith"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
               />
             </div>
           )}
@@ -388,7 +388,7 @@ export default function CloseVisitDebriefWizard({
               onChange={(e) => setDamageFound(e.target.value)}
               rows={3}
               placeholder="Describe damage found during the inspection"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
             />
           </div>
 
@@ -430,7 +430,7 @@ export default function CloseVisitDebriefWizard({
                 value={roofSlopes}
                 onChange={(e) => setRoofSlopes(e.target.value)}
                 placeholder="e.g. 6/12, 8/12"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
               />
             </div>
             )}
@@ -442,7 +442,7 @@ export default function CloseVisitDebriefWizard({
                 value={homeownerMood}
                 onChange={(e) => setHomeownerMood(e.target.value)}
                 placeholder="e.g. Interested, hesitant, motivated"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
               />
             </div>
 
@@ -456,7 +456,7 @@ export default function CloseVisitDebriefWizard({
                 onChange={(e) => setNotes(e.target.value)}
                 rows={2}
                 placeholder="Anything the closer should know"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
               />
             </div>
 
@@ -475,7 +475,7 @@ export default function CloseVisitDebriefWizard({
                 setError(null)
                 setStep(2)
               }}
-              className="px-5 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700"
+              className="px-5 py-2 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800"
             >
               Next
             </button>
@@ -511,7 +511,7 @@ export default function CloseVisitDebriefWizard({
               type="button"
               disabled={!inspectionAppointmentId}
               onClick={() => setShowModal(true)}
-              className="w-full py-3 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full py-3 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Schedule close appointment
             </button>
@@ -524,7 +524,7 @@ export default function CloseVisitDebriefWizard({
             <button
               type="button"
               onClick={() => setStep(3)}
-              className="px-5 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700"
+              className="px-5 py-2 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800"
             >
               {closeScheduled ? 'Next' : 'Skip & continue →'}
             </button>
@@ -567,7 +567,7 @@ export default function CloseVisitDebriefWizard({
                   type="button"
                   disabled={saving}
                   onClick={() => saveAndAdvance(true)}
-                  className="w-full py-3 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                  className="w-full py-3 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800 disabled:opacity-50"
                 >
                   {saving ? 'Submitting…' : 'Submit & send briefing email'}
                 </button>
@@ -578,7 +578,7 @@ export default function CloseVisitDebriefWizard({
                 onClick={() => saveAndAdvance(false)}
                 className={`w-full py-3 border text-sm font-semibold rounded-lg disabled:opacity-50 ${
                   isSelfClose
-                    ? 'bg-indigo-600 border-indigo-600 text-white hover:bg-indigo-700'
+                    ? 'bg-brand-700 border-brand-700 text-white hover:bg-brand-800'
                     : 'border-gray-300 text-gray-600 hover:bg-gray-50'
                 }`}
               >

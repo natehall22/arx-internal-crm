@@ -372,7 +372,7 @@ export default function ReferralsSection({
           {customerId && (
             <button
               onClick={() => openModal()}
-              className="min-h-tap px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-medium"
+              className="min-h-tap px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm font-medium"
             >
               + Add Referral
             </button>
@@ -460,7 +460,7 @@ export default function ReferralsSection({
             {customerId && (
               <button
                 onClick={() => openModal()}
-                className="mt-3 inline-flex min-h-tap items-center text-indigo-600 hover:text-indigo-800 text-sm font-medium"
+                className="mt-3 inline-flex min-h-tap items-center text-brand-700 hover:text-brand-900 text-sm font-medium"
               >
                 Add first referral →
               </button>
@@ -558,7 +558,7 @@ export default function ReferralsSection({
                 )}
 
                 {selectedLink ? (
-                  <div className="flex items-start justify-between gap-3 rounded-lg border border-indigo-200 bg-indigo-50 p-3">
+                  <div className="flex items-start justify-between gap-3 rounded-lg border border-brand-200 bg-brand-50 p-3">
                     <div className="min-w-0">
                       <p className="font-medium text-gray-900 truncate">{selectedLink.name}</p>
                       <p className="text-sm text-gray-700">
@@ -569,7 +569,7 @@ export default function ReferralsSection({
                     <button
                       type="button"
                       onClick={() => setSelectedLink(null)}
-                      className="inline-flex min-h-tap items-center flex-shrink-0 text-sm font-medium text-indigo-700 hover:text-indigo-900"
+                      className="inline-flex min-h-tap items-center flex-shrink-0 text-sm font-medium text-brand-800 hover:text-brand-900"
                     >
                       Change
                     </button>
@@ -655,7 +655,7 @@ export default function ReferralsSection({
               <button
                 onClick={saveReferral}
                 disabled={saving || !form.referred_name.trim()}
-                className="min-h-tap px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                className="min-h-tap px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
               >
                 {saving ? 'Saving...' : editingReferral ? 'Update' : 'Add Referral'}
               </button>
@@ -775,7 +775,7 @@ function ReferralCard({
             )}
             <button
               onClick={onEdit}
-              className="inline-flex min-h-tap items-center p-1 text-gray-600 hover:text-indigo-600"
+              className="inline-flex min-h-tap items-center p-1 text-gray-600 hover:text-brand-700"
               title="Edit"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -793,23 +793,23 @@ function ReferralCard({
             {referral.referred_opportunity_id && (
               <Link
                 href={`/opportunities/${referral.referred_opportunity_id}`}
-                className="font-medium text-indigo-700 hover:underline"
+                className="font-medium text-brand-800 hover:underline"
               >
                 View Opportunity →
               </Link>
             )}
             {referral.referred_project_id && (
-              <Link href={`/projects/${referral.referred_project_id}`} className="text-indigo-700 hover:underline">
+              <Link href={`/projects/${referral.referred_project_id}`} className="text-brand-800 hover:underline">
                 View Project →
               </Link>
             )}
             {referral.referred_customer_id && (
-              <Link href={`/customers/${referral.referred_customer_id}`} className="text-indigo-700 hover:underline">
+              <Link href={`/customers/${referral.referred_customer_id}`} className="text-brand-800 hover:underline">
                 View Customer →
               </Link>
             )}
             {referral.referred_lead_id && (
-              <Link href={`/leads/${referral.referred_lead_id}`} className="text-indigo-700 hover:underline">
+              <Link href={`/leads/${referral.referred_lead_id}`} className="text-brand-800 hover:underline">
                 View Lead →
               </Link>
             )}
@@ -832,7 +832,7 @@ function ReferralCard({
               <button
                 onClick={() => onCreateLead(referral)}
                 disabled={convertBusy}
-                className="inline-flex min-h-tap items-center text-xs font-medium px-2 py-1 rounded bg-indigo-100 text-indigo-800 hover:bg-indigo-200 disabled:opacity-50"
+                className="inline-flex min-h-tap items-center text-xs font-medium px-2 py-1 rounded bg-brand-100 text-brand-900 hover:bg-brand-200 disabled:opacity-50"
               >
                 {convertBusy ? 'Creating…' : 'Create lead'}
               </button>

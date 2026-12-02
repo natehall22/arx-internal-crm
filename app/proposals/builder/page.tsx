@@ -1139,7 +1139,7 @@ export default function ProposalBuilderPage() {
       <div className="min-h-screen bg-gray-50">
         <Nav />
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
         </div>
       </div>
     )
@@ -1181,10 +1181,10 @@ export default function ProposalBuilderPage() {
                 <button
                   key={s.num}
                   onClick={() => setStep(s.num)}
-                  className={`flex items-center gap-2 flex-shrink-0 ${step === s.num ? 'text-indigo-600' : 'text-gray-600'}`}
+                  className={`flex items-center gap-2 flex-shrink-0 ${step === s.num ? 'text-brand-700' : 'text-gray-600'}`}
                 >
                   <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0 ${
-                    step === s.num ? 'bg-indigo-600 text-white' : step > s.num ? 'bg-green-500 text-white' : 'bg-gray-200'
+                    step === s.num ? 'bg-brand-700 text-white' : step > s.num ? 'bg-green-500 text-white' : 'bg-gray-200'
                   }`}>
                     {step > s.num ? '✓' : idx + 1}
                   </div>
@@ -1217,7 +1217,7 @@ export default function ProposalBuilderPage() {
                 router.back()
               }
             }}
-            className="inline-flex items-center gap-2 text-indigo-600 hover:text-indigo-800 text-sm font-medium"
+            className="inline-flex items-center gap-2 text-brand-700 hover:text-brand-900 text-sm font-medium"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
@@ -1228,30 +1228,30 @@ export default function ProposalBuilderPage() {
 
         {/* Measurement Summary Banner */}
         {measurementData && roofingOr(orgProfile, true, false) && (
-          <div className="bg-gradient-to-r from-indigo-600 to-purple-600 rounded-2xl p-6 mb-6 text-white">
+          <div className="bg-brand-700 rounded-2xl p-6 mb-6 text-white">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-lg font-semibold mb-1">{rw('Roof Measurement Loaded', 'Measurement Loaded')}</h3>
-                <p className="text-indigo-100 text-sm">{measurementData.address_text}</p>
+                <p className="text-brand-100 text-sm">{measurementData.address_text}</p>
               </div>
               <div className="flex flex-wrap gap-x-6 gap-y-2 text-center">
                 {squaresOn && (
                 <div>
                   <div className="text-3xl font-bold">{measurementData.total_squares?.toFixed(1) || urlSquares}</div>
-                  <div className="text-xs text-indigo-200 uppercase tracking-wider">{rw('Squares', 'Area')}</div>
+                  <div className="text-xs text-brand-200 uppercase tracking-wider">{rw('Squares', 'Area')}</div>
                 </div>
                 )}
                 <div>
                   <div className="text-3xl font-bold">{measurementData.total_area_sqft?.toLocaleString() || '-'}</div>
-                  <div className="text-xs text-indigo-200 uppercase tracking-wider">Sq Ft</div>
+                  <div className="text-xs text-brand-200 uppercase tracking-wider">Sq Ft</div>
                 </div>
                 <div>
                   <div className="text-3xl font-bold">{measurementData.predominant_pitch || '-'}</div>
-                  <div className="text-xs text-indigo-200 uppercase tracking-wider">Pitch</div>
+                  <div className="text-xs text-brand-200 uppercase tracking-wider">Pitch</div>
                 </div>
                 <div>
                   <div className="text-3xl font-bold">{measurementData.facet_count || '-'}</div>
-                  <div className="text-xs text-indigo-200 uppercase tracking-wider">Sections</div>
+                  <div className="text-xs text-brand-200 uppercase tracking-wider">Sections</div>
                 </div>
               </div>
             </div>
@@ -1347,7 +1347,7 @@ export default function ProposalBuilderPage() {
               <button
                 onClick={() => setStep(simple ? 5 : squaresOn ? 2 : 3)}
                 disabled={!form.customer_name?.trim() || !form.customer_address?.trim() || !form.customer_phone?.trim() || (!simple && !form.customer_email?.trim())}
-                className="px-8 py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Continue
               </button>
@@ -1378,7 +1378,7 @@ export default function ProposalBuilderPage() {
                 </div>
                 <div className="col-span-2 md:col-span-1">
                   <p className="text-sm text-gray-700 mb-1">Total Material</p>
-                  <p className="text-2xl font-bold text-indigo-600">{totalSquaresWithWaste.toFixed(1)}</p>
+                  <p className="text-2xl font-bold text-brand-700">{totalSquaresWithWaste.toFixed(1)}</p>
                   <p className="text-xs text-gray-600">{rw('squares needed', 'area units needed')}</p>
                 </div>
                 <div className="col-span-2 md:col-span-1">
@@ -1402,8 +1402,8 @@ export default function ProposalBuilderPage() {
                     }}
                     className={`py-4 px-3 rounded-xl font-semibold border-2 transition-all ${
                       effectiveWastePercent === percent
-                        ? 'bg-indigo-600 text-white border-indigo-600'
-                        : 'bg-white text-gray-700 border-gray-300 hover:border-indigo-400'
+                        ? 'bg-brand-700 text-white border-brand-700'
+                        : 'bg-white text-gray-700 border-gray-300 hover:border-brand-500'
                     }`}
                   >
                     {percent}%
@@ -1433,7 +1433,7 @@ export default function ProposalBuilderPage() {
             </div>
 
             {/* Visual Breakdown */}
-            <div className="bg-gradient-to-r from-indigo-50 to-purple-50 rounded-xl p-6 border border-indigo-100">
+            <div className="bg-brand-50 rounded-xl p-6 border border-brand-100">
               <h3 className="text-sm font-semibold text-gray-700 mb-4">Material Breakdown</h3>
               <div className="space-y-3">
                 <div className="flex justify-between items-center">
@@ -1444,9 +1444,9 @@ export default function ProposalBuilderPage() {
                   <span>Waste ({effectiveWastePercent}%)</span>
                   <span className="font-semibold">+{wasteSquares.toFixed(1)} {rw('squares', 'area units')}</span>
                 </div>
-                <div className="border-t border-indigo-200 pt-3 flex justify-between items-center">
+                <div className="border-t border-brand-200 pt-3 flex justify-between items-center">
                   <span className="font-semibold text-gray-900">Total Material Needed</span>
-                  <span className="text-xl font-bold text-indigo-600">{totalSquaresWithWaste.toFixed(1)} {rw('squares', 'area units')}</span>
+                  <span className="text-xl font-bold text-brand-700">{totalSquaresWithWaste.toFixed(1)} {rw('squares', 'area units')}</span>
                 </div>
                 <div className="flex justify-between items-center text-gray-700">
                   <span>Recommended order (bundle-rounded)</span>
@@ -1512,7 +1512,7 @@ export default function ProposalBuilderPage() {
               </button>
               <button
                 onClick={() => setStep(3)}
-                className="px-8 py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700"
+                className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800"
               >
                 {rw('Continue to Roofing Type', 'Continue to Service Type')}
               </button>
@@ -1560,8 +1560,8 @@ export default function ProposalBuilderPage() {
                       }}
                       className={`relative p-6 rounded-xl border-2 text-left transition-all ${
                         selectedRoofingType?.id === type.id
-                          ? 'border-indigo-600 bg-indigo-50 ring-2 ring-indigo-600'
-                          : 'border-gray-200 hover:border-indigo-300 hover:bg-gray-50'
+                          ? 'border-brand-700 bg-brand-50 ring-2 ring-brand-700'
+                          : 'border-gray-200 hover:border-brand-200 hover:bg-gray-50'
                       }`}
                     >
                       {type.is_default && (
@@ -1599,7 +1599,7 @@ export default function ProposalBuilderPage() {
                       )}
                       {selectedRoofingType?.id === type.id && (
                         <div className="absolute top-3 left-3">
-                          <svg className="w-6 h-6 text-indigo-600" fill="currentColor" viewBox="0 0 24 24">
+                          <svg className="w-6 h-6 text-brand-700" fill="currentColor" viewBox="0 0 24 24">
                             <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
                           </svg>
                         </div>
@@ -1611,7 +1611,7 @@ export default function ProposalBuilderPage() {
 
               {/* Show calculated price if roofing type selected and measurement available */}
               {selectedRoofingType && totalSquaresWithWaste > 0 && (
-                <div className="mt-6 p-4 bg-gradient-to-r from-indigo-50 to-purple-50 rounded-xl border border-indigo-100">
+                <div className="mt-6 p-4 bg-brand-50 rounded-xl border border-brand-100">
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="text-sm font-medium text-gray-700">Estimated Base Price</p>
@@ -1619,7 +1619,7 @@ export default function ProposalBuilderPage() {
                         {totalSquaresWithWaste.toFixed(1)} {rw('squares (incl.', 'area units (incl.')} {effectiveWastePercent}% waste) × ${(selectedRoofingType?.price_per_square || 0).toLocaleString()}/sq
                       </p>
                     </div>
-                    <p className="text-2xl font-bold text-indigo-600">
+                    <p className="text-2xl font-bold text-brand-700">
                       ${(totalSquaresWithWaste * (selectedRoofingType?.price_per_square || 0)).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                     </p>
                   </div>
@@ -1759,7 +1759,7 @@ export default function ProposalBuilderPage() {
                   setStep(4)
                 }}
                 disabled={roofingTypes.length > 0 && !selectedRoofingType}
-                className="px-8 py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Continue to Pricing
               </button>
@@ -1779,7 +1779,7 @@ export default function ProposalBuilderPage() {
                   <div className="flex justify-end mb-4">
                     <button
                       onClick={() => setShowAddItem(true)}
-                      className="px-4 py-2 bg-indigo-600 text-white font-medium rounded-xl hover:bg-indigo-700"
+                      className="px-4 py-2 bg-brand-700 text-white font-medium rounded-xl hover:bg-brand-800"
                     >
                       + Add Item
                     </button>
@@ -1790,7 +1790,7 @@ export default function ProposalBuilderPage() {
                       <p className="text-gray-700 mb-4">No items added yet</p>
                       <button
                         onClick={() => setShowAddItem(true)}
-                        className="px-6 py-3 bg-indigo-600 text-white font-medium rounded-xl hover:bg-indigo-700"
+                        className="px-6 py-3 bg-brand-700 text-white font-medium rounded-xl hover:bg-brand-800"
                       >
                         Add First Item
                       </button>
@@ -1843,7 +1843,7 @@ export default function ProposalBuilderPage() {
                             <span className="text-gray-900 font-medium w-24 text-right">
                               ${item.unit_price.toFixed(2)}
                             </span>
-                            <span className="text-indigo-600 font-bold w-28 text-right">
+                            <span className="text-brand-700 font-bold w-28 text-right">
                               ${(item.line_total || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                             </span>
                             <button
@@ -1864,7 +1864,7 @@ export default function ProposalBuilderPage() {
               ) : (
                 /* Sales Rep view - only sees total, not line items */
                 <div className="space-y-6">
-                  <div className="p-6 bg-gradient-to-br from-indigo-50 to-purple-50 rounded-xl border border-indigo-100">
+                  <div className="p-6 bg-brand-50 rounded-xl border border-brand-100">
                     <div className="flex items-center justify-between">
                       <div>
                         <h3 className="text-lg font-semibold text-gray-900">Base Project Price</h3>
@@ -1877,7 +1877,7 @@ export default function ProposalBuilderPage() {
                         </p>
                       </div>
                       <div className="text-right">
-                        <p className="text-3xl font-bold text-indigo-600">
+                        <p className="text-3xl font-bold text-brand-700">
                           ${lineItems.filter(i => !i.is_adder).reduce((sum, i) => sum + (i.line_total || 0), 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                         </p>
                       </div>
@@ -1902,7 +1902,7 @@ export default function ProposalBuilderPage() {
               </button>
               <button
                 onClick={() => setStep(5)}
-                className="px-8 py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700"
+                className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800"
               >
                 Continue to Adders
               </button>
@@ -1928,7 +1928,7 @@ export default function ProposalBuilderPage() {
                 <button
                   onClick={() => setSelectedAdderCategory('all')}
                   className={`px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap ${
-                    selectedAdderCategory === 'all' ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                    selectedAdderCategory === 'all' ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                   }`}
                 >
                   All
@@ -1938,7 +1938,7 @@ export default function ProposalBuilderPage() {
                     key={cat}
                     onClick={() => setSelectedAdderCategory(cat)}
                     className={`px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap ${
-                      selectedAdderCategory === cat ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      selectedAdderCategory === cat ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                     }`}
                   >
                     {cat}
@@ -2056,7 +2056,7 @@ export default function ProposalBuilderPage() {
                     <button
                       key={adder.id}
                       onClick={() => addLineItem(adder)}
-                      className="flex items-center justify-between p-4 border-2 border-gray-200 rounded-xl hover:border-indigo-300 hover:bg-indigo-50 transition-all text-left"
+                      className="flex items-center justify-between p-4 border-2 border-gray-200 rounded-xl hover:border-brand-200 hover:bg-brand-50 transition-all text-left"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         {adder.image_url && (
@@ -2091,12 +2091,12 @@ export default function ProposalBuilderPage() {
                       <div className="text-right">
                         {isPercent ? (
                           <>
-                            <p className="font-bold text-indigo-600">{adder.unit_price}%</p>
+                            <p className="font-bold text-brand-700">{adder.unit_price}%</p>
                             <p className="text-xs text-gray-600">of project total</p>
                           </>
                         ) : (
                           <>
-                            <p className="font-bold text-indigo-600">{readPriceOptions(adder.price_options).length > 0 ? 'from ' : ''}${(adder.unit_price || 0).toLocaleString()}</p>
+                            <p className="font-bold text-brand-700">{readPriceOptions(adder.price_options).length > 0 ? 'from ' : ''}${(adder.unit_price || 0).toLocaleString()}</p>
                             <p className="text-xs text-gray-600">per {perUnitLabel(adder.unit)}</p>
                           </>
                         )}
@@ -2159,7 +2159,7 @@ export default function ProposalBuilderPage() {
               </button>
               <button
                 onClick={() => setStep(6)}
-                className="px-8 py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700"
+                className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800"
               >
                 Review {pw}
               </button>
@@ -2257,12 +2257,12 @@ export default function ProposalBuilderPage() {
 
                 {/* Financing */}
                 {form.financing_available && (
-                  <div className="mt-6 p-6 bg-indigo-50 rounded-xl border border-indigo-100">
-                    <h3 className="text-lg font-semibold text-indigo-900 mb-2">Financing Available</h3>
-                    <p className="text-indigo-700">
+                  <div className="mt-6 p-6 bg-brand-50 rounded-xl border border-brand-100">
+                    <h3 className="text-lg font-semibold text-brand-900 mb-2">Financing Available</h3>
+                    <p className="text-brand-800">
                       As low as <span className="font-bold text-2xl">${displayMonthlyPayment.toFixed(2)}</span>/month
                     </p>
-                    <p className="text-sm text-indigo-600 mt-1">
+                    <p className="text-sm text-brand-700 mt-1">
                       {form.financing_term_months} months at {form.financing_rate}% APR
                     </p>
                   </div>
@@ -2518,7 +2518,7 @@ export default function ProposalBuilderPage() {
                           ...(e.target.checked ? {} : { financing_program_id: null }),
                         }))
                       }
-                      className="w-5 h-5 rounded border-gray-300 text-indigo-600"
+                      className="w-5 h-5 rounded border-gray-300 text-brand-700"
                     />
                     <span className="font-medium text-gray-900">Offer Financing Option</span>
                   </label>
@@ -2637,7 +2637,7 @@ export default function ProposalBuilderPage() {
                 <button
                   onClick={() => saveProposal(false)}
                   disabled={saving}
-                  className="px-8 py-3 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 disabled:opacity-50"
+                  className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : `Create ${pw}`}
                 </button>
@@ -2681,14 +2681,14 @@ export default function ProposalBuilderPage() {
                       <button
                         key={item.id}
                         onClick={() => addLineItem(item)}
-                        className="w-full flex items-center justify-between p-4 border border-gray-200 rounded-xl hover:border-indigo-300 hover:bg-indigo-50 transition-all text-left"
+                        className="w-full flex items-center justify-between p-4 border border-gray-200 rounded-xl hover:border-brand-200 hover:bg-brand-50 transition-all text-left"
                       >
                         <div>
                           <p className="font-medium text-gray-900">{item.name}</p>
                           <p className="text-sm text-gray-700">{item.category}</p>
                         </div>
                         <div className="text-right">
-                          <p className="font-bold text-indigo-600">{readPriceOptions(item.price_options).length > 0 ? 'from ' : ''}${(item.unit_price || 0).toLocaleString()}</p>
+                          <p className="font-bold text-brand-700">{readPriceOptions(item.price_options).length > 0 ? 'from ' : ''}${(item.unit_price || 0).toLocaleString()}</p>
                           <p className="text-xs text-gray-600">per {perUnitLabel(item.unit)}</p>
                         </div>
                       </button>
@@ -2732,7 +2732,7 @@ export default function ProposalBuilderPage() {
                       <p className="text-sm text-gray-700">{quantityModalItem.category}</p>
                     </div>
                     <div className="text-right">
-                      <p className="font-bold text-indigo-600">{modalOptions.length > 0 && !quantityModalOption ? 'Pick a size' : `$${modalPrice.toLocaleString()}`}</p>
+                      <p className="font-bold text-brand-700">{modalOptions.length > 0 && !quantityModalOption ? 'Pick a size' : `$${modalPrice.toLocaleString()}`}</p>
                       <p className="text-xs text-gray-600">per {perUnitLabel(quantityModalItem.unit)}</p>
                     </div>
                   </div>
@@ -2749,11 +2749,11 @@ export default function ProposalBuilderPage() {
                             aria-checked={quantityModalOption === o.key}
                             onClick={() => setQuantityModalOption(o.key)}
                             className={`flex min-h-[48px] items-center justify-between rounded-xl border-2 px-4 text-left text-base font-medium ${
-                              quantityModalOption === o.key ? 'border-indigo-600 bg-indigo-50 text-gray-900' : 'border-gray-200 text-gray-900 hover:border-indigo-300'
+                              quantityModalOption === o.key ? 'border-brand-700 bg-brand-50 text-gray-900' : 'border-gray-200 text-gray-900 hover:border-brand-200'
                             }`}
                           >
                             <span>{o.label}</span>
-                            <span className="font-bold text-indigo-600">${o.price.toLocaleString()}</span>
+                            <span className="font-bold text-brand-700">${o.price.toLocaleString()}</span>
                           </button>
                         ))}
                       </div>
@@ -2787,7 +2787,7 @@ export default function ProposalBuilderPage() {
                             onClick={() => setQuantityModalNumber(sq)}
                             className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${
                               quantityModalValue === sq
-                                ? 'bg-indigo-600 text-white'
+                                ? 'bg-brand-700 text-white'
                                 : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                             }`}
                           >
@@ -2841,7 +2841,7 @@ export default function ProposalBuilderPage() {
                             onClick={() => setQuantityModalNumber(qty)}
                             className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${
                               quantityModalValue === qty
-                                ? 'bg-indigo-600 text-white'
+                                ? 'bg-brand-700 text-white'
                                 : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                             }`}
                           >
@@ -2854,10 +2854,10 @@ export default function ProposalBuilderPage() {
                 </div>
 
                 {/* Line total preview */}
-                <div className="p-4 bg-indigo-50 rounded-xl border border-indigo-100">
+                <div className="p-4 bg-brand-50 rounded-xl border border-brand-100">
                   <div className="flex justify-between items-center">
                     <span className="text-gray-700">Line Total</span>
-                    <span className="text-2xl font-bold text-indigo-600">
+                    <span className="text-2xl font-bold text-brand-700">
                       ${(modalPrice * quantityModalValue).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                     </span>
                   </div>
@@ -2875,7 +2875,7 @@ export default function ProposalBuilderPage() {
                 </button>
                 <button
                   onClick={confirmQuantityAndAdd}
-                  className="px-6 py-2 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700"
+                  className="px-6 py-2 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800"
                 >
                   Add to {pw}
                 </button>

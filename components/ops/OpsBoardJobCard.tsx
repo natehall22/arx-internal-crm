@@ -176,7 +176,7 @@ function OpsBoardJobCardInner({
       )}
 
       {(handoffPreview || hasOpsSnapshot) && (
-        <div className="mb-2.5 rounded-md border border-indigo-100 bg-indigo-50/80 px-2.5 py-2">
+        <div className="mb-2.5 rounded-md border border-brand-100 bg-brand-50/80 px-2.5 py-2">
           {handoffPreview && <p className="text-xs text-gray-700 line-clamp-2 leading-snug">{handoffPreview}</p>}
           <button
             type="button"
@@ -184,7 +184,7 @@ function OpsBoardJobCardInner({
               e.stopPropagation()
               onOpenSnapshot(job)
             }}
-            className={`inline-flex min-h-[44px] items-center text-xs font-medium text-indigo-700 hover:text-indigo-900 underline ${handoffPreview ? 'mt-1 flex w-fit' : ''}`}
+            className={`inline-flex min-h-[44px] items-center text-xs font-medium text-brand-800 hover:text-brand-900 underline ${handoffPreview ? 'mt-1 flex w-fit' : ''}`}
           >
             Operations snapshot
           </button>
@@ -214,7 +214,7 @@ function OpsBoardJobCardInner({
       </div>
 
       {job.scheduled_date && (
-        <div className={`text-xs font-medium mb-2.5 ${isPastDue ? 'text-orange-600' : 'text-indigo-600'}`}>
+        <div className={`text-xs font-medium mb-2.5 ${isPastDue ? 'text-orange-600' : 'text-brand-700'}`}>
           📅{' '}
           {new Date(job.scheduled_date + 'T12:00:00').toLocaleDateString('en-US', {
             weekday: 'short',
@@ -265,7 +265,7 @@ function OpsBoardJobCardInner({
               e.stopPropagation()
               onSchedule(job)
             }}
-            className="flex-1 min-h-[44px] text-xs py-2 px-2 bg-indigo-50 text-indigo-700 rounded-lg font-medium hover:bg-indigo-100 border border-indigo-200"
+            className="flex-1 min-h-[44px] text-xs py-2 px-2 bg-brand-50 text-brand-800 rounded-lg font-medium hover:bg-brand-100 border border-brand-200"
           >
             {job.scheduled_date ? 'Crews' : 'Schedule'}
           </button>

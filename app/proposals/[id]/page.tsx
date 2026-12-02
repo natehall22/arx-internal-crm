@@ -532,7 +532,7 @@ export default function ProposalDetailPage() {
       <div className="min-h-screen bg-gray-50">
         <Nav />
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
         </div>
       </div>
     )
@@ -672,7 +672,7 @@ export default function ProposalDetailPage() {
                       generatePDF()
                     }}
                     disabled={generating}
-                    className="w-full px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 disabled:bg-indigo-500 disabled:text-white disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                    className="w-full px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:bg-brand-500 disabled:text-white disabled:cursor-not-allowed flex items-center justify-center gap-2"
                   >
                     {generating ? (
                       <>
@@ -695,7 +695,7 @@ export default function ProposalDetailPage() {
               <button
                 onClick={sendProposal}
                 disabled={sending}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 disabled:opacity-50"
+                className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:opacity-50"
               >
                 {sending ? 'Sending...' : 'Send to Customer'}
               </button>
@@ -743,7 +743,7 @@ export default function ProposalDetailPage() {
                 <h3 className="text-sm font-medium text-gray-700 uppercase tracking-wider">Property Image</h3>
                 <button
                   onClick={() => setShowImageModal(true)}
-                  className="text-sm text-indigo-600 hover:text-indigo-800 font-medium flex items-center gap-1"
+                  className="text-sm text-brand-700 hover:text-brand-900 font-medium flex items-center gap-1"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
@@ -817,7 +817,7 @@ export default function ProposalDetailPage() {
                     <p className="text-gray-700 text-sm mb-2">No property image</p>
                     <button
                       onClick={() => setShowImageModal(true)}
-                      className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
+                      className="text-brand-700 hover:text-brand-900 text-sm font-medium"
                     >
                       Add Image
                     </button>
@@ -1002,7 +1002,7 @@ export default function ProposalDetailPage() {
                               onClick={() => toggleItemVisibility(item.id, !item.show_to_customer)}
                               disabled={savingVisibility === item.id || hasCompletedInstallationContract}
                               className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                                item.show_to_customer ? 'bg-indigo-600' : 'bg-gray-300'
+                                item.show_to_customer ? 'bg-brand-700' : 'bg-gray-300'
                               } ${savingVisibility === item.id || hasCompletedInstallationContract ? 'opacity-50' : ''}`}
                             >
                               <span
@@ -1053,12 +1053,12 @@ export default function ProposalDetailPage() {
 
             {/* Financing */}
             {pricing.financing && (
-              <div className="mt-6 p-6 bg-indigo-50 rounded-xl border border-indigo-100">
-                <h3 className="text-lg font-semibold text-indigo-900 mb-2">Financing Available</h3>
-                <p className="text-indigo-900">
+              <div className="mt-6 p-6 bg-brand-50 rounded-xl border border-brand-100">
+                <h3 className="text-lg font-semibold text-brand-900 mb-2">Financing Available</h3>
+                <p className="text-brand-900">
                   Estimated <span className="font-bold text-2xl">${pricing.financing.monthly_payment.toFixed(2)}</span>/month
                 </p>
-                <p className="text-sm text-indigo-800 mt-1">
+                <p className="text-sm text-brand-900 mt-1">
                   {formatSelectedFinancingTerms(pricing.financing)}
                 </p>
               </div>
@@ -1130,7 +1130,7 @@ export default function ProposalDetailPage() {
                 <h3 className="text-lg font-semibold text-gray-900 mb-4">Next Step</h3>
                 <div className="flex gap-4 items-center">
                   {!builtInContracts ? (
-                    <Link href="/signing" className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">
+                    <Link href="/signing" className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800">
                       Send an agreement
                     </Link>
                   ) : proposal.opportunity_id ? (
@@ -1236,7 +1236,7 @@ export default function ProposalDetailPage() {
                           toast.error('Failed to create project')
                         }
                       }}
-                      className="px-4 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 flex items-center gap-2"
+                      className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 flex items-center gap-2"
                     >
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -1309,12 +1309,12 @@ export default function ProposalDetailPage() {
                       <label className="block text-sm font-medium text-gray-700 mb-2">Adjust Satellite View</label>
                       <button
                         onClick={() => setShowSatelliteEditor(true)}
-                        className="w-full border-2 border-dashed border-indigo-300 rounded-xl p-6 text-center hover:border-indigo-500 hover:bg-indigo-50 transition-colors group"
+                        className="w-full border-2 border-dashed border-brand-200 rounded-xl p-6 text-center hover:border-brand-500 hover:bg-brand-50 transition-colors group"
                       >
-                        <svg className="w-10 h-10 text-indigo-400 mx-auto mb-2 group-hover:text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg className="w-10 h-10 text-brand-700 mx-auto mb-2 group-hover:text-brand-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
                         </svg>
-                        <p className="text-indigo-600 font-medium group-hover:text-indigo-700">Pan & Zoom Satellite Image</p>
+                        <p className="text-brand-700 font-medium group-hover:text-brand-800">Pan & Zoom Satellite Image</p>
                         <p className="text-xs text-gray-700 mt-1">Adjust the view to show the correct building</p>
                       </button>
                     </div>
@@ -1333,7 +1333,7 @@ export default function ProposalDetailPage() {
                   {/* File Upload */}
                   <div className="mb-6">
                     <label className="block text-sm font-medium text-gray-700 mb-2">Upload Image</label>
-                    <div className="border-2 border-dashed border-gray-300 rounded-xl p-6 text-center hover:border-indigo-400 transition-colors">
+                    <div className="border-2 border-dashed border-gray-300 rounded-xl p-6 text-center hover:border-brand-500 transition-colors">
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/jpg,image/webp"
@@ -1351,7 +1351,7 @@ export default function ProposalDetailPage() {
                       >
                         {uploadingImage ? (
                           <div className="flex flex-col items-center">
-                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600 mb-2" />
+                            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700 mb-2" />
                             <span className="text-gray-700">Uploading...</span>
                           </div>
                         ) : (
@@ -1359,7 +1359,7 @@ export default function ProposalDetailPage() {
                             <svg className="w-10 h-10 text-gray-400 mx-auto mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                             </svg>
-                            <p className="text-indigo-600 font-medium">Click to upload</p>
+                            <p className="text-brand-700 font-medium">Click to upload</p>
                             <p className="text-xs text-gray-700 mt-1">PNG, JPG, WEBP up to 5MB</p>
                           </>
                         )}
@@ -1386,13 +1386,13 @@ export default function ProposalDetailPage() {
                         value={imageUrlInput}
                         onChange={(e) => setImageUrlInput(e.target.value)}
                         placeholder="https://example.com/property-photo.jpg"
-                        className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                        className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                         disabled={uploadingImage}
                       />
                       <button
                         onClick={handleImageUrlSave}
                         disabled={!imageUrlInput.trim() || uploadingImage}
-                        className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         Save
                       </button>

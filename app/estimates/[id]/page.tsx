@@ -50,7 +50,7 @@ export default async function EstimatePage({
         <div className="mb-6">
           <Link
             href={`/projects/${estimate.projects.id}`}
-            className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
+            className="text-brand-700 hover:text-brand-900 text-sm font-medium"
           >
             ← Back to Project
           </Link>

@@ -27,14 +27,14 @@ export default function CustomerInfoCard({ customer, canEdit = true, actions }: 
         <h2 className="text-lg font-semibold text-gray-900">
           {customer.name || 'Unnamed customer'}
         </h2>
-        {canEdit && <EditCustomerButton customer={customer} className="inline-flex min-h-tap items-center text-sm text-indigo-600 hover:text-indigo-800 font-medium" />}
+        {canEdit && <EditCustomerButton customer={customer} className="inline-flex min-h-tap items-center text-sm text-brand-700 hover:text-brand-900 font-medium" />}
       </div>
       
       <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-gray-700">
         <div>
           <span className="font-medium">Email:</span>{' '}
           {customer.email && customer.email !== 'none@none.com' ? (
-            <a href={`mailto:${customer.email}`} className="inline-flex min-h-tap items-center text-indigo-600 hover:text-indigo-800">
+            <a href={`mailto:${customer.email}`} className="inline-flex min-h-tap items-center text-brand-700 hover:text-brand-900">
               {customer.email}
             </a>
           ) : (
@@ -44,7 +44,7 @@ export default function CustomerInfoCard({ customer, canEdit = true, actions }: 
         <div>
           <span className="font-medium">Phone:</span>{' '}
           {customer.phone ? (
-            <PhoneLink value={customer.phone} className="inline-flex min-h-tap items-center text-indigo-600 hover:text-indigo-800" />
+            <PhoneLink value={customer.phone} className="inline-flex min-h-tap items-center text-brand-700 hover:text-brand-900" />
           ) : (
             <span className="text-gray-600">No phone</span>
           )}

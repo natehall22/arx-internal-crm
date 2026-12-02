@@ -1019,7 +1019,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
       <div className="min-h-screen bg-gray-50">
         <Nav />
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
         </div>
       </div>
     )
@@ -1058,7 +1058,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
               setEditingPlan(null)
               setShowPlanModal(true)
             }}
-            className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium"
+            className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium"
           >
             + New Comp Plan
           </button>
@@ -1073,7 +1073,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
             onClick={() => setActiveTab('plans')}
             className={`px-4 py-3 font-medium text-sm border-b-2 -mb-px ${
               activeTab === 'plans'
-                ? 'border-indigo-600 text-indigo-600'
+                ? 'border-brand-700 text-brand-700'
                 : 'border-transparent text-gray-700 hover:text-gray-900'
             }`}
           >
@@ -1083,7 +1083,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
             onClick={() => setActiveTab('assignments')}
             className={`px-4 py-3 font-medium text-sm border-b-2 -mb-px ${
               activeTab === 'assignments'
-                ? 'border-indigo-600 text-indigo-600'
+                ? 'border-brand-700 text-brand-700'
                 : 'border-transparent text-gray-700 hover:text-gray-900'
             }`}
           >
@@ -1093,7 +1093,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
             onClick={() => setActiveTab('overrides')}
             className={`px-4 py-3 font-medium text-sm border-b-2 -mb-px ${
               activeTab === 'overrides'
-                ? 'border-indigo-600 text-indigo-600'
+                ? 'border-brand-700 text-brand-700'
                 : 'border-transparent text-gray-700 hover:text-gray-900'
             }`}
           >
@@ -1297,7 +1297,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                 <div className="flex gap-2 pt-4 border-t">
                   <button
                     onClick={() => openEditPlan(plan)}
-                    className="flex-1 px-3 py-2 text-sm font-medium text-indigo-600 border border-indigo-200 rounded-lg hover:bg-indigo-50"
+                    className="flex-1 px-3 py-2 text-sm font-medium text-brand-700 border border-brand-200 rounded-lg hover:bg-brand-50"
                   >
                     Edit
                   </button>
@@ -1316,7 +1316,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                 <p className="text-gray-700">No comp plans created yet</p>
                 <button
                   onClick={() => setShowPlanModal(true)}
-                  className="mt-4 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+                  className="mt-4 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
                 >
                   Create First Plan
                 </button>
@@ -1362,7 +1362,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                   setAssignForm((previous) => ({ ...previous, effective_from: previous.effective_from || tomorrowEastern }))
                   setShowAssignModal(true)
                 }}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium text-sm"
+                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium text-sm"
               >
                 + Assign Plan to User
               </button>
@@ -1550,7 +1550,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                               }))
                               setShowAssignModal(true)
                             }}
-                            className="text-indigo-600 hover:text-indigo-800 text-sm"
+                            className="text-brand-700 hover:text-brand-900 text-sm"
                           >
                             {rowActions.assignPlanLabel}
                           </button>
@@ -1950,7 +1950,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                       ))}
                       <button
                         onClick={addTier}
-                        className="w-full py-2 border-2 border-dashed border-gray-300 rounded-lg text-gray-700 hover:border-indigo-300 hover:text-indigo-600"
+                        className="w-full py-2 border-2 border-dashed border-gray-300 rounded-lg text-gray-700 hover:border-brand-200 hover:text-brand-700"
                       >
                         + Add Tier
                       </button>
@@ -2056,7 +2056,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                   <ul className="mt-1 space-y-1 text-xs" style={{ color: INK }}>
                     <li>
                       <strong>Inspection commission (1.5%)</strong> — one org-wide rate, set on{' '}
-                      <Link href="/admin/payroll" className="text-indigo-700 underline">
+                      <Link href="/admin/payroll" className="text-brand-800 underline">
                         Payroll
                       </Link>
                       . It is not part of any comp plan.
@@ -2109,7 +2109,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                     <button
                       type="button"
                       onClick={addVolumeBonus}
-                      className="text-sm text-indigo-600 hover:text-indigo-800 font-medium"
+                      className="text-sm text-brand-700 hover:text-brand-900 font-medium"
                     >
                       + Add Tier
                     </button>
@@ -2193,7 +2193,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                       <button
                         type="button"
                         onClick={addVolumeBonus}
-                        className="mt-2 text-sm text-indigo-600 hover:text-indigo-800"
+                        className="mt-2 text-sm text-brand-700 hover:text-brand-900"
                       >
                         + Add first bonus tier
                       </button>
@@ -2250,7 +2250,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                       type="checkbox"
                       checked={planForm.is_active}
                       onChange={(e) => setPlanForm(prev => ({ ...prev, is_active: e.target.checked }))}
-                      className="w-4 h-4 rounded border-gray-300 text-indigo-600"
+                      className="w-4 h-4 rounded border-gray-300 text-brand-700"
                     />
                     <span className="text-sm text-gray-700">Active</span>
                   </label>
@@ -2259,7 +2259,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                       type="checkbox"
                       checked={planForm.is_default}
                       onChange={(e) => setPlanForm(prev => ({ ...prev, is_default: e.target.checked }))}
-                      className="w-4 h-4 rounded border-gray-300 text-indigo-600"
+                      className="w-4 h-4 rounded border-gray-300 text-brand-700"
                     />
                     <span className="text-sm text-gray-700">Default Plan</span>
                   </label>}
@@ -2318,7 +2318,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                     value={planForm.readme}
                     onChange={(e) => setPlanForm(prev => ({ ...prev, readme: e.target.value }))}
                     rows={4}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                     style={{ color: INK }}
                     placeholder={original ? 'Example: how a rep qualifies to move onto or off of this plan (tenure, volume, tenure review, manager sign-off), and any other special conditions team members should know about.' : 'Example: how someone qualifies to move onto or off this plan, and any other conditions the team should know about.'}
                   />
@@ -2349,7 +2349,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                 </button>
                 <button
                   onClick={savePlan}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
                 >
                   {editingPlan ? 'Update' : 'Create'}
                 </button>
@@ -2454,7 +2454,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                 <button
                   onClick={saveAssignment}
                   disabled={!assignForm.user_id || !assignForm.comp_plan_id || !assignForm.change_reason.trim() || !assignForm.effective_from}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
                 >
                   Assign
                 </button>

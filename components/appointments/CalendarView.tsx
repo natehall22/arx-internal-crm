@@ -614,7 +614,7 @@ export default function CalendarView() {
     if (t === 'insurance_follow_up') return 'bg-orange-400'
     if (t === 'insurance_call') return 'bg-purple-500'
     if (t === 'adjuster_meeting') return 'bg-sky-600'
-    return 'bg-indigo-500'
+    return 'bg-brand-500'
   }
 
   const isToday = (date: Date) => ymdInBusinessTz(date) === ymdInBusinessTz(new Date())
@@ -757,7 +757,7 @@ export default function CalendarView() {
                   onClick={() => setViewMode(mode)}
                   className={`px-3 py-2 text-sm font-medium capitalize ${
                     viewMode === mode
-                      ? 'bg-indigo-600 text-white'
+                      ? 'bg-brand-700 text-white'
                       : 'text-gray-700 hover:bg-gray-50'
                   }`}
                 >
@@ -769,7 +769,7 @@ export default function CalendarView() {
                   onClick={() => setViewMode('team')}
                   className={`px-3 py-2 text-sm font-medium capitalize ${
                     viewMode === 'team'
-                      ? 'bg-indigo-600 text-white'
+                      ? 'bg-brand-700 text-white'
                       : 'text-gray-700 hover:bg-gray-50'
                   }`}
                 >
@@ -860,7 +860,7 @@ export default function CalendarView() {
               appointment{summaryAppointmentCount === 1 ? '' : 's'}
             </span>
             <span className="flex items-center gap-1 text-xs text-gray-700">
-              <span className="inline-block w-2.5 h-2.5 rounded-full bg-indigo-500" /> Inspection
+              <span className="inline-block w-2.5 h-2.5 rounded-full bg-brand-500" /> Inspection
             </span>
             <span className="flex items-center gap-1 text-xs text-gray-700">
               <span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500" /> Close
@@ -931,10 +931,10 @@ export default function CalendarView() {
                       key={idx}
                       className={`min-h-[100px] border-b border-r p-1 ${
                         !isCurrentMonth(day) ? 'bg-gray-50' : ''
-                      } ${isToday(day) ? 'bg-indigo-50' : ''}`}
+                      } ${isToday(day) ? 'bg-brand-50' : ''}`}
                     >
                       <div className={`text-sm font-medium mb-1 ${
-                        isToday(day) ? 'text-indigo-600' : isCurrentMonth(day) ? 'text-gray-900' : 'text-gray-600'
+                        isToday(day) ? 'text-brand-700' : isCurrentMonth(day) ? 'text-gray-900' : 'text-gray-600'
                       }`}>
                         {formatNyDayOfMonth(day)}
                       </div>
@@ -992,10 +992,10 @@ export default function CalendarView() {
                 {weekDays.map((day, idx) => (
                   <div
                     key={idx}
-                    className={`px-2 py-3 text-center border-l ${isToday(day) ? 'bg-indigo-50' : ''}`}
+                    className={`px-2 py-3 text-center border-l ${isToday(day) ? 'bg-brand-50' : ''}`}
                   >
                     <div className="text-xs text-gray-700">{formatNyWeekdayShort(day)}</div>
-                    <div className={`text-lg font-semibold ${isToday(day) ? 'text-indigo-600' : 'text-gray-900'}`}>
+                    <div className={`text-lg font-semibold ${isToday(day) ? 'text-brand-700' : 'text-gray-900'}`}>
                       {formatNyDayOfMonth(day)}
                     </div>
                   </div>
@@ -1245,7 +1245,7 @@ export default function CalendarView() {
                         handleReassign(selectedAppointment.id, reassignCloserId)
                       }
                       disabled={!reassignCloserId || reassigning}
-                      className="px-4 py-2 bg-indigo-600 text-white text-sm rounded-lg disabled:opacity-50 hover:bg-indigo-700"
+                      className="px-4 py-2 bg-brand-700 text-white text-sm rounded-lg disabled:opacity-50 hover:bg-brand-800"
                     >
                       {reassigning ? '…' : 'Reassign'}
                     </button>
@@ -1278,7 +1278,7 @@ export default function CalendarView() {
                 {(selectedAppointment.opportunity?.id || selectedAppointment.opportunity_id) && (
                   <a
                     href={`/opportunities/${selectedAppointment.opportunity?.id || selectedAppointment.opportunity_id}`}
-                    className="flex-1 py-2 bg-indigo-600 text-white text-center font-medium rounded-lg hover:bg-indigo-700"
+                    className="flex-1 py-2 bg-brand-700 text-white text-center font-medium rounded-lg hover:bg-brand-800"
                   >
                     View Opportunity
                   </a>
@@ -1360,7 +1360,7 @@ export default function CalendarView() {
                 {canAccessJobBoard(currentUser?.role) ? (
                   <a
                     href={`/ops/jobs/${selectedJob.id}`}
-                    className="flex-1 py-2 bg-indigo-600 text-white text-center font-medium rounded-lg hover:bg-indigo-700"
+                    className="flex-1 py-2 bg-brand-700 text-white text-center font-medium rounded-lg hover:bg-brand-800"
                   >
                     View Job Details
                   </a>

@@ -399,7 +399,7 @@ export default function SoldScopeCard({
           {hasProposal && (
             <Link
               href={`/proposals/${proposalId}`}
-              className="text-sm text-indigo-600 hover:text-indigo-800"
+              className="text-sm text-brand-700 hover:text-brand-900"
             >
               View Proposal →
             </Link>
@@ -409,7 +409,7 @@ export default function SoldScopeCard({
           {jobId && orgId && (
             <button
               onClick={() => setShowAddForm(true)}
-              className="text-sm text-indigo-600 hover:text-indigo-800 flex items-center gap-1"
+              className="text-sm text-brand-700 hover:text-brand-900 flex items-center gap-1"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -477,7 +477,7 @@ export default function SoldScopeCard({
                     setShowLinkDropdown(true)
                     loadAvailableProposals()
                   }}
-                  className="text-sm text-indigo-600 hover:text-indigo-800"
+                  className="text-sm text-brand-700 hover:text-brand-900"
                 >
                   Link a proposal manually →
                 </button>
@@ -493,7 +493,7 @@ export default function SoldScopeCard({
                           key={p.id}
                           onClick={() => handleLinkProposal(p.id)}
                           disabled={linkingProposal}
-                          className="w-full text-left px-3 py-2 text-sm hover:bg-indigo-50 rounded flex justify-between items-center"
+                          className="w-full text-left px-3 py-2 text-sm hover:bg-brand-50 rounded flex justify-between items-center"
                         >
                           <span>{p.proposal_number}</span>
                           <span className="text-gray-700">${p.total.toLocaleString()}</span>
@@ -666,7 +666,7 @@ export default function SoldScopeCard({
                 placeholder="Description (e.g., Additional decking replacement)"
                 value={newItem.description}
                 onChange={(e) => setNewItem({ ...newItem, description: e.target.value })}
-                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
               />
             </div>
             <div className="grid grid-cols-3 gap-2">
@@ -677,7 +677,7 @@ export default function SoldScopeCard({
                   step="0.01"
                   value={newItem.quantity}
                   onChange={(e) => setNewItem({ ...newItem, quantity: e.target.value })}
-                  className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                  className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                 />
               </div>
               <div>
@@ -685,7 +685,7 @@ export default function SoldScopeCard({
                 <select
                   value={newItem.unit}
                   onChange={(e) => setNewItem({ ...newItem, unit: e.target.value })}
-                  className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                  className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                 >
                   <option value="each">each</option>
                   <option value="squares">squares</option>
@@ -702,7 +702,7 @@ export default function SoldScopeCard({
                   step="0.01"
                   value={newItem.unit_price}
                   onChange={(e) => setNewItem({ ...newItem, unit_price: e.target.value })}
-                  className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                  className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                 />
               </div>
             </div>
@@ -715,7 +715,7 @@ export default function SoldScopeCard({
               <button
                 onClick={handleAddScopeItem}
                 disabled={savingItem || !newItem.description.trim()}
-                className="px-4 py-2 bg-indigo-600 text-white text-sm rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                className="px-4 py-2 bg-brand-700 text-white text-sm rounded-lg hover:bg-brand-800 disabled:opacity-50"
               >
                 {savingItem ? 'Adding...' : 'Add Item'}
               </button>

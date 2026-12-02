@@ -323,7 +323,7 @@ export default function InvoiceDetailModal({
                           placeholder="Description"
                           value={newItem.description}
                           onChange={(e) => setNewItem({ ...newItem, description: e.target.value })}
-                          className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                          className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                           required
                         />
                       </div>
@@ -335,7 +335,7 @@ export default function InvoiceDetailModal({
                           min="0.01"
                           value={newItem.qty}
                           onChange={(e) => setNewItem({ ...newItem, qty: e.target.value })}
-                          className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 tabular-nums focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                          className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 tabular-nums focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                         />
                       </div>
                       <div className="col-span-2">
@@ -346,7 +346,7 @@ export default function InvoiceDetailModal({
                           min="0"
                           value={newItem.unit_price}
                           onChange={(e) => setNewItem({ ...newItem, unit_price: e.target.value })}
-                          className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 tabular-nums focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                          className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 tabular-nums focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                           required
                         />
                       </div>
@@ -354,7 +354,7 @@ export default function InvoiceDetailModal({
                         <button
                           type="submit"
                           disabled={saving}
-                          className={`flex-1 px-3 py-2 bg-indigo-600 text-white rounded text-sm font-medium hover:bg-indigo-700 ${saving ? 'opacity-50 cursor-not-allowed' : ''}`}
+                          className={`flex-1 px-3 py-2 bg-brand-700 text-white rounded text-sm font-medium hover:bg-brand-800 ${saving ? 'opacity-50 cursor-not-allowed' : ''}`}
                         >
                           Add
                         </button>
@@ -382,7 +382,7 @@ export default function InvoiceDetailModal({
                 ) : (
                   <button
                     onClick={() => setShowAddItem(true)}
-                    className="text-sm font-medium text-indigo-600 hover:text-indigo-800"
+                    className="text-sm font-medium text-brand-700 hover:text-brand-900"
                   >
                     + Add Line Item
                   </button>
@@ -421,7 +421,7 @@ export default function InvoiceDetailModal({
                   maxLength={60}
                   onChange={(e) => { setCustomerPo(e.target.value); setNotesChanged(true) }}
                   placeholder="The customer's purchase order number"
-                  className="w-full px-3 py-2 border border-gray-300 rounded text-base text-gray-900 mb-3 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                  className="w-full px-3 py-2 border border-gray-300 rounded text-base text-gray-900 mb-3 focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                 />
                 <div className="flex items-center justify-between mb-2">
                   <label className="text-sm font-semibold text-gray-900">Customer Note / Terms</label>
@@ -473,7 +473,7 @@ export default function InvoiceDetailModal({
                   onChange={(e) => { setPublicNote(e.target.value); setNotesChanged(true) }}
                   placeholder="Payment terms or notes for the customer..."
                   rows={2}
-                  className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 mb-3 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                  className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 mb-3 focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                 />
 
                 <div className="flex items-center justify-between mb-2">
@@ -485,7 +485,7 @@ export default function InvoiceDetailModal({
                   onChange={(e) => { setInternalNote(e.target.value); setNotesChanged(true) }}
                   placeholder="Internal notes (not visible to customer)..."
                   rows={2}
-                  className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                  className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                 />
 
                 {notesChanged && (
@@ -493,7 +493,7 @@ export default function InvoiceDetailModal({
                     <button
                       onClick={handleSaveNotes}
                       disabled={saving}
-                      className={`text-sm px-4 py-2 bg-indigo-600 text-white rounded font-medium hover:bg-indigo-700 ${saving ? 'opacity-50 cursor-not-allowed' : ''}`}
+                      className={`text-sm px-4 py-2 bg-brand-700 text-white rounded font-medium hover:bg-brand-800 ${saving ? 'opacity-50 cursor-not-allowed' : ''}`}
                     >
                       {saving ? 'Saving...' : 'Save Notes'}
                     </button>

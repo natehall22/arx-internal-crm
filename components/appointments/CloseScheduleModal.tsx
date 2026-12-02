@@ -215,7 +215,7 @@ export default function CloseScheduleModal({
                 <select
                   value={selectedCloser}
                   onChange={(e) => setSelectedCloser(e.target.value)}
-                  className="w-full px-4 py-3 border rounded-xl bg-white text-gray-900 focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-4 py-3 border rounded-xl bg-white text-gray-900 focus:ring-2 focus:ring-brand-500"
                 >
                   <option value="">Select team or closer…</option>
                   {hasTeams && (
@@ -250,7 +250,7 @@ export default function CloseScheduleModal({
                         onClick={() => setSelectedDate(date.value)}
                         className={`flex-shrink-0 px-4 py-2 rounded-lg border text-sm font-medium ${
                           selectedDate === date.value
-                            ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
+                            ? 'border-brand-500 bg-brand-50 text-brand-800'
                             : 'border-gray-200 bg-white text-gray-900'
                         }`}
                       >
@@ -271,7 +271,7 @@ export default function CloseScheduleModal({
                       <button
                         type="button"
                         onClick={() => loadTimeSlots(selectedCloser, selectedDate)}
-                        className="text-sm text-indigo-600 hover:text-indigo-700 font-medium"
+                        className="text-sm text-brand-700 hover:text-brand-800 font-medium"
                       >
                         Refresh
                       </button>
@@ -302,9 +302,9 @@ export default function CloseScheduleModal({
                           onClick={() => setSelectedTime(slot.time)}
                           className={`px-3 py-2 rounded-lg text-sm font-medium ${
                             selectedTime === slot.time
-                              ? 'bg-indigo-600 text-white'
+                              ? 'bg-brand-700 text-white'
                               : slot.available
-                                ? 'bg-white border border-gray-200 text-gray-900 hover:border-indigo-300'
+                                ? 'bg-white border border-gray-200 text-gray-900 hover:border-brand-200'
                                 : 'bg-gray-100 text-gray-400 cursor-not-allowed'
                           }`}
                         >
@@ -354,7 +354,7 @@ export default function CloseScheduleModal({
             type="button"
             disabled={!selectedTime || !selectedCloser}
             onClick={handleConfirm}
-            className="flex-1 py-3 rounded-xl font-semibold bg-indigo-600 text-white disabled:opacity-50 disabled:cursor-not-allowed hover:bg-indigo-700"
+            className="flex-1 py-3 rounded-xl font-semibold bg-brand-700 text-white disabled:opacity-50 disabled:cursor-not-allowed hover:bg-brand-800"
           >
             Use this slot
           </button>

@@ -75,7 +75,7 @@ export default function WeeklyPayrollWorksheetPage() {
       <Nav />
       <div className="max-w-7xl mx-auto px-4 py-8">
         <div className="mb-6 flex flex-wrap items-center gap-4">
-          <Link href="/admin/payroll" className="text-indigo-600 hover:text-indigo-800 text-sm font-medium">
+          <Link href="/admin/payroll" className="text-brand-700 hover:text-brand-900 text-sm font-medium">
             ← Commission export
           </Link>
           <Link href="/admin" className="text-gray-600 hover:text-gray-900 text-sm font-medium">
@@ -123,7 +123,7 @@ export default function WeeklyPayrollWorksheetPage() {
                       <td className="px-3 py-2 align-top">
                         <Link
                           href={`/ops/jobs/${r.jobId}`}
-                          className="font-mono text-sm font-medium text-indigo-600 hover:text-indigo-800 whitespace-nowrap"
+                          className="font-mono text-sm font-medium text-brand-700 hover:text-brand-900 whitespace-nowrap"
                         >
                           {r.jobNumber}
                         </Link>

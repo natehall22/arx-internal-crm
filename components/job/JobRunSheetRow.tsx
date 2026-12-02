@@ -87,7 +87,7 @@ export default function JobRunSheetRow({ jobId, canEdit }: { jobId: string; canE
                 ))}
               </ul>
               <div className="mt-2 flex gap-2">
-                <button type="button" disabled={busy || picked.length === 0} onClick={() => void send()} className="inline-flex min-h-[44px] items-center rounded-lg bg-indigo-700 px-4 text-sm font-semibold text-white disabled:opacity-50">
+                <button type="button" disabled={busy || picked.length === 0} onClick={() => void send()} className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-800 px-4 text-sm font-semibold text-white disabled:opacity-50">
                   {busy ? 'Sending…' : 'Send'}
                 </button>
                 <button type="button" onClick={() => setChoosing(false)} className={btn}>Cancel</button>

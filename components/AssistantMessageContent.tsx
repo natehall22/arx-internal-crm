@@ -109,7 +109,7 @@ function renderLine(line: string, lineKey: string): ReactNode {
         <Link
           key={`${lineKey}-m-${match.index}`}
           href={match.path}
-          className="text-indigo-700 underline underline-offset-2 hover:text-indigo-900"
+          className="text-brand-800 underline underline-offset-2 hover:text-brand-900"
         >
           {match.label}
         </Link>
@@ -124,7 +124,7 @@ function renderLine(line: string, lineKey: string): ReactNode {
         <Link
           key={`${lineKey}-l-${match.index}`}
           href={match.path}
-          className="text-indigo-700 underline underline-offset-2 hover:text-indigo-900"
+          className="text-brand-800 underline underline-offset-2 hover:text-brand-900"
         >
           {match.path}
         </Link>

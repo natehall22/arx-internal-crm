@@ -146,7 +146,7 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
                   onClick={() => setInstallDays(d)}
                   className={`min-h-[44px] rounded-lg border text-sm font-medium ${
                     installDays === d
-                      ? 'border-indigo-600 bg-indigo-600 text-white'
+                      ? 'border-brand-700 bg-brand-700 text-white'
                       : 'border-gray-300 bg-white text-[#2c2c2a] hover:bg-gray-50'
                   }`}
                 >
@@ -186,7 +186,7 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
               {visibleSubs.length === 0 ? (
                 <div className="text-center py-5 bg-gray-50 rounded-lg">
                   <p className="text-[#2c2c2a] text-sm">No {w('sub-contractors', 'many', { lower: true })} are tagged for {trade.label}.</p>
-                  <a href="/admin/subs" className="text-indigo-700 text-sm hover:underline">
+                  <a href="/admin/subs" className="text-brand-800 text-sm hover:underline">
                     Manage {w('sub-contractors', 'many', { lower: true })} →
                   </a>
                 </div>
@@ -220,7 +220,7 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
               <button
                 type="button"
                 onClick={() => setShowAllSubs((v) => !v)}
-                className="mt-2 min-h-[44px] text-sm text-indigo-700 hover:underline"
+                className="mt-2 min-h-[44px] text-sm text-brand-800 hover:underline"
               >
                 {showAllSubs ? `Only ${trade.label} subs` : `Show all subs (${hiddenCount} more)`}
               </button>
@@ -246,7 +246,7 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
             type="button"
             onClick={handleSave}
             disabled={saving}
-            className="min-h-[44px] px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+            className="min-h-[44px] px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
           >
             {saving ? 'Saving…' : 'Save'}
           </button>

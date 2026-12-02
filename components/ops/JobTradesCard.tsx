@@ -269,7 +269,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                           Done
                         </span>
                       ) : t.scheduled_date ? (
-                        <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">
+                        <span className="rounded-full bg-brand-100 px-2 py-0.5 text-xs font-semibold text-brand-900">
                           Scheduled
                         </span>
                       ) : (
@@ -298,7 +298,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         {t.sub.phone && (
                           <>
                             {' · '}
-                            <PhoneLink value={t.sub.phone} className="inline-flex min-h-tap items-center text-indigo-700 hover:underline" />
+                            <PhoneLink value={t.sub.phone} className="inline-flex min-h-tap items-center text-brand-800 hover:underline" />
                           </>
                         )}
                       </p>
@@ -328,7 +328,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         className={`min-h-[44px] rounded-lg px-3 text-sm font-medium disabled:opacity-50 ${
                           t.scheduled_date
                             ? 'border border-gray-300 text-[#2c2c2a] hover:bg-gray-50'
-                            : 'bg-indigo-600 text-white hover:bg-indigo-700'
+                            : 'bg-brand-700 text-white hover:bg-brand-800'
                         }`}
                       >
                         {t.scheduled_date ? 'Change' : 'Schedule'}
@@ -416,7 +416,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
             type="button"
             disabled={!addTrade || busyId === 'add'}
             onClick={() => void submitAddTrade()}
-            className="min-h-[44px] w-full shrink-0 rounded-lg border border-indigo-400 px-4 text-sm font-medium text-indigo-900 hover:bg-indigo-50 disabled:opacity-60 sm:w-auto"
+            className="min-h-[44px] w-full shrink-0 rounded-lg border border-brand-500 px-4 text-sm font-medium text-brand-900 hover:bg-brand-50 disabled:opacity-60 sm:w-auto"
           >
             + Add
           </button>

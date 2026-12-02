@@ -110,7 +110,7 @@ export default function NotificationBell() {
               {unreadCount > 0 && (
                 <button
                   onClick={() => markAsRead()}
-                  className="text-sm text-indigo-600 hover:text-indigo-700"
+                  className="text-sm text-brand-700 hover:text-brand-800"
                 >
                   Mark all read
                 </button>
@@ -148,7 +148,7 @@ export default function NotificationBell() {
                       }
                     }}
                     className={`px-4 py-3 border-b last:border-b-0 cursor-pointer hover:bg-gray-50 transition-colors ${
-                      !notification.read_at ? 'bg-indigo-50/50' : ''
+                      !notification.read_at ? 'bg-brand-50/50' : ''
                     }`}
                   >
                     <div className="flex gap-3">
@@ -174,7 +174,7 @@ export default function NotificationBell() {
                         </p>
                       </div>
                       {!notification.read_at && (
-                        <div className="w-2 h-2 bg-indigo-500 rounded-full mt-2 flex-shrink-0" />
+                        <div className="w-2 h-2 bg-brand-500 rounded-full mt-2 flex-shrink-0" />
                       )}
                     </div>
                   </div>

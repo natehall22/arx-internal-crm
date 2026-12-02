@@ -64,7 +64,7 @@ export default function ProjectReviewButton({ projectId, jobId, initialReview }:
           setError(null)
           setOpen(true)
         }}
-        className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium bg-white border border-indigo-600 text-indigo-700 hover:bg-indigo-50"
+        className="inline-flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium bg-white border border-brand-700 text-brand-800 hover:bg-brand-50"
       >
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path
@@ -192,7 +192,7 @@ export default function ProjectReviewButton({ projectId, jobId, initialReview }:
                 type="button"
                 onClick={submit}
                 disabled={saving}
-                className="px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg disabled:opacity-50"
+                className="px-4 py-2 text-sm font-medium text-white bg-brand-700 hover:bg-brand-800 rounded-lg disabled:opacity-50"
               >
                 {saving ? 'Saving…' : 'Save & hand off'}
               </button>
@@ -223,7 +223,7 @@ function Field({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         rows={3}
-        className="w-full mt-1 px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+        className="w-full mt-1 px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
       />
     </div>
   )

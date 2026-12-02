@@ -258,7 +258,7 @@ function HeatStep2({
               onClick={() => setForm((p) => ({ ...p, reward_type: rt }))}
               className={`flex-1 py-2 px-3 rounded-lg border text-sm font-medium ${
                 form.reward_type === rt
-                  ? 'border-indigo-500 bg-indigo-500/10 text-indigo-300'
+                  ? 'border-brand-500 bg-brand-500/10 text-brand-500'
                   : 'border-slate-800 text-slate-400 hover:border-slate-600'
               }`}
             >
@@ -339,7 +339,7 @@ function HeatStep3({
               type="checkbox"
               checked={form.eligible_roles.length === ELIGIBLE_ROLE_OPTIONS.length}
               onChange={setAllRoles}
-              className="w-4 h-4 rounded border-slate-700 text-indigo-400 bg-slate-950 [color-scheme:dark]"
+              className="w-4 h-4 rounded border-slate-700 text-brand-700 bg-slate-950 [color-scheme:dark]"
             />
             <span className="text-sm font-medium text-slate-300">All Roles</span>
           </label>
@@ -349,7 +349,7 @@ function HeatStep3({
                 type="checkbox"
                 checked={form.eligible_roles.includes(opt.value)}
                 onChange={() => toggleRole(opt.value)}
-                className="w-4 h-4 rounded border-slate-700 text-indigo-400 bg-slate-950 [color-scheme:dark]"
+                className="w-4 h-4 rounded border-slate-700 text-brand-700 bg-slate-950 [color-scheme:dark]"
               />
               <span className="text-sm text-slate-300">{opt.label}</span>
             </label>
@@ -362,7 +362,7 @@ function HeatStep3({
             type="checkbox"
             checked={form.is_public}
             onChange={(e) => setForm((p) => ({ ...p, is_public: e.target.checked }))}
-            className="w-4 h-4 rounded border-slate-700 text-indigo-400 bg-slate-950 [color-scheme:dark]"
+            className="w-4 h-4 rounded border-slate-700 text-brand-700 bg-slate-950 [color-scheme:dark]"
           />
           <div>
             <span className="text-sm font-medium text-slate-300">Visible on leaderboard</span>
@@ -991,7 +991,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500" />
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-500" />
       </div>
     )
   }
@@ -1018,7 +1018,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
             onClick={() => selectTab(tab)}
             className={`px-4 py-3 font-medium text-sm border-b-2 -mb-px ${
               activeTab === tab
-                ? 'border-indigo-500 text-indigo-400'
+                ? 'border-brand-500 text-brand-700'
                 : 'border-transparent text-slate-400 hover:text-slate-200'
             }`}
           >
@@ -1039,7 +1039,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                   onClick={() => setHeatFilter(f)}
                   className={`px-3 py-1.5 rounded-full text-sm font-medium ${
                     heatFilter === f
-                      ? 'bg-indigo-600 text-white'
+                      ? 'bg-brand-700 text-white'
                       : 'bg-slate-800 text-slate-400 hover:bg-slate-700'
                   }`}
                 >
@@ -1049,7 +1049,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
             </div>
             <button
               onClick={openNewHeat}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium text-sm"
+              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium text-sm"
             >
               + New Heat
             </button>
@@ -1094,7 +1094,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                       <div className="flex items-center justify-end gap-2">
                         <button
                           onClick={() => openEditHeat(s)}
-                          className="text-sm text-indigo-400 hover:text-indigo-200"
+                          className="text-sm text-brand-700 hover:text-brand-200"
                         >
                           Edit
                         </button>
@@ -1127,7 +1127,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
           <div className="flex justify-end mb-4">
             <button
               onClick={openNewCycle}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium text-sm"
+              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium text-sm"
             >
               + New Cycle
             </button>
@@ -1175,7 +1175,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                         )}
                         <button
                           onClick={() => openPayout(c)}
-                          className="text-sm text-indigo-400 hover:text-indigo-200"
+                          className="text-sm text-brand-700 hover:text-brand-200"
                         >
                           {c.locked_at ? 'View Payout' : 'Payout Queue'}
                         </button>
@@ -1198,7 +1198,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
           <div className="flex justify-end mb-4">
             <button
               onClick={openNewBadge}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium text-sm"
+              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium text-sm"
             >
               + New Badge
             </button>
@@ -1238,7 +1238,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                     type="button"
                     onClick={() => toggleBadgeActive(b)}
                     className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                      b.is_active ? 'bg-indigo-600' : 'bg-slate-800'
+                      b.is_active ? 'bg-brand-700' : 'bg-slate-800'
                     }`}
                     title={b.is_active ? 'Deactivate' : 'Activate'}
                   >
@@ -1255,7 +1255,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                 <div className="flex gap-2 pt-3 border-t border-slate-800">
                   <button
                     onClick={() => openEditBadge(b)}
-                    className="flex-1 py-1.5 text-sm text-indigo-400 border border-indigo-500/30 rounded-lg hover:bg-indigo-500/10"
+                    className="flex-1 py-1.5 text-sm text-brand-700 border border-brand-500/30 rounded-lg hover:bg-brand-500/10"
                   >
                     Edit
                   </button>
@@ -1299,7 +1299,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                   <div
                     key={n}
                     className={`w-2 h-2 rounded-full ${
-                      n === heatStep ? 'bg-indigo-600' : n < heatStep ? 'bg-indigo-500/40' : 'bg-slate-800'
+                      n === heatStep ? 'bg-brand-700' : n < heatStep ? 'bg-brand-500/40' : 'bg-slate-800'
                     }`}
                   />
                 ))}
@@ -1328,7 +1328,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                 {heatStep < 4 && (
                   <button
                     onClick={() => setHeatStep((n) => n + 1)}
-                    className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+                    className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
                   >
                     Next →
                   </button>
@@ -1427,7 +1427,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
               <button
                 disabled={cycleSaving}
                 onClick={saveCycle}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
               >
                 {cycleSaving ? 'Saving...' : 'Create Cycle'}
               </button>
@@ -1473,7 +1473,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
             <div className="p-6">
               {payoutLoading ? (
                 <div className="flex justify-center py-8">
-                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-500" />
+                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-500" />
                 </div>
               ) : payoutAchievements.filter((a) => a.qualified).length === 0 ? (
                 <p className="text-center text-slate-400 py-8">No qualified winners for this cycle yet</p>
@@ -1695,7 +1695,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                   type="checkbox"
                   checked={badgeForm.is_active}
                   onChange={(e) => setBadgeForm((p) => ({ ...p, is_active: e.target.checked }))}
-                  className="w-4 h-4 rounded border-slate-700 text-indigo-400 bg-slate-950 [color-scheme:dark]"
+                  className="w-4 h-4 rounded border-slate-700 text-brand-700 bg-slate-950 [color-scheme:dark]"
                 />
                 <span className="text-sm text-slate-300">Active</span>
               </label>
@@ -1710,7 +1710,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
               <button
                 disabled={badgeSaving}
                 onClick={saveBadge}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
               >
                 {badgeSaving ? 'Saving...' : editingBadge ? 'Update Badge' : 'Create Badge'}
               </button>
@@ -1766,7 +1766,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
               <button
                 disabled={!awardUserId || awardSaving}
                 onClick={awardBadgeToUser}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
               >
                 {awardSaving ? 'Awarding...' : 'Award Badge'}
               </button>

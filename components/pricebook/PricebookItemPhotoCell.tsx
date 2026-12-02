@@ -96,7 +96,7 @@ export default function PricebookItemPhotoCell({ itemId, itemName, initialImageU
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={busy}
-          className="text-indigo-600 hover:text-indigo-800 text-left disabled:opacity-50"
+          className="text-brand-700 hover:text-brand-900 text-left disabled:opacity-50"
         >
           {busy ? 'Uploading…' : imageUrl ? 'Change' : 'Add photo'}
         </button>

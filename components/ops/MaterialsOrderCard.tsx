@@ -303,7 +303,7 @@ function OrderRow({
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-sm font-medium text-[#2c2c2a]">{item.label}</span>
           {item.isEdited && !showExcluded ? (
-            <span className="shrink-0 rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-900">
+            <span className="shrink-0 rounded bg-brand-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand-900">
               edited
             </span>
           ) : null}
@@ -345,7 +345,7 @@ function OrderRow({
               type="button"
               disabled={saving}
               onClick={() => commit()}
-              className="rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+              className="rounded bg-brand-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-brand-800 disabled:opacity-50"
             >
               {saving ? 'Saving…' : 'Save'}
             </button>

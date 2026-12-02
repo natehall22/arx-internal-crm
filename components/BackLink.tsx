@@ -36,7 +36,7 @@ export default function BackLink({ href, label, tone = 'light', className, testI
       }}
       className={cn(
         'mb-1 inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold hover:underline',
-        tone === 'dark' ? 'text-indigo-200' : 'text-[#2c2c2a]',
+        tone === 'dark' ? 'text-brand-200' : 'text-[#2c2c2a]',
         className,
       )}
     >

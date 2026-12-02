@@ -210,7 +210,7 @@ export default async function CustomerDetailPage({
                 href={`/customers/${params.id}?tab=${tab.id}`}
                 className={`pb-3 text-sm font-medium ${
                   activeTab === tab.id
-                    ? 'border-b-2 border-indigo-600 text-indigo-600'
+                    ? 'border-b-2 border-brand-700 text-brand-700'
                     : 'text-gray-700 hover:text-gray-900'
                 }`}
               >
@@ -239,7 +239,7 @@ export default async function CustomerDetailPage({
                         <li key={lead.id}>
                           <Link
                             href={`/leads/${lead.id}`}
-                            className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
+                            className="text-brand-700 hover:text-brand-900 text-sm font-medium"
                           >
                             {formatLeadSource(lead.source) ? `View lead (${formatLeadSource(lead.source)})` : 'View lead'}
                           </Link>
@@ -301,7 +301,7 @@ export default async function CustomerDetailPage({
                     </div>
                     <Link
                       href={`/leads/${lead.id}`}
-                      className="text-indigo-600 hover:text-indigo-800 text-sm font-medium shrink-0"
+                      className="text-brand-700 hover:text-brand-900 text-sm font-medium shrink-0"
                     >
                       Open lead →
                     </Link>
@@ -335,7 +335,7 @@ export default async function CustomerDetailPage({
                     </div>
                     <Link
                       href={`/opportunities/${opportunity.id}`}
-                      className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
+                      className="text-brand-700 hover:text-brand-900 text-sm font-medium"
                     >
                       Open opportunity →
                     </Link>
@@ -372,7 +372,7 @@ export default async function CustomerDetailPage({
                     </div>
                     <Link
                       href={`/projects/${project.id}`}
-                      className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
+                      className="text-brand-700 hover:text-brand-900 text-sm font-medium"
                     >
                       Open project →
                     </Link>
@@ -402,7 +402,7 @@ export default async function CustomerDetailPage({
             <div className="flex justify-end">
               <Link
                 href={`/work-orders/new?customer=${params.id}`}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -433,7 +433,7 @@ export default async function CustomerDetailPage({
                         href={filesObjectHref(file.storage_path) ?? undefined}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
+                        className="text-brand-700 hover:text-brand-900 text-sm font-medium"
                       >
                         Open
                       </a>

@@ -174,15 +174,15 @@ export default function ScheduleView() {
                   onClick={() => setSelectedDate(date)}
                   className={`p-3 rounded-lg text-center transition-colors ${
                     isSelected
-                      ? 'bg-indigo-600 text-white'
+                      ? 'bg-brand-700 text-white'
                       : 'bg-gray-50 hover:bg-gray-100 text-gray-900'
                   }`}
                 >
-                  <p className={`text-xs ${isSelected ? 'text-indigo-200' : 'text-gray-700'}`}>
+                  <p className={`text-xs ${isSelected ? 'text-brand-200' : 'text-gray-700'}`}>
                     {dayName}
                   </p>
                   <p className="text-lg font-bold">{dayNum}</p>
-                  <p className={`text-xs ${isSelected ? 'text-indigo-200' : 'text-gray-700'}`}>
+                  <p className={`text-xs ${isSelected ? 'text-brand-200' : 'text-gray-700'}`}>
                     {month}
                   </p>
                 </button>
@@ -209,7 +209,7 @@ export default function ScheduleView() {
                   disabled={!slot.available}
                   className={`p-3 rounded-lg text-center transition-colors ${
                     isSelected
-                      ? 'bg-indigo-600 text-white'
+                      ? 'bg-brand-700 text-white'
                       : slot.available
                       ? 'bg-gray-50 hover:bg-gray-100 text-gray-900'
                       : 'bg-gray-100 text-gray-400 cursor-not-allowed'
@@ -230,14 +230,14 @@ export default function ScheduleView() {
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Any notes about this appointment..."
             rows={3}
-            className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 resize-none"
+            className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 resize-none"
           />
         </div>
 
         {/* Summary */}
         {selectedDate && selectedTime && (
-          <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-4 mb-6">
-            <p className="text-sm text-indigo-800">
+          <div className="bg-brand-50 border border-brand-200 rounded-lg p-4 mb-6">
+            <p className="text-sm text-brand-900">
               <span className="font-semibold">New appointment:</span>{' '}
               {new Date(`${selectedDate}T${selectedTime}`).toLocaleString([], {
                 weekday: 'long',
@@ -261,7 +261,7 @@ export default function ScheduleView() {
           <button
             onClick={handleReschedule}
             disabled={saving || !selectedDate || !selectedTime}
-            className="flex-1 py-3 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex-1 py-3 bg-brand-700 text-white font-semibold rounded-lg hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {saving ? 'Saving...' : rescheduleId ? 'Reschedule' : 'Schedule'}
           </button>

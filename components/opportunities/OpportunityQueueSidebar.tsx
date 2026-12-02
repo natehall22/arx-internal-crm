@@ -148,7 +148,7 @@ export default function OpportunityQueueSidebar({ currentOpportunityId, filters 
                     key={opportunity.id}
                     href={`/opportunities/${opportunity.id}${currentSearch ? `?${currentSearch}` : ''}`}
                     className={`block px-4 py-3 transition hover:bg-gray-50 ${
-                      isActive ? 'bg-indigo-50 ring-1 ring-inset ring-indigo-200' : ''
+                      isActive ? 'bg-brand-50 ring-1 ring-inset ring-brand-200' : ''
                     }`}
                   >
                     <div className="flex items-start justify-between gap-3">

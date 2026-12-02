@@ -161,7 +161,7 @@ export default function PerJobOverridesCard() {
                   <td className="py-2 pr-4 font-medium" style={{ color: INK }}>
                     <a
                       href={`/ops/jobs/${row.jobId}`}
-                      className="text-indigo-600 hover:text-indigo-800 hover:underline"
+                      className="text-brand-700 hover:text-brand-900 hover:underline"
                     >
                       {row.jobNumber || row.jobId.slice(0, 8)}
                     </a>

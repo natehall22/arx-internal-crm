@@ -139,7 +139,7 @@ export default function AddCostSheet({
         </div>
         <div className="flex gap-3 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <button type="button" onClick={onClose} className="min-h-[44px] flex-1 rounded-lg border border-gray-400 px-4 text-gray-900">Cancel</button>
-          <button type="button" onClick={() => void save()} disabled={!ready || saving} className="min-h-[44px] flex-1 rounded-lg bg-indigo-700 px-4 font-medium text-white disabled:opacity-50">
+          <button type="button" onClick={() => void save()} disabled={!ready || saving} className="min-h-[44px] flex-1 rounded-lg bg-brand-800 px-4 font-medium text-white disabled:opacity-50">
             {saving ? 'Saving…' : editing ? 'Save' : 'Add cost'}
           </button>
         </div>

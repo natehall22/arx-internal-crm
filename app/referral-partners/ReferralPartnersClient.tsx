@@ -58,7 +58,7 @@ export default function ReferralPartnersClient({
         <h1 className="text-2xl font-bold text-[#2c2c2a]">Referral Partners</h1>
         <div className="flex items-center gap-3">
           {canManage && (
-            <Link href="/referral-partners/manage" className="inline-flex min-h-tap items-center text-sm font-semibold text-indigo-700 hover:underline">
+            <Link href="/referral-partners/manage" className="inline-flex min-h-tap items-center text-sm font-semibold text-brand-800 hover:underline">
               Manage
             </Link>
           )}
@@ -113,7 +113,7 @@ export default function ReferralPartnersClient({
               <p className="text-sm text-[#2c2c2a]">
                 No match.{' '}
                 {query && (
-                  <button type="button" onClick={() => setAdding(true)} className="font-semibold text-indigo-700">
+                  <button type="button" onClick={() => setAdding(true)} className="font-semibold text-brand-800">
                     Add &ldquo;{query}&rdquo;
                   </button>
                 )}
@@ -249,7 +249,7 @@ function AddPartnerForm({
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes (optional)" rows={2} className={input} />
         </>
       ) : (
-        <button type="button" onClick={() => setMore(true)} className="text-sm font-semibold text-indigo-700">
+        <button type="button" onClick={() => setMore(true)} className="text-sm font-semibold text-brand-800">
           + Email, notes
         </button>
       )}
@@ -257,7 +257,7 @@ function AddPartnerForm({
       {existing && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-[#2c2c2a]">
           That phone number is already in the system:{' '}
-          <Link href={`/referral-partners/${existing.id}`} className="font-semibold text-indigo-700 underline">
+          <Link href={`/referral-partners/${existing.id}`} className="font-semibold text-brand-800 underline">
             {existing.name}
           </Link>{' '}
           — {existing.status === 'assigned' ? `Assigned To ${assignedToLabel(existing)}` : assignedToLabel(existing)}.
@@ -268,7 +268,7 @@ function AddPartnerForm({
       <button
         type="submit"
         disabled={saving}
-        className="w-full rounded-lg bg-indigo-700 px-4 py-3 text-base font-semibold text-white hover:bg-indigo-800 disabled:opacity-50"
+        className="w-full rounded-lg bg-brand-800 px-4 py-3 text-base font-semibold text-white hover:bg-brand-900 disabled:opacity-50"
       >
         {saving ? 'Saving…' : 'Save — Assigned To me'}
       </button>

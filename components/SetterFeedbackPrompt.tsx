@@ -54,7 +54,7 @@ export default function SetterFeedbackPrompt() {
   return (
     <div className="fixed bottom-4 left-4 z-50 max-w-md w-full flex flex-col max-h-[80vh]">
       {visibleResults.length > 1 && (
-        <div className="bg-blue-600 text-white text-sm font-medium px-4 py-2 rounded-t-xl flex items-center justify-between">
+        <div className="bg-brand-700 text-white text-sm font-medium px-4 py-2 rounded-t-xl flex items-center justify-between">
           <span>{visibleResults.length} inspection results to review</span>
           <span className="text-blue-200 text-xs">Scroll to see all</span>
         </div>
@@ -122,7 +122,7 @@ export default function SetterFeedbackPrompt() {
                 <button
                   onClick={() => acknowledgeResult(result.id)}
                   disabled={acknowledging === result.id}
-                  className="w-full py-3 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors"
+                  className="w-full py-3 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800 disabled:opacity-50 transition-colors"
                 >
                   {acknowledging === result.id ? 'Acknowledging...' : 'Accept'}
                 </button>

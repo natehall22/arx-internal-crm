@@ -114,7 +114,7 @@ export default function PayrollPeriodHoursPage() {
     <div className="min-h-screen bg-gray-50">
       <Nav />
       <div className="max-w-7xl mx-auto px-4 py-8">
-        <Link href="/admin/payroll/periods" className="text-indigo-600 hover:text-indigo-800 text-sm font-medium">
+        <Link href="/admin/payroll/periods" className="text-brand-700 hover:text-brand-900 text-sm font-medium">
           ← Pay periods
         </Link>
 
@@ -136,7 +136,7 @@ export default function PayrollPeriodHoursPage() {
                 type="button"
                 disabled={saving || loading}
                 onClick={saveAll}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
+                className="px-4 py-2 bg-brand-700 text-white rounded-lg text-sm font-medium hover:bg-brand-800 disabled:opacity-50"
               >
                 {saving ? 'Saving…' : 'Save All'}
               </button>

@@ -343,7 +343,7 @@ export default function SubContractorsPage() {
       <div className="min-h-screen bg-gray-50">
         <Nav />
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
         </div>
       </div>
     )
@@ -365,7 +365,7 @@ export default function SubContractorsPage() {
           </div>
           <button
             onClick={() => openModal()}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -408,7 +408,7 @@ export default function SubContractorsPage() {
             <p className="text-gray-700 mb-4">{`Add your first ${oneLower} to get started`}</p>
             <button
               onClick={() => openModal()}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
             >
               {`Add ${oneWord}`}
             </button>
@@ -591,7 +591,7 @@ export default function SubContractorsPage() {
                         onClick={() => toggleTradeService(trade)}
                         className={`px-3 py-1.5 rounded-lg text-sm ${
                           formData.services.some(v => serviceIsTrade(v, trade))
-                            ? 'bg-indigo-600 text-white'
+                            ? 'bg-brand-700 text-white'
                             : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                         }`}
                       >
@@ -604,7 +604,7 @@ export default function SubContractorsPage() {
                         type="button"
                         onClick={() => removeService(service)}
                         title="Saved earlier — not one of your trades. Tap to remove."
-                        className="px-3 py-1.5 rounded-lg text-sm bg-indigo-600 text-white"
+                        className="px-3 py-1.5 rounded-lg text-sm bg-brand-700 text-white"
                       >
                         {service} ✕
                       </button>
@@ -645,7 +645,7 @@ export default function SubContractorsPage() {
                 <button
                   onClick={saveSub}
                   disabled={saving}
-                  className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : 'Save'}
                 </button>

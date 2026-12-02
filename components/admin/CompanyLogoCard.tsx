@@ -38,7 +38,7 @@ function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove }: 
           const f = e.dataTransfer.files?.[0]
           if (f && !busy) onFile(f)
         }}
-        className={`relative h-32 w-full flex-shrink-0 overflow-hidden rounded-xl border-2 sm:w-32 ${dark ? 'bg-gray-900' : 'bg-white'} ${over ? 'border-indigo-500' : url ? 'border-gray-200' : 'border-dashed border-gray-300'}`}
+        className={`relative h-32 w-full flex-shrink-0 overflow-hidden rounded-xl border-2 sm:w-32 ${dark ? 'bg-gray-900' : 'bg-white'} ${over ? 'border-brand-500' : url ? 'border-gray-200' : 'border-dashed border-gray-300'}`}
         data-testid={`logo-swatch-${variant}`}
       >
         {url ? (
@@ -68,7 +68,7 @@ function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove }: 
             type="button"
             onClick={() => inputRef.current?.click()}
             disabled={busy}
-            className="min-h-[44px] rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+            className="min-h-[44px] rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-800 disabled:opacity-50"
           >
             {busy ? 'Uploading...' : url ? 'Change Logo' : 'Upload Logo'}
           </button>

@@ -40,7 +40,7 @@ export default function MyPartnersCard() {
     <div className="mb-4 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-base font-semibold text-[#2c2c2a]">My Partners</h2>
-        <Link href="/referral-partners" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-indigo-700 hover:text-indigo-900">
+        <Link href="/referral-partners" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-800 hover:text-brand-900">
           Open Referral Partners →
         </Link>
       </div>
@@ -50,7 +50,7 @@ export default function MyPartnersCard() {
       ) : summary.assigned_count === 0 ? (
         <p className="mt-2 text-sm text-[#2c2c2a]">
           Add the agents and partners you network with. They&apos;re yours, and you get paid on jobs they send.{' '}
-          <Link href="/referral-partners?add=1" className="font-semibold text-indigo-700">
+          <Link href="/referral-partners?add=1" className="font-semibold text-brand-800">
             + Add a partner
           </Link>
         </p>

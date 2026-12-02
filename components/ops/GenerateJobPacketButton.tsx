@@ -139,7 +139,7 @@ export default function GenerateJobPacketButton({ jobId }: GenerateJobPacketButt
       className={`inline-flex items-center gap-2 px-3 py-1.5 text-sm font-medium rounded-md ${
         generating
           ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-          : 'bg-indigo-600 text-white hover:bg-indigo-700'
+          : 'bg-brand-700 text-white hover:bg-brand-800'
       }`}
     >
       {generating ? (

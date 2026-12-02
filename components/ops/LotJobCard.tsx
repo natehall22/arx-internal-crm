@@ -99,7 +99,7 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
               {info.agreement.state === 'sent' ? `Development agreement for ${info.community}: ${agreementLabel(info.agreement)}` : `Development agreement needed for ${info.community}`}
             </p>
             {info.sendHref ? (
-              <Link href={info.sendHref} className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 px-3 text-sm font-semibold text-indigo-700 underline" data-testid="lot-send-agreement">
+              <Link href={info.sendHref} className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 px-3 text-sm font-semibold text-brand-800 underline" data-testid="lot-send-agreement">
                 Send development agreement
               </Link>
             ) : null}
@@ -221,7 +221,7 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
 
         {data?.workToBillCents != null && data.workToBillCents > 0 ? (
           <div className="mt-3">
-            <button type="button" className="min-h-[44px] rounded-lg bg-indigo-700 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || needPo} onClick={() => void billIt()} data-testid="lot-bill">
+            <button type="button" className="min-h-[44px] rounded-lg bg-brand-800 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || needPo} onClick={() => void billIt()} data-testid="lot-bill">
               Bill this work
             </button>
             {needPo ? <p className="mt-1 text-sm text-gray-900">Add the builder’s PO # first.</p> : null}

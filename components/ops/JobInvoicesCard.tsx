@@ -179,7 +179,7 @@ export default function JobInvoicesCard({
         <h2 className="text-lg font-semibold text-gray-900">Invoices</h2>
         <button
           onClick={handleCreateInvoice}
-          className="text-sm px-3 py-1.5 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+          className="text-sm px-3 py-1.5 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
         >
           + Create Invoice
         </button>
@@ -198,7 +198,7 @@ export default function JobInvoicesCard({
           />
         </label>
         {customerPo.trim() !== savedPo.trim() ? (
-          <button onClick={savePo} className="min-h-[44px] rounded bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700">Save PO</button>
+          <button onClick={savePo} className="min-h-[44px] rounded bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800">Save PO</button>
         ) : null}
       </div>
       ) : null}
@@ -271,7 +271,7 @@ export default function JobInvoicesCard({
                 {invoice.status === 'draft' && !invoice.batch_id && (
                   <button
                     onClick={() => setShowSendModal(invoice.id)}
-                    className="text-xs px-2 py-1 bg-blue-600 text-white rounded hover:bg-blue-700"
+                    className="text-xs px-2 py-1 bg-brand-700 text-white rounded hover:bg-brand-800"
                   >
                     Email invoice
                   </button>
@@ -330,7 +330,7 @@ export default function JobInvoicesCard({
             <div className="mt-2">
               <button
                 onClick={handleCreateInvoice}
-                className="text-indigo-600 hover:text-indigo-800 underline"
+                className="text-brand-700 hover:text-brand-900 underline"
               >
                 Create first invoice
               </button>

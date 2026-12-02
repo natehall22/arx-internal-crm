@@ -28,7 +28,7 @@ export default async function BonusesPage() {
       <Nav />
       <main className="mx-auto max-w-3xl px-4 py-4 sm:px-6">
         {isPayrollAdminRole(profile.role) && (
-          <Link href="/admin/payroll" className="mb-3 inline-flex min-h-[44px] items-center text-sm font-medium text-indigo-700 hover:text-indigo-900">
+          <Link href="/admin/payroll" className="mb-3 inline-flex min-h-[44px] items-center text-sm font-medium text-brand-800 hover:text-brand-900">
             ← Payroll
           </Link>
         )}

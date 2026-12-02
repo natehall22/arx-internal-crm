@@ -60,7 +60,7 @@ export default async function ExteriorMeasurePrintPage({ params }: { params: { i
   return (
     <main className="min-h-screen bg-white text-gray-950">
       <div className="no-print mx-auto flex max-w-5xl items-center justify-between px-4 py-4">
-        <Link href={`/ops/jobs/${params.id}/measure`} className="text-sm font-medium text-indigo-600">
+        <Link href={`/ops/jobs/${params.id}/measure`} className="text-sm font-medium text-brand-700">
           Back to measure
         </Link>
         <PrintReportButton />
@@ -70,7 +70,7 @@ export default async function ExteriorMeasurePrintPage({ params }: { params: { i
         <header className="border-b-4 border-gray-950 pb-6">
           <div className="flex items-start justify-between gap-6">
             <div>
-              <p className="text-sm font-bold uppercase tracking-[0.18em] text-indigo-700">{brand.shortName}</p>
+              <p className="text-sm font-bold uppercase tracking-[0.18em] text-brand-800">{brand.shortName}</p>
               <h1 className="mt-2 text-3xl font-bold">{report.report_title}</h1>
               <p className="mt-2 text-sm text-gray-600">{customerName} · {subject.job_number || 'Opportunity measure'}</p>
               <p className="text-sm text-gray-600">{subject.address_text || 'No address on file'}</p>

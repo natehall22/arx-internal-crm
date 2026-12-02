@@ -127,7 +127,7 @@ export default function InspectionCommissionRateCard({ canvassing = true }: { ca
         This quick edit always takes effect tomorrow and has no history or reason field. For
         backdating, scheduling a future rate, or editing the manager override / self-generated
         lines, use{' '}
-        <Link href="/admin/comp-plans" className="text-indigo-700 underline">
+        <Link href="/admin/comp-plans" className="text-brand-800 underline">
           Company commission rates on the Comp Plans page
         </Link>{' '}
         — the canonical place to manage all three.
@@ -203,7 +203,7 @@ export default function InspectionCommissionRateCard({ canvassing = true }: { ca
               type="button"
               onClick={save}
               disabled={saving || !dirty}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 text-sm font-medium"
+              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50 text-sm font-medium"
             >
               {saving ? 'Saving…' : 'Save rate'}
             </button>

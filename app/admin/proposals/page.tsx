@@ -409,7 +409,7 @@ export default function AdminProposalsPage() {
       <div className="min-h-screen bg-gray-50">
         <Nav />
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
         </div>
       </div>
     )
@@ -544,7 +544,7 @@ export default function AdminProposalsPage() {
                   <label htmlFor="new-price-list" className="block text-sm font-medium text-gray-900 mb-1">Name (e.g. Builder)</label>
                   <input id="new-price-list" autoFocus value={newListName} onChange={(e) => setNewListName(e.target.value)} maxLength={PRICE_LIST_NAME_MAX} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-base" />
                 </div>
-                <button type="button" disabled={saving || !newListName.trim()} onClick={() => void addPriceList()} className="min-h-[44px] px-4 bg-indigo-600 text-white rounded-lg text-sm font-medium disabled:opacity-50">Add</button>
+                <button type="button" disabled={saving || !newListName.trim()} onClick={() => void addPriceList()} className="min-h-[44px] px-4 bg-brand-700 text-white rounded-lg text-sm font-medium disabled:opacity-50">Add</button>
                 <button type="button" onClick={() => setNewListName(null)} className="min-h-[44px] px-4 text-sm text-gray-900">Cancel</button>
               </div>
             )}
@@ -563,7 +563,7 @@ export default function AdminProposalsPage() {
               onClick={() => setActiveTab(tab.id as Tab)}
               className={`px-6 py-3 font-medium text-sm border-b-2 -mb-px ${
                 activeTab === tab.id
-                  ? 'border-indigo-600 text-indigo-600'
+                  ? 'border-brand-700 text-brand-700'
                   : 'border-transparent text-gray-700 hover:text-gray-900'
               }`}
             >
@@ -615,14 +615,14 @@ export default function AdminProposalsPage() {
                         checked={item.is_adder}
                         disabled={!canWrite}
                         onChange={(e) => toggleAdder(item.id, e.target.checked)}
-                        className="w-4 h-4 rounded border-gray-300 text-indigo-600"
+                        className="w-4 h-4 rounded border-gray-300 text-brand-700"
                       />
                     </td>
                     <td className="px-6 py-4 text-center">
                       {canWrite && <div className="flex items-center justify-center gap-1">
                         <button
                           onClick={() => openEditAdder(item)}
-                          className="p-1.5 text-gray-600 hover:text-indigo-600 hover:bg-indigo-50 rounded"
+                          className="p-1.5 text-gray-600 hover:text-brand-700 hover:bg-brand-50 rounded"
                           title="Edit"
                         >
                           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -657,7 +657,7 @@ export default function AdminProposalsPage() {
                   setAdderForm(emptyAdderForm(defaultShowToCustomer(orgProfile)))
                   setShowAddAdder(true)
                 }}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700"
+                className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800"
               >
                 + Add New {addOn}
               </button>
@@ -680,7 +680,7 @@ export default function AdminProposalsPage() {
                       setAdderForm(emptyAdderForm(defaultShowToCustomer(orgProfile)))
                       setShowAddAdder(true)
                     }}
-                    className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700"
+                    className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800"
                   >
                     Create First {addOn}
                   </button>
@@ -689,7 +689,7 @@ export default function AdminProposalsPage() {
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-6">
                   {listItems.filter(i => i.is_adder && i.active).map((item) => (
-                    <div key={item.id} className="border rounded-xl p-4 hover:border-indigo-200">
+                    <div key={item.id} className="border rounded-xl p-4 hover:border-brand-200">
                       <div className="flex items-start justify-between">
                         <div>
                           <h3 className="font-medium text-gray-900">{item.name}</h3>
@@ -699,7 +699,7 @@ export default function AdminProposalsPage() {
                         <div className="flex gap-1">
                           <button
                             onClick={() => openEditAdder(item)}
-                            className="text-indigo-500 hover:text-indigo-700 p-1"
+                            className="text-brand-700 hover:text-brand-800 p-1"
                             title="Edit"
                           >
                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -719,12 +719,12 @@ export default function AdminProposalsPage() {
                         )}
                       </div>
                       {item.price_type === 'percentage' ? (
-                        <p className="text-lg font-bold text-indigo-600 mt-2">
+                        <p className="text-lg font-bold text-brand-700 mt-2">
                           {item.unit_price}% <span className="text-sm font-normal text-gray-600">of total</span>
                         </p>
                       ) : (
                         <>
-                          <p className="text-lg font-bold text-indigo-600 mt-2">
+                          <p className="text-lg font-bold text-brand-700 mt-2">
                             {readPriceOptions(item.price_options).length > 0 ? 'from ' : ''}${(item.unit_price || 0).toFixed(2)}{' '}
                             <span className="text-sm font-normal text-gray-600">per {unitLabelForDisplay(item.unit)}</span>
                           </p>
@@ -749,7 +749,7 @@ export default function AdminProposalsPage() {
                           </span>
                         )}
                         {item.manager_spo_enabled && (
-                          <span className="px-2 py-0.5 bg-indigo-100 text-indigo-800 text-xs rounded-full">
+                          <span className="px-2 py-0.5 bg-brand-100 text-brand-900 text-xs rounded-full">
                             Manager SPO
                           </span>
                         )}
@@ -791,7 +791,7 @@ export default function AdminProposalsPage() {
                   })
                   setShowAddTemplate(true)
                 }}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700"
+                className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800"
               >
                 + Create Template
               </button>
@@ -817,7 +817,7 @@ export default function AdminProposalsPage() {
                     {canWrite && <div className="flex gap-2">
                       <button
                         onClick={() => openEditTemplate(template)}
-                        className="flex-1 px-3 py-2 text-sm font-medium text-indigo-600 border border-indigo-200 rounded-lg hover:bg-indigo-50"
+                        className="flex-1 px-3 py-2 text-sm font-medium text-brand-700 border border-brand-200 rounded-lg hover:bg-brand-50"
                       >
                         Edit
                       </button>
@@ -838,7 +838,7 @@ export default function AdminProposalsPage() {
                   {canWrite && (
                   <button
                     onClick={() => setShowAddTemplate(true)}
-                    className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700"
+                    className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800"
                   >
                     Create First Template
                   </button>
@@ -895,7 +895,7 @@ export default function AdminProposalsPage() {
                         value="fixed"
                         checked={adderForm.price_type === 'fixed'}
                         onChange={() => setAdderForm(prev => ({ ...prev, price_type: 'fixed' }))}
-                        className="w-4 h-4 text-indigo-600 border-gray-300"
+                        className="w-4 h-4 text-brand-700 border-gray-300"
                       />
                       <span className="text-sm text-gray-700">Fixed Amount ($)</span>
                     </label>
@@ -906,7 +906,7 @@ export default function AdminProposalsPage() {
                         value="percentage"
                         checked={adderForm.price_type === 'percentage'}
                         onChange={() => setAdderForm(prev => ({ ...prev, price_type: 'percentage' }))}
-                        className="w-4 h-4 text-indigo-600 border-gray-300"
+                        className="w-4 h-4 text-brand-700 border-gray-300"
                       />
                       <span className="text-sm text-gray-700">% of Total Price</span>
                     </label>
@@ -1068,15 +1068,15 @@ export default function AdminProposalsPage() {
 
                     {/* Calculated Selling Price */}
                     {(adderForm.material_cost || adderForm.labor_cost) && adderForm.profit_margin_percent && (
-                      <div className="p-4 bg-indigo-50 border border-indigo-200 rounded-lg">
+                      <div className="p-4 bg-brand-50 border border-brand-200 rounded-lg">
                         <div className="flex justify-between items-center">
                           <div>
-                            <p className="text-sm font-medium text-indigo-800">Calculated Selling Price</p>
-                            <p className="text-xs text-indigo-600">
+                            <p className="text-sm font-medium text-brand-900">Calculated Selling Price</p>
+                            <p className="text-xs text-brand-700">
                               Cost ${((parseFloat(adderForm.material_cost) || 0) + (parseFloat(adderForm.labor_cost) || 0)).toFixed(2)} + {adderForm.profit_margin_percent}% markup
                             </p>
                           </div>
-                          <p className="text-2xl font-bold text-indigo-700">
+                          <p className="text-2xl font-bold text-brand-800">
                             ${(((parseFloat(adderForm.material_cost) || 0) + (parseFloat(adderForm.labor_cost) || 0)) * (1 + (parseFloat(adderForm.profit_margin_percent) || 0) / 100)).toFixed(2)}
                           </p>
                         </div>
@@ -1133,12 +1133,12 @@ export default function AdminProposalsPage() {
 
                 {/* Sales tax default (lib/sales-tax.ts) */}
                 <div className="pt-4 border-t">
-                  <label className="flex items-start gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all hover:border-indigo-200">
+                  <label className="flex items-start gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all hover:border-brand-200">
                     <input
                       type="checkbox"
                       checked={adderForm.is_taxable}
                       onChange={(e) => setAdderForm(prev => ({ ...prev, is_taxable: e.target.checked }))}
-                      className="w-5 h-5 mt-0.5 rounded border-gray-300 text-indigo-600"
+                      className="w-5 h-5 mt-0.5 rounded border-gray-300 text-brand-700"
                     />
                     <div>
                       <span className="text-sm font-medium text-gray-900">Taxable</span>
@@ -1152,12 +1152,12 @@ export default function AdminProposalsPage() {
                 {/* Needs ordering: the sold line decides whether a job has a materials step (not for roofing, which orders on every job) */}
                 {orgProfile.id !== 'roofing' && (
                   <div className="pt-4 border-t">
-                    <label className="flex min-h-[44px] items-start gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all hover:border-indigo-200">
+                    <label className="flex min-h-[44px] items-start gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all hover:border-brand-200">
                       <input
                         type="checkbox"
                         checked={adderForm.needs_ordering}
                         onChange={(e) => setAdderForm(prev => ({ ...prev, needs_ordering: e.target.checked }))}
-                        className="w-5 h-5 mt-0.5 rounded border-gray-300 text-indigo-600"
+                        className="w-5 h-5 mt-0.5 rounded border-gray-300 text-brand-700"
                         data-testid="needs-ordering"
                       />
                       <div>
@@ -1172,12 +1172,12 @@ export default function AdminProposalsPage() {
 
                 {/* Customer Visibility Toggle */}
                 <div className="pt-4 border-t">
-                  <label className="flex items-start gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all hover:border-indigo-200">
+                  <label className="flex items-start gap-3 p-4 rounded-lg border-2 cursor-pointer transition-all hover:border-brand-200">
                     <input
                       type="checkbox"
                       checked={adderForm.show_to_customer}
                       onChange={(e) => setAdderForm(prev => ({ ...prev, show_to_customer: e.target.checked }))}
-                      className="w-5 h-5 mt-0.5 rounded border-gray-300 text-indigo-600"
+                      className="w-5 h-5 mt-0.5 rounded border-gray-300 text-brand-700"
                     />
                     <div>
                       <span className="text-sm font-medium text-gray-900">Show to Customer on Proposal</span>
@@ -1288,7 +1288,7 @@ export default function AdminProposalsPage() {
                               manager_spo_percent: e.target.checked ? prev.manager_spo_percent : '',
                             }))
                           }
-                          className="w-5 h-5 mt-0.5 rounded border-gray-300 text-indigo-600"
+                          className="w-5 h-5 mt-0.5 rounded border-gray-300 text-brand-700"
                         />
                         <div>
                           <span className="text-sm font-medium text-gray-900">Manager SPO</span>
@@ -1424,7 +1424,7 @@ export default function AdminProposalsPage() {
                 <button
                   onClick={saveAdder}
                   disabled={saving || !adderForm.name}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : (editingAdder ? 'Save Changes' : `Add ${addOn}`)}
                 </button>
@@ -1501,7 +1501,7 @@ export default function AdminProposalsPage() {
                     type="checkbox"
                     checked={templateForm.is_default}
                     onChange={(e) => setTemplateForm(prev => ({ ...prev, is_default: e.target.checked }))}
-                    className="w-4 h-4 rounded border-gray-300 text-indigo-600"
+                    className="w-4 h-4 rounded border-gray-300 text-brand-700"
                   />
                   <span className="text-sm text-gray-700">Set as default template</span>
                 </label>
@@ -1519,7 +1519,7 @@ export default function AdminProposalsPage() {
                 <button
                   onClick={saveTemplate}
                   disabled={saving || !templateForm.name}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : editingTemplate ? 'Update' : 'Create'}
                 </button>

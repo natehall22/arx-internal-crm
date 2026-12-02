@@ -503,7 +503,7 @@ export default function UsersPage() {
           </div>
           <button
             onClick={openCreateModal}
-            className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium flex items-center justify-center gap-2 w-full sm:w-auto"
+            className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center justify-center gap-2 w-full sm:w-auto"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
@@ -565,13 +565,13 @@ export default function UsersPage() {
               <div className="flex border border-gray-300 rounded-lg overflow-hidden">
                 <button
                   onClick={() => setViewMode('list')}
-                  className={`px-3 py-1.5 text-sm ${viewMode === 'list' ? 'bg-indigo-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+                  className={`px-3 py-1.5 text-sm ${viewMode === 'list' ? 'bg-brand-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
                 >
                   List
                 </button>
                 <button
                   onClick={() => setViewMode('hierarchy')}
-                  className={`px-3 py-1.5 text-sm ${viewMode === 'hierarchy' ? 'bg-indigo-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
+                  className={`px-3 py-1.5 text-sm ${viewMode === 'hierarchy' ? 'bg-brand-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}
                 >
                   Org
                 </button>
@@ -603,12 +603,12 @@ export default function UsersPage() {
                     <div key={topManager.id} className="border rounded-xl p-4">
                       {/* Top Manager Card */}
                       <div className="flex items-center gap-3 mb-4">
-                        <div className="w-12 h-12 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-lg">
+                        <div className="w-12 h-12 rounded-full bg-brand-700 text-white flex items-center justify-center font-bold text-lg">
                           {topManager.full_name?.charAt(0) || '?'}
                         </div>
                         <div>
                           <p className="font-semibold text-gray-900">{topManager.full_name || 'Unknown'}</p>
-                          <p className="text-sm text-indigo-600">{getUserRoleDisplay(topManager)}</p>
+                          <p className="text-sm text-brand-700">{getUserRoleDisplay(topManager)}</p>
                           {topManager.team?.name && <p className="text-xs text-gray-700">{topManager.team.name}</p>}
                         </div>
                         <button
@@ -719,7 +719,7 @@ export default function UsersPage() {
                 >
                   <div className="flex items-start justify-between mb-3">
                     <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center font-medium text-lg">
+                      <div className="w-12 h-12 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center font-medium text-lg">
                         {user.full_name?.charAt(0) || '?'}
                       </div>
                       <div>
@@ -741,7 +741,7 @@ export default function UsersPage() {
                       <span className="text-gray-700">Role:</span>
                       <span className={`ml-1 px-2 py-0.5 rounded text-xs ${
                         user.custom_role 
-                          ? 'bg-indigo-100 text-indigo-700' 
+                          ? 'bg-brand-100 text-brand-800' 
                           : 'bg-gray-100 text-gray-700'
                       }`}>
                         {getUserRoleDisplay(user)}
@@ -831,7 +831,7 @@ export default function UsersPage() {
                     <tr key={user.id} className={!user.active ? 'bg-gray-50 opacity-60' : ''}>
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center font-medium">
+                          <div className="w-10 h-10 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center font-medium">
                             {user.full_name?.charAt(0) || '?'}
                           </div>
                           <div>
@@ -843,7 +843,7 @@ export default function UsersPage() {
                       <td className="px-6 py-4">
                         <span className={`px-2 py-1 rounded text-sm ${
                           user.custom_role 
-                            ? 'bg-indigo-100 text-indigo-700' 
+                            ? 'bg-brand-100 text-brand-800' 
                             : 'bg-gray-100 text-gray-700'
                         }`}>
                           {getUserRoleDisplay(user)}
@@ -975,7 +975,7 @@ export default function UsersPage() {
                         value={createFullName}
                         onChange={(e) => setCreateFullName(e.target.value)}
                         placeholder="John Smith"
-                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                       />
                     </div>
 
@@ -988,7 +988,7 @@ export default function UsersPage() {
                         value={createEmail}
                         onChange={(e) => setCreateEmail(e.target.value)}
                         placeholder="john@company.com"
-                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                       />
                     </div>
 
@@ -1001,7 +1001,7 @@ export default function UsersPage() {
                         value={createPhone}
                         onChange={(e) => setCreatePhone(e.target.value)}
                         placeholder="(555) 123-4567"
-                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                       />
                     </div>
 
@@ -1014,7 +1014,7 @@ export default function UsersPage() {
                         value={createPassword}
                         onChange={(e) => setCreatePassword(e.target.value)}
                         placeholder="Min 6 characters"
-                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                       />
                       <p className="mt-1 text-xs text-gray-700">
                         User can change this after first login
@@ -1028,7 +1028,7 @@ export default function UsersPage() {
                       <h3 className="text-sm font-medium text-gray-900">Role Preset</h3>
                       <Link
                         href="/admin/presets"
-                        className="text-xs text-indigo-600 hover:text-indigo-700"
+                        className="text-xs text-brand-700 hover:text-brand-800"
                       >
                         Manage Presets →
                       </Link>
@@ -1042,7 +1042,7 @@ export default function UsersPage() {
                         <p className="text-sm text-gray-700 mb-2">No presets configured yet</p>
                         <Link
                           href="/admin/presets"
-                          className="text-sm text-indigo-600 hover:text-indigo-700 font-medium"
+                          className="text-sm text-brand-700 hover:text-brand-800 font-medium"
                         >
                           Create your first preset →
                         </Link>
@@ -1057,12 +1057,12 @@ export default function UsersPage() {
                             yellow: 'border-yellow-300 bg-yellow-50',
                             green: 'border-green-300 bg-green-50',
                             blue: 'border-blue-300 bg-blue-50',
-                            indigo: 'border-indigo-300 bg-indigo-50',
+                            indigo: 'border-brand-200 bg-brand-50',
                             purple: 'border-purple-300 bg-purple-50',
                             pink: 'border-pink-300 bg-pink-50',
                           }
                           const selectedColor = selectedPreset === preset.id
-                            ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-500'
+                            ? 'border-brand-500 bg-brand-50 ring-2 ring-brand-500'
                             : colorMap[preset.color] || 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
                           
                           return (
@@ -1073,7 +1073,7 @@ export default function UsersPage() {
                               className={`p-3 rounded-lg border text-left transition-all ${selectedColor}`}
                             >
                               <p className={`font-medium text-sm ${
-                                selectedPreset === preset.id ? 'text-indigo-700' : 'text-gray-900'
+                                selectedPreset === preset.id ? 'text-brand-800' : 'text-gray-900'
                               }`}>
                                 {preset.name}
                               </p>
@@ -1099,7 +1099,7 @@ export default function UsersPage() {
                         <select
                           value={formTeamId}
                           onChange={(e) => setFormTeamId(e.target.value)}
-                          className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                          className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
                         >
                           <option value="">No team</option>
                           {teams.map((team) => (
@@ -1117,7 +1117,7 @@ export default function UsersPage() {
                         <select
                           value={formRegionId}
                           onChange={(e) => setFormRegionId(e.target.value)}
-                          className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                          className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
                         >
                           <option value="">No region</option>
                           {regions.map((region) => (
@@ -1136,7 +1136,7 @@ export default function UsersPage() {
                       <select
                         value={formManagerId}
                         onChange={(e) => setFormManagerId(e.target.value)}
-                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
                       >
                         <option value="">No manager assigned</option>
                         <optgroup label="Leadership">
@@ -1227,14 +1227,14 @@ export default function UsersPage() {
                           onClick={() => setFormCanvassVisibility(option.value as any)}
                           className={`p-3 rounded-lg border text-left transition-all ${
                             formCanvassVisibility === option.value
-                              ? 'border-indigo-500 bg-indigo-50 ring-2 ring-indigo-500'
+                              ? 'border-brand-500 bg-brand-50 ring-2 ring-brand-500'
                               : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
                           }`}
                         >
                           <div className="flex items-center gap-2 mb-1">
                             <span>{option.icon}</span>
                             <span className={`font-medium text-sm ${
-                              formCanvassVisibility === option.value ? 'text-indigo-700' : 'text-gray-900'
+                              formCanvassVisibility === option.value ? 'text-brand-800' : 'text-gray-900'
                             }`}>
                               {option.label}
                             </span>
@@ -1248,7 +1248,7 @@ export default function UsersPage() {
                     </p>
                     <p className="mt-2 text-xs text-gray-600">
                       <strong>Work areas:</strong> managers draw polygons and assign reps or teams in the{' '}
-                      <a href="/canvass?areas=1" className="text-indigo-600 hover:underline">
+                      <a href="/canvass?areas=1" className="text-brand-700 hover:underline">
                         {rw('Canvass app → Work areas', 'Field map → Work areas')}
                       </a>
                       , then set visibility to Work areas here.
@@ -1263,7 +1263,7 @@ export default function UsersPage() {
                         Permissions ({createPermissions.size} selected)
                       </h3>
                       {selectedPreset && (
-                        <span className="text-xs text-indigo-600 bg-indigo-50 px-2 py-1 rounded">
+                        <span className="text-xs text-brand-700 bg-brand-50 px-2 py-1 rounded">
                           Based on: {permissionPresets.find(p => p.id === selectedPreset)?.name}
                         </span>
                       )}
@@ -1295,7 +1295,7 @@ export default function UsersPage() {
                                   type="checkbox"
                                   checked={createPermissions.has(perm.id)}
                                   onChange={() => toggleCreatePermission(perm.id)}
-                                  className="w-4 h-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                                  className="w-4 h-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
                                 />
                                 <span className="text-sm text-gray-700">{perm.display_name}</span>
                               </label>
@@ -1319,7 +1319,7 @@ export default function UsersPage() {
                         <select
                           value={formCustomRoleId}
                           onChange={(e) => setFormCustomRoleId(e.target.value)}
-                          className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                          className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
                         >
                           <option value="">Use preset permissions instead</option>
                           {customRoles.map((role) => (
@@ -1343,7 +1343,7 @@ export default function UsersPage() {
                   <button
                     onClick={handleCreateUser}
                     disabled={saving}
-                    className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium disabled:opacity-50"
+                    className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:opacity-50"
                   >
                     {saving ? 'Creating...' : 'Create User'}
                   </button>
@@ -1393,7 +1393,7 @@ export default function UsersPage() {
                         type="text"
                         value={formFullName}
                         onChange={(e) => setFormFullName(e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                       />
                     </div>
                     <div>
@@ -1404,7 +1404,7 @@ export default function UsersPage() {
                         type="email"
                         value={formEmail}
                         onChange={(e) => setFormEmail(e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                       />
                       {formEmail !== editingUser.email && (
                         <p className="mt-1 text-xs text-amber-600">
@@ -1421,7 +1421,7 @@ export default function UsersPage() {
                         value={formPhone}
                         onChange={(e) => setFormPhone(e.target.value)}
                         placeholder="(555) 123-4567"
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                       />
                     </div>
                   </div>
@@ -1463,7 +1463,7 @@ export default function UsersPage() {
                         setSendingReset(false)
                       }}
                       disabled={sendingReset}
-                      className="px-3 py-1.5 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2"
+                      className="px-3 py-1.5 bg-brand-700 text-white text-sm rounded-lg hover:bg-brand-800 disabled:opacity-50 flex items-center gap-2"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
@@ -1479,7 +1479,7 @@ export default function UsersPage() {
                   <select
                     value={formCustomRoleId}
                     onChange={(e) => setFormCustomRoleId(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
                   >
                     <option value="">Use legacy role instead</option>
                     {customRoles.map((role) => (
@@ -1489,7 +1489,7 @@ export default function UsersPage() {
                     ))}
                   </select>
                   <p className="mt-1 text-xs text-gray-700">
-                    Custom roles have granular permissions. <Link href="/admin/roles" className="text-indigo-600 hover:underline">Manage roles</Link>
+                    Custom roles have granular permissions. <Link href="/admin/roles" className="text-brand-700 hover:underline">Manage roles</Link>
                   </p>
                 </div>
 
@@ -1500,7 +1500,7 @@ export default function UsersPage() {
                   <select
                     value={formRole}
                     onChange={(e) => setFormRole(e.target.value as UserRole)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
                     disabled={!!formCustomRoleId}
                   >
                     {legacyRoleOptions.filter((role) => roleOffered(role, orgFeatures, formRole)).map((role) => (
@@ -1521,7 +1521,7 @@ export default function UsersPage() {
                   <select
                     value={formTeamId}
                     onChange={(e) => setFormTeamId(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
                   >
                     <option value="">No team</option>
                     {teams.map((team) => (
@@ -1539,7 +1539,7 @@ export default function UsersPage() {
                   <select
                     value={formRegionId}
                     onChange={(e) => setFormRegionId(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
                   >
                     <option value="">No region</option>
                     {regions.map((region) => (
@@ -1557,7 +1557,7 @@ export default function UsersPage() {
                   <select
                     value={formManagerId}
                     onChange={(e) => setFormManagerId(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
                   >
                     <option value="">No manager assigned</option>
                     <optgroup label="Leadership">
@@ -1613,7 +1613,7 @@ export default function UsersPage() {
                         onClick={() => setFormCanvassVisibility(option.value as any)}
                         className={`p-2 rounded-lg border text-sm font-medium transition-all flex items-center gap-2 ${
                           formCanvassVisibility === option.value
-                            ? 'border-indigo-500 bg-indigo-50 text-indigo-700'
+                            ? 'border-brand-500 bg-brand-50 text-brand-800'
                             : 'border-gray-200 text-gray-700 hover:border-gray-300 hover:bg-gray-50'
                         }`}
                       >
@@ -1647,7 +1647,7 @@ export default function UsersPage() {
                         onChange={(e) => setFormShowInReports(e.target.checked)}
                         className="sr-only"
                       />
-                      <div className={`w-11 h-6 rounded-full transition-colors ${formShowInReports ? 'bg-indigo-600' : 'bg-gray-300'}`}>
+                      <div className={`w-11 h-6 rounded-full transition-colors ${formShowInReports ? 'bg-brand-700' : 'bg-gray-300'}`}>
                         <div className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${formShowInReports ? 'translate-x-5' : 'translate-x-0'}`} />
                       </div>
                     </div>
@@ -1663,7 +1663,7 @@ export default function UsersPage() {
                           name="can_receive_appointments"
                           checked={formCanReceiveAppointments === null}
                           onChange={() => setFormCanReceiveAppointments(null)}
-                          className="w-4 h-4 text-indigo-600 border-gray-300"
+                          className="w-4 h-4 text-brand-700 border-gray-300"
                         />
                         <div>
                           <span className="text-sm text-gray-700">Use Role Default</span>
@@ -1676,7 +1676,7 @@ export default function UsersPage() {
                           name="can_receive_appointments"
                           checked={formCanReceiveAppointments === true}
                           onChange={() => setFormCanReceiveAppointments(true)}
-                          className="w-4 h-4 text-indigo-600 border-gray-300"
+                          className="w-4 h-4 text-brand-700 border-gray-300"
                         />
                         <div>
                           <span className="text-sm text-gray-700">Yes - Can Receive Appointments</span>
@@ -1689,7 +1689,7 @@ export default function UsersPage() {
                           name="can_receive_appointments"
                           checked={formCanReceiveAppointments === false}
                           onChange={() => setFormCanReceiveAppointments(false)}
-                          className="w-4 h-4 text-indigo-600 border-gray-300"
+                          className="w-4 h-4 text-brand-700 border-gray-300"
                         />
                         <div>
                           <span className="text-sm text-gray-700">No - Cannot Receive Appointments</span>
@@ -1786,7 +1786,7 @@ export default function UsersPage() {
                     </label>
                     <Link
                       href="/admin/roles"
-                      className="text-xs text-indigo-600 hover:underline"
+                      className="text-xs text-brand-700 hover:underline"
                     >
                       Manage roles →
                     </Link>
@@ -1824,7 +1824,7 @@ export default function UsersPage() {
                                 })
                                 await loadUserPermissions(editingUser.id)
                               }}
-                              className="text-xs text-indigo-600 hover:underline"
+                              className="text-xs text-brand-700 hover:underline"
                             >
                               {allGranted ? 'Remove all' : someGranted ? 'Add remaining' : 'Add all'}
                             </button>
@@ -1839,7 +1839,7 @@ export default function UsersPage() {
                                   type="checkbox"
                                   checked={hasPermission(perm.name)}
                                   onChange={() => togglePermission(perm.name)}
-                                  className="w-4 h-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
+                                  className="w-4 h-4 text-brand-700 border-gray-300 rounded focus:ring-brand-500"
                                 />
                                 <span className="text-sm text-gray-700 flex-1">
                                   {perm.display_name}
@@ -1872,7 +1872,7 @@ export default function UsersPage() {
                 <button
                   onClick={handleSave}
                   disabled={saving}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : 'Save Changes'}
                 </button>

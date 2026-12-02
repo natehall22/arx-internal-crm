@@ -302,7 +302,7 @@ export default function InspectionStatusCard({
     <div className="fixed inset-0 bg-black/60 flex items-end sm:items-center justify-center z-50 sm:p-4">
       <div className="bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header - Fixed */}
-        <div className={`px-6 py-4 ${isUrgentFollowUp ? 'bg-amber-500' : 'bg-indigo-600'} text-white flex-shrink-0`}>
+        <div className={`px-6 py-4 ${isUrgentFollowUp ? 'bg-amber-500' : 'bg-brand-700'} text-white flex-shrink-0`}>
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-full bg-white/20 flex items-center justify-center">
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -364,7 +364,7 @@ export default function InspectionStatusCard({
                   }}
                   className={`flex items-center gap-4 p-4 rounded-xl border-2 transition-all text-left ${
                     selectedOutcome === option.id
-                      ? 'border-indigo-500 bg-indigo-50'
+                      ? 'border-brand-500 bg-brand-50'
                       : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
                   }`}
                 >
@@ -381,7 +381,7 @@ export default function InspectionStatusCard({
                     <p className="text-sm text-gray-700">{option.description}</p>
                   </div>
                   {selectedOutcome === option.id && (
-                    <svg className="w-6 h-6 text-indigo-600 shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                    <svg className="w-6 h-6 text-brand-700 shrink-0" fill="currentColor" viewBox="0 0 20 20">
                       <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
                     </svg>
                   )}
@@ -408,7 +408,7 @@ export default function InspectionStatusCard({
                   <button
                     type="button"
                     onClick={() => setShowCloseModal(true)}
-                    className="text-indigo-600 font-medium hover:underline"
+                    className="text-brand-700 font-medium hover:underline"
                   >
                     Change
                   </button>
@@ -601,7 +601,7 @@ export default function InspectionStatusCard({
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="Add any notes about this appointment..."
                     rows={2}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 resize-none"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 resize-none"
                   />
                 </div>
                 
@@ -618,7 +618,7 @@ export default function InspectionStatusCard({
                       onChange={(e) => setSetterFeedback(e.target.value)}
                       placeholder="Quality of lead, any issues with the appointment..."
                       rows={2}
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 resize-none"
+                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 resize-none"
                     />
                   </div>
                 )}
@@ -663,7 +663,7 @@ export default function InspectionStatusCard({
           <button
             onClick={handleSubmit}
             disabled={!selectedOutcome || saving || snoozing || completed}
-            className="w-full py-4 bg-indigo-600 text-white font-semibold rounded-xl hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-lg"
+            className="w-full py-4 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed text-lg"
           >
             {saving
               ? 'Saving...'

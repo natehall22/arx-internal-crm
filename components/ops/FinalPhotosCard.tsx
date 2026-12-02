@@ -216,7 +216,7 @@ export default function FinalPhotosCard({ jobId, trades }: FinalPhotosCardProps)
             type="button"
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
-            className="min-h-[44px] w-full rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700 disabled:bg-gray-300 disabled:text-gray-700 sm:w-auto"
+            className="min-h-[44px] w-full rounded-lg bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800 disabled:bg-gray-300 disabled:text-gray-700 sm:w-auto"
           >
             📷 Take photo
           </button>
@@ -278,7 +278,7 @@ export default function FinalPhotosCard({ jobId, trades }: FinalPhotosCardProps)
                   setLightboxIndex(i)
                   setLightboxOpen(true)
                 }}
-                className="relative aspect-square bg-gray-100 rounded-lg overflow-hidden group min-h-[80px] w-full text-left ring-offset-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="relative aspect-square bg-gray-100 rounded-lg overflow-hidden group min-h-[80px] w-full text-left ring-offset-2 focus:outline-none focus:ring-2 focus:ring-brand-500"
               >
                 <img
                   src={jobPhotoDownloadUrl(jobId, photo.id)}

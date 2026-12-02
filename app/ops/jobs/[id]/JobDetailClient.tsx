@@ -256,7 +256,7 @@ function renderWorkflowButton(
   const outline =
     'min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm text-gray-800 disabled:opacity-50'
   const primaryIndigo =
-    'min-h-[44px] px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-medium disabled:opacity-50'
+    'min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm font-medium disabled:opacity-50'
   const primaryGreen =
     'min-h-[44px] px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm font-medium disabled:opacity-50'
   const primaryGray =
@@ -468,7 +468,7 @@ function InsuranceCard({ job, onUpdate }: { job: Job; onUpdate: (fields: Partial
             onClick={() => { onUpdate({ job_source: 'retail', insurance_stage: null }); setOpen(false) }}
             className={`min-h-[44px] px-4 py-1.5 rounded-lg text-sm font-medium border transition-colors ${
               !isInsurance
-                ? 'bg-indigo-600 text-white border-indigo-600'
+                ? 'bg-brand-700 text-white border-brand-700'
                 : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'
             }`}
           >
@@ -597,8 +597,8 @@ function JobCostsCallout({ layout, onAddCost }: { layout: 'stacked' | 'inline'; 
       onClick={onAddCost}
       className={
         layout === 'stacked'
-          ? 'mt-3 w-full min-h-[44px] rounded-lg bg-indigo-700 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-800'
-          : 'min-h-[44px] shrink-0 rounded-lg bg-indigo-700 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-800'
+          ? 'mt-3 w-full min-h-[44px] rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white hover:bg-brand-900'
+          : 'min-h-[44px] shrink-0 rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white hover:bg-brand-900'
       }
     >
       + Add a cost
@@ -606,22 +606,22 @@ function JobCostsCallout({ layout, onAddCost }: { layout: 'stacked' | 'inline'; 
   )
   const copy = (
     <>
-      <p className="text-sm font-semibold text-indigo-950">Job Costs</p>
-      <p className="mt-1 text-xs text-indigo-900 leading-relaxed">
+      <p className="text-sm font-semibold text-brand-900">Job Costs</p>
+      <p className="mt-1 text-xs text-brand-900 leading-relaxed">
         Log material, labor, permit, or subcontractor costs for this job.
       </p>
     </>
   )
   if (layout === 'stacked') {
     return (
-      <div className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50 shadow-sm p-4">
+      <div className="mb-4 rounded-xl border border-brand-200 bg-brand-50 shadow-sm p-4">
         {copy}
         {button}
       </div>
     )
   }
   return (
-    <div className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50 shadow-sm p-4 flex items-center justify-between gap-3 flex-wrap">
+    <div className="mb-4 rounded-xl border border-brand-200 bg-brand-50 shadow-sm p-4 flex items-center justify-between gap-3 flex-wrap">
       <div>{copy}</div>
       {button}
     </div>
@@ -981,7 +981,7 @@ export default function JobDetailClient({
         parts.push(text.substring(lastIndex, atIndex))
       }
       parts.push(
-        <span key={atIndex} className="text-indigo-600 font-medium">
+        <span key={atIndex} className="text-brand-700 font-medium">
           @{match[2]}
         </span>
       )
@@ -1565,7 +1565,7 @@ export default function JobDetailClient({
                   <button
                     onClick={addNote}
                     disabled={saving || !newNoteText.trim()}
-                    className="min-h-[44px] px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {saving ? 'Adding...' : 'Add Note'}
                   </button>
@@ -1671,7 +1671,7 @@ export default function JobDetailClient({
                   href={`https://maps.google.com/?q=${encodeURIComponent(job.address_text)}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-1 text-sm sm:text-base text-indigo-600 hover:text-indigo-800 break-words inline-flex items-start gap-1.5 min-h-[44px] sm:min-h-0 items-center"
+                  className="mt-1 text-sm sm:text-base text-brand-700 hover:text-brand-900 break-words inline-flex items-start gap-1.5 min-h-[44px] sm:min-h-0 items-center"
                 >
                   <span className="break-words">{job.address_text}</span>
                   <svg className="w-4 h-4 flex-shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden>
@@ -1732,7 +1732,7 @@ export default function JobDetailClient({
                         <span className="text-xs font-semibold uppercase tracking-wide text-gray-700">
                           Job progress
                         </span>
-                        <span className="text-sm font-semibold text-indigo-700 tabular-nums shrink-0">
+                        <span className="text-sm font-semibold text-brand-800 tabular-nums shrink-0">
                           Now: {currentLabel}
                         </span>
                       </div>
@@ -1749,7 +1749,7 @@ export default function JobDetailClient({
                                     isDone
                                       ? 'bg-emerald-500 border-emerald-500'
                                       : isCurrent
-                                        ? 'bg-indigo-600 border-indigo-600 shadow-[0_0_0_3px_rgba(79,70,229,0.25)]'
+                                        ? 'bg-brand-700 border-brand-700 shadow-[0_0_0_3px_rgba(79,70,229,0.25)]'
                                         : 'bg-white border-gray-300'
                                   }`}
                                   aria-hidden
@@ -1797,7 +1797,7 @@ export default function JobDetailClient({
                               <span
                                 className={`text-[10px] uppercase tracking-wide text-center leading-tight px-0.5 ${
                                   i === pipelineCurrentIdx
-                                    ? 'text-indigo-800 font-semibold'
+                                    ? 'text-brand-900 font-semibold'
                                     : i < pipelineCurrentIdx
                                       ? 'text-gray-600'
                                       : 'text-gray-600'
@@ -2117,7 +2117,7 @@ export default function JobDetailClient({
               )}
               <Link
                 href={`/customers/${job.customer.id}`}
-                className="min-h-[44px] flex items-center text-sm text-gray-900 hover:text-indigo-600 sm:ml-auto"
+                className="min-h-[44px] flex items-center text-sm text-gray-900 hover:text-brand-700 sm:ml-auto"
               >
                 View customer →
               </Link>
@@ -2218,7 +2218,7 @@ export default function JobDetailClient({
                 onClick={() => setMobileTab(tab.key)}
                 className={`flex-none min-w-[5.75rem] min-h-[44px] px-3 py-3 text-xs font-medium border-b-2 transition-colors ${
                   mobileTab === tab.key
-                    ? 'border-indigo-600 text-indigo-600 bg-indigo-50/50'
+                    ? 'border-brand-700 text-brand-700 bg-brand-50/50'
                     : 'border-transparent text-gray-700 hover:text-gray-900'
                 }`}
               >
@@ -2266,7 +2266,7 @@ export default function JobDetailClient({
                   job.project_id ? (
                     <Link
                       href={`/projects/${job.project_id}`}
-                      className="inline-flex min-h-[44px] items-center text-sm font-medium text-indigo-700 hover:text-indigo-900 shrink-0"
+                      className="inline-flex min-h-[44px] items-center text-sm font-medium text-brand-800 hover:text-brand-900 shrink-0"
                     >
                       View project →
                     </Link>

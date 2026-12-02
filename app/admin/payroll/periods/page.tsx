@@ -20,7 +20,7 @@ function statusBadge(status: string) {
   const map: Record<string, string> = {
     open: 'bg-green-100 text-green-800',
     locked: 'bg-amber-100 text-amber-900',
-    paid: 'bg-indigo-100 text-indigo-800',
+    paid: 'bg-brand-100 text-brand-900',
     cancelled: 'bg-gray-100 text-gray-600',
   }
   return map[status] || 'bg-gray-100 text-gray-700'
@@ -121,13 +121,13 @@ export default function PayrollPeriodsPage() {
     <>
         <Link
           href={`/admin/payroll/${p.id}/hours`}
-          className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-indigo-700 hover:text-indigo-900 text-sm sm:text-xs font-medium"
+          className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-brand-800 hover:text-brand-900 text-sm sm:text-xs font-medium"
         >
           Hours
         </Link>
         <Link
           href={`/admin/payroll/statements?period_id=${p.id}`}
-          className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-indigo-700 hover:text-indigo-900 text-sm sm:text-xs font-medium"
+          className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-brand-800 hover:text-brand-900 text-sm sm:text-xs font-medium"
         >
           Statements
         </Link>
@@ -146,7 +146,7 @@ export default function PayrollPeriodsPage() {
             type="button"
             disabled={actionLoading === `${p.id}-mark_paid`}
             onClick={() => runAction(p.id, 'mark_paid')}
-            className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-sm sm:text-xs font-medium text-indigo-700 disabled:opacity-50"
+            className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-sm sm:text-xs font-medium text-brand-800 disabled:opacity-50"
           >
             Mark paid
           </button>
@@ -168,7 +168,7 @@ export default function PayrollPeriodsPage() {
     <div className="min-h-screen bg-gray-50">
       <Nav />
       <div className="max-w-7xl mx-auto px-4 py-8">
-        <Link href="/admin/payroll" className="inline-flex min-h-[44px] items-center text-indigo-700 hover:text-indigo-900 text-sm font-medium">
+        <Link href="/admin/payroll" className="inline-flex min-h-[44px] items-center text-brand-800 hover:text-brand-900 text-sm font-medium">
           ← Payroll hub
         </Link>
 
@@ -224,7 +224,7 @@ export default function PayrollPeriodsPage() {
               <button
                 type="submit"
                 disabled={creating}
-                className="min-h-[44px] w-full sm:w-auto px-4 py-2 bg-indigo-700 text-white rounded-lg text-sm font-medium hover:bg-indigo-800 disabled:opacity-50"
+                className="min-h-[44px] w-full sm:w-auto px-4 py-2 bg-brand-800 text-white rounded-lg text-sm font-medium hover:bg-brand-900 disabled:opacity-50"
               >
                 {creating ? 'Creating…' : 'Create period'}
               </button>

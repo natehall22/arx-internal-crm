@@ -31,7 +31,7 @@ export function holdStatusClass(
 ): string {
   if (status === 'held_till_install') return 'bg-amber-100 text-amber-900'
   if (status === 'released') return 'bg-green-100 text-green-800'
-  if (status === 'paid') return 'bg-indigo-100 text-indigo-800'
+  if (status === 'paid') return 'bg-brand-100 text-brand-900'
   return 'bg-gray-100 text-gray-600'
 }
 

@@ -53,7 +53,7 @@ export default function ReferredByPicker({
         <div className="mt-0.5 text-sm text-[#2c2c2a]">
           {selected ? (
             <>
-              <Link href={`/referral-partners/${selected.id}`} className="font-medium text-indigo-700 hover:underline">
+              <Link href={`/referral-partners/${selected.id}`} className="font-medium text-brand-800 hover:underline">
                 {selected.name}
               </Link>
               <span className="text-gray-700"> · {selected.assigned_to}</span>{' '}
@@ -62,7 +62,7 @@ export default function ReferredByPicker({
             <span className="text-gray-600">None </span>
           )}
           {canEdit && (
-            <button type="button" onClick={() => setEditing(true)} className="font-semibold text-indigo-700 hover:underline">
+            <button type="button" onClick={() => setEditing(true)} className="font-semibold text-brand-800 hover:underline">
               {selected ? 'Change' : '+ Add'}
             </button>
           )}
@@ -81,7 +81,7 @@ export default function ReferredByPicker({
             {!loading && partners.length === 0 && (
               <li className="px-3 py-2 text-sm text-gray-700">
                 No match.{' '}
-                <Link href="/referral-partners?add=1" className="font-semibold text-indigo-700">
+                <Link href="/referral-partners?add=1" className="font-semibold text-brand-800">
                   Add a partner
                 </Link>
               </li>

@@ -20,7 +20,7 @@ const STATE_TEXT: Record<LotCell['state'], (c: LotCell) => string> = {
 const STATE_CLASS: Record<LotCell['state'], string> = {
   none: 'text-ink',
   not_scheduled: 'bg-amber-50 text-ink border-amber-600',
-  scheduled: 'bg-indigo-50 text-ink border-indigo-700',
+  scheduled: 'bg-brand-50 text-ink border-brand-800',
   done: 'bg-emerald-50 text-ink border-emerald-700',
 }
 

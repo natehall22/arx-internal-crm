@@ -187,7 +187,7 @@ export default function CreateInvoiceModal({
 
           {/* Custom amount (progress / partial billing) */}
           {showCustomAmount && (
-            <div className="p-4 border-2 border-indigo-200 rounded-lg bg-indigo-50/50 space-y-3">
+            <div className="p-4 border-2 border-brand-200 rounded-lg bg-brand-50/50 space-y-3">
               <div className="font-medium text-gray-900">Custom amount</div>
               <p className="text-xs text-gray-600">
                 {saleAmountCents > 0
@@ -230,7 +230,7 @@ export default function CreateInvoiceModal({
                 type="button"
                 onClick={handleCreateCustom}
                 disabled={creating}
-                className="w-full min-h-[44px] px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 font-medium text-sm"
+                className="w-full min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50 font-medium text-sm"
               >
                 Create invoice for this amount
               </button>

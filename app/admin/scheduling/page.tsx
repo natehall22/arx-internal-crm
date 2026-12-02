@@ -222,7 +222,7 @@ export default function SchedulingPage() {
                 </div>
                 <button
                   onClick={openCreateModal}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium text-sm"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium text-sm"
                 >
                   Add Type
                 </button>
@@ -265,7 +265,7 @@ export default function SchedulingPage() {
                         <div className="flex items-center gap-2">
                           <button
                             onClick={() => openEditModal(type)}
-                            className="p-2 text-gray-600 hover:text-indigo-600 hover:bg-indigo-50 rounded"
+                            className="p-2 text-gray-600 hover:text-brand-700 hover:bg-brand-50 rounded"
                           >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
@@ -323,7 +323,7 @@ export default function SchedulingPage() {
                         <div className="flex items-center gap-2">
                           <button
                             onClick={() => openEditModal(type)}
-                            className="p-2 text-gray-600 hover:text-indigo-600 hover:bg-indigo-50 rounded"
+                            className="p-2 text-gray-600 hover:text-brand-700 hover:bg-brand-50 rounded"
                           >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
@@ -379,7 +379,7 @@ export default function SchedulingPage() {
                         <div className="flex items-center gap-2">
                           <button
                             onClick={() => openEditModal(type)}
-                            className="p-2 text-gray-600 hover:text-indigo-600 hover:bg-indigo-50 rounded"
+                            className="p-2 text-gray-600 hover:text-brand-700 hover:bg-brand-50 rounded"
                           >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
@@ -417,7 +417,7 @@ export default function SchedulingPage() {
                     <Link
                       key={team.id}
                       href={`/admin/teams/${team.id}/closers`}
-                      className="flex items-center justify-between p-4 rounded-lg border border-gray-200 hover:border-indigo-300 hover:bg-indigo-50/50 transition-colors"
+                      className="flex items-center justify-between p-4 rounded-lg border border-gray-200 hover:border-brand-200 hover:bg-brand-50/50 transition-colors"
                     >
                       <div>
                         <p className="font-medium text-gray-900">{team.name}</p>
@@ -567,7 +567,7 @@ export default function SchedulingPage() {
                     id="active"
                     checked={typeForm.active}
                     onChange={(e) => setTypeForm({ ...typeForm, active: e.target.checked })}
-                    className="w-4 h-4 rounded border-gray-300 text-indigo-600"
+                    className="w-4 h-4 rounded border-gray-300 text-brand-700"
                   />
                   <label htmlFor="active" className="text-sm text-gray-700">Active</label>
                 </div>
@@ -586,7 +586,7 @@ export default function SchedulingPage() {
                 <button
                   onClick={handleSaveType}
                   disabled={!typeForm.name}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:opacity-50"
                 >
                   {editingType ? 'Save Changes' : 'Create'}
                 </button>

@@ -754,7 +754,7 @@ export default async function LeadView({
                   name="homeowner_name"
                   defaultValue={lead.homeowner_name || ''}
                   placeholder="Enter name"
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                 />
               </div>
               <div>
@@ -764,7 +764,7 @@ export default async function LeadView({
                   name="phone"
                   defaultValue={lead.phone || ''}
                   placeholder="Enter phone"
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                 />
               </div>
               <div>
@@ -774,7 +774,7 @@ export default async function LeadView({
                   name="email"
                   defaultValue={lead.email || ''}
                   placeholder="Enter email"
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                 />
               </div>
               <div>
@@ -784,7 +784,7 @@ export default async function LeadView({
                   name="address_text"
                   defaultValue={lead.address_text || ''}
                   placeholder="Enter address"
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                 />
               </div>
               <div className="md:col-span-2">
@@ -794,13 +794,13 @@ export default async function LeadView({
                   defaultValue={lead.notes || ''}
                   placeholder="Add notes about this lead..."
                   rows={3}
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
                 />
               </div>
               <div className="md:col-span-2">
                 <button
                   type="submit"
-                  className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-md hover:bg-indigo-700"
+                  className="px-4 py-2 bg-brand-700 text-white text-sm font-medium rounded-md hover:bg-brand-800"
                 >
                   Save Changes
                 </button>
@@ -1054,7 +1054,7 @@ export default async function LeadView({
             <div className="flex justify-end">
               <button
                 type="submit"
-                className="h-10 w-full rounded-md bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 sm:w-auto sm:min-w-40"
+                className="h-10 w-full rounded-md bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800 sm:w-auto sm:min-w-40"
               >
                 Update lead
               </button>
@@ -1066,7 +1066,7 @@ export default async function LeadView({
                 Opportunity created.{' '}
                 <Link
                   href={`/opportunities/${opportunity.id}`}
-                  className="text-indigo-600 hover:text-indigo-800"
+                  className="text-brand-700 hover:text-brand-900"
                 >
                   View opportunity →
                 </Link>
@@ -1123,7 +1123,7 @@ export default async function LeadView({
                     </p>
                   )}
                   {inspectionUpdates[0].setter_feedback && (
-                    <p className="text-sm text-indigo-700 bg-indigo-50 p-2 rounded mt-2">
+                    <p className="text-sm text-brand-800 bg-brand-50 p-2 rounded mt-2">
                       <span className="font-medium">Setter Feedback:</span> {inspectionUpdates[0].setter_feedback}
                     </p>
                   )}

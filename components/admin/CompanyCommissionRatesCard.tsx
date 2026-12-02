@@ -339,7 +339,7 @@ export default function CompanyCommissionRatesCard() {
               type="button"
               onClick={() => save()}
               disabled={!canSave}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 text-sm font-medium"
+              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50 text-sm font-medium"
             >
               {saving ? 'Saving…' : 'Save rates'}
             </button>

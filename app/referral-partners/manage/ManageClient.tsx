@@ -22,7 +22,7 @@ export default function ManageClient({ reps }: { reps: Rep[] }) {
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-3 py-4 sm:px-6">
       <div>
-        <Link href="/referral-partners" className="text-sm font-semibold text-indigo-700">
+        <Link href="/referral-partners" className="text-sm font-semibold text-brand-800">
           ← Referral Partners
         </Link>
         <h1 className="mt-1 text-2xl font-bold text-[#2c2c2a]">Manage Referral Partners</h1>
@@ -237,7 +237,7 @@ function Types() {
               <button
                 type="button"
                 onClick={() => save({ id: t.id, name: t.name, inactivity_days: t.inactivity_days, is_active: !t.is_active })}
-                className="text-xs font-semibold text-indigo-700"
+                className="text-xs font-semibold text-brand-800"
               >
                 {t.is_active ? 'Hide' : 'Show'}
               </button>

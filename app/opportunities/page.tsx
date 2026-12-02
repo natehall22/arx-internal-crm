@@ -377,7 +377,7 @@ export default function OpportunitiesPage() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2a1 1 0 01-.293.707L13 13.414V19a1 1 0 01-.553.894l-4 2A1 1 0 017 21v-7.586L3.293 6.707A1 1 0 013 6V4z" />
             </svg>
             Filters
-            {hasActiveFilters && <span className="w-2 h-2 rounded-full bg-indigo-600 ml-0.5" />}
+            {hasActiveFilters && <span className="w-2 h-2 rounded-full bg-brand-700 ml-0.5" />}
           </button>
         </div>
 
@@ -612,7 +612,7 @@ export default function OpportunitiesPage() {
                               {item.customerPhone && phoneDigits ? (
                                 <a
                                   href={`tel:${phoneDigits}`}
-                                  className="text-indigo-700 hover:text-indigo-900 hover:underline"
+                                  className="text-brand-800 hover:text-brand-900 hover:underline"
                                 >
                                   {formatPhone(item.customerPhone)}
                                 </a>

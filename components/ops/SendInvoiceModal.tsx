@@ -93,7 +93,7 @@ export default function SendInvoiceModal({
             <button
               type="submit"
               disabled={sending}
-              className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 disabled:opacity-50"
+              className="flex-1 px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:opacity-50"
             >
               {sending ? 'Sending…' : 'Email invoice'}
             </button>

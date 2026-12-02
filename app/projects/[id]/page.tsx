@@ -449,7 +449,7 @@ export default async function ProjectDetailPage({
               />
               <Link
                 href={`/estimates/new?project_id=${project.id}`}
-                className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 text-sm"
+                className="bg-brand-700 text-white px-4 py-2 rounded-md hover:bg-brand-800 text-sm"
               >
                 Create Estimate
               </Link>
@@ -492,7 +492,7 @@ export default async function ProjectDetailPage({
                       Set on the{' '}
                       <Link
                         href={`/ops/jobs/${productionJob.id}`}
-                        className="text-indigo-600 hover:text-indigo-800 font-medium"
+                        className="text-brand-700 hover:text-brand-900 font-medium"
                       >
                         Job Board
                       </Link>
@@ -653,7 +653,7 @@ export default async function ProjectDetailPage({
                   </div>
                   <Link
                     href={`/estimates/${estimate.id}`}
-                    className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
+                    className="text-brand-700 hover:text-brand-900 text-sm font-medium"
                   >
                     View →
                   </Link>
@@ -673,7 +673,7 @@ export default async function ProjectDetailPage({
               showOpsJobLinks ? (
                 <Link
                   href={`/ops/jobs/${productionJob.id}`}
-                  className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
+                  className="text-brand-700 hover:text-brand-900 text-sm font-medium"
                 >
                   View sold scope, squares, and line items on the job page →
                 </Link>
@@ -699,7 +699,7 @@ export default async function ProjectDetailPage({
               {showOpsJobLinks ? (
                 <Link
                   href={`/ops/jobs/${productionJob.id}`}
-                  className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
+                  className="text-brand-700 hover:text-brand-900 text-sm font-medium"
                 >
                   View Job →
                 </Link>
@@ -717,7 +717,7 @@ export default async function ProjectDetailPage({
               {productionJob && showOpsJobLinks ? (
                 <Link
                   href={`/ops/jobs/${productionJob.id}`}
-                  className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
+                  className="text-brand-700 hover:text-brand-900 text-sm font-medium"
                 >
                   Edit on Job →
                 </Link>
@@ -816,7 +816,7 @@ export default async function ProjectDetailPage({
                         href={fileUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-indigo-600 hover:text-indigo-800 text-sm font-medium flex items-center gap-1"
+                        className="text-brand-700 hover:text-brand-900 text-sm font-medium flex items-center gap-1"
                       >
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />

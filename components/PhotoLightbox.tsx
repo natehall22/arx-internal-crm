@@ -149,7 +149,7 @@ export default function PhotoLightbox({
               href={current.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="rounded-lg px-3 py-2 text-sm font-medium text-indigo-200 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-white/40"
+              className="rounded-lg px-3 py-2 text-sm font-medium text-brand-200 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-white/40"
             >
               Open file
             </a>

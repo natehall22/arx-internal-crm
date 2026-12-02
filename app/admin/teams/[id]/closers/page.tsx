@@ -317,7 +317,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
           <button
             onClick={() => setShowAddModal(true)}
             disabled={availableUsers.length === 0}
-            className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
           >
             + Add Closer
           </button>
@@ -355,7 +355,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
             {availableUsers.length > 0 && (
               <button
                 onClick={() => setShowAddModal(true)}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium"
+                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium"
               >
                 Add First Closer
               </button>
@@ -382,7 +382,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
                   onDragOver={(e) => handleDragOver(e, index)}
                   onDragEnd={handleDragEnd}
                   className={`px-6 py-4 cursor-move hover:bg-gray-50 transition-colors ${
-                    draggedIndex === index ? 'bg-indigo-50' : ''
+                    draggedIndex === index ? 'bg-brand-50' : ''
                   } ${!closer.queue?.active ? 'opacity-50' : ''}`}
                 >
                   <div className="grid grid-cols-12 gap-4 items-center">
@@ -393,7 +393,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
                     </div>
                     <div className="col-span-3">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center font-medium">
+                        <div className="w-10 h-10 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center font-medium">
                           {closer.full_name?.charAt(0) || '?'}
                         </div>
                         <div>
@@ -503,7 +503,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
                   <select
                     value={selectedUserId}
                     onChange={(e) => setSelectedUserId(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
                   >
                     <option value="">Choose a sales rep...</option>
                     {availableUsers.map((user) => (
@@ -529,7 +529,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
                   <button
                     onClick={handleAddCloser}
                     disabled={saving || !selectedUserId}
-                    className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium disabled:opacity-50"
+                    className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:opacity-50"
                   >
                     {saving ? 'Adding...' : 'Add to Queue'}
                   </button>

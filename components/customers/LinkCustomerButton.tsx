@@ -27,7 +27,7 @@ export default function LinkCustomerButton({
       <div className={`flex items-center gap-2 ${className}`}>
         <Link
           href={`/customers/${currentCustomerId}`}
-          className="text-sm font-semibold text-indigo-600 hover:text-indigo-800"
+          className="text-sm font-semibold text-brand-700 hover:text-brand-900"
         >
           {currentCustomerName || 'View customer'}
         </Link>
@@ -51,7 +51,7 @@ export default function LinkCustomerButton({
     <>
       <button
         onClick={() => setIsModalOpen(true)}
-        className={`text-sm text-indigo-600 hover:text-indigo-800 font-medium ${className}`}
+        className={`text-sm text-brand-700 hover:text-brand-900 font-medium ${className}`}
       >
         Link Customer
       </button>

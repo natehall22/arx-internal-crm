@@ -140,7 +140,7 @@ export default function CustomersPageClient({ customers, categories = [], query,
           {showLinkTools && (
             <button
               onClick={() => setIsModalOpen(true)}
-              className="min-h-[44px] bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700"
+              className="min-h-[44px] bg-brand-700 text-white px-4 py-2 rounded-md hover:bg-brand-800"
             >
               Link / Create Customer
             </button>

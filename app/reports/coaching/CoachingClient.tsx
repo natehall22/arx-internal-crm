@@ -374,7 +374,7 @@ export default function CoachingClient({
                 if (selectedMember) setSelectedMember(null)
                 else setSelectedRegionId(null)
               }}
-              className="text-sm text-indigo-600 hover:text-indigo-800 flex items-center gap-1"
+              className="text-sm text-brand-700 hover:text-brand-900 flex items-center gap-1"
             >
               ← Back
             </button>
@@ -434,11 +434,11 @@ export default function CoachingClient({
                 <button
                   type="button"
                   onClick={() => setSelectedMember(teamCombined)}
-                  className="w-full mb-4 bg-gradient-to-r from-indigo-50 to-white rounded-xl border-2 border-indigo-200 p-4 sm:p-5 text-left hover:border-indigo-400 hover:shadow-sm transition-all"
+                  className="w-full mb-4 bg-gradient-to-r from-brand-50 to-white rounded-xl border-2 border-brand-200 p-4 sm:p-5 text-left hover:border-brand-500 hover:shadow-sm transition-all"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600 mb-1">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-brand-700 mb-1">
                         {isRegionalManager ? 'Region total' : 'Team total'}
                       </p>
                       <p className="text-lg font-bold text-gray-900">
@@ -495,11 +495,11 @@ export default function CoachingClient({
                   key={member.id}
                   type="button"
                   onClick={() => setSelectedMember(member)}
-                  className="bg-white rounded-xl border border-gray-200 p-4 text-left hover:border-indigo-300 hover:shadow-sm transition-all"
+                  className="bg-white rounded-xl border border-gray-200 p-4 text-left hover:border-brand-200 hover:shadow-sm transition-all"
                 >
                   <div className="flex items-start justify-between mb-2">
-                    <div className="w-9 h-9 bg-indigo-100 rounded-full flex items-center justify-center">
-                      <span className="text-sm font-semibold text-indigo-700">
+                    <div className="w-9 h-9 bg-brand-100 rounded-full flex items-center justify-center">
+                      <span className="text-sm font-semibold text-brand-800">
                         {member.name.charAt(0).toUpperCase()}
                       </span>
                     </div>
@@ -559,11 +559,11 @@ export default function CoachingClient({
                     key={member.id}
                     type="button"
                     onClick={() => setSelectedMember(member)}
-                    className="bg-white rounded-xl border border-gray-200 p-4 text-left hover:border-indigo-300 hover:shadow-sm transition-all"
+                    className="bg-white rounded-xl border border-gray-200 p-4 text-left hover:border-brand-200 hover:shadow-sm transition-all"
                   >
                     <div className="flex items-start justify-between mb-2">
-                      <div className="w-9 h-9 bg-indigo-100 rounded-full flex items-center justify-center">
-                        <span className="text-sm font-semibold text-indigo-700">
+                      <div className="w-9 h-9 bg-brand-100 rounded-full flex items-center justify-center">
+                        <span className="text-sm font-semibold text-brand-800">
                           {member.name.charAt(0).toUpperCase()}
                         </span>
                       </div>
@@ -655,7 +655,7 @@ export default function CoachingClient({
                       <label className="block text-xs text-gray-600 mb-1">
                         Commission rate %
                         {commissionRate && (
-                          <span className="text-indigo-500 ml-1">(comp plan: {commissionRate}%)</span>
+                          <span className="text-brand-700 ml-1">(comp plan: {commissionRate}%)</span>
                         )}
                       </label>
                       <input
@@ -727,7 +727,7 @@ export default function CoachingClient({
                     <button
                       onClick={saveGoals}
                       disabled={savingGoals}
-                      className="w-full py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 disabled:opacity-50"
+                      className="w-full py-2 bg-brand-700 text-white rounded-lg text-sm font-medium hover:bg-brand-800 disabled:opacity-50"
                     >
                       {goalsSaved ? 'Saved!' : savingGoals ? 'Saving…' : 'Save Goals'}
                     </button>
@@ -792,7 +792,7 @@ export default function CoachingClient({
                       )}
 
                       {/* Commission per sale callout */}
-                      <div className="mt-3 p-3 bg-indigo-50 rounded-lg text-xs text-indigo-700">
+                      <div className="mt-3 p-3 bg-brand-50 rounded-lg text-xs text-brand-800">
                         <span className="font-semibold">${targets.commissionPerSale.toLocaleString()}/sale</span> estimated commission
                         · <span className="font-semibold">{targets.salesPerYear}</span> sales needed/year
                       </div>

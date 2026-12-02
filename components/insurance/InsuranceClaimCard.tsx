@@ -9,7 +9,7 @@ import { CLAIM_INVOICE_INFO, CLAIM_INVOICE_KINDS, MORTGAGE_CHECK_LABELS, MORTGAG
 
 const field = 'min-h-[44px] rounded-lg border border-gray-300 px-3 text-base text-gray-900 bg-white'
 const btn = 'min-h-[44px] rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50'
-const btnPrimary = 'min-h-[44px] rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50'
+const btnPrimary = 'min-h-[44px] rounded-lg bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800 disabled:opacity-50'
 
 const usd = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 const dollars = (cents: number | null | undefined) => (cents == null ? '' : (cents / 100).toFixed(2))
@@ -156,7 +156,7 @@ export default function InsuranceClaimCard({ jobId, stage, canEdit }: { jobId: s
               if (!row) return null
               const info = CLAIM_INVOICE_INFO[kind]
               return (
-                <li key={kind} className={`rounded-lg border p-3 ${suggested.includes(kind) && !row.invoice ? 'border-indigo-300 bg-indigo-50' : 'border-gray-200'}`}>
+                <li key={kind} className={`rounded-lg border p-3 ${suggested.includes(kind) && !row.invoice ? 'border-brand-200 bg-brand-50' : 'border-gray-200'}`}>
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-sm font-medium text-gray-900">{info.label}</p>

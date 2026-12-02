@@ -238,7 +238,7 @@ export default function CloseAppointmentFeedbackPage() {
         <div className="max-w-2xl mx-auto px-4 py-8">
           <div className="bg-red-50 border border-red-200 rounded-xl p-8 text-center">
             <p className="text-red-700">{error || 'Unable to load this page.'}</p>
-            <Link href="/dashboard" className="mt-4 inline-block text-indigo-600 hover:text-indigo-800">
+            <Link href="/dashboard" className="mt-4 inline-block text-brand-700 hover:text-brand-900">
               Return to Dashboard
             </Link>
           </div>
@@ -254,7 +254,7 @@ export default function CloseAppointmentFeedbackPage() {
         <div className="mb-6">
           <Link
             href={opportunityId ? `/opportunities/${opportunityId}` : '/dashboard'}
-            className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
+            className="text-brand-700 hover:text-brand-900 text-sm font-medium"
           >
             ← Back to opportunity
           </Link>
@@ -312,7 +312,7 @@ export default function CloseAppointmentFeedbackPage() {
                     setKnockbackMonths(null)
                   }}
                   className={`p-4 rounded-lg border-2 text-left transition-all min-h-[88px] ${
-                    selected ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200 hover:border-gray-300'
+                    selected ? 'border-brand-500 bg-brand-50' : 'border-gray-200 hover:border-gray-300'
                   }`}
                 >
                   <div className="flex items-start gap-3">
@@ -321,7 +321,7 @@ export default function CloseAppointmentFeedbackPage() {
                         selected
                           ? row.color?.startsWith('#')
                             ? 'text-white'
-                            : 'bg-indigo-500 text-white'
+                            : 'bg-brand-500 text-white'
                           : 'bg-gray-100'
                       }`}
                       style={
@@ -432,7 +432,7 @@ export default function CloseAppointmentFeedbackPage() {
               onChange={(e) => setNotes(e.target.value)}
               rows={4}
               placeholder="Add any additional notes about this close appointment…"
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 resize-none text-base"
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 resize-none text-base"
             />
           </div>
 
@@ -445,7 +445,7 @@ export default function CloseAppointmentFeedbackPage() {
               (outcome.toLowerCase() === 'insurance_follow_up' &&
                 (!insuranceFollowUpDate || !insuranceFollowUpTime))
             }
-            className="w-full min-h-[48px] py-3 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            className="w-full min-h-[48px] py-3 bg-brand-700 text-white font-semibold rounded-lg hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
           >
             {submitting ? (
               <>

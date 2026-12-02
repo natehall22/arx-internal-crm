@@ -71,7 +71,7 @@ export default function SubJobDetailClient({ job, companyName }: SubJobDetailCli
   
   const statusColors: Record<string, { bg: string; text: string }> = {
     scheduled: { bg: 'bg-purple-100', text: 'text-purple-700' },
-    in_progress: { bg: 'bg-indigo-100', text: 'text-indigo-700' },
+    in_progress: { bg: 'bg-brand-100', text: 'text-brand-800' },
     complete: { bg: 'bg-green-100', text: 'text-green-700' },
   }
   const statusStyle = statusColors[job.status] || statusColors.scheduled
@@ -175,8 +175,8 @@ export default function SubJobDetailClient({ job, companyName }: SubJobDetailCli
         )}
 
         {job.status === 'in_progress' && (
-          <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-4">
-            <p className="text-sm text-indigo-700 mb-3">{t('jobInProgress')}</p>
+          <div className="bg-brand-50 border border-brand-200 rounded-lg p-4">
+            <p className="text-sm text-brand-800 mb-3">{t('jobInProgress')}</p>
             <button
               onClick={() => setShowCompleteModal(true)}
               disabled={updating}
@@ -196,7 +196,7 @@ export default function SubJobDetailClient({ job, companyName }: SubJobDetailCli
               <p className="text-sm text-gray-700">{t('customer')}</p>
               <p className="font-medium text-gray-900">{job.customer_name || 'N/A'}</p>
               {job.customer_phone && (
-                <PhoneLink value={job.customer_phone} className="text-sm text-indigo-600 min-h-[44px] inline-flex items-center" />
+                <PhoneLink value={job.customer_phone} className="text-sm text-brand-700 min-h-[44px] inline-flex items-center" />
               )}
             </div>
 
@@ -207,7 +207,7 @@ export default function SubJobDetailClient({ job, companyName }: SubJobDetailCli
                 href={`https://maps.google.com/?q=${encodeURIComponent(job.address_text)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-sm text-indigo-600 min-h-[44px] inline-flex items-center"
+                className="text-sm text-brand-700 min-h-[44px] inline-flex items-center"
               >
                 {t('openInMaps')} →
               </a>
@@ -404,7 +404,7 @@ export default function SubJobDetailClient({ job, companyName }: SubJobDetailCli
                 value={completionNotes}
                 onChange={(e) => setCompletionNotes(e.target.value)}
                 rows={3}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900 bg-white focus:ring-indigo-500 focus:border-indigo-500"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-900 bg-white focus:ring-brand-500 focus:border-brand-500"
                 placeholder={t('anyNotesPlaceholder')}
               />
             </div>

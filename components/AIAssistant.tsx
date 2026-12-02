@@ -502,7 +502,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
           onClick={openAssistant}
           className="flex min-h-[44px] items-center gap-2 min-w-0 flex-1 text-left"
         >
-          <span className="w-8 h-8 shrink-0 bg-gradient-to-br from-indigo-500 to-purple-600 text-white rounded-full flex items-center justify-center">
+          <span className="w-8 h-8 shrink-0 bg-brand-700 text-white rounded-full flex items-center justify-center">
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
             </svg>
@@ -512,7 +512,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
         <button
           type="button"
           onClick={openAssistant}
-          className="inline-flex h-11 w-11 items-center justify-center text-[#2c2c2a] hover:bg-indigo-50 rounded-full transition-colors shrink-0"
+          className="inline-flex h-11 w-11 items-center justify-center text-[#2c2c2a] hover:bg-brand-50 rounded-full transition-colors shrink-0"
           title="Expand"
           aria-label="Expand AI Assistant"
         >
@@ -538,7 +538,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
   return (
     <div className={`fixed right-3 sm:right-6 w-[calc(100vw-1.5rem-var(--safe-area-inset-left)-var(--safe-area-inset-right))] sm:w-96 max-w-md h-[min(500px,calc(100vh-6rem-var(--safe-area-inset-bottom)))] bg-white rounded-2xl shadow-2xl flex flex-col z-[9999] overflow-hidden border border-gray-200 ${fabBottomClass}`}>
       {/* Header */}
-      <div className="bg-gradient-to-r from-indigo-500 to-purple-600 text-white p-4 flex items-center justify-between">
+      <div className="bg-brand-700 text-white p-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center">
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -558,7 +558,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
           <button
             onClick={showHistory ? () => setShowHistory(false) : openHistory}
             className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors ${
-              showHistory ? 'bg-white text-indigo-700' : 'bg-white/15 hover:bg-white/25 text-white'
+              showHistory ? 'bg-white text-brand-800' : 'bg-white/15 hover:bg-white/25 text-white'
             }`}
           >
             History
@@ -606,7 +606,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
               historyItems.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-start gap-2 p-3 bg-gray-50 hover:bg-indigo-50 rounded-lg border border-gray-200"
+                  className="flex items-start gap-2 p-3 bg-gray-50 hover:bg-brand-50 rounded-lg border border-gray-200"
                 >
                   <button
                     type="button"
@@ -618,7 +618,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                       <span className="text-xs text-[#6b6b68]">{formatRelativeTime(item.updatedAt)}</span>
                       {item.contextType !== 'general' && (
-                        <span className="text-xs font-medium text-indigo-700 bg-indigo-100 px-2 py-0.5 rounded-full">
+                        <span className="text-xs font-medium text-brand-800 bg-brand-100 px-2 py-0.5 rounded-full">
                           {contextTypeLabel(item.contextType)}
                         </span>
                       )}
@@ -644,8 +644,8 @@ export default function AIAssistant({ context }: AIAssistantProps) {
           </div>
         ) : messages.length === 0 ? (
           <div className="text-center py-8">
-            <div className="w-16 h-16 bg-gradient-to-br from-indigo-100 to-purple-100 rounded-full flex items-center justify-center mx-auto mb-4">
-              <svg className="w-8 h-8 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <div className="w-16 h-16 bg-brand-500/10 rounded-full flex items-center justify-center mx-auto mb-4">
+              <svg className="w-8 h-8 text-brand-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
               </svg>
             </div>
@@ -666,7 +666,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
                     key={index}
                     onClick={() => sendMessage(suggestion)}
                     disabled={loading || isEnabled !== true}
-                    className="block w-full text-left px-4 py-2 bg-gray-50 hover:bg-indigo-50 rounded-lg text-sm text-[#2c2c2a] hover:text-indigo-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-gray-50 disabled:hover:text-[#2c2c2a]"
+                    className="block w-full text-left px-4 py-2 bg-gray-50 hover:bg-brand-50 rounded-lg text-sm text-[#2c2c2a] hover:text-brand-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-gray-50 disabled:hover:text-[#2c2c2a]"
                   >
                     {suggestion}
                   </button>
@@ -683,7 +683,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
               <div
                 className={`max-w-[80%] rounded-2xl px-4 py-2 ${
                   msg.role === 'user'
-                    ? 'bg-indigo-600 text-white rounded-br-md'
+                    ? 'bg-brand-700 text-white rounded-br-md'
                     : 'bg-gray-100 text-[#2c2c2a] rounded-bl-md'
                 }`}
               >
@@ -699,7 +699,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
                     msg.role === 'user' ? 'justify-end' : 'justify-between'
                   }`}
                 >
-                  <p className={`text-xs ${msg.role === 'user' ? 'text-indigo-200' : 'text-[#6b6b68]'}`}>
+                  <p className={`text-xs ${msg.role === 'user' ? 'text-brand-200' : 'text-[#6b6b68]'}`}>
                     {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </p>
                   {msg.role === 'assistant' && canRateAssistantMessage(index) && (
@@ -712,8 +712,8 @@ export default function AIAssistant({ context }: AIAssistantProps) {
                         title="Helpful"
                         className={`p-1 rounded-md transition-colors disabled:opacity-50 ${
                           feedbackRatings[index] === 'up'
-                            ? 'text-indigo-700 bg-indigo-100'
-                            : 'text-[#2c2c2a] hover:text-indigo-700 hover:bg-indigo-50'
+                            ? 'text-brand-800 bg-brand-100'
+                            : 'text-[#2c2c2a] hover:text-brand-800 hover:bg-brand-50'
                         }`}
                       >
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -728,8 +728,8 @@ export default function AIAssistant({ context }: AIAssistantProps) {
                         title="Not helpful"
                         className={`p-1 rounded-md transition-colors disabled:opacity-50 ${
                           feedbackRatings[index] === 'down'
-                            ? 'text-indigo-700 bg-indigo-100'
-                            : 'text-[#2c2c2a] hover:text-indigo-700 hover:bg-indigo-50'
+                            ? 'text-brand-800 bg-brand-100'
+                            : 'text-[#2c2c2a] hover:text-brand-800 hover:bg-brand-50'
                         }`}
                       >
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -769,7 +769,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
             <p className="text-sm text-[#2c2c2a] mb-2">AI Assistant is disabled</p>
             <a
               href="/settings?tab=ai"
-              className="text-sm text-indigo-700 hover:text-indigo-900 font-medium underline underline-offset-2"
+              className="text-sm text-brand-800 hover:text-brand-900 font-medium underline underline-offset-2"
             >
               Enable in Settings →
             </a>
@@ -783,13 +783,13 @@ export default function AIAssistant({ context }: AIAssistantProps) {
               onKeyPress={handleKeyPress}
               placeholder="Where do I enter labor cost?"
               maxLength={AI_CHAT_MAX_MESSAGE_LENGTH}
-              className="flex-1 px-4 py-2 border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm text-[#2c2c2a]"
+              className="flex-1 px-4 py-2 border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent text-sm text-[#2c2c2a]"
               disabled={loading}
             />
             <button
               onClick={() => sendMessage()}
               disabled={loading || !input.trim()}
-              className="w-10 h-10 bg-indigo-600 text-white rounded-full flex items-center justify-center hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="w-10 h-10 bg-brand-700 text-white rounded-full flex items-center justify-center hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />

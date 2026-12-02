@@ -218,7 +218,7 @@ export default function ApplyPaymentModal({
                       <label
                         key={payment.id}
                         className={`flex items-center p-3 border rounded-lg cursor-pointer hover:bg-gray-50 ${
-                          selectedPayment === payment.id ? 'border-indigo-500 bg-indigo-50' : 'border-gray-200'
+                          selectedPayment === payment.id ? 'border-brand-500 bg-brand-50' : 'border-gray-200'
                         }`}
                       >
                         <input

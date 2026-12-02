@@ -146,14 +146,14 @@ export default function ReportsPage() {
                 <option value="ytd">This year</option><option value="all">All time</option>
               </select>
             )}
-            <Link href="/reports/explore" className="inline-flex min-h-[44px] items-center rounded-lg bg-indigo-700 px-4 py-2 text-sm font-medium text-white">All reports</Link>
+            <Link href="/reports/explore" className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white">All reports</Link>
           </div>
         </div>
 
         <div className="flex gap-1 mb-6 border-b overflow-x-auto">
           {(meta?.finance ? (['overview', 'forecast'] as const) : (['overview'] as const)).map((t) => (
             <button key={t} onClick={() => setActiveTab(t)}
-              className={`min-h-[44px] px-4 py-3 font-medium text-sm border-b-2 -mb-px ${activeTab === t ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-700 hover:text-gray-900'}`}>
+              className={`min-h-[44px] px-4 py-3 font-medium text-sm border-b-2 -mb-px ${activeTab === t ? 'border-brand-700 text-brand-800' : 'border-transparent text-gray-700 hover:text-gray-900'}`}>
               {t === 'overview' ? 'Overview' : 'Forecast'}
             </button>
           ))}
@@ -281,7 +281,7 @@ function ForecastTab({ currentUser }: { currentUser: any }) {
                   placeholder="e.g. 400000"
                   autoFocus
                 />
-                <button onClick={saveGoal} disabled={savingGoal} className="px-3 py-1 bg-indigo-600 text-white rounded-lg text-sm font-medium">
+                <button onClick={saveGoal} disabled={savingGoal} className="px-3 py-1 bg-brand-700 text-white rounded-lg text-sm font-medium">
                   {savingGoal ? '…' : 'Save'}
                 </button>
                 <button onClick={() => setEditingGoal(false)} className="px-2 py-1 text-sm text-gray-700">Cancel</button>
@@ -294,7 +294,7 @@ function ForecastTab({ currentUser }: { currentUser: any }) {
                 {isAdmin && (
                   <button
                     onClick={() => { setGoalInput(goal ? String(goal) : ''); setEditingGoal(true) }}
-                    className="text-xs text-indigo-600 hover:text-indigo-800"
+                    className="text-xs text-brand-700 hover:text-brand-900"
                   >
                     {goal ? 'Edit' : '+ Set goal'}
                   </button>
@@ -334,7 +334,7 @@ function ForecastTab({ currentUser }: { currentUser: any }) {
                 </div>
                 <div className="w-full bg-gray-100 rounded-full h-3">
                   <div
-                    className={`h-3 rounded-full transition-all ${pct >= 90 ? 'bg-green-500' : pct >= 60 ? 'bg-indigo-500' : 'bg-amber-400'}`}
+                    className={`h-3 rounded-full transition-all ${pct >= 90 ? 'bg-green-500' : pct >= 60 ? 'bg-brand-500' : 'bg-amber-400'}`}
                     style={{ width: `${pct}%` }}
                   />
                 </div>
@@ -351,7 +351,7 @@ function ForecastTab({ currentUser }: { currentUser: any }) {
           <div className="bg-white rounded-xl shadow-sm border p-4 sm:p-5">
             <div className="flex items-center justify-between mb-3">
               <h3 className="font-semibold text-gray-900 text-sm">Retail Pipeline</h3>
-              <span className="text-sm font-bold text-indigo-600">${data.retailTotal.toLocaleString()}</span>
+              <span className="text-sm font-bold text-brand-700">${data.retailTotal.toLocaleString()}</span>
             </div>
             <div className="space-y-2">
               {data.retailPipeline.map((row) => (

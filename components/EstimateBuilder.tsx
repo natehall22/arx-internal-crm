@@ -273,7 +273,7 @@ export default function EstimateBuilder({
             <button
               onClick={runSanityCheck}
               disabled={loading}
-              className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 disabled:opacity-50"
+              className="bg-brand-700 text-white px-4 py-2 rounded-md hover:bg-brand-800 disabled:opacity-50"
             >
               AI Sanity Check
             </button>
@@ -294,7 +294,7 @@ export default function EstimateBuilder({
             <button
               onClick={saveEstimate}
               disabled={loading}
-              className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 disabled:opacity-50"
+              className="bg-brand-700 text-white px-4 py-2 rounded-md hover:bg-brand-800 disabled:opacity-50"
             >
               Save
             </button>
@@ -391,7 +391,7 @@ export default function EstimateBuilder({
               <button
                 onClick={addLineFromPricebook}
                 disabled={!selectedPricebookItem || loading}
-                className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 disabled:opacity-50"
+                className="bg-brand-700 text-white px-4 py-2 rounded-md hover:bg-brand-800 disabled:opacity-50"
               >
                 Add
               </button>
@@ -451,7 +451,7 @@ export default function EstimateBuilder({
               <button
                 onClick={addManualLine}
                 disabled={!manualLine.name || loading}
-                className="bg-indigo-600 text-white px-4 py-2 rounded-md hover:bg-indigo-700 disabled:opacity-50"
+                className="bg-brand-700 text-white px-4 py-2 rounded-md hover:bg-brand-800 disabled:opacity-50"
               >
                 Add Manual
               </button>

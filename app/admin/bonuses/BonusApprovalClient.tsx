@@ -184,7 +184,7 @@ function statusChip(status: BonusStatus): { label: string; className: string } {
   if (status === 'paid') {
     return {
       label: 'Paid',
-      className: 'bg-indigo-100 text-indigo-900 border-indigo-300',
+      className: 'bg-brand-100 text-brand-900 border-brand-200',
     }
   }
   return {
@@ -303,7 +303,7 @@ function BonusLineCard({
             value={note}
             onChange={(event) => setNote(event.target.value)}
             placeholder="Add a note (optional)"
-            className="min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base text-gray-900 placeholder-gray-600 outline-none transition focus:border-indigo-600"
+            className="min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base text-gray-900 placeholder-gray-600 outline-none transition focus:border-brand-700"
           />
           <div className="mt-3 flex flex-wrap gap-2">
             <button
@@ -332,7 +332,7 @@ function BonusLineCard({
             type="button"
             onClick={onMarkPaid}
             disabled={actionState === 'confirming'}
-            className="min-h-[44px] rounded-xl border border-indigo-300 bg-indigo-50 px-5 py-2 text-sm font-bold text-indigo-900 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-60"
+            className="min-h-[44px] rounded-xl border border-brand-200 bg-brand-50 px-5 py-2 text-sm font-bold text-brand-900 transition hover:bg-brand-100 disabled:cursor-not-allowed disabled:opacity-60"
           >
             Mark Paid
           </button>
@@ -542,7 +542,7 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
             onClick={() => setStatusFilter(filter.key)}
             className={`min-h-[44px] rounded-lg px-4 py-2 text-sm font-semibold transition ${
               statusFilter === filter.key
-                ? 'bg-indigo-700 text-white'
+                ? 'bg-brand-800 text-white'
                 : 'text-gray-800 hover:bg-gray-100 hover:text-gray-900'
             }`}
           >
@@ -558,7 +558,7 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
       )}
 
       {!isFullAdmin && (
-        <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900">
+        <div className="rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900">
           Showing bonuses for the people on your team.
         </div>
       )}

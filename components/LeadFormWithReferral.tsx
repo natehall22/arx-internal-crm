@@ -333,7 +333,7 @@ export default function LeadFormWithReferral({
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href={`/leads/${savedLeadId}`}
-              className="inline-flex items-center rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+              className="inline-flex items-center rounded-md bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800"
             >
               Open lead →
             </Link>
@@ -530,18 +530,18 @@ export default function LeadFormWithReferral({
 
       {/* Referral Section */}
       {source === 'referral' && (
-        <div className="bg-indigo-50 border border-indigo-200 rounded-lg p-4">
+        <div className="bg-brand-50 border border-brand-200 rounded-lg p-4">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <svg className="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-5 h-5 text-brand-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
               </svg>
-              <h3 className="font-medium text-indigo-900">Referral Information</h3>
+              <h3 className="font-medium text-brand-900">Referral Information</h3>
             </div>
           </div>
 
           {selectedReferrer ? (
-            <div className="bg-white rounded-lg p-3 border border-indigo-200">
+            <div className="bg-white rounded-lg p-3 border border-brand-200">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="font-medium text-gray-900">{selectedReferrer.name}</p>
@@ -580,7 +580,7 @@ export default function LeadFormWithReferral({
             </div>
           ) : (
             <div>
-              <label className="text-sm font-medium text-indigo-800 mb-2 block">
+              <label className="text-sm font-medium text-brand-900 mb-2 block">
                 Who referred this lead?
               </label>
               <div className="relative">
@@ -589,11 +589,11 @@ export default function LeadFormWithReferral({
                   value={referralSearch}
                   onChange={(e) => setReferralSearch(e.target.value)}
                   placeholder="Search by name, phone, or address..."
-                  className="w-full px-4 py-2 border border-indigo-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                  className="w-full px-4 py-2 border border-brand-200 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                 />
                 {searching && (
                   <div className="absolute right-3 top-1/2 -translate-y-1/2">
-                    <svg className="animate-spin h-5 w-5 text-indigo-500" fill="none" viewBox="0 0 24 24">
+                    <svg className="animate-spin h-5 w-5 text-brand-700" fill="none" viewBox="0 0 24 24">
                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
                       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                     </svg>
@@ -603,13 +603,13 @@ export default function LeadFormWithReferral({
 
               {/* Search Results */}
               {searchResults.length > 0 && (
-                <div className="mt-2 bg-white border border-indigo-200 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+                <div className="mt-2 bg-white border border-brand-200 rounded-lg shadow-lg max-h-60 overflow-y-auto">
                   {searchResults.map((result) => (
                     <button
                       key={`${result.type}-${result.id}`}
                       type="button"
                       onClick={() => selectReferrer(result)}
-                      className="w-full px-4 py-3 text-left hover:bg-indigo-50 border-b last:border-b-0 transition"
+                      className="w-full px-4 py-3 text-left hover:bg-brand-50 border-b last:border-b-0 transition"
                     >
                       <div className="flex items-center justify-between">
                         <div>
@@ -635,7 +635,7 @@ export default function LeadFormWithReferral({
               )}
 
               {referralSearch.length >= 2 && searchResults.length === 0 && !searching && (
-                <p className="mt-2 text-sm text-indigo-600">
+                <p className="mt-2 text-sm text-brand-700">
                   No matching customers or leads found. The referral can be added later.
                 </p>
               )}
@@ -667,7 +667,7 @@ export default function LeadFormWithReferral({
         <button
           type="submit"
           disabled={saving || !!savedLeadId}
-          className="min-h-[44px] rounded-md bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+          className="min-h-[44px] rounded-md bg-brand-700 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
         >
           {saving ? 'Creating...' : savedLeadId ? 'Lead created' : 'Create lead'}
         </button>
@@ -676,7 +676,7 @@ export default function LeadFormWithReferral({
           <button
             type="button"
             onClick={() => setSource('referral')}
-            className="min-h-[44px] text-sm text-indigo-600 hover:text-indigo-800 flex items-center gap-1"
+            className="min-h-[44px] text-sm text-brand-700 hover:text-brand-900 flex items-center gap-1"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />

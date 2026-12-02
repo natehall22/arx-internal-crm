@@ -165,7 +165,7 @@ export default function RegionsPage() {
           </div>
           <button
             onClick={() => setShowCreateModal(true)}
-            className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium"
+            className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium"
           >
             + New Region
           </button>
@@ -186,7 +186,7 @@ export default function RegionsPage() {
             <p className="text-gray-700 mb-4">Create your first region to organize teams geographically.</p>
             <button
               onClick={() => setShowCreateModal(true)}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium"
+              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium"
             >
               Create Region
             </button>
@@ -270,7 +270,7 @@ export default function RegionsPage() {
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
                   placeholder="e.g., Dallas-Fort Worth"
-                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                   autoFocus
                 />
               </div>
@@ -285,7 +285,7 @@ export default function RegionsPage() {
                 <button
                   onClick={editingRegion ? handleUpdate : handleCreate}
                   disabled={saving}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : editingRegion ? 'Update' : 'Create'}
                 </button>

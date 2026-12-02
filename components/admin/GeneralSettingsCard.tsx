@@ -176,7 +176,7 @@ export default function GeneralSettingsCard({
           type="button"
           onClick={onSave}
           disabled={saving}
-          className="w-full sm:w-auto min-h-[44px] px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+          className="w-full sm:w-auto min-h-[44px] px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
         >
           {saving ? 'Saving...' : 'Save Changes'}
         </button>

@@ -29,9 +29,9 @@ export default async function SisuAdminLayout({ children }: { children: ReactNod
         <SettingsBackLink tone="dark" className="mb-3" />
 
         <div className="mb-6">
-          <p className="text-xs font-bold uppercase tracking-widest text-indigo-400">Sisu program</p>
+          <p className="text-xs font-bold uppercase tracking-widest text-brand-700">Sisu program</p>
           <h1 className="mt-1 text-3xl font-black tracking-tight">
-            <span className="bg-gradient-to-r from-white via-indigo-100 to-indigo-300 bg-clip-text text-transparent">
+            <span className="bg-gradient-to-r from-white via-brand-100 to-brand-200 bg-clip-text text-transparent">
               Sisu program
             </span>
           </h1>

@@ -345,7 +345,7 @@ export default function ChangeOrderModal({
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     rows={4}
-                    className="w-full px-3 py-3 border border-gray-300 rounded-lg text-base text-black bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                    className="w-full px-3 py-3 border border-gray-300 rounded-lg text-base text-black bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                     placeholder="Describe the changes to the scope of work..."
                     style={{ color: '#000000', backgroundColor: '#ffffff' }}
                   />
@@ -362,7 +362,7 @@ export default function ChangeOrderModal({
                       type="number"
                       value={updatedTotal}
                       onChange={(e) => setUpdatedTotal(e.target.value)}
-                      className="w-full pl-8 pr-3 py-3 border border-gray-300 rounded-lg text-base text-black bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                      className="w-full pl-8 pr-3 py-3 border border-gray-300 rounded-lg text-base text-black bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                       style={{ color: '#000000', backgroundColor: '#ffffff' }}
                       step="0.01"
                       min="0"
@@ -383,7 +383,7 @@ export default function ChangeOrderModal({
                         type="number"
                         value={updatedRemaining}
                         onChange={(e) => setUpdatedRemaining(e.target.value)}
-                        className="w-full pl-8 pr-3 py-3 border border-gray-300 rounded-lg text-base text-black bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                        className="w-full pl-8 pr-3 py-3 border border-gray-300 rounded-lg text-base text-black bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                         style={{ color: '#000000', backgroundColor: '#ffffff' }}
                         step="0.01"
                         min="0"
@@ -413,7 +413,7 @@ export default function ChangeOrderModal({
                     onClick={() => setSigningMode('send_to_customer')}
                     className={`text-left rounded-lg border-2 p-4 transition-colors ${
                       signingMode === 'send_to_customer'
-                        ? 'border-indigo-600 bg-indigo-50'
+                        ? 'border-brand-700 bg-brand-50'
                         : 'border-gray-200 bg-white hover:border-gray-300'
                     }`}
                   >
@@ -427,7 +427,7 @@ export default function ChangeOrderModal({
                     onClick={() => setSigningMode('in_person')}
                     className={`text-left rounded-lg border-2 p-4 transition-colors ${
                       signingMode === 'in_person'
-                        ? 'border-indigo-600 bg-indigo-50'
+                        ? 'border-brand-700 bg-brand-50'
                         : 'border-gray-200 bg-white hover:border-gray-300'
                     }`}
                   >
@@ -448,7 +448,7 @@ export default function ChangeOrderModal({
                       type="email"
                       value={customerEmailInput}
                       onChange={(e) => setCustomerEmailInput(e.target.value)}
-                      className="w-full px-3 py-3 border border-gray-300 rounded-lg text-base text-black bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                      className="w-full px-3 py-3 border border-gray-300 rounded-lg text-base text-black bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                       style={{ color: '#000000', backgroundColor: '#ffffff' }}
                       placeholder="customer@email.com"
                     />
@@ -470,7 +470,7 @@ export default function ChangeOrderModal({
                           type="text"
                           value={customerPrintName}
                           onChange={(e) => setCustomerPrintName(e.target.value)}
-                          className="w-full px-3 py-3 border border-gray-300 rounded-lg text-base text-black bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                          className="w-full px-3 py-3 border border-gray-300 rounded-lg text-base text-black bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                           style={{ color: '#000000', backgroundColor: '#ffffff' }}
                           placeholder="Customer's full name"
                         />
@@ -503,7 +503,7 @@ export default function ChangeOrderModal({
                         type="text"
                         value={repPrintName}
                         onChange={(e) => setRepPrintName(e.target.value)}
-                        className="w-full px-3 py-3 border border-gray-300 rounded-lg text-base text-black bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                        className="w-full px-3 py-3 border border-gray-300 rounded-lg text-base text-black bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                         style={{ color: '#000000', backgroundColor: '#ffffff' }}
                         placeholder="Rep's full name"
                       />
@@ -527,7 +527,7 @@ export default function ChangeOrderModal({
                   <button
                     onClick={() => handleSubmit(signingMode)}
                     disabled={isSubmitting}
-                    className="w-full py-4 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 disabled:bg-indigo-400 disabled:cursor-not-allowed min-h-[52px] text-base"
+                    className="w-full py-4 bg-brand-700 text-white font-semibold rounded-lg hover:bg-brand-800 disabled:bg-brand-500 disabled:cursor-not-allowed min-h-[52px] text-base"
                   >
                     {isSubmitting ? (
                       <span className="flex items-center justify-center gap-2">

@@ -253,7 +253,7 @@ export default function CrewsPage() {
       <div className="min-h-screen bg-gray-50">
         <Nav />
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
         </div>
       </div>
     )
@@ -275,7 +275,7 @@ export default function CrewsPage() {
           </div>
           <button
             onClick={() => openModal()}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -303,7 +303,7 @@ export default function CrewsPage() {
             <div className="text-sm text-gray-700">Daily Capacity</div>
           </div>
           <div className="bg-white rounded-xl shadow-sm border p-4">
-            <div className="text-2xl font-bold text-indigo-600">
+            <div className="text-2xl font-bold text-brand-700">
               {crews.reduce((sum, c) => sum + (c.members?.length || 0), 0)}
             </div>
             <div className="text-sm text-gray-700">Total Members</div>
@@ -322,7 +322,7 @@ export default function CrewsPage() {
             <p className="text-gray-700 mb-4">Create your first crew to start scheduling jobs</p>
             <button
               onClick={() => openModal()}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
             >
               Add Crew
             </button>
@@ -543,7 +543,7 @@ export default function CrewsPage() {
                               type="checkbox"
                               checked={formData.members.includes(user.id)}
                               onChange={() => toggleMember(user.id)}
-                              className="w-4 h-4 text-indigo-600 rounded"
+                              className="w-4 h-4 text-brand-700 rounded"
                             />
                             <span className="text-sm text-gray-900">{user.full_name}</span>
                             <span className="text-xs text-gray-700 capitalize">({user.role})</span>
@@ -579,7 +579,7 @@ export default function CrewsPage() {
                 <button
                   onClick={saveCrew}
                   disabled={saving}
-                  className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : 'Save'}
                 </button>

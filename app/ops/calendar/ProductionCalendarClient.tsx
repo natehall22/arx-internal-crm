@@ -233,14 +233,14 @@ export default function ProductionCalendarClient({ jobs, crews, canJobBoard, emb
                 <button
                   type="button"
                   onClick={() => setViewMode('week')}
-                  className={`px-4 py-2 text-sm ${viewMode === 'week' ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700'}`}
+                  className={`px-4 py-2 text-sm ${viewMode === 'week' ? 'bg-brand-700 text-white' : 'bg-white text-gray-700'}`}
                 >
                   Week
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode('month')}
-                  className={`px-4 py-2 text-sm ${viewMode === 'month' ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700'}`}
+                  className={`px-4 py-2 text-sm ${viewMode === 'month' ? 'bg-brand-700 text-white' : 'bg-white text-gray-700'}`}
                 >
                   Month
                 </button>
@@ -269,10 +269,10 @@ export default function ProductionCalendarClient({ jobs, crews, canJobBoard, emb
               {weekDates.map((date, idx) => (
                 <div
                   key={idx}
-                  className={`p-3 text-center border-r last:border-r-0 ${isToday(date) ? 'bg-indigo-50' : ''}`}
+                  className={`p-3 text-center border-r last:border-r-0 ${isToday(date) ? 'bg-brand-50' : ''}`}
                 >
                   <div className="text-xs text-gray-700 uppercase">{DAYS_OF_WEEK[date.getDay()]}</div>
-                  <div className={`text-lg font-semibold ${isToday(date) ? 'text-indigo-600' : 'text-gray-900'}`}>
+                  <div className={`text-lg font-semibold ${isToday(date) ? 'text-brand-700' : 'text-gray-900'}`}>
                     {date.getDate()}
                   </div>
                 </div>
@@ -285,7 +285,7 @@ export default function ProductionCalendarClient({ jobs, crews, canJobBoard, emb
                 return (
                   <div
                     key={idx}
-                    className={`p-2 border-r last:border-r-0 ${isToday(date) ? 'bg-indigo-50/30' : ''}`}
+                    className={`p-2 border-r last:border-r-0 ${isToday(date) ? 'bg-brand-50/30' : ''}`}
                   >
                     {dayJobs.length === 0 ? (
                       <div className="text-center text-gray-600 text-xs py-4">
@@ -317,11 +317,11 @@ export default function ProductionCalendarClient({ jobs, crews, canJobBoard, emb
                 return (
                   <div
                     key={idx}
-                    className={`min-h-[120px] p-2 border-r border-b ${!isCurrentMonth ? 'bg-gray-50' : ''} ${isToday(date) ? 'bg-indigo-50/50' : ''}`}
+                    className={`min-h-[120px] p-2 border-r border-b ${!isCurrentMonth ? 'bg-gray-50' : ''} ${isToday(date) ? 'bg-brand-50/50' : ''}`}
                   >
                     <div
                       className={`text-sm font-medium mb-1 ${
-                        isToday(date) ? 'text-indigo-600' : isCurrentMonth ? 'text-gray-900' : 'text-gray-600'
+                        isToday(date) ? 'text-brand-700' : isCurrentMonth ? 'text-gray-900' : 'text-gray-600'
                       }`}
                     >
                       {date.getDate()}
@@ -357,7 +357,7 @@ export default function ProductionCalendarClient({ jobs, crews, canJobBoard, emb
             <div className="text-sm text-gray-700">Scheduled Jobs</div>
           </div>
           <div className="bg-white rounded-lg border p-4">
-            <div className="text-2xl font-bold text-indigo-600">
+            <div className="text-2xl font-bold text-brand-700">
               {jobs.filter((j) => j.status === 'in_progress').length}
             </div>
             <div className="text-sm text-gray-700">In Progress</div>

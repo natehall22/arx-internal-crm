@@ -528,7 +528,7 @@ export default async function OpportunityView({
             <h2 className="text-xl font-bold text-gray-900">{`${propWord}s`}</h2>
             <Link
               href={proposalBuilderUrl}
-              className="px-4 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700 flex items-center gap-2"
+              className="px-4 py-2 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800 flex items-center gap-2"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -542,7 +542,7 @@ export default async function OpportunityView({
               {proposals.map((proposal: any) => (
                 <div
                   key={proposal.id}
-                  className="flex items-stretch gap-2 border rounded-lg hover:border-indigo-300 hover:bg-indigo-50/50 transition-all"
+                  className="flex items-stretch gap-2 border rounded-lg hover:border-brand-200 hover:bg-brand-50/50 transition-all"
                 >
                   <Link href={`/proposals/${proposal.id}`} className="flex-1 block p-4 min-w-0">
                     <div className="flex items-center justify-between">
@@ -565,11 +565,11 @@ export default async function OpportunityView({
                           Created {new Date(proposal.created_at).toLocaleDateString()}
                         </p>
                         {orgFeatures.quoteApproval && proposal.status !== 'accepted' && proposal.status !== 'declined' && (
-                          <p className="text-xs font-medium text-indigo-700 mt-1">Open to send for online approval →</p>
+                          <p className="text-xs font-medium text-brand-800 mt-1">Open to send for online approval →</p>
                         )}
                       </div>
                       <div className="text-right shrink-0 ml-4">
-                        <p className="text-lg font-bold text-indigo-600">
+                        <p className="text-lg font-bold text-brand-700">
                           ${(proposal.total || 0).toLocaleString()}
                         </p>
                       </div>
@@ -596,7 +596,7 @@ export default async function OpportunityView({
               <p className="text-gray-700 text-sm mb-3">{`No ${lowerProp}s created yet`}</p>
               <Link
                 href={proposalBuilderUrl}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700"
+                className="inline-flex items-center gap-2 px-4 py-2 bg-brand-700 text-white text-sm font-medium rounded-lg hover:bg-brand-800"
               >
                 {`Create First ${propWord}`}
               </Link>
@@ -787,8 +787,8 @@ export default async function OpportunityView({
     if (!proposals || proposals.length === 0) {
       // Step 2 — need a proposal to bring to the close
       nextStep = isRoofing
-        ? { icon: '📝', title: 'Create a Proposal', body: 'Inspection is done — build a proposal to bring to the close appointment.', bg: 'bg-indigo-50 border-indigo-200', titleColor: 'text-indigo-800', link: proposalBuilderUrl, linkLabel: 'Build Proposal' }
-        : { icon: '📝', title: `Create a ${propWord}`, body: `The ${lowerInsp} is done — build the ${lowerProp} for the customer.`, bg: 'bg-indigo-50 border-indigo-200', titleColor: 'text-indigo-800', link: proposalBuilderUrl, linkLabel: `Build ${propWord}` }
+        ? { icon: '📝', title: 'Create a Proposal', body: 'Inspection is done — build a proposal to bring to the close appointment.', bg: 'bg-brand-50 border-brand-200', titleColor: 'text-brand-900', link: proposalBuilderUrl, linkLabel: 'Build Proposal' }
+        : { icon: '📝', title: `Create a ${propWord}`, body: `The ${lowerInsp} is done — build the ${lowerProp} for the customer.`, bg: 'bg-brand-50 border-brand-200', titleColor: 'text-brand-900', link: proposalBuilderUrl, linkLabel: `Build ${propWord}` }
     } else if (!isRoofing && orgFeatures.quoteApproval && !orgFeatures.canvassing && !closeScheduledFor) {
       // Quote approval companies close by the customer's own approval link (no separate close appointment).
       const approved = proposals.some((p: any) => p?.status === 'accepted')
@@ -838,7 +838,7 @@ export default async function OpportunityView({
             <div className="mb-4 sm:mb-6">
               <Link
                 href={backHref}
-                className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
+                className="text-brand-700 hover:text-brand-900 text-sm font-medium"
               >
                 {insideSalesView
                   ? '← Back to Inside Sales'
@@ -939,7 +939,7 @@ export default async function OpportunityView({
                 {opportunity.customer_id ? (
                   <>
                     {viewerPermissionNames.has('customers:view') || isOrgSuperuserRoleSlug(profile.role) ? (
-                      <Link href={`/customers/${opportunity.customer_id}`} className="text-indigo-600 hover:text-indigo-800 mt-0.5 inline-block">
+                      <Link href={`/customers/${opportunity.customer_id}`} className="text-brand-700 hover:text-brand-900 mt-0.5 inline-block">
                         {opportunity.customers?.name || 'View'}
                       </Link>
                     ) : (
@@ -963,7 +963,7 @@ export default async function OpportunityView({
               {opportunity.lead_id && (
                 <div>
                   <p className="text-xs font-medium text-gray-600 uppercase tracking-wide">Lead</p>
-                  <Link href={`/leads/${opportunity.lead_id}`} className="text-indigo-600 hover:text-indigo-800 mt-0.5 inline-block">
+                  <Link href={`/leads/${opportunity.lead_id}`} className="text-brand-700 hover:text-brand-900 mt-0.5 inline-block">
                     {leadRow?.homeowner_name || 'View lead'}
                   </Link>
                 </div>
@@ -1153,7 +1153,7 @@ export default async function OpportunityView({
                       </p>
                     )}
                     {update.setter_feedback && (
-                      <p className="text-sm text-indigo-700 bg-indigo-50 p-2 rounded">
+                      <p className="text-sm text-brand-800 bg-brand-50 p-2 rounded">
                         <span className="font-medium">Setter Feedback:</span> {update.setter_feedback}
                       </p>
                     )}
@@ -1243,7 +1243,7 @@ export default async function OpportunityView({
               {measureToolEnabled && (
                 <Link
                   href={`/tools/roof-measure?opportunity_id=${params.id}&address=${encodeURIComponent(opportunity.address_text || '')}`}
-                  className="px-4 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700 flex items-center gap-2"
+                  className="px-4 py-2 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800 flex items-center gap-2"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
@@ -1265,7 +1265,7 @@ export default async function OpportunityView({
                     <div>
                       <div className="flex items-center gap-2">
                         <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
-                          measurement.source === 'in_house' ? 'bg-indigo-100 text-indigo-700' :
+                          measurement.source === 'in_house' ? 'bg-brand-100 text-brand-800' :
                           measurement.source === 'eagleview' ? 'bg-orange-100 text-orange-700' :
                           measurement.source === 'roofr' ? 'bg-green-100 text-green-700' :
                           'bg-gray-100 text-gray-700'
@@ -1323,7 +1323,7 @@ export default async function OpportunityView({
               {measureToolEnabled ? (
                 <Link
                   href={`/tools/roof-measure?opportunity_id=${params.id}&address=${encodeURIComponent(opportunity.address_text || '')}`}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700"
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-brand-700 text-white text-sm font-medium rounded-lg hover:bg-brand-800"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
@@ -1360,7 +1360,7 @@ export default async function OpportunityView({
             <div className="mb-4 text-sm">
               <a
                 href={designPdfUrl}
-                className="text-indigo-600 hover:text-indigo-800"
+                className="text-brand-700 hover:text-brand-900"
                 target="_blank"
                 rel="noreferrer"
               >
@@ -1403,7 +1403,7 @@ export default async function OpportunityView({
               orgFeatures={orgFeatures}
             />
             ) : (
-              <Link href="/signing" className="inline-flex min-h-[44px] items-center rounded-lg bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700">
+              <Link href="/signing" className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
                 Send an agreement
               </Link>
             )}
@@ -1509,7 +1509,7 @@ export default async function OpportunityView({
                         href={fileUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-indigo-600 hover:text-indigo-800 text-sm font-medium flex items-center gap-1"
+                        className="text-brand-700 hover:text-brand-900 text-sm font-medium flex items-center gap-1"
                       >
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />

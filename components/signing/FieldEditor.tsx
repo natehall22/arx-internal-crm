@@ -7,7 +7,7 @@ import { DEFAULT_FIELD_SIZE, FIELD_KINDS, FIELD_LABELS, type FieldKind, type Pla
 
 /** One look per signer: a letter badge + an outline pattern, so colour is never the only difference. */
 const ROLE_STYLE = [
-  { box: 'border-blue-700 bg-blue-100/70', chip: 'bg-blue-700 text-white', badge: 'A' },
+  { box: 'border-blue-700 bg-blue-100/70', chip: 'bg-brand-800 text-white', badge: 'A' },
   { box: 'border-emerald-700 bg-emerald-100/70', chip: 'bg-emerald-700 text-white', badge: 'B' },
   { box: 'border-purple-700 bg-purple-100/70', chip: 'bg-purple-700 text-white', badge: 'C' },
   { box: 'border-orange-700 bg-orange-100/70', chip: 'bg-orange-700 text-white', badge: 'D' },

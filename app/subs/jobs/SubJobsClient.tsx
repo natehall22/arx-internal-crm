@@ -38,7 +38,7 @@ export default function SubJobsClient({ jobs, companyName }: SubJobsClientProps)
 
   const statusColors: Record<string, { bg: string; text: string }> = {
     scheduled: { bg: 'bg-purple-100', text: 'text-purple-700' },
-    in_progress: { bg: 'bg-indigo-100', text: 'text-indigo-700' },
+    in_progress: { bg: 'bg-brand-100', text: 'text-brand-800' },
     complete: { bg: 'bg-green-100', text: 'text-green-700' },
   }
 
@@ -72,7 +72,7 @@ export default function SubJobsClient({ jobs, companyName }: SubJobsClientProps)
           <nav className="flex gap-6">
             <Link
               href="/subs/jobs"
-              className="py-3 text-sm font-medium text-indigo-600 border-b-2 border-indigo-600"
+              className="py-3 text-sm font-medium text-brand-700 border-b-2 border-brand-700"
             >
               {t('jobs')}
             </Link>
@@ -94,7 +94,7 @@ export default function SubJobsClient({ jobs, companyName }: SubJobsClientProps)
             <p className="text-sm text-gray-700">{t('upcoming')}</p>
           </div>
           <div className="bg-white rounded-lg shadow-sm border p-4 text-center">
-            <p className="text-2xl font-bold text-indigo-600">{inProgressJobs.length}</p>
+            <p className="text-2xl font-bold text-brand-700">{inProgressJobs.length}</p>
             <p className="text-sm text-gray-700">{t('inProgress')}</p>
           </div>
           <div className="bg-white rounded-lg shadow-sm border p-4 text-center">

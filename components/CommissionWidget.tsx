@@ -347,10 +347,10 @@ export default function CommissionWidget() {
       </div>
 
       {/* Weekly Pay Estimate - Prominent Display */}
-      <div className="bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl p-4 mb-4 text-white">
+      <div className="bg-brand-700 rounded-xl p-4 mb-4 text-white">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-indigo-100 text-sm font-medium">This Week's Pay</p>
+            <p className="text-brand-100 text-sm font-medium">This Week's Pay</p>
             <p className="text-3xl font-bold mt-1">{formatCurrency(summary.thisWeek)}</p>
           </div>
           <div className="w-12 h-12 bg-white/20 rounded-full flex items-center justify-center">
@@ -360,7 +360,7 @@ export default function CommissionWidget() {
           </div>
         </div>
         {!hasCompPlan && (
-          <p className="text-indigo-200 text-xs mt-2">No comp plan assigned - contact your manager</p>
+          <p className="text-brand-200 text-xs mt-2">No comp plan assigned - contact your manager</p>
         )}
       </div>
 
@@ -372,7 +372,7 @@ export default function CommissionWidget() {
           </p>
           <p className="text-xl font-bold text-green-700">{formatCurrency(summary.thisPeriod)}</p>
         </div>
-        <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-lg p-3">
+        <div className="bg-gradient-to-br from-blue-50 to-brand-50 rounded-lg p-3">
           <p className="text-xs text-blue-600 font-medium">YTD Total</p>
           <p className="text-xl font-bold text-blue-700">{formatCurrency(summary.ytd)}</p>
         </div>
@@ -493,7 +493,7 @@ export default function CommissionWidget() {
         {/* Advanced Estimator Link */}
         <Link 
           href="/commissions/estimator"
-          className="flex items-center justify-center gap-2 w-full py-2 px-4 bg-indigo-50 text-indigo-600 rounded-lg hover:bg-indigo-100 transition-colors text-sm font-medium"
+          className="flex items-center justify-center gap-2 w-full py-2 px-4 bg-brand-50 text-brand-700 rounded-lg hover:bg-brand-100 transition-colors text-sm font-medium"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
@@ -534,10 +534,10 @@ export default function CommissionWidget() {
               ) : (
                 <div className="space-y-6">
                   {/* Plan Name & Type */}
-                  <div className="bg-gradient-to-r from-indigo-500 to-purple-600 rounded-xl p-4 text-white">
-                    <p className="text-indigo-100 text-sm">Your Plan</p>
+                  <div className="bg-brand-700 rounded-xl p-4 text-white">
+                    <p className="text-brand-100 text-sm">Your Plan</p>
                     <h3 className="text-2xl font-bold">{compPlanDetails.name}</h3>
-                    <p className="text-indigo-200 text-sm mt-1 capitalize">{compPlanDetails.plan_type.replace('_', ' ')} Plan</p>
+                    <p className="text-brand-200 text-sm mt-1 capitalize">{compPlanDetails.plan_type.replace('_', ' ')} Plan</p>
                   </div>
                   
                   {/* Base Rate - varies by plan type */}
@@ -761,7 +761,7 @@ export default function CommissionWidget() {
                       type="number"
                       value={calcAvgSalePrice}
                       onChange={(e) => setCalcAvgSalePrice(e.target.value)}
-                      className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-lg"
+                      className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 text-lg"
                     />
                   </div>
                   <div className="flex gap-2 mt-2">
@@ -771,7 +771,7 @@ export default function CommissionWidget() {
                         onClick={() => setCalcAvgSalePrice(String(price))}
                         className={`px-3 py-1 text-xs rounded-full border transition-colors ${
                           calcAvgSalePriceNum === price 
-                            ? 'bg-indigo-600 text-white border-indigo-600' 
+                            ? 'bg-brand-700 text-white border-brand-700' 
                             : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
                         }`}
                       >
@@ -789,7 +789,7 @@ export default function CommissionWidget() {
                     type="number"
                     value={calcJobsClosed}
                     onChange={(e) => setCalcJobsClosed(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-lg"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 text-lg"
                     min="0"
                   />
                   <div className="flex gap-2 mt-2">
@@ -799,7 +799,7 @@ export default function CommissionWidget() {
                         onClick={() => setCalcJobsClosed(String(jobs))}
                         className={`px-3 py-1 text-xs rounded-full border transition-colors ${
                           calcJobsClosedNum === jobs 
-                            ? 'bg-indigo-600 text-white border-indigo-600' 
+                            ? 'bg-brand-700 text-white border-brand-700' 
                             : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
                         }`}
                       >
@@ -817,7 +817,7 @@ export default function CommissionWidget() {
                     type="number"
                     value={calcPeriodSits}
                     onChange={(e) => setCalcPeriodSits(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-lg"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 text-lg"
                     min="0"
                   />
                   <p className="text-xs text-gray-700 mt-1">
@@ -852,7 +852,7 @@ export default function CommissionWidget() {
                           nextMinVolume: nextTier?.min_volume ?? null,
                         })
                         return (
-                          <tr key={idx} className={isActive ? 'bg-indigo-50' : ''}>
+                          <tr key={idx} className={isActive ? 'bg-brand-50' : ''}>
                             <td className="py-2">
                               {formatVolumeBonusTierRange(tier, {
                                 nextMinVolume: nextTier?.min_volume ?? null,

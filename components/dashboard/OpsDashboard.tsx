@@ -269,7 +269,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
         <select
           value={opsTimeframe}
           onChange={(e) => setOpsTimeframe(e.target.value as TimeFrame)}
-          className="text-sm border border-gray-300 rounded-lg px-3 py-1.5 bg-white focus:ring-2 focus:ring-indigo-500 w-full sm:w-auto"
+          className="text-sm border border-gray-300 rounded-lg px-3 py-1.5 bg-white focus:ring-2 focus:ring-brand-500 w-full sm:w-auto"
           aria-label="Time period for production metrics"
         >
           <option value="today">Today</option>

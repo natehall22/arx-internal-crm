@@ -238,7 +238,7 @@ export default function CommissionEstimatorPage() {
       <div className="min-h-screen bg-gray-50">
         <Nav />
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
         </div>
       </div>
     )
@@ -256,7 +256,7 @@ export default function CommissionEstimatorPage() {
           <h1 className="text-2xl font-bold text-gray-900">Commission Estimator</h1>
           <p className="text-gray-700 mt-1">
             Estimate your earnings based on your comp plan
-            {compPlan && <span className="text-indigo-600 font-medium ml-1">({compPlan.name})</span>}
+            {compPlan && <span className="text-brand-700 font-medium ml-1">({compPlan.name})</span>}
           </p>
         </div>
 
@@ -363,7 +363,7 @@ export default function CommissionEstimatorPage() {
                             <span>Total sale amount:</span>
                             <span>${estimate.totalSaleAmount.toFixed(2)}</span>
                           </div>
-                          <div className="flex justify-between text-indigo-600 font-medium">
+                          <div className="flex justify-between text-brand-700 font-medium">
                             <span>Commissionable amount:</span>
                             <span>${estimate.commissionableAmount.toFixed(2)}</span>
                           </div>
@@ -389,21 +389,21 @@ export default function CommissionEstimatorPage() {
             {/* Results Section */}
             <div className="space-y-6">
               {/* Estimate Summary */}
-              <div className="bg-gradient-to-br from-indigo-600 to-purple-600 rounded-xl shadow-lg p-6 text-white">
-                <h3 className="text-lg font-semibold mb-4 text-indigo-100">Estimated Earnings</h3>
+              <div className="bg-brand-700 rounded-xl shadow-lg p-6 text-white">
+                <h3 className="text-lg font-semibold mb-4 text-brand-100">Estimated Earnings</h3>
                 
                 <div className="text-center mb-6">
                   <div className="text-5xl font-bold">
                     ${estimate.totalEstimate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </div>
-                  <p className="text-indigo-200 text-sm mt-1">Total Estimated Commission</p>
+                  <p className="text-brand-200 text-sm mt-1">Total Estimated Commission</p>
                 </div>
 
-                <div className="space-y-3 border-t border-indigo-400/30 pt-4">
+                <div className="space-y-3 border-t border-brand-500/30 pt-4">
                   {compPlan?.personal_sales_enabled !== false && (
                     <>
                       <div className="flex justify-between text-sm">
-                        <span className="text-indigo-200">Personal Commission</span>
+                        <span className="text-brand-200">Personal Commission</span>
                         <span className="font-medium">
                           ${estimate.personalCommission.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
@@ -412,7 +412,7 @@ export default function CommissionEstimatorPage() {
                   )}
                   {estimate.managerSpoFromAdders > 0 && (
                     <div className="flex justify-between text-sm">
-                      <span className="text-indigo-200">Manager SPO (adders)</span>
+                      <span className="text-brand-200">Manager SPO (adders)</span>
                       <span className="font-medium text-cyan-200">
                         +${estimate.managerSpoFromAdders.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
@@ -420,7 +420,7 @@ export default function CommissionEstimatorPage() {
                   )}
                 </div>
                 {compPlan?.is_manager_plan && (
-                  <p className="mt-4 text-xs text-indigo-200">
+                  <p className="mt-4 text-xs text-brand-200">
                     Primary-plan estimate only. Management overlays are calculated from dated payroll assignments and are not estimated here.
                   </p>
                 )}
@@ -452,9 +452,9 @@ export default function CommissionEstimatorPage() {
                       <span className="text-gray-900">Total Sale Amount</span>
                       <span>${estimate.totalSaleAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
                     </div>
-                    <div className="flex justify-between p-2 bg-indigo-50 rounded-lg">
-                      <span className="text-indigo-700 font-medium">Commission Calculated On</span>
-                      <span className="text-indigo-700 font-bold">${estimate.commissionableAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+                    <div className="flex justify-between p-2 bg-brand-50 rounded-lg">
+                      <span className="text-brand-800 font-medium">Commission Calculated On</span>
+                      <span className="text-brand-800 font-bold">${estimate.commissionableAmount.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
                     </div>
                     {estimate.nonCommissionableAdders > 0 && (
                       <p className="text-xs text-gray-700 mt-2">
@@ -476,7 +476,7 @@ export default function CommissionEstimatorPage() {
                         <p className="font-medium text-gray-900">Effective Personal Rate</p>
                         <p className="text-xs text-gray-700">Base rate</p>
                       </div>
-                      <div className="text-2xl font-bold text-indigo-600">
+                      <div className="text-2xl font-bold text-brand-700">
                         {estimate.effectivePersonalRate.toFixed(1)}%
                       </div>
                     </div>
@@ -493,7 +493,7 @@ export default function CommissionEstimatorPage() {
                     onClick={() => {
                       setPersonalSales('25000')
                     }}
-                    className="p-3 text-left border border-gray-200 rounded-lg hover:border-indigo-300 hover:bg-indigo-50 transition-colors"
+                    className="p-3 text-left border border-gray-200 rounded-lg hover:border-brand-200 hover:bg-brand-50 transition-colors"
                   >
                     <p className="font-medium text-gray-900 text-sm">Average Month</p>
                     <p className="text-xs text-gray-700">$25k personal production</p>
@@ -502,7 +502,7 @@ export default function CommissionEstimatorPage() {
                     onClick={() => {
                       setPersonalSales('50000')
                     }}
-                    className="p-3 text-left border border-gray-200 rounded-lg hover:border-indigo-300 hover:bg-indigo-50 transition-colors"
+                    className="p-3 text-left border border-gray-200 rounded-lg hover:border-brand-200 hover:bg-brand-50 transition-colors"
                   >
                     <p className="font-medium text-gray-900 text-sm">Good Month</p>
                     <p className="text-xs text-gray-700">$50k personal production</p>
@@ -511,7 +511,7 @@ export default function CommissionEstimatorPage() {
                     onClick={() => {
                       setPersonalSales('75000')
                     }}
-                    className="p-3 text-left border border-gray-200 rounded-lg hover:border-indigo-300 hover:bg-indigo-50 transition-colors"
+                    className="p-3 text-left border border-gray-200 rounded-lg hover:border-brand-200 hover:bg-brand-50 transition-colors"
                   >
                     <p className="font-medium text-gray-900 text-sm">Great Month</p>
                     <p className="text-xs text-gray-700">$75k personal production</p>
@@ -520,7 +520,7 @@ export default function CommissionEstimatorPage() {
                     onClick={() => {
                       setPersonalSales('100000')
                     }}
-                    className="p-3 text-left border border-gray-200 rounded-lg hover:border-indigo-300 hover:bg-indigo-50 transition-colors"
+                    className="p-3 text-left border border-gray-200 rounded-lg hover:border-brand-200 hover:bg-brand-50 transition-colors"
                   >
                     <p className="font-medium text-gray-900 text-sm">Best Month</p>
                     <p className="text-xs text-gray-700">$100k personal production</p>

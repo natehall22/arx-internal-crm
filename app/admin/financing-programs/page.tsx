@@ -129,7 +129,7 @@ export default function AdminFinancingProgramsPage() {
       <div className="min-h-screen bg-gray-50">
         <Nav />
         <div className="flex justify-center py-24">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
         </div>
       </div>
     )
@@ -151,7 +151,7 @@ export default function AdminFinancingProgramsPage() {
           <button
             type="button"
             onClick={openNew}
-            className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700"
+            className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800"
           >
             Add program
           </button>
@@ -178,7 +178,7 @@ export default function AdminFinancingProgramsPage() {
                   <td className="px-4 py-3 text-sm text-gray-700">{p.dealer_fee_percent}</td>
                   <td className="px-4 py-3 text-sm">{p.active ? 'Yes' : 'No'}</td>
                   <td className="px-4 py-3 text-right space-x-2">
-                    <button type="button" onClick={() => openEdit(p)} className="text-indigo-600 text-sm font-medium">
+                    <button type="button" onClick={() => openEdit(p)} className="text-brand-700 text-sm font-medium">
                       Edit
                     </button>
                     {p.active && (
@@ -266,7 +266,7 @@ export default function AdminFinancingProgramsPage() {
                 type="button"
                 disabled={saving || !form.lender_name.trim()}
                 onClick={save}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg disabled:opacity-50"
+                className="px-4 py-2 bg-brand-700 text-white rounded-lg disabled:opacity-50"
               >
                 {saving ? 'Saving…' : 'Save'}
               </button>

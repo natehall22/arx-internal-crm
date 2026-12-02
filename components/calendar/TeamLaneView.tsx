@@ -480,13 +480,13 @@ export default function TeamLaneView({
                         type="button"
                         key={appt.id}
                         onClick={() => setSelectedAppointment(appt)}
-                        className="absolute left-1 right-1 rounded-md px-2 py-1 text-left bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 overflow-hidden"
+                        className="absolute left-1 right-1 rounded-md px-2 py-1 text-left bg-brand-50 border border-brand-200 hover:bg-brand-100 overflow-hidden"
                         style={{ top: getTopOffset(appt.scheduled_for), height: getCardHeight(appt.duration_minutes) }}
                       >
-                        <p className="text-xs font-semibold text-indigo-900 truncate">
+                        <p className="text-xs font-semibold text-brand-900 truncate">
                           {appt.lead?.homeowner_name || 'Appointment'}
                         </p>
-                        <p className="text-[11px] text-indigo-700 truncate">
+                        <p className="text-[11px] text-brand-800 truncate">
                           {new Date(appt.scheduled_for).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                         </p>
                         <p className="text-[10px] text-gray-600 truncate">
@@ -587,7 +587,7 @@ export default function TeamLaneView({
                     type="button"
                     onClick={handleReassign}
                     disabled={!reassignCloserId || reassigning}
-                    className="px-3 py-1.5 text-sm rounded-md bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
+                    className="px-3 py-1.5 text-sm rounded-md bg-brand-700 text-white hover:bg-brand-800 disabled:opacity-50"
                   >
                     {reassigning ? 'Reassigning...' : 'Reassign'}
                   </button>

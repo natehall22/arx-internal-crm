@@ -161,7 +161,7 @@ function Field({
         type="number" inputMode="decimal" min="0" step={step}
         value={value ?? ''}
         onChange={(e) => onChange(cleanNumber(e.target.value))}
-        className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-gray-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-gray-900 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
       />
     </label>
   )
@@ -417,7 +417,7 @@ export default function ExteriorMeasureClient({
       {/* ── Header ── */}
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <Link href={backHref} className="inline-flex min-h-[44px] items-center text-sm font-medium text-indigo-600 hover:text-indigo-800">
+          <Link href={backHref} className="inline-flex min-h-[44px] items-center text-sm font-medium text-brand-700 hover:text-brand-900">
             {backLabel}
           </Link>
           <h1 className="text-2xl font-bold text-gray-950">{title}</h1>
@@ -426,7 +426,7 @@ export default function ExteriorMeasureClient({
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <button
             type="button" onClick={() => void saveMeasure()} disabled={saving || loading}
-            className="min-h-[44px] rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+            className="min-h-[44px] rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-800 disabled:opacity-50"
           >{saving ? 'Saving…' : 'Save'}</button>
           {roofMeasureHref && (
             <Link
@@ -480,7 +480,7 @@ export default function ExteriorMeasureClient({
                     setSides((curr) => [...curr, newSide(`Side ${curr.length + 1}`, report.waste_percent)])
                     setActiveSideIdx(sides.length)
                   }}
-                  className="rounded-lg border border-dashed border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:border-indigo-400 hover:text-indigo-600"
+                  className="rounded-lg border border-dashed border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:border-brand-500 hover:text-brand-700"
                 >
                   + Add side
                 </button>
@@ -496,7 +496,7 @@ export default function ExteriorMeasureClient({
                   <input
                     value={activeSide.elevation_name}
                     onChange={(e) => patchSide(activeSideIdx, { elevation_name: e.target.value })}
-                    className="flex-1 rounded-lg border border-gray-200 px-3 py-2 text-lg font-semibold text-gray-950 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="flex-1 rounded-lg border border-gray-200 px-3 py-2 text-lg font-semibold text-gray-950 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
                     placeholder="e.g. Front, Rear, Garage side…"
                   />
                   {sides.length > 1 && (
@@ -575,18 +575,18 @@ export default function ExteriorMeasureClient({
 
                       {/* ─── AI measure CTA (before scan) ─── */}
                       {activeSide.id && hasPhotos && !wasScanned && !isScanning && (
-                        <div className="rounded-xl border-2 border-indigo-200 bg-indigo-50 p-4">
+                        <div className="rounded-xl border-2 border-brand-200 bg-brand-50 p-4">
                           <div className="flex items-start justify-between gap-3">
                             <div>
-                              <p className="font-semibold text-indigo-900">Measure with AI</p>
-                              <p className="mt-0.5 text-sm text-indigo-700">
+                              <p className="font-semibold text-brand-900">Measure with AI</p>
+                              <p className="mt-0.5 text-sm text-brand-800">
                                 AI looks at your photos and figures out all the measurements — you just check the numbers after.
                               </p>
                             </div>
                             <button
                               type="button" disabled={scanningId !== null}
                               onClick={() => void scanSide(activeSide.id!, activeSideIdx)}
-                              className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-lg bg-indigo-600 px-5 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                              className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-lg bg-brand-700 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
                             >
                               Go →
                             </button>
@@ -594,14 +594,14 @@ export default function ExteriorMeasureClient({
                           {/* Optional scale hint */}
                           <div className="mt-3 flex flex-wrap items-end gap-2">
                             <label className="flex-1 min-w-[160px]">
-                              <span className="text-xs text-indigo-700 font-medium">
+                              <span className="text-xs text-brand-800 font-medium">
                                 Know any actual measurements on this wall?
                                 <span className="font-normal"> Helps AI be more accurate — totally optional.</span>
                               </span>
                               <select
                                 value={activeSide.scaleReferenceLabel || ''}
                                 onChange={(e) => patchSide(activeSideIdx, { scaleReferenceLabel: e.target.value || undefined })}
-                                className="mt-1 min-h-[40px] w-full rounded-lg border border-indigo-200 bg-white px-2 py-1.5 text-sm text-gray-900"
+                                className="mt-1 min-h-[40px] w-full rounded-lg border border-brand-200 bg-white px-2 py-1.5 text-sm text-gray-900"
                               >
                                 <option value="">— No, just go —</option>
                                 {SCALE_OPTIONS.map((o) => (
@@ -611,13 +611,13 @@ export default function ExteriorMeasureClient({
                             </label>
                             {activeSide.scaleReferenceLabel && (
                               <label className="w-28">
-                                <span className="text-xs text-indigo-700 font-medium">How many feet?</span>
+                                <span className="text-xs text-brand-800 font-medium">How many feet?</span>
                                 <input
                                   type="number" inputMode="decimal" step="0.5" min="0.5" max="100"
                                   value={activeSide.scaleReferenceFt ?? ''}
                                   onChange={(e) => patchSide(activeSideIdx, { scaleReferenceFt: parseFloat(e.target.value) || undefined })}
                                   placeholder="e.g. 3"
-                                  className="mt-1 min-h-[40px] w-full rounded-lg border border-indigo-200 bg-white px-2 py-1.5 text-sm text-gray-900"
+                                  className="mt-1 min-h-[40px] w-full rounded-lg border border-brand-200 bg-white px-2 py-1.5 text-sm text-gray-900"
                                 />
                               </label>
                             )}
@@ -627,14 +627,14 @@ export default function ExteriorMeasureClient({
 
                       {/* ─── Scanning in progress ─── */}
                       {isScanning && (
-                        <div className="flex items-center gap-3 rounded-xl bg-indigo-50 border border-indigo-200 px-4 py-3">
-                          <svg className="h-5 w-5 animate-spin text-indigo-600 shrink-0" fill="none" viewBox="0 0 24 24">
+                        <div className="flex items-center gap-3 rounded-xl bg-brand-50 border border-brand-200 px-4 py-3">
+                          <svg className="h-5 w-5 animate-spin text-brand-700 shrink-0" fill="none" viewBox="0 0 24 24">
                             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/>
                             <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
                           </svg>
                           <div>
-                            <p className="text-sm font-semibold text-indigo-900">Measuring…</p>
-                            <p className="text-xs text-indigo-700">AI is looking at your photos. This takes about 15–30 seconds.</p>
+                            <p className="text-sm font-semibold text-brand-900">Measuring…</p>
+                            <p className="text-xs text-brand-800">AI is looking at your photos. This takes about 15–30 seconds.</p>
                           </div>
                         </div>
                       )}
@@ -698,7 +698,7 @@ export default function ExteriorMeasureClient({
                               className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
                                 showDetail
                                   ? 'border-gray-300 bg-white text-gray-600 hover:bg-gray-50'
-                                  : 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                                  : 'border-brand-200 bg-brand-50 text-brand-800 hover:bg-brand-100'
                               }`}
                             >
                               {showDetail ? 'Hide fields' : '✏️ Edit numbers'}
@@ -822,7 +822,7 @@ export default function ExteriorMeasureClient({
                     <input
                       value={report.report_title}
                       onChange={(e) => setReport((r) => ({ ...r, report_title: e.target.value }))}
-                      className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-gray-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                      className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-gray-900 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
                     />
                   </label>
                   <Field label="Default waste %" hint="(all sides)" value={report.waste_percent} onChange={(v) => setReport((r) => ({ ...r, waste_percent: v }))} />
@@ -841,7 +841,7 @@ export default function ExteriorMeasureClient({
                         onClick={() => setReport((r) => ({ ...r, measure_kind: t.value }))}
                         className={`min-h-[52px] rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
                           report.measure_kind === t.value
-                            ? 'border-indigo-600 bg-indigo-50 text-indigo-950'
+                            ? 'border-brand-700 bg-brand-50 text-brand-900'
                             : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
                         }`}
                       >
@@ -873,7 +873,7 @@ export default function ExteriorMeasureClient({
                     value={report.notes}
                     onChange={(e) => setReport((r) => ({ ...r, notes: e.target.value }))}
                     placeholder="Product assumptions, field notes, anything worth remembering…"
-                    className="mt-1 min-h-[80px] w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:outline-none"
+                    className="mt-1 min-h-[80px] w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-brand-500 focus:outline-none"
                   />
                 </label>
               </div>
@@ -909,7 +909,7 @@ export default function ExteriorMeasureClient({
                   <div className="flex justify-between gap-3"><dt className="text-gray-700">Openings (deducted)</dt><dd className="font-medium">−{fmt(totals.opening_deductions_sqft)} sqft</dd></div>
                   <div className="flex justify-between gap-3 border-t pt-2"><dt className="font-semibold text-gray-900">Siding needed</dt> <dd className="font-semibold">{fmt(totals.net_siding_sqft)} sqft</dd></div>
                   <div className="flex justify-between gap-3"><dt className="text-gray-700">Waste allowance</dt>   <dd className="font-medium">{fmt(totals.waste_sqft)} sqft</dd></div>
-                  <div className="flex justify-between gap-3"><dt className="font-semibold text-gray-900">Squares of siding</dt> <dd className="font-semibold text-indigo-700">{fmt(totals.siding_squares)}</dd></div>
+                  <div className="flex justify-between gap-3"><dt className="font-semibold text-gray-900">Squares of siding</dt> <dd className="font-semibold text-brand-800">{fmt(totals.siding_squares)}</dd></div>
                   <div className="flex justify-between gap-3 border-t pt-2"><dt className="text-gray-700">Soffit</dt>        <dd className="font-medium">{fmt(totals.soffit_sqft)} sqft</dd></div>
                   <div className="flex justify-between gap-3"><dt className="text-gray-700">Fascia board</dt>       <dd className="font-medium">{fmt(totals.fascia_lf)} lin ft</dd></div>
                   <div className="flex justify-between gap-3"><dt className="text-gray-700">Gutters</dt>            <dd className="font-medium">{fmt(totals.gutter_lf)} lin ft</dd></div>

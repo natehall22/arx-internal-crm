@@ -653,7 +653,7 @@ export default function AdminSettingsPage() {
       <div className="min-h-screen bg-gray-50">
         <Nav />
         <div className="flex items-center justify-center h-64">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-700" />
         </div>
       </div>
     )
@@ -686,7 +686,7 @@ export default function AdminSettingsPage() {
                         onClick={() => setActiveSection(item.id as SettingsSection)}
                         className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors ${
                           activeSection === item.id
-                            ? 'bg-indigo-50 text-indigo-700 font-medium'
+                            ? 'bg-brand-50 text-brand-800 font-medium'
                             : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
                         }`}
                       >
@@ -746,7 +746,7 @@ export default function AdminSettingsPage() {
                         type="checkbox"
                         checked={reportSettings.include_admins_in_reports}
                         onChange={(e) => setReportSettings(prev => ({ ...prev, include_admins_in_reports: e.target.checked }))}
-                        className="mt-1 h-5 w-5 text-indigo-600 rounded border-gray-300"
+                        className="mt-1 h-5 w-5 text-brand-700 rounded border-gray-300"
                       />
                       <div>
                         <span className="font-medium text-gray-900">Include Admins in Reports</span>
@@ -763,7 +763,7 @@ export default function AdminSettingsPage() {
                   <button
                     onClick={saveReportSettings}
                     disabled={saving}
-                    className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                    className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
                   >
                     {saving ? 'Saving...' : 'Save Changes'}
                   </button>
@@ -868,8 +868,8 @@ export default function AdminSettingsPage() {
               <div className="bg-white rounded-xl shadow-sm border p-6 mb-6">
                 <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-4">
-                    <div className="w-12 h-12 bg-indigo-100 rounded-lg flex items-center justify-center">
-                      <svg className="w-6 h-6 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <div className="w-12 h-12 bg-brand-100 rounded-lg flex items-center justify-center">
+                      <svg className="w-6 h-6 text-brand-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
                       </svg>
                     </div>
@@ -881,7 +881,7 @@ export default function AdminSettingsPage() {
                   {/* On/off is the "Roof measuring" feature switch (one switch: lib/org-features.ts), owners only.
                       canEditBrand = isSuperAdmin from GET /api/admin/settings — the same people who see Settings → Features. */}
                   {canEditBrand ? (
-                    <a href="/admin/s/company#features" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-indigo-700 hover:underline">
+                    <a href="/admin/s/company#features" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-800 hover:underline">
                       Turn on/off in Settings → Features
                     </a>
                   ) : (
@@ -955,7 +955,7 @@ export default function AdminSettingsPage() {
                           onChange={(e) => setMeasurementSettings(prev => ({ ...prev, [provider.key]: e.target.checked }))}
                           className="sr-only peer"
                         />
-                        <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-indigo-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
+                        <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-brand-200 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-brand-700"></div>
                       </label>
                     </div>
                   </div>
@@ -1072,7 +1072,7 @@ export default function AdminSettingsPage() {
                     }
                   }}
                   disabled={saving}
-                  className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : 'Save Settings'}
                 </button>
@@ -1101,7 +1101,7 @@ export default function AdminSettingsPage() {
                     })
                     setShowAddDisposition(true)
                   }}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-medium"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm font-medium"
                 >
                   + Add Disposition
                 </button>
@@ -1164,7 +1164,7 @@ export default function AdminSettingsPage() {
                               setEditingDisposition(dispo)
                               setShowAddDisposition(true)
                             }}
-                            className="text-indigo-600 hover:text-indigo-800 text-sm font-medium mr-3"
+                            className="text-brand-700 hover:text-brand-900 text-sm font-medium mr-3"
                           >
                             Edit
                           </button>
@@ -1215,7 +1215,7 @@ export default function AdminSettingsPage() {
                     }
                   }}
                   disabled={saving}
-                  className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : 'Save Dispositions'}
                 </button>
@@ -1260,7 +1260,7 @@ export default function AdminSettingsPage() {
                           id="dispo-counts-contact"
                           checked={!!editingDisposition.counts_as_contact}
                           onChange={(e) => setEditingDisposition(prev => prev ? { ...prev, counts_as_contact: e.target.checked } : null)}
-                          className="mt-1 w-4 h-4 rounded border-gray-300 text-indigo-600"
+                          className="mt-1 w-4 h-4 rounded border-gray-300 text-brand-700"
                         />
                         <label htmlFor="dispo-counts-contact" className="text-sm text-gray-700">
                           Count this disposition as a contact in dashboards and reports
@@ -1291,7 +1291,7 @@ export default function AdminSettingsPage() {
                           id="dispo-active"
                           checked={editingDisposition.active}
                           onChange={(e) => setEditingDisposition(prev => prev ? { ...prev, active: e.target.checked } : null)}
-                          className="w-4 h-4 rounded border-gray-300 text-indigo-600"
+                          className="w-4 h-4 rounded border-gray-300 text-brand-700"
                         />
                         <label htmlFor="dispo-active" className="text-sm text-gray-700">Active</label>
                       </div>
@@ -1338,7 +1338,7 @@ export default function AdminSettingsPage() {
                             setShowAddDisposition(false)
                             setEditingDisposition(null)
                           }}
-                          className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+                          className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
                         >
                           Save
                         </button>
@@ -1376,7 +1376,7 @@ export default function AdminSettingsPage() {
                     })
                     setShowAddInspectionOutcome(true)
                   }}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-medium"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm font-medium"
                 >
                   + Add Outcome
                 </button>
@@ -1476,7 +1476,7 @@ export default function AdminSettingsPage() {
                               setEditingInspectionOutcome(outcome)
                               setShowAddInspectionOutcome(true)
                             }}
-                            className="text-indigo-600 hover:text-indigo-800 text-sm font-medium mr-3"
+                            className="text-brand-700 hover:text-brand-900 text-sm font-medium mr-3"
                           >
                             Edit
                           </button>
@@ -1527,7 +1527,7 @@ export default function AdminSettingsPage() {
                     }
                   }}
                   disabled={saving}
-                  className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : `Save ${visitWord} Outcomes`}
                 </button>
@@ -1714,7 +1714,7 @@ export default function AdminSettingsPage() {
                           id="outcome-active"
                           checked={editingInspectionOutcome.active}
                           onChange={(e) => setEditingInspectionOutcome(prev => prev ? { ...prev, active: e.target.checked } : null)}
-                          className="w-4 h-4 rounded border-gray-300 text-indigo-600"
+                          className="w-4 h-4 rounded border-gray-300 text-brand-700"
                         />
                         <label htmlFor="outcome-active" className="text-sm text-gray-700">Active</label>
                       </div>
@@ -1761,7 +1761,7 @@ export default function AdminSettingsPage() {
                             setShowAddInspectionOutcome(false)
                             setEditingInspectionOutcome(null)
                           }}
-                          className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+                          className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
                         >
                           Save
                         </button>
@@ -1802,7 +1802,7 @@ export default function AdminSettingsPage() {
                     })
                     setShowAddCloseOutcome(true)
                   }}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 text-sm font-medium"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm font-medium"
                 >
                   + Add outcome
                 </button>
@@ -1880,7 +1880,7 @@ export default function AdminSettingsPage() {
                               setEditingCloseOutcome(outcome)
                               setShowAddCloseOutcome(true)
                             }}
-                            className="text-indigo-600 hover:text-indigo-800 text-sm font-medium mr-3"
+                            className="text-brand-700 hover:text-brand-900 text-sm font-medium mr-3"
                           >
                             Edit
                           </button>
@@ -1932,7 +1932,7 @@ export default function AdminSettingsPage() {
                     }
                   }}
                   disabled={saving}
-                  className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : 'Save close outcomes'}
                 </button>
@@ -2106,7 +2106,7 @@ export default function AdminSettingsPage() {
                           id="close-outcome-active"
                           checked={editingCloseOutcome.active}
                           onChange={(e) => setEditingCloseOutcome(prev => prev ? { ...prev, active: e.target.checked } : null)}
-                          className="w-4 h-4 rounded border-gray-300 text-indigo-600"
+                          className="w-4 h-4 rounded border-gray-300 text-brand-700"
                         />
                         <label htmlFor="close-outcome-active" className="text-sm text-gray-700">Active</label>
                       </div>
@@ -2156,7 +2156,7 @@ export default function AdminSettingsPage() {
                             setShowAddCloseOutcome(false)
                             setEditingCloseOutcome(null)
                           }}
-                          className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+                          className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
                         >
                           Save
                         </button>
@@ -2190,7 +2190,7 @@ export default function AdminSettingsPage() {
                     onClick={() => setIntegrationFilter(cat.id as any)}
                     className={`px-4 py-2 rounded-full text-sm font-medium transition-all ${
                       integrationFilter === cat.id
-                        ? 'bg-indigo-600 text-white'
+                        ? 'bg-brand-700 text-white'
                         : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                     }`}
                   >
@@ -2338,7 +2338,7 @@ export default function AdminSettingsPage() {
                                           setEditingIntegration({ ...integration, config: emptyConfig })
                                           setShowIntegrationModal(true)
                                         }}
-                                        className="px-5 py-2.5 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors"
+                                        className="px-5 py-2.5 text-sm font-medium text-white bg-brand-700 hover:bg-brand-800 rounded-lg transition-colors"
                                       >
                                         Connect
                                       </button>
@@ -2396,7 +2396,7 @@ export default function AdminSettingsPage() {
                     }
                   }}
                   disabled={saving}
-                  className="px-6 py-2.5 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 font-medium"
+                  className="px-6 py-2.5 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50 font-medium"
                 >
                   {saving ? 'Saving...' : 'Save All Settings'}
                 </button>
@@ -2410,7 +2410,7 @@ export default function AdminSettingsPage() {
                     <div className="p-6 border-b sticky top-0 bg-white rounded-t-2xl">
                       <div className="flex items-center gap-4">
                         <div className={`w-14 h-14 rounded-xl flex items-center justify-center text-2xl ${
-                          editingIntegration.connected ? 'bg-green-100' : 'bg-indigo-100'
+                          editingIntegration.connected ? 'bg-green-100' : 'bg-brand-100'
                         }`}>
                           {editingIntegration.icon}
                         </div>
@@ -2453,7 +2453,7 @@ export default function AdminSettingsPage() {
                               ...prev, 
                               config: { ...prev.config, [field.key]: e.target.value } 
                             } : null)}
-                            className="w-full px-4 py-3 border border-gray-300 rounded-lg text-gray-900 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                            className="w-full px-4 py-3 border border-gray-300 rounded-lg text-gray-900 focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                             placeholder={field.placeholder}
                           />
                         </div>
@@ -2546,7 +2546,7 @@ export default function AdminSettingsPage() {
                           setShowIntegrationModal(false)
                           setEditingIntegration(null)
                         }}
-                        className="px-6 py-2.5 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium"
+                        className="px-6 py-2.5 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium"
                       >
                         {editingIntegration.connected ? 'Save Changes' : 'Connect Integration'}
                       </button>
@@ -2585,11 +2585,11 @@ export default function AdminSettingsPage() {
                           onClick={() => setCommissionSettings(prev => ({ ...prev, commission_period: option.value as any }))}
                           className={`p-4 rounded-xl border-2 text-left transition-all ${
                             commissionSettings.commission_period === option.value
-                              ? 'border-indigo-600 bg-indigo-50'
+                              ? 'border-brand-700 bg-brand-50'
                               : 'border-gray-200 hover:border-gray-300'
                           }`}
                         >
-                          <p className={`font-medium ${commissionSettings.commission_period === option.value ? 'text-indigo-700' : 'text-gray-900'}`}>
+                          <p className={`font-medium ${commissionSettings.commission_period === option.value ? 'text-brand-800' : 'text-gray-900'}`}>
                             {option.label}
                           </p>
                           <p className="text-xs text-gray-700 mt-1">{option.desc}</p>
@@ -2681,7 +2681,7 @@ export default function AdminSettingsPage() {
                       }
                     }}
                     disabled={saving}
-                    className="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+                    className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
                   >
                     {saving ? 'Saving...' : 'Save Commission Settings'}
                   </button>
@@ -2697,7 +2697,7 @@ export default function AdminSettingsPage() {
                 </p>
                 <a
                   href="/admin/comp-plans"
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
                 >
                   Go to Comp Plans
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -2728,7 +2728,7 @@ export default function AdminSettingsPage() {
                       </span>
                       <button 
                         onClick={() => setEditingTemplate(template)}
-                        className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
+                        className="text-brand-700 hover:text-brand-900 text-sm font-medium"
                       >
                         Edit
                       </button>
@@ -2812,7 +2812,7 @@ export default function AdminSettingsPage() {
                           id="template-active"
                           checked={editingTemplate.active}
                           onChange={(e) => setEditingTemplate({ ...editingTemplate, active: e.target.checked })}
-                          className="w-4 h-4 rounded border-gray-300 text-indigo-600"
+                          className="w-4 h-4 rounded border-gray-300 text-brand-700"
                         />
                         <label htmlFor="template-active" className="text-sm text-gray-700">Active</label>
                       </div>
@@ -2832,7 +2832,7 @@ export default function AdminSettingsPage() {
                           )
                           setEditingTemplate(null)
                         }}
-                        className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium"
+                        className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium"
                       >
                         Save Changes
                       </button>

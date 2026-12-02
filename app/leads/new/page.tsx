@@ -35,7 +35,7 @@ export default async function NewLeadPage() {
       <Nav />
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="mb-6">
-          <Link href="/leads" className="text-indigo-600 hover:text-indigo-800 text-sm font-medium">
+          <Link href="/leads" className="text-brand-700 hover:text-brand-900 text-sm font-medium">
             ← Back to Leads
           </Link>
         </div>

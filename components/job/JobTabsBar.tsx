@@ -28,7 +28,7 @@ export default function JobTabsBar({
             aria-selected={active === tab}
             onClick={() => onSelect(tab)}
             className={`relative min-h-[44px] flex-1 border-b-2 px-3 text-sm font-semibold ${hideOnDesktop.includes(tab) ? 'lg:hidden' : ''} ${
-              active === tab ? 'border-indigo-700 text-indigo-800' : 'border-transparent text-[#2c2c2a] hover:bg-gray-50'
+              active === tab ? 'border-brand-800 text-brand-900' : 'border-transparent text-[#2c2c2a] hover:bg-gray-50'
             }`}
           >
             {JOB_TAB_LABELS[tab]}

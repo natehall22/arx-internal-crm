@@ -84,7 +84,7 @@ export const JOB_STATUS_CONFIG: Record<
   sold: { label: 'Sold', color: 'text-blue-700', pillClass: 'bg-blue-100', panelClass: 'bg-blue-50 border-blue-200' },
   materials: { label: 'Material Ordering', color: 'text-amber-700', pillClass: 'bg-amber-100', panelClass: 'bg-amber-50 border-amber-200' },
   scheduled: { label: 'Scheduled', color: 'text-purple-700', pillClass: 'bg-purple-100', panelClass: 'bg-purple-50 border-purple-200' },
-  in_progress: { label: 'In Progress', color: 'text-indigo-700', pillClass: 'bg-indigo-100', panelClass: 'bg-indigo-50 border-indigo-200' },
+  in_progress: { label: 'In Progress', color: 'text-brand-800', pillClass: 'bg-brand-100', panelClass: 'bg-brand-50 border-brand-200' },
   complete: { label: 'Completed', color: 'text-green-700', pillClass: 'bg-green-100', panelClass: 'bg-green-50 border-green-200' },
   collected: { label: 'Collected', color: 'text-gray-700', pillClass: 'bg-gray-100', panelClass: 'bg-gray-50 border-gray-200' },
   on_hold: { label: 'On Hold', color: 'text-orange-700', pillClass: 'bg-orange-100', panelClass: 'bg-orange-50 border-orange-200' },

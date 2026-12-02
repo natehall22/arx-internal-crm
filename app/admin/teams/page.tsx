@@ -223,7 +223,7 @@ export default function TeamsPage() {
                 setFormRegionId(regionFilter || '')
                 setShowCreateModal(true)
               }}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium"
+              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium"
             >
               + New Team
             </button>
@@ -238,7 +238,7 @@ export default function TeamsPage() {
               <Link
                 key={region.id}
                 href={`/admin/teams?region=${region.id}`}
-                className="px-3 py-1 bg-white border border-gray-200 text-gray-700 rounded-full text-sm hover:border-indigo-300 hover:text-indigo-600"
+                className="px-3 py-1 bg-white border border-gray-200 text-gray-700 rounded-full text-sm hover:border-brand-200 hover:text-brand-700"
               >
                 {region.name}
               </Link>
@@ -268,7 +268,7 @@ export default function TeamsPage() {
                 setFormRegionId(regionFilter || '')
                 setShowCreateModal(true)
               }}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium"
+              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium"
             >
               Create Team
             </button>
@@ -281,7 +281,7 @@ export default function TeamsPage() {
                   <div>
                     <h3 className="text-lg font-semibold text-gray-900">{team.name}</h3>
                     {team.regions && (
-                      <p className="text-sm text-indigo-600">{team.regions.name}</p>
+                      <p className="text-sm text-brand-700">{team.regions.name}</p>
                     )}
                     <p className="text-sm text-gray-700">
                       {team.members.length} member{team.members.length !== 1 ? 's' : ''}
@@ -293,7 +293,7 @@ export default function TeamsPage() {
                   <div className="flex items-center gap-2">
                     <Link
                       href={`/admin/teams/${team.id}/closers`}
-                      className="p-2 text-gray-600 hover:text-indigo-600 rounded-lg hover:bg-indigo-50"
+                      className="p-2 text-gray-600 hover:text-brand-700 rounded-lg hover:bg-brand-50"
                       title="Manage Closers"
                     >
                       <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -327,7 +327,7 @@ export default function TeamsPage() {
                     <div className="space-y-1">
                       {team.members.slice(0, 5).map((member) => (
                         <div key={member.id} className="flex items-center gap-2 text-sm">
-                          <div className="w-6 h-6 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center text-xs font-medium">
+                          <div className="w-6 h-6 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center text-xs font-medium">
                             {member.full_name?.charAt(0) || '?'}
                           </div>
                           <span className="text-gray-700">{member.full_name || 'Unknown'}</span>
@@ -373,7 +373,7 @@ export default function TeamsPage() {
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
                     placeholder="e.g., North Dallas Team"
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                     autoFocus
                   />
                 </div>
@@ -385,7 +385,7 @@ export default function TeamsPage() {
                   <select
                     value={formRegionId}
                     onChange={(e) => setFormRegionId(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
                   >
                     <option value="">No region</option>
                     {regions.map((region) => (
@@ -403,7 +403,7 @@ export default function TeamsPage() {
                   <select
                     value={formTimezone}
                     onChange={(e) => setFormTimezone(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
                   >
                     {timezones.map((tz) => (
                       <option key={tz.value} value={tz.value}>
@@ -427,7 +427,7 @@ export default function TeamsPage() {
                 <button
                   onClick={editingTeam ? handleUpdate : handleCreate}
                   disabled={saving}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : editingTeam ? 'Update' : 'Create'}
                 </button>

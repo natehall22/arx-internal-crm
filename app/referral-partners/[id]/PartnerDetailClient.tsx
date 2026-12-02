@@ -68,7 +68,7 @@ export default function PartnerDetailClient({
     return (
       <div className="mx-auto max-w-3xl px-3 py-6 sm:px-6">
         <p className="rounded-lg bg-red-50 p-3 text-sm font-medium text-red-900">{error}</p>
-        <Link href="/referral-partners" className="mt-3 inline-block text-sm font-semibold text-indigo-700">
+        <Link href="/referral-partners" className="mt-3 inline-block text-sm font-semibold text-brand-800">
           ← Referral Partners
         </Link>
       </div>
@@ -87,7 +87,7 @@ export default function PartnerDetailClient({
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 px-3 py-4 sm:px-6">
-      <Link href="/referral-partners" className="text-sm font-semibold text-indigo-700">
+      <Link href="/referral-partners" className="text-sm font-semibold text-brand-800">
         ← Referral Partners
       </Link>
 
@@ -103,10 +103,10 @@ export default function PartnerDetailClient({
         </div>
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-[#2c2c2a]">
           {partner.phone && (
-            <PhoneLink value={partner.phone} className="inline-flex min-h-tap items-center font-semibold text-indigo-700" />
+            <PhoneLink value={partner.phone} className="inline-flex min-h-tap items-center font-semibold text-brand-800" />
           )}
           {partner.email && (
-            <a href={`mailto:${partner.email}`} className="font-semibold text-indigo-700">
+            <a href={`mailto:${partner.email}`} className="font-semibold text-brand-800">
               {partner.email}
             </a>
           )}
@@ -236,7 +236,7 @@ function EditSection({
 
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="text-sm font-semibold text-indigo-700">
+      <button type="button" onClick={() => setOpen(true)} className="text-sm font-semibold text-brand-800">
         Edit details
       </button>
     )

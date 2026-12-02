@@ -42,7 +42,7 @@ export default function CopyableContact({ value, display, href, icon, label, cla
 
   return (
     <div className={`min-h-[44px] flex items-center gap-2 ${className ?? ''}`}>
-      <a href={href} className="min-h-[44px] flex items-center text-sm text-indigo-600 break-all">
+      <a href={href} className="min-h-[44px] flex items-center text-sm text-brand-700 break-all">
         <span aria-hidden="true" className="mr-1">{icon}</span>
         <span className="select-all">{display ?? value}</span>
       </a>

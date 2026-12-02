@@ -270,7 +270,7 @@ export default function PayrollStatementView({
                               type="button"
                               disabled={savingOverrideKey === key}
                               onClick={() => onSaveOverride(d.jobId, d.role)}
-                              className="text-xs text-indigo-600 hover:text-indigo-800 disabled:opacity-50"
+                              className="text-xs text-brand-700 hover:text-brand-900 disabled:opacity-50"
                             >
                               Save
                             </button>
@@ -358,7 +358,7 @@ function SummaryCard({
     <div className="rounded-lg border bg-white px-4 py-3">
       <p className="text-xs font-medium text-gray-700 uppercase tracking-wide">{label}</p>
       <p
-        className={`mt-1 text-lg font-semibold tabular-nums ${highlight ? 'text-indigo-700' : 'text-gray-900'}`}
+        className={`mt-1 text-lg font-semibold tabular-nums ${highlight ? 'text-brand-800' : 'text-gray-900'}`}
       >
         {value}
       </p>

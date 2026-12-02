@@ -124,11 +124,11 @@ export default function InstallAccountCard({ onChanged }: { onChanged?: () => vo
               type="button"
               onClick={save}
               disabled={!changed || saving || reasonMissing}
-              className="min-h-[44px] rounded-lg bg-indigo-600 px-4 text-sm font-medium text-white disabled:opacity-50"
+              className="min-h-[44px] rounded-lg bg-brand-700 px-4 text-sm font-medium text-white disabled:opacity-50"
             >
               {saving ? 'Saving…' : overriding ? 'Change anyway' : 'Save'}
             </button>
-            <Link href="/admin/scheduling" className="inline-flex min-h-[44px] items-center text-sm font-medium text-indigo-700 underline">
+            <Link href="/admin/scheduling" className="inline-flex min-h-[44px] items-center text-sm font-medium text-brand-800 underline">
               Connect a calendar
             </Link>
           </div>

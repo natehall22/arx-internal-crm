@@ -205,7 +205,7 @@ export default function AddPaymentModal({ jobId, onClose, onSave, options }: Add
             <button
               type="submit"
               disabled={saving}
-              className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 disabled:opacity-50"
+              className="flex-1 px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:opacity-50"
             >
               {saving ? 'Saving...' : 'Add Payment'}
             </button>

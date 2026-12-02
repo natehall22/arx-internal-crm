@@ -23,7 +23,7 @@ const panel = 'flex max-h-[92dvh] w-full flex-col rounded-t-2xl bg-white sm:max-
 const STATUS_STYLE: Record<PoStatus, string> = {
   draft: 'bg-gray-200 text-gray-900',
   sent: 'bg-blue-100 text-blue-900',
-  acknowledged: 'bg-indigo-100 text-indigo-900',
+  acknowledged: 'bg-brand-100 text-brand-900',
   partially_received: 'bg-amber-100 text-amber-900',
   received: 'bg-green-100 text-green-900',
   billed: 'bg-emerald-200 text-emerald-950',

@@ -53,7 +53,7 @@ export default function CloseAppointmentStatusSection({
         <h2 className="text-xl font-bold text-gray-900 mb-2">Close Appointment Status</h2>
         <p className="text-sm text-gray-600">No close appointment scheduled yet.</p>
         <p className="text-sm text-gray-600 mt-2">
-          <Link href="/appointments?view=calendar" className="text-indigo-600 font-medium hover:text-indigo-800">
+          <Link href="/appointments?view=calendar" className="text-brand-700 font-medium hover:text-brand-900">
             Open calendar
           </Link>{' '}
           to put a follow-up close on the schedule.

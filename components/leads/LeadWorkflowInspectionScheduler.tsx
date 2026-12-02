@@ -36,11 +36,11 @@ export default function LeadWorkflowInspectionScheduler({
 
   return (
     <>
-      <div className="rounded-lg border border-indigo-200 bg-indigo-50/80 p-4">
+      <div className="rounded-lg border border-brand-200 bg-brand-50/80 p-4">
         <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <div>
-            <h3 className="text-sm font-semibold text-indigo-950">{`Schedule ${stepWord}`}</h3>
-            <p className="mt-1 text-sm text-indigo-950/80">
+            <h3 className="text-sm font-semibold text-brand-900">{`Schedule ${stepWord}`}</h3>
+            <p className="mt-1 text-sm text-brand-900/80">
               Use pooled availability to assign a <span className="font-medium">team round-robin</span> or pick an
               individual closer without double-booking CRM slots.
             </p>
@@ -52,12 +52,12 @@ export default function LeadWorkflowInspectionScheduler({
             type="button"
             onClick={() => setOpen(true)}
             disabled={!readyToSchedule}
-            className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600"
+            className="rounded-md bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600"
           >
             Pick available slot
           </button>
         </div>
-        <p className="mt-3 text-xs text-indigo-950/70">
+        <p className="mt-3 text-xs text-brand-900/70">
           Manual date entry below is a manager fallback and does not run round-robin selection.
         </p>
       </div>

@@ -43,7 +43,7 @@ const colorOptions = [
   { value: 'yellow', label: 'Yellow', bg: 'bg-yellow-100', text: 'text-yellow-700', border: 'border-yellow-300' },
   { value: 'green', label: 'Green', bg: 'bg-green-100', text: 'text-green-700', border: 'border-green-300' },
   { value: 'blue', label: 'Blue', bg: 'bg-blue-100', text: 'text-blue-700', border: 'border-blue-300' },
-  { value: 'indigo', label: 'Indigo', bg: 'bg-indigo-100', text: 'text-indigo-700', border: 'border-indigo-300' },
+  { value: 'indigo', label: 'Indigo', bg: 'bg-brand-100', text: 'text-brand-800', border: 'border-brand-200' },
   { value: 'purple', label: 'Purple', bg: 'bg-purple-100', text: 'text-purple-700', border: 'border-purple-300' },
   { value: 'pink', label: 'Pink', bg: 'bg-pink-100', text: 'text-pink-700', border: 'border-pink-300' },
   { value: 'teal', label: 'Teal', bg: 'bg-teal-100', text: 'text-teal-700', border: 'border-teal-300' },
@@ -290,7 +290,7 @@ export default function PresetsPage() {
           </div>
           <button
             onClick={openCreateModal}
-            className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium flex items-center gap-2"
+            className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium flex items-center gap-2"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
@@ -324,7 +324,7 @@ export default function PresetsPage() {
             </p>
             <button
               onClick={openCreateModal}
-              className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium"
+              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium"
             >
               Create First Preset
             </button>
@@ -468,7 +468,7 @@ export default function PresetsPage() {
                       value={formName}
                       onChange={(e) => setFormName(e.target.value)}
                       placeholder="e.g., Senior Sales Rep"
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
                     />
                   </div>
 
@@ -479,7 +479,7 @@ export default function PresetsPage() {
                     <select
                       value={formBaseRole}
                       onChange={(e) => setFormBaseRole(e.target.value)}
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 bg-white"
+                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
                     >
                       {roleOptions.map((role) => (
                         <option key={role.value} value={role.value}>
@@ -501,7 +501,7 @@ export default function PresetsPage() {
                       onChange={(e) => setFormDescription(e.target.value)}
                       placeholder="Describe what this preset is for..."
                       rows={2}
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 resize-none"
+                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 resize-none"
                     />
                   </div>
 
@@ -563,7 +563,7 @@ export default function PresetsPage() {
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                               </svg>
                               <span className="font-medium text-gray-900">{category}</span>
-                              <span className={`text-sm ${selectedCount > 0 ? 'text-indigo-600 font-medium' : 'text-gray-700'}`}>
+                              <span className={`text-sm ${selectedCount > 0 ? 'text-brand-700 font-medium' : 'text-gray-700'}`}>
                                 {selectedCount}/{perms.length}
                               </span>
                             </div>
@@ -574,7 +574,7 @@ export default function PresetsPage() {
                                   e.stopPropagation()
                                   selectAllInCategory(category)
                                 }}
-                                className="text-xs text-indigo-600 hover:underline"
+                                className="text-xs text-brand-700 hover:underline"
                               >
                                 All
                               </button>
@@ -602,7 +602,7 @@ export default function PresetsPage() {
                                     type="checkbox"
                                     checked={formPermissions.has(perm.id)}
                                     onChange={() => togglePermission(perm.id)}
-                                    className="mt-0.5 w-4 h-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                                    className="mt-0.5 w-4 h-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
                                   />
                                   <div>
                                     <p className="text-sm font-medium text-gray-900">{perm.display_name}</p>
@@ -631,7 +631,7 @@ export default function PresetsPage() {
                 <button
                   onClick={handleSave}
                   disabled={saving}
-                  className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:opacity-50"
                 >
                   {saving ? 'Saving...' : editingPreset ? 'Update Preset' : 'Create Preset'}
                 </button>
