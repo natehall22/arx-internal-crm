@@ -26,6 +26,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { firstForeignRef } from '@/lib/supabase/org-db'
 import { resolveCompanyRecipient } from '@/lib/company-recipient'
 import { isCanvassDoorEligible } from '@/lib/canvass-lead-attribution'
+import { knockSourceToLog } from '@/lib/door-counts'
 import { isContactScoped, LEAD_CONTACT_FIELDS, myLeadIds } from '@/lib/contact-scope'
 import { categoryScopeOf, leadInScope } from '@/lib/category-scope'
 
@@ -721,7 +722,9 @@ export async function POST(request: Request) {
         p_lead_id: leadRow.id,
         p_user_id: knockUserId,
         p_disposition: newDisposition,
-        p_source: leadRow.source ?? null,
+        // A rep's field knock on an imported pin is a real door: logged as a field knock from the cutoff on
+        // (knockSourceToLog). knocked_at is only sent by the canvass app, so office forwards keep the lead's source.
+        p_source: knockSourceToLog(leadRow.source ?? null, Boolean(knockedAt), knockedAt ?? new Date()),
         p_created_at: knockedAt ?? null,
       })
       if (knockError) {

@@ -7,6 +7,8 @@ import {
   LEAD_NOT_A_DOOR_SOURCES,
   ONE_DOOR_COUNT_EFFECTIVE_FROM,
   ONE_DOOR_COUNT_SHIPPED,
+  FIELD_KNOCK_SOURCE,
+  knockSourceToLog,
   PAY_NOT_A_DOOR_SOURCES,
   countUserDoorKnocks,
   knockCountsAsDoor,
@@ -121,9 +123,32 @@ describe('knockCountsAsDoor — forward-only cutoff', () => {
     expect(knockCountsAsDoor(knock('csv_import', null, AFTER), { purpose: 'display', legacy: 'source_only' })).toBe(true)
   })
 
-  it('the readers that award money read with purpose pay', () => {
+  it('a rep knocking an imported pin in the field earns a door from the cutoff; bulk import rows never do', () => {
+    // field knock on an imported pin, after the cutoff: logged as a field knock, counts for pay
+    const src = knockSourceToLog('csv_import', true, AFTER)
+    expect(src).toBe(FIELD_KNOCK_SOURCE)
+    expect(knockCountsAsDoor(knock(src, 'not_home', AFTER), { purpose: 'pay', legacy: 'source_only' })).toBe(true)
+    expect(knockSourceToLog('CSV_IMPORT', true, AT)).toBe(FIELD_KNOCK_SOURCE)
+    // before the cutoff: written exactly as before (no restating)
+    expect(knockSourceToLog('csv_import', true, BEFORE)).toBe('csv_import')
+    // not from the field (office forward, no knocked_at): keeps the lead's source
+    expect(knockSourceToLog('csv_import', false, AFTER)).toBe('csv_import')
+    // other sources are never rewritten
+    for (const s of ['canvass', 'door_to_door', 'solar_import', 'call_center', 'web', null]) expect(knockSourceToLog(s, true, AFTER)).toBe(s)
+    // the import route's own rows stay csv_import and never count for pay
+    expect(knockCountsAsDoor(knock('csv_import', null, AFTER), { purpose: 'pay', legacy: 'none' })).toBe(false)
+  })
+
+  it('the field knock path logs through knockSourceToLog; the import route never does', () => {
     const read = (f: string) => readFileSync(join(process.cwd(), f), 'utf8')
-    for (const f of ['app/api/sisu/sync/route.ts', 'lib/sync-setter-ramp-core.ts']) {
+    expect(read('app/api/canvass/lead/route.ts')).toMatch(/p_source: knockSourceToLog\(/)
+    expect(read('app/api/canvass/import/route.ts')).toMatch(/source: 'csv_import'/)
+    expect(read('app/api/canvass/import/route.ts')).not.toMatch(/knockSourceToLog/)
+  })
+
+  it('the readers that award money (and accountability, which must match heats) read with purpose pay', () => {
+    const read = (f: string) => readFileSync(join(process.cwd(), f), 'utf8')
+    for (const f of ['app/api/sisu/sync/route.ts', 'lib/sync-setter-ramp-core.ts', 'app/api/admin/sisu/accountability/route.ts']) {
       const src = read(f)
       expect([f, /purpose: 'pay'/.test(src), /purpose: 'display'/.test(src)]).toEqual([f, true, false])
     }

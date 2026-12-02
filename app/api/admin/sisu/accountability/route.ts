@@ -197,7 +197,8 @@ export async function GET() {
     usersQuery,
     // ONE door count (lib/door-counts.ts): canvass_knocks credited to the rep at the door, paged (a busy week
     // passes 1,000 rows). Knocks before ONE_DOOR_COUNT_EFFECTIVE_FROM keep this screen's old source-only rule.
-    loadDoorKnocks(admin, authResult.orgId, { start: weekRange.startsAt, end: weekRange.endsAt }, { purpose: 'display', legacy: 'source_only' }).then(
+    // Purpose 'pay' so this screen gives the same answer as heats (bulk imports never count).
+    loadDoorKnocks(admin, authResult.orgId, { start: weekRange.startsAt, end: weekRange.endsAt }, { purpose: 'pay', legacy: 'source_only' }).then(
       (data) => ({ data, error: null as { message: string } | null }),
       (e: unknown) => ({ data: null, error: { message: e instanceof Error ? e.message : String(e) } }),
     ),

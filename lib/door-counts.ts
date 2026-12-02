@@ -90,6 +90,21 @@ export const ONE_DOOR_COUNT_EFFECTIVE_FROM = '2026-12-06T05:00:00.000Z'
  */
 export const ONE_DOOR_COUNT_SHIPPED = false
 
+/** Source written on a knock a rep made in the field on a pin that came from a bulk import. */
+export const FIELD_KNOCK_SOURCE = 'canvass'
+
+/**
+ * The source to log on a knock. A rep at the door in the canvass app (`fromField`: the request carries the app's
+ * own knocked_at) on an IMPORTED pin made a real door, so from the cutoff on the knock is logged as a field knock
+ * and earns credit like any other. Every other knock keeps the lead's source: the import route's own bulk rows stay
+ * csv_import (never pay), and knocks before the cutoff are written exactly as before (nothing restates).
+ */
+export function knockSourceToLog(leadSource: string | null | undefined, fromField: boolean, knockedAt: string | Date, effectiveFrom = ONE_DOOR_COUNT_EFFECTIVE_FROM): string | null {
+  const at = typeof knockedAt === 'string' ? Date.parse(knockedAt) : knockedAt.getTime()
+  if (fromField && norm(leadSource) === 'csv_import' && Number.isFinite(at) && at >= Date.parse(effectiveFrom)) return FIELD_KNOCK_SOURCE
+  return leadSource ?? null
+}
+
 /**
  * The rule a reader applied to knocks before the cutoff:
  *  - `none`: already the one rule (dashboard, /sisu page, scorecard) — nothing changes.
