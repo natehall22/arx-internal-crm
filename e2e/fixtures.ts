@@ -423,9 +423,10 @@ export const HARNESS_CUSTOMERS = [
   { id: 'c3', name: 'Dana Whitfield', phone: null, email: null, address_text: '9 Birch Ln, Concord NC', bought: false },
 ]
 export const HARNESS_PROPOSALS = {
-  role: 'admin', current_user_id: 'u1',
+  role: 'admin', current_user_id: 'u1', show_money: true,
+  windows: { weekStart: '2026-09-27T04:00:00.000Z', soFarEnd: '2026-10-04T04:00:00.000Z', weekEnd: '2026-10-04T04:00:00.000Z', prevWeekStart: '2026-09-20T04:00:00.000Z', prevSoFarEnd: '2026-09-27T04:00:00.000Z' },
   proposals: [
-    { id: 'p1', proposal_number: 'P-00118', customer_name: 'Ashley Gaines', customer_address: '1423 Maple Ridge Dr, Concord NC', title: 'Roof replacement', status: 'accepted', total: 18400, created_at: '2026-10-01T12:00:00Z', sent_at: null, created_by: 'u1', users: { full_name: 'Nathan Hall' } },
+    { id: 'p1', proposal_number: 'P-00118', customer_name: 'Ashley Gaines', customer_address: '1423 Maple Ridge Dr, Concord NC', title: 'Roof replacement', status: 'accepted', total: 18400, created_at: '2026-10-01T12:00:00Z', sent_at: '2026-09-29T14:00:00Z', accepted_at: '2026-10-01T15:00:00Z', created_by: 'u1', users: { full_name: 'Nathan Hall' } },
     { id: 'p2', proposal_number: 'P-00121', customer_name: 'Dana Whitfield', customer_address: '9 Birch Ln, Concord NC', title: 'Roof + gutters', status: 'sent', total: 24310, created_at: '2026-10-19T12:00:00Z', sent_at: '2026-10-19T14:00:00Z', created_by: 'u1', users: { full_name: 'Nathan Hall' } },
     { id: 'p3', proposal_number: 'P-00122', customer_name: 'Lee Park', customer_address: '3 Cedar Ct, Concord NC', title: 'Repair', status: 'draft', total: 2300, created_at: '2026-10-21T12:00:00Z', sent_at: null, created_by: 'u2', users: { full_name: 'Sam Closer' } },
   ],

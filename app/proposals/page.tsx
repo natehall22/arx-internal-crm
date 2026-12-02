@@ -1,7 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import type { ColumnDef } from '@tanstack/react-table'
 
@@ -10,11 +10,13 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { DataTable, type TableFilter, type TableView } from '@/components/ui/data-table'
 import { PageHeader } from '@/components/ui/page-header'
-import { Card, CardContent } from '@/components/ui/card'
+import { StatTiles } from '@/components/ui/stat-tiles'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from '@/components/ui/toast'
 import { StatusPill } from '@/components/ui/badge'
 import { formatDate, formatMoney } from '@/lib/format'
+import { acceptedSoFar, computeProposalStats, proposalTiles, proposalViewFromParam, sentSoFar } from '@/lib/proposal-tiles'
+import type { TickerWindows } from '@/lib/ticker-windows'
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { userCanDeleteProposal } from '@/lib/proposal-delete-access'
 
@@ -28,6 +30,7 @@ interface Proposal {
   total: number
   created_at: string
   sent_at: string | null
+  accepted_at?: string | null
   created_by?: string | null
   users?: { full_name: string }
 }
@@ -37,18 +40,36 @@ const groupOf = (p: Proposal) => (p.status === 'accepted' ? 'accepted' : OPEN.ha
 const NEWEST = [{ id: 'created', desc: true }]
 
 const FILTERS: TableFilter<Proposal>[] = [
-  { key: 'group', label: 'Stage', options: [{ value: 'open', label: 'Open' }, { value: 'accepted', label: 'Accepted' }, { value: 'closed', label: 'Declined / expired' }], accessor: groupOf },
+  { key: 'group', label: 'Stage', hidden: true, options: [{ value: 'open', label: 'Open' }, { value: 'accepted', label: 'Accepted' }, { value: 'closed', label: 'Declined / expired' }], accessor: groupOf },
   { key: 'status', label: 'Status', options: ['draft', 'sent', 'viewed', 'accepted', 'declined', 'expired'].map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) })), accessor: (p) => p.status },
 ]
 const SYSTEM_VIEWS: TableView[] = [
   { id: 'sys:open', name: 'Open (draft, sent, viewed)', state: { sorting: NEWEST, search: '', filters: { group: 'open' } } },
   { id: 'sys:sent', name: 'Sent, waiting on the customer', state: { sorting: NEWEST, search: '', filters: { status: 'sent' } } },
+  { id: 'sys:drafts', name: 'Drafts (not sent yet)', state: { sorting: NEWEST, search: '', filters: { status: 'draft' } } },
   { id: 'sys:accepted', name: 'Accepted', state: { sorting: NEWEST, search: '', filters: { group: 'accepted' } } },
   { id: 'sys:closed', name: 'Declined / expired', state: { sorting: NEWEST, search: '', filters: { group: 'closed' } } },
 ]
 
-export default function ProposalsPage() {
+/** Views and filters the ticker opens: they need the company's week, so they exist only once the week is known. */
+function weekPieces(w: TickerWindows | null, word: string) {
+  if (!w) return { filters: [] as TableFilter<Proposal>[], views: [] as TableView[] }
+  const filters: TableFilter<Proposal>[] = [
+    { key: 'sentwk', label: 'Sent this week', hidden: true, options: [{ value: 'yes', label: 'Yes' }], accessor: (p) => (sentSoFar(p, w) ? 'yes' : '') },
+    { key: 'accwk', label: 'Accepted this week', hidden: true, options: [{ value: 'yes', label: 'Yes' }], accessor: (p) => (acceptedSoFar(p, w) ? 'yes' : '') },
+  ]
+  const views: TableView[] = [
+    { id: 'sys:sent_week', name: `${word}s sent this week`, state: { sorting: NEWEST, search: '', filters: { sentwk: 'yes' } } },
+    { id: 'sys:accepted_week', name: 'Accepted this week', state: { sorting: NEWEST, search: '', filters: { accwk: 'yes' } } },
+  ]
+  return { filters, views }
+}
+
+function ProposalsPageInner() {
   const router = useRouter()
+  const view = proposalViewFromParam(useSearchParams().get('view'))
+  const [windows, setWindows] = useState<TickerWindows | null>(null)
+  const [showMoney, setShowMoney] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   // The company's word for it (lawn: "Quote"; roofing keeps "Proposal").
@@ -73,7 +94,9 @@ export default function ProposalsPage() {
         setProposals([])
         return
       }
-      const { proposals: rows, role, current_user_id: uid } = await response.json()
+      const { proposals: rows, role, current_user_id: uid, windows: w, show_money: money } = await response.json()
+      setWindows(w ?? null)
+      setShowMoney(money === true)
       setProposals(rows || [])
       setUserRole(role || '')
       setCurrentUserId(typeof uid === 'string' ? uid : '')
@@ -132,24 +155,20 @@ export default function ProposalsPage() {
     [word]
   )
 
-  const accepted = proposals.filter((p) => p.status === 'accepted')
+  const pieces = useMemo(() => weekPieces(windows, word), [windows, word])
+  const filters = useMemo(() => [...FILTERS, ...pieces.filters], [pieces])
+  const systemViews = useMemo(() => [...SYSTEM_VIEWS, ...pieces.views], [pieces])
+  // Counted from the very rows the list holds, so a tile and the view it opens can never disagree.
+  const tiles = useMemo(() => proposalTiles(windows && !loading && !error ? computeProposalStats(proposals, windows) : null, word, showMoney), [windows, loading, error, proposals, word, showMoney])
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-6">
         <PageHeader title={`${word}s`} subtitle={`Create and manage customer ${word.toLowerCase()}s`} actions={<Button asChild><Link href="/proposals/builder">{`New ${word.toLowerCase()}`}</Link></Button>} />
         {error ? <p role="alert" className="text-ui-base text-danger">{error}</p> : null}
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {[
-            [`All ${word.toLowerCase()}s`, String(proposals.length)],
-            ['Drafts', String(proposals.filter((p) => p.status === 'draft').length)],
-            ['Sent', String(proposals.filter((p) => p.status === 'sent').length)],
-            ['Accepted value', formatMoney(accepted.reduce((s, p) => s + (p.total || 0), 0))],
-          ].map(([label, value]) => (
-            <Card key={label}><CardContent><p className="text-ui-sm text-ink-muted">{label}</p><p className="text-ui-lg font-bold text-ink">{value}</p></CardContent></Card>
-          ))}
-        </div>
+        <section aria-label={`${word}s at a glance`}><StatTiles tiles={tiles} /></section>
         <DataTable
+          key={`${view ?? ''}:${windows ? 'ready' : 'wait'}`}
           columns={columns}
           data={proposals}
           loading={loading}
@@ -157,9 +176,9 @@ export default function ProposalsPage() {
           getRowId={(p) => p.id}
           getRowHref={(p) => `/proposals/${p.id}`}
           searchPlaceholder="Search customer, address or number"
-          filters={FILTERS}
-          systemViews={SYSTEM_VIEWS}
-          defaultViewId="sys:open"
+          filters={filters}
+          systemViews={systemViews}
+          defaultViewId={view && systemViews.some((v) => v.id === view) ? view : 'sys:open'}
           initialSorting={NEWEST}
           rowActions={(p) =>
             currentUserId && userCanDeleteProposal({ status: p.status, createdBy: p.created_by, currentUserId, role: userRole }) ? (
@@ -172,5 +191,13 @@ export default function ProposalsPage() {
         />
       </main>
     </div>
+  )
+}
+
+export default function ProposalsPage() {
+  return (
+    <Suspense fallback={null}>
+      <ProposalsPageInner />
+    </Suspense>
   )
 }

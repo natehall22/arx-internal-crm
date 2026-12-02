@@ -1003,7 +1003,15 @@ const SCREENS: Screen[] = [
   { name: 'list-customers-empty-lawn', path: '/dev-harness/customers-empty-lawn', ready: 'text=Add your first customer' },
   { name: 'list-customers-recurring', path: '/dev-harness/customers-recurring', ready: 'text=Ashley Gaines >> visible=true',
     states: [{ name: 'recurring', run: async (p) => { await expect(async () => { await p.getByLabel('Saved views').selectOption({ label: 'Recurring (active plan)' }); await expect(p.getByText('Bill Cox').locator('visible=true')).toHaveCount(0, { timeout: 2_000 }) }).toPass({ timeout: 30_000 }); await p.waitForSelector('text=Ashley Gaines >> visible=true') } }, { name: 'one-time', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'One-time (no plan)' }); await p.waitForSelector('text=Bill Cox >> visible=true') } }] },
-  { name: 'list-proposals', path: '/dev-harness/proposals', ready: 'text=P-00121 >> visible=true' },
+  { name: 'list-proposals', path: '/dev-harness/proposals', ready: 'text=P-00121 >> visible=true',
+    states: [{ name: 'ticker-and-one-picker', run: async (p) => {
+      // Four tiles that open a view, the dollar figure for someone who may see it, and NO second "Stage" dropdown beside the view picker.
+      await p.waitForSelector('text=Waiting on the customer >> visible=true')
+      const hrefs = await p.locator('section[aria-label$="at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+      if (hrefs.length !== 4 || !hrefs.every((h) => h && h.startsWith('/proposals?view='))) throw new Error(`proposals ticker should be 4 view links: ${hrefs.join(' ')}`)
+      await p.waitForSelector('text=$18,400 >> visible=true')
+      if (await p.getByLabel('Stage').count()) throw new Error('the Stage dropdown duplicates the view picker')
+    } }, { name: 'accepted-this-week-view', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Accepted this week' }); await p.waitForSelector('text=P-00118 >> visible=true'); if (await p.getByText('P-00121').locator('visible=true').count()) throw new Error('other rows leaked into the accepted-this-week view') } }] },
   { name: 'list-leads', path: '/dev-harness/leads', ready: 'text=Ashley Gaines >> visible=true' },
   { name: 'list-job-profit', path: '/dev-harness/job-profit', ready: 'text=Gaines >> visible=true',
     states: [{ name: 'low-margin', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Low margin (under 20%)' }); await p.waitForSelector('text=Cox >> visible=true') } }] },
