@@ -1,7 +1,6 @@
-const DOOR_COUNT_SOURCES = new Set(['door_to_door', 'canvass', 'door_knock', 'csv_import'])
+import { leadCountsAsDoor, SOLAR_IMPORT_LEAD_SOURCE } from '@/lib/door-counts'
 
-/** Source on the Solar Home pins bulk-created from solar_installs/solar_candidates (2026-10-01). */
-export const SOLAR_IMPORT_LEAD_SOURCE = 'solar_import'
+export { SOLAR_IMPORT_LEAD_SOURCE }
 
 /**
  * PostgREST `.or()` filter that drops solar_import pins IN THE QUERY. Use it on any unpaginated
@@ -11,11 +10,6 @@ export const SOLAR_IMPORT_LEAD_SOURCE = 'solar_import'
  */
 export const EXCLUDE_SOLAR_IMPORT_LEADS_OR = `source.is.null,source.neq.${SOLAR_IMPORT_LEAD_SOURCE}`
 
-/** Inbound leads: disposition alone must not turn them into canvass doors (see migration 130). */
-// solar_import: pins bulk-created from solar_installs/solar_candidates with the "Solar Home"
-// disposition (2026-10-01) — nobody knocked them, so they must not count as doors. A later real
-// re-knock still logs to canvass_knocks via isCanvassDoorEligible, which deliberately omits it.
-const NON_CANVASS_DISPOSITION_SOURCES = new Set(['web', 'inbound', 'call_center', SOLAR_IMPORT_LEAD_SOURCE])
 const CONTACT_DISPOSITIONS = new Set(['go_back', 'hot_lead', 'not_interested', 'renter'])
 export const SALE_AGREEMENT_TYPES = ['installation', 'repair'] as const
 
@@ -74,15 +68,8 @@ export type CanvassMetricsLeadRow = {
   canvass_notes?: string | null
 }
 
-export function isCanvassDoorLead(lead: {
-  source?: string | null
-  canvass_disposition?: string | null
-}): boolean {
-  const src = String(lead.source || '').toLowerCase().trim()
-  if (DOOR_COUNT_SOURCES.has(src)) return true
-  if (Boolean(lead.canvass_disposition) && !NON_CANVASS_DISPOSITION_SOURCES.has(src)) return true
-  return false
-}
+/** Whether a LEAD row counts as a door (read side). One rule: lib/door-counts.ts `leadCountsAsDoor`. */
+export const isCanvassDoorLead = leadCountsAsDoor
 
 export function getContactDispositionIdSet(
   dispositions: CanvassDispositionConfig[] | undefined | null

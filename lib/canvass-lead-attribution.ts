@@ -51,26 +51,12 @@ export function getAttributedCanvassLeadUserId(lead: {
   return lead.pin_attributed_user_id || lead.owner_user_id || null
 }
 
-// Sources that count as a door unconditionally, disposition or not — matches
-// migration 130_dashboard_canvass_exclude_inbound_disposition_only.sql and
-// 202608250001_canvass_knocks.sql's backfill filter.
-export const CANVASS_DOOR_SOURCES = new Set(['door_to_door', 'canvass', 'door_knock', 'csv_import'])
-
-// Inbound-style sources: a disposition alone must not turn these into a canvass door
-// (CRM edits or bad data could set a disposition on a web/inbound lead).
-export const CANVASS_NON_DOOR_DISPOSITION_SOURCES = new Set(['web', 'inbound'])
-
-/**
- * Whether a lead counts as a canvass "door" at all — mirrors the OR the dashboard RPCs,
- * setter ramp, and Heat door-count badges apply: an unconditional source match, or any
- * source (other than web/inbound) that carries a disposition. Used to gate writing a
- * canvass_knocks row so the write side never diverges from what the read side counts.
- */
-export function isCanvassDoorEligible(lead: { source?: string | null; canvass_disposition?: string | null }): boolean {
-  const source = (lead.source ?? '').trim().toLowerCase()
-  if (CANVASS_DOOR_SOURCES.has(source)) return true
-  return Boolean(lead.canvass_disposition) && !CANVASS_NON_DOOR_DISPOSITION_SOURCES.has(source)
-}
+// Door rules live in ONE module (lib/door-counts.ts, Known Redundancy #14). These names are kept for existing callers.
+export {
+  DOOR_SOURCES as CANVASS_DOOR_SOURCES,
+  KNOCK_NOT_A_DOOR_SOURCES as CANVASS_NON_DOOR_DISPOSITION_SOURCES,
+  logsACanvassKnock as isCanvassDoorEligible,
+} from '@/lib/door-counts'
 
 /**
  * A row from canvass_knocks (202608250001_canvass_knocks.sql), which already resolves

@@ -1,9 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import {
-  getAttributedCanvassLeadUserId,
-  knocksAsAttributedLeadRows,
-  type CanvassKnockRow,
-} from '@/lib/canvass-lead-attribution'
+import { knocksAsAttributedLeadRows } from '@/lib/canvass-lead-attribution'
+import { loadDoorKnocks } from '@/lib/door-counts'
 import { countsAsInspectionSet, INSPECTION_SET_APPOINTMENT_TYPE_OR } from '@/lib/inspection-set-metrics'
 import { pickPayrollPeriodForWeekEnd } from '@/lib/payroll-period-week'
 import { roundMoney } from '@/lib/money'
@@ -73,8 +70,6 @@ type OrgRampSettings = {
 
 export type GateSyncResult = { enrollmentsSynced: number; weeksSynced: number }
 export type FloorBonusSyncResult = { evaluated: number; floorWins: number; commissionWins: number; held: number }
-
-const DOOR_KNOCK_SOURCES = ['door_to_door', 'canvass', 'door_knock']
 
 async function loadOrgRampSettings(admin: SupabaseClient, orgId: string): Promise<OrgRampSettings> {
   const { data, error } = await admin
@@ -149,21 +144,20 @@ export async function syncOrgSetterRampGates(
     const week1Window = computeSetterRampWeekWindow(startDate, 1, SETTER_RAMP_PAYROLL_TZ)
     const currentWeekWindow = computeSetterRampWeekWindow(startDate, currentWeek, SETTER_RAMP_PAYROLL_TZ)
 
-    // Single range fetch spanning week 1 through the current week. Reads canvass_knocks
-    // (202608250001_canvass_knocks.sql), not leads: a re-knock of a pre-existing pin
-    // UPDATEs the lead row in place with no new created_at, so counting leads directly
-    // missed it. user_id is already resolved at knock time (app/api/canvass/lead/route.ts):
-    // the rep actually at the door for a field knock, falling back to the frozen pin
-    // attribution (pin_attributed_user_id, then owner_user_id) for non-field callers —
-    // it's mapped onto the LeadRow shape below rather than reshaping this function.
-    const [leadsResult, appointmentsResult] = await Promise.all([
-      admin
-        .from('canvass_knocks')
-        .select('user_id, created_at')
-        .eq('org_id', orgId)
-        .in('source', DOOR_KNOCK_SOURCES)
-        .gte('created_at', week1Window.weekStartsAt)
-        .lt('created_at', currentWeekWindow.weekEndsAt),
+    // Single range fetch spanning week 1 through the current week: ONE door count (lib/door-counts.ts),
+    // canvass_knocks credited to the rep at the door, paged (weeks 1..N pass 1,000 rows company-wide).
+    // Knocks before ONE_DOOR_COUNT_EFFECTIVE_FROM keep the ramp's old source-only rule, so weeks already
+    // gated or paid never restate. The gate pays a floor, so purpose 'pay' (no csv_import).
+    const [knocksResult, appointmentsResult] = await Promise.all([
+      loadDoorKnocks(
+        admin,
+        orgId,
+        { start: week1Window.weekStartsAt, end: currentWeekWindow.weekEndsAt },
+        { purpose: 'pay', legacy: 'source_only', userId: enrollment.user_id },
+      ).then(
+        (data) => ({ data, error: null as { message: string } | null }),
+        (e: unknown) => ({ data: null, error: { message: e instanceof Error ? e.message : String(e) } }),
+      ),
       admin
         .from('scheduled_appointments')
         .select('canvasser_user_id, created_at, appointment_type, status')
@@ -174,8 +168,8 @@ export async function syncOrgSetterRampGates(
         .neq('status', 'cancelled'),
     ])
 
-    if (leadsResult.error) {
-      console.error(`[sync-setter-ramp] leads fetch failed for ${enrollment.user_id}:`, leadsResult.error.message)
+    if (knocksResult.error) {
+      console.error(`[sync-setter-ramp] knocks fetch failed for ${enrollment.user_id}:`, knocksResult.error.message)
       continue
     }
     if (appointmentsResult.error) {
@@ -186,9 +180,8 @@ export async function syncOrgSetterRampGates(
       continue
     }
 
-    const knockRows = (leadsResult.data ?? []) as CanvassKnockRow[]
-    const userLeads: LeadRow[] = knocksAsAttributedLeadRows(knockRows).filter(
-      (l) => getAttributedCanvassLeadUserId(l) === enrollment.user_id
+    const userLeads: LeadRow[] = knocksAsAttributedLeadRows(
+      (knocksResult.data ?? []).flatMap((k) => (k.user_id ? [{ user_id: k.user_id, created_at: k.created_at }] : [])),
     )
     const userAppointments = ((appointmentsResult.data ?? []) as AppointmentRow[]).filter(
       (a) => a.canvasser_user_id === enrollment.user_id && countsAsInspectionSet(a)
