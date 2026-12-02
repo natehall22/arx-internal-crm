@@ -1,39 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireAuthApi } from '@/lib/auth'
-import { isAiAssistantAllowlistedAuth } from '@/lib/ai/chat-allowlist'
+import { AI_ASSISTANT_NOT_AVAILABLE, resolveAiChatClient, userHasAiEnabled } from '@/lib/ai/chat-access'
 import { isValidAiContextId } from '@/lib/ai/chat-constants'
-import {
-  createRequestScopedClient,
-  getRequestAccessToken,
-} from '@/lib/supabase/request-client'
+import type { createRequestScopedClient } from '@/lib/supabase/request-client'
 
-async function resolveAiChatClient() {
-  const auth = await requireAuthApi()
-  if (!isAiAssistantAllowlistedAuth(auth)) {
-    throw new Error('AI assistant not available')
-  }
-  const accessToken = getRequestAccessToken()
-  if (!accessToken) {
-    throw new Error('Unauthorized')
-  }
-  return {
-    profile: auth.profile,
-    supabase: createRequestScopedClient(accessToken),
-  }
-}
 
-async function userHasAiEnabled(
-  supabase: ReturnType<typeof createRequestScopedClient>,
-  userId: string
-): Promise<boolean> {
-  const { data: settings } = await supabase
-    .from('user_settings')
-    .select('ai_enabled')
-    .eq('user_id', userId)
-    .maybeSingle()
-
-  return Boolean(settings?.ai_enabled)
-}
 
 const VALID_RATINGS = new Set(['up', 'down'])
 
@@ -50,13 +20,13 @@ export async function POST(request: NextRequest) {
     if (message === 'Account disabled') {
       return NextResponse.json({ error: 'Account disabled' }, { status: 403 })
     }
-    if (message === 'AI assistant not available') {
+    if (message === AI_ASSISTANT_NOT_AVAILABLE) {
       return NextResponse.json({ error: 'AI assistant is not available for your account yet.' }, { status: 403 })
     }
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  if (!(await userHasAiEnabled(supabase, profile.id))) {
+  if (!(await userHasAiEnabled(profile.id))) {
     return NextResponse.json(
       {
         error: 'AI assistant is not enabled. Enable it in Settings.',
@@ -91,6 +61,7 @@ export async function POST(request: NextRequest) {
       .select('id')
       .eq('id', conversationId)
       .eq('user_id', profile.id)
+      .eq('org_id', profile.org_id)
       .maybeSingle()
 
     if (conversationError) {
@@ -102,6 +73,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
     }
 
+    // org-scope-ok: the person's own token (RLS) and a conversation_id just loaded as theirs in this company
     const { error: upsertError } = await supabase.from('ai_message_feedback').upsert(
       {
         org_id: profile.org_id,

@@ -1,7 +1,8 @@
 import { dealHiddenFrom } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
-import OpenAI from 'openai'
 import { requireAuthApi } from '@/lib/auth'
+import { runAi, type AiRefusalCode } from '@/lib/ai/door'
+import { estimateMatchTask } from '@/lib/ai/tasks'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -45,10 +46,14 @@ type GeneratedLineItem = {
   sort_order: number
 }
 
-function getOpenAI() {
-  return new OpenAI({
-    apiKey: process.env.OPENAI_API_KEY || '',
-  })
+/** Refusals the rep should hear about on the estimate (switched off / no key stay silent, as before the door). */
+const ESTIMATE_DRAFT_SKIPPED_NOTE: Partial<Record<AiRefusalCode, string>> = {
+  monthly_cap: 'AI draft skipped: this month\'s AI allowance is used up. Lines below are from the price book only.',
+  run_cap: 'AI draft skipped: too much to send to the AI. Lines below are from the price book only.',
+  not_set_up: 'AI draft skipped: AI is not set up yet. Lines below are from the price book only.',
+  provider_error: 'AI draft skipped: the AI did not answer. Lines below are from the price book only.',
+  timeout: 'AI draft skipped: the AI took too long. Lines below are from the price book only.',
+  bad_output: 'AI draft skipped: the AI answer could not be used. Lines below are from the price book only.',
 }
 
 const round2 = (value: number) => Math.round((Number(value) || 0) * 100) / 100
@@ -65,14 +70,6 @@ const normalizeUnit = (value: string): 'square' | 'each' | 'lf' | 'sheet' | 'job
   if (v === 'sq') return 'square'
   if (v === 'linear_feet' || v === 'foot' || v === 'feet') return 'lf'
   return 'each'
-}
-
-function safeJsonParse<T>(value: string): T | null {
-  try {
-    return JSON.parse(value) as T
-  } catch {
-    return null
-  }
 }
 
 function deterministicMath(roofSections: RoofSection[], wasteFactor: number) {
@@ -302,44 +299,51 @@ export async function POST(request: Request) {
       }
     }
 
-    let aiData: { matchedLineItems?: any[]; aiFlags?: string[]; scopeSummary?: string } = {}
-    if (process.env.OPENAI_API_KEY) {
-      const openai = getOpenAI()
-      const completion = await openai.chat.completions.create({
-        model: 'gpt-4o',
-        response_format: { type: 'json_object' },
-        temperature: 0.2,
-        messages: [
-          {
-            role: 'system',
-            content:
-              'You are an estimating assistant. Return JSON only: {"matchedLineItems":[],"aiFlags":[],"scopeSummary":""}. Match items to the supplied pricebook by id when possible, prefer requested manufacturer, add missing accessories, and flag risks.',
-          },
-          {
-            role: 'user',
-            content: JSON.stringify({
-              opportunity,
-              config,
-              deterministic: math,
-              pricebook: pricebookItems.map((item) => ({
-                id: item.id,
-                category: item.category,
-                name: item.name,
-                description: item.description,
-                unit: item.unit,
-                unit_price: item.unit_price,
-              })),
-            }),
-          },
-        ],
-        max_tokens: 1800,
-      })
-
-      aiData = safeJsonParse<any>(completion.choices?.[0]?.message?.content || '') || {}
+    // The project link is checked BEFORE the AI draft so a request that cannot be saved never spends anything.
+    let linkedProjectId: string | null = null
+    if (opportunity.address_text) {
+      const { data: projects } = await supabase
+        .from('projects')
+        .select('id')
+        .eq('org_id', profile.org_id)
+        .eq('address_text', opportunity.address_text)
+        .limit(1)
+      linkedProjectId = projects?.[0]?.id || null
     }
+
+    if (!linkedProjectId) {
+      return NextResponse.json(
+        { error: 'No linked project found for this opportunity. Create/send project first, then generate estimate.' },
+        { status: 400 }
+      )
+    }
+
+    // The AI draft goes through the AI door (lib/ai/door.ts, task `estimate_match`: pinned model, permission, spend
+    // limits, audit). Any refusal or unusable answer = no AI draft, exactly as when no AI key was configured: the
+    // deterministic lines below are used. A limit the owner should know about is said in the flags.
+    let aiData: { matchedLineItems?: any[]; aiFlags?: string[]; scopeSummary?: string } = {}
+    const draft = await runAi(estimateMatchTask, { userId: authUser.id, profile }, async () => ({
+      input: {
+        opportunity,
+        config,
+        deterministic: math,
+        pricebook: pricebookItems.map((item) => ({
+          id: item.id,
+          category: item.category,
+          name: item.name,
+          description: item.description,
+          unit: item.unit,
+          unit_price: item.unit_price,
+        })),
+      },
+      recordIds: [opportunityId],
+    }))
+    const skippedNote = draft.ok ? null : ESTIMATE_DRAFT_SKIPPED_NOTE[draft.code] ?? null
+    if (draft.ok) aiData = draft.output as typeof aiData
 
     const aiMatched = Array.isArray(aiData.matchedLineItems) ? aiData.matchedLineItems : []
     const aiFlags = Array.isArray(aiData.aiFlags) ? aiData.aiFlags.filter((f) => typeof f === 'string') : []
+    if (skippedNote) aiFlags.push(skippedNote)
     const scopeSummary = typeof aiData.scopeSummary === 'string' ? aiData.scopeSummary : ''
 
     const normalizedFromAI: GeneratedLineItem[] = aiMatched
@@ -381,24 +385,6 @@ export async function POST(request: Request) {
     const overheadPct = 15
     const overheadAmount = round2(subtotal * (overheadPct / 100))
     const total = round2(subtotal + overheadAmount)
-
-    let linkedProjectId: string | null = null
-    if (opportunity.address_text) {
-      const { data: projects } = await supabase
-        .from('projects')
-        .select('id')
-        .eq('org_id', profile.org_id)
-        .eq('address_text', opportunity.address_text)
-        .limit(1)
-      linkedProjectId = projects?.[0]?.id || null
-    }
-
-    if (!linkedProjectId) {
-      return NextResponse.json(
-        { error: 'No linked project found for this opportunity. Create/send project first, then generate estimate.' },
-        { status: 400 }
-      )
-    }
 
     const estimateInsertBase: Record<string, any> = {
       org_id: profile.org_id,

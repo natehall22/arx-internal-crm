@@ -199,9 +199,6 @@
   "lib/ai/chat-aggregates.ts": {
     "timezone": 1
   },
-  "lib/ai/chat-allowlist.ts": {
-    "brand": 2
-  },
   "lib/ai/insurance-claim-benchmarks.ts": {
     "brand": 1
   },

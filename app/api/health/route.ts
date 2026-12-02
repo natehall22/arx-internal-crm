@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { aiDoorHealth } from "@/lib/ai/door";
 import { verifyCronSecret } from "@/lib/cron-auth";
 import { createServiceClient } from "@/lib/supabase/service";
 
@@ -21,14 +22,18 @@ export async function GET(request: Request) {
   // The schema block queries the database and says which release migrations are applied: only for a caller holding CRON_SECRET
   // (smoke test / deploy check). Everyone else gets the static answer, as before.
   const authorised = Boolean(process.env.CRON_SECRET) && verifyCronSecret(request) === null;
-  const [threads, payroll] = authorised ? await Promise.all([columnReady("activities", "audience"), columnReady("payroll_periods", "units_frozen_at")]) : [undefined, undefined];
+  const [threads, payroll, aiSpend] = authorised
+    ? await Promise.all([columnReady("activities", "audience"), columnReady("payroll_periods", "units_frozen_at"), columnReady("ai_spend_month", "spent_microusd")])
+    : [undefined, undefined, undefined];
   return NextResponse.json({
     ok: true,
     supabase: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL),
     maps: Boolean(process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY),
     openai: Boolean(process.env.OPENAI_API_KEY),
+    // The AI door (lib/ai/door.ts): kill switch AI_DOOR and whether the provider key is present. No secrets.
+    ai: aiDoorHealth(),
     serviceRole: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
     // Release migrations present in the database this deploy talks to (true / false / null = could not tell).
-    ...(authorised ? { schema: { threads, payrollAtomicApprove: payroll } } : {}),
+    ...(authorised ? { schema: { threads, payrollAtomicApprove: payroll, aiDoorSpend: aiSpend } } : {}),
   });
 }

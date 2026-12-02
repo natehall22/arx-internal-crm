@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { PRODUCT_NAME } from '@/lib/product'
-import { requireAuthApi } from '@/lib/auth'
-import { isAiAssistantAllowlistedAuth } from '@/lib/ai/chat-allowlist'
+import { AI_ASSISTANT_NOT_AVAILABLE, resolveAiChatClient, userHasAiEnabled } from '@/lib/ai/chat-access'
+import { checkAiAccess, streamAi } from '@/lib/ai/door'
+import { chatTask } from '@/lib/ai/tasks'
 import {
   AI_CHAT_MAX_MESSAGE_LENGTH,
-  AI_CHAT_MAX_OPENAI_MESSAGES,
-  AI_CHAT_OPENAI_MAX_TOKENS,
   aiChatAggregatesEnabled,
   isValidAiContextId,
   normalizeAiChatMessages,
@@ -20,10 +19,7 @@ import {
   generateContextualSuggestions,
   getNavigationFallbackResponse,
 } from '@/lib/ai/crm-navigation-guide'
-import {
-  createRequestScopedClient,
-  getRequestAccessToken,
-} from '@/lib/supabase/request-client'
+import type { createRequestScopedClient } from '@/lib/supabase/request-client'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -33,33 +29,6 @@ interface Message {
   content: string
 }
 
-async function resolveAiChatClient() {
-  const auth = await requireAuthApi()
-  if (!isAiAssistantAllowlistedAuth(auth)) {
-    throw new Error('AI assistant not available')
-  }
-  const accessToken = getRequestAccessToken()
-  if (!accessToken) {
-    throw new Error('Unauthorized')
-  }
-  return {
-    profile: auth.profile,
-    supabase: createRequestScopedClient(accessToken),
-  }
-}
-
-async function userHasAiEnabled(
-  supabase: ReturnType<typeof createRequestScopedClient>,
-  userId: string
-): Promise<boolean> {
-  const { data: settings } = await supabase
-    .from('user_settings')
-    .select('ai_enabled')
-    .eq('user_id', userId)
-    .maybeSingle()
-
-  return Boolean(settings?.ai_enabled)
-}
 
 function normalizeClientContext(context: unknown) {
   if (!context || typeof context !== 'object' || Array.isArray(context)) {
@@ -105,6 +74,7 @@ async function persistAiConversation(
       .update(conversationData)
       .eq('id', savedConversationId)
       .eq('user_id', params.userId)
+      .eq('org_id', params.orgId)
       .select('id')
       .maybeSingle()
 
@@ -134,8 +104,8 @@ async function persistAiConversation(
   return savedConversationId
 }
 
-function createOpenAiStreamingResponse(
-  openaiResponse: Response,
+function createChatStreamingResponse(
+  tokens: AsyncIterable<string>,
   persist: (assistantResponse: string) => Promise<string | null>
 ): Response {
   const encoder = new TextEncoder()
@@ -147,45 +117,10 @@ function createOpenAiStreamingResponse(
         controller.enqueue(encoder.encode(payload))
       }
 
-      if (!openaiResponse.body) {
-        send(formatAiChatSseEvent({ type: 'error', error: 'Failed to process request' }))
-        controller.close()
-        return
-      }
-
-      const reader = openaiResponse.body.getReader()
-      const decoder = new TextDecoder()
-      let openAiBuffer = ''
-
       try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-
-          openAiBuffer += decoder.decode(value, { stream: true })
-          const lines = openAiBuffer.split('\n')
-          openAiBuffer = lines.pop() ?? ''
-
-          for (const line of lines) {
-            const trimmed = line.trim()
-            if (!trimmed.startsWith('data: ')) continue
-
-            const payload = trimmed.slice(6)
-            if (payload === '[DONE]') continue
-
-            try {
-              const parsed = JSON.parse(payload) as {
-                choices?: Array<{ delta?: { content?: string } }>
-              }
-              const token = parsed.choices?.[0]?.delta?.content
-              if (typeof token === 'string' && token.length > 0) {
-                assistantResponse += token
-                send(formatAiChatSseEvent({ type: 'token', content: token }))
-              }
-            } catch {
-              // Ignore malformed OpenAI chunks.
-            }
-          }
+        for await (const token of tokens) {
+          assistantResponse += token
+          send(formatAiChatSseEvent({ type: 'token', content: token }))
         }
 
         if (!assistantResponse) {
@@ -229,23 +164,26 @@ export async function POST(request: NextRequest) {
     custom_role_id?: string | null
   }
   let supabase: ReturnType<typeof createRequestScopedClient>
+  let userId: string
 
   try {
     const resolved = await resolveAiChatClient()
     profile = resolved.profile
     supabase = resolved.supabase
+    userId = resolved.authUser.id
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unauthorized'
     if (message === 'Account disabled') {
       return NextResponse.json({ error: 'Account disabled' }, { status: 403 })
     }
-    if (message === 'AI assistant not available') {
+    if (message === AI_ASSISTANT_NOT_AVAILABLE) {
       return NextResponse.json({ error: 'AI assistant is not available for your account yet.' }, { status: 403 })
     }
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
   const admin = createServiceClient()
+  const caller = { userId, profile }
   const effectivePermissions = await resolveEffectivePermissionNames(admin, profile.id, profile)
 
   try {
@@ -264,7 +202,12 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    if (!(await userHasAiEnabled(supabase, profile.id))) {
+    // The door's own checks, before any record is read (company switch, the person's switch, kill switch, demo status).
+    const access = await checkAiAccess(chatTask, caller, admin)
+    if (access?.code === 'feature_off') {
+      return NextResponse.json({ error: 'AI assistant is not available for your account yet.' }, { status: 403 })
+    }
+    if (access?.code === 'user_off') {
       return NextResponse.json(
         {
           error: 'AI assistant is not enabled. Enable it in Settings.',
@@ -322,6 +265,7 @@ export async function POST(request: NextRequest) {
         .select('messages')
         .eq('id', conversationId)
         .eq('user_id', profile.id)
+      .eq('org_id', profile.org_id)
         .maybeSingle()
       conversation = data
     }
@@ -334,42 +278,16 @@ export async function POST(request: NextRequest) {
         ? conversationId
         : null
 
-    // The navigation guide is a FALLBACK for when no model is reachable, not a pre-filter.
-    // It used to run here and return before OpenAI was ever called, so any question
-    // containing "where" / "how do i" / "find" got a static menu instead of an answer.
-    // The same guidance already reaches the model via buildAiChatSystemPrompt above, so
-    // answers stay grounded in real CRM paths — they just actually answer the question.
-    const openaiKey = process.env.OPENAI_API_KEY
-
-    if (openaiKey) {
-      try {
-        const openaiMessages = [
-          { role: 'system', content: systemPrompt },
-          ...messages.slice(-AI_CHAT_MAX_OPENAI_MESSAGES),
-        ]
-
-        const response = await fetch('https://api.openai.com/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${openaiKey}`,
-          },
-          body: JSON.stringify({
-            model: 'gpt-4o-mini',
-            messages: openaiMessages,
-            max_tokens: AI_CHAT_OPENAI_MAX_TOKENS,
-            temperature: 0.5,
-            stream: true,
-          }),
-        })
-
-        if (!response.ok) {
-          const errorBody = await response.text().catch(() => '')
-          console.error('OpenAI API error', response.status, errorBody.slice(0, 500))
-          throw new Error(`OpenAI API error (${response.status})`)
-        }
-
-        return createOpenAiStreamingResponse(response, async (assistantResponse) => {
+    // The navigation guide is a FALLBACK for when no model is reachable, not a pre-filter: the model is always TRIED
+    // first (through the AI door), and a kill switch, a spend limit, a missing key, a 429 or an outage degrades to the
+    // route-verified navigation guide rather than a bare error, so questions the CRM can answer offline keep working.
+    if (!access) {
+      const run = await streamAi(chatTask, caller, async () => ({
+        input: { systemPrompt, messages },
+        recordIds: context.id ? [context.id] : [],
+      }))
+      if (run.ok) {
+        return createChatStreamingResponse(run.tokens, async (assistantResponse) => {
           const persistedMessages: Message[] = [...messages, { role: 'assistant', content: assistantResponse }]
           return persistAiConversation(supabase, {
             orgId: profile.org_id,
@@ -380,13 +298,11 @@ export async function POST(request: NextRequest) {
             conversationId: savedConversationIdSeed,
           })
         })
-      } catch (openaiError) {
-        // The model is always TRIED first, but a bad/expired key, a 429, a quota stop or
-        // an OpenAI outage must not take the whole assistant down. Degrade to the
-        // route-verified navigation guide rather than returning a bare 500, so questions
-        // the CRM can answer offline ("where do I enter labor cost") keep working.
-        console.error('AI chat: OpenAI unavailable, using navigation fallback', openaiError)
       }
+      if (run.code === 'user_off' || run.code === 'feature_off') {
+        return NextResponse.json({ error: run.message, ...(run.code === 'user_off' ? { needsEnable: true } : {}) }, { status: 403 })
+      }
+      console.error('AI chat: model unavailable, using navigation fallback', run.code)
     }
 
     // generateLegacyFallbackResponse already tries getNavigationFallbackResponse first.
@@ -478,21 +394,19 @@ Enable AI in Settings → AI Assistant if you have not already.`
 
 export async function GET(request: NextRequest) {
   let profile: { id: string; org_id: string; role: string; custom_role_id?: string | null }
-  let supabase: ReturnType<typeof createRequestScopedClient>
 
   try {
     const resolved = await resolveAiChatClient()
     profile = resolved.profile
-    supabase = resolved.supabase
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unauthorized'
-    if (message === 'AI assistant not available') {
+    if (message === AI_ASSISTANT_NOT_AVAILABLE) {
       return NextResponse.json({ error: 'AI assistant is not available for your account yet.' }, { status: 403 })
     }
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  if (!(await userHasAiEnabled(supabase, profile.id))) {
+  if (!(await userHasAiEnabled(profile.id))) {
     return NextResponse.json({ suggestions: [] })
   }
 

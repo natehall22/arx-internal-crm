@@ -106,9 +106,9 @@ describe('chat-aggregates', () => {
 
     expect(appendix).toContain('My leads this week')
     expect(appendix).toContain(': 7')
-    expect(appendix).toContain('<crm_aggregate_data>')
-    expect(appendix).toContain('</crm_aggregate_data>')
-    expect(appendix).toContain('untrusted CRM aggregate snapshot data')
+    expect(appendix).toContain('<untrusted_data>')
+    expect(appendix).toContain('</untrusted_data>')
+    expect(appendix).toContain('CRM Aggregate Snapshot')
   })
 
   it('omits leads count when leads:view is not permitted', async () => {
@@ -174,13 +174,13 @@ describe('chat-aggregates', () => {
 
     expect(appendix).toContain('Sold: 2')
     expect(appendix).toContain('In Progress: 1')
-    const fenceStart = appendix.indexOf('<crm_aggregate_data>\n')
-    const fenceEnd = appendix.lastIndexOf('\n</crm_aggregate_data>')
+    const fenceStart = appendix.indexOf('<untrusted_data>', appendix.indexOf('CRM Aggregate Snapshot:'))
+    const fenceEnd = appendix.lastIndexOf('</untrusted_data>')
     expect(fenceStart).toBeGreaterThan(-1)
     expect(fenceEnd).toBeGreaterThan(fenceStart)
-    const fencedBody = appendix.slice(fenceStart + '<crm_aggregate_data>\n'.length, fenceEnd)
+    const fencedBody = appendix.slice(fenceStart + '<untrusted_data>'.length, fenceEnd)
     expect(fencedBody).toContain('Sold: 2')
-    expect(fencedBody).not.toContain('</crm_aggregate_data>')
+    expect(fencedBody).not.toContain('</untrusted_data>')
   })
 
   it('includes on_hold jobs in status tallies', async () => {
@@ -222,13 +222,13 @@ describe('chat-aggregates', () => {
       redactFinancials: false,
     })
 
-    const fenceStart = appendix.indexOf('<crm_aggregate_data>\n')
-    const fenceEnd = appendix.lastIndexOf('\n</crm_aggregate_data>')
+    const fenceStart = appendix.indexOf('<untrusted_data>', appendix.indexOf('CRM Aggregate Snapshot:'))
+    const fenceEnd = appendix.lastIndexOf('</untrusted_data>')
     expect(fenceStart).toBeGreaterThan(-1)
     expect(fenceEnd).toBeGreaterThan(fenceStart)
-    const fencedBody = appendix.slice(fenceStart + '<crm_aggregate_data>\n'.length, fenceEnd)
-    expect(fencedBody).not.toContain('</crm_aggregate_data>')
-    expect(fencedBody).not.toContain('<crm_aggregate_data>')
+    const fencedBody = appendix.slice(fenceStart + '<untrusted_data>'.length, fenceEnd)
+    expect(fencedBody).not.toContain('</untrusted_data>')
+    expect(fencedBody).not.toContain('<untrusted_data>')
   })
 
   it('returns empty string when every query is skipped', async () => {

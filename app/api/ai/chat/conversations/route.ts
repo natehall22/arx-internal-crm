@@ -1,47 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireAuthApi } from '@/lib/auth'
-import { isAiAssistantAllowlistedAuth } from '@/lib/ai/chat-allowlist'
+import { AI_ASSISTANT_NOT_AVAILABLE, resolveAiChatClient, userHasAiEnabled } from '@/lib/ai/chat-access'
 import { isValidAiContextId, normalizeAiChatMessages } from '@/lib/ai/chat-constants'
 import { getConversationPreview } from '@/lib/ai/chat-conversation-preview'
-import {
-  createRequestScopedClient,
-  getRequestAccessToken,
-} from '@/lib/supabase/request-client'
 
 const RECENT_CONVERSATIONS_LIMIT = 20
 
-async function resolveAiChatClient() {
-  const auth = await requireAuthApi()
-  if (!isAiAssistantAllowlistedAuth(auth)) {
-    throw new Error('AI assistant not available')
-  }
-  const accessToken = getRequestAccessToken()
-  if (!accessToken) {
-    throw new Error('Unauthorized')
-  }
-  return {
-    profile: auth.profile,
-    supabase: createRequestScopedClient(accessToken),
-  }
-}
 
-async function userHasAiEnabled(
-  supabase: ReturnType<typeof createRequestScopedClient>,
-  userId: string
-): Promise<boolean> {
-  const { data: settings } = await supabase
-    .from('user_settings')
-    .select('ai_enabled')
-    .eq('user_id', userId)
-    .maybeSingle()
-
-  return Boolean(settings?.ai_enabled)
-}
 
 async function requireEnabledAiChatClient() {
   try {
     const resolved = await resolveAiChatClient()
-    if (!(await userHasAiEnabled(resolved.supabase, resolved.profile.id))) {
+    if (!(await userHasAiEnabled(resolved.profile.id))) {
       return {
         error: NextResponse.json(
           {
@@ -58,7 +27,7 @@ async function requireEnabledAiChatClient() {
     if (message === 'Account disabled') {
       return { error: NextResponse.json({ error: 'Account disabled' }, { status: 403 }) }
     }
-    if (message === 'AI assistant not available') {
+    if (message === AI_ASSISTANT_NOT_AVAILABLE) {
       return {
         error: NextResponse.json(
           { error: 'AI assistant is not available for your account yet.' },
@@ -89,6 +58,7 @@ export async function GET(request: NextRequest) {
         .select('id, context_type, context_id, messages')
         .eq('id', conversationId)
         .eq('user_id', profile.id)
+      .eq('org_id', profile.org_id)
         .maybeSingle()
 
       if (error) {
@@ -112,6 +82,7 @@ export async function GET(request: NextRequest) {
       .from('ai_conversations')
       .select('id, context_type, context_id, updated_at, messages')
       .eq('user_id', profile.id)
+      .eq('org_id', profile.org_id)
       .order('updated_at', { ascending: false })
       .limit(RECENT_CONVERSATIONS_LIMIT)
 
@@ -154,6 +125,7 @@ export async function DELETE(request: NextRequest) {
       .delete()
       .eq('id', conversationId)
       .eq('user_id', profile.id)
+      .eq('org_id', profile.org_id)
       .select('id')
 
     if (error) {

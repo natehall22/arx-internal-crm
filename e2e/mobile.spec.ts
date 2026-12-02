@@ -1658,7 +1658,7 @@ test('proposal-builder / step 3 tear-off buttons fit the phone', async ({ page }
 // The AI assistant launcher lives in the nav ("Ask AI"), never as a floating circle (Nathan: "AI widget is still in the way").
 // Mock an allowlisted user so a floating launcher WOULD render, then check nothing fixed sits on a page's primary button.
 async function mockAllowlistedAssistant(page: Page) {
-  await page.route('**/api/settings', (route) => route.fulfill(json({ profile: { aiAssistantAllowlisted: true }, userSettings: { ai_enabled: true } })))
+  await page.route('**/api/settings', (route) => route.fulfill(json({ profile: { aiAssistantAvailable: true }, userSettings: { ai_enabled: true } })))
 }
 
 /** Fixed/sticky elements (other than the button's own ancestors) whose box covers any part of the button. */
@@ -1886,7 +1886,7 @@ test('nav shows the company name as text when it has no logo, never ARX', async 
 
 test('Ask AI is not shown to someone who is not on the assistant list', async ({ page }) => {
   await mockApi(page)
-  await page.route('**/api/settings', (route) => route.fulfill(json({ profile: { aiAssistantAllowlisted: false }, userSettings: {} })))
+  await page.route('**/api/settings', (route) => route.fulfill(json({ profile: { aiAssistantAvailable: false }, userSettings: {} })))
   await page.goto('/dev-harness/nav')
   await page.waitForSelector('text=Page content')
   await page.waitForTimeout(800)
