@@ -6,6 +6,8 @@
  */
 import { resolveDerivedCommissionRatesForSaleDate } from '@/lib/job-derived-commission-lines'
 
+// The money OFF switch read (payrollAdminAllowed) is not what this test is about; real code fails closed when it cannot be read.
+jest.mock('@/lib/financials-access', () => ({ ...jest.requireActual('@/lib/financials-access'), financialsSwitchedOff: async () => false }))
 jest.mock('@/lib/auth', () => ({
   requireAuthApi: jest.fn(),
 }))
