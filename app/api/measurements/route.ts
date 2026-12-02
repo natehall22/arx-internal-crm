@@ -177,6 +177,9 @@ export async function POST(request: NextRequest) {
     }
 
     // Save facets
+    // A main face with a dormer stores its drawn (gross) ring in polygon_coords and the NET area after the dormer cut in
+    // area_sqft. Safe: nothing reads roof_facets rows (app, lib, scripts, SQL views all grepped 2026-12) and a reopened
+    // measurement is rebuilt from raw_data, which carries the cut_regions holes.
     if (measurement && measurements.facets && measurements.facets.length > 0) {
       const facetInserts = measurements.facets.map((f: any, idx: number) => ({
         measurement_id: measurement.id,

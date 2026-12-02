@@ -12,14 +12,13 @@
  *      cross each other keeps its original outline (whole set reverts if faces newly cross).
  * Pure; lat/lng in, lat/lng out. Never touches manual drawing.
  */
-import { ringSelfIntersects, ringsCross, signedArea, type P2 } from './lidar/ring-geometry'
+import { axisKind, dpKeepIndices, ringSelfIntersects, ringsCross, signedArea, type P2 } from './lidar/ring-geometry'
 
 export type LL = { lat: number; lng: number }
 type VP = P2 & { fx?: boolean; fy?: boolean } // fx / fy: that coordinate sits on a squared line
 type Ring = VP[]
 
 const M_PER_DEG = 111_320
-const AXIS_TOL_DEG = 12
 const DP_TOL_M = 0.3
 const WELD_M = 0.6
 const EDGE_SNAP_M = 0.5
@@ -27,18 +26,7 @@ const MAX_AREA_CHANGE = 0.15
 const MIN_AXIS_STRENGTH = 0.35
 const ELIGIBLE = new Set(['solar_mask_plane', 'solar_mask_whole'])
 
-function dp(p: P2[], tol: number): P2[] {
-  if (p.length < 3) return p
-  const a = p[0], b = p[p.length - 1]
-  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1e-9
-  let md = 0, mi = -1
-  for (let i = 1; i < p.length - 1; i++) {
-    const d = Math.abs((b.x - a.x) * (a.y - p[i].y) - (a.x - p[i].x) * (b.y - a.y)) / len
-    if (d > md) { md = d; mi = i }
-  }
-  if (md <= tol || mi < 0) return [a, b]
-  return [...dp(p.slice(0, mi + 1), tol).slice(0, -1), ...dp(p.slice(mi), tol)]
-}
+const dp = (p: P2[], tol: number): P2[] => (p.length < 3 ? p : dpKeepIndices(p, tol).map((i) => p[i]))
 
 function simplifyClosed(ring: Ring, tol: number): Ring {
   if (ring.length < 4) return ring
@@ -50,10 +38,7 @@ function simplifyClosed(ring: Ring, tol: number): Ring {
 }
 
 type Kind = 'H' | 'V' | 'D'
-const kindOf = (a: P2, b: P2): Kind => {
-  const ang = (Math.atan2(Math.abs(b.y - a.y), Math.abs(b.x - a.x)) * 180) / Math.PI
-  return ang <= AXIS_TOL_DEG ? 'H' : ang >= 90 - AXIS_TOL_DEG ? 'V' : 'D'
-}
+const kindOf = axisKind
 
 type Seg = { kind: Kind; first: number; last: number; offset: number; lo: number; hi: number }
 type Segmented = { pts: Ring; segs: Seg[] | null }

@@ -39,3 +39,30 @@ export function signedArea(r: P2[]): number {
   for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; s += p.x * q.y - q.x * p.y }
   return s / 2
 }
+
+/** Edges within this many degrees of the house axes count as horizontal / vertical (rotated frame). */
+export const AXIS_TOL_DEG = 12
+
+/** H / V when the segment a→b runs within AXIS_TOL_DEG of an axis, else D (diagonal). One rule for every outline straightener. */
+export function axisKind(a: P2, b: P2): 'H' | 'V' | 'D' {
+  const ang = (Math.atan2(Math.abs(b.y - a.y), Math.abs(b.x - a.x)) * 180) / Math.PI
+  return ang <= AXIS_TOL_DEG ? 'H' : ang >= 90 - AXIS_TOL_DEG ? 'V' : 'D'
+}
+
+/** Douglas-Peucker on an open polyline: the indices to keep (ends always kept), ascending. */
+export function dpKeepIndices(p: P2[], tol: number): number[] {
+  const keep = new Set<number>([0, p.length - 1])
+  const rec = (a: number, b: number) => {
+    if (b <= a + 1) return
+    const dx = p[b].x - p[a].x, dy = p[b].y - p[a].y
+    const len = Math.hypot(dx, dy) || 1e-9
+    let md = 0, mi = -1
+    for (let i = a + 1; i < b; i++) {
+      const d = Math.abs(dx * (p[a].y - p[i].y) - (p[a].x - p[i].x) * dy) / len
+      if (d > md) { md = d; mi = i }
+    }
+    if (md > tol && mi >= 0) { keep.add(mi); rec(a, mi); rec(mi, b) }
+  }
+  rec(0, p.length - 1)
+  return Array.from(keep).sort((a, b) => a - b)
+}

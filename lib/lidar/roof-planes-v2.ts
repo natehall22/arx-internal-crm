@@ -11,7 +11,7 @@ export type Coef = [number, number, number]
 export type PlaneFit = { rms: number; inliers: number; pointCount: number; pitchSeDegrees: number; refit: boolean }
 type Pt = { x: number; y: number }
 
-import { ringSelfIntersects, ringsCross } from './ring-geometry'
+import { axisKind, dpKeepIndices, ringSelfIntersects, ringsCross } from './ring-geometry'
 
 export const CELL_M = 0.5
 const key = (i: number, j: number) => `${i},${j}`
@@ -174,26 +174,8 @@ export function refitPieces(pts: LP[], grid: Map<string, number>, coefs: Coef[])
 
 // ── F3: shared, straight, axis-snapped outlines ─────────────────────────────────────────────
 type Chain = { verts: [number, number][]; left: number; right: number; closed: boolean }
-const AXIS_TOL_DEG = 12
 const DP_TOL_M = 0.5
 const MAX_NODE_MOVE_M = 1.0
-
-function dpOpen(p: Pt[], tol: number): number[] {
-  const keep = new Set<number>([0, p.length - 1])
-  const rec = (a: number, b: number) => {
-    if (b <= a + 1) return
-    const dx = p[b].x - p[a].x, dy = p[b].y - p[a].y
-    const len = Math.hypot(dx, dy) || 1e-9
-    let md = 0, mi = -1
-    for (let i = a + 1; i < b; i++) {
-      const d = Math.abs(dx * (p[a].y - p[i].y) - (p[a].x - p[i].x) * dy) / len
-      if (d > md) { md = d; mi = i }
-    }
-    if (md > tol && mi >= 0) { keep.add(mi); rec(a, mi); rec(mi, b) }
-  }
-  rec(0, p.length - 1)
-  return Array.from(keep).sort((a, b) => a - b)
-}
 
 type Line = { nx: number; ny: number; d: number } // nx*x + ny*y = d, unit normal
 
@@ -357,24 +339,18 @@ function buildLoops(grid: Map<string, number>, planes: FoldPlane[], plain: boole
     if (g < 0.05) return null // near-parallel planes: a step, not a fold
     return { nx: gx / g, ny: gy / g, d: (pb.c - pa.c) / g }
   }
-  const axisKind = (a: Pt, b: Pt): 'H' | 'V' | 'D' => {
-    const ang = (Math.atan2(Math.abs(b.y - a.y), Math.abs(b.x - a.x)) * 180) / Math.PI
-    if (ang <= AXIS_TOL_DEG) return 'H'
-    if (ang >= 90 - AXIS_TOL_DEG) return 'V'
-    return 'D'
-  }
 
   type Built = { chain: Chain; raw: Pt[]; keepIdx: number[]; pts: Pt[]; fold: Line | null; kinds: ('H' | 'V' | 'D')[]; lines: (Line | null)[] }
   const built: Built[] = chains.map((chain) => {
     const raw = chain.verts.map(toM)
-    const keepIdx = chain.closed ? [0, raw.length - 1] : dpOpen(raw, DP_TOL_M)
+    const keepIdx = chain.closed ? [0, raw.length - 1] : dpKeepIndices(raw, DP_TOL_M)
     let idx = keepIdx
     if (chain.closed) {
       // closed loop with no node: split at the farthest vertex so both halves simplify
       let far = 1, fd = 0
       raw.forEach((p, i) => { const d = Math.hypot(p.x - raw[0].x, p.y - raw[0].y); if (d > fd) { fd = d; far = i } })
-      const a = dpOpen(raw.slice(0, far + 1), DP_TOL_M)
-      const b = dpOpen(raw.slice(far), DP_TOL_M).map((i) => i + far)
+      const a = dpKeepIndices(raw.slice(0, far + 1), DP_TOL_M)
+      const b = dpKeepIndices(raw.slice(far), DP_TOL_M).map((i) => i + far)
       idx = Array.from(new Set([...a, ...b])).sort((x, y) => x - y)
     }
     const pts = idx.map((i) => ({ ...raw[i] }))
