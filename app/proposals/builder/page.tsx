@@ -1230,7 +1230,7 @@ export default function ProposalBuilderPage() {
     setQuantityModalNumber(units)
   }
   /** Measure yard: the newest saved yard measurement for this deal (the existing area-measure tool; nothing is measured here). */
-  const useMeasuredYard = async () => {
+  const applyMeasuredYard = async () => {
     if (!effectiveOpportunityId) return setQuantityModalYard({ state: 'none' })
     setQuantityModalYard({ state: 'loading' })
     try {
@@ -2971,7 +2971,7 @@ export default function ProposalBuilderPage() {
                     <div className="flex flex-wrap gap-2">
                       <button type="button" onClick={() => setQuantityModalSqftOpen(true)} className="min-h-[44px] px-4 rounded-ui border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50">Type sq ft</button>
                       {orgFeatures.areaMeasure && (
-                        <button type="button" disabled={quantityModalYard.state === 'loading'} onClick={() => void useMeasuredYard()} className="min-h-[44px] px-4 rounded-ui border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-60">
+                        <button type="button" disabled={quantityModalYard.state === 'loading'} onClick={() => void applyMeasuredYard()} className="min-h-[44px] px-4 rounded-ui border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-60">
                           {quantityModalYard.state === 'loading' ? 'Looking…' : 'Measure yard'}
                         </button>
                       )}
