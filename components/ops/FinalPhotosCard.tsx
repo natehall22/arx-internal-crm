@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import PhotoLightbox from '@/components/PhotoLightbox'
-import { jobPhotoDownloadUrl } from '@/lib/ops-job-photo-url'
+import { jobPhotoDownloadUrl, jobPhotoOriginalUrl } from '@/lib/ops-job-photo-url'
 import { createClientBrowser } from '@/lib/supabase/client'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { multipartFilenameForUpload } from '@/lib/files/storage'
@@ -19,6 +19,8 @@ interface FinalPhoto {
   created_at: string
   work_order_id: string | null
   shared_with_customer?: boolean
+  /** An insurance job's photo with a separate original file (claim evidence). */
+  has_original?: boolean
 }
 
 interface FinalPhotosCardProps {
@@ -26,6 +28,8 @@ interface FinalPhotosCardProps {
   /** The job's crews, from Schedule & Crews. Each needs its own 4 walk-around photos. */
   /** The job's crews with the company's label for each (from JobTradesCard). */
   trades: { id: string; trade: Trade; label: string; status: string }[]
+  /** Insurance job: the final photos go in the depreciation package, so they upload as the original file. */
+  claimEvidence?: boolean
 }
 
 /** Photos not tied to a crew (uploaded before trades existed, or by ops without picking one). */
@@ -36,7 +40,7 @@ const JOB_LEVEL = 'job'
  * their calendar invite; ops can add or fill gaps here. The 4 required angles
  * are required for each trade — the siding crew shows the siding.
  */
-export default function FinalPhotosCard({ jobId, trades }: FinalPhotosCardProps) {
+export default function FinalPhotosCard({ jobId, trades, claimEvidence = false }: FinalPhotosCardProps) {
   const [loading, setLoading] = useState(true)
   const [photos, setPhotos] = useState<FinalPhoto[]>([])
   const [portal, setPortal] = useState<{ on: boolean; canShare: boolean; crewPhotos: boolean } | null>(null)
@@ -97,6 +101,7 @@ export default function FinalPhotosCard({ jobId, trades }: FinalPhotosCardProps)
           id: p.id,
           src: jobPhotoDownloadUrl(jobId, p.id),
           href: jobPhotoDownloadUrl(jobId, p.id),
+          originalHref: p.has_original ? jobPhotoOriginalUrl(jobId, p.id) : null,
           title: p.filename,
           caption: [trade ? trade.label : null, finalPhotoTagLabel(p.photo_tag)].filter(Boolean).join(' · ') || null,
         }
@@ -116,7 +121,7 @@ export default function FinalPhotosCard({ jobId, trades }: FinalPhotosCardProps)
   }, [finalPhotos])
 
   // Saved on the phone first, then uploaded; waits for signal and retries on its own (lib/job-photo-queue.ts).
-  const photoQueue = useJobPhotoQueue(jobId, () => void loadPhotos())
+  const photoQueue = useJobPhotoQueue(jobId, () => void loadPhotos(), true, claimEvidence)
   const uploadFiles = async (picked: File[]) => {
     // A dropped file is not checked against `accept`: keep images (HEIC/HEIF by extension when the browser gives no type) and
     // say what was left out. The photo queue saves them one at a time.

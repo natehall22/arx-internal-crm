@@ -7,7 +7,7 @@ import { FILES_BUCKET } from '@/lib/files/storage'
 export const runtime = 'nodejs'
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: { id: string; photoId: string } }
 ) {
   try {
@@ -15,14 +15,16 @@ export async function GET(
     if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     const supabase = createServiceClient()
 
-    const { data: photo } = await supabase
-      .from('photos')
-      .select('id, storage_path')
-      .eq('id', params.photoId)
-      .eq('job_id', params.id)
-      .eq('org_id', profile.org_id)
-      .is('deleted_at', null)
-      .single()
+    // ?original=1: the claim-evidence original of an insurance job's photo (evidence downloads only; every screen uses the display copy).
+    const wantOriginal = new URL(request.url).searchParams.get('original') === '1'
+    const load = (cols: string) =>
+      supabase.from('photos').select(cols).eq('id', params.photoId).eq('job_id', params.id).eq('org_id', profile.org_id).is('deleted_at', null).single()
+    let { data: photoRow, error: photoErr } = await load(wantOriginal ? 'id, storage_path, original_path' : 'id, storage_path')
+    // original_path column not applied yet: the display copy is all there is.
+    if (photoErr && wantOriginal && /original_path/i.test(photoErr.message || '')) ({ data: photoRow, error: photoErr } = await load('id, storage_path'))
+    const photo = photoRow as unknown as { storage_path: string | null; original_path?: string | null } | null
+    if (wantOriginal && photo && !photo.original_path) return NextResponse.json({ error: 'This photo has no separate original file.' }, { status: 404 })
+    if (wantOriginal && photo?.original_path) photo.storage_path = photo.original_path
 
     if (!photo?.storage_path) {
       return NextResponse.json({ error: 'Photo not found' }, { status: 404 })

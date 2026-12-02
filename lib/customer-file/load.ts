@@ -33,6 +33,8 @@ export type FileJob = {
   payroll_sent_at: string | null
   materials_status: string | null
   materials_eta: string | null
+  /** 'insurance' = the job's photos and files are claim evidence (uploaded as the original file). Left out = retail. */
+  job_source?: string | null
   /** false = no materials step on this job (switch off, or nothing sold needs ordering): the overview shows no Materials row. Left out = shown. */
   materials_step?: boolean
 }
@@ -95,7 +97,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   if (projectId) {
     const { data } = await admin
       .from('production_jobs')
-      .select('id, job_number, status, project_id, linked_proposal_id, accepted_proposal_id, sale_amount, scheduled_date, completed_at, payroll_sent_at, materials_status, materials_eta')
+      .select('id, job_number, status, project_id, linked_proposal_id, accepted_proposal_id, sale_amount, scheduled_date, completed_at, payroll_sent_at, materials_status, materials_eta, job_source')
       .eq('project_id', projectId)
       .eq('org_id', viewer.orgId)
       .order('created_at', { ascending: false })

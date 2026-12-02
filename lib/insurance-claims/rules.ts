@@ -390,6 +390,22 @@ export const HOMEOWNER_STAGE_WORDS: Record<InsuranceStage, { now: string; next: 
   fully_collected: { now: 'Your claim is complete', next: 'Thank you for trusting us with your project.' }, // roofing-ok: insurance-gated
 }
 
+/** What a homeowner sees when the stage is not one this list knows (data drift): neutral, says nothing about the claim itself. */
+export const HOMEOWNER_NEUTRAL_WORDS: Readonly<{ now: string; next: string }> = Object.freeze({
+  now: 'Your claim is in progress',
+  next: 'We are working on it with your insurance company and will keep you posted.',
+})
+
+/**
+ * THE one mapping from a claim stage to homeowner words (customer portal job card AND customer emails). An allow-list: only a
+ * stage named in HOMEOWNER_STAGE_WORDS maps (own keys only, so "constructor" or "__proto__" never resolves); anything else gets the
+ * neutral "in progress". Returns a fresh object with the two strings only, never the stage name, step text, due day, notes or amounts.
+ */
+export function homeownerClaimWords(stage: unknown): { now: string; next: string } {
+  const hit = typeof stage === 'string' && Object.prototype.hasOwnProperty.call(HOMEOWNER_STAGE_WORDS, stage) ? HOMEOWNER_STAGE_WORDS[stage as InsuranceStage] : HOMEOWNER_NEUTRAL_WORDS
+  return { now: hit.now, next: hit.next }
+}
+
 /** The two stages a homeowner can be emailed about (each is its own owner switch). */
 export const CLAIM_MESSAGE_STAGES = ['acv_received', 'depreciation_filed'] as const
 export type ClaimMessageStage = (typeof CLAIM_MESSAGE_STAGES)[number]
@@ -412,5 +428,10 @@ export function claimNeedsAttention(status: string | null | undefined, stage: In
 export function portalClaimVisible(status: string | null | undefined, stage: InsuranceStage | null): boolean {
   if (!stage) return false
   if (status === 'cancelled' || status === 'on_hold') return false
-  return !(status && DONE_JOB_STATUSES.includes(status) && STAGES_BEFORE_COMPLETE.includes(stage))
+  if (status && DONE_JOB_STATUSES.includes(status)) {
+    // A finished job: only a KNOWN stage from job complete on says something true. An unknown stage hides the card; the neutral
+    // "in progress" words are for open jobs only.
+    return isClaimStage(stage) && !STAGES_BEFORE_COMPLETE.includes(stage)
+  }
+  return true
 }

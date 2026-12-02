@@ -61,6 +61,8 @@ export async function POST(
       fileSize,
       uploadedBy: profile.id,
       workOrderId,
+      original: body?.original === true,
+      originalIsDisplay: body?.original_is_display === true,
     })
     if ('error' in result) {
       return NextResponse.json({ error: result.error }, { status: result.status })

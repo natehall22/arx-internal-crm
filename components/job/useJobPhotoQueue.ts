@@ -7,11 +7,19 @@ import { shrinkFileForUpload } from '@/lib/photo-shrink'
 import { enqueuePhotos, flushPhotoQueue, MAX_ATTEMPTS, indexedDbPhotoStore, memoryPhotoStore, type UploadSteps } from '@/lib/job-photo-queue'
 import { createClientBrowser } from '@/lib/supabase/client'
 
-/** Shrinks one queued photo at upload time (the original was saved first). Null = nothing to change. */
-export async function shrinkQueuedPhoto(item: { blob: Blob; filename: string; mime: string | null }) {
+/**
+ * Shrinks one queued photo at upload time (the original was saved first). Null = nothing to change.
+ * Claim evidence (`keepOriginal`, an insurance job's photo): the shrunk JPEG becomes the DISPLAY copy (every screen, thumbnail, the
+ * portal and the claim package use it) and the untouched original rides along as `original` for its own evidence slot. A photo that
+ * needs no shrinking returns null: the stored file is then both display copy and original.
+ */
+export async function shrinkQueuedPhoto(item: { blob: Blob; filename: string; mime: string | null; keepOriginal?: boolean; original?: Blob | null }): Promise<{ blob: Blob; filename: string; mime: string | null; size: number; original?: Blob | null; originalMime?: string | null; originalFilename?: string | null } | null> {
+  if (item.keepOriginal && item.original) return null // already prepared (a retry): the blob is the display copy, `original` is kept
   const file = item.blob instanceof File ? item.blob : new File([item.blob], item.filename, { type: item.mime || item.blob.type })
   const out = await shrinkFileForUpload(file)
-  return out === file ? null : { blob: out as Blob, filename: out.name, mime: out.type || null, size: out.size }
+  if (out === file) return null
+  const patch: { blob: Blob; filename: string; mime: string | null; size: number } = { blob: out as Blob, filename: out.name, mime: out.type || null, size: out.size }
+  return item.keepOriginal ? { ...patch, original: item.blob, originalMime: item.mime, originalFilename: item.filename } : patch
 }
 
 /** One flush at a time per job across every card on the page, so two cards never upload the same photo twice. */
@@ -26,14 +34,19 @@ async function json(res: Response) {
 export function jobPhotoUploadSteps(): UploadSteps {
   const supabase = createClientBrowser()
   return {
-    async register(id, filename) {
-      const res = await fetch(`/api/ops/jobs/${id}/photos/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename }) })
+    async register(id, filename, opts) {
+      const res = await fetch(`/api/ops/jobs/${id}/photos/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename, ...(opts?.withOriginal ? { original: true, original_filename: opts.originalFilename ?? undefined } : {}) }) })
       const body = await json(res)
       if (!res.ok) throw new Error(body.error || 'Failed to start upload')
-      return { photoId: String(body.photoId), storagePath: String(body.storagePath), bucket: String(body.bucket), signedUploadToken: String(body.signedUploadToken) }
+      return { photoId: String(body.photoId), storagePath: String(body.storagePath), bucket: String(body.bucket), signedUploadToken: String(body.signedUploadToken), original: body.original ? { storagePath: String(body.original.storagePath), signedUploadToken: String(body.original.signedUploadToken) } : null }
     },
     async upload(reg, blob, mime) {
       const { error } = await supabase.storage.from(reg.bucket).uploadToSignedUrl(reg.storagePath, reg.signedUploadToken, blob, { contentType: mime || 'application/octet-stream' })
+      if (error) throw new Error(error.message)
+    },
+    async uploadOriginal(reg, blob, mime) {
+      if (!reg.original) throw new Error('No slot for the original file')
+      const { error } = await supabase.storage.from(reg.bucket).uploadToSignedUrl(reg.original.storagePath, reg.original.signedUploadToken, blob, { contentType: mime || 'application/octet-stream' })
       if (error) throw new Error(error.message)
     },
     async finalize(id, body) {
@@ -49,8 +62,9 @@ export function jobPhotoUploadSteps(): UploadSteps {
  * Photos for one job that survive a bad signal (lib/job-photo-queue.ts). `add` saves them on the phone first, then uploads;
  * anything that could not go waits and is retried when the phone is back online, the tab is shown again, or every 30 seconds.
  * `onUploaded` fires after at least one photo reached the server so the caller can refresh its list.
+ * `keepOriginal` (claim evidence, an insurance job's photos): each photo goes up twice, the shrunk display copy AND the untouched original.
  */
-export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled = true) {
+export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled = true, keepOriginal = false) {
   const store = useMemo(() => (typeof indexedDB === 'undefined' ? memoryPhotoStore() : indexedDbPhotoStore()), [])
   const steps = useMemo<UploadSteps>(() => jobPhotoUploadSteps(), [])
 
@@ -96,14 +110,14 @@ export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled 
       const usable = files.filter((f) => f.size > 0)
       if (usable.length === 0) return null
       try {
-        await enqueuePhotos(store, usable.map((file, i) => ({ jobId, file, tag: meta.tag, workOrderId: meta.workOrderId, filename: multipartFilenameForUpload(file, `photo_${i + 1}`) })))
+        await enqueuePhotos(store, usable.map((file, i) => ({ jobId, file, tag: meta.tag, workOrderId: meta.workOrderId, filename: multipartFilenameForUpload(file, `photo_${i + 1}`), keepOriginal })))
       } catch {
         throw new Error('Could not save the photos on this phone (storage is full or blocked). Free some space and try again.')
       }
       await refresh()
       return flush()
     },
-    [store, jobId, flush, refresh]
+    [store, jobId, flush, refresh, keepOriginal]
   )
 
   /** Failed photos: try them again, or throw them away. */

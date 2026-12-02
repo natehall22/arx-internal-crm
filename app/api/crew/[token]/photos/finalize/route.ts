@@ -63,6 +63,8 @@ export async function POST(request: Request, { params }: { params: { token: stri
     fileSize: typeof body?.file_size === 'number' ? body.file_size : null,
     uploadedBy: null,
     workOrderId: link.ctx.workOrderId,
+    original: body?.original === true,
+    originalIsDisplay: body?.original_is_display === true,
   })
   if ('error' in result) {
     return NextResponse.json({ error: result.error }, { status: result.status })

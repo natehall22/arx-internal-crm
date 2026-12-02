@@ -33,7 +33,7 @@ export async function POST(
 
     const body = await request.json().catch(() => null)
     const rawName = typeof body?.filename === 'string' ? body.filename : ''
-    const result = await registerJobPhotoUpload(supabase, { orgId: profile.org_id, jobId, filename: rawName })
+    const result = await registerJobPhotoUpload(supabase, { orgId: profile.org_id, jobId, filename: rawName, withOriginal: body?.original === true, originalFilename: typeof body?.original_filename === 'string' ? body.original_filename : null })
     if ('error' in result) {
       return NextResponse.json({ error: result.error }, { status: result.status })
     }

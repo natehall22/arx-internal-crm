@@ -119,7 +119,8 @@ export async function loadPortalJobs(
         })
         .filter((t) => t.done || t.when || t.inProgress),
       // Hidden on a finished job whose stage was never moved past the early ones (it would say something untrue), and always with the owner switch off.
-      claim: claimRules && j.job_source === 'insurance' && claimRules.portalClaimVisible(j.status, (j.insurance_stage ?? null) as never) ? (claimRules.HOMEOWNER_STAGE_WORDS as Record<string, { now: string; next: string }>)[j.insurance_stage ?? ''] ?? null : null,
+      // Words come ONLY from homeownerClaimWords (allow-list; an unknown stage reads "in progress").
+      claim: claimRules && j.job_source === 'insurance' && claimRules.portalClaimVisible(j.status, (j.insurance_stage ?? null) as never) ? claimRules.homeownerClaimWords(j.insurance_stage) : null,
       money: collection.missingSaleAmount
         ? null
         : {

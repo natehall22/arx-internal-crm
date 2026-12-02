@@ -32,6 +32,8 @@ type Props = {
   initialCounts: Record<string, number>
   /** The company the crew works for (org brand): casual name in the header, short name in "Notes from …". */
   brand: Pick<DocumentBrand, 'casualName' | 'shortName'>
+  /** Insurance job: send the original photo (no resize), it is claim evidence. */
+  keepOriginal?: boolean
   /** Crew-audience notes from the company (text only; never pricing). */
   crewNotes?: { id: string; body: string; created_at: string }[]
   /** Project tools: show the one-tap daily log (note + photos) under the walk-around. */
@@ -51,7 +53,7 @@ async function postJson(url: string, body: unknown): Promise<Record<string, unkn
   return data
 }
 
-export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addressText, jobNumber, initialCounts, brand, crewNotes, dailyLog }: Props) {
+export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addressText, jobNumber, initialCounts, brand, crewNotes, dailyLog, keepOriginal = false }: Props) {
   const [counts, setCounts] = useState<Record<string, number>>(initialCounts)
   const [started, setStarted] = useState(false)
   const [upload, setUpload] = useState<UploadState>({ status: 'idle' })
@@ -80,10 +82,20 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
   async function uploadOne(file: File, tag: string, label: string): Promise<boolean> {
     setUpload({ status: 'uploading', label })
     try {
+      // Always a shrunk display copy (what every screen and the claim package use). Insurance job: the untouched original also goes up
+      // as evidence in its own slot (or IS the stored file when nothing needed shrinking).
       const body = await shrinkFileForUpload(file)
+      const separate = keepOriginal && body !== file
       const reg = await postJson(`/api/crew/${token}/photos/register`, {
         filename: body.name || 'photo.jpg',
+        ...(separate ? { original: true, original_filename: file.name } : {}),
       })
+      if (separate) {
+        const orig = reg.original as { storagePath: string; signedUploadToken: string } | undefined
+        if (!orig) throw new Error('Upload failed — try again')
+        const { error: origError } = await createClientBrowser().storage.from(String(reg.bucket)).uploadToSignedUrl(orig.storagePath, orig.signedUploadToken, file, { contentType: file.type || 'application/octet-stream' })
+        if (origError) throw new Error('Upload failed — check signal and try again')
+      }
       const { error } = await createClientBrowser()
         .storage.from(String(reg.bucket))
         .uploadToSignedUrl(String(reg.storagePath), String(reg.signedUploadToken), body, {
@@ -95,6 +107,7 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
         photo_tag: tag,
         mime_type: body.type || 'image/jpeg',
         file_size: body.size,
+        ...(keepOriginal ? { original: true, original_is_display: !separate } : {}),
       })
       setCounts((c) => ({ ...c, [tag]: (c[tag] ?? 0) + 1 }))
       setUpload({ status: 'idle' })
