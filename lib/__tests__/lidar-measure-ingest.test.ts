@@ -163,7 +163,7 @@ describe('ingestLidarPayload', () => {
     const rep = db.tables.job_measure_reports[0]
     expect(rep.status).toBe('draft')
     expect(String(rep.notes)).not.toMatch(/UTC/)
-    expect(String(rep.notes)).toMatch(/^Checked by Sam\n\[.*\] Scan by Rep Ann replaced Front, Garage; report was final, returned to draft\./)
+    expect(String(rep.notes)).toMatch(/^Checked by Sam\n\[.*\] Scan by Rep Ann replaced Front; added Garage; report was final, returned to draft\./)
     expect(rep.updated_at).not.toBe('2026-12-01T10:00:00.000Z')
   })
 
@@ -203,13 +203,47 @@ describe('ingestLidarPayload', () => {
     expect(db.tables.job_measure_elevations.map((x) => x.wall_width_ft)).toEqual([40, 15])
   })
 
-  it('a failure while writing walls leaves the report as it was: no false note, status unchanged', async () => {
+  it('a failure before any wall is written leaves the report as it was: no false note, status unchanged', async () => {
     const seed = { job_measure_reports: [report({ status: 'final', notes: 'n' })], job_measure_elevations: [wall({ id: 'e1', wall_width_ft: 40 })] }
     const db = createFakeDb({ job_measure_openings: [], ...seed } as never)
     const realFrom = (db.client as never as { from: (t: string) => Record<string, unknown> }).from
     const flaky = { from: (t: string) => (t === 'job_measure_elevations' ? { ...realFrom(t), update: () => { throw new Error('boom') } } : realFrom(t)) }
     await expect(ingestLidarPayload(flaky as never, { orgId: ORG, opportunityId: OPP, jobId: null, userId: 'u', payload: { elevations: [{ elevation_name: 'Front', wall_width_ft: 20 }], confirmReplace: true, confirmedWalls: ['Front'] } })).rejects.toThrow('boom')
     expect(db.tables.job_measure_reports[0]).toMatchObject({ status: 'final', notes: 'n', updated_at: '2026-12-01T10:00:00.000Z' })
+  })
+
+  it('a failure part-way still notes the walls already written and returns the report to draft; a new wall says "added"', async () => {
+    const seed = {
+      job_measure_reports: [report({ status: 'final' })],
+      job_measure_elevations: [wall({ id: 'e1', wall_width_ft: 40 }), wall({ id: 'e2', elevation_name: 'Left', wall_width_ft: 30 })],
+    }
+    const db = createFakeDb({ job_measure_openings: [], ...seed } as never)
+    const realFrom = (db.client as never as { from: (t: string) => Record<string, unknown> }).from
+    const flaky = { from: (t: string) => {
+      const b = realFrom(t)
+      if (t !== 'job_measure_elevations') return b
+      return { ...b, update: (p: Record<string, unknown>) => { if (p.wall_width_ft === 15) throw new Error('boom'); return (b.update as (p: unknown) => unknown)(p) } }
+    } }
+    const err = await ingestLidarPayload(flaky as never, { orgId: ORG, opportunityId: OPP, jobId: null, userId: 'u', userName: 'Rep Ann', payload: { elevations: [{ elevation_name: 'Porch', wall_width_ft: 9 }, { elevation_name: 'Front', wall_width_ft: 20 }, { elevation_name: 'Left', wall_width_ft: 15 }], confirmReplace: true, confirmedWalls: ['Porch', 'Front', 'Left'] } }).catch((e) => e)
+    expect(err.message).toBe('boom')
+    const rep = db.tables.job_measure_reports[0]
+    expect(rep.status).toBe('draft')
+    expect(String(rep.notes)).toMatch(/replaced Front; added Porch/)
+    expect(String(rep.notes)).not.toMatch(/Left/)
+  })
+
+  it('says so in the error when the note could not be written after walls were written', async () => {
+    const seed = { job_measure_reports: [report({ status: 'final' })], job_measure_elevations: [wall({ id: 'e1', wall_width_ft: 40 }), wall({ id: 'e2', elevation_name: 'Left', wall_width_ft: 30 })] }
+    const db = createFakeDb({ job_measure_openings: [], ...seed } as never)
+    const realFrom = (db.client as never as { from: (t: string) => Record<string, unknown> }).from
+    const flaky = { from: (t: string) => {
+      const b = realFrom(t)
+      if (t === 'job_measure_reports') return { ...b, update: () => { throw new Error('report down') } }
+      if (t === 'job_measure_elevations') return { ...b, update: (p: Record<string, unknown>) => { if (p.wall_width_ft === 15) throw new Error('boom'); return (b.update as (p: unknown) => unknown)(p) } }
+      return b
+    } }
+    const err = await ingestLidarPayload(flaky as never, { orgId: ORG, opportunityId: OPP, jobId: null, userId: 'u', payload: { elevations: [{ elevation_name: 'Front', wall_width_ft: 20 }, { elevation_name: 'Left', wall_width_ft: 15 }], confirmReplace: true, confirmedWalls: ['Front', 'Left'] } }).catch((e) => e)
+    expect(err.message).toMatch(/boom.*report note could not be written/)
   })
 
   it('long notes are trimmed from the front so the newest line survives', async () => {

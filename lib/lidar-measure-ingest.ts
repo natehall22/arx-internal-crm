@@ -417,6 +417,7 @@ export async function ingestLidarPayload(
   const updated: string[] = []
   const keptOldNames: string[] = []
   const replacedNames: string[] = []
+  const noteParts: Array<{ verb: 'replaced' | 'added'; name: string }> = []
   let nextSort = existing.reduce((m, r) => Math.max(m, Number(r.sort_order) || 0), -1) + 1
 
   const writeUpdate = async (row: Row, e: LidarElevationMeasurement) => {
@@ -432,82 +433,107 @@ export async function ingestLidarPayload(
     updated.push(row.id)
   }
 
-  for (const plan of plans) {
-    const e = withData[plan.index]
-    if (keepOld && reasonFor(plan)) {
-      keptOldNames.push(nameOf(plan))
-      continue
-    }
-    const wasAffected = !!reasonFor(plan)
-    if (plan.action === 'update') {
-      await writeUpdate(existing.find((r) => r.id === plan.existingId)!, e)
-      if (wasAffected) replacedNames.push(nameOf(plan))
-      continue
-    }
-    const id = crypto.randomUUID()
-    const row = {
-      id,
-      org_id: orgId,
-      report_id: reportId,
-      opportunity_id: opportunityId,
-      job_id: jobId,
-      elevation_name: plan.name,
-      sort_order: nextSort,
-      ...incomingValues(e),
-      client_face_id: plan.clientFaceId,
-      lidar_ingested_at: now,
-      updated_at: now,
-    }
-    const { error } = await withOptionalColumns(row, (p) => supabase.from('job_measure_elevations').insert(p))
-    if (error) {
-      // Same phone wall id uploaded twice at once: the other request made it, so treat this as an update of that row.
-      if (error.code === '23505' && plan.clientFaceId) {
-        const { data: winner, error: winnerError } = await supabase
-          .from('job_measure_elevations')
-          .select('*')
-          .eq('org_id', orgId)
-          .eq('report_id', reportId)
-          .eq('client_face_id', plan.clientFaceId)
-          .maybeSingle()
-        if (winnerError) throw winnerError
-        if (winner) {
-          await writeUpdate(winner as Row, e)
-          if (wasAffected) replacedNames.push(nameOf(plan))
-          continue
-        }
+  // Called once, after the walls: also when the loop stops part-way, so walls already written are never left unnoted.
+  const finishReport = async () => {
+    if (noteParts.length > 0) {
+      // The report goes back to draft and its notes say what was replaced / added, written only AFTER the walls so a
+      // failure before any wall is written leaves no false note. Version-checked; on a clash with a web save, re-read and
+      // try again (the note is an append, so a retry is safe).
+      const tz = await loadOrgTimeZone(supabase, orgId)
+      const stamp = formatInTimeZone(new Date(now), tz, 'yyyy-MM-dd HH:mm zzz')
+      const what = ['replaced', 'added']
+        .map((verb) => {
+          const names = noteParts.filter((n) => n.verb === verb).map((n) => n.name)
+          return names.length ? `${verb} ${names.join(', ')}` : ''
+        })
+        .filter(Boolean)
+        .join('; ')
+      for (let attempt = 0; ; attempt += 1) {
+        const cur = attempt === 0 ? report : await findReport()
+        if (!cur) throw new ExteriorMeasureConflictError('The measure changed while this scan was being saved. Scan again.')
+        const line = `[${stamp}] Scan by ${opts.userName?.trim() || 'a team member'} ${what}${cur.status === 'reviewed' || cur.status === 'final' ? `; report was ${cur.status}, returned to draft` : ''}.`
+        // Newest lines win when the notes get long: trim from the front.
+        const notes = [cur.notes, line].filter(Boolean).join('\n').slice(-4000)
+        let claim = supabase.from('job_measure_reports').update({ status: 'draft', notes, updated_by: userId, updated_at: now }).eq('id', reportId).eq('org_id', orgId)
+        claim = cur.updated_at ? claim.eq('updated_at', cur.updated_at) : claim.is('updated_at', null)
+        const { data: claimed, error: claimError } = await claim.select('id')
+        if (claimError) throw claimError
+        if (claimed && claimed.length > 0) return
+        if (attempt >= 2) throw new ExteriorMeasureConflictError('The measure changed while this scan was being saved. Scan again.')
       }
-      throw error
+    } else if (created.length + updated.length > 0) {
+      // The report's updated_at is the version an open web page checks before it saves.
+      const { error } = await supabase.from('job_measure_reports').update({ updated_by: userId, updated_at: now }).eq('id', reportId).eq('org_id', orgId)
+      if (error) throw error
     }
-    nextSort += 1
-    await replaceOpenings(supabase, ctx, id, cleanOpenings(e.openings))
-    created.push(id)
-    if (wasAffected) replacedNames.push(plan.name)
   }
 
-  if (replacedNames.length > 0) {
-    // Only AFTER the walls are written: the report goes back to draft and its notes list the walls actually replaced, so a
-    // failure part-way never leaves a false note or an unfinalized report with nothing changed. Version-checked; on a
-    // clash with a web save, re-read and try again (the note is an append, so a retry is safe).
-    const tz = await loadOrgTimeZone(supabase, orgId)
-    const stamp = formatInTimeZone(new Date(now), tz, 'yyyy-MM-dd HH:mm zzz')
-    for (let attempt = 0; ; attempt += 1) {
-      const cur = attempt === 0 ? report : await findReport()
-      if (!cur) throw new ExteriorMeasureConflictError('The measure changed while this scan was being saved. Scan again.')
-      const line = `[${stamp}] Scan by ${opts.userName?.trim() || 'a team member'} replaced ${replacedNames.join(', ')}${cur.status === 'reviewed' || cur.status === 'final' ? `; report was ${cur.status}, returned to draft` : ''}.`
-      // Newest lines win when the notes get long: trim from the front.
-      const notes = [cur.notes, line].filter(Boolean).join('\n').slice(-4000)
-      let claim = supabase.from('job_measure_reports').update({ status: 'draft', notes, updated_by: userId, updated_at: now }).eq('id', reportId).eq('org_id', orgId)
-      claim = cur.updated_at ? claim.eq('updated_at', cur.updated_at) : claim.is('updated_at', null)
-      const { data: claimed, error: claimError } = await claim.select('id')
-      if (claimError) throw claimError
-      if (claimed && claimed.length > 0) break
-      if (attempt >= 2) throw new ExteriorMeasureConflictError('The measure changed while this scan was being saved. Scan again.')
+  try {
+    for (const plan of plans) {
+      const e = withData[plan.index]
+      if (keepOld && reasonFor(plan)) {
+        keptOldNames.push(nameOf(plan))
+        continue
+      }
+      const wasAffected = !!reasonFor(plan)
+      if (plan.action === 'update') {
+        await writeUpdate(existing.find((r) => r.id === plan.existingId)!, e)
+        if (wasAffected) { replacedNames.push(nameOf(plan)); noteParts.push({ verb: 'replaced', name: nameOf(plan) }) }
+        continue
+      }
+      const id = crypto.randomUUID()
+      const row = {
+        id,
+        org_id: orgId,
+        report_id: reportId,
+        opportunity_id: opportunityId,
+        job_id: jobId,
+        elevation_name: plan.name,
+        sort_order: nextSort,
+        ...incomingValues(e),
+        client_face_id: plan.clientFaceId,
+        lidar_ingested_at: now,
+        updated_at: now,
+      }
+      const { error } = await withOptionalColumns(row, (p) => supabase.from('job_measure_elevations').insert(p))
+      if (error) {
+        // Same phone wall id uploaded twice at once: the other request made it, so treat this as an update of that row.
+        if (error.code === '23505' && plan.clientFaceId) {
+          const { data: winner, error: winnerError } = await supabase
+            .from('job_measure_elevations')
+            .select('*')
+            .eq('org_id', orgId)
+            .eq('report_id', reportId)
+            .eq('client_face_id', plan.clientFaceId)
+            .maybeSingle()
+          if (winnerError) throw winnerError
+          if (winner) {
+            await writeUpdate(winner as Row, e)
+            if (wasAffected) { replacedNames.push(nameOf(plan)); noteParts.push({ verb: 'replaced', name: nameOf(plan) }) }
+            continue
+          }
+        }
+        throw error
+      }
+      nextSort += 1
+      await replaceOpenings(supabase, ctx, id, cleanOpenings(e.openings))
+      created.push(id)
+      if (wasAffected) { replacedNames.push(plan.name); noteParts.push({ verb: 'added', name: plan.name }) }
     }
-  } else if (created.length + updated.length > 0) {
-    // The report's updated_at is the version an open web page checks before it saves.
-    const { error } = await supabase.from('job_measure_reports').update({ updated_by: userId, updated_at: now }).eq('id', reportId).eq('org_id', orgId)
-    if (error) throw error
+  } catch (loopError) {
+    // Stopped part-way (a clash, an error): walls already written still get their note + draft status before we rethrow.
+    if (created.length + updated.length > 0) {
+      try {
+        await finishReport()
+      } catch {
+        const base = loopError instanceof Error ? loopError.message : 'The scan could not be saved.'
+        const failed = new ExteriorMeasureConflictError(`${base} Some walls were already updated and the report note could not be written; check the report.`)
+        throw failed
+      }
+    }
+    throw loopError
   }
+  await finishReport()
 
   return {
     reportId,
