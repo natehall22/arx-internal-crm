@@ -26,12 +26,15 @@
  *   label ("Front 2"); a scan never overwrites one wall with another.
  * - A scan that would replace something a person finalized or typed (report reviewed/final, a hand edit since the last
  *   scan, numbers entered before scans were tracked) is NOT written silently: the upload answers `needsConfirm` with the
- *   affected wall names and writes nothing. The rep on the phone then chooses `confirmReplace` (write it; the report goes
- *   back to draft and a line is added to its notes with who and when) or `keepOld` (write only the unaffected walls).
+ *   affected wall names and writes nothing. The rep on the phone then chooses `confirmReplace` (sent with `confirmedWalls` = the list it
+ *   was shown; the walls are written first, then the report goes back to draft and a line is added to its notes with who and
+ *   when) or `keepOld` (write only the unaffected walls). A request with neither key (old app build) is treated as keepOld.
  *   No office step is involved.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { formatInTimeZone } from 'date-fns-tz'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { ExteriorMeasureConflictError } from '@/lib/exterior-measure-api'
 import { isMissingColumn } from '@/lib/supabase/errors'
 
@@ -91,8 +94,13 @@ export type LidarMeasurePayload = {
   device_model?: string
   /** ARKit session identifier for debugging */
   arkit_session_id?: string
-  /** The rep chose "Replace" after a `needs_confirm` answer: write the affected walls too. */
+  /**
+   * `false` = ask first (the answer may be `needs_confirm`); `true` = the rep chose Replace (needs `confirmedWalls`).
+   * A request with NEITHER this nor `keepOld` comes from an old app build that cannot ask: it is treated as Keep old.
+   */
   confirmReplace?: boolean
+  /** The `affected` list the rep was shown. Replace only replaces exactly these; a different current set asks again. */
+  confirmedWalls?: string[]
   /** The rep chose "Keep old": write the unaffected walls and leave the affected ones alone. */
   keepOld?: boolean
 }
@@ -395,41 +403,27 @@ export async function ingestLidarPayload(
   const affected = plans.filter((p) => reasonFor(p))
   const affectedNames = affected.map(nameOf)
 
-  const keepOld = payload.keepOld === true
-  const replacing = affected.length > 0 && payload.confirmReplace === true && !keepOld
-  if (affected.length > 0 && !replacing && !keepOld) {
-    // The rep decides on the phone. Nothing has been written.
+  // Old app builds send neither key and cannot show a question: they keep what is protected and write the rest.
+  const keepOld = payload.keepOld === true || (payload.confirmReplace === undefined && payload.keepOld === undefined)
+  const replaceChosen = payload.confirmReplace === true && !keepOld
+  const sameSet = (a: string[], b: string[]) => a.length === b.length && [...a].map(normName).sort().join('\n') === [...b].map(normName).sort().join('\n')
+  if (affected.length > 0 && !keepOld && !(replaceChosen && Array.isArray(payload.confirmedWalls) && sameSet(payload.confirmedWalls, affectedNames))) {
+    // The rep decides on the phone (or what they agreed to is no longer what would be replaced). Nothing has been written.
     return { ...empty, reportId, needsConfirm: affectedNames, skipped }
-  }
-
-  if (replacing) {
-    // Claim the report for this replace, compare-and-set on the version read: a second scan or a web save that got there
-    // first makes this match nothing, so two replaces can never half-apply. A finalized report goes back to draft and
-    // its notes say who replaced what, so whoever finalized it can see it changed.
-    const line = `[${now.slice(0, 16).replace('T', ' ')} UTC] Scan by ${opts.userName?.trim() || 'a team member'} replaced ${affectedNames.join(', ')}${reportFinal ? `; report was ${report.status}, returned to draft` : ''}.`
-    const notes = [report.notes, line].filter(Boolean).join('\n').slice(0, 4000)
-    let claim = supabase
-      .from('job_measure_reports')
-      .update({ status: 'draft', notes, updated_by: userId, updated_at: now })
-      .eq('id', reportId)
-      .eq('org_id', orgId)
-    claim = report.updated_at ? claim.eq('updated_at', report.updated_at) : claim.is('updated_at', null)
-    const { data: claimed, error: claimError } = await claim.select('id')
-    if (claimError) throw claimError
-    if (!claimed || claimed.length === 0) throw new ExteriorMeasureConflictError('The measure changed while this scan was being saved. Scan again.')
   }
 
   const ctx = { orgId, reportId, opportunityId, jobId }
   const created: string[] = []
   const updated: string[] = []
   const keptOldNames: string[] = []
+  const replacedNames: string[] = []
   let nextSort = existing.reduce((m, r) => Math.max(m, Number(r.sort_order) || 0), -1) + 1
 
   const writeUpdate = async (row: Row, e: LidarElevationMeasurement) => {
     // Compare-and-set on the wall version read above: a web save in between makes this match nothing (never overwritten).
     let update = (p: Record<string, unknown>) => {
       const q = supabase.from('job_measure_elevations').update(p).eq('id', row.id).eq('org_id', orgId).eq('report_id', reportId)
-      return (row.updated_at ? q.eq('updated_at', row.updated_at as string) : q).select('id')
+      return (row.updated_at ? q.eq('updated_at', row.updated_at as string) : q.is('updated_at', null)).select('id')
     }
     const { error, data } = await withOptionalColumns({ ...incomingValues(e), lidar_ingested_at: now, updated_at: now }, (p) => update(p))
     if (error) throw error
@@ -444,8 +438,10 @@ export async function ingestLidarPayload(
       keptOldNames.push(nameOf(plan))
       continue
     }
+    const wasAffected = !!reasonFor(plan)
     if (plan.action === 'update') {
       await writeUpdate(existing.find((r) => r.id === plan.existingId)!, e)
+      if (wasAffected) replacedNames.push(nameOf(plan))
       continue
     }
     const id = crypto.randomUUID()
@@ -476,6 +472,7 @@ export async function ingestLidarPayload(
         if (winnerError) throw winnerError
         if (winner) {
           await writeUpdate(winner as Row, e)
+          if (wasAffected) replacedNames.push(nameOf(plan))
           continue
         }
       }
@@ -484,10 +481,30 @@ export async function ingestLidarPayload(
     nextSort += 1
     await replaceOpenings(supabase, ctx, id, cleanOpenings(e.openings))
     created.push(id)
+    if (wasAffected) replacedNames.push(plan.name)
   }
 
-  if (created.length + updated.length > 0 && !replacing) {
-    // The report's updated_at is the version an open web page checks before it saves (a replace already moved it).
+  if (replacedNames.length > 0) {
+    // Only AFTER the walls are written: the report goes back to draft and its notes list the walls actually replaced, so a
+    // failure part-way never leaves a false note or an unfinalized report with nothing changed. Version-checked; on a
+    // clash with a web save, re-read and try again (the note is an append, so a retry is safe).
+    const tz = await loadOrgTimeZone(supabase, orgId)
+    const stamp = formatInTimeZone(new Date(now), tz, 'yyyy-MM-dd HH:mm zzz')
+    for (let attempt = 0; ; attempt += 1) {
+      const cur = attempt === 0 ? report : await findReport()
+      if (!cur) throw new ExteriorMeasureConflictError('The measure changed while this scan was being saved. Scan again.')
+      const line = `[${stamp}] Scan by ${opts.userName?.trim() || 'a team member'} replaced ${replacedNames.join(', ')}${cur.status === 'reviewed' || cur.status === 'final' ? `; report was ${cur.status}, returned to draft` : ''}.`
+      // Newest lines win when the notes get long: trim from the front.
+      const notes = [cur.notes, line].filter(Boolean).join('\n').slice(-4000)
+      let claim = supabase.from('job_measure_reports').update({ status: 'draft', notes, updated_by: userId, updated_at: now }).eq('id', reportId).eq('org_id', orgId)
+      claim = cur.updated_at ? claim.eq('updated_at', cur.updated_at) : claim.is('updated_at', null)
+      const { data: claimed, error: claimError } = await claim.select('id')
+      if (claimError) throw claimError
+      if (claimed && claimed.length > 0) break
+      if (attempt >= 2) throw new ExteriorMeasureConflictError('The measure changed while this scan was being saved. Scan again.')
+    }
+  } else if (created.length + updated.length > 0) {
+    // The report's updated_at is the version an open web page checks before it saves.
     const { error } = await supabase.from('job_measure_reports').update({ updated_by: userId, updated_at: now }).eq('id', reportId).eq('org_id', orgId)
     if (error) throw error
   }
@@ -499,7 +516,7 @@ export async function ingestLidarPayload(
     updated,
     needsConfirm: null,
     keptOld: keptOldNames,
-    replaced: replacing ? affectedNames : [],
+    replaced: replacedNames,
     skipped,
   }
 }

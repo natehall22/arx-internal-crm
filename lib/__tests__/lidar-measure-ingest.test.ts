@@ -23,7 +23,7 @@ function run(seed: Record<string, Array<Record<string, unknown>>>, elevations: u
     { job_measure_reports: [], job_measure_elevations: [], job_measure_openings: [], ...seed } as never,
     opts.unique ? { unique: { job_measure_elevations: [{ name: 'idx_client_face', cols: ['report_id', 'client_face_id'] }] } } : {}
   )
-  return { db, done: ingestLidarPayload(db.client, { orgId: ORG, opportunityId: OPP, jobId: null, userId: 'u1', userName: 'Rep Ann', payload: { elevations, ...opts.extra } as never }) }
+  return { db, done: ingestLidarPayload(db.client, { orgId: ORG, opportunityId: OPP, jobId: null, userId: 'u1', userName: 'Rep Ann', payload: { elevations, confirmReplace: false, ...opts.extra } as never }) }
 }
 
 describe('planFaceMatches', () => {
@@ -156,13 +156,14 @@ describe('ingestLidarPayload', () => {
 
   it('Replace (confirmReplace) writes the walls, returns the report to draft and notes who and when', async () => {
     const seed = { job_measure_reports: [report({ status: 'final', notes: 'Checked by Sam' })], job_measure_elevations: [wall({ id: 'e1', wall_width_ft: 40, wall_height_ft: 10 })] }
-    const { db, done } = run(seed, [{ elevation_name: 'Front', wall_width_ft: 20, wall_height_ft: 9 }, { elevation_name: 'Garage', wall_width_ft: 12 }], { extra: { confirmReplace: true } })
+    const { db, done } = run(seed, [{ elevation_name: 'Front', wall_width_ft: 20, wall_height_ft: 9 }, { elevation_name: 'Garage', wall_width_ft: 12 }], { extra: { confirmReplace: true, confirmedWalls: ['Front', 'Garage'] } })
     const r = await done
     expect(r.replaced).toEqual(['Front', 'Garage'])
     expect(db.tables.job_measure_elevations.map((x) => [x.elevation_name, x.wall_width_ft])).toEqual([['Front', 20], ['Garage', 12]])
     const rep = db.tables.job_measure_reports[0]
     expect(rep.status).toBe('draft')
-    expect(String(rep.notes)).toMatch(/^Checked by Sam\n\[.*UTC\] Scan by Rep Ann replaced Front, Garage; report was final, returned to draft\./)
+    expect(String(rep.notes)).not.toMatch(/UTC/)
+    expect(String(rep.notes)).toMatch(/^Checked by Sam\n\[.*\] Scan by Rep Ann replaced Front, Garage; report was final, returned to draft\./)
     expect(rep.updated_at).not.toBe('2026-12-01T10:00:00.000Z')
   })
 
@@ -183,11 +184,48 @@ describe('ingestLidarPayload', () => {
     expect(fin.db.tables.job_measure_reports[0]).toMatchObject({ status: 'final', updated_at: '2026-12-01T10:00:00.000Z' })
   })
 
+  it('Replace only replaces what the rep was shown: a different affected set asks again', async () => {
+    const seed = { job_measure_reports: [report({ status: 'final' })], job_measure_elevations: [wall({ id: 'e1', wall_width_ft: 40 })] }
+    for (const confirmedWalls of [[], ['Front', 'Garage'], undefined]) {
+      const { db, done } = run(seed, [{ elevation_name: 'Front', wall_width_ft: 20 }], { extra: { confirmReplace: true, confirmedWalls } })
+      const r = await done
+      expect(r.needsConfirm).toEqual(['Front'])
+      expect(db.writes).toEqual([])
+    }
+  })
+
+  it('an old app build (neither key) behaves as Keep old: protected walls kept, the rest written, no 409', async () => {
+    const seed = { job_measure_reports: [report()], job_measure_elevations: [wall({ id: 'e1', wall_width_ft: 40 }), wall({ id: 'e2', elevation_name: 'Left' })] }
+    const db = createFakeDb({ job_measure_openings: [], ...seed } as never)
+    const r = await ingestLidarPayload(db.client, { orgId: ORG, opportunityId: OPP, jobId: null, userId: 'u', payload: { elevations: [{ elevation_name: 'Front', wall_width_ft: 20 }, { elevation_name: 'Left', wall_width_ft: 15 }] } })
+    expect(r.needsConfirm).toBeNull()
+    expect(r.keptOld).toEqual(['Front'])
+    expect(db.tables.job_measure_elevations.map((x) => x.wall_width_ft)).toEqual([40, 15])
+  })
+
+  it('a failure while writing walls leaves the report as it was: no false note, status unchanged', async () => {
+    const seed = { job_measure_reports: [report({ status: 'final', notes: 'n' })], job_measure_elevations: [wall({ id: 'e1', wall_width_ft: 40 })] }
+    const db = createFakeDb({ job_measure_openings: [], ...seed } as never)
+    const realFrom = (db.client as never as { from: (t: string) => Record<string, unknown> }).from
+    const flaky = { from: (t: string) => (t === 'job_measure_elevations' ? { ...realFrom(t), update: () => { throw new Error('boom') } } : realFrom(t)) }
+    await expect(ingestLidarPayload(flaky as never, { orgId: ORG, opportunityId: OPP, jobId: null, userId: 'u', payload: { elevations: [{ elevation_name: 'Front', wall_width_ft: 20 }], confirmReplace: true, confirmedWalls: ['Front'] } })).rejects.toThrow('boom')
+    expect(db.tables.job_measure_reports[0]).toMatchObject({ status: 'final', notes: 'n', updated_at: '2026-12-01T10:00:00.000Z' })
+  })
+
+  it('long notes are trimmed from the front so the newest line survives', async () => {
+    const seed = { job_measure_reports: [report({ status: 'final', notes: 'x'.repeat(5000) })], job_measure_elevations: [wall({ id: 'e1', wall_width_ft: 40 })] }
+    const { db, done } = run(seed, [{ elevation_name: 'Front', wall_width_ft: 20 }], { extra: { confirmReplace: true, confirmedWalls: ['Front'] } })
+    await done
+    const notes = String(db.tables.job_measure_reports[0].notes)
+    expect(notes.length).toBe(4000)
+    expect(notes).toMatch(/replaced Front.*returned to draft\.$/)
+  })
+
   it('a retry of Replace is idempotent: same walls, no duplicates', async () => {
     const seed = { job_measure_reports: [report({ status: 'final' })], job_measure_elevations: [wall({ id: 'e1', wall_width_ft: 40, client_face_id: FACE_A })] }
-    const first = run(seed, [{ elevation_name: 'Front', client_face_id: FACE_A, wall_width_ft: 20 }], { extra: { confirmReplace: true } })
+    const first = run(seed, [{ elevation_name: 'Front', client_face_id: FACE_A, wall_width_ft: 20 }], { extra: { confirmReplace: true, confirmedWalls: ['Front'] } })
     await first.done
-    const again = await ingestLidarPayload(first.db.client, { orgId: ORG, opportunityId: OPP, jobId: null, userId: 'u1', payload: { elevations: [{ elevation_name: 'Front', client_face_id: FACE_A, wall_width_ft: 20 }], confirmReplace: true } })
+    const again = await ingestLidarPayload(first.db.client, { orgId: ORG, opportunityId: OPP, jobId: null, userId: 'u1', payload: { elevations: [{ elevation_name: 'Front', client_face_id: FACE_A, wall_width_ft: 20 }], confirmReplace: true, confirmedWalls: ['Front'] } })
     expect(first.db.tables.job_measure_elevations).toHaveLength(1)
     expect(again.needsConfirm).toBeNull()
     expect(first.db.tables.job_measure_elevations[0].wall_width_ft).toBe(20)
@@ -196,7 +234,7 @@ describe('ingestLidarPayload', () => {
   it('two replaces from the same starting point cannot both apply: the second gets a conflict', async () => {
     const seed = { job_measure_reports: [report({ status: 'final' })], job_measure_elevations: [wall({ id: 'e1', wall_width_ft: 40 })] }
     const db = createFakeDb({ job_measure_openings: [], ...seed } as never)
-    const go = (w: number) => ingestLidarPayload(db.client, { orgId: ORG, opportunityId: OPP, jobId: null, userId: 'u', payload: { elevations: [{ elevation_name: 'Front', wall_width_ft: w }], confirmReplace: true } })
+    const go = (w: number) => ingestLidarPayload(db.client, { orgId: ORG, opportunityId: OPP, jobId: null, userId: 'u', payload: { elevations: [{ elevation_name: 'Front', wall_width_ft: w }], confirmReplace: true, confirmedWalls: ['Front'] } })
     const results = await Promise.allSettled([go(20), go(25)])
     const rejected = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[]
     expect(rejected).toHaveLength(1)
@@ -270,7 +308,7 @@ describe('ingestLidarPayload', () => {
         const col = cols.find((c) => c in p)
         if (col) {
           const chain: Record<string, unknown> = {}
-          for (const m of ['eq', 'select', 'in']) chain[m] = () => chain
+          for (const m of ['eq', 'select', 'in', 'is']) chain[m] = () => chain
           chain.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: 'PGRST204', message: `Could not find the '${col}' column` } }).then(res)
           return chain
         }
@@ -279,11 +317,11 @@ describe('ingestLidarPayload', () => {
       return new Proxy(b, { get: (target, prop: string) => (prop === 'update' || prop === 'insert' ? wrap(prop) : target[prop]) })
     }
     const client = { from: guard }
-    const payload = { elevations: [{ elevation_name: 'Front', wall_width_ft: 20 }] }
+    const payload = { elevations: [{ elevation_name: 'Front', wall_width_ft: 20 }], confirmReplace: false }
     const asked = await ingestLidarPayload(client as never, { orgId: ORG, opportunityId: OPP, jobId: null, userId: 'u', payload })
     expect(asked.needsConfirm).toEqual(['Front'])
     expect(base.tables.job_measure_elevations[0].wall_width_ft).toBe(40)
-    const replaced = await ingestLidarPayload(client as never, { orgId: ORG, opportunityId: OPP, jobId: null, userId: 'u', payload: { ...payload, confirmReplace: true } })
+    const replaced = await ingestLidarPayload(client as never, { orgId: ORG, opportunityId: OPP, jobId: null, userId: 'u', payload: { ...payload, confirmReplace: true, confirmedWalls: ['Front'] } })
     expect(replaced.updated).toEqual(['e1'])
     expect(base.tables.job_measure_elevations[0].wall_width_ft).toBe(20)
   })

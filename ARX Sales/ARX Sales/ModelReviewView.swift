@@ -541,6 +541,8 @@ struct SaveScanSheet: View {
     @State private var saveError: String? = nil
     /// Set when the server needs the rep to decide: these walls are in a finalized report or were edited by hand.
     @State private var confirmWalls: [String]? = nil
+    /// Keep old left everything as it was; the sheet stays open until the rep taps Done.
+    @State private var nothingChangedNotice: String? = nil
 
     var body: some View {
         NavigationView {
@@ -570,10 +572,19 @@ struct SaveScanSheet: View {
                     Section {
                         Text("This report was already finalized (or these walls were edited by hand): \(walls.joined(separator: ", ")). Replace with the new scan?")
                             .font(.subheadline)
-                        Button("Replace") { Task { await save(choice: .replace) } }
+                        Button("Replace") { Task { await save(choice: .replace(walls: walls)) } }
                             .disabled(isSaving)
                         Button("Keep old") { Task { await save(choice: .keepOld) } }
                             .disabled(isSaving)
+                    }
+                }
+                if let notice = nothingChangedNotice {
+                    Section {
+                        Text(notice).font(.subheadline)
+                        Button("Done") {
+                            onSave()
+                            dismiss()
+                        }
                     }
                 }
                 if let error = saveError {
@@ -596,7 +607,7 @@ struct SaveScanSheet: View {
                                 .fontWeight(.semibold).frame(maxWidth: .infinity).foregroundColor(.white)
                         }
                     }
-                    .disabled(isSaving || address.isEmpty || sidingNeedsCustomer || confirmWalls != nil)
+                    .disabled(isSaving || address.isEmpty || sidingNeedsCustomer || confirmWalls != nil || nothingChangedNotice != nil)
                     .listRowBackground((isSaving || sidingNeedsCustomer) ? Color.gray : Color.blue)
                 }
             }
@@ -611,7 +622,8 @@ struct SaveScanSheet: View {
     }
 
     private func save(choice: APIClient.LidarConflictChoice? = nil) async {
-        guard !sidingNeedsCustomer else { return }
+        // isSaving is set before the first await, so a second tap on Replace / Keep old / Save is ignored.
+        guard !sidingNeedsCustomer, !isSaving else { return }
         isSaving = true
         saveError = nil
         confirmWalls = nil
@@ -627,6 +639,11 @@ struct SaveScanSheet: View {
                 if case .needsConfirm(let walls) = outcome {
                     // Nothing was written yet; wait for Replace / Keep old.
                     confirmWalls = walls
+                    isSaving = false
+                    return
+                }
+                if case .saved(let nothingChanged) = outcome, nothingChanged {
+                    nothingChangedNotice = "Nothing changed — kept the existing numbers."
                     isSaving = false
                     return
                 }
