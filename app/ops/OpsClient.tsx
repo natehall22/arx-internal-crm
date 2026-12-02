@@ -37,6 +37,9 @@ import { groupColumnByDevelopment } from '@/lib/development-board'
 import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { DataTable, type TableFilter, type TableView } from '@/components/ui/data-table'
 import { JobCatchUpLine } from '@/components/ops/JobCatchUp'
+import { StageStrip } from '@/components/ops/StageStrip'
+import { StatTiles } from '@/components/ui/stat-tiles'
+import { stageOf, stageStrip, type StageKey } from '@/lib/ops-stages'
 import { boardOwnerFilterValue } from '@/lib/job-catch-up'
 import { categoryLabel, orderedCategories, type Category } from '@/lib/categories'
 
@@ -373,6 +376,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
     return base
   }, [filteredActiveJobs, materialsOn])
 
+  const [stageFilter, setStageFilter] = useState<StageKey | null>(null)
   const onHoldJobs = useMemo(
     () => filteredActiveJobs.filter((job) => job.status === 'on_hold'),
     [filteredActiveJobs]
@@ -388,16 +392,13 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
     [completedJobs, filterType, filterCategory, completedSearchQuery]
   )
 
+  // The stage strip counts every open job under the search / type / category filters, never under its own stage filter.
+  const strip = useMemo(() => stageStrip(filteredActiveJobs, { materialsOn, catchUpOn, catchUpFailed }), [filteredActiveJobs, materialsOn, catchUpOn, catchUpFailed])
   const stats = useMemo(
     () => ({
-      sold: jobsByBoardStatus.sold.length,
-      materials: jobsByBoardStatus.materials.length,
-      scheduled: jobsByBoardStatus.scheduled.length,
-      inProgress: jobsByBoardStatus.in_progress.length,
-      complete: jobsByBoardStatus.complete.length,
       totalValue: filteredActiveJobs.reduce((sum, j) => sum + (j.sale_amount || 0), 0),
     }),
-    [jobsByBoardStatus, filteredActiveJobs]
+    [filteredActiveJobs]
   )
 
   const knownGrossProfit = useMemo(() => {
@@ -524,42 +525,16 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
           </div>
         </div>
 
-        <div className={materialsOn ? 'grid grid-cols-2 md:grid-cols-6 gap-3 mb-6' : 'grid grid-cols-2 md:grid-cols-5 gap-3 mb-6'}>
-          <div className="bg-white rounded-lg border p-4">
-            <div className="text-2xl font-bold text-blue-600">{stats.sold}</div>
-            <div className="text-xs text-gray-700">Sold - Not Scheduled</div>
-          </div>
-          {materialsOn && (
-            <div className="bg-white rounded-lg border p-4">
-              <div className="text-2xl font-bold text-amber-600">{stats.materials}</div>
-              <div className="text-xs text-gray-700">Ordering Materials</div>
-            </div>
-          )}
-          <div className="bg-white rounded-lg border p-4">
-            <div className="text-2xl font-bold text-purple-600">{stats.scheduled}</div>
-            <div className="text-xs text-gray-700">Scheduled</div>
-          </div>
-          <div className="bg-white rounded-lg border p-4">
-            <div className="text-2xl font-bold text-brand-700">{stats.inProgress}</div>
-            <div className="text-xs text-gray-700">In Progress</div>
-          </div>
-          <div className="bg-white rounded-lg border p-4">
-            <div className="text-2xl font-bold text-green-600">{stats.complete}</div>
-            <div className="text-xs text-gray-700">Completed - Awaiting Final Collection</div>
-          </div>
-          <div className="bg-white rounded-lg border p-4">
-            <div className="text-2xl font-bold text-gray-900">
-              ${(stats.totalValue / 1000).toFixed(0)}k
-            </div>
-            <div className="text-xs text-gray-700">Pipeline Value</div>
-          </div>
-          {canViewProfitability && knownGrossProfit !== null && (
-            <div className="bg-white rounded-lg border p-4">
-              <div className="text-2xl font-bold text-green-700">${knownGrossProfit.toLocaleString()}</div>
-              <div className="text-xs text-gray-700">Gross Profit (Known)</div>
-            </div>
-          )}
-        </div>
+        <StatTiles
+          className="mb-4"
+          tiles={[
+            { label: 'Open jobs', value: filteredActiveJobs.length },
+            { label: 'Pipeline value', value: `$${(stats.totalValue / 1000).toFixed(0)}k` },
+            ...(canViewProfitability && knownGrossProfit !== null ? [{ label: 'Gross profit (known)', value: `$${knownGrossProfit.toLocaleString()}` }] : []),
+            ...(catchUpOn && !catchUpFailed ? [{ label: 'Stuck', value: strip.reduce((n, t) => n + (t.stuck ?? 0), 0), tone: strip.some((t) => (t.stuck ?? 0) > 0) ? ('bad' as const) : ('neutral' as const) }] : []),
+          ]}
+        />
+        <StageStrip tiles={strip} active={stageFilter} onPick={(k) => { setStageFilter(k); if (k === 'other') setViewMode('list') }} collected={completedJobs.length} />
 
         <div className="bg-white rounded-lg border p-4 mb-6">
           <div className="flex flex-col sm:flex-row gap-4">
@@ -627,7 +602,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
           </div>
         </div>
 
-        {viewMode === 'board' && onHoldJobs.length > 0 && (
+        {viewMode === 'board' && onHoldJobs.length > 0 && (stageFilter === null || stageFilter === 'on_hold') && (
           <div className={`mb-4 rounded-lg border ${JOB_STATUS_CONFIG.on_hold.panelClass}`}>
             <div className="p-3 border-b border-orange-200 flex items-center justify-between">
               <h3 className={`font-semibold ${JOB_STATUS_CONFIG.on_hold.color}`}>On Hold</h3>
@@ -654,7 +629,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
 
         {viewMode === 'board' && (
           <div className={materialsOn ? 'grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4' : 'grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4'}>
-            {(boardColumnStatuses(materialsOn) as BoardColumnStatus[]).map((status) => {
+            {(boardColumnStatuses(materialsOn) as BoardColumnStatus[]).filter((status) => stageFilter === null || stageFilter === status).map((status) => {
               const config = JOB_STATUS_CONFIG[status]
               const statusJobs = jobsByBoardStatus[status]
 
@@ -709,7 +684,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
         {viewMode === 'list' && (
           <DataTable
             columns={listColumns}
-            data={activeJobs}
+            data={stageFilter ? activeJobs.filter((j) => stageOf(j.status, materialsOn) === stageFilter) : activeJobs}
             tableKey="job_board"
             getRowId={(j) => j.id}
             getRowHref={(j) => `/ops/jobs/${j.id}`}

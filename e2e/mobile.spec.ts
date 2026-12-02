@@ -314,6 +314,8 @@ const SCREENS: Screen[] = [
   { name: 'ops-board', path: '/dev-harness/ops-board', ready: 'text=26-0041',
     states: [
       { name: 'board-view', run: async (p) => { await p.getByRole('button', { name: 'Board', exact: true }).click(); await p.waitForTimeout(300) } },
+      // The stage strip scrolls inside its own row (never the page); a tap on a stage filters, a second tap clears.
+      { name: 'stage-filter', run: async (p) => { await p.getByRole('navigation', { name: 'Stages' }).getByRole('button').first().click(); await p.waitForTimeout(200); if ((await p.getByRole('navigation', { name: 'Stages' }).locator('[aria-pressed="true"]').count()) !== 1) throw new Error('stage tile not pressed') } },
     ] },
   { name: 'ops-board-lots', path: '/dev-harness/ops-board-lots', ready: 'text=26-0041',
     states: [
