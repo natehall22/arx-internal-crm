@@ -1,6 +1,7 @@
 import Link from 'next/link'
 
 import ContactActions from '@/components/customer/ContactActions'
+import SendFormMenu from '@/components/signing/SendFormMenu'
 import RemindButton from '@/components/reminders/RemindButton'
 import EditCustomerButton from '@/components/customers/EditCustomerSheet'
 import { StatusPill } from '@/components/ui'
@@ -14,7 +15,6 @@ import { TAB_LABELS } from '@/lib/customer-file/access'
 export default function FileHeader({ ctx, canSendForSignature = false, canEditCustomer = false, lastContact, propertySlot = false }: { ctx: FileContext; propertySlot?: boolean; canSendForSignature?: boolean; canEditCustomer?: boolean; lastContact?: LastContact | null }) {
   const { customer, deal, deals, job, stages, next, pinned } = ctx
   const base = `/c/${customer.id}/d/${deal.id}`
-  const signHref = `/signing/new?${new URLSearchParams({ customerId: customer.id, opportunityId: deal.id, ...(customer.name ? { name: customer.name } : {}), ...(customer.email ? { email: customer.email } : {}) }).toString()}`
   const maps = deal.address_text || customer.address_text
   return (
     <div className="border-b border-surface-line bg-surface">
@@ -35,7 +35,7 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
             <RemindButton target={job ? { jobId: job.id, customerId: customer.id } : { customerId: customer.id }} />
             {canEditCustomer && <EditCustomerButton customer={customer} deal={{ id: deal.id, address_text: deal.address_text, lead_id: deal.lead_id }} />}
             {canSendForSignature && (
-              <Link href={signHref} className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-4 text-ui-sm font-semibold text-ink">Send for signature</Link>
+              <SendFormMenu customerId={customer.id} opportunityId={deal.id} name={customer.name} email={customer.email} />
             )}
             <Link href={`${base}/notes`} className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-4 text-ui-sm font-semibold text-ink lg:hidden">+ Note</Link>
           </div>

@@ -951,6 +951,16 @@ const SCREENS: Screen[] = [
       { name: 'pricing-guard', run: async (p) => { await p.getByLabel('Message').fill('Signed at $18,400 today'); await p.waitForSelector("text=Looks like pricing") } },
       { name: 'mention-picker', run: async (p) => { await p.getByLabel('Message').fill('@Ril'); await p.waitForSelector('text=Riley Ops') } },
     ] },
+  { name: 'customer-file-send-form', path: '/dev-harness/customer-file-send-form', ready: 'text=Ashley Gaines',
+    mock: async (p) => {
+      await p.route('**/api/signing/templates', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ready: true, canManage: false, saleFlow: true, templates: [{ id: 't1', name: 'Photo release', page_count: 1, roles: [{ key: 'customer', label: 'Customer' }] }] }) }))
+    },
+    states: [{ name: 'more-then-saved-forms', run: async (p) => {
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      await p.getByRole('button', { name: 'Send a form' }).click()
+      await p.waitForSelector('text=Photo release')
+      await p.waitForSelector('text=Upload a new form')
+    } }] },
   { name: 'list-work-orders', path: '/dev-harness/work-orders', ready: 'text=WO-0015 >> visible=true',
     states: [{ name: 'done-view', run: async (p) => { await expect(async () => { await p.getByLabel('Saved views').selectOption({ label: 'Done' }); await expect(p.getByText('WO-0012', { exact: true }).locator('visible=true').first()).toBeVisible({ timeout: 2_000 }) }).toPass({ timeout: 30_000 }) } }] },
   { name: 'list-customers', path: '/dev-harness/customers', ready: 'text=Ashley Gaines >> visible=true',
@@ -1000,7 +1010,7 @@ const SCREENS: Screen[] = [
       { name: 'owner-picker-in-box', run: async (p) => { await p.locator('[data-testid=catch-up-box] [data-testid=catch-up-owner]').click(); await p.locator('[data-testid=catch-up-box] select option', { hasText: 'Dana Example' }).waitFor({ state: 'attached' }) } },
     ] },
   { name: 'catch-up-job-v2', path: '/dev-harness/catch-up-job-v2', ready: 'text=Where this stands', mock: mockJob0037 },
-  { name: 'signing-settings', path: '/dev-harness/signing-settings', ready: 'text=Send your own documents for signature',
+  { name: 'signing-settings', path: '/dev-harness/signing-settings', ready: 'text=Send forms to sign',
     mock: async (p) => {
       const settings = { provider: 'native', consentStep: true, declineEnabled: false, autoFile: true, customDocuments: false, bulkDailyCap: 200, reminders: { enabled: false, days: [2, 5] }, extendDays: 7, emails: { signedCopy: false, declineNotice: false } }
       await p.route('**/api/admin/signing', async (route) => {
@@ -1017,7 +1027,7 @@ const SCREENS: Screen[] = [
       }
       await p.getByLabel('Let customers say “I can’t sign this”').check()
       await p.getByText('Tell me when a customer declines').waitFor()
-      await p.getByLabel('Send your own documents for signature').check()
+      await p.getByLabel('Send forms to sign').check()
       const cap = p.getByLabel('Daily limit for bulk sends (people per day)')
       await cap.fill('abc')
       if (await save.isEnabled()) throw new Error('Save should be disabled for a bad daily limit')
@@ -1030,7 +1040,7 @@ const SCREENS: Screen[] = [
       if (!(await save.isEnabled())) throw new Error('Save should be enabled after changes')
       await save.click()
       await p.waitForSelector('text="Saved"')
-      await p.getByLabel('Send your own documents for signature').uncheck()
+      await p.getByLabel('Send forms to sign').uncheck()
       if (await p.getByText('Daily limit for bulk sends').isVisible().catch(() => false)) throw new Error('bulk limit still visible after turning its switch off')
     } }] },
   { name: 'checkup-settings', path: '/dev-harness/checkup-settings', ready: 'text=When on, every finished job',

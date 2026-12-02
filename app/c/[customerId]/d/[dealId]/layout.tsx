@@ -8,8 +8,7 @@ import { customerAccessFor } from '@/lib/customer-file/customer-access'
 import { loadFile } from '@/lib/customer-file/load'
 import { loadLastContacts } from '@/lib/customer-last-contact'
 import { loadOrgProfile } from '@/lib/org-profile'
-import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
-import { canSendDocuments } from '@/lib/signing/access'
+import { maySendForms } from '@/lib/signing/access'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -18,7 +17,7 @@ export default async function CustomerFileLayout({ children, params }: { childre
   const ctx = await loadFile(params.customerId, params.dealId)
   const admin = createServiceClient()
   const { authUser, profile } = await requireAuth()
-  const canSendForSignature = !(await resolveSalesDocAccessBarred(admin, authUser.id, profile)) && (await canSendDocuments(admin, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id }))
+  const canSendForSignature = await maySendForms(admin, profile.org_id, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id })
   // Same rule as PATCH /api/customers/[id]: customer-edit permission (reps: own deal only — canEditCategory), and never a field role.
   const canEditCustomer = ctx.canEditCategory && customerAccessFor(ctx.viewer, true).edit
   // Service and builder companies: "Last contact: Nov 12 · call by Jake" under the name (roofing shows nothing new).

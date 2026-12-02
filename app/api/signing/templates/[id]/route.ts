@@ -33,7 +33,7 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
   if (body.name !== undefined) {
     const name = String(body.name).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, LIMITS.maxTitle)
-    if (!name) return json({ error: 'Give the template a name' }, 400)
+    if (!name) return json({ error: 'Give the form a name' }, 400)
     patch.name = name
   }
   if (body.roles !== undefined || body.fields !== undefined) {

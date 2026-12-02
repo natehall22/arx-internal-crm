@@ -2,7 +2,8 @@
  * What the Customer File needs for a customer's own records (Properties card, customer Details card, Customer documents),
  * in one place for the deal Overview, the Files tab and the no-deal customer page. Server only.
  */
-import { loadAgreementStatuses, maySendDevelopmentAgreement } from '@/lib/development-agreements-db'
+import { loadAgreementStatuses } from '@/lib/development-agreements-db'
+import { maySendForms } from '@/lib/signing/access'
 import type { AgreementStatus } from '@/lib/development-agreements'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -42,11 +43,11 @@ async function canMakeJobs(admin: SupabaseClient, viewer: ThreadViewer): Promise
   return (await resolveOpsAccess(admin, viewer.userId, data as { role: string; custom_role_id?: string | null })).canCreateProductionJob
 }
 
-/** Contracts:send plus the company's own-documents switch (the send route's two rules). A failed read says no. */
+/** The one Send-a-form gate (maySendForms). A failed read says no. */
 async function canSendAgreementFor(admin: SupabaseClient, viewer: ThreadViewer): Promise<boolean> {
   const { data } = await orgDb(admin, viewer.orgId).from('users').select('role, custom_role_id').eq('id', viewer.userId).maybeSingle()
   if (!data) return false
-  return maySendDevelopmentAgreement(admin, viewer.orgId, { id: viewer.userId, ...(data as { role: string; custom_role_id?: string | null }) }).catch(() => false)
+  return maySendForms(admin, viewer.orgId, { id: viewer.userId, ...(data as { role: string; custom_role_id?: string | null }) }).catch(() => false)
 }
 
 /** null = the viewer may not read this customer's records (or no such customer in their company). */

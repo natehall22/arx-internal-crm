@@ -23,14 +23,14 @@ describe('built-in roofing agreements', () => {
     profileSettings = { id }
     const res = await POST(req())
     expect(res.status).toBe(403)
-    expect((await res.json()).error).toBe('Use Contracts to send your own agreement')
+    expect((await res.json()).error).toBe('Use Forms to send your own agreement')
   })
 
   it('roofing (nothing stored or roofing stored) is not refused by the gate', async () => {
     for (const stored of [null, { id: 'roofing' }]) {
       profileSettings = stored
       const res = await POST(req())
-      expect(res.status === 403 && (await res.json()).error === 'Use Contracts to send your own agreement').toBe(false)
+      expect(res.status === 403 && (await res.json()).error === 'Use Forms to send your own agreement').toBe(false)
     }
   })
 
@@ -40,7 +40,7 @@ describe('built-in roofing agreements', () => {
     for (const f of ['app/opportunities/[id]/OpportunityView.tsx', 'app/proposals/[id]/page.tsx']) {
       const src = read(f)
       expect(src).toContain('builtInContracts')
-      expect(src).toContain('href="/signing"')
+      expect(src).toContain('sendFormHref(')
     }
     // Signing links already sent keep working: the sign route is not gated.
     expect(read('app/api/contracts/sign/route.ts')).not.toContain('builtInContractsAvailable')

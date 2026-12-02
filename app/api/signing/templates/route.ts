@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 
 import { canManageTemplates, canSendDocuments } from '@/lib/signing/access'
+import { loadHasSaleFlow } from '@/lib/signing/sale-flow'
 import { adoptUploadedPdf } from '@/lib/signing/requests/store'
 import { cleanFields, cleanRoles, LIMITS } from '@/lib/signing/requests/types'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
@@ -18,7 +19,7 @@ export async function GET() {
   if (!(await canSendDocuments(g.admin, me))) return json({ error: 'Forbidden' }, 403)
   const { data, error } = await g.admin.from('signature_templates').select('id, name, page_count, roles, created_at, updated_at').eq('org_id', g.profile.org_id).is('archived_at', null).order('name', { ascending: true })
   if (error) return json({ ready: false, templates: [] })
-  return json({ ready: true, canManage: await canManageTemplates(g.admin, me), templates: data ?? [] })
+  return json({ ready: true, canManage: await canManageTemplates(g.admin, me), saleFlow: await loadHasSaleFlow(g.admin, g.profile.org_id), templates: data ?? [] })
 }
 
 /** POST /api/signing/templates — JSON { name, roles, fields, uploadPath } (the PDF was uploaded to a slot from /api/signing/uploads). Managers and admins only. */
@@ -32,7 +33,7 @@ export async function POST(request: NextRequest) {
   let payload: Record<string, any>
   try { payload = await request.json() } catch { return json({ error: 'Bad request' }, 400) }
   const name = String(payload.name ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, LIMITS.maxTitle)
-  if (!name) return json({ error: 'Give the template a name' }, 400)
+  if (!name) return json({ error: 'Give the form a name' }, 400)
   const stored = await adoptUploadedPdf(g.admin, orgId, payload.uploadPath)
   if (!stored.ok) return json({ error: stored.error }, stored.status)
   const roles = cleanRoles(payload.roles)
@@ -40,6 +41,6 @@ export async function POST(request: NextRequest) {
   const fields = cleanFields(payload.fields, roles, stored.info.pageCount)
   if ('error' in fields) return json({ error: fields.error }, 400)
   const { data, error } = await g.admin.from('signature_templates').insert({ org_id: orgId, name, source_path: stored.path, source_sha256: stored.sha256, page_count: stored.info.pageCount, roles, fields, created_by: g.userId }).select('id').single()
-  if (error || !data) return json({ error: 'Could not save the template' }, 500)
+  if (error || !data) return json({ error: 'Could not save the form' }, 500)
   return json({ id: (data as { id: string }).id }, 201)
 }
