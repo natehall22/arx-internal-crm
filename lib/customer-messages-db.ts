@@ -95,7 +95,7 @@ import { SERVICE_STEP, SERVICE_VISIT_TYPE } from '@/lib/service-plans'
 import { signingTokenOf } from '@/lib/signing-tokens'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
-import { CLAIM_STAGES, HOMEOWNER_STAGE_WORDS, type ClaimMessageStage } from '@/lib/insurance-claims/rules'
+import { CLAIM_STAGES, homeownerClaimWords, type ClaimMessageStage } from '@/lib/insurance-claims/rules'
 import type { InsuranceStage } from '@/lib/types/database'
 import { orgTimeZone } from '@/lib/timezone'
 import { listUnsignedProposals, type Queue as TodayQueue } from '@/lib/today'
@@ -1265,7 +1265,7 @@ async function buildClaimUpdate(ctx: SendContext, row: MessageRow): Promise<Buil
   if (timingCancel) return timingCancel
   const refusal = await recipientRefusal(ctx, customer, to)
   if (refusal) return { send: false, status: 'skipped', reason: refusal.reason, to }
-  const words = HOMEOWNER_STAGE_WORDS[stage]
+  const words = homeownerClaimWords(stage)
   return { send: true, customerId: j.customer_id, to: to!, render: (links) => renderClaimUpdate(msgCtx(ctx, customer, links), words) }
 }
 
