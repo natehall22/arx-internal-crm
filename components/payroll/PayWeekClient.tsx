@@ -305,7 +305,7 @@ export default function PayWeekClient() {
       ) : null}
 
       {draft ? (
-        <BottomBar nav inlineAt="lg">
+        <BottomBar nav inlineAt="never">
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-1">
             {week.viewer?.canApprove ? (
               <Button size="md" className="min-h-[3.5rem] w-full text-ui-lg" disabled={!week.canApprove} onClick={() => setConfirming(true)}>Approve {formatMoney(week.totals.amount)}</Button>

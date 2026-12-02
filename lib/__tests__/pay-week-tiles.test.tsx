@@ -27,6 +27,11 @@ describe('Pay this week: numbers on top, Approve in the one bottom bar', () => {
     expect(screen.getByText('rolls to next week')).toBeTruthy()
     const bar = screen.getByTestId('page-bottom-bar')
     expect(bar.textContent).toContain('Approve $4,200.50')
+    // Fixed at every width: never turns static, sits right of the sidebar from md, hidden in print.
+    expect(bar.className).toMatch(/fixed/)
+    expect(bar.className).not.toMatch(/(sm|lg):static/)
+    expect(bar.className).toMatch(/md:left-60/)
+    expect(bar.className).toMatch(/print:hidden/)
   })
   it('a non-owner gets no Approve button, only "an owner approves"', async () => {
     serve({ canApprove: false, canEditSchedule: false })
