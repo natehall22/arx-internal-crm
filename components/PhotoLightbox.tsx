@@ -15,6 +15,8 @@ export type PhotoLightboxEntry = {
   rotation?: number
   /** When set, shows an "Open file" link in the header. */
   href?: string | null
+  /** When set, shows a "Download original" link (claim evidence: the untouched file beside the display copy). */
+  originalHref?: string | null
 }
 
 type PhotoLightboxProps = {
@@ -145,14 +147,25 @@ export default function PhotoLightbox({
             {safeIndex + 1} / {wrapCount}
           </div>
           {current.href ? (
-            <a
-              href={current.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-lg px-3 py-2 text-sm font-medium text-brand-100 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-white/40"
-            >
-              Open file
-            </a>
+            <div className="flex items-center gap-1">
+              {current.originalHref ? (
+                <a
+                  href={current.originalHref}
+                  rel="noopener noreferrer"
+                  className="flex min-h-[44px] items-center rounded-lg px-3 py-2 text-sm font-medium text-brand-100 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-white/40"
+                >
+                  Download original
+                </a>
+              ) : null}
+              <a
+                href={current.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[44px] items-center rounded-lg px-3 py-2 text-sm font-medium text-brand-100 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-white/40"
+              >
+                Open file
+              </a>
+            </div>
           ) : (
             <span className="px-3 py-2" aria-hidden />
           )}

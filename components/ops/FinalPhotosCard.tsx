@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import PhotoLightbox from '@/components/PhotoLightbox'
-import { jobPhotoDownloadUrl } from '@/lib/ops-job-photo-url'
+import { jobPhotoDownloadUrl, jobPhotoOriginalUrl } from '@/lib/ops-job-photo-url'
 import { createClientBrowser } from '@/lib/supabase/client'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { multipartFilenameForUpload } from '@/lib/files/storage'
@@ -19,6 +19,8 @@ interface FinalPhoto {
   created_at: string
   work_order_id: string | null
   shared_with_customer?: boolean
+  /** An insurance job's photo with a separate original file (claim evidence). */
+  has_original?: boolean
 }
 
 interface FinalPhotosCardProps {
@@ -99,6 +101,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false }
           id: p.id,
           src: jobPhotoDownloadUrl(jobId, p.id),
           href: jobPhotoDownloadUrl(jobId, p.id),
+          originalHref: p.has_original ? jobPhotoOriginalUrl(jobId, p.id) : null,
           title: p.filename,
           caption: [trade ? trade.label : null, finalPhotoTagLabel(p.photo_tag)].filter(Boolean).join(' · ') || null,
         }

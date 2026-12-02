@@ -80,8 +80,11 @@ export async function GET(
       const { data: shared, error: sharedError } = await supabase.from('photos').select('id').eq('org_id', profile.org_id).eq('job_id', jobId).eq('shared_with_customer', true).is('deleted_at', null)
       if (!sharedError) sharedIds = ((shared || []) as Array<{ id: string }>).map((r) => r.id)
     }
+    // Claim evidence: which photos have a separate original (`original_path` exists once migration 202612020030 is applied; before it none do).
+    const { data: withOriginal, error: originalError } = await supabase.from('photos').select('id, storage_path, original_path').eq('org_id', profile.org_id).eq('job_id', jobId).not('original_path', 'is', null).is('deleted_at', null)
+    const originalIds = new Set(originalError ? [] : ((withOriginal || []) as Array<{ id: string; storage_path: string | null; original_path: string | null }>).filter((r) => r.original_path && r.original_path !== r.storage_path).map((r) => r.id))
     const portal = { on: portalOn, canShare, crewPhotos: canShare ? await crewPhotosShared(supabase, profile.org_id, jobId) : false }
-    return NextResponse.json({ photos: photosWithUploaderNames.map((p) => ({ ...p, shared_with_customer: sharedIds.includes(p.id) })), portal })
+    return NextResponse.json({ photos: photosWithUploaderNames.map((p) => ({ ...p, shared_with_customer: sharedIds.includes(p.id), has_original: originalIds.has(p.id) })), portal })
   } catch (error: any) {
     return NextResponse.json(
       { error: error?.message || 'Failed to load photos' },

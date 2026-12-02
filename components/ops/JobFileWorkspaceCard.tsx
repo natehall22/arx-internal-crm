@@ -12,7 +12,7 @@ import { pickValidEmail } from '@/lib/email-address'
 import { isOrgSuperuserRoleSlug } from '@/lib/permissions'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import PhotoLightbox from '@/components/PhotoLightbox'
-import { jobPhotoDownloadUrl } from '@/lib/ops-job-photo-url'
+import { jobPhotoDownloadUrl, jobPhotoOriginalUrl } from '@/lib/ops-job-photo-url'
 import { isDealerFeeCostLine } from '@/lib/job-cost-ledger'
 import AddCostSheet from './AddCostSheet'
 
@@ -23,6 +23,8 @@ type PhotoRow = {
   created_at: string
   uploaded_by: string | null
   uploaded_by_name?: string | null
+  /** An insurance job's photo with a separate original file (claim evidence). */
+  has_original?: boolean
 }
 
 type DocumentRow = {
@@ -1068,6 +1070,7 @@ export default function JobFileWorkspaceCard({
               id: p.id,
               src: jobPhotoDownloadUrl(jobId, p.id),
               href: jobPhotoDownloadUrl(jobId, p.id),
+              originalHref: p.has_original ? jobPhotoOriginalUrl(jobId, p.id) : null,
               title: p.filename,
               caption: p.photo_tag || 'general',
             }))}

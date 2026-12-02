@@ -257,3 +257,18 @@ describe('every upload surface of an insurance job passes the flag', () => {
     expect(crew).toMatch(/original_is_display: !separate/)
   })
 })
+
+describe('"Download original" link', () => {
+  const root = path.resolve(__dirname, '..', '..')
+  const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8')
+  it('the photo list marks photos with a separate original, both cards pass it to the viewer, and the viewer shows the link', () => {
+    expect(read('app/api/ops/jobs/[id]/photos/route.ts')).toMatch(/has_original: originalIds\.has\(p\.id\)/)
+    expect(read('components/ops/FinalPhotosCard.tsx')).toMatch(/originalHref: p\.has_original \? jobPhotoOriginalUrl/)
+    expect(read('components/ops/JobFileWorkspaceCard.tsx')).toMatch(/originalHref: p\.has_original \? jobPhotoOriginalUrl/)
+    expect(read('components/PhotoLightbox.tsx')).toMatch(/Download original/)
+    expect(read('lib/ops-job-photo-url.ts')).toMatch(/download\?original=1/)
+  })
+  it('the migration header says apply before the code', () => {
+    expect(read('supabase/migrations/202612020030_photo_originals.sql').split('\n')[0]).toMatch(/APPLY BEFORE THE CODE/)
+  })
+})
