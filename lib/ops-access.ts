@@ -77,14 +77,14 @@ export function canReadJobNotes(access: { canJobBoard: boolean }): boolean {
 /**
  * Money columns on a production job, by the gate that opens them (2026-12-01 audit; one list, every reader).
  *  - COST: coarse cost fields, `jobs:financials:view` (as before).
- *  - FINANCIALS: commission base / rates, dealer fee, financed amount + terms - `reports:financials`.
+ *  - FINANCIALS: commission base / rates, dealer fee PERCENT, financed amount + terms - `reports:financials`.
  *  - BOOKS: what the customer has paid - `money:record`.
  * `sale_amount` stays visible to the job board (listed exception in CLAUDE.md). A column added to production_jobs whose name looks
  * like money must be put in one of these lists (money-gates test fails on a migration that adds one unclassified).
  */
-export const JOB_COST_COLUMNS = ['labor_cost', 'material_cost', 'job_costs'] as const
+// The dealer fee is a line in the one cost ledger ops reviews, so its AMOUNT follows the cost gate; its percent and the financing terms stay FINANCIALS.
+export const JOB_COST_COLUMNS = ['labor_cost', 'material_cost', 'job_costs', 'dealer_fee_amount'] as const
 export const JOB_FINANCIALS_COLUMNS = [
-  'dealer_fee_amount',
   'dealer_fee_percent',
   'commission_comp_base',
   'commission_pre_tax_subtotal',
@@ -119,8 +119,6 @@ export function redactProductionJobFinancialSummaryFields<T extends Record<strin
     for (const k of keys) delete out[k]
   }
   if (!canViewJobFinancials) drop(JOB_COST_COLUMNS)
-  // Without the extra gates (old callers) the dealer fee follows the cost gate as before; with them it is a reports:financials column.
-  if (!more && !canViewJobFinancials) delete out.dealer_fee_amount
   if (more) {
     if (!more.financials) drop(JOB_FINANCIALS_COLUMNS)
     if (!more.books) drop(JOB_BOOKS_COLUMNS)

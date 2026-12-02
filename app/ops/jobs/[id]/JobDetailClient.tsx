@@ -2360,7 +2360,7 @@ export default function JobDetailClient({
                 jobStatus={job.status}
                 customerEmail={job.customer?.email || null}
                 registerOpenCostAttachmentShortcut={v2 ? undefined : registerOpenCostAttachmentShortcut}
-                dealerFeeAmount={canViewReportFinancials ? job.dealer_fee_amount ?? null : null}
+                dealerFeeAmount={job.dealer_fee_amount ?? null}
                 ledgerVersion={ledgerVersion}
                 onLedgerMutated={bumpLedgerVersion}
                 sections={v2 ? ['photos', 'documents'] : undefined}
@@ -2693,7 +2693,7 @@ export default function JobDetailClient({
                     jobStatus={job.status}
                     customerEmail={job.customer?.email || null}
                     registerOpenCostAttachmentShortcut={registerOpenCostAttachmentShortcut}
-                    dealerFeeAmount={canViewReportFinancials ? job.dealer_fee_amount ?? null : null}
+                    dealerFeeAmount={job.dealer_fee_amount ?? null}
                     ledgerVersion={ledgerVersion}
                     onLedgerMutated={bumpLedgerVersion}
                     sections={['costs']}
