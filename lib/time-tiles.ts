@@ -23,12 +23,13 @@ export function timeMatches(p: TimePerson, show: TimeShow | null): boolean {
   return show === 'look' ? needsLook(p) : show === 'nopayroll' ? notInPayroll(p) : true
 }
 
-export function timeTiles(people: readonly TimePerson[] | null, base = '/admin/time'): StatTile[] {
+/** `weekLabel` = the week on screen ("Dec 1 – Dec 7"), so paging back never reads "this pay week". */
+export function timeTiles(people: readonly TimePerson[] | null, base = '/admin/time', weekLabel = 'this pay week'): StatTile[] {
   const n = (f: (p: TimePerson) => boolean) => (people ? people.filter(f).length : null)
   const hours = people ? Math.round((people.reduce((s, p) => s + p.paidSeconds, 0) / 3600) * 10) / 10 : null
   const looks = n(needsLook)
   return [
-    { key: 'hours', label: 'Paid hours', value: hours === null ? null : `${hours.toLocaleString('en-US')} h`, hint: 'this pay week' },
+    { key: 'hours', label: 'Paid hours', value: hours === null ? null : `${hours.toLocaleString('en-US')} h`, hint: weekLabel },
     { key: 'people', label: 'People with time', value: people ? people.length : null },
     { key: 'look', label: 'Needs a look', value: looks, hint: 'flagged, or payroll differs', tone: looks ? 'warn' : undefined, href: `${base}?show=look` },
     { key: 'nopayroll', label: 'Not in payroll yet', value: n(notInPayroll), tone: n(notInPayroll) ? 'warn' : undefined, href: `${base}?show=nopayroll` },

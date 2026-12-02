@@ -56,6 +56,7 @@ export default function TimeWeekClient({ initial, show: initialShow = null }: { 
   if (!week) return <p className="text-ui-base text-ink">{error ?? 'Loading…'}</p>
   if (!week.ready) return <EmptyState title="Time clock not ready" body="It turns on once the database update for it is applied." />
   const tz = week.timeZone
+  const weekRangeLabel = `${dayLabel(`${week.weekStart}T12:00:00Z`, 'UTC')} – ${dayLabel(`${week.weekEnd}T12:00:00Z`, 'UTC')}`
   const go = (n: number) => {
     const d = addDays(week.weekEnd, n * 7)
     setDay(d)
@@ -68,7 +69,7 @@ export default function TimeWeekClient({ initial, show: initialShow = null }: { 
         <Button variant="secondary" onClick={() => go(-1)} aria-label="Previous week">
           ← Previous
         </Button>
-        <p className="flex-1 text-center text-base font-bold">{`${dayLabel(`${week.weekStart}T12:00:00Z`, 'UTC')} – ${dayLabel(`${week.weekEnd}T12:00:00Z`, 'UTC')}`}</p>
+        <p className="flex-1 text-center text-base font-bold">{weekRangeLabel}</p>
         <Button variant="secondary" onClick={() => go(1)} aria-label="Next week">
           Next →
         </Button>
@@ -86,7 +87,7 @@ export default function TimeWeekClient({ initial, show: initialShow = null }: { 
         </Button>
       ) : null}
 
-      <section aria-label="Time at a glance"><StatTiles tiles={timeTiles(week.people)} /></section>
+      <section aria-label="Time at a glance"><StatTiles tiles={timeTiles(week.people, '/admin/time', weekRangeLabel)} /></section>
       {show ? (
         <p className="flex flex-wrap items-center gap-2 text-base font-bold">
           {`Showing: ${show === 'look' ? 'needs a look' : 'not in payroll yet'}`}

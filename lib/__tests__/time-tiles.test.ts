@@ -20,3 +20,10 @@ it('dashes when not loaded; show ids allow-listed', () => {
   expect(timeShowFromParam('look')).toBe('look')
   expect(timeShowFromParam('x')).toBeNull()
 })
+
+describe('time tiles week label', () => {
+  it('says the week on screen, and keeps "this pay week" as the default', () => {
+    expect(timeTiles([], '/admin/time', 'Nov 24 – Nov 30').find((t) => t.key === 'hours')?.hint).toBe('Nov 24 – Nov 30')
+    expect(timeTiles([]).find((t) => t.key === 'hours')?.hint).toBe('this pay week')
+  })
+})
