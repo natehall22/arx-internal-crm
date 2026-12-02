@@ -4,6 +4,7 @@ import { partnerApiError, partnerRequestContext } from '@/lib/referral-partner-a
 import {
   PARTNER_SELECT,
   daysUntilOpen,
+  isOpeningSoon,
   redactPartner,
   normalizePartnerPhone,
   safeLikeTerm,
@@ -17,7 +18,7 @@ const LIST_LIMIT = 50
 /**
  * Search-first list. `q` matches the first letters of name / company or the first digits
  * of a phone; when that finds little, near-spellings are appended (pg_trgm) so a rep sees
- * "Jon Smith" before adding "John Smith". scope: mine | all | open (default all).
+ * "Jon Smith" before adding "John Smith". scope: mine | opening | all | open (default all).
  */
 export async function GET(request: NextRequest) {
   try {
@@ -31,7 +32,9 @@ export async function GET(request: NextRequest) {
       .eq('org_id', orgId)
       .order('name')
       .limit(LIST_LIMIT)
-    if (scope === 'mine') query = query.eq('assigned_user_id', userId)
+    // 'opening' = my partners that open up soon (the Opening soon tile): all of mine are read (not the first 50), then cut by the shared rule.
+    if (scope === 'mine' || scope === 'opening') query = query.eq('assigned_user_id', userId)
+    if (scope === 'opening') query = query.limit(1000)
     if (scope === 'open') query = query.eq('status', 'open')
 
     if (q) {
@@ -45,10 +48,11 @@ export async function GET(request: NextRequest) {
 
     const { data, error } = await query
     if (error) throw error
-    const rows = (data ?? []) as unknown as ReferralPartnerRow[]
+    let rows = (data ?? []) as unknown as ReferralPartnerRow[]
+    if (scope === 'opening') rows = rows.filter((r) => isOpeningSoon(r))
 
     let fuzzy: ReferralPartnerRow[] = []
-    if (q.length >= 3 && rows.length < 5 && scope !== 'mine') {
+    if (q.length >= 3 && rows.length < 5 && scope !== 'mine' && scope !== 'opening') {
       const { data: similar } = await supabase.rpc('find_similar_referral_partners', {
         p_org: orgId,
         p_name: q,

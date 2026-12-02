@@ -55,6 +55,15 @@ export function daysUntilOpen(
   return Math.max(0, Math.ceil((opensAt - now.getTime()) / DAY_MS))
 }
 
+/** True when an assigned partner opens up within OPENING_SOON_DAYS. The "My Partners" card, the tile and the list's Opening soon scope all use it. */
+export function isOpeningSoon(
+  partner: Pick<ReferralPartnerRow, 'status' | 'last_touched_at' | 'type'>,
+  now: Date = new Date()
+): boolean {
+  const d = daysUntilOpen(partner, now)
+  return d !== null && d <= OPENING_SOON_DAYS
+}
+
 /** Reps see "Other: <text>" the way they typed it; everything else is the type name. */
 export function partnerTypeLabel(partner: Pick<ReferralPartnerRow, 'type' | 'other_type_text'>): string {
   const name = partner.type?.name ?? 'Other'

@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
 
-import { getEasternMonthKey } from '@/lib/eastern-datetime'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { partnerApiError, partnerRequestContext } from '@/lib/referral-partner-api'
 import { loadReferredJobs } from '@/lib/referral-partner-stats'
-import { OPENING_SOON_DAYS, daysUntilOpen, type ReferralPartnerRow } from '@/lib/referral-partners'
+import { daysUntilOpen, isOpeningSoon, type ReferralPartnerRow } from '@/lib/referral-partners'
+import { monthPeriods, referredJobCounts } from '@/lib/referral-partner-tiles'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,22 +22,25 @@ export async function GET() {
       Pick<ReferralPartnerRow, 'id' | 'name' | 'status' | 'last_touched_at' | 'type'>
     >
 
+    const now = new Date()
     const openingSoon = mine
-      .map((p) => ({ id: p.id, name: p.name, days_until_open: daysUntilOpen(p) }))
-      .filter((p): p is { id: string; name: string; days_until_open: number } =>
-        p.days_until_open !== null && p.days_until_open <= OPENING_SOON_DAYS
-      )
+      .filter((p) => isOpeningSoon(p, now))
+      .map((p) => ({ id: p.id, name: p.name, days_until_open: daysUntilOpen(p, now) as number }))
       .sort((a, b) => a.days_until_open - b.days_until_open)
 
-    const thisMonth = getEasternMonthKey(new Date().toISOString())
+    const periods = monthPeriods(await loadOrgTimeZone(supabase, orgId))
     const { jobs } = await loadReferredJobs(supabase, orgId, mine.map((p) => p.id))
-    const jobsThisMonth = jobs.filter((j) => j.sale_date?.slice(0, 7) === thisMonth).length
+    const referred = referredJobCounts(jobs, periods)
+    // Partners anyone may claim (the list's Open scope, company-wide). A failed count is null: the tile shows a dash, never a false 0.
+    const { count: openCount, error: openError } = await supabase.from('referral_partners').select('id', { count: 'exact', head: true }).eq('org_id', orgId).eq('status', 'open')
 
     return NextResponse.json({
       assigned_count: mine.length,
       opening_soon: openingSoon.slice(0, 5),
       opening_soon_count: openingSoon.length,
-      jobs_this_month: jobsThisMonth,
+      jobs_this_month: referred.thisMonth,
+      jobs_prev_month_to_date: referred.prevToDate,
+      open_count: openError ? null : openCount ?? 0,
     })
   } catch (error) {
     return partnerApiError(error, 'referral-partners summary')

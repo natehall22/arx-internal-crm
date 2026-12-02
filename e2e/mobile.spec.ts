@@ -50,7 +50,7 @@ async function mockApi(page: Page) {
     if (/\/api\/threads\/[^/]+\/read$/.test(p)) return route.fulfill(json({ ok: true }))
     if (p === '/api/file-prefs') return route.fulfill(json({ ok: true }))
     if (p.endsWith('/sale-credit')) return route.fulfill(json(SALE_CREDIT))
-    if (p === '/api/referral-partners/summary') return route.fulfill(json({ assigned_count: 9, opening_soon: [{ id: 'rp1', name: 'Concord Realty Group', days_until_open: 3 }], opening_soon_count: 1, jobs_this_month: 2 }))
+    if (p === '/api/referral-partners/summary') return route.fulfill(json({ assigned_count: 9, opening_soon: [{ id: 'rp1', name: 'Concord Realty Group', days_until_open: 3 }], opening_soon_count: 1, jobs_this_month: 2, jobs_prev_month_to_date: 1, open_count: 4 }))
     if (p === '/api/admin/comp-plans/defaults') return route.fulfill(json(DEFAULT_PLANS))
     if (p === '/api/users') return route.fulfill(json(USERS))
     if (p.includes('/effective-permissions')) return route.fulfill(json({ permissions: [], fullAccess: true, org: { name: 'Summit Lawn Care', logoHref: null, logoDarkHref: null } }))
@@ -310,7 +310,13 @@ const SCREENS: Screen[] = [
       if (xs.size !== 2) throw new Error(`pipeline tiles should sit in 2 columns, found ${xs.size}`)
     } }] },
   { name: 'ops-schedule', path: '/dev-harness/ops-schedule', ready: 'text=26-0044' },
-  { name: 'referral-partners', path: '/dev-harness/referral-partners', ready: 'text=Concord Realty Group' },
+  { name: 'referral-partners', path: '/dev-harness/referral-partners', ready: 'text=Concord Realty Group',
+    states: [{ name: 'ticker', run: async (p) => {
+      // Four tiles; the three partner counts open a list scope, and the scope buttons (now with Opening soon) wrap instead of scrolling sideways.
+      await p.waitForSelector('text=Opening soon >> visible=true')
+      const hrefs = await p.locator('section[aria-label="Referral partners at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+      if (hrefs.length !== 4 || !hrefs.slice(0, 3).every((h) => h && h.startsWith('/referral-partners?scope='))) throw new Error(`partner tiles should open list scopes: ${hrefs.join(' ')}`)
+    } }] },
   { name: 'inside-sales', path: '/dev-harness/inside-sales', ready: 'text=Featherstonehaugh' },
   { name: 'incentives', path: '/dev-harness/incentives', ready: 'text=Doors Knocked',
     states: [{ name: 'leaderboard', run: async (p) => { await p.getByRole('button', { name: /Leaderboard/i }).first().click(); await p.waitForSelector('text=Bartholomew >> visible=true') } }] },

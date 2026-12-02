@@ -7,7 +7,7 @@ import type { PartnerListItem } from '@/lib/referral-partners'
 const DEBOUNCE_MS = 200
 
 /** Debounced search against /api/referral-partners; shared by the page and the Referred By picker. */
-export function usePartnerSearch(query: string, scope: 'all' | 'mine' | 'open' = 'all', enabled = true) {
+export function usePartnerSearch(query: string, scope: 'all' | 'mine' | 'opening' | 'open' = 'all', enabled = true) {
   const [partners, setPartners] = useState<PartnerListItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)

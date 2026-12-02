@@ -2,9 +2,11 @@
 
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { usePartnerSearch } from '@/components/referral-partners/usePartnerSearch'
+import { StatTiles } from '@/components/ui/stat-tiles'
+import { partnerScopeFromParam, partnerTiles, type PartnerScope, type PartnerSummary } from '@/lib/referral-partner-tiles'
 import {
   assignedToLabel,
   formatOpensIn,
@@ -14,11 +16,12 @@ import {
 } from '@/lib/referral-partners'
 import { formatPhone } from '@/lib/format'
 
-type Scope = 'all' | 'mine' | 'open'
+type Scope = PartnerScope
 
 const SCOPES: Array<{ id: Scope; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'mine', label: 'Assigned To me' },
+  { id: 'opening', label: 'Opening soon' },
   { id: 'open', label: 'Open' },
 ]
 
@@ -44,7 +47,20 @@ export default function ReferralPartnersClient({
 }) {
   const params = useSearchParams()
   const [query, setQuery] = useState('')
-  const [scope, setScope] = useState<Scope>('all')
+  const scopeParam = params.get('scope')
+  const [scope, setScope] = useState<Scope>(partnerScopeFromParam(scopeParam))
+  // A tile (or a link) opened the list on a scope: follow it when the address changes.
+  useEffect(() => { if (scopeParam) setScope(partnerScopeFromParam(scopeParam)) }, [scopeParam])
+  const [summary, setSummary] = useState<PartnerSummary | null>(null)
+  useEffect(() => {
+    let live = true
+    fetch('/api/referral-partners/summary', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (live) setSummary(j) })
+      .catch(() => null)
+    return () => { live = false }
+  }, [])
+  const tiles = useMemo(() => partnerTiles(summary, canManage), [summary, canManage])
   const [adding, setAdding] = useState(params.get('add') === '1')
   const addParam = params.get('add')
   useEffect(() => {
@@ -72,6 +88,8 @@ export default function ReferralPartnersClient({
         </div>
       </div>
 
+      <section aria-label="Referral partners at a glance" className="mb-3"><StatTiles tiles={tiles} /></section>
+
       <input
         type="search"
         autoFocus={!adding}
@@ -89,7 +107,7 @@ export default function ReferralPartnersClient({
         />
       )}
 
-      <div className="mt-3 flex gap-2">
+      <div className="mt-3 flex flex-wrap gap-2">
         {SCOPES.map((s) => (
           <button
             key={s.id}
