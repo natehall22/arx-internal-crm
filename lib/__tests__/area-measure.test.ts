@@ -14,6 +14,9 @@ import {
   EARTH_RADIUS_M,
   GEOMETRY_FAILED_MESSAGE,
   bedMaterials,
+  houseEstimate,
+  houseOutlinePerimeterFeet,
+  houseSummaryText,
   computeTotals,
   cookieCutter,
   distanceMeters,
@@ -100,7 +103,7 @@ describe('totals and cut-outs (cookie cutter)', () => {
     near(t.lawnSqft, 15000)
     near(t.bedSqft, 800)
     expect(t.lineFeet).toBe(200.5)
-    expect(t.counts).toEqual({ lawn: 2, bed: 1, cutout: 0, line: 2 })
+    expect(t.counts).toEqual({ lawn: 2, bed: 1, cutout: 0, line: 2, house: 0 })
     expect(t.cutoutSqft).toBe(0)
   })
   it('a cut-out fully on the lawn comes out of it (the lawn is the default)', () => {
@@ -213,7 +216,7 @@ describe('totals and cut-outs (cookie cutter)', () => {
     expect(computeTotals(shapes, AREA_MEASURE_DEFAULTS, cookieCutter(shapes))).toEqual(computeTotals(shapes))
   })
   it('bed materials are worked from the NET bed area', () => {
-    const t = computeTotals([box('b', 'bed', 0, 0, 36, 30), box('c', 'cutout', 0, 0, 18, 30, { takesFrom: 'bed' })], { mulchDepthIn: 3, strawSqftPerBale: 50 })
+    const t = computeTotals([box('b', 'bed', 0, 0, 36, 30), box('c', 'cutout', 0, 0, 18, 30, { takesFrom: 'bed' })], { ...AREA_MEASURE_DEFAULTS, mulchDepthIn: 3, strawSqftPerBale: 50 })
     near(t.bedSqft, 540)
     expect(t.materials.mulchDepthIn).toBe(3)
     near(t.materials.mulchCuYd, 5, 0.05)
@@ -241,12 +244,12 @@ describe('totals and cut-outs (cookie cutter)', () => {
 
 describe('company settings', () => {
   it('nothing stored = the defaults (3 in of mulch, 50 sq ft per bale)', () => {
-    expect(resolveAreaMeasureSettings(undefined)).toEqual({ mulchDepthIn: 3, strawSqftPerBale: 50 })
+    expect(resolveAreaMeasureSettings(undefined)).toEqual({ mulchDepthIn: 3, strawSqftPerBale: 50, storyHeightFt: 9.5, wallCalibration: 1 })
     expect(resolveAreaMeasureSettings({})).toEqual(AREA_MEASURE_DEFAULTS)
   })
   it('stored values are used; a bad one falls back for that key only', () => {
-    expect(resolveAreaMeasureSettings({ mulchDepthIn: 4, strawSqftPerBale: 35 })).toEqual({ mulchDepthIn: 4, strawSqftPerBale: 35 })
-    expect(resolveAreaMeasureSettings({ mulchDepthIn: 'deep', strawSqftPerBale: 35 })).toEqual({ mulchDepthIn: 3, strawSqftPerBale: 35 })
+    expect(resolveAreaMeasureSettings({ mulchDepthIn: 4, strawSqftPerBale: 35 })).toEqual({ ...AREA_MEASURE_DEFAULTS, mulchDepthIn: 4, strawSqftPerBale: 35 })
+    expect(resolveAreaMeasureSettings({ mulchDepthIn: 'deep', strawSqftPerBale: 35 })).toEqual({ ...AREA_MEASURE_DEFAULTS, strawSqftPerBale: 35 })
     expect(resolveAreaMeasureSettings({ mulchDepthIn: -1, strawSqftPerBale: 9999 })).toEqual(AREA_MEASURE_DEFAULTS)
     expect(resolveAreaMeasureSettings('x')).toEqual(AREA_MEASURE_DEFAULTS)
   })
@@ -270,7 +273,7 @@ describe('company settings', () => {
       'app/api/area-measure/settings/route.ts',
       'app/tools/area-measure/page.tsx',
     ]
-    for (const f of files) expect([f, /\b(mulchDepthIn|strawSqftPerBale)\s*[:=]\s*\d/.test(fs.readFileSync(path.join(root, f), 'utf8'))]).toEqual([f, false])
+    for (const f of files) expect([f, /\b(mulchDepthIn|strawSqftPerBale|storyHeightFt|wallCalibration)\s*[:=]\s*\d/.test(fs.readFileSync(path.join(root, f), 'utf8'))]).toEqual([f, false])
   })
 })
 
@@ -431,5 +434,68 @@ describe('the migration keeps the delete rules the app relies on', () => {
     for (const col of ['property_id', 'opportunity_id', 'lead_id']) expect(sql).toMatch(new RegExp(`${col} uuid NULL,`))
     for (const t of ['leads', 'opportunities', 'properties']) expect(sql).toMatch(new RegExp(`BEFORE DELETE ON public\\.${t}`))
     expect(sql).toMatch(/CONSTRAINT area_measurements_has_owner CHECK/)
+  })
+})
+
+describe('house outline (walls and eaves, est.)', () => {
+  const FT = 0.3048 / 111_320
+  const lat = 30.1
+  const pts = (wFt: number, hFt: number) => {
+    const dLng = (wFt * FT) / Math.cos((lat * Math.PI) / 180)
+    return [{ lat, lng: -84.2 }, { lat, lng: -84.2 + dLng }, { lat: lat + hFt * FT, lng: -84.2 + dLng }, { lat: lat + hFt * FT, lng: -84.2 }]
+  }
+  const house = (stories: number, w = 40, h = 30): AreaShape => ({ id: 'h', type: 'house', name: null, points: pts(w, h), stories: stories as 1 })
+
+  it('perimeter is the closed ring: a 40 x 30 ft house is 140 ft around', () => {
+    expect(houseOutlinePerimeterFeet(pts(40, 30))).toBeCloseTo(140, 0)
+    expect(houseOutlinePerimeterFeet(pts(40, 30).slice(0, 2))).toBe(0)
+  })
+  it('walls = perimeter x stories x story height x calibration; eaves = the perimeter', () => {
+    expect(houseEstimate(140, 1, { storyHeightFt: 9.5, wallCalibration: 1 })).toEqual({ perimeterFt: 140, wallSqft: 1330, eavesFt: 140 })
+    expect(houseEstimate(140, 2, { storyHeightFt: 9.5, wallCalibration: 1 })).toEqual({ perimeterFt: 140, wallSqft: 2660, eavesFt: 140 })
+    expect(houseEstimate(140, 1.5, { storyHeightFt: 9.5, wallCalibration: 1 }).wallSqft).toBe(1995)
+    expect(houseEstimate(140, 2, { storyHeightFt: 10, wallCalibration: 1.1 }).wallSqft).toBe(3080)
+    expect(houseEstimate(0, 2, AREA_MEASURE_DEFAULTS)).toEqual({ perimeterFt: 0, wallSqft: 0, eavesFt: 0 })
+    expect(houseEstimate(140, 0, AREA_MEASURE_DEFAULTS).wallSqft).toBe(0)
+  })
+  it('totals: 1 and 2 stories, calibration, and the same eaves whatever the stories', () => {
+    const one = computeTotals([house(1)]).house!
+    const two = computeTotals([house(2)]).house!
+    expect(two.wallSqft).toBeCloseTo(one.wallSqft * 2, 0)
+    expect(two.eavesFt).toBe(one.eavesFt)
+    expect(one.wallSqft).toBeCloseTo(140 * 9.5, -1)
+    const cal = computeTotals([house(2)], { ...AREA_MEASURE_DEFAULTS, wallCalibration: 0.8 }).house!
+    expect(cal.wallSqft).toBeCloseTo(two.wallSqft * 0.8, 0)
+    expect(cal.wallCalibration).toBe(0.8)
+  })
+  it('a house never changes the lawn / bed / cut-out numbers, and no house means no `house` key at all', () => {
+    const lawn: AreaShape = { id: 'l', type: 'lawn', name: null, points: pts(100, 100) }
+    const without = computeTotals([lawn])
+    const withHouse = computeTotals([lawn, house(2, 40, 30)])
+    const { house: _h, counts: c1, ...rest1 } = withHouse
+    const { counts: c0, ...rest0 } = without
+    expect(rest1).toEqual(rest0)
+    expect(c1).toEqual({ ...c0, house: 1 })
+    expect('house' in without).toBe(false)
+  })
+  it('a house with no valid stories adds nothing; several houses add up', () => {
+    expect(computeTotals([{ ...house(2), stories: undefined }]).house).toBeUndefined()
+    const t = computeTotals([house(1), house(2)]).house!
+    expect(t.count).toBe(2)
+    expect(t.stories).toEqual([1, 2])
+  })
+  it('the line the screen shows says est. on every number', () => {
+    expect(houseSummaryText({ wallSqft: 2660, eavesFt: 140, stories: [2] })).toBe('Walls ≈ 2,660 sq ft (est.) · Eaves ≈ 140 ft (est.) · 2 stories')
+    expect(houseSummaryText({ wallSqft: 1330, eavesFt: 140, stories: [1] })).toMatch(/· 1 story$/)
+    expect(houseSummaryText({ wallSqft: 1995, eavesFt: 140, stories: [1.5] })).toMatch(/· 1.5 stories$/)
+  })
+  it('parse: stories are required and checked; bad points are refused', () => {
+    expect('shapes' in parseShapesInput([{ type: 'house', stories: 2, points: pts(40, 30) }])).toBe(true)
+    expect(parseShapesInput([{ type: 'house', points: pts(40, 30) }])).toEqual({ error: expect.stringMatching(/stories/) })
+    expect(parseShapesInput([{ type: 'house', stories: 2.5, points: pts(40, 30) }])).toEqual({ error: expect.stringMatching(/stories/) })
+    expect(parseShapesInput([{ type: 'house', stories: 2, points: pts(40, 30).slice(0, 2) }])).toEqual({ error: expect.stringMatching(/at least 3 points/) })
+    expect(parseShapesInput([{ type: 'house', stories: 2, points: [{ lat: 99, lng: 0 }, { lat: 0, lng: 0 }, { lat: 1, lng: 1 }] }])).toEqual({ error: expect.stringMatching(/map location/) })
+    const [a, b, c, d] = pts(40, 30)
+    expect(parseShapesInput([{ type: 'house', stories: 2, points: [a, c, b, d] }])).toEqual({ error: expect.stringMatching(/Lines cross/) })
   })
 })

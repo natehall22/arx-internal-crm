@@ -27,6 +27,7 @@ import {
   AREA_MEASURE_DEFAULTS,
   AREA_MEASURE_SETTING_FIELDS,
   GEOMETRY_FAILED_MESSAGE,
+  HOUSE_STORIES,
   LINES_CROSS_DRAFT_MESSAGE,
   LINES_CROSS_MESSAGE,
   SHAPE_TYPES,
@@ -39,6 +40,9 @@ import {
   formatCuYd,
   formatFeet,
   formatSqft,
+  houseEstimate,
+  houseOutlinePerimeterFeet,
+  houseSummaryText,
   isPolygonType,
   metersToFeet,
   minPoints,
@@ -49,6 +53,7 @@ import {
   sqmToSqft,
   type AreaMeasureSettings,
   type AreaShape,
+  type HouseStories,
   type LatLngPoint,
   type ShapeType,
   type TakesFrom,
@@ -77,7 +82,7 @@ export type AreaMeasureClientProps = {
   mapsApiKey?: string
 }
 
-const COLORS: Record<ShapeType, string> = { lawn: '#2e7d32', bed: '#a65e00', cutout: '#c62828', line: '#1565c0' }
+const COLORS: Record<ShapeType, string> = { lawn: '#2e7d32', bed: '#a65e00', cutout: '#c62828', line: '#1565c0', house: '#6a1b9a' }
 /** A line that crosses itself: solid red, brighter than the cut-out outline. */
 const CROSS_COLOR = '#d50000'
 
@@ -124,7 +129,10 @@ function useCompactLayout(): boolean {
   return compact
 }
 
-type Draft = { type: ShapeType; takesFrom: TakesFrom; name: string; points: LatLngPoint[] }
+type Draft = { type: ShapeType; takesFrom: TakesFrom; name: string; points: LatLngPoint[]; stories: HouseStories }
+
+/** Two stories is the usual house; the picker is always shown for a house outline, so it is never an unseen guess. */
+const DEFAULT_STORIES: HouseStories = 2
 
 let idCounter = 0
 const newId = () => `s${Date.now().toString(36)}${(idCounter++).toString(36)}`
@@ -133,13 +141,19 @@ const newId = () => `s${Date.now().toString(36)}${(idCounter++).toString(36)}`
 function withMeasure(shape: AreaShape): AreaShape {
   if (isPolygonType(shape.type)) {
     const sqft = shape.points.length >= 3 ? sqmToSqft(measurePolygonSqm(shape.points)) : 0
+    if (shape.type === 'house') {
+      // Perimeter = the closed ring, measured the way Google measures a line.
+      const per = shape.points.length >= 3 ? metersToFeet(measureLineMeters([...shape.points, shape.points[0]])) : 0
+      return { ...shape, sqft: Math.round(sqft * 10) / 10, perimeterFeet: Math.round(per * 10) / 10 }
+    }
     return { ...shape, sqft: Math.round(sqft * 10) / 10 }
   }
   const feet = shape.points.length >= 2 ? metersToFeet(measureLineMeters(shape.points)) : 0
   return { ...shape, feet: Math.round(feet * 10) / 10 }
 }
 
-function valueText(s: Pick<AreaShape, 'type' | 'sqft' | 'feet'>): string {
+function valueText(s: Pick<AreaShape, 'type' | 'sqft' | 'feet' | 'perimeterFeet'>): string {
+  if (s.type === 'house') return `Footprint ${formatSqft(s.sqft ?? 0)} · around ${formatFeet(s.perimeterFeet ?? 0)}`
   return s.type === 'line' ? formatFeet(s.feet ?? 0) : `${formatSqft(s.sqft ?? 0)} · ${formatAcres(s.sqft ?? 0)}`
 }
 
@@ -162,7 +176,12 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
   const [hint, setHint] = React.useState<string | null>(null)
   const [settings, setSettings] = React.useState<AreaMeasureSettings>(props.settings)
   const [settingsOpen, setSettingsOpen] = React.useState(false)
-  const [settingsDraft, setSettingsDraft] = React.useState({ mulchDepthIn: String(props.settings.mulchDepthIn), strawSqftPerBale: String(props.settings.strawSqftPerBale) })
+  const [settingsDraft, setSettingsDraft] = React.useState<Record<keyof AreaMeasureSettings, string>>({
+    mulchDepthIn: String(props.settings.mulchDepthIn),
+    strawSqftPerBale: String(props.settings.strawSqftPerBale),
+    storyHeightFt: String(props.settings.storyHeightFt),
+    wallCalibration: String(props.settings.wallCalibration),
+  })
   const [settingsMsg, setSettingsMsg] = React.useState<string | null>(null)
   const [saving, setSaving] = React.useState(false)
   const [saveMsg, setSaveMsg] = React.useState<{ ok: boolean; text: string } | null>(null)
@@ -206,7 +225,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
           if (!e?.latLng) return
           const p = { lat: e.latLng.lat(), lng: e.latLng.lng() }
           if (!draftRef.current) {
-            setHint('Pick Lawn, Bed, Cut-out or Line first, then tap the map.')
+            setHint('Pick Lawn, Bed, Cut-out, Line or House first, then tap the map.')
             return
           }
           setHint(null)
@@ -268,7 +287,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
   // totals are not shown as numbers and save is off until a point is moved (lines still total).
   const geometryFailed = cutter === null
   const totals = React.useMemo(
-    () => (cutter ? computeTotals(shapes, settings, cutter) : computeTotals(shapes.filter((s) => !isPolygonType(s.type)), settings)),
+    () => (cutter ? computeTotals(shapes, settings, cutter) : computeTotals(shapes.filter((s) => !isPolygonType(s.type) || s.type === 'house'), settings)),
     [shapes, settings, cutter]
   )
   // While a cut-out is being drawn over a lawn / bed: the hole the lawn fill would get right now, and how much comes out.
@@ -300,8 +319,8 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
     const make = (type: ShapeType, pts: LatLngPoint[], selected: boolean, isDraft: boolean, onClick?: () => void) => {
       const color = COLORS[type]
       const asPolygon = isPolygonType(type) && pts.length >= 3
-      const fillOpacity = isDraft ? 0.2 : type === 'cutout' ? 0.12 : 0.02
-      const zIndex = type === 'cutout' ? 3 : 2
+      const fillOpacity = isDraft ? 0.2 : type === 'cutout' || type === 'house' ? 0.12 : 0.02
+      const zIndex = type === 'cutout' || type === 'house' ? 3 : 2
       const o = asPolygon
         ? new g.Polygon({ map, paths: pts, strokeColor: color, strokeWeight: selected ? 4 : 2, fillColor: color, fillOpacity, clickable: !drawing, zIndex })
         : new g.Polyline({ map, path: pts, strokeColor: color, strokeWeight: selected ? 6 : 4, clickable: !drawing, zIndex })
@@ -428,7 +447,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
     if (draft) setDraft({ ...draft, type: t, takesFrom: t === 'cutout' ? from : draft.takesFrom })
     else {
       setSelectedId(null)
-      setDraft({ type: t, takesFrom: from, name: '', points: [] })
+      setDraft({ type: t, takesFrom: from, name: '', points: [], stories: DEFAULT_STORIES })
     }
   }
   const undoPoint = () => setDraft((d) => (d && d.points.length > 0 ? { ...d, points: d.points.slice(0, -1) } : d))
@@ -444,6 +463,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
       name: draft.name.trim() || null,
       points: draft.points,
       ...(draft.type === 'cutout' ? { takesFrom: draft.takesFrom } : {}),
+      ...(draft.type === 'house' ? { stories: draft.stories } : {}),
     })
     setShapes((s) => [...s, shape])
     setSelectedId(shape.id)
@@ -467,7 +487,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
     if (!draft || !mapReady) return null
     const need = minPoints(draft.type)
     if (draft.points.length < need) return null
-    return withMeasure({ id: 'draft', type: draft.type, name: null, points: draft.points })
+    return withMeasure({ id: 'draft', type: draft.type, name: null, points: draft.points, ...(draft.type === 'house' ? { stories: draft.stories } : {}) })
   }, [draft, mapReady])
   const hasBeds = totals.counts.bed > 0
   // An outline that crosses itself has no single area, so it cannot be finished or saved. It is never thrown away: the crossing is
@@ -546,7 +566,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
           address: addressText.trim() || null,
           lat: propertyPoint.current ? propertyPoint.current.lat : c ? c.lat() : props.lat,
           lng: propertyPoint.current ? propertyPoint.current.lng : c ? c.lng() : props.lng,
-          shapes: shapes.map((s) => ({ id: s.id, type: s.type, name: s.name, points: s.points, sqft: s.sqft, feet: s.feet, takesFrom: s.takesFrom })),
+          shapes: shapes.map((s) => ({ id: s.id, type: s.type, name: s.name, points: s.points, sqft: s.sqft, feet: s.feet, takesFrom: s.takesFrom, stories: s.stories, perimeterFeet: s.perimeterFeet })),
         }),
       })
       const data = (await res.json().catch(() => ({}))) as { error?: string }
@@ -563,7 +583,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
 
   async function saveSettings() {
     setSettingsMsg(null)
-    const body = { mulchDepthIn: Number(settingsDraft.mulchDepthIn), strawSqftPerBale: Number(settingsDraft.strawSqftPerBale) }
+    const body = Object.fromEntries((Object.keys(AREA_MEASURE_SETTING_FIELDS) as Array<keyof AreaMeasureSettings>).map((k) => [k, Number(settingsDraft[k])]))
     try {
       const res = await fetch('/api/area-measure/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const data = (await res.json().catch(() => ({}))) as { error?: string; settings?: AreaMeasureSettings }
@@ -577,6 +597,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
 
   const editName = draft ? draft.name : selected?.name ?? ''
   const editTakesFrom = draft ? draft.takesFrom : selected?.takesFrom ?? 'lawn'
+  const editStories: HouseStories = draft ? draft.stories : selected?.stories ?? DEFAULT_STORIES
   const status = draftCrosses
     ? LINES_CROSS_DRAFT_MESSAGE
     : draft
@@ -660,7 +681,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
             <p className={`text-ui-sm font-semibold lg:text-ui-base ${hasCrossing ? 'text-danger' : 'text-ink'}`} role="status" data-testid="yard-status">
               {hint ?? status}
             </p>
-            <div className="grid grid-cols-4 gap-1.5 lg:grid-cols-2 lg:gap-2" role="group" aria-label="What are you measuring">
+            <div className="grid grid-cols-5 gap-1.5 lg:grid-cols-2 lg:gap-2" role="group" aria-label="What are you measuring">
               {SHAPE_TYPES.map((t) => (
                 <button key={t} type="button" aria-pressed={editType === t} className={chip(editType === t && !!draft)} onClick={() => pickType(t)}>
                   {draft ? SHAPE_TYPE_LABELS[t] : `+ ${SHAPE_TYPE_LABELS[t]}`}
@@ -671,7 +692,13 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
 
             {draft ? (
               <>
-                {draft.type === 'cutout' ? (
+                {draft.type === 'house' ? (
+                  draftMeasure && draft.points.length >= 3 ? (
+                    <p className="text-ui-base font-semibold text-ink" data-testid="yard-live">
+                      {houseSummaryText({ ...houseEstimate(houseOutlinePerimeterFeet(draft.points), draft.stories, settings), stories: [draft.stories] })}
+                    </p>
+                  ) : null
+                ) : draft.type === 'cutout' ? (
                   preview ? (
                     <p className="text-ui-base font-semibold text-ink" data-testid="yard-live">
                       Comes out of {draft.takesFrom === 'bed' ? 'beds' : 'lawn'}: {formatSqft(preview.removed)}
@@ -694,6 +721,25 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
                   </Button>
                 </div>
               </>
+            ) : null}
+
+            {editType === 'house' ? (
+              <div role="group" aria-label="Stories" className="flex flex-col gap-1.5">
+                <span className="text-ui-sm font-semibold text-ink">How many stories?</span>
+                <div className="grid grid-cols-4 gap-1.5 lg:gap-2">
+                  {HOUSE_STORIES.map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      aria-pressed={editStories === n}
+                      className={chip(editStories === n)}
+                      onClick={() => (draft ? setDraft({ ...draft, stories: n }) : patchSelected({ stories: n }))}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
             ) : null}
 
             {editType === 'cutout' ? (
@@ -758,6 +804,11 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
                             {LINES_CROSS_MESSAGE}
                           </span>
                         ) : null}
+                        {sh.type === 'house' && sh.stories ? (
+                          <span className="block text-ui-sm text-ink">
+                            {houseSummaryText({ ...houseEstimate(houseOutlinePerimeterFeet(sh.points), sh.stories, settings), stories: [sh.stories] })}
+                          </span>
+                        ) : null}
                         {m ? (
                           <span className="block text-ui-sm text-ink">
                             est. {formatCuYd(m.mulchCuYd)} mulch · est. {m.strawBales} bale{m.strawBales === 1 ? '' : 's'} pine straw
@@ -790,6 +841,15 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
                   <dt className="font-semibold">Edging / lines</dt>
                   <dd className="text-right">{formatFeet(totals.lineFeet)}</dd>
                 </dl>
+                {totals.house ? (
+                  <div className="rounded-ui border border-surface-line bg-surface-subtle p-3" data-testid="yard-house-totals">
+                    <p className="text-ui-base font-semibold text-ink">House (est.)</p>
+                    <p className="text-ui-base text-ink">{houseSummaryText(totals.house)}</p>
+                    <p className="text-ui-sm text-ink">
+                      {totals.house.storyHeightFt} ft per story, calibration {totals.house.wallCalibration}, no window deduction. Eaves are the whole outline.
+                    </p>
+                  </div>
+                ) : null}
                 {hasBeds ? (
                   <div className="rounded-ui border border-surface-line bg-surface-subtle p-3" data-testid="yard-materials">
                     <p className="text-ui-base font-semibold text-ink">Bed materials (est.)</p>
@@ -801,7 +861,7 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
                 ) : null}
                 <div>
                   <button type="button" className="min-h-tap text-left text-ui-base font-semibold text-brand-800 underline" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((v) => !v)}>
-                    {canEditSettings ? 'Change mulch and pine straw numbers' : 'How the bed estimates are worked out'}
+                    {canEditSettings ? 'Change the estimate numbers (mulch, pine straw, house walls)' : 'How the estimates are worked out'}
                   </button>
                   {settingsOpen ? (
                     <div className="mt-2 flex flex-col gap-3 rounded-ui border border-surface-line p-3">

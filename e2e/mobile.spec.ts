@@ -1286,6 +1286,32 @@ const SCREENS: Screen[] = [
         const want = 40 * 80 * 0.1153
         if (Math.abs(removed - want) > 12) throw new Error(`removed ${removed} sq ft, wanted about ${want} (only the half on the lawn)`)
       } },
+      { name: 'house-outline-walls-and-eaves', run: async (p) => {
+        const sent = await captureYardSave(p)
+        // A house needs no lawn first. The live line shows walls and eaves, est.
+        await p.getByRole('button', { name: '+ House', exact: true }).click()
+        await tapSquare(p, 80, 80, 100)
+        await p.waitForSelector('[data-testid=yard-live] >> text=Walls ≈')
+        const two = (await p.getByTestId('yard-live').innerText()).match(/Walls ≈ ([\d,]+) sq ft \(est\.\) · Eaves ≈ ([\d,]+) ft \(est\.\) · 2 stories/)
+        if (!two) throw new Error('live line should say walls, eaves and 2 stories, all est.')
+        // The stories picker: 44 px taps; three stories = half again as much wall, the same eaves.
+        const three = p.getByRole('button', { name: '3', exact: true })
+        const box = await three.boundingBox()
+        if (!box || box.height < 44) throw new Error('stories buttons must be at least 44 px tall')
+        await three.click()
+        await p.waitForSelector('[data-testid=yard-live] >> text=3 stories')
+        const t = (await p.getByTestId('yard-live').innerText()).match(/Walls ≈ ([\d,]+) sq ft \(est\.\) · Eaves ≈ ([\d,]+) ft/)
+        const w2 = Number(two[1].replace(/,/g, ''))
+        const w3 = Number((t ?? [])[1]?.replace(/,/g, ''))
+        if (Math.abs(w3 - w2 * 1.5) > 3 || t?.[2] !== two[2]) throw new Error(`3 stories should be 1.5x the walls with the same eaves: ${w2} -> ${w3}`)
+        await p.getByRole('button', { name: 'Done', exact: true }).click()
+        await openDetails(p)
+        await p.waitForSelector('[data-testid=yard-house-totals] >> text=House (est.)')
+        await p.getByRole('button', { name: 'Save measurement' }).click()
+        await p.waitForSelector('[data-testid=yard-save-msg]')
+        const body = sent[0] as { shapes: Array<{ type: string; stories?: number; perimeterFeet?: number }> }
+        if (body.shapes[0].type !== 'house' || body.shapes[0].stories !== 3 || !(Number(body.shapes[0].perimeterFeet) > 0)) throw new Error('save must send the house with its stories and perimeter')
+      } },
       { name: 'cutout-needs-a-lawn-first', run: async (p) => {
         await p.getByRole('button', { name: '+ Cut-out', exact: true }).click()
         await p.waitForSelector('[data-testid=yard-status] >> text=Draw the lawn or a bed first, then cut out the house')
@@ -1438,7 +1464,10 @@ const SCREENS: Screen[] = [
   { name: 'dormer-controls', path: '/dev-harness/dormer-controls', ready: '[data-testid=dormer-banner]', states: [] },
   { name: 'area-measure-readonly', path: '/dev-harness/area-measure-readonly', ready: 'text=Open this from a customer or lead to save it.', mock: yardScreenMock },
   { name: 'yard-card', path: '/dev-harness/yard-card', ready: '[data-testid=yard-card]',
-    states: [{ name: 'older-open', run: async (p) => { await p.getByText('Older measurements (1)').click(); await p.waitForSelector('text=lawn 11,800 sq ft') } }] },
+    states: [
+      { name: 'older-open', run: async (p) => { await p.getByText('Older measurements (1)').click(); await p.waitForSelector('text=lawn 11,800 sq ft') } },
+      { name: 'house-line', run: async (p) => { await p.waitForSelector('[data-testid=yard-house-line] >> text=Walls ≈ 2,660 sq ft (est.) · Eaves ≈ 140 ft (est.) · 2 stories') } },
+    ] },
 ]
 
 // Measure yard is roomy: wide screens get a big map + side panel (Full screen / Esc, crosshair while a tool is on); phones and tablets

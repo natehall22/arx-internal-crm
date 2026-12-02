@@ -245,6 +245,22 @@ export async function loadAreaMeasurements(
   return { ready: true, rows: rows.slice(0, cap) }
 }
 
+/**
+ * The newest measurement that has a house outline, as the plain numbers a quote needs (wall sq ft for per-sq-ft items, eaves ft for
+ * linear-foot items; both "est."). `latest` can be a newer lawn-only re-measure, so this looks for the newest row WITH a house.
+ * Rows are newest first (what `loadAreaMeasurements` returns). Rows saved before house outlines, or without one, are skipped.
+ */
+export type LatestHouse = { measurementId: string; measuredAt: string; propertyId: string | null; wallSqft: number; eavesFt: number; perimeterFt: number; stories: number[] }
+export function latestHouseFromRows(rows: readonly AreaMeasurementRow[]): LatestHouse | null {
+  for (const r of rows) {
+    const h = (r.totals as Partial<AreaTotals>).house
+    if (h && typeof h.wallSqft === 'number' && h.count > 0) {
+      return { measurementId: r.id, measuredAt: r.created_at, propertyId: r.property_id, wallSqft: h.wallSqft, eavesFt: h.eavesFt, perimeterFt: h.perimeterFt, stories: h.stories }
+    }
+  }
+  return null
+}
+
 export type SaveInput = {
   target: AreaMeasureTarget
   shapes: AreaShape[]

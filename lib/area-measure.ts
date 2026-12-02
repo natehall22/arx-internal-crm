@@ -27,6 +27,16 @@
  *
  * Every material number is an ESTIMATE ("est."): it is area x the company's depth or coverage, with no waste or overlap.
  *
+ * HOUSE OUTLINE (2026-12-02, for soft-wash / exterior cleaning pricing): a closed outline traced around the house roofline, with a
+ * STORIES pick (1 / 1.5 / 2 / 3) saved on the shape. It is NOT lawn, bed or cut-out: `cookieCutter` ignores it, so the lawn and bed
+ * numbers are exactly what they were. Its numbers (all "est."):
+ *   perimeter  = the closed ring's length (`houseOutlinePerimeterFeet`, the same spherical length formula as a line)
+ *   wall sq ft = perimeter x stories x storyHeightFt x wallCalibration   (no window or door deduction)
+ *   eaves ft   = the whole perimeter (gable sides are NOT excluded: the quote is "eaves / gutter ft, est.")
+ * storyHeightFt (default 9.5) and wallCalibration (default 1.0) are company numbers under `orgs.settings.areaMeasure`, written only by
+ * `saveAreaMeasureSettings`. They live in the existing `shapes` / `totals` / `settings` jsonb columns: NO new column, no migration.
+ * Totals carry a `house` block only when a house is drawn, so rows and totals without one are byte-identical to before.
+ *
  * PRICING HOOK (not built, on purpose): a price-book "size option" (e.g. mowing Small / Medium / Large lot, branch
  * feat/price-sheet) would read the plain columns `lawn_sqft` / `bed_sqft` / `line_feet` of the newest `area_measurements`
  * row for the property (`GET /api/area-measure?property_id=` returns them as `latest`). Nothing here depends on that branch.
@@ -51,7 +61,7 @@ import {
 export { EARTH_RADIUS_M, SQFT_PER_SQM, distanceMeters, polygonAreaSqft, polygonAreaSqm, regionsAreaSqft, sqmToSqft }
 export type { LatLngPoint, Region }
 
-export const SHAPE_TYPES = ['lawn', 'bed', 'cutout', 'line'] as const
+export const SHAPE_TYPES = ['lawn', 'bed', 'cutout', 'line', 'house'] as const
 export type ShapeType = (typeof SHAPE_TYPES)[number]
 export type TakesFrom = 'lawn' | 'bed'
 
@@ -60,6 +70,7 @@ export const SHAPE_TYPE_LABELS: Record<ShapeType, string> = {
   bed: 'Bed',
   cutout: 'Cut-out',
   line: 'Line',
+  house: 'House',
 }
 
 /** One-line plain help under the type picker. */
@@ -68,6 +79,7 @@ export const SHAPE_TYPE_HELP: Record<ShapeType, string> = {
   bed: 'Flower beds and landscaping',
   cutout: 'House, driveway, pool: only the part on the lawn or beds comes out',
   line: 'Edging, fence, borders (feet)',
+  house: 'House outline: trace the roofline, then pick the stories (walls and eaves, est.)',
 }
 
 export type AreaShape = {
@@ -81,7 +93,16 @@ export type AreaShape = {
   feet?: number
   /** Cut-outs only: which total it comes out of. */
   takesFrom?: TakesFrom
+  /** House outlines only: stories (1 / 1.5 / 2 / 3). */
+  stories?: HouseStories
+  /** House outlines only: the closed outline's length in feet (the server measures it from the points). */
+  perimeterFeet?: number
 }
+
+export const HOUSE_STORIES = [1, 1.5, 2, 3] as const
+export type HouseStories = (typeof HOUSE_STORIES)[number]
+export const isHouseStories = (v: unknown): v is HouseStories => typeof v === 'number' && (HOUSE_STORIES as readonly number[]).includes(v)
+export const storiesLabel = (n: number): string => `${n} ${n === 1 ? 'story' : 'stories'}`
 
 export const isPolygonType = (t: ShapeType): boolean => t !== 'line'
 export const minPoints = (t: ShapeType): number => (isPolygonType(t) ? 3 : 2)
@@ -103,6 +124,9 @@ export function pathLengthMeters(points: readonly LatLngPoint[], radius: number 
 }
 
 export const pathLengthFeet = (points: readonly LatLngPoint[]): number => metersToFeet(pathLengthMeters(points))
+/** A closed outline's length: the path plus the edge back to the first point. */
+export const houseOutlinePerimeterFeet = (points: readonly LatLngPoint[]): number =>
+  points.length < 3 ? 0 : pathLengthFeet([...points, points[0]])
 
 export const LINES_CROSS_MESSAGE = 'Lines cross — drag a point to fix it'
 /** While drawing, a crossing can also be undone. */
@@ -187,17 +211,25 @@ export type AreaMeasureSettings = {
   mulchDepthIn: number
   /** Square feet one bale of pine straw covers. */
   strawSqftPerBale: number
+  /** House outlines: feet of wall per story. */
+  storyHeightFt: number
+  /** House outlines: a multiplier on the wall estimate (1 = as computed; tune it against real jobs). */
+  wallCalibration: number
 }
 
 export const AREA_MEASURE_DEFAULTS: Readonly<AreaMeasureSettings> = Object.freeze({
   mulchDepthIn: 3,
   strawSqftPerBale: 50,
+  storyHeightFt: 9.5,
+  wallCalibration: 1,
 })
 
 /** Plain labels for the settings screen: what the owner sees, with the range we accept. */
 export const AREA_MEASURE_SETTING_FIELDS = {
   mulchDepthIn: { label: 'Mulch depth (inches)', help: 'How deep you spread mulch in a bed.', min: 0.5, max: 12, step: 0.5 },
   strawSqftPerBale: { label: 'Pine straw: sq ft per bale', help: 'How much ground one bale covers.', min: 5, max: 500, step: 1 },
+  storyHeightFt: { label: 'House: feet of wall per story', help: 'Used for the wall estimate of a house outline.', min: 7, max: 14, step: 0.5 },
+  wallCalibration: { label: 'House: wall calibration', help: 'Multiplies the wall estimate. 1 = as computed; use it to match what your jobs really measure.', min: 0.5, max: 2, step: 0.05 },
 } as const satisfies Record<keyof AreaMeasureSettings, { label: string; help: string; min: number; max: number; step: number }>
 
 const asObject = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
@@ -213,10 +245,12 @@ export function resolveAreaMeasureSettings(stored: unknown): AreaMeasureSettings
   return {
     mulchDepthIn: inRange(o.mulchDepthIn, 'mulchDepthIn') ?? AREA_MEASURE_DEFAULTS.mulchDepthIn,
     strawSqftPerBale: inRange(o.strawSqftPerBale, 'strawSqftPerBale') ?? AREA_MEASURE_DEFAULTS.strawSqftPerBale,
+    storyHeightFt: inRange(o.storyHeightFt, 'storyHeightFt') ?? AREA_MEASURE_DEFAULTS.storyHeightFt,
+    wallCalibration: inRange(o.wallCalibration, 'wallCalibration') ?? AREA_MEASURE_DEFAULTS.wallCalibration,
   }
 }
 
-/** A save from the settings sheet: `{ mulchDepthIn?, strawSqftPerBale? }` → the keys to merge, or a plain-words reason. */
+/** A save from the settings sheet: `{ mulchDepthIn?, strawSqftPerBale?, storyHeightFt?, wallCalibration? }` → the keys to merge, or a plain-words reason. */
 export function parseAreaMeasureSettingsPatch(body: unknown): { set: Partial<AreaMeasureSettings> } | { error: string } {
   const o = asObject(body)
   const set: Partial<AreaMeasureSettings> = {}
@@ -252,8 +286,39 @@ export function pineStrawBales(sqft: number, sqftPerBale: number): number {
 
 export type BedMaterials = { mulchCuYd: number; strawBales: number }
 
-export function bedMaterials(sqft: number, settings: AreaMeasureSettings): BedMaterials {
+export function bedMaterials(sqft: number, settings: Pick<AreaMeasureSettings, 'mulchDepthIn' | 'strawSqftPerBale'>): BedMaterials {
   return { mulchCuYd: mulchCubicYards(sqft, settings.mulchDepthIn), strawBales: pineStrawBales(sqft, settings.strawSqftPerBale) }
+}
+
+// ---- house outline ("est.") ----
+export type HouseEstimate = { perimeterFt: number; wallSqft: number; eavesFt: number }
+
+/** Wall sq ft = perimeter x stories x story height x calibration (no window deduction); eaves = the whole perimeter. */
+export function houseEstimate(perimeterFt: number, stories: number, settings: Pick<AreaMeasureSettings, 'storyHeightFt' | 'wallCalibration'>): HouseEstimate {
+  if (!(perimeterFt > 0) || !(stories > 0)) return { perimeterFt: 0, wallSqft: 0, eavesFt: 0 }
+  return {
+    perimeterFt: round(perimeterFt, 1),
+    wallSqft: round(perimeterFt * stories * settings.storyHeightFt * settings.wallCalibration, 1),
+    eavesFt: round(perimeterFt, 1),
+  }
+}
+
+export type HouseTotals = {
+  count: number
+  wallSqft: number
+  eavesFt: number
+  perimeterFt: number
+  /** Stories of each house, in drawing order (the screen shows "2 stories"; several houses list each). */
+  stories: number[]
+  storyHeightFt: number
+  wallCalibration: number
+}
+
+/** "Walls ≈ 2,660 sq ft (est.) · Eaves ≈ 140 ft (est.) · 2 stories": the one line the screen and the Customer File / lead card show. */
+export function houseSummaryText(h: Pick<HouseTotals, 'wallSqft' | 'eavesFt' | 'stories'>): string {
+  const n = (v: number) => Math.round(v).toLocaleString('en-US')
+  const stories = h.stories.length > 1 ? `${h.stories.join(' + ')} stories` : h.stories.length === 1 ? storiesLabel(h.stories[0]) : ''
+  return `Walls ≈ ${n(h.wallSqft)} sq ft (est.) · Eaves ≈ ${n(h.eavesFt)} ft (est.)${stories ? ` · ${stories}` : ''}`
 }
 
 // ---- cookie cutter: union of lawns / beds minus union of the cut-outs that take from them ----
@@ -264,7 +329,7 @@ export type CookieCutter = {
   bedNet: Region[]
 }
 
-const isFilledPolygon = (s: AreaShape): boolean => isPolygonType(s.type) && s.points.length >= 3
+const isFilledPolygon = (s: AreaShape): boolean => isPolygonType(s.type) && s.type !== 'house' && s.points.length >= 3
 
 /** Shown when the clipping library cannot handle a drawing (it throws on some near-degenerate inputs). The points are kept. */
 export const GEOMETRY_FAILED_MESSAGE = 'These shapes could not be measured together. Drag a point of the newest shape a little, then save again.'
@@ -312,6 +377,8 @@ export type AreaTotals = {
   counts: Record<ShapeType, number>
   /** Materials for the NET bed area, at the company's settings. */
   materials: BedMaterials & { mulchDepthIn: number; strawSqftPerBale: number }
+  /** Only when a house outline is drawn (absent otherwise, so older totals look the same). */
+  house?: HouseTotals
 }
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0)
@@ -324,10 +391,20 @@ export function computeTotals(
   cc: CookieCutter = cookieCutter(shapes)
 ): AreaTotals {
   let lineFeet = 0
-  const counts: Record<ShapeType, number> = { lawn: 0, bed: 0, cutout: 0, line: 0 }
+  const counts: Record<ShapeType, number> = { lawn: 0, bed: 0, cutout: 0, line: 0, house: 0 }
+  const houses: HouseTotals = { count: 0, wallSqft: 0, eavesFt: 0, perimeterFt: 0, stories: [], storyHeightFt: settings.storyHeightFt, wallCalibration: settings.wallCalibration }
   for (const s of shapes) {
     counts[s.type] += 1
     if (s.type === 'line') lineFeet += num(s.feet)
+    if (s.type === 'house' && s.points.length >= 3 && isHouseStories(s.stories)) {
+      // Measured from the points (like every shape), never from a stored number.
+      const e = houseEstimate(houseOutlinePerimeterFeet(s.points), s.stories, settings)
+      houses.count += 1
+      houses.wallSqft += e.wallSqft
+      houses.eavesFt += e.eavesFt
+      houses.perimeterFt += e.perimeterFt
+      houses.stories.push(s.stories)
+    }
   }
   const lawnGross = regionsAreaSqft(cc.lawnGross)
   const lawn = regionsAreaSqft(cc.lawnNet)
@@ -348,6 +425,7 @@ export function computeTotals(
     bedAcres: round(sqftToAcres(bed), 3),
     counts,
     materials: { ...bedMaterials(bed, settings), mulchDepthIn: settings.mulchDepthIn, strawSqftPerBale: settings.strawSqftPerBale },
+    ...(houses.count > 0 ? { house: { ...houses, wallSqft: round(houses.wallSqft, 1), eavesFt: round(houses.eavesFt, 1), perimeterFt: round(houses.perimeterFt, 1) } } : {}),
   }
 }
 
@@ -438,6 +516,17 @@ export function parseShapesInput(input: unknown): { shapes: AreaShape[] } | { er
         if (Math.abs(sqft - serverSqft) > Math.max(serverSqft * MEASURE_TOLERANCE, 1)) return { error: `Shape ${i + 1}: the area does not match the outline, measure it again` }
       }
       shape.sqft = round(serverSqft, 1)
+      if (t === 'house') {
+        if (!isHouseStories(raw.stories)) return { error: `${name || 'House outline'} (shape ${i + 1}): pick how many stories (1, 1.5, 2 or 3)` }
+        shape.stories = raw.stories
+        const serverPerimeter = houseOutlinePerimeterFeet(points)
+        if (raw.perimeterFeet !== undefined && raw.perimeterFeet !== null) {
+          const pf = raw.perimeterFeet
+          if (typeof pf !== 'number' || !Number.isFinite(pf) || pf < 0 || pf > AREA_LIMITS.maxFeet) return { error: `Shape ${i + 1}: the length is not a valid number` }
+          if (Math.abs(pf - serverPerimeter) > Math.max(serverPerimeter * MEASURE_TOLERANCE, 1)) return { error: `Shape ${i + 1}: the outline length does not match the points, measure it again` }
+        }
+        shape.perimeterFeet = round(serverPerimeter, 1)
+      }
       if (t === 'cutout') {
         if (raw.takesFrom !== undefined && raw.takesFrom !== 'lawn' && raw.takesFrom !== 'bed') return { error: `Shape ${i + 1}: a cut-out comes out of the lawn or the beds` }
         shape.takesFrom = raw.takesFrom === 'bed' ? 'bed' : 'lawn'

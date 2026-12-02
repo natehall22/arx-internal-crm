@@ -11,6 +11,7 @@ import { AddDormerButton, DormerDraftBanner } from '@/components/roof-measure/Do
 import AreaMeasureClient from '@/components/area-measure/AreaMeasureClient'
 import YardMeasureCard from '@/components/area-measure/YardMeasureCard'
 import { HARNESS_YARD_ROWS } from '@/e2e/fixtures'
+import { AREA_MEASURE_DEFAULTS } from '@/lib/area-measure'
 import CompleteJobModal from '@/components/ops/CompleteJobModal'
 import JobDocumentsBanner from '@/components/ops/JobDocumentsBanner'
 import JobMaterialsCard from '@/components/ops/JobMaterialsCard'
@@ -1156,7 +1157,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
           forLabel="Pat Lee"
           canSave
           cannotSaveReason={null}
-          settings={{ mulchDepthIn: 3, strawSqftPerBale: 50 }}
+          settings={AREA_MEASURE_DEFAULTS}
           canEditSettings
           backHref="/dev-harness/yard-card"
           mapsApiKey="harness-key"
@@ -1172,7 +1173,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
           forLabel="Pat Lee"
           canSave
           cannotSaveReason={null}
-          settings={{ mulchDepthIn: 3, strawSqftPerBale: 50 }}
+          settings={AREA_MEASURE_DEFAULTS}
           canEditSettings
           initialShapes={[
             {
@@ -1202,7 +1203,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
           forLabel={null}
           canSave={false}
           cannotSaveReason="Open this from a customer or lead to save it."
-          settings={{ mulchDepthIn: 3, strawSqftPerBale: 50 }}
+          settings={AREA_MEASURE_DEFAULTS}
           canEditSettings={false}
           backHref="/dev-harness/yard-card"
           mapsApiKey="harness-key"

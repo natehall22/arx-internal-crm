@@ -425,6 +425,7 @@ const lawnLandscape: IndustryProfile = {
       { value: 'yard', label: 'Per cubic yard' },
       { value: 'service', label: 'Per service' },
       { value: 'per_sqft', label: 'Per sq ft' },
+      { value: 'lf', label: 'Linear Foot' },
       { value: 'acre', label: 'Per acre' },
       { value: 'hour', label: 'Per hour' },
       { value: 'each', label: 'Each' },
