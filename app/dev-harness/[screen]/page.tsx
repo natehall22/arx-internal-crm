@@ -72,7 +72,7 @@ import ReferralPartnersClient from '@/app/referral-partners/ReferralPartnersClie
 import { HARNESS_OPS_DASHBOARD } from '@/e2e/fixtures'
 import AppointmentsList from '@/components/appointments/AppointmentsList'
 import { HARNESS_OPS_JOBS,
-  HARNESS_LOT_JOBS, HARNESS_WORK_ORDERS, HARNESS_CUSTOMERS, HARNESS_PROFIT_ROWS } from '@/e2e/fixtures'
+  HARNESS_LOT_JOBS, HARNESS_WORK_ORDERS, HARNESS_WEEK, HARNESS_CUSTOMERS, HARNESS_PROFIT_ROWS } from '@/e2e/fixtures'
 import WorkOrdersClient from '@/app/work-orders/WorkOrdersClient'
 import CustomersPageClient from '@/components/customers/CustomersPageClient'
 import { customerTiles } from '@/lib/customer-tiles'
@@ -831,7 +831,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
         </div>
       )
     case 'work-orders':
-      return <WorkOrdersClient initialWorkOrders={HARNESS_WORK_ORDERS as never} />
+      return <WorkOrdersClient initialWorkOrders={HARNESS_WORK_ORDERS as never} windows={HARNESS_WEEK} />
     case 'customers':
       return <div className="mx-auto max-w-7xl p-4"><CustomersPageClient customers={HARNESS_CUSTOMERS} query="" tiles={customerTiles(HARNESS_CUSTOMERS.map((c) => ({ ...c, bought: true })), { recurringOn: false, monthStartIso: '2026-10-01T00:00:00Z', owing: 3, rowCap: null })} /></div>
     case 'customers-empty-lawn':

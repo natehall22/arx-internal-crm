@@ -1003,7 +1003,14 @@ const SCREENS: Screen[] = [
       await p.waitForSelector('text=Upload a new form')
     } }] },
   { name: 'list-work-orders', path: '/dev-harness/work-orders', ready: 'text=WO-0015 >> visible=true',
-    states: [{ name: 'done-view', run: async (p) => { await expect(async () => { await p.getByLabel('Saved views').selectOption({ label: 'Done' }); await expect(p.getByText('WO-0012', { exact: true }).locator('visible=true').first()).toBeVisible({ timeout: 2_000 }) }).toPass({ timeout: 30_000 }) } }] },
+    states: [{ name: 'ticker', run: async (p) => {
+      // Four tiles that open a view; the Open / done dropdown no longer duplicates the view picker.
+      await p.waitForSelector('text=Needs scheduling >> visible=true')
+      const hrefs = await p.locator('section[aria-label="Work orders at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+      if (hrefs.length !== 4 || !hrefs.every((h) => h && h.startsWith('/work-orders?view='))) throw new Error(`work order tiles should open views: ${hrefs.join(' ')}`)
+      if (await p.getByLabel('Open / done').count()) throw new Error('Open / done duplicates the view picker')
+    } }, { name: 'done-this-week-view', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Done this week' }); await p.waitForSelector('text=WO-0012 >> visible=true'); if (await p.getByText('WO-0015', { exact: true }).locator('visible=true').count()) throw new Error('an open order leaked into Done this week') } },
+      { name: 'done-view', run: async (p) => { await expect(async () => { await p.getByLabel('Saved views').selectOption({ label: 'Done' }); await expect(p.getByText('WO-0012', { exact: true }).locator('visible=true').first()).toBeVisible({ timeout: 2_000 }) }).toPass({ timeout: 30_000 }) } }] },
   { name: 'list-customers', path: '/dev-harness/customers', ready: 'text=Ashley Gaines >> visible=true',
     states: [{ name: 'prospects', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Prospects (not sold yet)' }); await p.waitForSelector('text=Dana Whitfield >> visible=true') } }] },
   { name: 'list-customers-empty-lawn', path: '/dev-harness/customers-empty-lawn', ready: 'text=Add your first customer' },

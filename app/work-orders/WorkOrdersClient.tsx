@@ -9,7 +9,10 @@ import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { StatusPill } from '@/components/ui/badge'
 import { DataTable, type TableFilter, type TableView } from '@/components/ui/data-table'
+import { StatTiles } from '@/components/ui/stat-tiles'
 import { formatDate } from '@/lib/format'
+import type { TickerWindows } from '@/lib/ticker-windows'
+import { computeWorkOrderStats, woDoneSoFar, woNewSoFar, workOrderTiles } from '@/lib/work-order-tiles'
 import { rolledLabel } from '@/lib/work-order-rolls'
 
 interface WorkOrder {
@@ -24,6 +27,7 @@ interface WorkOrder {
   state: string
   scheduled_date: string | null
   created_at: string
+  completed_at?: string | null
   projects?: { id: string; address_text: string } | null
   customers?: { id: string; name: string } | null
   assigned_user?: { id: string; full_name: string } | null
@@ -85,7 +89,7 @@ const COLUMNS: ColumnDef<WorkOrder, any>[] = [
 ]
 
 const FILTERS: TableFilter<WorkOrder>[] = [
-  { key: 'group', label: 'Open / done', options: [{ value: 'open', label: 'Open' }, { value: 'done', label: 'Done' }], accessor: groupOf },
+  { key: 'group', label: 'Open / done', hidden: true, options: [{ value: 'open', label: 'Open' }, { value: 'done', label: 'Done' }], accessor: groupOf },
   { key: 'status', label: 'Status', options: ['pending', 'assigned', 'scheduled', 'in_progress', 'on_hold', 'completed', 'cancelled'].map((v) => ({ value: v, label: v.replace(/_/g, ' ') })), accessor: (w) => w.status },
   { key: 'type', label: 'Type', options: Object.entries(typeLabels).map(([value, label]) => ({ value, label })), accessor: (w) => w.work_order_type },
   { key: 'scheduled', label: 'Scheduled', options: [{ value: 'no', label: 'Not scheduled' }, { value: 'yes', label: 'Scheduled' }], accessor: (w) => (w.scheduled_date ? 'yes' : 'no') },
@@ -116,14 +120,35 @@ const SYSTEM_VIEWS: TableView[] = [
   { id: 'sys:done', name: 'Done', state: { sorting: SORT_NEWEST, search: '', filters: { group: 'done' } } },
 ]
 
+/** The week views a tile opens: they need the company's week. */
+function weekPieces(w: TickerWindows | null) {
+  if (!w) return { filters: [] as TableFilter<WorkOrder>[], views: [] as TableView[] }
+  const filters: TableFilter<WorkOrder>[] = [
+    { key: 'newwk', label: 'New this week', hidden: true, options: [{ value: 'yes', label: 'Yes' }], accessor: (r) => (woNewSoFar(r, w) ? 'yes' : '') },
+    { key: 'donewk', label: 'Done this week', hidden: true, options: [{ value: 'yes', label: 'Yes' }], accessor: (r) => (woDoneSoFar(r, w) ? 'yes' : '') },
+  ]
+  const views: TableView[] = [
+    { id: 'sys:new_week', name: 'New this week', state: { sorting: SORT_NEWEST, search: '', filters: { newwk: 'yes' } } },
+    { id: 'sys:done_week', name: 'Done this week', state: { sorting: SORT_NEWEST, search: '', filters: { donewk: 'yes' } } },
+  ]
+  return { filters, views }
+}
+
 interface WorkOrdersClientProps {
+  /** The company's week (server-computed). Missing = dashes on the tiles and no week views. */
+  windows?: TickerWindows | null
+  /** A tile opened the list on this built-in view (?view=): a system view id. */
+  view?: string
   initialWorkOrders: WorkOrder[]
   /** Service plans on: the Rolled column and filter are shown. */
   rollsEnabled?: boolean
 }
 
-export default function WorkOrdersClient({ initialWorkOrders, rollsEnabled = false }: WorkOrdersClientProps) {
-  const filters = React.useMemo(() => [...FILTERS, ...peopleFilters(initialWorkOrders, rollsEnabled)], [initialWorkOrders, rollsEnabled])
+export default function WorkOrdersClient({ initialWorkOrders, rollsEnabled = false, windows = null, view }: WorkOrdersClientProps) {
+  const pieces = React.useMemo(() => weekPieces(windows), [windows])
+  const filters = React.useMemo(() => [...FILTERS, ...peopleFilters(initialWorkOrders, rollsEnabled), ...pieces.filters], [initialWorkOrders, rollsEnabled, pieces])
+  const systemViews = React.useMemo(() => [...SYSTEM_VIEWS, ...pieces.views], [pieces])
+  const tiles = React.useMemo(() => workOrderTiles(windows ? computeWorkOrderStats(initialWorkOrders, windows) : null), [initialWorkOrders, windows])
   const columns = React.useMemo(() => (rollsEnabled ? COLUMNS : COLUMNS.filter((c) => c.id !== 'rolled')), [rollsEnabled])
   return (
     <div className="min-h-screen bg-surface-subtle">
@@ -134,7 +159,9 @@ export default function WorkOrdersClient({ initialWorkOrders, rollsEnabled = fal
           subtitle="Go-backs, repairs and service calls"
           actions={<Button asChild><Link href="/work-orders/new">New work order</Link></Button>}
         />
+        <section aria-label="Work orders at a glance"><StatTiles tiles={tiles} /></section>
         <DataTable
+          key={view ?? ''}
           columns={columns}
           data={initialWorkOrders}
           tableKey="work_orders"
@@ -142,8 +169,8 @@ export default function WorkOrdersClient({ initialWorkOrders, rollsEnabled = fal
           getRowHref={(w) => `/work-orders/${w.id}`}
           searchPlaceholder="Search number, title, customer or address"
           filters={filters}
-          systemViews={SYSTEM_VIEWS}
-          defaultViewId="sys:open"
+          systemViews={systemViews}
+          defaultViewId={view && systemViews.some((v) => v.id === view) ? view : 'sys:open'}
           empty={{ title: 'No work orders match', body: 'Try another view, or create one.', action: <Button asChild><Link href="/work-orders/new">New work order</Link></Button> }}
         />
       </main>

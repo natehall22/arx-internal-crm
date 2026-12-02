@@ -412,10 +412,12 @@ export const HARNESS_FILE_CTX_LAWN = {
   pinned: [],
 }
 
+/** The company's week the ticker harness screens are drawn on (Sun Sep 27 .. Sun Oct 4 2026; "so far" ends Oct 4 as if it were the last day). */
+export const HARNESS_WEEK = { weekStart: '2026-09-27T04:00:00.000Z', soFarEnd: '2026-10-04T04:00:00.000Z', weekEnd: '2026-10-04T04:00:00.000Z', prevWeekStart: '2026-09-20T04:00:00.000Z', prevSoFarEnd: '2026-09-27T04:00:00.000Z' }
 export const HARNESS_WORK_ORDERS = [
   { id: 'w1', work_order_number: 'WO-0015', title: 'Go-back: ridge cap lifting at rear slope', work_order_type: 'go_back', status: 'pending', priority: 'high', address: '12 Elm St', city: 'Concord', state: 'NC', scheduled_date: null, created_at: '2026-10-20T12:00:00Z', customers: { id: 'c1', name: 'Ashley Gaines' }, assigned_user: null, assigned_sub: { id: 's1', company_name: 'Carolina Roofing' } },
   { id: 'w2', work_order_number: 'WO-0014', title: 'Warranty: skylight leak', work_order_type: 'warranty', status: 'scheduled', priority: 'normal', address: '88 Oak Ave', city: 'Kannapolis', state: 'NC', scheduled_date: '2026-10-29', created_at: '2026-10-18T12:00:00Z', customers: { id: 'c2', name: 'Bill Cox' }, assigned_user: { id: 'u1', full_name: 'Steve Potts' }, assigned_sub: null },
-  { id: 'w3', work_order_number: 'WO-0012', title: 'Punch list', work_order_type: 'punch_list', status: 'completed', priority: 'low', address: '4 Pine Rd', city: 'Concord', state: 'NC', scheduled_date: '2026-10-02', created_at: '2026-09-30T12:00:00Z', customers: null, assigned_user: null, assigned_sub: null },
+  { id: 'w3', work_order_number: 'WO-0012', title: 'Punch list', work_order_type: 'punch_list', status: 'completed', priority: 'low', address: '4 Pine Rd', city: 'Concord', state: 'NC', scheduled_date: '2026-10-02', created_at: '2026-09-30T12:00:00Z', completed_at: '2026-10-01T15:00:00Z', customers: null, assigned_user: null, assigned_sub: null },
 ]
 export const HARNESS_CUSTOMERS = [
   { id: 'c1', name: 'Ashley Gaines', phone: '(704) 555-0142', email: 'ashley@example.com', address_text: '1423 Maple Ridge Dr, Concord NC', bought: true },
@@ -424,7 +426,7 @@ export const HARNESS_CUSTOMERS = [
 ]
 export const HARNESS_PROPOSALS = {
   role: 'admin', current_user_id: 'u1', show_money: true,
-  windows: { weekStart: '2026-09-27T04:00:00.000Z', soFarEnd: '2026-10-04T04:00:00.000Z', weekEnd: '2026-10-04T04:00:00.000Z', prevWeekStart: '2026-09-20T04:00:00.000Z', prevSoFarEnd: '2026-09-27T04:00:00.000Z' },
+  windows: HARNESS_WEEK,
   proposals: [
     { id: 'p1', proposal_number: 'P-00118', customer_name: 'Ashley Gaines', customer_address: '1423 Maple Ridge Dr, Concord NC', title: 'Roof replacement', status: 'accepted', total: 18400, created_at: '2026-10-01T12:00:00Z', sent_at: '2026-09-29T14:00:00Z', accepted_at: '2026-10-01T15:00:00Z', created_by: 'u1', users: { full_name: 'Nathan Hall' } },
     { id: 'p2', proposal_number: 'P-00121', customer_name: 'Dana Whitfield', customer_address: '9 Birch Ln, Concord NC', title: 'Roof + gutters', status: 'sent', total: 24310, created_at: '2026-10-19T12:00:00Z', sent_at: '2026-10-19T14:00:00Z', created_by: 'u1', users: { full_name: 'Nathan Hall' } },
@@ -456,7 +458,7 @@ export const HARNESS_APPOINTMENTS = {
 /** The ticker counts + the company's week for the appointments page (the week holds Bill Cox, Oct 1; Dana Whitfield is last week). */
 export const HARNESS_APPOINTMENT_STATS = {
   stats: { thisWeek: 1, lastWeek: 1, done: 0, donePrev: 1, lost: 0, lostPrev: 0, needsFeedback: 1, needsFeedbackCapped: false },
-  windows: { weekStart: '2026-09-27T04:00:00.000Z', soFarEnd: '2026-10-04T04:00:00.000Z', weekEnd: '2026-10-04T04:00:00.000Z', prevWeekStart: '2026-09-20T04:00:00.000Z', prevSoFarEnd: '2026-09-27T04:00:00.000Z' },
+  windows: HARNESS_WEEK,
 }
 
 // Operations Dashboard (components/ops/OpsDashboardView): long names and addresses on purpose, urgent + on-hold callouts.
