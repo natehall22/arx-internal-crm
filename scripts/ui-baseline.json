@@ -252,14 +252,12 @@
     "radius": 5
   },
   "app/appointments/close-feedback/page.tsx": {
-    "back": 1,
     "card": 3,
     "h1": 1,
     "pill": 1,
     "radius": 14
   },
   "app/appointments/feedback/page.tsx": {
-    "back": 2,
     "card": 3,
     "h1": 1,
     "pill": 1,
@@ -363,7 +361,6 @@
     "h1": 1
   },
   "app/opportunities/[id]/OpportunityView.tsx": {
-    "back": 3,
     "h1": 1,
     "pill": 2,
     "radius": 35,
@@ -398,7 +395,7 @@
     "card": 5,
     "h1": 1,
     "pill": 2,
-    "radius": 37,
+    "radius": 36,
     "solid": 3
   },
   "app/ops/jobs/[id]/measure/print/PrintReportButton.tsx": {

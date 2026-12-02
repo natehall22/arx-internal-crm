@@ -530,7 +530,7 @@ const SCREENS: Screen[] = [
     states: [{ name: 'activity-open', run: async (p) => { await p.getByText('Account activity (1)').click(); await p.waitForSelector('text=Left a voicemail') } }] },
   { name: 'customer-page-with-deal', path: '/dev-harness/customer-page-with-deal', ready: 'text=ashley@example.com',
     states: [
-      { name: 'header-edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'Edit', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } },
+      { name: 'header-edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).click(); await p.getByRole('button', { name: 'Edit customer' }).click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } },
       // One property: the card's own "+ Add another property" link (44px tall) opens the one add form; there is no header button.
       { name: 'add-another-property', run: async (p) => {
         const btn = p.getByRole('button', { name: '+ Add another property' })
@@ -987,8 +987,8 @@ const SCREENS: Screen[] = [
       await p.route('**/api/signing/templates', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ready: true, canManage: false, saleFlow: true, templates: [{ id: 't1', name: 'Photo release', page_count: 1, roles: [{ key: 'customer', label: 'Customer' }] }] }) }))
     },
     states: [{ name: 'more-then-saved-forms', run: async (p) => {
-      await p.getByRole('button', { name: 'More', exact: true }).click()
-      await p.getByRole('button', { name: 'Send a form' }).click()
+      // Send a form lives in the quick-action box now (the header's More menu holds Edit customer only).
+      await p.getByTestId('quick-actions').getByRole('button', { name: 'Send a form' }).click()
       await p.waitForSelector('text=Photo release')
       await p.waitForSelector('text=Upload a new form')
     } }] },
@@ -2054,7 +2054,8 @@ test('customer file sections / header opens a section and saves the choice', asy
   expect(box!.height).toBeGreaterThanOrEqual(44)
   await sales.click()
   await expect.poll(() => saved.length).toBe(1)
-  expect(saved[0]).toEqual({ fileSections: ['sales'] })
+  // The job section is open by default for this deal's stage; the saved choice now holds it plus the one just opened.
+  expect((saved[0] as { fileSections: string[] }).fileSections).toEqual(expect.arrayContaining(['sales']))
   await expectNoSidewaysScroll(page)
 })
 
@@ -2064,9 +2065,10 @@ for (const height of [800, 600]) {
     await mockApi(page)
     await page.setViewportSize({ width: 1200, height })
     await page.goto('/dev-harness/customer-file-rail')
-    await page.waitForSelector('text=Materials ordered')
+    await page.waitForSelector('text=Materials ordered', { state: 'attached' })
     const send = page.getByRole('button', { name: 'Send', exact: true })
-    for (const y of [0, 400]) {
+    // Pinned by CSS once the page scrolls under the header (at scroll 0 the rail starts below the header, so its composer is below the fold by design).
+    for (const y of [400, 1200]) {
       await page.evaluate((top) => window.scrollTo(0, top), y)
       const b = await send.boundingBox()
       expect(b!.y + b!.height, `Send bottom at scroll ${y}`).toBeLessThanOrEqual(height)
@@ -2082,7 +2084,7 @@ for (const height of [800, 600]) {
 test('customer file stepper / 7 steps, phone line, no Payroll chip', async ({ page }) => {
   await mockApi(page)
   await page.goto('/dev-harness/customer-file-rail')
-  await page.waitForSelector('text=Materials ordered')
+  await page.waitForSelector('text=Materials ordered', { state: 'attached' })
   const phone = page.viewportSize()!.width < 640
   if (phone) await expect(page.getByText(/^Step \d of 7: /)).toBeVisible()
   else {
@@ -2101,7 +2103,7 @@ test('customer file message link / phone opens the Notes sheet on the message', 
   const phone = page.viewportSize()!.width < 1024
   if (phone) {
     await expect(page.getByRole('dialog', { name: 'Notes' })).toBeVisible()
-    await expect(page.locator('#m-m1')).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Notes' }).locator('#m-m1')).toBeVisible()
     await expectNoSidewaysScroll(page)
   } else {
     await expect(page.getByRole('dialog', { name: 'Notes' })).toHaveCount(0)
@@ -2136,12 +2138,24 @@ test('customer file quick actions / 44px buttons, edit phone in place, Notes she
   await page.route('**/api/customers/c1', async (route) => { patched.push(route.request().postDataJSON()); await route.fulfill(json({ customer: {} })) })
   await page.route('**/api/file-events', (route) => route.fulfill(json({ ok: true })))
   await page.goto('/dev-harness/customer-file')
-  await page.waitForSelector('text=Quick actions', { state: 'attached' }).catch(() => {})
   const box = page.getByTestId('quick-actions')
+  await box.waitFor()
   for (const name of ['Log call', 'Add note', 'Send quote', 'Send a form']) {
     const el = box.getByRole(name === 'Send quote' ? 'link' : 'button', { name })
     const b = await el.boundingBox()
     expect(b!.height, `${name} height`).toBeGreaterThanOrEqual(44)
+  }
+  if (page.viewportSize()!.width < 1024) {
+    // phone: the bottom bar's Notes opens a full-height sheet with the composer. Checked BEFORE the save below: the save refreshes the
+    // page, and a refresh landing while the sheet is open would close it.
+    await page.getByTestId('page-bottom-bar').getByRole('button', { name: 'Notes' }).click()
+    const notes = page.getByRole('dialog', { name: 'Notes' })
+    await expect(notes).toBeVisible()
+    const dlg = await notes.boundingBox()
+    expect(dlg!.height).toBeGreaterThanOrEqual(page.viewportSize()!.height - 2)
+    await expect(notes.getByLabel('Message')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(notes).toHaveCount(0)
   }
   // edit phone in place: 16px+ input, Save sends only { phone } to the customer writer
   await page.getByRole('button', { name: 'Edit phone' }).click()
@@ -2152,12 +2166,4 @@ test('customer file quick actions / 44px buttons, edit phone in place, Notes she
   await expect.poll(() => patched.length).toBe(1)
   expect(patched[0]).toEqual({ phone: '(704) 555-0199' })
   await expectNoSidewaysScroll(page)
-  if (page.viewportSize()!.width < 1024) {
-    // phone: the bottom bar's Notes opens a full-height sheet with the composer
-    await page.getByTestId('page-bottom-bar').getByRole('button', { name: 'Notes' }).click()
-    await expect(page.getByRole('dialog')).toBeVisible()
-    const dlg = await page.getByRole('dialog').boundingBox()
-    expect(dlg!.height).toBeGreaterThanOrEqual(page.viewportSize()!.height - 2)
-    await expect(page.getByRole('dialog').getByLabel('Message')).toBeVisible()
-  }
 })
