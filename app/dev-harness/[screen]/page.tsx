@@ -7,6 +7,7 @@
 import { notFound } from 'next/navigation'
 import { useState } from 'react'
 
+import { AddDormerButton, DormerDraftBanner } from '@/components/roof-measure/DormerControls'
 import AreaMeasureClient from '@/components/area-measure/AreaMeasureClient'
 import YardMeasureCard from '@/components/area-measure/YardMeasureCard'
 import { HARNESS_YARD_ROWS } from '@/e2e/fixtures'
@@ -1113,6 +1114,14 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <CustomFieldsCard entity="customer" recordId="cust-2" definitions={[]} initialValues={{}} canEdit />
           <PropertiesCard customerId="cust-2" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'cust-2' }]} ready canEdit accessNotes propertyFields={[]} />
           <CustomerDocumentsCard customerId="cust-2" initial={[]} canUpload properties={[]} />
+        </div>
+      )
+    case 'dormer-controls':
+      return (
+        <div className="mx-auto max-w-sm space-y-3 bg-gray-800 p-3">
+          <AddDormerButton pickerOpen={false} onOpen={() => {}} onPick={() => {}} />
+          <AddDormerButton pickerOpen onOpen={() => {}} onPick={() => {}} />
+          <DormerDraftBanner kind="gable" onAddFace={() => {}} onDone={() => {}} />
         </div>
       )
     case 'area-measure':

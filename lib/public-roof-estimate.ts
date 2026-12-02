@@ -362,6 +362,7 @@ export async function measurePublicRoofEstimate(
         const lidar = await withTimeout(
           measureLidarRoofNear(admin, { lat: coords.lat, lng: coords.lng }, solar.anchor, {
             anchorFirst: geocodeApproximate,
+            v2: false, // Instant Estimate stays on lidar v1 until v2 wins on its accuracy checks
           }),
           LIDAR_TIMEOUT_MS
         )

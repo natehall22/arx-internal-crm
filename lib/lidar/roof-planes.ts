@@ -18,6 +18,10 @@
  * Pure and deterministic: seeded RANSAC, run over several fixed seeds by measureRoofFromLidar.
  */
 
+import { ROOF_MEASURE_LIDAR_V2 } from '../roof-measure-flags'
+import { ringSelfIntersects, ringsCross } from './ring-geometry'
+import { refitPieces, sharedOutlines, splitIntoPieces, type PlaneFit } from './roof-planes-v2'
+
 export type LocalPoint = { x: number; y: number; z: number }
 export type LidarPlane = {
   id: number
@@ -35,6 +39,10 @@ export type LidarPlane = {
   rakeM: number
   /** Outline in local metres (outer boundary, simplified), counter-clockwise. */
   outline: { x: number; y: number }[]
+  /** v2 only: robust-refit quality (RMS m, inlier count, pitch standard error °). */
+  fit?: PlaneFit
+  /** v2 only: the RANSAC plane this section was split from (pieces of one plane share it). */
+  originId?: number
 }
 export type LidarEdgeType = 'ridge' | 'hip' | 'valley' | 'step' | 'unknown'
 export type LidarEdge = {
@@ -63,9 +71,14 @@ export type LidarRoofResult = {
   }
   buildingPoints: number
   pointsPerM2: number
+  /** Set by the v2 pipeline (ROOF_MEASURE_LIDAR_V2). Absent on v1 results. */
+  version?: 'v2'
 }
 
 const CELL = 0.5
+/** v2 merge: pitches within ~1.5° and drain directions within 10° (v1: 6°, no drain check). */
+const V2_MERGE_NORMAL_DEG = 1.5
+const V2_MERGE_DRAIN_DEG = 10
 const M2_TO_SQFT = 10.7639
 const M_TO_FT = 3.28084
 const NEIGHBOURS_4: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]]
@@ -187,8 +200,9 @@ export function nearbyStructures(
 
 function measureRoofOnce(
   points: LocalPoint[],
-  opts: { toleranceM?: number; minPlaneAreaM2?: number; seed?: number } = {}
+  opts: { toleranceM?: number; minPlaneAreaM2?: number; seed?: number; v2?: boolean } = {}
 ): LidarRoofResult | null {
+  const v2 = opts.v2 === true
   const tol = opts.toleranceM ?? 0.12
   const minArea = opts.minPlaneAreaM2 ?? 4
   const { pts, footprintCells } = buildingUnderPin(points)
@@ -284,7 +298,12 @@ function measureRoofOnce(
   const parent = found.map((_, i) => i)
   const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i])))
   for (let i = 0; i < found.length; i++) for (let j = i + 1; j < found.length; j++) {
-    if (normalAngle(found[i], found[j]) > 6) continue
+    if (normalAngle(found[i], found[j]) > (v2 ? V2_MERGE_NORMAL_DEG : 6)) continue
+    // v2: planes draining visibly different ways are different faces (low-pitch planes excluded)
+    if (v2 && Math.min(Math.hypot(found[i][0], found[i][1]), Math.hypot(found[j][0], found[j][1])) > 0.1) {
+      const az = (c: Coef) => (Math.atan2(-c[0], -c[1]) * 180) / Math.PI
+      if (Math.abs(((az(found[i]) - az(found[j]) + 540) % 360) - 180) > V2_MERGE_DRAIN_DEG) continue
+    }
     const sample = members[j].filter((_, k) => k % 5 === 0)
     const gap = sample.reduce((s, p) => s + Math.abs(p.z - (found[i][0] * p.x + found[i][1] * p.y + found[i][2])), 0) / Math.max(1, sample.length)
     if (gap < 0.25) parent[root(j)] = root(i)
@@ -295,7 +314,7 @@ function measureRoofOnce(
     const list = groups.get(r)
     if (list) list.push(...ms); else groups.set(r, [...ms])
   })
-  const coefs: Coef[] = []
+  let coefs: Coef[] = []
   for (const ms of Array.from(groups.values())) { const c = fitPlane(ms); if (c) coefs.push(c) }
 
   // ── 4. label grid ────────────────────────────────────────────────────────────
@@ -344,7 +363,7 @@ function measureRoofOnce(
   // fold slivers (< 3 m²: vents, dormer noise) into their largest neighbour
   const sizes = new Map<number, number>()
   for (const id of Array.from(grid.values())) sizes.set(id, (sizes.get(id) || 0) + 1)
-  const tiny = new Set(Array.from(sizes.entries()).filter(([, n]) => n * CELL * CELL < 3).map(([id]) => id))
+  const tiny = new Set(Array.from(sizes.entries()).filter(([, n]) => n * CELL * CELL < (v2 ? 2 : 3)).map(([id]) => id))
   for (let pass = 0; pass < 3 && tiny.size; pass++) {
     for (const [k, id] of Array.from(grid.entries())) {
       if (!tiny.has(id)) continue
@@ -354,6 +373,17 @@ function measureRoofOnce(
       const top = majority(cnt)
       if (top) grid.set(k, top[0])
     }
+  }
+
+  // ── v2: split each plane into its connected pieces, fold crumbs, refit each piece ───────
+  let fitsByLabel: PlaneFit[] | null = null
+  let originByLabel: number[] | null = null
+  if (v2) {
+    originByLabel = splitIntoPieces(grid)
+    const pieceCoefs = originByLabel.map((o) => coefs[o])
+    const refit = refitPieces(pts, grid, pieceCoefs)
+    coefs = refit.coefs
+    fitsByLabel = refit.fits
   }
 
   // ── 5a. planes (only those that still own cells), renumbered ──────────────────
@@ -375,8 +405,14 @@ function measureRoofOnce(
       eaveM: 0,
       rakeM: 0,
       outline: outlineOfCells(cellsBy.get(old)!),
+      ...(fitsByLabel && originByLabel ? { fit: fitsByLabel[old], originId: originByLabel[old] } : {}),
     }
   })
+  if (v2) {
+    // F3: shared, straight, axis-snapped boundaries (falls back to the raw trace per plane)
+    const shared = sharedOutlines(grid, planes)
+    for (const pl of planes) { const o = shared.get(pl.id); if (o) pl.outline = o }
+  }
 
   // ── 5b. edges between planes ──────────────────────────────────────────────────
   type Sample = { x: number; y: number; ax: number; ay: number; bx: number; by: number }
@@ -395,6 +431,7 @@ function measureRoofOnce(
         continue
       }
       if (o === id || o < id) continue // each shared cell-edge once, from the lower id
+      if (v2 && planes[id].originId === planes[o].originId) continue // pieces of one plane: not a fold
       // step 1.5 m into each side — right at the edge the two planes are nearly equal
       const s: Sample = { x: mx, y: my, ax: mx - di * 1.5, ay: my - dj * 1.5, bx: mx + di * 1.5, by: my + dj * 1.5 }
       const pk = `${id}|${o}`
@@ -519,6 +556,25 @@ function measureRoofOnce(
     pl.drainAzimuthDegrees = (((Math.atan2(-a, -b) * 180) / Math.PI) + 360) % 360
     pl.outline = pl.outline.map((q) => ({ x: q.x * cosT - q.y * sinT, y: q.x * sinT + q.y * cosT }))
   }
+  if (v2) {
+    // Last guard (0 bow-ties): a plane whose ring crosses itself or a neighbour's gets the exact
+    // cell staircase instead of a simplified ring — staircases of different planes never cross.
+    // Repeats because a freshly staircased plane can cross a still-simplified third plane.
+    const stair = new Set<number>()
+    for (let pass = 0; pass <= planes.length; pass++) {
+      const hit = new Set<number>()
+      planes.forEach((pl, i) => {
+        if (ringSelfIntersects(pl.outline)) hit.add(i)
+        for (let j = i + 1; j < planes.length; j++) if (ringsCross(pl.outline, planes[j].outline)) { hit.add(i); hit.add(j) }
+      })
+      const fresh = Array.from(hit).filter((i) => !stair.has(i))
+      if (fresh.length === 0) break
+      for (const i of fresh) {
+        stair.add(i)
+        planes[i].outline = outlineOfCells(cellsBy.get(liveIds[i])!, 0).map((q) => ({ x: q.x * cosT - q.y * sinT, y: q.x * sinT + q.y * cosT }))
+      }
+    }
+  }
   const unrotate = (x: number, y: number) => ({ x: x * cosT - y * sinT, y: x * sinT + y * cosT })
   for (const e of edges) {
     e.segments = e.segments.map((sg) => {
@@ -546,11 +602,12 @@ function measureRoofOnce(
     },
     buildingPoints: pts.length,
     pointsPerM2: Math.round(density * 10) / 10,
+    ...(v2 ? { version: 'v2' as const } : {}),
   }
 }
 
 /** Outer boundary of a set of grid cells, traced and simplified (Douglas–Peucker, 0.35 m). */
-function outlineOfCells(cellKeys: string[]): { x: number; y: number }[] {
+function outlineOfCells(cellKeys: string[], simplifyTol = 0.45): { x: number; y: number }[] {
   const cells = new Set(cellKeys)
   // directed boundary edges with the cell on the left (counter-clockwise)
   const next = new Map<string, string[]>()
@@ -596,7 +653,7 @@ function outlineOfCells(cellKeys: string[]): { x: number; y: number }[] {
   }
   const pts = bestLoop.map(([i, j]) => ({ x: i * CELL, y: j * CELL }))
   // 0.45 m: removes the half-cell steps left on diagonal (hip) edges, keeps real corners
-  return douglasPeucker(pts, 0.45)
+  return simplifyTol > 0 ? douglasPeucker(pts, simplifyTol) : pts
 }
 
 function douglasPeucker(ring: { x: number; y: number }[], tol: number): { x: number; y: number }[] {
@@ -640,10 +697,11 @@ const ENSEMBLE_SEEDS = [12345, 1, 2, 3, 4, 5, 6]
  */
 export function measureRoofFromLidar(
   points: LocalPoint[],
-  opts: { toleranceM?: number; minPlaneAreaM2?: number; seeds?: number[] } = {}
+  opts: { toleranceM?: number; minPlaneAreaM2?: number; seeds?: number[]; v2?: boolean } = {}
 ): LidarRoofResult | null {
+  const v2 = opts.v2 ?? ROOF_MEASURE_LIDAR_V2
   const runs = (opts.seeds ?? ENSEMBLE_SEEDS)
-    .map((seed) => measureRoofOnce(points, { ...opts, seed }))
+    .map((seed) => measureRoofOnce(points, { ...opts, seed, v2 }))
     .filter((r): r is LidarRoofResult => r != null)
   if (runs.length === 0) return null
   const keys: (keyof LidarRoofResult['totals'])[] = ['squares', 'ridgeLf', 'hipLf', 'valleyLf', 'eaveLf', 'rakeLf']

@@ -39,7 +39,7 @@ export async function measureLidarRoofNear(
   admin: SupabaseClient,
   requested: LatLng,
   anchor: LatLng | null,
-  opts: { anchorFirst?: boolean } = {}
+  opts: { anchorFirst?: boolean; /** Force v1/v2; left out = the ROOF_MEASURE_LIDAR_V2 flag. The Instant Estimate passes false. */ v2?: boolean } = {}
 ): Promise<LidarRoofNearResult> {
   const pins: LatLng[] = [requested]
   if (anchor) {
@@ -56,7 +56,7 @@ export async function measureLidarRoofNear(
     const lidar = await loadBuildingPointsNear(admin, pin.lat, pin.lng)
     lastTiles = lidar.tiles
     if (lidar.status !== 'ok') return { status: lidar.status, tiles: lidar.tiles }
-    const roof = measureRoofFromLidar(lidar.points)
+    const roof = opts.v2 === undefined ? measureRoofFromLidar(lidar.points) : measureRoofFromLidar(lidar.points, { v2: opts.v2 })
     if (roof) {
       return {
         status: 'ok',
