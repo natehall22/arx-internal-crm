@@ -2364,6 +2364,7 @@ export default function JobDetailClient({
                 ledgerVersion={ledgerVersion}
                 onLedgerMutated={bumpLedgerVersion}
                 sections={v2 ? ['photos', 'documents'] : undefined}
+                claimEvidence={job.job_source === 'insurance'}
                 compact={v2}
               />
             </div>
@@ -2389,7 +2390,7 @@ export default function JobDetailClient({
 
             {/* Final photos — desktop: above Financials (admin/owner); mobile: Photos tab */}
             <div className={blockCls('photos', 'crews')} style={ord(3)}>
-              <FinalPhotosCard jobId={job.id} trades={jobTrades} />
+              <FinalPhotosCard jobId={job.id} trades={jobTrades} claimEvidence={job.job_source === 'insurance'} />
             </div>
 
             {/* FINANCIALS TAB — Financials, Payments, Invoices, Work Orders */}

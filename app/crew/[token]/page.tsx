@@ -55,6 +55,16 @@ export default async function CrewPhotoPage({ params }: { params: { token: strin
   const orgTrades = await loadOrgTrades(admin, link.ctx.orgId)
   const dailyLog = await isOrgFeatureOn(link.ctx.orgId, 'projectTools')
 
+  // Insurance job: the crew's final photos go in the claim's depreciation package, so they upload as the original file.
+  // A failed read keeps the original (evidence wins over upload size).
+  let keepOriginal = false
+  try {
+    const { data: src, error } = await orgDb(admin, link.ctx.orgId).from('production_jobs').select('job_source').eq('id', link.ctx.jobId).maybeSingle()
+    keepOriginal = error ? true : (src as { job_source?: string | null } | null)?.job_source === 'insurance'
+  } catch {
+    keepOriginal = true
+  }
+
   // Property tools: "Lot 14 · Oak Ridge" when the job is on a builder's lot. A failed read just leaves it out.
   let lot: string | null = null
   if (dailyLog) {
@@ -79,6 +89,7 @@ export default async function CrewPhotoPage({ params }: { params: { token: strin
       brand={{ casualName: brand.casualName, shortName: brand.shortName }}
       crewNotes={notes}
       dailyLog={dailyLog}
+      keepOriginal={keepOriginal}
     />
   )
 }

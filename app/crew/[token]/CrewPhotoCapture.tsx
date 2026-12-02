@@ -32,6 +32,8 @@ type Props = {
   initialCounts: Record<string, number>
   /** The company the crew works for (org brand): casual name in the header, short name in "Notes from …". */
   brand: Pick<DocumentBrand, 'casualName' | 'shortName'>
+  /** Insurance job: send the original photo (no resize), it is claim evidence. */
+  keepOriginal?: boolean
   /** Crew-audience notes from the company (text only; never pricing). */
   crewNotes?: { id: string; body: string; created_at: string }[]
   /** Project tools: show the one-tap daily log (note + photos) under the walk-around. */
@@ -51,7 +53,7 @@ async function postJson(url: string, body: unknown): Promise<Record<string, unkn
   return data
 }
 
-export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addressText, jobNumber, initialCounts, brand, crewNotes, dailyLog }: Props) {
+export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addressText, jobNumber, initialCounts, brand, crewNotes, dailyLog, keepOriginal = false }: Props) {
   const [counts, setCounts] = useState<Record<string, number>>(initialCounts)
   const [started, setStarted] = useState(false)
   const [upload, setUpload] = useState<UploadState>({ status: 'idle' })
@@ -80,7 +82,7 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
   async function uploadOne(file: File, tag: string, label: string): Promise<boolean> {
     setUpload({ status: 'uploading', label })
     try {
-      const body = await shrinkFileForUpload(file)
+      const body = await shrinkFileForUpload(file, { keepOriginal })
       const reg = await postJson(`/api/crew/${token}/photos/register`, {
         filename: body.name || 'photo.jpg',
       })

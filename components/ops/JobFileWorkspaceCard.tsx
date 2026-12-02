@@ -78,6 +78,8 @@ interface JobFileWorkspaceCardProps {
   onLedgerMutated?: () => void
   /** Which parts to show. Default: all three (classic Photos & files card). */
   sections?: Array<'photos' | 'documents' | 'costs'>
+  /** Insurance job: photos and documents here are claim evidence and upload as the original file (no resize). */
+  claimEvidence?: boolean
   /** Job-page v2: no card chrome or long help text, photos as a tappable grid. */
   compact?: boolean
 }
@@ -166,6 +168,7 @@ export default function JobFileWorkspaceCard({
   ledgerVersion = 0,
   onLedgerMutated,
   sections,
+  claimEvidence = false,
   compact = false,
 }: JobFileWorkspaceCardProps) {
   const rw = useRoofingWord()
@@ -453,7 +456,7 @@ export default function JobFileWorkspaceCard({
   }, [registerOpenAddCostShortcut, tableUnavailable])
 
   // Photos are saved on the phone first and uploaded from there, so a bad signal on a roof never loses them.
-  const photoQueue = useJobPhotoQueue(jobId, () => void loadData(undefined, { keepLoadedUI: true }), show('photos'))
+  const photoQueue = useJobPhotoQueue(jobId, () => void loadData(undefined, { keepLoadedUI: true }), show('photos'), claimEvidence)
   const uploadingPhoto = photoQueue.flushing
   const handlePhotosSelected = async (fileList?: FileList | null) => {
     const files = fileList ? Array.from(fileList).filter((f) => f.size > 0) : []
@@ -486,7 +489,7 @@ export default function JobFileWorkspaceCard({
       const original = files[i]
       try {
         // Pictures in plain "misc" documents only; paperwork categories, signed copies, PDFs and other files keep full size.
-        const file = documentImageMayShrink(documentCategory, documentRole) ? await shrinkFileForUpload(original) : original
+        const file = documentImageMayShrink(documentCategory, documentRole, claimEvidence) ? await shrinkFileForUpload(original) : original
         const safeName = multipartFilenameForUpload(file, `document_${i + 1}`)
         const baseTitle =
           files.length === 1 && documentTitle.trim()

@@ -8,7 +8,8 @@ import { enqueuePhotos, flushPhotoQueue, MAX_ATTEMPTS, indexedDbPhotoStore, memo
 import { createClientBrowser } from '@/lib/supabase/client'
 
 /** Shrinks one queued photo at upload time (the original was saved first). Null = nothing to change. */
-export async function shrinkQueuedPhoto(item: { blob: Blob; filename: string; mime: string | null }) {
+export async function shrinkQueuedPhoto(item: { blob: Blob; filename: string; mime: string | null; keepOriginal?: boolean }) {
+  if (item.keepOriginal) return null // claim evidence goes up as the original
   const file = item.blob instanceof File ? item.blob : new File([item.blob], item.filename, { type: item.mime || item.blob.type })
   const out = await shrinkFileForUpload(file)
   return out === file ? null : { blob: out as Blob, filename: out.name, mime: out.type || null, size: out.size }
@@ -49,8 +50,9 @@ export function jobPhotoUploadSteps(): UploadSteps {
  * Photos for one job that survive a bad signal (lib/job-photo-queue.ts). `add` saves them on the phone first, then uploads;
  * anything that could not go waits and is retried when the phone is back online, the tab is shown again, or every 30 seconds.
  * `onUploaded` fires after at least one photo reached the server so the caller can refresh its list.
+ * `keepOriginal` (claim evidence, an insurance job's photos): the queued photos are uploaded as the original bytes, never shrunk.
  */
-export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled = true) {
+export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled = true, keepOriginal = false) {
   const store = useMemo(() => (typeof indexedDB === 'undefined' ? memoryPhotoStore() : indexedDbPhotoStore()), [])
   const steps = useMemo<UploadSteps>(() => jobPhotoUploadSteps(), [])
 
@@ -96,14 +98,14 @@ export function useJobPhotoQueue(jobId: string, onUploaded: () => void, enabled 
       const usable = files.filter((f) => f.size > 0)
       if (usable.length === 0) return null
       try {
-        await enqueuePhotos(store, usable.map((file, i) => ({ jobId, file, tag: meta.tag, workOrderId: meta.workOrderId, filename: multipartFilenameForUpload(file, `photo_${i + 1}`) })))
+        await enqueuePhotos(store, usable.map((file, i) => ({ jobId, file, tag: meta.tag, workOrderId: meta.workOrderId, filename: multipartFilenameForUpload(file, `photo_${i + 1}`), keepOriginal })))
       } catch {
         throw new Error('Could not save the photos on this phone (storage is full or blocked). Free some space and try again.')
       }
       await refresh()
       return flush()
     },
-    [store, jobId, flush, refresh]
+    [store, jobId, flush, refresh, keepOriginal]
   )
 
   /** Failed photos: try them again, or throw them away. */

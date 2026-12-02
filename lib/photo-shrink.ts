@@ -14,6 +14,9 @@
  *  - JPEG, WebP, HEIC and the rest become JPEG (EXIF orientation is applied while decoding, so the result is upright).
  *    PNG stays PNG, so a transparent picture keeps its see-through; a big PNG is only downscaled.
  *  - If the result is not smaller than the original, the original is sent.
+ *  - CLAIM EVIDENCE keeps the original: a photo or document going to an insurance job (`job_source = 'insurance'`: supplements, the
+ *    depreciation package, carrier disputes) is sent byte for byte (no resize, EXIF intact). Callers pass `keepOriginal`; ordinary
+ *    jobs keep shrinking. The job is the narrowest thing known at upload time (a photo has no "claim evidence" flag of its own).
  *  - `shrinkFileForUpload` returns a File whose name / type match what was actually made (a converted photo is `.jpg`,
  *    `image/jpeg`), so the registered filename, content type and the size sent to finalize all agree.
  */
@@ -32,8 +35,8 @@ function isLeftAlone(type: string): boolean {
 
 /** Paperwork (contracts, permits, invoices, warranties, insurance, signed copies) keeps its full-size picture; only plain
  *  "misc" documents are shrunk. */
-export function documentImageMayShrink(category: string | null | undefined, role?: string | null): boolean {
-  return (category || 'misc') === 'misc' && role !== 'signed_executed'
+export function documentImageMayShrink(category: string | null | undefined, role?: string | null, keepOriginal = false): boolean {
+  return !keepOriginal && (category || 'misc') === 'misc' && role !== 'signed_executed'
 }
 
 async function readBytes(blob: Blob): Promise<Uint8Array> {
@@ -148,7 +151,8 @@ export function shrunkFileName(originalName: string, type: string): string {
 }
 
 /** `shrinkImage` for callers that need a File (upload name + type must match the bytes). Not an image / not shrunk = the same File. */
-export async function shrinkFileForUpload(file: File): Promise<File> {
+export async function shrinkFileForUpload(file: File, opts: { keepOriginal?: boolean } = {}): Promise<File> {
+  if (opts.keepOriginal) return file // claim evidence: the original bytes, untouched
   const out = await shrinkImage(file)
   if (out === file) return file
   return new File([out], shrunkFileName(file.name, out.type), { type: out.type, lastModified: file.lastModified })

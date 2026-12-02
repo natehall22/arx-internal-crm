@@ -15,6 +15,8 @@ export type QueuedPhoto = {
   createdAt: number
   attempts: number
   lastError: string | null
+  /** Claim evidence (a photo for an insurance job): upload these exact bytes, never shrink them. Stored with the photo so a retry after a reload keeps it. */
+  keepOriginal?: boolean
   /** Result of `register`, kept so a retry resumes the same photo instead of making a second one. */
   reg?: { photoId: string; storagePath: string; bucket: string; signedUploadToken: string } | null
   blob: Blob
@@ -46,7 +48,7 @@ export function isOfflineError(error: unknown): boolean {
 
 export async function enqueuePhotos(
   store: PhotoQueueStore,
-  items: Array<{ jobId: string; file: Blob & { name?: string }; tag: string | null; workOrderId: string | null; filename: string }>,
+  items: Array<{ jobId: string; file: Blob & { name?: string }; tag: string | null; workOrderId: string | null; filename: string; keepOriginal?: boolean }>,
   now = Date.now()
 ): Promise<QueuedPhoto[]> {
   const out: QueuedPhoto[] = []
@@ -57,6 +59,7 @@ export async function enqueuePhotos(
       jobId: it.jobId, tag: it.tag, workOrderId: it.workOrderId, filename: it.filename,
       mime: it.file.type || null, size: it.file.size, createdAt: now + i, attempts: 0, lastError: null, blob: it.file,
     }
+    if (it.keepOriginal) q.keepOriginal = true
     await store.put(q)
     out.push(q)
   }
