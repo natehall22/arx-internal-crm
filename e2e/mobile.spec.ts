@@ -454,8 +454,14 @@ const SCREENS: Screen[] = [
     } }] },
   { name: 'bonuses', path: '/dev-harness/bonuses', ready: 'text=Bonuses', mock: async (p) => {
     const line = (id: string, name: string, type: string, amount: number) => ({ id, org_id: 'o1', payroll_period_id: 'p1', user_id: `u-${id}`, bonus_type: type, amount, description: 'Week 1: 400 doors and 4 inspections', status: 'pending_approval', reviewed_by: null, reviewed_at: null, review_note: null, created_at: '2026-11-09T12:00:00Z', user: { id: `u-${id}`, full_name: name, role: 'setter' }, period: { id: 'p1', period_label: 'Nov 2 - Nov 8', cutoff_at: null, lock_at: null, scheduled_pay_date: '2026-11-13T12:00:00Z', status: 'open' }, reviewer: null })
-    await p.route('**/api/admin/payroll/bonus-lines**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ bonus_lines: [line('1', 'Jordan Setter', 'sisu_444', 250), line('2', 'Riley Setter', 'manual', 100)] }) }))
-  }, states: [{ name: 'cards', run: async (p) => { await p.getByRole('button', { name: 'Approve' }).first().waitFor() } }] },
+    await p.route('**/api/admin/payroll/bonus-lines**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ bonus_lines: [line('1', 'Jordan Setter', 'sisu_444', 250), line('2', 'Riley Setter', 'manual', 100), { ...line('3', 'Sam Closer', 'manual', 75), status: 'approved', reviewed_at: '2026-10-01T15:00:00Z' }] }) }))
+  }, states: [{ name: 'cards', run: async (p) => { await p.getByRole('button', { name: 'Approve' }).first().waitFor() } },
+    { name: 'ticker', run: async (p) => {
+      // Three tiles (waiting, approved-not-paid, approved this week) counted from the same lines; each opens its subset (?show=).
+      await p.waitForSelector('text=Waiting for approval >> visible=true')
+      const hrefs = await p.locator('section[aria-label="Bonuses at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+      if (hrefs.length !== 3 || !hrefs.every((h) => h && h.startsWith('/admin/bonuses?show='))) throw new Error(`bonus tiles should open a subset: ${hrefs.join(' ')}`)
+    } }] },
   { name: 'nav-shell', path: '/dev-harness/nav', ready: 'text=Page content',
     states: [{ name: 'search-open', run: async (p) => { await p.route('**/api/search**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: [{ kind: 'customer', id: 'c1', title: 'ASHLEY GAINES', subtitle: '1001 LYERLY RIDGE RD NW, CONCORD NC 28027 · (704)707-6274', href: '#' }, { kind: 'proposal', id: 'p1', title: 'ASHLEY P GAINES · #P-00118', subtitle: '(704)707-6274 · accepted', href: '#' }, { kind: 'job', id: 'j1', title: 'Job 26-0026', subtitle: '1001 LYERLY RIDGE RD NW · complete', href: '#' }] }) }));
       await p.getByRole('button', { name: 'Search' }).first().click(); await p.getByRole('combobox', { name: 'Search' }).fill('gaienes'); await p.waitForSelector('text=ASHLEY GAINES') } }, { name: 'more-open', run: async (p) => { await p.getByRole('button', { name: 'More' }).click(); await p.waitForSelector('[role=dialog] >> text=Logout')

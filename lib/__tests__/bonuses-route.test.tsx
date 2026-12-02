@@ -18,6 +18,8 @@ jest.mock('next/navigation', () => ({
 jest.mock('@/lib/payroll-admin-api', () => ({ payrollAdminAllowed: async (p: { role: string }) => ['admin', 'owner', 'operations'].includes(p.role) }))
 jest.mock('@/lib/auth', () => ({ requireAuth: async () => ({ profile: { id: 'u1', org_id: 'org-1', role } }) }))
 jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => ({ features: { materialOrdering: true }, profileId: 'roofing' }), getOrgFeatures: async () => ({ incentives: true, canvassing: true }) }))
+jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'UTC' }))
+jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
 jest.mock('@/components/Nav', () => ({ __esModule: true, default: () => <nav data-testid="nav" /> }))
 jest.mock('@/app/admin/bonuses/BonusApprovalClient', () => ({
   __esModule: true,
@@ -47,13 +49,13 @@ describe('/admin/bonuses (Money → Bonuses): same access as the old Sisu tab', 
     ['regional_setter_manager', false],
   ])('%s gets the page (full admin: %s)', async (r, full) => {
     role = r
-    render(await BonusesPage())
+    render(await BonusesPage({}))
     expect(screen.getByTestId('bonus-client').textContent).toBe(String(full))
     expect(redirectMock).not.toHaveBeenCalled()
   })
   it.each(['setter', 'canvasser', 'sales_rep', 'sales_manager', 'manager'])('%s is sent away', async (r) => {
     role = r
-    await expect(BonusesPage()).rejects.toThrow('NEXT_REDIRECT:/dashboard')
+    await expect(BonusesPage({})).rejects.toThrow('NEXT_REDIRECT:/dashboard')
   })
   it('works with incentives OFF: no switch gates the page (the features only pick the words in the intro) and it is not under the Sisu layout', () => {
     const src = read('app/admin/bonuses/page.tsx').replace(/\/\*[\s\S]*?\*\//g, '') // code only, not the explaining comment
