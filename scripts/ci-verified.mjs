@@ -37,8 +37,11 @@ export function failingChecks(required, runs, statuses) {
   return problems
 }
 
-/** Checks that are green but only barely: passed on a re-run, or carry annotations (flaky Playwright retries are annotated). */
-export function warningsFor(required, runs) {
+/** Title scripts/playwright-flaky.mjs puts on its annotations. Every check also carries runner / deprecation annotations; only OUR title counts. */
+export const FLAKY_ANNOTATION_TITLE = 'Flaky test'
+
+/** Checks that are green but only barely: passed on a re-run, or retried flaky tests. `flakyByRun` = { [check run id]: number of 'Flaky test' annotations }. */
+export function warningsFor(required, runs, flakyByRun = {}) {
   const out = []
   const actions = runs.filter((r) => r?.app?.slug === 'github-actions')
   for (const name of required) {
@@ -47,14 +50,26 @@ export function warningsFor(required, runs) {
     const latest = mine.reduce((a, b) => (b.id > a.id ? b : a))
     if (latest.conclusion !== 'success') continue
     if (mine.some((r) => r.id !== latest.id && ['failure', 'timed_out'].includes(r.conclusion))) out.push(`${name}: green only on a re-run (an earlier attempt on this commit failed)`)
-    const n = latest.output?.annotations_count ?? 0
-    if (n > 0) out.push(`${name}: green with ${n} annotation(s) - flaky tests retried; open the run and look`)
+    const n = flakyByRun[latest.id] ?? 0
+    if (n > 0) out.push(`${name}: green with ${n} flaky test(s) that passed only on retry; open the run and look`)
   }
   return out
 }
 
 export function unionLists(...lists) {
   return [...new Set(lists.flat())]
+}
+
+/**
+ * Required names = this checkout's list UNION origin/main's, so a commit cannot weaken its own gate. The one way a name leaves
+ * (a check is renamed or removed): the pushed list no longer has it AND the live GitHub ruleset on main no longer requires it
+ * (`rulesetContexts`, null when there is no required-checks rule or it could not be read: then nothing is dropped). The owner changes
+ * the ruleset first (docs/ci-main-ruleset.md), then the commit that edits the list lands.
+ */
+export function effectiveRequired(local, remote, rulesetContexts) {
+  const live = rulesetContexts ? new Set(rulesetContexts) : null
+  const kept = remote.filter((n) => local.includes(n) || !live || live.has(n))
+  return unionLists(local, kept)
 }
 
 export function parseRequired(text) {
@@ -75,26 +90,48 @@ function git(args) {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30_000 })
 }
 
-/** Local list (this checkout) union origin/main's list. A missing local file is an error; a missing origin/main one is not (first rollout). */
-function loadRequired() {
+/** This checkout's list and origin/main's list. A missing local file is an error; a missing origin/main one is not (first rollout). */
+function loadLists() {
   const top = git(['rev-parse', '--show-toplevel']).trim()
   const local = parseRequired(readFileSync(join(top, 'scripts/ci-required-checks.txt'), 'utf8'))
   let remote = []
   try { git(['fetch', '-q', 'origin', 'main']) } catch { /* offline: use the ref we have; GitHub is unreachable anyway and the run fails closed below */ }
   try { remote = parseRequired(git(['show', 'origin/main:scripts/ci-required-checks.txt'])) } catch { /* not on main yet */ }
-  return unionLists(local, remote)
+  return { local, remote }
+}
+
+/** Contexts the live ruleset on main requires, or null (no such rule, or unreadable). */
+function rulesetContexts() {
+  try {
+    const out = gh(['api', 'repos/{owner}/{repo}/rules/branches/main', '--jq', '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'])
+    const names = out.split('\n').map((l) => l.trim()).filter(Boolean)
+    return names.length ? names : null
+  } catch { return null }
+}
+
+/** { [run id]: count of "Flaky test" annotations } for the required runs that carry any annotation at all. */
+function flakyCounts(required, runs) {
+  const out = {}
+  for (const r of runs) {
+    if (r?.app?.slug !== 'github-actions' || !required.includes(r.name) || !(r.output?.annotations_count > 0)) continue
+    try {
+      const n = items(`repos/{owner}/{repo}/check-runs/${r.id}/annotations?per_page=100`, '.[] | tojson').filter((a) => a.title === FLAKY_ANNOTATION_TITLE).length
+      if (n > 0) out[r.id] = n
+    } catch { /* annotations unreadable: no warning, the verdict does not depend on them */ }
+  }
+  return out
 }
 
 function main() {
   const sha = process.argv[2]
   if (!/^[0-9a-f]{40}$/.test(sha ?? '')) { console.error('usage: ci-verified.mjs <40-char commit sha>'); return 2 }
-  let required
-  try { required = loadRequired() } catch (e) { console.error(`ci-verified: cannot read the required-checks list: ${e.message}`); return 2 }
-  if (required.length === 0) { console.error('ci-verified: the required-checks list is empty'); return 2 }
   try { gh(['--version']) } catch { console.error('ci-verified: the GitHub CLI (gh) is not available'); return 2 }
+  let required
+  try { const { local, remote } = loadLists(); required = effectiveRequired(local, remote, rulesetContexts()) } catch (e) { console.error(`ci-verified: cannot read the required-checks list: ${e.message}`); return 2 }
+  if (required.length === 0) { console.error('ci-verified: the required-checks list is empty'); return 2 }
   let runs, statuses
   try {
-    runs = items(`repos/{owner}/{repo}/commits/${sha}/check-runs?per_page=100`, '.check_runs[] | tojson')
+    runs = items(`repos/{owner}/{repo}/commits/${sha}/check-runs?per_page=100&filter=all`, '.check_runs[] | tojson')
     statuses = items(`repos/{owner}/{repo}/commits/${sha}/statuses?per_page=100`, '.[] | tojson')
   } catch (e) {
     console.error(`ci-verified: could not read GitHub's checks for ${sha} (offline, not signed in, or the commit is not on GitHub yet): ${String(e.stderr || e.message).trim().split('\n')[0]}`)
@@ -102,7 +139,7 @@ function main() {
   }
   const problems = failingChecks(required, runs, statuses)
   if (problems.length) { for (const p of problems) console.error(`ci-verified: ${p}`); return 1 }
-  for (const w of warningsFor(required, runs)) console.error(`ci-verified: WARNING ${w}`)
+  for (const w of warningsFor(required, runs, flakyCounts(required, runs))) console.error(`ci-verified: WARNING ${w}`)
   console.log(`ci-verified: all ${required.length} required checks are green on ${sha}`)
   return 0
 }

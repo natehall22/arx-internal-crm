@@ -62,3 +62,17 @@ Notes:
 - The hook also treats any other failing or pending check or commit status on the sha as a blocker (Vercel's preview status counts).
 - If a check is renamed in `ci.yml`, change `scripts/ci-required-checks.txt` and re-run the script, or main will wait forever for the old name.
 - Pushing the tested commit to main triggers CI on main again (post-merge verdict); that run is not what gates the push.
+
+## Renaming or removing a check
+
+The required list only grows on its own: `ci-verified.mjs` requires every name in this checkout's `scripts/ci-required-checks.txt`
+UNION the one on origin/main, so a commit cannot drop a check to get itself through. To rename or remove a check without `--no-verify`:
+
+1. Owner changes the GitHub ruleset first: edit `scripts/ci-required-checks.txt` locally (new name in, old name out) and run
+   `bash scripts/apply-main-ruleset.sh --apply` (it updates the same ruleset). From now on GitHub no longer requires the old name.
+2. Then land the list change as a normal commit: push the branch (CI produces the new name), wait for green, `git push origin <sha>:main`.
+   The hook asks GitHub what the live ruleset requires (`rules/branches/main`); a name that the pushed list no longer has AND the ruleset no
+   longer requires is dropped from the check. A name the ruleset still requires stays required. If the ruleset cannot be read, nothing is dropped.
+
+While step 1 is done and step 2 has not landed, pushes of older commits to main are refused (they lack the new check), which is the safe
+direction. Adding a check is the reverse: add the job and the name in one commit; it is required from that commit on.

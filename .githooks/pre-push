@@ -19,10 +19,16 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   commit="$(git rev-parse "$local_sha^{commit}" 2>/dev/null || echo "$local_sha")"
   command -v node >/dev/null 2>&1 || refuse "$commit" "node is not available, so CI cannot be verified."
   command -v gh >/dev/null 2>&1 || refuse "$commit" "the GitHub CLI (gh) is not available, so CI cannot be verified."
-  # The verifier comes from origin/main so the commit being pushed cannot change how it is judged; before main has it, this checkout's copy.
+  # The verifier comes from origin/main so the commit being pushed cannot change how it is judged. Refresh the ref first (a failed fetch
+  # keeps the ref we have). Only while main genuinely has no verifier yet (first rollout) is this checkout's copy used; once main has it,
+  # failing to read it is a refusal, never a fallback to the pushed commit's copy.
+  git fetch -q origin main 2>/dev/null
+  git rev-parse -q --verify origin/main >/dev/null 2>&1 || refuse "$commit" "origin/main is unknown here, so the verifier cannot be trusted. Run: git fetch origin main"
   VDIR="$(mktemp -d "${TMPDIR:-/tmp}/ci-verified.XXXXXX")"   # a dir: works with both GNU and BSD (macOS) mktemp
   VERIFIER="$VDIR/ci-verified.mjs"
-  if ! git show origin/main:scripts/ci-verified.mjs > "$VERIFIER" 2>/dev/null; then
+  if [ -n "$(git ls-tree origin/main -- scripts/ci-verified.mjs 2>/dev/null)" ]; then
+    git show origin/main:scripts/ci-verified.mjs > "$VERIFIER" 2>/dev/null || { rm -rf "$VDIR"; refuse "$commit" "could not read scripts/ci-verified.mjs from origin/main."; }
+  else
     [ -f "$TOP/scripts/ci-verified.mjs" ] || { rm -rf "$VDIR"; refuse "$commit" "scripts/ci-verified.mjs is missing."; }
     cp "$TOP/scripts/ci-verified.mjs" "$VERIFIER"
   fi

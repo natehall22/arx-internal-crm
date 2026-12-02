@@ -56,11 +56,17 @@ function node(code: string, env: Record<string, string>): string {
 }
 
 describe('warnings and the list union', () => {
-  it('warns on a pass after a failed attempt, and on a pass that carries annotations (flaky retries)', () => {
-    const runs = [run(1, 'a', 'failure'), run(5, 'a'), { ...run(2, 'b'), output: { annotations_count: 3 } }, run(3, 'c')]
+  it('warns on a pass after a failed attempt, and on retried flaky tests (not on ordinary annotations)', () => {
+    const runs = [run(1, 'a', 'failure'), run(5, 'a'), run(2, 'b'), run(3, 'c')]
     const out = JSON.parse(node(`import { warningsFor } from ${JSON.stringify(SCRIPT)}
-      process.stdout.write(JSON.stringify(warningsFor(['a','b','c'], JSON.parse(process.env.RUNS))))`, { RUNS: JSON.stringify(runs) }))
-    expect(out).toEqual([expect.stringContaining('a: green only on a re-run'), expect.stringContaining('b: green with 3 annotation')])
+      process.stdout.write(JSON.stringify(warningsFor(['a','b','c'], JSON.parse(process.env.RUNS), { 2: 3 })))`, { RUNS: JSON.stringify(runs) }))
+    expect(out).toEqual([expect.stringContaining('a: green only on a re-run'), expect.stringContaining('b: green with 3 flaky test')])
+  })
+  it('only annotations titled like playwright-flaky.mjs count, and the check-run query lists every attempt', () => {
+    const src = read('scripts/ci-verified.mjs')
+    expect(src).toContain("FLAKY_ANNOTATION_TITLE = 'Flaky test'")
+    expect(read('scripts/playwright-flaky.mjs')).toContain('title=Flaky test::')
+    expect(src).toContain('check-runs?per_page=100&filter=all')
   })
   it('the required list is the UNION of the local and origin/main lists (a commit cannot drop a check)', () => {
     const out = JSON.parse(node(`import { unionLists } from ${JSON.stringify(SCRIPT)}
@@ -73,6 +79,25 @@ describe('warnings and the list union', () => {
     const out = JSON.parse(node(`import { flakyTests } from ${JSON.stringify(path.join(ROOT, 'scripts/playwright-flaky.mjs'))}
       process.stdout.write(JSON.stringify(flakyTests(JSON.parse(process.env.R))))`, { R: JSON.stringify(report) }))
     expect(out).toEqual([{ title: 'x', file: 'e2e/a.spec.ts', project: 'pixel-7', retries: 1 }])
+  })
+})
+
+describe('a check can be renamed or removed only after the ruleset stops requiring it', () => {
+  const eff = (local: string[], remote: string[], live: string[] | null) =>
+    JSON.parse(node(`import { effectiveRequired } from ${JSON.stringify(SCRIPT)}
+      process.stdout.write(JSON.stringify(effectiveRequired(JSON.parse(process.env.L), JSON.parse(process.env.R), JSON.parse(process.env.V))))`,
+    { L: JSON.stringify(local), R: JSON.stringify(remote), V: JSON.stringify(live) }))
+  it('a name dropped from the pushed list stays required while the live ruleset still requires it', () => {
+    expect(eff(['a'], ['a', 'b'], ['a', 'b'])).toEqual(['a', 'b'])
+  })
+  it('it leaves once the ruleset no longer requires it (owner changed the ruleset first)', () => {
+    expect(eff(['a', 'c'], ['a', 'b'], ['a', 'c'])).toEqual(['a', 'c'])
+  })
+  it('with no readable ruleset nothing is ever dropped (fail closed)', () => {
+    expect(eff(['a'], ['a', 'b'], null)).toEqual(['a', 'b'])
+  })
+  it('a name only in the pushed list is required (a commit cannot skip its own new check)', () => {
+    expect(eff(['a', 'n'], ['a'], ['a'])).toEqual(['a', 'n'])
   })
 })
 
@@ -137,7 +162,7 @@ describe('required list vs .github/workflows/ci.yml', () => {
 
 describe('.githooks/pre-push', () => {
   // A throwaway repo with a fake `gh` that answers from a file, so the hook runs for real.
-  function hook(opts: { remoteRef: string; stamp?: boolean; ghMode?: 'green' | 'red' | 'missing' | 'rerun'; scriptPresent?: boolean; zero?: boolean }): { status: number; err: string } {
+  function hook(opts: { remoteRef: string; stamp?: boolean; ghMode?: 'green' | 'red' | 'missing' | 'rerun'; scriptPresent?: boolean; zero?: boolean; origin?: 'none' | 'empty' | 'withVerifier' }): { status: number; err: string } {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prepush-'))
     const sh = (cmd: string, env: NodeJS.ProcessEnv = {}) => execFileSync('bash', ['-c', cmd], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } })
     sh('git init -q && git config user.email a@b.c && git config user.name t && git commit -q --allow-empty -m x')
@@ -146,6 +171,14 @@ describe('.githooks/pre-push', () => {
     if (opts.scriptPresent !== false) {
       fs.copyFileSync(SCRIPT, path.join(dir, 'scripts/ci-verified.mjs'))
       fs.writeFileSync(path.join(dir, 'scripts/ci-required-checks.txt'), 'a\nb\n')
+    }
+    const origin = opts.origin ?? 'empty'
+    if (origin === 'withVerifier') {
+      // origin/main carries the real verifier; the working copy (the "pushed commit") carries one that approves everything.
+      sh('git add -A && git commit -q -m verifier && git update-ref refs/remotes/origin/main HEAD')
+      fs.writeFileSync(path.join(dir, 'scripts/ci-verified.mjs'), 'process.exit(0)\n')
+    } else if (origin === 'empty') {
+      sh('git update-ref refs/remotes/origin/main HEAD')
     }
     if (opts.stamp) {
       const stampDir = path.join(dir, '.git/arx-gates-passed')
@@ -187,6 +220,15 @@ describe('.githooks/pre-push', () => {
     expect(r.status).toBe(1)
     expect(r.err).toContain('b: failure')
     expect(r.err).toContain('Vercel')
+  })
+  it('main: the verifier comes from origin/main, so a pushed commit that approves everything changes nothing', () => {
+    expect(hook({ remoteRef: 'refs/heads/main', ghMode: 'red', origin: 'withVerifier' }).status).toBe(1)
+    expect(hook({ remoteRef: 'refs/heads/main', ghMode: 'green', origin: 'withVerifier' }).status).toBe(0)
+  })
+  it('main: refused when origin/main is unknown here', () => {
+    const r = hook({ remoteRef: 'refs/heads/main', ghMode: 'green', origin: 'none' })
+    expect(r.status).toBe(1)
+    expect(r.err).toContain('origin/main is unknown')
   })
   it('main: refused (fails closed) when gh is missing or the verifier script is missing', () => {
     expect(hook({ remoteRef: 'refs/heads/main', ghMode: 'missing' }).status).toBe(1)

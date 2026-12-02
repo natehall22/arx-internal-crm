@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Installs the pre-push gate hook ONCE for the whole repository: the checkout and every worktree, on any branch.
-# It copies .githooks/pre-push into the shared hooks folder and points git at it (the hook reads per-commit stamps, so it does
-# not matter which branch or worktree you push from). Re-run after the hook changes:  bash scripts/install-hooks.sh
+# It copies .githooks/pre-push into the shared hooks folder and points git at it (it works from any branch or worktree). Re-run after the hook changes:  bash scripts/install-hooks.sh
 set -eu
 COMMON="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
 HOOKS="$COMMON/hooks"
