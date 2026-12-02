@@ -122,6 +122,10 @@ export default function DealsView() {
 
   // An old link or bookmark (/opportunities?status=won) lands on the tab its records live in (Customers).
   const redirected = useRef('')
+  // An address that already names a stage (or none at all) re-arms the redirect for the next time.
+  useEffect(() => {
+    if (searchParams.get('stage') || !searchParams.get('status')) redirected.current = ''
+  }, [addressKey, searchParams])
   useEffect(() => {
     if (stageTabs && requestedStage === 'customer' && searchParams.get('stage') !== 'customer') {
       // Once per address + status (never on every render).

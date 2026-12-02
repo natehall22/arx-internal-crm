@@ -18,7 +18,7 @@ export function isCloserScoped(profile: { role?: string | null; is_super_admin?:
  * checked: canOpenDeal's job-board bypass (grantable jobs:view) must not widen the deals a rep sees.
  */
 export function pageNeedsDealScopeCheck(embedded: boolean, profile: { role?: string | null; is_super_admin?: boolean | null }): boolean {
-  return !embedded || isCloserScoped(profile)
+  return !embedded || dealScopeMode(profile) === 'self'
 }
 
 /** Which of these deals (opportunities) are this user's own (same SQL rule as RLS). */
@@ -64,7 +64,8 @@ export type DealScope =
 const PAGE = 1000
 const CHUNK = 100
 
-function scopeMode(viewer: DealViewer): 'all' | 'self' | 'team' {
+/** The ONE role answer: 'self' (reps / closers), 'team' (managers), 'all' (everyone else, super admin). */
+export function dealScopeMode(viewer: Pick<DealViewer, 'role' | 'is_super_admin'>): 'all' | 'self' | 'team' {
   if (viewer.is_super_admin) return 'all'
   const role = String(viewer.role ?? '').toLowerCase().trim()
   if (CLOSER_ROLES.has(role)) return 'self'
@@ -99,7 +100,7 @@ async function legacyRepFilter(admin: SupabaseClient, orgId: string, userId: str
 
 /** Load the viewer's scope once per request. A real database error throws (never "see everything"). */
 export async function loadDealScope(admin: SupabaseClient, viewer: DealViewer): Promise<DealScope> {
-  const mode = scopeMode(viewer)
+  const mode = dealScopeMode(viewer)
   if (mode === 'all') return { kind: 'all' }
   const ids = new Set<string>()
   for (let from = 0; ; from += PAGE) {
@@ -158,7 +159,7 @@ export async function dealInViewerScope(
   viewer: DealViewer,
   deal: { id: string; owner_user_id?: string | null; setter_user_id?: string | null; lead_id?: string | null }
 ): Promise<boolean> {
-  const mode = scopeMode(viewer)
+  const mode = dealScopeMode(viewer)
   if (mode === 'all') return true
   const { data, error } = await admin.rpc('deal_scope_ids', { p_org: viewer.org_id, p_user: viewer.id, p_team: mode === 'team', p_ids: [deal.id] })
   if (!error) return ((data ?? []) as unknown[]).length > 0

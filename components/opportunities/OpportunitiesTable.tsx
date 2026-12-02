@@ -58,8 +58,8 @@ export default function OpportunitiesTable({
   )
   useEffect(() => {
     onFilterState?.({ q: ctx.search, status: ctx.filters?.status ?? '', inspection_outcome: ctx.filters?.outcome ?? '', project_type: ctx.filters?.type ?? '' })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctx])
+    // Also when the page hands a new callback (the address changed): the table re-reports what is on screen.
+  }, [ctx, onFilterState])
 
   const columns = useMemo<ColumnDef<OpportunityListRow, any>[]>(
     () => [
