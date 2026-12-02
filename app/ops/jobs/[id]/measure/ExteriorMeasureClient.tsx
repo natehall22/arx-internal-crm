@@ -461,12 +461,12 @@ export default function ExteriorMeasureClient({
       </div>
 
       {error && (
-        <div className="mb-4 flex flex-col gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mb-4 flex flex-col gap-2 rounded-ui border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
           <span>{error}</span>
           {conflict && (
             <button
               type="button" onClick={() => void loadMeasure()}
-              className="min-h-[44px] rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-800 hover:bg-red-100"
+              className="min-h-[44px] rounded-ui border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-800 hover:bg-red-100"
             >Reload (discards unsaved changes)</button>
           )}
         </div>

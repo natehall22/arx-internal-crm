@@ -3863,7 +3863,7 @@ export default function RoofMeasurePage() {
             )}
 
             {aiDraftSections.some((s) => s.status === 'pending' && s.low_slope) && (
-              <div className="mb-3 rounded-lg border border-sky-500/35 bg-sky-950/20 p-3">
+              <div className="mb-3 rounded-ui border border-sky-500/35 bg-sky-950/20 p-3">
                 <p className="text-xs font-medium text-sky-100 mb-1">Flat / low slope (not shingle)</p>
                 <p className="text-[11px] text-gray-300 mb-2">
                   Lidar found these nearly flat. They are not in shingle squares unless you add them as a section.
@@ -3879,7 +3879,7 @@ export default function RoofMeasurePage() {
                       <button
                         type="button"
                         onClick={() => acceptDraftItem(s.id)}
-                        className="text-xs px-2 py-1 rounded bg-sky-700 text-white hover:bg-sky-600 shrink-0"
+                        className="text-xs px-2 py-1 rounded-ui bg-sky-700 text-white hover:bg-sky-600 shrink-0"
                       >
                         Add as section
                       </button>
@@ -4332,7 +4332,7 @@ export default function RoofMeasurePage() {
                             {measurements?.linear_features?.find((f) => f.id === feature.id)?.sloped_length_ft ?? feature.length_ft} LF
                           </span>
                           {feature.dormer_id ? (
-                            <span className="text-[10px] px-1.5 py-0 rounded bg-sky-900/60 text-sky-200 font-medium">Dormer</span>
+                            <span className="text-[10px] px-1.5 py-0 rounded-ui bg-sky-900/60 text-sky-200 font-medium">Dormer</span>
                           ) : (
                           <button
                             onClick={() => deleteLinearFeature(feature.id)}
