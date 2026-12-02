@@ -1,6 +1,7 @@
 import { requireAuth } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
+import BackLink from '@/components/BackLink'
 import Nav from '@/components/Nav'
 import { getOrgFeatures, isOrgFeatureOn } from '@/lib/org-features-server'
 import { sendFormHref } from '@/lib/signing/send-form-href'
@@ -837,16 +838,10 @@ export default async function OpportunityView({
 
           <div className={queueEnabled ? 'min-w-0 flex-1' : ''}>
             <div className="mb-4 sm:mb-6">
-              <Link
+              <BackLink
                 href={backHref}
-                className="text-indigo-600 hover:text-indigo-800 text-sm font-medium"
-              >
-                {insideSalesView
-                  ? '← Back to Inside Sales'
-                  : queueEnabled
-                    ? '← Back to Filtered Opportunities'
-                    : '← Back to Opportunities'}
-              </Link>
+                label={insideSalesView ? 'Inside Sales' : queueEnabled ? 'Filtered Opportunities' : 'Opportunities'}
+              />
             </div>
 
         {/* Header card — customer name as title */}

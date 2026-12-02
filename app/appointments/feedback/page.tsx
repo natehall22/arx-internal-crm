@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Nav from '@/components/Nav'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import Link from 'next/link'
+import BackLink from '@/components/BackLink'
 import CloseVisitDebriefWizard from '@/components/inspection/CloseVisitDebriefWizard'
 import {
   DEFAULT_INSPECTION_OUTCOMES,
@@ -281,7 +282,7 @@ export default function AppointmentFeedbackPage() {
         }
 
         setSuccess(true)
-        setTimeout(() => router.push(redirectPath), 2000)
+        setTimeout(() => router.replace(redirectPath), 2000)
       } else if (
         outcome &&
         inspectionOutcomeRequiresCloseSchedule(
@@ -341,7 +342,7 @@ export default function AppointmentFeedbackPage() {
         }
 
         setSuccess(true)
-        setTimeout(() => router.push(redirectPath), 2000)
+        setTimeout(() => router.replace(redirectPath), 2000)
       } else {
         // Handle other outcomes (sale, said_no, not_home, no_problems_found, needs_repair)
         const response = await fetch('/api/inspections/status', {
@@ -363,7 +364,7 @@ export default function AppointmentFeedbackPage() {
         }
 
         setSuccess(true)
-        setTimeout(() => router.push(redirectPath), 2000)
+        setTimeout(() => router.replace(redirectPath), 2000)
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit feedback')
@@ -432,7 +433,7 @@ export default function AppointmentFeedbackPage() {
   const finishCloseVisitDebrief = () => {
     setCloseVisitDebrief(null)
     setSuccess(true)
-    setTimeout(() => router.push(redirectPath), 2000)
+    setTimeout(() => router.replace(redirectPath), 2000)
   }
 
   if (closeVisitDebrief) {
@@ -441,9 +442,7 @@ export default function AppointmentFeedbackPage() {
         <Nav />
         <div className="max-w-2xl mx-auto px-4 pt-8 pb-[calc(4rem+var(--safe-area-inset-bottom))]">
           <div className="mb-6">
-            <Link href={backLink} className="text-indigo-600 hover:text-indigo-800 text-sm font-medium">
-              ← Back
-            </Link>
+            <BackLink href={backLink} label={leadId ? 'Lead' : 'Dashboard'} />
           </div>
           <CloseVisitDebriefWizard
             opportunityId={closeVisitDebrief.opportunityId}
@@ -466,9 +465,7 @@ export default function AppointmentFeedbackPage() {
       <Nav />
       <div className="max-w-2xl mx-auto px-4 py-8 pb-[calc(4rem+var(--safe-area-inset-bottom))]">
         <div className="mb-6">
-          <Link href={backLink} className="text-indigo-600 hover:text-indigo-800 text-sm font-medium">
-            ← Back
-          </Link>
+          <BackLink href={backLink} label={leadId ? 'Lead' : 'Dashboard'} />
         </div>
 
         <div className="bg-white rounded-xl shadow-sm border p-6 mb-6">
