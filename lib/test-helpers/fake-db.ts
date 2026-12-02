@@ -168,7 +168,7 @@ export function createFakeDb(
       delete() { op = 'delete'; return api },
       // `rel.col` filters an embedded parent (e.g. `.eq('production_jobs.org_id', org)` with `production_jobs!inner(...)`).
       // A jsonb column compared with JSON text (`.eq('payments', '[...]')`) compares as JSON, like PostgREST.
-      eq(c: string, v: unknown) { filters.push((r) => { const cell = c.includes('.') ? embeddedValue(r, c) : r[c]; return cell !== null && typeof cell === 'object' && typeof v === 'string' ? jsonEq(cell, v) : cell === v }); return api },
+      eq(c: string, v: unknown) { filters.push((r) => { const cell = c.includes('->>') ? ((r[c.split('->>')[0]] as Row | null)?.[c.split('->>')[1]] ?? null) : c.includes('.') ? embeddedValue(r, c) : r[c]; return cell !== null && typeof cell === 'object' && typeof v === 'string' ? jsonEq(cell, v) : cell === v }); return api },
       neq(c: string, v: unknown) { filters.push((r) => r[c] !== v); return api },
       in(c: string, v: unknown[]) { filters.push((r) => v.includes(r[c])); return api },
       is(c: string, v: unknown) { filters.push((r) => (v === null ? r[c] == null : r[c] === v)); return api },

@@ -14,10 +14,11 @@
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { resolveOpsAccess } from '@/lib/ops-access'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadExteriorMeasure, resolveJobMeasureContext } from '@/lib/exterior-measure-api'
-import { ingestLidarPayload, type LidarMeasurePayload } from '@/lib/lidar-measure-ingest'
+import { ingestLidarPayload, ingestWroteSomething, type LidarMeasurePayload } from '@/lib/lidar-measure-ingest'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -32,6 +33,10 @@ export async function POST(
     const roofMeasureOff = await orgFeatureOffResponse(profile.org_id, 'roofMeasure')
     if (roofMeasureOff) return roofMeasureOff
     const supabase = createServiceClient()
+    const { canJobBoard } = await resolveOpsAccess(supabase, authUser.id, profile)
+    if (!canJobBoard) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
 
     const context = await resolveJobMeasureContext(supabase, profile.org_id, params.id)
     if (!context) {
@@ -58,10 +63,15 @@ export async function POST(
       payload: body,
     })
 
-    if (elevationIds.length === 0) {
+    if (!ingestWroteSomething({ created, updated, held })) {
       return NextResponse.json(
-        { error: 'The scan did not contain any measurable walls. Nothing was saved.' },
-        { status: 400 }
+        {
+          error:
+            skipped > 0 && held.length === 0
+              ? 'The scan did not contain any measurable walls. Nothing was saved.'
+              : 'The scan could not be saved: the office measure update has not been applied yet, so nothing was written. Tell the office and scan again after it is applied.',
+        },
+        { status: skipped > 0 && held.length === 0 ? 400 : 409 }
       )
     }
 

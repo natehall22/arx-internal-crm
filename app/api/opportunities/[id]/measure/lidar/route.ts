@@ -16,10 +16,11 @@
 import { dealHiddenFrom } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
+import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadExteriorMeasure, resolveOpportunityMeasureContext } from '@/lib/exterior-measure-api'
-import { ingestLidarPayload, type LidarMeasurePayload } from '@/lib/lidar-measure-ingest'
+import { ingestLidarPayload, ingestWroteSomething, type LidarMeasurePayload } from '@/lib/lidar-measure-ingest'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -34,6 +35,10 @@ export async function POST(
     const roofMeasureOff = await orgFeatureOffResponse(profile.org_id, 'roofMeasure')
     if (roofMeasureOff) return roofMeasureOff
     const supabase = createServiceClient()
+    // Sales reps and closers upload from the phone; setters, canvassers, inside sales and field techs never do.
+    if (await resolveSalesDocAccessBarred(supabase, authUser.id, profile)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
 
     const context = await resolveOpportunityMeasureContext(supabase, profile.org_id, params.id)
     if (!context) {
@@ -60,11 +65,16 @@ export async function POST(
       payload: body,
     })
 
-    if (elevationIds.length === 0) {
+    if (!ingestWroteSomething({ created, updated, held })) {
       // Every wall was empty (the phone found no measurable wall): say so instead of reporting a save that wrote nothing.
       return NextResponse.json(
-        { error: 'The scan did not contain any measurable walls. Nothing was saved.' },
-        { status: 400 }
+        {
+          error:
+            skipped > 0 && held.length === 0
+              ? 'The scan did not contain any measurable walls. Nothing was saved.'
+              : 'The scan could not be saved: the office measure update has not been applied yet, so nothing was written. Tell the office and scan again after it is applied.',
+        },
+        { status: skipped > 0 && held.length === 0 ? 400 : 409 }
       )
     }
 

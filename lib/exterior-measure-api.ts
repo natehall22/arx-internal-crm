@@ -35,8 +35,27 @@ export class ExteriorMeasureConflictError extends Error {
   }
 }
 
+export class ExteriorMeasureNotFoundError extends Error {
+  readonly status = 404
+  constructor(message = 'Not found') {
+    super(message)
+    this.name = 'ExteriorMeasureNotFoundError'
+  }
+}
+
+export class ExteriorMeasureBadRequestError extends Error {
+  readonly status = 400
+  constructor(message: string) {
+    super(message)
+    this.name = 'ExteriorMeasureBadRequestError'
+  }
+}
+
 export function exteriorMeasureErrorStatus(error: unknown): number {
-  return error instanceof ExteriorMeasureConflictError ? 409 : 500
+  if (error instanceof ExteriorMeasureConflictError) return 409
+  if (error instanceof ExteriorMeasureNotFoundError) return 404
+  if (error instanceof ExteriorMeasureBadRequestError) return 400
+  return 500
 }
 
 export function exteriorMeasureErrorMessage(error: unknown, fallback: string): string {

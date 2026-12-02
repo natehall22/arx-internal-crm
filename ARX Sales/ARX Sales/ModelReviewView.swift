@@ -539,6 +539,8 @@ struct SaveScanSheet: View {
 
     @State private var isSaving = false
     @State private var saveError: String? = nil
+    /// Set when the scan saved but some walls wait for office review; the sheet stays open until the rep taps Done.
+    @State private var saveNotice: String? = nil
 
     var body: some View {
         NavigationView {
@@ -564,6 +566,15 @@ struct SaveScanSheet: View {
                             .foregroundColor(.red).font(.caption)
                     }
                 }
+                if let notice = saveNotice {
+                    Section {
+                        Text(notice).foregroundColor(.green).font(.caption)
+                        Button("Done") {
+                            onSave()
+                            dismiss()
+                        }
+                    }
+                }
                 if let error = saveError {
                     Section {
                         Text(error).foregroundColor(.red).font(.caption)
@@ -584,7 +595,7 @@ struct SaveScanSheet: View {
                                 .fontWeight(.semibold).frame(maxWidth: .infinity).foregroundColor(.white)
                         }
                     }
-                    .disabled(isSaving || address.isEmpty || sidingNeedsCustomer)
+                    .disabled(isSaving || address.isEmpty || sidingNeedsCustomer || saveNotice != nil)
                     .listRowBackground((isSaving || sidingNeedsCustomer) ? Color.gray : Color.blue)
                 }
             }
@@ -608,8 +619,13 @@ struct SaveScanSheet: View {
             // Siding scans linked to an opportunity use the dedicated LiDAR elevation endpoint.
             // Roof scans (and standalone scans) always use the generic measurements route.
             if scanType == .siding, let oppId = opportunityId {
-                try await APIClient.postLidarMeasure(opportunityId: oppId,
-                                                     wallFaces: result.wallFaces)
+                let waiting = try await APIClient.postLidarMeasure(opportunityId: oppId,
+                                                                   wallFaces: result.wallFaces)
+                if waiting > 0 {
+                    saveNotice = "Saved. \(waiting) wall\(waiting == 1 ? "" : "s") waiting for office review."
+                    isSaving = false
+                    return
+                }
             } else {
                 let payload = SaveMeasurementRequest(scanResult: result, scanType: scanType,
                                                      address: address, opportunityId: opportunityId)

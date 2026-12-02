@@ -1005,9 +1005,25 @@ struct APIClient {
     }
 
     /// POST siding wall-face data to the opportunity's LiDAR measure endpoint.
-    static func postLidarMeasure(opportunityId: String, wallFaces: [WallFace]) async throws {
+    /// Returns how many walls were held for office review instead of being written (0 = everything saved).
+    /// Throws the server's plain message when nothing could be saved.
+    static func postLidarMeasure(opportunityId: String, wallFaces: [WallFace]) async throws -> Int {
+        guard let token = await bearerToken() else { throw APIError.unauthenticated }
         let payload = LidarMeasurePayload.from(wallFaces: wallFaces)
-        _ = try await post(path: "/api/opportunities/\(opportunityId)/measure/lidar", body: payload)
+        var req = URLRequest(url: URL(string: baseURL + "/api/opportunities/\(opportunityId)/measure/lidar")!)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(payload)
+        req.timeoutInterval = 30
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+        let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        if http.statusCode >= 400 {
+            if let msg = obj?["error"] as? String, !msg.isEmpty { throw APIError.serverMessage(msg) }
+            throw APIError.httpError(http.statusCode)
+        }
+        return (obj?["held"] as? [Any])?.count ?? 0
     }
 
     // MARK: - Measurements
