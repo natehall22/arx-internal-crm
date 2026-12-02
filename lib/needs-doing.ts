@@ -108,25 +108,8 @@ export async function loadTodayQueues(
 // is not here (no second query is written for it). Design: design-main-pages.md 0.1.
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type NeedsSeverity = 'blocks_pay' | 'late' | 'today' | 'soon'
-export const NEEDS_SEVERITY_ORDER: Record<NeedsSeverity, number> = { blocks_pay: 0, late: 1, today: 2, soon: 3 }
-
-export type NeedsItem = {
-  key: string
-  kind: 'proposal' | 'invoice' | 'reminder'
-  title: string
-  detail: string
-  ref: string
-  severity: NeedsSeverity
-  /** ONE action that already exists as a tap: open the record, or finish a reminder (reminderId). Never a new writer. */
-  action?: { label: string; href?: string; reminderId?: string }
-  source: string
-}
-
-/** Sort rule for every Needs doing list: most urgent first, then the older due day, then the key (stable). */
-export function sortNeeds(items: NeedsItem[]): NeedsItem[] {
-  return [...items].sort((a, b) => NEEDS_SEVERITY_ORDER[a.severity] - NEEDS_SEVERITY_ORDER[b.severity] || a.key.localeCompare(b.key))
-}
+export { NEEDS_SEVERITY_ORDER, NEEDS_GROUP_AFTER, queuesToNeeds, sortNeeds, type NeedsItem, type NeedsSeverity, type TodayNeeds } from '@/lib/needs-doing-pure'
+import { sortNeeds, type NeedsItem } from '@/lib/needs-doing-pure'
 
 export type RecordNeedsScope = { customerId: string; dealId?: string | null; jobId?: string | null }
 export type RecordNeedsViewer = {

@@ -8,8 +8,8 @@ import Nav from '@/components/Nav'
 import MyDayClock from '@/components/time/MyDayClock'
 import WaitingOnYou from '@/components/threads/WaitingOnYou'
 import NeedsYouList from '@/components/ops/NeedsYouList'
-import { QueueCard } from '@/components/today/QueueCard'
-import { StatTiles } from '@/components/ui/stat-tiles'
+import { NeedsDoingList } from '@/components/today/NeedsDoingList'
+import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
@@ -32,7 +32,7 @@ import { applyDashboardWords, type CardData } from '@/lib/dashboard-cards'
 import { categoryScopeOf } from '@/lib/category-scope'
 import { todayKindFor, type TodayKind } from '@/lib/today'
 import { loadOrgProfile } from '@/lib/org-profile'
-import { loadTodayQueues } from '@/lib/needs-doing'
+import { loadTodayQueues, queuesToNeeds } from '@/lib/needs-doing'
 
 const TITLE: Record<TodayKind, string> = {
   closer: 'Today',
@@ -65,9 +65,15 @@ export default async function TodayPage() {
   const { start, end } = getDateRangeForTimeFrame('week', 'America/New_York')
   // A crew member (Field Tech) has no sales numbers: nothing is read for them.
   const rows = kind === 'crew' ? ({ doors: [], sets: [], sits: [], sales: [], calendar: [] } as unknown as Awaited<ReturnType<typeof fetchPeriodMetricRows>>) : await fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: start.toISOString(), endIso: end.toISOString() })
+  // The ticker's "vs last week": the same loader over the same elapsed time into last week (never a second definition). Crew has no numbers.
+  const lastWeek = getDateRangeForTimeFrame('last_week', 'America/New_York')
+  const prevEnd = new Date(Math.min(lastWeek.end.getTime(), lastWeek.start.getTime() + (Date.now() - start.getTime())))
+  const prevRows = kind === 'crew' || orgProfile.today.ownerTiles ? null : await fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: lastWeek.start.toISOString(), endIso: prevEnd.toISOString() }).catch((e) => { console.error('today: last week failed', e); return null })
   const opts = { setterLane: kind === 'setter', contactDispositionIdSet: getContactDispositionIdSet(undefined) }
   const mine = summarizePeriodRows(rows, kind === 'owner' || kind === 'ops' ? null : new Set([profile.id]), opts)
 
+  const prev = prevRows ? summarizePeriodRows(prevRows, kind === 'owner' || kind === 'ops' ? null : new Set([profile.id]), opts) : null
+  const vs = 'vs last week'
   const { queues, needsYou, needsYouAudience, visitsOn, visitQueues, unpaidInvoices } = await loadTodayQueues(admin, profile, { kind, perms, orgProfile })
   // Service companies (industry profile `today.ownerTiles`): this week in their own terms, each number from an existing
   // loader — today's visit queue, the unpaid-invoices card, and the revenue report (money only for people who see financials).
@@ -85,20 +91,21 @@ export default async function TodayPage() {
     if (key === 'unpaid-invoices') return unpaidInvoices ? [{ label: 'Unpaid invoices', value: unpaidInvoices.empty.includes('couldn’t load') ? '—' : unpaidInvoices.count }] : []
     return billedWeek === undefined ? [] : [{ label: 'Billed, last 7 days', value: billedWeek === null ? '—' : usd(billedWeek) }]
   })
-  const tiles =
+  const t = (label: string, cur: number, previous: number | undefined, href?: string): StatTile => ({ label, value: cur, href, compare: { current: cur, previous, vs } })
+  const tiles: StatTile[] =
     profileTiles
       ? profileTileList
       : kind === 'setter'
-      ? [{ label: 'Doors this week', value: mine.doors }, { label: 'Inspections set', value: mine.inspectionsSet }]
+      ? [t('Doors this week', mine.doors, prev?.doors), t('Inspections set', mine.inspectionsSet, prev?.inspectionsSet)]
       : kind === 'ops'
-        ? [{ label: 'Sales this week', value: mine.sales }]
+        ? [t('Sales this week', mine.sales, prev?.sales)]
         : kind === 'crew'
         ? []
         : [
-            { label: 'Sits this week', value: mine.sits },
-            { label: 'Sales this week', value: mine.sales },
-            { label: 'Inspections set', value: mine.inspectionsSet },
-            { label: 'Appointments', value: mine.calendar },
+            t('Sits this week', mine.sits, prev?.sits),
+            t('Sales this week', mine.sales, prev?.sales),
+            t('Inspections set', mine.inspectionsSet, prev?.inspectionsSet),
+            t('Appointments', mine.calendar, prev?.calendar),
           ]
   const finishSetup = await finishSetupPromise
   // A crew lead's or field tech's "My day" (stops + the time clock), from the same loaders as the dashboard card; nothing for anyone else.
@@ -112,29 +119,19 @@ export default async function TodayPage() {
       <main className="mx-auto flex max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6">
         <PageHeader
           title={TITLE[kind]}
-          subtitle={`Hi ${profile.full_name?.split(' ')[0] ?? 'there'} — here's what needs you.`}
           actions={canvassOn ? <Button asChild><Link href="/canvass">Open Canvass</Link></Button> : undefined}
         />
+        {tiles.length > 0 ? <section aria-label="This week"><StatTiles tiles={tiles} /></section> : null}
         {/* The day clock: only for someone on a time-tracked crew (or leading one) and only when the company uses the clock. */}
         {orgProfile.features.timeTracking && !myDayHasClock ? <MyDayClock /> : null}
         {finishSetup ? <FinishSetupCard items={finishSetup} /> : null}
         {myDay.length > 0 ? <CardGrid cards={myDay} /> : null}
         <WaitingOnYou items={waiting} />
         {needsYou && needsYou.count > 0 ? <NeedsYouList report={needsYou} canFixPayPlans={isOwnerProfile(profile)} audience={needsYouAudience} /> : null}
-        {kind === 'owner' && queues.length === 0 && (!needsYou || needsYou.count === 0) ? (
-          <EmptyState title="All clear" body={orgProfile.today.allClear ?? "No exceptions: every appointment has an outcome, every sold job has a date, nothing is stuck."} />
-        ) : null}
-        <div className="grid gap-4 md:grid-cols-2">
-          {queues.map((q) => (
-            <QueueCard key={q.id} queue={q} />
-          ))}
-        </div>
-        {tiles.length > 0 ? (
-          <section aria-label="This week" className="flex flex-col gap-2">
-            <h2 className="text-ui-lg font-semibold text-ink">This week</h2>
-            <StatTiles tiles={tiles} />
-          </section>
-        ) : null}
+        <NeedsDoingList
+          needs={queuesToNeeds(queues)}
+          empty={kind === 'owner' && (!needsYou || needsYou.count === 0) ? <EmptyState title="All clear" body={orgProfile.today.allClear ?? "No exceptions: every appointment has an outcome, every sold job has a date, nothing is stuck."} /> : undefined}
+        />
       </main>
     </div>
   )

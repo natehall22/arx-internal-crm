@@ -386,10 +386,10 @@
     "solid": 1
   },
   "app/ops/OpsClient.tsx": {
-    "card": 9,
+    "card": 2,
     "h1": 1,
     "pill": 1,
-    "radius": 24,
+    "radius": 17,
     "shadow": 1
   },
   "app/ops/calendar/ProductionCalendarClient.tsx": {

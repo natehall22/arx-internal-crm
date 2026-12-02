@@ -114,7 +114,8 @@ import { HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_CUSTOMER_DOCUMENTS }
 import type { CustomFieldDefinition } from '@/lib/custom-fields'
 import type { Property } from '@/lib/properties'
 import { visibleSettingsGroups } from '@/lib/settings-registry'
-import { QueueCard } from '@/components/today/QueueCard'
+import { NeedsDoingList } from '@/components/today/NeedsDoingList'
+import { queuesToNeeds } from '@/lib/needs-doing-pure'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { PageShell } from '@/components/ui/page-shell'
 import { Button } from '@/components/ui/button'
@@ -743,8 +744,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return (
         <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4">
           <h1 className="text-ui-xl font-bold text-ink">Today</h1>
-          <div className="grid gap-4 md:grid-cols-2">{HARNESS_QUEUES.map((q) => <QueueCard key={q.id} queue={q} />)}</div>
-          <StatTiles tiles={[{ label: 'Sits this week', value: 4 }, { label: 'Sales this week', value: 2 }]} />
+          <StatTiles tiles={[{ label: 'Sits this week', value: 4, compare: { current: 4, previous: 3, vs: 'vs last week' } }, { label: 'Sales this week', value: 2, compare: { current: 2, previous: 2, vs: 'vs last week' } }]} />
+          <NeedsDoingList needs={queuesToNeeds(HARNESS_QUEUES)} />
         </div>
       )
     case 'page-shell':
