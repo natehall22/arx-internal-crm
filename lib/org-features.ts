@@ -116,6 +116,10 @@ export const ORG_FEATURE_DEFS = {
     description: 'Text your customers from the company’s own local number: reminders and “on the way” texts on their own, and staff can text a customer from their file. Customers’ replies land in the same conversation. Needs a registered number and the customer’s OK to text (Settings → Texting).',
     defaultOn: false,
   },
+  aiTasks: {
+    label: 'AI helpers in the CRM',
+    description: 'The AI assistant, “Summarize notes”, the AI crew briefing, the AI exterior photo scan and the AI estimate draft. Each person still turns the assistant on in their own Settings. Spending has a monthly limit per company.',
+  },
   aiConnector: {
     label: 'AI connector (Claude, ChatGPT)',
     description: 'People can connect their own AI app to look things up in the CRM as themselves. By default read-only; the AI sees only what that person can see, and every request is logged.',

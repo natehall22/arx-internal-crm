@@ -347,7 +347,7 @@ const lawnLandscape: IndustryProfile = {
   version: 13,
   label: 'Lawn & landscape',
   description: 'Recurring lawn maintenance, landscape projects, land work, clean-ups and soft washing.',
-  features: { canvassing: false, incentives: false, servicePlans: true, timeTracking: true, hourlyBilling: true, customerMessages: true, customerPortal: true, quoteApproval: true, areaMeasure: true, materialOrdering: false, ...ROOF_ONLY_OFF },
+  features: { canvassing: false, incentives: false, servicePlans: true, timeTracking: true, hourlyBilling: true, customerMessages: true, customerPortal: true, quoteApproval: true, areaMeasure: true, materialOrdering: false, aiTasks: false, ...ROOF_ONLY_OFF },
   trades: [
     { label: 'Lawn care', matchKeywords: ['\\blawn', 'mow', 'edging', 'fertiliz'] },
     { label: 'Landscaping', matchKeywords: ['landscap', 'mulch', 'sod\\b', 'plant', 'shrub', 'hardscape', 'paver'] },
@@ -446,7 +446,7 @@ const exteriorCleaning: IndustryProfile = {
   label: 'Exterior cleaning',
   description: 'Pressure washing, soft washing, window and gutter cleaning — one-off and repeat.',
   // Door knocking stays on: many cleaning companies sell door to door.
-  features: { incentives: false, servicePlans: true, quoteApproval: true, materialOrdering: false, ...ROOF_ONLY_OFF },
+  features: { incentives: false, servicePlans: true, quoteApproval: true, materialOrdering: false, aiTasks: false, ...ROOF_ONLY_OFF },
   trades: [
     { label: 'Pressure washing', matchKeywords: ['pressure ?wash', 'power ?wash'] },
     { label: 'Soft wash', matchKeywords: ['soft ?wash', 'house wash', 'roof wash'] },
@@ -542,7 +542,7 @@ const homeBuilder: IndustryProfile = {
   version: 10,
   label: 'Home builder',
   description: 'New homes and major remodels run as projects with many trades and subcontractors.',
-  features: { canvassing: false, incentives: false, projectTools: true, customerPortal: true, masterInvoices: true, ...ROOF_ONLY_OFF },
+  features: { canvassing: false, incentives: false, projectTools: true, customerPortal: true, masterInvoices: true, aiTasks: false, ...ROOF_ONLY_OFF },
   trades: [
     { label: 'Site work', matchKeywords: ['site work', 'grading', 'excavat', 'clearing'] },
     { label: 'Foundation', matchKeywords: ['foundation', 'footing', 'slab'] },

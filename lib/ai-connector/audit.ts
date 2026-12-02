@@ -1,4 +1,7 @@
-/** The ONE writer of the AI audit log (`ai_audit_log`). Arguments are stored as a hash, never as text. */
+/**
+ * The ONE writer of the AI audit log (`ai_audit_log`): the AI connector's tool calls AND the in-app AI door
+ * (lib/ai/door.ts, `tool` = `ai:<task>`). Arguments are stored as a hash, never as text; prompts and answers are never stored.
+ */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { hashArgs } from '@/lib/ai-connector/crypto'
@@ -13,6 +16,8 @@ export type AuditEntry = {
   result: 'ok' | 'denied' | 'error' | 'rate_limited'
   args?: unknown
   detail?: string | null
+  /** In-app AI door runs only (columns from migration 202612020110; left out entirely for connector rows). */
+  usage?: { task: string; provider: string; model: string; inputTokens: number; outputTokens: number; costMicroUsd: number; ms: number }
 }
 
 /** Throws when the row cannot be written: a tool call that cannot be logged is not answered. */
@@ -25,6 +30,17 @@ export async function writeAudit(admin: SupabaseClient, e: AuditEntry): Promise<
     result: e.result,
     args_hash: e.args === undefined ? null : hashArgs(e.args),
     detail: e.detail ? e.detail.slice(0, 300) : null,
+    ...(e.usage
+      ? {
+          task: e.usage.task.slice(0, 80),
+          provider: e.usage.provider.slice(0, 40),
+          model: e.usage.model.slice(0, 80),
+          input_tokens: Math.max(0, Math.round(e.usage.inputTokens)),
+          output_tokens: Math.max(0, Math.round(e.usage.outputTokens)),
+          cost_microusd: Math.max(0, Math.round(e.usage.costMicroUsd)),
+          ms: Math.max(0, Math.round(e.usage.ms)),
+        }
+      : {}),
   })
   if (error) throw new Error(`audit log: ${error.message}`)
 }
