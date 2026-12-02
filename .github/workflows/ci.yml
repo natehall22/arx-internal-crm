@@ -23,7 +23,7 @@ concurrency:
 jobs:
   gate:
     name: ${{ matrix.gate }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
@@ -102,7 +102,7 @@ jobs:
   # with ENABLE_DEV_HARNESS=1 on that address (lib/dev-harness.ts) - Vercel sets neither.
   phone-build:
     name: phone build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       NEXT_TELEMETRY_DISABLED: '1'
@@ -137,7 +137,7 @@ jobs:
   phone-suite:
     name: phone suite ${{ matrix.shard }}/4
     needs: phone-build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -182,7 +182,7 @@ jobs:
   # disagreement names itself in the PR checks. No secrets; the database is throwaway and local to the runner.
   money-e2e:
     name: money e2e
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
       NEXT_TELEMETRY_DISABLED: '1'
