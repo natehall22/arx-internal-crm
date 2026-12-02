@@ -5,6 +5,7 @@
  * page their linear footage came from lidar.
  */
 import type { LidarRoofResult } from './roof-planes'
+import type { AdditionCheck } from './addition-check'
 import { ncFtToWgs84, US_SURVEY_FOOT_M, wgs84ToNcFt } from './nc-state-plane'
 import { getClosestPitchOption } from '../roof-pitch-options'
 import { pitchBand, riseFromDegrees } from './pitch-bands'
@@ -131,6 +132,10 @@ export function lidarRoofToFacets(
  */
 export type LidarDraftLog = {
   version: 'v1' | 'v2'
+  /** v2 loads with outline straightening on (ROOF_MEASURE_STRAIGHTEN_OUTLINES). */
+  straightened?: boolean
+  /** "Addition not in lidar" check (lib/lidar/addition-check.ts), added by the detect-roof route. */
+  addition_check?: AdditionCheck
   register: { gain: number; eastM: number; northM: number; confident: boolean } | null
   planes: {
     id: number
@@ -160,6 +165,7 @@ export function lidarDraftLog(
   const v2 = roof.version === 'v2'
   return {
     version: v2 ? 'v2' : 'v1',
+    ...(roof.straightened ? { straightened: true } : {}),
     register: register ? { gain: Math.round(register.gain * 100) / 100, eastM: Math.round(register.eastM * 100) / 100, northM: Math.round(register.northM * 100) / 100, confident: register.confident } : null,
     planes: roof.planes.map((p) => ({
       id: p.id,

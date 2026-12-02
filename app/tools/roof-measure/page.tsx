@@ -41,6 +41,7 @@ import {
 } from '@/lib/roof-edge-slope-correction'
 import { coveredAutoLf, mergeDrawnAndAutoLf } from '@/lib/roof-drawn-line-supersede'
 import { AddDormerButton, DormerDraftBanner } from '@/components/roof-measure/DormerControls'
+import { LidarLoadBanner, LidarVersionOwnerCard, lidarLoadInfoFrom, type LidarLoadInfo } from '@/components/roof-measure/LidarVersionControls'
 import { DORMER_KIND_LABELS, DORMER_MIN_COVERAGE, dormerCoverage, dormerGroups, dropDormerBoundaryEdges, reconcileDormers, type DormerKind } from '@/lib/roof-dormer'
 import { dsmPitchDisagreesWithSolar, DSM_PITCH_DISAGREE_THRESHOLD_DEG } from '@/lib/solar-dsm'
 import {
@@ -521,6 +522,8 @@ export default function RoofMeasurePage() {
   }, [measurementsSidebarCollapsed])
   const [aiDraftSections, setAiDraftSections] = useState<AIDraftSection[]>([])
   const [aiNotes, setAiNotes] = useState('')
+  /** Last lidar Load roof: which version ran + the "addition not in lidar" note. Cleared with the notes. */
+  const [lidarLoadInfo, setLidarLoadInfo] = useState<LidarLoadInfo | null>(null)
   const [detectionDiagnostics, setDetectionDiagnostics] = useState('')
   const [showEstimateConfigModal, setShowEstimateConfigModal] = useState(false)
   const [isGeneratingEstimate, setIsGeneratingEstimate] = useState(false)
@@ -969,6 +972,7 @@ export default function RoofMeasurePage() {
     updateMeasurements(facetsWithRecomputedArea, restoredFeatures)
     setAiDraftSections([])
     setAiNotes('')
+    setLidarLoadInfo(null)
     skipAutoDetectAfterFailureRef.current = true
     setSatelliteOutlineFetchSettled(true)
 
@@ -1333,6 +1337,7 @@ export default function RoofMeasurePage() {
     selectFacet(null)
     setAiDraftSections([])
     setAiNotes('')
+    setLidarLoadInfo(null)
     facetGeometrySourceRef.current = null
     solarGroundFootprintReferenceRef.current = null
     autoDetectRequestKeyRef.current = null
@@ -1710,7 +1715,12 @@ export default function RoofMeasurePage() {
    * @param autoAcceptAllDrafts When true, drops detected roof sections and lines onto the map immediately so you can drag vertices (preferred flow).
    * @param detectionMode `solar` (default): Google Solar mask / segments, no OpenAI. `vision`: GPT-4o on satellite (token cost).
    */
-  const detectRoofWithAI = async (autoAcceptAllDrafts = false, detectionMode: 'solar' | 'vision' = 'solar') => {
+  const detectRoofWithAI = async (
+    autoAcceptAllDrafts = false,
+    detectionMode: 'solar' | 'vision' = 'solar',
+    /** 'v1' = the rep tapped "Use old Load roof" (this one load only). */
+    lidarVersion?: 'v1'
+  ) => {
     if (!googleMapRef.current) return
     if (fineTuneFacetId) return
 
@@ -1727,6 +1737,7 @@ export default function RoofMeasurePage() {
       setOutlineClearedByUser(false)
       setAiDraftSections([])
       setAiNotes('')
+      setLidarLoadInfo(null)
       facetGeometrySourceRef.current = null
       clearAIDraftOverlays()
 
@@ -1796,6 +1807,7 @@ export default function RoofMeasurePage() {
           mapWidthPx,
           mapHeightPx,
           detectionMode,
+          ...(lidarVersion ? { lidarVersion } : {}),
           ...(visionSnapshotBase64 ? { imageBase64: visionSnapshotBase64 } : {}),
         }),
       })
@@ -1817,6 +1829,7 @@ export default function RoofMeasurePage() {
 
       lidarEdgesRef.current = Array.isArray(data.lidar_edges) ? (data.lidar_edges as LidarEdgePayload[]) : null
       lidarDraftRef.current = data.lidar_draft ?? null
+      setLidarLoadInfo(lidarLoadInfoFrom(data))
 
       const apiFacets =
         Array.isArray(data.facets) && data.facets.length > 0
@@ -2183,6 +2196,7 @@ export default function RoofMeasurePage() {
   const discardAIDrafts = () => {
     setAiDraftSections([])
     setAiNotes('')
+    setLidarLoadInfo(null)
     facetGeometrySourceRef.current = null
     clearAIDraftOverlays()
   }
@@ -3635,6 +3649,7 @@ export default function RoofMeasurePage() {
     selectFacet(null)
     setAiDraftSections([])
     setAiNotes('')
+    setLidarLoadInfo(null)
     facetGeometrySourceRef.current = null
     autoDetectRequestKeyRef.current = null
     skipAutoDetectAfterFailureRef.current = true
@@ -3823,6 +3838,7 @@ export default function RoofMeasurePage() {
 
           {/* Roof outline + manual drawing */}
           <div className="p-4 border-b border-gray-700">
+            <LidarVersionOwnerCard />
             <h3 className="text-sm font-medium text-gray-300 mb-1">Roof outline</h3>
             <p className="text-[11px] text-gray-400 mb-3 leading-snug">
               {isDetecting
@@ -3839,6 +3855,7 @@ export default function RoofMeasurePage() {
             >
               {isDetecting ? 'Loading…' : 'Reload outline from satellite'}
             </button>
+            <LidarLoadBanner info={isDetecting ? null : lidarLoadInfo} busy={isDetecting || !googleMapRef.current} onUseOld={() => detectRoofWithAI(true, 'solar', 'v1')} />
             {showDrawingToolHints && (
               <p className="text-[11px] text-gray-400 mb-2 leading-snug">
                 Free — uses satellite data to outline the roof for you.

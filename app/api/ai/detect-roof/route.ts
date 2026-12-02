@@ -11,7 +11,9 @@ import { registerOutlinesToImage } from '@/lib/lidar/image-register'
 import { getBitmapDimensionsFromBase64 } from '@/lib/png-dimensions-from-base64'
 import sharp from 'sharp'
 import { computeStaticLogicalSize, fetchStaticSatelliteMapBase64, staticMapImageBounds } from '@/lib/static-satellite-map'
-import { ROOF_MEASURE_LIDAR_ENABLED, ROOF_MEASURE_LIDAR_V2, ROOF_MEASURE_VISION_TRACE_ENABLED } from '@/lib/roof-measure-flags'
+import { ROOF_MEASURE_LIDAR_ENABLED, ROOF_MEASURE_LIDAR_V2, ROOF_MEASURE_STRAIGHTEN_OUTLINES, ROOF_MEASURE_VISION_TRACE_ENABLED } from '@/lib/roof-measure-flags'
+import { readRoofMeasureSettings, resolveLidarVersion } from '@/lib/roof-measure-lidar-version'
+import { ADDITION_NOTE, additionNotInLidar } from '@/lib/lidar/addition-check'
 import { regularizeSolarFacetOutlines } from '@/lib/roof-outline-regularize'
 import {
   buildSolarBboxFacetPayloads,
@@ -1301,6 +1303,7 @@ export async function POST(request: Request) {
       mapWidthPx,
       mapHeightPx,
       detectionMode,
+      lidarVersion: requestedLidarVersion,
     } = body as {
       imageBase64?: string
       lat?: number
@@ -1312,6 +1315,8 @@ export async function POST(request: Request) {
       mapHeightPx?: number
       /** Default `solar`: Google Solar segment boxes only (no OpenAI). `vision`: satellite + GPT-4o (costs tokens). */
       detectionMode?: 'solar' | 'vision'
+      /** 'v1' = the rep tapped "Use old Load roof" for this one load. Anything else = the company's choice. */
+      lidarVersion?: unknown
     }
 
     if (typeof lat !== 'number' || typeof lng !== 'number' || typeof zoom !== 'number') {
@@ -1323,6 +1328,14 @@ export async function POST(request: Request) {
 
     const normalizedZoom = Math.round(zoom)
     const requestedCenter = { lat, lng }
+    // Lidar v1 or v2 for this load: env kill switch, then the company's switch (a failed read = v1), then the rep's one-tap "old".
+    let companyLidarV2: boolean | null = null
+    if (ROOF_MEASURE_LIDAR_V2) {
+      const { data: orgRow, error: orgError } = await admin.from('orgs').select('settings').eq('id', authContext.profile.org_id).maybeSingle()
+      companyLidarV2 = orgError || !orgRow ? null : readRoofMeasureSettings((orgRow as { settings?: unknown }).settings).lidarV2
+    }
+    const lidarVersion = resolveLidarVersion({ envV2: ROOF_MEASURE_LIDAR_V2, companyV2: companyLidarV2, requested: requestedLidarVersion })
+    const straightenOutlines = lidarVersion === 'v2' && ROOF_MEASURE_STRAIGHTEN_OUTLINES
     const solarContext = await fetchGoogleSolarContext(lat, lng)
     const validBounds =
       mapBounds &&
@@ -1380,7 +1393,7 @@ export async function POST(request: Request) {
         try {
           // The map centre first; if no building sits under it (the pin is on the yard or
           // street), retry at Google's building centre for this address.
-          const lidar = await measureLidarRoofNear(admin, requestedCenter, solarContext.anchor ?? null)
+          const lidar = await measureLidarRoofNear(admin, requestedCenter, solarContext.anchor ?? null, { v2: lidarVersion === 'v2', straighten: straightenOutlines })
           const roof = lidar.status === 'ok' ? lidar.roof : null
           const pin = lidar.status === 'ok' ? lidar.pin : requestedCenter
           // Line the sections up with the photo the rep edits on (survey vs imagery drift).
@@ -1407,6 +1420,12 @@ export async function POST(request: Request) {
             const lowSlopeCount = lidarFacets.filter((f) => f.low_slope).length
             const smallCount = lidarFacets.filter((f) => f.small_section).length
             const pitchCheckCount = lidarFacets.filter((f) => f.pitch_hint && !f.low_slope).length
+            // Advisory: Google's (newer) footprint for the same building is clearly bigger → likely an addition after the survey.
+            const addition = additionNotInLidar({
+              lidarFootprintSqft: roof.totals.flatSqft,
+              googleFootprintSqft: solarGroundFootprintSqFtEarly,
+              anchorDistanceM: solarContext.anchor ? distanceMetersR6371(solarContext.anchor, pin) : null,
+            })
             const v2Notes =
               roof.version === 'v2'
                 ? (lowSlopeCount ? ` ${lowSlopeCount} flat / low-slope section${lowSlopeCount === 1 ? '' : 's'} (not shingle) waiting — not in squares until you add them.` : '') +
@@ -1421,7 +1440,8 @@ export async function POST(request: Request) {
               wall_flashing: [],
               notes:
                 `Roof loaded from USGS lidar${surveyYear ? ` (${surveyYear} survey)` : ''}: ${lidarFacets.length} planes, ` +
-                `pitch and slope direction measured. Anything built after the survey won't be here — check for new additions.` + v2Notes,
+                `pitch and slope direction measured. Anything built after the survey won't be here — check for new additions.` + v2Notes +
+                (addition.flagged ? ` ${ADDITION_NOTE}` : ''),
               solar_segments: solarSegments,
               solar_ground_footprint_sqft: solarGroundFootprintSqFtEarly,
               facet_source: LIDAR_FACET_SOURCE,
@@ -1429,7 +1449,9 @@ export async function POST(request: Request) {
               lidar_edges: lidarRoofToEdges(roof),
               lidar_collected_end: lidar.collectedEnd,
               lidar_other_structures: lidar.otherStructures,
-              lidar_draft: lidarDraftLog(roof, register),
+              lidar_draft: { ...lidarDraftLog(roof, register), addition_check: addition },
+              lidar_version: lidarVersion,
+              lidar_addition_note: addition.flagged ? ADDITION_NOTE : null,
               detection_mode: 'lidar',
               openai_calls: 0,
             })
@@ -1662,8 +1684,8 @@ export async function POST(request: Request) {
               : 'Roof sections from satellite (no photo AI). Shapes may be simple boxes—drag corners to match the roof. Use “Trace from photo” only for an AI redraw (extra cost).'
         const notes = [dropped_note, solarNotes].filter(Boolean).join(' ')
 
-        // v2 (flag): square up Solar-mask outlines (house-axis snap, shared edges). Off = untouched.
-        const facetsFinal = ROOF_MEASURE_LIDAR_V2 ? regularizeSolarFacetOutlines(facetsOut) : facetsOut
+        // Outline straightening (its own switch, off; v2 loads only): square up Solar-mask outlines (house-axis snap, shared edges). Off = untouched.
+        const facetsFinal = straightenOutlines ? regularizeSolarFacetOutlines(facetsOut) : facetsOut
         const dsmResult = mapsKey
           ? await enrichFacetsWithDsmSamples(facetsFinal, captureCenter.lat, captureCenter.lng, mapsKey)
           : { facets: facetsFinal, dsm_coverage: 'unavailable' as const }

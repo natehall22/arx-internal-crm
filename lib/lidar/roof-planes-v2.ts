@@ -1,5 +1,5 @@
 /**
- * Lidar roof v2 helpers (behind ROOF_MEASURE_LIDAR_V2). Pure; used only from measureRoofOnce's
+ * Lidar roof v2 helpers (v2 = resolveLidarVersion, lib/roof-measure-lidar-version.ts). Pure; used only from measureRoofOnce's
  * v2 branches. Works on the labelled 0.5 m grid in the house's own frame.
  *   - connected pieces: one plane split in two separate places becomes two sections (F1)
  *   - robust per-piece refit on interior points (P1)
@@ -229,7 +229,24 @@ function bridgeHoles(outer: Pt[], holes: Pt[][]): Pt[] {
   return ring
 }
 
+/**
+ * Outline straightening (ROOF_MEASURE_STRAIGHTEN_OUTLINES, v2 only): the lidar points of each cell, in the house frame,
+ * and the point density (returns per m²). With it, every exterior (eave / rake) edge is a straight line fit through
+ * the OUTERMOST point of each boundary cell instead of the cell's outer side, which removes the edge-cell over-read.
+ */
+export type EdgePoints = { byCell: Map<string, LP[]>; density: number }
+
+export type SharedOutlineResult = {
+  outlines: Map<number, Pt[]>
+  /** Final shared boundary between two sections, keyed `lo|hi` by section id (house frame, metres). Fold chains lie on the plane-plane intersection line. */
+  pairChains: Map<string, Pt[][]>
+}
+
 export function sharedOutlines(grid: Map<string, number>, planes: FoldPlane[]): Map<number, Pt[]> {
+  return sharedOutlinesDetailed(grid, planes).outlines
+}
+
+export function sharedOutlinesDetailed(grid: Map<string, number>, planes: FoldPlane[], edgePoints?: EdgePoints): SharedOutlineResult {
   const cellCount = new Map<number, number>()
   for (const id of Array.from(grid.values())) cellCount.set(id, (cellCount.get(id) || 0) + 1)
   const loopArea = (l: Loops) => ringArea(l.outer) + l.holes.reduce((a, h) => a + ringArea(h), 0)
@@ -249,26 +266,93 @@ export function sharedOutlines(grid: Map<string, number>, planes: FoldPlane[]): 
     }
     return bad
   }
-  // 1) straightened (axis snap, fold lines, moved junctions); 2) if anything crosses, plain
-  // simplification with every junction left on the grid; 3) still bad → that plane is omitted
-  // (the caller keeps its raw traced outline).
-  let loops = buildLoops(grid, planes, false)
-  let bad = badPlanes(loops)
-  if (bad.size) {
-    const plain = buildLoops(grid, planes, true)
-    const badPlain = badPlanes(plain)
-    loops = plain
-    bad = badPlain
+  // 1) straightened (axis snap, fold lines, moved junctions; with edgePoints: eaves/rakes through the outermost
+  // points); 2) if anything crosses, plain simplification with every junction left on the grid; 3) still bad →
+  // that plane is omitted (the caller keeps its raw traced outline).
+  let built = buildLoops(grid, planes, false, edgePoints)
+  let bad = badPlanes(built.loops)
+  if (bad.size && edgePoints) {
+    // the point-fitted edges made something cross: the same straight build without them (plain v2) first
+    built = buildLoops(grid, planes, false)
+    bad = badPlanes(built.loops)
   }
-  const out = new Map<number, Pt[]>()
-  for (const [id, l] of Array.from(loops.entries())) {
+  if (bad.size) {
+    built = buildLoops(grid, planes, true)
+    bad = badPlanes(built.loops)
+  }
+  const outlines = new Map<number, Pt[]>()
+  for (const [id, l] of Array.from(built.loops.entries())) {
     if (bad.has(id)) continue
-    out.set(id, l.holes.length ? bridgeHoles(l.outer, l.holes) : l.outer)
+    outlines.set(id, l.holes.length ? bridgeHoles(l.outer, l.holes) : l.outer)
+  }
+  const pairChains = new Map<string, Pt[][]>()
+  for (const [k, list] of Array.from(built.pairs.entries())) {
+    const [a, b] = k.split('|').map(Number)
+    if (bad.has(a) || bad.has(b)) continue
+    pairChains.set(k, list)
+  }
+  return { outlines, pairChains }
+}
+
+/** Expected gap between the outermost return in a 0.5 m boundary cell and the true edge: median of an exponential with rate density × CELL. */
+export function edgeGapM(density: number): number {
+  if (!(density > 0)) return 0
+  return Math.min(CELL_M / 2, Math.LN2 / (density * CELL_M))
+}
+
+type EdgeSample = { e: number; cellE: number; out: Pt }
+
+/** One sample per unit boundary step of an exterior chain between raw vertices lo..hi: the outermost point of the inside cell. */
+function exteriorSamples(chain: Chain, lo: number, hi: number, label: number, grid: Map<string, number>, ep: EdgePoints): EdgeSample[] {
+  const onLeft = chain.left === label
+  const out: EdgeSample[] = []
+  for (let t = lo; t < hi; t++) {
+    const [ai, aj] = chain.verts[t], [bi, bj] = chain.verts[t + 1]
+    const dx = bi - ai, dy = bj - aj
+    if (Math.abs(dx) + Math.abs(dy) !== 1) continue
+    const n = onLeft ? { x: -dy, y: dx } : { x: dy, y: -dx } // into the section
+    const ci = Math.floor((ai + bi) / 2 + n.x * 0.5), cj = Math.floor((aj + bj) / 2 + n.y * 0.5)
+    const ck = key(ci, cj)
+    if (grid.get(ck) !== label) continue
+    const pts = ep.byCell.get(ck)
+    if (!pts || pts.length === 0) continue
+    const o = { x: -n.x, y: -n.y }
+    let be = -Infinity
+    for (const p of pts) { const e = p.x * o.x + p.y * o.y; if (e > be) be = e }
+    const cellE = (((ai + bi) / 2) * o.x + ((aj + bj) / 2) * o.y) * CELL_M
+    out.push({ e: be, cellE, out: o })
   }
   return out
 }
 
-function buildLoops(grid: Map<string, number>, planes: FoldPlane[], plain: boolean): Map<number, Loops> {
+const medianOf = (xs: number[]) => { const v = xs.slice().sort((a, b) => a - b); return v[Math.floor(v.length / 2)] }
+
+/** At least 3 m of edge before its points move it (short jogs at hip corners stay on the cell trace). */
+const MIN_EDGE_SAMPLES = 6
+/** A point fit may move an edge at most this far from the cell trace. */
+const MAX_EDGE_SHIFT_M = 0.35
+/** Straightening: junctions closer than this after moving are one point. */
+const NODE_MERGE_M = 0.15
+
+/**
+ * The straight line an axis (H / V in the house frame) exterior edge runs along: same direction, moved to the outermost
+ * points + the expected gap, never past the cells' outer side. Diagonal exterior edges keep the cell trace (fitting them
+ * made bow-ties at hip corners on the synthetic scenes).
+ */
+function exteriorLine(kind: 'H' | 'V', samples: EdgeSample[], gap: number): Line | null {
+  const want = kind === 'H' ? 'y' : 'x'
+  const sel = samples.filter((s) => (want === 'y' ? s.out.x === 0 : s.out.y === 0))
+  if (sel.length < MIN_EDGE_SAMPLES) return null
+  const sign = medianOf(sel.map((s) => (want === 'y' ? s.out.y : s.out.x)))
+  const same = sel.filter((s) => (want === 'y' ? s.out.y : s.out.x) === sign)
+  if (same.length < MIN_EDGE_SAMPLES) return null
+  const d = Math.min(medianOf(same.map((s) => s.e)) + gap, medianOf(same.map((s) => s.cellE)))
+  return want === 'y' ? { nx: 0, ny: sign, d } : { nx: sign, ny: 0, d }
+}
+
+function buildLoops(grid: Map<string, number>, planes: FoldPlane[], plain: boolean, edgePoints?: EdgePoints): { loops: Map<number, Loops>; pairs: Map<string, Pt[][]> } {
+  const straighten = !plain && edgePoints != null
+  const gap = edgePoints ? edgeGapM(edgePoints.density) : 0
   // directed boundary edges, label on the left
   type DEdge = { u: string; v: string; left: number; right: number }
   const edges: DEdge[] = []
@@ -367,8 +451,20 @@ function buildLoops(grid: Map<string, number>, planes: FoldPlane[], plain: boole
       kinds.push(k)
       if (fold) { lines.push(fold); continue }
       if (k === 'D') { lines.push(null); continue }
-      // axis line offset: mean of the raw points between the two kept vertices
       const lo = idx[s], hi = idx[s + 1]
+      const exteriorLabel = chain.right < 0 ? chain.left : chain.left < 0 ? chain.right : -1
+      if (straighten && edgePoints && exteriorLabel >= 0) {
+        // eave / rake: a straight line through the outermost lidar points (falls back to the cell trace below)
+        const fit = exteriorLine(k, exteriorSamples(chain, lo, hi, exteriorLabel, grid, edgePoints), gap)
+        if (fit) {
+          const span = raw.slice(lo, hi + 1)
+          const traced = lineFromAxis(k === 'H', span.reduce((a, p) => a + (k === 'H' ? p.y : p.x), 0) / span.length)
+          // same line in the traced form (normal +1): how far the points moved it
+          const fitD = (k === 'H' ? fit.ny : fit.nx) * fit.d
+          if (Math.abs(fitD - traced.d) <= MAX_EDGE_SHIFT_M) { lines.push(fit); continue }
+        }
+      }
+      // axis line offset: mean of the raw points between the two kept vertices
       const span = raw.slice(lo, hi + 1)
       const off = span.reduce((a, p) => a + (k === 'H' ? p.y : p.x), 0) / span.length
       lines.push(lineFromAxis(k === 'H', off))
@@ -396,6 +492,29 @@ function buildLoops(grid: Map<string, number>, planes: FoldPlane[], plain: boole
     const p = lsPoint(ls, orig)
     if (p) nodePos.set(k, p)
   }
+  if (straighten) {
+    // two junctions moved onto (almost) the same spot become one point, or the rings around them pinch into slivers
+    const ends = new Set<string>()
+    for (const b of built) {
+      if (b.chain.closed) continue
+      const v0 = b.chain.verts[0], v1 = b.chain.verts[b.chain.verts.length - 1]
+      ends.add(key(v0[0], v0[1]))
+      ends.add(key(v1[0], v1[1]))
+    }
+    const all = Array.from(ends).map((k) => ({ k, p: nodePos.get(k) ?? toM(unkey(k) as [number, number]) }))
+    const parent = all.map((_, i) => i)
+    const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])))
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+      if (Math.hypot(all[i].p.x - all[j].p.x, all[i].p.y - all[j].p.y) <= NODE_MERGE_M) parent[find(j)] = find(i)
+    }
+    const groups = new Map<number, number[]>()
+    all.forEach((_, i) => { const r = find(i); const g = groups.get(r); if (g) g.push(i); else groups.set(r, [i]) })
+    for (const g of Array.from(groups.values())) {
+      if (g.length < 2) continue
+      const m = { x: g.reduce((a, i) => a + all[i].p.x, 0) / g.length, y: g.reduce((a, i) => a + all[i].p.y, 0) / g.length }
+      for (const i of g) nodePos.set(all[i].k, m)
+    }
+  }
   const nodeAt = (v: [number, number]) => nodePos.get(key(v[0], v[1])) ?? toM(v)
 
   // final chain geometry
@@ -418,9 +537,10 @@ function buildLoops(grid: Map<string, number>, planes: FoldPlane[], plain: boole
           const det = before.nx * after.ny - before.ny * after.nx
           if (Math.abs(det) > 1e-6) pts[v] = { x: (before.d * after.ny - before.ny * after.d) / det, y: (before.nx * after.d - before.d * after.nx) / det }
         } else if (before && kb !== 'D') {
-          pts[v] = kb === 'H' ? { x: pts[v].x, y: before.d } : { x: before.d, y: pts[v].y }
+          // straightening's point-fit lines may face either way; the traced lines always face +x / +y (unchanged maths)
+          pts[v] = straighten ? projectOnto(before, pts[v]) : kb === 'H' ? { x: pts[v].x, y: before.d } : { x: before.d, y: pts[v].y }
         } else if (after && ka !== 'D') {
-          pts[v] = ka === 'H' ? { x: pts[v].x, y: after.d } : { x: after.d, y: pts[v].y }
+          pts[v] = straighten ? projectOnto(after, pts[v]) : ka === 'H' ? { x: pts[v].x, y: after.d } : { x: after.d, y: pts[v].y }
         }
       }
       // a closed loop's start vertex is a corner too: square it, then close the ring on the same point
@@ -454,6 +574,15 @@ function buildLoops(grid: Map<string, number>, planes: FoldPlane[], plain: boole
     push(b.chain.left, pts)
     push(b.chain.right, pts.slice().reverse())
   }
+  const pairs = new Map<string, Pt[][]>()
+  for (const b of built) {
+    const { left, right } = b.chain
+    if (left < 0 || right < 0) continue
+    const pk = left < right ? `${left}|${right}` : `${right}|${left}`
+    const l = pairs.get(pk) ?? []
+    l.push(finalChain.get(b.chain)!)
+    pairs.set(pk, l)
+  }
   for (const [label, list] of Array.from(byLabel.entries())) {
     const q = (p: Pt) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`
     const unusedIdx = new Set(list.map((_, i) => i))
@@ -477,11 +606,31 @@ function buildLoops(grid: Map<string, number>, planes: FoldPlane[], plain: boole
       }
       if (endKey !== startKey) { broken = true; continue }
       ring.pop() // closing duplicate
+      if (straighten) {
+        // drop repeated points (merged junctions, zero-length fold ends)
+        for (let i = ring.length - 1; i >= 0 && ring.length > 3; i--) {
+          const q = ring[(i + 1) % ring.length]
+          if (Math.hypot(ring[i].x - q.x, ring[i].y - q.y) < 0.02) ring.splice(i, 1)
+        }
+      }
       if (ring.length < 3) continue
       const a = ringArea(ring)
       if (a > 0) { if (outer.length) broken = true; outer = ring } else if (a < 0) holes.push(ring)
     }
     if (outer.length >= 3 && !broken) out.set(label, { outer, holes })
   }
-  return out
+  return { loops: out, pairs }
+}
+
+/** Foot of the perpendicular from p onto line l. */
+function projectOnto(l: Line, p: Pt): Pt {
+  const r = l.nx * p.x + l.ny * p.y - l.d
+  return { x: p.x - r * l.nx, y: p.y - r * l.ny }
+}
+
+/** Plan length of a polyline (metres). */
+export function polylineLength(pts: Pt[]): number {
+  let l = 0
+  for (let i = 1; i < pts.length; i++) l += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+  return l
 }

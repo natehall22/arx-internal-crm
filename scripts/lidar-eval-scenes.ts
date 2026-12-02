@@ -58,7 +58,72 @@ export function randomHouse(seedValue: number): LocalPoint[] {
   return pts
 }
 
-export type Scene = { name: string; points: LocalPoint[]; trueSquares: number; truePitchRise?: number; note?: string }
+export type Scene = { name: string; points: LocalPoint[]; trueSquares: number; truePitchRise?: number; note?: string; /** ridge + hip, metres (true 3D length). */ trueCapM?: number }
+
+/** Rotate a scene about the origin (areas and lengths unchanged; the house is no longer on the grid axes). */
+function rotate(points: LocalPoint[], deg: number): LocalPoint[] {
+  const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a)
+  return points.map((p) => ({ x: p.x * c - p.y * s, y: p.x * s + p.y * c, z: p.z }))
+}
+
+/** Random returns over the union of rectangles, z = the highest roof over each point. */
+function sampleUnion(parts: { x0: number; x1: number; y0: number; y1: number; z: (x: number, y: number) => number }[]): LocalPoint[] {
+  const x0 = Math.min(...parts.map((p) => p.x0)), x1 = Math.max(...parts.map((p) => p.x1))
+  const y0 = Math.min(...parts.map((p) => p.y0)), y1 = Math.max(...parts.map((p) => p.y1))
+  const pts: LocalPoint[] = []
+  const n = Math.round((x1 - x0) * (y1 - y0) * DENSITY)
+  for (let i = 0; i < n; i++) {
+    const x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0)
+    let best = -Infinity
+    for (const p of parts) if (x >= p.x0 && x <= p.x1 && y >= p.y0 && y <= p.y1) best = Math.max(best, p.z(x, y))
+    if (best > -Infinity) pts.push({ x, y, z: best + noise() })
+  }
+  return pts
+}
+
+/**
+ * Off-grid scenes for outline straightening: edges NOT on the 0.5 m cell lines and the house turned off the axes, so a
+ * cell trace over-reads the edges like on real roofs (an on-grid synthetic hides the ~6% edge-cell over-read). Each
+ * has an analytic area and ridge + hip (cap) length.
+ */
+export function buildOffGridScenes(): Scene[] {
+  seed = 101
+  const r6 = rise(6)
+  // rectangle gable: x -6.13..6.37, y -4.87..5.21, ridge along x at the middle
+  const gy = (-4.87 + 5.21) / 2
+  const gable = sampleUnion([{ x0: -6.13, x1: 6.37, y0: -4.87, y1: 5.21, z: (_x, y) => 10 - r6 * Math.abs(y - gy) }])
+  // hip: 14.2 × 10.0, ridge 4.2
+  const hxc = (-7.13 + 7.07) / 2, hyc = (-5.08 + 4.92) / 2
+  const hip = sampleUnion([{ x0: -7.13, x1: 7.07, y0: -5.08, y1: 4.92, z: (x, y) => 10 - r6 * Math.max(Math.abs(y - hyc), Math.abs(x - hxc) - 2.1) }])
+  const hipCap = 4.2 + 4 * Math.sqrt(5 * 5 + 5 * 5 + (5 * r6) ** 2)
+  // L: main gable 14.5 × 8.4 (ridge along x) + a wing of the same width and ridge height running south
+  const my = -0.01, wx = 3.17
+  const lShape = sampleUnion([
+    { x0: -7.13, x1: 7.37, y0: -4.21, y1: 4.19, z: (_x, y) => 10 - r6 * Math.abs(y - my) },
+    { x0: -1.03, x1: 7.37, y0: -11.29, y1: my, z: (x) => 10 - r6 * Math.abs(x - wx) },
+  ])
+  // cross-gable: main gable 16.3 × 10.1, a taller 6.1 m wing splitting the south face
+  const cMain = (_x: number, y: number) => 10 - r6 * Math.abs(y - 0.03)
+  const cWing = (x: number) => 12 - r6 * Math.abs(x - 0.11)
+  const cross = sampleUnion([
+    { x0: -8.07, x1: 8.23, y0: -5.02, y1: 5.08, z: cMain },
+    { x0: -2.94, x1: 3.16, y0: -11.13, y1: 0.03, z: (x, y) => (y < -5.02 || cWing(x) > cMain(x, y) ? cWing(x) : -Infinity) },
+  ])
+  // porch: gable 12.4 × 9.9 + a 2/12 porch 4.1 deep on the south side
+  const py = 0.07
+  const porch = sampleUnion([
+    { x0: -6.21, x1: 6.19, y0: -4.88, y1: 5.02, z: (_x, y) => 10 - r6 * Math.abs(y - py) },
+    { x0: -6.21, x1: 6.19, y0: -8.98, y1: -4.88, z: (_x, y) => 10 - r6 * 4.95 - rise(2) * (-4.88 - y) },
+  ])
+  const sqm = (flatM2: number, r: number) => (flatM2 * Math.sqrt(1 + rise(r) ** 2) * 10.7639) / 100
+  return [
+    { name: 'off-grid gable 6/12, turned 23°', points: rotate(gable, 23), trueSquares: sqm(12.5 * 10.08, 6), truePitchRise: 6, trueCapM: 12.5 },
+    { name: 'off-grid hip 6/12, turned 37°', points: rotate(hip, 37), trueSquares: sqm(14.2 * 10.0, 6), truePitchRise: 6, trueCapM: hipCap },
+    { name: 'off-grid L 6/12, turned 11°', points: rotate(lShape, 11), trueSquares: sqm(14.5 * 8.4 + 8.4 * 7.08, 6), truePitchRise: 6, trueCapM: 14.5 + (11.29 + my) },
+    { name: 'off-grid cross-gable 6/12, turned 52°', points: rotate(cross, 52), trueSquares: sqm(16.3 * 10.1 + 6.1 * 6.11, 6), truePitchRise: 6, trueCapM: 16.3 - 6.1 + (11.13 + 0.03), note: 'taller wing over the south face (its gable end is a step, not cap)' },
+    { name: 'off-grid gable + 2/12 porch, turned 68°', points: rotate(porch, 68), trueSquares: sqm(12.4 * 9.9, 6) + sqm(12.4 * 4.1, 2), truePitchRise: 6, trueCapM: 12.4 },
+  ]
+}
 const sq = (flatM2: number, r: number) => (flatM2 * Math.sqrt(1 + rise(r) ** 2) * 10.7639) / 100
 
 export function buildScenes(): Scene[] {

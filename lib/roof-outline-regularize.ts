@@ -1,6 +1,6 @@
 /**
  * Straight-edge regularization for Google Solar mask outlines (`solar_mask_plane` /
- * `solar_mask_whole`), behind ROOF_MEASURE_LIDAR_V2. The mask contour is a raster trace: edges
+ * `solar_mask_whole`), behind ROOF_MEASURE_STRAIGHTEN_OUTLINES (v2 loads only). The mask contour is a raster trace: edges
  * wobble, corners are not square, neighbouring faces do not share their seam. Humans look at the
  * photo and draw straight lines. This does the same, in order:
  *   1. find the house's own axes (edge-length-weighted circular mean of 4× the edge angle);

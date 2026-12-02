@@ -47,7 +47,19 @@ export const ROOF_MEASURE_TOPOLOGY_GRAPH =
 
 /**
  * Lidar "Load roof" v2 (clean shared boundaries, split coplanar pieces, per-face robust pitch,
- * tighter merge, pitch hints). Default OFF; set ROOF_MEASURE_LIDAR_V2=true (server env) for the
- * measure tool only. The Instant Estimate always passes v2:false and keeps v1 totals.
+ * tighter merge, pitch hints). Owner decision 2026-12-02: v2 is ON for every company's measure tool.
+ * This env is only the emergency KILL SWITCH: ROOF_MEASURE_LIDAR_V2=false (or off) puts everyone back
+ * on v1 without a deploy. Per company an owner can also go back to v1 (orgs.settings.roofMeasure.lidarV2,
+ * lib/roof-measure-lidar-version.ts), and any rep can tap "Use old Load roof" for one load.
+ * The Instant Estimate never reads this: it always passes v2:false and keeps v1 totals.
  */
-export const ROOF_MEASURE_LIDAR_V2 = process.env.ROOF_MEASURE_LIDAR_V2 === 'true'
+export const ROOF_MEASURE_LIDAR_V2 = !['false', 'off', '0'].includes(String(process.env.ROOF_MEASURE_LIDAR_V2 ?? '').trim().toLowerCase())
+
+/**
+ * Outline straightening (default OFF until its eval wins): inside lidar v2, eave/rake edges are fit as
+ * straight lines through the outermost lidar points (house axes, corners at line intersections), section
+ * area comes from that outline (removes the ~6% edge-cell over-read) and ridge/hip/valley LF comes from the
+ * plane-plane intersection lines. Also gates the Solar-mask outline squaring (regularizeSolarFacetOutlines),
+ * which was never in the lidar eval. Measure tool only; the Instant Estimate never straightens.
+ */
+export const ROOF_MEASURE_STRAIGHTEN_OUTLINES = process.env.ROOF_MEASURE_STRAIGHTEN_OUTLINES === 'true'

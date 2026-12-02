@@ -39,7 +39,13 @@ export async function measureLidarRoofNear(
   admin: SupabaseClient,
   requested: LatLng,
   anchor: LatLng | null,
-  opts: { anchorFirst?: boolean; /** Force v1/v2; left out = the ROOF_MEASURE_LIDAR_V2 flag. The Instant Estimate passes false. */ v2?: boolean } = {}
+  opts: {
+    anchorFirst?: boolean
+    /** v2 pipeline. Left out = v1. The measure tool passes resolveLidarVersion's answer; the Instant Estimate passes false. */
+    v2?: boolean
+    /** v2 only: outline straightening (ROOF_MEASURE_STRAIGHTEN_OUTLINES). Never set by the Instant Estimate. */
+    straighten?: boolean
+  } = {}
 ): Promise<LidarRoofNearResult> {
   const pins: LatLng[] = [requested]
   if (anchor) {
@@ -56,7 +62,7 @@ export async function measureLidarRoofNear(
     const lidar = await loadBuildingPointsNear(admin, pin.lat, pin.lng)
     lastTiles = lidar.tiles
     if (lidar.status !== 'ok') return { status: lidar.status, tiles: lidar.tiles }
-    const roof = opts.v2 === undefined ? measureRoofFromLidar(lidar.points) : measureRoofFromLidar(lidar.points, { v2: opts.v2 })
+    const roof = opts.v2 ? measureRoofFromLidar(lidar.points, { v2: true, straighten: opts.straighten === true }) : measureRoofFromLidar(lidar.points, { v2: false })
     if (roof) {
       return {
         status: 'ok',
