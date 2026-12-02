@@ -18,8 +18,8 @@ export default async function NewTemplatePage() {
     <>
       <Nav />
       <main className="px-3 py-4">
-        <BackLink href="/signing" label="Signing" />
-        <PageHeader title="New template" />
+        <BackLink href="/signing" label="Forms" />
+        <PageHeader title="New saved form" />
         <SendDocumentFlow mode="template" />
       </main>
     </>

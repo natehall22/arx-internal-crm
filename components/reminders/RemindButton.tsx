@@ -7,6 +7,8 @@ import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import OneOffVisit from '@/components/service-plans/OneOffVisit'
 import { addDaysYmd, reminderCanBecomeVisit, visitDateForReminder, weekdayOfYmd } from '@/lib/service-plans'
 import { formatDateWeekday } from '@/lib/format'
+import { ACTION_COLORS } from '@/lib/action-colors'
+import { cn } from '@/lib/cn'
 
 type Target = { jobId?: string; customerId?: string; partnerId?: string }
 type Item = { id: string; body: string; dueOn: string; assigneeId: string; assigneeName: string | null; createdById: string | null; createdByName: string | null; jobId?: string | null; customerId?: string | null; partnerId?: string | null; propertyId?: string | null }
@@ -94,7 +96,7 @@ export default function RemindButton({ target, className }: { target: Target; cl
 
   return (
     <>
-      <Button variant="secondary" size="sm" className={className} onClick={() => void openSheet()}>
+      <Button variant="secondary" size="sm" className={cn(ACTION_COLORS.remind, className)} onClick={() => void openSheet()}>
         Remind…{open_.length > 0 ? ` (${open_.length})` : ''}
       </Button>
       {open ? (

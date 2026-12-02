@@ -9,7 +9,7 @@ import { requireAuth } from '@/lib/auth'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
 
-/** Everything out for signature, and the saved templates. */
+/** Everything out for signature, and the saved forms. */
 export default async function SigningPage() {
   const { authUser, profile } = await requireAuth()
   if (await resolveSalesDocAccessBarred(createServiceClient(), authUser.id, profile)) redirect('/today')
@@ -17,7 +17,7 @@ export default async function SigningPage() {
     <>
       <Nav />
       <main className="px-3 py-4">
-        <PageHeader title="Contracts" />
+        <PageHeader title="Forms" />
         <SigningList />
       </main>
     </>

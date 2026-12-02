@@ -30,7 +30,7 @@ const btn = 'min-h-[48px] rounded-lg border-2 border-gray-500 bg-white px-4 text
 const primary = 'min-h-[52px] w-full rounded-lg bg-gray-900 px-4 text-lg font-semibold text-white disabled:opacity-50'
 
 /**
- * Send a document for signature, or save a template. Three taps from a template: pick it, fill the name and email, Send.
+ * Send a form to sign, or save a saved form. Three taps from a saved form: pick it, fill the name and email, Send.
  * From a new PDF: drop it, say who signs, tap the page to place their fields, Send.
  */
 export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { mode?: 'send' | 'template'; prefill?: Prefill; me?: { name: string; email: string } }) {
@@ -75,7 +75,7 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
   async function pickTemplate(t: TemplateLite) {
     const res = await fetch(`/api/signing/templates/${t.id}`, { cache: 'no-store' })
     const d = res.ok ? await res.json() : null
-    if (!d) return toast.error('Could not open that template')
+    if (!d) return toast.error('Could not open that saved form')
     setTemplate(t)
     setTemplateFields(d.fields)
     setTitle(t.name)
@@ -95,8 +95,8 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
         const uploadPath = file ? await uploadPdf(file) : undefined
         const res = await post('/api/signing/templates', { name: title.trim(), roles, fields, uploadPath })
         const d = await res.json().catch(() => ({}))
-        if (!res.ok) throw new Error(d.error || 'Could not save the template')
-        toast.success('Template saved')
+        if (!res.ok) throw new Error(d.error || 'Could not save the form')
+        toast.success('Form saved')
         router.push('/signing')
         return
       }
@@ -130,7 +130,7 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
     <div className="mx-auto max-w-2xl space-y-5 pb-32 text-[#2c2c2a]">
       {showTemplates && templates && templates.length > 0 && (
         <section aria-labelledby="tpl">
-          <h2 id="tpl" className="mb-2 text-lg font-semibold">Send a saved template</h2>
+          <h2 id="tpl" className="mb-2 text-lg font-semibold">Pick a saved form</h2>
           <ul className="space-y-2">
             {templates.map((t) => (
               <li key={t.id}><button type="button" className={`${btn} flex w-full items-center justify-between text-left`} onClick={() => pickTemplate(t)}><span>{t.name}</span><span className="text-base font-normal">{t.roles.length} signer{t.roles.length > 1 ? 's' : ''}</span></button></li>
@@ -150,7 +150,7 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
       {(file || template) && (
         <>
           <section aria-labelledby="ttl">
-            <label id="ttl" htmlFor="title" className="mb-1 block text-base font-semibold">{mode === 'template' ? 'Template name' : 'Document title'}</label>
+            <label id="ttl" htmlFor="title" className="mb-1 block text-base font-semibold">{mode === 'template' ? 'Saved form name' : 'Document title'}</label>
             <input id="title" className={input} value={title} maxLength={LIMITS.maxTitle} onChange={(e) => setTitle(e.target.value)} />
           </section>
 
@@ -214,11 +214,11 @@ export default function SendDocumentFlow({ mode = 'send', prefill = {}, me }: { 
       {(file || template) && (
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-gray-400 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className="mx-auto max-w-2xl">
-            <button type="button" className={primary} disabled={!sendable || busy} onClick={submit}>{busy ? 'Working…' : mode === 'template' ? 'Save template' : 'Send for signature'}</button>
+            <button type="button" className={primary} disabled={!sendable || busy} onClick={submit}>{busy ? 'Working…' : mode === 'template' ? 'Save form' : 'Send form'}</button>
           </div>
         </div>
       )}
-      {mode === 'send' && canManage && !file && !template && <p className="text-center"><a className="text-base font-semibold underline" href="/signing/templates/new">Create a template</a></p>}
+      {mode === 'send' && canManage && !file && !template && <p className="text-center"><a className="text-base font-semibold underline" href="/signing/templates/new">Create a saved form</a></p>}
     </div>
   )
 }

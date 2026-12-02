@@ -19,6 +19,9 @@ import { isFileTab, type FileTab } from '@/lib/customer-file/access'
 import { proposalCountLabel } from '@/lib/customer-file/stage'
 import { loadFile } from '@/lib/customer-file/load'
 import { loadCustomerExtras } from '@/lib/customer-file/customer-extras'
+import { requireAuth } from '@/lib/auth'
+import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
+import { canSendDocuments } from '@/lib/signing/access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { HEALTH_RESULT_STYLE } from '@/lib/health-result'
 
@@ -172,6 +175,9 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
 async function Files({ customerId, dealId }: { customerId: string; dealId: string }) {
   const ctx = await loadFile(customerId, dealId)
   const admin = createServiceClient()
+  // "Send a form": same permission as the header's More menu (layout.tsx).
+  const { authUser, profile } = await requireAuth()
+  const canSendForm = !(await resolveSalesDocAccessBarred(admin, authUser.id, profile)) && (await canSendDocuments(admin, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id }))
   const { data: contracts } = await admin
     .from('order_form_contracts')
     .select('id, status, signing_token, customer_signed_at, pdf_url, created_at, agreement_type')
@@ -191,7 +197,7 @@ async function Files({ customerId, dealId }: { customerId: string; dealId: strin
       </Card>
       {extras && <CustomerDocuments customerId={customerId} orgId={ctx.viewer.orgId} extras={extras} />}
       {ctx.job && (
-        <FilesPanel jobId={ctx.job.id} userRole={ctx.profile.role} canSeeFinancials={ctx.viewer.jobFinancials || ctx.viewer.ownerLike} jobStatus={ctx.job.status} customerEmail={ctx.customer.email} />
+        <FilesPanel jobId={ctx.job.id} userRole={ctx.profile.role} canSeeFinancials={ctx.viewer.jobFinancials || ctx.viewer.ownerLike} jobStatus={ctx.job.status} customerEmail={ctx.customer.email} sendForm={canSendForm ? { customerId, opportunityId: dealId, name: ctx.customer.name, email: ctx.customer.email } : null} />
       )}
     </div>
   )

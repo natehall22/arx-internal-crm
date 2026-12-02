@@ -31,11 +31,11 @@ export default function SigningList() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 text-[#2c2c2a]">
-      <a href="/signing/new" className="flex min-h-[52px] items-center justify-center rounded-lg bg-gray-900 px-4 text-lg font-semibold text-white">Send a document for signature</a>
+      <a href="/signing/new" className="flex min-h-[52px] items-center justify-center rounded-lg bg-gray-900 px-4 text-lg font-semibold text-white">Send a form</a>
 
       <section aria-labelledby="tp">
-        <div className="mb-2 flex items-center justify-between"><h2 id="tp" className="text-lg font-semibold">Templates<span id="templates" /></h2>{canManage && <a href="/signing/templates/new" className="min-h-[44px] py-2 text-base font-semibold underline">New template</a>}</div>
-        {templates.length === 0 ? <p className="text-base">No templates yet. A template is a PDF with its signature fields already placed.</p> : (
+        <div className="mb-2 flex items-center justify-between"><h2 id="tp" className="text-lg font-semibold">Saved forms<span id="templates" /></h2>{canManage && <a href="/signing/templates/new" className="min-h-[44px] py-2 text-base font-semibold underline">New saved form</a>}</div>
+        {templates.length === 0 ? <p className="text-base">No saved forms yet. A saved form is a PDF with its signature fields already placed.</p> : (
           <ul className="space-y-2">
             {templates.map((t) => (
               <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border-2 border-gray-300 bg-white p-3">

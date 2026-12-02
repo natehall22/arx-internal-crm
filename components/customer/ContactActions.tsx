@@ -15,6 +15,7 @@ import {
 } from '@/lib/customer-contact'
 import { telHref } from '@/lib/format'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
+import { ACTION_COLORS, type ActionColor } from '@/lib/action-colors'
 
 const LONG_PRESS_MS = 550
 /** Long enough for the phone/SMS app to take over first, so the question is waiting when they come back. */
@@ -26,7 +27,7 @@ export type LoggedContact = { kind: ContactKind; outcome: ContactOutcome; activi
 const DIALOG_BLOCKS = new Set(['no_consent', 'opted_out', 'customer_off', 'bad_number'])
 
 /** A 44px button: tap runs the action, press-and-hold copies the value. */
-function ActionLink({ href, label, value, icon, onTap }: { href: string; label: string; value: string; icon: string; onTap: () => void }) {
+function ActionLink({ href, label, value, icon, color, onTap }: { href: string; label: string; value: string; icon: string; color: ActionColor; onTap: () => void }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const held = useRef(false)
   const [copied, setCopied] = useState(false)
@@ -60,7 +61,7 @@ function ActionLink({ href, label, value, icon, onTap }: { href: string; label: 
         if (held.current) e.preventDefault()
         else onTap()
       }}
-      className="inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
+      className={`inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium ${ACTION_COLORS[color]}`}
     >
       <span aria-hidden>{icon}</span>
       <span className="sr-only sm:not-sr-only">{copied ? 'Copied' : label}</span>
@@ -142,25 +143,25 @@ export default function ContactActions({
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        {tel && phone && <ActionLink href={tel} label="Call" value={phone} icon="📞" onTap={() => ask('call')} />}
+        {tel && phone && <ActionLink href={tel} label="Call" value={phone} icon="📞" color="call" onTap={() => ask('call')} />}
         {sms && phone && inAppText && dealId && (
           <button
             type="button"
             onClick={() => setTextOpen(true)}
             aria-label={`Text: ${phone}`}
-            className="inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
+            className={`inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium ${ACTION_COLORS.text}`}
           >
             <span aria-hidden>💬</span>
             <span className="sr-only sm:not-sr-only">Text</span>
           </button>
         )}
-        {sms && phone && !inAppText && <ActionLink href={sms} label="Text" value={phone} icon="💬" onTap={() => ask('text')} />}
-        {email && <ActionLink href={`mailto:${email}`} label="Email" value={email} icon="✉️" onTap={() => ask('email')} />}
+        {sms && phone && !inAppText && <ActionLink href={sms} label="Text" value={phone} icon="💬" color="text" onTap={() => ask('text')} />}
+        {email && <ActionLink href={`mailto:${email}`} label="Email" value={email} icon="✉️" color="email" onTap={() => ask('email')} />}
         {showLog && dealId && (
           <button
             type="button"
             onClick={() => ask('call', 0)}
-            className="inline-flex h-11 min-w-[44px] items-center justify-center rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
+            className={`inline-flex h-11 min-w-[44px] items-center justify-center rounded-lg px-3 text-sm font-medium ${ACTION_COLORS.neutral}`}
           >
             + Log contact
           </button>
