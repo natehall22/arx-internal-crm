@@ -23,6 +23,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM production_jobs WHERE id = p_job AND org_id = p_org) THEN
     RAISE EXCEPTION 'lot_small_order_sync: job is not in this company' USING ERRCODE = '42501';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pricebook_items WHERE id = p_item AND org_id = p_org) THEN
+    RAISE EXCEPTION 'lot_small_order_sync: item is not in this company' USING ERRCODE = '42501';
+  END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('lot_small_order:' || p_job::text || ':' || p_item::text, 0));
 
   SELECT COALESCE(SUM(qty), 0) INTO v_total FROM lot_work_lines

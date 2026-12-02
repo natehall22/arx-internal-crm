@@ -74,13 +74,27 @@ describe('POST /api/proposals/builder: the price book prices the lines', () => {
     const res = await POST(req({ proposal: { ...proposal, subtotal: 475, tax_amount: 38, total: 513 }, lineItems: [{ pricebook_item_id: 'sod', name: 'Sod pallet', quantity: 2, unit_price: 200, line_total: 400, unit: 'pallet' }, { name: 'Small order charge', auto_kind: 'small_order', quantity: 1, unit_price: 75, line_total: 75, taxable: true }] }))
     expect((await res.json()).priceNote).toBeUndefined()
   })
-  it('a price book that cannot be read does not fail the save: the browser prices are kept', async () => {
+  it('a price book that cannot be read FAILS the save (503): nothing is stored, no charge is silently dropped', async () => {
     const db = createFakeDb(seed())
     const client = db.client as unknown as { from: (t: string) => unknown }
     const from = client.from.bind(client)
-    mockDb.current = { ...client, from: (t: string) => (t === 'pricebook_items' ? { select: () => ({ in: async () => ({ data: null, error: { message: 'connection reset' } }) }) } : from(t)) }
+    mockDb.current = { ...client, from: (t: string) => (t === 'pricebook_items' ? { select: () => { const q: Record<string, unknown> = { eq: () => q, in: async () => ({ data: null, error: { message: 'connection reset' } }) }; return q } } : from(t)) }
     const res = await POST(req({ proposal, lineItems: [{ pricebook_item_id: 'roof', name: 'Shingles', quantity: 28, unit_price: 451.2, line_total: 12633.6, unit: 'sq' }] }))
-    expect(res.status).toBe(200)
-    expect(db.tables.proposal_line_items[0]).toMatchObject({ unit_price: 451.2 })
+    expect(res.status).toBe(503)
+    expect(db.tables.proposals).toHaveLength(0)
+    expect(db.tables.proposal_line_items).toHaveLength(0)
+  })
+  it('the small-order rules are frozen onto the proposal at save (even when no charge applies yet)', async () => {
+    const db = createFakeDb(seed())
+    mockDb.current = db.client
+    await POST(req({ proposal, lineItems: [{ pricebook_item_id: 'sod', name: 'Sod pallet', quantity: 8, unit_price: 200, line_total: 1600, unit: 'pallet' }] }))
+    expect(db.tables.proposal_line_items.filter((l) => l.auto_kind === 'small_order')).toHaveLength(0)
+    expect(db.tables.proposals[0].small_order_rules).toEqual({ sod: { rule: { belowQty: 5, price: 75, label: 'Small order charge' }, taxable: true } })
+  })
+  it('a quote with no rule items stores no frozen rules (roofing is unchanged)', async () => {
+    const db = createFakeDb(seed())
+    mockDb.current = db.client
+    await POST(req({ proposal, lineItems: [{ pricebook_item_id: 'roof', name: 'Shingles', quantity: 28, unit_price: 451.2, line_total: 12633.6, unit: 'sq' }] }))
+    expect('small_order_rules' in db.tables.proposals[0]).toBe(false)
   })
 })

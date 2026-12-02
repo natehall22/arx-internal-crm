@@ -10,11 +10,12 @@
 --  pricebook_items.labor_hours_per_unit  numeric  crew hours per unit (cost side: stripped like the cost columns without reports:financials).
 --  pricebook_items.components            jsonb  [{itemId, qty}] a kit (at most 20). Cost side; the customer sees the kit's own name only.
 --  proposal_line_items.auto_kind         text   'small_order' = a charge the server stamped (rebuilt on every save, never typed).
+--  proposals.small_order_rules           jsonb  {itemId: {rule:{belowQty,price,label}, taxable}} FROZEN at builder save: the customer page, fingerprint and approval read only this, never the price book.
 --  proposal_line_items.measured_sqft     numeric  the area the rep typed / measured when the quantity came from square feet.
 --  lot_work_lines.auto_kind              text   'small_order' = the lot's automatic charge; at most one live row per lot and item.
 --
 -- Rollback (nothing else reads them): ALTER TABLE pricebook_items DROP COLUMN ... (the five above); ALTER TABLE proposal_line_items
--- DROP COLUMN auto_kind, DROP COLUMN measured_sqft; DROP INDEX lot_work_lines_small_order_once; ALTER TABLE lot_work_lines DROP COLUMN auto_kind.
+-- DROP COLUMN auto_kind, DROP COLUMN measured_sqft; ALTER TABLE proposals DROP COLUMN small_order_rules; DROP INDEX lot_work_lines_small_order_once; ALTER TABLE lot_work_lines DROP COLUMN auto_kind.
 -- The lot part runs only once lot_work_lines exists (migration 202612010070).
 
 SET LOCAL lock_timeout = '5s';
@@ -25,6 +26,8 @@ ALTER TABLE public.pricebook_items
   ADD COLUMN IF NOT EXISTS coverage_sqft numeric NULL,
   ADD COLUMN IF NOT EXISTS labor_hours_per_unit numeric NULL,
   ADD COLUMN IF NOT EXISTS components jsonb NULL;
+
+ALTER TABLE public.proposals ADD COLUMN IF NOT EXISTS small_order_rules jsonb NULL;
 
 ALTER TABLE public.proposal_line_items
   ADD COLUMN IF NOT EXISTS auto_kind text NULL,

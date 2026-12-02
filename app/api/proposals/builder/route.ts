@@ -8,7 +8,7 @@ import { loadBuilderMeasurement } from '@/lib/proposal-builder-measurement'
 import { createServiceClient } from '@/lib/supabase/service'
 import { stripPricebookCosts } from '@/lib/pricebook-costs'
 import { itemsForList } from '@/lib/price-list'
-import { ownListIdOrNull, priceQuoteLines, resolveQuotePriceList } from '@/lib/price-list-server'
+import { ownListIdOrNull, PRICE_BOOK_READ_MESSAGE, PriceBookReadError, priceQuoteLines, resolveQuotePriceList } from '@/lib/price-list-server'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { roundMoney } from '@/lib/money'
 import { builderPlanTemplates, cleanRecurringLines } from '@/lib/quotes/recurring-lines'
@@ -574,7 +574,18 @@ export async function POST(request: NextRequest) {
     const quoteListId = await ownListIdOrNull(adminClient, profile.org_id, proposal.pricebook_id)
     if (quoteListId) cleanProposal.pricebook_id = quoteListId
     // The price book prices the lines (size option, quantity break, automatic small-order line): lib/price-list-server.ts priceQuoteLines.
-    const priced = Array.isArray(lineItems) ? await priceQuoteLines(adminClient, profile.org_id, lineItems as Record<string, unknown>[]) : null
+    let priced: Awaited<ReturnType<typeof priceQuoteLines>> | null = null
+    try {
+      priced = Array.isArray(lineItems) ? await priceQuoteLines(adminClient, profile.org_id, lineItems as Record<string, unknown>[]) : null
+    } catch (e) {
+      if (e instanceof PriceBookReadError) {
+        console.error('[builder] price book unreadable, save refused', e.message)
+        return NextResponse.json({ error: PRICE_BOOK_READ_MESSAGE }, { status: 503 })
+      }
+      throw e
+    }
+    // The small-order rules are frozen onto the quote (customer page, fingerprint and approval read only this copy).
+    if (priced && Object.keys(priced.smallOrderRules).length > 0) cleanProposal.small_order_rules = priced.smallOrderRules
     const stampedLines = priced ? priced.lines : lineItems
     // Recurring (service plan) lines: checked against the template + company switches, saved with no one-time amount.
     const recurringChecked = Array.isArray(stampedLines) ? await cleanRecurringLines(adminClient, profile.org_id, stampedLines as Record<string, unknown>[]) : null
@@ -765,7 +776,18 @@ export async function PUT(request: NextRequest) {
     const quoteListId = await ownListIdOrNull(adminClient, profile.org_id, proposal.pricebook_id, { allowRetired: true })
     if (quoteListId) cleanProposal.pricebook_id = quoteListId
     // The price book prices the lines (size option, quantity break, automatic small-order line): lib/price-list-server.ts priceQuoteLines.
-    const priced = Array.isArray(lineItems) ? await priceQuoteLines(adminClient, profile.org_id, lineItems as Record<string, unknown>[]) : null
+    let priced: Awaited<ReturnType<typeof priceQuoteLines>> | null = null
+    try {
+      priced = Array.isArray(lineItems) ? await priceQuoteLines(adminClient, profile.org_id, lineItems as Record<string, unknown>[]) : null
+    } catch (e) {
+      if (e instanceof PriceBookReadError) {
+        console.error('[builder] price book unreadable, save refused', e.message)
+        return NextResponse.json({ error: PRICE_BOOK_READ_MESSAGE }, { status: 503 })
+      }
+      throw e
+    }
+    // The small-order rules are frozen onto the quote (customer page, fingerprint and approval read only this copy).
+    if (priced && Object.keys(priced.smallOrderRules).length > 0) cleanProposal.small_order_rules = priced.smallOrderRules
     const stampedLines = priced ? priced.lines : lineItems
     // Recurring (service plan) lines: checked against the template + company switches, saved with no one-time amount.
     const recurringChecked = Array.isArray(stampedLines) ? await cleanRecurringLines(adminClient, profile.org_id, stampedLines as Record<string, unknown>[]) : null
@@ -788,6 +810,12 @@ export async function PUT(request: NextRequest) {
     // had no date). Only on the change to 'sent' — re-saving an already-sent proposal must not restart its clock.
     if (cleanProposal.status === 'sent' && existing.status !== 'sent' && !existing.sent_at) {
       cleanProposal.sent_at = new Date().toISOString()
+    }
+
+    // A re-save with no small-order rule left clears the frozen copy (best effort: a database without the column has nothing to clear).
+    if (priced && Object.keys(priced.smallOrderRules).length === 0) {
+      const { data: had, error: hadErr } = await adminClient.from('proposals').select('small_order_rules').eq('id', proposal_id).eq('org_id', profile.org_id).maybeSingle()
+      if (!hadErr && (had as { small_order_rules?: unknown } | null)?.small_order_rules) cleanProposal.small_order_rules = null
     }
 
     let { data: updated, error: updateError } = await adminClient

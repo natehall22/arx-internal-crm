@@ -24,7 +24,7 @@ import {
   type QuoteTaxMode,
   type SmallOrderRules,
 } from '@/lib/quotes/pricing'
-import { readSmallOrder } from '@/lib/price-list'
+import { readFrozenSmallOrderRules } from '@/lib/price-list'
 import { depositCents, effectiveDeposit, readQuoteApprovalSettings, type QuoteApprovalSettings } from '@/lib/quotes/settings'
 
 export type QuoteProposal = {
@@ -118,23 +118,19 @@ export async function loadQuoteContext(admin: SupabaseClient, orgId: string, pro
     plan_weekday: r.plan_weekday == null ? null : Number(r.plan_weekday),
   })) as QuoteLineRow[]
 
-  // Small-order rules: an automatic charge stored on the quote is set aside and worked out again for what the customer picks.
-  // Both reads tolerate migration 202612030010 not being applied (no auto_kind / small_order column = no rules, lines as stored).
-  const smallOrderRules: SmallOrderRules = {}
-  const itemIds = Array.from(new Set(lines.map((x) => x.pricebook_item_id).filter((x): x is string => !!x)))
-  if (itemIds.length > 0) {
-    const { data: its, error: itErr } = await db.from('pricebook_items').select('id, small_order, is_taxable').in('id', itemIds)
-    if (!itErr) {
-      for (const it of (its ?? []) as Array<{ id: string; small_order?: unknown; is_taxable?: boolean | null }>) {
-        const rule = readSmallOrder(it.small_order)
-        if (rule) smallOrderRules[it.id] = { rule, taxable: typeof it.is_taxable === 'boolean' ? it.is_taxable : null }
-      }
-    }
+  // Small-order rules: the copy FROZEN onto the quote when the builder saved it (proposals.small_order_rules). A price-book edit after the
+  // quote was saved or sent never reaches it. Before migration 202612030010 (or on a quote saved without rules) the column reads as missing
+  // = no rules, and stored lines are priced as stored.
+  let smallOrderRules: SmallOrderRules = {}
+  {
+    const { data: fr, error: frErr } = await db.from('proposals').select('small_order_rules').eq('id', proposalId).maybeSingle()
+    if (!frErr) smallOrderRules = readFrozenSmallOrderRules((fr as { small_order_rules?: unknown } | null)?.small_order_rules)
   }
   let quoteLines = lines
   if (Object.keys(smallOrderRules).length > 0) {
     const { data: autos, error: autoErr } = await db.from('proposal_line_items').select('id').eq('proposal_id', proposalId).eq('auto_kind', 'small_order')
-    if (!autoErr) {
+    if (autoErr) throw new Error(`quote: read automatic lines: ${autoErr.message}`) // a charge counted twice would be a wrong total: fail instead
+    {
       const autoIds = new Set(((autos ?? []) as Array<{ id: string }>).map((a) => a.id))
       quoteLines = lines.filter((x) => !autoIds.has(x.id))
     }

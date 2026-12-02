@@ -15,6 +15,8 @@ import {
   readQuantityBreaks,
   resolveLinePrice,
   resolvePriceList,
+  freezeSmallOrderRules,
+  type FrozenSmallOrderRules,
   smallOrderCharges,
   smallOrderQuoteLine,
   stampPriceOptions,
@@ -88,6 +90,15 @@ export async function ownListIdOrNull(
   return found.id
 }
 
+/** The price book could not be read while pricing a quote save: the save is refused, nothing is stored. */
+export class PriceBookReadError extends Error {
+  constructor(message: string) {
+    super(message)
+    Object.setPrototypeOf(this, PriceBookReadError.prototype)
+  }
+}
+export const PRICE_BOOK_READ_MESSAGE = 'Could not read your price book, so nothing was saved. Try again.'
+
 type PricingItemRow = { id: string; name?: string | null; unit_price?: number | string | null; price_options?: unknown; quantity_breaks?: unknown; small_order?: unknown; is_taxable?: boolean | null }
 
 /** The price-book rows a quote's lines point at (this company's only). Columns the migration has not added yet simply read as missing. */
@@ -95,7 +106,7 @@ async function loadPricingItems(admin: SupabaseClient, orgId: string, ids: strin
   const byId = new Map<string, PricingItemRow>()
   if (!ids.length) return byId
   const { data, error } = await orgDb(admin, orgId).from('pricebook_items').select('*').in('id', ids)
-  if (error) throw new Error(`price list: read items: ${error.message}`)
+  if (error) throw new PriceBookReadError(`price list: read items: ${error.message}`)
   for (const r of (data ?? []) as PricingItemRow[]) byId.set(r.id, r)
   return byId
 }
@@ -112,18 +123,11 @@ const roundMoney = (n: number) => Math.round(n * 100) / 100
  * `adjusted` = the server changed a price or added / removed an automatic line, so the caller must recompute the quote's money.
  * A quote whose items have none of these rules comes back byte-for-byte as before (adjusted = false).
  */
-export async function priceQuoteLines<T extends Record<string, unknown>>(admin: SupabaseClient, orgId: string, lines: readonly T[]): Promise<{ lines: Array<T & Record<string, unknown>>; adjusted: boolean }> {
+export async function priceQuoteLines<T extends Record<string, unknown>>(admin: SupabaseClient, orgId: string, lines: readonly T[]): Promise<{ lines: Array<T & Record<string, unknown>>; adjusted: boolean; /** The small-order rules frozen onto the quote (see freezeSmallOrderRules). */ smallOrderRules: FrozenSmallOrderRules }> {
   const ids = Array.from(new Set(lines.filter((l) => typeof l.pricebook_item_id === 'string' && l.pricebook_item_id).map((l) => l.pricebook_item_id as string)))
-  let items: Map<string, PricingItemRow>
-  try {
-    items = await loadPricingItems(admin, orgId, ids)
-  } catch (e) {
-    // The price book could not be read: keep what the browser sent (as every save did before pricing rules). An automatic charge is
-    // never kept from the browser, and the one-time price follow flag is only a request, so it is dropped.
-    console.error('[price-list] could not read the price book for a quote save; keeping the browser prices', (e as Error).message)
-    const kept = lines.filter((l) => l.auto_kind !== 'small_order').map((l) => { const { price_list_follow: _f, ...rest } = l as Record<string, unknown>; return rest as T & Record<string, unknown> })
-    return { lines: kept, adjusted: kept.length !== lines.length }
-  }
+  // A price book that cannot be read FAILS the save (the caller answers 503): keeping the browser's prices would silently drop or keep a
+  // small-order charge the price book may say otherwise about.
+  const items = await loadPricingItems(admin, orgId, ids)
   const stamped = stampPriceOptions(lines, items) as Array<T & Record<string, unknown>>
   let adjusted = false
 
@@ -150,7 +154,7 @@ export async function priceQuoteLines<T extends Record<string, unknown>>(admin: 
   const sent = stamped.filter((l) => l.auto_kind === 'small_order').map((l) => sig(l.name, l.unit_price, l.taxable)).sort()
   const want = charges.map((c) => sig(c.label, c.price, c.taxable)).sort()
   if (sent.length !== want.length || sent.some((x, i) => x !== want[i])) adjusted = true
-  return { lines: [...repriced, ...(charges.map(smallOrderQuoteLine) as unknown as Array<T & Record<string, unknown>>)], adjusted }
+  return { lines: [...repriced, ...(charges.map(smallOrderQuoteLine) as unknown as Array<T & Record<string, unknown>>)], adjusted, smallOrderRules: freezeSmallOrderRules(repriced, items) }
 }
 
 const PRICING_RULE_COLUMNS = ['quantity_breaks', 'small_order', 'coverage_sqft', 'labor_hours_per_unit', 'components'] as const

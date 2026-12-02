@@ -351,6 +351,38 @@ export function smallOrderCharges(lines: readonly ChargeLine[], items: ReadonlyM
   return out
 }
 
+export type FrozenSmallOrderRules = Record<string, { rule: SmallOrder; taxable: boolean | null }>
+
+/**
+ * The small-order rule of every price-book item a saved quote uses, copied onto the quote when the builder saves it. From then on the
+ * customer page, the fingerprint and the approval read ONLY this copy: a later price-book edit never changes a quote that was saved or sent.
+ * Items with no rule are left out. An empty result means "no rules" (stored as null).
+ */
+export function freezeSmallOrderRules(lines: readonly { pricebook_item_id?: unknown; unit?: unknown; auto_kind?: unknown }[], items: ReadonlyMap<string, { small_order?: unknown; is_taxable?: boolean | null }>): FrozenSmallOrderRules {
+  const out: FrozenSmallOrderRules = {}
+  for (const l of lines) {
+    const id = typeof l.pricebook_item_id === 'string' ? l.pricebook_item_id : null
+    if (!id || l.auto_kind || l.unit === 'percent' || out[id]) continue
+    const item = items.get(id)
+    const rule = item ? readSmallOrder(item.small_order) : null
+    if (item && rule) out[id] = { rule, taxable: typeof item.is_taxable === 'boolean' ? item.is_taxable : null }
+  }
+  return out
+}
+
+/** The frozen copy as stored (`proposals.small_order_rules`); anything malformed reads as no rule for that item. */
+export function readFrozenSmallOrderRules(raw: unknown): FrozenSmallOrderRules {
+  const out: FrozenSmallOrderRules = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== 'object') continue
+    const rule = readSmallOrder((v as Record<string, unknown>).rule)
+    const t = (v as Record<string, unknown>).taxable
+    if (rule) out[id] = { rule, taxable: typeof t === 'boolean' ? t : null }
+  }
+  return out
+}
+
 /** The quote line a small-order charge is stored as (the server's row; `auto_kind` marks it so a re-save rebuilds it). */
 export function smallOrderQuoteLine(c: SmallOrderCharge) {
   return {

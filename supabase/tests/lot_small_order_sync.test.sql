@@ -3,6 +3,7 @@ DROP SCHEMA IF EXISTS public CASCADE;
 CREATE SCHEMA public;
 DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated; END IF; END $$;
 CREATE TABLE production_jobs (id uuid PRIMARY KEY, org_id uuid NOT NULL);
+CREATE TABLE pricebook_items (id uuid PRIMARY KEY, org_id uuid NOT NULL);
 CREATE TABLE lot_work_lines (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid NOT NULL, job_id uuid NOT NULL, item_id uuid NULL,
   description text NOT NULL, unit text NULL, qty numeric(10,2) NOT NULL, unit_price_cents integer NOT NULL, list_price_cents integer NULL,
@@ -10,6 +11,7 @@ CREATE TABLE lot_work_lines (
   created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(), auto_kind text NULL
 );
 CREATE UNIQUE INDEX lot_work_lines_small_order_once ON lot_work_lines (org_id, job_id, item_id) WHERE auto_kind = 'small_order' AND removed_at IS NULL;
+INSERT INTO pricebook_items VALUES ('bbbbbbbb-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111'), ('bbbbbbbb-0000-4000-8000-000000000002', '22222222-2222-4222-8222-222222222222');
 INSERT INTO production_jobs VALUES ('aaaaaaaa-0000-4000-8000-000000000001', '11111111-1111-4111-8111-111111111111'), ('aaaaaaaa-0000-4000-8000-000000000002', '11111111-1111-4111-8111-111111111111');
 \i supabase/migrations/202612030011_lot_small_order_sync.sql
 
@@ -46,6 +48,12 @@ BEGIN
   -- another company's job is refused
   BEGIN
     PERFORM lot_small_order_sync('22222222-2222-4222-8222-222222222222', 'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001', 5, 7500, 'x', true, NULL);
+    RAISE EXCEPTION 'should have been refused';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  -- another company's price-book item is refused
+  BEGIN
+    PERFORM lot_small_order_sync('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000002', 5, 7500, 'x', true, NULL);
     RAISE EXCEPTION 'should have been refused';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
