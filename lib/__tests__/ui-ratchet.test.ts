@@ -33,6 +33,7 @@ describe('ui ratchet rules', () => {
     expect(countLine('<Link href="/x">← Customers</Link>')).toEqual({ back: 1 })
     expect(countLine('<span>← → to move</span>')).toEqual({})
     expect(countLine('<kbd>←</kbd>')).toEqual({})
+    expect(countLine('<button onClick={prev}>← Week before</button>')).toEqual({})
     expect(countLine('{/* ← Back arrow comment */}')).toEqual({})
   })
   it('honours ui-ok and skips the kit, PDFs and customer pages', () => {

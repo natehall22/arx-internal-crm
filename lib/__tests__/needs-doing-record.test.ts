@@ -23,7 +23,7 @@ function db() {
       { id: 'i2', org_id: ORG, job_id: null, customer_id: 'c-other', invoice_number: 'INV-2', status: 'sent', total_cents: 5000, due_at: '2026-11-20', created_at: '2026-11-01T00:00:00Z' },
     ],
     invoice_payments: [],
-    production_jobs: [],
+    production_jobs: [{ id: 'job-1', org_id: ORG, customer_id: CUST, job_number: '26-1' }],
     reminders: [],
   })
 }
@@ -43,6 +43,22 @@ describe('loadRecordNeeds', () => {
   it('field roles get no sales or money items', async () => {
     const r = await loadRecordNeeds(db().client as never, ORG, { ...viewer, fieldRole: true }, { customerId: CUST, dealId: DEAL }, NOW)
     expect(r.items).toEqual([])
+  })
+})
+
+describe('scoped reads', () => {
+  it('a job invoice of this customer shows (through the job); another customer job invoice does not', async () => {
+    const seed = createFakeDb({
+      customers: [{ id: CUST, org_id: ORG, name: 'Pat Lee', email: null }, { id: 'c-other', org_id: ORG, name: 'Sam', email: null }],
+      production_jobs: [{ id: 'job-1', org_id: ORG, customer_id: CUST, job_number: '26-1' }, { id: 'job-2', org_id: ORG, customer_id: 'c-other', job_number: '26-2' }],
+      job_invoices: [
+        { id: 'j1', org_id: ORG, job_id: 'job-1', customer_id: null, invoice_number: 'INV-J1', status: 'sent', total_cents: 10000, due_at: '2026-11-20', created_at: '2026-11-01T00:00:00Z' },
+        { id: 'j2', org_id: ORG, job_id: 'job-2', customer_id: null, invoice_number: 'INV-J2', status: 'sent', total_cents: 10000, due_at: '2026-11-20', created_at: '2026-11-01T00:00:00Z' },
+      ],
+      invoice_payments: [], proposals: [], opportunities: [], reminders: [],
+    })
+    const r = await loadRecordNeeds(seed.client as never, ORG, viewer, { customerId: CUST, dealId: DEAL }, NOW)
+    expect(r.items.map((i) => i.key)).toEqual(['invoice:j1'])
   })
 })
 

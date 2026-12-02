@@ -1,8 +1,10 @@
 import Link from 'next/link'
 
-import ReminderDoneButton from '@/components/customer-file/ReminderDoneButton'
+import { ReminderDoneButton } from '@/components/reminders/ReminderDoneButton'
 import { Button } from '@/components/ui/button'
-import { loadRecordNeeds } from '@/lib/needs-doing'
+import { requireAuth } from '@/lib/auth'
+import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { canSeeInvoiceMoney, loadRecordNeeds } from '@/lib/needs-doing'
 import { isFieldRole } from '@/lib/threads/visibility'
 import type { FileContext } from '@/lib/customer-file/load'
 import { loadOrgProfile } from '@/lib/org-profile'
@@ -17,10 +19,12 @@ const SHOWN = 5
 export default async function NeedsDoingStrip({ ctx }: { ctx: FileContext }) {
   const admin = createServiceClient()
   const orgProfile = await loadOrgProfile(admin, ctx.viewer.orgId)
+  const { authUser, profile } = await requireAuth()
+  const money = await canSeeInvoiceMoney(admin, profile, await resolveEffectivePermissionNames(admin, authUser.id, profile))
   const { items, failed } = await loadRecordNeeds(
     admin,
     ctx.viewer.orgId,
-    { id: ctx.profile.id, fieldRole: isFieldRole(ctx.viewer), money: ctx.canViewJobBilling, reminders: orgProfile.features.reminders },
+    { id: ctx.profile.id, fieldRole: isFieldRole(ctx.viewer), money, reminders: orgProfile.features.reminders },
     { customerId: ctx.customer.id, dealId: ctx.deal.id, jobId: ctx.job?.id ?? null }
   )
   const shown = items.slice(0, SHOWN)

@@ -20,6 +20,7 @@ import { listReminders } from '@/lib/reminders'
 import { invoiceDaysOverdue } from '@/lib/payment-terms'
 import { daysBetweenYmd } from '@/lib/service-plans'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
+import { orgDb } from '@/lib/supabase/org-db'
 import { listUnsignedProposals, scopeQueues, insuranceClaimsFailedQueue, loadInsuranceClaimsQueue, loadRemindersQueue, loadAiChangesQueue, loadCloserQueues, loadCrewNotDoneQueue, loadDoorCollectionsQueue, loadOpsQueues, loadOwnerExceptions, loadServiceVisitQueues, loadUnpaidInvoicesQueue, unpaidInvoicesFailedQueue, type Queue, type TodayKind } from '@/lib/today'
 import { applyTodayProfile, type loadOrgProfile } from '@/lib/org-profile'
 import { leadsWaitingFailedQueue, loadLeadsWaitingQueue } from '@/lib/leads-waiting'
@@ -27,6 +28,11 @@ import type { resolveEffectivePermissionNames } from '@/lib/effective-permission
 import type { requireAuth } from '@/lib/auth'
 
 type Profile = Awaited<ReturnType<typeof requireAuth>>['profile']
+/** The ONE answer to "may this person see invoice amounts?": reports:financials, or they invoice (money:record). Today and the Customer File strip both use it. */
+export async function canSeeInvoiceMoney(admin: SupabaseClient, profile: Profile, perms: Perms): Promise<boolean> {
+  return hasFinancials(perms) || (await canBillService(admin, profile)).bill
+}
+
 type Perms = Awaited<ReturnType<typeof resolveEffectivePermissionNames>>
 type OrgProfile = Awaited<ReturnType<typeof loadOrgProfile>>
 
@@ -53,7 +59,7 @@ export async function loadTodayQueues(
   const messagesBlocked = kind === 'owner' && orgProfile.features.customerMessages ? await loadCustomerMessagesBlockedQueue(admin, profile.org_id).catch((e) => { console.error('today: customer messages check failed', e); return null }) : null
   // The one unpaid card (job and service invoices): ops / owners see it; amounts only for people who invoice (money:record) or see financials.
   const invoicesOn = kind === 'ops' || kind === 'owner'
-  const invoiceMoney = invoicesOn && (hasFinancials(perms) || (await canBillService(admin, profile)).bill)
+  const invoiceMoney = invoicesOn && (await canSeeInvoiceMoney(admin, profile, perms))
   const unpaidInvoices = invoicesOn ? await loadUnpaidInvoicesQueue(admin, profile.org_id, new Date(), { money: invoiceMoney }).catch((e) => { console.error('today: unpaid invoices failed', e); return unpaidInvoicesFailedQueue() }) : null
   // Cash / checks a crew took at the door, waiting for the office to confirm (money people only; companies with service plans).
   const doorCollections = invoicesOn && invoiceMoney && orgProfile.features.servicePlans ? await loadDoorCollectionsQueue(admin, profile.org_id, { money: true }).catch((e) => { console.error('today: door collections failed', e); return null }) : null
@@ -150,7 +156,7 @@ export async function loadRecordNeeds(
 
   if (!viewer.fieldRole && scope.dealId) {
     try {
-      const open = (await listUnsignedProposals(admin, orgId)).filter((p) => p.opportunity_id === scope.dealId)
+      const open = await listUnsignedProposals(admin, orgId, { opportunityId: scope.dealId })
       for (const p of open) {
         const days = Math.max(0, daysBetweenYmd(p.sent_at.slice(0, 10), today))
         items.push({
@@ -172,8 +178,14 @@ export async function loadRecordNeeds(
 
   if (!viewer.fieldRole && viewer.money) {
     try {
-      const loaded = await loadUnpaidInvoices(admin, orgId)
-      for (const r of (loaded?.rows ?? []).filter((x) => x.customerId === scope.customerId || (scope.jobId != null && x.jobId === scope.jobId))) {
+      // This customer's invoices only (their own, and their jobs' — a job invoice names its customer through the job).
+      const { data: jobs, error: jobsError } = await orgDb(admin, orgId).from('production_jobs').select('id').eq('customer_id', scope.customerId).limit(200)
+      if (jobsError) throw new Error(`needs-doing: read jobs: ${jobsError.message}`)
+      const jobIds = Array.from(new Set([...((jobs ?? []) as Array<{ id: string }>).map((j) => j.id), ...(scope.jobId ? [scope.jobId] : [])]))
+      const loaded = await loadUnpaidInvoices(admin, orgId, { customerId: scope.customerId, jobIds })
+      // A read that hit its cap may be missing rows: never say "all caught up" on it.
+      if (loaded?.capped) throw new Error('needs-doing: unpaid invoices read was capped')
+      for (const r of loaded?.rows ?? []) {
         const late = invoiceDaysOverdue(r.dueAt, today, r.balanceCents)
         items.push({
           key: `invoice:${r.id}`,

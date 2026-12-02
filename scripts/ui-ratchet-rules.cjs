@@ -39,8 +39,8 @@ const GROUPS = {
   radius: [(line) => inClasses(line, RADIUS)],
   shadow: [(line) => inClasses(line, SHADOW)],
   h1: [(line) => (line.match(/<h1(?![\w-])/g) || []).length],
-  // A hand-written "← Customers" back link: not a pager or keyboard hint ("← →"), not a comment.
-  back: [(line) => (/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(line) || /→|&rarr;/.test(line) ? 0 : (line.match(/(?:←|&larr;)\s*[A-Z]/g) || []).length)],
+  // A hand-written "← Customers" back link: not a pager or keyboard hint ("← →"), not a button ("← Week before"), not a comment.
+  back: [(line) => (/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(line) || /→|&rarr;|<button|onClick/.test(line) ? 0 : (line.match(/(?:←|&larr;)\s*[A-Z]/g) || []).length)],
 }
 
 // Groups that need two things on the same line count the line once.

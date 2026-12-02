@@ -451,7 +451,13 @@ export const UNPAID_INVOICES_MAX_PAGES = 10
  * balance above zero by the one paid rule (invoicePaidCents, so paid-before-import counts). Draft and void never count.
  * Oldest due first. Null before migration 202611110060 (no customer invoices exist yet).
  */
-export async function loadUnpaidInvoices(admin: SupabaseClient, orgId: string): Promise<{ rows: UnpaidServiceInvoice[]; capped: boolean } | null> {
+export async function loadUnpaidInvoices(
+  admin: SupabaseClient,
+  orgId: string,
+  // One customer's own invoices (a job invoice names its customer only through the job, so pass that customer's job ids): the
+  // Customer File's Needs doing reads this instead of every company invoice. Left out = the whole company (Today, billing).
+  scope: { customerId: string; jobIds: string[] } | null = null
+): Promise<{ rows: UnpaidServiceInvoice[]; capped: boolean } | null> {
   // Page through the sent invoices and keep only those still owing, so settled-but-still-"sent" ones can never push a real
   // one past the read cap. Read at most UNPAID_INVOICES_MAX_PAGES pages; `capped` says there may be more.
   const open: Array<{ i: JobInvoice; balance: number }> = []
@@ -461,10 +467,12 @@ export async function loadUnpaidInvoices(admin: SupabaseClient, orgId: string): 
       capped = true
       break
     }
-    const { data, error } = await orgDb(admin, orgId)
+    let q = orgDb(admin, orgId)
       .from('job_invoices')
       .select('*')
       .in('status', ['sent', 'partially_paid'])
+    if (scope) q = q.or([`customer_id.eq.${scope.customerId}`, ...scope.jobIds.map((id) => `job_id.eq.${id}`)].join(','))
+    const { data, error } = await q
       .order('created_at', { ascending: true })
       .order('id')
       .range(page * UNPAID_INVOICES_READ_CAP, (page + 1) * UNPAID_INVOICES_READ_CAP - 1)

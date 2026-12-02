@@ -1315,9 +1315,6 @@
     "h1": 3,
     "radius": 6
   },
-  "components/service-plans/VisitsBoard.tsx": {
-    "back": 1
-  },
   "components/signed-import/MoveSignedDocuments.tsx": {
     "radius": 1
   },
