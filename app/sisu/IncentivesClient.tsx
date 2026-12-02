@@ -119,7 +119,7 @@ function rankBubbleClass(entry: LeaderboardEntry, isCurrentUser: boolean) {
   if (entry.rank === 1) return 'bg-amber-500 text-white'
   if (entry.rank === 2) return 'bg-gray-400 text-gray-900'
   if (entry.rank === 3) return 'bg-amber-700 text-white'
-  if (isCurrentUser) return 'bg-brand-500 text-white'
+  if (isCurrentUser) return 'bg-brand-700 text-white'
   return 'bg-gray-800 text-gray-300'
 }
 
