@@ -30,7 +30,8 @@ async function fetchAISettings(): Promise<CachedAISettings> {
         const userSettings = data?.userSettings || {}
 
         const resolved: CachedAISettings = {
-          aiEnabled: userSettings.ai_enabled ?? false,
+          // The person's own switch AND the company's AI switch (aiTasks), as the server decides (/api/settings).
+          aiEnabled: (userSettings.ai_enabled ?? false) === true && data?.profile?.aiAssistantAvailable === true,
           aiAutoNotes: userSettings.ai_auto_notes ?? false,
         }
 

@@ -75,7 +75,8 @@ export default function AIAssistantWrapper() {
         }
 
         const data = await settingsResponse.json()
-        const allowlisted = Boolean(data.profile?.aiAssistantAllowlisted)
+        // Shown when the company has AI on (aiTasks) AND this person turned the assistant on in Settings → AI Assistant.
+        const allowlisted = Boolean(data.profile?.aiAssistantAvailable) && Boolean(data.userSettings?.ai_enabled)
         if (allowlisted) {
           allowlistOkRef.current = true
           writeAiAssistantAllowlistLatch(true)

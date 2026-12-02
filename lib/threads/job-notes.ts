@@ -59,7 +59,16 @@ export async function writeJobNote(
   return error ? { ok: false, error: error.message } : { ok: true }
 }
 
-export type JobNote = { id: string; note: string; created_at: string; user_id: string | null; author_name: string | null; share_with_sub: boolean }
+export type JobNote = {
+  id: string
+  note: string
+  created_at: string
+  user_id: string | null
+  author_name: string | null
+  share_with_sub: boolean
+  /** Price-flagged thread message: never shown to people barred from sales docs (`canReadMessage`). Legacy notes: false. */
+  restricted_pricing: boolean
+}
 
 /**
  * Notes for a job, newest first. `crewOnly` = what may go on a sub/crew packet: Crew-audience messages that are not
@@ -92,7 +101,7 @@ export async function loadJobNotes(
       if (opts.crewOnly && r.restricted_pricing) continue
       if (r.legacy_ref?.table === 'production_job_notes' && r.legacy_ref.id) copied.add(r.legacy_ref.id)
       const u = Array.isArray(r.users) ? r.users[0] : r.users
-      out.push({ id: r.id, note: r.body, created_at: r.created_at, user_id: r.user_id, author_name: u?.full_name ?? null, share_with_sub: r.audience === 'crew' })
+      out.push({ id: r.id, note: r.body, created_at: r.created_at, user_id: r.user_id, author_name: u?.full_name ?? null, share_with_sub: r.audience === 'crew', restricted_pricing: r.restricted_pricing === true })
     }
     // copies outside the page window must still suppress their legacy twin
     const { data: refs } = await admin.from('activities').select('legacy_ref').eq('org_id', orgId).eq('opportunity_id', dealId).not('legacy_ref', 'is', null)
@@ -106,7 +115,7 @@ export async function loadJobNotes(
   for (const r of (old ?? []) as unknown as Array<{ id: string; note: string; created_at: string; user_id: string | null; share_with_sub: boolean | null; users: { full_name: string | null } | { full_name: string | null }[] | null }>) {
     if (copied.has(r.id)) continue
     const u = Array.isArray(r.users) ? r.users[0] : r.users
-    out.push({ id: r.id, note: r.note, created_at: r.created_at, user_id: r.user_id, author_name: u?.full_name ?? null, share_with_sub: r.share_with_sub === true })
+    out.push({ id: r.id, note: r.note, created_at: r.created_at, user_id: r.user_id, author_name: u?.full_name ?? null, share_with_sub: r.share_with_sub === true, restricted_pricing: false })
   }
   return out.sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, limit)
 }

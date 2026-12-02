@@ -3,7 +3,7 @@ import { microsoftConfigured } from '@/lib/calendar/microsoft-calendar'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
-import { isAiAssistantAllowlistedAuth } from '@/lib/ai/chat-allowlist'
+import { aiAssistantAvailable } from '@/lib/ai/chat-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadConnectCard } from '@/lib/ai-connector/connect-card'
 
@@ -58,7 +58,7 @@ export async function GET(request: NextRequest) {
       profile: {
         role: profile.role,
         full_name: profile.full_name,
-        aiAssistantAllowlisted: isAiAssistantAllowlistedAuth({ authUser, profile }),
+        aiAssistantAvailable: await aiAssistantAvailable(profile),
         isOwner: isOwnerProfile(profile),
       },
     })
@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
   try {
     const auth = await requireAuthApi()
     const { authUser } = auth
-    const aiAssistantAllowlisted = isAiAssistantAllowlistedAuth(auth)
+    const aiAssistantOn = await aiAssistantAvailable(auth.profile)
 
     const adminClient = createServiceClient()
     const settings = await request.json()
@@ -109,9 +109,9 @@ export async function POST(request: NextRequest) {
     if (settings.working_hours_end !== undefined)
       settingsData.working_hours_end = settings.working_hours_end
     if (settings.working_days !== undefined) settingsData.working_days = settings.working_days
-    // TEMPORARY: only persist AI prefs for allowlisted users; ignore (don't reject) for everyone else
-    // so org-wide settings saves still work while the assistant is Nathan-only.
-    if (aiAssistantAllowlisted) {
+    // AI prefs are saved only when the company has AI on (`aiTasks`); otherwise ignored (not rejected) so other
+    // settings still save. Turning the assistant ON is refused while the company has AI off.
+    if (aiAssistantOn) {
       if (settings.ai_enabled !== undefined) settingsData.ai_enabled = settings.ai_enabled
       if (settings.ai_suggestions_enabled !== undefined) {
         settingsData.ai_suggestions_enabled = settings.ai_suggestions_enabled
@@ -119,7 +119,7 @@ export async function POST(request: NextRequest) {
       if (settings.ai_auto_notes !== undefined) settingsData.ai_auto_notes = settings.ai_auto_notes
     } else if (settings.ai_enabled === true) {
       return NextResponse.json(
-        { error: 'AI assistant is not available for your account yet.' },
+        { error: 'AI assistant is not available for your account.' },
         { status: 403 }
       )
     }

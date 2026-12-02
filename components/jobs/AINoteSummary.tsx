@@ -2,10 +2,11 @@
 
 import { useState } from 'react'
 import { useAISettings } from '@/hooks/useAISettings'
-import type { JobNoteWithAuthor } from '@/lib/types/job-notes'
 
 interface AINoteSummaryProps {
-  notes: JobNoteWithAuthor[]
+  jobId: string
+  /** How many notes the page shows; the button appears from 3. The server reads the notes itself. */
+  noteCount: number
 }
 
 function parseSummary(result: unknown): string | null {
@@ -28,7 +29,7 @@ function parseSummary(result: unknown): string | null {
   return summary
 }
 
-export default function AINoteSummary({ notes }: AINoteSummaryProps) {
+export default function AINoteSummary({ jobId, noteCount }: AINoteSummaryProps) {
   const { aiEnabled } = useAISettings()
   const [loading, setLoading] = useState(false)
   const [summary, setSummary] = useState<string | null>(null)
@@ -36,7 +37,7 @@ export default function AINoteSummary({ notes }: AINoteSummaryProps) {
   const [failed, setFailed] = useState(false)
 
   if (failed) return null
-  if (!aiEnabled || notes.length < 3) return null
+  if (!aiEnabled || noteCount < 3) return null
 
   const handleSummarize = async () => {
     setLoading(true)
@@ -45,17 +46,7 @@ export default function AINoteSummary({ notes }: AINoteSummaryProps) {
       const response = await fetch('/api/ai', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'notes_summary',
-          context: {
-            noteCount: notes.length,
-            notes: notes.slice(-10).map((n) => ({
-              author: n.user?.full_name ?? 'Unknown',
-              text: n.note,
-              date: n.created_at,
-            })),
-          },
-        }),
+        body: JSON.stringify({ action: 'notes_summary', jobId }),
       })
 
       if (!response.ok) {

@@ -1,7 +1,6 @@
 {
   "app/api/admin/employee-agreements/route.ts": 1,
   "app/api/admin/payroll/deal-commission-roles/route.ts": 1,
-  "app/api/ai/chat/route.ts": 1,
   "app/api/auth/login/route.ts": 1,
   "app/api/calendar/sync/route.ts": 1,
   "app/api/canvass/availability/route.ts": 2,

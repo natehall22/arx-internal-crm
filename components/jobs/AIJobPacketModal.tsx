@@ -1,46 +1,13 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAISettings } from '@/hooks/useAISettings'
 
 interface AIJobPacketModalProps {
   isOpen: boolean
   onClose: () => void
-  job: {
-    scope_of_work: string | null
-    materials_notes: string | null
-  }
-  proposals: Array<{
-    id: string
-    proposal_number: string
-    total: number
-    scope_of_work: string | null
-    accepted_at: string | null
-  }>
-  proposalLineItems: Array<{
-    id: string
-    name: string
-    description: string | null
-    category: string | null
-    quantity: number
-    unit: string | null
-    unit_price: number
-    line_total: number
-  }>
-  jobCostLines: Array<{
-    id: string
-    description: string
-    amount: number
-    cost_type: string | null
-    status: string | null
-  }>
-  notes: Array<{
-    id: string
-    note: string
-    is_internal: boolean
-    created_at: string
-    user?: { full_name?: string | null } | null
-  }>
+  /** The server reads the job's sold scope, scope of work, material notes and recent notes itself. */
+  jobId: string
 }
 
 type PacketSummaryResponse = {
@@ -71,29 +38,12 @@ function parseResult(result: unknown): PacketSummaryResponse | null {
   return { bullets }
 }
 
-export default function AIJobPacketModal({
-  isOpen,
-  onClose,
-  job,
-  proposals,
-  proposalLineItems,
-  notes,
-}: AIJobPacketModalProps) {
+export default function AIJobPacketModal({ isOpen, onClose, jobId }: AIJobPacketModalProps) {
   const { aiEnabled } = useAISettings()
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
   const [fetchedForCycle, setFetchedForCycle] = useState(false)
   const [summary, setSummary] = useState<PacketSummaryResponse | null>(null)
-
-  const acceptedProposal = useMemo(() => {
-    const accepted = proposals.filter((p) => !!p.accepted_at)
-    if (!accepted.length) return null
-    return accepted.sort((a, b) => {
-      const aTime = a.accepted_at ? new Date(a.accepted_at).getTime() : 0
-      const bTime = b.accepted_at ? new Date(b.accepted_at).getTime() : 0
-      return bTime - aTime
-    })[0]
-  }, [proposals])
 
   useEffect(() => {
     if (!isOpen) {
@@ -113,16 +63,7 @@ export default function AIJobPacketModal({
         const response = await fetch('/api/ai', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'job_packet_summary',
-            context: {
-              scopeOfWork: job.scope_of_work,
-              proposalScope: acceptedProposal?.scope_of_work ?? null,
-              lineItems: proposalLineItems.map((i) => `${i.quantity} ${i.unit ?? ''} ${i.name} @ $${i.unit_price}`.trim()),
-              materialNotes: job.materials_notes,
-              recentNotes: notes.filter((n) => n.is_internal).slice(-3).map((n) => n.note),
-            },
-          }),
+          body: JSON.stringify({ action: 'job_packet_summary', jobId }),
         })
 
         if (!response.ok) {
@@ -145,7 +86,7 @@ export default function AIJobPacketModal({
     }
 
     loadSummary()
-  }, [isOpen, aiEnabled, fetchedForCycle, job, acceptedProposal, proposalLineItems, notes])
+  }, [isOpen, aiEnabled, fetchedForCycle, jobId])
 
   if (!aiEnabled) return null
   if (!isOpen) return null

@@ -1537,7 +1537,7 @@ export default function JobDetailClient({
               
               {/* Add new note */}
               <div className="mb-4 relative">
-                <AINoteSummary notes={jobNotes} />
+                <AINoteSummary jobId={job.id} noteCount={jobNotes.length} />
                 <textarea
                   value={newNoteText}
                   onChange={handleNoteChange}
@@ -2297,8 +2297,6 @@ export default function JobDetailClient({
                 jobId={job.id}
                 orgId={job.org_id}
                 showJobPacketButton={true}
-                jobScopeOfWork={job.project?.scope_of_work || null}
-                jobMaterialsNotes={job.materials_notes}
                 canSeePrices={canViewProfitability}
               />
             </div>

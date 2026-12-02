@@ -36,7 +36,7 @@ test('Ask AI sits with Settings in the desktop sidebar and opens the assistant',
   await page.route('http://127.0.0.1:9/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '[]' }))
   await page.route('**/api/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }))
   await page.route('**/api/me/effective-permissions', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ role: 'owner', fullAccess: true, permissions: [] }) }))
-  await page.route('**/api/settings', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ profile: { aiAssistantAllowlisted: true }, userSettings: { ai_enabled: true } }) }))
+  await page.route('**/api/settings', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ profile: { aiAssistantAvailable: true }, userSettings: { ai_enabled: true } }) }))
   await page.goto('/dev-harness/nav')
   await page.waitForSelector('text=Page content')
   const ask = page.locator('aside[aria-label="Main"]').getByRole('button', { name: 'Ask AI' })

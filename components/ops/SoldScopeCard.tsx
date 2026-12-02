@@ -5,7 +5,6 @@ import Link from 'next/link'
 import { createClientBrowser } from '@/lib/supabase/client'
 import GenerateJobPacketButton from './GenerateJobPacketButton'
 import AIJobPacketModal from '@/components/jobs/AIJobPacketModal'
-import type { JobNoteWithAuthor } from '@/lib/types/job-notes'
 import type { JobSoldScope } from '@/lib/job-sold-scope'
 import { toast } from '@/components/ui/toast'
 
@@ -38,14 +37,6 @@ interface AvailableProposal {
   accepted_at: string | null
 }
 
-interface JobCostLine {
-  id: string
-  description: string
-  amount: number
-  cost_type: string | null
-  status: string | null
-}
-
 /** Cosmetic proposal metadata `lib/job-sold-scope.ts` doesn't carry ($ total, free-text scope, accepted date). */
 interface ProposalMeta {
   id: string
@@ -65,8 +56,6 @@ interface SoldScopeCardProps {
   jobId?: string
   orgId?: string
   showJobPacketButton?: boolean
-  jobScopeOfWork?: string | null
-  jobMaterialsNotes?: string | null
   /** jobs:financials:view — without it the price box and per-item prices are hidden (the server omits them too). */
   canSeePrices?: boolean
 }
@@ -77,8 +66,6 @@ export default function SoldScopeCard({
   jobId,
   orgId,
   showJobPacketButton = false,
-  jobScopeOfWork = null,
-  jobMaterialsNotes = null,
   canSeePrices = false,
 }: SoldScopeCardProps) {
   const [loading, setLoading] = useState(true)
@@ -96,8 +83,6 @@ export default function SoldScopeCard({
   const [newItem, setNewItem] = useState({ description: '', quantity: '1', unit: 'each', unit_price: '0' })
   const [savingItem, setSavingItem] = useState(false)
   const [packetModalOpen, setPacketModalOpen] = useState(false)
-  const [jobCostLines, setJobCostLines] = useState<JobCostLine[]>([])
-  const [notes, setNotes] = useState<JobNoteWithAuthor[]>([])
   const [additionalScope, setAdditionalScope] = useState<AdditionalScopeItem[]>([])
 
   const proposalId = scope?.proposal_id ?? null
@@ -180,44 +165,12 @@ export default function SoldScopeCard({
     }
   }
 
-  const loadAIContextData = useCallback(async () => {
-    if (!jobId) return
-
-    const supabase = createClientBrowser()
-
-    try {
-      // Notes live in the deal thread now; the server adapter applies the audience rules.
-      const res = await fetch(`/api/ops/jobs/${jobId}/notes`, { cache: 'no-store' })
-      const body = res.ok ? await res.json() : { notes: [] }
-      const rows = ((body.notes ?? []) as Array<{ id: string; note: string; created_at: string; user: { full_name: string | null } | null }>)
-        .slice(0, 20)
-        .reverse()
-        .map((n) => ({ id: n.id, note: n.note, is_internal: true, created_at: n.created_at, user: n.user }))
-      setNotes(rows as JobNoteWithAuthor[])
-    } catch {
-      setNotes([])
-    }
-
-    try {
-      const { data: costData } = await supabase
-        .from('production_job_cost_lines')
-        .select('id, description, amount, cost_type, status')
-        .eq('job_id', jobId)
-        .order('created_at', { ascending: true })
-        .limit(50)
-      setJobCostLines((costData as JobCostLine[]) || [])
-    } catch {
-      setJobCostLines([])
-    }
-  }, [jobId])
-
   useEffect(() => {
     loadSoldScope()
     if (jobId) {
       loadAdditionalScope()
-      loadAIContextData()
     }
-  }, [jobId, loadSoldScope, loadAdditionalScope, loadAIContextData])
+  }, [jobId, loadSoldScope, loadAdditionalScope])
 
   const handleLinkProposal = async (proposalIdToLink: string) => {
     if (!jobId) return
@@ -649,18 +602,7 @@ export default function SoldScopeCard({
           </div>
         </div>
       )}
-      <AIJobPacketModal
-        isOpen={packetModalOpen}
-        onClose={() => setPacketModalOpen(false)}
-        job={{
-          scope_of_work: jobScopeOfWork,
-          materials_notes: jobMaterialsNotes,
-        }}
-        proposals={proposalMeta ? [proposalMeta] : []}
-        proposalLineItems={lineItems}
-        jobCostLines={jobCostLines}
-        notes={notes}
-      />
+      {jobId && <AIJobPacketModal isOpen={packetModalOpen} onClose={() => setPacketModalOpen(false)} jobId={jobId} />}
     </div>
   )
 }

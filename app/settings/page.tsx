@@ -37,7 +37,7 @@ interface UserSettings {
 interface UserProfile {
   role: string
   full_name: string
-  aiAssistantAllowlisted?: boolean
+  aiAssistantAvailable?: boolean
   isOwner?: boolean
 }
 
@@ -89,7 +89,7 @@ export default function SettingsPage() {
       tab === 'reports' ||
       tab === 'display' ||
       tab === 'connect' ||
-      (tab === 'ai' && userProfile?.aiAssistantAllowlisted)
+      (tab === 'ai' && userProfile?.aiAssistantAvailable)
     ) {
       setActiveTab(tab)
     }
@@ -217,11 +217,11 @@ export default function SettingsPage() {
     )
   }
 
-  const aiAssistantAllowlisted = userProfile?.aiAssistantAllowlisted ?? false
+  const aiAssistantAvailable = userProfile?.aiAssistantAvailable ?? false
   const settingsTabs = [
     { id: 'notifications', label: 'Notifications', icon: '🔔' },
     { id: 'calendar', label: 'Calendar', icon: '📅' },
-    ...(aiAssistantAllowlisted
+    ...(aiAssistantAvailable
       ? [{ id: 'ai', label: 'AI Assistant', icon: '🤖' }]
       : []),
     ...(aiConnector ? [{ id: 'connect', label: 'Connect your AI', icon: '🔌' }] : []),
@@ -490,7 +490,7 @@ export default function SettingsPage() {
         ))}
 
         {/* AI Tab */}
-        {activeTab === 'ai' && aiAssistantAllowlisted && (
+        {activeTab === 'ai' && aiAssistantAvailable && (
           <div className="bg-white rounded-xl shadow-sm border p-6 space-y-6">
             <div>
               <h2 className="text-lg font-semibold text-gray-900 mb-2">AI Assistant</h2>
