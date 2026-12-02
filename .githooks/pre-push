@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
-# Refuses a push unless scripts/gates.sh passed on the exact commit being pushed (one stamp per commit, so branches and worktrees
-# do not invalidate each other). git push --no-verify skips this; don't. Enable once per clone: git config core.hooksPath .githooks
+# Branches: any push is allowed (that is how a commit reaches CI). Main: the push is refused unless EITHER
+#   (a) scripts/gates.sh passed locally on the exact commit (stamp per commit, so branches and worktrees do not invalidate each other), OR
+#   (b) GitHub shows every required check green on that exact commit (scripts/ci-verified.mjs: push the branch, wait for CI, then
+#       `git push origin <sha>:main`). Fails closed when gh is missing, offline, or the commit is not on GitHub yet.
+# git push --no-verify skips this; don't. Enable once per clone: bash scripts/install-hooks.sh
 STAMP_DIR="$(git rev-parse --git-common-dir)/arx-gates-passed"
 ZERO="0000000000000000000000000000000000000000"
+TOP="$(git rev-parse --show-toplevel 2>/dev/null)"
 while read -r local_ref local_sha remote_ref remote_sha; do
   [ "$local_sha" = "$ZERO" ] && continue            # deleting a ref
+  [ "$remote_ref" = "refs/heads/main" ] || continue  # only main is protected here; branches go to CI
   # An annotated tag points at a tag object; check the commit it points to.
   commit="$(git rev-parse "$local_sha^{commit}" 2>/dev/null || echo "$local_sha")"
-  if [ ! -f "$STAMP_DIR/$commit" ]; then
-    echo "pre-push: refusing to push $local_ref ($commit)." >&2
-    echo "pre-push: the gates have not passed on that exact commit. Run:  npm run gates" >&2
-    exit 1
-  fi
+  if [ -f "$STAMP_DIR/$commit" ]; then continue; fi
+  if [ -n "$TOP" ] && [ -f "$TOP/scripts/ci-verified.mjs" ] && command -v node >/dev/null 2>&1 && command -v gh >/dev/null 2>&1 \
+     && node "$TOP/scripts/ci-verified.mjs" "$commit"; then continue; fi
+  echo "pre-push: refusing to push $local_ref ($commit) to main." >&2
+  echo "pre-push: neither the local gates nor a green CI run on that exact commit were found. Either:" >&2
+  echo "pre-push:   - push the branch, wait for CI to be green, then  git push origin $commit:main   (needs gh signed in), or" >&2
+  echo "pre-push:   - run  npm run gates  here (slow: includes the phone suite)." >&2
+  exit 1
 done
 exit 0

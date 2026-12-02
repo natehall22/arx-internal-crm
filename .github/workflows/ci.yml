@@ -1,20 +1,23 @@
 name: CI
 
-# The same gates as scripts/gates.sh (the local pre-push hook), run on every pull request and every
-# push to main, so a skipped hook can't land a broken commit. One job per gate, all in parallel.
+# The same gates as scripts/gates.sh, run online on EVERY push to ANY branch (and on main), so a branch is verified on the exact commit
+# before it is fast-forwarded to main. One job per gate, all in parallel; the slow phone suite runs as 4 shards against one
+# production build. .githooks/pre-push lets a push to main through only when every check listed in scripts/ci-required-checks.txt
+# is green on that exact commit (scripts/ci-verified.mjs), or the local `npm run gates` stamp exists.
+# Triggered by `push`, not `pull_request`: a pull_request run checks out a merge commit, not the commit that gets fast-forwarded.
 # No secrets: the build gets placeholder public values, the tests and phone suite mock Supabase and /api.
 
 on:
-  pull_request:
   push:
-    branches: [main]
+    branches: ['**']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  # A newer push to a PR branch makes the older run moot; every commit on main keeps its own verdict.
+  group: ci-${{ github.ref }}
+  # A newer push to a branch makes the older run moot; every commit on main keeps its own verdict.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -32,6 +35,9 @@ jobs:
           - gate: ui ratchet
             timeout: 5
             run: node scripts/ui-ratchet.mjs
+          - gate: roofing words
+            timeout: 5
+            run: node scripts/roofing-words-ratchet.mjs
           - gate: org scope
             timeout: 10
             run: node scripts/org-scope-check.mjs
@@ -48,9 +54,6 @@ jobs:
             timeout: 25
             # Next 14.1 can exit 0 after its compiler worker is killed (OOM); BUILD_ID only exists after a real build.
             run: npx next build && test -f .next/BUILD_ID
-          - gate: phone suite
-            timeout: 25
-            run: npx playwright test
     env:
       NEXT_TELEMETRY_DISABLED: '1'
       # The machine time zone the gates run in locally and the golden PDFs / date tests were recorded in.
@@ -69,29 +72,106 @@ jobs:
       # Both ratchets compare the committed baseline with origin/main's and silently skip that check
       # when origin/main is missing, so fetch it and fail if it still isn't there.
       - name: Fetch origin/main
-        if: matrix.gate == 'hardcode ratchet' || matrix.gate == 'ui ratchet' || matrix.gate == 'org scope'
+        if: matrix.gate == 'hardcode ratchet' || matrix.gate == 'ui ratchet' || matrix.gate == 'roofing words' || matrix.gate == 'org scope'
         run: |
           git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
           git rev-parse --verify origin/main
 
       - uses: actions/setup-node@v4
-        if: matrix.gate != 'hardcode ratchet' && matrix.gate != 'ui ratchet'
+        if: matrix.gate != 'hardcode ratchet' && matrix.gate != 'ui ratchet' && matrix.gate != 'roofing words'
         with:
           node-version: 22
           cache: npm
 
       - name: Install
-        if: matrix.gate != 'hardcode ratchet' && matrix.gate != 'ui ratchet'
+        if: matrix.gate != 'hardcode ratchet' && matrix.gate != 'ui ratchet' && matrix.gate != 'roofing words'
         run: npm ci --no-audit --no-fund
-
-      - name: Install Chromium
-        if: matrix.gate == 'phone suite'
-        run: npx playwright install --with-deps chromium
 
       - name: ${{ matrix.gate }}
         run: ${{ matrix.run }}
 
       # gates.sh refuses a commit when a gate dirties the tree; do the same here.
+      - name: Tree unchanged
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+
+  # The phone suite (Playwright, 3 devices) against ONE production build, split over 4 parallel shards. `next dev` compiled every
+  # screen on first visit; `next start` serves the prebuilt pages, which is what makes this fit in minutes. The build is made with the
+  # harness's fake Supabase address (inlined into the client bundle) and the harness routes are served only when the server is started
+  # with ENABLE_DEV_HARNESS=1 on that address (lib/dev-harness.ts) - Vercel sets neither.
+  phone-build:
+    name: phone build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      TZ: America/New_York
+      NODE_OPTIONS: --max-old-space-size=8192
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:9
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: harness-anon-key
+      SUPABASE_SERVICE_ROLE_KEY: ci-placeholder-service-role-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Production build
+        # Next 14.1 can exit 0 after its compiler worker is killed (OOM); BUILD_ID only exists after a real build.
+        run: npx next build && test -s .next/BUILD_ID
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-next-build
+          # .next is a hidden folder: without include-hidden-files the artifact would be empty.
+          path: |
+            .next
+            !.next/cache
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  phone-suite:
+    name: phone suite ${{ matrix.shard }}/4
+    needs: phone-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      TZ: America/New_York
+      NODE_OPTIONS: --max-old-space-size=4096
+      PHONE_SERVER: start
+      # Same values the build was made with (the server must see the fake address to serve the harness).
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:9
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: harness-anon-key
+      SUPABASE_SERVICE_ROLE_KEY: ci-placeholder-service-role-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Download build
+        uses: actions/download-artifact@v4
+        with:
+          name: phone-next-build
+          path: .next
+      - name: Build is complete
+        run: test -s .next/BUILD_ID
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Phone suite, shard ${{ matrix.shard }}/4
+        run: npx playwright test --shard=${{ matrix.shard }}/4
+      # Same rule as gates.sh: a test must not dirty the tree.
       - name: Tree unchanged
         run: |
           git status --porcelain

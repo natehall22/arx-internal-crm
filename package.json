@@ -34,6 +34,7 @@
     "test:money": "bash scripts/test-money.sh",
     "test:mobile": "playwright test",
     "gates": "bash scripts/gates.sh",
+    "gates:fast": "bash scripts/gates.sh --fast",
     "seed:company": "tsx --env-file=.env.local scripts/seed-company.ts",
     "import:price-list": "tsx --env-file=.env.local scripts/import-price-list.ts",
     "hardcode:check": "node scripts/hardcode-ratchet.mjs",

@@ -4,8 +4,22 @@
 # A gate that fails is run once more. If the rerun passes it is reported as FLAKY (so it gets fixed) and the gate counts as passed;
 # if the rerun fails too, nothing is stamped and the push hook refuses. The working tree must be clean: the stamp is for HEAD, not for
 # "HEAD plus whatever is on disk". Run with: npm run gates
+#
+#   npm run gates:fast   (= bash scripts/gates.sh --fast)  every gate EXCEPT the phone suite, for local use before pushing a BRANCH.
+#                        It never stamps: the phone suite did not run, so it proves nothing about main. CI (.github/workflows/ci.yml)
+#                        runs the phone suite online; main takes a commit once CI is green on it (.githooks/pre-push), or this full
+#                        mode has stamped it.
+# When the phone suite fails here, the rerun repeats only the failed tests (--last-failed), not the whole suite.
 set -u
 cd "$(git rev-parse --show-toplevel)"
+
+FAST=0
+for arg in "$@"; do
+  case "$arg" in
+    --fast) FAST=1 ;;
+    *) echo "gates: unknown argument '$arg' (only --fast is accepted)" >&2; exit 2 ;;
+  esac
+done
 
 if [ -n "$(git status --porcelain)" ]; then
   echo "gates: the working tree is not clean. Commit or stash first - the gates must run on the exact commit you push." >&2
@@ -50,13 +64,29 @@ run_gate "lint"       npx next lint                                   || fail "l
 # .next and require the BUILD_ID it writes only on success.
 build_gate() { rm -rf .next && env NODE_OPTIONS=--max-old-space-size=8192 npx next build && test -s .next/BUILD_ID; }
 run_gate "build"      build_gate || fail "build"
-run_gate "phone suite" npx playwright test                            || fail "phone suite"
+# First attempt = the whole suite; the rerun (run_gate calls the function again) = only what failed, so a flake costs minutes, not 25.
+PHONE_ATTEMPT=0
+phone_gate() {
+  PHONE_ATTEMPT=$((PHONE_ATTEMPT + 1))
+  if [ "$PHONE_ATTEMPT" -gt 1 ]; then npx playwright test --last-failed; else npx playwright test; fi
+}
+if [ "$FAST" -eq 0 ]; then
+  run_gate "phone suite" phone_gate                                       || fail "phone suite"
+fi
 
 # Nothing may have changed while the gates ran (a build or test must not dirty the tree).
 if [ "$(git rev-parse HEAD)" != "$SHA" ] || [ -n "$(git status --porcelain)" ]; then
   echo "gates: the tree or HEAD changed while the gates ran; not stamping." >&2
   git status --short >&2
   exit 1
+fi
+
+if [ "$FAST" -eq 1 ]; then
+  echo ""
+  echo "gates --fast: all gates except the phone suite passed on $SHA. NOT stamped: push the branch and let CI run the phone suite;"
+  echo "gates --fast: main takes the commit only after CI is green on it (or after a full  npm run gates)."
+  if [ "${#FLAKY[@]}" -gt 0 ]; then echo "gates: flaky (passed only on rerun): ${FLAKY[*]}"; fi
+  exit 0
 fi
 
 date -u +%FT%TZ > "$STAMP" || { echo "gates: could not write the stamp $STAMP; the push would be refused" >&2; exit 1; }

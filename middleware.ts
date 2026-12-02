@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { isPublicPath } from '@/lib/public-paths'
+import { devHarnessAllowed } from '@/lib/dev-harness'
 import {
   COMPANY_CODE_HEADER,
   COMPANY_LOOKUP_UNAVAILABLE,
@@ -52,8 +53,13 @@ export async function middleware(request: NextRequest) {
     return pass()
   }
 
-  // Dev-only test harness for the mobile checks (e2e/mobile.spec.ts). Never reachable in a production build.
-  if (process.env.NODE_ENV !== 'production' && pathname.startsWith('/dev-harness')) {
+  // Test harness for the mobile checks (e2e/mobile.spec.ts). Dev, or a production build started by CI with ENABLE_DEV_HARNESS=1
+  // against the fake Supabase address; never the live app (lib/dev-harness.ts).
+  if (pathname.startsWith('/dev-harness') && devHarnessAllowed({
+    nodeEnv: process.env.NODE_ENV,
+    flag: process.env.ENABLE_DEV_HARNESS,
+    supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
+  })) {
     return pass()
   }
 
