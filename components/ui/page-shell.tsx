@@ -1,6 +1,7 @@
 import * as React from 'react'
 
 import Nav from '@/components/Nav'
+import { BottomBar } from '@/components/ui/bottom-bar'
 import { cn } from '@/lib/cn'
 
 /** Three page widths only: form = settings and single forms, detail = files, jobs, dashboards, list = boards and big tables. */
@@ -28,17 +29,12 @@ export function PageShell({
   className?: string
   children: React.ReactNode
 }) {
-  const fixedOnly = inlineAt === 'lg' ? 'lg:static lg:border-0 lg:bg-transparent lg:px-0 lg:pb-0 lg:pt-4' : 'sm:static sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-4'
   return (
     <div className="min-h-screen bg-surface-subtle">
       {nav ? <Nav /> : null}
       <main className={cn('mx-auto flex flex-col gap-4 px-4 py-4 sm:px-6', WIDTH[width], bottomBar && (inlineAt === 'lg' ? 'pb-28 lg:pb-4' : 'pb-28 sm:pb-4'), className)}>
         {children}
-        {bottomBar ? (
-          <div data-testid="page-bottom-bar" className={cn('fixed inset-x-0 bottom-0 z-30 flex items-center gap-2 border-t border-surface-line bg-surface px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3', fixedOnly)}>
-            {bottomBar}
-          </div>
-        ) : null}
+        {bottomBar ? <BottomBar nav={nav} inlineAt={inlineAt}>{bottomBar}</BottomBar> : null}
       </main>
     </div>
   )

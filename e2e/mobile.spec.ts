@@ -970,7 +970,14 @@ const SCREENS: Screen[] = [
       { name: 'pricing-guard', run: async (p) => { await p.getByLabel('Message').fill('Signed at $18,400 today'); await p.waitForSelector("text=Looks like pricing") } },
       { name: 'mention-picker', run: async (p) => { await p.getByLabel('Message').fill('@Ril'); await p.waitForSelector('text=Riley Ops') } },
     ] },
-  { name: 'customer-file-lawn', path: '/dev-harness/customer-file-lawn', ready: 'text=Testing Tester' },
+  { name: 'customer-file-lawn', path: '/dev-harness/customer-file-lawn', ready: 'text=Testing Tester',
+    mock: async (p) => { await p.route('**/api/signing/templates', (route) => route.fulfill(json({ templates: [], saleFlow: true }))) },
+    // Phone: More opens the bottom sheet, and Edit customer (a dialog the menu opens) still opens after the sheet closes.
+    states: [{ name: 'more-sheet-then-edit', run: async (p) => {
+      await p.getByRole('button', { name: 'More', exact: true }).first().click()
+      await p.getByRole('button', { name: 'Edit customer' }).click()
+      await p.waitForSelector('text=Name, phone, email and address.')
+    } }] },
   { name: 'customer-file-send-form', path: '/dev-harness/customer-file-send-form', ready: 'text=Ashley Gaines',
     mock: async (p) => {
       await p.route('**/api/signing/templates', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ready: true, canManage: false, saleFlow: true, templates: [{ id: 't1', name: 'Photo release', page_count: 1, roles: [{ key: 'customer', label: 'Customer' }] }] }) }))
@@ -2009,7 +2016,7 @@ test('customer file next step / phone bar and desktop inline', async ({ page }) 
   await mockApi(page)
   await page.goto('/dev-harness/customer-file')
   await page.waitForSelector('text=Ashley Gaines')
-  const bar = page.getByTestId('next-step-bar')
+  const bar = page.getByTestId('page-bottom-bar')
   await expect(bar).toBeVisible()
   await expect(page.getByText('Mark installed')).toHaveCount(1)
   const box = await bar.getByRole('link').boundingBox()
@@ -2058,3 +2065,24 @@ for (const height of [800, 600]) {
     await expect(page.getByRole('button', { name: 'Money', exact: true })).toBeVisible()
   })
 }
+
+// PageShell / BottomBar with the app shell ON: on a phone the bar sits ABOVE the Nav tab bar (never under it); at md–lg it starts
+// right of the sidebar; neither covers the last row.
+test('page shell bottom bar / with Nav: above the phone tab bar, right of the sidebar', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/page-shell-nav')
+  await page.waitForSelector('text=Last row')
+  const phone = page.viewportSize()!.width < 768
+  if (phone) {
+    const tab = await page.getByRole('navigation', { name: 'Main' }).boundingBox()
+    const bar = await page.getByTestId('page-bottom-bar').boundingBox()
+    expect(bar!.y + bar!.height, 'bar is above the tab bar').toBeLessThanOrEqual(tab!.y + 1)
+  }
+  await page.setViewportSize({ width: 900, height: 800 })
+  const bar2 = await page.getByTestId('page-bottom-bar').boundingBox()
+  expect(bar2!.x, 'bar starts right of the 15rem sidebar').toBeGreaterThanOrEqual(239)
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  const last = await page.getByTestId('last-row').boundingBox()
+  const bar3 = await page.getByTestId('page-bottom-bar').boundingBox()
+  expect(last!.y + last!.height).toBeLessThanOrEqual(bar3!.y + 1)
+})

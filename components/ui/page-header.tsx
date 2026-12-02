@@ -30,8 +30,8 @@ export function PageHeader({
 }) {
   const hasActions = actions || more || primary
   return (
-    <header className={cn('flex flex-col gap-3 pb-4 sm:flex-row sm:items-end sm:justify-between', className)}>
-      <div className="min-w-0">
+    <header className={cn('flex flex-col gap-3 pb-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between', className)}>
+      <div className="min-w-0 flex-1 sm:min-w-[14rem]">
         {back ? <BackLink href={back.href} label={back.label} /> : null}
         {/* eslint-disable-next-line no-restricted-syntax -- the one page title */}
         <h1 className="break-words text-ui-xl font-bold text-ink">{title}</h1>
@@ -39,7 +39,7 @@ export function PageHeader({
         {meta ? <div className="text-ui-sm text-ink-muted">{meta}</div> : null}
       </div>
       {hasActions ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
           {actions}
           {more}
           {primary}

@@ -2,7 +2,7 @@
   "app/admin/announcements/AnnouncementsClient.tsx": {
     "h1": 1,
     "pill": 1,
-    "radius": 7
+    "radius": 8
   },
   "app/admin/announcements/page.tsx": {
     "h1": 1
@@ -11,7 +11,7 @@
     "card": 4,
     "h1": 1,
     "pill": 3,
-    "radius": 17,
+    "radius": 15,
     "solid": 2
   },
   "app/admin/bonuses/page.tsx": {
@@ -20,7 +20,7 @@
   "app/admin/campaigns/page.tsx": {
     "card": 5,
     "h1": 1,
-    "radius": 45,
+    "radius": 42,
     "shadow": 2,
     "solid": 4
   },
@@ -28,7 +28,7 @@
     "card": 4,
     "h1": 1,
     "pill": 9,
-    "radius": 90,
+    "radius": 89,
     "shadow": 3,
     "solid": 5
   },
@@ -36,24 +36,24 @@
     "card": 5,
     "h1": 1,
     "pill": 1,
-    "radius": 24,
+    "radius": 23,
     "shadow": 1,
     "solid": 3
   },
   "app/admin/dashboard-settings/page.tsx": {
     "h1": 1,
-    "radius": 19,
+    "radius": 15,
     "solid": 1
   },
   "app/admin/door-drop/DoorDropClient.tsx": {
     "card": 1,
     "h1": 1,
-    "radius": 4
+    "radius": 6
   },
   "app/admin/email-blasts/page.tsx": {
     "card": 1,
     "h1": 1,
-    "radius": 14,
+    "radius": 13,
     "solid": 1
   },
   "app/admin/email-blasts/resend-today/page.tsx": {
@@ -71,7 +71,7 @@
   },
   "app/admin/goals/GoalsClient.tsx": {
     "card": 5,
-    "radius": 19,
+    "radius": 18,
     "solid": 3
   },
   "app/admin/goals/page.tsx": {
@@ -80,7 +80,7 @@
   "app/admin/inspection-feedback/page.tsx": {
     "card": 3,
     "h1": 1,
-    "radius": 13,
+    "radius": 9,
     "solid": 2
   },
   "app/admin/job-profit-tracker/page.tsx": {
@@ -89,7 +89,7 @@
     "solid": 1
   },
   "app/admin/payroll/InspectionCommissionRateCard.tsx": {
-    "radius": 6,
+    "radius": 5,
     "solid": 1
   },
   "app/admin/payroll/LegacyPayrollPage.tsx": {
@@ -131,7 +131,7 @@
   "app/admin/presets/page.tsx": {
     "card": 3,
     "h1": 1,
-    "radius": 28,
+    "radius": 27,
     "shadow": 1,
     "solid": 3
   },
@@ -139,14 +139,14 @@
     "card": 1,
     "h1": 1,
     "pill": 2,
-    "radius": 24,
+    "radius": 23,
     "shadow": 1,
     "solid": 2
   },
   "app/admin/print-kit/appointment-cards/AppointmentCardsClient.tsx": {
     "card": 1,
     "h1": 1,
-    "radius": 4
+    "radius": 6
   },
   "app/admin/print-kit/page.tsx": {
     "h1": 1,
@@ -157,7 +157,7 @@
     "card": 5,
     "h1": 1,
     "pill": 6,
-    "radius": 65,
+    "radius": 62,
     "shadow": 2,
     "solid": 7
   },
@@ -180,7 +180,7 @@
   "app/admin/scheduling/page.tsx": {
     "card": 4,
     "h1": 1,
-    "radius": 30,
+    "radius": 29,
     "shadow": 1,
     "solid": 2
   },
@@ -188,12 +188,12 @@
     "card": 11,
     "h1": 9,
     "pill": 4,
-    "radius": 102,
+    "radius": 99,
     "shadow": 6,
     "solid": 19
   },
   "app/admin/sisu/SisuHubNav.tsx": {
-    "radius": 2
+    "radius": 1
   },
   "app/admin/sisu/accountability/AccountabilityClient.tsx": {
     "h1": 1,
@@ -203,8 +203,8 @@
   },
   "app/admin/sisu/incentives/AdminIncentivesClient.tsx": {
     "back": 1,
-    "radius": 59,
-    "shadow": 6,
+    "radius": 58,
+    "shadow": 5,
     "solid": 9
   },
   "app/admin/sisu/incentives/page.tsx": {
@@ -217,21 +217,21 @@
   },
   "app/admin/sisu/setter-ramp/SetterRampClient.tsx": {
     "h1": 1,
-    "radius": 13,
+    "radius": 11,
     "shadow": 2
   },
   "app/admin/subs/page.tsx": {
     "card": 4,
     "h1": 1,
     "pill": 1,
-    "radius": 22,
+    "radius": 21,
     "shadow": 1,
     "solid": 5
   },
   "app/admin/suppliers/SuppliersClient.tsx": {
     "h1": 1,
     "pill": 1,
-    "radius": 9
+    "radius": 10
   },
   "app/admin/suppliers/page.tsx": {
     "h1": 1
@@ -256,7 +256,7 @@
     "card": 4,
     "h1": 1,
     "pill": 5,
-    "radius": 80,
+    "radius": 67,
     "shadow": 3,
     "solid": 7
   },
@@ -277,7 +277,7 @@
     "card": 3,
     "h1": 1,
     "pill": 1,
-    "radius": 16,
+    "radius": 14,
     "solid": 1
   },
   "app/appointments/feedback/page.tsx": {
@@ -285,7 +285,7 @@
     "card": 3,
     "h1": 1,
     "pill": 1,
-    "radius": 26,
+    "radius": 24,
     "solid": 1
   },
   "app/billing/page.tsx": {
@@ -297,7 +297,7 @@
   "app/commissions/estimator/page.tsx": {
     "card": 4,
     "h1": 1,
-    "radius": 18
+    "radius": 17
   },
   "app/commissions/statement/[periodId]/page.tsx": {
     "back": 1,
@@ -339,7 +339,7 @@
     "card": 18,
     "h1": 1,
     "pill": 23,
-    "radius": 60,
+    "radius": 64,
     "shadow": 2,
     "solid": 5
   },
@@ -357,7 +357,7 @@
     "card": 7,
     "h1": 2,
     "pill": 9,
-    "radius": 38,
+    "radius": 37,
     "shadow": 2,
     "solid": 4
   },
@@ -381,7 +381,7 @@
     "card": 1,
     "h1": 1,
     "pill": 3,
-    "radius": 8,
+    "radius": 6,
     "shadow": 2
   },
   "app/oauth/authorize/AuthorizeConsent.tsx": {
@@ -429,15 +429,15 @@
   "app/ops/jobs/[id]/JobDetailClient.tsx": {
     "card": 16,
     "h1": 1,
-    "radius": 60,
-    "shadow": 1,
+    "radius": 58,
+    "shadow": 2,
     "solid": 12
   },
   "app/ops/jobs/[id]/measure/ExteriorMeasureClient.tsx": {
     "card": 5,
     "h1": 1,
     "pill": 2,
-    "radius": 40,
+    "radius": 37,
     "solid": 5
   },
   "app/ops/jobs/[id]/measure/print/PrintReportButton.tsx": {
@@ -471,7 +471,7 @@
   },
   "app/page.tsx": {
     "radius": 9,
-    "shadow": 1
+    "shadow": 2
   },
   "app/pricebook/page.tsx": {
     "h1": 1,
@@ -490,7 +490,7 @@
   "app/proposals/[id]/page.tsx": {
     "card": 1,
     "h1": 2,
-    "radius": 40,
+    "radius": 39,
     "shadow": 2,
     "solid": 11
   },
@@ -498,7 +498,7 @@
     "card": 2,
     "h1": 1,
     "pill": 4,
-    "radius": 102,
+    "radius": 92,
     "shadow": 2,
     "solid": 17
   },
@@ -545,7 +545,7 @@
     "card": 7,
     "h1": 1,
     "pill": 3,
-    "radius": 30,
+    "radius": 27,
     "solid": 3
   },
   "app/sisu/loading.tsx": {
@@ -604,7 +604,7 @@
     "solid": 2
   },
   "app/tools/roof-measure/page.tsx": {
-    "radius": 112,
+    "radius": 108,
     "shadow": 5,
     "solid": 28
   },
@@ -632,7 +632,7 @@
   "components/AIAssistant.tsx": {
     "card": 1,
     "pill": 3,
-    "radius": 10,
+    "radius": 9,
     "shadow": 1,
     "solid": 2
   },
@@ -656,7 +656,7 @@
   "components/CommissionWidget.tsx": {
     "card": 5,
     "pill": 1,
-    "radius": 37,
+    "radius": 39,
     "shadow": 2,
     "solid": 2
   },
@@ -694,7 +694,7 @@
     "solid": 2
   },
   "components/InspectionStatusCard.tsx": {
-    "radius": 20,
+    "radius": 19,
     "shadow": 1,
     "solid": 3
   },
@@ -703,12 +703,12 @@
   },
   "components/LeadFormWithReferral.tsx": {
     "card": 2,
-    "radius": 22,
+    "radius": 21,
     "solid": 3
   },
   "components/LeadReferralInfo.tsx": {
     "card": 2,
-    "radius": 6
+    "radius": 5
   },
   "components/LocationMap.tsx": {
     "radius": 3
@@ -724,11 +724,10 @@
     "shadow": 1
   },
   "components/PhotoLightbox.tsx": {
-    "back": 1,
     "radius": 3
   },
   "components/ProjectFileUpload.tsx": {
-    "radius": 2,
+    "radius": 1,
     "solid": 1
   },
   "components/ProjectFinancialSnapshot.tsx": {
@@ -756,7 +755,7 @@
     "solid": 3
   },
   "components/SetterFeedbackPrompt.tsx": {
-    "radius": 4,
+    "radius": 5,
     "solid": 2
   },
   "components/UnpaidReferralsAlert.tsx": {
@@ -769,7 +768,6 @@
   "components/admin/CompanyCommissionRatesCard.tsx": {
     "pill": 2,
     "radius": 7,
-    "shadow": 1,
     "solid": 1
   },
   "components/admin/CompanyLogoCard.tsx": {
@@ -813,18 +811,18 @@
   "components/appointments/CalendarView.tsx": {
     "card": 2,
     "h1": 1,
-    "radius": 28,
+    "radius": 25,
     "shadow": 2,
     "solid": 5
   },
   "components/appointments/CloseScheduleModal.tsx": {
-    "radius": 10,
+    "radius": 9,
     "shadow": 1,
     "solid": 2
   },
   "components/appointments/ScheduleView.tsx": {
     "h1": 1,
-    "radius": 13,
+    "radius": 11,
     "solid": 3
   },
   "components/area-measure/AreaMeasureClient.tsx": {
@@ -848,7 +846,7 @@
     "solid": 1
   },
   "components/canvass-territories/CanvassTerritoriesEditor.tsx": {
-    "radius": 23,
+    "radius": 19,
     "shadow": 6,
     "solid": 5
   },
@@ -861,12 +859,12 @@
   },
   "components/change-orders/ChangeOrderModal.tsx": {
     "pill": 1,
-    "radius": 24,
+    "radius": 23,
     "shadow": 1,
     "solid": 2
   },
   "components/change-orders/ChangeOrdersSection.tsx": {
-    "radius": 9,
+    "radius": 8,
     "shadow": 1,
     "solid": 3
   },
@@ -880,7 +878,7 @@
   },
   "components/contracts/ContractModal.tsx": {
     "card": 1,
-    "radius": 49,
+    "radius": 47,
     "shadow": 1,
     "solid": 2
   },
@@ -891,9 +889,6 @@
   "components/contracts/InstallationAgreementLink.tsx": {
     "radius": 1,
     "solid": 1
-  },
-  "components/contracts/SignaturePad.tsx": {
-    "radius": 1
   },
   "components/crew/CrewScoreboardCard.tsx": {
     "radius": 1
@@ -928,12 +923,12 @@
     "radius": 1
   },
   "components/customers/LinkCreateCustomerModal.tsx": {
-    "radius": 18,
+    "radius": 14,
     "shadow": 1,
     "solid": 4
   },
   "components/customers/LinkProjectToCustomerButton.tsx": {
-    "radius": 6,
+    "radius": 5,
     "shadow": 1,
     "solid": 1
   },
@@ -978,14 +973,14 @@
   },
   "components/inspection-report/ReportBuilder.tsx": {
     "card": 5,
-    "radius": 63,
+    "radius": 64,
     "shadow": 1
   },
   "components/inspection/CloseVisitDebriefWizard.tsx": {
     "back": 2,
     "card": 2,
     "pill": 1,
-    "radius": 20,
+    "radius": 17,
     "shadow": 1,
     "solid": 7
   },
@@ -995,7 +990,7 @@
     "solid": 1
   },
   "components/inspection/close-visit-shared.tsx": {
-    "radius": 4,
+    "radius": 2,
     "solid": 1
   },
   "components/insurance/DepreciationPackage.tsx": {
@@ -1034,7 +1029,7 @@
     "radius": 1
   },
   "components/landing/RoofModel.tsx": {
-    "shadow": 1
+    "radius": 2
   },
   "components/landing/RoofStory.tsx": {
     "h1": 1,
@@ -1078,7 +1073,7 @@
     "radius": 1
   },
   "components/ops/AddCostSheet.tsx": {
-    "radius": 4,
+    "radius": 5,
     "solid": 1
   },
   "components/ops/AddPaymentModal.tsx": {
@@ -1087,7 +1082,7 @@
     "solid": 1
   },
   "components/ops/ApplyPaymentModal.tsx": {
-    "radius": 11,
+    "radius": 10,
     "shadow": 1,
     "solid": 2
   },
@@ -1096,11 +1091,11 @@
   },
   "components/ops/CompleteJobModal.tsx": {
     "pill": 1,
-    "radius": 6,
+    "radius": 7,
     "shadow": 1
   },
   "components/ops/CreateInvoiceModal.tsx": {
-    "radius": 13,
+    "radius": 12,
     "shadow": 1,
     "solid": 1
   },
@@ -1110,14 +1105,14 @@
   },
   "components/ops/FinalPhotosCard.tsx": {
     "card": 1,
-    "radius": 10,
+    "radius": 9,
     "solid": 1
   },
   "components/ops/FixPayPlanButton.tsx": {
     "radius": 1
   },
   "components/ops/GenerateJobPacketButton.tsx": {
-    "radius": 4,
+    "radius": 3,
     "solid": 1
   },
   "components/ops/InvoiceDetailModal.tsx": {
@@ -1137,7 +1132,7 @@
   "components/ops/JobFileWorkspaceCard.tsx": {
     "card": 1,
     "pill": 10,
-    "radius": 32,
+    "radius": 27,
     "solid": 2
   },
   "components/ops/JobInvoicesCard.tsx": {
@@ -1153,7 +1148,7 @@
   "components/ops/JobPaymentsCard.tsx": {
     "card": 1,
     "pill": 1,
-    "radius": 14,
+    "radius": 15,
     "solid": 1
   },
   "components/ops/JobReadyToPayBanner.tsx": {
@@ -1170,7 +1165,7 @@
   "components/ops/JobTradesCard.tsx": {
     "card": 1,
     "pill": 4,
-    "radius": 10,
+    "radius": 8,
     "solid": 2
   },
   "components/ops/JobWorkOrdersCard.tsx": {
@@ -1206,10 +1201,10 @@
     "solid": 1
   },
   "components/ops/PurchaseOrdersCard.tsx": {
-    "radius": 14
+    "radius": 15
   },
   "components/ops/ScheduleJobModal.tsx": {
-    "radius": 9,
+    "radius": 7,
     "shadow": 1,
     "solid": 2
   },
@@ -1228,7 +1223,7 @@
     "solid": 1
   },
   "components/ops/SupplierOrdersCard.tsx": {
-    "radius": 9
+    "radius": 10
   },
   "components/pay/PayClient.tsx": {
     "card": 1,
@@ -1280,7 +1275,7 @@
     "solid": 1
   },
   "components/projects/ProjectReviewButton.tsx": {
-    "radius": 6,
+    "radius": 7,
     "shadow": 1,
     "solid": 1
   },
@@ -1303,9 +1298,6 @@
   },
   "components/referral-partners/ReferredByPicker.tsx": {
     "radius": 2
-  },
-  "components/referral-partners/TouchButtons.tsx": {
-    "radius": 1
   },
   "components/reviews/OpsReviewBackstopList.tsx": {
     "card": 2,
@@ -1354,11 +1346,11 @@
   },
   "components/signing/SignerFlow.tsx": {
     "h1": 3,
-    "radius": 12,
+    "radius": 13,
     "solid": 2
   },
   "components/signing/SigningList.tsx": {
-    "radius": 10,
+    "radius": 11,
     "solid": 4
   },
   "components/signing/SigningStatus.tsx": {

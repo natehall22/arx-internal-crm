@@ -2,6 +2,7 @@ import Link from 'next/link'
 
 import FileActions from '@/components/customer-file/FileActions'
 import { StatusPill } from '@/components/ui'
+import { BottomBar } from '@/components/ui/bottom-bar'
 import { Button } from '@/components/ui/button'
 import { describeLastContact, type LastContact } from '@/lib/customer-last-contact'
 import type { FileContext } from '@/lib/customer-file/load'
@@ -69,11 +70,11 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
         </ol>
         {/* The ONE next step: pinned to the bottom of a phone (thumb reach), inline under the stepper from lg up. */}
         {next && ctx.tabs.includes(next.tab) && (
-          <div data-testid="next-step-bar" className="fixed inset-x-0 bottom-0 z-30 border-t border-surface-line bg-surface px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 lg:static lg:mt-2 lg:border-0 lg:bg-transparent lg:p-0">
+          <BottomBar nav inlineAt="lg" className="lg:pt-2">
             <Button asChild className="w-full lg:w-auto">
               <Link href={`${base}/${next.tab}`}>{next.label} ▸</Link>
             </Button>
-          </div>
+          </BottomBar>
         )}
 
         {pinned.length > 0 && (

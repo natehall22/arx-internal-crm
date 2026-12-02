@@ -5,6 +5,8 @@ import { computeStatChange } from '@/lib/stat-change'
 
 export type StatTone = 'neutral' | 'good' | 'warn' | 'bad'
 export type StatTile = {
+  /** Stable React key when two tiles could share a label (defaults to position + label). */
+  key?: string
   label: string
   /** null = the number could not be loaded: shows "—" (never a false 0) with "Couldn't load" as its title. */
   value: string | number | null
@@ -30,8 +32,10 @@ const VALUE_TONE: Record<StatTone, string> = { neutral: 'text-ink', good: 'text-
 export function StatTiles({ tiles, className }: { tiles: StatTile[]; className?: string }) {
   return (
     <div className={cn('grid grid-cols-2 gap-3 sm:grid-cols-4', className)}>
-      {tiles.map((t) => {
-        const change = t.compare ? computeStatChange(t.compare.current, t.compare.previous, { vs: t.compare.vs, lowerIsBetter: t.compare.lowerIsBetter }) : null
+      {tiles.map((t, i) => {
+        const key = t.key ?? `${i}-${t.label}`
+        // A number that could not load shows no change line either (an arrow beside "—" would be a made-up claim).
+        const change = t.compare && t.value !== null ? computeStatChange(t.compare.current, t.compare.previous, { vs: t.compare.vs, lowerIsBetter: t.compare.lowerIsBetter }) : null
         const body = (
           <div className={cn('h-full rounded-ui border border-surface-line bg-surface p-3', t.href && 'hover:bg-surface-subtle')} title={t.value === null ? 'Couldn’t load' : undefined}>
             <p className="text-ui-sm text-ink-muted">{t.label}</p>
@@ -47,9 +51,9 @@ export function StatTiles({ tiles, className }: { tiles: StatTile[]; className?:
           </div>
         )
         return t.href ? (
-          <Link key={t.label} href={t.href} className="block min-h-tap rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">{body}</Link>
+          <Link key={key} href={t.href} className="block min-h-tap rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">{body}</Link>
         ) : (
-          <div key={t.label}>{body}</div>
+          <div key={key}>{body}</div>
         )
       })}
     </div>

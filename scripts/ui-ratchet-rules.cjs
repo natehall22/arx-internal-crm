@@ -10,11 +10,37 @@
 //   pill    a hand-made status pill (use StatusPill / Badge)
 //   back    a hand-written "← ..." back link (use BackLink / PageHeader back)
 //   card    a hand-made white bordered rounded box (use Card)
+// Radius / shadow count only inside quoted strings that read as class lists (prose such as "rounded up" and comments never count),
+// and they count directional (rounded-t-lg, rounded-tl) and arbitrary (rounded-[10px], shadow-[0_1px_2px]) forms too.
+const CLASSY = /(?:^|\s)(?:flex|grid|block|border|inline(?:-\w+)?|hidden|relative|absolute|fixed|sticky|(?:[a-z0-9-]+:)*(?:p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|gap|space-[xy]|w|h|bg|text|border|min-h|min-w|max-w|max-h|items|justify|font|overflow|inset|top|bottom|left|right)-[\w\[\]\/.%()-]+)(?=\s|$)/
+const RADIUS = /(?<![\w-])rounded(?:-(?:t|b|l|r|s|e|tl|tr|bl|br|ss|se|es|ee))?(?:-(?:sm|md|lg|xl|2xl|3xl|\[[^\]\s]+\]))?(?![\w-])/g
+const SHADOW = /(?<![\w-])shadow(?:-(?:md|xl|2xl|inner|\[[^\]\s]+\]))?(?![\w-])/g
+
+/** The quoted strings on a line that look like class lists. A comment line has none. */
+function classStrings(line) {
+  const t = line.trim()
+  if (t.startsWith('//') || t.startsWith('*') || t.startsWith('/*') || t.startsWith('{/*')) return []
+  const out = []
+  for (const m of line.matchAll(/"([^"]*)"|'([^']*)'|`([^`]*)`/g)) {
+    const str = m[1] ?? m[2] ?? m[3] ?? ''
+    const toks = str.trim().split(/\s+/)
+    const classLike = toks.every((x) => /^[a-z0-9:!\[\]\/._%()#,-]+$/.test(x)) && toks.some((x) => x.includes('-'))
+    if (CLASSY.test(str) || classLike || /^(?:rounded|shadow)$/.test(str.trim())) out.push(str)
+  }
+  return out
+}
+function inClasses(line, re) {
+  let n = 0
+  for (const str of classStrings(line)) n += (str.match(re) || []).length
+  return n
+}
+
 const GROUPS = {
-  radius: [/(?<![\w-])rounded(?:-(?:sm|md|lg|xl|2xl|3xl))?(?![\w-])/g],
-  shadow: [/(?<![\w-])shadow(?:-(?:md|xl|2xl|inner))?(?![\w-])/g],
-  h1: [/<h1(?![\w-])/g],
-  back: [/←/g, /&larr;/g],
+  radius: [(line) => inClasses(line, RADIUS)],
+  shadow: [(line) => inClasses(line, SHADOW)],
+  h1: [(line) => (line.match(/<h1(?![\w-])/g) || []).length],
+  // A hand-written "← Customers" back link: not a pager or keyboard hint ("← →"), not a comment.
+  back: [(line) => (/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(line) || /→|&rarr;/.test(line) ? 0 : (line.match(/(?:←|&larr;)\s*[A-Z]/g) || []).length)],
 }
 
 // Groups that need two things on the same line count the line once.
@@ -33,7 +59,7 @@ function countLine(line) {
   if (/ui-ok\b/.test(line)) return out
   for (const [g, patterns] of Object.entries(GROUPS)) {
     let n = 0
-    for (const re of patterns) n += (line.match(re) || []).length
+    for (const fn of patterns) n += fn(line)
     if (n) out[g] = n
   }
   for (const [g, fn] of Object.entries(LINE_RULES)) {

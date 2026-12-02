@@ -2,7 +2,7 @@
  * The ticker's change line: "▲ 12% vs last week". ONE rule for every number tile (components/ui/stat-tiles.tsx).
  * The previous value always comes from the same loader / report with the earlier equal window (never a second definition).
  *  - previous unknown (null / undefined / not a number) -> no arrow at all, never a fake 0%
- *  - both 0, or the change rounds to under 0.5% -> flat, shown as "—"
+ *  - both 0, or the change rounds to under 0.5% -> flat, shown as "no change vs <period>"
  *  - previous 0 and current not 0 -> a percentage can't be computed: arrow + "up from 0" / "down from 0"
  *  - percentage = (current - previous) / |previous| rounded to a whole number (so a negative previous still reads right)
  *  - `lowerIsBetter` (late invoices, cancellations) flips which direction is good; flat is neither
@@ -22,12 +22,12 @@ export function computeStatChange(current: number | null | undefined, previous: 
   if (!finite(current) || !finite(previous)) return null
   const vs = opts.vs ? ` ${opts.vs}` : ''
   if (previous === 0) {
-    if (current === 0) return { dir: 'flat', pct: 0, good: null, text: '—' }
+    if (current === 0) return { dir: 'flat', pct: 0, good: null, text: `no change${vs}` }
     const dir = current > 0 ? 'up' : 'down'
     return { dir, pct: null, good: (dir === 'up') !== !!opts.lowerIsBetter, text: `${dir} from 0${vs}` }
   }
   const raw = ((current - previous) / Math.abs(previous)) * 100
-  if (Math.abs(raw) < 0.5) return { dir: 'flat', pct: 0, good: null, text: '—' }
+  if (Math.abs(raw) < 0.5) return { dir: 'flat', pct: 0, good: null, text: `no change${vs}` }
   const dir = raw > 0 ? 'up' : 'down'
   const pct = Math.round(Math.abs(raw))
   return { dir, pct, good: (dir === 'up') !== !!opts.lowerIsBetter, text: `${pct}%${vs}` }

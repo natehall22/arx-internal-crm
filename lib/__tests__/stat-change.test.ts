@@ -14,12 +14,12 @@ describe('ticker change math', () => {
     expect(computeStatChange(null, 5)).toBeNull()
   })
   it('zero previous', () => {
-    expect(computeStatChange(0, 0)).toEqual({ dir: 'flat', pct: 0, good: null, text: '—' })
+    expect(computeStatChange(0, 0)).toEqual({ dir: 'flat', pct: 0, good: null, text: 'no change' })
     expect(computeStatChange(4, 0, { vs: 'vs last week' })).toEqual({ dir: 'up', pct: null, good: true, text: 'up from 0 vs last week' })
     expect(computeStatChange(-4, 0)?.dir).toBe('down')
   })
   it('flat when the change rounds below half a percent', () => {
-    expect(computeStatChange(1000, 1001)).toEqual({ dir: 'flat', pct: 0, good: null, text: '—' })
+    expect(computeStatChange(1000, 1001)).toEqual({ dir: 'flat', pct: 0, good: null, text: 'no change' })
     expect(computeStatChange(7, 7)?.dir).toBe('flat')
   })
   it('negative numbers read against the size of the previous value', () => {
@@ -31,5 +31,11 @@ describe('ticker change math', () => {
     expect(computeStatChange(8, 10, { lowerIsBetter: true })).toMatchObject({ dir: 'down', good: true })
     expect(computeStatChange(3, 0, { lowerIsBetter: true })).toMatchObject({ dir: 'up', good: false })
     expect(computeStatChange(10, 10, { lowerIsBetter: true })?.good).toBeNull()
+  })
+})
+
+describe('flat reads as words', () => {
+  it('"no change vs last week", not a dash', () => {
+    expect(computeStatChange(5, 5, { vs: 'vs last week' })?.text).toBe('no change vs last week')
   })
 })

@@ -753,6 +753,14 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <p data-testid="last-row" className="rounded-ui border border-surface-line bg-surface p-3 text-ui-base">Last row</p>
         </PageShell>
       )
+    case 'page-shell-nav':
+      return (
+        <PageShell nav inlineAt="lg" width="detail" bottomBar={<><Button className="flex-1">Mark done</Button><Button variant="secondary">Notes 3</Button></>}>
+          <PageHeader title="Testing Tester" />
+          {Array.from({ length: 24 }, (_, i) => <p key={i} className="rounded-ui border border-surface-line bg-surface p-3 text-ui-base">Row {i + 1}</p>)}
+          <p data-testid="last-row" className="rounded-ui border border-surface-line bg-surface p-3 text-ui-base">Last row</p>
+        </PageShell>
+      )
     case 'page-header':
       return (
         <PageShell nav={false} width="detail">

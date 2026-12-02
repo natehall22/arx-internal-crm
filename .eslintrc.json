@@ -26,10 +26,10 @@
       },
       {
         "selector": "JSXOpeningElement[name.name='h1']",
-        "message": "Use <PageHeader title=... /> from '@/components/ui' for the page title (scripts/ui-ratchet.mjs). Opt out with a ui-ok comment."
+        "message": "Use <PageHeader title=... /> from '@/components/ui' for the page title (scripts/ui-ratchet.mjs).."
       },
       {
-        "selector": "JSXText[value=/←/]",
+        "selector": "JSXText[value=/←\\s*[A-Z]/]",
         "message": "Use <BackLink> (components/BackLink.tsx) or PageHeader back=... instead of a hand-written back arrow (scripts/ui-ratchet.mjs)."
       },
       {

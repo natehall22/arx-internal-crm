@@ -19,6 +19,22 @@ describe('ui ratchet rules', () => {
     expect(countLine('<button className="hover:bg-indigo-600 text-white">')).toEqual({})
     expect(countLine('<div className="drop-shadow-lg">')).toEqual({})
   })
+  it('counts only class strings: directional and arbitrary forms count, prose and comments do not', () => {
+    expect(countLine('<div className="rounded-t-lg p-2">')).toEqual({ radius: 1 })
+    expect(countLine('<div className="rounded-[10px] p-2">')).toEqual({ radius: 1 })
+    expect(countLine('<div className="shadow-[0_1px_2px_#000] p-2">')).toEqual({ shadow: 1 })
+    expect(countLine('<div className="p-2 sm:rounded-lg">')).toEqual({ radius: 1 })
+    expect(countLine("<p>Rounded up to the next bale; the price is rounded.</p>")).toEqual({})
+    expect(countLine("const note = 'rounded up to a whole bale'")).toEqual({})
+    expect(countLine('// the card is rounded and has a shadow')).toEqual({})
+    expect(countLine('<div className="rounded-ui rounded-t-ui rounded-b-none p-2">')).toEqual({})
+  })
+  it('back counts a "← Name" link, not a pager or keyboard hint or a comment', () => {
+    expect(countLine('<Link href="/x">← Customers</Link>')).toEqual({ back: 1 })
+    expect(countLine('<span>← → to move</span>')).toEqual({})
+    expect(countLine('<kbd>←</kbd>')).toEqual({})
+    expect(countLine('{/* ← Back arrow comment */}')).toEqual({})
+  })
   it('honours ui-ok and skips the kit, PDFs and customer pages', () => {
     expect(countLine('<h1 className="x"> {/* ui-ok: the file header */}')).toEqual({})
     for (const f of ['components/ui/card.tsx', 'components/QuoteApprovalPDF.tsx', 'app/crew/day/[token]/page.tsx', 'app/(canvass-app)/canvass/x.tsx', 'app/sisu/IncentivesClient.tsx']) {
