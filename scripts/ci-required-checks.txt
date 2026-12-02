@@ -2,6 +2,7 @@
 # without the local `npm run gates` stamp. One per line = the job's display name in .github/workflows/ci.yml. A job added to ci.yml
 # must be listed here (lib/__tests__/ci-required-checks.test.ts fails otherwise), or main would accept a commit that skipped it.
 hardcode ratchet
+ui ratchet
 roofing words
 org scope
 jest

@@ -156,7 +156,7 @@ describe('required list vs .github/workflows/ci.yml', () => {
   })
   it('every gate in scripts/gates.sh that CI can run has a CI job', () => {
     const sh = read('scripts/gates.sh')
-    for (const name of ['hardcode ratchet', 'roofing words', 'org scope', 'jest', 'typescript', 'lint', 'build']) {
+    for (const name of ['hardcode ratchet', 'ui ratchet', 'roofing words', 'org scope', 'jest', 'typescript', 'lint', 'build']) {
       expect(sh).toContain(`"${name}"`)
       expect(required).toContain(name)
     }

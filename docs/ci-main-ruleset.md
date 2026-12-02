@@ -39,6 +39,7 @@ gh api --method POST repos/{owner}/{repo}/rulesets --input - <<'JSON'
       "do_not_enforce_on_create": false,
       "required_status_checks": [
         { "context": "hardcode ratchet", "integration_id": 15368 },
+        { "context": "ui ratchet", "integration_id": 15368 },
         { "context": "roofing words", "integration_id": 15368 },
         { "context": "org scope", "integration_id": 15368 },
         { "context": "jest", "integration_id": 15368 },
