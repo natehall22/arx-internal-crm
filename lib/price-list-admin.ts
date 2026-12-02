@@ -55,14 +55,13 @@ export async function loadPriceListUse(admin: SupabaseClient, orgId: string, lis
   if (trip && ids.includes(trip)) itemUses += 1
   for (let i = 0; i < ids.length; i += CHUNK) {
     const chunk = ids.slice(i, i + CHUNK)
-    const [lines, jobs, time, lots, estimates] = await Promise.all([
+    const [lines, jobs, time, lots] = await Promise.all([
       countWhere(db.from('proposal_line_items').select('id', { count: 'exact', head: true }).in('pricebook_item_id', chunk), 'pricebook_item_id'),
       countWhere(db.from('production_jobs').select('id', { count: 'exact', head: true }).in('hourly_rate_item_id', chunk), 'hourly_rate_item_id'),
       countWhere(db.from('time_entries').select('id', { count: 'exact', head: true }).in('pricebook_item_id', chunk), 'pricebook_item_id'),
       countWhere(db.from('lot_work_lines').select('id', { count: 'exact', head: true }).in('item_id', chunk), 'item_id'),
-      countWhere(db.from('estimate_lines').select('id', { count: 'exact', head: true }).in('pricebook_item_id', chunk), 'pricebook_item_id'),
     ])
-    itemUses += lines + jobs + time + lots + estimates
+    itemUses += lines + jobs + time + lots
   }
   return { isDefault: list.is_default === true, customers, quotes, itemUses }
 }

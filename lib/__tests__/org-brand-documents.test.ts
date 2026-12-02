@@ -283,7 +283,6 @@ describe('slice-2a files carry no company literals', () => {
     'lib/completion-certificate.tsx',
     'lib/pdf/payroll-statement.ts',
     'lib/pdf/job-packet.ts',
-    'lib/pdf/ProposalPDF.tsx',
     'lib/crew-link.ts',
     'lib/review-requests.ts',
     'lib/install-calendar.ts',

@@ -87,8 +87,6 @@ export type PricebookItemType = 'install' | 'tearoff' | 'material' | 'addon' | '
 
 export type Unit = 'square' | 'each' | 'lf' | 'sheet' | 'job'
 
-export type EstimateStatus = 'draft' | 'sent' | 'approved' | 'declined'
-
 export interface Org {
   id: string
   name: string
@@ -553,42 +551,6 @@ export interface PricebookItem {
   is_taxable: boolean
   active: boolean
   role_commission_rates?: Record<string, number> | null
-  created_at: string
-  updated_at: string
-}
-
-export interface Estimate {
-  id: string
-  org_id: string
-  project_id: string
-  status: EstimateStatus
-  steep_multiplier_pct: number
-  high_multiplier_pct: number
-  tax_rate: number
-  discount_amount: number
-  subtotal: number
-  tax: number
-  total: number
-  scope_text: string | null
-  proposal_pdf_path: string | null
-  created_at: string
-  updated_at: string
-}
-
-export interface EstimateLine {
-  id: string
-  org_id: string
-  estimate_id: string
-  pricebook_item_id: string | null
-  category: PricebookCategory
-  name: string
-  unit: Unit
-  qty: number
-  unit_price: number
-  line_total: number
-  is_labor: boolean
-  is_taxable: boolean
-  sort_order: number
   created_at: string
   updated_at: string
 }
