@@ -8,7 +8,7 @@
  *      corners become exact intersections (hips stay diagonal);
  *   3. weld vertices of different faces that are within 0.6 m and drop a vertex that sits within
  *      0.5 m of a neighbour's edge onto that edge (so the seam is one shared line);
- *   4. refuse: a ring that crosses itself, moves its area by > 15%, or a result where faces now
+ *   4. refuse: a ring that crosses itself, moves its area by > 5%, or a result where faces now
  *      cross each other keeps its original outline (whole set reverts if faces newly cross).
  * Pure; lat/lng in, lat/lng out. Never touches manual drawing.
  */
@@ -22,7 +22,7 @@ const M_PER_DEG = 111_320
 const DP_TOL_M = 0.3
 const WELD_M = 0.6
 const EDGE_SNAP_M = 0.5
-const MAX_AREA_CHANGE = 0.15
+const MAX_AREA_CHANGE = 0.05
 const MIN_AXIS_STRENGTH = 0.35
 const ELIGIBLE = new Set(['solar_mask_plane', 'solar_mask_whole'])
 

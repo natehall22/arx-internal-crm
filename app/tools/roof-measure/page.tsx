@@ -40,7 +40,8 @@ import {
   slopedLengthForLinearFeature,
 } from '@/lib/roof-edge-slope-correction'
 import { coveredAutoLf, mergeDrawnAndAutoLf } from '@/lib/roof-drawn-line-supersede'
-import { DORMER_KIND_LABELS, dropDormerBoundaryEdges, reconcileDormers, type DormerKind } from '@/lib/roof-dormer'
+import { AddDormerButton, DormerDraftBanner } from '@/components/roof-measure/DormerControls'
+import { DORMER_KIND_LABELS, DORMER_MIN_COVERAGE, dormerCoverage, dropDormerBoundaryEdges, reconcileDormers, type DormerKind } from '@/lib/roof-dormer'
 import { dsmPitchDisagreesWithSolar, DSM_PITCH_DISAGREE_THRESHOLD_DEG } from '@/lib/solar-dsm'
 import {
   facingCompassFromAzimuthDegrees,
@@ -935,6 +936,8 @@ export default function RoofMeasurePage() {
     })
 
     restoredFeatures.forEach((feature) => {
+      // generated dormer lines are drawn by the dormer overlay effect (fixed, rebuilt from the faces), never as editable lines
+      if (feature.dormer_id) return
       const polyline = new google.maps.Polyline({
         path: feature.points,
         strokeColor: LINEAR_FEATURE_COLORS[feature.type],
@@ -2305,9 +2308,24 @@ export default function RoofMeasurePage() {
     if (dormerDraftRef.current) startDrawing()
   }
 
-  const finishDormer = () => {
+  const clearDormerDraft = () => {
     dormerDraftRef.current = null
     setDormerDraft(null)
+    setDormerPickerFor(null)
+  }
+
+  const finishDormer = () => {
+    const draft = dormerDraftRef.current
+    if (draft) {
+      const faces = facetsRef.current.filter((f) => f.dormer_id === draft.dormerId)
+      const hosts = facetsRef.current.filter((f) => !f.dormer_id)
+      if (faces.length === 0) {
+        toast('No dormer face was drawn, so nothing was added.')
+      } else if (dormerCoverage(hosts.map((f) => f.points), faces.map((f) => f.points)) < DORMER_MIN_COVERAGE) {
+        toast('Less than 90% of that dormer sits on a roof section. Check it was drawn on the face it belongs to, and drag its corners if not.')
+      }
+    }
+    clearDormerDraft()
     stopDrawing()
   }
 
@@ -2552,6 +2570,11 @@ export default function RoofMeasurePage() {
   }
 
   const deleteFacet = (facetId: string) => {
+    const dormerFacesOfIt = facetsRef.current.filter((f) => f.dormer_id && f.parent_facet_id === facetId).length
+    if (dormerDraftRef.current?.parentId === facetId) clearDormerDraft()
+    if (dormerFacesOfIt > 0) {
+      toast(`That section had ${dormerFacesOfIt === 1 ? 'a dormer face' : 'dormer faces'} on it. ${dormerFacesOfIt === 1 ? 'It is' : 'They are'} now ordinary section${dormerFacesOfIt === 1 ? '' : 's'}; the dormer cut-out and its flashing lines are gone.`)
+    }
     const polygon = polygonsRef.current.get(facetId)
     if (polygon) {
       polygon.setMap(null)
@@ -2961,7 +2984,7 @@ export default function RoofMeasurePage() {
         drain_azimuth_source: f.drain_azimuth_source,
       })),
       USE_PLANE_INTERSECTION_LF
-    ), currentFacets)
+    ), currentFacets, (f) => resolveFacingAzimuthDegrees(f))
 
     const estimatedPitchMultipliers = currentFacets
       .map((facet) => {
@@ -3585,7 +3608,8 @@ export default function RoofMeasurePage() {
 
   const clearAll = async () => {
     if (!(await confirmDialog({ title: 'Clear all measurements?' }))) return
-    
+    clearDormerDraft()
+
     // Clear polygons (facets)
     polygonsRef.current.forEach(polygon => polygon.setMap(null))
     polygonsRef.current.clear()
@@ -3898,7 +3922,7 @@ export default function RoofMeasurePage() {
             <div className="flex gap-2 mb-3 mt-3">
               <button
                 type="button"
-                onClick={isDrawing ? stopDrawing : startDrawing}
+                onClick={isDrawing ? stopDrawing : () => { clearDormerDraft(); startDrawing() }}
                 disabled={isDrawingLine}
                 className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg font-medium text-sm transition ${
                   isDrawing
@@ -4252,27 +4276,11 @@ export default function RoofMeasurePage() {
                       </p>
                     ) : selectedFacet === facet.id ? (
                       <div className="mt-2">
-                        {dormerPickerFor === facet.id ? (
-                          <div className="rounded-lg border border-sky-500/60 bg-sky-900/30 p-2">
-                            <p className="text-xs text-sky-100 mb-2">What kind of dormer? Then draw each of its roof faces on the map.</p>
-                            <div className="flex gap-2">
-                              <button type="button" onClick={(e) => { e.stopPropagation(); beginDormer(facet.id, 'gable') }} className="flex-1 min-h-[44px] rounded-lg bg-sky-700 px-2 text-xs font-semibold text-white hover:bg-sky-600">
-                                Gable dormer
-                              </button>
-                              <button type="button" onClick={(e) => { e.stopPropagation(); beginDormer(facet.id, 'shed') }} className="flex-1 min-h-[44px] rounded-lg bg-sky-700 px-2 text-xs font-semibold text-white hover:bg-sky-600">
-                                Shed dormer
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={(e) => { e.stopPropagation(); setDormerPickerFor(facet.id) }}
-                            className="w-full min-h-[44px] rounded-lg border border-sky-500/60 bg-sky-800/40 px-2 py-2 text-xs font-semibold text-sky-100 hover:bg-sky-800/60"
-                          >
-                            Add dormer
-                          </button>
-                        )}
+                        <AddDormerButton
+                          pickerOpen={dormerPickerFor === facet.id}
+                          onOpen={() => setDormerPickerFor(facet.id)}
+                          onPick={(kind) => beginDormer(facet.id, kind)}
+                        />
                       </div>
                     ) : null}
                   </div>
@@ -4281,22 +4289,7 @@ export default function RoofMeasurePage() {
               </div>
             )}
             
-            {dormerDraft && (
-              <div className="mb-3 rounded-lg border border-sky-500/60 bg-sky-900/30 p-3">
-                <p className="text-xs font-semibold text-sky-100">
-                  Drawing a {DORMER_KIND_LABELS[dormerDraft.kind].toLowerCase()}
-                </p>
-                <p className="mt-1 text-xs text-sky-100">Draw each roof face of the dormer on the map. Tap Add another face for each one, then Done.</p>
-                <div className="mt-2 flex gap-2">
-                  <button type="button" onClick={addDormerFace} className="flex-1 min-h-[44px] rounded-lg bg-sky-700 px-2 text-xs font-semibold text-white hover:bg-sky-600">
-                    Add another face
-                  </button>
-                  <button type="button" onClick={finishDormer} className="flex-1 min-h-[44px] rounded-lg bg-green-700 px-2 text-xs font-semibold text-white hover:bg-green-600">
-                    Done
-                  </button>
-                </div>
-              </div>
-            )}
+            {dormerDraft && <DormerDraftBanner kind={dormerDraft.kind} onAddFace={addDormerFace} onDone={finishDormer} />}
             {/* Linear Features List */}
             {linearFeatures.length > 0 && (
               <div className="mt-4 pt-4 border-t border-gray-700">

@@ -1385,6 +1385,7 @@ const SCREENS: Screen[] = [
       } },
     ] },
   
+  { name: 'dormer-controls', path: '/dev-harness/dormer-controls', ready: '[data-testid=dormer-banner]', states: [] },
   { name: 'area-measure-readonly', path: '/dev-harness/area-measure-readonly', ready: 'text=Open this from a customer or lead to save it.', mock: yardScreenMock },
   { name: 'yard-card', path: '/dev-harness/yard-card', ready: '[data-testid=yard-card]',
     states: [{ name: 'older-open', run: async (p) => { await p.getByText('Older measurements (1)').click(); await p.waitForSelector('text=lawn 11,800 sq ft') } }] },

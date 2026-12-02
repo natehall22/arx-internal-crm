@@ -35,8 +35,8 @@ export type DormerLineType = 'valley' | 'step_flashing' | 'wall_flashing'
 
 /** A line closer than this (m) to an outline counts as lying on it. */
 export const DORMER_ON_OUTLINE_M = 0.3
-/** An edge whose angle to the downslope direction is under this runs "up the slope" (a side). */
-export const DORMER_SIDE_MAX_DEG = 45
+/** An edge whose angle to the downslope direction is under this runs "up the slope" (a cheek wall). A gable dormer's valley runs ~45 degrees to it. */
+export const DORMER_SIDE_MAX_DEG = 30
 /** Pieces of a footprint edge shorter than this (m) make no line. */
 export const DORMER_MIN_LINE_M = 0.3
 
@@ -144,38 +144,59 @@ const bearingVec = (azDeg: number): V => ({ x: Math.sin((azDeg * Math.PI) / 180)
 /** The outer ring of every polygon of a union, as plane vectors. */
 const outerRings = (m: Multi): V[][] => m.map((poly) => poly[0].slice(0, -1).map(xy))
 
+export type EdgeRole = 'side' | 'front' | 'back'
+
+/** Where a footprint edge sits relative to the main face's downslope direction `down`: along it (a cheek wall), the down-slope end, or the up-slope end. `c` is the footprint's centre. */
+export function edgeRole(a: V, b: V, c: V, down: V): EdgeRole {
+  const l = len(sub(b, a)) || 1e-9
+  const eu = { x: (b.x - a.x) / l, y: (b.y - a.y) / l }
+  if (Math.abs(dot(eu, down)) >= Math.cos((DORMER_SIDE_MAX_DEG * Math.PI) / 180)) return 'side'
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  let n = { x: -eu.y, y: eu.x }
+  if (dot(n, sub(mid, c)) < 0) n = { x: -n.x, y: -n.y } // outward from the footprint
+  return dot(n, down) > 0 ? 'front' : 'back'
+}
+
+/** Downslope unit vector: the face's own drain direction, else from the face's centre toward the dormer. */
+function downslope(parentRing: V[], footRings: V[][], facing: number | null): V {
+  if (facing != null && Number.isFinite(facing)) return bearingVec(facing)
+  const pc = parentRing.reduce((s, p) => ({ x: s.x + p.x / parentRing.length, y: s.y + p.y / parentRing.length }), { x: 0, y: 0 })
+  const all2 = footRings.flat()
+  const fc = all2.reduce((s, p) => ({ x: s.x + p.x / all2.length, y: s.y + p.y / all2.length }), { x: 0, y: 0 })
+  const d = sub(fc, pc)
+  return len(d) > 1e-6 ? { x: d.x / len(d), y: d.y / len(d) } : { x: 0, y: -1 }
+}
+
 export type DormerMeeting = { type: DormerLineType; a: LatLngPoint; b: LatLngPoint }
+export type MeetingGroup = { rings: readonly (readonly LatLngPoint[])[]; kind: DormerKind }
 
 /**
- * The lines where one dormer meets its main face. `facing` is the compass azimuth the main face drains toward
- * (null: taken from the main face's own shape: away from the middle of the dormer's side of it is unknowable, so the
- * direction from the face's centre to the dormer is used).
+ * The lines where the dormers of one host face meet it. `facing` is the compass azimuth the face drains toward
+ * (null: the direction from the face's centre to the dormers is used). All dormers on the face are united first, so an
+ * edge hidden under another dormer, or lying on top of its edge, makes ONE line, not two. An edge's kind (gable valley
+ * vs shed headwall) comes from the dormer whose outline it lies on.
  */
 export function dormerMeetingLines(
   parentPoints: readonly LatLngPoint[],
-  faceRings: readonly (readonly LatLngPoint[])[],
-  kind: DormerKind,
+  groups: readonly MeetingGroup[],
   facing: number | null
 ): DormerMeeting[] {
-  const all = [...parentPoints, ...faceRings.flat()]
-  if (parentPoints.length < 3 || faceRings.length === 0) return []
+  const all = [...parentPoints, ...groups.flatMap((g) => g.rings.flat())]
+  if (parentPoints.length < 3 || groups.every((g) => g.rings.length === 0)) return []
   const plane = localPlane(all)
   const parent = plane.poly(parentPoints)
-  const foot = plane.union(faceRings.map((r) => plane.poly(r)))
+  const foot = plane.union(groups.flatMap((g) => g.rings.map((r) => plane.poly(r))))
   const parentRing = parent[0].map(xy)
   const rings = outerRings(foot)
   if (rings.length === 0) return []
-
-  // downslope direction
-  let down: V
-  if (facing != null && Number.isFinite(facing)) down = bearingVec(facing)
-  else {
-    const pc = parentRing.reduce((s, p) => ({ x: s.x + p.x / parentRing.length, y: s.y + p.y / parentRing.length }), { x: 0, y: 0 })
-    const all2 = rings.flat()
-    const fc = all2.reduce((s, p) => ({ x: s.x + p.x / all2.length, y: s.y + p.y / all2.length }), { x: 0, y: 0 })
-    const d = sub(fc, pc)
-    down = len(d) > 1e-6 ? { x: d.x / len(d), y: d.y / len(d) } : { x: 0, y: -1 }
+  const groupRings = groups.map((g) => ({ kind: g.kind, rings: g.rings.map((r) => plane.poly(r)[0].map(xy)) }))
+  const kindAt = (mid: V): DormerKind => {
+    let best: DormerKind = groups[0].kind, bd = Infinity
+    for (const g of groupRings) for (const r of g.rings) { const d = distToRing(mid, r); if (d < bd) { bd = d; best = g.kind } }
+    return best
   }
+
+  const down = downslope(parentRing, rings, facing)
 
   const out: DormerMeeting[] = []
   for (const ring of rings) {
@@ -192,17 +213,8 @@ export function dormerMeetingLines(
         const mid = { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 }
         // only the part that really crosses the main face; a piece lying on its outline (touching the eave) or outside it makes no line
         if (!pointInRing(mid, parentRing) || distToRing(mid, parentRing) <= DORMER_ON_OUTLINE_M) continue
-        const e = sub(b, a)
-        const eu = { x: e.x / l, y: e.y / l }
-        const along = Math.abs(dot(eu, down))
-        let type: DormerLineType
-        if (along >= Math.cos((DORMER_SIDE_MAX_DEG * Math.PI) / 180)) type = 'step_flashing'
-        else {
-          let n = { x: -eu.y, y: eu.x }
-          if (dot(n, sub(mid, c)) < 0) n = { x: -n.x, y: -n.y } // outward from the footprint
-          const front = dot(n, down) > 0
-          type = front ? 'wall_flashing' : kind === 'gable' ? 'valley' : 'wall_flashing'
-        }
+        const role = edgeRole(a, b, c, down)
+        const type: DormerLineType = role === 'side' ? 'step_flashing' : role === 'front' ? 'wall_flashing' : kindAt(mid) === 'gable' ? 'valley' : 'wall_flashing'
         out.push({ type, a: plane.toLatLng([pa.x, pa.y]), b: plane.toLatLng([pb.x, pb.y]) })
       }
     }
@@ -226,6 +238,19 @@ export function cutFace(
   return { holes, netSqft: regionsAreaSqft(plane.back(net)), grossSqft }
 }
 
+/** Share (0..1) of the dormer's footprint that lies on the given roof faces. Under ~0.9 the dormer was probably drawn off its face. */
+export function dormerCoverage(hostRings: readonly (readonly LatLngPoint[])[], faceRings: readonly (readonly LatLngPoint[])[]): number {
+  if (faceRings.length === 0) return 1
+  const plane = localPlane([...hostRings.flat(), ...faceRings.flat()])
+  const foot = plane.union(faceRings.map((r) => plane.poly(r)))
+  const total = regionsAreaSqft(plane.back(foot))
+  if (total <= 0) return 1
+  if (hostRings.length === 0) return 0
+  const hosts = plane.union(hostRings.map((r) => plane.poly(r)))
+  return Math.min(1, regionsAreaSqft(plane.back(plane.intersection(hosts, foot))) / total)
+}
+export const DORMER_MIN_COVERAGE = 0.9
+
 const sameRing = (a: readonly LatLngPoint[] | null | undefined, b: readonly LatLngPoint[] | null | undefined) =>
   JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
@@ -242,19 +267,28 @@ export function reconcileDormers<F extends DormerFacetBase, L extends DormerLine
   if (!hasDormers(facets) && !hadGeneratedLines) return { facets: facets as F[], lines: lines as L[], changed: false }
 
   const groups = dormerGroups(facets)
-  const byParent = new Map<string, Group<F>[]>()
-  for (const g of groups) {
-    // a dormer whose main face was deleted is left alone as an ordinary section
-    if (!facets.some((f) => f.id === g.parentId)) continue
-    byParent.set(g.parentId, [...(byParent.get(g.parentId) ?? []), g])
-  }
+  const hostIds = new Set(facets.filter((f) => !f.dormer_id).map((f) => f.id))
+  // a dormer whose main face was deleted goes back to being an ordinary section
+  const orphan = new Set(groups.filter((g) => !hostIds.has(g.parentId)).map((g) => g.id))
+  const live = groups.filter((g) => !orphan.has(g.id))
+  const ringsOf = (g: Group<F>) => g.faces.map((x) => x.points)
 
   let changed = false
+  const hostsOfGroup = new Map<string, F[]>()
   const nextFacets = facets.map((f): F => {
-    const gs = byParent.get(f.id)
+    if (f.dormer_id) {
+      if (!orphan.has(f.dormer_id)) return f
+      changed = true
+      const { dormer_id: _d, dormer_kind: _k, parent_facet_id: _p, ...rest } = f as F & Record<string, unknown>
+      void _d; void _k; void _p
+      return rest as unknown as F
+    }
     const hadCut = Array.isArray(f.cut_regions) && f.cut_regions.length > 0
-    if (!gs && !hadCut) return f
-    if (!gs) {
+    // the dormer is cut from whichever face it really sits on, not only the face it was started from
+    const gs = live.filter((g) => cutFace(f.points, ringsOf(g)).holes.length > 0)
+    for (const g of gs) hostsOfGroup.set(g.id, [...(hostsOfGroup.get(g.id) ?? []), f])
+    if (gs.length === 0 && !hadCut) return f
+    if (gs.length === 0) {
       // its dormers are gone: back to the drawn outline's own area
       const flat = Math.max(0, Math.round(polygonAreaSqft(f.points)))
       changed = true
@@ -262,8 +296,7 @@ export function reconcileDormers<F extends DormerFacetBase, L extends DormerLine
       void _c; void _g
       return { ...(rest as F), flat_area_sqft: flat, area_sqft: opts.sloped(flat, f) }
     }
-    const rings = gs.flatMap((g) => g.faces.map((x) => x.points))
-    const { holes, netSqft, grossSqft } = cutFace(f.points, rings)
+    const { holes, netSqft, grossSqft } = cutFace(f.points, gs.flatMap(ringsOf))
     const flat = Math.max(0, Math.round(netSqft))
     const area = opts.sloped(flat, f)
     const gross = Math.round(grossSqft)
@@ -274,22 +307,25 @@ export function reconcileDormers<F extends DormerFacetBase, L extends DormerLine
     return { ...f, flat_area_sqft: flat, area_sqft: area, gross_flat_area_sqft: gross, cut_regions: holes }
   })
 
-  // generated lines: rebuilt from the dormers that exist, everything else kept as is
+  // generated lines: rebuilt from the dormers that exist, on every face they sit on; everything else kept as is
   const kept = lines.filter((l) => !l.dormer_id)
   const generated: L[] = []
-  for (const g of groups) {
-    const parent = nextFacets.find((f) => f.id === g.parentId)
-    if (!parent) continue
-    const meetings = dormerMeetingLines(parent.points, g.faces.map((x) => x.points), g.kind, opts.facingOf(parent))
-    meetings.forEach((m, k) => {
+  const hostFacetIds = new Set<string>()
+  hostsOfGroup.forEach((hs) => hs.forEach((h) => hostFacetIds.add(h.id)))
+  for (const hostId of Array.from(hostFacetIds)) {
+    const h = nextFacets.find((f) => f.id === hostId)!
+    const gs = live.filter((g) => (hostsOfGroup.get(g.id) ?? []).some((x) => x.id === hostId))
+    // lines are credited to the first dormer on the face (they are rebuilt together)
+    const owner = gs[0].id
+    dormerMeetingLines(h.points, gs.map((g) => ({ rings: ringsOf(g), kind: g.kind })), opts.facingOf(h)).forEach((m, k) => {
       generated.push({
-        id: `dormer-${g.id}-${k}`,
+        id: `dormer-${owner}-${h.id}-${k}`,
         type: m.type,
         points: [m.a, m.b],
         length_ft: Math.round(distanceMeters(m.a, m.b) * FT_PER_M),
         label: opts.labels[m.type],
         origin: 'manual_draw',
-        dormer_id: g.id,
+        dormer_id: owner,
       } as L)
     })
   }
@@ -314,14 +350,16 @@ type ClassificationLike = {
 }
 
 /**
- * Drop the classifier edges that run along the dormer footprint where it meets the main face (or lies on its outline):
- * those are an unshared edge of a dormer face, which the classifier calls an eave / rake, or a "hip" against the main
- * face. Meeting lines come from `dormerMeetingLines` instead. An edge of a dormer face beyond the main face (an
+ * Edges of a dormer face that the classifier would double count or mislabel where the footprint meets the main face:
+ * the up-slope end (valleys / headwall: the meeting lines own those), anything lying on the main face's own outline,
+ * and anything hidden under another dormer. The down-slope end (eave) and the cheek sides (rake) stay: they are real
+ * drip edge / starter. The old cut-around-it way counted none of those (the notch made them shared boundary edges). An edge of a dormer face beyond the main face (an
  * overhang) and every edge between two dormer faces (ridge, hip) stay. No dormer = the same object back.
  */
 export function dropDormerBoundaryEdges<R extends ClassificationLike>(
   result: R,
-  facets: readonly Pick<DormerFacetBase, 'id' | 'points' | 'dormer_id' | 'parent_facet_id'>[]
+  facets: readonly (Pick<DormerFacetBase, 'id' | 'points' | 'dormer_id' | 'parent_facet_id' | 'dormer_kind'> & { facing_azimuth_degrees?: number | null })[],
+  facingOf: (f: any) => number | null = (f) => (typeof f.facing_azimuth_degrees === 'number' ? f.facing_azimuth_degrees : null)
 ): R {
   const dormerFaces = facets.filter((f) => f.dormer_id && f.parent_facet_id && facets.some((p) => p.id === f.parent_facet_id))
   if (dormerFaces.length === 0) return result
@@ -331,12 +369,31 @@ export function dropDormerBoundaryEdges<R extends ClassificationLike>(
     const face = faceById.get(e.facetIdA)
     if (!face || e.facetIdB != null || !e.p1 || !e.p2) return true
     const parent = parentOf(face)
-    const plane = localPlane([...parent.points, ...face.points])
-    const mid = plane.toXY({ lat: (e.p1.lat + e.p2.lat) / 2, lng: (e.p1.lng + e.p2.lng) / 2 })
+    const sibs = dormerFaces.filter((f) => f.dormer_id === face.dormer_id)
+    const others = dormerFaces.filter((f) => f.dormer_id !== face.dormer_id)
+    const plane = localPlane([...parent.points, ...sibs.flatMap((f) => f.points), ...others.flatMap((f) => f.points)])
+    const mid = xy(plane.toXY({ lat: (e.p1.lat + e.p2.lat) / 2, lng: (e.p1.lng + e.p2.lng) / 2 }))
     const parentRing = parent.points.map((p) => xy(plane.toXY(p)))
-    const m = xy(mid)
-    const meets = pointInRing(m, parentRing) || distToRing(m, parentRing) <= DORMER_ON_OUTLINE_M
-    return !meets
+    // hidden under another dormer: that dormer owns this edge
+    for (const o of others) {
+      const r = o.points.map((p) => xy(plane.toXY(p)))
+      if (pointInRing(mid, r) && distToRing(mid, r) > DORMER_ON_OUTLINE_M) return false
+    }
+    const meets = pointInRing(mid, parentRing) || distToRing(mid, parentRing) <= DORMER_ON_OUTLINE_M
+    if (!meets) return true
+    // lying on the main face's own outline (a dormer touching the eave): the main face already counts that edge
+    if (distToRing(mid, parentRing) <= DORMER_ON_OUTLINE_M) return false
+    // Where the footprint meets the main face: the down-slope end (eave) and the cheek sides (rake) are real roof edges
+    // (drip edge, starter) and stay counted; the up-slope end is a valley / headwall, which the meeting lines own.
+    const foot = plane.union(sibs.map((f) => plane.poly(f.points)))
+    const rings = outerRings(foot)
+    if (rings.length === 0) return true
+    const ringDist = (r: V[]) => distToRing(mid, r)
+    const ring = rings.reduce((b, r) => (ringDist(r) < ringDist(b) ? r : b), rings[0])
+    const c = ring.reduce((s, p) => ({ x: s.x + p.x / ring.length, y: s.y + p.y / ring.length }), { x: 0, y: 0 })
+    const down = downslope(parentRing, rings, facingOf(parent))
+    const a = xy(plane.toXY(e.p1)), b = xy(plane.toXY(e.p2))
+    return edgeRole(a, b, c, down) !== 'back'
   })
   if (kept.length === result.classifiedEdges.length) return result
   const sum = (types: string[]) => kept.filter((e) => types.includes(e.type)).reduce((s, e) => s + e.lengthFt, 0)

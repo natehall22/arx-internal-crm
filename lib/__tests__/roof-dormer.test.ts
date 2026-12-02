@@ -1,7 +1,9 @@
 import { classifyRoofEdges } from '@/lib/roof-measure-edge-classification'
 import { slopedAreaSqft } from '@/lib/roof-measure-geometry'
+import { slopedLengthForLinearFeature } from '@/lib/roof-edge-slope-correction'
 import { polygonAreaSqft, type LatLngPoint } from '@/lib/polygon-region'
 import {
+  dormerCoverage,
   dormerMeetingLines,
   dropDormerBoundaryEdges,
   hasDormers,
@@ -32,46 +34,43 @@ const OPTS = {
 
 const MAIN_FLAT = Math.round(polygonAreaSqft(rect(-20, 0, 20, 20)))
 const MAIN = () => mk('main', rect(-20, 0, 20, 20), 6, 180)
-const gableFaces = (id: string, x0: number, x1: number, y0: number, y1: number): F[] => {
+/**
+ * A REAL gable dormer in plan (main face drains south, so "down" is -y): front wall x0..x1 at y0, cheek walls up to yc,
+ * ridge along x = middle from the front wall back to the ridge point (yc + half the width), so the two roof planes meet
+ * the main roof along diagonal valleys from the cheek corners to the ridge point.
+ */
+const gableFaces = (id: string, x0: number, x1: number, y0: number, yc: number, parent = 'main'): F[] => {
   const xm = (x0 + x1) / 2
-  const g = { dormer_id: id, dormer_kind: 'gable' as DormerKind, parent_facet_id: 'main' }
-  return [mk(`${id}-l`, rect(x0, y0, xm, y1), 8, 270, g), mk(`${id}-r`, rect(xm, y0, x1, y1), 8, 90, g)]
+  const yr = yc + (x1 - x0) / 2
+  const g = { dormer_id: id, dormer_kind: 'gable' as DormerKind, parent_facet_id: parent }
+  return [
+    mk(`${id}-l`, [ft(y0, x0), ft(y0, xm), ft(yr, xm), ft(yc, x0)], 8, 270, g),
+    mk(`${id}-r`, [ft(y0, xm), ft(y0, x1), ft(yc, x1), ft(yr, xm)], 8, 90, g),
+  ]
 }
-const shedFace = (id: string, x0: number, x1: number, y0: number, y1: number): F[] => [
-  mk(`${id}-s`, rect(x0, y0, x1, y1), 3, 180, { dormer_id: id, dormer_kind: 'shed', parent_facet_id: 'main' }),
+const shedFace = (id: string, x0: number, x1: number, y0: number, y1: number, parent = 'main'): F[] => [
+  mk(`${id}-s`, rect(x0, y0, x1, y1), 3, 180, { dormer_id: id, dormer_kind: 'shed', parent_facet_id: parent }),
 ]
 
 const squares = (fs: F[]) => fs.reduce((s, f) => s + f.area_sqft, 0) / 100
 const lf = (lines: DormerLine[], t: string) => lines.filter((l) => l.type === t).reduce((s, l) => s + l.length_ft, 0)
 
-/** The "awkward" way: the main face cut into rectangles around the dormer footprint(s), each its own section. */
-function awkwardPieces(footprints: [number, number, number, number][]): F[] {
-  // main face 40 x 20 (x -20..20, y 0..20); strips around each footprint, footprints do not overlap in x
-  const pieces: F[] = []
-  const sorted = [...footprints].sort((a, b) => a[0] - b[0])
-  let x = -20
-  let k = 0
-  for (const [x0, y0, x1, y1] of sorted) {
-    if (x0 > x) pieces.push(mk(`a${k++}`, rect(x, 0, x0, 20), 6, 180))
-    if (y0 > 0) pieces.push(mk(`a${k++}`, rect(x0, 0, x1, y0), 6, 180))
-    if (y1 < 20) pieces.push(mk(`a${k++}`, rect(x0, y1, x1, 20), 6, 180))
-    x = x1
-  }
-  if (x < 20) pieces.push(mk(`a${k++}`, rect(x, 0, 20, 20), 6, 180))
-  return pieces
-}
+/** What cutting the footprint out by hand gives: the main face minus the footprint polygon(s), sloped like the main face. */
+const handCutFlat = (footprints: LatLngPoint[][]) => Math.round(MAIN_FLAT - footprints.reduce((s, r) => s + polygonAreaSqft(r), 0))
+const pent = (x0: number, x1: number, y0: number, yc: number): LatLngPoint[] => [ft(y0, x0), ft(y0, x1), ft(yc, x1), ft(yc + (x1 - x0) / 2, (x0 + x1) / 2), ft(yc, x0)]
 
-type Case = { name: string; dormers: F[]; footprints: [number, number, number, number][]; expect: { valley: number; step: number; wall: number } }
+type Case = { name: string; dormers: F[]; footprints: LatLngPoint[][]; expect: { valley: number; step: number; wall: number } }
+const V8 = 2 * Math.hypot(4, 4) // 11.3 ft: two valleys from the cheek corners to the ridge point of an 8 ft dormer
 const CASES: Case[] = [
-  { name: 'gable dormer', dormers: gableFaces('d1', -4, 4, 8, 14), footprints: [[-4, 8, 4, 14]], expect: { valley: 8, step: 12, wall: 8 } },
-  { name: 'shed dormer', dormers: shedFace('d1', -5, 5, 8, 13), footprints: [[-5, 8, 5, 13]], expect: { valley: 0, step: 10, wall: 20 } },
+  { name: 'gable dormer (8 ft wide, cheeks 6 ft, ridge point 4 ft behind)', dormers: gableFaces('d1', -4, 4, 8, 14), footprints: [pent(-4, 4, 8, 14)], expect: { valley: V8, step: 12, wall: 8 } },
+  { name: 'shed dormer', dormers: shedFace('d1', -5, 5, 8, 13), footprints: [rect(-5, 8, 5, 13)], expect: { valley: 0, step: 10, wall: 20 } },
   {
     name: 'two dormers on one face',
     dormers: [...gableFaces('d1', -14, -6, 8, 14), ...shedFace('d2', 6, 12, 7, 12)],
-    footprints: [[-14, 8, -6, 14], [6, 7, 12, 12]],
-    expect: { valley: 8, step: 12 + 10, wall: 8 + 12 },
+    footprints: [pent(-14, -6, 8, 14), rect(6, 7, 12, 12)],
+    expect: { valley: V8, step: 12 + 10, wall: 8 + 12 },
   },
-  { name: 'dormer touching the eave', dormers: gableFaces('d1', -4, 4, 0, 6), footprints: [[-4, 0, 4, 6]], expect: { valley: 8, step: 12, wall: 0 } },
+  { name: 'dormer touching the eave', dormers: gableFaces('d1', -4, 4, 0, 6), footprints: [pent(-4, 4, 0, 6)], expect: { valley: V8, step: 12, wall: 0 } },
 ]
 
 describe('Add dormer: parity with cutting around it by hand', () => {
@@ -82,13 +81,11 @@ describe('Add dormer: parity with cutting around it by hand', () => {
       expect(r.changed).toBe(true)
       const main = r.facets.find((f) => f.id === 'main')!
       // the main face now measures net of the footprint(s)
-      const awkward = awkwardPieces(c.footprints)
-      const awkwardFlat = awkward.reduce((s, f) => s + f.flat_area_sqft, 0)
-      expect(Math.abs(main.flat_area_sqft - awkwardFlat)).toBeLessThanOrEqual(awkward.length) // per-piece rounding only
-      // total squares: main face + dormer faces vs pieces + dormer faces
-      const viaDormer = squares(r.facets)
-      const viaAwkward = squares([...awkward, ...c.dormers])
-      expect(Math.abs(viaDormer - viaAwkward)).toBeLessThanOrEqual(0.05)
+      const handFlat = handCutFlat(c.footprints)
+      expect(Math.abs(main.flat_area_sqft - handFlat)).toBeLessThanOrEqual(1)
+      // total squares: main face + dormer faces vs the hand-cut main face + dormer faces
+      const handMain = mk('hand', rect(-20, 0, 20, 20), 6, 180, { flat_area_sqft: handFlat, area_sqft: OPTS.sloped(handFlat, MAIN()) })
+      expect(Math.abs(squares(r.facets) - squares([handMain, ...c.dormers]))).toBeLessThanOrEqual(0.05)
       // meeting lines = what a rep would draw by hand along the same cut
       expect(Math.abs(lf(r.lines, 'valley') - c.expect.valley)).toBeLessThanOrEqual(1)
       expect(Math.abs(lf(r.lines, 'step_flashing') - c.expect.step)).toBeLessThanOrEqual(1)
@@ -106,16 +103,44 @@ describe('Add dormer: parity with cutting around it by hand', () => {
       expect(r2.lines).toBe(r1.lines)
       const input = r1.facets.map((f) => ({ id: f.id, points: f.points, facing_azimuth_degrees: f.facing_azimuth_degrees }))
       const raw = classifyRoofEdges(input)
-      const cleaned = dropDormerBoundaryEdges(raw, r1.facets)
+      const cleaned = dropDormerBoundaryEdges(raw, r1.facets.map((f) => ({ ...f })))
       const mainAlone = classifyRoofEdges([input[0]])
-      // eaves / rakes: exactly the main face's own (a dormer face's outer edge is a meeting line, not an eave)
-      expect(cleaned.eaves_lf).toBe(mainAlone.eaves_lf)
-      expect(cleaned.rakes_lf).toBe(mainAlone.rakes_lf)
+      // no valley / hip / unclassified from the dormer boundary: the meeting lines own those
       expect(cleaned.valleys_lf).toBe(0)
       expect(cleaned.unclassified_shared_lf).toBe(0)
       expect(cleaned.hips_lf).toBe(0)
+      // the main face's own eaves / rakes are all still there, and the dormer adds its own (never fewer, never the up-slope end)
+      expect(cleaned.eaves_lf).toBeGreaterThanOrEqual(mainAlone.eaves_lf)
+      expect(cleaned.rakes_lf).toBeGreaterThanOrEqual(mainAlone.rakes_lf)
     })
   }
+
+  it('gable dormer: valleys are valleys, cheeks are step flashing, front is wall flashing (not all step)', () => {
+    const r = reconcileDormers([MAIN(), ...gableFaces('d1', -4, 4, 8, 14)], [] as DormerLine[], OPTS)
+    expect(r.lines.filter((l) => l.type === 'valley')).toHaveLength(2)
+    expect(Math.abs(lf(r.lines, 'valley') - V8)).toBeLessThanOrEqual(1) // ~11.3 ft
+    expect(lf(r.lines, 'step_flashing')).toBe(12)
+    expect(lf(r.lines, 'wall_flashing')).toBe(8)
+  })
+
+  it('dormer eave and rake are counted once: front eave + two cheek rakes, nothing at the up-slope end', () => {
+    const r = reconcileDormers([MAIN(), ...gableFaces('d1', -4, 4, 8, 14)], [] as DormerLine[], OPTS)
+    const input = r.facets.map((f) => ({ id: f.id, points: f.points, facing_azimuth_degrees: f.facing_azimuth_degrees }))
+    const mainAlone = classifyRoofEdges([input[0]])
+    const cleaned = dropDormerBoundaryEdges(classifyRoofEdges(input), r.facets.map((f) => ({ ...f })))
+    const extra = cleaned.eaves_lf + cleaned.rakes_lf - mainAlone.eaves_lf - mainAlone.rakes_lf
+    expect(extra).toBe(8 + 12) // front 8 ft + two 6 ft cheeks; the two 5.7 ft back edges are valleys
+  })
+
+  it('a dormer sitting on the eave adds no second front edge over the main face\'s own', () => {
+    const r = reconcileDormers([MAIN(), ...gableFaces('d1', -4, 4, 0, 6)], [] as DormerLine[], OPTS)
+    const input = r.facets.map((f) => ({ id: f.id, points: f.points, facing_azimuth_degrees: f.facing_azimuth_degrees }))
+    const mainAlone = classifyRoofEdges([input[0]])
+    const cleaned = dropDormerBoundaryEdges(classifyRoofEdges(input), r.facets.map((f) => ({ ...f })))
+    // the main face's eave is not doubled by the dormer front; the dormer's two cheek eaves (they drain sideways) are its own
+    expect(cleaned.eaves_lf).toBe(mainAlone.eaves_lf + 12)
+    expect(cleaned.rakes_lf).toBe(mainAlone.rakes_lf)
+  })
 
   it('gable dormer: the ridge between its two faces stays counted (6 ft)', () => {
     const r = reconcileDormers([MAIN(), ...gableFaces('d1', -4, 4, 8, 14)], [] as DormerLine[], OPTS)
@@ -123,7 +148,7 @@ describe('Add dormer: parity with cutting around it by hand', () => {
       classifyRoofEdges(r.facets.map((f) => ({ id: f.id, points: f.points, facing_azimuth_degrees: f.facing_azimuth_degrees }))),
       r.facets
     )
-    expect(cleaned.ridges_lf).toBe(6)
+    expect(cleaned.ridges_lf).toBe(10) // ridge from the front wall to the ridge point: 6 ft cheeks + 4 ft
   })
 })
 
@@ -171,8 +196,65 @@ describe('Add dormer: strictly additive', () => {
 
   it('a dormer entirely off the main face cuts nothing and makes no meeting line', () => {
     const off = shedFace('d1', 30, 36, 8, 13)
-    expect(dormerMeetingLines(MAIN().points, off.map((f) => f.points), 'shed', 180)).toEqual([])
+    expect(dormerMeetingLines(MAIN().points, [{ rings: off.map((f) => f.points), kind: 'shed' }], 180)).toEqual([])
     const r = reconcileDormers([MAIN(), ...off], [] as DormerLine[], OPTS)
     expect(r.facets.find((f) => f.id === 'main')!.flat_area_sqft).toBe(MAIN_FLAT)
+  })
+})
+
+describe('Add dormer: off its face, overlaps, orphans', () => {
+  it('coverage: a dormer mostly off the face is flagged, one on the face is not', () => {
+    const on = shedFace('d', -5, 5, 8, 13).map((f) => f.points)
+    const half = shedFace('d', 14, 26, 8, 13).map((f) => f.points) // x 14..26, face ends at 20
+    expect(dormerCoverage([MAIN().points], on)).toBeCloseTo(1, 3)
+    expect(dormerCoverage([MAIN().points], half)).toBeLessThan(0.9)
+    expect(dormerCoverage([], on)).toBe(0)
+  })
+
+  it('past the ridge: the dormer is cut from each face it overlaps, and lines are made on each', () => {
+    const north = mk('north', rect(-20, 20, 20, 40), 6, 0)
+    const d = shedFace('d1', -5, 5, 16, 26) // starts on main, crosses the ridge line (y=20) onto the north face
+    const r = reconcileDormers([MAIN(), north, ...d], [] as DormerLine[], OPTS)
+    const m = r.facets.find((f) => f.id === 'main')!
+    const n = r.facets.find((f) => f.id === 'north')!
+    expect(m.flat_area_sqft).toBe(Math.round(polygonAreaSqft(MAIN().points) - polygonAreaSqft(rect(-5, 16, 5, 20))))
+    expect(n.flat_area_sqft).toBe(Math.round(polygonAreaSqft(north.points) - polygonAreaSqft(rect(-5, 20, 5, 26))))
+    expect(r.lines.some((l) => l.id.includes('-north-'))).toBe(true)
+    expect(r.lines.some((l) => l.id.includes('-main-'))).toBe(true)
+  })
+
+  it('overlapping dormers: edges hidden under the other dormer are not counted twice', () => {
+    const a = shedFace('d1', -6, 2, 8, 14)
+    const b = shedFace('d2', 0, 8, 8, 14)
+    const r = reconcileDormers([MAIN(), ...a, ...b], [] as DormerLine[], OPTS)
+    const union = reconcileDormers([MAIN(), ...shedFace('u', -6, 8, 8, 14)], [] as DormerLine[], OPTS)
+    expect(lf(r.lines, 'wall_flashing')).toBe(lf(union.lines, 'wall_flashing'))
+    expect(lf(r.lines, 'step_flashing')).toBe(lf(union.lines, 'step_flashing'))
+    expect(r.facets.find((f) => f.id === 'main')!.flat_area_sqft).toBe(union.facets.find((f) => f.id === 'main')!.flat_area_sqft)
+  })
+
+  it('deleting the main face turns its dormer faces back into ordinary sections', () => {
+    const withD = reconcileDormers([MAIN(), ...gableFaces('d1', -4, 4, 8, 14)], [] as DormerLine[], OPTS)
+    const after = reconcileDormers(withD.facets.filter((f) => f.id !== 'main'), withD.lines, OPTS)
+    expect(after.facets.every((f) => !f.dormer_id && !f.parent_facet_id && !f.dormer_kind)).toBe(true)
+    expect(after.lines).toHaveLength(0)
+    expect(hasDormers(after.facets)).toBe(false)
+  })
+})
+
+describe('Add dormer: a line drawn inside a dormer face', () => {
+  it('uses the dormer face\'s own pitch, not the main face\'s', () => {
+    const main = MAIN()
+    const d = shedFace('d1', -5, 5, 8, 24)[0]
+    const inDormer = [ft(9, -3), ft(22, -3)] // inside the dormer face, 13 ft along the slope
+    const mult = (rise: number) => Math.sqrt(1 + (rise / 12) ** 2)
+    const facets = [
+      { points: main.points, pitch_multiplier: mult(6) },
+      { points: d.points, pitch_multiplier: mult(3) },
+    ]
+    const len = (pts: LatLngPoint[]) => Math.round(Math.hypot((pts[1].lat - pts[0].lat) * 364000, 0))
+    const viaDormer = slopedLengthForLinearFeature({ type: 'step_flashing', points: inDormer, planLengthFt: len(inDormer), facets })
+    const viaMainOnly = slopedLengthForLinearFeature({ type: 'step_flashing', points: inDormer, planLengthFt: len(inDormer), facets: [facets[0]] })
+    expect(viaDormer).toBeLessThan(viaMainOnly) // 3/12 beats 6/12 inside the dormer
   })
 })
