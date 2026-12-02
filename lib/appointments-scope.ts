@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { NO_FEEDBACK_TYPES } from '@/lib/appointment-tiles'
 import { categoryScopeOf, filterByLeadScope } from '@/lib/category-scope'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { isInsideSalesRoleLike } from '@/lib/inside-sales-follow-up'
@@ -38,4 +39,16 @@ export async function appointmentVisibility(admin: SupabaseClient, userId: strin
       return filterByLeadScope(admin, profile.org_id, categoryScopeOf(profile as never), rows, (a) => a.lead_id)
     },
   }
+}
+
+/**
+ * "Needs feedback" as a database filter: still scheduled, in the past, and a kind of visit that takes the inspection feedback form.
+ * An appointment with NO type counts (older rows were all inspections). The same rule, as code, is `needsFeedback` in
+ * lib/appointment-tiles.ts (same NO_FEEDBACK_TYPES list): the list API and the ticker count both come from it.
+ */
+export function applyNeedsFeedback<Q extends { lt: (c: string, v: string) => Q; eq: (c: string, v: string) => Q; or: (f: string) => Q }>(query: Q, nowIso: string): Q {
+  return query
+    .lt('scheduled_for', nowIso)
+    .eq('status', 'scheduled')
+    .or(`appointment_type.is.null,appointment_type.not.in.(${Array.from(NO_FEEDBACK_TYPES).join(',')})`)
 }

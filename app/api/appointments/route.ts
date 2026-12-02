@@ -1,6 +1,5 @@
-import { ADJUSTER_MEETING_APPOINTMENT_TYPE } from '@/lib/adjuster-meeting'
 import { limitCol } from '@/lib/category-scope'
-import { appointmentVisibility } from '@/lib/appointments-scope'
+import { appointmentVisibility, applyNeedsFeedback } from '@/lib/appointments-scope'
 import { getAccessTokenFromApiRequest } from '@/lib/supabase-api-request-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
@@ -77,15 +76,9 @@ export async function GET(request: NextRequest) {
     } else if (filter === 'past') {
       query = query.lt('scheduled_for', now)
     } else if (filter === 'needs_feedback') {
-      // Insurance calls are dispositioned from the inside-sales queue, and adjuster
-      // meetings are completed by the attending rep on the appointment itself —
-      // neither belongs in the inspection feedback form. Routing an adjuster meeting
-      // there would let it write an inspection_outcome onto the opportunity and
-      // disturb pipeline state for a visit that was never an inspection.
-      query = query
-        .lt('scheduled_for', now)
-        .eq('status', 'scheduled')
-        .not('appointment_type', 'in', `(insurance_call,${ADJUSTER_MEETING_APPOINTMENT_TYPE})`)
+      // One rule shared with the ticker count (lib/appointments-scope.ts): insurance calls and adjuster meetings never take the
+      // inspection feedback form; a visit with no type does.
+      query = applyNeedsFeedback(query, now)
     }
 
     query = query.order('scheduled_for', { ascending: filter === 'upcoming' })
