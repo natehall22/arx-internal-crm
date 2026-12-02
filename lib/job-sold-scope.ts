@@ -177,11 +177,9 @@ export async function resolveJobProposalId(
 /**
  * Opportunity behind a job: the proposal's, else the project's, else an address match.
  *
- * The address leg is the last resort and only ever runs when the first two came up empty, so it
- * can add a measurement but never change one. It exists because `/ops/jobs/[id]` resolves the
- * opportunity from the signed contract / address before the project, and without it the supplier
- * order sheet resolved a *different* opportunity than the card ops read on screen — printing a
- * blank sheet for a job whose measurement is linked by `opportunity_id` only.
+ * THE answer to "which opportunity backs this job" — the job page, sheets, portal, insurance claims
+ * and the signed-contract lookup (lib/job-contract.ts) all use it. The address leg is the last
+ * resort and only runs when the first two came up empty (it never decided a live job, 2026-12-02).
  */
 export async function resolveJobOpportunityId(
   admin: SupabaseClient,
@@ -259,7 +257,7 @@ type SoldScopeJobRow = {
   accepted_proposal_id?: string | null
   project_id?: string | null
   job_type?: string | null
-  /** Last-resort opportunity match, mirroring how `/ops/jobs/[id]` finds one. */
+  /** Last-resort opportunity match (the address leg of `resolveJobOpportunityId`). */
   address_text?: string | null
   project?: unknown
 }
@@ -284,8 +282,8 @@ export async function buildJobSoldScope(input: {
   orgId: string
   job: SoldScopeJobRow & Record<string, unknown>
   /**
-   * Opportunity id when the caller already resolved one a better way — the job page derives it from
-   * the signed contract, then an address match, then `project.opportunity_id`.
+   * Opportunity id when the caller already resolved it (the job page calls `resolveJobOpportunityId`
+   * itself and passes the answer so it isn't read twice).
    *
    * Supplying the key at all (even as `null`) is authoritative: a caller that did its own richer
    * lookup and came up empty must not be silently second-guessed here. Omit the key entirely to

@@ -11,10 +11,11 @@
  * `contract.proposal_id`), then its resolved opportunity. Only `completed` contracts count —
  * pending ones were never signed and voided ones were replaced.
  *
- * NOTE: `/ops/jobs/[id]` still has two older contract lookups of its own (address-matched); see
- * Known Redundancy #12 in CLAUDE.md. Do not add a fourth — extend this one.
+ * The job page (`app/ops/jobs/[id]/JobView.tsx`) reads its agreement link and Financials contract through
+ * `findJobSaleContracts` below — the same rule. Do not add another job → contract lookup; extend this one.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 
 export type JobSignedContract = {
   id: string
@@ -31,10 +32,9 @@ export type JobSignedContract = {
   notes: string | null
 }
 
-const CONTRACT_COLUMNS =
-  'id, customer_signed_at, created_at, agreement_type, pdf_url, roofing_material, scope_other, additional_products, exclusions, notes'
-// roof_color arrives with migration 202611230060; until it is applied the lookup falls back to the columns above.
-const CONTRACT_COLUMNS_WITH_COLOR = `${CONTRACT_COLUMNS}, roof_color`
+const CONTRACT_COLUMN_LIST = [
+  'id', 'customer_signed_at', 'created_at', 'agreement_type', 'pdf_url', 'roofing_material', 'scope_other', 'additional_products', 'exclusions', 'notes',
+]
 
 function clean(value: unknown): string | null {
   if (typeof value !== 'string') return null
@@ -76,33 +76,104 @@ function toContract(row: Record<string, any>): JobSignedContract {
   }
 }
 
-export async function findJobSignedContracts(
+export type JobContractAnchors = { proposalId: string | null; opportunityId: string | null }
+
+/**
+ * THE rule for "which signed contracts belong to this job": the job's resolved proposal first, then its resolved
+ * opportunity (`resolveJobProposalId` / `resolveJobOpportunityId` in lib/job-sold-scope.ts), org-scoped, `completed`
+ * only (pending = never signed, voided = replaced). Never an address match: two deals at one address (26-0015/26-0051,
+ * 26-0040/26-0049) made the old address lookups show the other deal's contract. Oldest first.
+ * Returns null when a read failed (callers decide whether that means "none").
+ */
+async function loadJobContractRows(
   admin: SupabaseClient,
   orgId: string,
-  ids: { proposalId: string | null; opportunityId: string | null }
-): Promise<JobSignedContract[]> {
+  ids: JobContractAnchors,
+  columns: string[],
+  agreementTypes?: readonly string[]
+): Promise<Record<string, any>[] | null> {
   const attempts: [string, string][] = []
   if (ids.proposalId) attempts.push(['proposal_id', ids.proposalId])
   if (ids.opportunityId) attempts.push(['opportunity_id', ids.opportunityId])
 
   for (const [column, value] of attempts) {
-    const query = (columns: string) =>
-      admin
+    const query = (cols: string) => {
+      let q = admin
         .from('order_form_contracts')
-        .select(columns)
+        .select(cols)
         .eq('org_id', orgId)
         .eq(column, value)
         .eq('status', 'completed')
-        .order('created_at', { ascending: true })
-    let { data, error } = await query(CONTRACT_COLUMNS_WITH_COLOR)
-    if (error) ({ data, error } = await query(CONTRACT_COLUMNS))
+      // Filtered in the query, so a proposal that only carries a contingency does not stop the search before the opportunity.
+      if (agreementTypes) q = q.in('agreement_type', [...agreementTypes])
+      return q.order('created_at', { ascending: true })
+    }
+    let { data, error } = await query(columns.join(', '))
+    if (error) {
+      // A column a pending migration adds (roof_color) may be missing: retry without the optional ones.
+      const required = columns.filter((c) => !OPTIONAL_COLUMNS.has(c))
+      if (required.length !== columns.length) ({ data, error } = await query(required.join(', ')))
+    }
     if (error) {
       console.error('[Job contract] lookup failed:', error)
-      return []
+      return null
     }
-    if (data && data.length > 0) return (data as unknown as Record<string, any>[]).map(toContract)
+    if (data && data.length > 0) return data as unknown as Record<string, any>[]
   }
   return []
+}
+
+// roof_color arrives with migration 202611230060; until it is applied the lookup falls back to the other columns.
+const OPTIONAL_COLUMNS = new Set(['roof_color'])
+const CONTRACT_COLUMNS = [...CONTRACT_COLUMN_LIST, 'roof_color']
+
+export async function findJobSignedContracts(
+  admin: SupabaseClient,
+  orgId: string,
+  ids: JobContractAnchors
+): Promise<JobSignedContract[]> {
+  return ((await loadJobContractRows(admin, orgId, ids, CONTRACT_COLUMNS)) ?? []).map(toContract)
+}
+
+/** A signed sale agreement with its money — server side only; never hand this to a sheet or a field role. */
+export type JobSaleContract = {
+  id: string
+  createdAt: string
+  agreementType: string | null
+  status: 'completed'
+  pdfUrl: string | null
+  projectCost: number | null
+  paymentMethod: string | null
+}
+
+/**
+ * The job's signed SALE agreements (installation / repair), oldest first, by the same rule as
+ * {@link findJobSignedContracts}. Used by the job page for the "View Installation Agreement" link and the
+ * Financials / change-order contract. Money columns live here, not on `JobSignedContract`, because that type
+ * goes to the ops sheet editor.
+ */
+export async function findJobSaleContracts(
+  admin: SupabaseClient,
+  orgId: string,
+  ids: JobContractAnchors
+): Promise<JobSaleContract[]> {
+  const rows = await loadJobContractRows(
+    admin,
+    orgId,
+    ids,
+    ['id', 'created_at', 'agreement_type', 'pdf_url', 'project_cost', 'payment_method'],
+    SALE_AGREEMENT_TYPES
+  )
+  return (rows ?? [])
+    .map((r) => ({
+      id: r.id,
+      createdAt: r.created_at,
+      agreementType: clean(r.agreement_type),
+      status: 'completed' as const,
+      pdfUrl: clean(r.pdf_url),
+      projectCost: r.project_cost == null || r.project_cost === '' ? null : Number(r.project_cost),
+      paymentMethod: clean(r.payment_method),
+    }))
 }
 
 function distinct(values: (string | null)[]): string[] {

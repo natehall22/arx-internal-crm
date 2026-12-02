@@ -13,7 +13,8 @@ import { notFound, redirect } from 'next/navigation'
 import JobDetailClient from './JobDetailClient'
 import { livePlanCountForProposal } from '@/lib/quotes/recurring-plans'
 import { redactProductionJobFinancialSummaryFields, resolveJobMoneyGates, resolveOpsAccess } from '@/lib/ops-access'
-import { buildJobSoldScope, type JobSoldScope } from '@/lib/job-sold-scope'
+import { buildJobSoldScope, resolveJobOpportunityId, resolveJobProposalId, type JobSoldScope } from '@/lib/job-sold-scope'
+import { findJobSaleContracts } from '@/lib/job-contract'
 import { isSuperAdmin } from '@/lib/super-admin'
 import {
   resolveMaterialsCoverageOverrides,
@@ -150,96 +151,39 @@ export default async function JobView({ params, embedded = false, initialTab = n
     }
   }
 
-  // Find the opportunity_id for this job - needed to find accepted proposals
-  let opportunityId: string | null = null
-  // Also track the signed sale agreement PDF URL
-  let installationAgreement: { pdf_url: string | null; status: string; agreement_type?: string | null } | null = null
-  
-  if (jobRes.data.project_id) {
-    // Check order_form_contracts for the opportunity that created this project
-    try {
-      const { data: contracts } = await supabase
-        .from('order_form_contracts')
-        .select('opportunity_id, pdf_url, status, agreement_type')
-        .eq('status', 'completed')
-        .in('agreement_type', ['installation', 'repair'])
-        .not('opportunity_id', 'is', null)
-      
-      if (contracts && contracts.length > 0) {
-        // Find which contract's opportunity matches this job's address
-        for (const contract of contracts) {
-          if (contract.opportunity_id) {
-            const { data: opp } = await supabase
-              .from('opportunities')
-              .select('id, address_text')
-              .eq('id', contract.opportunity_id)
-              .single()
-            
-            if (opp && opp.address_text === jobRes.data.address_text) {
-              opportunityId = opp.id
-              // Found the matching contract - store the PDF URL
-              installationAgreement = {
-                pdf_url: contract.pdf_url,
-                status: contract.status,
-                agreement_type: contract.agreement_type,
-              }
-              break
-            }
-          }
-        }
-      }
-    } catch (e) {
-      // order_form_contracts table might not exist
-    }
-    
-    // Fallback: Find opportunity by matching address
-    if (!opportunityId && jobRes.data.address_text) {
-      const { data: opportunities } = await supabase
-        .from('opportunities')
-        .select('id')
-        .eq('org_id', profile.org_id)
-        .eq('address_text', jobRes.data.address_text)
-        .limit(1)
-      
-      if (opportunities && opportunities.length > 0) {
-        opportunityId = opportunities[0].id
-        
-        // Also try to get the signed sale agreement for this opportunity
-        if (!installationAgreement) {
-          try {
-            const { data: contractData } = await supabase
-              .from('order_form_contracts')
-              .select('pdf_url, status, agreement_type')
-              .eq('opportunity_id', opportunityId)
-              .eq('status', 'completed')
-              .in('agreement_type', ['installation', 'repair'])
-              .order('created_at', { ascending: false })
-              .limit(1)
-            
-            if (contractData && contractData.length > 0) {
-              installationAgreement = {
-                pdf_url: contractData[0].pdf_url,
-                status: contractData[0].status,
-                agreement_type: contractData[0].agreement_type,
-              }
-            }
-          } catch (e) {
-            // Ignore errors
-          }
-        }
-      }
-    }
-  }
+  // The job's proposal → opportunity → signed contracts: ONE rule (lib/job-sold-scope.ts + lib/job-contract.ts), the same
+  // answer the job sheets, the portal and insurance claims use. Never an address match: two deals at one address
+  // (26-0015/26-0051, 26-0040/26-0049) showed the other deal's agreement, amount and sale credit here.
+  const jobProposalId = await resolveJobProposalId(admin, profile.org_id, jobRes.data)
+  const resolvedOppId = await resolveJobOpportunityId(admin, profile.org_id, jobProposalId, jobRes.data.project_id ?? null, jobRes.data.address_text ?? null)
+  const saleContracts = await findJobSaleContracts(admin, profile.org_id, { proposalId: jobProposalId, opportunityId: resolvedOppId })
+  // The "View Installation Agreement" link: the newest signed sale agreement (a split deal's later one).
+  const newestSaleContract = saleContracts.length > 0 ? saleContracts[saleContracts.length - 1] : null
+  const installationAgreement: { pdf_url: string | null; status: string; agreement_type?: string | null } | null = newestSaleContract
+    ? { pdf_url: newestSaleContract.pdfUrl, status: newestSaleContract.status, agreement_type: newestSaleContract.agreementType }
+    : null
 
   const supabaseService = createServiceClient()
 
-  // Original contract + change orders (same sources as /projects/[id])
-  let originalContract: {
+  // Financials / change orders: the original signed sale agreement; its amount is every signed sale agreement together
+  // (a split cash/finance deal signs two), the same sum the commission base starts from.
+  const firstSaleContract = saleContracts[0] ?? null
+  const originalContract: {
     id: string
-    project_cost: number
+    project_cost: number | null
     created_at: string
     payment_method: string | null
-  } | null = null
+  } | null = firstSaleContract
+    ? {
+        id: firstSaleContract.id,
+        // No price on any of them = null, so the total falls back to the job's sale amount as before.
+        project_cost: saleContracts.some((c) => c.projectCost != null)
+          ? Math.round(saleContracts.reduce((sum, c) => sum + (c.projectCost ?? 0), 0) * 100) / 100
+          : null,
+        created_at: firstSaleContract.createdAt,
+        payment_method: firstSaleContract.paymentMethod,
+      }
+    : null
   let changeOrders: {
     id: string
     co_number: string
@@ -252,48 +196,6 @@ export default async function JobView({ params, embedded = false, initialTab = n
     signing_token: string | null
   }[] = []
   let amountCollected = 0
-
-  if (jobRes.data.address_text) {
-    try {
-      const { data: contractByAddress } = await supabaseService
-        .from('order_form_contracts')
-        .select('id, project_cost, created_at, payment_method')
-        .eq('org_id', profile.org_id)
-        .eq('project_address', jobRes.data.address_text)
-        .eq('status', 'completed')
-        .order('created_at', { ascending: false })
-        .limit(1)
-
-      if (contractByAddress && contractByAddress.length > 0) {
-        originalContract = contractByAddress[0]
-      }
-
-      if (!originalContract) {
-        const { data: opportunities } = await supabaseService
-          .from('opportunities')
-          .select('id')
-          .eq('org_id', profile.org_id)
-          .eq('address_text', jobRes.data.address_text)
-          .limit(1)
-
-        if (opportunities && opportunities.length > 0) {
-          const { data: contractByOpp } = await supabaseService
-            .from('order_form_contracts')
-            .select('id, project_cost, created_at, payment_method')
-            .eq('opportunity_id', opportunities[0].id)
-            .eq('status', 'completed')
-            .order('created_at', { ascending: false })
-            .limit(1)
-
-          if (contractByOpp && contractByOpp.length > 0) {
-            originalContract = contractByOpp[0]
-          }
-        }
-      }
-    } catch {
-      // order_form_contracts may be unavailable
-    }
-  }
 
   if (jobRes.data.project_id) {
     try {
@@ -368,11 +270,6 @@ export default async function JobView({ params, embedded = false, initialTab = n
   const shouldTreatAsFinance =
     explicitPaymentMethod === 'finance' ||
     (explicitPaymentMethod == null && Boolean(jobRow.financing_program_id))
-  const projectOppId =
-    rawProject && typeof rawProject === 'object' && 'opportunity_id' in rawProject
-      ? (rawProject as { opportunity_id?: string | null }).opportunity_id
-      : null
-  const resolvedOppId = opportunityId || projectOppId || null
   const shouldLoadProposalFinancing =
     shouldTreatAsFinance && (missingDealerFeeOnJob || Boolean(jobRow.financing_program_id) || explicitProposalId != null)
   if (shouldLoadProposalFinancing) {
@@ -529,8 +426,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
       admin: supabaseService,
       orgId: profile.org_id,
       job: jobRes.data,
-      // This page resolves the opportunity from the signed contract / address match before
-      // falling back to the project, which is richer than the shared default chain.
+      // Already resolved above by the same resolver; passed so it isn't read twice.
       opportunityId: resolvedOppId,
     })
   } catch {
