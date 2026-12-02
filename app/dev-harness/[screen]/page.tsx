@@ -1064,6 +1064,13 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <div id="referrals"><ReferralsSection customerId="c1" customerName="Ashley Gaines" orgId="org-1" canManage /></div>
         </div>
       )
+    case 'customer-file-send-form':
+      // The header with "Send a form" (More menu) on, as for someone who may send forms.
+      return (
+        <div className="min-h-screen bg-surface-subtle">
+          <FileHeader ctx={HARNESS_FILE_CTX as never} canSendForSignature />
+        </div>
+      )
     case 'customer-page-with-deal':
       // /c/<id>/d/<deal>/overview: the deal header (actions live there) over the same contact card.
       return (

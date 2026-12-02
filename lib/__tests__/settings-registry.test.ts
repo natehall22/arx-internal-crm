@@ -32,7 +32,7 @@ describe('settings registry', () => {
   it('Forms is a link to the existing template list, not a second tool', () => {
     const item = SETTINGS_GROUPS.flatMap((g) => g.items).find((i) => i.title === 'Forms')
     expect(item?.href).toBe('/signing#templates')
-    expect(item?.description).toBe('Forms to sign (not quotes or contracts): upload once, place the fields, reuse as saved forms.')
+    expect(item?.description).toBe('Forms and agreements to sign: upload once, place the fields, reuse as saved forms.')
   })
   it('search finds a card through its page, and opens the card when only the card matches', () => {
     const g = visibleSettingsGroups({ ...all, canSuperAdmin: true, features: { servicePlans: true } })

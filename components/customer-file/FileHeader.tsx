@@ -1,8 +1,7 @@
 import Link from 'next/link'
 
 import ContactActions from '@/components/customer/ContactActions'
-import HeaderMore from '@/components/customer-file/HeaderMore'
-import SendFormButton from '@/components/signing/SendFormButton'
+import SendFormMenu from '@/components/signing/SendFormMenu'
 import RemindButton from '@/components/reminders/RemindButton'
 import EditCustomerButton from '@/components/customers/EditCustomerSheet'
 import { StatusPill } from '@/components/ui'
@@ -36,9 +35,7 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
             <RemindButton target={job ? { jobId: job.id, customerId: customer.id } : { customerId: customer.id }} />
             {canEditCustomer && <EditCustomerButton customer={customer} deal={{ id: deal.id, address_text: deal.address_text, lead_id: deal.lead_id }} />}
             {canSendForSignature && (
-              <HeaderMore>
-                <SendFormButton variant="menu" customerId={customer.id} opportunityId={deal.id} name={customer.name} email={customer.email} />
-              </HeaderMore>
+              <SendFormMenu customerId={customer.id} opportunityId={deal.id} name={customer.name} email={customer.email} />
             )}
             <Link href={`${base}/notes`} className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-4 text-ui-sm font-semibold text-ink lg:hidden">+ Note</Link>
           </div>

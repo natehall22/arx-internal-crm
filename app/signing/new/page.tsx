@@ -7,11 +7,13 @@ import Nav from '@/components/Nav'
 import SendDocumentFlow from '@/components/signing/SendDocumentFlow'
 import { PageHeader } from '@/components/ui/page-header'
 import { requireAuth } from '@/lib/auth'
+import { formsHelperLine } from '@/lib/signing/forms-copy'
+import { loadHasSaleFlow } from '@/lib/signing/sale-flow'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgDb } from '@/lib/supabase/org-db'
 
-/** Send a form to sign (never a contract or quote: those are sent from the quote). Optional ?customerId=&opportunityId=&jobId=&name=&email= pre-fill the signer and file the signed copy on that customer. */
+/** Send a form to sign. With a sale-making flow (built-in contracts, quote approval) quotes and contracts are sent from the quote; other companies send their own agreements here. Optional ?customerId=&opportunityId=&jobId=&name=&email= pre-fill the signer and file the signed copy on that customer. */
 export default async function NewSignaturePage({ searchParams }: { searchParams: Record<string, string | undefined> }) {
   const { authUser, profile } = await requireAuth()
   if (await resolveSalesDocAccessBarred(createServiceClient(), authUser.id, profile)) redirect('/today')
@@ -33,7 +35,7 @@ export default async function NewSignaturePage({ searchParams }: { searchParams:
       <main className="px-3 py-4">
         <BackLink href="/signing" label="Forms" />
         <PageHeader title={development ? "Send development agreement" : "Send a form to sign"} />
-        {!development && <p className="mb-3 text-base text-[#2c2c2a]">Quotes and contracts are sent from the quote. Forms don't create a sale.</p>}
+        {!development && <p className="mb-3 text-base text-[#2c2c2a]">{formsHelperLine(await loadHasSaleFlow(createServiceClient(), profile.org_id))}</p>}
         <SendDocumentFlow mode="send" me={{ name: String((profile as { full_name?: string; name?: string }).full_name ?? (profile as { name?: string }).name ?? '').slice(0, 120), email: String((profile as { email?: string }).email ?? '').slice(0, 200) }} prefill={{ templateId: clip(searchParams.template, 40), customerId, opportunityId: clip(searchParams.opportunityId, 40), jobId: clip(searchParams.jobId, 40), name, email, development }} />
       </main>
     </>
