@@ -1,0 +1,268 @@
+# Money: commission base, collection, sales tax, invoices, payments, QuickBooks
+
+> Read this when you touch: `lib/job-commission-base.ts`, `lib/job-collection.ts`, `lib/sales-tax*.ts`, `lib/invoices.ts`, `lib/invoice-*.ts`, `lib/job-invoice-tax.ts`, `lib/service-billing*.ts`, `lib/hourly-billing*.ts`, `lib/job-payment-record.ts`, `lib/online-payments/`, `lib/stripe/`, `lib/quickbooks/`, `app/api/webhooks/stripe`, `/pay/[token]`, `job_payments` / `job_invoices` SQL.
+
+Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headings and dates).
+
+## Core rules for this area (moved verbatim from the old CLAUDE.md "Key Rules — Never Violate")
+
+- **Commission/OPP base = signed contract + signed change orders + issued lot-work extras (builder developments, Nathan 2026-11-30), minus SALES TAX only (Nathan's rule, 2026-10-22).** The dealer/lender fee is a profit-side cost and is NEVER deducted from the base. Lot-work extras = ISSUED lot-work invoices before tax (`lot_work_lines`; drafts and void never); they move the base only, never `sale_amount`; re-synced by `syncLotExtrasCommissionBase` when such an invoice is issued or voided (`lib/invoices.ts`), payroll follows through the commission-change lines. Extras only reach the base on a job that HAS a base (priced by a signed contract or a first signed change order); an unpriced lot job has no base, so its extras earn nothing (by design until Nathan decides otherwise). `lib/job-commission-base.ts` is the single source; a test fails if a fee ever reduces it.
+
+- **Money inputs (2026-10-21, Nathan's call).** (1) Commission base = sale amount = signed contract total + signed change orders; ONE writer, `lib/job-commission-base.ts` (`syncJobSaleAndCommissionBase`), called at contract signing, CO signing, ops job create, repair-contract job create and financial-source. Nobody types it; no dealer-fee deduction; `commission_pre_tax_subtotal` is retired (cleared). (2) "Paid in full / collected" is ONE rule, `lib/job-collection.ts`: payments (non-pending) within $0.05 of `sale_amount`, or a super admin forced it via `POST /api/ops/jobs/[id]/force-paid` (reason required; `close_balance_by/_at` + `payroll_override_audit` 'force_paid_in_full'). A legacy `allow_close_with_balance` with no `close_balance_by` does NOT count. (3) Sale credit (closer = `opportunities.owner_user_id`, setter = `setter_user_id`, self-gen = `is_self_generated`) is confirmed on the contract screen and written only by `lib/deal-sale-credit.ts`; after a sale agreement is signed only a super admin may change it, with a reason ('sale_credit_change' audit). (4) Super admin = owner = `users.is_super_admin`, checked only via `isSuperAdmin()` in `lib/super-admin.ts`; a DB trigger stops anyone but the server setting it.
+
+## Sales tax (2026-11-10)
+
+- **ONE calculation: `lib/sales-tax.ts`** (`computeSalesTax`; `computeDocumentSalesTax` for company defaults). Proposals go through `computeProposalTotals` (`lib/proposal-pricing-visibility.ts`, screen AND server save), invoices through `recalculateInvoiceTotals` → `computeCustomerSalesTax` (`lib/sales-tax-server.ts`), estimates (`lib/calculations.ts`) and service plans the same. Never multiply a rate anywhere else.
+
+- **Rounding:** once per document per rate, half-up to the cent; one rate + every line taxable = the original proposal formula (golden: `lib/__tests__/sales-tax.test.ts`, 10 real ARX proposals + 5,000 random).
+
+- **Settings** `orgs.settings.salesTax` = `{ enabled, rates[{id,name,percent,active}], defaultRateIds }`, owners only, ONE writer `saveSalesTaxSettings` (mergeOrgSettings path ['salesTax']; refused until migration 202611110040). **No `salesTax` key = original behaviour** (one typed rate per quote starting at 8.25%, every line taxed; invoices untaxed) — that is ARX today. New companies are seeded set up with no rates.
+
+- **Documents keep a snapshot** (`proposals.tax_lines`, `job_invoices.tax_lines`, `[{id,name,percent,amount_cents}]`); `tax_amount` stays the sum, so the commission base (contract + COs − `proposals.tax_amount`) is unchanged. Legacy quotes (no snapshot) stay legacy when edited. Only rate IDS come from the browser; the server recomputes rate quotes.
+
+- **Invoice tax is on top of `sale_amount`** (which is the tax-included contract and never includes invoice tax): contract-balance checks use pre-tax invoiced amounts (`getTotalInvoicedCentsForJob`); paid-in-full adds invoice tax to what must be collected via `evaluateJobCollection({ invoiceTaxCents })`, loaded by `loadInvoiceTaxCentsByJob` (`lib/job-invoice-tax.ts`) — wired into the job page summary, banners, ops board + catch-up chip, ops dashboard, both payroll eligibility paths + waiting text, the payroll worksheet and the profit tracker balance. `invoice-tax-collection.test.ts` fails if any `evaluateJobCollection` call omits it. 0 for ARX.
+
+- **Taxable:** quote line override ?? price-book `is_taxable` ?? true; invoice lines are taxed ONLY when marked (contract/deposit/balance lines are tax-included). Exempt customers (`customers.tax_exempt`, billing staff only, certificate = a customer document) get no tax rows.
+
+## Sales tax leftovers (from Known Redundancy, now KR-36)
+
+**Known Redundancy additions (2026-11-10, sales tax):** (KR-36) The estimates tool (`app/estimates`, `/api/estimates*`, `components/EstimateBuilder.tsx`, `lib/calculations.ts`, `lib/pdf/ProposalPDF.tsx`) has 0 rows in prod and duplicates proposals — deletion candidate (its tax now uses lib/sales-tax). `orgs.settings.pricing.default_tax_rate` (ARX = 7) was never read; its box is gone, the value is left in place. Percentage line items lose `price_type` on reload (not stored on `proposal_line_items`; only `unit = 'percent'` survives) — pre-existing.
+
+## Hourly billing — time & materials (2026-11-12)
+
+Switch `hourlyBilling` (`ORG_FEATURE_DEFS`, **default OFF**; lawn_landscape profile ON; ARX unchanged). Migration
+`202611120030_hourly_billing.sql` (NOT applied; after 202611110060; DB test `supabase/tests/run-hourly-billing.sh`). Rules
+`lib/hourly-billing.ts` (pure, client-safe); DB + **ONE writer** `lib/hourly-billing-db.ts` → SQL `approve_billed_time`;
+doors `lib/hourly-billing-access.ts` (bill = money:record; job setup = `jobs:edit`; rules = owners).
+
+- **What is billed by the hour:** a job with `production_jobs.billing_mode = 'time_materials'` (+ `estimated_hours`, labor rate =
+  `hourly_rate_item_id`, a price-book item with unit `hour`) — set on the job page "Billing" card (`JobHourlyCard`; "By the
+  hour" prefills the estimate + rate from the job's quote hour lines, `is_labor` items first) — or a visit of a plan billed
+  `per_hour` (plan price = the hourly labor rate as of the visit's day, `planPriceOn`; Ready to bill lists it as "billed by the
+  hour"). "Per hour" is offered / accepted only while the switch is on (`billingBasisChoices`, `hourlyBasisRefusal`).
+
+- **Rules** `orgs.settings.hourlyBilling` (owners, Settings → Hourly billing, `/api/admin/hourly-billing`, mergeOrgSettings path
+  ['hourlyBilling']; top-level writes refused, the generic settings save strips it): rounding none | up15 | nearest15 (per
+  person, or once for the crew, once per machine); minimum hours per visit (labor total and each machine; never invents labor);
+  drive time no | yes (own "Travel time" line at the labor rate, the gap before arriving, `closed_for_travel`) | trip_charge (a
+  price-book item, once per day billed); basis person-hours | crew-hours (union of the crew's time); machine hours = the
+  operator's hours at that stop (`equipmentFromOperator`, default on) or the machine's own on/off.
+
+- **Day** = one job / visit on the local day a stretch STARTED (`orgs.timezone`, DST-safe): a shift past midnight is one
+  billing day (rounding / minimum once); all of a visit's time sits on its first day. Read from `time_entries`
+  (removed rows out, each person's breaks out); a running clock = "Still clocked in" (approve only by typing, with a reason).
+
+- **Hours to bill** (Jobs → Schedule → Hours to bill, `components/billing/HoursToBill.tsx`, `/api/ops/hours-to-bill`): per
+  customer card, days with what they bill + why (`reasons`), one button "Bill N days · $X" = ONE new draft invoice: a JOB
+  invoice for a job (send it from the job), the customer's invoice without a job for a visit (optional email). Tap a day to change
+  hours (reason required → `source 'edited'`) or type hours when nobody clocked (`'typed'`, marked on screen). Prices are
+  never taken from the browser. Tax: `computeCustomerSalesTax` (the one rule), lines taxable by their price-book item / plan.
+
+- **Idempotent:** `billed_time_days` — at most ONE approved row per job/visit per day (partial unique indexes + checks under
+  the same per-company lock as `create_service_invoice`). A visit's lines carry `work_order_id`, so Ready to bill and Hours to
+  bill refuse each other's visits. Un-approve (`unapprove_billed_time`) only once its invoice is void, with a reason; history kept.
+
+- **Payroll is never touched:** nothing here writes `time_entries`, `payroll_rep_hours` or `job_cost_lines` (test-locked);
+  rounding happens on invoice copies only.
+
+- **Money on a T&M job (coordinator decision 2026-11-12):** paid in full = payments vs the total ISSUED (sent / paid — never
+  drafts or void), tax included (`evaluateJobCollection({ timeAndMaterialsInvoicedCents, timeAndMaterialsPending })`; nothing
+  invoiced = not paid; a draft invoice or clocked days not approved = "still being billed", never paid, payroll waits) and
+  commission base = issued minus tax (`invoicedPreTaxCents`, the one rule, lib/job-invoice-tax.ts) (`syncJobSaleAndCommissionBase` T&M branch; sale amount stays the signed estimate). ONE loader for both:
+  `loadJobInvoiceFacts` + `collectionInvoiceFields` (lib/job-invoice-tax.ts; replaced `loadInvoiceTaxCentsByJob`); the guard
+  test fails on any `evaluateJobCollection` call without the T&M input. Base re-synced after hours are approved, a job
+  invoice is changed / voided / copied / made, and the billing mode changes (`syncTimeAndMaterialsCommissionBase` — no-op for
+  fixed-price jobs). Fixed-price jobs (ARX): unchanged. **Paid before more hours were billed (or an invoice voided):** the
+  paid week never changes — `syncCommissionChangesForJob` (lib/payroll-commission-change.ts) puts one signed
+  `payroll_adjustments` line per paid person (kind `commission_change`, `base_delta`, the math in `reason`) on the next open
+  week = change in the PAID-FOR base (issued pre-tax × share of it collected; billed-but-unpaid counts only once paid; a
+  void / refund claws back) × that person's PERCENT rate only (`percentRateOfLine`: flat Change-sheet dollars, flat-rate plans
+  and volume bonuses never scale; unknown snapshot shape = 0); negatives carry forward like any fix. Writer SQL
+  `payroll_add_commission_changes` (per-job lock, refuses a stale "base covered so far" → recompute). Refused during an
+  approval (55006) → job marked `commission_change_wait 'approval_running'`, retried by the morning cron and Pay this week;
+  pay-week flag off → `'pay_week_off'`, no line, owners see "N commission changes waiting" (Today + morning email;
+  docs/payroll-cutover.md step 8). Profit tracker labels T&M revenue "billed so far". Once a job is paid its
+  billing mode can't switch. Profit tracker: T&M revenue = issued pre-tax, "Not billed yet" when nothing is issued, status
+  from the one paid-in-full rule (fixed-price jobs now also get its $0.05 tolerance there).
+
+- **Guards:** a T&M job gets no deposit / final / "job total" invoice (custom amounts for extras, not capped by the estimate);
+  no hand-typed hour lines on its invoices; an invoice carrying approved hours can't be copied; back to "as sold" is refused
+  while billed hours sit on a live invoice. Line amounts everywhere = `lineTotalCents` (lib/invoice-lines.ts, integer math =
+  Postgres `round(qty * cents)`). Machine hours = union of time (two operators on one tractor bill it once); a visit past
+  midnight keeps all its time on its first day. Job card rates need money:record or `reports:financials`.
+
+- **Not built:** per-plan estimated hours. The office biller needs job-board access to open Jobs → Schedule (as Ready to bill).
+
+**Known Redundancy additions (2026-11-12, hourly billing):** (KR-55) `approve_billed_time` / `unapprove_billed_time` are mirrored
+in JS inside `lib/__tests__/hourly-billing-db.test.ts` (KR-48 pattern) — a SQL rule change must change there too; the real SQL
+runs in `supabase/tests/hourly_billing.test.sql`. (KR-56) `addDaysYmd` exists in both `lib/service-plans.ts` and
+`lib/payroll-week-schedule.ts` (pre-existing; this change imports the service-plans one).
+
+## Invoices, terms, receipts, statements (2026-11-17)
+
+- **All invoices** = Billing → All invoices (`components/billing/AllInvoices.tsx`, shared DataTable). ONE loader, `loadAllInvoices` (`lib/service-billing-db.ts`): open job invoices take `loadUnpaidInvoices`' owed answer, service invoices total − paid; late = a balance past `due_at` (`invoiceDaysOverdue`, `lib/payment-terms.ts`). Filters live once in `lib/invoice-list.ts` and drive both the screen and `/api/invoices/export` (CSV: `money:record` AND `reports:financials` + export, written by the Reports `resultToCsv`). Rows open `InvoiceDetailModal`, not print.
+
+- **Payment terms:** company default `orgs.settings.paymentTerms.defaultTerms` (Settings → Payments & tax, owners), per-customer override `customers.payment_terms` (migration 202611300130). The due day is set ONCE in `finalizeAndSendInvoice` = issue day in the company's time zone + terms days (a day already set on the draft wins; a duplicated invoice starts with none). The SQL `record_customer_invoice_payment` still issues a paid-at-the-door draft with `current_date` / due the same day (already paid, so terms don't matter). No late fees: no requirement behind it yet (Tesla step 1), so no dead setting.
+
+- **Receipt rules (2026-11-17 review):** own switch `customerMessages.paymentReceipt` (default OFF, Settings → Customer messages) on top of the feature; homeowner payers only; ONE receipt per door collection split across invoices (`confirmCollection`); job-invoice payments pass `invoiceId`; the first invoice email renders the issue/due day from `issueDatesFor` (deposit invoices always due on receipt); All invoices shows paid totals/history only with `reports:financials`; terms PATCH and statement use `billingRouteAuth`/`canBillService`.
+
+- **Receipts:** `sendPaymentReceipt` (`lib/payment-receipt.ts`) is sent by the payment writers (`recordJobPayment`, `recordCustomerInvoicePayment`) unless the caller passes `sendReceipt:false`; a caller that applies the payment to an invoice or splits one collection (`lib/job-invoice-payment.ts`, `lib/online-payments/record.ts`, `lib/visit-collections-db.ts`) passes false and sends once, after applying. Receipts go only to homeowner payers and need the separate `paymentReceipt` switch (default off); money in only, never a repeat; only when Automatic customer emails (`customerMessages` feature) is on; same sender / opt-out rules as the invoice email.
+
+- **New invoice** (customer page) = `lib/one-off-invoice.ts` → `createServiceInvoiceFromLines`; price-book lines are priced server side from the customer's price list. **Statement** = `lib/customer-statement.ts` (print page + email), built from `loadAllInvoices`.
+
+## Invoices are per company (2026-11-10)
+
+`job_invoices.org_id` (migration `202611100040`, NOT applied) is filled ONLY by trigger `job_invoices_set_org` from the parent job — writers never pass it. `invoice_number` is unique per org (`INV-<YY>-<job_number>-<seq>`, seq per job, skips numbers already used in the org). Every invoice-id read goes through `findOrgInvoice` (`lib/invoices.ts`, scoped via `production_jobs.org_id`, so code works with or without the migration); a lookup by `invoice_number` must also filter on the org (test-enforced, `invoice-org-scope.test.ts`). Items/payments have no org_id — they hang off a checked invoice. **Invoices without a job (2026-11-11)** carry their own org_id and `customer_id`; `findOrgInvoice` finds them through org_id (see "Invoicing recurring service").
+
+## Auto draft invoice when a visit is done (2026-12-01)
+
+Owner setting `orgs.settings.serviceBilling.autoDraftOnDone` (default OFF; no migration). Card "Draft invoice when a visit is done" at Settings → Payments & tax (`AutoDraftInvoiceCard`, `/api/admin/service-billing`, owners, only while `servicePlans` is on; written ONLY by `mergeOrgSettings` path ['serviceBilling'], top-level refused). Reader `lib/service-billing-settings.ts`.
+
+- **One hook:** `applyVisitAction` 'done' (`lib/service-plans-db.ts`, office board AND crew phone link) calls `autoDraftInvoiceForVisit` (`lib/service-billing-db.ts`) AFTER the completion is saved; any error is logged and never blocks or rolls back the completion. It reuses Ready to bill's pieces (`buildBillingUnits` → `groupDraftInvoices` 'visit' → `createServiceInvoiceFromLines`: same price snapshot, tax, customer PO).
+
+- **Only** a plan's own (not follow-on) visit on a `per_visit` plan with a `service_visit_charges` price, not already on a live invoice (the SQL writer refuses a repeat: a double tap or reopen + redo makes no second invoice). Per-month, per-year, per-hour plans stay on Ready to bill / Hours to bill. It NEVER sends, emails or charges autopay: the office sends from All invoices.
+
+- Reopening a visit whose ONLY live invoice is a plain draft (no payments, every line this visit) voids it ("Visit reopened", `voidDraftInvoiceForReopen`) and reopens; any other invoice keeps the refusal. **This applies to ANY single-visit unpaid draft, even one the office made, and even with the setting off.** It is skipped (refusal kept) when the invoice has an unrevoked pay link or an open/processing online payment. The void is one conditional update (`voidInvoice(..., { onlyIfStatus: 'draft' })`, QuickBooks void queued by voidInvoice itself) and `finalizeAndSendInvoice` is conditional on status draft too, so send vs void: first one wins, the other changes nothing (a send that loses throws "no longer a draft"; note `sendCustomerInvoice` emails before it finalizes, so a lost race there can leave an email out without the invoice marked sent). The DB trigger `work_orders_billed_visit_guard` still guards the reopen itself. The "done" message queue is wrapped so its failure never skips the draft.
+
+## Invoicing recurring service — invoices without a job (2026-11-11)
+
+ONE invoice system: `job_invoices` (+ items, `invoice_payments`, `job_payments`). Migration `202611110060_customer_invoices.sql`
+(NOT applied; **202611100040 MUST be applied first** — 0060 replaces its trigger and needs `org_id`; then after 202611110030,
+202611110040; order also in docs/domain-cutover.md; DB test `supabase/tests/run-customer-invoices.sh` on local PG16).
+
+- **Shape:** `job_invoices.job_id` nullable; a row has a job (exactly as before) OR `customer_id` (+ `property_id`) with its own
+  `org_id` (writer sets it; trigger `job_invoices_set_org` checks customer/property are that company's). Kind `'service'`.
+  Numbers `INV-<YY>-<5-digit seq per company per year>`. Lines gain `work_order_id` (the visit), `service_date`,
+  `service_plan_id` + `billing_month` (a monthly plan's month, 1st), `unit` ('hour' = time & materials: qty hours × rate).
+
+- **ONE writer of billed lines:** SQL `create_service_invoice` (per-company advisory lock; ALL OR NOTHING — if a visit or
+  plan-month on it is already on a non-void invoice nothing is written; void frees it). Lines AND totals (tax from
+  `computeCustomerSalesTax`, same rule as every invoice) go in the same call via `createServiceInvoiceFromLines`
+  (`lib/invoices.ts`) — no $0 invoice can hold visits. Used by billing AND by "Duplicate" of an invoice without a job
+  (refused while the original is live: void it first, then copy — the copy keeps the visits). App side
+  `lib/service-billing-db.ts` (`loadReadyToBill`, `createServiceInvoices` — recomputes from the DB and bills EXACTLY the
+  units / visits the screen previewed (`unitKeys`, `visitIds`; a visit finished since waits for the next run), ≤ 25
+  per request), rules
+  `lib/service-billing.ts` (units: per-visit plan → each visit at its `service_visit_charges` snapshot = its own price as of
+  its slot day; per-month plan → one plan-month at `planPriceOn(plan, 1st)` for any month with a done OR skipped visit (the
+  fee follows the plan's billing basis; a paused month has no visits so doesn't bill), its done visits listed at $0;
+  per-visit plans bill nothing for skips; yearly / unpriced / follow-on steps not billed here). Grouping: one per customer per month (the current month waits unless included) or
+  one per visit. Screen: Jobs → Schedule → **Ready to bill** (`components/billing/ReadyToBill.tsx`).
+
+- **Who:** `lib/service-billing-access.ts` — `servicePlans` switch on + `callerCanAccessJobBilling` (money:record).
+
+- **Tax:** `recalculateInvoiceTotals` (draft edits) taxes an invoice without a job by ITS customer and now throws if its
+  total write fails; creation and the preview use the same `computeDocumentSalesTax`. Plan / charge `taxable` → line `taxable`.
+
+- **Customer document:** `lib/invoice-document.ts` is THE invoice model for the print page AND the email
+  (`lib/invoice-email.ts`); `findPrintableInvoice` is the id-or-number lookup (both scoped). Only invoices without a job are
+  really emailed (`sendCustomerInvoice`: email first, then mark sent); job invoices keep the old "mark sent" stub — the
+  original company is unchanged. `renderInvoiceEmail(doc, { payUrl })` is where a card pay link goes.
+
+- **Money in:** ONE writer `recordCustomerInvoicePayment` → SQL `record_customer_invoice_payment` (locks the invoice, never over
+  the balance, a draft is issued on the spot) = a `job_payments` row with `job_id` NULL + `org_id` + `customer_id` and its
+  `invoice_payments` application. The Stripe webhook calls this same function (key `stripe:<payment intent>`, see "Online payments"). Every job reader filters
+  `job_payments` by job id (and the SQL views join jobs), so these rows never touch job totals, paid-in-full
+  (`lib/job-collection.ts`), payroll or `rpt_payments`. `applyPaymentToInvoice` refuses invoices without a job.
+  Paid in full for these invoices = `computeInvoiceBalance(...).is_paid` / status `paid`.
+
+- **A billed visit can't be reopened** (`applyVisitAction` → 409 naming the invoice; DB trigger
+  `work_orders_billed_visit_guard` takes the same lock as billing, so they can't cross).
+
+- **An invoice without a job with a payment on it can't be voided** (`voidInvoice` message + DB trigger
+  `job_invoices_void_guard`; the payment writer locks the invoice row). Since 202611120020 the guard counts the NET paid
+  (refunds are negative applications), so a fully refunded invoice can be voided. Refunds come only from Stripe today.
+
+- **Reports:** `rpt_payments` (redefined in 0060, LEFT JOIN) includes payments without a job under their own company (no
+  job number); job payment rows unchanged. `rpt_invoices` (migration 202611140010) is the service-invoice dataset; revenue by month is `rpt_revenue` (see "Gross revenue report").
+
+- **Not built:** auto-invoice when a crew marks a visit done (the office bills from Ready to bill, one tap per visit or a
+  batch); yearly-plan billing; the `unpaid-invoices` Today card; QuickBooks for these invoices (the outbox design is per
+  job). Hours billing: see "Hourly billing (time & materials)".
+
+- **Visit job costs — deliberately NOT built (2026-11-11):** `job_cost_lines.job_id` stays NOT NULL. Every cost reader is
+  job-keyed (`lib/job-cost-ledger.ts`, `rpt_job_costs`, profit tracker, payroll materialization); a visit cost line would
+  be invisible to all of them, i.e. a second cost ledger in practice. A visit's real costs are crew time (the time-entry
+  source being built on feat/time-tracking: one source for payroll + costing + billing) and per-plan materials — decide the
+  visit/plan profit view there, then add `work_order_id` to `job_cost_lines` (nullable job, CHECK one of the two) in one
+  change with its reader.
+
+## Online payments — Stripe Connect (2026-11-12)
+
+Switch `onlinePayments` (default OFF). Migration `202611120020_online_payments.sql` (NOT applied; after 0040 → 0060; DB test
+`supabase/tests/run-online-payments.sh`). Full design, Stripe doc links and the Stripe-dashboard setup: `docs/online-payments.md`.
+
+- **Each company connects its OWN Stripe account; direct charges** (`Stripe-Account` header) — the money and Stripe's fees are
+  the company's. v1 accounts with Standard controller properties, onboarding by Account Link (no OAuth / client id).
+  One live `payment_accounts` row per company; never deleted (refunds after a disconnect still resolve).
+
+- **ONE Stripe door** `lib/stripe/api.ts` (fetch, form encoding, pinned API version 2024-06-20, signature check). No SDK.
+
+- **Card data never touches us:** Stripe-hosted Checkout for pay + save card (mode setup). Keep ids + brand/last4/expiry only.
+  No surcharge ever. Platform fee = env `STRIPE_APPLICATION_FEE_BPS` (default 0 = not sent).
+
+- **No new money writers.** `lib/online-payments/record.ts` routes Stripe money to the existing ones: job invoice →
+  `recordJobPayment` (**`lib/job-payment-record.ts`, server only** — the one job payment writer; "Add payment" uses it too:
+  insert + idempotency key + outbox `payment.recorded` + office email) + `applyPaymentToInvoice`; no-job invoice →
+  `recordCustomerInvoicePayment` (SQL gained `p_idempotency_key`). Refunds = NEGATIVE payments + negative applications
+  (`applyRefundToInvoice`, SQL `record_customer_invoice_refund`), keyed `stripe-refund:<refund id>`, never deletes.
+  `invoice_payments.applied_cents` may now be negative (≠ 0). Don't import `lib/job-payment-record.ts` from client code.
+
+- **Webhook** `/api/webhooks/stripe`: signature on the raw body, once per event id (`stripe_webhook_events`), company ONLY from
+  `event.account`, object accepted only when its metadata `crm_org_id` is that company; non-CRM Stripe activity skipped.
+  Handlers are idempotent; the pay page also records on return.
+
+- **Customer page** `/pay/<token>` (public, hashed tokens in `payment_links`, host-fenced to the company's address).
+  Autopay: no-job invoices charge the card on file on Send (`sendCustomerInvoiceOnline`), retries on the morning cron
+  (`runAutopayRetries`), one charge per invoice per attempt (unique index + Stripe idempotency key).
+
+- Who: owners connect/disconnect/settings; billing staff (`money:record`) make links and manage cards (`lib/online-payments/access.ts`).
+
+- **Money review (2026-11-12) — rules:** (1) a webhook event is never `done` unless its payment is recorded: a recorder
+  holding the lease → 409, any error → 500 (Stripe retries); the recorder is idempotent by PaymentIntent. (2) Autopay: an
+  attempt that got no answer stays `open` and is finished with the SAME attempt, amount and idempotency key after asking
+  Stripe (search by `online_payment_id` metadata) — never a new charge beside it; the morning cron finishes stale ones.
+  (3) Refunds / lost disputes come back off the invoice only as far as THAT payment applied (`refundTakeBack`: an
+  overpayment is given back first). (4) Applying a payment to a job invoice is ONE locked SQL step,
+  `apply_job_invoice_payment` (never over the payment's rest nor the invoice balance). (5) A job payment and its outbox row
+  are ONE SQL transaction, `record_job_payment` (re-queues a missing outbox row on a repeat). (6) Outbox events:
+  `payment.recorded`, `payment.refunded`, `payment.disputed` (negative amounts) — never a negative `payment.recorded`.
+  (7) Rate limits: `/api/pay/<token>` per address (memory) and per link (SQL `payment_link_take_attempt`, 10 / 15 min);
+  staff links ≤ 20 per invoice / customer per hour. (8) A payment in another currency than the company's
+  (`settings.onlinePayments.currency`, default usd) is never recorded (needs a look). (9) Stripe's onboarding refresh
+  URL is a side-effect-free GET (back to Settings); every staff write refuses a cross-site Origin (`crossSiteWrite`).
+  JS mirrors of the new SQL for jest: `lib/test-helpers/fake-payment-rpc.ts` (Known Redundancy KR-68).
+
+- **Second review (2026-11-12):** only "no answer" (network, timeout, Stripe 5xx / 429 / 409 in-progress — `noAnswer`) keeps an
+  autopay attempt open; any other Stripe answer (decline, removed card, bad request) fails it normally (customer + office
+  told; the retry is a NEW attempt). An attempt charges in its SAVED currency. Reversals are computed from ALL of a payment's
+  succeeded refunds + lost disputes at once (order-independent). A lost dispute on a job already collected or in an
+  approved payroll week sets `online_payments.reversal_flag` → "Payment reversed — review" on Today (payroll admins) and the
+  owner morning email for 14 days. **Not built (decide first):** automatic negative commission lines for a reversal — the
+  office uses Payroll → Fix a mistake (`addAdjustment`) today.
+
+**Hourly billing addition (2026-11-12, customer messages branch):** commission change lines that hit an unexpected error
+are marked `commission_change_wait 'retry_error'` (`markCommissionChangeRetry`, also when the T&M base sync fails) and retried by
+the morning cron (`retryDueCommissionChanges` — re-syncs a T&M job's base first; now runs whatever the hourly switch says) —
+never only logged. Today / morning email list them as "could not be written — retried every morning".
+
+## QuickBooks (2026-11-06; connection built 2026-11-13)
+
+**The CRM is not accounting software (Nathan, 2026-11-11):** it sends customers, invoices (incl. service + tax), payments (gross)
+and APPROVED vendor bills to the company's own QuickBooks, one way. No ledger, chart-of-accounts, reconciliation, bill paying,
+fee/payout bookkeeping or payroll posting (the payroll provider's own QuickBooks sync books payroll). Design: `docs/quickbooks-sync.md`.
+
+- **Connection (PR 2)** `lib/quickbooks/` (switch `quickbooks`, default OFF; migration `202611130050`, NOT applied): ONE reader/writer
+  `connection.ts` for `qb_connections` (tokens sealed with `lib/secret-seal.ts`, env `SECRETS_ENCRYPTION_KEY`, no fallback key);
+  ONE Intuit door `api.ts`; refresh with rotation under a lease (`getQuickBooksAccess` — the only way to get a token); `qb_links` is the
+  one CRM<->QB map (empty until the worker). Owner-only (`isSuperAdmin`). Connect reuses the Google signed single-use ticket
+  (`lib/google-oauth-state.ts`, now with a `purpose` so a ticket can't cross callbacks; `sameOrigin` only for a company with no address):
+  start `POST /api/admin/quickbooks`, callback `/api/integrations/quickbooks/callback`, finish `.../finish`. Settings card
+  `QuickBooksCard`; Today "QuickBooks needs you" (reconnect). One cron `/api/cron/quickbooks` (keeps tokens warm; PR 4 drains the outbox in it).
+  `settings.quickbooks` is written only at path ['quickbooks'] (later PRs).
+
+- **Start date floor (2026-11-13):** the mapping save refuses a start date before `earliestSafeStartDate` (the day after the newest job payment whose QuickBooks event was SKIPPED and that QuickBooks has no link for) — otherwise the sweep would post those jobs' invoices without their payments. History comes in by matching, never by replaying skipped rows. The card tells owners to test with the demo company: once connected, a company can't switch QuickBooks companies.
+
+- Until the worker ships, `integration_outbox` only receives `customer.upserted` (contract signing, `enrichCustomerFromContract`) and
+  `payment.recorded` / `payment.refunded` / `payment.disputed` (`recordJobPayment`) — nothing drains it.
+  `lib/__tests__/quickbooks-outbox-guard.test.ts` holds that line.

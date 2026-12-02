@@ -1,0 +1,128 @@
+# Service plans, visits, checkups and the truck sheet
+
+> Read this when you touch: `lib/service-plans*.ts`, service-visit `work_orders`, `/crew/day/[token]`, `lib/checkups*.ts`, `lib/customer-contact.ts`, the Visits board, the truck sheet.
+
+Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headings and dates).
+
+## Customer checkups + one-tap contact logging (2026-11-09, Nathan)
+
+- **Checkups** (`job_checkups`, migration 202611100030; ONE module `lib/checkups.ts`, schedule/settings `lib/checkups-settings.ts`): after an install (`completed_at`, Eastern day; status complete/collected, never cancelled) — inspections at the org's months (default 6 and 12), then a call/text every N months (default 12). OFF per org until Settings → Customer checkups turns it on; one assignee (a user id in `orgs.settings`, never a name). Rows are created lazily, 30 days before due, by `ensureCheckups` (every org, each morning-update cron tick before any email, whether or not email is on; plus `/ops/checkups` page load); a new assignee in Settings takes over all open rows; `job_checkups` has RLS with no policies (service role only); a job brought in late gets only its newest missed checkup; a second job at the same home within 180 days rides on the first job's schedule. Never deleted — declined / couldn't reach are statuses; an inspection is only done with green/yellow/red. Shown on Jobs → Checkups, a Checkups card on the Customer File overview (job-board viewers only), and "Customer checkups due" in the owner morning email (job number + facts, no names). A booked visit is a date on the checkup, NOT a `scheduled_appointments` row (107 readers treat every appointment as sales). The clock is `completed_at`, else the scheduled install day for a job moved straight to collected (`installInstantOf`); checkups never write `completed_at` (payroll eligibility reads it).
+
+- **Logging a contact is `postMessage` with `draft.contact = { kind, outcome }`** (`lib/customer-contact.ts` is the one kind/outcome list; stored as `activities.type` = kind + `activities.contact_outcome`). Forced to team/production audience so job catch-up's "last customer contact" sees it. The shared `components/customer/ContactActions.tsx` (Call / Text / Email / + Log contact) asks "How did it go?" after the phone/SMS/mail app opens — used on the job page customer row, the Customer File header and Checkups. Don't add another contact writer.
+
+- **Not built yet:** yellow/red results don't create a repair opportunity (there are already four opportunity creators — Known Redundancy (KR-23); add it through one creator). ARX Care members aren't excluded (the plan isn't in the CRM). Storm-hit calls and checkup calls can land on the same customer the same week.
+
+## Crew lists and one-off visits (from Known Redundancy, now KR-37/38)
+
+**Known Redundancy additions (2026-11-17, crews):** (KR-37) Two crew lists. `sub_contractors` (Settings → Subcontractors, incl. "Our own crew") is the real one: plans, visits, project trade work orders, the time clock (`crew_members`) and the crew phone links all read it. The legacy `crews` table (`/admin/crews`, `production_jobs.assigned_crew`, the production calendar and ops dashboard crew card) is roofing-only and stays for the original company because its job board still assigns installs to it. Every other industry profile hides the screen (`settingsHidden`) and `/admin/crews` redirects to `/admin/subs`; the Finish setup "Add a crew" row counts `sub_contractors`. Retire `crews` when the roofing board moves onto trades. (KR-38) A one-off visit is a plan flagged `service_plans.one_off` (migration 202611300010, also `one_off_key` for double-submit safety), not a second kind of visit; it is skipped by the Recurring tag, the dashboard plan counts, the Customer File plan list (shown under "Upcoming one-off visits") and the portal plan list (its visit still shows). **Rollback hazard:** the `quarterly` / `yearly` frequencies are stored in `seasons` jsonb. Code from before 2026-11-17 does not know them and treats such a season as no visits; roll back only after changing those plans to a known frequency. Apply the migration before the code.
+
+## Service plans + visits (Phase 2, 2026-11-11)
+
+Recurring work at one property (lawn care weekly in season; a roof & gutter care subscription with an inspector's
+follow-on visit). Feature switch `servicePlans` — the first **default-OFF** switch (`defaultOn: false` in
+`ORG_FEATURE_DEFS`; only an explicit `true` turns it on; any company, roofing included, may turn it on). Migration
+`202611110030_service_plans.sql` (NOT applied; apply after 202611110010; DB test `supabase/tests/run-service-plans.sh`).
+**Nothing about a plan is in code (Nathan, 2026-11-11: "what fits now might not later").**
+
+- **Plan templates** (`service_plan_templates`, owners at Settings → Plan templates, `components/service-plans/ServicePlanTemplatesCard.tsx`,
+  `/api/admin/service-plan-templates`): name, trade, seasons, billing basis (visit / month / year), tax flag, **price rules**
+  (`pricing` = questions asked about a home + tiers with conditions on them + allow custom price — generic, no roofing
+  fields) and **follow-on steps** (`steps` = label, days after, a person or a crew, result options; green / yellow / red is
+  only the default, `DEFAULT_STEP_RESULTS` from `lib/health-result.ts`). `version` bumps on each save. Starters
+  (`lib/service-plan-starters.ts`, prices blank) only prefill the editor or a seed file (`servicePlanTemplates` in
+  `npm run seed:company`, a starter + `tierPrices` or a full template) — after that the company's row is the only source.
+
+- **A plan copies its template at sale** (`template_id`, `template_version`, its own seasons / pricing / steps / billing / tax).
+  Editing a template never changes a sold plan; an owner pushes a new version on purpose (`applyTemplateToPlans`, preview
+  first; a plan whose tier no longer fits keeps its price as custom and is listed; each plan saves on its own and
+  failures are listed, the rest still apply). Every plan field stays editable on the plan.
+
+- **Rules** `lib/service-plans.ts` (client-safe, pure): seasons (`MM-DD`, may wrap the year, no overlaps) with frequencies
+  (weekly / every 2 / every 4 weeks from the plan's anchor weekday / monthly = first <weekday> / none); `planVisitDates`
+  deterministic for any window; only clock input is "today" in `orgs.timezone`. `resolvePlanPricing` / `tierCheck` (a tier
+  only for a home inside every rule; custom only when allowed). `previewVisitEffect` = what a change would do.
+
+- **ONE writer** `lib/service-plans-db.ts`. Visits are `work_orders` (`work_order_type='service_visit'`, `visit_step`
+  'service' or a step key, `step_result`, `service_plan_id`, `service_planned_date` = slot, `scheduled_date` = where it sits,
+  `trade` set so browser RLS can't write them, `job_id` NULL) — never `scheduled_appointments`. **ONE generator**
+  `ensureServiceVisits`: today → 42 days, idempotent on `(org_id, service_plan_id, service_planned_date, visit_step)`;
+  morning cron (switch on only), Visits loads, every plan save; auto-resumes / auto-ends plans (both in history).
+  Inserts go through SQL `service_plan_add_visits` (per-plan `pg_advisory_xact_lock`, refuses with -1 if the plan changed
+  since it was read) — a board load racing a save can't re-add a removed visit.
+
+- **Edits: preview, then save** (`updateServicePlan` with `preview: true` writes nothing and returns changed fields + visits
+  removed / added / updated). Only UNSTARTED FUTURE service visits change; done / skipped / cancelled and anything today or
+  earlier never do; a crew picked by hand stays; a trade change refreshes them. The save is ONE transaction, SQL
+  `service_plan_save` (same lock; `updated_at` = `clock_timestamp()` is the version, stale → 40001): plan patch + visits
+  removed (cancelled if they have a photo) + refreshed + charges. Seasons are sorted before compare; a true no-op is
+  "Nothing changed". **History**: `service_plan_changes` (same `{field,label,old,new}` shape as
+  `supplier_audit_log`; `lib/change-log.ts` is the one `FieldChange`/`describeChange`/`diffFields`), with `visit_effect`;
+  plan History button, template "Plans & history".
+
+- **Statuses** scheduled → completed | skipped (`skip_reason`) | cancelled. A step visit with result options is done only with
+  one of the plan's options; done starts the plan's NEXT step (`followUpVisitFields`, chained).
+
+- **Bulk shift** (`bulkShiftVisits`): a day range, all / one crew / unassigned, ±1–30 days; slots kept.
+
+- **"New price starts on"** (plan edit + template push): `previous_price` + `price_starts_on` on the plan; a slot before
+  that day keeps the old price (`planPriceOn` / `visitPrice(plan, slotDay)` — the ONE price rule for charges, generator,
+  refresh and preview). No date = the new price from the next visit (schedule cleared).
+
+- **Desire paths (2026-11-11):** ONE plan form `components/service-plans/PlanForm.tsx` (Customer File card and "New
+  customer + plan"): a new plan from a plan type shows plan type / starts / crew (+ price if it needs an answer) and one
+  summary line with "Change". "New customer + plan" (`NewCustomerPlan.tsx`, `POST /api/service-plans` →
+  `createCustomerWithPlan`: `upsertCustomer` matching rule, property, plan; plan checked before anyone is created) on the
+  Visits board and the customers list. Editor options come from ONE loader (`lib/service-plans-options.ts`). Rain day:
+  From/Through default tomorrow, Next day / Day after / Pick a day. Crew page: one tap on a skip reason skips, with a
+  6-second Undo (sent at once if the page is hidden); Done offers "Add a photo?". Crew links: Copy + Text (crew phone).
+
+- **Screens:** Customer File → Service plans card (start from a template; edit everything; preview; history); Jobs → Schedule →
+  **Visits** tab (paged 300 at a time with a total and "Load more"; photo/charge lookups in chunks of 200 ids); crew phone page `/crew/day/<token>` (token in service-role `crew_day_links`, one per crew, **expires after 30
+  days** or when replaced or the switch is off; the open page re-checks `/api/crew/day/<token>/status` on focus / return / every
+  5 min and wipes addresses and gate codes when dead; gate codes only on visits still to do). Today + morning email
+  "Today's visits" / "Visits skipped this week" when on.
+
+- **Access** `lib/service-plans-access.ts`: view = job board; edit = `jobs:edit`; prices = edit or job financials; templates = owners.
+
+- **Visit photos**: `photos` with `job_id` NULL + `work_order_id`, via `registerVisitPhotoUpload` / `finalizeVisitPhotoUpload`.
+
+- **Visit prices are not on `work_orders`** (field/sub roles read that table): `service_visit_charges` (price + taxable
+  snapshot per visit, RLS on, no policies, no grants — service role only). Invoicing reads them through
+  `loadCompletedServiceVisits` (see "Invoicing recurring service").
+
+- **Work order numbers** come from `work_order_number_counters` (per company, seeded once from the highest `WO-n`; no
+  table scan); `WO-00001`…`WO-99999`, then `WO-100000` (widened, never truncated).
+
+- **Readers that must not count visits** exclude `work_order_type = SERVICE_VISIT_TYPE` (Today crews, ops dashboard open WOs,
+  sub portal list + complete). `/work-orders` already lists `trade IS NULL` only.
+
+**Known Redundancy additions (2026-11-11, service plans):** (KR-45) "The migration isn't applied yet" is detected four ways
+(`isPropertiesNotReadyError`, `isMissingTableError` in org-trades, `isServicePlansNotReadyError`, and `isMissingColumn` on
+the company-links branch) — one helper in `lib/supabase/errors.ts`. (KR-46) **Customer checkups should become one kind of
+service plan** (Nathan, 2026-11-11): `job_checkups` (month offsets after an install) and service-plan inspection visits
+now share the result vocabulary (`lib/health-result.ts`) and the lazy-generator pattern; folding needs a frequency
+"every N months from an anchor date" and a `production_job_id` anchor on the plan. Do not migrate checkups until then.
+(KR-47) Browser register → upload → finalize is now 5 copies (KR-43 + `lib/visit-photo-upload.ts`, which at least reuses
+`UploadSteps`); crew visit uploads are not on the offline queue yet (`lib/job-photo-queue.ts` keys by job).
+(KR-48) The two service-plan RPCs are mirrored in JS for jest (`lib/test-helpers/fake-service-plan-rpc.ts`) — like KR-16's
+payroll mirror, a rule changed in the SQL must change there too; `supabase/tests/service_plans.test.sql` runs the real SQL.
+
+## Truck sheet — the crew day sheet gets a load list, machines and an office note (2026-11-24; `servicePlans` only)
+
+Migration `202612010060_truck_sheet.sql` (NOT applied; apply BEFORE the code — reads are tolerant of the columns / table being absent, SAVES say "needs a database update"). **No second sheet:** the existing "Today's sheet" PDF (`lib/crew-day-sheet.ts` builds, `lib/pdf/crew-day-sheet.ts` draws; crew link `/api/crew/day/<token>/sheet` and Visits board "Print sheet" `/api/ops/visits/sheet`) was extended. Rules in `lib/truck-sheet.ts` (pure), DB in `lib/truck-sheet-db.ts`.
+
+- **Stops** = the crew's still-to-do visits + its project stops (`loadCrewProjectStops`, install work orders), ONE order (`sortStops`: `work_orders.stop_order`, else the plan's `route_position`, unnumbered last, visits before job stops on a tie) and ONE stop number, `stopNumbers` (`lib/truck-sheet.ts`): a stop's own number, else its place in the day's non-cancelled visit list as loaded — used by the sheet AND the crew phone page (`CrewDayList`, computed once from the loaded list, so done / rolled-away stops keep their number); a job stop keeps its saved number, else continues after the highest visit number. Two stops can share a number if the office saved the same one twice (same on paper and phone). Gate / access notes only on visits and only as the crew page shows them (job stops carry none). First name only. The one money line is still "Customer owes" (unchanged); no load line or item ever carries a price (test-locked).
+
+- **Load list.** Visit stop = the plan's quote line (`service_plans.quote_line_id` → `proposal_line_items`: name, unit, quantity per visit); job stop = the job's sold line items through `buildJobSoldScope` (the one resolver). **Loadable rule (`isLoadable`), decided by the line's own snapshotted price-book category and unit:** not a service unit (`visit`, `month`, `year`, `hour`, `job`, `percent`), category not labor / permit / discount / credit / tax / fee / disposal / dump / haul / clean-up / service, name not starting labor / permit / discount / credit / tax / fee, quantity > 0. So a recurring line sold "per visit" is the service, not something to load. Totals combine the same item + unit (`combineLoad`, `dayLoad`). A job whose sold scope cannot be read prints "Load list could not be read", never an empty list. Lists over 60 (day) / 30 (stop) end with "… and N more".
+
+- **Beds** (`areaMeasure` on): per stop the NEWEST `area_measurements` row of the stop's property (`loadAreaMeasurements(..., limit 1)`), mulch cu yd and pine straw bales AS STORED (`totals.materials`; an older row without totals is worked out with the row's saved settings, else the company's). Always shown per stop (information) labeled "Beds (from yard measure, est.)" when a measure with beds exists. **The day's "Bed materials to load" total counts only stops that are bed work** (`isBedWork`: the plan / step / quote line / sold-line name or category mentions mulch, pine straw or "bed install"; checklist words never count, so "Mow, Edge, Blow, Beds" is not bed work), each PROPERTY once — a mowing visit at a measured home does not add mulch to the truck.
+
+- **Machines.** `service_plans.equipment_item_ids uuid[]` (default for its visits) and `work_orders.equipment_item_ids` (one visit's own list; NULL = the plan's, `[]` = none) — price-book items with unit `hour`, ONE rule `isMachineItem` (on, unit `hour`, not `is_labor`; NOTE the time clock's machine list now also drops labor items billed by the hour) shared by the time clock's `loadEquipmentChoices` and `machinesRefusal` (every id must be this company's machine; ids already on the plan / visit are kept even if later turned off). The plan's default machines apply to its SERVICE visits only (`SERVICE_STEP`), not follow-on step visits. A machine save that fails AFTER the plan transaction warns and carries on (`warning` on the response; visits topped up, history written without the machines line); `createServicePlan` saves machines after the insert, never in the insert. `resolveEquipment` = visit list else plan list. Day total = distinct machines. Plan form (`MachinePicker`; sent only when touched) saves through `updateServicePlan` BESIDE the plan transaction (like `service_lines`; history line "Machines" with names; a machines-only edit runs no visit change). Visit: Visits board → More → Machines (`/api/ops/visits/[id]/equipment`, a still-to-do service visit only). Not in `SERVICE_PLAN_COLUMNS` on purpose (every plan reader would break before the migration); read with `loadPlanEquipment` / `loadVisitEquipment`.
+
+- **Office note.** `crew_day_notes (org_id, sub_id, day)` unique, ≤ 1000 chars, service role only, written by `saveCrewDayNote` (one row per crew + day; a second save replaces it, blank clears it) from Visits board → "Note for the crew" (`/api/ops/visits/crew-note`, `jobs:edit`). **Crew-visible by design** (input labeled "Note for the crew (they will see this)"): top of the sheet and the crew phone page, read by the link's own crew id and today's day, never a request value.
+
+- **Units:** `normalizeUnit` treats yd / yard / cu yd / cubic yards as one unit when totalling; roofing `square` is loadable as the price book's own unit and is left as is.
+
+- **Deploy:** needs `…193` (`work_orders.stop_order`, Precision scheduling) applied first — it is — plus `202612010060`.
+
+- **Not built:** machines on JOB stops cannot be set yet (only service visits have the picker; job stops use the visit-level list if present); notes are never pruned; the time clock's `equipment_start` still checks only `active`; machine totals do not feed the time clock or billing; a per-crew work week or holiday list; load items from a recurring quote line sold per visit (by the rule above).

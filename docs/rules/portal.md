@@ -1,0 +1,64 @@
+# Customer portal
+
+> Read this when you touch: `app/portal/`, `lib/portal/`, `app/api/portal/`, `lib/customer-visit-photos.ts`, `lib/threads/portal-thread.ts`.
+
+Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headings and dates).
+
+## Customer portal (2026-11-12)
+
+Switch `customerPortal` (`ORG_FEATURE_DEFS`, **default OFF**; lawn_landscape + home_builder profiles ON; ARX unchanged). Migration
+`202611120060_customer_portal.sql` (NOT applied; after 202611100040 + 202611120020). Lives only on a company's own address
+(`<company>.<base>/portal`; `portalOrgForRequest` = host fence `org`, anything else 404). Customers are NOT users: no second auth
+system — a portal session is a row (`portal_sessions`) tied to ONE customer of ONE company.
+
+- **Sign-in:** the customer types email or phone → `requestLoginLink` emails a one-time link to the address ALREADY ON FILE (never to
+  the typed one); the answer + timing are the same for a match or a stranger. The link opens `/portal/enter` which does NOT use the
+  link — only the "Open my account" POST (`/api/portal/enter`) does (mail scanners can't burn it). Tokens: 256-bit, only SHA-256 stored,
+  link 20 min single-use (SQL `portal_consume_login_token`), session 14 days, cookie `portal_session` host-only httpOnly (never `Domain`).
+  A link made for another company's address is refused and not burned. ONE door: `getPortalSession` (`lib/portal/server.ts`):
+  checks host company, switch, customer still exists.
+
+- **Only the emailed sign-in link makes a session.** Pay, signing and report links are all forwardable, so none of them opens the portal
+  (a pay / signing link reaches only its own record on its own page; there is no `/api/portal/open`). A session also ends when the customer's
+  email on file changes (`portal_sessions.email_key` is compared on every read; a link mailed to the old address is dead too) and by
+  staff "Sign out of portal" on the Customer File (`revokeCustomerPortalAccess`, `POST /api/customers/[id]/portal-signout`, owners / managers / ops).
+  Cookie is `__Host-portal_session` in production.
+
+- **Everything a customer sees comes from `lib/portal/data.ts`**: every query `orgDb` + the customer id (or ids loaded for that customer in
+  the same function), columns named (no `*`, never notes / costs / access notes / crew / pricing rules), view types only.
+  Every id from a request (invoice, document, photo) goes through `findPortalInvoice` / `findPortalFile`. Break-in suite sweeps the
+  routes; `lib/__tests__/customer-portal.test.ts` proves customer A2 can't reach A1 (same company) or B1 (another company).
+
+- **No new money path:** Pay = `POST /api/portal/invoices/<id>/pay` hands back a normal `/pay/<token>` link (`createPaymentLink`) and the
+  existing Stripe checkout does the rest. Card: autopay OFF / remove / "add a card" (the existing save-card page — turning ON needs the
+  customer's consent there). Contracts: signing = the existing `/contracts/sign/<token>` page; signed copy = `/api/files/signed/contract/<token>`.
+
+- **Sharing is opt-in, documents only:** `documents.shared_with_customer` (default false), ONE writer `setSharedWithCustomer`
+  (`lib/portal/sharing.ts`, `PATCH /api/portal-sharing`); "Show to customer" is on Customer documents and on each job Files row (owner / job
+  board only). **Photos have no switch:** ONE rule, `lib/customer-visit-photos.ts` — a customer sees pictures from their OWN service visits
+  (`customerVisitIds`); the `/m/<token>` "done" page (`messagePhotos`) and the portal both call it. Job photos are never shown.
+
+- **Messages are the thread, not a second store.** The customer's message = `postCustomerMessage` (`lib/threads/post-message.ts`): an
+  `activities` row, `origin 'customer_portal'`, audience `team`, type `text` (job catch-up reads it as the customer's contact). Staff reply
+  with the new audience **`customer`** ("To customer" on the thread composer; non-field roles only; reads like `team` for staff in
+  `visibility.ts` and SQL `message_visible_to`); the thread route then emails it via `sendCustomerReply` (company From; skipped for
+  opted-out / suppressed addresses; the portal shows it either way). The portal reads ONLY its own customer's rows with audience `customer` or
+  origin `customer_portal`, through the allow-list reader `lib/threads/portal-thread.ts` — never the staff visibility rules. The company is
+  also emailed on a new customer message.
+
+- **Limits (shared SQL counters `portal_take_attempt`, fail closed):** link requests 10 / 15 min per address, 3 / hour per identifier,
+  5 / hour per customer; 30 sign-in taps / 15 min per address; 600 requests / 10 min per session; 10 messages / hour; pay links 20 / hour.
+  **Audit:** `portal_login_events` (requested, sent, no match, blocked, login, failed, logout, staff sign-out) — only hashed address
+  keys, never a token or raw email.
+
+- **Roofing / job-based customers (2026-11-15; migration `202611150010`, NOT applied).** ROOFING STAYS OFF: `customerPortal` is still off for the roofing profile; the owner switches it on and ARX pilots with a handful. **Invite only** (`orgs.settings.customerPortal.inviteOnly`, default ON for the roofing profile, OFF for lawn/builder; owners edit it at Settings → Customer portal, `/admin/customer-portal`): only customers with `customers.portal_invited_at` get a sign-in link (an uninvited one looks like a stranger) or keep a session (`getPortalSession` re-checks, fails closed). Staff: Customer File → "Invite to portal" (`POST /api/customers/[id]/portal-invite` → `lib/portal/invite.ts`; emails the same one-time link to the address on file, 3 / hour per customer) and "Remove access" (`DELETE`: invitation + sessions + links).
+  - **Job progress card** (`lib/portal/job-stages.ts` pure + `lib/portal/job-progress.ts`): Signed → Materials ordered → `<install> scheduled` → `<installed>` → Complete. NO status column: it reads `production_jobs.status`, the materials answer (`loadJobMaterialsState`, supplier orders), the trades' booked days (`syncJobScheduleFromTrades` already wrote the job's schedule; trades come from `work_orders`) and `evaluateJobCollection` (paid in full). Words: `install` / `installed` terms of the industry profile (same as the Customer File stepper). Cancelled **and** on-hold jobs show only the address and "Questions about this project? Contact us" — never a status word or a reason. The old "install visits" rows in Upcoming visits were deleted (the card owns install days).
+  - **Install dates:** one line per active trade (`tradeLabel`), "Week of <Monday>" until within `exactDateDays` (company setting, default 3, 0–14), then the exact day; computed on every load so an ops reschedule shows itself; a past day shows nothing.
+  - **Job photos hidden by default** (`lib/customer-visit-photos.ts` `loadCustomerJobPhotos`, the one rule for list and download): a photo shows only when staff ticked it (`photos.shared_with_customer`) or the job's "Show crew photos to customer" is on (`production_jobs.portal_show_crew_photos`, one tap on Final Photos) AND it is one of the four walk-around angles on a trade. Staff switches: `PATCH /api/portal-sharing` `{photoId,shared}` / `{jobId,crewPhotos}` (owner / job board).
+  - **Paperwork:** signed contract (existing), signed change orders (`/api/files/signed/change-order/<token>`), inspection reports with status `sent` (`/r/<token>`), documents only when ticked. Insurance / claim documents are ordinary documents: hidden until individually shared. Money: balance from `evaluateJobCollection`; financed jobs show "Financed through <lender>" (the signed contract's `finance_company` on this customer's own deal) and NO balance or loan terms; pay = the existing invoice Pay button (only when the job has an open invoice). Never selected: costs, commission, dealer fee, internal notes, crew names, access notes.
+  - **Checkups card:** open `job_checkups` (due / booked) as "Checkup" / "Check-in call" with the month or the booked day — no result, notes or assignee. An ARX Care plan is a normal service plan (existing "Your service plan" card).
+
+- **Pre-launch, texting (counsel):** quote follow-up texts count as marketing (written consent needed); the website checkbox wording `v1-2026-11` (`lib/sms/consent-text.ts`) needs counsel review before any company turns `texting` on.
+
+- **Pre-launch (not blocking the prototype):** SMS sign-in (email only now), a staff view of `portal_login_events`, change-order signing
+  inside the portal.

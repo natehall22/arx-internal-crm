@@ -1,0 +1,30 @@
+[
+  {
+    "old": "See the full rule and the Known Redundancy backlog below.",
+    "reason": "Pointer only: the backlog moved to docs/rules/known-redundancy.md; CLAUDE.md now says so (2026-12-02 restructure)."
+  },
+  {
+    "old": "add the item to **Known Redundancy** below rather than quietly copy-pasting.",
+    "reason": "Pointer only: 'below' became docs/rules/known-redundancy.md with the next free KR-n (2026-12-02 restructure)."
+  },
+  {
+    "old": "- **Mandatory change review — no exceptions for size or type:** every code change gets a proactive bug-bot review",
+    "reason": "Replaced by owner decision 2026-12-02: review scaled to risk (CLAUDE.md Process rules; docs/rules/process.md)."
+  },
+  {
+    "old": "Do this without being asked.",
+    "reason": "Second sentence of the replaced 'Mandatory change review' rule; the new rule keeps 'without being asked' for full reviews."
+  },
+  {
+    "old": "- **HARD RULE (owner):",
+    "reason": "Roof measuring lock updated by owner decision 2026-12-02 (docs/rules/measure.md, CLAUDE.md Key Rules)."
+  },
+  {
+    "old": "the roof measuring tool does not change.** `app/tools/roof-measure/`, `lib/lidar/*`, `lib/roof-measure*`, detect-roof and the instant estimate are never edited and never imported by this tool.",
+    "reason": "Roof measuring lock updated by owner decision 2026-12-02: changes allowed only after a side-by-side carrier test win, behind a setting; the area tool still never imports these paths."
+  },
+  {
+    "old": "verified by `npm run test:mobile` (Playwright, iPhone SE 375 + iPhone 13).**",
+    "reason": "Phone suite devices changed by owner decision 2026-12-02: iPhone SE + Pixel 7 (playwright.config.ts change is a separate code task)."
+  }
+]

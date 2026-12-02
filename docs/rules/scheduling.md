@@ -1,0 +1,139 @@
+# Scheduling: installs, calendars, rolls
+
+> Read this when you touch: `/ops/schedule`, `app/api/ops/install-schedule/`, `lib/job-trades*.ts`, `lib/install-schedule-assign.ts`, `lib/calendar/`, `lib/google-calendar.ts`, `lib/work-order-roll*.ts`, `lib/schedule-filters.ts`, `components/ops/JobTradesCard.tsx`.
+
+Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headings and dates).
+
+## Calendars: Google + Outlook behind one interface (2026-11-17)
+
+- `lib/calendar/provider.ts` is the contract (`CalendarClient`); `lib/calendar/google-provider.ts` wraps `lib/google-calendar.ts` unchanged; `lib/calendar/microsoft-calendar.ts` is Microsoft Graph (timed events UTC on the wire; ALL-DAY events are a date at 00:00 in the org zone `CALENDAR_BUSINESS_TZ` with `isAllDay`, and read back as the org-local day; Graph cannot suppress guest mail, so an explicit `sendUpdates:'none'` skips Outlook updates/deletes of events with guests and returns `{skipped}`; switching provider is blocked while the install-scheduling account has future install events, `lib/calendar/switch-guard.ts`). **ONE token reader: `getCalendarClient` in `lib/calendar/connection.ts`** (replaced eight hand-copied `getValidAccessToken` helpers; do not add another). Callers never branch on provider. One provider per user; Outlook tokens are sealed (`user_microsoft_tokens`, SECRETS_ENCRYPTION_KEY), refresh tokens rotate. Outlook connect is always the signed ticket + PKCE (`purpose 'microsoft'`). Off when `MICROSOFT_CLIENT_ID/SECRET` unset. Setup: `docs/microsoft-calendar-setup.md`.
+
+- Known gaps: the legacy Google connect (bare user id as state) on the legacy host is weak (login-CSRF) and should move to the signed ticket; `scheduled_appointments.google_event_id` / `work_orders.install_google_event_id` now also hold Outlook ids (names are legacy); events are not migrated when a user switches provider; Graph cannot suppress invite mail, so `sendUpdates:'none'` drops attendees on Outlook events.
+
+## Precision scheduling: Not ready — roll, move log, All work, shared filters (2026-11-30)
+
+- **Roll = a date change through the EXISTING writers, never a new one.** `lib/work-order-roll.ts` (`rollWorkOrder`) picks the crew's next Mon–Fri working day (`rollTargetDay`, `lib/work-order-rolls.ts`; no holiday list or per-crew work week exists yet) and calls `applyVisitAction` 'move' (service visit) or `assignInstallTrade` (`lib/install-schedule-assign.ts`, the assign route's writer moved out of the route; trade work order, keeps the job schedule re-derive + Google/Outlook invite). Routes: staff `POST /api/ops/work-orders/[id]/roll` (jobs:edit), crew phone link `POST /api/crew/day/[token]/roll` (own stops only).
+
+- **Move log; "Rolled N×" is DERIVED from it (migration 202611300170, NOT applied; no `roll_count` column):** `work_order_moves` (kind `roll`|`shift`|`move`, reason CHECKed; no browser policies — read with the service client) is written only by `recordWorkOrderMoves` (`lib/work-order-moves-db.ts`, SQL `record_work_order_moves`) from applyVisitAction 'move', `bulkShiftVisits` (kind 'shift', reason only if sent) and the assign writer when an already-scheduled order lands on another day — and only AFTER the date write really changed the row. **Only `kind='roll'` (the "Not ready" button) counts**: rain shifts, office drags and Move-sheet moves stay as history. `loadWorkOrderRollCounts` / `loadRollCounts(jobIds)` → `{ total, byReason }` (`rolledSummary`: "Rolled 3× (site not ready 2, builder asked 1)") is the read for invoicing. Rolls are compare-and-set on the day the caller saw (`expectFrom` / `expect`): a second tap or a prior office move gets 409 "Already moved". Roll is hidden on day 2+ of a multi-day trade (`canRollTrade`). A crew roll with no nominated scheduling account never borrows another user's calendar: the invite is skipped and the job gets the note "Calendar invite still shows the old day". It never fails a move (missing table/function = nothing logged). Report column `rpt_visits.rolls` is migration 202611300171 (apply after 170). The Board filter bar shows only for service-plan companies; All work says "Showing first N — narrow the dates or filters" when a source hits its cap.
+
+- **Roll UI and "All work" are for companies with service plans on** (`isOrgFeatureOn('servicePlans')`); a company without it sees the Board / job page crew card unchanged (the move log still records).
+
+- **One filter rule:** `lib/schedule-filters.ts` (`filterWork`) + `components/schedule/ScheduleFilterBar.tsx` on the Board, Visits board and All work; the work-orders list uses its DataTable filters. Last filter and named views live in `table_views` (hidden view `__last`). `properties.community` (development) is read if the column exists.
+
+## Auto-roll of a job's crew work (2026-11-30, owner request) — same switch as visits
+
+The nightly "Roll unfinished work to the next working day" (`orgs.settings.scheduling.autoRoll`, OFF by default, Settings → Nightly schedule) now also moves a JOB's trade work orders (`work_order_type 'install'`, one per trade). One switch, same hourly cron run, same cap and fail-closed paging as visits (`runAutoRollForOrg`, `lib/schedule-nightly-db.ts`); no migration.
+
+- **Unfinished trade** = status `scheduled`, with a crew and a day, whose LAST day (`tradeLastDay`: a 1½ / 2 day crew spans two dates) is before today in the company time zone (`canAutoRollTrade`, `lib/work-order-rolls.ts`). A multi-day crew is never moved mid-work; its length is kept. Done / cancelled, no crew, no day, a cancelled or on-hold job, and a trade a person moved today are left. Clock time is not asked of trades (subs don't clock).
+
+- **Writer:** the existing `rollWorkOrder` (`auto: true`) → `assignInstallTrade`, so the job's derived schedule, the Google / Outlook invite and the crew link follow; compare-and-set on the day seen (a second run is a no-op). Logged `auto_roll` (never counted as a "Not ready" roll). A failed invite keeps the move and writes the existing job note "Calendar invite still shows the old day". Job money and status are never touched.
+
+- **End-of-day bell** also lists job crew work still open today by job number and trade only ("Job 26-0003 · Landscaping"), worded "Rolls to the next working day if not done" when auto-roll is on.
+
+- **Review fixes (same day):** (1) **At most once**: work with an `auto_roll` move and no later person move is skipped (`autoRollSpent`, `lib/auto-roll-state.ts`, the one reader of that state) — visits too — and is listed for the office: Today card "Crew work not marked done" (`loadCrewNotDoneQueue`, owner / ops) and the 6 PM bell ("… — mark done or move it"). A person's move re-arms it. (2) Trades move only when the job is `sold / materials / scheduled / in_progress` (`jobAllowsAutoRoll`, an allow-list; roll and bell). (3) A job's crew lands on the next working day AFTER today (`autoRollTradeTargetDay`); visits keep landing today. (4) The cron runs, and the Nightly schedule card shows, for `servicePlans` OR `projectTools` (settings route `ownerAuth`; its own hub entry for project-tools companies). (5) The bell lists only crew work whose LAST day is today, links to the Board when only crew work is listed, looks jobs up ≤ 200 ids at a time, and says "Job crew work list couldn’t load" instead of leaving a failed list out.
+
+- Off for ARX (nothing saved = off); the cron runs only for companies with `servicePlans` or `projectTools`.
+
+## Install Scheduling — crews per trade (2026-09-15)
+
+A job's crews are **trades**: one `work_orders` row per trade (`trade` = a slug from the company's own
+list, `org_trades` — read ONLY via `loadOrgTrades` in `lib/org-trades.ts`, falling back to `DEFAULT_ORG_TRADES`
+until migration 202611060030 is applied; composite FK `(org_id, trade)`; slugs never change, trades are turned
+off not deleted; owners edit it at Settings → Job setup; client components get the list from the server response; every trade label — catch-up, data health, crews — comes from `tradeLabel(slug, orgTrades)`, never a local map; sub Services choices are the org's active trade labels and match a crew via `subServicesMatchTrade` (slug OR label, case/space/underscore-insensitive; older free-text values like "Doors" stay on the sub)),
+`work_order_type='install'`, each with its own sub, date, length
+(`install_days` ½ | 1 | 1½ | 2, ops-selected), Google invite, and crew photo link. Pure helpers
+in `lib/job-trades.ts` (client-safe), DB in `lib/job-trades-db.ts`.
+
+- **One write path:** `POST /api/ops/install-schedule/assign|unassign` take `workOrderId`.
+  `production_jobs.scheduled_date/install_days/assigned_sub_id` are DERIVED by
+  `syncJobScheduleFromTrades` — never write them directly. Earliest crew date; roofing crew as the sub.
+
+- **Trades are created lazily** by `ensureJobTrades` (board + job page load): the primary trade
+  adopts the job's existing sub/date/Google event; gutters/siding/windows are auto-added from sold
+  line items (fascia/soffit deliberately not). Removing a trade sets `cancelled` (kept, so it isn't re-added).
+
+- **Crew photo link** `/crew/[token]` (public, `lib/crew-link.ts`): 4 walk-around photos per trade
+  into `photos.work_order_id`. Token rotates on sub change, dies on unschedule/remove/job cancel,
+  expires 30 days after the crew's last day. Link goes in the invite notes.
+
+- Marking a trade done needs its 4 photos (override allowed). The JOB is never auto-completed —
+  `complete` starts payroll; the job page warns if crews are still open.
+
+- ½ day is a timed 4-hour event; 1/1½/2 are all-day over 1/2/2 dates.
+
+- **Legacy `/sub-portal/[token]` no longer works** — its anon RLS policy leaked every portal-enabled
+  sub's token/phone/email and was dropped 2026-09-15. Deletion candidate (the crew link replaces it).
+
+## Install account picker — who crews share with (2026-11-30)
+
+Settings → Crews & subcontractors has a "Crews share their calendar with" card (`components/subs/InstallAccountCard.tsx`) that sets `orgs.install_scheduling_user_id` (before this there was no screen; the share box showed a bracket placeholder). No migration.
+
+- **ONE reader/writer** `lib/install-account-db.ts` (`loadInstallAccountState`, `saveInstallAccount`), route `/api/admin/subs/install-account` (GET: anyone who sees the crews page reads the current account, only owners get the list; PUT: owners only via `isSuperAdmin`, same-site). The pick must be an ACTIVE person of THIS company (`orgDb`) with a Google or Outlook connection (`getCalendarConnectionStatus`). Moving from one account to another is REFUSED (409) while future install events exist — the same count as the switch guard, now `upcomingInstallEventCount` in `lib/calendar/switch-guard.ts` (the guard uses it too); an unreadable count fails closed here. The first pick (nobody set) and re-picking the same person are never blocked. Connecting a calendar stays on `/admin/scheduling` (link on the card).
+
+- **Share steps** are `buildCalendarShareInstructions` (`lib/calendar-share-instructions.ts`, pure): with no account or no address there are NO steps, only "Pick who crews share with first" (never a placeholder crews could be sent). Outlook steps for an Outlook account (the address is the connected Microsoft account, not the CRM login), Google steps for Google; both say "Use the same kind of calendar as <company>: Google|Outlook."
+
+- **Cross-provider limits (verified in code, not told to crews):** Google free/busy reads any Google calendar shared with the account; it cannot read an Outlook calendar. Outlook reads through Graph `getSchedule` (`lib/calendar/microsoft-calendar.ts` `getFreeBusyForCalendars`): that returns busy times only for mailboxes the connected account may see (same Microsoft 365 tenant, or an external one federated with sharing); anything it cannot read comes back as an error and shows as "not shared", never "free" (`resultFromSchedule`). A Google crew calendar is unreadable from an Outlook account. Hence the "same kind" line.
+
+- **Never traps the owner (review fix):** the future-installs block applies only while the current account is usable. A current account that is gone, inactive or disconnected (`state.problem`) never blocks. For a working account an owner may override with a typed reason (min 5 chars, `overrideReason`); the refusal says how many installs sit on that calendar and that their invites stay there, and the override is written to the server log only (no audit table without a migration — add one if owners want it on screen). The card shows the same count while an account is saved.
+
+- **Saved but unusable account** gets its own share-box text ("<name>'s calendar isn't connected — reconnect it or pick someone else", inactive / missing variants) — `installSchedulingProblem` from `/api/admin/subs`, which now reads the ONE state `loadInstallAccountState` (the old inline copy is deleted). Role list: `SUBS_ADMIN_ROLES` in `lib/subs-access.ts`.
+
+- **Google address:** no Google account email is stored (`user_google_tokens` has none), so crews share with the CRM login email; the card says "make sure that's the Google account <name> connected". Storing it at connect time needs a migration + the OAuth userinfo scope — not built.
+
+- **Subcontractor words on sibling screens:** `hooks/useSubWords.ts` returns each screen's own roofing spelling for the default profile and the profile's `sub`/`subs` word otherwise (InstallScheduleClient, ScheduleJobModal, both work-order screens). Left as is: `/admin/suppliers` vendor type labels (vendor type, not the crew list), the Sub: chip in `OpsBoardJobCard`.
+
+- Changing the account does NOT reset `sub_contractors.calendar_share_verified_at`; crews have shared with the old address and must share again (the card says so).
+
+- Mobile case `install-account` in `e2e/mobile.spec.ts` (harness screen `install-account`).
+
+## Install Scheduling — deployment knobs
+
+`/ops/schedule` assigns installs to subcontractors and exports them to Google as
+all-day events. Three environment variables, and they are NOT interchangeable:
+
+| Var | What it is |
+|---|---|
+
+| `GOOGLE_INSTALL_CALENDAR_ID` | Legacy fallback for the calendar installs are written to. Prefer `orgs.install_scheduling_calendar_id` (below), which needs no deploy. |
+
+| `CRON_SECRET` | Unrelated; existing. |
+
+**`info@arxroofing.com` cannot be the scheduling account.** It is the
+customer-facing address (contracts, warranty claims, `lib/crm-email-from.ts`) but
+is an ALIAS, not a Workspace mailbox — it cannot own a calendar or hold a Google
+token, and there is no `users` row for it. Confirmed with Nathan 2026-09-08; do
+not re-propose it without checking that first.
+
+**Which Google account installs act as** is `orgs.install_scheduling_user_id`, a
+column rather than an env var so it changes without a deploy (set to Nathan
+2026-09-08). It reuses the per-user Google connection that appointment
+scheduling already has — `user_google_tokens` + `getValidAccessToken`, connected
+on `/admin/scheduling`. Appointments are per-closer because a rep owns their own
+booking; an install belongs to the company and a subcontractor, so it needs one
+nominated account instead. `resolveInstallGoogleToken` is the single answer, used
+for BOTH the event write and the free/busy read — they must match, because crews
+share with exactly one address and RSVP is read off events that account owns.
+Unset, it falls back to the acting user. The subs admin page prints that same
+account's email in its share instructions, resolved server-side, so what crews
+are told cannot drift from what the server reads.
+
+**Which calendar** is `orgs.install_scheduling_calendar_id`, resolved in the same
+call (`resolveInstallCalendarConfig`) because nothing ever needs the account
+without the calendar. NULL falls back to `GOOGLE_INSTALL_CALENDAR_ID`, then that
+account's `primary` — i.e. someone's personal calendar, which is what a dedicated
+install calendar exists to avoid. Note `production_jobs.install_calendar_id` is a
+different thing: it records where a specific job's event actually went, so an
+update or delete still finds it after this setting changes.
+
+Subs do **not** OAuth. They share their calendar once at Google's "See only
+free/busy (hide details)" — ARX sees busy blocks, never event details. A sub who
+never shared is reported `not_shared`, **never** as "free"; conflating those
+would make the board confidently wrong. Conflicts warn, never block: subs work
+for other GCs and their calendar is not the whole truth.
+
+Invites reach any email address — Google mails a standard `.ics`. **A Google
+account is not required**; do not reintroduce copy claiming otherwise.
+
+## Schedule & Crews card layout (2026-11-30)
+
+`components/ops/JobTradesCard.tsx` (one component, rendered by both the old and v2 job page bodies): the "Add a trade" select is `w-full min-w-0 max-w-full` on phones (button full width below it), side by side from `sm`; text 16px. A select is as wide as its longest option, so never give a bare select in a card a natural width. `e2e/mobile.spec.ts` `trades-card-contained` (job-page and job-v2) uses a long trade label and fails if any control passes the card's right edge. No data or behavior change.

@@ -1,0 +1,88 @@
+# Crew time clock
+
+> Read this when you touch: `lib/time-tracking*.ts`, `lib/time-clock-queue.ts`, `/admin/time`, `app/api/time/`, `/api/crew/day/[token]/clock`, `time_entries`, `crew_members`, `lib/payroll-hours.ts`.
+
+Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headings and dates).
+
+## Crew time clock (stages 1–2, 2026-11-11)
+
+Switch `timeTracking` (`ORG_FEATURE_DEFS`, **default OFF**; ARX unchanged). Migration `202611110070_time_tracking.sql`
+(NOT applied; apply before the code). Rules `lib/time-tracking.ts` (pure, client-safe); **ONE writer** `lib/time-tracking-db.ts`
+(time_entries, crew_members, time_entry_changes — all service-role only, RLS on, no policies); doors `lib/time-tracking-access.ts`.
+
+- **Who clocks:** a crew is a `sub_contractors` row with `tracks_time = true` and `crew_members (sub_id, user_id, is_lead)`
+  (employees are `users`; their pay rate is their comp plan's hourly rate). Subs (`tracks_time` false) never see a clock.
+  The old `crews` table is NOT used (Known Redundancy KR-49). Set on Settings → Subcontractors → a crew → "Our own crew".
+
+- **Taps** (`applyClockTap`): crew phone link `/crew/day/<token>` (POST/GET `/api/crew/day/<token>/clock`; that crew's
+  members only) and the job page card (`/api/time/clock`; yourself + crews you lead). Clock in crew here (everyone ticked,
+  untick absent) → tapping another stop = "Move crew here?" (closes the old entry, opens the new) → Lunch pauses (a break
+  entry; never auto-deducted) → Done asks "Clock out crew?" (Yes = done for the day; No = driving to the next stop: the
+  gap until the next clock-in the same local day is PAID travel, payroll only, not job cost) → machines (`kind equipment`,
+  price-book items with unit `hour` — empty until migration 202611100090) stop when the crew moves / leaves.
+  Phone outbox `lib/time-clock-queue.ts` (Zustand persist, in order, `tapId` makes a resend a no-op); phone time is used,
+  corrected and flagged when the phone clock is > 5 min off; taps > 7 days old refused. One open work + one open break
+  per person (partial unique indexes). Location only at the tap and only with `settings.timeTracking.captureLocation`.
+
+- **Forgot to clock out:** `autoCloseForgotten` (crew page / job card / office list load + morning cron, switch on) stops a
+  clock older than `autoCloseHours` (default 12) at the person's last tap, `end_source auto_closed`, flagged; the lead is
+  asked "What time did … finish?" next morning (`finish_answer`, logged).
+
+- **Office:** Settings → Time clock / Money → Time (`/admin/time`, payroll admins): one pay week, needs-a-look first, paid
+  total vs what payroll has, warnings (no break after N h, long day, overtime — warnings only), add / edit / remove with a
+  reason (`time_entry_changes`, `lib/change-log.ts` shape; removed rows kept). A week that is approved (or being approved,
+  `periodIsEditable`) refuses office edits; a late tap for it is kept and flagged, never fed. The lock is app-level only.
+
+- **Feeds** (`syncTimeFeeds`, after every write): payroll hours per person per pay week through `saveHoursEntries`
+  (exact seconds/3600 — the column stores 2 dp; regular up to `overtimeAfterHours` (40), rest overtime; reason
+  'Time clock'). **While the switch is on, a person with clock time that week gets their hours from the clock** — fixes
+  go in the time list, not the hours box. Job labor: ONE `job_cost_lines` row per job per pay week (`source
+  'time_entries'`, `time_week_ending`), straight-time rate × work time (breaks and drive time out); people without a rate
+  are named in the line; the cost-lines PATCH/DELETE refuse that line (409). Visits without a job are skipped
+  (service visit billing comes with the invoicing branch). **The pay week is the company's own** (`orgs.settings.payWeek`,
+  lib/payroll-week-schedule.ts, read in `loadClockConfig` as `payWeek`): an instant goes to `clockWeekCutoff` = the
+  schedule's cutoff (`weekCutoffContaining`) unless a week already stored closes between the instant and it (an old-weekday
+  week right after the owner changed the pay week), and a week starts after `clockWeekPrevCutoff` (the stored week before
+  it when 1–13 days back — payroll's `weekDays` rule — else one schedule week). Weeks are found/made only with
+  `findWeekNear` / `findOrCreateWeek`. Days for travel / warnings use `orgs.timezone`.
+
+- `time_entries.user_id` is ON DELETE RESTRICT: a person with clock time is deactivated, not deleted (users DELETE → 409).
+
+- **Review fixes (2026-11-11):** (1) every tap first runs the forgot-to-clock-out check AT THE TAP'S TIME (a Monday clock
+  still open when Tuesday's tap arrives stops at Monday's last tap, flagged; a shift with no other tap says "pays 0 h until a
+  finish time is given"). (2) **Typed vs clocked hours:** `payroll_rep_hours.hours_source` ('typed'|'clock') +
+  `typed_regular_hours/typed_overtime_hours`; ONE rule `planHoursWrite` (lib/payroll-hours.ts): clock wins while there is
+  clock time, typed is kept aside and comes back if the clock time is removed, the clock never writes 0 over typed, a typed
+  save never replaces clock hours (Pay this week returns a `warning`); the Time page shows "Typed X vs clocked Y". (3) Signed-in
+  clocking: only members of a time-tracked crew, or roles the owner ticks (`settings.timeTracking.selfClockRoles`); field
+  roles never. (4) Every people action names `userIds` (empty → 400); clock-out re-reads who is clocked in first
+  (`latestOpen`). (5) "N shifts need a finish time" (`loadOpenShiftsQueue`) leads Today (payroll admins) and the morning
+  email. (6) A typed labor line on the same job/week: the clock line says CHECK; adding one returns a `warning`. (7) Office
+  add/edit and finish answers refuse overlapping time (`overlapRefusal`). (8) Payroll recompute holds a per-person lease
+  (`time_feed_try_lock` / `time_feed_unlock`). (9) Time recorded after its week's approval began (`ended_recorded_at` >
+  `lock_claimed_at ?? locked_at`) is carried into the next open week, split at the cutoff. "Already paid" is per approved week: week w was paid by the LATEST approval among w and every newer week of the run (approvals can happen out of order). Known gap, accepted: an end recorded just before an approval whose sync runs after the approval starts is paid by no week; the office adds it in an open week. (10) The outbox queues the tap
+  first; a tap waiting for its location holds its place (≤ 5 s).
+
+**Known Redundancy additions (2026-11-11, time clock):** (KR-49) The old `crews` table (`20260213_operations_tables.sql`,
+`members uuid[]`, `/admin/crews`, `app/api/admin/crews`, read by `/ops/schedule` and `/ops/dashboard`) is a deletion
+candidate: crews are `sub_contractors` (+ `crew_members` for in-house time-tracked crews). Don't add readers. (KR-50) ~~"The payroll
+period for this cutoff (±36 h)" written 4×~~ **DONE at the integration merge (2026-11-11):** `findWeekNear` (same calendar
+date in the company zone) / `findOrCreateWeek` (`lib/payroll-periods.ts`) are the only week lookups — pay week, next week,
+fixes and the time clock; `findPeriodForCutoff` deleted. `periodIsEditable` lives in `lib/payroll-periods.ts`. (KR-45, recount) "migration not applied" checks: +1
+(`isTimeTrackingNotReadyError`, built on `lib/supabase/errors.ts`).
+
+## Day first + crew-lead-only clock (2026-11-30, Nathan) — NO migration
+
+Builds on the existing day clock (kind `'shift'`, `DayClockCard`, `startDays`; one card on Today, the job page and the crew link). Nothing new to apply.
+
+- **Setting `orgs.settings.timeTracking.dayFirst`** ("Crews clock in for the day, then at each job", Settings → Time clock; owners; `mergeOrgSettings` path ['timeTracking']). **Default OFF for everyone** (a company that never saved it keeps the old union rule byte-for-byte; chosen over "ON for companies with no entries yet" because that answer would flip once the first entry exists). ARX has `timeTracking` off: nothing changes.
+
+- **ON:** (1) pay on a local day that HAS a day entry = Start day → End day minus breaks (`paidTime({dayFirst})`); job taps and tapped drive gaps on that day add nothing (never double counted; the old travel-gap rule is replaced there). Days with no day entry (old data, crews that never tapped Start day) pay by the union rule exactly as before. (2) Job clock-in with no day started starts the day at the same instant (`startDays` in `applyClockTap`, same tap id so a replay is a no-op; never blocks the crew). (3) End day closes the open job entry and machines (already so). (4) Job labor cost = job taps only: `allocateShiftTime({dayFirst})` allocates nothing; shop / travel (`paidTime().shopTravel`) is paid, not costed. Hourly billing is untouched (reads job entries). (5) Forgotten day: `autoCloseForgotten` already covers `shift` rows. (6) Office Time page: each person's "Days" block (`TimeListPerson.days`: day span, jobs inside, Shop / travel, lunch); edits still go through the entry list with reasons. A job tap OUTSIDE the day on such a day is not paid and raises the `outside_day` warning.
+
+- **Only the crew LEAD clocks the crew (server-enforced).** A signed-in plain member of a crew that has a lead (`allowedPeople` → `readOnly`) gets 403 "Your crew lead clocks the crew in." on every tap (day, lunch, job, equipment); their Today / job card shows a read-only status ("Day started by <lead> at 6:42 AM · you're on the clock" / "Your lead hasn't started the day"). A crew with NO lead keeps self-clocking so nobody is locked out. The crew phone link (no login) is the lead's tool, unchanged; office edits unchanged. Self-clock roles who are on no crew are unaffected.
+
+- **Review fixes (2026-11-30):** (1) With the day clock running, the crew page's "done for the day" and the job card's "Done here — and end the day" send `day_end` (an auto-started day is never left running into a forgotten-clock flag). (2) Day keys are the shift START day only (`daysOfShifts`); a 10 PM – 2 AM shift never wipes next morning's job time. (3) A crew "has a lead" only when an ACTIVE person is one. (4) A job clock-in's auto-start never closes another open day (`startDays({autoStart})`); only the forgotten-clock rule does. (5) A member on two crews: crews are ordered by id, the first with an active lead wins (read-only there), else the first; an entry is filed under the stop's crew when it is one of the actor's crews. (6) Cut-over: a read-only member can still clock OUT / end a clock that is their own self tap ("End my clock"; a lead-started clock never); the read-only card shows failed-tap notices; a person holding a `selfClockRoles` role who is also on a crew keeps self-clocking. (7) Day first: job cost skips job time outside the day (`workInsideDays`); the Days block shows only when `dayFirst` is on. **Flipping `dayFirst` does not recompute weeks already synced:** each week re-prices on its next tap, edit or the office Time page save.
+
+- **Round 2 (2026-11-30):** "done for the day" is decided by the SERVER: the tap carries `endOfDay` and, under day first, `clock_out` ends the day too (not when `forTravel`); the phone's `optimistic()` follows the same rule (`ClockState.dayFirst`: a queued job tap shows the day started). "End the day for the crew" confirms with the names of everyone on the clock, other stops included. The cut-over exception (a read-only member ending their own clock) ends only rows with source `self_tap` (`loadEnding`), never a lead's day or lunch; a lead-started lunch could stay open in that corner. Settings help: don't list the role your crew members have in self-clock roles.
+
+- Not run here: the mobile case `my-day-member-readonly` (no Playwright browsers on this box).
