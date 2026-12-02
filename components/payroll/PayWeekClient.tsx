@@ -4,7 +4,10 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import * as React from 'react'
 
+import { BottomBar } from '@/components/ui/bottom-bar'
 import { Button } from '@/components/ui/button'
+import { PageHeader } from '@/components/ui/page-header'
+import { StatTiles } from '@/components/ui/stat-tiles'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { EmptyState } from '@/components/ui/empty-state'
@@ -153,23 +156,36 @@ export default function PayWeekClient() {
 
   return (
     <div className="flex flex-col gap-4 pb-32">
-      <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-ui-xl font-bold text-ink">Pay this week</h1>
-          <p className="text-ui-base text-ink-muted">
-            {formatDateWeekday(week.period.weekStart)} – {formatDateWeekday(week.period.weekEnding)} · Payday {formatDateWeekday(week.period.payDate)}
-            {!draft ? <Badge tone="success" className="ml-2">Approved</Badge> : null}
-          </p>
-          <p className="text-ui-sm text-ink-muted">
+      <PageHeader
+        title="Pay this week"
+        subtitle={`${formatDateWeekday(week.period.weekStart)} – ${formatDateWeekday(week.period.weekEnding)} · Payday ${formatDateWeekday(week.period.payDate)}`}
+        meta={(
+          <>
+            {!draft ? <Badge tone="success" className="mr-2">Approved</Badge> : null}
             Pay week: {week.schedule.words}
             {week.viewer?.canEditSchedule ? <> · <button type="button" onClick={() => setScheduleOpen(true)} className="min-h-tap font-semibold text-brand-700 underline underline-offset-2">Change</button></> : null}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <PaySheetButton periodId={week.period.id} draft={draft} />
-          <PayWeekExports periodId={week.period.id} draft={draft} provider={provider} canEditCodes={!!week.viewer?.canEditSchedule} csvHref={csvHref} onHelp={() => setHelp(true)} onProviderChanged={setProvider} />
-        </div>
-      </header>
+          </>
+        )}
+        actions={(
+          <>
+            <PaySheetButton periodId={week.period.id} draft={draft} />
+            <PayWeekExports periodId={week.period.id} draft={draft} provider={provider} canEditCodes={!!week.viewer?.canEditSchedule} csvHref={csvHref} onHelp={() => setHelp(true)} onProviderChanged={setProvider} />
+          </>
+        )}
+        className="pb-0"
+      />
+
+      {/* The numbers the server already computed (one calculation): nothing is re-added here. */}
+      <StatTiles
+        tiles={[
+          { key: 'total', label: draft ? 'Total to pay' : 'Total paid', value: formatMoney(week.totals.amount) },
+          { key: 'people', label: 'People', value: week.totals.people },
+          ...(draft ? [
+            { key: 'waiting', label: 'Waiting', value: week.waiting.length, hint: 'rolls to next week' },
+            { key: 'needs', label: 'Needs you', value: openNeeds.length, tone: openNeeds.length > 0 ? 'warn' as const : 'neutral' as const, href: openNeeds.length > 0 ? '#needs-h' : undefined },
+          ] : []),
+        ]}
+      />
 
       {done ? (
         <div className="rounded-ui border border-emerald-300 bg-emerald-50 p-4 text-ink" role="status">
@@ -289,8 +305,8 @@ export default function PayWeekClient() {
       ) : null}
 
       {draft ? (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-surface-line bg-surface md:left-60 print:hidden" style={{ bottom: 'var(--pay-footer-offset, 0px)' }}>
-          <div className="mx-auto flex max-w-3xl flex-col gap-1 px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+        <BottomBar nav inlineAt="lg">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-1">
             {week.viewer?.canApprove ? (
               <Button size="md" className="min-h-[3.5rem] w-full text-ui-lg" disabled={!week.canApprove} onClick={() => setConfirming(true)}>Approve {formatMoney(week.totals.amount)}</Button>
             ) : (
@@ -299,7 +315,7 @@ export default function PayWeekClient() {
             {week.blockedBy ? <p className="text-center text-ui-base font-semibold text-ink" role="status">{week.blockedBy.text}</p> : null}
             <p className="text-center text-ui-sm text-ink-muted">{waitingNeeds.length ? `${waitingNeeds.length} item${waitingNeeds.length > 1 ? 's' : ''} above not done — they wait for next week. ` : ''}{week.totals.people} {week.totals.people === 1 ? 'person' : 'people'} · payday {formatDateWeekday(week.period.payDate)}</p>
           </div>
-        </div>
+        </BottomBar>
       ) : null}
 
       <Dialog open={confirming} onOpenChange={(o) => { if (!busy) setConfirming(o) }}>

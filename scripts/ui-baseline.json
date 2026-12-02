@@ -1142,9 +1142,6 @@
   "components/payroll/ApproveLinkClient.tsx": {
     "h1": 1
   },
-  "components/payroll/PayWeekClient.tsx": {
-    "h1": 1
-  },
   "components/payroll/PayrollAttributionEditor.tsx": {
     "card": 1,
     "radius": 5
