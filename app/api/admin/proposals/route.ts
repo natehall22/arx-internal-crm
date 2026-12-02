@@ -1,6 +1,6 @@
 import { canEditProposalSettings, canViewProposalSettings } from '@/lib/price-list-access'
 import { NextRequest, NextResponse } from 'next/server'
-import { defaultShowToCustomer, loadOrgProfile, t } from '@/lib/org-profile'
+import { defaultShowToCustomer, loadOrgProfile, roofingOr, t } from '@/lib/org-profile'
 import { serviceUnitNotReadyMessage } from '@/lib/industry-profiles'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -9,6 +9,13 @@ import { canSeeFinancials } from '@/lib/financials-access'
 import { cleanPriceOptions, optionsFloorPrice } from '@/lib/price-list'
 import { cleanPricingRules, loadPriceLists, ownListIdOrNull, PRICING_RULES_NOT_READY, pricingRulesColumnsReady } from '@/lib/price-list-server'
 import { isMissingColumn } from '@/lib/supabase/errors'
+
+const ROOFING_RULES_REFUSAL = 'Pricing rules are not offered for this company.'
+/** Quantity breaks, small order charges and coverage are for the other industries: the roofing price book never takes them, whatever a request says. */
+async function rulesRefusedForRoofing(admin: Parameters<typeof loadOrgProfile>[0], orgId: string, rules: unknown): Promise<boolean> {
+  if (!rules || typeof rules !== 'object' || Array.isArray(rules) || Object.keys(rules as object).length === 0) return false
+  return roofingOr(await loadOrgProfile(admin, orgId), true, false)
+}
 
 export const dynamic = 'force-dynamic'
 
@@ -184,9 +191,12 @@ export async function POST(request: NextRequest) {
       const options = cleanPriceOptions(data.price_options)
       if (!options.ok) return NextResponse.json({ error: options.error }, { status: 400 })
       // Pricing rules (quantity breaks, small order charge, coverage; labor hours and kit only with reports:financials). Only what the editor sent.
+      if (await rulesRefusedForRoofing(adminClient, profile.org_id, data.pricing_rules)) return NextResponse.json({ error: ROOFING_RULES_REFUSAL }, { status: 400 })
       const rules = await cleanPricingRules(adminClient, profile.org_id, data.pricing_rules, {
         canSeeCosts: await canSeeFinancials(adminClient, { id: user.id, role: profile.role, custom_role_id: (profile as { custom_role_id?: string | null }).custom_role_id }),
         hasOptions: !!options.value,
+        unit: data.price_type === 'percentage' ? 'percent' : data.unit,
+        pricebookId: chosenListId ?? null,
       })
       if (!rules.ok) return NextResponse.json({ error: rules.error }, { status: 400 })
       if (Object.keys(rules.patch).length > 0 && !(await pricingRulesColumnsReady(adminClient))) return NextResponse.json({ error: PRICING_RULES_NOT_READY, code: 'pricing_rules_not_ready' }, { status: 409 })
@@ -419,10 +429,12 @@ export async function PATCH(request: NextRequest) {
 
       const options = cleanPriceOptions(data.price_options)
       if (!options.ok) return NextResponse.json({ error: options.error }, { status: 400 })
+      if (await rulesRefusedForRoofing(adminClient, profile.org_id, data.pricing_rules)) return NextResponse.json({ error: ROOFING_RULES_REFUSAL }, { status: 400 })
       const rules = await cleanPricingRules(adminClient, profile.org_id, data.pricing_rules, {
         canSeeCosts: await canSeeFinancials(adminClient, { id: user.id, role: profile.role, custom_role_id: (profile as { custom_role_id?: string | null }).custom_role_id }),
         itemId: typeof data.id === 'string' ? data.id : null,
         hasOptions: !!options.value,
+        unit: data.price_type === 'percentage' ? 'percent' : data.unit,
       })
       if (!rules.ok) return NextResponse.json({ error: rules.error }, { status: 400 })
       if (Object.keys(rules.patch).length > 0 && !(await pricingRulesColumnsReady(adminClient))) return NextResponse.json({ error: PRICING_RULES_NOT_READY, code: 'pricing_rules_not_ready' }, { status: 409 })

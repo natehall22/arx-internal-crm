@@ -22,7 +22,9 @@ import {
   type QuoteLine,
   type QuotePrice,
   type QuoteTaxMode,
+  type SmallOrderRules,
 } from '@/lib/quotes/pricing'
+import { readSmallOrder } from '@/lib/price-list'
 import { depositCents, effectiveDeposit, readQuoteApprovalSettings, type QuoteApprovalSettings } from '@/lib/quotes/settings'
 
 export type QuoteProposal = {
@@ -74,11 +76,13 @@ export type QuoteContext = {
   today: string
   /** Recurring lines by line id. A recurring line with no entry here (plans switched off, template gone) cannot be approved. */
   recurring: Record<string, RecurringLineInfo>
+  /** Small-order rules of the price-book items on the quote (empty when none, or before migration 202612030010). `lines` holds no automatic line when this is non-empty: the charge is worked out for what the customer picks. */
+  smallOrderRules?: SmallOrderRules
 }
 
 const PROPOSAL_COLS =
   'id, org_id, opportunity_id, status, title, proposal_number, customer_name, customer_email, customer_phone, customer_address, discount_amount, discount_percent, tax_rate, tax_lines, tax_exempt, total, scope_of_work, terms_conditions, expires_at, deposit_mode, deposit_value, created_by'
-const LINE_COLS = 'id, name, description, category, unit, quantity, unit_price, line_total, taxable, show_to_customer, sort_order, is_optional, optional_default_on'
+const LINE_COLS = 'id, pricebook_item_id, name, description, category, unit, quantity, unit_price, line_total, taxable, show_to_customer, sort_order, is_optional, optional_default_on'
 const RECURRING_LINE_COLS = `${LINE_COLS}, service_plan_template_id, plan_start_date, plan_weekday`
 
 /** Is quote approval on for this company? (the `quoteApproval` switch) */
@@ -99,6 +103,7 @@ export async function loadQuoteContext(admin: SupabaseClient, orgId: string, pro
     name: String(r.name ?? ''),
     description: (r.description as string | null) ?? null,
     category: (r.category as string | null) ?? null,
+    pricebook_item_id: typeof r.pricebook_item_id === 'string' ? r.pricebook_item_id : null,
     unit: (r.unit as string | null) ?? null,
     quantity: r.quantity == null ? null : Number(r.quantity),
     unit_price: Number(r.unit_price) || 0,
@@ -112,6 +117,28 @@ export async function loadQuoteContext(admin: SupabaseClient, orgId: string, pro
     plan_start_date: typeof r.plan_start_date === 'string' ? r.plan_start_date : null,
     plan_weekday: r.plan_weekday == null ? null : Number(r.plan_weekday),
   })) as QuoteLineRow[]
+
+  // Small-order rules: an automatic charge stored on the quote is set aside and worked out again for what the customer picks.
+  // Both reads tolerate migration 202612030010 not being applied (no auto_kind / small_order column = no rules, lines as stored).
+  const smallOrderRules: SmallOrderRules = {}
+  const itemIds = Array.from(new Set(lines.map((x) => x.pricebook_item_id).filter((x): x is string => !!x)))
+  if (itemIds.length > 0) {
+    const { data: its, error: itErr } = await db.from('pricebook_items').select('id, small_order, is_taxable').in('id', itemIds)
+    if (!itErr) {
+      for (const it of (its ?? []) as Array<{ id: string; small_order?: unknown; is_taxable?: boolean | null }>) {
+        const rule = readSmallOrder(it.small_order)
+        if (rule) smallOrderRules[it.id] = { rule, taxable: typeof it.is_taxable === 'boolean' ? it.is_taxable : null }
+      }
+    }
+  }
+  let quoteLines = lines
+  if (Object.keys(smallOrderRules).length > 0) {
+    const { data: autos, error: autoErr } = await db.from('proposal_line_items').select('id').eq('proposal_id', proposalId).eq('auto_kind', 'small_order')
+    if (!autoErr) {
+      const autoIds = new Set(((autos ?? []) as Array<{ id: string }>).map((a) => a.id))
+      quoteLines = lines.filter((x) => !autoIds.has(x.id))
+    }
+  }
 
   // Recurring lines: the template's seasons / frequency / billing, priced with the plan's own maths. Plans off = no entry.
   const today = ymdInZone(new Date(), await loadOrgTimeZone(admin, orgId))
@@ -151,12 +178,13 @@ export async function loadQuoteContext(admin: SupabaseClient, orgId: string, pro
   }
   return {
     proposal,
-    lines,
+    lines: quoteLines,
     tax,
     settings: readQuoteApprovalSettings((orgRow.data as { settings?: unknown } | null)?.settings),
     customerId,
     today,
     recurring,
+    smallOrderRules,
   }
 }
 
@@ -176,6 +204,7 @@ export function priceForSelection(ctx: QuoteContext, selected: Iterable<string>)
     discountPercent: ctx.proposal.discount_percent,
     discountAmount: ctx.proposal.discount_amount,
     tax: ctx.tax,
+    smallOrderRules: ctx.smallOrderRules,
   })
 }
 
@@ -213,6 +242,7 @@ export function fingerprintOf(ctx: QuoteContext): string {
     deposit: d,
     terms: quoteTerms(ctx),
     scope: ctx.proposal.scope_of_work ?? '',
+    smallOrderRules: ctx.smallOrderRules,
   })
 }
 
@@ -241,6 +271,8 @@ export type QuoteView = {
   hasOneTime: boolean
   /** For the live total on the page: every line's own amount with its option flag. */
   lines: QuoteLine[]
+  /** Small-order rules, so the page works the charge out for what the customer ticks (the same function the server approves with). */
+  smallOrderRules?: SmallOrderRules
   tax: QuoteTaxMode
   discountPercent: number
   discountAmount: number
@@ -308,7 +340,8 @@ export function buildQuoteView(args: {
     recurring,
     recurringTerms: terms,
     hasOneTime: ctx.lines.some((l) => !isRecurringLine(l)),
-    lines: ctx.lines.map((l) => ({ id: l.id, unit: l.unit, unit_price: l.unit_price, line_total: l.line_total, taxable: l.taxable, is_optional: l.is_optional, optional_default_on: l.optional_default_on, ...(isRecurringLine(l) ? { service_plan_template_id: l.service_plan_template_id } : {}) })),
+    lines: ctx.lines.map((l) => ({ id: l.id, unit: l.unit, pricebook_item_id: l.pricebook_item_id ?? null, quantity: l.quantity, unit_price: l.unit_price, line_total: l.line_total, taxable: l.taxable, is_optional: l.is_optional, optional_default_on: l.optional_default_on, ...(isRecurringLine(l) ? { service_plan_template_id: l.service_plan_template_id } : {}) })),
+    smallOrderRules: ctx.smallOrderRules,
     tax: ctx.tax,
     discountPercent: Number(p.discount_percent) || 0,
     discountAmount: Number(p.discount_amount) || 0,

@@ -275,7 +275,7 @@ export default function AdminProposalsPage() {
         pricebook_id: listId,
         id: editingAdder?.id, // Include ID if editing
         // Only when the person changed a rule (a plain edit never names the new columns).
-        ...(showRules && (JSON.stringify(rulesForm) !== rulesInitial || (optionRows.length > 0 && JSON.parse(rulesInitial).breaks.length > 0)) ? { pricing_rules: rulesPayload(rulesForm, canSeeCosts, optionRows.length > 0) } : {}),
+        ...(showRules && adderForm.price_type !== 'percentage' && (JSON.stringify(rulesForm) !== rulesInitial || (optionRows.length > 0 && JSON.parse(rulesInitial).breaks.length > 0)) ? { pricing_rules: rulesPayload(rulesForm, canSeeCosts, optionRows.length > 0) } : {}),
       }
       console.log('Data to save:', dataToSave)
 

@@ -17,6 +17,9 @@ import { readSalesTaxSettings } from '@/lib/sales-tax'
 import { legacyProposalMoneyFields, proposalSalesTaxFields } from '@/lib/sales-tax-server'
 import { loadOrgProfile, resolveOrgProfile, roofingOr, t } from '@/lib/org-profile'
 
+/** Said after a save when the server changed a price or an automatic charge (never on a save it left alone). */
+const PRICE_NOTE = 'Some prices were updated from your price book.'
+
 export const dynamic = 'force-dynamic'
 
 const SOLD_SQUARE_FIELDS = [
@@ -630,7 +633,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ proposal: newProposal })
+    return NextResponse.json({ proposal: newProposal, ...(priced?.adjusted ? { priceNote: PRICE_NOTE } : {}) })
   } catch (error) {
     console.error('Proposal builder API error:', error)
     return NextResponse.json({ 
@@ -834,7 +837,7 @@ export async function PUT(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ proposal: updated })
+    return NextResponse.json({ proposal: updated, ...(priced?.adjusted ? { priceNote: PRICE_NOTE } : {}) })
   } catch (error) {
     console.error('Proposal builder PUT error:', error)
     return NextResponse.json(

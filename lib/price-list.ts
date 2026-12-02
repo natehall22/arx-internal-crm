@@ -324,17 +324,19 @@ export function unitsForArea(sqft: unknown, coverageSqft: unknown): number | nul
 }
 
 export type SmallOrderCharge = { itemId: string; label: string; price: number; taxable: boolean | null; belowQty: number; qty: number }
-type ChargeLine = { pricebook_item_id?: unknown; quantity?: unknown; is_optional?: unknown; auto_kind?: unknown; service_plan_template_id?: unknown }
+type ChargeLine = { pricebook_item_id?: unknown; quantity?: unknown; is_optional?: unknown; optional_default_on?: unknown; auto_kind?: unknown; service_plan_template_id?: unknown; unit?: unknown }
 
 /**
  * Pure: the small-order charges a quote (or a lot) owes. One per item that has the rule and whose TOTAL quantity across the lines
- * is above zero but below `belowQty` ("1–9 pallets: $75 once"). Optional lines the customer may untick, recurring plan lines
- * and earlier automatic charges are not counted. The browser shows these and the server stamps them (never taken from the browser).
+ * is above zero but below `belowQty` ("1–9 pallets: $75 once"). Options that do not start ticked, recurring plan lines
+ * and earlier automatic charges are not counted (the same rule as the stored total). The browser shows these and the server stamps them (never taken from the browser).
  */
 export function smallOrderCharges(lines: readonly ChargeLine[], items: ReadonlyMap<string, { small_order?: unknown; is_taxable?: boolean | null }>): SmallOrderCharge[] {
   const qtyByItem = new Map<string, number>()
   for (const l of lines) {
-    if (l.auto_kind || l.is_optional === true || l.service_plan_template_id) continue
+    // The SAME counted rule as the stored total (lib/quotes/pricing.ts isCountedLine): required lines and options that start ticked. A caller pricing a customer's choice passes only the lines they picked.
+    if (l.unit === 'percent') continue // a percentage line has no quantity to count
+    if (l.auto_kind || (l.is_optional === true && l.optional_default_on !== true) || l.service_plan_template_id) continue
     const id = typeof l.pricebook_item_id === 'string' ? l.pricebook_item_id : null
     const q = Number(l.quantity)
     if (!id || !Number.isFinite(q) || q <= 0) continue

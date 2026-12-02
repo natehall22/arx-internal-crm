@@ -195,6 +195,21 @@ export async function removeLotWorkLine(admin: SupabaseClient, orgId: string, jo
  * (the unique index `lot_work_lines_small_order_once` refuses a second live row, which is then simply re-read).
  */
 export async function syncLotSmallOrder(admin: SupabaseClient, orgId: string, userId: string | null, jobId: string, itemId: string, customerId: string | null): Promise<void> {
+  const cust = customerId ?? (await loadLotContext(admin, jobId, orgId))?.customerId ?? null
+  const item = cust ? (await loadCustomerCatalog(admin, orgId, cust)).find((i) => i.id === itemId) : undefined
+  const rule = item?.smallOrder ?? null
+  // ONE locked SQL step (migration 202612030011): recount + add / update / remove under a per-(job, item) advisory lock.
+  const { error: rpcErr } = await admin.rpc('lot_small_order_sync', { p_org: orgId, p_job: jobId, p_item: itemId, p_below: rule ? rule.belowQty : null, p_price_cents: rule ? rule.priceCents : null, p_label: rule ? rule.label : null, p_taxable: item ? item.taxable : null, p_user: userId })
+  if (!rpcErr) return
+  // The function is not there yet (or its schema cache is stale): the two-step version below, which a second tap can race.
+  if (rpcErr.code !== '42883' && rpcErr.code !== 'PGRST202') {
+    if (!isMissingColumn(rpcErr, 'auto_kind')) console.error('[lot-work] small-order sync failed', jobId, rpcErr.message)
+    return
+  }
+  await syncLotSmallOrderTwoStep(admin, orgId, userId, jobId, itemId, item, rule)
+}
+
+async function syncLotSmallOrderTwoStep(admin: SupabaseClient, orgId: string, userId: string | null, jobId: string, itemId: string, item: CatalogItem | undefined, rule: CatalogItem['smallOrder']): Promise<void> {
   const db = orgDb(admin, orgId)
   const { data, error } = await db.from('lot_work_lines').select('id, qty, invoice_id, auto_kind, line_date').eq('job_id', jobId).eq('item_id', itemId).is('removed_at', null)
   if (error) {
@@ -204,19 +219,22 @@ export async function syncLotSmallOrder(admin: SupabaseClient, orgId: string, us
   const rows = asRows<{ id: string; qty: number | string; invoice_id: string | null; auto_kind: string | null; line_date: string }>(data)
   const total = rows.filter((r) => !r.auto_kind).reduce((t, r) => t + Number(r.qty), 0)
   const autos = rows.filter((r) => r.auto_kind === 'small_order')
-  const cust = customerId ?? (await loadLotContext(admin, jobId, orgId))?.customerId ?? null
-  const item = cust ? (await loadCustomerCatalog(admin, orgId, cust)).find((i) => i.id === itemId) : undefined
-  const rule = item?.smallOrder ?? null
   const due = !!rule && total > 0 && total < rule.belowQty
   const now = new Date().toISOString()
   if (!due || !rule || !item) {
     const open = autos.filter((a) => !a.invoice_id).map((a) => a.id)
-    if (open.length) await db.from('lot_work_lines').update({ removed_at: now, updated_at: now }).in('id', open).is('invoice_id', null).is('removed_at', null)
+    if (open.length) {
+      const { error: e } = await db.from('lot_work_lines').update({ removed_at: now, updated_at: now }).in('id', open).is('invoice_id', null).is('removed_at', null)
+      if (e) console.error('[lot-work] small-order charge not removed', jobId, e.message)
+    }
     return
   }
   if (autos.length > 0) {
     const open = autos.filter((a) => !a.invoice_id)
-    if (open.length) await db.from('lot_work_lines').update({ unit_price_cents: rule.priceCents, list_price_cents: rule.priceCents, description: rule.label.slice(0, 200), updated_at: now }).in('id', open.map((a) => a.id)).is('invoice_id', null).is('removed_at', null)
+    if (open.length) {
+      const { error: e } = await db.from('lot_work_lines').update({ unit_price_cents: rule.priceCents, list_price_cents: rule.priceCents, description: rule.label.slice(0, 200), updated_at: now }).in('id', open.map((a) => a.id)).is('invoice_id', null).is('removed_at', null)
+      if (e) console.error('[lot-work] small-order charge not updated', jobId, e.message)
+    }
     return // an invoiced charge stays as billed
   }
   const lineDate = rows[0]?.line_date ?? (await orgTodayYmd(admin, orgId))

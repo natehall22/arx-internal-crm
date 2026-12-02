@@ -5,6 +5,8 @@ import BackLink from '@/components/BackLink'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import { createClientBrowser } from '@/lib/supabase/client'
+import { useOrgProfile } from '@/hooks/useOrgFeatures'
+import { roofingOr, t } from '@/lib/org-profile'
 import { isManagerSpoEligibleRole } from '@/lib/manager-commission-roles'
 
 interface CompPlan {
@@ -40,6 +42,10 @@ export default function CommissionEstimatorPage() {
   const [loading, setLoading] = useState(true)
   const [compPlan, setCompPlan] = useState<CompPlan | null>(null)
   const [currentUser, setCurrentUser] = useState<any>(null)
+  const orgProfile = useOrgProfile()
+  // Roofing keeps "Add-ons / Adders" / "adders"; every other company says its own word for a price-book item.
+  const adderHeading = roofingOr(orgProfile, 'Add-ons / Adders', t(orgProfile, 'addOns'))
+  const adderWord = roofingOr(orgProfile, 'adders', t(orgProfile, 'addOns').toLowerCase())
   const [adders, setAdders] = useState<Adder[]>([])
   const [selectedAdders, setSelectedAdders] = useState<{ [key: string]: number }>({}) // adder_id -> quantity
 
@@ -291,7 +297,7 @@ export default function CommissionEstimatorPage() {
                   {/* Adders Section */}
                   {adders.length > 0 && (
                     <div className="mt-4 pt-4 border-t">
-                      <h4 className="text-sm font-medium text-gray-700 mb-3">Add-ons / Adders</h4>
+                      <h4 className="text-sm font-medium text-gray-700 mb-3">{adderHeading}</h4>
                       <div className="space-y-2 max-h-48 overflow-y-auto">
                         {adders.map((adder) => (
                           <div 
@@ -352,11 +358,11 @@ export default function CommissionEstimatorPage() {
                       {(estimate.commissionableAdders > 0 || estimate.nonCommissionableAdders > 0) && (
                         <div className="mt-3 p-3 bg-gray-100 rounded-lg text-sm">
                           <div className="flex justify-between text-gray-600">
-                            <span>Commissionable adders:</span>
+                            <span>Commissionable {adderWord}:</span>
                             <span className="text-green-600 font-medium">+${estimate.commissionableAdders.toFixed(2)}</span>
                           </div>
                           <div className="flex justify-between text-gray-600">
-                            <span>Non-commissionable adders:</span>
+                            <span>Non-commissionable {adderWord}:</span>
                             <span className="text-gray-700">+${estimate.nonCommissionableAdders.toFixed(2)}</span>
                           </div>
                           <div className="flex justify-between font-medium text-gray-900 pt-2 mt-2 border-t border-gray-200">

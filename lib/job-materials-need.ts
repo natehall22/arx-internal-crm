@@ -102,12 +102,24 @@ export async function supplierPoVendorIds(admin: SupabaseClient, orgId: string, 
   return out
 }
 
+/**
+ * Is there an `auto_kind` column on lot_work_lines (migration 202612030010)? An automatic small-order charge is a money line, never a
+ * material: readers keyed on item_id leave those rows out. Not applied yet = no such rows exist, so nothing needs leaving out.
+ */
+async function lotAutoColumnReady(admin: SupabaseClient): Promise<boolean> {
+  // org-scope-ok: column probe only — limit(0) reads no rows of any company
+  const { error } = await admin.from('lot_work_lines').select('auto_kind').limit(0)
+  return !error
+}
+
 /** Jobs whose lot work list (lot_work_lines) has a live line on a flagged price-book item. The table missing = none. */
 async function jobsWithFlaggedLotLines(admin: SupabaseClient, orgId: string, jobIds: string[], flagged: Set<string>): Promise<Set<string>> {
   const byItem = flagged.size <= ITEM_FILTER_MAX
   const flaggedList = Array.from(flagged)
+  const skipAuto = await lotAutoColumnReady(admin)
   const rows = await pagedIn<{ job_id: string; item_id: string | null }>(jobIds, (chunk, from, to) => {
-    const q = orgDb(admin, orgId).from('lot_work_lines').select('job_id, item_id').in('job_id', chunk).is('removed_at', null)
+    const base = orgDb(admin, orgId).from('lot_work_lines').select('job_id, item_id').in('job_id', chunk).is('removed_at', null)
+    const q = skipAuto ? base.is('auto_kind', null) : base
     return (byItem ? q.in('item_id', flaggedList) : q.not('item_id', 'is', null)).order('id').range(from, to)
   }, 'lot_work_lines')
   return new Set(rows.filter((r) => r.item_id != null && flagged.has(r.item_id)).map((r) => r.job_id))
@@ -293,7 +305,8 @@ export async function loadFlaggedSoldLines(admin: SupabaseClient, orgId: string,
     }
   }
   // A builder's lot work list (lot_work_lines): same flag, same suggestion. A missing table adds nothing.
-  const { data: lot, error: lotErr } = await orgDb(admin, orgId).from('lot_work_lines').select('description, qty, unit, item_id').eq('job_id', jobId).is('removed_at', null).not('item_id', 'is', null)
+  const lotBase = orgDb(admin, orgId).from('lot_work_lines').select('description, qty, unit, item_id').eq('job_id', jobId).is('removed_at', null).not('item_id', 'is', null)
+  const { data: lot, error: lotErr } = await ((await lotAutoColumnReady(admin)) ? lotBase.is('auto_kind', null) : lotBase)
   if (!lotErr) lines.push(...((lot ?? []) as Array<{ description: string | null; qty: number | string | null; unit: string | null; item_id: string }>).map((l) => ({ name: l.description, quantity: l.qty, unit: l.unit, pricebook_item_id: l.item_id })))
   if (!lines.length) return []
   const ids = Array.from(new Set(lines.map((l) => l.pricebook_item_id)))

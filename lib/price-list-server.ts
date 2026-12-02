@@ -114,16 +114,22 @@ const roundMoney = (n: number) => Math.round(n * 100) / 100
  */
 export async function priceQuoteLines<T extends Record<string, unknown>>(admin: SupabaseClient, orgId: string, lines: readonly T[]): Promise<{ lines: Array<T & Record<string, unknown>>; adjusted: boolean }> {
   const ids = Array.from(new Set(lines.filter((l) => typeof l.pricebook_item_id === 'string' && l.pricebook_item_id).map((l) => l.pricebook_item_id as string)))
-  const items = await loadPricingItems(admin, orgId, ids)
+  let items: Map<string, PricingItemRow>
+  try {
+    items = await loadPricingItems(admin, orgId, ids)
+  } catch (e) {
+    // The price book could not be read: keep what the browser sent (as every save did before pricing rules). An automatic charge is
+    // never kept from the browser, and the one-time price follow flag is only a request, so it is dropped.
+    console.error('[price-list] could not read the price book for a quote save; keeping the browser prices', (e as Error).message)
+    const kept = lines.filter((l) => l.auto_kind !== 'small_order').map((l) => { const { price_list_follow: _f, ...rest } = l as Record<string, unknown>; return rest as T & Record<string, unknown> })
+    return { lines: kept, adjusted: kept.length !== lines.length }
+  }
   const stamped = stampPriceOptions(lines, items) as Array<T & Record<string, unknown>>
   let adjusted = false
 
   const repriced: Array<T & Record<string, unknown>> = []
   for (const l of stamped) {
-    if (l.auto_kind === 'small_order') {
-      adjusted = true // an automatic line from the browser is never kept; the server rebuilds them below
-      continue
-    }
+    if (l.auto_kind === 'small_order') continue // an automatic line from the browser is never kept; the server rebuilds them below (and says so only when they differ)
     const { price_list_follow: follow, ...rest } = l as Record<string, unknown>
     const item = typeof rest.pricebook_item_id === 'string' ? items.get(rest.pricebook_item_id) : undefined
     const priced =
@@ -139,18 +145,26 @@ export async function priceQuoteLines<T extends Record<string, unknown>>(admin: 
   }
 
   const charges = smallOrderCharges(repriced, items)
-  if (charges.length) adjusted = true
+  // The charge counts as the server's doing only when it differs from what the browser sent (a plain re-save of a quote that already has it changes nothing).
+  const sig = (name: unknown, price: unknown, taxable: unknown) => `${String(name)}|${Math.round((Number(price) || 0) * 100)}|${taxable ?? ''}`
+  const sent = stamped.filter((l) => l.auto_kind === 'small_order').map((l) => sig(l.name, l.unit_price, l.taxable)).sort()
+  const want = charges.map((c) => sig(c.label, c.price, c.taxable)).sort()
+  if (sent.length !== want.length || sent.some((x, i) => x !== want[i])) adjusted = true
   return { lines: [...repriced, ...(charges.map(smallOrderQuoteLine) as unknown as Array<T & Record<string, unknown>>)], adjusted }
 }
 
 const PRICING_RULE_COLUMNS = ['quantity_breaks', 'small_order', 'coverage_sqft', 'labor_hours_per_unit', 'components'] as const
 
-/** Has migration 202612030010 been applied (the item pricing-rule columns)? Reads no rows. Any error but "column missing" is thrown. */
+/** Has migration 202612030010 been applied (the item pricing-rule columns)? Reads no rows. Any error reads as "not ready". */
 export async function pricingRulesColumnsReady(admin: SupabaseClient): Promise<boolean> {
   // org-scope-ok: column probe only — limit(0) reads no rows of any company
   const { error } = await admin.from('pricebook_items').select(PRICING_RULE_COLUMNS.join(', ')).limit(0)
   if (error && PRICING_RULE_COLUMNS.some((c) => isMissingColumn(error, c))) return false
-  if (error) throw new Error(`price list: check pricing rule columns: ${error.message}`)
+  // Any other trouble (a dropped connection, a permissions blip) must not break the price book page or a save of a plain item: treat the rules as not ready.
+  if (error) {
+    console.error('[price-list] pricing rule column check failed', error.message)
+    return false
+  }
   return true
 }
 
@@ -166,11 +180,16 @@ export async function cleanPricingRules(
   admin: SupabaseClient,
   orgId: string,
   input: unknown,
-  opts: { canSeeCosts: boolean; itemId?: string | null; hasOptions: boolean }
+  opts: { canSeeCosts: boolean; itemId?: string | null; hasOptions: boolean; /** 'percent' items (a % of the quote) have no quantity to break, cover or count. */ unit?: string | null; /** The price list the item is on (POST); left out on an edit, it is read from the saved item. */ pricebookId?: string | null }
 ): Promise<{ ok: true; patch: Record<string, unknown> } | { ok: false; error: string }> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: true, patch: {} }
   const r = input as Record<string, unknown>
   const patch: Record<string, unknown> = {}
+  const percentRefusal = 'Quantity breaks, small order charges and coverage do not apply to a percentage item.'
+  if (opts.unit === 'percent') {
+    const asks = (r.quantity_breaks != null && !(Array.isArray(r.quantity_breaks) && r.quantity_breaks.length === 0)) || (r.small_order != null && typeof r.small_order === 'object' && (r.small_order as Record<string, unknown>).belowQty !== '' && (r.small_order as Record<string, unknown>).belowQty != null) || (r.coverage_sqft != null && String(r.coverage_sqft).trim() !== '')
+    if (asks) return { ok: false, error: percentRefusal }
+  }
   if ('quantity_breaks' in r) {
     const v = cleanQuantityBreaks(r.quantity_breaks, opts.hasOptions)
     if (!v.ok) return v
@@ -197,11 +216,27 @@ export async function cleanPricingRules(
     if (v.value) {
       const ids = v.value.map((c) => c.itemId)
       if (opts.itemId && ids.includes(opts.itemId)) return { ok: false, error: 'A kit cannot contain itself' }
-      const { data, error } = await orgDb(admin, orgId).from('pricebook_items').select('id, components').in('id', ids)
-      if (error) return { ok: false, error: PRICING_RULES_NOT_READY }
-      const found = (data ?? []) as Array<{ id: string; components?: unknown }>
+      const db = orgDb(admin, orgId)
+      const { data, error } = await db.from('pricebook_items').select('id, components, pricebook_id').in('id', ids)
+      // A missing column is the only thing "needs a database update" can honestly say; any other read problem is a plain retry.
+      if (error && isMissingColumn(error, 'components')) return { ok: false, error: PRICING_RULES_NOT_READY }
+      if (error) return { ok: false, error: 'Could not check the kit items. Try again.' }
+      const found = (data ?? []) as Array<{ id: string; components?: unknown; pricebook_id?: string | null }>
       if (found.length !== ids.length) return { ok: false, error: 'A kit item is not on your price book' }
       if (found.some((f) => Array.isArray(f.components) && f.components.length > 0)) return { ok: false, error: 'A kit cannot contain another kit' }
+      // Parts come from the kit's own price list (an item on another list is priced by that list, not this one).
+      let listId = opts.pricebookId
+      if (listId === undefined && opts.itemId) {
+        const { data: self } = await db.from('pricebook_items').select('pricebook_id').eq('id', opts.itemId).maybeSingle()
+        listId = (self as { pricebook_id?: string | null } | null)?.pricebook_id ?? null
+      }
+      if (listId !== undefined && found.some((f) => (f.pricebook_id ?? null) !== (listId ?? null))) return { ok: false, error: 'Every kit item must be on the same price list as the kit' }
+      // The other direction: an item that is already part of a kit cannot become a kit itself.
+      if (opts.itemId) {
+        const { data: usedIn, error: usedErr } = await db.from('pricebook_items').select('id').contains('components', [{ itemId: opts.itemId }]).limit(1)
+        if (usedErr) return { ok: false, error: 'Could not check the kit items. Try again.' }
+        if ((usedIn ?? []).length > 0) return { ok: false, error: 'This item is already part of another kit, so it cannot be a kit itself' }
+      }
     }
     patch.components = v.value
   }

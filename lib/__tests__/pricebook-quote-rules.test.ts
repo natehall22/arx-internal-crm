@@ -133,15 +133,17 @@ describe('lot work: breaks and the small-order charge', () => {
   })
   const add = (c: never, qty: number) => addLotWorkLine(c, O, U, 'j1', { itemId: 'sod', optionKey: null, qty, lineDate: '2026-12-01', priceCents: null, reason: null }, false)
   const live = (db: ReturnType<typeof createFakeDb>) => db.tables.lot_work_lines.filter((l) => !l.removed_at)
+  // The locked SQL function (migration 202612030011) is not applied in these tests: the two-step fallback runs. The real SQL: supabase/tests/run-lot-small-order.sh.
+  const noFn = { rpc: { lot_small_order_sync: () => { throw Object.assign(new Error('function does not exist'), { code: '42883' }) } } }
   beforeEach(() => { mockCatalog.mockReset().mockResolvedValue(catalog) })
 
   it('prices at the quantity break and records the list price', async () => {
-    const db = createFakeDb(base())
+    const db = createFakeDb(base(), noFn)
     expect((await add(db.client as never, 12)).ok).toBe(true)
     expect(db.tables.lot_work_lines[0]).toMatchObject({ unit_price_cents: 19500, list_price_cents: 19500 })
   })
   it('a small amount adds ONE automatic charge for the lot; more work to the minimum removes it; again, no duplicate', async () => {
-    const db = createFakeDb(base())
+    const db = createFakeDb(base(), noFn)
     const c = db.client as never
     await add(c, 2)
     await add(c, 1)
@@ -152,7 +154,7 @@ describe('lot work: breaks and the small-order charge', () => {
     expect(autos()).toHaveLength(0)
   })
   it('an automatic charge cannot be edited or removed by hand, and shows as automatic', async () => {
-    const db = createFakeDb(base())
+    const db = createFakeDb(base(), noFn)
     const c = db.client as never
     await add(c, 2)
     const auto = live(db).find((l) => l.auto_kind === 'small_order')!
@@ -162,7 +164,7 @@ describe('lot work: breaks and the small-order charge', () => {
     expect(view.ok && view.lines.find((l) => l.id === auto.id)).toMatchObject({ auto: true })
   })
   it('changing a quantity reprices a line at its list price and re-syncs the charge; removing the last work removes the charge', async () => {
-    const db = createFakeDb(base())
+    const db = createFakeDb(base(), noFn)
     const c = db.client as never
     await add(c, 2)
     const work = live(db).find((l) => !l.auto_kind)!
@@ -174,8 +176,16 @@ describe('lot work: breaks and the small-order charge', () => {
     await removeLotWorkLine(c, O, 'j1', work.id as string, U)
     expect(live(db).filter((l) => l.auto_kind)).toHaveLength(0)
   })
+  it('asks the locked SQL step to recount (item rule, lot total) and does nothing else when it answers', async () => {
+    const calls: Array<Record<string, unknown>> = []
+    const db = createFakeDb(base(), { rpc: { lot_small_order_sync: (a) => { calls.push(a); return 'added' } }, onRpc: () => {} })
+    await add(db.client as never, 2)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toMatchObject({ p_org: O, p_job: 'j1', p_item: 'sod', p_below: 5, p_price_cents: 7500, p_taxable: true })
+    expect(db.tables.lot_work_lines.filter((l) => l.auto_kind)).toHaveLength(0) // the function owns the write
+  })
   it('an invoiced charge is left as billed', async () => {
-    const db = createFakeDb(base())
+    const db = createFakeDb(base(), noFn)
     const c = db.client as never
     await add(c, 2)
     const auto = live(db).find((l) => l.auto_kind)!

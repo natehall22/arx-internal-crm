@@ -1122,7 +1122,8 @@ export default function ProposalBuilderPage() {
         return
       }
 
-      const { proposal } = await response.json()
+      const { proposal, priceNote } = await response.json()
+      if (typeof priceNote === 'string' && priceNote) toast(priceNote)
       router.replace(`/proposals/${proposal.id}`)
     } catch (error) {
       console.error('Error saving proposal:', error)
@@ -1878,7 +1879,7 @@ export default function ProposalBuilderPage() {
                     </button>
                   </div>
 
-                  {lineItems.filter(i => !i.is_adder).length === 0 ? (
+                  {lineItems.filter(i => !i.is_adder && !i.auto_kind).length === 0 ? (
                     <div className="text-center py-12 border-2 border-dashed border-gray-200 rounded-xl">
                       <p className="text-gray-700 mb-4">No items added yet</p>
                       <button
@@ -1890,7 +1891,7 @@ export default function ProposalBuilderPage() {
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      {lineItems.filter(i => !i.is_adder).map((item) => {
+                      {lineItems.filter(i => !i.is_adder && !i.auto_kind).map((item) => {
                         const stale = editingProposalId ? staleSquareLines.find(l => l.id === item.id) : undefined
                         return (
                         <div key={item.id} className="flex items-center gap-4 p-4 bg-gray-50 rounded-xl">
@@ -2460,7 +2461,7 @@ export default function ProposalBuilderPage() {
                 {taxRateIds !== null && salesTax?.enabled && !customerTaxExempt && lineItems.length > 0 && (
                   <fieldset className="pb-3 border-b border-amber-200">
                     <legend className="text-sm font-medium text-amber-900 mb-1">Taxable lines</legend>
-                    {lineItems.map((item) => (
+                    {lineItems.filter((i) => !i.auto_kind).map((item) => ( // an automatic charge has no taxable / optional switch of its own
                       <label key={item.id} className="flex min-h-[44px] items-center gap-3 text-base text-[#2c2c2a]">
                         <input
                           type="checkbox"
@@ -2479,7 +2480,7 @@ export default function ProposalBuilderPage() {
                 {orgFeatures.quoteApproval && lineItems.length > 0 && (
                   <fieldset className="pb-3 border-b border-amber-200">
                     <legend className="text-sm font-medium text-amber-900 mb-1">Optional for the customer</legend>
-                    {lineItems.map((item) => (
+                    {lineItems.filter((i) => !i.auto_kind).map((item) => ( // an automatic charge has no taxable / optional switch of its own
                       <div key={item.id} className="flex flex-wrap items-center gap-x-4 min-h-[44px] text-base text-[#2c2c2a]">
                         <label className="flex min-h-[44px] items-center gap-3">
                           <input
