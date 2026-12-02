@@ -83,6 +83,8 @@ export type DashboardCard = {
   display: CardDisplay
   /** A number the owner can set a goal for (shown with the same progress bar as the classic "Progress vs goals"). */
   goal?: boolean
+  /** Drawn on Today only (the crew's "My day" list): never on the dashboard, never in its editor. */
+  todayOnly?: boolean
   source: CardSource
 }
 
@@ -137,14 +139,9 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
 
   // ── OFFICE · Today's problems ────────────────────────────────────────────────────────────────────────────────
   L({ key: 'office-crews-today', label: 'Crews today', description: 'Each crew’s visits left and done today, and visits still open from earlier days.', group: 'Problems', audience: ['office'], money: null, season: 'in', requires: 'servicePlans', display: 'leaderboard', loader: 'office', measure: 'crewsToday' }),
-  L({ key: 'office-carried-over', label: 'Visits left from earlier days', description: 'Visits from the last 14 days nobody marked done or skipped.', group: 'Problems', audience: ['office'], money: null, season: 'in', requires: 'servicePlans', display: 'list', loader: 'office', measure: 'carriedOver' }),
-  L({ key: 'office-skipped', label: 'Skipped visits to follow up', description: 'Visits skipped in the last 7 days, with the reason.', group: 'Problems', audience: ['office'], money: null, season: 'in', requires: 'servicePlans', display: 'list', loader: 'office', measure: 'skipped' }),
-  L({ key: 'office-unassigned', label: 'Unassigned visits and jobs', description: 'Visits this week with no crew, and sold jobs with no install date.', group: 'Problems', audience: ['office'], money: null, display: 'list', loader: 'office', measure: 'unassigned' }),
-  L({ key: 'office-callbacks', label: 'Waiting on a call back', description: 'Texts nobody has answered and new leads nobody has contacted.', group: 'Problems', audience: ['office'], money: null, display: 'list', loader: 'office', measure: 'callbacks' }),
 
   // ── SALES · My numbers ───────────────────────────────────────────────────────────────────────────────────────
   L({ key: 'my-quotes-out', label: 'Quotes waiting on a customer', description: 'Sent quotes still unsigned, oldest first, with the amount and how long they have waited. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: 'own', display: 'list', loader: 'sales', measure: 'quotesOut' }),
-  L({ key: 'my-followups', label: 'Follow-ups due today', description: 'Today’s appointments, appointments with no outcome logged, and leads you have not contacted.', group: 'Sales', audience: ['sales'], money: null, display: 'list', loader: 'sales', measure: 'followups' }),
   L({ key: 'won-vs-lost', label: 'Won vs lost', description: 'Deals opened in the last 30 days: how many were won, lost and are still open. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'count', loader: 'sales', measure: 'wonLost' }),
   L({ key: 'my-sales-goal', label: 'My weekly sales goal', description: 'Quotes you won this week against the weekly sales goal set for you in Dashboard settings.', group: 'Sales', audience: ['sales'], money: null, display: 'count', loader: 'sales', measure: 'goal' }),
   L({ key: 'quotes-sent-week', label: 'Quotes sent', description: 'Quotes sent to customers this week (counted from the day each was sent).', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'count', loader: 'sales', measure: 'quotesSent' }),
@@ -156,7 +153,7 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
     source: { kind: 'report', read: 'total', range: 'week', spec: base('sales', { metric: { kind: 'sum', column: 'amount' } }) } },
 
   // ── CREW · My day (no money, ever) ───────────────────────────────────────────────────────────────────────────
-  L({ key: 'my-day', label: 'My day', description: 'Today’s stops in order: address, notes and gate codes, done or left.', group: 'My day', audience: ['crew'], money: null, requires: 'servicePlans', display: 'list', loader: 'crewDay', measure: 'stops' }),
+  L({ key: 'my-day', label: 'My day', description: 'Today’s stops in order: address, notes and gate codes, done or left.', group: 'My day', audience: ['crew'], money: null, requires: 'servicePlans', display: 'list', todayOnly: true, loader: 'crewDay', measure: 'stops' }),
   L({ key: 'my-visits-left', label: 'Stops left today', description: 'Stops still to do today, of the stops on your crew’s day.', group: 'My day', audience: ['crew'], money: null, requires: 'servicePlans', display: 'count', loader: 'crewDay', measure: 'left' }),
   L({ key: 'my-hours-today', label: 'Person-hours today', description: 'Paid person-hours (everyone’s paid day added up, breaks out) so far today — the same number the day clock shows. Visits have no planned time, so there is no budget to compare against.', group: 'My day', audience: ['crew'], money: null, requires: 'timeTracking', display: 'count', loader: 'crewDay', measure: 'hours' }),
 
@@ -181,11 +178,13 @@ export const dashboardCardByKey = (key: string): DashboardCard | undefined => BY
 export const DASHBOARD_CARD_KEYS: readonly string[] = DASHBOARD_CARDS.map((c) => c.key)
 export const isClassicCard = (c: DashboardCard): boolean => c.source.kind === 'classic'
 export const isDrawableCard = (c: DashboardCard): boolean => c.source.kind !== 'none'
+/** A card that may be on the dashboard: drawable and not Today-only (the crew's "My day" list lives on Today; its loader still serves it through loadMyDayCards). */
+export const isDashboardCard = (c: DashboardCard): boolean => isDrawableCard(c) && !c.todayOnly
 export const CLASSIC_CARD_KEYS: readonly string[] = DASHBOARD_CARDS.filter(isClassicCard).map((c) => c.key)
 
 /** The cards a company may put on its dashboard: its features on, a real source, and the classic family only for the classic dashboard. */
 export function cardsOfferedTo(features: Pick<OrgFeatures, OrgFeature> | null | undefined, mode: 'classic' | 'cards'): DashboardCard[] {
-  return DASHBOARD_CARDS.filter((c) => isDrawableCard(c) && (mode === 'classic') === isClassicCard(c) && (!c.requires || !features || features[c.requires] !== false))
+  return DASHBOARD_CARDS.filter((c) => isDashboardCard(c) && (mode === 'classic') === isClassicCard(c) && (!c.requires || !features || features[c.requires] !== false))
 }
 
 export type SavedCard = { key: string; goal: number | null }
@@ -206,7 +205,7 @@ export function readSavedCards(settings: unknown): SavedCard[] | null {
   for (const item of raw.slice(0, MAX_DASHBOARD_CARDS)) {
     const o = asObject(item)
     const card = typeof o.key === 'string' ? BY_KEY.get(o.key) : undefined
-    if (!card || !isDrawableCard(card) || seen.has(card.key)) continue
+    if (!card || !isDashboardCard(card) || seen.has(card.key)) continue
     seen.add(card.key)
     out.push({ key: card.key, goal: card.goal ? goalOf(o.goal) : null })
   }
@@ -226,7 +225,7 @@ export function resolveDashboard(settings: unknown, profileCards: readonly strin
     return { mode: firstClassic ? 'classic' : 'cards', cards: same, custom: true }
   }
   if (!profileCards) return { mode: 'classic', cards: CLASSIC_CARD_KEYS.map((key) => ({ key, goal: null })), custom: false }
-  const keys = profileCards.filter((k) => { const c = BY_KEY.get(k); return !!c && isDrawableCard(c) })
+  const keys = profileCards.filter((k) => { const c = BY_KEY.get(k); return !!c && isDashboardCard(c) })
   return { mode: 'cards', cards: keys.map((key) => ({ key, goal: null })), custom: false }
 }
 
@@ -243,7 +242,7 @@ export function parseCardsInput(input: unknown, features: Pick<OrgFeatures, OrgF
     const key = typeof o.key === 'string' ? o.key : ''
     const card = BY_KEY.get(key)
     if (!card) return { ok: false, error: `Unknown card: ${key.slice(0, 40) || '(blank)'}` }
-    if (!isDrawableCard(card)) return { ok: false, error: `${card.label} has no data source yet` }
+    if (!isDashboardCard(card)) return { ok: false, error: `${card.label} is not a dashboard card` }
     if (card.requires && features && features[card.requires] === false) return { ok: false, error: `${card.label} needs a feature your company has turned off` }
     if (seen.has(key)) return { ok: false, error: `${card.label} is listed twice` }
     seen.add(key)
@@ -354,6 +353,18 @@ export function formatCardValue(display: TileData['display'], value: number | nu
   if (display === 'money') return value.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
   if (display === 'percent') return `${Math.round(value)}%`
   return value.toLocaleString('en-US')
+}
+
+/** The number row on top of the dashboard: the first four number cards in the owner's order. Each is shown ONCE (as a ticker, not again in the grid). */
+export const TICKER_MAX = 4
+export function splitTickers(cards: readonly CardData[]): { tickers: TileData[]; rest: CardData[] } {
+  const tickers: TileData[] = []
+  const rest: CardData[] = []
+  for (const c of cards) {
+    if (c.kind === 'tile' && tickers.length < TICKER_MAX) tickers.push(c)
+    else rest.push(c)
+  }
+  return { tickers, rest }
 }
 
 /**

@@ -26,19 +26,19 @@ describe('each role gets cards built for its job', () => {
     // (my-quotes-out is shared: an owner sees every open quote, a salesperson their own)
     for (const own of ['my-followups', 'my-sales-goal', 'my-day', 'my-visits-left', 'my-hours-today']) expect(k).not.toContain(own)
   })
-  it('office: today’s problems, with no money', () => {
+  it('office: the per-crew numbers (the to-do lists live on Today), with no money', () => {
     const k = keys(viewer(['office']))
-    expect(k).toEqual(expect.arrayContaining(['office-crews-today', 'office-carried-over', 'office-skipped', 'office-unassigned', 'office-callbacks']))
+    expect(k).toEqual(expect.arrayContaining(['office-crews-today']))
     for (const c of cards(viewer(['office']))) expect(c.money).toBeFalsy()
   })
   it('salesperson: own quotes with money only for their own deals', () => {
     const c = cards(viewer(['sales']))
-    expect(c.map((x) => x.key)).toEqual(expect.arrayContaining(['my-quotes-out', 'my-followups', 'won-vs-lost', 'my-sales-goal']))
+    expect(c.map((x) => x.key)).toEqual(expect.arrayContaining(['my-quotes-out', 'won-vs-lost', 'my-sales-goal']))
     for (const x of c) expect(['own', undefined, null]).toContain(x.money ?? undefined)
   })
-  it('crew lead and field tech: My day, hours — never money', () => {
+  it('crew lead and field tech: stops left and hours here (the stop list is on Today), never money', () => {
     const k = cards(viewer(['crew']))
-    expect(k.map((x) => x.key)).toEqual(expect.arrayContaining(['my-day', 'my-visits-left']))
+    expect(k.map((x) => x.key)).toEqual(expect.arrayContaining(['my-visits-left', 'my-hours-today']))
     for (const c of k) expect(c.money).toBeFalsy()
   })
   it('billing: aging, unbilled visits and QuickBooks problems need the books gate', () => {

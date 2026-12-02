@@ -9,7 +9,8 @@ import { redirect } from 'next/navigation'
 import Nav from '@/components/Nav'
 import DashboardClient from './DashboardClient'
 import OpsDashboard from '@/components/dashboard/OpsDashboard'
-import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
+import { getDateRangeForTimeFrame, getPreviousEqualWeekRange } from '@/lib/date-ranges'
+import { classicTickers } from '@/lib/dashboard-tickers'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { getContactDispositionIdSet } from '@/lib/sales-metrics'
 import { fetchPeriodMetricRows, summarizePeriodRows } from '@/lib/reporting/period-metrics'
@@ -157,12 +158,15 @@ export default async function DashboardPage() {
 
   // This week (Sunday start) in the company's own zone — the same zone /api/dashboard/team-stats and personal-stats use,
   // so the first paint and the refetch agree.
-  const { start: weekStart, end: weekEnd } = getDateRangeForTimeFrame('week', await loadOrgTimeZone(createServiceClient(), profile.org_id))
+  const orgTimeZone = await loadOrgTimeZone(createServiceClient(), profile.org_id)
+  const { start: weekStart, end: weekEnd } = getDateRangeForTimeFrame('week', orgTimeZone)
+  // The ticker row's "vs last week": the same loader over the same wall-clock window one week earlier (never a second definition).
+  const prevWeek = getPreviousEqualWeekRange(orgTimeZone)
 
   // This period's doors, inspections set, sits, sales and calendar appointments come from the reporting
   // views (lib/reporting/period-metrics.ts) — one definition each, shared with /reports and the goals page.
   // Who may see whose numbers stays here: the rows carry the credited people, we filter them below.
-  const [{ count: badgeCount }, periodRows] = await Promise.all([
+  const [{ count: badgeCount }, periodRows, prevPeriodRows] = await Promise.all([
     supabase
       .from('user_badges')
       .select('id', { count: 'exact', head: true })
@@ -172,6 +176,11 @@ export default async function DashboardPage() {
       startIso: weekStart.toISOString(),
       endIso: weekEnd.toISOString(),
     }),
+    fetchPeriodMetricRows(createServiceClient(), {
+      orgId: profile.org_id,
+      startIso: prevWeek.start.toISOString(),
+      endIso: prevWeek.end.toISOString(),
+    }).catch((e) => { console.error('dashboard: last week failed', e); return null }),
   ])
 
   const contactDispositionIdSet = getContactDispositionIdSet(
@@ -384,6 +393,9 @@ export default async function DashboardPage() {
     contactDispositionIdSet,
   })
   const { doors: doorsKnocked, contacts, inspectionsSet, sits: sitsThisWeek, sales: salesThisWeek } = mine
+  const minePrev = prevPeriodRows
+    ? summarizePeriodRows(prevPeriodRows, isAdmin ? null : visibleIds, { setterLane: isSetterLikeRole(profile.role), contactDispositionIdSet })
+    : null
 
   // Close rate = sales / sits for the selected period
   const closeRate = sitsThisWeek > 0
@@ -403,6 +415,13 @@ export default async function DashboardPage() {
     inspections: { current: inspectionsSet, goal: goals.inspections },
     sales: { current: salesThisWeek, goal: goals.sales },
   }
+
+  const tickers = classicTickers(
+    { doors: doorsKnocked, inspectionsSet, sits: sitsThisWeek, sales: salesThisWeek },
+    minePrev ? { doors: minePrev.doors, inspectionsSet: minePrev.inspectionsSet, sits: minePrev.sits, sales: minePrev.sales } : null,
+    { doors_knocked: progress.doors_knocked, inspections: progress.inspections, sales: progress.sales },
+    { canvassing: canvassingOn }
+  )
 
   const stats = {
     // All-time counts for Account Overview
@@ -439,6 +458,7 @@ export default async function DashboardPage() {
         canViewTeamLeaderboard={canViewTeamLeaderboard}
         badgeCount={badgeCount ?? 0}
         sections={classicSections}
+        tickers={tickers}
       />
     </div>
   )

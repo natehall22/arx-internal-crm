@@ -291,7 +291,7 @@ describe('the numbers come from the existing sources', () => {
     const lead: DashboardViewerInfo = { userId: 'u9', audiences: new Set<DashboardAudience>(['crew']), financials: false, ledSubIds: ['a'] }
     loadVisits.mockResolvedValue([visit('1', 'completed', 'a'), visit('2', 'skipped', 'a', { skipReason: 'rain' }), visit('3', 'completed', 'b')])
     const out = await loadDashboardCardData(admin, { profile: profile('crew_lead'), viewer: lead, cards: cardsFor(lead), features: lawn.features, now: NOW })
-    expect(out.map((c) => c.key)).toEqual(['visits-done-week', 'visits-skipped-week', 'visits-moved-week', 'crews', 'my-day', 'my-visits-left', 'my-hours-today'])
+    expect(out.map((c) => c.key)).toEqual(['visits-done-week', 'visits-skipped-week', 'visits-moved-week', 'crews', 'my-visits-left', 'my-hours-today'])
     const crews = byKey(out, 'crews') as LeaderboardData
     expect(crews.rows.map((r) => r.name)).toEqual(['A'])
     expect(crews.columns.map((c) => c.format)).not.toContain('money')

@@ -32,6 +32,7 @@ import {
 } from '@/lib/comp-plan-unit-types'
 import { previewNumber } from '@/lib/numeric-input-draft'
 import GoalBar from '@/components/dashboard/GoalBar'
+import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { CLASSIC_SECTIONS, type ClassicSection } from '@/lib/dashboard-cards'
 
 interface HybridComponent {
@@ -378,6 +379,8 @@ interface DashboardClientProps {
   orgProfile?: ClientOrgProfile | null
   /** Which classic sections to draw (lib/dashboard-cards.ts). Left out = all of them: the dashboard exactly as it always was. */
   sections?: readonly ClassicSection[]
+  /** The ticker row (this week against last, lib/dashboard-tickers.ts). Left out = no row: the dashboard exactly as it always was. */
+  tickers?: StatTile[]
 }
 
 // ─── My Goals Widget ──────────────────────────────────────────────────────────
@@ -546,6 +549,7 @@ export default function DashboardClient({
   orgFeatures: serverOrgFeatures = null,
   orgProfile: serverOrgProfile = null,
   sections = CLASSIC_SECTIONS,
+  tickers,
 }: DashboardClientProps) {
   const show = (section: ClassicSection) => sections.includes(section)
   /** Company feature switches (Settings → Features), resolved on the server: hides Start Canvassing / badges when off. */
@@ -1005,6 +1009,8 @@ export default function DashboardClient({
             )}
           </div>
         </div>
+
+        {tickers && tickers.length > 0 && show('quick-stats') ? <section aria-label="This week" className="mb-6 sm:mb-8"><StatTiles tiles={tickers} /></section> : null}
 
         {show('quick-stats') && (
           <>

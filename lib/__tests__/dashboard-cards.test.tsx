@@ -99,9 +99,9 @@ describe('industry profiles: starting sets', () => {
       'visits-done-week', 'visits-skipped-week', 'visits-moved-week',
       'quotes-sent-week', 'quotes-won-week', 'win-rate', 'won-vs-lost', 'dollars-sold-week', 'my-quotes-out',
       'salespeople', 'crews',
-      'office-crews-today', 'office-carried-over', 'office-skipped', 'office-unassigned', 'office-callbacks',
-      'my-followups', 'my-sales-goal',
-      'my-day', 'my-visits-left', 'my-hours-today',
+      'office-crews-today',
+      'my-sales-goal',
+      'my-visits-left', 'my-hours-today',
       'ar-aging', 'unbilled-visits', 'qb-problems',
       'renewals-open', 'next-season-plans', 'offseason-unpaid',
     ])
@@ -168,7 +168,7 @@ describe('who sees which card', () => {
 
   it('a crew lead sees work cards and never a money card', () => {
     const out = cardsForViewer(list, viewer(['crew'], false), lawn.features).map((c) => c.card)
-    expect(out.map((c) => c.key)).toEqual(expect.arrayContaining(['visits-done-week', 'crews', 'my-day', 'my-visits-left', 'my-hours-today']))
+    expect(out.map((c) => c.key)).toEqual(expect.arrayContaining(['visits-done-week', 'crews', 'my-visits-left', 'my-hours-today']))
     expect(out.every((c) => c.money === null && c.audience.includes('crew'))).toBe(true)
   })
 
@@ -191,9 +191,9 @@ describe('owner customization: server-side validation', () => {
   const ok = (cards: unknown) => parseCardsInput({ cards }, lawn.features)
 
   it('the whole starting set can be saved back unchanged (the cap is not below the catalog)', () => {
-    // (QuickBooks is off for this company, so its card is not offered; the rest of the set is more than the old cap of 30)
+    // (QuickBooks is off for this company, so its card is not offered; the rest of the set is a long list)
     const all = lawnList().cards.filter((c) => c.key !== 'qb-problems').map((c) => ({ key: c.key, goal: c.goal }))
-    expect(all.length).toBeGreaterThan(30)
+    expect(all.length).toBeGreaterThan(25)
     expect(ok(all).ok).toBe(true)
   })
 

@@ -54,11 +54,11 @@ describe('server-side denial: a card the viewer may not see is never loaded, wha
     expect(loadServicePlans).not.toHaveBeenCalled()
   })
   it('a field tech (crew, no money) gets nothing from the owner’s or billing cards', async () => {
-    expect(await run(viewer(['crew'], { ledSubIds: ['a'] }), ['cancellations-month', 'ar-aging', 'office-unassigned', 'my-quotes-out'])).toEqual([])
+    expect(await run(viewer(['crew'], { ledSubIds: ['a'] }), ['cancellations-month', 'ar-aging', 'office-crews-today', 'my-quotes-out'])).toEqual([])
     expect(loadVisits).not.toHaveBeenCalled()
   })
   it('a salesperson cannot be handed owner or office cards', async () => {
-    expect(await run(viewer(['sales']), ['billed-week', 'cancellations-month', 'office-callbacks', 'crews'])).toEqual([])
+    expect(await run(viewer(['sales']), ['billed-week', 'cancellations-month', 'office-crews-today', 'crews'])).toEqual([])
     expect(runReport).not.toHaveBeenCalled()
   })
   it('billing without money:record or reports:financials gets nothing', async () => {

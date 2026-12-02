@@ -21,7 +21,6 @@ import type { DashboardWindow } from '@/lib/dashboard-cards-server'
 import { jobCancellationReasonLabel } from '@/lib/job-status'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger } from '@/lib/job-cost-ledger'
 import type { OrgFeatures } from '@/lib/org-features'
-import { loadLeadsWaitingQueue } from '@/lib/leads-waiting'
 import { loadQuickBooksStuckQueue } from '@/lib/quickbooks/activity'
 import type { ReportContext, ReportResult } from '@/lib/reporting/run'
 import type { ReportSpec } from '@/lib/reporting/report-spec'
@@ -29,16 +28,9 @@ import { addDaysYmd, daysBetweenYmd, planPriceOn, planVisitDates, visitPrice, ym
 import { loadCompletedServiceVisits, sortVisits, loadVisits, type PlansLoad, type VisitView } from '@/lib/service-plans-db'
 import { loadReadyToBill, type UnpaidServiceInvoice } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
-import { isSuperAdmin } from '@/lib/super-admin'
 import { loadClockState, loadWorkSecondsByJob, loadWorkSecondsByStop } from '@/lib/time-tracking-db'
 import {
   listUnsignedProposals,
-  loadCarriedOverVisitsQueue,
-  loadCloserQueues,
-  loadOpsQueues,
-  loadServiceVisitQueues,
-  loadSmsInboxQueue,
-  loadUnassignedVisitsQueue,
   type Queue,
 } from '@/lib/today'
 
@@ -323,30 +315,9 @@ async function office(ctx: RoleCtx, card: DashboardCard, measure: string): Promi
       rows: Array.from(crews.entries()).sort((a, b) => b[1].left - a[1].left || a[1].name.localeCompare(b[1].name)).map(([id, c]) => ({ id, name: c.name, values: [c.left, c.done, c.skipped] })),
     }
   }
-  if (measure === 'carriedOver') {
-    const q = await loadCarriedOverVisitsQueue(ctx.admin, ctx.orgId, ctx.now, ROW_CAP)
-    return listCard(card, queueRows(q, 'warn'), q.count, q.empty)
-  }
-  if (measure === 'skipped') {
-    const queues = await loadServiceVisitQueues(ctx.admin, ctx.orgId, ctx.now)
-    const q = queues.find((x) => x.id === 'skipped-visits')
-    return listCard(card, queueRows(q), q?.count ?? 0, 'No visits skipped in the last 7 days.')
-  }
-  if (measure === 'unassigned') {
-    const [visits, ops] = await Promise.all([loadUnassignedVisitsQueue(ctx.admin, ctx.orgId, ctx.now, ROW_CAP), loadOpsQueues(ctx.admin, ctx.orgId, { only: 'jobs-to-schedule' })])
-    const toSchedule = ops.find((x) => x.id === 'jobs-to-schedule')
-    const rows = [...queueRows(visits, 'warn'), ...queueRows(toSchedule)].slice(0, ROW_CAP)
-    const features = ctx.features
-    const count = (features?.servicePlans === false ? 0 : visits.count) + (toSchedule?.count ?? 0)
-    return listCard(card, features?.servicePlans === false ? queueRows(toSchedule) : rows, count, 'Every visit has a crew and every sold job has a date.')
-  }
-  // callbacks: texts nobody has answered + leads nobody has contacted (org-wide: this is the office's list)
-  const [texts, leads] = await Promise.all([loadSmsInboxQueue(ctx.admin, ctx.orgId, ROW_CAP), loadLeadsWaitingQueue(ctx.admin, ctx.orgId, ctx.now, { cap: ROW_CAP })])
-  const failed = leads.empty.includes('couldn’t load')
-  // The texting row links to Settings → Texting, which only owners can open: everyone else gets the row without the link.
-  const textRows = queueRows(texts, 'warn').map((r) => (isSuperAdmin(ctx.profile) || !r.href?.startsWith('/admin/texting') ? r : { ...r, href: undefined }))
-  const out = listCard(card, [...textRows, ...queueRows(leads, 'warn')].slice(0, ROW_CAP), texts.count + leads.count, 'No texts or new leads are waiting.')
-  return failed ? { ...out, failed: true } : out
+  // crewsToday is the only office card left as a card (a per-crew table of numbers). The to-do lists it used to carry
+  // (visits left from earlier days, skipped visits, unassigned visits and jobs, calls to return) are Today's own queues.
+  throw new Error(`unknown office measure: ${measure}`)
 }
 
 /* ---------------------------------- sales ----------------------------------- */
@@ -395,13 +366,6 @@ async function sales(ctx: RoleCtx, card: DashboardCard, goal: number | null, mea
       'Nothing is waiting on a customer.',
       { sub: rows.length && showMoney ? `${usd(total)} waiting in total · oldest first` : rows.length ? 'oldest first' : undefined }
     )
-  }
-  if (measure === 'followups') {
-    const [closer, leads] = await Promise.all([loadCloserQueues(ctx.admin, ctx.orgId, viewer.userId, ctx.now, { money: false }), loadLeadsWaitingQueue(ctx.admin, ctx.orgId, ctx.now, { ownerUserId: viewer.userId, cap: ROW_CAP })])
-    const today = closer.find((q) => q.id === 'today-appointments')
-    const logs = closer.find((q) => q.id === 'outcomes-to-log')
-    const out = listCard(card, [...queueRows(today), ...queueRows(logs, 'warn'), ...queueRows(leads, 'warn')].slice(0, ROW_CAP), (today?.count ?? 0) + (logs?.count ?? 0) + leads.count, 'Nothing to follow up today.')
-    return leads.empty.includes('couldn’t load') ? { ...out, failed: true } : out
   }
   if (measure === 'wonLost') {
     const r = await ctx.runSpec({ dataset: 'opportunities', mode: 'summary', groupBy: 'status', metric: { kind: 'count' }, date: { preset: '30d' }, filters: [], sortDesc: true })

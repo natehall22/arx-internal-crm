@@ -1,7 +1,8 @@
 import Link from 'next/link'
 
 import CardGrid from '@/components/dashboard/CardGrid'
-import type { CardData } from '@/lib/dashboard-cards'
+import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
+import { formatCardValue, splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
 
 /**
  * The card dashboard (lib/dashboard-cards.ts): the owner's order, each person's role cards. Presentational only — every number
@@ -24,7 +25,20 @@ function EmptyStart() {
   )
 }
 
+/** A number card as a ticker tile: the card's own value (never a false 0), its note, and green once a set goal is reached. */
+export function tickerTile(t: TileData): StatTile {
+  const hint = t.unavailable && t.value === null ? t.unavailable : t.sub
+  return {
+    key: t.key,
+    label: t.label,
+    value: t.value === null ? null : formatCardValue(t.display, t.value),
+    hint: t.goal !== null && t.value !== null ? `${hint ? `${hint} · ` : ''}Goal ${formatCardValue(t.display, t.goal)}` : hint,
+    tone: t.goal !== null && t.value !== null && t.value >= t.goal ? 'good' : undefined,
+  }
+}
+
 export default function CardDashboard({ firstName, cards, canEdit, emptyStart = false }: { firstName: string; cards: CardData[]; canEdit: boolean; emptyStart?: boolean }) {
+  const { tickers, rest } = splitTickers(cards)
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
@@ -45,7 +59,10 @@ export default function CardDashboard({ firstName, cards, canEdit, emptyStart = 
           There are no dashboard cards for your role yet.{canEdit ? ' Add some in Settings → Dashboard settings.' : ''}
         </div>
       ) : (
-        <CardGrid cards={cards} />
+        <>
+          {tickers.length > 0 ? <section aria-label="This week" className="mb-4 sm:mb-6"><StatTiles tiles={tickers.map(tickerTile)} /></section> : null}
+          {rest.length > 0 ? <CardGrid cards={rest} /> : null}
+        </>
       )}
     </div>
   )
