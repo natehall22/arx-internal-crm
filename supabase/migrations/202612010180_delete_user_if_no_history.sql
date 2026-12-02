@@ -117,6 +117,13 @@ BEGIN
     IF v_found THEN RETURN jsonb_build_object('history', 'orgs.settings', 'setup', to_jsonb(v_setup)); END IF;
   END IF;
 
+  -- 5. a lead source's own routing override (take-turns userIds) in the person's company.
+  IF EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.lead_sources') AND attname = 'routing' AND NOT attisdropped) THEN
+    EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.lead_sources WHERE org_id = $1 AND routing::text LIKE ''%'' || $2 || ''%'')'
+      INTO v_found USING p_org_id, p_user_id::text;
+    IF v_found THEN RETURN jsonb_build_object('history', 'lead_sources.routing', 'setup', to_jsonb(v_setup)); END IF;
+  END IF;
+
   RETURN jsonb_build_object('history', NULL, 'setup', to_jsonb(v_setup));
 END;
 $fn$;

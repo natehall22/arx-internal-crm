@@ -458,7 +458,7 @@ export default function UsersPage() {
           })
           if (deactivate) await setUserActive(user, false)
         } else {
-          toast(setupOnly ? data.error : 'This person has history, so they cannot be deleted. They are already deactivated.')
+          toast(setupOnly ? 'Remove them from territories, crews and as a manager first. They are already deactivated.' : 'This person has history, so they cannot be deleted. They are already deactivated.')
         }
       } else {
         toast.error(data.error || 'Failed to delete user')

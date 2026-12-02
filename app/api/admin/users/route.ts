@@ -492,7 +492,8 @@ export async function DELETE(request: NextRequest) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const { error } = await adminClient.auth.admin.deleteUser(userId)
-        authDeleteError = error ?? null
+        // A first call that worked but reported an error leaves "user not found" on the retry: that is success.
+        authDeleteError = error && !/not.?found/i.test(String((error as { message?: string }).message ?? '')) ? error : null
       } catch (e) {
         authDeleteError = e
       }
