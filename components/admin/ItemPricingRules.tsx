@@ -49,8 +49,8 @@ export function rulesPayload(r: RulesForm, canSeeCosts: boolean, hasSizes = fals
   }
 }
 
-const field = 'min-h-[44px] px-3 border border-gray-300 rounded-lg text-base text-gray-900'
-const ghost = 'min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50'
+const field = 'min-h-[44px] px-3 border border-gray-300 rounded-ui text-base text-gray-900'
+const ghost = 'min-h-[44px] px-4 border border-gray-300 rounded-ui text-sm font-medium text-gray-900 hover:bg-gray-50'
 
 export default function ItemPricingRules({
   value,
@@ -72,7 +72,7 @@ export default function ItemPricingRules({
   const set = (patch: Partial<RulesForm>) => onChange({ ...value, ...patch })
   const preview = readQuantityBreaks(value.breaks.map((b) => ({ minQty: Number(b.minQty), price: b.price })))
   return (
-    <div className="p-4 border border-gray-200 rounded-lg space-y-5" data-testid="item-pricing-rules">
+    <div className="p-4 border border-gray-200 rounded-ui space-y-5" data-testid="item-pricing-rules">
       <div>
         <p className="text-sm font-medium text-gray-900">Pricing rules (optional)</p>
         <p className="text-xs text-gray-600">Reps see these on the quote. Leave blank to price at the one price above.</p>

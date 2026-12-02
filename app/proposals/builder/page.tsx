@@ -2954,7 +2954,7 @@ export default function ProposalBuilderPage() {
                 </div>
 
                 {(modalBreaks.length > 0 || modalSmallOrder) && (
-                  <div className="mb-4 p-3 bg-gray-50 rounded-xl text-sm text-gray-900" data-testid="item-price-rules-hint">
+                  <div className="mb-4 p-3 bg-gray-50 rounded-ui text-sm text-gray-900" data-testid="item-price-rules-hint">
                     {modalBreaks.length > 0 && <p>Price breaks: {describeQuantityBreaks(modalBreaks, quantityModalItem.unit)}</p>}
                     {modalSmallOrder && (
                       <p className={modalBreaks.length > 0 ? 'mt-1' : ''}>
@@ -2966,12 +2966,12 @@ export default function ProposalBuilderPage() {
                 )}
 
                 {modalCoverage > 0 && (
-                  <div className="mb-4 p-3 border border-gray-200 rounded-xl" data-testid="coverage-chips">
+                  <div className="mb-4 p-3 border border-gray-200 rounded-ui" data-testid="coverage-chips">
                     <p className="text-sm font-medium text-gray-900 mb-2">Know the area instead of the {getUnitLabel(quantityModalItem.unit)}?</p>
                     <div className="flex flex-wrap gap-2">
-                      <button type="button" onClick={() => setQuantityModalSqftOpen(true)} className="min-h-[44px] px-4 rounded-xl border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50">Type sq ft</button>
+                      <button type="button" onClick={() => setQuantityModalSqftOpen(true)} className="min-h-[44px] px-4 rounded-ui border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50">Type sq ft</button>
                       {orgFeatures.areaMeasure && (
-                        <button type="button" disabled={quantityModalYard.state === 'loading'} onClick={() => void useMeasuredYard()} className="min-h-[44px] px-4 rounded-xl border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-60">
+                        <button type="button" disabled={quantityModalYard.state === 'loading'} onClick={() => void useMeasuredYard()} className="min-h-[44px] px-4 rounded-ui border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-60">
                           {quantityModalYard.state === 'loading' ? 'Looking…' : 'Measure yard'}
                         </button>
                       )}
@@ -2990,7 +2990,7 @@ export default function ProposalBuilderPage() {
                             if (n !== null && n > 0) applySqftToQuantity(n)
                             else setQuantityModalSqft(null)
                           }}
-                          className="mt-1 w-full min-h-[44px] px-3 border border-gray-300 rounded-xl text-base"
+                          className="mt-1 w-full min-h-[44px] px-3 border border-gray-300 rounded-ui text-base"
                         />
                       </label>
                     )}
