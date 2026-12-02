@@ -37,6 +37,7 @@ import { applyContractSignedStatuses } from '@/lib/job-status-events'
 import { addInvoiceItem, computeInvoiceBalance, finalizeAndSendInvoice } from '@/lib/invoices'
 import { loadOnlinePayments } from '@/lib/online-payments/accounts'
 import { createPaymentLink, tooManyLinks } from '@/lib/online-payments/links'
+import { quotePriceBlock } from '@/lib/quote-pricing-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { postMessage } from '@/lib/threads/post-message'
 import { flagApprovalBlocked, NEEDS_DETAIL_MESSAGE } from '@/lib/quotes/blocked'
@@ -150,7 +151,7 @@ export function validateSelection(ctx: Pick<QuoteContext, 'lines'>, raw: unknown
 
 export type ApproveResult =
   | { ok: true; already: boolean; approvalId: string; finalized: boolean }
-  | { ok: false; status: 400 | 404 | 409 | 410 | 500; error: string; changed?: boolean }
+  | { ok: false; status: 400 | 404 | 409 | 410 | 500 | 503; error: string; changed?: boolean }
 
 export async function approveQuote(
   admin: SupabaseClient,
@@ -170,6 +171,10 @@ export async function approveQuote(
   const p = ctx.proposal
   if (p.expires_at && Date.parse(p.expires_at) < now.getTime()) return { ok: false, status: 410, error: 'This quote has expired. Please contact us for a new one.' }
   if (!OPEN_STATUSES.includes(String(p.status))) return { ok: false, status: 409, error: 'This quote can no longer be approved. Please contact us.' }
+  // Price lock: a quote priced past the sender's limit with no owner approval of exactly this content cannot be approved online, whatever
+  // link the customer holds (the link is also ended when a save makes a sent quote need approval). Nothing here tells the customer why.
+  const priceHold = await quotePriceBlock(admin, orgId, p.id)
+  if (priceHold) return priceHold.status === 503 ? { ok: false, status: 503, error: 'We could not finish that just now. Please try again in a moment.' } : { ok: false, status: 409, error: 'This quote can no longer be approved online. Please contact us.' }
   if (input.agreed !== true) return { ok: false, status: 400, error: 'Please tick the box to agree' }
   const name = cleanTypedName(input.typedName)
   if (!name) return { ok: false, status: 400, error: 'Type your full name to approve' }

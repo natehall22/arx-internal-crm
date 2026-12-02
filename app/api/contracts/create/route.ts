@@ -1,9 +1,13 @@
 import { dealHiddenFrom, proposalHiddenFrom } from '@/lib/category-scope'
+import { contractPriceMismatch, quotePriceBlock } from '@/lib/quote-pricing-db'
+import { loadQuoteContext, priceForSelection } from '@/lib/quotes/load'
+import { defaultSelectedIds } from '@/lib/quotes/pricing'
 import { NextRequest, NextResponse } from 'next/server'
 import { orgAppUrl } from '@/lib/company-links'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
+import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getOrgBrandResult, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import { builtInContractsAvailable, loadOrgProfileStrict } from '@/lib/org-profile'
@@ -166,6 +170,24 @@ export async function POST(request: NextRequest) {
       if (!proposal || (await proposalHiddenFrom(supabase, profile, proposalId))) {
         return NextResponse.json({ error: 'Proposal not found' }, { status: 404 })
       }
+      // Price lock: an agreement for a quote that is priced past the rep's limit cannot be sent until an owner approves it.
+      const priceHold = await quotePriceBlock(supabase, profile.org_id, proposalId)
+      if (priceHold) return NextResponse.json({ error: priceHold.error, code: priceHold.status === 503 ? 'price_check_unknown' : 'price_approval_needed' }, { status: priceHold.status })
+    }
+
+    // Price lock: a person who may not price freely cannot get round the quote's price with the agreement screen. The agreement must come
+    // from a quote and carry that quote's own one-time total (a typed amount is refused).
+    if (needsProjectPrice) {
+      const mismatch = await contractPriceMismatch(supabase, profile.org_id, { ...profile, id: authUser.id }, { proposalId: typeof proposalId === 'string' && proposalId ? proposalId : null, projectCost: safeProjectCost }, async (id) => {
+        const ctx = await loadQuoteContext(supabase, profile.org_id, id)
+        if (!ctx) return null
+        const totals = [priceForSelection(ctx, defaultSelectedIds(ctx.lines)).totalCents]
+        const { data: pr } = await orgDb(supabase, profile.org_id).from('proposals').select('financed_contract_total').eq('id', id).maybeSingle()
+        const fin = Number((pr as { financed_contract_total?: number | string | null } | null)?.financed_contract_total)
+        if (Number.isFinite(fin) && fin > 0) totals.push(Math.round(fin * 100))
+        return totals
+      })
+      if (mismatch) return NextResponse.json({ error: mismatch.error, code: mismatch.status === 503 ? 'price_check_unknown' : 'price_amount_mismatch' }, { status: mismatch.status })
     }
 
     // Sale credit (closer / setter / self-generated) is confirmed here, on the signing screen,

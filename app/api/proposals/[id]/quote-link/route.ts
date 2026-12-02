@@ -7,6 +7,7 @@ import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { loadOrgProfile, t } from '@/lib/org-profile'
 import { finalizeApproval, loadApproval } from '@/lib/quotes/approve'
 import { createQuoteLink, revokeQuoteLinks } from '@/lib/quotes/links'
+import { quotePriceBlock } from '@/lib/quote-pricing-db'
 import { loadQuoteContext, priceForSelection, recurringForSelection } from '@/lib/quotes/load'
 import { filesObjectHref } from '@/lib/files/files-object'
 import { approvalPdfPath } from '@/lib/quotes/approval-pdf-path'
@@ -53,6 +54,11 @@ async function status(admin: ReturnType<typeof createServiceClient>, orgId: stri
   const price = priceForSelection(ctx, defaultSelectedIds(ctx.lines))
   const d = effectiveDeposit(p, ctx.settings)
   const problems: string[] = []
+  // Price lock: a quote priced past the rep's limit cannot go out until an owner approves it (lib/quote-pricing-db.ts).
+  if (!approval) {
+    const hold = await quotePriceBlock(admin, orgId, proposalId)
+    if (hold) problems.push(hold.error)
+  }
   if (!approval) {
     if (!OPEN.includes(String(p.status))) problems.push('This quote is closed.')
     if (!p.opportunity_id) problems.push('Start the quote from the customer’s deal first.')

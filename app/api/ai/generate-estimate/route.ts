@@ -565,7 +565,7 @@ export async function POST(request: Request) {
 
     const created = await createProposal(
       supabase,
-      { userId: authUser.id, orgId: profile.org_id },
+      { userId: authUser.id, orgId: profile.org_id, actor: { ...profile, id: authUser.id } },
       { proposal: proposalInput, lineItems: quoteLines, sourceKey, roofMeasurementId }
     )
     if (!created.ok) {

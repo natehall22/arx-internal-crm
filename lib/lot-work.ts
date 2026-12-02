@@ -52,10 +52,5 @@ export function workToBillCents(lines: ReadonlyArray<{ qty: number; unitPriceCen
   return lines.reduce((t, l) => (l.invoiceId || l.unitPriceCents == null ? t : t + lineTotalCents(l.qty, l.unitPriceCents)), 0)
 }
 
-/** Pure: a price differing from the list needs money access AND a reason. Returns the sentence, or null when fine. */
-export function priceChangeRefusal(a: { listCents: number; priceCents: number | null | undefined; mayChangePrice: boolean; reason: string | null | undefined }): string | null {
-  if (a.priceCents == null || a.priceCents === a.listCents) return null
-  if (!a.mayChangePrice) return 'Changing a price needs billing access. Ask the office.'
-  if (!(a.reason ?? '').trim()) return 'Say why the price is different from the price list'
-  return null
-}
+// The ONE price-change refusal lives in lib/price-list.ts (quotes use it too); re-exported so lot work keeps its import.
+export { priceChangeRefusal } from '@/lib/price-list'
