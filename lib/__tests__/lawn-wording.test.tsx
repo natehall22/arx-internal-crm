@@ -51,7 +51,7 @@ describe('lawn company never reads roofing / ARX wording where gated', () => {
     expect(bonusIntro(lawn.features) + bonusLinkLabel(lawn.features)).not.toMatch(ROOFING_ONLY)
   })
 
-  it('the Bonuses screen renders without 444 / Sisu / setter ramp for lawn', () => {
+  it('the Bonuses screen renders without Sisu / setter ramp for lawn', () => {
     resetOrgFeaturesCacheForTests()
     global.fetch = jest.fn(() => new Promise(() => {})) as never
     const { container } = render(<BonusApprovalClient isFullAdmin features={lawn.features} />)
@@ -149,8 +149,8 @@ describe('lawn: leads, dashboard, sale credit, comp plans, time clock', () => {
 
 describe('roofing / ARX copy is unchanged', () => {
   it('bonuses intro and link keep today’s words', () => {
-    expect(bonusIntro(roof.features)).toBe('Review and approve every bonus line before payroll locks: Sisu 444, setter ramp and manual bonuses.')
-    expect(bonusLinkLabel(roof.features)).toBe('Bonuses (444, setter ramp, manual)')
+    expect(bonusIntro(roof.features)).toBe('Review and approve every bonus line before payroll locks: setter ramp and manual bonuses.')
+    expect(bonusLinkLabel(roof.features)).toBe('Bonuses (setter ramp, manual)')
   })
 
   it('Settings: roofing sees every entry with the registry’s own text, nothing hidden or reworded', () => {

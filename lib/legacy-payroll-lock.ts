@@ -110,7 +110,7 @@ export async function legacyLockPayrollPeriod(
       )
     }
 
-    // TOCTOU re-check: a concurrent 444 sync could have inserted pending_approval lines
+    // TOCTOU re-check: a concurrent bonus sync could have inserted pending_approval lines
     // between the first guard and the UPDATE. Re-verify and roll back if so.
     const { count: postLockPending } = await supabase
       .from('payroll_bonus_lines')

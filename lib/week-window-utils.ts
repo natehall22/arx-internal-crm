@@ -1,7 +1,6 @@
-// NOTE: the timezone-math helpers below are exported so lib/setter-ramp-utils.ts
-// can reuse the exact same Sunday-alignment logic for its open-ended tenure-week
-// windows, instead of forking a second copy of fiddly DST-safe date math.
-// Exporting is additive-only — no behavior change for 444 callers.
+// Time-zone date math (Sunday alignment, DST-safe local-to-UTC) used by
+// lib/setter-ramp-utils.ts for its open-ended tenure-week windows.
+// (Renamed from program-444-utils.ts when the Sisu 444 bonus was retired, 2026-12-02.)
 
 export type TimeZoneParts = {
   year: number
@@ -109,40 +108,4 @@ export function zonedDateTimeToUtcIso(
   let utcTime = localAsUtc - getOffsetMilliseconds(new Date(localAsUtc), timezone)
   utcTime = localAsUtc - getOffsetMilliseconds(new Date(utcTime), timezone)
   return new Date(utcTime).toISOString()
-}
-
-// Given a start date (the FM's first day), compute the week1 and week2 windows.
-// Week 1 begins the following Sunday (or same day if Sunday).
-// Weeks are Sunday 00:00 ET -> Saturday 23:59:59 ET.
-export function compute444WeekWindows(startDate: Date, timezone = 'America/New_York'): {
-  week1StartsAt: string
-  week1EndsAt: string
-  week2StartsAt: string
-  week2EndsAt: string
-} {
-  if (Number.isNaN(startDate.getTime())) {
-    throw new Error('Invalid start date')
-  }
-
-  const startParts = getTimeZoneParts(startDate, timezone)
-  const startWeekdayIndex = WEEKDAY_INDEX[startParts.weekday]
-
-  if (startWeekdayIndex === undefined) {
-    throw new Error('Unable to compute start weekday')
-  }
-
-  const daysUntilSunday = startWeekdayIndex === 0 ? 0 : 7 - startWeekdayIndex
-  const week1StartParts = addDaysToDateParts(startParts, daysUntilSunday)
-  const week2StartParts = addDaysToDateParts(week1StartParts, 7)
-  const week3StartParts = addDaysToDateParts(week1StartParts, 14)
-
-  // Use exclusive end boundaries (start of the next period) so that sub-second
-  // timestamps at the end of Saturday are never silently dropped.
-  // Comparisons in sync and accountability use ts < endsAt (not ts <= endsAt).
-  return {
-    week1StartsAt: zonedDateTimeToUtcIso(week1StartParts, timezone, 0, 0, 0),
-    week1EndsAt: zonedDateTimeToUtcIso(week2StartParts, timezone, 0, 0, 0),
-    week2StartsAt: zonedDateTimeToUtcIso(week2StartParts, timezone, 0, 0, 0),
-    week2EndsAt: zonedDateTimeToUtcIso(week3StartParts, timezone, 0, 0, 0),
-  }
 }
