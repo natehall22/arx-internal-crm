@@ -148,9 +148,9 @@ describe('required list vs .github/workflows/ci.yml', () => {
     }
   })
   it('every gate and job in the workflow is required (a new job cannot be skipped by main)', () => {
-    const gates = [...ci.matchAll(/^\s+- gate: (.+)$/gm)].map((m) => m[1].trim())
+    const gates = Array.from(ci.matchAll(/^\s+- gate: (.+)$/gm)).map((m) => m[1].trim())
     for (const g of gates) expect(required).toContain(g)
-    const jobNames = [...ci.matchAll(/^    name: ([^$\n]+)$/gm)].map((m) => m[1].trim())
+    const jobNames = Array.from(ci.matchAll(/^    name: ([^$\n]+)$/gm)).map((m) => m[1].trim())
     for (const j of jobNames) expect(required).toContain(j)
     expect(required).toEqual(expect.arrayContaining(['phone suite 1/4', 'phone suite 2/4', 'phone suite 3/4', 'phone suite 4/4', 'phone build']))
   })
@@ -180,7 +180,7 @@ describe('.githooks/pre-push', () => {
   // A throwaway repo with a fake `gh` that answers from a file, so the hook runs for real.
   function hook(opts: { remoteRef: string; stamp?: boolean; ghMode?: 'green' | 'red' | 'missing' | 'rerun'; scriptPresent?: boolean; zero?: boolean; origin?: 'none' | 'empty' | 'withVerifier' }): { status: number; err: string } {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prepush-'))
-    const sh = (cmd: string, env: NodeJS.ProcessEnv = {}) => execFileSync('bash', ['-c', cmd], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } })
+    const sh = (cmd: string) => execFileSync('bash', ['-c', cmd], { cwd: dir, encoding: 'utf8' })
     sh('git init -q && git config user.email a@b.c && git config user.name t && git commit -q --allow-empty -m x')
     const sha = sh('git rev-parse HEAD').trim()
     fs.mkdirSync(path.join(dir, 'scripts'))
