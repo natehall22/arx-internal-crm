@@ -121,7 +121,7 @@ import ReferralsSection from '@/components/ReferralsSection'
 import FileHeader from '@/components/customer-file/FileHeader'
 import FileTabs from '@/components/customer-file/FileTabs'
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
-import { HARNESS_FILE_CTX } from '@/e2e/fixtures'
+import { HARNESS_FILE_CTX, HARNESS_FILE_CTX_LAWN } from '@/e2e/fixtures'
 import { HARNESS_QUEUES } from '@/e2e/fixtures'
 import EmailBlastsPage from '@/app/admin/email-blasts/page'
 import GeneralSettingsCard, { type GeneralSettingsValues } from '@/components/admin/GeneralSettingsCard'
@@ -774,8 +774,16 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'customer-file':
       return (
         <div className="min-h-screen bg-surface-subtle">
-          <FileHeader ctx={HARNESS_FILE_CTX as never} />
+          <FileHeader ctx={HARNESS_FILE_CTX as never} canSendForSignature canEditCustomer />
           <FileTabs base="/c/c1/d/d2" tabs={HARNESS_FILE_CTX.tabs as never} />
+          <main className="mx-auto max-w-7xl p-4"><ThreadPanel customerId="c1" dealId="d2" variant="page" /></main>
+        </div>
+      )
+    case 'customer-file-lawn':
+      return (
+        <div className="min-h-screen bg-surface-subtle">
+          <FileHeader ctx={HARNESS_FILE_CTX_LAWN as never} canSendForSignature canEditCustomer />
+          <FileTabs base="/c/c1/d/d2" tabs={HARNESS_FILE_CTX_LAWN.tabs as never} />
           <main className="mx-auto max-w-7xl p-4"><ThreadPanel customerId="c1" dealId="d2" variant="page" /></main>
         </div>
       )

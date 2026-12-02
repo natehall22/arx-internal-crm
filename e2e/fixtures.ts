@@ -401,6 +401,18 @@ export const HARNESS_FILE_CTX = {
   pinned: [{ id: 'p1', body: 'Dog in back yard. Gate code 4471. Call before arrival.' }],
 }
 
+/** The lawn / service company's file (7 steps once CF-3 lands; no pinned alert). Same shape as the roofing one above. */
+export const HARNESS_FILE_CTX_LAWN = {
+  ...HARNESS_FILE_CTX,
+  customer: { id: 'c1', name: 'Testing Tester', phone: '(704) 555-0142', email: 'tester@example.com', address_text: '12 Oak Ln, Concord NC' },
+  deal: { ...HARNESS_FILE_CTX.deal, address_text: '12 Oak Ln, Concord NC' },
+  deals: [HARNESS_FILE_CTX.deals[0]],
+  job: { ...HARNESS_FILE_CTX.job, job_number: '26-0002', status: 'scheduled', completed_at: null },
+  stages: HARNESS_FILE_CTX.stages.filter((x) => x.key !== 'payroll').map((x) => (x.key === 'scheduled' ? { ...x, state: 'current' } : x.key === 'installed' ? { ...x, state: 'todo' } : x)),
+  next: { label: 'Mark done', tab: 'job' },
+  pinned: [],
+}
+
 export const HARNESS_WORK_ORDERS = [
   { id: 'w1', work_order_number: 'WO-0015', title: 'Go-back: ridge cap lifting at rear slope', work_order_type: 'go_back', status: 'pending', priority: 'high', address: '12 Elm St', city: 'Concord', state: 'NC', scheduled_date: null, created_at: '2026-10-20T12:00:00Z', customers: { id: 'c1', name: 'Ashley Gaines' }, assigned_user: null, assigned_sub: { id: 's1', company_name: 'Carolina Roofing' } },
   { id: 'w2', work_order_number: 'WO-0014', title: 'Warranty: skylight leak', work_order_type: 'warranty', status: 'scheduled', priority: 'normal', address: '88 Oak Ave', city: 'Kannapolis', state: 'NC', scheduled_date: '2026-10-29', created_at: '2026-10-18T12:00:00Z', customers: { id: 'c2', name: 'Bill Cox' }, assigned_user: { id: 'u1', full_name: 'Steve Potts' }, assigned_sub: null },
