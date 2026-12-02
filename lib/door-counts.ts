@@ -56,7 +56,7 @@ export function knockIsDoor(knock: { source?: string | null; disposition?: strin
 
 /**
  * Knocks made at or after this instant are counted by {@link knockIsDoor} everywhere. Before it, each reader keeps
- * the rule it always used ({@link LegacyDoorRule}). Sunday 2026-12-06 00:00 America/New_York — the start of a Sisu
+ * the rule it always used ({@link LegacyDoorRule}). Sunday 2026-12-06 00:00 in the company's zone — the start of a Sisu
  * week (Sun–Sat) and of the setter-ramp week. Move it to the first Sunday after deploy if this ships later.
  */
 export const ONE_DOOR_COUNT_EFFECTIVE_FROM = '2026-12-06T05:00:00.000Z'
