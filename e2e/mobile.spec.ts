@@ -885,6 +885,12 @@ const SCREENS: Screen[] = [
       await p.route(/\/api\/admin\/time\/[0-9a-f-]{36}$/, (route) => route.fulfill(json({ history: [{ action: 'auto_closed', by: 'System', at: '2026-11-10T10:30:00.000Z', reason: null, changes: [{ field: 'ended_at', label: 'End', old: null, new: '2026-11-09T17:30:00.000Z' }] }] })))
     },
     states: [
+      { name: 'ticker', run: async (p) => {
+        // Four tiles of the pay week on screen (no change line: an open pay week is not an equal period); two open a subset (?show=).
+        await p.waitForSelector('text=Paid hours >> visible=true')
+        const hrefs = await p.locator('section[aria-label="Time at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+        if (hrefs.length !== 2 || !hrefs.every((h) => h && h.startsWith('/admin/time?show='))) throw new Error(`time tiles should open a subset: ${hrefs.join(' ')}`)
+      } },
       { name: 'edit-sheet', run: async (p) => { await p.getByRole('button', { name: /Forgot to clock out/ }).first().click(); await p.waitForSelector('[role=dialog] >> text=Why? (required)') } },
       { name: 'add-sheet', run: async (p) => { await p.getByRole('button', { name: '+ Add time', exact: true }).click(); await p.waitForSelector('[role=dialog] >> text=Why? (required)') } },
     ] },
