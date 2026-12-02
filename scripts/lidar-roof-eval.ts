@@ -1,18 +1,23 @@
 /**
- * Score the in-house lidar roof measure against carrier reports.
+ * Score the in-house lidar roof measure, old (v1) against new (v2) on the same points.
  *
- *   npm run lidar:eval
+ *   npm run lidar:eval                 offline synthetic scenes (no database needed)
+ *   npm run lidar:eval -- --db         + carrier fixtures + instant_estimate_checks (read-only; needs
+ *                                        the service key in .env.local, ingested tiles)
  *
- * Reads cached building points (scripts/lidar-ingest.ts must have processed the tiles)
- * and prints squares / ridge / hip / valley / eave vs the carrier for each fixture, then
- * mean absolute errors. Read-only. Truth from scripts/roof-measure-eval-fixtures.json and
- * docs/measure-tool/lessons-learned.md; pins from the saved CRM measurements.
+ * Metrics per variant: totals.squares error (what the Instant Estimate reads), PAGE squares error
+ * (outline polygon area x whole-rise multiplier per section, what the rep sees), pitch error in
+ * whole-rise steps (predominant section vs truth), ridge+hip cap error, section count.
+ * Read-only. Truth: scripts/roof-measure-eval-fixtures.json, docs/measure-tool/lessons-learned.md,
+ * Nathan-confirmed hand measures where recorded, and the analytic synthetic scenes.
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { createClient } from '@supabase/supabase-js'
-import { loadBuildingPointsNear } from '../lib/lidar/building-points'
-import { measureRoofFromLidar } from '../lib/lidar/roof-planes'
+import { measureRoofFromLidar, type LidarRoofResult, type LocalPoint } from '../lib/lidar/roof-planes'
+import { ringArea } from '../lib/lidar/roof-planes-v2'
+import { getClosestPitchOption } from '../lib/roof-pitch-options'
+import { pitchBand } from '../lib/lidar/pitch-bands'
+import { buildScenes } from './lidar-eval-scenes'
 
 for (const filename of ['.env.local', '.env']) {
   const p = resolve(process.cwd(), filename)
@@ -23,51 +28,103 @@ for (const filename of ['.env.local', '.env']) {
     process.env[m[1]] = m[2].trim().replace(/^['"]|['"]$/g, '')
   }
 }
-const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
-  auth: { autoRefreshToken: false, persistSession: false },
-})
 
-type Fixture = {
-  name: string; lat: number; lng: number; squares: number
-  ridge?: number; hip?: number; valley?: number; cap?: number; eaves?: number; note?: string
+type Truth = { squares: number; pitchRise?: number; ridge?: number; hip?: number; cap?: number; valley?: number; eaves?: number }
+type Case = { tier: string; name: string; points: LocalPoint[]; truth: Truth; note?: string }
+const SQFT = 10.7639
+const PAGE_MIN_SQFT = { v1: 40, v2: 15 }
+
+/** What the rep sees: sum over sections of outline polygon area x whole-rise multiplier (v2: low-slope planes wait, not counted). */
+function pageSquares(r: LidarRoofResult, v: 'v1' | 'v2'): number {
+  let sq = 0
+  for (const p of r.planes) {
+    if (p.flatAreaM2 * SQFT < PAGE_MIN_SQFT[v] || p.outline.length < 3) continue
+    if (v === 'v2' && pitchBand(p.pitchDegrees) === 'flat') continue
+    sq += (Math.abs(ringArea(p.outline)) * SQFT * (getClosestPitchOption(p.pitchDegrees)?.multiplier ?? 1)) / 100
+  }
+  return sq
 }
-const FIXTURES: Fixture[] = [
-  { name: 'corriher', lat: 35.58678368308799, lng: -80.65420313016108, squares: 74.02, ridge: 135.3, hip: 190.69 },
-  { name: 'magnolia', lat: 35.4737195, lng: -80.8817724, squares: 27.99, ridge: 105.95, hip: 8.73 },
-  { name: 'morales', lat: 35.55368020445127, lng: -80.58993369704308, squares: 12.6, ridge: 55.75, hip: 0 },
-  { name: 'randyhart', lat: 35.52030365785559, lng: -80.66534543505763, squares: 17.01, ridge: 0, hip: 81, valley: 27, eaves: 168, note: 'ARX-reviewed, not carrier' },
-  { name: 'kison', lat: 35.43764490274893, lng: -80.63291698773156, squares: 17.46, ridge: 64.67, valley: 40.83, eaves: 127.5 },
-  { name: 'nottingham', lat: 35.4876174, lng: -80.77528219999999, squares: 37.83, ridge: 123.5, hip: 26.76 },
-  { name: 'peduto', lat: 35.32260087009757, lng: -80.61937674425458, squares: 34.6, cap: 100.88, eaves: 163.39, note: 'dwelling; addition may postdate lidar' },
-  { name: 'kaestner', lat: 35.393335094332826, lng: -80.56620571752828, squares: 23.16, cap: 107.72, eaves: 187.77 },
-  { name: 'florence', lat: 35.500182216014956, lng: -80.58880566499609, squares: 12.65, ridge: 45.69, hip: 0 },
-  { name: 'denbur', lat: 35.228288748919226, lng: -80.67331340817, squares: 27.53, note: 'house + attached secondary roof' },
-]
+function predominantRise(r: LidarRoofResult): number | null {
+  const big = r.planes.slice().sort((a, b) => b.flatAreaM2 - a.flatAreaM2)[0]
+  return big ? (getClosestPitchOption(big.pitchDegrees)?.rise ?? null) : null
+}
 
-const pct = (got: number, want?: number) =>
-  want == null ? '' : want === 0 ? (got === 0 ? '(ok)' : `(+${got})`) : `(${got >= want ? '+' : ''}${Math.round(((got - want) / want) * 100)}%)`
+type Row = { squares: number; page: number; pitchSteps: number | null; cap: number | null; sections: number }
+function score(r: LidarRoofResult, c: Case, v: 'v1' | 'v2'): Row {
+  const t = r.totals
+  const capTruth = c.truth.cap ?? (c.truth.ridge != null && c.truth.hip != null ? c.truth.ridge + c.truth.hip : undefined)
+  const pr = predominantRise(r)
+  return {
+    squares: (t.squares - c.truth.squares) / c.truth.squares,
+    page: (pageSquares(r, v) - c.truth.squares) / c.truth.squares,
+    pitchSteps: c.truth.pitchRise != null && pr != null ? pr - c.truth.pitchRise : null,
+    cap: capTruth ? (t.ridgeLf + t.hipLf - capTruth) / capTruth : null,
+    sections: r.planes.length,
+  }
+}
+
+const pct = (x: number | null) => (x == null ? '   n/a' : `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%`.padStart(7))
+const mean = (xs: (number | null)[]) => { const v = xs.filter((x): x is number => x != null).map(Math.abs); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null }
+const within = (xs: (number | null)[], t: number) => { const v = xs.filter((x): x is number => x != null); return v.length ? `${v.filter((x) => Math.abs(x) <= t).length}/${v.length}` : 'n/a' }
+
+async function dbCases(): Promise<Case[]> {
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    console.log('[--db] no service key in the environment: skipping carrier fixtures and instant_estimate_checks (offline scenes only)\n')
+    return []
+  }
+  const { createClient } = await import('@supabase/supabase-js')
+  const { loadBuildingPointsNear } = await import('../lib/lidar/building-points')
+  const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { autoRefreshToken: false, persistSession: false } })
+  const out: Case[] = []
+  const fixtures = [
+    { name: 'corriher', lat: 35.58678368308799, lng: -80.65420313016108, squares: 74.02, ridge: 135.3, hip: 190.69 },
+    { name: 'magnolia', lat: 35.4737195, lng: -80.8817724, squares: 27.99, ridge: 105.95, hip: 8.73 },
+    { name: 'morales', lat: 35.55368020445127, lng: -80.58993369704308, squares: 12.6, ridge: 55.75, hip: 0 },
+    { name: 'randyhart', lat: 35.52030365785559, lng: -80.66534543505763, squares: 17.01, ridge: 0, hip: 81, valley: 27, eaves: 168 },
+    { name: 'kison', lat: 35.43764490274893, lng: -80.63291698773156, squares: 17.46, ridge: 64.67, valley: 40.83, eaves: 127.5 },
+    { name: 'nottingham', lat: 35.4876174, lng: -80.77528219999999, squares: 37.83, ridge: 123.5, hip: 26.76 },
+    { name: 'peduto', lat: 35.32260087009757, lng: -80.61937674425458, squares: 34.6, cap: 100.88, eaves: 163.39 },
+    { name: 'kaestner', lat: 35.393335094332826, lng: -80.56620571752828, squares: 23.16, cap: 107.72, eaves: 187.77 },
+    { name: 'florence', lat: 35.500182216014956, lng: -80.58880566499609, squares: 12.65, ridge: 45.69, hip: 0 },
+    { name: 'denbur', lat: 35.228288748919226, lng: -80.67331340817, squares: 27.53 },
+  ]
+  for (const f of fixtures) {
+    const l = await loadBuildingPointsNear(db, f.lat, f.lng)
+    if (l.status === 'ok') out.push({ tier: 'carrier', name: f.name, points: l.points, truth: f })
+  }
+  const { data } = await db.from('instant_estimate_checks').select('address,lat,lng,truth_source,truth_base_squares').eq('measure_source', 'lidar').not('truth_base_squares', 'is', null).limit(200)
+  for (const row of data ?? []) {
+    if (row.lat == null || row.lng == null || !(Number(row.truth_base_squares) > 0)) continue
+    const l = await loadBuildingPointsNear(db, row.lat, row.lng)
+    if (l.status === 'ok') out.push({ tier: `ie-checks (${row.truth_source})`, name: String(row.address).slice(0, 28), points: l.points, truth: { squares: Number(row.truth_base_squares) } })
+  }
+  return out
+}
 
 async function main() {
-  const err = { squares: [] as number[], cap: [] as number[], ridge: [] as number[] }
-  for (const f of FIXTURES) {
-    const loaded = await loadBuildingPointsNear(db, f.lat, f.lng)
-    if (loaded.status !== 'ok') { console.log(`${f.name.padEnd(11)} ${loaded.status}`); continue }
-    const r = measureRoofFromLidar(loaded.points)
-    if (!r) { console.log(`${f.name.padEnd(11)} no building at pin (built after the survey?)`); continue }
-    const t = r.totals
-    const cap = t.ridgeLf + t.hipLf
-    const capTruth = f.cap ?? (f.ridge != null && f.hip != null ? f.ridge + f.hip : undefined)
-    err.squares.push(Math.abs(t.squares - f.squares) / f.squares)
-    if (capTruth) err.cap.push(Math.abs(cap - capTruth) / capTruth)
-    if (f.ridge) err.ridge.push(Math.abs(t.ridgeLf - f.ridge) / f.ridge)
-    console.log(
-      `${f.name.padEnd(11)} sq ${t.squares} vs ${f.squares} ${pct(t.squares, f.squares)}  R=${t.ridgeLf}${pct(t.ridgeLf, f.ridge)} H=${t.hipLf}${pct(t.hipLf, f.hip)} ` +
-      `cap=${cap}${pct(cap, capTruth)} V=${t.valleyLf}${pct(t.valleyLf, f.valley)} E=${t.eaveLf}${pct(t.eaveLf, f.eaves)} K=${t.rakeLf} step=${t.stepLf} planes=${r.planes.length}` +
-      (f.note ? `  [${f.note}]` : '')
-    )
+  const cases: Case[] = buildScenes().map((s) => ({ tier: 'synthetic', name: s.name, points: s.points, truth: { squares: s.trueSquares, pitchRise: s.truePitchRise }, note: s.note }))
+  if (process.argv.includes('--db')) cases.push(...(await dbCases()))
+  const rows: Record<'v1' | 'v2', { c: Case; s: Row }[]> = { v1: [], v2: [] }
+  console.log(`${'case'.padEnd(30)} variant  sq-err  page-err  pitch-steps  cap-err  sections`)
+  for (const c of cases) {
+    for (const v of ['v1', 'v2'] as const) {
+      const r = measureRoofFromLidar(c.points, { v2: v === 'v2' })
+      if (!r) { console.log(`${c.name.padEnd(30)} ${v}  no building`); continue }
+      const s = score(r, c, v)
+      rows[v].push({ c, s })
+      console.log(`${`${c.tier}/${c.name}`.padEnd(30).slice(0, 30)} ${v}  ${pct(s.squares)}  ${pct(s.page)}   ${String(s.pitchSteps ?? 'n/a').padStart(6)}      ${pct(s.cap)}   ${s.sections}${c.note ? `   [${c.note}]` : ''}`)
+    }
   }
-  const mean = (xs: number[]) => (xs.length ? `${Math.round((xs.reduce((s, x) => s + x, 0) / xs.length) * 100)}% (n=${xs.length})` : 'n/a')
-  console.log(`\nmean abs error — squares ${mean(err.squares)}, cap ${mean(err.cap)}, ridge ${mean(err.ridge)}`)
+  console.log('\nsummary (mean abs error; within 2% / 5% of truth)')
+  for (const tier of Array.from(new Set(cases.map((c) => c.tier.split(' ')[0])))) {
+    for (const v of ['v1', 'v2'] as const) {
+      const sel = rows[v].filter((x) => x.c.tier.startsWith(tier)).map((x) => x.s)
+      if (!sel.length) continue
+      const f = (n: number | null) => (n == null ? 'n/a' : `${(n * 100).toFixed(1)}%`)
+      console.log(`${tier.padEnd(10)} ${v}  squares ${f(mean(sel.map((x) => x.squares)))}  page ${f(mean(sel.map((x) => x.page)))}  cap ${f(mean(sel.map((x) => x.cap)))}  ` +
+        `pitch-steps ${mean(sel.map((x) => x.pitchSteps))?.toFixed(2) ?? 'n/a'}  within2 ${within(sel.map((x) => x.page), 0.02)}  within5 ${within(sel.map((x) => x.page), 0.05)}  (n=${sel.length})`)
+    }
+  }
 }
 
 main().catch((e) => { console.error(e); process.exitCode = 1 })
