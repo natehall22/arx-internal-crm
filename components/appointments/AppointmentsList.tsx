@@ -127,6 +127,7 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
   const filters = useMemo(() => [...BASE_FILTERS, ...pieces.filters], [pieces])
   const systemViews = useMemo(() => [...BASE_VIEWS.slice(0, 1), ...pieces.views.slice(0, 1), ...BASE_VIEWS.slice(1), ...pieces.views.slice(1)], [pieces])
   const tiles = useMemo(() => appointmentTiles(stats, visitWord), [stats, visitWord])
+  const waitForWeek = view === 'sys:week' || view === 'sys:done_week' || view === 'sys:lost_week'
 
   const handleReassign = async () => {
     if (!reassignModal || !newCloserId) return
@@ -213,10 +214,11 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
       {error ? <p role="alert" className="text-ui-base text-danger">{error}</p> : null}
       <section aria-label={`${visitWord}s at a glance`}><StatTiles tiles={tiles} /></section>
       <DataTable
-        key={`${view ?? ''}:${statsDone ? 'ready' : 'wait'}`}
+        // The list never waits for the tiles. Only a tile that opens a WEEK view needs the company's week first (that view does not exist before it).
+        key={`${view ?? ''}:${waitForWeek ? (statsDone ? 'ready' : 'wait') : 'x'}`}
         columns={columns}
         data={appointments}
-        loading={loading || !statsDone}
+        loading={loading || (waitForWeek && !statsDone)}
         tableKey="appointments"
         getRowId={(a) => a.id}
         getRowHref={(a) => hrefFor(a) ?? '#'}
