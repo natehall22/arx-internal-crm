@@ -3,8 +3,9 @@ import { dealHiddenFrom, proposalHiddenFrom, limitCol } from '@/lib/category-sco
 import { createClient } from '@supabase/supabase-js'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
-import { loadBuilderMeasurement } from '@/lib/proposal-builder-measurement'
+import { loadBuilderMeasurement, loadQuoteMeasurements } from '@/lib/proposal-builder-measurement'
 import { createServiceClient } from '@/lib/supabase/service'
+import { isMissingColumn } from '@/lib/supabase/errors'
 import { stripPricebookCosts } from '@/lib/pricebook-costs'
 import { itemsForList } from '@/lib/price-list'
 import { ownListIdOrNull, PRICE_BOOK_READ_MESSAGE, PriceBookReadError, priceQuoteLines, resolveQuotePriceList } from '@/lib/price-list-server'
@@ -212,12 +213,20 @@ export async function GET(request: NextRequest) {
 
     // The service-role client bypasses RLS, so every measurement lookup must
     // explicitly remain inside the authenticated user's organization.
-    let measurement = await loadBuilderMeasurement(
-      adminClient,
-      profile.org_id,
-      measurementId,
-      effectiveOpportunityId
-    )
+    // An existing quote shows its OWN drawing; a newer one on the deal is only offered (lib/proposal-builder-measurement.ts).
+    let newerMeasurement: Record<string, any> | null = null
+    let measurement: any
+    if (existingProposal) {
+      const q = await loadQuoteMeasurements(adminClient, profile.org_id, {
+        proposal: existingProposal.proposal,
+        measurementId,
+        opportunityId: effectiveOpportunityId,
+      })
+      measurement = q.measurement
+      newerMeasurement = q.newer
+    } else {
+      measurement = await loadBuilderMeasurement(adminClient, profile.org_id, measurementId, effectiveOpportunityId)
+    }
 
     const leadFromOpp = opportunity?.leads
       ? Array.isArray(opportunity.leads)
@@ -226,7 +235,8 @@ export async function GET(request: NextRequest) {
       : null
 
     // If still no measurement but opportunity has roof_squares, create a virtual measurement object
-    if (!measurement && opportunity?.roof_squares) {
+    // (Not for a quote that saved its own squares: it keeps them and shows no other drawing.)
+    if (!measurement && opportunity?.roof_squares && !(Number(existingProposal?.proposal.measured_squares) > 0)) {
       measurement = {
         id: 'from-opportunity',
         total_squares: opportunity.roof_squares,
@@ -323,6 +333,7 @@ export async function GET(request: NextRequest) {
       financingPrograms: financingPrograms || [],
       opportunity,
       measurement,
+      newerMeasurement,
       existingProposal,
       opportunityIdFromProposal: proposalOpportunityId,
       role: profile.role,
@@ -511,6 +522,21 @@ export async function PUT(request: NextRequest) {
       updated_at: new Date().toISOString(),
     }
 
+    // The rep tapped "Newer measurement — use it": the quote now points at that drawing (this company's, on this deal).
+    if (typeof proposal.roof_measurement_id === 'string' && proposal.roof_measurement_id) {
+      const { data: m } = await adminClient
+        .from('roof_measurements')
+        .select('id, opportunity_id')
+        .eq('id', proposal.roof_measurement_id)
+        .eq('org_id', profile.org_id)
+        .maybeSingle()
+      const row = m as { id: string; opportunity_id?: string | null } | null
+      if (!row || (row.opportunity_id && cleanProposal.opportunity_id && row.opportunity_id !== cleanProposal.opportunity_id)) {
+        return NextResponse.json({ error: 'Measurement not found' }, { status: 404 })
+      }
+      cleanProposal.roof_measurement_id = row.id
+    }
+
     // Price list this quote was built from (only when the browser sent one that is this company's own).
     const quoteListId = await ownListIdOrNull(adminClient, profile.org_id, proposal.pricebook_id, { allowRetired: true })
     if (quoteListId) cleanProposal.pricebook_id = quoteListId
@@ -564,6 +590,18 @@ export async function PUT(request: NextRequest) {
       .eq('org_id', profile.org_id)
       .select()
       .single()
+
+    // Before migration 202612020120 there is no roof_measurement_id column: save the rest.
+    if (updateError && cleanProposal.roof_measurement_id && isMissingColumn(updateError, 'roof_measurement_id')) {
+      delete cleanProposal.roof_measurement_id
+      ;({ data: updated, error: updateError } = await adminClient
+        .from('proposals')
+        .update(cleanProposal)
+        .eq('id', proposal_id)
+        .eq('org_id', profile.org_id)
+        .select()
+        .single())
+    }
 
     if (updateError && missingSoldSquareColumn(updateError)) {
       ;({ data: updated, error: updateError } = await adminClient

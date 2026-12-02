@@ -291,6 +291,9 @@ describe('Generate estimate → draft quote', () => {
       { id: 'p4', org_id: ORG_A, proposal_number: 'Q-0500' }
     )
     expect(await nextProposalNumber(db.client, ORG_A)).toBe('P-00008')
+    // by number, not text: P-100000 sorts before P-99999 as text
+    db.tables.proposals.push({ id: 'p5', org_id: ORG_B, proposal_number: 'P-99999' }, { id: 'p6', org_id: ORG_B, proposal_number: 'P-100000' })
+    expect(await nextProposalNumber(db.client, ORG_B)).toBe('P-100001')
     const withCounter = { rpc: async () => ({ data: 'P-00042', error: null }) } as never
     expect(await nextProposalNumber(withCounter, ORG_A)).toBe('P-00042')
     const broken = { rpc: async () => ({ data: null, error: { code: '42501', message: 'permission denied' } }) } as never

@@ -168,18 +168,24 @@ export async function nextProposalNumber(adminClient: SupabaseClient, orgId: str
   const { data, error } = await adminClient.rpc('next_proposal_number', { p_org_id: orgId })
   if (!error && typeof data === 'string' && data) return data
   if (error && !isMissingFunction(error)) throw new Error(`proposal number: ${error.message}`)
-  const { data: top, error: readError } = await adminClient
-    .from('proposals')
-    .select('proposal_number')
-    .eq('org_id', orgId)
-    .like('proposal_number', 'P-%')
-    .order('proposal_number', { ascending: false })
-    .limit(50)
-  if (readError) throw new Error(`proposal number: ${readError.message}`)
-  const highest = ((top as Array<{ proposal_number?: string | null }> | null) ?? []).reduce((max, r) => {
-    const m = /^P-(\d{1,18})$/.exec(String(r.proposal_number ?? ''))
-    return m ? Math.max(max, Number(m[1])) : max
-  }, 0)
+  // Highest by NUMBER (text order puts P-100000 before P-99999), read in pages so no company is cut off at 1,000 rows.
+  let highest = 0
+  for (let from = 0; ; from += 1000) {
+    const { data: page, error: readError } = await adminClient
+      .from('proposals')
+      .select('proposal_number')
+      .eq('org_id', orgId)
+      .like('proposal_number', 'P-%')
+      .order('id')
+      .range(from, from + 999)
+    if (readError) throw new Error(`proposal number: ${readError.message}`)
+    const rows = (page as Array<{ proposal_number?: string | null }> | null) ?? []
+    for (const r of rows) {
+      const m = /^P-(\d{1,15})$/.exec(String(r.proposal_number ?? ''))
+      if (m) highest = Math.max(highest, Number(m[1]))
+    }
+    if (rows.length < 1000) break
+  }
   const next = highest + 1
   return `P-${next < 100000 ? String(next).padStart(5, '0') : String(next)}`
 }
