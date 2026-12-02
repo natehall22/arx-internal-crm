@@ -25,6 +25,14 @@
         "message": "Text is never smaller than 14px: use text-sm (or text-ui-sm) or larger."
       },
       {
+        "selector": "JSXOpeningElement[name.name='h1']",
+        "message": "Use <PageHeader title=... /> from '@/components/ui' for the page title (scripts/ui-ratchet.mjs). Opt out with a ui-ok comment."
+      },
+      {
+        "selector": "JSXText[value=/←/]",
+        "message": "Use <BackLink> (components/BackLink.tsx) or PageHeader back=... instead of a hand-written back arrow (scripts/ui-ratchet.mjs)."
+      },
+      {
         "selector": "Literal[value=/^(?![\\s\\S]*(cursor-not-allowed|pointer-events-none|bg-black|bg-(gray|slate|zinc|neutral|stone)-[5-9]00|bg-(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-[5-9]00|(^|\\s)(w|h|size)-[0-9]+ (w|h|size)-[0-9]+))[\\s\\S]*?(^|\\s)(?![^\\s]*(disabled|dark:|\\[))(?:[a-z0-9-]+:)*!?(text|placeholder)-(gray|slate|zinc|neutral|stone)-(300|400)(\\/[0-9]+)?(\\s|$)/]",
         "message": "Light-gray text is unreadable in sun: use text-gray-600 (secondary) or text-gray-700, text-gray-500 only for placeholders. On a dark surface this is fine: node scripts/contrast-sweep.mjs lists dark files; for text on a photo/map add a contrast-ok comment."
       },
