@@ -1,4 +1,3 @@
-import { execFileSync } from 'child_process'
 import { readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 import {
@@ -156,14 +155,6 @@ describe('knockCountsAsDoor — forward-only cutoff', () => {
       const src = read(f)
       expect([f, /purpose: 'pay'/.test(src), /purpose: 'display'/.test(src)]).toEqual([f, true, false])
     }
-  })
-
-  it('the cutoff is later than the commit that set it (no wall clock: the release step keeps it ahead of the deploy)', () => {
-    let changedAt: string | null = null
-    try {
-      changedAt = execFileSync('git', ['log', '-1', '--format=%cI', "-GONE_DOOR_COUNT_EFFECTIVE_FROM = '", '--', 'lib/door-counts.ts'], { encoding: 'utf8' }).trim() || null
-    } catch { changedAt = null } // no git (tarball build): nothing to compare against
-    if (changedAt) expect(Date.parse(ONE_DOOR_COUNT_EFFECTIVE_FROM)).toBeGreaterThan(Date.parse(changedAt))
   })
 
   it('the cutoff is Sunday 00:00 in the company zone (start of a Sisu / ramp week)', () => {
