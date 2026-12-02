@@ -45,6 +45,12 @@ Stated here in one or two lines; the full rule (with its paths, tests and histor
 - Canvass attribution: `owner_user_id` wins once a pin was transferred; callers of `getAttributedCanvassLeadUserId` must select `ownership_reassigned_at` → `canvass.md`.
 - Owner decisions not to re-flag in reviews: knocking a pin unlocks its contact info; legacy lead notes are company-wide; field roles listed on a private note read it → `access-and-permissions.md`, `customers-and-threads.md`.
 
+**Record → tools → one conversation (2026-12-02, Nathan)**
+- Every real action (send a quote, book a slot, void a contract, schedule a crew, draft a follow-up) is ONE function with a permission check and an audit row; the screen, the user's own AI (AI connector) and our agents call that same function.
+- Build every new feature as a tool first and a screen second; a button that writes around the tool is a second CRM.
+- Payroll, commission and money numbers are computed by code only — AI may explain a number, never produce one.
+- One AI drafting queue (the connector's prepare → person approves engine, `ai-connector.md`); anything that moves money, changes contract terms, states something to an insurance carrier, or sends a customer message waits for a person.
+
 **Roof measuring (updated 2026-12-02)**
 - Roof measuring code (`app/tools/roof-measure/`, `lib/lidar/*`, `lib/roof-measure*`, detect-roof, the instant estimate) may change only after a side-by-side test against carrier measurements shows a clear win, behind a setting with the old path one tap away; manual measuring must stay accurate → `measure.md`.
 
