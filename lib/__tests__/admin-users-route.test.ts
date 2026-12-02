@@ -28,7 +28,7 @@ jest.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({ ...(db.client as object), auth: { admin: { updateUserById, createUser, deleteUser: jest.fn() } } }),
 }))
 
-import { POST, PUT } from '@/app/api/admin/users/route'
+import { DELETE, POST, PUT } from '@/app/api/admin/users/route'
 
 const as = (id: string, role: string, org = 'org-a') => ({ authUser: { id, email: null }, profile: { id, org_id: org, role } })
 const req = (method: string, body: unknown) =>
@@ -122,4 +122,22 @@ test('a non-owner admin ticking money access: the user is created without it and
   const body = await res.json()
   expect(res.status).toBe(200)
   expect(body.moneyAccessRemoved).toBe(true)
+})
+
+describe('people are deactivated, never deleted (owner decision 2026-12-02)', () => {
+  test('an admin can still deactivate a person', async () => {
+    authResult = as('u-admin', 'admin')
+    const res = await put({ id: 'u-rep', active: false })
+    expect(res.status).toBe(200)
+    expect(user('u-rep')?.active).toBe(false)
+  })
+
+  test.each(['admin', 'sales_manager'])('DELETE is refused with 405 for %s, and nothing is removed', async (role) => {
+    authResult = as(role === 'admin' ? 'u-admin' : 'u-mgr', role)
+    const res = await DELETE()
+    expect(res.status).toBe(405)
+    expect(res.headers.get('allow')).not.toMatch(/DELETE/)
+    expect((await res.json()).error).toMatch(/Deactivate this person instead/)
+    expect(db.tables.users.map((u) => u.id).sort()).toEqual(['u-admin', 'u-far', 'u-mgr', 'u-rep'])
+  })
 })

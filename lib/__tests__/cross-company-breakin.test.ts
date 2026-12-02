@@ -580,7 +580,6 @@ const READ_THEN_CHECK: Record<string, string> = {
   'PUT /api/admin/presets': 'admin/presets: load by id, `existing.org_id !== profile.org_id` → 404',
   'DELETE /api/admin/presets': 'admin/presets: load by id, `existing.org_id !== profile.org_id` → 404',
   'PUT /api/admin/users': 'admin/users: target loaded by id, `targetUser.org_id !== profile.org_id` → 404',
-  'DELETE /api/admin/users': 'admin/users: target loaded by id, `targetUser.org_id !== profile.org_id` → 404',
   'PUT /api/admin/user-permissions': 'admin/user-permissions: target loaded by id, org mismatch → 404',
   'GET /api/measurements/[id]': 'measurements/[id]: row loaded by id, `row.org_id !== profile.org_id` → 403',
   'DELETE /api/measurements/[id]': 'measurements/[id]: row loaded by id, org mismatch → 403',
