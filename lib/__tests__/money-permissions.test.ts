@@ -65,7 +65,7 @@ describe('own money stays visible', () => {
   it('the AI assistant and Today keep a rep\'s own figures', () => {
     const ai = read('app/api/ai/chat/route.ts')
     expect(ai).toContain('redactFinancials: salesDocAccessBarred,')
-    expect(read('app/today/page.tsx')).toContain('{ money: true }')
+    expect(read('lib/needs-doing.ts')).toContain('{ money: true }')
   })
 })
 
