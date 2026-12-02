@@ -527,13 +527,12 @@ const SCREENS: Screen[] = [
   { name: 'customer-page-with-deal', path: '/dev-harness/customer-page-with-deal', ready: 'text=ashley@example.com',
     states: [
       { name: 'header-edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'Edit', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } },
-      // "+ Add property" sits in the header beside the address (44px tall), the buried link is gone, and it opens the one add form.
-      { name: 'header-add-property', run: async (p) => {
-        const btn = p.getByRole('button', { name: '+ Add property' })
+      // One property: the card's own "+ Add another property" link (44px tall) opens the one add form; there is no header button.
+      { name: 'add-another-property', run: async (p) => {
+        const btn = p.getByRole('button', { name: '+ Add another property' })
         await btn.waitFor()
         const box = await btn.boundingBox()
-        if (!box || box.height < 44) throw new Error(`+ Add property is ${box?.height}px tall`)
-        if ((await p.getByText('+ Add another property').count()) !== 0) throw new Error('the buried add link is still shown')
+        if (!box || box.height < 44) throw new Error(`+ Add another property is ${box?.height}px tall`)
         await btn.click()
         await p.waitForSelector('[role=dialog] >> text=Street address *')
       } },
@@ -1994,20 +1993,21 @@ test('visits board / reorder controls: tap-sized, move a stop, save sends the ne
   await expectNoSidewaysScroll(page)
 })
 
-// Customer File header at DESKTOP width (design-customer-file-layout CF-1): every control is 44px tall at 1200px too, one corner
-// radius, and the More menu holds Log contact / Edit customer / Send a form (the old separate buttons are gone).
-test('customer file header / desktop: every action control is 44px tall, More holds the rest', async ({ page }) => {
+// Customer File header at DESKTOP width: Call / Text / Email / More are 44px tall at 1200px too, one corner radius, and More now holds
+// only Edit customer (Log call / Add note / Send quote / Remind / Send a form moved to the one quick-action box).
+test('customer file header / desktop: every action control is 44px tall, More holds Edit customer', async ({ page }) => {
   await mockApi(page)
   await page.route('**/api/signing/templates', (route) => route.fulfill(json({ templates: [], saleFlow: true })))
   await page.setViewportSize({ width: 1200, height: 800 })
   await page.goto('/dev-harness/customer-file-lawn')
   await page.waitForSelector('text=Testing Tester')
   const header = page.locator('h1').locator('xpath=ancestor::div[contains(@class,"border-b")][1]')
-  const heights = await header.locator('a[aria-label^="Call"], a[aria-label^="Text"], a[aria-label^="Email"], button:has-text("Remind"), button:has-text("More")').evaluateAll((els) => els.map((e) => ({ t: (e.textContent || '').trim(), h: Math.round(e.getBoundingClientRect().height) })))
-  expect(heights.length).toBeGreaterThanOrEqual(4)
+  const heights = await header.locator('a[aria-label^="Call"], a[aria-label^="Text"], a[aria-label^="Email"], button:has-text("More")').evaluateAll((els) => els.map((e) => ({ t: (e.textContent || '').trim(), h: Math.round(e.getBoundingClientRect().height) })))
+  expect(heights.length).toBeGreaterThanOrEqual(3)
   for (const x of heights) expect(x.h, `${x.t} is ${x.h}px tall`).toBeGreaterThanOrEqual(44)
   await header.getByRole('button', { name: 'More', exact: true }).click()
-  for (const name of ['Log contact', 'Edit customer', 'Send a form']) await expect(page.getByRole('button', { name })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Edit customer' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Log contact' })).toHaveCount(0)
 })
 
 // CF-2: ONE next step. On a phone it is pinned to the bottom (44px, full width, clear of the last row); at 1200px it sits inline
@@ -2085,4 +2085,37 @@ test('page shell bottom bar / with Nav: above the phone tab bar, right of the si
   const last = await page.getByTestId('last-row').boundingBox()
   const bar3 = await page.getByTestId('page-bottom-bar').boundingBox()
   expect(last!.y + last!.height).toBeLessThanOrEqual(bar3!.y + 1)
+})
+
+// CF quick-action box + edit in place + phone Notes sheet.
+test('customer file quick actions / 44px buttons, edit phone in place, Notes sheet from the bottom bar', async ({ page }) => {
+  await mockApi(page)
+  const patched: unknown[] = []
+  await page.route('**/api/customers/c1', async (route) => { patched.push(route.request().postDataJSON()); await route.fulfill(json({ customer: {} })) })
+  await page.route('**/api/file-events', (route) => route.fulfill(json({ ok: true })))
+  await page.goto('/dev-harness/customer-file')
+  await page.waitForSelector('text=Quick actions', { state: 'attached' }).catch(() => {})
+  const box = page.getByTestId('quick-actions')
+  for (const name of ['Log call', 'Add note', 'Send quote', 'Send a form']) {
+    const el = box.getByRole(name === 'Send quote' ? 'link' : 'button', { name })
+    const b = await el.boundingBox()
+    expect(b!.height, `${name} height`).toBeGreaterThanOrEqual(44)
+  }
+  // edit phone in place: 16px+ input, Save sends only { phone } to the customer writer
+  await page.getByRole('button', { name: 'Edit phone' }).click()
+  const input = page.getByLabel('Phone')
+  expect(await input.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16)
+  await input.fill('(704) 555-0199')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => patched.length).toBe(1)
+  expect(patched[0]).toEqual({ phone: '(704) 555-0199' })
+  await expectNoSidewaysScroll(page)
+  if (page.viewportSize()!.width < 1024) {
+    // phone: the bottom bar's Notes opens a full-height sheet with the composer
+    await page.getByTestId('page-bottom-bar').getByRole('button', { name: 'Notes' }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    const dlg = await page.getByRole('dialog').boundingBox()
+    expect(dlg!.height).toBeGreaterThanOrEqual(page.viewportSize()!.height - 2)
+    await expect(page.getByRole('dialog').getByLabel('Message')).toBeVisible()
+  }
 })

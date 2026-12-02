@@ -221,7 +221,7 @@ describe('one customer page: wiring', () => {
   it('the file header offers one Edit sheet, gated like the PATCH route; the card shares the same sheet', () => {
     expect(read('components/customer-file/FileHeader.tsx')).toContain('canEditCustomer={canEditCustomer}')
     expect(read('components/customer-file/FileActions.tsx')).toContain('{canEditCustomer ? <EditCustomerButton')
-    expect(read('app/c/[customerId]/d/[dealId]/layout.tsx')).toContain('ctx.canEditCategory && customerAccessFor(ctx.viewer, true).edit')
+    expect(read('lib/customer-file/abilities.ts')).toContain('ctx.canEditCategory && customerAccessFor(ctx.viewer, true).edit')
     expect(read('components/customers/CustomerInfoCard.tsx')).toContain('EditCustomerButton')
     expect(read('components/customers/EditCustomerSheet.tsx')).toContain("method: 'PATCH'")
   })

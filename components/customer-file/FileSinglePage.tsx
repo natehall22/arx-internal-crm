@@ -1,12 +1,13 @@
 import { notFound } from 'next/navigation'
 
-import DesktopOnly from '@/components/customer-file/DesktopOnly'
+import ContactLine from '@/components/customer-file/ContactLine'
 import FileTabs from '@/components/customer-file/FileTabs'
 import NeedsDoingStrip from '@/components/customer-file/NeedsDoingStrip'
 import ScrollToSection from '@/components/customer-file/ScrollToSection'
 import SectionToggle from '@/components/customer-file/SectionToggle'
 import TabBody from '@/components/customer-file/TabBody'
-import ThreadPanel from '@/components/customer-file/ThreadPanel'
+import QuickActionBox from '@/components/customer-file/QuickActionBox'
+import { loadFileAbilities } from '@/lib/customer-file/abilities'
 import { isFileTab, type FileTab } from '@/lib/customer-file/access'
 import type { FileContext } from '@/lib/customer-file/load'
 import { loadFile } from '@/lib/customer-file/load'
@@ -53,6 +54,9 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   const ctx = await loadFile(customerId, dealId)
   if (focus != null && !ctx.tabs.includes(focus as FileTab)) notFound()
   const base = `/c/${customerId}/d/${dealId}`
+  const { canSendForm, canEditCustomer } = await loadFileAbilities(ctx)
+  const canQuote = ctx.tabs.includes('sales') && !ctx.viewer.pricingBarred && !ctx.viewer.setterLike
+  const quoteHref = canQuote ? `/proposals/builder?opportunity_id=${dealId}&customer_name=${encodeURIComponent(ctx.customer.name || '')}&customer_address=${encodeURIComponent(ctx.deal.address_text || '')}` : null
   const allowed = sectionTabs(ctx.tabs)
   const open = resolveOpen({ allowed, urlOpen: parseOpenParam(openParam), saved: savedSections(ctx.profile.ui_prefs), focus: focus as FileTab | null, current: currentStageSection(ctx.stages, ctx.landing) })
   return (
@@ -61,7 +65,9 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
       <div className="space-y-4 py-4">
         {focus ? <ScrollToSection id={`sec-${focus}`} /> : null}
         <p data-testid="snapshot-line" className="text-ui-base font-semibold text-ink">{snapshotLine(ctx)}</p>
+        <ContactLine customerId={ctx.customer.id} phone={ctx.customer.phone} email={ctx.customer.email} canEdit={canEditCustomer} />
         <NeedsDoingStrip ctx={ctx} />
+        <QuickActionBox remindTarget={ctx.job ? { jobId: ctx.job.id, customerId: ctx.customer.id } : { customerId: ctx.customer.id }} quoteHref={quoteHref} quoteLabel={`Send ${ctx.proposalWord.toLowerCase()}`} canSendForm={canSendForm} />
         {allowed.map((t) => {
           const isOpen = open.includes(t)
           return (
@@ -75,12 +81,6 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
             </section>
           )
         })}
-        {/* Phone: the timeline is a block here; desktop has it as the side rail (layout.tsx). */}
-        <section id="sec-notes" className="scroll-mt-14 lg:hidden">
-          <DesktopOnly below>
-            <ThreadPanel customerId={customerId} dealId={dealId} variant="page" canSeeMoney={ctx.canViewJobBilling} />
-          </DesktopOnly>
-        </section>
       </div>
     </>
   )

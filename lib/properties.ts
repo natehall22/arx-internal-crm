@@ -210,9 +210,6 @@ export function propertiesDisplayMode(input: { ready: boolean; properties: Prope
   return input.canEdit ? 'link' : 'none'
 }
 
-/** DOM id of the page-header spot where PropertiesCard puts its "+ Add property" button (one per page). */
-export const PROPERTY_ACTIONS_SLOT_ID = 'property-actions-slot'
-
 /** Google Maps search link for a property (coordinates when known, else the address). */
 export function propertyMapHref(p: Pick<Property, 'lat' | 'lng' | 'address_text'>): string {
   const q = p.lat !== null && p.lng !== null ? `${p.lat},${p.lng}` : p.address_text

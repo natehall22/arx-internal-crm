@@ -48,7 +48,7 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null }
           params={{ id: ctx.job.id }}
           embedded
           initialTab={jobTab}
-          notesSlot={<ThreadPanel customerId={customerId} dealId={dealId} variant="page" />}
+          notesSlot={<ThreadPanel customerId={customerId} dealId={dealId} variant="page" surface="job" />}
         />
       ) : notFound()
     case 'money':
@@ -68,14 +68,12 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
   const { job, deal, customer } = ctx
   // Checkups are job-side: only people with the job board see them (field roles never do).
   const admin = createServiceClient()
-  // Roofing keeps its "+ Add another property" link where it was; other companies get the header button (PropertyActionsSlot).
-  const [checkups, extras, orgProfile] = await Promise.all([
+  const [checkups, extras] = await Promise.all([
     ctx.viewer.jobBoard || ctx.viewer.ownerLike
       ? loadCheckups(admin, ctx.viewer.orgId, { customerId: customer.id }).catch(() => null)
       : Promise.resolve(null),
     // The customer's own records: properties and the company's custom fields (lib/customer-file/customer-extras.ts).
     loadCustomerExtras(admin, ctx.viewer, customer.id).catch(() => null),
-    loadOrgProfile(admin, ctx.viewer.orgId),
   ])
   const access = extras?.access ?? (await resolveCustomerAccess(admin, ctx.viewer, customer.id).catch(() => null))
   return (
@@ -123,7 +121,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
         />
       )}
 
-      {extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} headerSlot={orgProfile.id !== 'roofing'} />}
+      {extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} />}
 
       {checkups && checkups.length > 0 && (
         <Card>

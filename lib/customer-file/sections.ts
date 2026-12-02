@@ -45,3 +45,8 @@ export function resolveOpen(a: { allowed: SectionTab[]; urlOpen: SectionTab[] | 
 export function toggleSection(open: SectionTab[], t: SectionTab): SectionTab[] {
   return open.includes(t) ? open.filter((x) => x !== t) : [...open, t]
 }
+
+/** What the notes composer is working beside: the section that owns the deal's current step (money / files count as 'other'). */
+export function surfaceOfSection(t: SectionTab): 'sales' | 'job' | 'overview' | 'other' {
+  return t === 'sales' || t === 'job' || t === 'overview' ? t : 'other'
+}

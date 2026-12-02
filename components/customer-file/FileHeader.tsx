@@ -2,16 +2,17 @@ import Link from 'next/link'
 
 import FileActions from '@/components/customer-file/FileActions'
 import { StatusPill } from '@/components/ui'
+import NotesSheetButton from '@/components/customer-file/NotesSheetButton'
 import { BottomBar } from '@/components/ui/bottom-bar'
 import { Button } from '@/components/ui/button'
 import { describeLastContact, type LastContact } from '@/lib/customer-last-contact'
 import type { FileContext } from '@/lib/customer-file/load'
-import PropertyActionsSlot from '@/components/customer-file/PropertyActionsSlot'
+import { currentStageSection, surfaceOfSection } from '@/lib/customer-file/sections'
 import { TAB_LABELS } from '@/lib/customer-file/access'
 
 /** Sticky identity block: who, where, how to reach them, which deal, where the deal stands, what's next, pinned alerts. */
 /** `lastContact`: undefined = don't show the line (roofing); null = show "No contact logged". */
-export default function FileHeader({ ctx, canSendForSignature = false, canEditCustomer = false, lastContact, propertySlot = false }: { ctx: FileContext; propertySlot?: boolean; canSendForSignature?: boolean; canEditCustomer?: boolean; lastContact?: LastContact | null }) {
+export default function FileHeader({ ctx, canSendForSignature = false, canEditCustomer = false, lastContact }: { ctx: FileContext; canSendForSignature?: boolean; canEditCustomer?: boolean; lastContact?: LastContact | null }) {
   const { customer, deal, deals, job, stages, next, pinned } = ctx
   const base = `/c/${customer.id}/d/${deal.id}`
   const maps = deal.address_text || customer.address_text
@@ -27,12 +28,10 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
                 {maps}
               </a>
             )}
-            {propertySlot ? <PropertyActionsSlot /> : null}
           </div>
           <FileActions
             customer={customer}
             deal={{ id: deal.id, address_text: deal.address_text, lead_id: deal.lead_id }}
-            jobId={job?.id ?? null}
             surface={job ? 'job' : 'overview'}
             canEditCustomer={canEditCustomer}
             canSendForm={canSendForSignature}
@@ -68,14 +67,16 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
             )
           })}
         </ol>
-        {/* The ONE next step: pinned to the bottom of a phone (thumb reach), inline under the stepper from lg up. */}
-        {next && ctx.tabs.includes(next.tab) && (
-          <BottomBar nav inlineAt="lg" className="lg:pt-2">
-            <Button asChild className="w-full lg:w-auto">
+        {/* Phone: the ONE bottom bar holds Notes (full-height sheet) and the ONE next step; from lg up Notes is the side rail and the
+            next step sits inline here. No next step on desktop = nothing to show. */}
+        <BottomBar nav inlineAt="lg" className={`lg:pt-2 ${next && ctx.tabs.includes(next.tab) ? '' : 'lg:hidden'}`}>
+          {ctx.tabs.includes('notes') && <NotesSheetButton customerId={customer.id} dealId={deal.id} canSeeMoney={ctx.canViewJobBilling} surface={surfaceOfSection(currentStageSection(stages, ctx.landing))} />}
+          {next && ctx.tabs.includes(next.tab) && (
+            <Button asChild className="flex-1 lg:flex-none">
               <Link href={`${base}/${next.tab}`}>{next.label} ▸</Link>
             </Button>
-          </BottomBar>
-        )}
+          )}
+        </BottomBar>
 
         {pinned.length > 0 && (
           <ul aria-label="Pinned alerts" className="mt-2 space-y-1">

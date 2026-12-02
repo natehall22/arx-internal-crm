@@ -3,7 +3,7 @@
 import { useOrgBrandNames, useRoofingWord } from '@/hooks/useOrgFeatures'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useParams, usePathname } from 'next/navigation'
+import { useParams } from 'next/navigation'
 
 import { TextBlockedNotice, useTextStatus } from '@/components/customer/TextCustomer'
 import { Badge } from '@/components/ui'
@@ -66,12 +66,7 @@ function mergeMessages(head: ThreadMessage[], rest: ThreadMessage[]): ThreadMess
   return out.sort((a, b) => b.created_at.localeCompare(a.created_at))
 }
 
-function surfaceFor(pathname: string): 'sales' | 'job' | 'overview' | 'other' {
-  if (/\/sales(\/|$)/.test(pathname)) return 'sales'
-  if (/\/job(\/|$)/.test(pathname)) return 'job'
-  if (/\/overview(\/|$)/.test(pathname)) return 'overview'
-  return 'other'
-}
+export type ThreadSurface = 'sales' | 'job' | 'overview' | 'other'
 
 /** "Private — you, owners, Sam, Lee": who can read it, from the reader's side. */
 export function privateLabel(m: { visible_user_ids: string[] }, data: { viewerId: string; privateNames?: Record<string, string> }): string {
@@ -101,11 +96,9 @@ function renderBody(text: string) {
 }
 
 /** The deal's conversation: one thread, audiences enforced on the server. `variant="page"` is the mobile Notes tab. */
-export default function ThreadPanel({ customerId, dealId, variant = 'rail', canSeeMoney = false }: { customerId: string; dealId: string; variant?: 'rail' | 'page'; canSeeMoney?: boolean }) {
-  const pathname = usePathname()
+export default function ThreadPanel({ customerId, dealId, variant = 'rail', canSeeMoney = false, surface = 'other' }: { customerId: string; dealId: string; variant?: 'rail' | 'page' | 'sheet'; canSeeMoney?: boolean; /** The section the person is working in (the one that owns the deal's current step), from the server: not the URL. */ surface?: ThreadSurface }) {
   const params = useParams() as { messageId?: string }
   const highlightId = params?.messageId ?? null
-  const surface = surfaceFor(pathname)
 
   const [data, setData] = useState<Payload | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -196,7 +189,7 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
 
   const [replyTo, setReplyTo] = useState<ThreadMessage | null>(null)
   return (
-    <section aria-label="Notes" className={variant === 'rail' ? 'flex h-[calc(100dvh-5rem)] flex-col rounded-ui border border-surface-line bg-surface' : 'rounded-ui border border-surface-line bg-surface'}>
+    <section aria-label="Notes" className={variant === 'rail' ? 'flex h-[calc(100dvh-5rem)] flex-col rounded-ui border border-surface-line bg-surface' : variant === 'sheet' ? 'flex min-h-0 flex-1 flex-col bg-surface' : 'rounded-ui border border-surface-line bg-surface'}>
       <header className="shrink-0 border-b border-surface-line p-3">
         <div className="flex items-center gap-2">
           <h2 className="mr-auto text-ui-base font-semibold text-ink">Notes</h2>
@@ -220,7 +213,7 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
 
       {error && <p role="alert" className="m-3 rounded-ui bg-red-50 p-3 text-ui-sm text-danger">{error}</p>}
 
-      <div className={variant === 'rail' ? 'min-h-0 flex-1 overflow-y-auto p-3' : 'p-3'}>
+      <div className={variant === 'page' ? 'p-3' : 'min-h-0 flex-1 overflow-y-auto p-3'}>
         {!data && !error && <p className="text-ui-sm text-ink-muted">Loading…</p>}
         {data?.pinned.map((p) => (
           <div key={`pin-${p.id}`} className="mb-2 rounded-ui border-l-4 border-amber-600 bg-amber-50 p-3 text-ui-sm text-ink">

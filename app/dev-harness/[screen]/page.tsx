@@ -13,8 +13,10 @@ import { HARNESS_YARD_ROWS } from '@/e2e/fixtures'
 import CompleteJobModal from '@/components/ops/CompleteJobModal'
 import JobDocumentsBanner from '@/components/ops/JobDocumentsBanner'
 import JobMaterialsCard from '@/components/ops/JobMaterialsCard'
+import ContactLine from '@/components/customer-file/ContactLine'
+import QuickActionBox from '@/components/customer-file/QuickActionBox'
 import SectionToggle from '@/components/customer-file/SectionToggle'
-import ReminderDoneButton from '@/components/customer-file/ReminderDoneButton'
+import { ReminderDoneButton } from '@/components/reminders/ReminderDoneButton'
 import NeedsYouList from '@/components/ops/NeedsYouList'
 import FinishSetupCard from '@/components/today/FinishSetupCard'
 import { buildFinishSetupItems } from '@/lib/finish-setup'
@@ -1066,9 +1068,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
       // /c/<id> for a customer with no deal (most customers at a lawn company): the same contact card, with Call / Text / Email on it.
       return (
         <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
-          <CustomerInfoCard customer={{ id: 'cust-1', name: 'Dana Whitfield', phone: '7045550101', email: 'dana@example.com', address_text: '412 Oak Ridge Rd, Concord, NC 28025' }} canEdit propertySlot actions={<ContactActions dealId={null} phone="7045550101" email="dana@example.com" surface="overview" />} />
+          <CustomerInfoCard customer={{ id: 'cust-1', name: 'Dana Whitfield', phone: '7045550101', email: 'dana@example.com', address_text: '412 Oak Ridge Rd, Concord, NC 28025' }} canEdit actions={<ContactActions dealId={null} phone="7045550101" email="dana@example.com" surface="overview" />} />
           <p className="px-1 text-ui-base text-ink">No deals yet.</p>
-          <PropertiesCard customerId="cust-1" initial={HARNESS_PROPERTIES as Property[]} ready canEdit accessNotes propertyFields={[]} headerSlot />
+          <PropertiesCard customerId="cust-1" initial={HARNESS_PROPERTIES as Property[]} ready canEdit accessNotes propertyFields={[]} />
         </div>
       )
     case 'customer-account':
@@ -1096,9 +1098,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
       // /c/<id>/d/<deal>/overview: the deal header (actions live there) over the same contact card.
       return (
         <div className="min-h-screen bg-surface-subtle">
-          <FileHeader ctx={HARNESS_FILE_CTX as never} canEditCustomer propertySlot />
+          <FileHeader ctx={HARNESS_FILE_CTX as never} canEditCustomer />
           <main className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
-            <PropertiesCard customerId="c1" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'c1' }]} ready canEdit accessNotes propertyFields={[]} headerSlot />
+            <PropertiesCard customerId="c1" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'c1' }]} ready canEdit accessNotes propertyFields={[]} />
             <CustomerInfoCard customer={{ id: 'c1', name: 'Ashley Gaines', phone: '7045550102', email: 'ashley@example.com', address_text: '9 Elm St, Concord, NC' }} canEdit={false} />
           </main>
         </div>
@@ -1211,6 +1213,8 @@ function FileSectionsSample() {
   return (
     <div className="mx-auto max-w-7xl space-y-3 p-4">
       <p className="text-ui-base font-semibold text-ink">Now: Installed · Proposals 1 · accepted · Install Dec 3</p>
+      <ContactLine customerId="c1" phone="(704) 555-0142" email="ashley@example.com" canEdit />
+      <QuickActionBox remindTarget={{ customerId: 'c1' }} quoteHref="/proposals/builder?opportunity_id=d2" quoteLabel="Send quote" canSendForm />
       <section aria-label="Needs doing" className="rounded-ui border border-surface-line bg-surface p-4">
         <h2 className="text-ui-lg font-semibold text-ink">Needs doing</h2>
         <ul><li className="flex flex-wrap items-center justify-between gap-2 py-2"><div><p className="text-ui-base font-semibold text-ink">Call about the gutter quote</p><p className="text-ui-sm text-ink">Overdue · Mon, Nov 30</p></div><ReminderDoneButton id="r1" /></li></ul>
