@@ -1,16 +1,50 @@
 import * as React from 'react'
 
+import BackLink from '@/components/BackLink'
 import { cn } from '@/lib/cn'
 
-/** Title + one line of context on the left, the page's primary action(s) on the right (below the title on a phone). */
-export function PageHeader({ title, subtitle, actions, className }: { title: string; subtitle?: string; actions?: React.ReactNode; className?: string }) {
+/**
+ * Title + one line of context on the left, the page's actions on the right (below the title on a phone).
+ * `back` = the ONE history-aware back link above the title. `meta` = one line under the subtitle (counts, last contact).
+ * `actions` = secondary actions; `more` = the overflow menu (pass the kit's menu); `primary` = THE one solid action
+ * (the next step), last in the row. Long titles wrap (customer names), they are never cut off.
+ */
+export function PageHeader({
+  title,
+  subtitle,
+  actions,
+  back,
+  meta,
+  more,
+  primary,
+  className,
+}: {
+  title: string
+  subtitle?: string
+  actions?: React.ReactNode
+  back?: { href: string; label: string }
+  meta?: React.ReactNode
+  more?: React.ReactNode
+  primary?: React.ReactNode
+  className?: string
+}) {
+  const hasActions = actions || more || primary
   return (
     <header className={cn('flex flex-col gap-3 pb-4 sm:flex-row sm:items-end sm:justify-between', className)}>
       <div className="min-w-0">
-        <h1 className="truncate text-ui-xl font-bold text-ink">{title}</h1>
+        {back ? <BackLink href={back.href} label={back.label} /> : null}
+        {/* eslint-disable-next-line no-restricted-syntax -- the one page title */}
+        <h1 className="break-words text-ui-xl font-bold text-ink">{title}</h1>
         {subtitle ? <p className="text-ui-base text-ink-muted">{subtitle}</p> : null}
+        {meta ? <div className="text-ui-sm text-ink-muted">{meta}</div> : null}
       </div>
-      {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
+      {hasActions ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {actions}
+          {more}
+          {primary}
+        </div>
+      ) : null}
     </header>
   )
 }

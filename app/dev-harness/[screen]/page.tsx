@@ -110,7 +110,10 @@ import { HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_CUSTOMER_DOCUMENTS }
 import type { CustomFieldDefinition } from '@/lib/custom-fields'
 import type { Property } from '@/lib/properties'
 import { visibleSettingsGroups } from '@/lib/settings-registry'
-import { QueueCard, KpiTiles } from '@/components/today/QueueCard'
+import { QueueCard } from '@/components/today/QueueCard'
+import { StatTiles } from '@/components/ui/stat-tiles'
+import { PageShell } from '@/components/ui/page-shell'
+import { Button } from '@/components/ui/button'
 import CustomerInfoCard from '@/components/customers/CustomerInfoCard'
 import ContactActions from '@/components/customer/ContactActions'
 import AccountCard from '@/components/customer-file/AccountCard'
@@ -737,8 +740,36 @@ export default function Harness({ params }: { params: { screen: string } }) {
         <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4">
           <h1 className="text-ui-xl font-bold text-ink">Today</h1>
           <div className="grid gap-4 md:grid-cols-2">{HARNESS_QUEUES.map((q) => <QueueCard key={q.id} queue={q} />)}</div>
-          <KpiTiles tiles={[{ label: 'Sits this week', value: 4 }, { label: 'Sales this week', value: 2 }]} />
+          <StatTiles tiles={[{ label: 'Sits this week', value: 4 }, { label: 'Sales this week', value: 2 }]} />
         </div>
+      )
+    case 'page-shell':
+      return (
+        <PageShell nav={false} width="detail" bottomBar={<><Button className="flex-1">Mark done</Button><Button variant="secondary">Notes 3</Button></>}>
+          <PageHeader title="Testing Tester" />
+          {Array.from({ length: 24 }, (_, i) => <p key={i} className="rounded-ui border border-surface-line bg-surface p-3 text-ui-base">Row {i + 1}</p>)}
+          <p data-testid="last-row" className="rounded-ui border border-surface-line bg-surface p-3 text-ui-base">Last row</p>
+        </PageShell>
+      )
+    case 'page-header':
+      return (
+        <PageShell nav={false} width="detail">
+          <PageHeader
+            back={{ href: '/customers', label: 'Customers' }}
+            title="Bartholomew Featherstonehaugh-Montgomery and Associates Roofing Holdings"
+            subtitle="12 Oak Lane, Concord"
+            meta="Last contact Dec 1 · call"
+            actions={<><Button variant="secondary">Call</Button><Button variant="secondary">Text</Button><Button variant="secondary">Email</Button></>}
+            more={<Button variant="secondary">More</Button>}
+            primary={<Button>Mark done</Button>}
+          />
+        </PageShell>
+      )
+    case 'stat-tiles':
+      return (
+        <PageShell nav={false} width="detail">
+          <StatTiles tiles={[{ label: 'Billed this week', value: '$1,234,567.89', href: '/billing' }, { label: 'Unpaid', value: '$98,765.43', tone: 'warn', hint: '12 invoices' }, { label: 'Overdue', value: null }, { label: 'Next visit', value: 'Not scheduled', trend: { dir: 'up', text: '3 this week' } }, { label: 'Quote', value: '3 · 1 accepted, 1 open, 1 declined' }]} />
+        </PageShell>
       )
     case 'customer-file':
       return (

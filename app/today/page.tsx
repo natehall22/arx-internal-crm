@@ -10,7 +10,8 @@ import Nav from '@/components/Nav'
 import MyDayClock from '@/components/time/MyDayClock'
 import WaitingOnYou from '@/components/threads/WaitingOnYou'
 import NeedsYouList from '@/components/ops/NeedsYouList'
-import { KpiTiles, QueueCard } from '@/components/today/QueueCard'
+import { QueueCard } from '@/components/today/QueueCard'
+import { StatTiles } from '@/components/ui/stat-tiles'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
@@ -193,7 +194,7 @@ export default async function TodayPage() {
         {tiles.length > 0 ? (
           <section aria-label="This week" className="flex flex-col gap-2">
             <h2 className="text-ui-lg font-semibold text-ink">This week</h2>
-            <KpiTiles tiles={tiles} />
+            <StatTiles tiles={tiles} />
           </section>
         ) : null}
       </main>

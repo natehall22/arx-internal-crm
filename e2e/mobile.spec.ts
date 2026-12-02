@@ -891,6 +891,19 @@ const SCREENS: Screen[] = [
   { name: 'today-queues', path: '/dev-harness/today', ready: 'text=Proposals waiting for a signature' },
   { name: 'ui-kit', path: '/dev-harness/ui-kit', ready: 'text=Pay this week',
     states: [{ name: 'sheet-open', run: async (p) => { await p.getByRole('button', { name: 'Open sheet' }).click(); await p.waitForSelector('text=Save this view') } }] },
+  { name: 'page-shell', path: '/dev-harness/page-shell', ready: 'text=Last row',
+    states: [{ name: 'bottom-bar-clears-last-row', run: async (p) => {
+      await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+      const [bar, last] = await Promise.all([p.getByTestId('page-bottom-bar').boundingBox(), p.getByTestId('last-row').boundingBox()])
+      if (!bar || !last) throw new Error('bar or last row missing')
+      if (last.y + last.height > bar.y + 1) throw new Error(`the bottom bar covers the last row (${last.y + last.height} > ${bar.y})`)
+    } }] },
+  { name: 'page-header', path: '/dev-harness/page-header', ready: 'text=Mark done' },
+  { name: 'stat-tiles', path: '/dev-harness/stat-tiles', ready: 'text=$1,234,567.89',
+    states: [{ name: 'two-across', run: async (p) => {
+      const xs = await p.locator('main .grid > *').evaluateAll((els) => els.slice(0, 2).map((e) => Math.round(e.getBoundingClientRect().top)))
+      if (xs[0] !== xs[1]) throw new Error('the first two tiles are not on the same row')
+    } }] },
   { name: 'default-plans-card', path: '/dev-harness/default-plans', ready: 'text=Default pay plan by role' },
   { name: 'support-access-card', path: '/dev-harness/support-access', ready: 'text=What support did in your company',
     mock: async (p) => {
