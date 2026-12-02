@@ -155,7 +155,7 @@ describe('the builder save: the amount is frozen on the quote', () => {
     expect(db.tables.proposal_line_items.filter((l) => l.auto_kind === 'small_order')).toHaveLength(1)
     expect(auto(db)).toMatchObject({ unit_price: 75 })
   })
-  const stored = (over: Record<string, unknown> = {}) => ({
+  const stored = (over: Record<string, unknown> = {}): { proposals: Array<Record<string, unknown>>; lines: Array<Record<string, unknown>> } => ({
     proposals: [{ id: 'p9', org_id: O, status: 'draft', sent_at: null, created_by: 'u1', discount_amount: 0, discount_percent: 0, small_order_rules: { sod: { rule: { belowQty: 5, price: 75, label: 'Small order charge' }, taxable: true, override: { price: 100, reason: 'far site' } } }, ...over }],
     lines: [{ org_id: O, proposal_id: 'p9', name: 'Sod pallet', quantity: 2, unit: 'pallet', unit_price: 200, line_total: 400, pricebook_item_id: 'sod', list_price: 200, sort_order: 0 }, { org_id: O, proposal_id: 'p9', name: 'Small order charge', quantity: 1, unit: 'each', unit_price: 100, line_total: 100, auto_kind: 'small_order', list_price: 75, price_reason: 'far site', sort_order: 1 }],
   })
