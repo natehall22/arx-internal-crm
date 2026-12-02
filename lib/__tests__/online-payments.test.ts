@@ -625,6 +625,12 @@ describe('review: rate limits and cross-site writes', () => {
     expect(crossSiteWrite(req({ 'sec-fetch-site': 'cross-site' }))).toBe(true)
     expect(crossSiteWrite(req({ origin: 'https://acme.crm.test' }))).toBe(false)
     expect(crossSiteWrite(req({}))).toBe(false)
+    // the portal's no-referrer pages post with Origin: null; the browser says same-origin → allowed
+    expect(crossSiteWrite(req({ origin: 'null', 'sec-fetch-site': 'same-origin' }))).toBe(false)
+    // Origin: null with no same-origin signal (a saved file, a sandboxed frame) stays refused
+    expect(crossSiteWrite(req({ origin: 'null' }))).toBe(true)
+    // another company's address (same site, different host) stays refused
+    expect(crossSiteWrite(req({ origin: 'https://other.crm.test', 'sec-fetch-site': 'same-site' }))).toBe(true)
     seed()
     const res = await adminPOST(new Request('https://acme.crm.test/api/admin/online-payments', { method: 'POST', headers: { host: 'acme.crm.test', origin: 'https://evil.example' }, body: JSON.stringify({ action: 'connect' }) }))
     expect(res.status).toBe(403)
