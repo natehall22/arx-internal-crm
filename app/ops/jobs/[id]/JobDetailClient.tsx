@@ -385,6 +385,8 @@ interface JobDetailClientProps {
   /** The company's own short name for "Net to …" (lib/org-brand.ts; falls back to the company name). */
   companyShortName?: string
   canDeleteProductionJob: boolean
+  /** Admin or owner (lib/ops-access.ts `canCancelJob`): may cancel a sold job and undo a cancel. Optional: defaults to no. */
+  canCancelJob?: boolean
   /** Ops edit access (jobs:edit): may email the run sheet. */
   canEditJobs?: boolean
   canViewJobBilling: boolean
@@ -628,6 +630,9 @@ function JobCostsCallout({ layout, onAddCost }: { layout: 'stacked' | 'inline'; 
   )
 }
 
+/** Shown under a disabled Cancel Job for everyone but admins and owners. */
+const CANCEL_JOB_NOT_ALLOWED = 'Only an admin or owner can cancel a sold job.'
+
 export default function JobDetailClient({
   initialJob,
   paymentMethod,
@@ -637,6 +642,7 @@ export default function JobDetailClient({
   canViewReportFinancials = false,
   companyShortName = '',
   canDeleteProductionJob,
+  canCancelJob = false,
   canEditJobs = false,
   canViewJobBilling,
   canEditPayrollAttribution,
@@ -1350,8 +1356,8 @@ export default function JobDetailClient({
   }
 
   const isCancelled = job.status === 'cancelled'
-  // Mirrors the guards in cancel_production_job; the server is the authority.
-  const canCancelJob =
+  // Mirrors the guards in cancel_production_job; the server is the authority. Who may cancel is `canCancelJob` (admin / owner).
+  const cancellableStatus =
     !isCancelled && job.status !== 'complete' && job.status !== 'collected' && !job.payroll_sent_at
 
   const cancelNotesRequired = cancelReason === 'other'
@@ -1704,7 +1710,7 @@ export default function JobDetailClient({
                     {jobCancellationReasonLabel(job.cancellation_reason)}
                     {job.cancellation_notes ? ` — ${job.cancellation_notes}` : ''}
                   </p>
-                  {canDeleteProductionJob && (
+                  {canCancelJob && (
                     <button
                       type="button"
                       onClick={() => void uncancelJob()}
@@ -1843,7 +1849,7 @@ export default function JobDetailClient({
               }
               const overflowAllowed =
                 (job.status !== 'on_hold' && job.status !== 'complete' && job.status !== 'collected' && !isCancelled) ||
-                canCancelJob ||
+                cancellableStatus ||
                 canDeletePausedJob
               return (
                 <>
@@ -1868,14 +1874,15 @@ export default function JobDetailClient({
                             Pause Job
                           </button>
                         )}
-                        {canCancelJob && (
+                        {cancellableStatus && (
                           <button
                             type="button"
                             onClick={() => setCancelDialogOpen(true)}
-                            disabled={saving}
+                            disabled={saving || !canCancelJob}
                             className="w-full text-left px-3 py-2.5 text-sm text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                           >
                             Cancel Job
+                            {!canCancelJob && <span className="block text-xs text-[#2c2c2a]">{CANCEL_JOB_NOT_ALLOWED}</span>}
                           </button>
                         )}
                         {canDeletePausedJob && (
@@ -1917,7 +1924,7 @@ export default function JobDetailClient({
               }
               const overflowAllowed =
                 (job.status !== 'on_hold' && job.status !== 'complete' && job.status !== 'collected' && !isCancelled) ||
-                canCancelJob ||
+                cancellableStatus ||
                 canDeletePausedJob
               return (
                 <>
@@ -1944,14 +1951,15 @@ export default function JobDetailClient({
                             Pause Job
                           </button>
                         )}
-                        {canCancelJob && (
+                        {cancellableStatus && (
                           <button
                             type="button"
                             onClick={() => setCancelDialogOpen(true)}
-                            disabled={saving}
+                            disabled={saving || !canCancelJob}
                             className="w-full text-left px-3 py-2.5 text-sm text-rose-700 disabled:opacity-50"
                           >
                             Cancel Job
+                            {!canCancelJob && <span className="block text-xs text-[#2c2c2a]">{CANCEL_JOB_NOT_ALLOWED}</span>}
                           </button>
                         )}
                         {canDeletePausedJob && (

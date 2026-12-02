@@ -4,6 +4,7 @@ import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { hasFinancials } from '@/lib/financials-access'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
+import { isSuperAdmin } from '@/lib/super-admin'
 import {
   canAccessJobBoardFromPermissionNames,
   canAccessOpsDashboardFromPermissionNames,
@@ -24,7 +25,7 @@ const LEGACY_OPS_JOB_CREATOR_ROLE = new Set([
 export async function resolveOpsAccess(
   admin: SupabaseClient,
   userId: string,
-  profile: { role: string; custom_role_id?: string | null }
+  profile: { role: string; custom_role_id?: string | null; is_super_admin?: boolean | null; active?: boolean | null }
 ) {
   const permissions = await resolveEffectivePermissionNames(admin, userId, profile)
 
@@ -43,6 +44,14 @@ export async function resolveOpsAccess(
 
   const canJobBoard = canAccessJobBoardFromPermissionNames(permissions)
 
+  /**
+   * Cancel a sold job, and undo a cancel: admins and owners only (owner decision 2026-12-02, closing the
+   * 2026-11-14 permission review). Admin = the delete gate above; owner = a super admin in any role.
+   * `jobs:edit` alone (ops) is NOT enough. Still inside the job-board / field-role deny: a super admin whose role is a
+   * field role has no job board (resolveEffectivePermissionNames strips it), so cannot cancel either.
+   */
+  const canCancelJob = canJobBoard && (canDeleteProductionJob || isSuperAdmin(profile))
+
   // An owner's OFF switch for money:record also hides the job's money (costs, collected, balance owed).
   const canViewJobFinancials =
     !permissions.denied?.has('money:record') && (permissions.fullAccess || permissions.permissionNames.has('jobs:financials:view'))
@@ -55,6 +64,7 @@ export async function resolveOpsAccess(
     canEditJobs,
     canCreateProductionJob,
     canDeleteProductionJob,
+    canCancelJob,
     canViewJobFinancials,
   }
 }

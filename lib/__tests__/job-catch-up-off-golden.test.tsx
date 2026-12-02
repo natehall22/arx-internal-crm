@@ -30,6 +30,7 @@ const jobProps = {
   canViewReportFinancials: true,
   canViewProfitability: true,
   canDeleteProductionJob: false,
+  canCancelJob: true, // isSuperAdmin below = an owner, who may cancel
   canViewJobBilling: true,
   canEditPayrollAttribution: true,
   canEditFinancialSource: false,
