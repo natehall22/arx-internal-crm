@@ -134,7 +134,7 @@ export async function GET(request: NextRequest) {
       templates: templates || [],
       priceLists: await loadPriceLists(adminClient, profile.org_id, { includeRetired: true }),
       /** Migration 202612030010: the editor shows the pricing rules (quantity breaks, small order, coverage, kit) only once it is applied. */
-      pricingRulesReady: await pricingRulesColumnsReady(adminClient),
+      pricingRulesReady: await pricingRulesColumnsReady(adminClient, profile.org_id),
       orgId: profile.org_id,
       role: profile.role,
     })
@@ -199,7 +199,7 @@ export async function POST(request: NextRequest) {
         pricebookId: chosenListId ?? null,
       })
       if (!rules.ok) return NextResponse.json({ error: rules.error }, { status: 400 })
-      if (Object.keys(rules.patch).length > 0 && !(await pricingRulesColumnsReady(adminClient))) return NextResponse.json({ error: PRICING_RULES_NOT_READY, code: 'pricing_rules_not_ready' }, { status: 409 })
+      if (Object.keys(rules.patch).length > 0 && !(await pricingRulesColumnsReady(adminClient, profile.org_id))) return NextResponse.json({ error: PRICING_RULES_NOT_READY, code: 'pricing_rules_not_ready' }, { status: 409 })
 
       // Determine commission settings based on the new logic:
       // - is_commissionable=true with no percent/cap = flows through regular comp plan (commission_percent=null)
@@ -437,7 +437,7 @@ export async function PATCH(request: NextRequest) {
         unit: data.price_type === 'percentage' ? 'percent' : data.unit,
       })
       if (!rules.ok) return NextResponse.json({ error: rules.error }, { status: 400 })
-      if (Object.keys(rules.patch).length > 0 && !(await pricingRulesColumnsReady(adminClient))) return NextResponse.json({ error: PRICING_RULES_NOT_READY, code: 'pricing_rules_not_ready' }, { status: 409 })
+      if (Object.keys(rules.patch).length > 0 && !(await pricingRulesColumnsReady(adminClient, profile.org_id))) return NextResponse.json({ error: PRICING_RULES_NOT_READY, code: 'pricing_rules_not_ready' }, { status: 409 })
 
       // The new columns (price_options, description) are touched only when the editor sent something for them, or the item
       // already has something there (so it can be cleared). A plain edit of an item without them — every roofing item — never

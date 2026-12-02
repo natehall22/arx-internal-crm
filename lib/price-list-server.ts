@@ -160,9 +160,9 @@ export async function priceQuoteLines<T extends Record<string, unknown>>(admin: 
 const PRICING_RULE_COLUMNS = ['quantity_breaks', 'small_order', 'coverage_sqft', 'labor_hours_per_unit', 'components'] as const
 
 /** Has migration 202612030010 been applied (the item pricing-rule columns)? Reads no rows. Any error reads as "not ready". */
-export async function pricingRulesColumnsReady(admin: SupabaseClient): Promise<boolean> {
-  // org-scope-ok: column probe only — limit(0) reads no rows of any company
-  const { error } = await admin.from('pricebook_items').select(PRICING_RULE_COLUMNS.join(', ')).limit(0)
+export async function pricingRulesColumnsReady(admin: SupabaseClient, orgId: string): Promise<boolean> {
+  // Column probe scoped to the caller's own company (limit 0: reads no rows).
+  const { error } = await admin.from('pricebook_items').select(PRICING_RULE_COLUMNS.join(', ')).eq('org_id', orgId).limit(0)
   if (error && PRICING_RULE_COLUMNS.some((c) => isMissingColumn(error, c))) return false
   // Any other trouble (a dropped connection, a permissions blip) must not break the price book page or a save of a plain item: treat the rules as not ready.
   if (error) {
