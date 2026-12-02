@@ -26,4 +26,9 @@ describe('hidden filter chip', () => {
     render(<DataTable<Row> columns={columns as never} data={rows} tableKey="t" getRowId={(r) => r.id} filters={filters} />)
     expect(screen.queryByRole('button', { name: 'Remove filter Stage' })).toBeNull()
   })
+  it('no chip when the built-in view being shown already says that filter', async () => {
+    render(<DataTable<Row> columns={columns as never} data={rows} tableKey="t" getRowId={(r) => r.id} filters={filters} systemViews={[{ id: 'sys:open', name: 'Open', state: { sorting: [], search: '', filters: { group: 'open' } } }] as never} defaultViewId="sys:open" viewStore={{ list: async () => [], save: async () => ({}) as never, remove: async () => undefined } as never} />)
+    await screen.findAllByText('Alpha')
+    expect(screen.queryByRole('button', { name: 'Remove filter Stage' })).toBeNull()
+  })
 })

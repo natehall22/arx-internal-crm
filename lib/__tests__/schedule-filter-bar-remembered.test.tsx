@@ -25,4 +25,11 @@ describe('ScheduleFilterBar remembered filter', () => {
     await new Promise((r) => setTimeout(r, 50))
     expect(onChange).not.toHaveBeenCalled()
   })
+  it('a tile open does not overwrite the remembered filter until a filter changes', async () => {
+    const onChange = jest.fn()
+    render(bar(onChange, true))
+    await new Promise((r) => setTimeout(r, 900))
+    const posts = (global.fetch as jest.Mock).mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'POST')
+    expect(posts).toHaveLength(0)
+  })
 })

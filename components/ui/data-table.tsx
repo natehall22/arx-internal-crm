@@ -235,6 +235,9 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
     }
   }
 
+  // A hidden filter shows as a chip only when it is not simply what the active built-in view already says (the picker names that).
+  const viewOwn = (systemViews ?? []).find((v) => v.id === activeView)?.state.filters ?? {}
+  const chipFilters = (filters ?? []).filter((f) => f.hidden && chosen[f.key] && chosen[f.key] !== viewOwn[f.key])
   const rows = table.getRowModel().rows
   const meta = (c: { columnDef: ColumnDef<T, any> }) => (c.columnDef.meta ?? {}) as DataTableColumnMeta
   const headers = table.getHeaderGroups()[0]?.headers ?? []
@@ -267,9 +270,9 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
         {toolbar}
       </FilterBar>
 
-      {(filters ?? []).filter((f) => f.hidden && chosen[f.key]).length > 0 ? (
+      {chipFilters.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2" aria-label="Active filters">
-          {(filters ?? []).filter((f) => f.hidden && chosen[f.key]).map((f) => (
+          {chipFilters.map((f) => (
             <Button
               key={f.key}
               variant="secondary"

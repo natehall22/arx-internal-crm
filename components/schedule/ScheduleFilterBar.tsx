@@ -71,6 +71,8 @@ export default function ScheduleFilterBar({
   const [viewName, setViewName] = React.useState('')
   const hydrated = React.useRef(false)
   const lastSaved = React.useRef('')
+  const valueRef = React.useRef(value)
+  valueRef.current = value
   const changeRef = React.useRef(onChange)
   changeRef.current = onChange
   const defaultsRef = React.useRef(defaultFilters)
@@ -86,6 +88,9 @@ export default function ScheduleFilterBar({
       if (start) {
         lastSaved.current = JSON.stringify(filtersToViewState(start))
         changeRef.current(start)
+      } else if (ignoreRemembered) {
+        // Opened by a tile: leave the remembered filter alone until the person changes a filter themselves.
+        lastSaved.current = JSON.stringify(filtersToViewState(valueRef.current))
       }
       setViews(list.filter((v) => !v.name.startsWith('__')))
       hydrated.current = true
