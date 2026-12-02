@@ -14,7 +14,6 @@ import OperationsSnapshotCard, {
 import { OpsBoardJobCard } from '@/components/ops/OpsBoardJobCard'
 import {
   JOB_STATUS_CONFIG,
-  boardColumnForStatus,
   boardColumnStatuses,
   jobStatusConfig,
   isJobPastDue,
@@ -39,7 +38,7 @@ import { DataTable, type TableFilter, type TableView } from '@/components/ui/dat
 import { JobCatchUpLine } from '@/components/ops/JobCatchUp'
 import { StageStrip } from '@/components/ops/StageStrip'
 import { StatTiles } from '@/components/ui/stat-tiles'
-import { stageOf, stageStrip, type StageKey } from '@/lib/ops-stages'
+import { jobStage, stageStrip, type StageKey } from '@/lib/ops-stages'
 import { boardOwnerFilterValue } from '@/lib/job-catch-up'
 import { categoryLabel, orderedCategories, type Category } from '@/lib/categories'
 
@@ -374,8 +373,8 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability: ca
       complete: [],
     }
     for (const job of filteredActiveJobs) {
-      const col = boardColumnForStatus(job.status, materialsOn && job.needs_materials !== false)
-      if (col) base[col].push(job)
+      const col = jobStage(job, materialsOn)
+      if (col !== 'on_hold' && col !== 'other') base[col].push(job)
     }
     base.sold = sortSoldColumn(base.sold)
     return base
@@ -692,7 +691,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability: ca
         {viewMode === 'list' && (
           <DataTable
             columns={listColumns}
-            data={stageFilter ? activeJobs.filter((j) => stageOf(j.status, materialsOn) === stageFilter) : activeJobs}
+            data={stageFilter ? activeJobs.filter((j) => jobStage(j, materialsOn) === stageFilter) : activeJobs}
             tableKey="job_board"
             getRowId={(j) => j.id}
             getRowHref={(j) => `/ops/jobs/${j.id}`}

@@ -304,6 +304,28 @@ export function deriveNextStep(f: Pick<CatchUpFacts, 'job' | 'trades' | 'materia
   return { text: jobStatusConfig(job.status).label, owner: 'office' }
 }
 
+/**
+ * "Needs a next step" — the ONE predicate behind the Work list's first group. A job qualifies when job catch-up says it is stuck
+ * (only present when the company switched catch-up on), or — with catch-up off or failed to load — when a scheduled / started
+ * job has no install date or no crew. Returns the plain-English reason, or null when the job needs nothing. Never for a paused,
+ * finished or cancelled job.
+ */
+export function jobNextStepGap(job: {
+  status: string
+  scheduled_date?: string | null
+  assigned_crew?: unknown
+  assigned_sub?: unknown
+  catch_up?: { stuck: boolean; reasons?: string[] } | null
+}): string | null {
+  if (!['sold', 'materials', 'scheduled', 'in_progress', 'complete'].includes(job.status)) return null
+  if (job.catch_up?.stuck) return job.catch_up.reasons?.[0] ?? 'Stuck'
+  if (job.status === 'scheduled' || job.status === 'in_progress') {
+    if (!job.scheduled_date) return 'No install date'
+    if (!job.assigned_crew && !job.assigned_sub) return 'No crew assigned'
+  }
+  return null
+}
+
 export function buildJobCatchUp(f: CatchUpFacts): JobCatchUp {
   const todayYmd = ymdInBusinessTz(f.now)
   const done = DONE_STATUSES.has(f.job.status)
