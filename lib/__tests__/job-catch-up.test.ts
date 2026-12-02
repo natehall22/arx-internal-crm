@@ -294,7 +294,19 @@ describe('movement = people and real job events only', () => {
   })
 })
 
-describe('owner (explicit only — Nathan 2026-11-06)', () => {
+describe('owner (the job\'s own, else the company default — never guessed from activity)', () => {
+  it('no owner of its own: the company default owner counts, shown as "(default)", and is the owner id the Work board uses', () => {
+    const c = buildJobCatchUp(facts({ job: { id: 'j', status: 'scheduled', owner_user_id: null, created_at: '2026-11-05T12:00:00Z' }, trades: [trade()], notes: [note()], defaultOwner: { id: 'u-def', name: 'Pat Example' } }))
+    expect(c).toMatchObject({ owner: 'Pat (default)', ownerKind: 'assigned', ownerUserId: 'u-def', ownOwnerUserId: null, hasDefaultOwner: true })
+  })
+  it('a job\'s own owner wins over the default; no default and no owner is still "No owner"', () => {
+    const own = buildJobCatchUp(facts({ job: { id: 'j', status: 'scheduled', owner_user_id: 'u-dana', owner_name: 'Dana Example', created_at: '2026-11-05T12:00:00Z' }, trades: [trade()], defaultOwner: { id: 'u-def', name: 'Pat' } }))
+    expect(own).toMatchObject({ owner: 'Dana', ownerUserId: 'u-dana', ownOwnerUserId: 'u-dana' })
+    expect(buildJobCatchUp(facts({ job: { id: 'j', status: 'scheduled', owner_user_id: null, created_at: '2026-11-05T12:00:00Z' }, trades: [trade()], defaultOwner: null })).ownerKind).toBe('unassigned')
+  })
+  it('column not applied yet but a company default exists: the default is the owner (the board does the same)', () => {
+    expect(buildJobCatchUp(facts({ job: { id: 'j', status: 'sold', created_at: '2026-11-05T12:00:00Z' }, materials: materials('not_ordered'), defaultOwner: { id: 'u-def', name: 'Pat' } }))).toMatchObject({ owner: 'Pat (default)', ownerKind: 'assigned' })
+  })
   it('explicit owner is shown by first name and leads the line', () => {
     const c = buildJobCatchUp(facts({ job: { id: 'j', status: 'scheduled', owner_user_id: 'u-dana', owner_name: 'Dana Example', created_at: '2026-11-05T12:00:00Z' }, trades: [trade()], notes: [note()] }))
     expect(c).toMatchObject({ owner: 'Dana', ownerKind: 'assigned', ownerUserId: 'u-dana' })

@@ -90,9 +90,6 @@
   "app/api/ops/install-schedule/availability/route.ts": {
     "brand": 1
   },
-  "app/api/ops/jobs/[id]/cancel/route.ts": {
-    "brand": 1
-  },
   "app/api/ops/scheduling-assignees/route.ts": {
     "brand": 1
   },
@@ -176,9 +173,6 @@
     "timezone": 1
   },
   "components/opportunities/InsideSalesFollowUpDrawer.tsx": {
-    "timezone": 1
-  },
-  "components/ops/JobDocumentsBanner.tsx": {
     "timezone": 1
   },
   "components/ops/JobMaterialsCard.tsx": {

@@ -19,9 +19,10 @@
  * it. Customer messages are shown but are not movement (a customer chasing us is a sign it's stuck). Automated notes
  * are not shown. A collected, cancelled or on-hold job is never stuck.
  *
- * Owner: ONLY the job's explicit owner (`production_jobs.owner_user_id`, Nathan 2026-11-06 — never guessed). No owner
- * shows as "No owner" (red on the board, a red banner on the job page). Before the owner migration is applied the
- * column is unknown and nothing about owners is shown.
+ * Owner: the job's explicit owner (`production_jobs.owner_user_id`, Nathan 2026-11-06 — never guessed from activity), else
+ * the company's default job owner (Settings → Job setup → Work board; shown "<name> (default)"; `effectiveOwnerId` is the
+ * ONE answer the Work board's Mine chip uses too). Neither = "No owner" (red on the board, a red banner on the job page).
+ * Before the owner migration is applied the column is unknown: with no company default nothing about owners is shown.
  *
  * Pure. No dollar amounts ever leave this module (a note that looks like pricing is shown as "mentions pricing").
  */
@@ -109,6 +110,13 @@ export type CatchUpFacts = {
   notes: CatchUpNote[]
   stuckDays: number
   now: Date
+  /** The company's default job owner (already checked: active, same company), used when the job has no owner of its own. */
+  defaultOwner?: { id: string; name: string | null } | null
+}
+
+/** The owner the Work board shows and "Mine" uses: the job's own, else the company's default job owner, else nobody. */
+export function effectiveOwnerId(job: { owner_user_id?: string | null }, defaultOwnerId: string | null | undefined): string | null {
+  return job.owner_user_id || defaultOwnerId || null
 }
 
 /* ------------------------------------------------------------------------ *
@@ -126,6 +134,10 @@ export type JobCatchUp = {
   ownerKind: 'assigned' | 'unassigned' | 'none' | 'unknown'
   /** The explicit owner (null when nobody set one). */
   ownerUserId: string | null
+  /** The job's OWN owner only (null when just the company default applies); the owner picker preselects this, so a save never stamps the default. */
+  ownOwnerUserId: string | null
+  /** A company default owner exists (the picker's empty option reads "Company default"). */
+  hasDefaultOwner: boolean
   /** Latest MOVEMENT (never a customer message or an automated write). */
   lastUpdate: CatchUpUpdate | null
   /** Calendar days since the last movement (display). */
@@ -304,6 +316,30 @@ export function deriveNextStep(f: Pick<CatchUpFacts, 'job' | 'trades' | 'materia
   return { text: jobStatusConfig(job.status).label, owner: 'office' }
 }
 
+/**
+ * "Needs a next step" — the ONE predicate behind the Work list's first group. A job qualifies when job catch-up says it is stuck
+ * (only present when the company switched catch-up on), or — with catch-up off or failed to load — when a scheduled
+ * job has no install date or no crew. Returns the plain-English reason, or null when the job needs nothing. Never for a paused,
+ * finished or cancelled job.
+ */
+export function jobNextStepGap(job: {
+  status: string
+  scheduled_date?: string | null
+  assigned_crew?: unknown
+  assigned_sub?: unknown
+  catch_up?: { stuck: boolean; reasons?: string[] } | null
+}): string | null {
+  if (!['sold', 'materials', 'scheduled', 'in_progress', 'complete'].includes(job.status)) return null
+  if (job.catch_up?.stuck) return job.catch_up.reasons?.[0] ?? 'Stuck'
+  // Only a SCHEDULED job: a started job may have had a crew marked done with no date, and a multi-trade job's date / sub are the
+  // earliest crew's (deriveJobSchedule), so a started job is judged by its age instead.
+  if (job.status === 'scheduled') {
+    if (!job.scheduled_date) return 'No install date'
+    if (!job.assigned_crew && !job.assigned_sub) return 'No crew assigned'
+  }
+  return null
+}
+
 export function buildJobCatchUp(f: CatchUpFacts): JobCatchUp {
   const todayYmd = ymdInBusinessTz(f.now)
   const done = DONE_STATUSES.has(f.job.status)
@@ -321,12 +357,15 @@ export function buildJobCatchUp(f: CatchUpFacts): JobCatchUp {
   if (step.owner === 'none') {
     owner = '—'
     ownerKind = 'none'
-  } else if (f.job.owner_user_id === undefined) {
-    owner = ''
-    ownerKind = 'unknown'
   } else if (f.job.owner_user_id) {
     owner = firstName(f.job.owner_name) ?? 'Owner set'
     ownerKind = 'assigned'
+  } else if (f.defaultOwner) {
+    owner = `${firstName(f.defaultOwner.name) ?? 'Owner'} (default)`
+    ownerKind = 'assigned'
+  } else if (f.job.owner_user_id === undefined) {
+    owner = ''
+    ownerKind = 'unknown'
   } else {
     owner = 'No owner'
     ownerKind = 'unassigned'
@@ -358,7 +397,9 @@ export function buildJobCatchUp(f: CatchUpFacts): JobCatchUp {
     nextStep: step.text,
     owner,
     ownerKind,
-    ownerUserId: f.job.owner_user_id ?? null,
+    ownerUserId: effectiveOwnerId(f.job, f.defaultOwner?.id),
+    ownOwnerUserId: f.job.owner_user_id || null,
+    hasDefaultOwner: !!f.defaultOwner?.id,
     lastUpdate,
     ageDays,
     idleWorkingDays,

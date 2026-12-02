@@ -26,7 +26,7 @@ type CancelResult = {
 
 type AuthContext = {
   authUser: { id: string }
-  profile: { id: string; org_id: string; role: string; custom_role_id?: string | null }
+  profile: { id: string; org_id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null; active?: boolean | null }
 }
 
 async function authenticate(): Promise<AuthContext | null> {
@@ -67,9 +67,8 @@ function rpcErrorResponse(error: { code?: string; message: string }, fallback: s
  * `/api/ops/install-schedule/unassign` does it; a Google failure is returned as
  * a warning and never undoes the cancel.
  *
- * PERMISSION REVIEW DUE 2026-11-14: anyone who can edit ops jobs can cancel
- * (Nathan, 2026-09-14 — "anyone with ops level for now"). If ARX has ops
- * management by then, that becomes the floor.
+ * Admins and owners only (`canCancelJob`, owner decision 2026-12-02): ops with
+ * `jobs:edit` can no longer cancel a sold job.
  */
 export async function POST(request: Request, { params }: { params: { id: string } }) {
   const ctx = await authenticate()
@@ -78,9 +77,9 @@ export async function POST(request: Request, { params }: { params: { id: string 
   if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
 
   const adminClient = createServiceClient()
-  const { canEditJobs } = await resolveOpsAccess(adminClient, authUser.id, profile)
-  if (!canEditJobs) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const { canCancelJob } = await resolveOpsAccess(adminClient, authUser.id, profile)
+  if (!canCancelJob) {
+    return NextResponse.json({ error: 'Only an admin or owner can cancel a sold job' }, { status: 403 })
   }
 
   let body: unknown
@@ -177,8 +176,7 @@ export async function POST(request: Request, { params }: { params: { id: string 
 /**
  * DELETE /api/ops/jobs/[id]/cancel — undo a cancel made by mistake.
  *
- * Admin/owner only (the same gate as deleting a job), deliberately higher than
- * the ops level that can cancel. `uncancel_production_job` returns the job to
+ * Admin/owner only — the same gate as cancelling (`canCancelJob`). `uncancel_production_job` returns the job to
  * `sold` and restores the agreement(s) that cancel voided. The install schedule
  * cleared by the cancel is not restored; ops reschedules it.
  */
@@ -189,8 +187,8 @@ export async function DELETE(_request: Request, { params }: { params: { id: stri
   if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
 
   const adminClient = createServiceClient()
-  const { canDeleteProductionJob } = await resolveOpsAccess(adminClient, authUser.id, profile)
-  if (!canDeleteProductionJob) {
+  const { canCancelJob } = await resolveOpsAccess(adminClient, authUser.id, profile)
+  if (!canCancelJob) {
     return NextResponse.json({ error: 'Only an admin or owner can undo a cancellation' }, { status: 403 })
   }
 

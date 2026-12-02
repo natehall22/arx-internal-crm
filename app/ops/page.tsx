@@ -18,7 +18,10 @@ import { enrichOpsJobsWithPayrollSentAt } from '@/lib/ops-payroll-enrich'
 import { enrichJobsWithCostLedger } from '@/lib/job-cost-ledger'
 import { enrichJobsWithMaterialsNeed } from '@/lib/job-materials-need'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
-import { attachBoardCatchUps } from '@/lib/job-catch-up-db'
+import { attachBoardCatchUps, selectJobsWithOwner } from '@/lib/job-catch-up-db'
+import { loadJobOwnerCandidates } from '@/lib/job-owner'
+import { loadWorkBoardSettings } from '@/lib/work-board-settings'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import {
   enrichOpsJobsWithMeasureSoldSquaresFallback,
   enrichOpsJobsWithSoldSquares,
@@ -58,20 +61,37 @@ export default async function OpsPage() {
   const catchUp = await attachBoardCatchUps(admin, profile.org_id, profile, rawJobs)
   const jobIds = rawJobs.map((j) => j.id)
   const collectedByJob: Record<string, number> = {}
+  const lastPaymentByJob: Record<string, string> = {}
   // Invoice sales tax owed on top of the sale amount (lib/job-invoice-tax.ts) — feeds the board's paid chip.
   const invoiceTaxByJob = jobIds.length > 0 ? await loadJobInvoiceFacts(admin, jobIds) : new Map<string, JobInvoiceFacts>()
   if (jobIds.length > 0) {
     const { data: paymentRows } = await supabase
       .from('job_payments')
-      .select('job_id, amount_cents, funding_status')
+      .select('job_id, amount_cents, funding_status, paid_at')
       .in('job_id', jobIds)
     // One rule for "collected" (pending payments are not money in hand): lib/job-collection.ts
     for (const row of paymentRows || []) {
       collectedByJob[row.job_id] = (collectedByJob[row.job_id] || 0) + sumCollectedCents([row])
+      if (sumCollectedCents([row]) > 0 && row.paid_at && (!lastPaymentByJob[row.job_id] || row.paid_at > lastPaymentByJob[row.job_id])) lastPaymentByJob[row.job_id] = row.paid_at
     }
   }
 
   const boardFinancials = hasFinancials(ops.permissions)
+
+  // Job owner (production_jobs.owner_user_id): its own tolerant read — undefined when the column isn't applied yet (the board then
+  // falls back to the company's default owner). Never fails the board.
+  const ownerById = new Map<string, string | null | undefined>()
+  try {
+    const rows = await selectJobsWithOwner<{ id: string }>(admin, profile.org_id, jobIds, 'id')
+    for (const r of rows) ownerById.set(r.id, r.owner_user_id)
+  } catch (error) {
+    console.warn('[ops board] could not read job owners; using the company default', error)
+  }
+  const [workBoard, ownerPeople, timeZone] = await Promise.all([
+    loadWorkBoardSettings(admin, profile.org_id),
+    loadJobOwnerCandidates(admin, profile.org_id).catch(() => []),
+    loadOrgTimeZone(admin, profile.org_id),
+  ])
 
   // Transform data to handle Supabase's array returns for joins
   const transformedJobs = rawJobs.map((job: any) => {
@@ -97,7 +117,9 @@ export default async function OpsPage() {
 
     const transformed = {
       ...job,
+      owner_user_id: ownerById.get(job.id),
       collected_cents: collectedByJob[job.id] || 0,
+      last_payment_at: lastPaymentByJob[job.id] ?? null,
       invoice_tax_cents: invoiceTaxByJob.get(job.id)?.taxCents ?? 0,
       tm_invoiced_cents: collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsInvoicedCents, tm_pending: collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsPending,
       assigned_crew: Array.isArray(job.assigned_crew) ? job.assigned_crew[0] : job.assigned_crew,
@@ -115,6 +137,13 @@ export default async function OpsPage() {
     )
   })
 
+  // Owners who are not in the picker list (a person who left): load their names so the row says who, not a blank.
+  const pickable = new Set(ownerPeople.map((p) => p.id))
+  const strayIds = Array.from(new Set([...Array.from(ownerById.values()), workBoard.defaultOwnerId].filter((v): v is string => !!v && !pickable.has(v))))
+  const ownerOthers = strayIds.length
+    ? ((await admin.from('users').select('id, full_name').eq('org_id', profile.org_id).in('id', strayIds)).data ?? []).map((u) => ({ id: u.id as string, name: (u.full_name as string | null) || 'Former user' }))
+    : []
+
   return (
     <OpsClient 
       initialJobs={transformedJobs as unknown as OpsBoardJob[]}
@@ -124,6 +153,11 @@ export default async function OpsPage() {
       catchUp={catchUp.enabled ? { ...catchUp, viewerId: profile.id } : undefined}
       orgProfile={clientOrgProfile(await loadOrgProfile(admin, profile.org_id))}
       categories={categories}
+      viewerId={profile.id}
+      jobOwners={{ people: ownerPeople, others: ownerOthers, defaultOwnerId: workBoard.defaultOwnerId }}
+      canEditJobs={ops.canEditJobs}
+      workBoardTargets={workBoard.targets}
+      timeZone={timeZone}
     />
   )
 }

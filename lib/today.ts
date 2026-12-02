@@ -3,6 +3,7 @@
  * capped and every row links straight to where the work is done. One definition per queue — the owner view is the same
  * queues counted org-wide, "exceptions only".
  */
+import { AWAITING_PAYMENT_STATUS, JOBS_TO_SCHEDULE_STATUSES, jobHasNothingToCollect } from '@/lib/job-queue-rules'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
@@ -19,7 +20,7 @@ import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { SERVICE_VISIT_TYPE, SKIP_REASON_LABELS, addDaysYmd, reminderCanBecomeVisit, visitDateForReminder, ymdInZone } from '@/lib/service-plans'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadVisits } from '@/lib/service-plans-db'
-import { jobsPaidInFull } from '@/lib/job-collection-db'
+import { jobCollections } from '@/lib/job-collection-db'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
@@ -316,7 +317,7 @@ export async function loadOpsQueues(admin: SupabaseClient, orgId: string, opts: 
   const base = () => admin.from('production_jobs').select(cols, { count: 'exact' }).eq('org_id', orgId).neq('status', 'cancelled')
   if (opts.only === 'jobs-to-schedule') {
     // A caller that wants one list does not pay for the other two (the dashboard's "no crew / no date" card).
-    return [await jobsToScheduleQueue(admin, orgId, (n) => base().in('status', ['sold', 'materials']).is('scheduled_date', null).order('sale_date', { ascending: true }).limit(n))]
+    return [await jobsToScheduleQueue(admin, orgId, (n) => base().in('status', [...JOBS_TO_SCHEDULE_STATUSES]).is('scheduled_date', null).order('sale_date', { ascending: true }).limit(n))]
   }
   // No materials-ordering step (mowing, grading): there is no "Orders to send" queue, here or in the morning email.
   // A company that is not roofing has the step per job (lib/job-materials-need.ts): only jobs that sold something needing an order are listed.
@@ -325,12 +326,12 @@ export async function loadOpsQueues(admin: SupabaseClient, orgId: string, opts: 
   const perJob = materialsPolicy === 'per_job'
   const toOrderCols = 'id, job_number, address_text, scheduled_date, project_id, linked_proposal_id, accepted_proposal_id, materials_status'
   const [toScheduleQueue, toOrderRaw, awaiting] = await Promise.all([
-    jobsToScheduleQueue(admin, orgId, (n) => base().in('status', ['sold', 'materials']).is('scheduled_date', null).order('sale_date', { ascending: true }).limit(n)),
+    jobsToScheduleQueue(admin, orgId, (n) => base().in('status', [...JOBS_TO_SCHEDULE_STATUSES]).is('scheduled_date', null).order('sale_date', { ascending: true }).limit(n)),
     // Roofing: unchanged (8 rows + the count). Per job: a wider read, narrowed below to the jobs that need materials.
     perJob
       ? admin.from('production_jobs').select(toOrderCols, { count: 'exact' }).eq('org_id', orgId).neq('status', 'cancelled').in('status', ['sold', 'materials', 'scheduled', 'in_progress']).eq('materials_status', 'not_ordered').order('scheduled_date', { ascending: true, nullsFirst: false }).limit(1000)
       : base().in('status', ['sold', 'materials', 'scheduled', 'in_progress']).eq('materials_status', 'not_ordered').order('scheduled_date', { ascending: true, nullsFirst: false }).limit(LIST_CAP),
-    base().eq('status', 'complete').order('sale_date', { ascending: true }).limit(LIST_CAP),
+    base().eq('status', AWAITING_PAYMENT_STATUS).order('sale_date', { ascending: true }).limit(LIST_CAP),
   ])
   ;[toOrderRaw, awaiting].forEach(ok)
   let toOrder: { data: unknown[] | null; count: number | null } = toOrderRaw
@@ -344,8 +345,9 @@ export async function loadOpsQueues(admin: SupabaseClient, orgId: string, opts: 
   // Finished jobs not yet collected: the same paid-in-full rule as everywhere (lib/job-collection.ts), so a job whose money is
   // all in never sits here even if its status was not moved on. Works for any job-based company, no service-plans needed.
   const finished = (awaiting.data ?? []) as JobRow[]
-  const paid = await jobsPaidInFull(admin, orgId, finished.map((j) => j.id))
-  const owing = finished.filter((j) => !paid.has(j.id))
+  const collections = await jobCollections(admin, orgId, finished.map((j) => j.id))
+  // Not owed: paid in full, or nothing to collect at all (no sale amount, not billed by the hour — a builder's lot job). A job the read did not find stays owing.
+  const owing = finished.filter((j) => { const c = collections.get(j.id); return !(c && (c.paidInFull || jobHasNothingToCollect(c))) })
   const owingCount = Math.max(0, (awaiting.count ?? 0) - (finished.length - owing.length))
   return [
     toScheduleQueue,
@@ -464,7 +466,7 @@ export async function loadOwnerExceptions(admin: SupabaseClient, orgId: string, 
     admin.from('scheduled_appointments').select('id, address_text, scheduled_for, opportunity_id, lead_id', { count: 'exact' }).eq('org_id', orgId).eq('status', 'scheduled').is('outcome_not_recorded_at', null).lt('scheduled_for', now.toISOString()).gte('scheduled_for', since).order('scheduled_for', { ascending: false }).limit(LIST_CAP),
     loadUnsignedProposals(admin, orgId, { olderThan: weekAgo }),
     admin.from('production_jobs').select('id, job_number, address_text, scheduled_date', { count: 'exact' }).eq('org_id', orgId).eq('status', 'scheduled').lt('scheduled_date', todayYmd).order('scheduled_date').limit(LIST_CAP),
-    admin.from('production_jobs').select('id, job_number, address_text, scheduled_date', { count: 'exact' }).eq('org_id', orgId).in('status', ['sold', 'materials']).is('scheduled_date', null).order('sale_date').limit(LIST_CAP),
+    admin.from('production_jobs').select('id, job_number, address_text, scheduled_date', { count: 'exact' }).eq('org_id', orgId).in('status', [...JOBS_TO_SCHEDULE_STATUSES]).is('scheduled_date', null).order('sale_date').limit(LIST_CAP),
   ])
   ;[noOutcome, overdue, unscheduled].forEach(ok)
   const texts = await loadSmsInboxQueue(admin, orgId)

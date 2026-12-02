@@ -12,9 +12,9 @@ import { useState } from 'react'
 import { AddDormerButton, DormerDraftBanner } from '@/components/roof-measure/DormerControls'
 import AreaMeasureClient from '@/components/area-measure/AreaMeasureClient'
 import YardMeasureCard from '@/components/area-measure/YardMeasureCard'
-import { HARNESS_YARD_ROWS } from '@/e2e/fixtures'
+import { HARNESS_JOB_LAWN, HARNESS_YARD_ROWS } from '@/e2e/fixtures'
+import { clientOrgProfile, resolveOrgProfile } from '@/lib/org-profile'
 import CompleteJobModal from '@/components/ops/CompleteJobModal'
-import JobDocumentsBanner from '@/components/ops/JobDocumentsBanner'
 import JobMaterialsCard from '@/components/ops/JobMaterialsCard'
 import ContactLine from '@/components/customer-file/ContactLine'
 import QuickActionBox from '@/components/customer-file/QuickActionBox'
@@ -457,12 +457,6 @@ export default function Harness({ params }: { params: { screen: string } }) {
       )
     case 'needs-you':
       return <div className="p-3"><NeedsYouList report={HARNESS_NEEDS_YOU as never} canFixPayPlans /></div>
-    case 'job-documents':
-      return (
-        <div className="p-3">
-          <JobDocumentsBanner jobId="job-1" jobNumber="26-0042" showOrderSheet materialsStatus="not_ordered" onMarkMaterialsOrdered={() => undefined} />
-        </div>
-      )
     case 'materials-costs':
       return <div className="p-3"><JobMaterialsCard jobId="job-1" userRole="admin" title="Materials" /></div>
     case 'supplier-orders':
@@ -548,17 +542,28 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'ops-dashboard':
       return <OpsDashboardView {...(HARNESS_OPS_DASHBOARD as unknown as React.ComponentProps<typeof OpsDashboardView>)} />
     case 'ops-board':
-      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals />
+      return <OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals viewerId={HARNESS_VIEWER_ID} jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: HARNESS_VIEWER_ID }} canEditJobs timeZone={DEFAULT_TIMEZONE} />
     case 'ops-board-lots':
-      return <OpsClient initialJobs={HARNESS_LOT_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals />
+      return <OpsClient initialJobs={HARNESS_LOT_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals timeZone={DEFAULT_TIMEZONE} />
     case 'catch-up-board':
-      return <OpsClient initialJobs={HARNESS_CATCH_UP_JOBS as never} orgId="org-1" canViewProfitability={false} catchUp={{ enabled: true, stuckDays: 7, viewerId: HARNESS_VIEWER_ID }} />
+      return (
+        <OpsClient
+          initialJobs={HARNESS_CATCH_UP_JOBS.map((j, i) => (i === 3 ? { ...j, owner_user_id: HARNESS_VIEWER_ID } : j)) as never}
+          orgId="org-1"
+          canViewProfitability={false}
+          catchUp={{ enabled: true, stuckDays: 7, viewerId: HARNESS_VIEWER_ID }}
+          viewerId={HARNESS_VIEWER_ID}
+          jobOwners={{ people: [{ id: HARNESS_VIEWER_ID, name: 'Dana Harness' }], defaultOwnerId: null }}
+          canEditJobs
+          timeZone={DEFAULT_TIMEZONE}
+        />
+      )
     case 'catch-up-job':
     case 'catch-up-job-v2': {
+      // Two names, one page since the job page v2 cutover: catch-up-job keeps the 26-0042 fixture.
       const v2 = params.screen === 'catch-up-job-v2'
       return (
         <JobDetailClient
-          v2={v2}
           initialJob={(v2 ? HARNESS_JOB_0037 : HARNESS_JOB) as never}
           catchUp={HARNESS_CATCH_UP_STUCK as never}
           paymentMethod="finance"
@@ -687,12 +692,33 @@ export default function Harness({ params }: { params: { screen: string } }) {
           changeOrdersSection={null}
         />
       )
+    case 'job-page-lawn':
+      // Lawn company crawl (e2e LAWN_CRAWL): the one job page with lawn data and the lawn profile.
+      return (
+        <JobDetailClient
+          initialJob={HARNESS_JOB_LAWN as never}
+          orgProfile={clientOrgProfile(resolveOrgProfile({ profile: { id: 'lawn_landscape' } }))}
+          orgFeatures={resolveOrgProfile({ profile: { id: 'lawn_landscape' } }).features}
+          jobTypeLabel="Lawn care"
+          paymentMethod="cash"
+          userRole="admin"
+          canViewReportFinancials
+          canViewProfitability
+          canDeleteProductionJob={false}
+          canCancelJob
+          canViewJobBilling
+          canEditPayrollAttribution
+          canEditFinancialSource={false}
+          isSuperAdmin
+          financialSourceProposalOptions={[]}
+          changeOrdersSection={null}
+        />
+      )
     case 'job-v2-ops':
     case 'job-v2-owner': {
       const owner = params.screen === 'job-v2-owner'
       return (
         <JobDetailClient
-          v2
           initialJob={HARNESS_JOB_0037 as never}
           paymentMethod="finance"
           userRole={owner ? 'admin' : 'operations'}
@@ -700,6 +726,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
           canViewProfitability
           canEditJobs
           canDeleteProductionJob={false}
+          canCancelJob={owner}
           canViewJobBilling
           canEditPayrollAttribution={owner}
           canEditFinancialSource={false}

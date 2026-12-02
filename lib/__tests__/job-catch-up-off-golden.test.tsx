@@ -30,6 +30,7 @@ const jobProps = {
   canViewReportFinancials: true,
   canViewProfitability: true,
   canDeleteProductionJob: false,
+  canCancelJob: true, // isSuperAdmin below = an owner, who may cancel
   canViewJobBilling: true,
   canEditPayrollAttribution: true,
   canEditFinancialSource: false,
@@ -40,27 +41,29 @@ const jobProps = {
 
 describe('catch-up OFF renders exactly as before', () => {
   it('Production Board', () => {
-    const html = renderToStaticMarkup(<OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals />)
+    const html = renderToStaticMarkup(<OpsClient initialView="board" initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals timeZone="America/New_York" />)
     expect(html).toMatchSnapshot()
-    expect(renderToStaticMarkup(<OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals catchUp={undefined} />)).toBe(html)
+    expect(renderToStaticMarkup(<OpsClient initialView="board" initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals catchUp={undefined} timeZone="America/New_York" />)).toBe(html)
     expect(html).not.toContain('catch-up')
   })
 
-  it('job page, current body', () => {
-    const html = renderToStaticMarkup(<JobDetailClient initialJob={HARNESS_JOB as never} {...jobProps} />)
-    expect(html).toMatchSnapshot()
-    expect(renderToStaticMarkup(<JobDetailClient initialJob={HARNESS_JOB as never} {...jobProps} catchUp={null} />)).toBe(html)
+  it('Work list (the default view) with catch-up off', () => {
+    const html = renderToStaticMarkup(<OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals timeZone="America/New_York" />)
+    // Not a snapshot: the list's age chips follow today's date.
+    expect(html).toContain('id="work-group-in_progress"')
+    expect(html).not.toContain('catch-up')
   })
 
+  // The old six-tab body was deleted at the job page cutover (2026-12-02); its snapshot went with it.
   it('job page, five-tab body (v2)', () => {
-    const html = renderToStaticMarkup(<JobDetailClient v2 canEditJobs initialJob={HARNESS_JOB_0037 as never} {...jobProps} />)
+    const html = renderToStaticMarkup(<JobDetailClient canEditJobs initialJob={HARNESS_JOB_0037 as never} {...jobProps} />)
     expect(html).toMatchSnapshot()
-    expect(renderToStaticMarkup(<JobDetailClient v2 canEditJobs initialJob={HARNESS_JOB_0037 as never} {...jobProps} catchUp={null} />)).toBe(html)
+    expect(renderToStaticMarkup(<JobDetailClient canEditJobs initialJob={HARNESS_JOB_0037 as never} {...jobProps} catchUp={null} />)).toBe(html)
   })
 })
 
 const CATCH_UP = {
-  jobId: 'job-1', threadHref: '/c/c1/d/o1/notes', stage: 'Sold', nextStep: 'Waiting on permit', owner: 'Steve', ownerKind: 'assigned' as const, ownerUserId: 'u-steve',
+  jobId: 'job-1', threadHref: '/c/c1/d/o1/notes', stage: 'Sold', nextStep: 'Waiting on permit', owner: 'Steve', ownerKind: 'assigned' as const, ownerUserId: 'u-steve', ownOwnerUserId: 'u-steve', hasDefaultOwner: false,
   lastUpdate: { at: '2026-11-04T14:00:00Z', what: 'Permit office says Monday.', who: 'Steve Potts', kind: 'note' as const },
   ageDays: 2, idleWorkingDays: 2, ageLabel: '2d', stuck: true, reasons: ["Crew starts 2026-11-08 and the permit isn't approved yet."],
   line: 'Steve · Waiting on permit · 2d', lastContact: null, contactIsNote: false,
@@ -70,15 +73,15 @@ const CATCH_UP = {
 describe('catch-up ON', () => {
   it('board cards carry the one line, amber when stuck', () => {
     const jobs = HARNESS_OPS_JOBS.map((j, i) => (i === 0 ? { ...j, catch_up: CATCH_UP } : j))
-    const html = renderToStaticMarkup(<OpsClient initialJobs={jobs as never} orgId="org-1" canViewProfitability catchUp={{ enabled: true, stuckDays: 7 }} />)
+    const html = renderToStaticMarkup(<OpsClient initialView="board" initialJobs={jobs as never} orgId="org-1" canViewProfitability catchUp={{ enabled: true, stuckDays: 7 }} timeZone="America/New_York" />)
     expect(html).toContain('Steve · Waiting on permit · 2d')
     expect(html).toContain('data-stuck="true"')
     expect(html.match(/data-testid="catch-up-line"/g)).toHaveLength(1)
   })
 
-  it('both job bodies show "Where this stands" at the top, with no dollar amounts from it', () => {
-    for (const v2 of [false, true]) {
-      const html = renderToStaticMarkup(<JobDetailClient v2={v2} initialJob={(v2 ? HARNESS_JOB_0037 : HARNESS_JOB) as never} {...jobProps} catchUp={CATCH_UP} />)
+  it('the job page shows "Where this stands" at the top, with no dollar amounts from it (both fixtures)', () => {
+    for (const job of [HARNESS_JOB, HARNESS_JOB_0037]) {
+      const html = renderToStaticMarkup(<JobDetailClient initialJob={job as never} {...jobProps} catchUp={CATCH_UP} />)
       const start = html.indexOf('data-testid="catch-up-box"')
       const box = html.slice(start, html.indexOf('</section>', start))
       expect(box).toContain('Where this stands')
@@ -91,14 +94,15 @@ describe('catch-up ON', () => {
 })
 
 describe('owner banner + board "No owner" (catch-up on only)', () => {
-  const NO_OWNER = { ...CATCH_UP, owner: 'No owner', ownerKind: 'unassigned' as const, ownerUserId: null, line: 'No owner · Waiting on permit · 2d' }
-  const UNKNOWN = { ...CATCH_UP, owner: '', ownerKind: 'unknown' as const, ownerUserId: null, line: 'Waiting on permit · 2d' }
-  const page = (catchUp: unknown, v2: boolean, canEditJobs: boolean) =>
-    renderToStaticMarkup(<JobDetailClient v2={v2} canEditJobs={canEditJobs} initialJob={(v2 ? HARNESS_JOB_0037 : HARNESS_JOB) as never} {...jobProps} catchUp={catchUp as never} />)
+  const NO_OWNER = { ...CATCH_UP, owner: 'No owner', ownerKind: 'unassigned' as const, ownerUserId: null, ownOwnerUserId: null, line: 'No owner · Waiting on permit · 2d' }
+  const UNKNOWN = { ...CATCH_UP, owner: '', ownerKind: 'unknown' as const, ownerUserId: null, ownOwnerUserId: null, line: 'Waiting on permit · 2d' }
+  // `alt` picks the 26-0037 fixture instead of 26-0042 (one job page since the cutover; two fixtures).
+  const page = (catchUp: unknown, alt: boolean, canEditJobs: boolean) =>
+    renderToStaticMarkup(<JobDetailClient canEditJobs={canEditJobs} initialJob={(alt ? HARNESS_JOB_0037 : HARNESS_JOB) as never} {...jobProps} catchUp={catchUp as never} />)
 
-  it('no owner → red banner at the very top of both bodies, before the back link and the job identity', () => {
-    for (const v2 of [false, true]) {
-      const html = page(NO_OWNER, v2, true)
+  it('no owner → red banner at the very top of the page, before the back link and the job identity', () => {
+    for (const alt of [false, true]) {
+      const html = page(NO_OWNER, alt, true)
       const banner = html.indexOf('data-testid="no-owner-banner"')
       expect(banner).toBeGreaterThan(-1)
       expect(banner).toBeLessThan(html.indexOf('Back to Production Board'))
@@ -126,7 +130,7 @@ describe('owner banner + board "No owner" (catch-up on only)', () => {
   })
 
   it('board: "No owner" in red where the owner would be; nothing when the owner is unknown', () => {
-    const board = (cu: unknown) => renderToStaticMarkup(<OpsClient initialJobs={HARNESS_OPS_JOBS.map((j, i) => (i === 0 ? { ...j, catch_up: cu } : j)) as never} orgId="org-1" canViewProfitability catchUp={{ enabled: true, stuckDays: 7, viewerId: 'u1' }} />)
+    const board = (cu: unknown) => renderToStaticMarkup(<OpsClient initialView="board" initialJobs={HARNESS_OPS_JOBS.map((j, i) => (i === 0 ? { ...j, catch_up: cu } : j)) as never} orgId="org-1" canViewProfitability catchUp={{ enabled: true, stuckDays: 7, viewerId: 'u1' }} timeZone="America/New_York" />)
     expect(board(NO_OWNER)).toMatch(/data-testid="catch-up-no-owner" class="[^"]*text-red-800[^"]*">No owner<\/span> · Waiting on permit · 2d/)
     expect(board(UNKNOWN)).not.toContain('catch-up-no-owner')
   })

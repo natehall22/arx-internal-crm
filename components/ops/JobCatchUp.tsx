@@ -63,7 +63,7 @@ function useOwnerChanges(jobId: string, onChange: (name: string | null) => void)
   }, [jobId, onChange])
 }
 
-export function JobOwnerPicker({ jobId, currentOwnerId, onSaved, onCancel, tone = 'light' }: { jobId: string; currentOwnerId: string | null; onSaved: (name: string | null) => void; onCancel?: () => void; tone?: 'light' | 'alert' }) {
+export function JobOwnerPicker({ jobId, currentOwnerId, onSaved, onCancel, tone = 'light', hasDefault = false }: { jobId: string; currentOwnerId: string | null; hasDefault?: boolean; onSaved: (name: string | null) => void; onCancel?: () => void; tone?: 'light' | 'alert' }) {
   const router = useRouter()
   const [candidates, setCandidates] = useState<Candidate[] | null>(null)
   const [choice, setChoice] = useState(currentOwnerId ?? '')
@@ -106,7 +106,7 @@ export function JobOwnerPicker({ jobId, currentOwnerId, onSaved, onCancel, tone 
         onChange={(e) => setChoice(e.target.value)}
         className="min-h-[44px] w-full rounded-md border border-gray-500 bg-white px-3 text-base text-[#2c2c2a] sm:w-64"
       >
-        <option value="">{candidates ? 'Pick an owner…' : 'Loading…'}</option>
+        <option value="">{!candidates ? 'Loading…' : hasDefault ? 'Company default' : 'Pick an owner…'}</option>
         {(candidates ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>
       <div className="flex gap-2">
@@ -177,7 +177,8 @@ export function JobOwnerField({ catchUp, canSetOwner }: { catchUp: JobCatchUpRes
         <div className="mt-2 rounded-lg border border-gray-300 bg-white p-3">
           <JobOwnerPicker
             jobId={catchUp.jobId}
-            currentOwnerId={catchUp.ownerUserId}
+            currentOwnerId={catchUp.ownOwnerUserId}
+            hasDefault={catchUp.hasDefaultOwner}
             onCancel={() => setOpen(false)}
             onSaved={(name) => {
               announceOwner({ jobId: catchUp.jobId, name })

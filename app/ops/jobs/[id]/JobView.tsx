@@ -82,7 +82,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
     authUser.id,
     profile
   )
-  const { canJobBoard, canViewJobFinancials, canDeleteProductionJob, canEditJobs } = opsAccess
+  const { canJobBoard, canViewJobFinancials, canDeleteProductionJob, canCancelJob, canEditJobs } = opsAccess
   if (!canJobBoard) {
     redirect('/dashboard')
   }
@@ -565,7 +565,6 @@ export default async function JobView({ params, embedded = false, initialTab = n
       orgProfile={clientOrgProfile(orgProfile)}
       catchUp={catchUp}
       embedded={embedded}
-      v2={(profile as { ui_prefs?: { jobPageV2?: unknown } | null }).ui_prefs?.jobPageV2 === true}
       initialTab={initialTab}
       notesSlot={notesSlot}
       initialJob={transformedJob as any}
@@ -576,6 +575,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
       canViewReportFinancials={moneyGates.financials}
       companyShortName={orgBrand.shortName || orgBrand.name}
       canDeleteProductionJob={canDeleteProductionJob}
+      canCancelJob={canCancelJob}
       canEditJobs={canEditJobs}
       canViewJobBilling={canViewJobBilling}
       canEditPayrollAttribution={canEditPayrollAttribution}

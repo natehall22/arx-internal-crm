@@ -1,6 +1,6 @@
 /**
- * Parity guard for the new job page (docs/job-page-parity-2026-10.md): every card the old page had must still be
- * rendered by JobDetailClient, and each must sit on exactly one of the five tabs when v2 is on.
+ * Parity guard for the job page (docs/job-page-parity-2026-10.md): every card the old page had must still be
+ * rendered by JobDetailClient. Since the cutover (2026-12-02) the five-tab page is the only job page.
  */
 import { readFileSync } from 'fs'
 import { join } from 'path'
@@ -10,7 +10,7 @@ const src = readFileSync(join(process.cwd(), 'app/ops/jobs/[id]/JobDetailClient.
 const CARDS = [
   'JobTradesCard', 'FinalPhotosCard', 'SupplierOrdersCard', 'MaterialsOrderCard', 'JobMaterialsCard', 'SoldScopeCard', 'JobRoofingBrief',
   'OperationsSnapshotCard', 'JobFileWorkspaceCard', 'JobPaymentsCard', 'JobInvoicesCard', 'JobWorkOrdersCard', 'ChangeOrdersSection',
-  'InsuranceCard', 'PayrollAttributionEditor', 'JobDocumentsBanner', 'JobRunSheetRow', 'JobCustomerRow', 'JobTabsBar', 'JobQuickLinks',
+  'InsuranceCard', 'PayrollAttributionEditor', 'JobRunSheetRow', 'JobCustomerRow', 'JobSectionHeader', 'JobProgressNext', 'JobQuickLinks',
   'SettledExternallyCard', 'JobReadyToPayBanner', 'CompleteJobModal',
 ]
 
@@ -19,12 +19,23 @@ describe('job page parity', () => {
     expect(src).toMatch(new RegExp(`<${name}[\\s/>]`))
   })
 
-  it('the standalone "Materials ordered" button only exists on the old page', () => {
-    expect(src).toMatch(/\{!v2 && \(\s*<JobDocumentsBanner/)
+  it('one job page: no per-person switch, no old body', () => {
+    expect(src).not.toMatch(/\bv2\b/)
+    expect(src).not.toContain('jobPageV2')
+    expect(src).not.toContain('job-page-v2')
+    expect(src).not.toContain('mobileTab')
+    expect(src).not.toContain('JobDocumentsBanner')
+    const view = readFileSync(join(process.cwd(), 'app/ops/jobs/[id]/JobView.tsx'), 'utf8')
+    expect(view).not.toContain('jobPageV2')
+  })
+
+  it('the inspection report link is on the Files tab (Related), not only in the desktop side panel', () => {
+    const related = src.slice(src.indexOf('>Related</h2>'))
+    expect(related).toContain('/api/inspection-reports/${job.roof_report.id}/pdf?redirect=1')
   })
 
   it('money and profit blocks keep their permission gates', () => {
     expect(src).toContain('canViewProfitability && canViewReportFinancials')
-    expect(src).toMatch(/v2 && canViewFinancialTab/)
+    expect(src).toMatch(/\{canViewFinancialTab && \(/)
   })
 })

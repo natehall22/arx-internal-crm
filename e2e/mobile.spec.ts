@@ -57,6 +57,17 @@ async function mockApi(page: Page) {
   })
 }
 
+/** Open a job-page section by its title (the one-scroll job page); a section that is already open is left alone. */
+async function openJobSection(p: Page, title: string) {
+  const header = p.getByRole('button', { name: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first()
+  // The page opens what needs somebody as its data arrives, so settle first, then make sure this one ends open.
+  await p.waitForTimeout(600)
+  for (let i = 0; i < 3 && (await header.getAttribute('aria-expanded')) !== 'true'; i++) {
+    await header.click()
+    await p.waitForTimeout(300)
+  }
+}
+
 /** The Schedule & Crews card: the "Add a trade" select and every control in it stay inside the card's right edge. */
 async function expectTradesCardContained(p: Page, afterReload?: () => Promise<void>) {
   await p.route('**/api/ops/jobs/*/trades', (route) => route.fulfill(json({ ...HARNESS_TRADES_0037, canEdit: true, orgTrades: [...HARNESS_TRADES_0037.orgTrades, { slug: 'long', label: 'Soft wash, pressure washing and exterior cleaning', active: true }] })))
@@ -222,7 +233,6 @@ const SCREENS: Screen[] = [
       { name: 'price-breaks-and-small-order', run: async (p) => { await p.getByTestId('lot-add-work').click(); await p.getByLabel('Item').selectOption('i1'); await p.getByLabel('Quantity').fill('3'); await p.waitForSelector('[data-testid=lot-breaks-hint]'); await p.waitForSelector('[data-testid=lot-small-order-hint]') } }] },
   { name: 'item-pricing-rules-editor', path: '/dev-harness/item-pricing-rules', ready: '[data-testid=item-pricing-rules]' },
   { name: 'item-pricing-rules-office-editor', path: '/dev-harness/item-pricing-rules-office', ready: '[data-testid=item-pricing-rules]' },
-  { name: 'job-documents-banner', path: '/dev-harness/job-documents', ready: 'text=Job documents' },
   { name: 'pay-banners', path: '/dev-harness/pay-banners', ready: 'text=Mark' },
   { name: 'settings-section', path: '/dev-harness/settings-section', ready: 'text=Quotes & signing',
     states: [{ name: 'back-link-and-card', run: async (p) => {
@@ -316,22 +326,28 @@ const SCREENS: Screen[] = [
   { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh' },
   { name: 'ops-board', path: '/dev-harness/ops-board', ready: 'text=26-0041',
     states: [
-      { name: 'board-view', run: async (p) => { await p.getByRole('button', { name: 'Board', exact: true }).click(); await p.waitForTimeout(300) } },
-      // The stage strip scrolls inside its own row (never the page); a tap on a stage filters, a second tap clears.
-      { name: 'stage-filter', run: async (p) => { await p.getByRole('navigation', { name: 'Stages' }).getByRole('button').first().click(); await p.waitForTimeout(200); if ((await p.getByRole('navigation', { name: 'Stages' }).locator('[aria-pressed="true"]').count()) !== 1) throw new Error('stage tile not pressed') } },
+      // The Work list is the default: one list grouped by stage, every job once, the stage strip jumps to a group.
+      { name: 'stage-jump', run: async (p) => { await p.getByRole('link', { name: /Scheduled/ }).first().click(); await p.waitForTimeout(300) } },
+      { name: 'mine-chip', run: async (p) => { await p.getByRole('button', { name: 'Mine', exact: true }).click(); await p.waitForTimeout(200) } },
+      { name: 'on-hold-chip', run: async (p) => { await p.getByRole('button', { name: 'On hold', exact: true }).click(); await p.waitForTimeout(200) } },
+      { name: 'done-fold', run: async (p) => { await p.locator('#work-group-done summary').click(); await p.waitForTimeout(200) } },
+      { name: 'old-board', run: async (p) => { await p.getByRole('button', { name: 'Old board', exact: true }).click(); await p.waitForTimeout(300) } },
     ] },
   { name: 'ops-board-lots', path: '/dev-harness/ops-board-lots', ready: 'text=26-0041',
     states: [
-      { name: 'board-view', run: async (p) => { await p.getByRole('button', { name: 'Board', exact: true }).click(); await p.waitForSelector('text=Oak Ridge Estates >> visible=true') } },
-      { name: 'lots-open', run: async (p) => { await p.getByRole('button', { name: 'Board', exact: true }).click(); await p.getByRole('button', { name: 'Show lots' }).click(); await p.waitForSelector('text=26-0047 >> visible=true') } },
+      // A development of up to 6 lots is open by default in the list: its lots are visible without a tap.
+      { name: 'lots-group', run: async (p) => { await p.waitForSelector('text=Oak Ridge Estates >> visible=true'); await p.waitForSelector('text=26-0047 >> visible=true') } },
+      { name: 'old-board-lots', run: async (p) => { await p.getByRole('button', { name: 'Old board', exact: true }).click(); await p.waitForSelector('text=Oak Ridge Estates >> visible=true') } },
     ] },
   { name: 'job-page', path: '/dev-harness/job-page', ready: 'text=26-0042', mock: mockJob0037,
     states: [
-      { name: 'trades-card-contained', run: async (p: Page) => { await expectTradesCardContained(p) } },
-      ...['Details', 'Materials', 'Financials', 'Photos & files', 'Notes'].map((tab) => ({
-        name: `tab-${tab.toLowerCase().replace(/[^a-z]+/g, '-')}`,
-        run: async (p: Page) => { await p.getByRole('button', { name: tab, exact: true }).click(); await p.waitForTimeout(500) },
+      // One scroll: every section is on the page; a section that needs nobody is closed until its header is tapped.
+      { name: 'trades-card-contained', run: async (p: Page) => { await expectTradesCardContained(p, async () => { await openJobSection(p, 'When & who') }) } },
+      ...([['materials', 'What’s needed'], ['money', 'Money'], ['files', 'Files']] as const).map(([name, title]) => ({
+        name: `section-${name}`,
+        run: async (p: Page) => { await openJobSection(p, title); await p.waitForTimeout(300) },
       })),
+      { name: 'notes-bar', run: async (p: Page) => { const bar = p.getByTestId('job-phone-bar'); if ((await bar.count()) && (await bar.isVisible())) { await bar.getByRole('button', { name: 'Notes' }).click(); await p.waitForSelector('[data-testid=job-side-panel] >> visible=true') } } },
       { name: 'history-open', run: async (p: Page) => { await p.getByRole('button', { name: 'History', exact: true }).click(); await p.waitForSelector('text=Status: Sold → Scheduled') } },
     ] },
   { name: 'insurance-claim', path: '/dev-harness/insurance-claim', ready: 'text=Depreciation package', mock: claimScreenMock,
@@ -1010,28 +1026,26 @@ const SCREENS: Screen[] = [
     states: [{ name: 'needs-feedback', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Needs feedback' }); await p.waitForSelector('text=Bill Cox >> visible=true') } }, { name: 'reassign', run: async (p) => { await p.getByRole('button', { name: 'Reassign' }).first().click(); await p.waitForSelector('text=Reassign appointment') } }] },
   { name: 'list-opportunities', path: '/dev-harness/opportunities', ready: 'text=Bill Cox >> visible=true' },
   ...(['ops', 'owner'] as const).map((who): Screen => ({
-    name: `job-v2-${who}`, path: `/dev-harness/job-v2-${who}`, ready: '[role=tablist]', mock: mockJob0037,
+    name: `job-v2-${who}`, path: `/dev-harness/job-v2-${who}`, ready: '[data-testid=job-next]', mock: mockJob0037,
     states: [
-      { name: 'materials', run: async (p) => { await p.getByRole('tab', { name: 'Materials' }).click(); await p.waitForSelector('#materials-section') } },
-      { name: 'money', run: async (p) => { await p.getByRole('tab', { name: 'Money' }).click(); await p.waitForSelector('[data-testid=money-head]') } },
-      { name: 'files', run: async (p) => { await p.getByRole('tab', { name: 'Files' }).click(); await p.waitForSelector('#job-files-section') } },
-      { name: 'trades-card-contained', run: async (p) => { await expectTradesCardContained(p, async () => { await p.getByRole('tab', { name: 'Crews' }).click() }) } },
-      { name: 'run-sheet-email', run: async (p) => { await p.getByRole('tab', { name: 'Crews' }).click(); await p.getByRole('button', { name: 'Email' }).click(); await p.waitForSelector('text=Send the run sheet to') } },
+      { name: 'materials', run: async (p) => { await openJobSection(p, 'What’s needed'); await p.waitForSelector('#materials-section') } },
+      { name: 'money', run: async (p) => { await openJobSection(p, 'Money'); await p.waitForSelector('[data-testid=money-head]') } },
+      { name: 'files', run: async (p) => { await openJobSection(p, 'Files'); await p.waitForSelector('#job-files-section') } },
+      { name: 'trades-card-contained', run: async (p) => { await expectTradesCardContained(p, async () => { await openJobSection(p, 'When & who') }) } },
+      { name: 'run-sheet-email', run: async (p) => { await openJobSection(p, 'When & who'); await p.getByRole('button', { name: 'Email' }).click(); await p.waitForSelector('text=Send the run sheet to') } },
     ],
   })),
-  { name: 'catch-up-board', path: '/dev-harness/catch-up-board', ready: 'text=No owner · Order materials · 9d >> visible=true',
+  { name: 'catch-up-board', path: '/dev-harness/catch-up-board', ready: "text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true",
     states: [
-      { name: 'board-view', run: async (p) => { await p.getByRole('button', { name: 'Board', exact: true }).click(); await p.waitForSelector('[data-stuck=true] >> visible=true') } },
-      { name: 'stuck-view', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Stuck' }); await p.waitForSelector('text=No owner · Order materials · 9d >> visible=true') } },
-      { name: 'my-jobs-view', run: async (p) => {
-        await p.getByLabel('Saved views').selectOption({ label: 'My jobs' })
-        await p.waitForSelector('text=Dana · Roofing crew Nov 12 · today >> visible=true')
-        if (await p.locator('text=No owner · Order materials · 9d >> visible=true').count()) throw new Error('My jobs shows a job owned by nobody')
+      { name: 'old-board', run: async (p) => { await p.getByRole('button', { name: 'Old board', exact: true }).click(); await p.waitForSelector('[data-stuck=true] >> visible=true') } },
+      { name: 'stuck-chip', run: async (p) => {
+        await p.getByRole('button', { name: 'Stuck', exact: true }).click()
+        await p.waitForSelector("text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true")
       } },
-      { name: 'no-owner-view', run: async (p) => {
-        await p.getByLabel('Saved views').selectOption({ label: 'No owner' })
-        await p.waitForSelector('[data-testid=catch-up-no-owner] >> visible=true')
-        if (await p.locator('text=Dana · Roofing crew Nov 12 · today >> visible=true').count()) throw new Error('No owner view shows an owned job')
+      { name: 'mine-chip', run: async (p) => {
+        await p.getByRole('button', { name: 'Mine', exact: true }).click()
+        await p.waitForTimeout(200)
+        if (await p.locator("text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true").count()) throw new Error('Mine shows a job owned by someone else')
       } },
     ] },
   { name: 'catch-up-job', path: '/dev-harness/catch-up-job', ready: 'text=Where this stands',
@@ -1932,7 +1946,8 @@ test('top bar fits the phone with a wide company logo, Ask AI and + Partner; min
 // Roofing-words crawl: screens a lawn company opens must not say any roofing / ARX word (the static guard is
 // scripts/roofing-words-ratchet.mjs; this is the rendered counterpart). Fixtures are lawn-safe on these screens.
 const LAWN_CRAWL: Array<{ name: string; path: string; ready: string }> = [
-  { name: 'job-documents-banner', path: '/dev-harness/job-documents', ready: 'text=Job documents' },
+  // The job page (replaces the deleted job-documents banner case; the job page is the only body since 2026-12-02).
+  { name: 'job-page-lawn', path: '/dev-harness/job-page-lawn', ready: 'text=26-0042' },
   { name: 'custom-fields-admin', path: '/dev-harness/custom-fields-admin', ready: 'text=Payment terms' },
   { name: 'checkups', path: '/dev-harness/checkups', ready: 'text=6-month inspection' },
 ]

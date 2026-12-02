@@ -142,29 +142,43 @@ export function resumeStatusForJob(
   return 'sold'
 }
 
-export function paymentStatusChip(
-  job: {
-    sale_amount: number | null
-    collected_cents?: number | null
-    allow_close_with_balance?: boolean | null
-    close_balance_by?: string | null
-    /** Sales tax billed on the job's invoices (lib/job-invoice-tax.ts); owed on top of sale_amount. */
-    invoice_tax_cents?: number | null
-    /** A time & materials job's invoiced total (tax included) = what it owes (lib/job-invoice-tax.ts); null = fixed price. */
-    tm_invoiced_cents?: number | null
-    /** A time & materials job still being billed: not paid yet. */
-    tm_pending?: boolean | null
-  }
-): { label: string; className: string } | null {
-  // One paid-in-full rule: lib/job-collection.ts ($0.05 tolerance, super-admin override).
-  const collection = evaluateJobCollection({
+/** Every input the ONE paid-in-full rule (lib/job-collection.ts) reads from a board job. All keys are required in the type so a missing one is a compile error (a value may still be null). */
+export type BoardJobCollectionFields = {
+  sale_amount: number | null
+  collected_cents: number | null
+  allow_close_with_balance: boolean | null
+  close_balance_by: string | null
+  /** Sales tax billed on the job's invoices (lib/job-invoice-tax.ts); owed on top of sale_amount. */
+  invoice_tax_cents: number | null
+  /** A time & materials job's invoiced total (tax included) = what it owes (lib/job-invoice-tax.ts); null = fixed price. */
+  tm_invoiced_cents: number | null
+  /** A time & materials job still being billed: not paid yet. */
+  tm_pending: boolean | null
+}
+
+/** The collection answer for a board job — ONE builder of the rule's inputs (the payment chip and the Work board groups both call it). */
+export function boardJobCollection(job: Partial<BoardJobCollectionFields> & Pick<BoardJobCollectionFields, 'sale_amount'>) {
+  return evaluateJobCollection({
     saleAmount: job.sale_amount,
-    invoiceTaxCents: job.invoice_tax_cents,
+    invoiceTaxCents: job.invoice_tax_cents ?? null,
     timeAndMaterialsInvoicedCents: job.tm_invoiced_cents ?? null,
     timeAndMaterialsPending: job.tm_pending ?? null,
     collectedCents: job.collected_cents ?? 0,
-    allowCloseWithBalance: job.allow_close_with_balance,
-    closeBalanceBy: job.close_balance_by,
+    allowCloseWithBalance: job.allow_close_with_balance ?? null,
+    closeBalanceBy: job.close_balance_by ?? null,
+  })
+}
+
+export function paymentStatusChip(job: Partial<BoardJobCollectionFields> & Pick<BoardJobCollectionFields, 'sale_amount'>): { label: string; className: string } | null {
+  // One paid-in-full rule: lib/job-collection.ts ($0.05 tolerance, super-admin override).
+  const collection = boardJobCollection({
+    collected_cents: null,
+    allow_close_with_balance: null,
+    close_balance_by: null,
+    invoice_tax_cents: null,
+    tm_invoiced_cents: null,
+    tm_pending: null,
+    ...job,
   })
   if (collection.missingSaleAmount) return null
   if (collection.paidByPayments) {

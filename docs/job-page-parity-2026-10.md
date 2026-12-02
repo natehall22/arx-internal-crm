@@ -73,11 +73,12 @@ Baseline: today's job page (`/ops/jobs/[id]` = Customer File "Job" tab, `JobView
 The `projects` table and its writers stay. "Merge projects into production_jobs" goes on the Known Redundancy list.
 
 ## D. As built (differences from the plan above)
-- Switch is per person: `users.ui_prefs.jobPageV2`, OFF for everyone. Owners get a "Try the new job page" link at the bottom of the job page; `POST /api/admin/job-page-v2 {userId, enabled}` (owner-only) sets it for one person.
+- ~~Switch is per person: `users.ui_prefs.jobPageV2`.~~ **Cut over 2026-12-02:** the five-tab page is the only job page; the switch, its route (`/api/admin/job-page-v2`), the "Try the new job page" link, the old body and `JobDocumentsBanner` are deleted. Prod before the cutover: ARX 11 of 12 active users already on it; Precision Maintenance (lawn) 0 of 2.
+- Cutover parity check (2026-12-02): everything the old body showed has a home here. Non-roofing items (custom fields + time clock card = `detailsSlot`, hourly billing card = `billingSlot`, project tools crews/money parts, purchase orders, category, lot job info, insurance claim card) were already rendered by both bodies and are unchanged. One gap fixed: the inspection report link was only in the desktop side panel (not shown inside the Customer File or on phones except the Notes tab), so it is now also in the Files tab "Related" card.
 - Crews tab: run-sheet row (Open / Edit / Email to this job's subs only), crews, final photos (offline queue), Finish up (button opens the certificate tools in Files), permit, work orders.
 - Materials tab: one status (supplier orders first, stored status as fallback), supplier cards (Draft/Sent/Received, Mark received, I sent it myself), order list edit, then "What was sold" (snapshot, brief, sold scope, job packet).
 - Money tab: balance owed + "+ Job cost", payments, invoices, Financials (reports:financials only), payroll attribution, ledger + ETA/notes (JobMaterialsCard), cost attachments, change orders, insurance.
 - Files tab: photo grid (offline queue) + documents (compact), "Related" (agreement, sold by, sale date).
 - Notes: phone = tab, desktop = permanent side panel (Customer File thread when embedded, job notes otherwise).
 - Project-only actions (Send to Ops, estimates, delete project, edit address, review request) are NOT moved yet: /projects stays until item 3, which builds their homes before anything is removed.
-- The "Materials ordered" button is gone from the new page only; the old page is unchanged.
+- The "Materials ordered" banner button is gone; a job with no supplier orders records it from the Materials tab status card ("Mark materials ordered" / Undo).

@@ -143,6 +143,19 @@ export const HARNESS_JOB = {
   installation_agreement: null, roof_report: null, sold_scope: null,
 }
 
+/** The same job for a lawn & landscape company (job page lawn crawl): no roofing words in the data itself. */
+export const HARNESS_JOB_LAWN = {
+  ...HARNESS_JOB,
+  job_type: 'lawn_care',
+  permit_required: false, permit_status: null, permit_number: null,
+  assigned_sub: { id: 's1', company_name: 'Green Crew LLC', contact_name: 'Dana', phone: '7045550101' },
+  project: { ...HARNESS_JOB.project, scope_of_work: 'Spring cleanup and mulch beds', product_summary: 'Hardwood mulch', sold_roof_squares: null },
+  roof_report: { id: 'rr1', pdf_generated_at: '2026-10-02T12:00:00Z' },
+  // The payroll attribution card still says "Setter" (roofing-words backlog: PayrollAttributionEditor.tsx), so this lawn
+  // job carries none; reword that card before giving the fixture one.
+  payroll_attribution: null,
+}
+
 const sheetField = (key: string, label: string, value: string | null, edited = false) => ({ key, label, source: 'Project review → scope, else project scope of work', computed: value, override: edited ? value : null, value, edited })
 export const HARNESS_RUN_SHEET = {
   jobId: 'job-1', orgName: 'ARX Roofing & Exteriors', orgPhone: '7045550100', jobNumber: '26-0042', jobType: 'roofing', status: 'scheduled',

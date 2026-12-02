@@ -372,10 +372,8 @@
     "radius": 4
   },
   "app/ops/OpsClient.tsx": {
-    "card": 2,
     "h1": 1,
-    "pill": 1,
-    "radius": 17,
+    "radius": 12,
     "shadow": 1
   },
   "app/ops/calendar/ProductionCalendarClient.tsx": {
@@ -385,11 +383,11 @@
     "radius": 16
   },
   "app/ops/jobs/[id]/JobDetailClient.tsx": {
-    "card": 16,
+    "card": 14,
     "h1": 1,
-    "radius": 58,
+    "radius": 49,
     "shadow": 2,
-    "solid": 7
+    "solid": 6
   },
   "app/ops/jobs/[id]/measure/ExteriorMeasureClient.tsx": {
     "card": 5,
@@ -935,10 +933,6 @@
     "card": 1,
     "radius": 3
   },
-  "components/job/JobTabsBar.tsx": {
-    "card": 1,
-    "radius": 1
-  },
   "components/job/PhotoQueueNotice.tsx": {
     "radius": 4
   },
@@ -1039,9 +1033,6 @@
     "card": 2,
     "radius": 8
   },
-  "components/ops/JobDocumentsBanner.tsx": {
-    "radius": 11
-  },
   "components/ops/JobFileWorkspaceCard.tsx": {
     "card": 1,
     "pill": 10,
@@ -1130,6 +1121,9 @@
   },
   "components/ops/SupplierOrdersCard.tsx": {
     "radius": 10
+  },
+  "components/ops/WorkList.tsx": {
+    "card": 2
   },
   "components/pay/PayClient.tsx": {
     "card": 1,

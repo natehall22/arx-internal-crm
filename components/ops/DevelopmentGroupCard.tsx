@@ -7,6 +7,15 @@ import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { formatDate } from '@/lib/format'
 import { isJobPastDue } from '@/lib/job-status'
 
+/** A development with this many jobs or fewer opens by default, so its lots are never hidden behind a tap. */
+export const DEVELOPMENT_OPEN_MAX = 6
+
+/** "4 jobs · 4 lots": every job counted, lots counted by distinct lot number (a job with no lot number is one lot). */
+export function developmentCountLabel(jobs: Array<{ id: string; development?: { lot: string | null } | null }>): string {
+  const lots = new Set(jobs.map((j) => (j.development?.lot ? `lot:${j.development.lot}` : `job:${j.id}`)))
+  return `${jobs.length} ${jobs.length === 1 ? 'job' : 'jobs'} · ${lots.size} ${lots.size === 1 ? 'lot' : 'lots'}`
+}
+
 /**
  * Job Board: a builder's lots in one development, in one stage, as ONE card ("Oak Ridge · 40 lots"). "Show lots" opens the
  * normal job cards underneath; "Open development" goes to the lot-by-trade grid (/ops/developments).
@@ -24,7 +33,7 @@ export default function DevelopmentGroupCard({
   jobs: OpsBoardJob[]
   renderJob: (job: OpsBoardJob) => ReactNode
 }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(jobs.length <= DEVELOPMENT_OPEN_MAX)
   const dates = jobs.map((j) => j.scheduled_date).filter((d): d is string => Boolean(d)).sort()
   const overdue = jobs.filter((j) => isJobPastDue(j)).length
   const urgent = jobs.filter((j) => j.priority === 'urgent').length
@@ -40,7 +49,7 @@ export default function DevelopmentGroupCard({
           {builder && <p className="truncate text-sm text-[#2c2c2a]">{builder}</p>}
         </div>
         <span className="shrink-0 rounded-full bg-gray-900 px-2.5 py-1 text-sm font-semibold text-white">
-          {jobs.length} lots
+          {developmentCountLabel(jobs)}
         </span>
       </div>
       {flags && <p className="mt-2 text-sm font-semibold text-red-700">{flags}</p>}
