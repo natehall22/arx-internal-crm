@@ -5,6 +5,7 @@
  * answer, read exactly as its Materials tab reads it — `lib/__tests__/job-catch-up-db.test.ts` counts them. Every thread row goes through `visibleActivities`
  * (the service client skips RLS), so catch-up never shows a note the viewer can't already read.
  */
+import { loadWorkBoardSettings } from '@/lib/work-board-settings'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isMissingColumn } from '@/lib/supabase/errors'
 
@@ -154,7 +155,9 @@ export async function loadJobCatchUps(
   if (jobs.length === 0) return out
   const jobIdsFound = jobs.map((j) => j.id)
   const projectIds = Array.from(new Set(jobs.map((j) => j.project_id).filter((v): v is string => !!v)))
-  const ownerIds = Array.from(new Set(jobs.map((j) => j.owner_user_id).filter((v): v is string => !!v)))
+  // The company's default job owner (Work board settings): the owner of any job that has none of its own. A failed read = no default.
+  const defaultOwnerId = await loadWorkBoardSettings(admin, orgId).then((w) => w.defaultOwnerId, () => null)
+  const ownerIds = Array.from(new Set([...jobs.map((j) => j.owner_user_id), defaultOwnerId].filter((v): v is string => !!v)))
 
   // Crews, payments and signed change orders come back from data health — read once, not twice.
   const [health, projects, supplierOrders, photos, owners, orgTrades] = await Promise.all([
@@ -280,6 +283,7 @@ export async function loadJobCatchUps(
 
     const catchUp = buildJobCatchUp({
       job: { ...job, owner_name: job.owner_user_id ? ownerName.get(job.owner_user_id) ?? null : null },
+      defaultOwner: defaultOwnerId ? { id: defaultOwnerId, name: ownerName.get(defaultOwnerId) ?? null } : null,
       trades: jobTrades,
       materials: materialsByJob.get(job.id) ?? deriveMaterialsState({ stored: job.materials_status }),
       materialsStep: jobHasMaterialsStep(materialsNeed, job.id),

@@ -4,7 +4,8 @@ import path from 'path'
 import { isJobToSchedule, JOBS_TO_SCHEDULE_STATUSES, AWAITING_PAYMENT_STATUS } from '@/lib/job-queue-rules'
 import { jobNextStepGap } from '@/lib/job-catch-up'
 import { JOB_STATUSES } from '@/lib/job-status'
-import { WORK_BOARD_TARGET_DEFAULTS, workClock, WORK_GROUPS, effectiveOwnerId, groupWorkJobs, isPaidUp, isRecentDone, isStuck, jobGroup, ownerInitials, parseWorkBoardTargets, rowAging } from '@/lib/ops-groups'
+import { effectiveOwnerId } from '@/lib/job-catch-up'
+import { WORK_BOARD_TARGET_DEFAULTS, workClock, WORK_GROUPS, groupWorkJobs, isPaidUp, isRecentDone, isStuck, jobGroup, ownerInitials, parseWorkBoardTargets, rowAging } from '@/lib/ops-groups'
 import { jobStage } from '@/lib/ops-stages'
 
 type J = Parameters<typeof jobGroup>[0] & { id: string; sale_date: string | null; completed_at: string | null }
@@ -131,8 +132,14 @@ describe('aging and stuck', () => {
     expect(parseWorkBoardTargets(null)).toEqual(WORK_BOARD_TARGET_DEFAULTS)
   })
   it('Done keeps the last 30 days; older are found by search', () => {
-    expect(isRecentDone({ completed_at: '2026-11-10T12:00:00Z', sale_date: null }, CLOCK)).toBe(true)
-    expect(isRecentDone({ completed_at: '2026-10-01T12:00:00Z', sale_date: null }, CLOCK)).toBe(false)
+    expect(isRecentDone({ status: 'complete' as const, completed_at: '2026-11-10T12:00:00Z', sale_date: null }, CLOCK)).toBe(true)
+    expect(isRecentDone({ status: 'complete' as const, completed_at: '2026-10-01T12:00:00Z', sale_date: null }, CLOCK)).toBe(false)
+  })
+  it('a collected job is dated by when it was paid up (last payment / forced close), not when the work finished', () => {
+    const old = { status: 'collected' as const, completed_at: '2026-09-01T12:00:00Z', sale_date: null }
+    expect(isRecentDone(old, CLOCK)).toBe(false)
+    expect(isRecentDone({ ...old, last_payment_at: '2026-11-10T12:00:00Z' }, CLOCK)).toBe(true)
+    expect(isRecentDone({ ...old, close_balance_at: '2026-11-10T12:00:00Z', last_payment_at: '2026-09-02T12:00:00Z' }, CLOCK)).toBe(true)
   })
 })
 

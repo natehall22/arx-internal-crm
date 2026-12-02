@@ -12,7 +12,7 @@ import OperationsSnapshotCard, {
   hasOperationsSnapshotData,
 } from '@/components/ops/OperationsSnapshotCard'
 import { OpsBoardJobCard } from '@/components/ops/OpsBoardJobCard'
-import { JOB_STATUS_CONFIG, boardColumnStatuses, CANCELLED_JOB_STATUS, jobCancellationReasonLabel } from '@/lib/job-status'
+import { JOB_STATUS_CONFIG, boardColumnStatuses, CANCELLED_JOB_STATUS, jobCancellationReasonLabel, resumeStatusForJob } from '@/lib/job-status'
 import type { JobStatus, OpsBoardJob } from '@/lib/ops-board-types'
 import { toast } from '@/components/ui/toast'
 import { StatTiles } from '@/components/ui/stat-tiles'
@@ -21,7 +21,8 @@ import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { StageStrip } from '@/components/ops/StageStrip'
 import { WorkList, type WorkListContext } from '@/components/ops/WorkList'
 import { jobStage } from '@/lib/ops-stages'
-import { WORK_BOARD_TARGET_DEFAULTS, effectiveOwnerId, groupWorkJobs, isRecentDone, isStuck, jobGroup, workClock, type WorkBoardTargets, type WorkGroupKey } from '@/lib/ops-groups'
+import { effectiveOwnerId } from '@/lib/job-catch-up'
+import { WORK_BOARD_TARGET_DEFAULTS, groupWorkJobs, isRecentDone, isStuck, jobGroup, workClock, type WorkBoardTargets, type WorkGroupKey } from '@/lib/ops-groups'
 import { orderedCategories, type Category } from '@/lib/categories'
 
 /** Board category filter: 'all', a slug, or 'none' (not set) — on the job's effective category. */
@@ -52,7 +53,7 @@ interface OpsClientProps {
   /** Who is looking (for "Mine"). */
   viewerId?: string | null
   /** Active office / production people + the company's default job owner (Settings → Job setup → Work board). */
-  jobOwners?: { people: Array<{ id: string; name: string }>; defaultOwnerId: string | null }
+  jobOwners?: { people: Array<{ id: string; name: string }>; /** Named owners who are not in the picker (no longer active). */ others?: Array<{ id: string; name: string }>; defaultOwnerId: string | null }
   /** May change a job's owner (jobs:edit). */
   canEditJobs?: boolean
   /** "Stuck after N days" per stage (orgs.settings.workBoardTargets); left out = the defaults. */
@@ -111,7 +112,7 @@ export default function OpsClient({
   categories = [],
   initialView = 'list',
   viewerId = null,
-  jobOwners = { people: [], defaultOwnerId: null },
+  jobOwners = { people: [], others: [], defaultOwnerId: null },
   canEditJobs = false,
   workBoardTargets = WORK_BOARD_TARGET_DEFAULTS,
   timeZone = 'UTC',
@@ -380,8 +381,9 @@ export default function OpsClient({
   const listCtx: WorkListContext = {
     clock,
     targets: workBoardTargets,
-    owners: { people, defaultOwnerId: jobOwners.defaultOwnerId, canEdit: canEditJobs, onChange: (id, u) => void changeOwner(id, u) },
+    owners: { people, others: jobOwners.others, defaultOwnerId: jobOwners.defaultOwnerId, canEdit: canEditJobs, onChange: (id, u) => void changeOwner(id, u) },
     onSchedule: openJobCrews,
+    onResume: (job) => void updateJobStatus(job.id, resumeStatusForJob(job)),
     scheduleHref,
   }
 

@@ -61,6 +61,9 @@ export interface OpsBoardJob {
   /** Inputs of the one paid-in-full rule (lib/job-status.ts BoardJobCollectionFields); set by the /ops page and /api/ops/jobs. */
   allow_close_with_balance?: boolean | null
   close_balance_by?: string | null
+  close_balance_at?: string | null
+  /** Newest money-in date on the job (job_payments.paid_at, pending ones left out); with close_balance_at it dates a collected job's close-out. */
+  last_payment_at?: string | null
   invoice_tax_cents?: number | null
   tm_invoiced_cents?: number | null
   tm_pending?: boolean | null

@@ -61,16 +61,18 @@ export default async function OpsPage() {
   const catchUp = await attachBoardCatchUps(admin, profile.org_id, profile, rawJobs)
   const jobIds = rawJobs.map((j) => j.id)
   const collectedByJob: Record<string, number> = {}
+  const lastPaymentByJob: Record<string, string> = {}
   // Invoice sales tax owed on top of the sale amount (lib/job-invoice-tax.ts) — feeds the board's paid chip.
   const invoiceTaxByJob = jobIds.length > 0 ? await loadJobInvoiceFacts(admin, jobIds) : new Map<string, JobInvoiceFacts>()
   if (jobIds.length > 0) {
     const { data: paymentRows } = await supabase
       .from('job_payments')
-      .select('job_id, amount_cents, funding_status')
+      .select('job_id, amount_cents, funding_status, paid_at')
       .in('job_id', jobIds)
     // One rule for "collected" (pending payments are not money in hand): lib/job-collection.ts
     for (const row of paymentRows || []) {
       collectedByJob[row.job_id] = (collectedByJob[row.job_id] || 0) + sumCollectedCents([row])
+      if (sumCollectedCents([row]) > 0 && row.paid_at && (!lastPaymentByJob[row.job_id] || row.paid_at > lastPaymentByJob[row.job_id])) lastPaymentByJob[row.job_id] = row.paid_at
     }
   }
 
@@ -117,6 +119,7 @@ export default async function OpsPage() {
       ...job,
       owner_user_id: ownerById.get(job.id),
       collected_cents: collectedByJob[job.id] || 0,
+      last_payment_at: lastPaymentByJob[job.id] ?? null,
       invoice_tax_cents: invoiceTaxByJob.get(job.id)?.taxCents ?? 0,
       tm_invoiced_cents: collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsInvoicedCents, tm_pending: collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsPending,
       assigned_crew: Array.isArray(job.assigned_crew) ? job.assigned_crew[0] : job.assigned_crew,
@@ -134,6 +137,13 @@ export default async function OpsPage() {
     )
   })
 
+  // Owners who are not in the picker list (a person who left): load their names so the row says who, not a blank.
+  const pickable = new Set(ownerPeople.map((p) => p.id))
+  const strayIds = Array.from(new Set([...Array.from(ownerById.values()), workBoard.defaultOwnerId].filter((v): v is string => !!v && !pickable.has(v))))
+  const ownerOthers = strayIds.length
+    ? ((await admin.from('users').select('id, full_name').eq('org_id', profile.org_id).in('id', strayIds)).data ?? []).map((u) => ({ id: u.id as string, name: (u.full_name as string | null) || 'Former user' }))
+    : []
+
   return (
     <OpsClient 
       initialJobs={transformedJobs as unknown as OpsBoardJob[]}
@@ -144,7 +154,7 @@ export default async function OpsPage() {
       orgProfile={clientOrgProfile(await loadOrgProfile(admin, profile.org_id))}
       categories={categories}
       viewerId={profile.id}
-      jobOwners={{ people: ownerPeople, defaultOwnerId: workBoard.defaultOwnerId }}
+      jobOwners={{ people: ownerPeople, others: ownerOthers, defaultOwnerId: workBoard.defaultOwnerId }}
       canEditJobs={ops.canEditJobs}
       workBoardTargets={workBoard.targets}
       timeZone={timeZone}

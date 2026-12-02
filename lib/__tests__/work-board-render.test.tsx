@@ -32,6 +32,21 @@ const live = JOBS.filter((j) => j.status !== 'cancelled' && j.id !== 'done').map
 const ids = (html: string) => Array.from(html.matchAll(/data-job-id="([^"]+)"/g)).map((m) => m[1])
 const render = (view: 'list' | 'board') => renderToStaticMarkup(<OpsClient initialView={view} initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />)
 
+describe('Work board: rows keep what the old cards had', () => {
+  it('an on-hold row has a Resume button; a To-collect row keeps Email certificate', () => {
+    const html = render('list')
+    const row = (id: string) => { const i = html.indexOf(`data-job-id="${id}"`); return html.slice(i, html.indexOf('</li>', i)) }
+    expect(row('hold')).toContain('Resume →')
+    expect(row('collect')).toContain('Email certificate')
+    expect(row('collect')).toContain('Collect payment')
+  })
+  it('an owner we cannot name says "Former user", never a bare mark', () => {
+    const html = renderToStaticMarkup(<OpsClient initialView="list" initialJobs={[{ ...JOBS[0], owner_user_id: 'gone' }] as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} jobOwners={{ people: [], defaultOwnerId: null }} />)
+    expect(html).toContain('Former user')
+    expect(html).not.toContain('>?<')
+  })
+})
+
 describe('Work board: no job is lost', () => {
   it('list: every open job once, no cancelled job; the recent done job is inside the Done fold', () => {
     const got = ids(render('list'))

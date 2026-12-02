@@ -1,22 +1,26 @@
 'use client'
 
 import Link from 'next/link'
+import { Badge } from '@/components/ui/badge'
 import { useState } from 'react'
 
 import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { groupColumnByDevelopment } from '@/lib/development-board'
 import { formatDate, formatMoney } from '@/lib/format'
 import { jobNextStepGap } from '@/lib/job-catch-up'
-import { isJobPastDue } from '@/lib/job-status'
-import { opsJobCompletionCertificateHref } from '@/lib/ops-completion-cert-link'
+import { isJobPastDue, JOB_STATUS_CONFIG, resumeStatusForJob } from '@/lib/job-status'
+import { canShowCompletionCertificateBoardLink, opsJobCompletionCertificateHref } from '@/lib/ops-completion-cert-link'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
-import { effectiveOwnerId, isPaidUp, isStuck, ownerInitials, rowAging, type WorkBoardTargets, type WorkClock, type WorkGroup, type WorkGroupKey } from '@/lib/ops-groups'
+import { effectiveOwnerId } from '@/lib/job-catch-up'
+import { isPaidUp, isStuck, ownerInitials, rowAging, type WorkBoardTargets, type WorkClock, type WorkGroup, type WorkGroupKey } from '@/lib/ops-groups'
 
-const BUTTON = 'inline-flex min-h-[44px] w-full items-center justify-center rounded-md border border-gray-400 bg-white px-4 text-base font-semibold text-[#2c2c2a] hover:bg-gray-50 sm:w-auto'
+const BUTTON = 'inline-flex min-h-[44px] w-full items-center justify-center rounded-ui border border-gray-400 bg-white px-4 text-base font-semibold text-[#2c2c2a] hover:bg-gray-50 sm:w-auto'
 
 export type WorkOwners = {
   /** Active office / production people, for the owner picker and the initials. */
   people: Array<{ id: string; name: string }>
+  /** Names of owners who are not in the picker list (a person who is no longer active), so a job never shows a blank owner. */
+  others?: Array<{ id: string; name: string }>
   defaultOwnerId: string | null
   /** May change an owner (jobs:edit). Without it the initials are plain text. */
   canEdit: boolean
@@ -28,15 +32,11 @@ export type WorkListContext = {
   targets: WorkBoardTargets
   owners: WorkOwners
   onSchedule: (job: OpsBoardJob) => void
+  /** Put a paused job back where it was (the same status write the old board's Resume button uses). */
+  onResume: (job: OpsBoardJob) => void
   /** Where "Open schedule →" goes (the install Board for service-plan companies). */
   scheduleHref: string
 }
-
-const AGE_CLASS = {
-  red: 'border border-red-400 bg-red-50 text-red-900',
-  amber: 'border border-amber-400 bg-amber-50 text-amber-950',
-  none: 'text-[#2c2c2a]',
-} as const
 
 /** The one thing to do with a job from the list. */
 function needsSchedule(job: OpsBoardJob, group: WorkGroupKey): boolean {
@@ -47,9 +47,10 @@ function needsSchedule(job: OpsBoardJob, group: WorkGroupKey): boolean {
 function OwnerChip({ job, owners }: { job: OpsBoardJob; owners: WorkOwners }) {
   const [editing, setEditing] = useState(false)
   const id = effectiveOwnerId(job, owners.defaultOwnerId)
-  const name = owners.people.find((p) => p.id === id)?.name ?? null
-  const label = id ? ownerInitials(name) : 'No owner'
-  const full = id ? `Owner: ${name ?? 'Unknown'}` : 'No owner'
+  const name = [...owners.people, ...(owners.others ?? [])].find((p) => p.id === id)?.name ?? null
+  // An owner we cannot name is a person who left: say so, never a bare mark.
+  const label = id ? (name ? ownerInitials(name) : 'Former user') : 'No owner'
+  const full = id ? `Owner: ${name ?? 'Former user'}` : 'No owner'
   if (editing && owners.canEdit) {
     return (
       <select
@@ -61,7 +62,7 @@ function OwnerChip({ job, owners }: { job: OpsBoardJob; owners: WorkOwners }) {
           owners.onChange(job.id, e.target.value || null)
           setEditing(false)
         }}
-        className="min-h-[44px] max-w-[11rem] rounded-md border border-gray-400 bg-white px-2 text-base text-[#2c2c2a]"
+        className="min-h-[44px] max-w-[11rem] rounded-ui border border-gray-400 bg-white px-2 text-base text-[#2c2c2a]"
       >
         <option value="">{owners.defaultOwnerId ? 'Company default' : 'No owner'}</option>
         {owners.people.map((p) => (
@@ -70,7 +71,7 @@ function OwnerChip({ job, owners }: { job: OpsBoardJob; owners: WorkOwners }) {
       </select>
     )
   }
-  const cls = `inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border px-3 text-base font-semibold ${id ? 'border-gray-400 bg-gray-100 text-[#2c2c2a]' : 'border-red-400 bg-red-50 text-red-900'}`
+  const cls = `inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-ui border px-3 text-base font-semibold ${id ? 'border-gray-400 bg-gray-100 text-[#2c2c2a]' : 'border-red-400 bg-red-50 text-red-900'}`
   return owners.canEdit ? (
     <button type="button" onClick={() => setEditing(true)} aria-label={`${full}. Change owner`} title={full} data-testid="owner-chip" className={cls}>{label}</button>
   ) : (
@@ -106,9 +107,15 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
           ) : group === 'scheduled' || group === 'to_schedule' ? (
             <span>Not scheduled</span>
           ) : null}
-          {job.status === 'on_hold' ? <span className="rounded-full border border-orange-400 bg-orange-50 px-2 py-0.5 font-semibold text-orange-900">On hold</span> : null}
-          {paid ? <span className="rounded-full border border-green-500 bg-green-50 px-2 py-0.5 font-semibold text-green-900">Paid — close out</span> : null}
-          {aging.label ? <span data-aging={aging.level} className={`rounded-full px-2 py-0.5 font-semibold ${AGE_CLASS[aging.level]}`}>{aging.label}</span> : null}
+          {job.status === 'on_hold' ? <Badge tone="warning" className="font-semibold">On hold</Badge> : null}
+          {paid ? <Badge tone="success" className="font-semibold">Paid — close out</Badge> : null}
+          {aging.label ? (
+            aging.level === 'none' ? (
+              <span data-aging="none" className="font-semibold">{aging.label}</span>
+            ) : (
+              <Badge data-aging={aging.level} tone={aging.level === 'red' ? 'danger' : 'warning'} className="font-semibold">{aging.label}</Badge>
+            )
+          ) : null}
           {gap ? <span className="font-semibold text-red-800">{gap}</span> : null}
         </p>
       </div>
@@ -116,14 +123,19 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
         <OwnerChip job={job} owners={ctx.owners} />
         {job.sale_amount ? <p className="text-base font-semibold tabular-nums text-[#2c2c2a] sm:w-24 sm:text-right">{formatMoney(job.sale_amount)}</p> : <span className="hidden sm:block sm:w-24" />}
       </div>
-      <div className="shrink-0 sm:w-40">
-        {needsSchedule(job, group) ? (
+      <div className="flex shrink-0 flex-col gap-2 sm:w-40">
+        {job.status === 'on_hold' ? (
+          <button type="button" onClick={() => ctx.onResume(job)} className={BUTTON}>Resume → {JOB_STATUS_CONFIG[resumeStatusForJob(job)].label}</button>
+        ) : needsSchedule(job, group) ? (
           <button type="button" onClick={() => ctx.onSchedule(job)} className={BUTTON}>Schedule</button>
         ) : group === 'to_collect' && !paid ? (
           <Link href={`/ops/jobs/${job.id}#payments-section`} className={BUTTON}>Collect payment</Link>
         ) : (
           <Link href={`/ops/jobs/${job.id}`} className={BUTTON}>{paid ? 'Close out' : 'Open'}</Link>
         )}
+        {group === 'to_collect' && canShowCompletionCertificateBoardLink(job.status) ? (
+          <Link href={opsJobCompletionCertificateHref(job.id)} prefetch={false} className={BUTTON}>Email certificate</Link>
+        ) : null}
       </div>
     </li>
   )
@@ -134,7 +146,7 @@ function Rows({ jobs, group, ctx }: { jobs: OpsBoardJob[]; group: WorkGroupKey; 
     <ul className="space-y-3">
       {groupColumnByDevelopment(jobs).map((entry) =>
         entry.kind === 'job' ? (
-          <li key={entry.job.id} className="rounded-lg border bg-white">
+          <li key={entry.job.id} className="rounded-ui border bg-white">
             <ul><WorkRow job={entry.job} group={group} ctx={ctx} /></ul>
           </li>
         ) : (
@@ -145,7 +157,7 @@ function Rows({ jobs, group, ctx }: { jobs: OpsBoardJob[]; group: WorkGroupKey; 
               customerId={entry.customerId}
               jobs={entry.jobs}
               renderJob={(job) => (
-                <div key={job.id} className="rounded-lg border bg-white">
+                <div key={job.id} className="rounded-ui border bg-white">
                   <ul><WorkRow job={job} group={group} ctx={ctx} /></ul>
                 </div>
               )}
@@ -181,7 +193,7 @@ export function WorkList({
   const done = groups.find((g) => g.key === 'done')?.jobs ?? []
   return (
     <div className="space-y-6">
-      {showEmpty && open.length === 0 && done.length === 0 ? <div className="rounded-lg border bg-white p-6 text-center text-base text-[#2c2c2a]">No jobs match.</div> : null}
+      {showEmpty && open.length === 0 && done.length === 0 ? <div className="rounded-ui border bg-white p-6 text-center text-base text-[#2c2c2a]">No jobs match.</div> : null}
       {open.map((g) => (
         <section key={g.key} id={`work-group-${g.key}`} aria-labelledby={`work-group-h-${g.key}`} data-group={g.key} className="scroll-mt-20">
           <h2 id={`work-group-h-${g.key}`} className="mb-2 flex items-baseline gap-2 text-lg font-semibold text-[#2c2c2a]">
@@ -196,7 +208,7 @@ export function WorkList({
         data-group="done"
         open={doneOpen}
         onToggle={(e) => onDoneToggle((e.currentTarget as HTMLDetailsElement).open)}
-        className="scroll-mt-20 rounded-lg border bg-white p-4"
+        className="scroll-mt-20 rounded-ui border bg-white p-4"
       >
         <summary className="min-h-[44px] cursor-pointer select-none text-lg font-semibold text-[#2c2c2a]">
           Done <span data-testid="group-count" className="text-base font-medium tabular-nums">{done.length}</span>

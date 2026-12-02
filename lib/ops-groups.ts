@@ -1,4 +1,4 @@
-import { jobNextStepGap } from '@/lib/job-catch-up'
+import { effectiveOwnerId, jobNextStepGap } from '@/lib/job-catch-up'
 import { isJobToSchedule, jobHasNothingToCollect } from '@/lib/job-queue-rules'
 import { jobStage } from '@/lib/ops-stages'
 import { boardJobCollection, resumeStatusForJob, type BoardJobCollectionFields } from '@/lib/job-status'
@@ -140,11 +140,6 @@ export function isStuck(job: GroupJob & AgingJob, group: WorkGroupKey | null, cl
  * Job owner: the job's own, else the company default
  * ------------------------------------------------------------------------ */
 
-/** The owner the board shows and "Mine" uses: `owner_user_id`, else the company's default job owner, else nobody ("No owner"). */
-export function effectiveOwnerId(job: { owner_user_id?: string | null }, defaultOwnerId: string | null | undefined): string | null {
-  return job.owner_user_id || defaultOwnerId || null
-}
-
 export function ownerInitials(name: string | null | undefined): string {
   const words = (name ?? '').trim().split(/\s+/).filter(Boolean)
   if (words.length === 0) return '?'
@@ -157,10 +152,21 @@ export function ownerInitials(name: string | null | undefined): string {
 
 export type WorkGroup<J> = { key: WorkGroupKey; label: string; jobs: J[] }
 
-/** Done keeps only jobs that closed out in the last 30 days (by finish day); older ones are found by search. */
+/**
+ * Done keeps only jobs closed out in the last 30 days; older ones are found by search. The close-out day is the newest of the
+ * forced-close time and the last payment for a collected job (that is when it was paid up), else the finish time
+ * (`completed_at`), else the sale day — a job with none of them stays visible rather than vanishing.
+ */
 export const DONE_DAYS = 30
-export function isRecentDone(job: Pick<OpsBoardJob, 'completed_at' | 'sale_date'>, clock: WorkClock): boolean {
-  const day = dayOfInstant(job.completed_at, clock.timeZone) ?? ymd(job.sale_date)
+export function closeOutInstant(job: Pick<OpsBoardJob, 'status' | 'completed_at' | 'close_balance_at' | 'last_payment_at'>): string | null {
+  if (job.status === 'collected') {
+    const stamps = [job.close_balance_at, job.last_payment_at].filter((v): v is string => !!v).sort()
+    if (stamps.length > 0) return stamps[stamps.length - 1]
+  }
+  return job.completed_at ?? null
+}
+export function isRecentDone(job: Pick<OpsBoardJob, 'status' | 'completed_at' | 'sale_date' | 'close_balance_at' | 'last_payment_at'>, clock: WorkClock): boolean {
+  const day = dayOfInstant(closeOutInstant(job), clock.timeZone) ?? ymd(job.sale_date)
   return !day || daysBetweenYmd(day, clock.todayYmd) <= DONE_DAYS
 }
 
