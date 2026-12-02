@@ -14,6 +14,8 @@ import { toast } from '@/components/ui/toast'
 import SalesTaxPicker from '@/components/proposals/SalesTaxPicker'
 import { formatPhone } from '@/lib/format'
 import { computeProposalTotals, isPercentageLineItem } from '@/lib/proposal-pricing-visibility'
+import { quoteCustomerFromOpportunity } from '@/lib/proposals/customer-from-opportunity'
+import { builderBaseSquares, capLineDescription, rebaseCapLines } from '@/lib/proposals/builder-squares'
 import {
   LEGACY_MANUAL_DEFAULT_PERCENT,
   combinedTaxPercent,
@@ -252,6 +254,11 @@ export default function ProposalBuilderPage() {
   const [selectedTearOff, setSelectedTearOff] = useState<PricebookItem | null>(null)
   const [wastePercent, setWastePercent] = useState<number>(10) // Default 10% waste
   const [savedProposalWastePercent, setSavedProposalWastePercent] = useState<number | null>(null)
+  // An existing quote's own squares (proposals.measured_squares): they win over any measurement (lib/proposals/builder-squares.ts).
+  const [savedProposalSquares, setSavedProposalSquares] = useState<number | null>(null)
+  // A newer completed measurement on the deal than the quote's own drawing: offered, used only when the rep taps it.
+  const [newerMeasurement, setNewerMeasurement] = useState<any>(null)
+  const [chosenMeasurementId, setChosenMeasurementId] = useState<string | null>(null)
   const [quantityModalItem, setQuantityModalItem] = useState<PricebookItem | null>(null)
   /**
    * Draft text backing the quantity box. Held as a string so a rep can clear the field
@@ -386,31 +393,9 @@ export default function ProposalBuilderPage() {
 
       // Apply opportunity data (skip overwriting customer when loading an existing proposal for edit)
       if (data.opportunity && !data.existingProposal) {
-        const opp = data.opportunity
-        const lead = opp.leads
-          ? Array.isArray(opp.leads)
-            ? opp.leads[0]
-            : opp.leads
-          : null
-        const customer = opp.customers
-          ? Array.isArray(opp.customers)
-            ? opp.customers[0]
-            : opp.customers
-          : null
-        const nameFromParts = [lead?.first_name, lead?.last_name].filter(Boolean).join(' ').trim()
-        const customerName =
-          (typeof lead?.homeowner_name === 'string' && lead.homeowner_name.trim()) ||
-          nameFromParts ||
-          (typeof opp.contact_name === 'string' && opp.contact_name.trim()) ||
-          (typeof customer?.name === 'string' && customer.name.trim()) ||
-          urlCustomerName ||
-          ''
         setForm(prev => ({
           ...prev,
-          customer_name: customerName,
-          customer_email: lead?.email || opp.contact_email || customer?.email || '',
-          customer_phone: lead?.phone || opp.contact_phone || customer?.phone || '',
-          customer_address: opp.address_text || lead?.address_text || customer?.address_text || urlCustomerAddress || '',
+          ...quoteCustomerFromOpportunity(data.opportunity, { name: urlCustomerName, address: urlCustomerAddress }),
         }))
       } else if (urlCustomerName || urlCustomerAddress) {
         setForm(prev => ({
@@ -420,6 +405,7 @@ export default function ProposalBuilderPage() {
         }))
       }
 
+      setNewerMeasurement(data.existingProposal ? data.newerMeasurement ?? null : null)
       // Apply measurement data (do not auto-fill line items when editing an existing proposal)
       if (data.measurement) {
         setMeasurementData(data.measurement)
@@ -483,6 +469,7 @@ export default function ProposalBuilderPage() {
           accent_color: String(p.accent_color || '#4f46e5'),
           roofing_type_id: null,
         })
+        setSavedProposalSquares(p.measured_squares == null ? null : Number(p.measured_squares))
         const persistedWastePercent = Number(p.sold_waste_percent)
         if (Number.isFinite(persistedWastePercent) && persistedWastePercent > 0) {
           const normalizedWaste = toHalfPercent(persistedWastePercent)
@@ -524,6 +511,7 @@ export default function ProposalBuilderPage() {
         setInitialProposalStatus(null)
         setResolvedOpportunityId(null)
         setSavedProposalWastePercent(null)
+        setSavedProposalSquares(null)
       }
     } catch (error) {
       console.error('Error loading builder data:', error)
@@ -534,7 +522,7 @@ export default function ProposalBuilderPage() {
   }
 
   // Calculate base squares from measurement data
-  const baseSquares = measurementData?.total_squares || parseFloat(urlSquares || '0')
+  const baseSquares = builderBaseSquares({ savedMeasuredSquares: savedProposalSquares, measurementSquares: measurementData?.total_squares, urlSquares })
   const measurementWasteCategory =
     measurementData?.raw_data?.waste_category ?? measurementData?.waste_category ?? 'N/A'
   const measuredSuggestedWaste = Number(measurementData?.suggested_waste_percent || 0)
@@ -632,7 +620,7 @@ export default function ProposalBuilderPage() {
           pricebook_item_id: null,
           category: ROOFING_CATEGORY,
           name: RIDGE_CAP_LINE_NAME,
-          description: `${capOrder.ridgeCapSq.toFixed(2)} sq cap order (${ridgesLf} LF measured · ${ridgeCapBundles} bundles @ ${RIDGE_CAP_LF_PER_BUNDLE} LF)`,
+          description: capLineDescription(capOrder.ridgeCapSq, ridgesLf, RIDGE_CAP_LF_PER_BUNDLE),
           unit: 'square',
           quantity: capOrder.ridgeCapSq,
           unit_price: 0,
@@ -646,7 +634,7 @@ export default function ProposalBuilderPage() {
           pricebook_item_id: null,
           category: ROOFING_CATEGORY,
           name: HIP_CAP_LINE_NAME,
-          description: `${capOrder.hipCapSq.toFixed(2)} sq cap order (${hipsLf} LF measured · ${hipCapBundles} bundles @ ${HIP_CAP_LF_PER_BUNDLE} LF)`,
+          description: capLineDescription(capOrder.hipCapSq, hipsLf, HIP_CAP_LF_PER_BUNDLE),
           unit: 'square',
           quantity: capOrder.hipCapSq,
           unit_price: 0,
@@ -836,10 +824,10 @@ export default function ProposalBuilderPage() {
     // If no quantity provided, calculate based on measurement data and unit type
     let calculatedQuantity = quantity || 1
     
-    if (!quantity && measurementData?.total_squares) {
+    if (!quantity && baseSquares > 0) {
       // Per-square lines use the sold squares shown in step 2 (waste included), same as the base price.
       calculatedQuantity = convertQuantityForUnit(
-        isPerSquareUnit(item.unit) ? totalSquaresWithWaste : measurementData.total_squares,
+        isPerSquareUnit(item.unit) ? totalSquaresWithWaste : baseSquares,
         item.unit
       )
     }
@@ -1068,6 +1056,8 @@ export default function ProposalBuilderPage() {
         materials_description: form.materials_description,
         warranty_info: form.warranty_info,
         measured_squares: baseSquares > 0 ? Number(baseSquares.toFixed(2)) : null,
+        // Only after the rep tapped "Use it" on a newer measurement.
+        ...(chosenMeasurementId ? { roof_measurement_id: chosenMeasurementId } : {}),
         sold_waste_percent: effectiveWastePercent > 0 ? Number(effectiveWastePercent.toFixed(2)) : null,
         sold_squares: totalSquaresWithWaste > 0 ? Number(totalSquaresWithWaste.toFixed(2)) : null,
         recommended_order_squares: recommendedOrderSquares > 0 ? recommendedOrderSquares : null,
@@ -1320,6 +1310,42 @@ export default function ProposalBuilderPage() {
           </button>
         </div>
 
+        {/* A newer measurement than the one this quote was built from: offered, never applied by itself. */}
+        {newerMeasurement && roofingOr(orgProfile, true, false) && (
+          <div className="mb-4 rounded-ui border-2 border-amber-400 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-testid="newer-measurement">
+            <div className="text-base text-ink">
+              <p className="font-semibold">Newer measurement ({Number(newerMeasurement.total_squares || 0).toFixed(1)} sq)</p>
+              <p className="text-sm text-gray-700">This quote uses {baseSquares > 0 ? `${baseSquares.toFixed(1)} sq` : 'its saved numbers'}. Nothing changes unless you tap Use it.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const nr = Number(newerMeasurement.ridges_lf || 0)
+                const nh = Number(newerMeasurement.hips_lf || 0)
+                setLineItems((prev) => rebaseCapLines(prev, {
+                  cap: ridgeHipCapOrderSummary({ ridges_lf: nr, hips_lf: nh }),
+                  ridgesLf: nr,
+                  hipsLf: nh,
+                  ridgeName: RIDGE_CAP_LINE_NAME,
+                  hipName: HIP_CAP_LINE_NAME,
+                  ridgeLfPerBundle: RIDGE_CAP_LF_PER_BUNDLE,
+                  hipLfPerBundle: HIP_CAP_LF_PER_BUNDLE,
+                }))
+                // A cap line the old drawing had no lengths for is added by the auto-cap step from the new drawing.
+                capLineItemsInjectedRef.current = false
+                setMeasurementData(newerMeasurement)
+                setSavedProposalSquares(null)
+                setChosenMeasurementId(String(newerMeasurement.id))
+                setNewerMeasurement(null)
+                toast('Squares updated from the newer measurement. Check line quantities, then save.') // roofing-ok: this card shows for the roofing profile only (roofingOr)
+              }}
+              className="min-h-[44px] px-5 rounded-ui bg-brand-700 text-white text-base font-semibold"
+            >
+              Use it
+            </button>
+          </div>
+        )}
+
         {/* Measurement Summary Banner */}
         {measurementData && roofingOr(orgProfile, true, false) && (
           <div className="bg-brand-700 rounded-2xl p-6 mb-6 text-white">
@@ -1331,7 +1357,7 @@ export default function ProposalBuilderPage() {
               <div className="flex flex-wrap gap-x-6 gap-y-2 text-center">
                 {squaresOn && (
                 <div>
-                  <div className="text-3xl font-bold">{measurementData.total_squares?.toFixed(1) || urlSquares}</div>
+                  <div className="text-3xl font-bold">{baseSquares > 0 ? baseSquares.toFixed(1) : urlSquares}</div>
                   <div className="text-xs text-brand-100 uppercase tracking-wider">{rw('Squares', 'Area')}</div>
                 </div>
                 )}
@@ -1963,8 +1989,8 @@ export default function ProposalBuilderPage() {
                       <div>
                         <h3 className="text-lg font-semibold text-gray-900">Base Project Price</h3>
                         <p className="text-sm text-gray-700 mt-1">
-                          {measurementData ? (
-                            <>Based on {measurementData.total_squares?.toFixed(1) || urlSquares} {rw('squares', 'area units')}</>
+                          {baseSquares > 0 ? (
+                            <>Based on {baseSquares.toFixed(1)} {rw('squares', 'area units')}</>
                           ) : (
                             <>Calculated from measurement data</>
                           )}

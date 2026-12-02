@@ -1,3 +1,5 @@
+import { createHash } from 'crypto'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { dealHiddenFrom } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
@@ -5,6 +7,14 @@ import { runAi, type AiRefusalCode } from '@/lib/ai/door'
 import { estimateMatchTask } from '@/lib/ai/tasks'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
+import { createProposal } from '@/lib/proposals/create-proposal'
+import { quoteCustomerFromOpportunity } from '@/lib/proposals/customer-from-opportunity'
+import { defaultTaxRates, LEGACY_MANUAL_DEFAULT_PERCENT } from '@/lib/sales-tax'
+import { legacyProposalMoneyFields, loadOrgSalesTax } from '@/lib/sales-tax-server'
+import { BUNDLES_PER_SQUARE } from '@/lib/roof-shingle-constants'
+import { isMissingColumn } from '@/lib/supabase/errors'
+import { saveRoofMeasurement } from '@/lib/roof-measurement-save'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 /** Above the estimate task timeout (90 s), so the door can always settle and audit. */
 export const maxDuration = 120
@@ -61,18 +71,13 @@ const ESTIMATE_DRAFT_SKIPPED_NOTE: Partial<Record<AiRefusalCode, string>> = {
 
 const round2 = (value: number) => Math.round((Number(value) || 0) * 100) / 100
 
-const normalizeCategory = (value: string): 'roofing' | 'siding' | 'windows' | 'addons' => {
-  const v = (value || '').toLowerCase()
-  if (v === 'roofing' || v === 'siding' || v === 'windows' || v === 'addons') return v
-  return 'addons'
-}
-
-const normalizeUnit = (value: string): 'square' | 'each' | 'lf' | 'sheet' | 'job' => {
-  const v = (value || '').toLowerCase()
-  if (v === 'square' || v === 'each' || v === 'lf' || v === 'sheet' || v === 'job') return v
-  if (v === 'sq') return 'square'
+/** Spelling aliases only ('sq' = square, feet = lf); any other unit is kept as written (a quote line's unit is free text). */
+const normalizeUnit = (value: string): string => {
+  const v = (value || '').trim().toLowerCase()
+  if (!v) return 'each'
+  if (v === 'sq' || v === 'squares') return 'square'
   if (v === 'linear_feet' || v === 'foot' || v === 'feet') return 'lf'
-  return 'each'
+  return v
 }
 
 function deterministicMath(roofSections: RoofSection[], wasteFactor: number) {
@@ -234,6 +239,114 @@ function deterministicFallbackLines(math: ReturnType<typeof deterministicMath>, 
     }))
 }
 
+/**
+ * The price-book item an AI line names: by id when the id is one of the items offered; otherwise by name/description text
+ * of at least 3 characters that matches exactly ONE item (an empty or short text, or one that fits several items, matches
+ * nothing — the line stays unmatched and is flagged).
+ */
+function matchPricebookItem(item: Record<string, any>, items: PricebookItem[]): PricebookItem | null {
+  const byId = typeof item.pricebook_item_id === 'string' ? items.find((p) => p.id === item.pricebook_item_id) : undefined
+  if (byId) return byId
+  const text = typeof item.description === 'string' ? item.description.trim().toLowerCase() : ''
+  if (text.length < 3) return null
+  const hits = items.filter((p) => `${p.name || ''} ${p.description || ''}`.toLowerCase().includes(text))
+  return hits.length === 1 ? hits[0] : null
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * One draft quote per drawing (owner, 2026-12-02): the same deal + sections + options give the same key, so a
+ * second tap opens the quote the first one made. A changed drawing is a new key (a new draft beside the old one).
+ */
+function estimateSourceKey(input: {
+  opportunityId: string
+  roofSections: RoofSection[]
+  config: EstimateConfig
+}): string {
+  const sections = input.roofSections.map((s) => [
+    String(s.type || '').toLowerCase(),
+    round2(Number(s.area_sqft) || 0),
+    round2(Number(s.length_ft) || 0),
+  ])
+  const c = input.config
+  const options = [c.roofType, Number(c.wasteFactor) || 12, c.layers, c.manufacturer, c.productLine, c.preferredColor ?? '', c.replaceDecking]
+  const raw = JSON.stringify(['roof-estimate-v1', input.opportunityId, sections, options])
+  return `roof:${createHash('sha256').update(raw).digest('hex')}`
+}
+
+/** The quote this drawing already made, if any. Before migration 202612020120 there is no key column: nothing is found. */
+async function findQuoteForKey(client: SupabaseClient, orgId: string, key: string) {
+  const { data, error } = await client
+    .from('proposals')
+    .select('*')
+    .eq('org_id', orgId)
+    .eq('estimate_source_key', key)
+    .maybeSingle()
+  if (error) {
+    if (isMissingColumn(error, 'estimate_source_key')) return null
+    throw new Error(`generate-estimate: find existing quote: ${error.message}`)
+  }
+  return (data as Record<string, any> | null) ?? null
+}
+
+/** The builder opens the draft; the drawing's own squares (and its saved measurement, when it has one) go along. */
+function builderUrl(proposalId: string, opportunityId: string, measurementId: string | null, squares: number): string {
+  const params = new URLSearchParams({ proposal_id: proposalId, opportunity_id: opportunityId })
+  if (measurementId) params.set('measurement_id', measurementId)
+  if (squares > 0) params.set('squares', String(squares))
+  return `/proposals/builder?${params.toString()}`
+}
+
+/** Same shape the roof measure page has always read, plus `proposal` (where the draft quote is). Overhead is 0: a quote has none. */
+async function quoteResponse(
+  client: SupabaseClient,
+  orgId: string,
+  quote: Record<string, any>,
+  extra: { opportunityId: string; math: ReturnType<typeof deterministicMath>; aiFlags: string[]; scopeSummary: string; existing: boolean }
+) {
+  const { data: lines } = await client
+    .from('proposal_line_items')
+    .select('id, category, name, unit, quantity, unit_price, line_total, sort_order')
+    .eq('org_id', orgId)
+    .eq('proposal_id', quote.id)
+    .order('sort_order')
+  const measurementId = typeof quote.roof_measurement_id === 'string' ? quote.roof_measurement_id : null
+  const url = builderUrl(String(quote.id), extra.opportunityId, measurementId, extra.math.totalSquares)
+  return NextResponse.json({
+    estimate: {
+      id: quote.id,
+      status: quote.status || 'draft',
+      subtotal: Number(quote.subtotal) || 0,
+      overhead_pct: 0,
+      overhead_amount: 0,
+      tax_amount: Number(quote.tax_amount) || 0,
+      total: Number(quote.total) || 0,
+      ai_draft: true,
+    },
+    proposal: { id: quote.id, proposal_number: quote.proposal_number ?? null, url, existing: extra.existing },
+    proposal_url: url,
+    line_items: ((lines as any[]) || []).map((line) => ({
+      id: line.id,
+      category: line.category,
+      description: line.name,
+      quantity: Number(line.quantity) || 0,
+      unit: line.unit,
+      unit_price: Number(line.unit_price) || 0,
+      total_price: Number(line.line_total) || 0,
+      notes: null,
+    })),
+    ai_flags: extra.aiFlags,
+    scope_summary: extra.scopeSummary,
+    deterministic: extra.math,
+  })
+}
+
+/**
+ * Roof measure "Generate estimate" → a DRAFT QUOTE (proposals + proposal_line_items, status draft) through THE proposal writer
+ * (`createProposal`, the builder's own), owned by the rep, on the deal, shown in Pipeline → Quotes and opened in the builder.
+ * The dead `estimates` / `estimate_lines` tables are no longer written.
+ */
 export async function POST(request: Request) {
   try {
     const { authUser, profile } = await requireAuthApi()
@@ -241,6 +354,9 @@ export async function POST(request: Request) {
     if (await resolveSalesDocAccessBarred(supabase, authUser.id, profile)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    // Same switch as the roof measure tool and its Save (it saves a measurement now).
+    const roofMeasureOff = await orgFeatureOffResponse(profile.org_id, 'roofMeasure')
+    if (roofMeasureOff) return roofMeasureOff
 
     const body = await request.json().catch(() => ({}))
     const { opportunityId, roofSections, config } = body as {
@@ -248,9 +364,15 @@ export async function POST(request: Request) {
       roofSections?: RoofSection[]
       config?: EstimateConfig
     }
+    // The drawing as the Save button would save it (MeasurementData). An old page without it: no measurement row is saved.
+    const drawing = (body as { measurements?: unknown }).measurements
+    const measurementsToSave = drawing && typeof drawing === 'object' && !Array.isArray(drawing) ? (drawing as Record<string, unknown>) : null
 
     if (!opportunityId) {
       return NextResponse.json({ error: 'opportunityId is required' }, { status: 400 })
+    }
+    if (!UUID_RE.test(opportunityId)) {
+      return NextResponse.json({ error: 'Not found' }, { status: 404 })
     }
     if (!Array.isArray(roofSections)) {
       return NextResponse.json({ error: 'roofSections is required' }, { status: 400 })
@@ -270,7 +392,8 @@ export async function POST(request: Request) {
       )
     }
 
-    const math = deterministicMath(roofSections, Number(config.wasteFactor) || 12)
+    const wasteFactor = Number(config.wasteFactor) || 12
+    const math = deterministicMath(roofSections, wasteFactor)
 
     const { data: opportunity } = await supabase
       .from('opportunities')
@@ -281,6 +404,15 @@ export async function POST(request: Request) {
 
     if (!opportunity || (await dealHiddenFrom(supabase, profile, opportunityId))) {
       return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })
+    }
+
+    // Second tap on the same drawing: open the quote it already made (no second draft, nothing sent to the AI).
+    const sourceKey = estimateSourceKey({ opportunityId, roofSections, config })
+    const already = await findQuoteForKey(supabase, profile.org_id, sourceKey)
+    const answerWith = (quote: Record<string, any>, aiFlags: string[], scopeSummary: string, existing: boolean) =>
+      quoteResponse(supabase, profile.org_id, quote, { opportunityId, math, aiFlags, scopeSummary, existing })
+    if (already) {
+      return answerWith(already, ['This drawing already has a draft quote. Opening it.'], '', true)
     }
 
     let pricebookItemsQuery = supabase
@@ -302,23 +434,28 @@ export async function POST(request: Request) {
       }
     }
 
-    // The project link is checked BEFORE the AI draft so a request that cannot be saved never spends anything.
-    let linkedProjectId: string | null = null
-    if (opportunity.address_text) {
-      const { data: projects } = await supabase
-        .from('projects')
-        .select('id')
-        .eq('org_id', profile.org_id)
-        .eq('address_text', opportunity.address_text)
-        .limit(1)
-      linkedProjectId = projects?.[0]?.id || null
-    }
-
-    if (!linkedProjectId) {
+    // Who the quote is for (the builder's own rule). Checked BEFORE the AI draft so a quote that cannot be saved spends nothing.
+    const { data: oppWithPeople } = await supabase
+      .from('opportunities')
+      .select('*, leads(*), customers(*)')
+      .eq('id', opportunityId)
+      .eq('org_id', profile.org_id)
+      .single()
+    const customer = quoteCustomerFromOpportunity((oppWithPeople as Record<string, unknown> | null) ?? opportunity)
+    if (!customer.customer_name.trim() || !customer.customer_address.trim()) {
       return NextResponse.json(
-        { error: 'No linked project found for this opportunity. Create/send project first, then generate estimate.' },
+        { error: 'This deal needs a customer name and address before a quote can be made.' },
         { status: 400 }
       )
+    }
+
+    // Save the drawing first, through the roof measure Save button's own writer, so the quote points at a real measurement
+    // (the builder reads its squares from it). Its checks (confirmed pitch, reviewed outlines) apply here too.
+    let roofMeasurementId: string | null = null
+    if (measurementsToSave) {
+      const saved = await saveRoofMeasurement(supabase, { userId: authUser.id, orgId: profile.org_id }, { measurements: measurementsToSave, opportunityId })
+      if (!saved.ok) return NextResponse.json({ error: saved.error }, { status: saved.status })
+      roofMeasurementId = String(saved.measurement.id)
     }
 
     // The AI draft goes through the AI door (lib/ai/door.ts, task `estimate_match`: pinned model, permission, spend
@@ -351,114 +488,96 @@ export async function POST(request: Request) {
 
     const normalizedFromAI: GeneratedLineItem[] = aiMatched
       .map((item, idx) => {
-        const matchedById = pricebookItems.find((p) => p.id === item.pricebook_item_id) || null
-        const matchedByName =
-          matchedById ||
-          (typeof item.description === 'string'
-            ? pricebookItems.find((p) =>
-                `${p.name || ''} ${p.description || ''}`.toLowerCase().includes(item.description.toLowerCase())
-              ) || null
-            : null)
-
         const quantity = round2(Number(item.quantity) || 0)
-        const unitPrice = round2(Number(item.unit_price ?? matchedByName?.unit_price ?? 0))
-        const name = String(item.name || item.description || matchedByName?.name || '').trim()
-        const unit = String(item.unit || matchedByName?.unit || 'each')
-        const category = String(item.category || matchedByName?.category || 'roofing')
-
+        const aiUnit = String(item.unit || '').trim()
+        let matched = matchPricebookItem(item, pricebookItems)
+        const name = String(item.name || item.description || matched?.name || '').trim()
         if (!name || quantity <= 0) return null
+        // A price-book price is only meaningful in the price book's unit. The AI counted in another unit: keep the AI's
+        // own unit and price, drop the link, and say so.
+        if (matched && aiUnit && normalizeUnit(aiUnit) !== normalizeUnit(String(matched.unit || 'each'))) {
+          aiFlags.push(`${name}: the AI counted in ${aiUnit} but your price book prices ${matched.unit || 'each'}. Check the quantity and price.`)
+          matched = null
+        }
+        // A matched item is priced by the price book, in its unit; the AI's price only for an unmatched line.
+        const unitPrice = round2(Number(matched ? matched.unit_price ?? 0 : item.unit_price ?? 0))
+        const unit = matched ? String(matched.unit || 'each') : aiUnit || 'each'
+        const category = String(item.category || matched?.category || 'roofing')
 
         return {
-          pricebook_item_id: matchedByName?.id || null,
+          pricebook_item_id: matched?.id || null,
           category,
           name,
           quantity,
           unit,
           unit_price: unitPrice,
           total_price: round2(quantity * unitPrice),
-          is_labor: Boolean(item.is_labor ?? (matchedByName as any)?.is_labor ?? false),
-          is_taxable: Boolean(item.is_taxable ?? (matchedByName as any)?.is_taxable ?? true),
+          is_labor: Boolean(item.is_labor ?? (matched as any)?.is_labor ?? false),
+          is_taxable: Boolean(item.is_taxable ?? (matched as any)?.is_taxable ?? true),
           sort_order: idx,
         }
       })
       .filter(Boolean) as GeneratedLineItem[]
 
     const lineItems = normalizedFromAI.length > 0 ? normalizedFromAI : deterministicFallbackLines(math, pricebookItems)
-    const subtotal = round2(lineItems.reduce((sum, line) => sum + line.total_price, 0))
-    const overheadPct = 15
-    const overheadAmount = round2(subtotal * (overheadPct / 100))
-    const total = round2(subtotal + overheadAmount)
-
-    const estimateInsertBase: Record<string, any> = {
-      org_id: profile.org_id,
-      opportunity_id: opportunityId,
-      subtotal,
-      overhead_pct: overheadPct,
-      overhead_amount: overheadAmount,
-      total,
-      waste_factor_pct: Number(config.wasteFactor) || 12,
-      roof_type: config.roofType || null,
-      scope_text: scopeSummary || null,
-      ai_flags: aiFlags,
-      project_id: linkedProjectId,
+    if (normalizedFromAI.some((l) => !l.pricebook_item_id)) {
+      aiFlags.push('Some lines are not in your price book. Check their prices before sending.')
+    }
+    if (lineItems.some((l) => !(l.unit_price > 0))) {
+      aiFlags.push('Some lines have no price ($0). Add a price before sending.')
     }
 
-    let estimate: any = null
-    let estimateError: any = null
-
-    ;({ data: estimate, error: estimateError } = await supabase
-      .from('estimates')
-      .insert({ ...estimateInsertBase, status: 'draft' })
-      .select('*')
-      .single())
-
-    if (estimateError || !estimate) {
-      return NextResponse.json({ error: estimateError?.message || 'Failed to create estimate' }, { status: 500 })
-    }
-
-    const lineRows = lineItems.map((line, idx) => ({
-      estimate_id: estimate.id,
-      org_id: profile.org_id,
-      category: normalizeCategory(line.category),
-      name: line.name,
-      qty: line.quantity,
-      unit: normalizeUnit(line.unit),
-      unit_price: line.unit_price,
-      is_labor: line.is_labor,
-      is_taxable: line.is_taxable,
+    // Sales tax: a company with saved rates starts on its default rates (the server computes them, as for the builder);
+    // otherwise the original single typed rate the builder opens with. Both are computeProposalTotals.
+    const salesTax = await loadOrgSalesTax(supabase, profile.org_id)
+    const quoteLines = lineItems.map((line) => ({
       pricebook_item_id: line.pricebook_item_id,
-      sort_order: idx,
+      category: line.category,
+      name: line.name,
+      description: '',
+      unit: normalizeUnit(line.unit),
+      quantity: line.quantity,
+      unit_price: line.unit_price,
+      line_total: line.total_price,
+      is_adder: false,
+      show_to_customer: false,
+      ...(salesTax ? { taxable: line.is_taxable } : {}),
     }))
-
-    const { data: insertedLines, error: linesError } = await supabase
-      .from('estimate_lines')
-      .insert(lineRows)
-      .select('*')
-
-    if (linesError) {
-      return NextResponse.json({ error: linesError.message }, { status: 500 })
+    const recommendedOrderSquares = math.squaresWithWaste > 0 ? Math.ceil(Math.ceil(math.squaresWithWaste * BUNDLES_PER_SQUARE) / BUNDLES_PER_SQUARE) : null
+    const proposalInput: Record<string, unknown> = {
+      ...customer,
+      opportunity_id: opportunityId,
+      scope_of_work: scopeSummary || null,
+      measured_squares: math.totalSquares > 0 ? math.totalSquares : null,
+      sold_waste_percent: wasteFactor,
+      sold_squares: math.squaresWithWaste > 0 ? math.squaresWithWaste : null,
+      recommended_order_squares: recommendedOrderSquares,
+      discount_amount: 0,
+      discount_percent: 0,
+      financing_available: false,
+    }
+    if (salesTax) {
+      proposalInput.tax_lines = defaultTaxRates(salesTax).map((r) => ({ id: r.id }))
+    } else {
+      proposalInput.tax_rate = LEGACY_MANUAL_DEFAULT_PERCENT
+      Object.assign(proposalInput, legacyProposalMoneyFields(proposalInput, quoteLines))
     }
 
-    return NextResponse.json({
-      estimate: {
-        ...estimate,
-        status: 'draft',
-        ai_draft: true,
-      },
-      line_items: (insertedLines || []).map((line: any) => ({
-        id: line.id,
-        category: line.category,
-        description: line.name,
-        quantity: Number(line.qty) || 0,
-        unit: line.unit,
-        unit_price: Number(line.unit_price) || 0,
-        total_price: Number(line.line_total) || 0,
-        notes: null,
-      })),
-      ai_flags: aiFlags,
-      scope_summary: scopeSummary,
-      deterministic: math,
-    })
+    const created = await createProposal(
+      supabase,
+      { userId: authUser.id, orgId: profile.org_id },
+      { proposal: proposalInput, lineItems: quoteLines, sourceKey, roofMeasurementId }
+    )
+    if (!created.ok) {
+      // Two taps at once: the other one saved first; open that one.
+      if (created.status === 409) {
+        const winner = await findQuoteForKey(supabase, profile.org_id, sourceKey)
+        if (winner) return answerWith(winner, ['This drawing already has a draft quote. Opening it.'], '', true)
+      }
+      return NextResponse.json({ error: created.error }, { status: created.status === 409 ? 500 : created.status })
+    }
+
+    return answerWith(created.proposal, aiFlags, scopeSummary, false)
   } catch (error) {
     console.error('AI estimate generation error:', error)
     return NextResponse.json({ error: 'Failed to generate estimate' }, { status: 500 })

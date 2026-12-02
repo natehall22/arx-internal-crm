@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { dealHiddenFrom, proposalHiddenFrom, limitCol } from '@/lib/category-scope'
-import { createClient, SupabaseClient } from '@supabase/supabase-js'
-import { computeFinancedContractTotal } from '@/lib/financing'
+import { createClient } from '@supabase/supabase-js'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
-import { loadBuilderMeasurement } from '@/lib/proposal-builder-measurement'
+import { loadBuilderMeasurement, loadQuoteMeasurements } from '@/lib/proposal-builder-measurement'
 import { createServiceClient } from '@/lib/supabase/service'
+import { isMissingColumn } from '@/lib/supabase/errors'
 import { stripPricebookCosts } from '@/lib/pricebook-costs'
 import { itemsForList } from '@/lib/price-list'
 import { ownListIdOrNull, PRICE_BOOK_READ_MESSAGE, PriceBookReadError, priceQuoteLines, resolveQuotePriceList } from '@/lib/price-list-server'
@@ -16,113 +16,9 @@ import { isRecurringLine } from '@/lib/quotes/recurring'
 import { readSalesTaxSettings } from '@/lib/sales-tax'
 import { legacyProposalMoneyFields, proposalSalesTaxFields } from '@/lib/sales-tax-server'
 import { loadOrgProfile, resolveOrgProfile, roofingOr, t } from '@/lib/org-profile'
-
-/** Said after a save when the server changed a price or an automatic charge (never on a save it left alone). */
-const PRICE_NOTE = 'Some prices were updated from your price book.'
+import { createProposal, mergeFinancingIntoProposal, missingSoldSquareColumn, PRICE_NOTE, proposalLineItemRow, stripSoldSquareFields } from '@/lib/proposals/create-proposal'
 
 export const dynamic = 'force-dynamic'
-
-const SOLD_SQUARE_FIELDS = [
-  'measured_squares',
-  'sold_waste_percent',
-  'sold_squares',
-  'recommended_order_squares',
-] as const
-
-function stripSoldSquareFields<T extends Record<string, unknown>>(proposal: T): T {
-  const next = { ...proposal }
-  for (const field of SOLD_SQUARE_FIELDS) {
-    delete next[field]
-  }
-  return next as T
-}
-
-function missingSoldSquareColumn(error: { message?: string } | null | undefined): boolean {
-  const message = String(error?.message || '').toLowerCase()
-  return SOLD_SQUARE_FIELDS.some((field) => message.includes(field))
-}
-
-async function mergeFinancingIntoProposal(
-  adminClient: SupabaseClient,
-  orgId: string,
-  proposal: Record<string, unknown>
-): Promise<Record<string, unknown>> {
-  const baseTotal = roundMoney(Number(proposal.total) || 0)
-  const financingAvailable = Boolean(proposal.financing_available)
-  const programId = (proposal.financing_program_id as string | null | undefined) || null
-
-  if (!financingAvailable) {
-    return {
-      financing_program_id: null,
-      financing_lender_name: null,
-      dealer_fee_percent: null,
-      dealer_fee_amount: 0,
-      financed_contract_total: baseTotal,
-      monthly_payment: null,
-    }
-  }
-
-  let financing_program_id: string | null = null
-  let financing_lender_name: string | null = null
-  let dealer_fee_percent: number | null = null
-  let dealer_fee_amount = 0
-  let financed_contract_total = baseTotal
-  let rate = Number(proposal.financing_rate ?? 0)
-  let months = Number(proposal.financing_term_months ?? 60)
-
-  if (programId) {
-    const { data: program } = await adminClient
-      .from('financing_programs')
-      .select('*')
-      .eq('id', programId)
-      .eq('org_id', orgId)
-      .eq('active', true)
-      .maybeSingle()
-
-    if (program) {
-      const comp = computeFinancedContractTotal(baseTotal, program.dealer_fee_percent)
-      financing_program_id = program.id
-      financing_lender_name = program.lender_name
-      dealer_fee_percent = Number(program.dealer_fee_percent)
-      dealer_fee_amount = comp.dealerFeeAmount
-      financed_contract_total = comp.financedContractTotal
-      rate = Number(program.financing_rate)
-      months = Number(program.term_months) || 60
-    } else {
-      const comp = computeFinancedContractTotal(baseTotal, null)
-      dealer_fee_amount = comp.dealerFeeAmount
-      financed_contract_total = comp.financedContractTotal
-    }
-  } else {
-    const comp = computeFinancedContractTotal(baseTotal, null)
-    dealer_fee_amount = comp.dealerFeeAmount
-    financed_contract_total = comp.financedContractTotal
-  }
-
-  const principal = financed_contract_total
-  const monthlyRate = rate / 100 / 12
-  let monthly_payment: number | null = null
-  if (months > 0) {
-    if (monthlyRate === 0) monthly_payment = roundMoney(principal / months)
-    else {
-      monthly_payment = roundMoney(
-        (principal * (monthlyRate * Math.pow(1 + monthlyRate, months))) /
-          (Math.pow(1 + monthlyRate, months) - 1)
-      )
-    }
-  }
-
-  return {
-    financing_program_id,
-    financing_lender_name,
-    dealer_fee_percent,
-    dealer_fee_amount,
-    financed_contract_total,
-    financing_rate: rate,
-    financing_term_months: months,
-    monthly_payment,
-  }
-}
 
 function getSessionFromRequest(req: NextRequest) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
@@ -317,12 +213,20 @@ export async function GET(request: NextRequest) {
 
     // The service-role client bypasses RLS, so every measurement lookup must
     // explicitly remain inside the authenticated user's organization.
-    let measurement = await loadBuilderMeasurement(
-      adminClient,
-      profile.org_id,
-      measurementId,
-      effectiveOpportunityId
-    )
+    // An existing quote shows its OWN drawing; a newer one on the deal is only offered (lib/proposal-builder-measurement.ts).
+    let newerMeasurement: Record<string, any> | null = null
+    let measurement: any
+    if (existingProposal) {
+      const q = await loadQuoteMeasurements(adminClient, profile.org_id, {
+        proposal: existingProposal.proposal,
+        measurementId,
+        opportunityId: effectiveOpportunityId,
+      })
+      measurement = q.measurement
+      newerMeasurement = q.newer
+    } else {
+      measurement = await loadBuilderMeasurement(adminClient, profile.org_id, measurementId, effectiveOpportunityId)
+    }
 
     const leadFromOpp = opportunity?.leads
       ? Array.isArray(opportunity.leads)
@@ -331,7 +235,8 @@ export async function GET(request: NextRequest) {
       : null
 
     // If still no measurement but opportunity has roof_squares, create a virtual measurement object
-    if (!measurement && opportunity?.roof_squares) {
+    // (Not for a quote that saved its own squares: it keeps them and shows no other drawing.)
+    if (!measurement && opportunity?.roof_squares && !(Number(existingProposal?.proposal.measured_squares) > 0)) {
       measurement = {
         id: 'from-opportunity',
         total_squares: opportunity.roof_squares,
@@ -428,6 +333,7 @@ export async function GET(request: NextRequest) {
       financingPrograms: financingPrograms || [],
       opportunity,
       measurement,
+      newerMeasurement,
       existingProposal,
       opportunityIdFromProposal: proposalOpportunityId,
       role: profile.role,
@@ -445,39 +351,6 @@ export async function GET(request: NextRequest) {
     }, { status: 500 })
   }
 }
-
-/** One proposal_line_items row from a builder line (POST and PUT). `taxable` only when the builder sent it (company rates). */
-function proposalLineItemRow(item: any, index: number, orgId: string, proposalId: string): Record<string, unknown> {
-  const qty = Number(item.quantity)
-  const unitPrice = Number(item.unit_price)
-  const lineTotal = Number(item.line_total)
-  return {
-    org_id: orgId,
-    proposal_id: proposalId,
-    pricebook_item_id: item.pricebook_item_id || null,
-    category: String(item.category ?? 'General').trim() || 'General',
-    name: String(item.name ?? 'Line item').trim() || 'Line item',
-    description: item.description != null ? String(item.description) : '',
-    unit: String(item.unit ?? 'each').trim() || 'each',
-    quantity: Number.isFinite(qty) ? qty : 0,
-    unit_price: Number.isFinite(unitPrice) ? roundMoney(unitPrice) : 0,
-    line_total: Number.isFinite(lineTotal) ? roundMoney(lineTotal) : 0,
-    is_adder: item.is_adder || false,
-    show_to_customer: item.show_to_customer ?? false,
-    sort_order: index,
-    ...(typeof item.taxable === 'boolean' ? { taxable: item.taxable } : {}),
-    // Quote approval flags: written only when set, so a roofing save sends and stores exactly what it did before.
-    // Size option the rep tapped (stamped from the price book by priceQuoteLines, never taken from the browser).
-    ...(typeof item.price_option_name === 'string' && item.price_option_name ? { price_option_key: typeof item.price_option_key === 'string' ? item.price_option_key : null, price_option_name: item.price_option_name, price_option_price: roundMoney(Number(item.price_option_price) || 0) } : {}),
-    // Automatic small-order line (stamped by priceQuoteLines) and the area a quantity came from: written only when set, so a save without them never names the columns.
-    ...(item.auto_kind === 'small_order' ? { auto_kind: 'small_order' } : {}),
-    ...(Number.isFinite(Number(item.measured_sqft)) && Number(item.measured_sqft) > 0 ? { measured_sqft: roundMoney(Number(item.measured_sqft)) } : {}),
-    ...(item.is_optional === true ? { is_optional: true, optional_default_on: item.optional_default_on === true } : {}),
-    // Recurring service line (already checked by cleanRecurringLines): written only when set.
-    ...(typeof item.service_plan_template_id === 'string' && item.service_plan_template_id ? { service_plan_template_id: item.service_plan_template_id, plan_start_date: item.plan_start_date, plan_weekday: item.plan_weekday ?? null } : {}),
-  }
-}
-
 
 function customerTaxExemptFromOpportunity(opportunity: unknown): boolean {
   const c = (opportunity as { customers?: unknown } | null)?.customers
@@ -518,133 +391,10 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const { proposal, lineItems } = body
     if (proposal?.opportunity_id && (await dealHiddenFrom(adminClient, profile, String(proposal.opportunity_id)))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-    const orgProfile = await loadOrgProfile(adminClient, profile.org_id)
+    const created = await createProposal(adminClient, { userId: user.id, orgId: profile.org_id }, { proposal, lineItems })
+    if (!created.ok) return NextResponse.json({ error: created.error }, { status: created.status })
 
-    // Validate required fields
-    if (!proposal.customer_name?.trim()) {
-      return NextResponse.json({ error: 'Customer name is required' }, { status: 400 })
-    }
-    if (!proposal.customer_address?.trim()) {
-      return NextResponse.json({ error: 'Customer address is required' }, { status: 400 })
-    }
-
-    // Generate proposal number
-    const { count } = await adminClient
-      .from('proposals')
-      .select('*', { count: 'exact', head: true })
-      .eq('org_id', profile.org_id)
-
-    const proposalNumber = `P-${String((count || 0) + 1).padStart(5, '0')}`
-
-    // Clean up proposal data - ensure required fields are not empty
-    const cleanProposal: Record<string, unknown> = {
-      org_id: profile.org_id,
-      created_by: user.id,
-      proposal_number: proposalNumber,
-      customer_name: proposal.customer_name.trim(),
-      customer_email: proposal.customer_email?.trim() || null,
-      customer_phone: proposal.customer_phone?.trim() || null,
-      customer_address: proposal.customer_address.trim(),
-      opportunity_id: proposal.opportunity_id || null,
-      title: proposal.title || roofingOr(orgProfile, 'Roofing Proposal', t(orgProfile, 'proposal')),
-      status: 'draft',
-      subtotal: roundMoney(proposal.subtotal || 0),
-      discount_amount: roundMoney(proposal.discount_amount || 0),
-      discount_percent: proposal.discount_percent || 0,
-      tax_rate: proposal.tax_rate || 0,
-      tax_amount: roundMoney(proposal.tax_amount || 0),
-      total: roundMoney(proposal.total || 0),
-      financing_available: proposal.financing_available || false,
-      financing_program_id: proposal.financing_program_id || null,
-      financing_term_months: proposal.financing_term_months || null,
-      financing_rate: proposal.financing_rate || null,
-      monthly_payment: proposal.monthly_payment ? roundMoney(proposal.monthly_payment) : null,
-      scope_of_work: proposal.scope_of_work || null,
-      materials_description: proposal.materials_description || null,
-      warranty_info: proposal.warranty_info || null,
-      measured_squares: proposal.measured_squares != null ? Number(proposal.measured_squares) : null,
-      sold_waste_percent: proposal.sold_waste_percent != null ? Number(proposal.sold_waste_percent) : null,
-      sold_squares: proposal.sold_squares != null ? Number(proposal.sold_squares) : null,
-      recommended_order_squares:
-        proposal.recommended_order_squares != null ? Number(proposal.recommended_order_squares) : null,
-      accent_color: proposal.accent_color || '#4f46e5',
-    }
-
-    // Price list this quote was built from (only when the browser sent one that is this company's own).
-    const quoteListId = await ownListIdOrNull(adminClient, profile.org_id, proposal.pricebook_id)
-    if (quoteListId) cleanProposal.pricebook_id = quoteListId
-    // The price book prices the lines (size option, quantity break, automatic small-order line): lib/price-list-server.ts priceQuoteLines.
-    let priced: Awaited<ReturnType<typeof priceQuoteLines>> | null = null
-    try {
-      priced = Array.isArray(lineItems) ? await priceQuoteLines(adminClient, profile.org_id, lineItems as Record<string, unknown>[]) : null
-    } catch (e) {
-      if (e instanceof PriceBookReadError) {
-        console.error('[builder] price book unreadable, save refused', e.message)
-        return NextResponse.json({ error: PRICE_BOOK_READ_MESSAGE }, { status: 503 })
-      }
-      throw e
-    }
-    // The small-order rules are frozen onto the quote (customer page, fingerprint and approval read only this copy).
-    if (priced && Object.keys(priced.smallOrderRules).length > 0) cleanProposal.small_order_rules = priced.smallOrderRules
-    const stampedLines = priced ? priced.lines : lineItems
-    // Recurring (service plan) lines: checked against the template + company switches, saved with no one-time amount.
-    const recurringChecked = Array.isArray(stampedLines) ? await cleanRecurringLines(adminClient, profile.org_id, stampedLines as Record<string, unknown>[]) : null
-    if (recurringChecked && !recurringChecked.ok) return NextResponse.json({ error: recurringChecked.error }, { status: 400 })
-    const savedLines = recurringChecked ? recurringChecked.lines : stampedLines
-
-    // Company sales-tax rates: the server recomputes the money fields (lib/sales-tax-server.ts). Legacy quotes: unchanged.
-    const taxFields = await proposalSalesTaxFields(adminClient, profile.org_id, cleanProposal.opportunity_id ? { ...proposal, opportunity_id: cleanProposal.opportunity_id } : proposal, Array.isArray(lineItems) ? ((priced?.adjusted ? priced.lines : (lineItems as Record<string, unknown>[])) as Record<string, unknown>[]).filter((li) => !isRecurringLine(li)) : [])
-    if (taxFields) Object.assign(cleanProposal, taxFields)
-    // The server changed a price or added a small-order line and this company has no saved tax rates: recompute the money from the lines.
-    else if (priced?.adjusted) Object.assign(cleanProposal, legacyProposalMoneyFields(cleanProposal, priced.lines.filter((li) => !isRecurringLine(li))))
-
-    const financingMerged = await mergeFinancingIntoProposal(adminClient, profile.org_id, {
-      ...cleanProposal,
-      financing_program_id: proposal.financing_program_id,
-    })
-    Object.assign(cleanProposal, financingMerged)
-
-    console.log('Creating proposal with data:', JSON.stringify(cleanProposal, null, 2))
-
-    // Create the proposal
-    let { data: newProposal, error: proposalError } = await adminClient
-      .from('proposals')
-      .insert(cleanProposal)
-      .select()
-      .single()
-
-    if (proposalError && missingSoldSquareColumn(proposalError)) {
-      ;({ data: newProposal, error: proposalError } = await adminClient
-        .from('proposals')
-        .insert(stripSoldSquareFields(cleanProposal))
-        .select()
-        .single())
-    }
-
-    if (proposalError) {
-      console.error('Proposal creation error:', proposalError)
-      return NextResponse.json({ error: `Failed to create proposal: ${proposalError.message}` }, { status: 400 })
-    }
-
-    // Create line items (required for a coherent proposal — rollback on failure)
-    if (savedLines && savedLines.length > 0) {
-      const lineItemsToInsert = savedLines.map((item: any, index: number) => proposalLineItemRow(item, index, profile.org_id, newProposal.id))
-
-      const { error: lineItemsError } = await adminClient
-        .from('proposal_line_items')
-        .insert(lineItemsToInsert)
-
-      if (lineItemsError) {
-        console.error('Line items creation error:', lineItemsError)
-        await adminClient.from('proposals').delete().eq('id', newProposal.id)
-        return NextResponse.json(
-          { error: `Failed to save proposal line items: ${lineItemsError.message}` },
-          { status: 400 }
-        )
-      }
-    }
-
-    return NextResponse.json({ proposal: newProposal, ...(priced?.adjusted ? { priceNote: PRICE_NOTE } : {}) })
+    return NextResponse.json({ proposal: created.proposal, ...(created.priceNote ? { priceNote: created.priceNote } : {}) })
   } catch (error) {
     console.error('Proposal builder API error:', error)
     return NextResponse.json({ 
@@ -772,6 +522,21 @@ export async function PUT(request: NextRequest) {
       updated_at: new Date().toISOString(),
     }
 
+    // The rep tapped "Newer measurement — use it": the quote now points at that drawing (this company's, on this deal).
+    if (typeof proposal.roof_measurement_id === 'string' && proposal.roof_measurement_id) {
+      const { data: m } = await adminClient
+        .from('roof_measurements')
+        .select('id, opportunity_id')
+        .eq('id', proposal.roof_measurement_id)
+        .eq('org_id', profile.org_id)
+        .maybeSingle()
+      const row = m as { id: string; opportunity_id?: string | null } | null
+      if (!row || (row.opportunity_id && cleanProposal.opportunity_id && row.opportunity_id !== cleanProposal.opportunity_id)) {
+        return NextResponse.json({ error: 'Measurement not found' }, { status: 404 })
+      }
+      cleanProposal.roof_measurement_id = row.id
+    }
+
     // Price list this quote was built from (only when the browser sent one that is this company's own).
     const quoteListId = await ownListIdOrNull(adminClient, profile.org_id, proposal.pricebook_id, { allowRetired: true })
     if (quoteListId) cleanProposal.pricebook_id = quoteListId
@@ -825,6 +590,18 @@ export async function PUT(request: NextRequest) {
       .eq('org_id', profile.org_id)
       .select()
       .single()
+
+    // Before migration 202612020120 there is no roof_measurement_id column: save the rest.
+    if (updateError && cleanProposal.roof_measurement_id && isMissingColumn(updateError, 'roof_measurement_id')) {
+      delete cleanProposal.roof_measurement_id
+      ;({ data: updated, error: updateError } = await adminClient
+        .from('proposals')
+        .update(cleanProposal)
+        .eq('id', proposal_id)
+        .eq('org_id', profile.org_id)
+        .select()
+        .single())
+    }
 
     if (updateError && missingSoldSquareColumn(updateError)) {
       ;({ data: updated, error: updateError } = await adminClient
