@@ -414,6 +414,14 @@ export const HARNESS_FILE_CTX_LAWN = {
 
 /** The company's week the ticker harness screens are drawn on (Sun Sep 27 .. Sun Oct 4 2026; "so far" ends Oct 4 as if it were the last day). */
 export const HARNESS_WEEK = { weekStart: '2026-09-27T04:00:00.000Z', soFarEnd: '2026-10-04T04:00:00.000Z', weekEnd: '2026-10-04T04:00:00.000Z', prevWeekStart: '2026-09-20T04:00:00.000Z', prevSoFarEnd: '2026-09-27T04:00:00.000Z' }
+export const HARNESS_SIGNING_REQUESTS = {
+  ready: true, limit: 100, windows: HARNESS_WEEK,
+  requests: [
+    { id: 'sr1', title: 'Photo release - Pat Lee', status: 'sent', created_at: '2026-09-29T14:00:00Z', completed_at: null, expires_at: '2026-10-29T14:00:00Z', signers: [{ role_label: 'Customer', name: 'Pat Lee', status: 'pending', order_index: 0 }] },
+    { id: 'sr2', title: 'Service agreement - Dana Whitfield', status: 'completed', created_at: '2026-09-22T14:00:00Z', completed_at: '2026-09-30T16:00:00Z', expires_at: '2026-10-22T14:00:00Z', signers: [{ role_label: 'Customer', name: 'Dana Whitfield', status: 'signed', order_index: 0 }] },
+    { id: 'sr3', title: 'Access form - Bill Cox', status: 'declined', created_at: '2026-09-10T14:00:00Z', completed_at: null, expires_at: '2026-10-10T14:00:00Z', signers: [{ role_label: 'Customer', name: 'Bill Cox', status: 'declined', order_index: 0 }] },
+  ],
+}
 export const HARNESS_WORK_ORDERS = [
   { id: 'w1', work_order_number: 'WO-0015', title: 'Go-back: ridge cap lifting at rear slope', work_order_type: 'go_back', status: 'pending', priority: 'high', address: '12 Elm St', city: 'Concord', state: 'NC', scheduled_date: null, created_at: '2026-10-20T12:00:00Z', customers: { id: 'c1', name: 'Ashley Gaines' }, assigned_user: null, assigned_sub: { id: 's1', company_name: 'Carolina Roofing' } },
   { id: 'w2', work_order_number: 'WO-0014', title: 'Warranty: skylight leak', work_order_type: 'warranty', status: 'scheduled', priority: 'normal', address: '88 Oak Ave', city: 'Kannapolis', state: 'NC', scheduled_date: '2026-10-29', created_at: '2026-10-18T12:00:00Z', customers: { id: 'c2', name: 'Bill Cox' }, assigned_user: { id: 'u1', full_name: 'Steve Potts' }, assigned_sub: null },

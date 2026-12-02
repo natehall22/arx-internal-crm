@@ -10,6 +10,8 @@ import { firstWave } from '@/lib/signing/requests/types'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { PRIVATE, staffSigningGate } from '@/lib/signing/staff-gate'
 import { tryOrgAppUrl } from '@/lib/company-links'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { tickerWindows } from '@/lib/ticker-windows'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -37,7 +39,9 @@ export async function GET(request: NextRequest) {
     : { data: [] as Array<Record<string, unknown>> }
   const by = new Map<string, Array<Record<string, unknown>>>()
   for (const s of signers ?? []) { const k = String(s.request_id); by.set(k, [...(by.get(k) ?? []), s]) }
-  return json({ ready: true, requests: (data ?? []).map((r: { id: string }) => ({ ...r, signers: (by.get(r.id) ?? []).sort((a, b) => Number(a.order_index) - Number(b.order_index)) })) })
+  // The company's week for the Forms ticker (never the phone's clock), and the page size so the screen can say "+" when the page was full.
+  const windows = tickerWindows(await loadOrgTimeZone(g.admin, g.profile.org_id as string))
+  return json({ ready: true, windows, limit, requests: (data ?? []).map((r: { id: string }) => ({ ...r, signers: (by.get(r.id) ?? []).sort((a, b) => Number(a.order_index) - Number(b.order_index)) })) })
 }
 
 /**

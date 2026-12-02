@@ -50,6 +50,7 @@ import SuppliersClient from '@/app/admin/suppliers/SuppliersClient'
 import ContractSigningForm from '@/app/contracts/sign/[token]/CustomerSigningForm'
 import ChangeOrderSigningForm from '@/app/change-orders/sign/[token]/CustomerSigningForm'
 import SigningStatus from '@/components/signing/SigningStatus'
+import SigningList from '@/components/signing/SigningList'
 import SignerFlow from '@/components/signing/SignerFlow'
 import { esignDisclosure } from '@/lib/signing/consent'
 import CrewPhotoCapture from '@/app/crew/[token]/CrewPhotoCapture'
@@ -830,6 +831,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <main className="mx-auto max-w-7xl p-4"><ThreadPanel customerId="c1" dealId="d2" variant="page" /></main>
         </div>
       )
+    case 'signing-list':
+      return <div className="px-3 py-4"><SigningList /></div>
     case 'work-orders':
       return <WorkOrdersClient initialWorkOrders={HARNESS_WORK_ORDERS as never} windows={HARNESS_WEEK} />
     case 'customers':
