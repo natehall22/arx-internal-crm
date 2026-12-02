@@ -3,6 +3,7 @@
 import * as React from 'react'
 
 import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea, toast } from '@/components/ui'
+import { useCustomerSearch } from '@/hooks/useCustomerSearch'
 import { todayLocal, type PlanEditorOptions } from '@/components/service-plans/PlanForm'
 import { addDaysYmd, VISIT_HORIZON_DAYS } from '@/lib/service-plans'
 
@@ -25,7 +26,6 @@ export default function OneOffVisit({ customerId, onCreated, size = 'sm', varian
   const [saving, setSaving] = React.useState(false)
   const [customer, setCustomer] = React.useState<Found | null>(customerId ? { id: customerId, name: null } : null)
   const [query, setQuery] = React.useState('')
-  const [found, setFound] = React.useState<Found[]>([])
   const [options, setOptions] = React.useState<(PlanEditorOptions & { canEdit?: boolean }) | null>(null)
   const [optionsFailed, setOptionsFailed] = React.useState(false)
   // One key per opening of the sheet: a double tap or a retried request returns the same visit (the server checks it).
@@ -38,7 +38,6 @@ export default function OneOffVisit({ customerId, onCreated, size = 'sm', varian
   function start() {
     setCustomer(customerId ? { id: customerId, name: null } : null)
     setQuery('')
-    setFound([])
     setOptions(null)
     setOptionsFailed(false)
     setF({ property_id: '', trade: '', name: '', date: prefill?.date ?? todayLocal(), sub_id: '', price: '', taxable: false, notes: '' })
@@ -46,17 +45,8 @@ export default function OneOffVisit({ customerId, onCreated, size = 'sm', varian
     setOpen(true)
   }
 
-  // Search the company's customers (same search the rest of the app uses).
-  React.useEffect(() => {
-    if (!open || customer || query.trim().length < 2) return setFound([])
-    const t = setTimeout(() => {
-      void fetch(`/api/customers/search?q=${encodeURIComponent(query.trim())}`)
-        .then((r) => (r.ok ? r.json() : { customers: [] }))
-        .then((o: { customers?: Found[] }) => setFound((o.customers ?? []).slice(0, 8)))
-        .catch(() => setFound([]))
-    }, 250)
-    return () => clearTimeout(t)
-  }, [open, customer, query])
+  // Search the company's customers (the one search hook).
+  const found = useCustomerSearch(query, open && !customer).found
 
   // Their properties, the company's service types and crews: the same answer the plan form uses.
   const cid = customer?.id

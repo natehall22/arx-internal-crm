@@ -18,7 +18,7 @@ import { getDateRangeForTimeFrame, getPreviousEqualWeekRange } from '@/lib/date-
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { hasFinancials } from '@/lib/financials-access'
 import { canAccessJobBoardFromPermissionNames, isOrgSuperuserRoleSlug } from '@/lib/permissions'
-import { buildReportContext, runReport } from '@/lib/reporting/run'
+import { loadBilledLast7Days } from '@/lib/billed-recent'
 import { fetchPeriodMetricRows, getContactDispositionIdSet, summarizePeriodRows } from '@/lib/reporting/period-metrics'
 import FinishSetupCard from '@/components/today/FinishSetupCard'
 import { loadFinishSetup } from '@/lib/finish-setup'
@@ -79,10 +79,7 @@ export default async function TodayPage() {
   // loader — today's visit queue, the unpaid-invoices card, and the revenue report (money only for people who see financials).
   const profileTiles = kind !== 'setter' ? orgProfile.today.ownerTiles : undefined
   const billedWeek = profileTiles?.includes('billed-week') && hasFinancials(perms)
-    ? await buildReportContext(admin, profile)
-        .then((ctx) => runReport(admin, ctx, { dataset: 'revenue', mode: 'summary', groupBy: null, metric: { kind: 'sum', column: 'billed' }, date: { preset: '7d' }, filters: [], sortDesc: true }))
-        .then((r) => r.summary?.value ?? 0)
-        .catch((e) => { console.error('today: billed this week failed', e); return null })
+    ? await loadBilledLast7Days(admin, profile)
     : undefined
   const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
   const profileTileList = (profileTiles ?? []).flatMap<{ label: string; value: string | number }>((key) => {

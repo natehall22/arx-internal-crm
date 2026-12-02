@@ -157,6 +157,8 @@ import CrewScoreboardCard from '@/components/crew/CrewScoreboardCard'
 import { HARNESS_CREW_SCOREBOARD } from '@/e2e/fixtures'
 import AllInvoices from '@/components/billing/AllInvoices'
 import BillFinishedJobsSheet from '@/components/billing/BillFinishedJobsSheet'
+import NewInvoiceButton from '@/components/billing/NewInvoiceButton'
+import { moneyTiles } from '@/lib/billing-tiles'
 import BatchDetailDialog from '@/components/billing/BatchDetailDialog'
 import PortalBatchBody from '@/components/portal/PortalBatchBody'
 import PortalShell from '@/components/portal/PortalShell'
@@ -968,6 +970,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <div className="mx-auto max-w-2xl p-4"><CompanyLogoCard initialLogoUrl="/dev-harness-logo.svg" initialDarkLogoUrl={null} confirmRemove={async () => true} /></div>
     case 'hourly-settings':
       return <div className="mx-auto max-w-md p-4"><HourlyBillingSettingsCard /></div>
+    case 'money-header':
+      return <div className="mx-auto max-w-[1600px] space-y-4 p-4"><div className="flex justify-between"><h1 className="text-ui-xl font-bold text-ink">Money</h1><NewInvoiceButton /></div><StatTiles tiles={moneyTiles({ unpaid: { owedCents: 1234500, count: 9, overdueCents: 250000, overdueCount: 2 }, unpaidCapped: false, readyToBill: 4, billed7dCents: 880000 })} /></div>
     case 'bill-finished-jobs':
       return <BillFinishedJobsSheet customerId="c1" onClose={() => undefined} onCreated={() => undefined} />
     case 'batch-detail':

@@ -176,7 +176,7 @@ export default function ReadyToBill() {
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-4 pb-32">
       <header>
-        <h1 className="text-ui-xl font-semibold text-ink">Ready to bill</h1>
+        <h2 className="text-ui-xl font-semibold text-ink">Ready to bill</h2>
         <p className="text-ui-base text-ink">Done visits not on an invoice yet{data.lookbackDays < LONG_LOOKBACK ? ` (last ${data.lookbackDays} days)` : ''}.</p>
       </header>
 

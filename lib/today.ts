@@ -662,10 +662,11 @@ export async function loadUnassignedVisitsQueue(admin: SupabaseClient, orgId: st
  * count; without it (the morning email, anyone without invoice access) a row is the invoice number and how late it is.
  * Email-safe: `ref`/`note` carry no customer name; the on-screen title does. Null-safe before migration 202611110060.
  */
-export async function loadUnpaidInvoicesQueue(admin: SupabaseClient, orgId: string, now = new Date(), opts: { money?: boolean; cap?: number } = {}): Promise<Queue> {
+export async function loadUnpaidInvoicesQueue(admin: SupabaseClient, orgId: string, now = new Date(), opts: { money?: boolean; cap?: number; loaded?: Awaited<ReturnType<typeof loadUnpaidInvoices>> } = {}): Promise<Queue> {
   const cap = opts.cap ?? LIST_CAP
   const today = ymdInZone(now, await loadOrgTimeZone(admin, orgId))
-  const loaded = await loadUnpaidInvoices(admin, orgId)
+  // A caller that already read the unpaid list (the Money page's tiles) passes it in: one read, not two.
+  const loaded = opts.loaded !== undefined ? opts.loaded : await loadUnpaidInvoices(admin, orgId)
   const rows = loaded?.rows ?? []
   const dayNumber = (ymd: string) => Math.floor(Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10)) / 86_400_000)
   return {

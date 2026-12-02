@@ -1127,6 +1127,11 @@ const SCREENS: Screen[] = [
   { name: 'portal-link-problem', path: '/dev-harness/portal-link-problem', ready: 'text=expired or was already used', states: [] },
   { name: 'portal-open-problem', path: '/dev-harness/portal-open-problem', ready: 'text=did not open from here', states: [] },
   { name: 'portal-batch', path: '/dev-harness/portal-batch', ready: 'text=Invoice B-0003', states: [] },
+  { name: 'money-header', path: '/dev-harness/money-header', ready: 'text=Billed, last 7 days', mock: async (p) => {
+    await p.route('**/api/customers/search*', (route) => route.fulfill(json({ customers: [{ id: 'cust-1', name: 'Pat Lee', address_text: '14 Oak Lane' }] })))
+    await p.route('**/api/customers/*/invoices/new', (route) => route.fulfill(json(HARNESS_NEW_INVOICE_OFFER)))
+  },
+    states: [{ name: 'pick-customer', run: async (p) => { await p.getByRole('button', { name: 'New invoice' }).click(); await p.getByLabel('Search customers').fill('Pat'); await p.waitForSelector('text=14 Oak Lane >> visible=true') } }] },
   { name: 'bill-finished-jobs', path: '/dev-harness/bill-finished-jobs', ready: 'text=Job 26-0101', mock: async (p) => {
     await p.route('**/api/invoice-batches/billable*', (route) => route.fulfill(json(HARNESS_BILLABLE)))
   },

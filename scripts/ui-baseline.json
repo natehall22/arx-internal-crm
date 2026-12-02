@@ -265,9 +265,6 @@
     "pill": 1,
     "radius": 24
   },
-  "app/billing/page.tsx": {
-    "h1": 3
-  },
   "app/c/[customerId]/page.tsx": {
     "h1": 1
   },
@@ -773,14 +770,8 @@
   "components/billing/CustomerInvoicesCard.tsx": {
     "radius": 1
   },
-  "components/billing/HoursToBill.tsx": {
-    "h1": 1
-  },
   "components/billing/InvoiceOnlinePayments.tsx": {
     "radius": 2
-  },
-  "components/billing/ReadyToBill.tsx": {
-    "h1": 1
   },
   "components/calendar/TeamLaneView.tsx": {
     "radius": 7,

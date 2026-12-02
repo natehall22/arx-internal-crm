@@ -3,7 +3,10 @@ export const dynamic = 'force-dynamic'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
-import Nav from '@/components/Nav'
+import { PageShell } from '@/components/ui/page-shell'
+import { PageHeader } from '@/components/ui/page-header'
+import { StatTiles } from '@/components/ui/stat-tiles'
+import NewInvoiceButton from '@/components/billing/NewInvoiceButton'
 import HoursToBill from '@/components/billing/HoursToBill'
 import ReadyToBill from '@/components/billing/ReadyToBill'
 import { requireAuth } from '@/lib/auth'
@@ -14,6 +17,14 @@ import AllInvoices from '@/components/billing/AllInvoices'
 import DoorCollections from '@/components/billing/DoorCollections'
 import { loadPendingCollections } from '@/lib/visit-collections-db'
 import { loadUnpaidInvoicesQueue, unpaidInvoicesFailedQueue } from '@/lib/today'
+import { loadReadyToBill, loadUnpaidInvoices } from '@/lib/service-billing-db'
+import { canBillService } from '@/lib/service-billing-access'
+import { hasFinancials } from '@/lib/financials-access'
+import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { loadBilledLast7Days } from '@/lib/billed-recent'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { ymdInZone } from '@/lib/service-plans'
+import { moneyTiles, unpaidTotals } from '@/lib/billing-tiles'
 import { createServiceClient } from '@/lib/supabase/service'
 
 /**
@@ -21,20 +32,44 @@ import { createServiceClient } from '@/lib/supabase/service'
  * Ready to bill (service plans on) and Hours to bill (hourly billing on). Anyone who records money (money:record) sees it.
  */
 export default async function BillingPage({ searchParams }: { searchParams?: { view?: string } }) {
-  const { profile } = await requireAuth()
+  const { profile, authUser } = await requireAuth()
   const admin = createServiceClient()
   if (!(await callerCanAccessJobBilling(admin, profile))) redirect('/dashboard')
 
   const [servicePlans, hourly] = await Promise.all([isOrgFeatureOn(profile.org_id, 'servicePlans'), resolveHourlyAccess(admin, profile)])
   const view = searchParams?.view === 'ready' && servicePlans ? 'ready' : searchParams?.view === 'door' && servicePlans ? 'door' : searchParams?.view === 'hours' && hourly.bill ? 'hours' : searchParams?.view === 'all' ? 'all' : 'unpaid'
   const door = servicePlans ? await loadPendingCollections(admin, profile.org_id).catch(() => []) : []
-  const unpaid = view === 'unpaid' ? await loadUnpaidInvoicesQueue(admin, profile.org_id, new Date(), { money: true, cap: 200 }).catch((e) => { console.error('billing: unpaid invoices failed', e); return unpaidInvoicesFailedQueue() }) : null
+  // The number tiles above the tabs: the same unpaid list as Today's card and the Unpaid tab (read once, handed to both), Ready to bill
+  // (service plans on) and the Revenue report's billed total (only with reports:financials, as on Today). Amounts need money:record,
+  // which this page already requires. A number that cannot load is a dash.
+  const perms = await resolveEffectivePermissionNames(admin, authUser.id, profile)
+  const now = new Date()
+  const [unpaidRead, ready, billed, canNew, tz] = await Promise.all([
+    loadUnpaidInvoices(admin, profile.org_id).catch((e) => { console.error('billing: unpaid invoices failed', e); return undefined }),
+    servicePlans ? loadReadyToBill(admin, profile.org_id).catch(() => null) : Promise.resolve(undefined),
+    hasFinancials(perms) ? loadBilledLast7Days(admin, profile) : Promise.resolve(undefined),
+    canBillService(admin, profile).then((c) => c.bill).catch(() => false),
+    loadOrgTimeZone(admin, profile.org_id),
+  ])
+  const today = ymdInZone(now, tz)
+  const tiles = moneyTiles({
+    unpaid: unpaidRead ? unpaidTotals(unpaidRead.rows, today) : null,
+    unpaidCapped: !!unpaidRead?.capped,
+    readyToBill: ready === undefined ? undefined : ready && ready.ready ? ready.units.length : null,
+    billed7dCents: billed === undefined ? undefined : billed === null ? null : Math.round(billed * 100),
+  })
+  const unpaid = view === 'unpaid'
+    ? unpaidRead === undefined
+      ? unpaidInvoicesFailedQueue()
+      : await loadUnpaidInvoicesQueue(admin, profile.org_id, now, { money: true, cap: 200, loaded: unpaidRead })
+    : null
 
   const tab = (active: boolean) => `inline-flex min-h-tap items-center rounded-ui px-4 text-ui-sm font-semibold ${active ? 'bg-brand-700 text-white' : 'border border-surface-line bg-surface text-ink'}`
   return (
-    <div className="min-h-screen bg-surface-subtle">
-      <Nav />
-      <nav aria-label="Billing views" className="mx-auto flex max-w-[1800px] flex-wrap gap-2 px-4 pt-4">
+    <PageShell width="list">
+      <PageHeader title="Money" primary={canNew ? <NewInvoiceButton /> : undefined} className="pb-0" />
+      <section aria-label="Money at a glance"><StatTiles tiles={tiles} /></section>
+      <nav aria-label="Billing views" className="flex flex-wrap gap-2">
         <Link href="/billing" className={tab(view === 'unpaid')} aria-current={view === 'unpaid' ? 'page' : undefined}>Unpaid invoices</Link>
         <Link href="/billing?view=all" className={tab(view === 'all')} aria-current={view === 'all' ? 'page' : undefined}>All invoices</Link>
         {servicePlans ? <Link href="/billing?view=ready" className={tab(view === 'ready')} aria-current={view === 'ready' ? 'page' : undefined}>Ready to bill</Link> : null}
@@ -42,18 +77,18 @@ export default async function BillingPage({ searchParams }: { searchParams?: { v
         {hourly.bill ? <Link href="/billing?view=hours" className={tab(view === 'hours')} aria-current={view === 'hours' ? 'page' : undefined}>Hours to bill</Link> : null}
       </nav>
       {view === 'all' ? (
-        <main className="mx-auto max-w-[1800px] px-4 py-4">
-          <h1 className="mb-3 text-ui-lg font-semibold text-ink">All invoices</h1>
+        <section>
+          <h2 className="mb-3 text-ui-lg font-semibold text-ink">All invoices</h2>
           <AllInvoices />
-        </main>
+        </section>
       ) : view === 'door' ? (
-        <main className="mx-auto max-w-3xl px-4 py-4">
-          <h1 className="mb-3 text-ui-lg font-semibold text-ink">Cash and checks to confirm</h1>
+        <section className="max-w-3xl">
+          <h2 className="mb-3 text-ui-lg font-semibold text-ink">Cash and checks to confirm</h2>
           <DoorCollections rows={door} />
-        </main>
+        </section>
       ) : view === 'ready' ? <ReadyToBill /> : view === 'hours' ? <HoursToBill /> : (
-        <main className="mx-auto max-w-3xl px-4 py-4">
-          <h1 className="mb-3 text-ui-lg font-semibold text-ink">{unpaid?.title ?? 'Unpaid invoices'}{unpaid && unpaid.count > 0 ? ` (${unpaid.count})` : ''}</h1>
+        <section className="max-w-3xl">
+          <h2 className="mb-3 text-ui-lg font-semibold text-ink">{unpaid?.title ?? 'Unpaid invoices'}{unpaid && unpaid.count > 0 ? ` (${unpaid.count})` : ''}</h2>
           {unpaid && unpaid.items.length > 0 ? (
             <ul className="overflow-hidden rounded-ui border border-surface-line bg-surface">
               {unpaid.items.map((i) => (
@@ -68,8 +103,8 @@ export default async function BillingPage({ searchParams }: { searchParams?: { v
           ) : (
             <p className="rounded-ui border border-surface-line bg-surface px-4 py-6 text-ui-base text-ink">{unpaid?.empty ?? 'No unpaid invoices.'}</p>
           )}
-        </main>
+        </section>
       )}
-    </div>
+    </PageShell>
   )
 }

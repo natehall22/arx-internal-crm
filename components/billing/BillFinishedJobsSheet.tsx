@@ -1,5 +1,6 @@
 'use client'
 
+import { useCustomerSearch } from '@/hooks/useCustomerSearch'
 import * as React from 'react'
 
 import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select, toast } from '@/components/ui'
@@ -18,23 +19,14 @@ type Customer = { id: string; name: string }
 export default function BillFinishedJobsSheet({ customerId: fixedCustomerId, onClose, onCreated }: { customerId?: string; onClose: () => void; onCreated: (batchId: string) => void }) {
   const [customer, setCustomer] = React.useState<Customer | null>(null)
   const [query, setQuery] = React.useState('')
-  const [found, setFound] = React.useState<Customer[]>([])
   const [offer, setOffer] = React.useState<{ jobs: BillableJob[]; developmentsAvailable: boolean } | null>(null)
   const [development, setDevelopment] = React.useState('')
   const [picked, setPicked] = React.useState<Set<string>>(new Set())
   const [busy, setBusy] = React.useState(false)
   const customerId = fixedCustomerId ?? customer?.id ?? null
 
-  React.useEffect(() => {
-    if (fixedCustomerId || query.trim().length < 2) return setFound([])
-    const t = setTimeout(() => {
-      void fetch(`/api/customers/search?q=${encodeURIComponent(query.trim())}`, { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : { customers: [] }))
-        .then((d: { customers?: Array<{ id: string; name: string | null }> }) => setFound((d.customers ?? []).slice(0, 8).map((c) => ({ id: c.id, name: c.name || 'Customer' }))))
-        .catch(() => setFound([]))
-    }, 250)
-    return () => clearTimeout(t)
-  }, [query, fixedCustomerId])
+  const { found: foundRaw } = useCustomerSearch(query, !fixedCustomerId)
+  const found = React.useMemo(() => foundRaw.map((c) => ({ id: c.id, name: c.name || 'Customer' })), [foundRaw])
 
   React.useEffect(() => {
     if (!customerId) return
