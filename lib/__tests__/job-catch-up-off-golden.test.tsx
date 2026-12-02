@@ -63,7 +63,7 @@ describe('catch-up OFF renders exactly as before', () => {
 })
 
 const CATCH_UP = {
-  jobId: 'job-1', threadHref: '/c/c1/d/o1/notes', stage: 'Sold', nextStep: 'Waiting on permit', owner: 'Steve', ownerKind: 'assigned' as const, ownerUserId: 'u-steve',
+  jobId: 'job-1', threadHref: '/c/c1/d/o1/notes', stage: 'Sold', nextStep: 'Waiting on permit', owner: 'Steve', ownerKind: 'assigned' as const, ownerUserId: 'u-steve', ownOwnerUserId: 'u-steve', hasDefaultOwner: false,
   lastUpdate: { at: '2026-11-04T14:00:00Z', what: 'Permit office says Monday.', who: 'Steve Potts', kind: 'note' as const },
   ageDays: 2, idleWorkingDays: 2, ageLabel: '2d', stuck: true, reasons: ["Crew starts 2026-11-08 and the permit isn't approved yet."],
   line: 'Steve · Waiting on permit · 2d', lastContact: null, contactIsNote: false,
@@ -94,8 +94,8 @@ describe('catch-up ON', () => {
 })
 
 describe('owner banner + board "No owner" (catch-up on only)', () => {
-  const NO_OWNER = { ...CATCH_UP, owner: 'No owner', ownerKind: 'unassigned' as const, ownerUserId: null, line: 'No owner · Waiting on permit · 2d' }
-  const UNKNOWN = { ...CATCH_UP, owner: '', ownerKind: 'unknown' as const, ownerUserId: null, line: 'Waiting on permit · 2d' }
+  const NO_OWNER = { ...CATCH_UP, owner: 'No owner', ownerKind: 'unassigned' as const, ownerUserId: null, ownOwnerUserId: null, line: 'No owner · Waiting on permit · 2d' }
+  const UNKNOWN = { ...CATCH_UP, owner: '', ownerKind: 'unknown' as const, ownerUserId: null, ownOwnerUserId: null, line: 'Waiting on permit · 2d' }
   // `alt` picks the 26-0037 fixture instead of 26-0042 (one job page since the cutover; two fixtures).
   const page = (catchUp: unknown, alt: boolean, canEditJobs: boolean) =>
     renderToStaticMarkup(<JobDetailClient canEditJobs={canEditJobs} initialJob={(alt ? HARNESS_JOB_0037 : HARNESS_JOB) as never} {...jobProps} catchUp={catchUp as never} />)

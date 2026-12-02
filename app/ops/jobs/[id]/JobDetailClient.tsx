@@ -671,7 +671,7 @@ export default function JobDetailClient({
   // The job page: the five tabs. Deep link wins, then the next thing that needs doing, then the last tab used.
   // One scroll: every section is on the page. `openTabs` = which are expanded; one that needs somebody opens itself, a tap on a
   // section header opens / closes it, and a shortcut or a #link opens its section.
-  const [openTabs, setOpenTabs] = useState<JobTab[]>(isJobTab(initialTab) && initialTab !== 'notes' ? [initialTab] : [])
+  const [openTabs, setOpenTabs] = useState<JobTab[]>(isJobTab(initialTab) && initialTab !== 'notes' ? [initialTab] : ['crews'])
   const isOpen = (t: JobTab) => openTabs.includes(t)
   const [notesOpen, setNotesOpen] = useState(initialTab === 'notes')
   const tabChosen = useRef(isJobTab(initialTab))
@@ -1121,7 +1121,8 @@ export default function JobDetailClient({
     if (tabChosen.current || !tradesLoaded || (canViewJobBilling && !paymentSummary)) return
     tabChosen.current = true
     const first = pickDefaultJobTab({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, allowed: jobTabs.filter((t) => t !== 'notes'), lastTab: null, materialsStep })
-    setOpenTabs(Array.from(new Set<JobTab>([...tabAttention.filter((t) => t !== 'notes'), first])))
+    // Only ADD: Crews is open from first paint (no jump), and a deep link's section stays open.
+    setOpenTabs((prev) => Array.from(new Set<JobTab>([...prev, ...tabAttention.filter((t) => t !== 'notes'), first])))
   }, [job.status, materialsState.key, jobTrades, tradesLoaded, canViewJobBilling, paymentSummary, todayYmd, unpaidForTabs, jobTabs, materialsStep, tabAttention])
 
   const handleCompleteClick = () => {
@@ -2020,7 +2021,7 @@ export default function JobDetailClient({
         />
 
 
-        <JobProgressNext status={job.status} materialsStep={materialsStep} next={nextStep} onNext={selectJobTab} onNotes={embedded ? undefined : () => selectJobTab('notes')} />
+        <JobProgressNext status={job.status} materialsStep={materialsStep} next={nextStep} onNext={selectJobTab} onNotes={embedded ? undefined : () => { if (notesOpen) setNotesOpen(false); else selectJobTab('notes') }} />
 
         {/* The tab body, with the Notes panel on the right on desktop. Blocks are ordered with `order` inside the flex column. */}
         <div className="lg:flex lg:items-start lg:gap-6">

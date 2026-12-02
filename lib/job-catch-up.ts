@@ -134,6 +134,10 @@ export type JobCatchUp = {
   ownerKind: 'assigned' | 'unassigned' | 'none' | 'unknown'
   /** The explicit owner (null when nobody set one). */
   ownerUserId: string | null
+  /** The job's OWN owner only (null when just the company default applies); the owner picker preselects this, so a save never stamps the default. */
+  ownOwnerUserId: string | null
+  /** A company default owner exists (the picker's empty option reads "Company default"). */
+  hasDefaultOwner: boolean
   /** Latest MOVEMENT (never a customer message or an automated write). */
   lastUpdate: CatchUpUpdate | null
   /** Calendar days since the last movement (display). */
@@ -394,6 +398,8 @@ export function buildJobCatchUp(f: CatchUpFacts): JobCatchUp {
     owner,
     ownerKind,
     ownerUserId: effectiveOwnerId(f.job, f.defaultOwner?.id),
+    ownOwnerUserId: f.job.owner_user_id || null,
+    hasDefaultOwner: !!f.defaultOwner?.id,
     lastUpdate,
     ageDays,
     idleWorkingDays,
