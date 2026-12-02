@@ -417,7 +417,7 @@ export const HARNESS_WEEK = { weekStart: '2026-09-27T04:00:00.000Z', soFarEnd: '
 export const HARNESS_SIGNING_REQUESTS = {
   ready: true, limit: 100, windows: HARNESS_WEEK,
   requests: [
-    { id: 'sr1', title: 'Photo release - Pat Lee', status: 'sent', created_at: '2026-09-29T14:00:00Z', completed_at: null, expires_at: '2026-10-29T14:00:00Z', signers: [{ role_label: 'Customer', name: 'Pat Lee', status: 'pending', order_index: 0 }] },
+    { id: 'sr1', title: 'Photo release - Pat Lee', status: 'pending', created_at: '2026-09-29T14:00:00Z', completed_at: null, expires_at: '2099-10-29T14:00:00Z', signers: [{ role_label: 'Customer', name: 'Pat Lee', status: 'pending', order_index: 0 }] },
     { id: 'sr2', title: 'Service agreement - Dana Whitfield', status: 'completed', created_at: '2026-09-22T14:00:00Z', completed_at: '2026-09-30T16:00:00Z', expires_at: '2026-10-22T14:00:00Z', signers: [{ role_label: 'Customer', name: 'Dana Whitfield', status: 'signed', order_index: 0 }] },
     { id: 'sr3', title: 'Access form - Bill Cox', status: 'declined', created_at: '2026-09-10T14:00:00Z', completed_at: null, expires_at: '2026-10-10T14:00:00Z', signers: [{ role_label: 'Customer', name: 'Bill Cox', status: 'declined', order_index: 0 }] },
   ],

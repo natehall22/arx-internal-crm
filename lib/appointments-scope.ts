@@ -15,13 +15,21 @@ type Profile = { org_id: string; role: string; custom_role_id?: string | null } 
  */
 export async function appointmentVisibility(admin: SupabaseClient, userId: string, profile: Profile) {
   const canReassign = await resolveCanReassignAppointment(admin, profile as never)
+  // The custom role's NAME decides "inside sales" (a setter on a call-center role), so it is loaded HERE, once, whatever profile shape the
+  // caller has (the list route joins it, requireAuthApi does not): both callers always get the same answer. A failed read = no name
+  // (stricter: inside sales only ever ADDS the insurance calls).
+  const joined = Array.isArray(profile.custom_role) ? profile.custom_role[0] : (profile.custom_role as { name?: string; display_name?: string } | null | undefined)
+  let customRole: { name?: string | null; display_name?: string | null } | null = joined ?? null
+  if (!customRole && profile.custom_role_id) {
+    const { data } = await admin.from('custom_roles').select('name, display_name').eq('id', profile.custom_role_id).eq('org_id', profile.org_id).maybeSingle()
+    customRole = (data as { name: string | null; display_name: string | null } | null) ?? null
+  }
   const { permissionNames } = await resolveEffectivePermissionNames(admin, userId, { role: profile.role, custom_role_id: profile.custom_role_id })
   return {
     canReassign,
     /** Narrow a `scheduled_appointments` query (already company-scoped by the caller) to what this person may see. */
     apply<Q extends { or: (filters: string) => Q }>(query: Q): Q {
       if (canReassign) return query
-      const customRole = Array.isArray(profile.custom_role) ? profile.custom_role[0] : (profile.custom_role as { name?: string; display_name?: string } | null | undefined)
       const insideSales = isInsideSalesRoleLike({
         role: profile.role,
         customRoleName: customRole?.name || null,

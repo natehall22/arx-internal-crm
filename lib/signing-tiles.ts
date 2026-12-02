@@ -7,7 +7,7 @@ import { inWindow, type TickerWindows } from '@/lib/ticker-windows'
  * Waiting and stuck are points in time (no change line); sent and signed are the week so far against the same weekdays last week, on
  * the company calendar. No money.
  */
-export type SigningRow = { status: string; created_at: string; completed_at?: string | null }
+export type SigningRow = { status: string; created_at: string; completed_at?: string | null; expires_at?: string | null }
 
 export const SIGNING_SHOW = ['waiting', 'sent_week', 'signed_week', 'stuck'] as const
 export type SigningShow = (typeof SIGNING_SHOW)[number]
@@ -15,13 +15,16 @@ export function signingShowFromParam(v: string | null | undefined): SigningShow 
   return (SIGNING_SHOW as readonly string[]).includes(v ?? '') ? (v as SigningShow) : null
 }
 
-const WAITING = new Set(['pending', 'sent', 'viewed'])
-const STUCK = new Set(['declined', 'expired'])
+// A signature REQUEST is pending | completed | voided | declined (the database CHECK); "expired" is not a status, it is a pending request
+// whose link ran out (expires_at in the past). Waiting = pending and still open; stuck = declined, or pending and expired.
+const isExpired = (r: SigningRow, now: number) => r.status === 'pending' && !!r.expires_at && Date.parse(r.expires_at) < now
+const isWaiting = (r: SigningRow, now: number) => r.status === 'pending' && !isExpired(r, now)
+const isStuck = (r: SigningRow, now: number) => r.status === 'declined' || isExpired(r, now)
 
-export function signingMatches(r: SigningRow, show: SigningShow | null, w: TickerWindows | null): boolean {
+export function signingMatches(r: SigningRow, show: SigningShow | null, w: TickerWindows | null, now: number = Date.now()): boolean {
   switch (show) {
-    case 'waiting': return WAITING.has(r.status)
-    case 'stuck': return STUCK.has(r.status)
+    case 'waiting': return isWaiting(r, now)
+    case 'stuck': return isStuck(r, now)
     case 'sent_week': return !!w && inWindow(r.created_at, w.weekStart, w.soFarEnd)
     case 'signed_week': return !!w && r.status === 'completed' && inWindow(r.completed_at, w.weekStart, w.soFarEnd)
     default: return true
@@ -30,11 +33,11 @@ export function signingMatches(r: SigningRow, show: SigningShow | null, w: Ticke
 
 export type SigningStats = { waiting: number; stuck: number; sent: number; sentPrev: number; signed: number; signedPrev: number }
 
-export function computeSigningStats(rows: readonly SigningRow[], w: TickerWindows): SigningStats {
+export function computeSigningStats(rows: readonly SigningRow[], w: TickerWindows, now: number = Date.now()): SigningStats {
   const s: SigningStats = { waiting: 0, stuck: 0, sent: 0, sentPrev: 0, signed: 0, signedPrev: 0 }
   for (const r of rows) {
-    if (WAITING.has(r.status)) s.waiting++
-    if (STUCK.has(r.status)) s.stuck++
+    if (isWaiting(r, now)) s.waiting++
+    if (isStuck(r, now)) s.stuck++
     if (inWindow(r.created_at, w.weekStart, w.soFarEnd)) s.sent++
     else if (inWindow(r.created_at, w.prevWeekStart, w.prevSoFarEnd)) s.sentPrev++
     if (r.status === 'completed') {

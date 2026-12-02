@@ -41,8 +41,9 @@ export default function SigningList({ show: initialShow = null }: { show?: Signi
   useEffect(() => { void load() }, [load])
   // Counted from the very rows listed below; a full page means there may be older ones, so the counts say "+".
   const capped = pageSize !== null && (items?.length ?? 0) >= pageSize
-  const tiles = signingTiles(items && windows ? computeSigningStats(items, windows) : null, capped)
-  const listed = (items ?? []).filter((r) => signingMatches(r, show, windows))
+  const now = Date.now() // one instant for the tiles and the list, so "expired" is the same answer in both
+  const tiles = signingTiles(items && windows ? computeSigningStats(items, windows, now) : null, capped)
+  const listed = (items ?? []).filter((r) => signingMatches(r, show, windows, now))
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 text-[#2c2c2a]">
