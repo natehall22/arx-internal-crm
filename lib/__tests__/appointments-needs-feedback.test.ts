@@ -27,7 +27,7 @@ it('tile rule and list filter agree on every kind of row', () => {
   applyNeedsFeedback(q, nowIso)
   for (const status of ['scheduled', 'completed', 'cancelled'])
     for (const when of ['2026-01-13T10:00:00Z', '2026-01-15T10:00:00Z'])
-      for (const type of [null, 'inspection', ...NO_FEEDBACK_TYPES]) {
+      for (const type of [null, 'inspection'].concat(Array.from(NO_FEEDBACK_TYPES)) as Array<string | null>) {
         const row = { status, scheduled_for: when, appointment_type: type }
         expect(matches(calls, row)).toBe(needsFeedback(row, Date.parse(nowIso)))
       }
