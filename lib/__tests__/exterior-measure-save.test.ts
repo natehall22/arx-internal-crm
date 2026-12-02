@@ -82,12 +82,4 @@ describe('saveExteriorMeasure', () => {
     expect(rows.find((r) => r.id === 'e1')!.hand_edited_at).toBeTruthy()
     expect(rows.find((r) => r.id === 'e2')!.hand_edited_at).toBeUndefined()
   })
-
-  it('keeps a held scan on a wall the page saves', async () => {
-    const s = seed()
-    s.job_measure_elevations[0] = wall({ id: 'e1', pending_scan: { received_at: 'x' } })
-    const db = createFakeDb(s as never)
-    await save(db, { report: {}, elevations: [el('e1', { pending_scan: undefined }), el('e2')], expected_report_updated_at: V1 })
-    expect(db.tables.job_measure_elevations[0].pending_scan).toEqual({ received_at: 'x' })
-  })
 })

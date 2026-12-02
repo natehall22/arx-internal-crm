@@ -19,8 +19,8 @@ import { requireAuthApi } from '@/lib/auth'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
-import { loadExteriorMeasure, resolveOpportunityMeasureContext } from '@/lib/exterior-measure-api'
-import { ingestLidarPayload, ingestWroteSomething, type LidarMeasurePayload } from '@/lib/lidar-measure-ingest'
+import { exteriorMeasureErrorStatus, loadExteriorMeasure, resolveOpportunityMeasureContext } from '@/lib/exterior-measure-api'
+import { ingestLidarPayload, ingestRefusal, type LidarMeasurePayload } from '@/lib/lidar-measure-ingest'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -57,26 +57,17 @@ export async function POST(
       return NextResponse.json({ error: 'A scan can carry at most 60 walls.' }, { status: 400 })
     }
 
-    const { reportId, elevationIds, created, updated, held, skipped } = await ingestLidarPayload(supabase, {
+    const result = await ingestLidarPayload(supabase, {
       orgId: profile.org_id,
       opportunityId: params.id,
       jobId: context.jobId,
       userId: authUser.id,
+      userName: profile.full_name ?? null,
       payload: body,
     })
-
-    if (!ingestWroteSomething({ created, updated, held })) {
-      // Every wall was empty (the phone found no measurable wall): say so instead of reporting a save that wrote nothing.
-      return NextResponse.json(
-        {
-          error:
-            skipped > 0 && held.length === 0
-              ? 'The scan did not contain any measurable walls. Nothing was saved.'
-              : 'The scan could not be saved: the office measure update has not been applied yet, so nothing was written. Tell the office and scan again after it is applied.',
-        },
-        { status: skipped > 0 && held.length === 0 ? 400 : 409 }
-      )
-    }
+    const refusal = ingestRefusal(result)
+    if (refusal) return NextResponse.json(refusal.body, { status: refusal.status })
+    const { reportId, elevationIds, created, updated, keptOld, replaced, skipped } = result
 
     // Return the full updated measure so the iOS app can display a confirmation
     const measure = await loadExteriorMeasure(supabase, {
@@ -91,14 +82,15 @@ export async function POST(
       elevationIds,
       created,
       updated,
-      // Walls a person already reviewed or edited keep their numbers; the scan waits as "new scan available".
-      held,
+      // Walls left alone because the rep chose Keep old, and walls replaced on the rep's confirmation.
+      keptOld,
+      replaced,
       skipped,
       ...measure,
     })
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'LiDAR ingest failed'
     console.error('LiDAR ingest (opportunity):', error)
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ error: message }, { status: exteriorMeasureErrorStatus(error) })
   }
 }

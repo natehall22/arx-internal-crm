@@ -539,8 +539,8 @@ struct SaveScanSheet: View {
 
     @State private var isSaving = false
     @State private var saveError: String? = nil
-    /// Set when the scan saved but some walls wait for office review; the sheet stays open until the rep taps Done.
-    @State private var saveNotice: String? = nil
+    /// Set when the server needs the rep to decide: these walls are in a finalized report or were edited by hand.
+    @State private var confirmWalls: [String]? = nil
 
     var body: some View {
         NavigationView {
@@ -566,13 +566,14 @@ struct SaveScanSheet: View {
                             .foregroundColor(.red).font(.caption)
                     }
                 }
-                if let notice = saveNotice {
+                if let walls = confirmWalls {
                     Section {
-                        Text(notice).foregroundColor(.green).font(.caption)
-                        Button("Done") {
-                            onSave()
-                            dismiss()
-                        }
+                        Text("This report was already finalized (or these walls were edited by hand): \(walls.joined(separator: ", ")). Replace with the new scan?")
+                            .font(.subheadline)
+                        Button("Replace") { Task { await save(choice: .replace) } }
+                            .disabled(isSaving)
+                        Button("Keep old") { Task { await save(choice: .keepOld) } }
+                            .disabled(isSaving)
                     }
                 }
                 if let error = saveError {
@@ -595,7 +596,7 @@ struct SaveScanSheet: View {
                                 .fontWeight(.semibold).frame(maxWidth: .infinity).foregroundColor(.white)
                         }
                     }
-                    .disabled(isSaving || address.isEmpty || sidingNeedsCustomer || saveNotice != nil)
+                    .disabled(isSaving || address.isEmpty || sidingNeedsCustomer || confirmWalls != nil)
                     .listRowBackground((isSaving || sidingNeedsCustomer) ? Color.gray : Color.blue)
                 }
             }
@@ -609,20 +610,23 @@ struct SaveScanSheet: View {
         scanType == .siding && opportunityId == nil
     }
 
-    private func save() async {
+    private func save(choice: APIClient.LidarConflictChoice? = nil) async {
         guard !sidingNeedsCustomer else { return }
         isSaving = true
         saveError = nil
+        confirmWalls = nil
         var result = scanResult
         result.address = address
         do {
             // Siding scans linked to an opportunity use the dedicated LiDAR elevation endpoint.
             // Roof scans (and standalone scans) always use the generic measurements route.
             if scanType == .siding, let oppId = opportunityId {
-                let waiting = try await APIClient.postLidarMeasure(opportunityId: oppId,
-                                                                   wallFaces: result.wallFaces)
-                if waiting > 0 {
-                    saveNotice = "Saved. \(waiting) wall\(waiting == 1 ? "" : "s") waiting for office review."
+                let outcome = try await APIClient.postLidarMeasure(opportunityId: oppId,
+                                                                   wallFaces: result.wallFaces,
+                                                                   choice: choice)
+                if case .needsConfirm(let walls) = outcome {
+                    // Nothing was written yet; wait for Replace / Keep old.
+                    confirmWalls = walls
                     isSaving = false
                     return
                 }

@@ -9,10 +9,11 @@ jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
 jest.mock('@/lib/exterior-measure-api', () => ({
   resolveOpportunityMeasureContext: async () => ({ orgId: 'org', opportunityId: 'opp', jobId: null }),
   loadExteriorMeasure: async () => ({ report: null, elevations: [], photos: [] }),
+  exteriorMeasureErrorStatus: (e: { status?: number }) => e?.status ?? 500,
 }))
 jest.mock('@/lib/lidar-measure-ingest', () => ({
+  ...jest.requireActual('@/lib/lidar-measure-ingest'),
   ingestLidarPayload: (...a: unknown[]) => ingest(...a),
-  ingestWroteSomething: (r: { created: unknown[]; updated: unknown[]; held: Array<{ stored: boolean }> }) => r.created.length + r.updated.length + r.held.filter((h) => h.stored).length > 0,
 }))
 
 import { POST } from '@/app/api/opportunities/[id]/measure/lidar/route'
@@ -27,22 +28,30 @@ describe('opportunity lidar upload', () => {
     expect((await post()).status).toBe(403)
     expect(ingest).not.toHaveBeenCalled()
     barred = false
-    ingest.mockResolvedValue({ reportId: 'r', elevationIds: ['e'], created: ['e'], updated: [], held: [], skipped: 0 })
+    ingest.mockResolvedValue({ reportId: 'r', elevationIds: ['e'], created: ['e'], updated: [], needsConfirm: null, keptOld: [], replaced: [], skipped: 0 })
     const ok = await post()
     expect(ok.status).toBe(200)
   })
 
-  it('answers 409 with a plain message when nothing at all was written', async () => {
-    ingest.mockResolvedValue({ reportId: 'r', elevationIds: [], created: [], updated: [], held: [{ kind: 'wall', elevationId: 'e', name: 'Front', reason: 'has_values', stored: false, values: {} }], skipped: 0 })
+  it('answers 409 needs_confirm with the wall names only when the rep has to decide', async () => {
+    ingest.mockResolvedValue({ reportId: 'r', elevationIds: [], created: [], updated: [], needsConfirm: ['Front'], keptOld: [], replaced: [], skipped: 0 })
     const res = await post()
     expect(res.status).toBe(409)
-    expect((await res.json()).error).toMatch(/nothing was written/i)
+    expect(await res.json()).toMatchObject({ code: 'needs_confirm', affected: ['Front'] })
   })
 
-  it('a scan whose walls are all held and stored is a success the phone can report', async () => {
-    ingest.mockResolvedValue({ reportId: 'r', elevationIds: ['e'], created: [], updated: [], held: [{ kind: 'wall', elevationId: 'e', name: 'Front', reason: 'has_values', stored: true, values: {} }], skipped: 0 })
-    const res = await post()
-    expect(res.status).toBe(200)
-    expect((await res.json()).held).toHaveLength(1)
+  it('passes confirmReplace through and names the rep; a conflict from a racing scan is a 409', async () => {
+    ingest.mockRejectedValue(Object.assign(new Error('changed'), { status: 409 }))
+    const res = await POST(new Request('http://x', { method: 'POST', body: JSON.stringify({ confirmReplace: true, elevations: [{ elevation_name: 'Front', wall_width_ft: 10 }] }) }) as never, { params: { id: 'opp' } })
+    expect(res.status).toBe(409)
+    expect(ingest.mock.calls[0][1].payload.confirmReplace).toBe(true)
+    expect(ingest.mock.calls[0][1]).toHaveProperty('userName')
+  })
+
+  it('Keep old with nothing else to write is a success; a scan of empty walls is a 400', async () => {
+    ingest.mockResolvedValue({ reportId: 'r', elevationIds: [], created: [], updated: [], needsConfirm: null, keptOld: ['Front'], replaced: [], skipped: 0 })
+    expect((await post()).status).toBe(200)
+    ingest.mockResolvedValue({ reportId: '', elevationIds: [], created: [], updated: [], needsConfirm: null, keptOld: [], replaced: [], skipped: 1 })
+    expect((await post()).status).toBe(400)
   })
 })

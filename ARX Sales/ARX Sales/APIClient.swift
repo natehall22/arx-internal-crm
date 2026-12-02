@@ -569,6 +569,10 @@ struct LidarElevationPayload: Encodable {
 struct LidarMeasurePayload: Encodable {
     let elevations: [LidarElevationPayload]
     let device_model: String?
+    /// Set after the rep taps "Replace" on the finalized/hand-edited question.
+    var confirmReplace: Bool? = nil
+    /// Set after the rep taps "Keep old".
+    var keepOld: Bool? = nil
 
     static func from(wallFaces: [WallFace]) -> LidarMeasurePayload {
         let elevations = wallFaces.map { face -> LidarElevationPayload in
@@ -1004,12 +1008,23 @@ struct APIClient {
         return (try JSONDecoder().decode(Response.self, from: data)).opportunity
     }
 
+    /// What the server said about a siding scan upload.
+    enum LidarUploadResult {
+        case saved
+        /// Nothing was written: these walls are in a finalized report or were edited by hand. Ask the rep.
+        case needsConfirm(walls: [String])
+    }
+
+    enum LidarConflictChoice { case replace, keepOld }
+
     /// POST siding wall-face data to the opportunity's LiDAR measure endpoint.
-    /// Returns how many walls were held for office review instead of being written (0 = everything saved).
+    /// First call without `choice`; if the result is `.needsConfirm`, ask the rep and call again with their answer.
     /// Throws the server's plain message when nothing could be saved.
-    static func postLidarMeasure(opportunityId: String, wallFaces: [WallFace]) async throws -> Int {
+    static func postLidarMeasure(opportunityId: String, wallFaces: [WallFace], choice: LidarConflictChoice? = nil) async throws -> LidarUploadResult {
         guard let token = await bearerToken() else { throw APIError.unauthenticated }
-        let payload = LidarMeasurePayload.from(wallFaces: wallFaces)
+        var payload = LidarMeasurePayload.from(wallFaces: wallFaces)
+        if choice == .replace { payload.confirmReplace = true }
+        if choice == .keepOld { payload.keepOld = true }
         var req = URLRequest(url: URL(string: baseURL + "/api/opportunities/\(opportunityId)/measure/lidar")!)
         req.httpMethod = "POST"
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -1019,11 +1034,14 @@ struct APIClient {
         let (data, response) = try await URLSession.shared.data(for: req)
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
         let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        if http.statusCode == 409, (obj?["code"] as? String) == "needs_confirm" {
+            return .needsConfirm(walls: (obj?["affected"] as? [String]) ?? [])
+        }
         if http.statusCode >= 400 {
             if let msg = obj?["error"] as? String, !msg.isEmpty { throw APIError.serverMessage(msg) }
             throw APIError.httpError(http.statusCode)
         }
-        return (obj?["held"] as? [Any])?.count ?? 0
+        return .saved
     }
 
     // MARK: - Measurements

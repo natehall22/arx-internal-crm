@@ -24,12 +24,15 @@
  * - A wall is matched by `client_face_id` (a stable id the phone may send), else by name ONLY when exactly one
  *   row and exactly one incoming wall carry that name. Anything ambiguous becomes a NEW wall with a numbered
  *   label ("Front 2"); a scan never overwrites one wall with another.
- * - A scan never overwrites a wall that a person reviewed or changed (report reviewed/final, a hand edit since
- *   the last scan, or numbers entered before scans were tracked). The scan's values go to `pending_scan`
- *   ("new scan available") for a person to accept or dismiss.
+ * - A scan that would replace something a person finalized or typed (report reviewed/final, a hand edit since the last
+ *   scan, numbers entered before scans were tracked) is NOT written silently: the upload answers `needsConfirm` with the
+ *   affected wall names and writes nothing. The rep on the phone then chooses `confirmReplace` (write it; the report goes
+ *   back to draft and a line is added to its notes with who and when) or `keepOld` (write only the unaffected walls).
+ *   No office step is involved.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { ExteriorMeasureConflictError } from '@/lib/exterior-measure-api'
 import { isMissingColumn } from '@/lib/supabase/errors'
 
 // ─── Payload types (match these in the iOS Swift structs) ─────────────────────
@@ -88,45 +91,24 @@ export type LidarMeasurePayload = {
   device_model?: string
   /** ARKit session identifier for debugging */
   arkit_session_id?: string
-}
-
-/** A scan that was held back instead of written (`pending_scan` on a wall, `pending_walls` on the report). */
-export type HeldScan = {
-  /** 'wall': a newer scan of an existing wall. 'new_wall': a wall the scan found that a reviewed/final report does not have. */
-  kind: 'wall' | 'new_wall'
-  /** The wall's id for 'wall'; the held entry's id (`report.pending_walls[].id`) for 'new_wall'. */
-  elevationId: string
-  name: string
-  reason: 'report_reviewed' | 'hand_edited' | 'has_values'
-  /** False when the `pending_scan` column does not exist yet: the values are only in this reply. */
-  stored: boolean
-  values: Record<string, number>
-}
-
-/** A wall found by a scan that a reviewed/final report does not have yet (`job_measure_reports.pending_walls`). */
-export type PendingWall = {
-  id: string
-  name: string
-  client_face_id: string | null
-  received_at: string
-  captured_at: string | null
-  device_model: string | null
-  values: Record<string, number>
-  openings: Array<Record<string, unknown>>
-}
-
-/** True when a scan left something a person can act on or saved something: false = nothing at all was written. */
-export function ingestWroteSomething(r: Pick<LidarIngestResult, 'created' | 'updated' | 'held'>): boolean {
-  return r.created.length + r.updated.length + r.held.filter((h) => h.stored).length > 0
+  /** The rep chose "Replace" after a `needs_confirm` answer: write the affected walls too. */
+  confirmReplace?: boolean
+  /** The rep chose "Keep old": write the unaffected walls and leave the affected ones alone. */
+  keepOld?: boolean
 }
 
 export type LidarIngestResult = {
   reportId: string
-  /** Every existing or new wall row touched by this scan (created, updated or held back on an existing wall). */
+  /** Every wall row written by this scan (created or updated). */
   elevationIds: string[]
   created: string[]
   updated: string[]
-  held: HeldScan[]
+  /** Set (and nothing written) when the scan would replace finalized or hand-edited walls and the rep has not decided. */
+  needsConfirm: string[] | null
+  /** Names of affected walls left alone because the rep chose Keep old. */
+  keptOld: string[]
+  /** Names of walls whose finalized or hand-edited numbers were replaced on the rep's confirmation. */
+  replaced: string[]
   /** Walls in the payload that carried no measurements at all and were ignored. */
   skipped: number
 }
@@ -238,6 +220,8 @@ export function planFaceMatches(
   return plans as FacePlan[]
 }
 
+export type ProtectionReason = 'report_reviewed' | 'hand_edited' | 'has_values'
+
 export type ProtectionRow = {
   hand_edited_at?: string | null
   lidar_ingested_at?: string | null
@@ -248,7 +232,7 @@ export type ProtectionRow = {
 export function protectionReason(
   reportStatus: string | null | undefined,
   row: ProtectionRow
-): HeldScan['reason'] | null {
+): ProtectionReason | null {
   if (reportStatus === 'reviewed' || reportStatus === 'final') return 'report_reviewed'
   const ingested = row.lidar_ingested_at ? new Date(row.lidar_ingested_at).getTime() : null
   const edited = row.hand_edited_at ? new Date(row.hand_edited_at).getTime() : null
@@ -269,26 +253,24 @@ export function rowHasContent(row: Record<string, unknown>, openingCount: number
 
 // ─── Ingestion logic ──────────────────────────────────────────────────────────
 
-const OPTIONAL_COLUMNS = ['client_face_id', 'lidar_ingested_at', 'hand_edited_at', 'pending_scan', 'pending_walls'] as const
+const OPTIONAL_COLUMNS = ['client_face_id', 'lidar_ingested_at', 'hand_edited_at'] as const
 
 /**
  * Runs a write; if it fails only because an optional scan-safety column is missing (migration not applied yet), drops
- * that column and retries. `dropped` names the columns that were not written.
+ * that column and retries.
  */
 async function withOptionalColumns(
   payload: Record<string, unknown>,
-  run: (p: Record<string, unknown>) => PromiseLike<{ error: { code?: string; message?: string } | null }>
-): Promise<{ error: { code?: string; message?: string } | null; dropped: string[] }> {
+  run: (p: Record<string, unknown>) => PromiseLike<{ error: { code?: string; message?: string } | null; data?: unknown }>
+): Promise<{ error: { code?: string; message?: string } | null; data?: unknown }> {
   const current = { ...payload }
-  const dropped: string[] = []
   for (let attempt = 0; attempt <= OPTIONAL_COLUMNS.length; attempt += 1) {
-    const { error } = await run(current)
-    const missing = OPTIONAL_COLUMNS.find((c) => c in current && isMissingColumn(error, c))
-    if (!error || !missing) return { error, dropped }
+    const result = await run(current)
+    const missing = OPTIONAL_COLUMNS.find((c) => c in current && isMissingColumn(result.error, c))
+    if (!result.error || !missing) return result
     delete current[missing]
-    dropped.push(missing)
   }
-  return { error: null, dropped }
+  return run(current)
 }
 
 async function replaceOpenings(
@@ -331,30 +313,33 @@ export async function ingestLidarPayload(
     opportunityId: string
     jobId: string | null
     userId: string
+    /** Shown in the report's notes when finalized or hand-edited walls are replaced. */
+    userName?: string | null
     payload: LidarMeasurePayload
   }
 ): Promise<LidarIngestResult> {
   const { orgId, opportunityId, jobId, userId, payload } = opts
   const now = new Date().toISOString()
+  const empty: LidarIngestResult = { reportId: '', elevationIds: [], created: [], updated: [], needsConfirm: null, keptOld: [], replaced: [], skipped: 0 }
 
   const faces = (payload.elevations || []).filter((e) => e && typeof e.elevation_name === 'string')
   const withData = faces.filter(faceHasData)
   const skipped = faces.length - withData.length
   // Nothing measurable (the app's empty "Front" row): write nothing, not even an empty report.
-  if (withData.length === 0) return { reportId: '', elevationIds: [], created: [], updated: [], held: [], skipped }
+  if (withData.length === 0) return { ...empty, skipped }
 
+  type ReportRow = { id: string; status: string; notes?: string | null; updated_at?: string | null }
   // Ensure a measure report exists. A lookup error is an error, never "no report" (that made a second report / duplicate walls).
   const findReport = async () => {
     const { data, error } = await supabase
       .from('job_measure_reports')
-      .select('*') // includes pending_walls when the migration is applied
+      .select('*')
       .eq('org_id', orgId)
       .eq('opportunity_id', opportunityId)
       .maybeSingle()
     if (error) throw error
     return data as ReportRow | null
   }
-  type ReportRow = { id: string; status: string; pending_walls?: PendingWall[] | null }
   let report = await findReport()
   if (!report) {
     const { data: created, error } = await supabase
@@ -381,6 +366,7 @@ export async function ingestLidarPayload(
     }
   }
   const reportId = report.id
+  const reportFinal = report.status === 'reviewed' || report.status === 'final'
 
   const [{ data: existingRows, error: rowsError }, { data: openingRows, error: openingsError }] = await Promise.all([
     supabase.from('job_measure_elevations').select('*').eq('org_id', orgId).eq('report_id', reportId),
@@ -388,73 +374,78 @@ export async function ingestLidarPayload(
   ])
   if (rowsError) throw rowsError
   if (openingsError) throw openingsError
-  const existing = (existingRows || []) as Array<Record<string, unknown> & { id: string; elevation_name: string }>
+  type Row = Record<string, unknown> & { id: string; elevation_name: string }
+  const existing = (existingRows || []) as Row[]
   const openingCount = new Map<string, number>()
   for (const o of (openingRows || []) as Array<{ elevation_id: string }>) openingCount.set(o.elevation_id, (openingCount.get(o.elevation_id) ?? 0) + 1)
 
   const plans = planFaceMatches(existing, withData)
-  let nextSort = existing.reduce((m, r) => Math.max(m, Number(r.sort_order) || 0), -1) + 1
 
-  const ctx = { orgId, reportId, opportunityId, jobId }
-  const created: string[] = []
-  const updated: string[] = []
-  const held: HeldScan[] = []
-  const newWallHolds: PendingWall[] = []
-
-  const writeUpdate = async (row: Record<string, unknown> & { id: string; elevation_name: string }, e: LidarElevationMeasurement) => {
-    const values = incomingValues(e)
-    const openings = cleanOpenings(e.openings)
-    const reason = protectionReason(report!.status, {
+  // Which walls would replace something a person finalized or typed?
+  const reasonFor = (plan: FacePlan): ProtectionReason | null => {
+    if (plan.action === 'create') return reportFinal ? 'report_reviewed' : null
+    const row = existing.find((r) => r.id === plan.existingId)!
+    return protectionReason(report!.status, {
       hand_edited_at: row.hand_edited_at as string | null | undefined,
       lidar_ingested_at: row.lidar_ingested_at as string | null | undefined,
       hasContent: rowHasContent(row, openingCount.get(row.id) ?? 0),
     })
-    if (reason) {
-      const pending = {
-        received_at: now,
-        captured_at: typeof e.captured_at === 'string' ? e.captured_at.slice(0, 40) : null,
-        device_model: typeof payload.device_model === 'string' ? payload.device_model.slice(0, 80) : null,
-        values,
-        openings,
-      }
-      // One try: if the column is missing (migration not applied) nothing is written, so no version moves either.
-      const { error } = await supabase
-        .from('job_measure_elevations')
-        .update({ pending_scan: pending, updated_at: now })
-        .eq('id', row.id)
-        .eq('org_id', orgId)
-        .eq('report_id', reportId)
-      if (error && !isMissingColumn(error, 'pending_scan')) throw error
-      held.push({ kind: 'wall', elevationId: row.id, name: row.elevation_name, reason, stored: !error, values })
-      return
+  }
+  const nameOf = (plan: FacePlan) => (plan.action === 'create' ? plan.name : existing.find((r) => r.id === plan.existingId)!.elevation_name)
+  const affected = plans.filter((p) => reasonFor(p))
+  const affectedNames = affected.map(nameOf)
+
+  const keepOld = payload.keepOld === true
+  const replacing = affected.length > 0 && payload.confirmReplace === true && !keepOld
+  if (affected.length > 0 && !replacing && !keepOld) {
+    // The rep decides on the phone. Nothing has been written.
+    return { ...empty, reportId, needsConfirm: affectedNames, skipped }
+  }
+
+  if (replacing) {
+    // Claim the report for this replace, compare-and-set on the version read: a second scan or a web save that got there
+    // first makes this match nothing, so two replaces can never half-apply. A finalized report goes back to draft and
+    // its notes say who replaced what, so whoever finalized it can see it changed.
+    const line = `[${now.slice(0, 16).replace('T', ' ')} UTC] Scan by ${opts.userName?.trim() || 'a team member'} replaced ${affectedNames.join(', ')}${reportFinal ? `; report was ${report.status}, returned to draft` : ''}.`
+    const notes = [report.notes, line].filter(Boolean).join('\n').slice(0, 4000)
+    let claim = supabase
+      .from('job_measure_reports')
+      .update({ status: 'draft', notes, updated_by: userId, updated_at: now })
+      .eq('id', reportId)
+      .eq('org_id', orgId)
+    claim = report.updated_at ? claim.eq('updated_at', report.updated_at) : claim.is('updated_at', null)
+    const { data: claimed, error: claimError } = await claim.select('id')
+    if (claimError) throw claimError
+    if (!claimed || claimed.length === 0) throw new ExteriorMeasureConflictError('The measure changed while this scan was being saved. Scan again.')
+  }
+
+  const ctx = { orgId, reportId, opportunityId, jobId }
+  const created: string[] = []
+  const updated: string[] = []
+  const keptOldNames: string[] = []
+  let nextSort = existing.reduce((m, r) => Math.max(m, Number(r.sort_order) || 0), -1) + 1
+
+  const writeUpdate = async (row: Row, e: LidarElevationMeasurement) => {
+    // Compare-and-set on the wall version read above: a web save in between makes this match nothing (never overwritten).
+    let update = (p: Record<string, unknown>) => {
+      const q = supabase.from('job_measure_elevations').update(p).eq('id', row.id).eq('org_id', orgId).eq('report_id', reportId)
+      return (row.updated_at ? q.eq('updated_at', row.updated_at as string) : q).select('id')
     }
-    const { error } = await withOptionalColumns({ ...values, lidar_ingested_at: now, updated_at: now }, (p) =>
-      supabase.from('job_measure_elevations').update(p).eq('id', row.id).eq('org_id', orgId).eq('report_id', reportId)
-    )
+    const { error, data } = await withOptionalColumns({ ...incomingValues(e), lidar_ingested_at: now, updated_at: now }, (p) => update(p))
     if (error) throw error
-    await replaceOpenings(supabase, ctx, row.id, openings)
+    if (!Array.isArray(data) || data.length === 0) throw new ExteriorMeasureConflictError('The measure changed while this scan was being saved. Scan again.')
+    await replaceOpenings(supabase, ctx, row.id, cleanOpenings(e.openings))
     updated.push(row.id)
   }
 
   for (const plan of plans) {
     const e = withData[plan.index]
-    if (plan.action === 'update') {
-      const row = existing.find((r) => r.id === plan.existingId)!
-      await writeUpdate(row, e)
+    if (keepOld && reasonFor(plan)) {
+      keptOldNames.push(nameOf(plan))
       continue
     }
-    if (report.status === 'reviewed' || report.status === 'final') {
-      // A reviewed/final report's totals must not change by themselves: the new wall waits for "Add / Ignore".
-      newWallHolds.push({
-        id: crypto.randomUUID(),
-        name: plan.name,
-        client_face_id: plan.clientFaceId,
-        received_at: now,
-        captured_at: typeof e.captured_at === 'string' ? e.captured_at.slice(0, 40) : null,
-        device_model: typeof payload.device_model === 'string' ? payload.device_model.slice(0, 80) : null,
-        values: incomingValues(e),
-        openings: cleanOpenings(e.openings),
-      })
+    if (plan.action === 'update') {
+      await writeUpdate(existing.find((r) => r.id === plan.existingId)!, e)
       continue
     }
     const id = crypto.randomUUID()
@@ -484,7 +475,7 @@ export async function ingestLidarPayload(
           .maybeSingle()
         if (winnerError) throw winnerError
         if (winner) {
-          await writeUpdate(winner as Record<string, unknown> & { id: string; elevation_name: string }, e)
+          await writeUpdate(winner as Row, e)
           continue
         }
       }
@@ -495,34 +486,41 @@ export async function ingestLidarPayload(
     created.push(id)
   }
 
-  if (newWallHolds.length > 0) {
-    // Same phone wall (or same unnamed-id wall name) scanned again replaces its earlier held entry instead of piling up.
-    const kept = (report.pending_walls ?? []).filter(
-      (old) => !newWallHolds.some((n) => (n.client_face_id && n.client_face_id === old.client_face_id) || (!n.client_face_id && !old.client_face_id && normName(n.name) === normName(old.name)))
-    )
-    const { error } = await supabase
-      .from('job_measure_reports')
-      .update({ pending_walls: [...kept, ...newWallHolds], updated_by: userId, updated_at: now })
-      .eq('id', reportId)
-      .eq('org_id', orgId)
-    if (error && !isMissingColumn(error, 'pending_walls')) throw error
-    for (const w of newWallHolds) held.push({ kind: 'new_wall', elevationId: w.id, name: w.name, reason: 'report_reviewed', stored: !error, values: w.values })
-  }
-
-  // The report's updated_at is the version an open web page checks before it saves. Move it only when something was
-  // really stored (a hold that could not be stored changes nothing a page could show).
-  const storedHolds = held.filter((h) => h.stored)
-  if (created.length + updated.length + storedHolds.filter((h) => h.kind === 'wall').length > 0) {
+  if (created.length + updated.length > 0 && !replacing) {
+    // The report's updated_at is the version an open web page checks before it saves (a replace already moved it).
     const { error } = await supabase.from('job_measure_reports').update({ updated_by: userId, updated_at: now }).eq('id', reportId).eq('org_id', orgId)
     if (error) throw error
   }
 
   return {
     reportId,
-    elevationIds: [...created, ...updated, ...held.filter((h) => h.kind === 'wall').map((h) => h.elevationId)],
+    elevationIds: [...created, ...updated],
     created,
     updated,
-    held,
+    needsConfirm: null,
+    keptOld: keptOldNames,
+    replaced: replacing ? affectedNames : [],
     skipped,
   }
+}
+
+/**
+ * The upload route's answer when nothing was written: the rep has to decide (409 `needs_confirm`, names only), or the scan
+ * held no measurable wall (400). Null when something was saved or deliberately kept.
+ */
+export function ingestRefusal(r: LidarIngestResult): { status: number; body: Record<string, unknown> } | null {
+  if (r.needsConfirm) {
+    return {
+      status: 409,
+      body: {
+        code: 'needs_confirm',
+        affected: r.needsConfirm,
+        error: 'This report was already finalized (or these walls were edited by hand). Replace with the new scan?',
+      },
+    }
+  }
+  if (r.created.length + r.updated.length + r.keptOld.length === 0) {
+    return { status: 400, body: { error: 'The scan did not contain any measurable walls. Nothing was saved.' } }
+  }
+  return null
 }

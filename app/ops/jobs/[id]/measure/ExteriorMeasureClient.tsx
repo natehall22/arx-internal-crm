@@ -17,20 +17,10 @@ type Opening = {
   notes?: string | null
 }
 
-type PendingScan = {
-  received_at?: string
-  captured_at?: string | null
-  device_model?: string | null
-  values?: Record<string, number>
-  openings?: unknown[]
-}
-
 type Elevation = {
   id?: string
   /** Version of the wall as loaded; sent back so a save can tell it changed meanwhile. */
   updated_at?: string
-  /** A newer scan held back instead of overwriting this wall (see lib/lidar-measure-ingest). */
-  pending_scan?: PendingScan | null
   elevation_name: string
   wall_width_ft: number
   wall_height_ft: number
@@ -60,12 +50,8 @@ type MeasurePhoto = {
   url: string | null
 }
 
-type PendingWall = PendingScan & { id: string; name: string }
-
 type Report = {
   id?: string
-  /** Walls a scan found that this reviewed/final report does not have; each waits for Add / Ignore. */
-  pending_walls?: PendingWall[]
   /** Version of the report as loaded (see saveExteriorMeasure). */
   updated_at?: string
   measure_kind: 'roof' | 'siding' | 'windows' | 'gutters_soffit_fascia' | 'full_exterior'
@@ -136,7 +122,6 @@ function mapElevation(el: any): Elevation {
   return {
     id: el.id,
     updated_at: el.updated_at || undefined,
-    pending_scan: el.pending_scan || null,
     elevation_name: el.elevation_name || 'Side',
     wall_width_ft:    cleanNumber(el.wall_width_ft),
     wall_height_ft:   cleanNumber(el.wall_height_ft),
@@ -208,7 +193,6 @@ export default function ExteriorMeasureClient({
   // Walls the person removed on this page (saved walls only): the only walls a save may delete.
   const [removedIds, setRemovedIds] = useState<string[]>([])
   const [conflict, setConflict] = useState(false)
-  const [pendingBusy, setPendingBusy] = useState<string | null>(null)
 
   const fileRef = useRef<HTMLInputElement>(null)
   const pendingElevId = useRef<string>('general')
@@ -239,7 +223,6 @@ export default function ExteriorMeasureClient({
         setReport({
           id: data.report.id,
           updated_at:    data.report.updated_at || undefined,
-          pending_walls: Array.isArray(data.report.pending_walls) ? data.report.pending_walls : [],
           measure_kind:  data.report.measure_kind  || 'siding',
           status:        data.report.status        || 'draft',
           report_title:  data.report.report_title  || defaultReport.report_title,
@@ -286,12 +269,12 @@ export default function ExteriorMeasureClient({
   async function saveMeasure(nextStatus?: Report['status']): Promise<boolean> {
     setSaving(true); setError(null)
     try {
-      const elevationsForApi = sides.map(({ scaleReferenceLabel: _a, scaleReferenceFt: _b, pending_scan: _c, ...rest }) => rest)
+      const elevationsForApi = sides.map(({ scaleReferenceLabel: _a, scaleReferenceFt: _b, ...rest }) => rest)
       const res  = await fetch(apiBase, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          report: { ...report, pending_walls: undefined, status: nextStatus || report.status },
+          report: { ...report, status: nextStatus || report.status },
           elevations: elevationsForApi,
           // Only walls removed on this page are deleted; the versions let the server refuse a save over a newer scan.
           deleted_elevation_ids: removedIds,
@@ -305,7 +288,6 @@ export default function ExteriorMeasureClient({
       setReport({
         id: data.report.id,
         updated_at:    data.report.updated_at || undefined,
-        pending_walls: Array.isArray(data.report.pending_walls) ? data.report.pending_walls : [],
         measure_kind:  data.report.measure_kind  || 'siding',
         status:        data.report.status        || 'draft',
         report_title:  data.report.report_title  || defaultReport.report_title,
@@ -319,41 +301,6 @@ export default function ExteriorMeasureClient({
       setError(err instanceof Error ? err.message : 'Failed to save')
       return false
     } finally { setSaving(false) }
-  }
-
-  async function decidePending(side: Elevation, action: 'accept' | 'dismiss') {
-    if (!side.id) return
-    setPendingBusy(side.id); setError(null); setConflict(false)
-    try {
-      const res  = await fetch(`${apiBase}/pending`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ elevation_id: side.id, action, received_at: side.pending_scan?.received_at }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (res.status === 409) setConflict(true)
-      if (!res.ok) throw new Error(data.error || 'Could not update the scan')
-      await loadMeasure()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update the scan')
-    } finally { setPendingBusy(null) }
-  }
-
-  async function decidePendingWall(wall: PendingWall, action: 'add_wall' | 'ignore_wall') {
-    setPendingBusy(wall.id); setError(null); setConflict(false)
-    try {
-      const res  = await fetch(`${apiBase}/pending`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ wall_id: wall.id, action, received_at: wall.received_at }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (res.status === 409) setConflict(true)
-      if (!res.ok) throw new Error(data.error || 'Could not update the scan')
-      await loadMeasure()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update the scan')
-    } finally { setPendingBusy(null) }
   }
 
   function openCamera(elevId: string) {
@@ -524,53 +471,6 @@ export default function ExteriorMeasureClient({
           )}
         </div>
       )}
-
-      {/* New scan available: a scan never overwrites a wall someone reviewed or edited; it waits here. */}
-      {(report.pending_walls || []).map((w) => (
-        <div key={w.id} className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-gray-900">
-          <p className="font-semibold">New wall from scan: {w.name}</p>
-          <p className="mt-1 text-gray-800">
-            {w.values?.wall_width_ft ? `${fmt(w.values.wall_width_ft)} ft wide` : 'width not measured'}
-            {w.values?.wall_height_ft ? `, ${fmt(w.values.wall_height_ft)} ft high` : ''}.
-            {' '}This report is {report.status}, so the wall was not added by itself. Unsaved changes on this page are reloaded.
-          </p>
-          <div className="mt-2 grid grid-cols-2 gap-2 sm:flex">
-            <button
-              type="button" disabled={pendingBusy === w.id}
-              onClick={() => void decidePendingWall(w, 'add_wall')}
-              className="min-h-[44px] rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-            >Add wall</button>
-            <button
-              type="button" disabled={pendingBusy === w.id}
-              onClick={() => void decidePendingWall(w, 'ignore_wall')}
-              className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-50"
-            >Ignore</button>
-          </div>
-        </div>
-      ))}
-      {sides.filter((s) => s.id && s.pending_scan).map((s) => (
-        <div key={s.id} className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-gray-900">
-          <p className="font-semibold">New scan available for {s.elevation_name}</p>
-          <p className="mt-1 text-gray-800">
-            Scan: {s.pending_scan?.values?.wall_width_ft ? `${fmt(s.pending_scan.values.wall_width_ft)} ft wide` : 'width not measured'}
-            {s.pending_scan?.values?.wall_height_ft ? `, ${fmt(s.pending_scan.values.wall_height_ft)} ft high` : ''}
-            {' · '}Current: {fmt(s.wall_width_ft)} ft wide, {fmt(s.wall_height_ft)} ft high.
-            {' '}Using the scan replaces this wall&apos;s scanned numbers. Unsaved changes on this page are reloaded.
-          </p>
-          <div className="mt-2 grid grid-cols-2 gap-2 sm:flex">
-            <button
-              type="button" disabled={pendingBusy === s.id}
-              onClick={() => void decidePending(s, 'accept')}
-              className="min-h-[44px] rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-            >Use scan</button>
-            <button
-              type="button" disabled={pendingBusy === s.id}
-              onClick={() => void decidePending(s, 'dismiss')}
-              className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-50"
-            >Keep mine</button>
-          </div>
-        </div>
-      ))}
 
       {loading ? (
         <div className="rounded-xl border bg-white p-6 text-sm text-gray-700">Loading…</div>
