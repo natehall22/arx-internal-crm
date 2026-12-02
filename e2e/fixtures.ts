@@ -834,8 +834,8 @@ export const HARNESS_NEW_INVOICE_OFFER = {
   salesTaxOn: true,
   properties: [{ id: 'p1', address: '14 Oak Hollow Rd, Crawfordville' }, { id: 'p2', address: '2 Elm St, Crawfordville' }],
   items: [
-    { id: 'mow', name: 'Standard yard mowing', unit: 'visit', unitPriceCents: 4000, taxable: true, options: [{ key: 's', label: 'Small lot', priceCents: 3000 }, { key: 'l', label: 'Large lot', priceCents: 6000 }] },
-    { id: 'edge', name: 'Edging', unit: 'each', unitPriceCents: 1550, taxable: false, options: [] },
+    { id: 'mow', name: 'Standard yard mowing', unit: 'visit', unitPriceCents: 4000, taxable: true, options: [{ key: 's', label: 'Small lot', priceCents: 3000 }, { key: 'l', label: 'Large lot', priceCents: 6000 }], breaks: [], smallOrder: null },
+    { id: 'edge', name: 'Edging', unit: 'each', unitPriceCents: 1550, taxable: false, options: [], breaks: [], smallOrder: null },
   ],
 }
 

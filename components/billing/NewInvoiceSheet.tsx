@@ -17,7 +17,7 @@ const blank = (key: number): Line => ({ key, itemId: '', optionKey: '', descript
 export function sheetLineCents(l: Line, items: readonly CatalogItem[]): number {
   const item = items.find((i) => i.id === l.itemId)
   const typed = l.price.trim() === '' ? null : Math.round(parseFloat(l.price) * 100)
-  const unit = typed != null && Number.isFinite(typed) ? typed : item ? (catalogUnitCents({ unitPriceCents: item.unitPriceCents, options: item.options, breaks: item.breaks.map((b) => ({ minQty: b.minQty, price: b.priceCents / 100 })) }, l.optionKey, parseFloat(l.qty)) ?? 0) : 0
+  const unit = typed != null && Number.isFinite(typed) ? typed : item ? (catalogUnitCents({ unitPriceCents: item.unitPriceCents, options: item.options, breaks: (item.breaks ?? []).map((b) => ({ minQty: b.minQty, price: b.priceCents / 100 })) }, l.optionKey, parseFloat(l.qty)) ?? 0) : 0
   return lineTotalCents(parseFloat(l.qty), unit)
 }
 
