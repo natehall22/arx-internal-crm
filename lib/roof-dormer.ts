@@ -34,9 +34,9 @@ export const DORMER_KIND_LABELS: Record<DormerKind, string> = { gable: 'Gable do
 export type DormerLineType = 'valley' | 'step_flashing' | 'wall_flashing'
 
 /** A line closer than this (m) to an outline counts as lying on it. */
-export const DORMER_ON_OUTLINE_M = 0.3
-/** An edge whose angle to the downslope direction is under this runs "up the slope" (a cheek wall). A gable dormer's valley runs ~45 degrees to it. */
-export const DORMER_SIDE_MAX_DEG = 30
+export const DORMER_ON_OUTLINE_M = 0.5
+/** An edge whose angle to the downslope direction is under this runs "up the slope" (a cheek wall). (Valleys are found by topology, not by angle: a steep dormer on a low main roof has valleys well inside this.) */
+export const DORMER_SIDE_MAX_DEG = 45
 /** Pieces of a footprint edge shorter than this (m) make no line. */
 export const DORMER_MIN_LINE_M = 0.3
 
@@ -167,6 +167,39 @@ function downslope(parentRing: V[], footRings: V[][], facing: number | null): V 
   return len(d) > 1e-6 ? { x: d.x / len(d), y: d.y / len(d) } : { x: 0, y: -1 }
 }
 
+export type FootprintEdgeRole = EdgeRole | 'valley'
+
+/**
+ * Where the two faces of a gable dormer meet at the BACK of the footprint: the up-slope end of the edge the two faces share
+ * (the dormer ridge). Every footprint edge that ends there is a valley, whatever its plan angle (a steep dormer on a low main
+ * roof has valleys that run almost along the slope). Null for a dormer with fewer than two faces or no shared edge.
+ */
+export function ridgeBackPoint(faceRings: readonly (readonly V[])[], down: V): V | null {
+  const near = (p: V, q: V) => len(sub(p, q)) < 0.05
+  let best: V | null = null
+  for (let i = 0; i < faceRings.length; i++) {
+    for (let j = i + 1; j < faceRings.length; j++) {
+      const A = faceRings[i], B = faceRings[j]
+      for (let k = 0; k < A.length; k++) {
+        const a = A[k], b = A[(k + 1) % A.length]
+        for (let m = 0; m < B.length; m++) {
+          const c = B[m], d = B[(m + 1) % B.length]
+          if (!((near(a, c) && near(b, d)) || (near(a, d) && near(b, c)))) continue
+          const back = dot(a, down) <= dot(b, down) ? a : b
+          if (!best || dot(back, down) < dot(best, down)) best = back
+        }
+      }
+    }
+  }
+  return best
+}
+
+/** Topology first (valley = ends at the ridge's back point), then the plain side / front / back rule. */
+export function footprintEdgeRole(a: V, b: V, c: V, down: V, backPoints: readonly V[]): FootprintEdgeRole {
+  if (backPoints.some((r) => len(sub(a, r)) < 0.15 || len(sub(b, r)) < 0.15)) return 'valley'
+  return edgeRole(a, b, c, down)
+}
+
 export type DormerMeeting = { type: DormerLineType; a: LatLngPoint; b: LatLngPoint }
 export type MeetingGroup = { rings: readonly (readonly LatLngPoint[])[]; kind: DormerKind }
 
@@ -190,6 +223,8 @@ export function dormerMeetingLines(
   const rings = outerRings(foot)
   if (rings.length === 0) return []
   const groupRings = groups.map((g) => ({ kind: g.kind, rings: g.rings.map((r) => plane.poly(r)[0].map(xy)) }))
+  const backPointsOf = (down: V): V[] =>
+    groupRings.flatMap((g) => (g.kind === 'gable' ? [ridgeBackPoint(g.rings, down)] : [])).filter((x): x is V => x != null)
   const kindAt = (mid: V): DormerKind => {
     let best: DormerKind = groups[0].kind, bd = Infinity
     for (const g of groupRings) for (const r of g.rings) { const d = distToRing(mid, r); if (d < bd) { bd = d; best = g.kind } }
@@ -197,6 +232,7 @@ export function dormerMeetingLines(
   }
 
   const down = downslope(parentRing, rings, facing)
+  const backPts = backPointsOf(down)
 
   const out: DormerMeeting[] = []
   for (const ring of rings) {
@@ -213,8 +249,9 @@ export function dormerMeetingLines(
         const mid = { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 }
         // only the part that really crosses the main face; a piece lying on its outline (touching the eave) or outside it makes no line
         if (!pointInRing(mid, parentRing) || distToRing(mid, parentRing) <= DORMER_ON_OUTLINE_M) continue
-        const role = edgeRole(a, b, c, down)
-        const type: DormerLineType = role === 'side' ? 'step_flashing' : role === 'front' ? 'wall_flashing' : kindAt(mid) === 'gable' ? 'valley' : 'wall_flashing'
+        const role = footprintEdgeRole(a, b, c, down, backPts)
+        const type: DormerLineType =
+          role === 'valley' ? 'valley' : role === 'side' ? 'step_flashing' : role === 'front' ? 'wall_flashing' : kindAt(mid) === 'gable' ? 'valley' : 'wall_flashing'
         out.push({ type, a: plane.toLatLng([pa.x, pa.y]), b: plane.toLatLng([pb.x, pb.y]) })
       }
     }
@@ -364,42 +401,59 @@ export function dropDormerBoundaryEdges<R extends ClassificationLike>(
   const dormerFaces = facets.filter((f) => f.dormer_id && f.parent_facet_id && facets.some((p) => p.id === f.parent_facet_id))
   if (dormerFaces.length === 0) return result
   const faceById = new Map(dormerFaces.map((f) => [f.id, f]))
-  const parentOf = (f: { parent_facet_id?: string | null }) => facets.find((p) => p.id === f.parent_facet_id)!
-  const kept = result.classifiedEdges.filter((e) => {
+  const hosts = facets.filter((f) => !f.dormer_id)
+  const isGable = (f: { dormer_kind?: DormerKind | null }) => f.dormer_kind !== 'shed'
+  let touched = false
+  const out: typeof result.classifiedEdges = []
+  for (const e of result.classifiedEdges) {
     const face = faceById.get(e.facetIdA)
-    if (!face || e.facetIdB != null || !e.p1 || !e.p2) return true
-    const parent = parentOf(face)
+    // The seam between the two faces of one gable dormer is its ridge, whatever the faces' guessed drain directions made of it.
+    if (e.facetIdB != null) {
+      const fb = faceById.get(e.facetIdB)
+      if (face && fb && face.dormer_id === fb.dormer_id && isGable(face) && e.type !== 'ridge') {
+        out.push({ ...e, type: 'ridge' })
+        touched = true
+      } else out.push(e)
+      continue
+    }
+    if (!face || !e.p1 || !e.p2) { out.push(e); continue }
     const sibs = dormerFaces.filter((f) => f.dormer_id === face.dormer_id)
     const others = dormerFaces.filter((f) => f.dormer_id !== face.dormer_id)
-    const plane = localPlane([...parent.points, ...sibs.flatMap((f) => f.points), ...others.flatMap((f) => f.points)])
+    const plane = localPlane([...hosts.flatMap((h) => h.points), ...dormerFaces.flatMap((f) => f.points)])
     const mid = xy(plane.toXY({ lat: (e.p1.lat + e.p2.lat) / 2, lng: (e.p1.lng + e.p2.lng) / 2 }))
-    const parentRing = parent.points.map((p) => xy(plane.toXY(p)))
     // hidden under another dormer: that dormer owns this edge
-    for (const o of others) {
+    const hidden = others.some((o) => {
       const r = o.points.map((p) => xy(plane.toXY(p)))
-      if (pointInRing(mid, r) && distToRing(mid, r) > DORMER_ON_OUTLINE_M) return false
-    }
-    const meets = pointInRing(mid, parentRing) || distToRing(mid, parentRing) <= DORMER_ON_OUTLINE_M
-    if (!meets) return true
-    // lying on the main face's own outline (a dormer touching the eave): the main face already counts that edge
-    if (distToRing(mid, parentRing) <= DORMER_ON_OUTLINE_M) return false
-    // Where the footprint meets the main face: the down-slope end (eave) and the cheek sides (rake) are real roof edges
-    // (drip edge, starter) and stay counted; the up-slope end is a valley / headwall, which the meeting lines own.
+      return pointInRing(mid, r) && distToRing(mid, r) > DORMER_ON_OUTLINE_M
+    })
+    if (hidden) { touched = true; continue }
+    // which roof face does it meet: any of them, not only the one the dormer was started from
+    const hostRings = hosts.map((h) => ({ h, ring: h.points.map((p) => xy(plane.toXY(p))) }))
+    const interior = hostRings.find(({ ring }) => pointInRing(mid, ring) && distToRing(mid, ring) > DORMER_ON_OUTLINE_M)
+    const onOutline = !interior && hostRings.some(({ ring }) => distToRing(mid, ring) <= DORMER_ON_OUTLINE_M)
+    if (!interior && !onOutline) { out.push(e); continue } // an overhang beyond the roof: stays
+    // lying on the roof's own outline (a dormer touching the eave): that face already counts the edge
+    if (onOutline) { touched = true; continue }
     const foot = plane.union(sibs.map((f) => plane.poly(f.points)))
     const rings = outerRings(foot)
-    if (rings.length === 0) return true
-    const ringDist = (r: V[]) => distToRing(mid, r)
-    const ring = rings.reduce((b, r) => (ringDist(r) < ringDist(b) ? r : b), rings[0])
-    const c = ring.reduce((s, p) => ({ x: s.x + p.x / ring.length, y: s.y + p.y / ring.length }), { x: 0, y: 0 })
-    const down = downslope(parentRing, rings, facingOf(parent))
-    const a = xy(plane.toXY(e.p1)), b = xy(plane.toXY(e.p2))
-    return edgeRole(a, b, c, down) !== 'back'
-  })
-  if (kept.length === result.classifiedEdges.length) return result
-  const sum = (types: string[]) => kept.filter((e) => types.includes(e.type)).reduce((s, e) => s + e.lengthFt, 0)
+    if (rings.length === 0) { out.push(e); continue }
+    const ring = rings.reduce((b, r) => (distToRing(mid, r) < distToRing(mid, b) ? r : b), rings[0])
+    const c = ring.reduce((sum, p) => ({ x: sum.x + p.x / ring.length, y: sum.y + p.y / ring.length }), { x: 0, y: 0 })
+    const down = downslope(interior!.ring, rings, facingOf(interior!.h))
+    const back = isGable(face) ? ridgeBackPoint(sibs.map((f) => f.points.map((p) => xy(plane.toXY(p)))), down) : null
+    const role = footprintEdgeRole(xy(plane.toXY(e.p1)), xy(plane.toXY(e.p2)), c, down, back ? [back] : [])
+    // up-slope end: the meeting lines own it (valley / headwall)
+    if (role === 'valley' || role === 'back') { touched = true; continue }
+    // Down-slope end and cheeks are real roof edges (drip edge, starter). By topology, not by guessed drain direction:
+    // a gable dormer drains sideways, so its cheeks are eaves and its front is a rake; a shed dormer is the other way round.
+    const type = isGable(face) ? (role === 'side' ? 'eave' : 'rake') : role === 'front' ? 'eave' : 'rake'
+    if (type !== e.type) { out.push({ ...e, type }); touched = true } else out.push(e)
+  }
+  if (!touched) return result
+  const sum = (types: string[]) => out.filter((e) => types.includes(e.type)).reduce((s, e) => s + e.lengthFt, 0)
   return {
     ...result,
-    classifiedEdges: kept,
+    classifiedEdges: out,
     ridges_lf: Math.round(sum(['ridge'])),
     hips_lf: Math.round(sum(['hip'])),
     valleys_lf: Math.round(sum(['valley'])),

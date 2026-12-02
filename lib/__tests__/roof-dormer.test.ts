@@ -258,3 +258,59 @@ describe('Add dormer: a line drawn inside a dormer face', () => {
     expect(viaDormer).toBeLessThan(viaMainOnly) // 3/12 beats 6/12 inside the dormer
   })
 })
+
+/** A gable dormer whose ridge point sits where the dormer ridge (rise over half the width) meets the main roof (its own rise per ft). */
+const steepGable = (id: string, x0: number, x1: number, y0: number, yc: number, mainRise: number, dormerRise: number): F[] => {
+  const xm = (x0 + x1) / 2
+  const yr = yc + ((x1 - x0) / 2) * (dormerRise / mainRise)
+  const g = { dormer_id: id, dormer_kind: 'gable' as DormerKind, parent_facet_id: 'main' }
+  return [
+    mk(`${id}-l`, [ft(y0, x0), ft(y0, xm), ft(yr, xm), ft(yc, x0)], dormerRise, 270, g),
+    mk(`${id}-r`, [ft(y0, xm), ft(y0, x1), ft(yc, x1), ft(yr, xm)], dormerRise, 90, g),
+  ]
+}
+
+describe('Add dormer: steep dormer on a low main roof (classified by topology, not by plan angle)', () => {
+  const STEEP: [string, number, number][] = [['6/12 main + 12/12 dormer', 6, 12], ['4/12 main + 8/12 dormer', 4, 8]]
+  for (const [name, mainRise, dormerRise] of STEEP) {
+    it(`${name}: 2 valleys (~17.9 ft), cheeks step flashing, front wall flashing, ridge is a ridge`, () => {
+      const main = mk('main', rect(-20, 0, 20, 40), mainRise, 180) // deep enough that the ridge point (22 ft up) is on it
+      const faces = steepGable('d1', -4, 4, 8, 14, mainRise, dormerRise) // ridge point 8 ft behind the cheeks: valleys run ~27 degrees off the slope
+      const r = reconcileDormers([main, ...faces], [] as DormerLine[], { ...OPTS, sloped: (flat, f) => slopedAreaSqft({ flat_area_sqft: flat, pitch_rise: f.pitch_rise, suggested_sloped_area_sqft: null, geometry_source: null }) })
+      expect(r.lines.filter((l) => l.type === 'valley')).toHaveLength(2)
+      expect(Math.abs(lf(r.lines, 'valley') - 2 * Math.hypot(4, 8))).toBeLessThanOrEqual(1)
+      expect(lf(r.lines, 'step_flashing')).toBe(12)
+      expect(lf(r.lines, 'wall_flashing')).toBe(8)
+      // the classifier is fed the page's usual guess (every dormer face drains the same way as the main face): the ridge is still a ridge,
+      // the valleys do not appear as eave / rake, the cheeks are the dormer's eaves and its front is a rake
+      const guessed = r.facets.map((f) => ({ id: f.id, points: f.points, facing_azimuth_degrees: 180 }))
+      const cleaned = dropDormerBoundaryEdges(classifyRoofEdges(guessed), r.facets.map((f) => ({ ...f })))
+      expect(cleaned.hips_lf).toBe(0)
+      expect(cleaned.valleys_lf).toBe(0)
+      expect(cleaned.ridges_lf).toBe(6 + 8) // front wall to ridge point: 6 ft cheeks + 8 ft
+      const mainAlone = classifyRoofEdges([guessed[0]])
+      expect(cleaned.eaves_lf - mainAlone.eaves_lf).toBe(12) // two 6 ft cheeks
+      expect(cleaned.rakes_lf - mainAlone.rakes_lf).toBe(8) // the 8 ft front gable end
+    })
+  }
+})
+
+describe('Add dormer: edge cases at the main outline and across faces', () => {
+  it('a back edge within 0.5 m of the ridge line makes no phantom headwall (1 ft short or 1 ft over)', () => {
+    for (const yBack of [19, 19.5, 20, 21]) {
+      const r = reconcileDormers([MAIN(), ...shedFace('d1', -5, 5, 10, yBack)], [] as DormerLine[], OPTS)
+      expect(lf(r.lines, 'wall_flashing')).toBe(10) // the front only
+    }
+  })
+
+  it('classifier edges are checked against every host face, not only the one the dormer started from', () => {
+    const north = mk('north', rect(-20, 20, 20, 40), 6, 0)
+    const dormer = shedFace('d1', -5, 5, 24, 30, 'main') // started from main, sits wholly on the north face
+    const r = reconcileDormers([MAIN(), north, ...dormer], [] as DormerLine[], OPTS)
+    const input = r.facets.map((f) => ({ id: f.id, points: f.points, facing_azimuth_degrees: f.facing_azimuth_degrees }))
+    const cleaned = dropDormerBoundaryEdges(classifyRoofEdges(input), r.facets.map((f) => ({ ...f })))
+    // the shed's up-slope (north) end is dropped (headwall owns it): the face drains south, so its north edge is the back
+    const raw = classifyRoofEdges(input)
+    expect(cleaned.eaves_lf + cleaned.rakes_lf).toBeLessThan(raw.eaves_lf + raw.rakes_lf)
+  })
+})

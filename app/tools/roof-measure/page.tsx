@@ -41,7 +41,7 @@ import {
 } from '@/lib/roof-edge-slope-correction'
 import { coveredAutoLf, mergeDrawnAndAutoLf } from '@/lib/roof-drawn-line-supersede'
 import { AddDormerButton, DormerDraftBanner } from '@/components/roof-measure/DormerControls'
-import { DORMER_KIND_LABELS, DORMER_MIN_COVERAGE, dormerCoverage, dropDormerBoundaryEdges, reconcileDormers, type DormerKind } from '@/lib/roof-dormer'
+import { DORMER_KIND_LABELS, DORMER_MIN_COVERAGE, dormerCoverage, dormerGroups, dropDormerBoundaryEdges, reconcileDormers, type DormerKind } from '@/lib/roof-dormer'
 import { dsmPitchDisagreesWithSolar, DSM_PITCH_DISAGREE_THRESHOLD_DEG } from '@/lib/solar-dsm'
 import {
   facingCompassFromAzimuthDegrees,
@@ -3191,6 +3191,14 @@ export default function RoofMeasurePage() {
     }
     if (totalArea > 10000) {
       validationNotes.push('Large roof - consider breaking into sections')
+    }
+    // Add dormer: a dormer that is mostly off the roof sections is a validation note, shown before saving (not only a toast)
+    for (const g of dormerGroups(currentFacets)) {
+      const hosts = currentFacets.filter((f) => !f.dormer_id).map((f) => f.points)
+      if (dormerCoverage(hosts, g.faces.map((f) => f.points)) < DORMER_MIN_COVERAGE) {
+        validationNotes.push('A dormer sits less than 90% on a roof section. Check it was drawn on the face it belongs to, and drag its corners if not.')
+        break
+      }
     }
     if (avgPitchMultiplier > 1.4) {
       validationNotes.push('Steep roof pitch — double-check your roof pitch choices')
