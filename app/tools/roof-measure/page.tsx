@@ -2232,6 +2232,7 @@ export default function RoofMeasurePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           opportunityId,
+          measurementId: loadedMeasurementIdRef.current,
           roofSections,
           config: estimateConfig,
         }),
@@ -2244,6 +2245,8 @@ export default function RoofMeasurePage() {
 
       setGeneratedEstimate(data)
       setShowEstimateConfigModal(false)
+      // The estimate is a draft quote now: open it in the proposal builder.
+      if (typeof data?.proposal_url === 'string') router.push(data.proposal_url)
     } catch (error: any) {
       toast.error(error?.message || 'Failed to generate estimate')
     } finally {
