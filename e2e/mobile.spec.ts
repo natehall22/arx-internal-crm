@@ -2002,3 +2002,22 @@ test('customer file header / desktop: every action control is 44px tall, More ho
   await header.getByRole('button', { name: 'More', exact: true }).click()
   for (const name of ['Log contact', 'Edit customer', 'Send a form']) await expect(page.getByRole('button', { name })).toBeVisible()
 })
+
+// CF-2: ONE next step. On a phone it is pinned to the bottom (44px, full width, clear of the last row); at 1200px it sits inline
+// under the stepper; the label appears once.
+test('customer file next step / phone bar and desktop inline', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/customer-file')
+  await page.waitForSelector('text=Ashley Gaines')
+  const bar = page.getByTestId('next-step-bar')
+  await expect(bar).toBeVisible()
+  await expect(page.getByText('Mark installed')).toHaveCount(1)
+  const box = await bar.getByRole('link').boundingBox()
+  const vp = page.viewportSize()!
+  expect(box!.height).toBeGreaterThanOrEqual(44)
+  expect(Math.round(box!.y + box!.height)).toBeLessThanOrEqual(vp.height)
+  await expectNoSidewaysScroll(page)
+  await page.setViewportSize({ width: 1200, height: 800 })
+  const inline = await bar.evaluate((e) => getComputedStyle(e).position)
+  expect(inline).toBe('static')
+})

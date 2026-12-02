@@ -94,9 +94,6 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
             <dt className="text-ink-muted">Proposals</dt><dd>{ctx.proposalCount > 0 && ctx.tabs.includes('sales') ? <Link href={`${base}/sales`} className="font-semibold text-brand-800 underline">{proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount)}</Link> : ctx.proposalCount}</dd>
             <dt className="text-ink-muted">Contract</dt><dd>{ctx.signedContract ? 'Signed' : 'Not signed'}</dd>
           </dl>
-          {ctx.next && ctx.tabs.includes(ctx.next.tab) && (
-            <Link href={`${base}/${ctx.next.tab}`} className="mt-3 inline-flex min-h-tap items-center rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white">{ctx.next.label} ▸</Link>
-          )}
         </CardContent>
       </Card>
 

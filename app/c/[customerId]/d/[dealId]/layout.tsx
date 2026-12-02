@@ -31,7 +31,7 @@ export default async function CustomerFileLayout({ children, params }: { childre
       <div className="sticky top-0 z-10">
         <FileTabs base={base} tabs={ctx.tabs} labels={ctx.tabLabels} />
       </div>
-      <div className="mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      <div className={`mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_24rem] ${ctx.next && ctx.tabs.includes(ctx.next.tab) ? 'pb-28 lg:pb-4' : ''}`}>
         <main className="min-w-0">{children}</main>
         <aside className="hidden lg:block">
           <div className="sticky top-16">
