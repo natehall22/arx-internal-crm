@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 import { visibleNav, type NavContext } from '@/lib/nav-config'
 import { matchesInOtherTabs, stageForListLink } from '@/lib/pipeline-stage'
@@ -149,6 +149,40 @@ describe('Opportunities view with stage tabs on (view only: every deal in exactl
     await waitFor(() => expect(screen.getByTestId('other-tab-matches').textContent).toContain('1 deal in another tab: Leads'))
     expect(screen.getAllByText('Stage 2').length).toBeGreaterThan(0) // the quoted lost deal still shows here
     // Customers tab with a non-won filter: nothing here, but the opportunity-tab match is named
+  })
+  it('no filter on screen: no banner (every sibling deal would otherwise "match")', async () => {
+    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
+    const DealsView = (await import('@/components/pipeline/DealsView')).default
+    render(<DealsView />)
+    await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
+    expect(screen.queryByTestId('other-tab-matches')).toBeNull()
+  })
+  it('picking Won in the table (its own state, not the URL) moves to the Customers tab', async () => {
+    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
+    const DealsView = (await import('@/components/pipeline/DealsView')).default
+    render(<DealsView />)
+    await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'won' } })
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/opportunities?stage=customer&status=won', { scroll: false }))
+  })
+  it('a search typed in the table that matches deals in another tab names them', async () => {
+    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
+    const DealsView = (await import('@/components/pipeline/DealsView')).default
+    render(<DealsView />)
+    await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
+    fireEvent.change(screen.getByPlaceholderText('Search name or address'), { target: { value: 'Stage 3' } })
+    await waitFor(() => expect(screen.getByTestId('other-tab-matches').textContent).toContain('1 deal in another tab: Customers'))
+  })
+  it('on the Customers tab only Won is offered and row links keep the tab', async () => {
+    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
+    search.set('stage', 'customer')
+    const DealsView = (await import('@/components/pipeline/DealsView')).default
+    render(<DealsView />)
+    await waitFor(() => expect(screen.getByText('2 customers')).toBeTruthy())
+    const opts = Array.from((screen.getByLabelText('Status') as HTMLSelectElement).options).map((o) => o.value)
+    expect(opts).toEqual(['', 'won'])
+    const href = screen.getAllByText('Stage 3')[0].closest('a')!.getAttribute('href')!
+    expect(href).toContain('stage=customer')
   })
   it('counting helper: matches in sibling tabs only', () => {
     expect(matchesInOtherTabs([{ list_stage: 'customer' }, { list_stage: 'lead' }, { list_stage: 'opportunity' }], 'opportunity')).toEqual({ lead: 1, opportunity: 0, customer: 1 })

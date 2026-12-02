@@ -94,7 +94,10 @@ export default function DealsView() {
   const [searchInput, setSearchInput] = useState(filters.q)
   const activeView = searchParams.get('view') === 'inside_sales' ? 'inside_sales' : 'all'
   // Opportunities tab by default (a sent quote, not signed); ?stage=customer is the signed deals.
-  const requestedStage = stageForListLink({ stage: searchParams.get('stage'), status: searchParams.get('status') })
+  // What is ON SCREEN in the table (its own filter state; the URL only holds what the page was opened with).
+  const [tableFilters, setTableFilters] = useState<OpportunityListFilters | null>(null)
+  const shownStatus = tableFilters ? tableFilters.status : (searchParams.get('status') ?? '')
+  const requestedStage = stageForListLink({ stage: searchParams.get('stage'), status: shownStatus })
   const activeStage: PipelineStage = requestedStage === 'customer' ? 'customer' : 'opportunity'
   useSetStageTabs(stageTabs)
   const stageOpportunities = useMemo(
@@ -117,19 +120,23 @@ export default function DealsView() {
     if (stageTabs && requestedStage === 'customer' && searchParams.get('stage') !== 'customer') {
       const next = new URLSearchParams(searchParams.toString())
       next.set('stage', 'customer')
+      if (shownStatus) next.set('status', shownStatus)
       router.replace(`${pathname}?${next.toString()}`, { scroll: false })
     }
-  }, [stageTabs, requestedStage, searchParams, pathname, router])
+  }, [stageTabs, requestedStage, shownStatus, searchParams, pathname, router])
 
   // Records matching the filters that sit in another tab: said out loud, never silently hidden.
   const otherTabs = useMemo(() => {
     if (!stageTabs || loading || error) return null
     const here = new Set(stageOpportunities)
     const rest = opportunities.filter((o) => !here.has(o))
-    const matching = applyOpportunityListFilters(rest as never[], deferredFilters) as Array<{ list_stage?: string | null }>
+    // Only when a filter or a search is ON (the table's own state): with none, every sibling deal would "match".
+    const f = tableFilters ?? filters
+    if (!(f.q || f.status || f.inspection_outcome || (showProjectType && f.project_type))) return null
+    const matching = applyOpportunityListFilters(rest as never[], showProjectType ? f : { ...f, project_type: '' }) as Array<{ list_stage?: string | null }>
     const counts = matchesInOtherTabs(matching, activeStage)
     return counts.lead + counts.opportunity + counts.customer > 0 ? counts : null
-  }, [stageTabs, loading, error, opportunities, stageOpportunities, deferredFilters, activeStage])
+  }, [stageTabs, loading, error, opportunities, stageOpportunities, tableFilters, filters, showProjectType, activeStage])
 
   const outcomeLookup = useMemo(() => {
     const map = new Map<string, InspectionOutcomeConfigRow>()
@@ -753,7 +760,9 @@ export default function DealsView() {
                 </p>
               ) : null}
               <OpportunitiesTable
-                key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}`}
+                key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}|${stageTabs ? activeStage : ''}`}
+                tab={stageTabs ? activeStage : null}
+                onFilterState={setTableFilters}
                 opportunities={stageOpportunities}
                 loading={loading}
                 outcomeRows={inspectionOutcomeRows}
