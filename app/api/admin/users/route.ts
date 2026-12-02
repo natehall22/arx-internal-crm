@@ -7,7 +7,6 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { loadOrgCategories } from '@/lib/categories-db'
 import { resolveCategoryLimitInput } from '@/lib/category-scope'
 import { isSuperAdmin } from '@/lib/super-admin'
-import { deleteUserIfNoHistory, HAS_HISTORY_MESSAGE, NOT_READY_MESSAGE, SETUP_ONLY_MESSAGE } from '@/lib/user-delete'
 import { actorIsOwner, isMoneyPermissionName, lockMoneyPermissions, moneyPermissionIds } from '@/lib/money-permission-guard'
 
 export const dynamic = 'force-dynamic'
@@ -425,94 +424,17 @@ export async function PUT(request: NextRequest) {
   return NextResponse.json({ success: true })
 }
 
-// DELETE - Delete a user
-export async function DELETE(request: NextRequest) {
+// DELETE - not offered. A person is deactivated (PUT active:false), never deleted (owner decision 2026-12-02).
+export async function DELETE() {
   try {
-    let user: AuthContext['authUser']
-    let profile: AuthContext['profile']
-    try {
-      ;({ authUser: user, profile } = await requireAuthApi())
-    } catch {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-
-    const adminClient = createServiceClient()
-
-    if (!profile || !isOrgSuperuserRoleSlug(profile.role)) {
-      return NextResponse.json({ error: 'Forbidden - Admin access required' }, { status: 403 })
-    }
-
-    const { searchParams } = new URL(request.url)
-    const userId = searchParams.get('id')
-
-    if (!userId) {
-      return NextResponse.json({ error: 'User ID is required' }, { status: 400 })
-    }
-
-    // Prevent self-deletion
-    if (userId === user.id) {
-      return NextResponse.json({ error: 'Cannot delete your own account' }, { status: 400 })
-    }
-
-    // Verify target user is in same org
-    const { data: targetUser } = await adminClient
-      .from('users')
-      .select('org_id, email')
-      .eq('id', userId)
-      .single()
-
-    if (!targetUser || targetUser.org_id !== profile.org_id) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
-    }
-
-    // One door: refuses anyone with history (409), deletes the person and their grants in ONE transaction.
-    const result = await deleteUserIfNoHistory(adminClient, { userId, orgId: profile.org_id, actorId: user.id })
-    if (!result.ok) {
-      switch (result.code) {
-        case 'not_found':
-          return NextResponse.json({ error: 'User not found' }, { status: 404 })
-        case 'self':
-          return NextResponse.json({ error: 'Cannot delete your own account' }, { status: 400 })
-        case 'super_admin':
-          return NextResponse.json({ error: 'An owner cannot be deleted' }, { status: 403 })
-        case 'has_history':
-          return NextResponse.json(
-            { error: result.reason === 'setup_only' ? SETUP_ONLY_MESSAGE : HAS_HISTORY_MESSAGE, code: 'has_history', reason: result.reason ?? 'history', canDeactivate: true },
-            { status: 409 }
-          )
-        case 'not_ready':
-          return NextResponse.json({ error: NOT_READY_MESSAGE, code: 'not_ready', canDeactivate: true }, { status: 503 })
-        default:
-          return NextResponse.json({ error: 'Could not check this person\'s history, so nothing was deleted' }, { status: 500 })
-      }
-    }
-
-    // Delete the login. The profile is already gone (no profile = no access); retry once, and tell the caller if it sticks.
-    let authDeleteError: unknown = null
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const { error } = await adminClient.auth.admin.deleteUser(userId)
-        // A first call that worked but reported an error leaves "user not found" on the retry: that is success.
-        authDeleteError = error && !/not.?found/i.test(String((error as { message?: string }).message ?? '')) ? error : null
-      } catch (e) {
-        authDeleteError = e
-      }
-      if (!authDeleteError) break
-    }
-    if (authDeleteError) {
-      console.error('Auth delete error:', authDeleteError)
-      return NextResponse.json({
-        success: true,
-        warning: 'Login could not be removed; re-inviting this email may fail',
-      })
-    }
-
-    return NextResponse.json({ success: true })
-
-  } catch (error) {
-    console.error('Delete user error:', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    await requireAuthApi()
+  } catch {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+  return NextResponse.json(
+    { error: 'People are not deleted. Deactivate this person instead.', code: 'deactivate_instead', canDeactivate: true },
+    { status: 405, headers: { Allow: 'GET, POST, PUT, PATCH' } }
+  )
 }
 
 // PATCH - Send password reset email

@@ -420,54 +420,6 @@ export default function UsersPage() {
     await setUserActive(user, !user.active)
   }
 
-  const handleDeleteUser = async (user: UserWithDetails) => {
-    const confirmMsg = `Permanently delete ${user.full_name || 'this user'}?\n` +
-      `Only works for someone with no history (for example, invited by mistake). ` +
-      `Anyone who has pay, time, leads, notes or other records can only be deactivated, which keeps their history.\n\n` +
-      `Type "DELETE" in the next prompt to confirm.`
-
-    if (!(await confirmDialog({ title: confirmMsg }))) return
-    
-    const typed = prompt('Type DELETE to confirm permanent deletion:')
-    if (typed !== 'DELETE') {
-      toast('Deletion cancelled - text did not match.')
-      return
-    }
-
-    try {
-      const response = await fetch(`/api/admin/users?id=${user.id}`, {
-        method: 'DELETE',
-      })
-
-      const data = await response.json()
-
-      if (response.ok) {
-        if (data.warning) toast(data.warning)
-        await loadData()
-      } else if (response.status === 409 && data.code === 'has_history') {
-        const setupOnly = data.reason === 'setup_only'
-        // Refused: this person has history. Offer the safe option instead.
-        if (user.active) {
-          const deactivate = await confirmDialog({
-            title: setupOnly ? "This person can't be deleted yet" : 'This person has history',
-            description: setupOnly
-              ? `${user.full_name || 'This person'} is still in territories, crews or set as a manager. Remove them from those first, or deactivate them now (they lose access, nothing else changes).`
-              : `${user.full_name || 'This person'} has pay, time, leads or other records, so they can't be deleted. Deactivate them instead? They lose access now and their history stays.`,
-            confirmLabel: 'Deactivate',
-            cancelLabel: 'Keep as is',
-          })
-          if (deactivate) await setUserActive(user, false)
-        } else {
-          toast(setupOnly ? 'Remove them from territories, crews and as a manager first. They are already deactivated.' : 'This person has history, so they cannot be deleted. They are already deactivated.')
-        }
-      } else {
-        toast.error(data.error || 'Failed to delete user')
-      }
-    } catch {
-      toast.error('Failed to delete user')
-    }
-  }
-
   const handleSendPasswordReset = async (user: UserWithDetails) => {
     if (!(await confirmDialog({ title: `Send a password reset email to ${user.email}?` }))) return
 
@@ -484,7 +436,7 @@ export default function UsersPage() {
       const data = await response.json()
 
       if (response.ok) {
-        toast.error(`Password reset email sent to ${user.email}`)
+        toast.success(`Password reset email sent to ${user.email}`)
       } else {
         toast.error(data.error || 'Failed to send reset email')
       }
@@ -812,15 +764,6 @@ export default function UsersPage() {
                         </svg>
                       )}
                     </button>
-                    <button
-                      onClick={() => handleDeleteUser(user)}
-                      className="p-2 text-gray-600 hover:text-red-600 rounded-lg hover:bg-red-50"
-                      title="Delete User"
-                    >
-                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                      </svg>
-                    </button>
                   </div>
                 </div>
               ))}
@@ -933,15 +876,6 @@ export default function UsersPage() {
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                               </svg>
                             )}
-                          </button>
-                          <button
-                            onClick={() => handleDeleteUser(user)}
-                            className="p-2 text-gray-600 hover:text-red-600 rounded-lg hover:bg-red-50"
-                            title="Delete User"
-                          >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                            </svg>
                           </button>
                         </div>
                       </td>
@@ -1468,7 +1402,7 @@ export default function UsersPage() {
                           })
                           const data = await response.json()
                           if (response.ok) {
-                            toast.error(`Password reset email sent to ${formEmail}`)
+                            toast.success(`Password reset email sent to ${formEmail}`)
                           } else {
                             toast.error(data.error || 'Failed to send reset email')
                           }
