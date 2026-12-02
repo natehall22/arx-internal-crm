@@ -2102,15 +2102,15 @@ export default function ProposalBuilderPage() {
                                   {differs ? `Price book $${so.price.toLocaleString()} · changed` : 'Change amount'}
                                 </button>
                                 {open && (
-                                  <div className="mt-1 flex flex-col gap-2 rounded-lg border border-gray-300 bg-white p-2">
+                                  <div className="mt-1 flex flex-col gap-2 rounded-ui border border-gray-300 bg-gray-50 p-2">
                                     <label className="text-sm text-gray-800">
                                       Charge for this quote (price book ${so.price.toLocaleString()})
-                                      <input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.unit_price} onChange={(e) => setChargeEdits((prev) => ({ ...prev, [itemId]: { price: Math.max(0, Number(e.target.value) || 0), reason: prev[itemId]?.reason ?? '' } }))} />
+                                      <input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.unit_price} onChange={(e) => setChargeEdits((prev) => ({ ...prev, [itemId]: { price: Math.max(0, Number(e.target.value) || 0), reason: prev[itemId]?.reason ?? '' } }))} />
                                     </label>
                                     {priceLock?.on && differs && (
                                       <label className="text-sm text-gray-800">
                                         Why is it different?
-                                        <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => setChargeEdits((prev) => ({ ...prev, [itemId]: { price: prev[itemId]?.price ?? so.price, reason: e.target.value } }))} />
+                                        <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => setChargeEdits((prev) => ({ ...prev, [itemId]: { price: prev[itemId]?.price ?? so.price, reason: e.target.value } }))} />
                                       </label>
                                     )}
                                     {differs && <button type="button" className="min-h-[44px] text-sm font-medium text-gray-800 underline" onClick={() => { setChargeEdits((prev) => ({ ...prev, [itemId]: null })); setEditingPriceId(null) }}>Use the price book amount</button>}
@@ -2131,15 +2131,15 @@ export default function ProposalBuilderPage() {
                                   {differs ? `Price book $${list.toLocaleString()} · changed` : 'Change price'}
                                 </button>
                                 {(editingPriceId === item.id || (differs && !(item.price_reason ?? '').trim())) && (
-                                  <div className="mt-1 flex flex-col gap-2 rounded-lg border border-gray-300 bg-white p-2">
+                                  <div className="mt-1 flex flex-col gap-2 rounded-ui border border-gray-300 bg-gray-50 p-2">
                                     <label className="text-sm text-gray-800">
                                       Price per {perUnitLabel(item.unit)} (price book ${list.toLocaleString()})
-                                      <input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.unit_price || ''} onChange={(e) => updateLineItem(item.id, 'unit_price', Number(e.target.value) || 0)} />
+                                      <input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.unit_price || ''} onChange={(e) => updateLineItem(item.id, 'unit_price', Number(e.target.value) || 0)} />
                                     </label>
                                     {differs && (
                                       <label className="text-sm text-gray-800">
                                         Why is it different?
-                                        <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => updateLineItem(item.id, 'price_reason', e.target.value)} />
+                                        <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => updateLineItem(item.id, 'price_reason', e.target.value)} />
                                       </label>
                                     )}
                                     {differs && <button type="button" className="min-h-[44px] text-sm font-medium text-gray-800 underline" onClick={() => { updateLineItem(item.id, 'unit_price', list); updateLineItem(item.id, 'price_reason', ''); setEditingPriceId(null) }}>Back to price book price</button>}
@@ -2497,7 +2497,7 @@ export default function ProposalBuilderPage() {
                           </div>
                           {priceLock?.on && tpl && tpl.defaultPrice != null && Math.round(item.unit_price * 100) !== Math.round(tpl.defaultPrice * 100) ? (
                             <label className="mt-2 block text-sm">Plan price is ${tpl.defaultPrice.toLocaleString()}. Why is it different?
-                              <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, price_reason: e.target.value } : li)))} />
+                              <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, price_reason: e.target.value } : li)))} />
                             </label>
                           ) : null}
                           <div className="mt-1 flex flex-wrap items-center gap-x-4">

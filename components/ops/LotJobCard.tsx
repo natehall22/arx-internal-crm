@@ -144,7 +144,7 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
                   <p className="text-sm text-gray-900">Added automatically for a small amount. It follows the quantity above.</p>
                   {canEdit && data?.mayChangePrice ? (
                     chargeEdit?.id === l.id ? (
-                      <div className="flex flex-col gap-2 rounded-lg border border-gray-300 p-2" data-testid="lot-charge-edit">
+                      <div className="flex flex-col gap-2 rounded-ui border border-gray-300 p-2" data-testid="lot-charge-edit">
                         <label className="text-sm font-semibold text-gray-900">
                           Charge for this lot
                           <input className={field} inputMode="decimal" value={chargeEdit.price} onChange={(e) => setChargeEdit({ ...chargeEdit, price: e.target.value })} />
@@ -154,14 +154,14 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
                           <input className={field} maxLength={300} value={chargeEdit.reason} onChange={(e) => setChargeEdit({ ...chargeEdit, reason: e.target.value })} />
                         </label>
                         <div className="flex gap-2">
-                          <button type="button" className="min-h-[44px] rounded-lg bg-gray-900 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || chargeEdit.price.trim() === '' || !Number.isFinite(Number(chargeEdit.price))} onClick={async () => { if (await call(`/api/ops/jobs/${jobId}/lot-work/${l.id}`, 'PATCH', { priceCents: Math.round(Number(chargeEdit.price) * 100), reason: chargeEdit.reason })) { setChargeEdit(null); await load() } }}>
+                          <button type="button" className="min-h-[44px] rounded-ui bg-brand-700 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || chargeEdit.price.trim() === '' || !Number.isFinite(Number(chargeEdit.price))} onClick={async () => { if (await call(`/api/ops/jobs/${jobId}/lot-work/${l.id}`, 'PATCH', { priceCents: Math.round(Number(chargeEdit.price) * 100), reason: chargeEdit.reason })) { setChargeEdit(null); await load() } }}>
                             Save amount
                           </button>
-                          <button type="button" className="min-h-[44px] rounded-lg border border-gray-300 px-4 text-sm font-semibold text-gray-900" onClick={() => setChargeEdit(null)}>Cancel</button>
+                          <button type="button" className="min-h-[44px] rounded-ui border border-gray-300 px-4 text-sm font-semibold text-gray-900" onClick={() => setChargeEdit(null)}>Cancel</button>
                         </div>
                       </div>
                     ) : (
-                      <button type="button" className="min-h-[44px] self-start rounded-lg border border-gray-300 px-3 text-sm font-semibold text-gray-900" onClick={() => setChargeEdit({ id: l.id, price: l.unitPriceCents != null ? String(l.unitPriceCents / 100) : '', reason: l.priceReason ?? '' })}>
+                      <button type="button" className="min-h-[44px] self-start rounded-ui border border-gray-300 px-3 text-sm font-semibold text-gray-900" onClick={() => setChargeEdit({ id: l.id, price: l.unitPriceCents != null ? String(l.unitPriceCents / 100) : '', reason: l.priceReason ?? '' })}>
                         Change amount
                       </button>
                     )

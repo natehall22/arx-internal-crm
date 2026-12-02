@@ -69,7 +69,7 @@ export default function PriceApprovalCard({ proposalId, onChange }: { proposalId
         <CardTitle>Price check</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <div className={`rounded-lg border p-3 ${tone}`}>
+        <div className={`rounded-ui border p-3 ${tone}`}>
           <p className="text-base font-semibold text-gray-900">{heading}</p>
           <p className="mt-1 text-sm text-gray-800">
             Price book {money(a.listTotalCents)} · Quoted {money(a.quotedNetCents)}
@@ -82,7 +82,7 @@ export default function PriceApprovalCard({ proposalId, onChange }: { proposalId
         {a.changes.length > 0 && (
           <ul className="flex flex-col gap-2">
             {a.changes.map((c, i) => (
-              <li key={i} className="rounded-lg border border-gray-200 p-2 text-sm text-gray-900">
+              <li key={i} className="rounded-ui border border-gray-200 p-2 text-sm text-gray-900">
                 <span className="font-medium">{c.name}</span>: {money(c.listCents)} → {money(c.priceCents)}
                 {c.belowPercent > 0 ? ` (${c.belowPercent}% below)` : ''}
                 {c.reason ? <span className="block text-gray-800">Reason: {c.reason}</span> : null}
@@ -103,7 +103,7 @@ export default function PriceApprovalCard({ proposalId, onChange }: { proposalId
               <>
                 <label className="text-sm text-gray-800">
                   What should change?
-                  <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={note} onChange={(e) => setNote(e.target.value)} />
+                  <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 px-3 text-base" value={note} onChange={(e) => setNote(e.target.value)} />
                 </label>
                 <Button variant="secondary" className="min-h-[44px]" disabled={busy || !note.trim()} onClick={() => act('send_back')}>Send back</Button>
               </>

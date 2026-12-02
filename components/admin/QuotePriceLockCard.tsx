@@ -45,14 +45,14 @@ export default function QuotePriceLockCard() {
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <p className="text-base text-gray-800">Reps quote at the price book price, or lower within the limit below (checked on the whole quote). Past it, an owner approves before the quote goes out. Every price change is logged.</p>
-        {!ready && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-gray-900">Needs a database update first (migration 202612030020).</p>}
+        {!ready && <p className="rounded-ui border border-amber-300 bg-amber-50 p-3 text-sm text-gray-900">Needs a database update first (migration 202612030020).</p>}
         <label className="flex min-h-[44px] items-center gap-3 text-base text-gray-900">
           <input type="checkbox" className="h-5 w-5" checked={s.lockPrices} disabled={busy || !ready} onChange={(e) => void save({ lockPrices: e.target.checked })} />
           Lock prices to the price book
         </label>
         <label className="text-sm text-gray-800">
           Rep limit below the price book (percent of the whole quote)
-          <input type="number" inputMode="decimal" min="0" max="20" step="0.5" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={band} onChange={(e) => setBand(e.target.value)} />
+          <input type="number" inputMode="decimal" min="0" max="20" step="0.5" className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 px-3 text-base" value={band} onChange={(e) => setBand(e.target.value)} />
         </label>
         <label className="flex min-h-[44px] items-center gap-3 text-base text-gray-900">
           <input type="checkbox" className="h-5 w-5" checked={s.repTypedLines} disabled={busy || !ready} onChange={(e) => void save({ repTypedLines: e.target.checked })} />
