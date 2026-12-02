@@ -1,0 +1,1383 @@
+{
+  "app/admin/announcements/AnnouncementsClient.tsx": {
+    "h1": 1,
+    "pill": 1,
+    "radius": 8
+  },
+  "app/admin/announcements/page.tsx": {
+    "h1": 1
+  },
+  "app/admin/bonuses/BonusApprovalClient.tsx": {
+    "card": 4,
+    "h1": 1,
+    "pill": 3,
+    "radius": 15,
+    "solid": 2
+  },
+  "app/admin/bonuses/page.tsx": {
+    "back": 1
+  },
+  "app/admin/campaigns/page.tsx": {
+    "card": 5,
+    "h1": 1,
+    "radius": 42,
+    "shadow": 2,
+    "solid": 4
+  },
+  "app/admin/comp-plans/CompPlansClient.tsx": {
+    "card": 4,
+    "h1": 1,
+    "pill": 9,
+    "radius": 89,
+    "shadow": 3,
+    "solid": 5
+  },
+  "app/admin/crews/page.tsx": {
+    "card": 5,
+    "h1": 1,
+    "pill": 1,
+    "radius": 23,
+    "shadow": 1,
+    "solid": 3
+  },
+  "app/admin/dashboard-settings/page.tsx": {
+    "h1": 1,
+    "radius": 15,
+    "solid": 1
+  },
+  "app/admin/door-drop/DoorDropClient.tsx": {
+    "card": 1,
+    "h1": 1,
+    "radius": 6
+  },
+  "app/admin/email-blasts/page.tsx": {
+    "card": 1,
+    "h1": 1,
+    "radius": 13,
+    "solid": 1
+  },
+  "app/admin/email-blasts/resend-today/page.tsx": {
+    "card": 1,
+    "h1": 1,
+    "radius": 6,
+    "solid": 1
+  },
+  "app/admin/financing-programs/page.tsx": {
+    "card": 1,
+    "h1": 1,
+    "radius": 10,
+    "shadow": 1,
+    "solid": 2
+  },
+  "app/admin/goals/GoalsClient.tsx": {
+    "card": 5,
+    "radius": 18,
+    "solid": 3
+  },
+  "app/admin/goals/page.tsx": {
+    "h1": 1
+  },
+  "app/admin/inspection-feedback/page.tsx": {
+    "card": 3,
+    "h1": 1,
+    "radius": 9,
+    "solid": 2
+  },
+  "app/admin/job-profit-tracker/page.tsx": {
+    "h1": 1,
+    "radius": 8,
+    "solid": 1
+  },
+  "app/admin/payroll/InspectionCommissionRateCard.tsx": {
+    "radius": 5,
+    "solid": 1
+  },
+  "app/admin/payroll/LegacyPayrollPage.tsx": {
+    "card": 1,
+    "h1": 1,
+    "pill": 1,
+    "radius": 9,
+    "solid": 2
+  },
+  "app/admin/payroll/[periodId]/hours/page.tsx": {
+    "back": 1,
+    "card": 1,
+    "h1": 1,
+    "pill": 1,
+    "radius": 4,
+    "solid": 1
+  },
+  "app/admin/payroll/periods/page.tsx": {
+    "back": 1,
+    "card": 1,
+    "h1": 1,
+    "radius": 10,
+    "solid": 1
+  },
+  "app/admin/payroll/statements/page.tsx": {
+    "back": 1,
+    "card": 1,
+    "h1": 1,
+    "pill": 2,
+    "radius": 7,
+    "solid": 1
+  },
+  "app/admin/payroll/weekly/page.tsx": {
+    "back": 1,
+    "card": 1,
+    "h1": 1,
+    "radius": 3
+  },
+  "app/admin/presets/page.tsx": {
+    "card": 3,
+    "h1": 1,
+    "radius": 27,
+    "shadow": 1,
+    "solid": 3
+  },
+  "app/admin/pricing/page.tsx": {
+    "card": 1,
+    "h1": 1,
+    "pill": 2,
+    "radius": 23,
+    "shadow": 1,
+    "solid": 2
+  },
+  "app/admin/print-kit/appointment-cards/AppointmentCardsClient.tsx": {
+    "card": 1,
+    "h1": 1,
+    "radius": 6
+  },
+  "app/admin/print-kit/page.tsx": {
+    "h1": 1,
+    "radius": 1,
+    "shadow": 1
+  },
+  "app/admin/proposals/page.tsx": {
+    "card": 5,
+    "h1": 1,
+    "pill": 6,
+    "radius": 62,
+    "shadow": 2,
+    "solid": 7
+  },
+  "app/admin/regions/page.tsx": {
+    "card": 3,
+    "h1": 1,
+    "pill": 1,
+    "radius": 12,
+    "shadow": 1,
+    "solid": 3
+  },
+  "app/admin/roles/page.tsx": {
+    "card": 4,
+    "h1": 1,
+    "pill": 4,
+    "radius": 45,
+    "shadow": 2,
+    "solid": 4
+  },
+  "app/admin/scheduling/page.tsx": {
+    "card": 4,
+    "h1": 1,
+    "radius": 29,
+    "shadow": 1,
+    "solid": 2
+  },
+  "app/admin/settings/page.tsx": {
+    "card": 11,
+    "h1": 9,
+    "pill": 4,
+    "radius": 99,
+    "shadow": 6,
+    "solid": 19
+  },
+  "app/admin/sisu/SisuHubNav.tsx": {
+    "radius": 1
+  },
+  "app/admin/sisu/accountability/AccountabilityClient.tsx": {
+    "h1": 1,
+    "radius": 9,
+    "shadow": 1,
+    "solid": 1
+  },
+  "app/admin/sisu/incentives/AdminIncentivesClient.tsx": {
+    "back": 1,
+    "radius": 58,
+    "shadow": 5,
+    "solid": 9
+  },
+  "app/admin/sisu/incentives/page.tsx": {
+    "radius": 1,
+    "shadow": 1
+  },
+  "app/admin/sisu/layout.tsx": {
+    "h1": 1,
+    "radius": 1
+  },
+  "app/admin/sisu/setter-ramp/SetterRampClient.tsx": {
+    "h1": 1,
+    "radius": 11,
+    "shadow": 2
+  },
+  "app/admin/subs/page.tsx": {
+    "card": 4,
+    "h1": 1,
+    "pill": 1,
+    "radius": 21,
+    "shadow": 1,
+    "solid": 5
+  },
+  "app/admin/suppliers/SuppliersClient.tsx": {
+    "h1": 1,
+    "pill": 1,
+    "radius": 10
+  },
+  "app/admin/suppliers/page.tsx": {
+    "h1": 1
+  },
+  "app/admin/teams/[id]/closers/page.tsx": {
+    "card": 4,
+    "h1": 1,
+    "pill": 2,
+    "radius": 19,
+    "shadow": 1,
+    "solid": 3
+  },
+  "app/admin/teams/page.tsx": {
+    "card": 3,
+    "h1": 1,
+    "pill": 1,
+    "radius": 16,
+    "shadow": 1,
+    "solid": 3
+  },
+  "app/admin/users/page.tsx": {
+    "card": 4,
+    "h1": 1,
+    "pill": 5,
+    "radius": 67,
+    "shadow": 3,
+    "solid": 7
+  },
+  "app/ai-changes/[id]/ReviewClient.tsx": {
+    "h1": 1,
+    "radius": 7
+  },
+  "app/ai-changes/[id]/page.tsx": {
+    "h1": 1
+  },
+  "app/api/login/page.tsx": {
+    "card": 1,
+    "h1": 1,
+    "radius": 5
+  },
+  "app/appointments/close-feedback/page.tsx": {
+    "back": 1,
+    "card": 3,
+    "h1": 1,
+    "pill": 1,
+    "radius": 14,
+    "solid": 1
+  },
+  "app/appointments/feedback/page.tsx": {
+    "back": 2,
+    "card": 3,
+    "h1": 1,
+    "pill": 1,
+    "radius": 24,
+    "solid": 1
+  },
+  "app/billing/page.tsx": {
+    "h1": 3
+  },
+  "app/c/[customerId]/page.tsx": {
+    "h1": 1
+  },
+  "app/commissions/estimator/page.tsx": {
+    "card": 4,
+    "h1": 1,
+    "radius": 17
+  },
+  "app/commissions/statement/[periodId]/page.tsx": {
+    "back": 1,
+    "card": 1,
+    "h1": 1,
+    "radius": 2
+  },
+  "app/commissions/team/page.tsx": {
+    "back": 1,
+    "card": 1,
+    "h1": 1,
+    "radius": 4
+  },
+  "app/comp-agreements/receipt/[token]/page.tsx": {
+    "card": 1,
+    "h1": 1,
+    "pill": 1,
+    "radius": 2,
+    "solid": 1
+  },
+  "app/comp-agreements/sign/[token]/page.tsx": {
+    "card": 1,
+    "h1": 1,
+    "radius": 5,
+    "solid": 1
+  },
+  "app/customers/[id]/page.tsx": {
+    "card": 1,
+    "h1": 1,
+    "radius": 16,
+    "shadow": 14,
+    "solid": 1
+  },
+  "app/customers/[id]/statement/page.tsx": {
+    "h1": 1,
+    "radius": 1
+  },
+  "app/dashboard/DashboardClient.tsx": {
+    "card": 18,
+    "h1": 1,
+    "pill": 23,
+    "radius": 64,
+    "shadow": 2,
+    "solid": 5
+  },
+  "app/dashboard/page.tsx": {
+    "h1": 1
+  },
+  "app/estimates/[id]/page.tsx": {
+    "back": 1
+  },
+  "app/estimates/new/page.tsx": {
+    "back": 2,
+    "radius": 1
+  },
+  "app/inside-sales/page.tsx": {
+    "card": 7,
+    "h1": 2,
+    "pill": 9,
+    "radius": 37,
+    "shadow": 2,
+    "solid": 4
+  },
+  "app/leads/[id]/LeadView.tsx": {
+    "h1": 1,
+    "radius": 26,
+    "shadow": 5,
+    "solid": 2
+  },
+  "app/leads/new/page.tsx": {
+    "back": 1,
+    "h1": 1,
+    "radius": 1,
+    "shadow": 1
+  },
+  "app/login/page.tsx": {
+    "back": 1
+  },
+  "app/notifications/page.tsx": {
+    "back": 1,
+    "card": 1,
+    "h1": 1,
+    "pill": 3,
+    "radius": 6,
+    "shadow": 2
+  },
+  "app/oauth/authorize/AuthorizeConsent.tsx": {
+    "h1": 1,
+    "radius": 6
+  },
+  "app/oauth/authorize/page.tsx": {
+    "h1": 1
+  },
+  "app/opportunities/[id]/OpportunityView.tsx": {
+    "back": 3,
+    "h1": 1,
+    "pill": 2,
+    "radius": 35,
+    "shadow": 10,
+    "solid": 6
+  },
+  "app/opportunities/[id]/measure/print/page.tsx": {
+    "h1": 1,
+    "radius": 4
+  },
+  "app/opportunities/page.tsx": {
+    "card": 2,
+    "h1": 1,
+    "pill": 3,
+    "radius": 18,
+    "shadow": 2,
+    "solid": 1
+  },
+  "app/ops/OpsClient.tsx": {
+    "card": 9,
+    "h1": 1,
+    "pill": 1,
+    "radius": 24,
+    "shadow": 1,
+    "solid": 2
+  },
+  "app/ops/calendar/ProductionCalendarClient.tsx": {
+    "back": 2,
+    "card": 8,
+    "h1": 1,
+    "radius": 16,
+    "solid": 2
+  },
+  "app/ops/jobs/[id]/JobDetailClient.tsx": {
+    "card": 16,
+    "h1": 1,
+    "radius": 58,
+    "shadow": 2,
+    "solid": 12
+  },
+  "app/ops/jobs/[id]/measure/ExteriorMeasureClient.tsx": {
+    "card": 5,
+    "h1": 1,
+    "pill": 2,
+    "radius": 37,
+    "solid": 5
+  },
+  "app/ops/jobs/[id]/measure/print/PrintReportButton.tsx": {
+    "radius": 1,
+    "solid": 1
+  },
+  "app/ops/jobs/[id]/measure/print/page.tsx": {
+    "h1": 1,
+    "radius": 4
+  },
+  "app/ops/jobs/[id]/sheets/JobSheetsEditor.tsx": {
+    "back": 1,
+    "card": 3,
+    "h1": 1,
+    "radius": 16
+  },
+  "app/ops/reviews/page.tsx": {
+    "back": 1,
+    "card": 4,
+    "h1": 1,
+    "radius": 4
+  },
+  "app/ops/schedule/InstallScheduleClient.tsx": {
+    "back": 1,
+    "card": 6,
+    "h1": 1,
+    "pill": 2,
+    "radius": 25,
+    "shadow": 2,
+    "solid": 1
+  },
+  "app/page.tsx": {
+    "radius": 9,
+    "shadow": 2
+  },
+  "app/pricebook/page.tsx": {
+    "h1": 1,
+    "radius": 1,
+    "shadow": 1
+  },
+  "app/privacy/page.tsx": {
+    "h1": 2
+  },
+  "app/projects/[id]/page.tsx": {
+    "h1": 1,
+    "radius": 13,
+    "shadow": 8,
+    "solid": 2
+  },
+  "app/proposals/[id]/page.tsx": {
+    "card": 1,
+    "h1": 2,
+    "radius": 39,
+    "shadow": 2,
+    "solid": 11
+  },
+  "app/proposals/builder/page.tsx": {
+    "card": 2,
+    "h1": 1,
+    "pill": 4,
+    "radius": 92,
+    "shadow": 2,
+    "solid": 17
+  },
+  "app/referral-partners/ReferralPartnersClient.tsx": {
+    "card": 1,
+    "h1": 1,
+    "radius": 10,
+    "solid": 3
+  },
+  "app/referral-partners/[id]/PartnerDetailClient.tsx": {
+    "back": 2,
+    "card": 7,
+    "h1": 1,
+    "radius": 16,
+    "solid": 2
+  },
+  "app/referral-partners/manage/ManageClient.tsx": {
+    "back": 1,
+    "h1": 1,
+    "radius": 11,
+    "solid": 3
+  },
+  "app/reports/coaching/CoachingClient.tsx": {
+    "back": 1,
+    "card": 4,
+    "h1": 1,
+    "pill": 2,
+    "radius": 22,
+    "solid": 1
+  },
+  "app/reports/explore/ExploreClient.tsx": {
+    "card": 1,
+    "h1": 1,
+    "radius": 12
+  },
+  "app/reports/page.tsx": {
+    "card": 3,
+    "h1": 1,
+    "pill": 1,
+    "radius": 9,
+    "solid": 2
+  },
+  "app/settings/page.tsx": {
+    "card": 7,
+    "h1": 1,
+    "pill": 3,
+    "radius": 27,
+    "solid": 3
+  },
+  "app/sisu/loading.tsx": {
+    "radius": 17
+  },
+  "app/subs/jobs/SubJobsClient.tsx": {
+    "card": 4,
+    "h1": 1,
+    "radius": 5,
+    "shadow": 1,
+    "solid": 1
+  },
+  "app/subs/jobs/[id]/SubJobDetailClient.tsx": {
+    "card": 6,
+    "h1": 1,
+    "radius": 21,
+    "shadow": 1,
+    "solid": 2
+  },
+  "app/subs/work-orders/SubWorkOrdersClient.tsx": {
+    "card": 4,
+    "h1": 1,
+    "pill": 1,
+    "radius": 7,
+    "solid": 2
+  },
+  "app/subs/work-orders/WorkOrderCompletionModal.tsx": {
+    "pill": 1,
+    "radius": 10,
+    "shadow": 2,
+    "solid": 1
+  },
+  "app/support/ProfileSwitch.tsx": {
+    "radius": 4,
+    "solid": 1
+  },
+  "app/support/SupportCompanies.tsx": {
+    "radius": 4,
+    "solid": 1
+  },
+  "app/support/SupportPlans.tsx": {
+    "radius": 3,
+    "solid": 1
+  },
+  "app/support/page.tsx": {
+    "h1": 1
+  },
+  "app/terms/page.tsx": {
+    "h1": 2
+  },
+  "app/tools/roof-measure/measurements/page.tsx": {
+    "card": 6,
+    "h1": 1,
+    "pill": 1,
+    "radius": 9,
+    "solid": 2
+  },
+  "app/tools/roof-measure/page.tsx": {
+    "radius": 108,
+    "shadow": 5,
+    "solid": 28
+  },
+  "app/trial/page.tsx": {
+    "card": 1,
+    "h1": 2,
+    "pill": 1,
+    "radius": 15,
+    "shadow": 1,
+    "solid": 1
+  },
+  "app/work-orders/[id]/WorkOrderDetailClient.tsx": {
+    "card": 9,
+    "h1": 1,
+    "pill": 2,
+    "radius": 19,
+    "solid": 5
+  },
+  "app/work-orders/new/NewWorkOrderClient.tsx": {
+    "card": 1,
+    "h1": 1,
+    "radius": 21,
+    "solid": 1
+  },
+  "components/AIAssistant.tsx": {
+    "card": 1,
+    "pill": 3,
+    "radius": 9,
+    "shadow": 1,
+    "solid": 2
+  },
+  "components/AnnouncementBanner.tsx": {
+    "radius": 1
+  },
+  "components/AppointmentFeedbackPrompt.tsx": {
+    "card": 2,
+    "pill": 1,
+    "radius": 6,
+    "shadow": 1
+  },
+  "components/AuthShell.tsx": {
+    "h1": 1,
+    "radius": 7,
+    "shadow": 1
+  },
+  "components/CalendarConnectCard.tsx": {
+    "radius": 3
+  },
+  "components/CommissionWidget.tsx": {
+    "card": 5,
+    "pill": 1,
+    "radius": 39,
+    "shadow": 2,
+    "solid": 2
+  },
+  "components/ContractUpload.tsx": {
+    "radius": 5,
+    "shadow": 1,
+    "solid": 1
+  },
+  "components/CopyableContact.tsx": {
+    "radius": 1
+  },
+  "components/DeleteLeadButton.tsx": {
+    "radius": 1
+  },
+  "components/DeleteOpportunityButton.tsx": {
+    "pill": 1,
+    "radius": 5,
+    "shadow": 1
+  },
+  "components/DeleteProjectButton.tsx": {
+    "pill": 1,
+    "radius": 5,
+    "shadow": 1
+  },
+  "components/EstimateBuilder.tsx": {
+    "h1": 1,
+    "radius": 25,
+    "shadow": 1,
+    "solid": 6
+  },
+  "components/FeedbackModal.tsx": {
+    "pill": 1,
+    "radius": 8,
+    "shadow": 2,
+    "solid": 2
+  },
+  "components/InspectionStatusCard.tsx": {
+    "radius": 19,
+    "shadow": 1,
+    "solid": 3
+  },
+  "components/JobNotesReadOnly.tsx": {
+    "radius": 2
+  },
+  "components/LeadFormWithReferral.tsx": {
+    "card": 2,
+    "radius": 21,
+    "solid": 3
+  },
+  "components/LeadReferralInfo.tsx": {
+    "card": 2,
+    "radius": 5
+  },
+  "components/LocationMap.tsx": {
+    "radius": 3
+  },
+  "components/Nav.tsx": {
+    "radius": 5,
+    "solid": 4
+  },
+  "components/NotificationBell.tsx": {
+    "card": 1,
+    "pill": 3,
+    "radius": 2,
+    "shadow": 1
+  },
+  "components/PhotoLightbox.tsx": {
+    "radius": 3
+  },
+  "components/ProjectFileUpload.tsx": {
+    "radius": 1,
+    "solid": 1
+  },
+  "components/ProjectFinancialSnapshot.tsx": {
+    "pill": 1,
+    "radius": 1,
+    "shadow": 1
+  },
+  "components/ReferralsSection.tsx": {
+    "pill": 1,
+    "radius": 24,
+    "shadow": 3,
+    "solid": 2
+  },
+  "components/RoofFineTuneEditor.tsx": {
+    "radius": 5,
+    "solid": 3
+  },
+  "components/SatelliteImageEditor.tsx": {
+    "radius": 8,
+    "solid": 1
+  },
+  "components/SendToOpsButton.tsx": {
+    "radius": 7,
+    "shadow": 1,
+    "solid": 3
+  },
+  "components/SetterFeedbackPrompt.tsx": {
+    "radius": 5,
+    "solid": 2
+  },
+  "components/UnpaidReferralsAlert.tsx": {
+    "radius": 1
+  },
+  "components/WhatsNewView.tsx": {
+    "h1": 1,
+    "radius": 1
+  },
+  "components/admin/CompanyCommissionRatesCard.tsx": {
+    "pill": 2,
+    "radius": 7,
+    "solid": 1
+  },
+  "components/admin/CompanyLogoCard.tsx": {
+    "card": 1,
+    "radius": 4,
+    "solid": 1
+  },
+  "components/admin/DefaultPlansCard.tsx": {
+    "radius": 5
+  },
+  "components/admin/GeneralSettingsCard.tsx": {
+    "card": 1,
+    "radius": 3,
+    "solid": 1
+  },
+  "components/admin/JobProfitTable.tsx": {
+    "pill": 1
+  },
+  "components/admin/ManagerOverrideCard.tsx": {
+    "radius": 5
+  },
+  "components/admin/PerJobOverridesCard.tsx": {
+    "radius": 2
+  },
+  "components/admin/PriceBookTabs.tsx": {
+    "radius": 1,
+    "solid": 1
+  },
+  "components/admin/QuickBooksBackfillCard.tsx": {
+    "card": 1
+  },
+  "components/admin/SigningSettingsCard.tsx": {
+    "radius": 1
+  },
+  "components/admin/WebsiteFormBox.tsx": {
+    "radius": 4
+  },
+  "components/ai-connector/ConnectAiCard.tsx": {
+    "radius": 1
+  },
+  "components/appointments/CalendarView.tsx": {
+    "card": 2,
+    "h1": 1,
+    "radius": 25,
+    "shadow": 2,
+    "solid": 5
+  },
+  "components/appointments/CloseScheduleModal.tsx": {
+    "radius": 9,
+    "shadow": 1,
+    "solid": 2
+  },
+  "components/appointments/ScheduleView.tsx": {
+    "h1": 1,
+    "radius": 11,
+    "solid": 3
+  },
+  "components/area-measure/AreaMeasureClient.tsx": {
+    "h1": 1
+  },
+  "components/billing/CustomerInvoicesCard.tsx": {
+    "radius": 1
+  },
+  "components/billing/HoursToBill.tsx": {
+    "h1": 1
+  },
+  "components/billing/InvoiceOnlinePayments.tsx": {
+    "radius": 2
+  },
+  "components/billing/ReadyToBill.tsx": {
+    "h1": 1
+  },
+  "components/calendar/TeamLaneView.tsx": {
+    "radius": 7,
+    "shadow": 1,
+    "solid": 1
+  },
+  "components/canvass-territories/CanvassTerritoriesEditor.tsx": {
+    "radius": 19,
+    "shadow": 6,
+    "solid": 5
+  },
+  "components/categories/CategoryPicker.tsx": {
+    "pill": 1
+  },
+  "components/categories/JobCategory.tsx": {
+    "card": 1,
+    "radius": 1
+  },
+  "components/change-orders/ChangeOrderModal.tsx": {
+    "pill": 1,
+    "radius": 23,
+    "shadow": 1,
+    "solid": 2
+  },
+  "components/change-orders/ChangeOrdersSection.tsx": {
+    "radius": 8,
+    "shadow": 1,
+    "solid": 3
+  },
+  "components/checkups/CheckupList.tsx": {
+    "pill": 1,
+    "radius": 14
+  },
+  "components/contracts/ContractListItem.tsx": {
+    "radius": 3,
+    "solid": 2
+  },
+  "components/contracts/ContractModal.tsx": {
+    "card": 1,
+    "radius": 47,
+    "shadow": 1,
+    "solid": 2
+  },
+  "components/contracts/CreateContractButton.tsx": {
+    "radius": 1,
+    "solid": 1
+  },
+  "components/contracts/InstallationAgreementLink.tsx": {
+    "radius": 1,
+    "solid": 1
+  },
+  "components/crew/CrewScoreboardCard.tsx": {
+    "radius": 1
+  },
+  "components/customer-file/FileHeader.tsx": {
+    "h1": 1,
+    "pill": 1
+  },
+  "components/customer/ContactActions.tsx": {
+    "radius": 3
+  },
+  "components/customer/CustomerMessagesCard.tsx": {
+    "radius": 1
+  },
+  "components/customer/TextCustomer.tsx": {
+    "radius": 3
+  },
+  "components/customers/CreateAddOnOpportunityButton.tsx": {
+    "radius": 1,
+    "solid": 1
+  },
+  "components/customers/CustomerInfoCard.tsx": {
+    "radius": 1,
+    "shadow": 1
+  },
+  "components/customers/CustomersPageClient.tsx": {
+    "h1": 1,
+    "radius": 3,
+    "solid": 2
+  },
+  "components/customers/EditCustomerSheet.tsx": {
+    "radius": 1
+  },
+  "components/customers/LinkCreateCustomerModal.tsx": {
+    "radius": 14,
+    "shadow": 1,
+    "solid": 4
+  },
+  "components/customers/LinkProjectToCustomerButton.tsx": {
+    "radius": 5,
+    "shadow": 1,
+    "solid": 1
+  },
+  "components/dashboard/CardDashboard.tsx": {
+    "card": 2,
+    "h1": 1,
+    "radius": 4,
+    "solid": 1
+  },
+  "components/dashboard/CardGrid.tsx": {
+    "card": 1,
+    "radius": 3
+  },
+  "components/dashboard/DashboardCardsEditor.tsx": {
+    "radius": 8,
+    "solid": 1
+  },
+  "components/dashboard/GoalBar.tsx": {
+    "pill": 1
+  },
+  "components/dashboard/MyDayList.tsx": {
+    "radius": 1
+  },
+  "components/dashboard/OpsDashboard.tsx": {
+    "card": 10,
+    "pill": 8,
+    "radius": 13,
+    "shadow": 1
+  },
+  "components/employee-agreements/AgreementDocument.tsx": {
+    "radius": 2,
+    "shadow": 1
+  },
+  "components/employee-agreements/EmployeeAgreementPanel.tsx": {
+    "card": 3,
+    "radius": 20,
+    "shadow": 2,
+    "solid": 4
+  },
+  "components/inspection-report/CopyShareLinkButton.tsx": {
+    "radius": 1
+  },
+  "components/inspection-report/ReportBuilder.tsx": {
+    "card": 5,
+    "radius": 64,
+    "shadow": 1
+  },
+  "components/inspection/CloseVisitDebriefWizard.tsx": {
+    "back": 2,
+    "card": 2,
+    "pill": 1,
+    "radius": 17,
+    "shadow": 1,
+    "solid": 7
+  },
+  "components/inspection/InspectionResultReadOnlyCard.tsx": {
+    "radius": 7,
+    "shadow": 3,
+    "solid": 1
+  },
+  "components/inspection/close-visit-shared.tsx": {
+    "radius": 2,
+    "solid": 1
+  },
+  "components/insurance/DepreciationPackage.tsx": {
+    "radius": 3
+  },
+  "components/insurance/InsuranceClaimCard.tsx": {
+    "card": 3,
+    "radius": 10,
+    "solid": 1
+  },
+  "components/job/JobCustomerRow.tsx": {
+    "card": 2,
+    "radius": 2
+  },
+  "components/job/JobQuickLinks.tsx": {
+    "radius": 2
+  },
+  "components/job/JobRunSheetRow.tsx": {
+    "card": 1,
+    "radius": 3,
+    "solid": 1
+  },
+  "components/job/JobTabsBar.tsx": {
+    "card": 1,
+    "radius": 1
+  },
+  "components/job/PhotoQueueNotice.tsx": {
+    "radius": 4
+  },
+  "components/jobs/AIJobPacketModal.tsx": {
+    "card": 1,
+    "radius": 3,
+    "shadow": 1
+  },
+  "components/jobs/AINoteSummary.tsx": {
+    "radius": 1
+  },
+  "components/landing/RoofModel.tsx": {
+    "radius": 2
+  },
+  "components/landing/RoofStory.tsx": {
+    "h1": 1,
+    "radius": 3,
+    "shadow": 1
+  },
+  "components/leads/CreateOpportunityFromLeadButton.tsx": {
+    "radius": 2
+  },
+  "components/leads/LeadInspectionScheduleModal.tsx": {
+    "radius": 6,
+    "shadow": 3
+  },
+  "components/leads/LeadWorkflowInspectionScheduler.tsx": {
+    "radius": 2,
+    "solid": 1
+  },
+  "components/opportunities/CloseAppointmentStatusSection.tsx": {
+    "card": 2,
+    "pill": 2,
+    "radius": 8,
+    "shadow": 3
+  },
+  "components/opportunities/DeleteProposalButton.tsx": {
+    "radius": 1
+  },
+  "components/opportunities/DesignPdfUpload.tsx": {
+    "radius": 2,
+    "solid": 1
+  },
+  "components/opportunities/InsideSalesFollowUpDrawer.tsx": {
+    "card": 3,
+    "pill": 1,
+    "radius": 22,
+    "shadow": 1,
+    "solid": 1
+  },
+  "components/opportunities/OpportunityQueueSidebar.tsx": {
+    "card": 1,
+    "pill": 3,
+    "radius": 1
+  },
+  "components/ops/AddCostSheet.tsx": {
+    "radius": 5,
+    "solid": 1
+  },
+  "components/ops/AddPaymentModal.tsx": {
+    "radius": 9,
+    "shadow": 1,
+    "solid": 1
+  },
+  "components/ops/ApplyPaymentModal.tsx": {
+    "radius": 10,
+    "shadow": 1,
+    "solid": 2
+  },
+  "components/ops/CloseOutAppointments.tsx": {
+    "radius": 3
+  },
+  "components/ops/CompleteJobModal.tsx": {
+    "pill": 1,
+    "radius": 7,
+    "shadow": 1
+  },
+  "components/ops/CreateInvoiceModal.tsx": {
+    "radius": 12,
+    "shadow": 1,
+    "solid": 1
+  },
+  "components/ops/DevelopmentGroupCard.tsx": {
+    "radius": 3,
+    "solid": 2
+  },
+  "components/ops/FinalPhotosCard.tsx": {
+    "card": 1,
+    "radius": 9,
+    "solid": 1
+  },
+  "components/ops/FixPayPlanButton.tsx": {
+    "radius": 1
+  },
+  "components/ops/GenerateJobPacketButton.tsx": {
+    "radius": 3,
+    "solid": 1
+  },
+  "components/ops/InvoiceDetailModal.tsx": {
+    "card": 1,
+    "pill": 1,
+    "radius": 25,
+    "shadow": 1,
+    "solid": 2
+  },
+  "components/ops/JobCatchUp.tsx": {
+    "card": 2,
+    "radius": 8
+  },
+  "components/ops/JobDocumentsBanner.tsx": {
+    "radius": 11
+  },
+  "components/ops/JobFileWorkspaceCard.tsx": {
+    "card": 1,
+    "pill": 10,
+    "radius": 27,
+    "solid": 2
+  },
+  "components/ops/JobInvoicesCard.tsx": {
+    "card": 1,
+    "radius": 12,
+    "solid": 4
+  },
+  "components/ops/JobMaterialsCard.tsx": {
+    "card": 1,
+    "radius": 7,
+    "solid": 1
+  },
+  "components/ops/JobPaymentsCard.tsx": {
+    "card": 1,
+    "pill": 1,
+    "radius": 15,
+    "solid": 1
+  },
+  "components/ops/JobReadyToPayBanner.tsx": {
+    "radius": 4,
+    "solid": 2
+  },
+  "components/ops/JobRoofingBrief.tsx": {
+    "card": 1,
+    "radius": 3
+  },
+  "components/ops/JobSoldScopeSummary.tsx": {
+    "radius": 4
+  },
+  "components/ops/JobTradesCard.tsx": {
+    "card": 1,
+    "pill": 4,
+    "radius": 8,
+    "solid": 2
+  },
+  "components/ops/JobWorkOrdersCard.tsx": {
+    "card": 1,
+    "pill": 2,
+    "radius": 8
+  },
+  "components/ops/LotJobCard.tsx": {
+    "radius": 12,
+    "solid": 3
+  },
+  "components/ops/MaterialsOrderCard.tsx": {
+    "card": 1,
+    "radius": 12,
+    "solid": 1
+  },
+  "components/ops/NeedsYouList.tsx": {
+    "radius": 13
+  },
+  "components/ops/OperationsSnapshotCard.tsx": {
+    "card": 1,
+    "radius": 2
+  },
+  "components/ops/OpsBoardJobCard.tsx": {
+    "pill": 1,
+    "radius": 15,
+    "shadow": 1
+  },
+  "components/ops/OpsDashboardView.tsx": {
+    "card": 6,
+    "h1": 1,
+    "radius": 20,
+    "solid": 1
+  },
+  "components/ops/PurchaseOrdersCard.tsx": {
+    "radius": 15
+  },
+  "components/ops/ScheduleJobModal.tsx": {
+    "radius": 7,
+    "shadow": 1,
+    "solid": 2
+  },
+  "components/ops/SendInvoiceModal.tsx": {
+    "radius": 5,
+    "shadow": 1,
+    "solid": 1
+  },
+  "components/ops/SettledExternallyCard.tsx": {
+    "radius": 4
+  },
+  "components/ops/SoldScopeCard.tsx": {
+    "card": 1,
+    "pill": 3,
+    "radius": 19,
+    "solid": 1
+  },
+  "components/ops/SupplierOrdersCard.tsx": {
+    "radius": 10
+  },
+  "components/pay/PayClient.tsx": {
+    "card": 1,
+    "h1": 4,
+    "radius": 6
+  },
+  "components/payroll/ApproveLinkClient.tsx": {
+    "h1": 1
+  },
+  "components/payroll/PayWeekClient.tsx": {
+    "h1": 1
+  },
+  "components/payroll/PayrollAttributionEditor.tsx": {
+    "card": 1,
+    "radius": 5,
+    "solid": 1
+  },
+  "components/payroll/PayrollPeriodHoursEditor.tsx": {
+    "radius": 4
+  },
+  "components/payroll/PayrollStatementView.tsx": {
+    "card": 3,
+    "radius": 12
+  },
+  "components/po/PoConfirmClient.tsx": {
+    "h1": 2,
+    "radius": 4
+  },
+  "components/pricebook/PricebookItemPhotoCell.tsx": {
+    "radius": 1
+  },
+  "components/project-tools/BudgetCard.tsx": {
+    "radius": 6
+  },
+  "components/project-tools/DailyLogForm.tsx": {
+    "radius": 1
+  },
+  "components/project-tools/ScheduleCard.tsx": {
+    "radius": 4
+  },
+  "components/project-tools/SelectionsCard.tsx": {
+    "radius": 3
+  },
+  "components/project-tools/ui.tsx": {
+    "radius": 4
+  },
+  "components/projects/ProjectAddressEdit.tsx": {
+    "radius": 3,
+    "solid": 1
+  },
+  "components/projects/ProjectReviewButton.tsx": {
+    "radius": 7,
+    "shadow": 1,
+    "solid": 1
+  },
+  "components/projects/ProjectsView.tsx": {
+    "card": 1,
+    "h1": 1,
+    "pill": 1,
+    "radius": 3
+  },
+  "components/proposals/ProposalSnapshotHistory.tsx": {
+    "radius": 2
+  },
+  "components/quotes/QuoteClient.tsx": {
+    "h1": 3,
+    "radius": 13
+  },
+  "components/referral-partners/MyPartnersCard.tsx": {
+    "card": 1,
+    "radius": 3
+  },
+  "components/referral-partners/ReferredByPicker.tsx": {
+    "radius": 2
+  },
+  "components/reviews/OpsReviewBackstopList.tsx": {
+    "card": 2,
+    "radius": 2
+  },
+  "components/reviews/ReviewRequestCard.tsx": {
+    "pill": 1,
+    "radius": 5
+  },
+  "components/schedule/RollButton.tsx": {
+    "radius": 2
+  },
+  "components/selections/SelectionClient.tsx": {
+    "card": 1,
+    "h1": 3,
+    "radius": 6
+  },
+  "components/signed-import/MoveSignedDocuments.tsx": {
+    "radius": 1
+  },
+  "components/signing/ConsentBlock.tsx": {
+    "radius": 1
+  },
+  "components/signing/DeclineBox.tsx": {
+    "card": 1,
+    "radius": 3,
+    "solid": 1
+  },
+  "components/signing/FieldEditor.tsx": {
+    "radius": 8,
+    "solid": 4
+  },
+  "components/signing/PdfPages.tsx": {
+    "radius": 1,
+    "shadow": 1
+  },
+  "components/signing/SendDocumentFlow.tsx": {
+    "radius": 6,
+    "solid": 1
+  },
+  "components/signing/SendFormButton.tsx": {
+    "radius": 3
+  },
+  "components/signing/SignerFlow.tsx": {
+    "h1": 3,
+    "radius": 13,
+    "solid": 2
+  },
+  "components/signing/SigningList.tsx": {
+    "radius": 11,
+    "solid": 4
+  },
+  "components/signing/SigningStatus.tsx": {
+    "card": 1,
+    "radius": 3,
+    "solid": 1
+  },
+  "components/subs/InstallAccountCard.tsx": {
+    "radius": 4,
+    "solid": 1
+  },
+  "components/support/SupportBannerView.tsx": {
+    "radius": 2
+  },
+  "components/time/ClockPanel.tsx": {
+    "radius": 9,
+    "solid": 1
+  },
+  "components/time/CrewTimeSetup.tsx": {
+    "radius": 5
+  },
+  "components/time/DayClockCard.tsx": {
+    "radius": 5,
+    "solid": 1
+  },
+  "components/time/TimeClockSettingsCard.tsx": {
+    "radius": 1
+  },
+  "components/time/TimeWeekClient.tsx": {
+    "back": 1,
+    "radius": 8
+  }
+}

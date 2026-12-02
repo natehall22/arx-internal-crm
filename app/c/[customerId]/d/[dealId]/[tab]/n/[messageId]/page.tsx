@@ -1,8 +1,8 @@
-import TabBody from '@/components/customer-file/TabBody'
+import FileSinglePage from '@/components/customer-file/FileSinglePage'
 
 export const dynamic = 'force-dynamic'
 
-/** Deep link to one message: the tab renders as usual and the thread (rail / Notes tab) scrolls to and flashes it. */
+/** Deep link to one message: the one page renders as usual and the thread (rail / Notes block) scrolls to and flashes it. */
 export default function FileTabMessagePage({ params }: { params: { customerId: string; dealId: string; tab: string } }) {
-  return <TabBody customerId={params.customerId} dealId={params.dealId} tab={params.tab} />
+  return <FileSinglePage customerId={params.customerId} dealId={params.dealId} focus={params.tab} />
 }

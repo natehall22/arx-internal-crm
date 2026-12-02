@@ -13,6 +13,10 @@ import { HARNESS_YARD_ROWS } from '@/e2e/fixtures'
 import CompleteJobModal from '@/components/ops/CompleteJobModal'
 import JobDocumentsBanner from '@/components/ops/JobDocumentsBanner'
 import JobMaterialsCard from '@/components/ops/JobMaterialsCard'
+import ContactLine from '@/components/customer-file/ContactLine'
+import QuickActionBox from '@/components/customer-file/QuickActionBox'
+import SectionToggle from '@/components/customer-file/SectionToggle'
+import { ReminderDoneButton } from '@/components/reminders/ReminderDoneButton'
 import NeedsYouList from '@/components/ops/NeedsYouList'
 import FinishSetupCard from '@/components/today/FinishSetupCard'
 import { buildFinishSetupItems } from '@/lib/finish-setup'
@@ -110,7 +114,10 @@ import { HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_CUSTOMER_DOCUMENTS }
 import type { CustomFieldDefinition } from '@/lib/custom-fields'
 import type { Property } from '@/lib/properties'
 import { visibleSettingsGroups } from '@/lib/settings-registry'
-import { QueueCard, KpiTiles } from '@/components/today/QueueCard'
+import { QueueCard } from '@/components/today/QueueCard'
+import { StatTiles } from '@/components/ui/stat-tiles'
+import { PageShell } from '@/components/ui/page-shell'
+import { Button } from '@/components/ui/button'
 import CustomerInfoCard from '@/components/customers/CustomerInfoCard'
 import ContactActions from '@/components/customer/ContactActions'
 import AccountCard from '@/components/customer-file/AccountCard'
@@ -118,7 +125,7 @@ import ReferralsSection from '@/components/ReferralsSection'
 import FileHeader from '@/components/customer-file/FileHeader'
 import FileTabs from '@/components/customer-file/FileTabs'
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
-import { HARNESS_FILE_CTX } from '@/e2e/fixtures'
+import { HARNESS_FILE_CTX, HARNESS_FILE_CTX_LAWN } from '@/e2e/fixtures'
 import { HARNESS_QUEUES } from '@/e2e/fixtures'
 import EmailBlastsPage from '@/app/admin/email-blasts/page'
 import GeneralSettingsCard, { type GeneralSettingsValues } from '@/components/admin/GeneralSettingsCard'
@@ -737,14 +744,69 @@ export default function Harness({ params }: { params: { screen: string } }) {
         <div className="mx-auto flex max-w-5xl flex-col gap-4 p-4">
           <h1 className="text-ui-xl font-bold text-ink">Today</h1>
           <div className="grid gap-4 md:grid-cols-2">{HARNESS_QUEUES.map((q) => <QueueCard key={q.id} queue={q} />)}</div>
-          <KpiTiles tiles={[{ label: 'Sits this week', value: 4 }, { label: 'Sales this week', value: 2 }]} />
+          <StatTiles tiles={[{ label: 'Sits this week', value: 4 }, { label: 'Sales this week', value: 2 }]} />
         </div>
+      )
+    case 'page-shell':
+      return (
+        <PageShell nav={false} width="detail" bottomBar={<><Button className="flex-1">Mark done</Button><Button variant="secondary">Notes 3</Button></>}>
+          <PageHeader title="Testing Tester" />
+          {Array.from({ length: 24 }, (_, i) => <p key={i} className="rounded-ui border border-surface-line bg-surface p-3 text-ui-base">Row {i + 1}</p>)}
+          <p data-testid="last-row" className="rounded-ui border border-surface-line bg-surface p-3 text-ui-base">Last row</p>
+        </PageShell>
+      )
+    case 'page-shell-nav':
+      return (
+        <PageShell nav inlineAt="lg" width="detail" bottomBar={<><Button className="flex-1">Mark done</Button><Button variant="secondary">Notes 3</Button></>}>
+          <PageHeader title="Testing Tester" />
+          {Array.from({ length: 24 }, (_, i) => <p key={i} className="rounded-ui border border-surface-line bg-surface p-3 text-ui-base">Row {i + 1}</p>)}
+          <p data-testid="last-row" className="rounded-ui border border-surface-line bg-surface p-3 text-ui-base">Last row</p>
+        </PageShell>
+      )
+    case 'page-header':
+      return (
+        <PageShell nav={false} width="detail">
+          <PageHeader
+            back={{ href: '/customers', label: 'Customers' }}
+            title="Bartholomew Featherstonehaugh-Montgomery and Associates Roofing Holdings"
+            subtitle="12 Oak Lane, Concord"
+            meta="Last contact Dec 1 · call"
+            actions={<><Button variant="secondary">Call</Button><Button variant="secondary">Text</Button><Button variant="secondary">Email</Button></>}
+            more={<Button variant="secondary">More</Button>}
+            primary={<Button>Mark done</Button>}
+          />
+        </PageShell>
+      )
+    case 'stat-tiles':
+      return (
+        <PageShell nav={false} width="detail">
+          <StatTiles tiles={[{ label: 'Billed this week', value: '$1,234,567.89', href: '/billing', compare: { current: 1234567, previous: 1102000, vs: 'vs last week' } }, { label: 'Unpaid', value: '$98,765.43', tone: 'warn', hint: '12 invoices', compare: { current: 12, previous: 9, vs: 'vs last week', lowerIsBetter: true } }, { label: 'Overdue', value: null }, { label: 'Next visit', value: 'Not scheduled', trend: { dir: 'up', text: '3 this week' } }, { label: 'Quote', value: '3 · 1 accepted, 1 open, 1 declined' }]} />
+        </PageShell>
       )
     case 'customer-file':
       return (
         <div className="min-h-screen bg-surface-subtle">
+          <FileHeader ctx={HARNESS_FILE_CTX as never} canSendForSignature canEditCustomer />
+          <FileTabs base="/c/c1/d/d2" tabs={HARNESS_FILE_CTX.tabs as never} open={['sales']} />
+          <FileSectionsSample />
+          <main className="mx-auto max-w-7xl p-4"><ThreadPanel customerId="c1" dealId="d2" variant="page" /></main>
+        </div>
+      )
+    case 'customer-file-rail':
+      return (
+        <div className="min-h-screen bg-surface-subtle">
           <FileHeader ctx={HARNESS_FILE_CTX as never} />
-          <FileTabs base="/c/c1/d/d2" tabs={HARNESS_FILE_CTX.tabs as never} />
+          <div className="mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
+            <main className="h-[2400px]"><FileSectionsSample /></main>
+            <aside className="hidden lg:block"><div className="sticky top-16"><ThreadPanel customerId="c1" dealId="d2" canSeeMoney /></div></aside>
+          </div>
+        </div>
+      )
+    case 'customer-file-lawn':
+      return (
+        <div className="min-h-screen bg-surface-subtle">
+          <FileHeader ctx={HARNESS_FILE_CTX_LAWN as never} canSendForSignature canEditCustomer />
+          <FileTabs base="/c/c1/d/d2" tabs={HARNESS_FILE_CTX_LAWN.tabs as never} open={['sales']} />
           <main className="mx-auto max-w-7xl p-4"><ThreadPanel customerId="c1" dealId="d2" variant="page" /></main>
         </div>
       )
@@ -1006,9 +1068,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
       // /c/<id> for a customer with no deal (most customers at a lawn company): the same contact card, with Call / Text / Email on it.
       return (
         <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
-          <CustomerInfoCard customer={{ id: 'cust-1', name: 'Dana Whitfield', phone: '7045550101', email: 'dana@example.com', address_text: '412 Oak Ridge Rd, Concord, NC 28025' }} canEdit propertySlot actions={<ContactActions dealId={null} phone="7045550101" email="dana@example.com" surface="overview" />} />
+          <CustomerInfoCard customer={{ id: 'cust-1', name: 'Dana Whitfield', phone: '7045550101', email: 'dana@example.com', address_text: '412 Oak Ridge Rd, Concord, NC 28025' }} canEdit actions={<ContactActions dealId={null} phone="7045550101" email="dana@example.com" surface="overview" />} />
           <p className="px-1 text-ui-base text-ink">No deals yet.</p>
-          <PropertiesCard customerId="cust-1" initial={HARNESS_PROPERTIES as Property[]} ready canEdit accessNotes propertyFields={[]} headerSlot />
+          <PropertiesCard customerId="cust-1" initial={HARNESS_PROPERTIES as Property[]} ready canEdit accessNotes propertyFields={[]} />
         </div>
       )
     case 'customer-account':
@@ -1036,9 +1098,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
       // /c/<id>/d/<deal>/overview: the deal header (actions live there) over the same contact card.
       return (
         <div className="min-h-screen bg-surface-subtle">
-          <FileHeader ctx={HARNESS_FILE_CTX as never} canEditCustomer propertySlot />
+          <FileHeader ctx={HARNESS_FILE_CTX as never} canEditCustomer />
           <main className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
-            <PropertiesCard customerId="c1" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'c1' }]} ready canEdit accessNotes propertyFields={[]} headerSlot />
+            <PropertiesCard customerId="c1" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'c1' }]} ready canEdit accessNotes propertyFields={[]} />
             <CustomerInfoCard customer={{ id: 'c1', name: 'Ashley Gaines', phone: '7045550102', email: 'ashley@example.com', address_text: '9 Elm St, Concord, NC' }} canEdit={false} />
           </main>
         </div>
@@ -1144,4 +1206,21 @@ export default function Harness({ params }: { params: { screen: string } }) {
     default:
       notFound()
   }
+}
+
+/** CF single page: the Needs doing row's buttons and the section headers (one open, one closed) at phone and desktop width. */
+function FileSectionsSample() {
+  return (
+    <div className="mx-auto max-w-7xl space-y-3 p-4">
+      <p className="text-ui-base font-semibold text-ink">Now: Installed · Proposals 1 · accepted · Install Dec 3</p>
+      <ContactLine customerId="c1" phone="(704) 555-0142" email="ashley@example.com" canEdit />
+      <QuickActionBox remindTarget={{ customerId: 'c1' }} quoteHref="/proposals/builder?opportunity_id=d2" quoteLabel="Send quote" canSendForm canNote />
+      <section aria-label="Needs doing" className="rounded-ui border border-surface-line bg-surface p-4">
+        <h2 className="text-ui-lg font-semibold text-ink">Needs doing</h2>
+        <ul><li className="flex flex-wrap items-center justify-between gap-2 py-2"><div><p className="text-ui-base font-semibold text-ink">Call about the gutter quote</p><p className="text-ui-sm text-ink">Overdue · Mon, Nov 30</p></div><ReminderDoneButton id="r1" /></li></ul>
+      </section>
+      <SectionToggle base="/c/c1/d/d2" tab="sales" title="Sales" summary="Proposals 1 · accepted · Signed" open={false} openSet={[]} />
+      <SectionToggle base="/c/c1/d/d2" tab="job" title="Job" summary="Job 26-0026 · Install Dec 3" open openSet={['job']} />
+    </div>
+  )
 }

@@ -1,11 +1,8 @@
-import { redirect } from 'next/navigation'
-
-import { loadFile } from '@/lib/customer-file/load'
+import FileSinglePage from '@/components/customer-file/FileSinglePage'
 
 export const dynamic = 'force-dynamic'
 
-/** Role-default tab (or the last tab this person used). */
-export default async function DealIndex({ params }: { params: { customerId: string; dealId: string } }) {
-  const ctx = await loadFile(params.customerId, params.dealId)
-  redirect(`/c/${params.customerId}/d/${params.dealId}/${ctx.landing}`)
+/** The whole file on one page; sections open per person (see lib/customer-file/sections.ts). */
+export default function DealIndex({ params, searchParams }: { params: { customerId: string; dealId: string }; searchParams: { open?: string | string[] } }) {
+  return <FileSinglePage customerId={params.customerId} dealId={params.dealId} openParam={searchParams.open} />
 }

@@ -48,17 +48,17 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null }
           params={{ id: ctx.job.id }}
           embedded
           initialTab={jobTab}
-          notesSlot={<ThreadPanel customerId={customerId} dealId={dealId} variant="page" />}
+          notesSlot={<ThreadPanel customerId={customerId} dealId={dealId} variant="page" surface="job" />}
         />
       ) : notFound()
     case 'money':
       return ctx.job ? (
-        <MoneyCards jobId={ctx.job.id} customerId={customerId} saleAmount={ctx.job.sale_amount} jobSource={null} customerEmail={ctx.customer.email} canBill={ctx.canViewJobBilling} />
+        <MoneyCards jobId={ctx.job.id} customerId={customerId} saleAmount={ctx.job.sale_amount} jobSource={null} customerEmail={ctx.customer.email} canBill={ctx.canViewJobBilling} payrollSentAt={ctx.job.payroll_sent_at} />
       ) : notFound()
     case 'files':
       return <Files customerId={customerId} dealId={dealId} />
     case 'notes':
-      return <ThreadPanel customerId={customerId} dealId={dealId} variant="page" />
+      return notFound() // Notes are the timeline (rail / Notes block), not a section
   }
 }
 
@@ -68,14 +68,12 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
   const { job, deal, customer } = ctx
   // Checkups are job-side: only people with the job board see them (field roles never do).
   const admin = createServiceClient()
-  // Roofing keeps its "+ Add another property" link where it was; other companies get the header button (PropertyActionsSlot).
-  const [checkups, extras, orgProfile] = await Promise.all([
+  const [checkups, extras] = await Promise.all([
     ctx.viewer.jobBoard || ctx.viewer.ownerLike
       ? loadCheckups(admin, ctx.viewer.orgId, { customerId: customer.id }).catch(() => null)
       : Promise.resolve(null),
     // The customer's own records: properties and the company's custom fields (lib/customer-file/customer-extras.ts).
     loadCustomerExtras(admin, ctx.viewer, customer.id).catch(() => null),
-    loadOrgProfile(admin, ctx.viewer.orgId),
   ])
   const access = extras?.access ?? (await resolveCustomerAccess(admin, ctx.viewer, customer.id).catch(() => null))
   return (
@@ -94,9 +92,6 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
             <dt className="text-ink-muted">Proposals</dt><dd>{ctx.proposalCount > 0 && ctx.tabs.includes('sales') ? <Link href={`${base}/sales`} className="font-semibold text-brand-800 underline">{proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount)}</Link> : ctx.proposalCount}</dd>
             <dt className="text-ink-muted">Contract</dt><dd>{ctx.signedContract ? 'Signed' : 'Not signed'}</dd>
           </dl>
-          {ctx.next && ctx.tabs.includes(ctx.next.tab) && (
-            <Link href={`${base}/${ctx.next.tab}`} className="mt-3 inline-flex min-h-tap items-center rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white">{ctx.next.label} ▸</Link>
-          )}
         </CardContent>
       </Card>
 
@@ -126,7 +121,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
         />
       )}
 
-      {extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} headerSlot={orgProfile.id !== 'roofing'} />}
+      {extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} />}
 
       {checkups && checkups.length > 0 && (
         <Card>

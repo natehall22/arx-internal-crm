@@ -102,7 +102,7 @@ export type UnsignedProposal = ProposalRow & { sent_at: string; opportunity_id: 
 export async function listUnsignedProposals(
   admin: SupabaseClient,
   orgId: string,
-  opts: { createdBy?: string; olderThan?: Date; ids?: string[] } = {}
+  opts: { createdBy?: string; olderThan?: Date; ids?: string[]; opportunityId?: string } = {}
 ): Promise<UnsignedProposal[]> {
   let q = admin
     .from('proposals')
@@ -111,6 +111,7 @@ export async function listUnsignedProposals(
     .eq('status', 'sent')
   if (opts.createdBy) q = q.eq('created_by', opts.createdBy)
   if (opts.ids) q = q.in('id', opts.ids)
+  if (opts.opportunityId) q = q.eq('opportunity_id', opts.opportunityId)
   const rows = (ok(await q.order('created_at', { ascending: true }).limit(1000)).data ?? []) as Array<UnsignedRow & { customer_email: string | null }>
   const oppIds = Array.from(new Set(rows.map((r) => r.opportunity_id).filter((v): v is string => Boolean(v))))
   const closed = new Set<string>()

@@ -53,19 +53,3 @@ export function QueueCard({ queue }: { queue: Queue }) {
     </Card>
   )
 }
-
-export function KpiTiles({ tiles }: { tiles: Array<{ label: string; value: string | number; href?: string }> }) {
-  return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {tiles.map((t) => {
-        const body = (
-          <div className="rounded-ui border border-surface-line bg-surface p-3">
-            <p className="text-ui-sm text-ink-muted">{t.label}</p>
-            <p className="text-ui-xl font-bold tabular-nums text-ink">{t.value}</p>
-          </div>
-        )
-        return t.href ? <Link key={t.label} href={t.href} className="block">{body}</Link> : <div key={t.label}>{body}</div>
-      })}
-    </div>
-  )
-}

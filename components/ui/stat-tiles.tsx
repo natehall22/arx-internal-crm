@@ -1,0 +1,61 @@
+import Link from 'next/link'
+
+import { cn } from '@/lib/cn'
+import { computeStatChange } from '@/lib/stat-change'
+
+export type StatTone = 'neutral' | 'good' | 'warn' | 'bad'
+export type StatTile = {
+  /** Stable React key when two tiles could share a label (defaults to position + label). */
+  key?: string
+  label: string
+  /** null = the number could not be loaded: shows "—" (never a false 0) with "Couldn't load" as its title. */
+  value: string | number | null
+  /** Makes the whole tile a tap target to the list behind the number. */
+  href?: string
+  hint?: string
+  tone?: StatTone
+  trend?: { dir: 'up' | 'down'; text: string }
+  /** The ticker: this period's number against the previous equal period (same loader, earlier window). Needs a numeric `current`. previous null/undefined = no arrow. */
+  compare?: { current: number | null; previous: number | null | undefined; vs: string; lowerIsBetter?: boolean }
+}
+
+const CHANGE_TONE = { good: 'text-green-800', bad: 'text-red-800', none: 'text-ink' } as const
+const ARROW = { up: '▲', down: '▼', flat: '' } as const
+
+const VALUE_TONE: Record<StatTone, string> = { neutral: 'text-ink', good: 'text-green-800', warn: 'text-amber-900', bad: 'text-red-800' }
+
+/**
+ * The ONE number-tile row (Today, Dashboard, Billing, the Customer File overview): 2 across on a phone, at most 4 across from sm up.
+ * Every tile is a real number from an existing loader; give it an `href` and it is a tap target to the list behind it.
+ * (Promoted from Today's KpiTiles; the old per-screen Tile/Kpi/Stat copies move onto this as their screens are restyled.)
+ */
+export function StatTiles({ tiles, className }: { tiles: StatTile[]; className?: string }) {
+  return (
+    <div className={cn('grid grid-cols-2 gap-3 sm:grid-cols-4', className)}>
+      {tiles.map((t, i) => {
+        const key = t.key ?? `${i}-${t.label}`
+        // A number that could not load shows no change line either (an arrow beside "—" would be a made-up claim).
+        const change = t.compare && t.value !== null ? computeStatChange(t.compare.current, t.compare.previous, { vs: t.compare.vs, lowerIsBetter: t.compare.lowerIsBetter }) : null
+        const body = (
+          <div className={cn('h-full rounded-ui border border-surface-line bg-surface p-3', t.href && 'hover:bg-surface-subtle')} title={t.value === null ? 'Couldn’t load' : undefined}>
+            <p className="text-ui-sm text-ink-muted">{t.label}</p>
+            <p className={cn('break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'])}>{t.value === null ? '—' : t.value}</p>
+            {change ? (
+              <p data-testid="ticker-change" className={cn('text-ui-sm font-semibold', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
+                {ARROW[change.dir]}{change.dir === 'flat' ? '' : ' '}{change.text}
+                {change.dir !== 'flat' ? <span className="sr-only">{change.good ? ' (better)' : ' (worse)'}</span> : null}
+              </p>
+            ) : null}
+            {t.trend ? <p className="text-ui-sm font-semibold text-ink">{t.trend.dir === 'up' ? '▲' : '▼'} {t.trend.text}</p> : null}
+            {t.hint ? <p className="text-ui-sm text-ink-muted">{t.hint}</p> : null}
+          </div>
+        )
+        return t.href ? (
+          <Link key={key} href={t.href} className="block min-h-tap rounded-ui focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600">{body}</Link>
+        ) : (
+          <div key={key}>{body}</div>
+        )
+      })}
+    </div>
+  )
+}

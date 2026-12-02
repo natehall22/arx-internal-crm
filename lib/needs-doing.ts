@@ -1,0 +1,229 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+import { canSeeAllReminders } from '@/lib/reminders'
+import { resolveServicePlanAccess } from '@/lib/service-plans-access'
+import { loadNeedsYouForViewer } from '@/lib/data-health'
+import { hasFinancials } from '@/lib/financials-access'
+import { canBillService } from '@/lib/service-billing-access'
+import { canAccessJobBoardFromPermissionNames } from '@/lib/permissions'
+import { loadOpenShiftsQueue } from '@/lib/time-tracking-db'
+import { loadCommissionChangesWaitingQueue } from '@/lib/payroll-commission-change'
+import { loadCustomerMessagesBlockedQueue } from '@/lib/customer-messages-db'
+import { loadQuickBooksStuckQueue } from '@/lib/quickbooks/activity'
+import { loadQuickBooksNeedsYouQueue } from '@/lib/quickbooks/connection'
+import { loadPaymentReversalsQueue } from '@/lib/online-payments/summary'
+import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { categoryScopeOf } from '@/lib/category-scope'
+import { formatCents, formatDateShort, formatDateWeekday } from '@/lib/format'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
+import { listReminders } from '@/lib/reminders'
+import { invoiceDaysOverdue } from '@/lib/payment-terms'
+import { daysBetweenYmd } from '@/lib/service-plans'
+import { loadUnpaidInvoices } from '@/lib/service-billing-db'
+import { orgDb } from '@/lib/supabase/org-db'
+import { listUnsignedProposals, scopeQueues, insuranceClaimsFailedQueue, loadInsuranceClaimsQueue, loadRemindersQueue, loadAiChangesQueue, loadCloserQueues, loadCrewNotDoneQueue, loadDoorCollectionsQueue, loadOpsQueues, loadOwnerExceptions, loadServiceVisitQueues, loadUnpaidInvoicesQueue, unpaidInvoicesFailedQueue, type Queue, type TodayKind } from '@/lib/today'
+import { applyTodayProfile, type loadOrgProfile } from '@/lib/org-profile'
+import { leadsWaitingFailedQueue, loadLeadsWaitingQueue } from '@/lib/leads-waiting'
+import type { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import type { requireAuth } from '@/lib/auth'
+
+type Profile = Awaited<ReturnType<typeof requireAuth>>['profile']
+/** The ONE answer to "may this person see invoice amounts?": reports:financials, or they invoice (money:record). Today and the Customer File strip both use it. */
+export async function canSeeInvoiceMoney(admin: SupabaseClient, profile: Profile, perms: Perms): Promise<boolean> {
+  return hasFinancials(perms) || (await canBillService(admin, profile)).bill
+}
+
+type Perms = Awaited<ReturnType<typeof resolveEffectivePermissionNames>>
+type OrgProfile = Awaited<ReturnType<typeof loadOrgProfile>>
+
+/**
+ * Needs doing: the ONE place that decides which queues a person sees (Today's cards, and the Customer File strip).
+ * This is the queue assembly that used to sit inline in app/today/page.tsx, moved unchanged (same loaders, same gates,
+ * same order); the page now only renders it. design-main-pages.md 0.1.
+ */
+export async function loadTodayQueues(
+  admin: SupabaseClient,
+  profile: Profile,
+  ctx: { kind: TodayKind; perms: Perms; orgProfile: OrgProfile }
+) {
+  const { kind, perms, orgProfile } = ctx
+  // Service-plan visits (only companies with the servicePlans switch on): ops and owners see today's crews + skips first.
+  // Every kind but setter loads the visit queue on a service company (the "Visits left today" tile); only ops / owners get the queue cards.
+  const visitsOn = kind !== 'setter' && orgProfile.features.servicePlans
+  const visitCardsOn = kind === 'ops' || kind === 'owner'
+  // Crew time clock: shifts the system stopped with no finish time (may be paying 0 h) — payroll admins (ops / owners).
+  const clockOn = (kind === 'ops' || kind === 'owner') && isPayrollAdminRole(profile.role) && orgProfile.features.timeTracking
+  // Hourly billing: commission changes waiting to be paid (owners only — it is pay).
+  const commissionWaiting = kind === 'owner' ? await loadCommissionChangesWaitingQueue(admin, profile.org_id).catch((e) => { console.error('today: commission changes failed', e); return null }) : null
+  // Customer emails switched on but the company's name / email / postal address is missing: nothing goes out (owners fix it).
+  const messagesBlocked = kind === 'owner' && orgProfile.features.customerMessages ? await loadCustomerMessagesBlockedQueue(admin, profile.org_id).catch((e) => { console.error('today: customer messages check failed', e); return null }) : null
+  // The one unpaid card (job and service invoices): ops / owners see it; amounts only for people who invoice (money:record) or see financials.
+  const invoicesOn = kind === 'ops' || kind === 'owner'
+  const invoiceMoney = invoicesOn && (await canSeeInvoiceMoney(admin, profile, perms))
+  const unpaidInvoices = invoicesOn ? await loadUnpaidInvoicesQueue(admin, profile.org_id, new Date(), { money: invoiceMoney }).catch((e) => { console.error('today: unpaid invoices failed', e); return unpaidInvoicesFailedQueue() }) : null
+  // Cash / checks a crew took at the door, waiting for the office to confirm (money people only; companies with service plans).
+  const doorCollections = invoicesOn && invoiceMoney && orgProfile.features.servicePlans ? await loadDoorCollectionsQueue(admin, profile.org_id, { money: true }).catch((e) => { console.error('today: door collections failed', e); return null }) : null
+  // QuickBooks connection needs a person (reconnect): owners only, only while the switch is on.
+  const quickBooksQueue = kind === 'owner' && orgProfile.features.quickbooks ? await loadQuickBooksNeedsYouQueue(admin, profile.org_id).catch((e) => { console.error('today: quickbooks check failed', e); return null }) : null
+  // QuickBooks: records the CRM could not send without a person (Retry / Skip on Settings → QuickBooks).
+  const quickBooksStuck = kind === 'owner' && orgProfile.features.quickbooks ? await loadQuickBooksStuckQueue(admin, profile.org_id).catch((e) => { console.error('today: quickbooks stuck check failed', e); return null }) : null
+  const shiftsQueue = clockOn ? await loadOpenShiftsQueue(admin, profile.org_id).catch((e) => { console.error('today: open shifts failed', e); return null }) : null
+  // Online payments: a lost dispute on a job already collected / paid in payroll — payroll admins review commission.
+  const reversalsOn = (kind === 'ops' || kind === 'owner') && isPayrollAdminRole(profile.role) && orgProfile.features.onlinePayments
+  const reversals = reversalsOn ? await loadPaymentReversalsQueue(admin, profile.org_id).catch((e) => { console.error('today: payment reversals failed', e); return null }) : null
+  // Leads nobody has contacted: owners see them in the owner list (loadOwnerExceptions); everyone else but field roles sees their own.
+  const myLeadsWaiting = kind === 'closer' || kind === 'ops' ? await loadLeadsWaitingQueue(admin, profile.org_id, new Date(), { ownerUserId: profile.id }).catch((e) => { console.error('today: leads waiting failed', e); return leadsWaitingFailedQueue() }) : null
+  // Insurance (switch on): claims whose next step is late (adjuster meetings are ordinary appointments and show in the closer's own lists).
+  const insuranceOn = orgProfile.features.insurance
+  const claimsQueue = insuranceOn && (kind === 'owner' || kind === 'ops') ? await loadInsuranceClaimsQueue(admin, profile.org_id).catch((e) => { console.error('today: insurance claims failed', e); return insuranceClaimsFailedQueue() }) : null
+  const [visitQueues, closerQueues, opsQueues, ownerQueues, report] = await Promise.all([
+    visitsOn ? loadServiceVisitQueues(admin, profile.org_id, new Date(), categoryScopeOf(profile)).catch((e) => { console.error('today: visits failed', e); return [] }) : Promise.resolve([]),
+    kind === 'closer' ? loadCloserQueues(admin, profile.org_id, profile.id, new Date(), { money: true }) : Promise.resolve([]),
+    kind === 'ops' ? loadOpsQueues(admin, profile.org_id) : Promise.resolve([]),
+    kind === 'owner' ? loadOwnerExceptions(admin, profile.org_id, new Date(), { money: hasFinancials(perms) }) : Promise.resolve([]),
+    kind === 'ops' || kind === 'owner' ? loadNeedsYouForViewer(admin, profile.org_id, profile, canAccessJobBoardFromPermissionNames(perms)) : Promise.resolve(null),
+  ])
+  // The one Needs-you rule (lib/data-health.ts): owner everything, ops operational rows, anyone else nothing.
+  const needsYou = report?.report ?? null
+  const needsYouAudience: 'owner' | 'ops' = report?.audience === 'owner' ? 'owner' : 'ops'
+
+  // AI changes waiting for THIS person's Approve (the switch must be on; a failed read just hides the card).
+  const aiChanges = orgProfile.features.aiConnectorWrites ? await loadAiChangesQueue(admin, profile.org_id, profile.id).catch((e) => { console.error('today: AI changes failed', e); return null }) : null
+  // Reminders (company switch on): mine for everyone, everyone else's for owner / office (the same reader, lib/reminders.ts).
+  const remindersOn = orgProfile.features.reminders
+  // "Make a visit" on a reminder: service plans on AND the viewer may edit visits (lib/service-plans-access.ts).
+  const canMakeVisit = remindersOn && orgProfile.features.servicePlans ? (await resolveServicePlanAccess(admin, profile.id, profile).catch(() => null))?.edit === true : false
+  const myReminders = remindersOn ? await loadRemindersQueue(admin, profile.org_id, profile, 'mine', new Date(), { canMakeVisit }).catch((e) => { console.error('today: my reminders failed', e); return null }) : null
+  const otherReminders = remindersOn && canSeeAllReminders(profile) ? await loadRemindersQueue(admin, profile.org_id, profile, 'others', new Date(), { canMakeVisit }).catch((e) => { console.error('today: reminders failed', e); return null }) : null
+  const crewNotDone = visitCardsOn && (orgProfile.features.servicePlans || orgProfile.features.projectTools) ? await loadCrewNotDoneQueue(admin, profile.org_id).catch((e) => { console.error('today: crew work not done failed', e); return null }) : null
+  const queuesAll = [...(myReminders && (myReminders.count > 0 || (myReminders.upcoming?.length ?? 0) > 0) ? [myReminders] : []), ...(otherReminders && (otherReminders.count > 0 || (otherReminders.upcoming?.length ?? 0) > 0) ? [otherReminders] : []), ...(aiChanges && aiChanges.count > 0 ? [aiChanges] : []), ...applyTodayProfile([...(quickBooksQueue ? [quickBooksQueue] : []), ...(quickBooksStuck ? [quickBooksStuck] : []), ...(messagesBlocked ? [messagesBlocked] : []), ...(reversals && reversals.count > 0 ? [reversals] : []), ...(commissionWaiting ? [commissionWaiting] : []), ...(shiftsQueue ? [shiftsQueue] : []), ...(visitCardsOn ? visitQueues : []), ...(crewNotDone && crewNotDone.count > 0 ? [crewNotDone] : []), ...(doorCollections && doorCollections.count > 0 ? [doorCollections] : []), ...(unpaidInvoices && (unpaidInvoices.count > 0 || unpaidInvoices.empty.includes('couldn’t load')) ? [unpaidInvoices] : []), ...(myLeadsWaiting && (myLeadsWaiting.count > 0 || myLeadsWaiting.empty.includes('couldn’t load')) ? [myLeadsWaiting] : []), ...(claimsQueue && (claimsQueue.count > 0 || claimsQueue.empty.includes('couldn’t load')) ? [claimsQueue] : []), ...closerQueues, ...opsQueues, ...ownerQueues], orgProfile.today, orgProfile.terms)]
+  // A person limited to some work categories sees only rows inside them (owners and admins are never limited).
+  const queues = await scopeQueues(admin, profile.org_id, categoryScopeOf(profile), queuesAll)
+  return { queues, needsYou, needsYouAudience, visitsOn, visitQueues, unpaidInvoices }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Record scope: the Customer File's "Needs doing" strip. It CALLS the same readers Today's cards use (listUnsignedProposals,
+// loadUnpaidInvoices + invoiceDaysOverdue, listReminders) and filters by this record. A reader that cannot filter by record
+// is not here (no second query is written for it). Design: design-main-pages.md 0.1.
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type NeedsSeverity = 'blocks_pay' | 'late' | 'today' | 'soon'
+export const NEEDS_SEVERITY_ORDER: Record<NeedsSeverity, number> = { blocks_pay: 0, late: 1, today: 2, soon: 3 }
+
+export type NeedsItem = {
+  key: string
+  kind: 'proposal' | 'invoice' | 'reminder'
+  title: string
+  detail: string
+  ref: string
+  severity: NeedsSeverity
+  /** ONE action that already exists as a tap: open the record, or finish a reminder (reminderId). Never a new writer. */
+  action?: { label: string; href?: string; reminderId?: string }
+  source: string
+}
+
+/** Sort rule for every Needs doing list: most urgent first, then the older due day, then the key (stable). */
+export function sortNeeds(items: NeedsItem[]): NeedsItem[] {
+  return [...items].sort((a, b) => NEEDS_SEVERITY_ORDER[a.severity] - NEEDS_SEVERITY_ORDER[b.severity] || a.key.localeCompare(b.key))
+}
+
+export type RecordNeedsScope = { customerId: string; dealId?: string | null; jobId?: string | null }
+export type RecordNeedsViewer = {
+  id: string
+  /** Setters, canvassers, inside sales, field techs: no sales and no money items, whatever else they may open. */
+  fieldRole: boolean
+  /** Money items only for people who see money (reports:financials or money:record). */
+  money: boolean
+  /** Reminders switch is on for the company. */
+  reminders: boolean
+}
+
+/**
+ * What needs doing on ONE customer / deal / job, for this viewer. A reader that fails is reported in `failed` (the strip says
+ * "couldn't load"), never as "all caught up". Field roles get nothing of sales or money.
+ */
+export async function loadRecordNeeds(
+  admin: SupabaseClient,
+  orgId: string,
+  viewer: RecordNeedsViewer,
+  scope: RecordNeedsScope,
+  now = new Date()
+): Promise<{ items: NeedsItem[]; failed: string[] }> {
+  const items: NeedsItem[] = []
+  const failed: string[] = []
+  const today = await orgTodayYmd(admin, orgId, now)
+
+  if (!viewer.fieldRole && scope.dealId) {
+    try {
+      const open = await listUnsignedProposals(admin, orgId, { opportunityId: scope.dealId })
+      for (const p of open) {
+        const days = Math.max(0, daysBetweenYmd(p.sent_at.slice(0, 10), today))
+        items.push({
+          key: `proposal:${p.id}`,
+          kind: 'proposal',
+          title: `Quote ${p.proposal_number ?? ''} waiting for a signature`.replace('  ', ' '),
+          detail: days === 0 ? 'Sent today' : `Sent ${days} day${days === 1 ? '' : 's'} ago`,
+          ref: p.proposal_number ? `Quote ${p.proposal_number}` : 'Quote',
+          severity: days >= 3 ? 'late' : 'soon',
+          action: { label: 'Open quote', href: `/proposals/${p.id}` },
+          source: 'unsigned-proposals',
+        })
+      }
+    } catch (e) {
+      console.error('needs-doing: unsigned proposals failed', e)
+      failed.push('Quotes')
+    }
+  }
+
+  if (!viewer.fieldRole && viewer.money) {
+    try {
+      // This customer's invoices only (their own, and their jobs' — a job invoice names its customer through the job).
+      const { data: jobs, error: jobsError } = await orgDb(admin, orgId).from('production_jobs').select('id').eq('customer_id', scope.customerId).limit(200)
+      if (jobsError) throw new Error(`needs-doing: read jobs: ${jobsError.message}`)
+      const jobIds = Array.from(new Set([...((jobs ?? []) as Array<{ id: string }>).map((j) => j.id), ...(scope.jobId ? [scope.jobId] : [])]))
+      const loaded = await loadUnpaidInvoices(admin, orgId, { customerId: scope.customerId, jobIds })
+      // A read that hit its cap may be missing rows: never say "all caught up" on it.
+      if (loaded?.capped) throw new Error('needs-doing: unpaid invoices read was capped')
+      for (const r of loaded?.rows ?? []) {
+        const late = invoiceDaysOverdue(r.dueAt, today, r.balanceCents)
+        items.push({
+          key: `invoice:${r.id}`,
+          kind: 'invoice',
+          title: `Invoice ${r.invoiceNumber} unpaid`,
+          detail: `${formatCents(r.balanceCents)} owed · ${late > 0 ? `${late} day${late === 1 ? '' : 's'} overdue` : r.dueAt ? `due ${formatDateShort(r.dueAt.slice(0, 10))}` : 'no due date'}`,
+          ref: r.jobNumber ? `Job ${r.jobNumber} · Invoice ${r.invoiceNumber}` : `Invoice ${r.invoiceNumber}`,
+          severity: late > 0 ? 'late' : 'soon',
+          action: { label: 'Open invoice', href: `/invoices/${r.id}/print` },
+          source: 'unpaid-invoices',
+        })
+      }
+    } catch (e) {
+      console.error('needs-doing: unpaid invoices failed', e)
+      failed.push('Invoices')
+    }
+  }
+
+  if (viewer.reminders) {
+    try {
+      const rows = await listReminders(admin, orgId, { viewerId: viewer.id, limit: 50, target: { customerId: scope.customerId } })
+      for (const r of rows.filter((x) => x.assigneeId === viewer.id || x.createdById === viewer.id)) {
+        items.push({
+          key: `reminder:${r.id}`,
+          kind: 'reminder',
+          title: r.body,
+          detail: `${r.dueOn < today ? 'Overdue · ' : r.dueOn === today ? 'Today · ' : ''}${formatDateWeekday(r.dueOn)}`,
+          ref: 'Reminder',
+          severity: r.dueOn < today ? 'late' : r.dueOn === today ? 'today' : 'soon',
+          action: { label: 'Done', reminderId: r.id },
+          source: 'reminders',
+        })
+      }
+    } catch (e) {
+      console.error('needs-doing: reminders failed', e)
+      failed.push('Reminders')
+    }
+  }
+
+  return { items: sortNeeds(items), failed }
+}

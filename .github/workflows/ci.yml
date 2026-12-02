@@ -29,6 +29,9 @@ jobs:
           - gate: hardcode ratchet
             timeout: 5
             run: node scripts/hardcode-ratchet.mjs
+          - gate: ui ratchet
+            timeout: 5
+            run: node scripts/ui-ratchet.mjs
           - gate: org scope
             timeout: 10
             run: node scripts/org-scope-check.mjs
@@ -66,19 +69,19 @@ jobs:
       # Both ratchets compare the committed baseline with origin/main's and silently skip that check
       # when origin/main is missing, so fetch it and fail if it still isn't there.
       - name: Fetch origin/main
-        if: matrix.gate == 'hardcode ratchet' || matrix.gate == 'org scope'
+        if: matrix.gate == 'hardcode ratchet' || matrix.gate == 'ui ratchet' || matrix.gate == 'org scope'
         run: |
           git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
           git rev-parse --verify origin/main
 
       - uses: actions/setup-node@v4
-        if: matrix.gate != 'hardcode ratchet'
+        if: matrix.gate != 'hardcode ratchet' && matrix.gate != 'ui ratchet'
         with:
           node-version: 22
           cache: npm
 
       - name: Install
-        if: matrix.gate != 'hardcode ratchet'
+        if: matrix.gate != 'hardcode ratchet' && matrix.gate != 'ui ratchet'
         run: npm ci --no-audit --no-fund
 
       - name: Install Chromium

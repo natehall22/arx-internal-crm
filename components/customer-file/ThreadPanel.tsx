@@ -2,14 +2,17 @@
 
 import { useOrgBrandNames, useRoofingWord } from '@/hooks/useOrgFeatures'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { useParams, usePathname } from 'next/navigation'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useParams } from 'next/navigation'
 
 import { TextBlockedNotice, useTextStatus } from '@/components/customer/TextCustomer'
 import { Badge } from '@/components/ui'
+import { MoreMenu } from '@/components/ui/more-menu'
 import { STAFF_TEXT_MAX } from '@/lib/sms/compliance'
 import type { TextDelivery } from '@/lib/sms/delivery'
 import { noteMentionHighlightRegex } from '@/lib/note-mentions'
+import { useActiveSection } from '@/lib/customer-file/active-section'
+import { surfaceOfSection } from '@/lib/customer-file/sections'
 import { looksLikePricing, type Audience } from '@/lib/threads/visibility'
 import type { ThreadMessage } from '@/lib/threads/get-thread'
 
@@ -23,6 +26,7 @@ type Payload = {
   hiddenSalesCount: number
   writable: Audience[]
   defaultAudience: Audience
+  defaultAudiences?: Partial<Record<ThreadSurface, Audience>>
   canAllowSetters: boolean
   canPin: boolean
   canPinOwn?: boolean
@@ -45,36 +49,16 @@ const AUDIENCE_HINT: Record<Audience, string> = {
 }
 const AUDIENCE_TONE: Record<Audience, 'neutral' | 'info' | 'warning' | 'accent'> = { team: 'neutral', sales: 'accent', production: 'info', crew: 'warning', customer: 'warning', private: 'neutral' }
 
-/**
- * The rail sits below the page header until you scroll, so a fixed max-height ("viewport minus a constant") runs off the
- * bottom of the screen on load and pushes the composer out of sight. Fit it to the room that is actually left under
- * its current top edge (and re-fit on scroll / resize), so the list scrolls inside and the composer stays on screen.
- */
-function useFitToViewport(ref: RefObject<HTMLElement>, on: boolean) {
-  useEffect(() => {
-    const el = ref.current
-    if (!on || !el) return
-    let raf = 0
-    const fit = () => {
-      raf = 0
-      const room = window.innerHeight - Math.max(el.getBoundingClientRect().top, 0) - 16
-      el.style.maxHeight = `${Math.max(room, 240)}px`
-    }
-    const queue = () => { if (!raf) raf = requestAnimationFrame(fit) }
-    fit()
-    window.addEventListener('scroll', queue, { passive: true })
-    window.addEventListener('resize', queue)
-    // The header above can change height after load (banners, a tab switch): re-fit when the page itself resizes.
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(queue) : null
-    ro?.observe(document.documentElement)
-    return () => {
-      ro?.disconnect()
-      if (raf) cancelAnimationFrame(raf)
-      window.removeEventListener('scroll', queue)
-      window.removeEventListener('resize', queue)
-      el.style.maxHeight = ''
-    }
-  }, [ref, on])
+/** Timeline filter chips. Money = pricing-flagged rows, offered only to people who see money (the server already hides what they may not read). */
+export type TimelineChip = 'all' | 'notes' | 'calls' | 'money' | 'job'
+export function matchesChip(m: Pick<ThreadMessage, 'type' | 'audience' | 'restricted_pricing'>, chip: TimelineChip): boolean {
+  switch (chip) {
+    case 'all': return true
+    case 'calls': return m.type === 'call' || m.type === 'text' || m.type === 'email' || m.type === 'visit'
+    case 'notes': return m.type !== 'call' && m.type !== 'text' && m.type !== 'email' && m.type !== 'visit'
+    case 'money': return m.restricted_pricing
+    case 'job': return m.audience === 'production' || m.audience === 'crew'
+  }
 }
 
 /** Newest-first union by id (a poll refreshes the head; older pages stay). */
@@ -85,12 +69,7 @@ function mergeMessages(head: ThreadMessage[], rest: ThreadMessage[]): ThreadMess
   return out.sort((a, b) => b.created_at.localeCompare(a.created_at))
 }
 
-function surfaceFor(pathname: string): 'sales' | 'job' | 'overview' | 'other' {
-  if (/\/sales(\/|$)/.test(pathname)) return 'sales'
-  if (/\/job(\/|$)/.test(pathname)) return 'job'
-  if (/\/overview(\/|$)/.test(pathname)) return 'overview'
-  return 'other'
-}
+export type ThreadSurface = 'sales' | 'job' | 'overview' | 'other'
 
 /** "Private — you, owners, Sam, Lee": who can read it, from the reader's side. */
 export function privateLabel(m: { visible_user_ids: string[] }, data: { viewerId: string; privateNames?: Record<string, string> }): string {
@@ -119,18 +98,27 @@ function renderBody(text: string) {
   return out
 }
 
+/** The audience a fresh composer starts on for the place the person is working in (falls back to the read's own default). */
+export function startAudienceFor(data: Pick<Payload, 'defaultAudience' | 'defaultAudiences'>, surface: ThreadSurface): Audience {
+  return data.defaultAudiences?.[surface] ?? data.defaultAudience
+}
+
 /** The deal's conversation: one thread, audiences enforced on the server. `variant="page"` is the mobile Notes tab. */
-export default function ThreadPanel({ customerId, dealId, variant = 'rail' }: { customerId: string; dealId: string; variant?: 'rail' | 'page' }) {
-  const pathname = usePathname()
+export default function ThreadPanel({ customerId, dealId, variant = 'rail', canSeeMoney = false, surface: stageSurface = 'other' }: { customerId: string; dealId: string; variant?: 'rail' | 'page' | 'sheet'; canSeeMoney?: boolean; /** The section the person is working in (the one that owns the deal's current step), from the server: not the URL. */ surface?: ThreadSurface }) {
   const params = useParams() as { messageId?: string }
   const highlightId = params?.messageId ?? null
-  const surface = surfaceFor(pathname)
+  // The section the person is in only picks the STARTING audience of an untouched composer (client side, from defaults the read
+  // already carries). It is never part of the read, so moving between sections refetches nothing.
+  const activeSection = useActiveSection()
+  const surface: ThreadSurface = stageSurface
+  const startSurface: ThreadSurface = activeSection ? surfaceOfSection(activeSection) : stageSurface
 
   const [data, setData] = useState<Payload | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [scope, setScope] = useState<'deal' | 'customer'>('deal')
   const [humanOnly, setHumanOnly] = useState(true)
   const [salesHistory, setSalesHistory] = useState(false)
+  const [chip, setChip] = useState<TimelineChip>('all')
   const [loadingMore, setLoadingMore] = useState(false)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const scrolled = useRef<string | null>(null)
@@ -202,7 +190,7 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail' }: { 
   // Collapse runs of system rows into one gray line between human messages.
   const rows = useMemo(() => {
     const out: Array<{ kind: 'msg'; m: ThreadMessage } | { kind: 'sys'; id: string; items: ThreadMessage[] }> = []
-    for (const m of data?.messages ?? []) {
+    for (const m of (data?.messages ?? []).filter((x) => matchesChip(x, chip))) {
       if (m.origin === 'system') {
         const prev = out[out.length - 1]
         if (prev?.kind === 'sys') prev.items.push(m)
@@ -210,35 +198,35 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail' }: { 
       } else out.push({ kind: 'msg', m })
     }
     return out
-  }, [data])
+  }, [data, chip])
 
   const [replyTo, setReplyTo] = useState<ThreadMessage | null>(null)
-  const railRef = useRef<HTMLElement>(null)
-  useFitToViewport(railRef, variant === 'rail' && !/\/notes(\/|$)/.test(pathname))
-
-  // On the phone's Notes tab at desktop width, the page panel is the one shown: don't mount a second poller + duplicate ids.
-  if (variant === 'rail' && /\/notes(\/|$)/.test(pathname)) return null
-
   return (
-    <section ref={railRef} aria-label="Notes" className={variant === 'rail' ? 'flex max-h-[calc(100dvh-9rem)] flex-col rounded-ui border border-surface-line bg-surface' : 'rounded-ui border border-surface-line bg-surface'}>
-      <header className="flex flex-wrap items-center gap-2 border-b border-surface-line p-3">
-        <h2 className="mr-auto text-ui-base font-semibold text-ink">Notes</h2>
-        <button type="button" onClick={() => setScope(scope === 'deal' ? 'customer' : 'deal')} className="min-h-tap rounded-ui border border-surface-line px-3 text-ui-sm text-ink" aria-pressed={scope === 'customer'}>
-          {scope === 'deal' ? 'This deal' : 'All deals'}
-        </button>
-        <button type="button" onClick={() => setHumanOnly(!humanOnly)} className="min-h-tap rounded-ui border border-surface-line px-3 text-ui-sm text-ink" aria-pressed={!humanOnly}>
-          {humanOnly ? 'Hide updates' : 'Show updates'}
-        </button>
-        {data?.seesSalesHistoryChip && (
-          <button type="button" onClick={() => setSalesHistory(!salesHistory)} className="min-h-tap rounded-ui border border-surface-line px-3 text-ui-sm text-ink" aria-pressed={salesHistory}>
-            Sales history{data.hiddenSalesCount && !salesHistory ? ` (${data.hiddenSalesCount})` : ''}
-          </button>
-        )}
+    <section aria-label="Notes" className={variant === 'rail' ? 'flex h-[calc(100dvh-5rem)] flex-col rounded-ui border border-surface-line bg-surface' : variant === 'sheet' ? 'flex min-h-0 flex-1 flex-col bg-surface' : 'rounded-ui border border-surface-line bg-surface'}>
+      <header className="shrink-0 border-b border-surface-line p-3">
+        <div className="flex items-center gap-2">
+          <h2 className="mr-auto text-ui-base font-semibold text-ink">Notes</h2>
+          <MoreMenu
+            label="View"
+            items={[
+              { key: 'scope', label: scope === 'deal' ? 'Show all deals' : 'Show this deal only', onSelect: () => setScope(scope === 'deal' ? 'customer' : 'deal') },
+              { key: 'updates', label: humanOnly ? 'Show updates' : 'Hide updates', onSelect: () => setHumanOnly(!humanOnly) },
+              ...(data?.seesSalesHistoryChip ? [{ key: 'sales', label: `${salesHistory ? 'Hide' : 'Show'} sales history${data.hiddenSalesCount && !salesHistory ? ` (${data.hiddenSalesCount})` : ''}`, onSelect: () => setSalesHistory(!salesHistory) }] : []),
+            ]}
+          />
+        </div>
+        <div role="group" aria-label="Filter the timeline" className="mt-2 flex flex-wrap gap-1">
+          {(['all', 'notes', 'calls', ...(canSeeMoney ? (['money'] as const) : []), 'job'] as TimelineChip[]).map((c) => (
+            <button key={c} type="button" onClick={() => setChip(c)} aria-pressed={chip === c} className={`min-h-tap rounded-full border px-3 text-ui-sm ${chip === c ? 'border-ink bg-ink font-semibold text-white' : 'border-surface-line text-ink'}`}>
+              {c === 'all' ? 'All' : c === 'notes' ? 'Notes' : c === 'calls' ? 'Calls' : c === 'money' ? 'Money' : 'Job'}
+            </button>
+          ))}
+        </div>
       </header>
 
       {error && <p role="alert" className="m-3 rounded-ui bg-red-50 p-3 text-ui-sm text-danger">{error}</p>}
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div className={variant === 'page' ? 'p-3' : 'min-h-0 flex-1 overflow-y-auto p-3'}>
         {!data && !error && <p className="text-ui-sm text-ink-muted">Loading…</p>}
         {data?.pinned.map((p) => (
           <div key={`pin-${p.id}`} className="mb-2 rounded-ui border-l-4 border-amber-600 bg-amber-50 p-3 text-ui-sm text-ink">
@@ -273,7 +261,7 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail' }: { 
       </div>
 
       {data && data.writable.length > 0 && (
-        <Composer dealId={dealId} data={data} replyTo={replyTo} onClearReply={() => setReplyTo(null)} onSent={load} />
+        <Composer dealId={dealId} data={data} startSurface={startSurface} replyTo={replyTo} onClearReply={() => setReplyTo(null)} onSent={load} />
       )}
       <span className="hidden" data-customer={customerId} />
     </section>
@@ -342,10 +330,12 @@ function MessageBubble({ m, data, highlighted, onAct, onReply, parent }: { m: Th
   )
 }
 
-function Composer({ dealId, data, replyTo, onClearReply, onSent }: { dealId: string; data: Payload; replyTo: ThreadMessage | null; onClearReply: () => void; onSent: () => void }) {
+function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent }: { dealId: string; data: Payload; startSurface: ThreadSurface; replyTo: ThreadMessage | null; onClearReply: () => void; onSent: () => void }) {
   const rw = useRoofingWord()
   const [body, setBody] = useState('')
-  const [audience, setAudience] = useState<Audience>(data.defaultAudience)
+  const startAudience = startAudienceFor(data, startSurface)
+  const [audience, setAudience] = useState<Audience>(startAudience)
+  const touched = useRef(false) // the person picked an audience or typed: the starting default never moves it again
   const [priority, setPriority] = useState<'fyi' | 'needs_reply' | 'urgent'>('fyi')
   const [allowSetters, setAllowSetters] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -359,7 +349,7 @@ function Composer({ dealId, data, replyTo, onClearReply, onSent }: { dealId: str
   // "To customer" can go by email (default) or by text — picked on purpose, never inferred. Never chosen for the sender: Text is only ever an explicit pick.
   const [byText, setByText] = useState(false)
 
-  useEffect(() => { if (data.writable.includes(data.defaultAudience)) setAudience(data.defaultAudience) }, [data.defaultAudience]) // eslint-disable-line react-hooks/exhaustive-deps -- only when the server's default changes, never on a poll
+  useEffect(() => { if (!touched.current && !body && data.writable.includes(startAudience)) setAudience(startAudience) }, [startAudience]) // eslint-disable-line react-hooks/exhaustive-deps -- only the starting default of an untouched, empty composer; never on a poll, a keystroke or a scroll
   useEffect(() => { if (replyTo?.audience === 'customer') setAudience('team') }, [replyTo?.id]) // eslint-disable-line react-hooks/exhaustive-deps -- replying to a customer message starts as Team; "To customer" is picked on purpose
   const locked = !!replyTo?.audience && replyTo.audience !== 'customer' // a reply keeps its thread's audience, except customer: that is picked on purpose
   const effective = locked && replyTo?.audience && data.writable.includes(replyTo.audience) ? replyTo.audience : audience
@@ -393,6 +383,7 @@ function Composer({ dealId, data, replyTo, onClearReply, onSent }: { dealId: str
         body: JSON.stringify({ body, audience: effective, ...(choosingReaders ? { visibleUserIds: readers } : {}), ...(sendingText ? { channel: 'sms' } : {}), replyToId: replyTo?.id ?? null, selectedMentionIds: picked, priority: priority === 'fyi' ? null : priority, allowSetters, clientId: clientId.current, surface: 'other' }),
       })
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Not sent — tap to retry')
+      touched.current = false
       setBody(''); setPicked([]); setReaders([]); setPriority('fyi'); setAllowSetters(false); onClearReply()
       clientId.current = crypto.randomUUID()
       onSent()
@@ -404,11 +395,11 @@ function Composer({ dealId, data, replyTo, onClearReply, onSent }: { dealId: str
   }
 
   return (
-    <div className="border-t border-surface-line p-3">
+    <div className="shrink-0 border-t border-surface-line p-3">
       {replyTo && <p className="mb-1 text-ui-sm text-ink-muted">Replying to {replyTo.author_name} <button type="button" onClick={onClearReply} className="min-h-tap px-2 underline">Cancel</button></p>}
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <label className="sr-only" htmlFor="aud">Audience</label>
-        <select id="aud" value={effective} disabled={locked} onChange={(e) => setAudience(e.target.value as Audience)} className="min-h-tap rounded-ui border border-surface-line bg-surface px-2 text-ui-base text-ink">
+        <select id="aud" value={effective} disabled={locked} onChange={(e) => { touched.current = true; setAudience(e.target.value as Audience) }} className="min-h-tap rounded-ui border border-surface-line bg-surface px-2 text-ui-base text-ink">
           {data.writable.map((a) => <option key={a} value={a}>{AUDIENCE_LABEL[a]}</option>)}
         </select>
         <select aria-label="Priority" value={priority} onChange={(e) => setPriority(e.target.value as typeof priority)} className="min-h-tap rounded-ui border border-surface-line bg-surface px-2 text-ui-base text-ink">
@@ -465,7 +456,7 @@ function Composer({ dealId, data, replyTo, onClearReply, onSent }: { dealId: str
       )}
       <textarea
         value={body}
-        onChange={(e) => setBody(e.target.value)}
+        onChange={(e) => { if (e.target.value) touched.current = true; setBody(e.target.value) }}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send() }}
         rows={3}
         placeholder="Write a note. @ to mention someone."

@@ -98,14 +98,14 @@ describe('property wording', () => {
   })
 })
 
-describe('header button placement', () => {
-  it('only a company that is not roofing gets the header button; the card hides its own add button then', async () => {
+describe('no header slot', () => {
+  it('the card carries its own add button for every company (the header slot is deleted)', async () => {
     const fs = await import('fs')
     const read = (f: string) => fs.readFileSync(f, 'utf8')
-    expect(read('app/c/[customerId]/d/[dealId]/layout.tsx')).toContain("propertySlot={orgProfile.id !== 'roofing'}")
-    expect(read('components/customer-file/TabBody.tsx')).toContain("headerSlot={orgProfile.id !== 'roofing'}")
-    expect(read('app/c/[customerId]/page.tsx')).toContain("headerSlot={orgProfile.id !== 'roofing'}")
-    expect(read('components/customer-file/FileHeader.tsx')).toContain('{propertySlot ? <PropertyActionsSlot /> : null}')
-    expect(read('components/customer-file/PropertiesCard.tsx')).toContain('{slot ? null : (')
+    expect(fs.existsSync('components/customer-file/PropertyActionsSlot.tsx')).toBe(false)
+    for (const f of ['components/customer-file/FileHeader.tsx', 'components/customer-file/PropertiesCard.tsx', 'components/customers/CustomerInfoCard.tsx']) {
+      expect(read(f)).not.toMatch(/PropertyActionsSlot|PROPERTY_ACTIONS_SLOT_ID|headerSlot|propertySlot/)
+    }
+    expect(read('components/customer-file/PropertiesCard.tsx')).toContain('+ Add property')
   })
 })

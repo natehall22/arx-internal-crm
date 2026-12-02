@@ -527,13 +527,12 @@ const SCREENS: Screen[] = [
   { name: 'customer-page-with-deal', path: '/dev-harness/customer-page-with-deal', ready: 'text=ashley@example.com',
     states: [
       { name: 'header-edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'Edit', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } },
-      // "+ Add property" sits in the header beside the address (44px tall), the buried link is gone, and it opens the one add form.
-      { name: 'header-add-property', run: async (p) => {
-        const btn = p.getByRole('button', { name: '+ Add property' })
+      // One property: the card's own "+ Add another property" link (44px tall) opens the one add form; there is no header button.
+      { name: 'add-another-property', run: async (p) => {
+        const btn = p.getByRole('button', { name: '+ Add another property' })
         await btn.waitFor()
         const box = await btn.boundingBox()
-        if (!box || box.height < 44) throw new Error(`+ Add property is ${box?.height}px tall`)
-        if ((await p.getByText('+ Add another property').count()) !== 0) throw new Error('the buried add link is still shown')
+        if (!box || box.height < 44) throw new Error(`+ Add another property is ${box?.height}px tall`)
         await btn.click()
         await p.waitForSelector('[role=dialog] >> text=Street address *')
       } },
@@ -891,6 +890,25 @@ const SCREENS: Screen[] = [
   { name: 'today-queues', path: '/dev-harness/today', ready: 'text=Proposals waiting for a signature' },
   { name: 'ui-kit', path: '/dev-harness/ui-kit', ready: 'text=Pay this week',
     states: [{ name: 'sheet-open', run: async (p) => { await p.getByRole('button', { name: 'Open sheet' }).click(); await p.waitForSelector('text=Save this view') } }] },
+  { name: 'page-shell', path: '/dev-harness/page-shell', ready: 'text=Last row',
+    states: [{ name: 'bottom-bar-clears-last-row', run: async (p) => {
+      await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+      const [bar, last] = await Promise.all([p.getByTestId('page-bottom-bar').boundingBox(), p.getByTestId('last-row').boundingBox()])
+      if (!bar || !last) throw new Error('bar or last row missing')
+      if (last.y + last.height > bar.y + 1) throw new Error(`the bottom bar covers the last row (${last.y + last.height} > ${bar.y})`)
+    } }] },
+  { name: 'page-header', path: '/dev-harness/page-header', ready: 'text=Mark done' },
+  { name: 'stat-tiles', path: '/dev-harness/stat-tiles', ready: 'text=$1,234,567.89',
+    states: [{ name: 'ticker-arrows', run: async (p) => {
+      const t = await p.getByTestId('ticker-change').allTextContents()
+      if (!t[0].includes('▲') || !t[0].includes('12% vs last week')) throw new Error(`billed ticker says "${t[0]}"`)
+      if (!t[1].includes('▲') || !t[1].includes('33% vs last week')) throw new Error(`late-invoices ticker says "${t[1]}"`)
+      const colors = await p.getByTestId('ticker-change').evaluateAll((els) => els.map((e) => getComputedStyle(e).color))
+      if (colors[0] === colors[1]) throw new Error('good up and bad up must not share a color')
+    } }, { name: 'two-across', run: async (p) => {
+      const xs = await p.locator('main .grid > *').evaluateAll((els) => els.slice(0, 2).map((e) => Math.round(e.getBoundingClientRect().top)))
+      if (xs[0] !== xs[1]) throw new Error('the first two tiles are not on the same row')
+    } }] },
   { name: 'default-plans-card', path: '/dev-harness/default-plans', ready: 'text=Default pay plan by role' },
   { name: 'support-access-card', path: '/dev-harness/support-access', ready: 'text=What support did in your company',
     mock: async (p) => {
@@ -951,6 +969,14 @@ const SCREENS: Screen[] = [
       { name: 'pricing-guard', run: async (p) => { await p.getByLabel('Message').fill('Signed at $18,400 today'); await p.waitForSelector("text=Looks like pricing") } },
       { name: 'mention-picker', run: async (p) => { await p.getByLabel('Message').fill('@Ril'); await p.waitForSelector('text=Riley Ops') } },
     ] },
+  { name: 'customer-file-lawn', path: '/dev-harness/customer-file-lawn', ready: 'text=Testing Tester',
+    mock: async (p) => { await p.route('**/api/signing/templates', (route) => route.fulfill(json({ templates: [], saleFlow: true }))) },
+    // Phone: More opens the bottom sheet, and Edit customer (a dialog the menu opens) still opens after the sheet closes.
+    states: [{ name: 'more-sheet-then-edit', run: async (p) => {
+      await p.getByRole('button', { name: 'More', exact: true }).first().click()
+      await p.getByRole('button', { name: 'Edit customer' }).click()
+      await p.waitForSelector('text=Name, phone, email and address.')
+    } }] },
   { name: 'customer-file-send-form', path: '/dev-harness/customer-file-send-form', ready: 'text=Ashley Gaines',
     mock: async (p) => {
       await p.route('**/api/signing/templates', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ready: true, canManage: false, saleFlow: true, templates: [{ id: 't1', name: 'Photo release', page_count: 1, roles: [{ key: 'customer', label: 'Customer' }] }] }) }))
@@ -1965,4 +1991,161 @@ test('visits board / reorder controls: tap-sized, move a stop, save sends the ne
   await expect.poll(() => saved.length).toBe(1)
   expect(saved[0]).toMatchObject({ crew: 'sub-1', action: 'set', order: ['v6', 'v1'] })
   await expectNoSidewaysScroll(page)
+})
+
+// Customer File header at DESKTOP width: Call / Text / Email / More are 44px tall at 1200px too, one corner radius, and More now holds
+// only Edit customer (Log call / Add note / Send quote / Remind / Send a form moved to the one quick-action box).
+test('customer file header / desktop: every action control is 44px tall, More holds Edit customer', async ({ page }) => {
+  await mockApi(page)
+  await page.route('**/api/signing/templates', (route) => route.fulfill(json({ templates: [], saleFlow: true })))
+  await page.setViewportSize({ width: 1200, height: 800 })
+  await page.goto('/dev-harness/customer-file-lawn')
+  await page.waitForSelector('text=Testing Tester')
+  const header = page.locator('h1').locator('xpath=ancestor::div[contains(@class,"border-b")][1]')
+  const heights = await header.locator('a[aria-label^="Call"], a[aria-label^="Text"], a[aria-label^="Email"], button:has-text("More")').evaluateAll((els) => els.map((e) => ({ t: (e.textContent || '').trim(), h: Math.round(e.getBoundingClientRect().height) })))
+  expect(heights.length).toBeGreaterThanOrEqual(3)
+  for (const x of heights) expect(x.h, `${x.t} is ${x.h}px tall`).toBeGreaterThanOrEqual(44)
+  await header.getByRole('button', { name: 'More', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Edit customer' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Log contact' })).toHaveCount(0)
+})
+
+// CF-2: ONE next step. On a phone it is pinned to the bottom (44px, full width, clear of the last row); at 1200px it sits inline
+// under the stepper; the label appears once.
+test('customer file next step / phone bar and desktop inline', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/customer-file')
+  await page.waitForSelector('text=Ashley Gaines')
+  const bar = page.getByTestId('page-bottom-bar')
+  await expect(bar).toBeVisible()
+  await expect(page.getByText('Mark installed')).toHaveCount(1)
+  const box = await bar.getByRole('link').boundingBox()
+  const vp = page.viewportSize()!
+  expect(box!.height).toBeGreaterThanOrEqual(44)
+  expect(Math.round(box!.y + box!.height)).toBeLessThanOrEqual(vp.height)
+  await expectNoSidewaysScroll(page)
+  await page.setViewportSize({ width: 1200, height: 800 })
+  const inline = await bar.evaluate((e) => getComputedStyle(e).position)
+  expect(inline).toBe('static')
+})
+
+// CF single page: a section header toggles through ?open= and remembers the choice per person (best-effort POST).
+test('customer file sections / header opens a section and saves the choice', async ({ page }) => {
+  await mockApi(page)
+  const saved: unknown[] = []
+  await page.route('**/api/file-prefs', async (route) => { saved.push(route.request().postDataJSON()); await route.fulfill(json({ ok: true })) })
+  await page.goto('/dev-harness/customer-file')
+  await page.waitForSelector('text=Needs doing')
+  const sales = page.getByRole('button', { name: /^Sales/ })
+  await expect(sales).toHaveAttribute('aria-expanded', 'false')
+  const box = await sales.boundingBox()
+  expect(box!.height).toBeGreaterThanOrEqual(44)
+  await sales.click()
+  await expect.poll(() => saved.length).toBe(1)
+  expect(saved[0]).toEqual({ fileSections: ['sales'] })
+  await expectNoSidewaysScroll(page)
+})
+
+// CF-6: the notes rail is pinned by CSS: the composer (Send) stays on screen at 800 and 600 tall, before and after scrolling the page.
+for (const height of [800, 600]) {
+  test(`customer file notes rail / composer stays on screen at 1200x${height}`, async ({ page }) => {
+    await mockApi(page)
+    await page.setViewportSize({ width: 1200, height })
+    await page.goto('/dev-harness/customer-file-rail')
+    await page.waitForSelector('text=Materials ordered')
+    const send = page.getByRole('button', { name: 'Send', exact: true })
+    for (const y of [0, 400]) {
+      await page.evaluate((top) => window.scrollTo(0, top), y)
+      const b = await send.boundingBox()
+      expect(b!.y + b!.height, `Send bottom at scroll ${y}`).toBeLessThanOrEqual(height)
+      expect(b!.y).toBeGreaterThanOrEqual(0)
+    }
+    await page.getByRole('button', { name: 'View', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Show updates' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Money', exact: true })).toBeVisible()
+  })
+}
+
+// CF-3: the stepper has 7 steps (no Payroll). Phone = one "Step n of 7" line, no sideways scroll; sm+ = chips with one aria-current step.
+test('customer file stepper / 7 steps, phone line, no Payroll chip', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/customer-file-rail')
+  await page.waitForSelector('text=Materials ordered')
+  const phone = page.viewportSize()!.width < 640
+  if (phone) await expect(page.getByText(/^Step \d of 7: /)).toBeVisible()
+  else {
+    await expect(page.getByRole('list', { name: 'Progress' }).getByRole('listitem')).toHaveCount(7)
+    await expect(page.locator('[aria-current="step"]')).toHaveCount(1)
+  }
+  await expect(page.getByText('Payroll', { exact: true })).toHaveCount(0)
+  await expectNoSidewaysScroll(page)
+})
+
+// Deep link to a message on a phone: the thread lives only in the Notes sheet, so the sheet opens on arrival and the message is
+// the highlighted one. (Desktop shows the rail instead: no sheet.)
+test('customer file message link / phone opens the Notes sheet on the message', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/customer-file-rail/m1')
+  const phone = page.viewportSize()!.width < 1024
+  if (phone) {
+    await expect(page.getByRole('dialog', { name: 'Notes' })).toBeVisible()
+    await expect(page.locator('#m-m1')).toBeVisible()
+    await expectNoSidewaysScroll(page)
+  } else {
+    await expect(page.getByRole('dialog', { name: 'Notes' })).toHaveCount(0)
+  }
+})
+
+// PageShell / BottomBar with the app shell ON: on a phone the bar sits ABOVE the Nav tab bar (never under it); at md–lg it starts
+// right of the sidebar; neither covers the last row.
+test('page shell bottom bar / with Nav: above the phone tab bar, right of the sidebar', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/page-shell-nav')
+  await page.waitForSelector('text=Last row')
+  const phone = page.viewportSize()!.width < 768
+  if (phone) {
+    const tab = await page.getByRole('navigation', { name: 'Main' }).boundingBox()
+    const bar = await page.getByTestId('page-bottom-bar').boundingBox()
+    expect(bar!.y + bar!.height, 'bar is above the tab bar').toBeLessThanOrEqual(tab!.y + 1)
+  }
+  await page.setViewportSize({ width: 900, height: 800 })
+  const bar2 = await page.getByTestId('page-bottom-bar').boundingBox()
+  expect(bar2!.x, 'bar starts right of the 15rem sidebar').toBeGreaterThanOrEqual(239)
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  const last = await page.getByTestId('last-row').boundingBox()
+  const bar3 = await page.getByTestId('page-bottom-bar').boundingBox()
+  expect(last!.y + last!.height).toBeLessThanOrEqual(bar3!.y + 1)
+})
+
+// CF quick-action box + edit in place + phone Notes sheet.
+test('customer file quick actions / 44px buttons, edit phone in place, Notes sheet from the bottom bar', async ({ page }) => {
+  await mockApi(page)
+  const patched: unknown[] = []
+  await page.route('**/api/customers/c1', async (route) => { patched.push(route.request().postDataJSON()); await route.fulfill(json({ customer: {} })) })
+  await page.route('**/api/file-events', (route) => route.fulfill(json({ ok: true })))
+  await page.goto('/dev-harness/customer-file')
+  await page.waitForSelector('text=Quick actions', { state: 'attached' }).catch(() => {})
+  const box = page.getByTestId('quick-actions')
+  for (const name of ['Log call', 'Add note', 'Send quote', 'Send a form']) {
+    const el = box.getByRole(name === 'Send quote' ? 'link' : 'button', { name })
+    const b = await el.boundingBox()
+    expect(b!.height, `${name} height`).toBeGreaterThanOrEqual(44)
+  }
+  // edit phone in place: 16px+ input, Save sends only { phone } to the customer writer
+  await page.getByRole('button', { name: 'Edit phone' }).click()
+  const input = page.getByLabel('Phone')
+  expect(await input.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16)
+  await input.fill('(704) 555-0199')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => patched.length).toBe(1)
+  expect(patched[0]).toEqual({ phone: '(704) 555-0199' })
+  await expectNoSidewaysScroll(page)
+  if (page.viewportSize()!.width < 1024) {
+    // phone: the bottom bar's Notes opens a full-height sheet with the composer
+    await page.getByTestId('page-bottom-bar').getByRole('button', { name: 'Notes' }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    const dlg = await page.getByRole('dialog').boundingBox()
+    expect(dlg!.height).toBeGreaterThanOrEqual(page.viewportSize()!.height - 2)
+    await expect(page.getByRole('dialog').getByLabel('Message')).toBeVisible()
+  }
 })

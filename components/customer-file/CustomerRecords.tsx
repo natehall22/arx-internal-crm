@@ -13,7 +13,7 @@ import { createServiceClient } from '@/lib/supabase/service'
  * A customer's own records on the Customer File (server components; data from lib/customer-file/customer-extras.ts).
  * Every card renders nothing — or one small "add" link for people who may edit — when the company doesn't use it.
  */
-export function CustomerRecords({ customerId, extras, opportunityId, headerSlot = false }: { customerId: string; extras: CustomerExtras; opportunityId?: string | null; headerSlot?: boolean }) {
+export function CustomerRecords({ customerId, extras, opportunityId }: { customerId: string; extras: CustomerExtras; opportunityId?: string | null}) {
   return (
     <>
       <CustomFieldsCard entity="customer" recordId={customerId} definitions={extras.customerFields} initialValues={extras.customerValues} canEdit={extras.access.edit} title="Customer details" />
@@ -25,7 +25,6 @@ export function CustomerRecords({ customerId, extras, opportunityId, headerSlot 
         accessNotes={extras.access.accessNotes}
         propertyFields={extras.propertyFields}
         lots={extras.lots}
-        headerSlot={headerSlot}
       />
       {extras.areaMeasure ? (
         <YardMeasureCard customerId={customerId} opportunityId={opportunityId} rows={extras.areaMeasure.rows} properties={extras.propertyOptions} canMeasure={extras.areaMeasure.canMeasure} />

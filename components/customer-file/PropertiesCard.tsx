@@ -1,7 +1,6 @@
 'use client'
 
 import * as React from 'react'
-import { createPortal } from 'react-dom'
 
 import { CustomFieldInputs, draftFrom, patchFrom, saveCustomFieldValues, type DraftValues } from '@/components/custom-fields/CustomFieldsCard'
 import AgreementBit from '@/components/ops/AgreementBit'
@@ -11,7 +10,7 @@ import DevelopmentPicker from '@/components/customer-file/DevelopmentPicker'
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Dialog, DialogContent, DialogFooter, Field, Input, Textarea, toast } from '@/components/ui'
 import { displayFieldValue, fieldsToShow, type CustomFieldDefinition } from '@/lib/custom-fields'
 import type { CustomerExtras } from '@/lib/customer-file/customer-extras'
-import { PROPERTY_ACTIONS_SLOT_ID, PROPERTY_LIMITS, developmentKey, propertiesDisplayMode, propertyMapHref, propertyRowLines, type Property } from '@/lib/properties'
+import { PROPERTY_LIMITS, developmentKey, propertiesDisplayMode, propertyMapHref, propertyRowLines, type Property } from '@/lib/properties'
 
 type Form = {
   label: string
@@ -59,7 +58,6 @@ export default function PropertiesCard({
   accessNotes,
   propertyFields,
   lots = null,
-  headerSlot = false,
 }: {
   customerId: string
   initial: Property[]
@@ -69,8 +67,6 @@ export default function PropertiesCard({
   propertyFields: CustomFieldDefinition[]
   /** Developments + lots tools (property tools on): the development pick-list, trades, and whether the viewer may make jobs. Null = off. */
   lots?: CustomerExtras['lots']
-  /** The page header has a `PropertyActionsSlot`: the "+ Add property" button and the "N properties" jump live there (the dialog stays here). */
-  headerSlot?: boolean
 }) {
   const [properties, setProperties] = React.useState(initial)
   const [editing, setEditing] = React.useState<{ id: string | null; form: Form; fields: DraftValues } | null>(null)
@@ -83,10 +79,6 @@ export default function PropertiesCard({
   const [devNames, setDevNames] = React.useState(lots?.developments ?? [])
   // Lots were saved while the sheet stays open on its result: refresh the list only when it closes (switching the card's layout earlier would remount the sheet and reset it).
   const lotsDirty = React.useRef(false)
-  const [slot, setSlot] = React.useState<HTMLElement | null>(null)
-  React.useEffect(() => {
-    setSlot(headerSlot ? document.getElementById(PROPERTY_ACTIONS_SLOT_ID) : null)
-  }, [headerSlot])
 
   const activeFields = propertyFields.filter((d) => d.active)
   const mode = propertiesDisplayMode({ ready, properties, hasPropertyFields: activeFields.length > 0, canEdit })
@@ -223,25 +215,6 @@ export default function PropertiesCard({
     </Dialog>
   ) : null
 
-  const activeCount = properties.filter((p) => p.active).length
-  // Header: the same add flow (openNew → this dialog), where people look for it — beside the address.
-  const headerActions =
-    slot && canEdit
-      ? createPortal(
-          <>
-            {activeCount >= 2 && mode === 'full' ? (
-              <a href="#properties" className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline">
-                {activeCount} properties
-              </a>
-            ) : null}
-            <Button type="button" variant="secondary" className="min-h-tap" onClick={openNew}>
-              + Add property
-            </Button>
-          </>,
-          slot
-        )
-      : null
-
   const plain = visible.filter((p) => !p.community)
   const groups = Array.from(
     visible
@@ -304,13 +277,11 @@ export default function PropertiesCard({
 }
 
   if (mode === 'link' && !expanded) {
-    // With the header button the buried link is redundant; "Add lots" stays here.
-    const inline = !(slot && canEdit)
     return (
       <div>
-        {inline || lots ? (
+        {canEdit || lots ? (
           <div className="flex flex-wrap gap-x-4">
-            {inline ? (
+            {canEdit ? (
               <Button type="button" variant="ghost" className="px-0 text-brand-800 underline" onClick={openNew}>
                 + Add another property
               </Button>
@@ -322,7 +293,6 @@ export default function PropertiesCard({
             ) : null}
           </div>
         ) : null}
-        {headerActions}
         {dialog}
         {lotsSheet}
       </div>
@@ -340,11 +310,9 @@ export default function PropertiesCard({
                 Add lots
               </Button>
             ) : null}
-            {slot ? null : (
-              <Button size="sm" onClick={openNew}>
-                + Add property
-              </Button>
-            )}
+            <Button size="sm" onClick={openNew}>
+              + Add property
+            </Button>
           </div>
         ) : null}
       </CardHeader>
@@ -388,7 +356,6 @@ export default function PropertiesCard({
           </Button>
         ) : null}
       </CardContent>
-      {headerActions}
       {dialog}
       {lotsSheet}
     </Card>

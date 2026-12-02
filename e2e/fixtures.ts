@@ -394,11 +394,22 @@ export const HARNESS_FILE_CTX = {
     { key: 'scheduled', label: 'Scheduled', tab: 'job', state: 'done' },
     { key: 'installed', label: 'Installed', tab: 'job', state: 'current' },
     { key: 'paid', label: 'Paid', tab: 'money', state: 'todo' },
-    { key: 'payroll', label: 'Payroll', tab: 'money', state: 'todo' },
   ],
   next: { label: 'Mark installed', tab: 'job' },
   tabs: ['overview', 'sales', 'job', 'money', 'files', 'notes'],
   pinned: [{ id: 'p1', body: 'Dog in back yard. Gate code 4471. Call before arrival.' }],
+}
+
+/** The lawn / service company's file (7 steps once CF-3 lands; no pinned alert). Same shape as the roofing one above. */
+export const HARNESS_FILE_CTX_LAWN = {
+  ...HARNESS_FILE_CTX,
+  customer: { id: 'c1', name: 'Testing Tester', phone: '(704) 555-0142', email: 'tester@example.com', address_text: '12 Oak Ln, Concord NC' },
+  deal: { ...HARNESS_FILE_CTX.deal, address_text: '12 Oak Ln, Concord NC' },
+  deals: [HARNESS_FILE_CTX.deals[0]],
+  job: { ...HARNESS_FILE_CTX.job, job_number: '26-0002', status: 'scheduled', completed_at: null },
+  stages: HARNESS_FILE_CTX.stages.map((x) => (x.key === 'scheduled' ? { ...x, state: 'current' } : x.key === 'installed' ? { ...x, state: 'todo' } : x)),
+  next: { label: 'Mark done', tab: 'job' },
+  pinned: [],
 }
 
 export const HARNESS_WORK_ORDERS = [

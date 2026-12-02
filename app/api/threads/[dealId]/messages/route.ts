@@ -68,6 +68,8 @@ async function handleGET(request: Request, { params }: { params: { dealId: strin
     ...(features.texting ? { texting: true, textDeliveries } : {}),
     writable: writableAudiences(ctx.viewer, dealRef, await customerChannelOn(ctx.viewer.orgId)),
     defaultAudience: defaultAudience(ctx.viewer, { surface }, dealRef),
+    // The same default for each place the person can be working, so the browser can follow the section they are in without re-reading.
+    defaultAudiences: Object.fromEntries((['sales', 'job', 'overview', 'other'] as const).map((sf) => [sf, defaultAudience(ctx.viewer, { surface: sf }, dealRef)])),
     canAllowSetters: !ctx.viewer.pricingBarred,
     canPin: ctx.viewer.ownerLike || ctx.viewer.jobEdit || ctx.viewer.managerLike,
     canPinOwn: ctx.viewer.closerLike,

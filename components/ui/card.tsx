@@ -14,3 +14,11 @@ export function CardTitle({ className, ...props }: React.HTMLAttributes<HTMLHead
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return <div className={cn('p-4 pt-2 text-ui-base', className)} {...props} />
 }
+/** One line under the card title. */
+export function CardDescription({ className, ...props }: React.HTMLAttributes<HTMLParagraphElement>) {
+  return <p className={cn('text-ui-sm text-ink-muted', className)} {...props} />
+}
+/** Card actions, right-aligned under the content. */
+export function CardFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  return <div className={cn('flex flex-wrap items-center justify-end gap-2 p-4 pt-2', className)} {...props} />
+}

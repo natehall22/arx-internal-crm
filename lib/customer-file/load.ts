@@ -135,7 +135,6 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
           scheduled: !!job.scheduled_date,
           completed: !!job.completed_at,
           paid: job.status === 'collected' || !!job.payroll_sent_at,
-          payrollSent: !!job.payroll_sent_at,
           cancelled,
         }
       : null,
@@ -143,7 +142,6 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
 
   const hasJob = !!job
   const prefs = (profile as { ui_prefs?: Record<string, unknown> | null }).ui_prefs ?? null
-  const remembered = typeof prefs?.fileTab === 'string' ? (prefs.fileTab as string) : null
   const pinned = await getPinned(admin, viewer, dealRow)
   // Work category (customers.category): read separately so a missing column can never break the file.
   const [categories, categoryByCustomer, customerPerms] = await Promise.all([
@@ -167,7 +165,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     tabs: tabsFor(viewer, { hasJob }),
     tabLabels: tabLabelsFor(orgProfile.terms),
     proposalWord: orgProfile.terms.proposal,
-    landing: defaultTab(viewer, { hasJob }, remembered),
+    landing: defaultTab(viewer, { hasJob }),
     pinned,
     canViewJobBilling: await callerCanAccessJobBilling(admin, profile),
     signedContract,
