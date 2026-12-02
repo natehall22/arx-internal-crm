@@ -900,7 +900,13 @@ const SCREENS: Screen[] = [
     } }] },
   { name: 'page-header', path: '/dev-harness/page-header', ready: 'text=Mark done' },
   { name: 'stat-tiles', path: '/dev-harness/stat-tiles', ready: 'text=$1,234,567.89',
-    states: [{ name: 'two-across', run: async (p) => {
+    states: [{ name: 'ticker-arrows', run: async (p) => {
+      const t = await p.getByTestId('ticker-change').allTextContents()
+      if (!t[0].includes('▲') || !t[0].includes('12% vs last week')) throw new Error(`billed ticker says "${t[0]}"`)
+      if (!t[1].includes('▲') || !t[1].includes('33% vs last week')) throw new Error(`late-invoices ticker says "${t[1]}"`)
+      const colors = await p.getByTestId('ticker-change').evaluateAll((els) => els.map((e) => getComputedStyle(e).color))
+      if (colors[0] === colors[1]) throw new Error('good up and bad up must not share a color')
+    } }, { name: 'two-across', run: async (p) => {
       const xs = await p.locator('main .grid > *').evaluateAll((els) => els.slice(0, 2).map((e) => Math.round(e.getBoundingClientRect().top)))
       if (xs[0] !== xs[1]) throw new Error('the first two tiles are not on the same row')
     } }] },

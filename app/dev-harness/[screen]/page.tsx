@@ -768,7 +768,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'stat-tiles':
       return (
         <PageShell nav={false} width="detail">
-          <StatTiles tiles={[{ label: 'Billed this week', value: '$1,234,567.89', href: '/billing' }, { label: 'Unpaid', value: '$98,765.43', tone: 'warn', hint: '12 invoices' }, { label: 'Overdue', value: null }, { label: 'Next visit', value: 'Not scheduled', trend: { dir: 'up', text: '3 this week' } }, { label: 'Quote', value: '3 · 1 accepted, 1 open, 1 declined' }]} />
+          <StatTiles tiles={[{ label: 'Billed this week', value: '$1,234,567.89', href: '/billing', compare: { current: 1234567, previous: 1102000, vs: 'vs last week' } }, { label: 'Unpaid', value: '$98,765.43', tone: 'warn', hint: '12 invoices', compare: { current: 12, previous: 9, vs: 'vs last week', lowerIsBetter: true } }, { label: 'Overdue', value: null }, { label: 'Next visit', value: 'Not scheduled', trend: { dir: 'up', text: '3 this week' } }, { label: 'Quote', value: '3 · 1 accepted, 1 open, 1 declined' }]} />
         </PageShell>
       )
     case 'customer-file':
