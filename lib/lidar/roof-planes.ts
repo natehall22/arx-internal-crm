@@ -19,6 +19,7 @@
  */
 
 import { ROOF_MEASURE_LIDAR_V2 } from '../roof-measure-flags'
+import { ringSelfIntersects, ringsCross } from './ring-geometry'
 import { refitPieces, sharedOutlines, splitIntoPieces, type PlaneFit } from './roof-planes-v2'
 
 export type LocalPoint = { x: number; y: number; z: number }
@@ -555,6 +556,25 @@ function measureRoofOnce(
     pl.drainAzimuthDegrees = (((Math.atan2(-a, -b) * 180) / Math.PI) + 360) % 360
     pl.outline = pl.outline.map((q) => ({ x: q.x * cosT - q.y * sinT, y: q.x * sinT + q.y * cosT }))
   }
+  if (v2) {
+    // Last guard (0 bow-ties): a plane whose ring crosses itself or a neighbour's gets the exact
+    // cell staircase instead of a simplified ring — staircases of different planes never cross.
+    // Repeats because a freshly staircased plane can cross a still-simplified third plane.
+    const stair = new Set<number>()
+    for (let pass = 0; pass <= planes.length; pass++) {
+      const hit = new Set<number>()
+      planes.forEach((pl, i) => {
+        if (ringSelfIntersects(pl.outline)) hit.add(i)
+        for (let j = i + 1; j < planes.length; j++) if (ringsCross(pl.outline, planes[j].outline)) { hit.add(i); hit.add(j) }
+      })
+      const fresh = Array.from(hit).filter((i) => !stair.has(i))
+      if (fresh.length === 0) break
+      for (const i of fresh) {
+        stair.add(i)
+        planes[i].outline = outlineOfCells(cellsBy.get(liveIds[i])!, 0).map((q) => ({ x: q.x * cosT - q.y * sinT, y: q.x * sinT + q.y * cosT }))
+      }
+    }
+  }
   const unrotate = (x: number, y: number) => ({ x: x * cosT - y * sinT, y: x * sinT + y * cosT })
   for (const e of edges) {
     e.segments = e.segments.map((sg) => {
@@ -587,7 +607,7 @@ function measureRoofOnce(
 }
 
 /** Outer boundary of a set of grid cells, traced and simplified (Douglas–Peucker, 0.35 m). */
-function outlineOfCells(cellKeys: string[]): { x: number; y: number }[] {
+function outlineOfCells(cellKeys: string[], simplifyTol = 0.45): { x: number; y: number }[] {
   const cells = new Set(cellKeys)
   // directed boundary edges with the cell on the left (counter-clockwise)
   const next = new Map<string, string[]>()
@@ -633,7 +653,7 @@ function outlineOfCells(cellKeys: string[]): { x: number; y: number }[] {
   }
   const pts = bestLoop.map(([i, j]) => ({ x: i * CELL, y: j * CELL }))
   // 0.45 m: removes the half-cell steps left on diagonal (hip) edges, keeps real corners
-  return douglasPeucker(pts, 0.45)
+  return simplifyTol > 0 ? douglasPeucker(pts, simplifyTol) : pts
 }
 
 function douglasPeucker(ring: { x: number; y: number }[], tol: number): { x: number; y: number }[] {

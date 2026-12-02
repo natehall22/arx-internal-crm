@@ -1295,6 +1295,7 @@ export default function RoofMeasurePage() {
     clearAIDraftOverlays()
     clearHdGroundOverlay()
     clearNcAerialGroundOverlay()
+    lidarDraftRef.current = null // a new session must not save the previous address's lidar log
     ncAerialLoadSeqRef.current += 1
     setNcAerialLoading(false)
     setHdOverlayEnabled(false)

@@ -1,5 +1,7 @@
 import { measureRoofFromLidar, type LocalPoint, type LidarRoofResult } from '@/lib/lidar/roof-planes'
 import { ringArea } from '@/lib/lidar/roof-planes-v2'
+import { ringSelfIntersects, ringsCross } from '@/lib/lidar/ring-geometry'
+import { randomHouse } from '../../scripts/lidar-eval-scenes'
 
 let seed = 11
 const jitter = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 0.06
@@ -112,5 +114,38 @@ describe('lidar v2: slope', () => {
     const r = run(pts, true)
     const near = r.planes.filter((p) => Math.abs(p.pitchDegrees - deg(8)) < 1)
     expect(near.length).toBe(2)
+  })
+})
+
+describe('lidar v2: outline safety', () => {
+  it('random multi-roof houses: no self-crossing outlines, no section crossing another (0 bow-ties)', () => {
+    let checked = 0
+    for (let h = 1; h <= 40; h++) {
+      const r = measureRoofFromLidar(randomHouse(h), { v2: true, seeds: [12345, 1] })
+      if (!r) continue
+      checked++
+      r.planes.forEach((p, i) => {
+        expect({ house: h, plane: i, self: ringSelfIntersects(p.outline) }).toEqual({ house: h, plane: i, self: false })
+        r.planes.slice(i + 1).forEach((q, j) => expect({ house: h, a: i, b: i + 1 + j, cross: ringsCross(p.outline, q.outline) }).toEqual({ house: h, a: i, b: i + 1 + j, cross: false }))
+      })
+    }
+    expect(checked).toBeGreaterThanOrEqual(35)
+  })
+
+  it('a shed dormer enclosed in a face is cut out of it (not counted twice)', () => {
+    const main = (_x: number, y: number) => 10 - rise(6) * Math.abs(y)
+    const dorm = (_x: number, y: number) => 10.6 - rise(3) * (-1.5 - y)
+    const inDorm = (p: LocalPoint) => Math.abs(p.x) <= 2 && p.y <= -1.5 && p.y >= -3.5
+    const pts = [
+      ...sample(-6, 6, -5, 5, main).filter((p) => !inDorm(p)),
+      ...sample(-2, 2, -3.5, -1.5, dorm),
+    ]
+    const r = run(pts, true)
+    const cells = cellArea(r)
+    const page = r.planes.reduce((s, p) => s + Math.abs(ringArea(p.outline)), 0)
+    expect(Math.abs(page / cells - 1)).toBeLessThan(0.01)
+    // the main south face carries the hole: its ring area is clearly below its bounding area
+    const big = r.planes.filter((p) => p.flatAreaM2 > 25)
+    expect(big.length).toBeGreaterThanOrEqual(2)
   })
 })

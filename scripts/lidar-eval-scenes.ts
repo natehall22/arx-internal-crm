@@ -5,13 +5,56 @@
 import type { LocalPoint } from '../lib/lidar/roof-planes'
 
 let seed = 7
-const jitter = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 0.06
-const SPACING = 0.32
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+const noise = () => (rnd() - 0.5) * 0.06
+/** ~9 returns per m² at RANDOM positions (a regular grid lines up with the 0.5 m cells and fakes a +6% edge bias). */
+const DENSITY = 9
 const rise = (r: number) => r / 12
 
 function sample(x0: number, x1: number, y0: number, y1: number, z: (x: number, y: number) => number): LocalPoint[] {
   const pts: LocalPoint[] = []
-  for (let x = x0; x <= x1; x += SPACING) for (let y = y0; y <= y1; y += SPACING) pts.push({ x: x + jitter() * 0.3, y: y + jitter() * 0.3, z: z(x, y) + jitter() })
+  const n = Math.round((x1 - x0) * (y1 - y0) * DENSITY)
+  for (let i = 0; i < n; i++) {
+    const x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0)
+    pts.push({ x, y, z: z(x, y) + noise() })
+  }
+  return pts
+}
+
+/**
+ * A random multi-roof house: a main hip or gable block plus 1–2 gable wings at random sizes,
+ * pitches and ridge heights (z = the highest roof over each point). Used to hunt for bad outlines.
+ */
+export function randomHouse(seedValue: number): LocalPoint[] {
+  seed = seedValue * 7919 + 13
+  const r = (a: number, b: number) => a + rnd() * (b - a)
+  type Part = { x0: number; x1: number; y0: number; y1: number; z: (x: number, y: number) => number }
+  const parts: Part[] = []
+  const pitch = () => rise(Math.round(r(4, 9)))
+  const mainW = r(7, 11), mainL = r(11, 16), top = r(9, 11), pm = pitch()
+  const hip = rnd() < 0.5
+  const hl = mainL / 2
+  parts.push({
+    x0: -hl, x1: hl, y0: -mainW / 2, y1: mainW / 2,
+    z: (x, y) => top - pm * (hip ? Math.max(Math.abs(y), Math.abs(x) - (hl - mainW / 2)) : Math.abs(y)),
+  })
+  const wings = 1 + Math.floor(rnd() * 2)
+  for (let i = 0; i < wings; i++) {
+    const w = r(4, 6.5), len = r(5, 9), at = r(-hl + w / 2 + 1, hl - w / 2 - 1), south = rnd() < 0.5 ? -1 : 1
+    const pw = pitch(), wtop = top + r(-1.2, 1.5)
+    const y0 = south < 0 ? -mainW / 2 - len : 0, y1 = south < 0 ? 0 : mainW / 2 + len
+    parts.push({ x0: at - w / 2, x1: at + w / 2, y0, y1, z: (x) => wtop - pw * Math.abs(x - at) })
+  }
+  const x0 = Math.min(...parts.map((p) => p.x0)), x1 = Math.max(...parts.map((p) => p.x1))
+  const y0 = Math.min(...parts.map((p) => p.y0)), y1 = Math.max(...parts.map((p) => p.y1))
+  const pts: LocalPoint[] = []
+  const n = Math.round((x1 - x0) * (y1 - y0) * DENSITY * 1.6)
+  for (let i = 0; i < n; i++) {
+    const x = r(x0, x1), y = r(y0, y1)
+    let best = -Infinity
+    for (const p of parts) if (x >= p.x0 && x <= p.x1 && y >= p.y0 && y <= p.y1) best = Math.max(best, p.z(x, y))
+    if (best > -Infinity) pts.push({ x, y, z: best + noise() })
+  }
   return pts
 }
 

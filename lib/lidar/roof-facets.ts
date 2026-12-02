@@ -132,7 +132,19 @@ export function lidarRoofToFacets(
 export type LidarDraftLog = {
   version: 'v1' | 'v2'
   register: { gain: number; eastM: number; northM: number; confident: boolean } | null
-  planes: { id: number; pitch_deg: number; cells_sqft: number; outline_sqft: number; inliers: number | null; low_slope?: boolean }[]
+  planes: {
+    id: number
+    pitch_deg: number
+    cells_sqft: number
+    outline_sqft: number
+    inliers: number | null
+    /** Outline centroid, metres east / north of the pin (lets an eval match a plane to a drawn section). */
+    centroid_m: { x: number; y: number }
+    drain_az_deg: number
+    rms_m: number | null
+    pitch_se_deg: number | null
+    low_slope?: boolean
+  }[]
   totals: LidarRoofResult['totals']
 }
 
@@ -155,6 +167,13 @@ export function lidarDraftLog(
       cells_sqft: Math.round(p.flatAreaM2 * M2_TO_SQFT),
       outline_sqft: Math.round(ring(p.outline) * M2_TO_SQFT),
       inliers: p.fit?.inliers ?? null,
+      centroid_m: {
+        x: Math.round((p.outline.reduce((a, q) => a + q.x, 0) / Math.max(1, p.outline.length)) * 100) / 100,
+        y: Math.round((p.outline.reduce((a, q) => a + q.y, 0) / Math.max(1, p.outline.length)) * 100) / 100,
+      },
+      drain_az_deg: Math.round(p.drainAzimuthDegrees),
+      rms_m: p.fit ? Math.round(p.fit.rms * 1000) / 1000 : null,
+      pitch_se_deg: p.fit ? Math.round(p.fit.pitchSeDegrees * 100) / 100 : null,
       ...(v2 ? { low_slope: pitchBand(p.pitchDegrees) === 'flat' } : {}),
     })),
     totals: roof.totals,

@@ -11,6 +11,8 @@ export type Coef = [number, number, number]
 export type PlaneFit = { rms: number; inliers: number; pointCount: number; pitchSeDegrees: number; refit: boolean }
 type Pt = { x: number; y: number }
 
+import { ringSelfIntersects, ringsCross } from './ring-geometry'
+
 export const CELL_M = 0.5
 const key = (i: number, j: number) => `${i},${j}`
 const unkey = (k: string) => k.split(',').map(Number) as [number, number]
@@ -91,10 +93,19 @@ function fitPlaneW(pts: LP[], w: number[]): Coef | null {
 
 const vres = (c: Coef, p: LP) => p.z - (c[0] * p.x + c[1] * p.y + c[2])
 
-/** Tukey-biweight robust plane fit (a few reweighting passes) + quality stats. */
-export function robustFit(pts: LP[], start?: Coef): { coef: Coef; fit: Omit<PlaneFit, 'refit' | 'pointCount'> } | null {
-  if (pts.length < 6) return null
-  let c = fitPlaneW(pts, pts.map(() => 1)) ?? start ?? null
+/**
+ * Tukey-biweight robust plane fit (a few reweighting passes) + quality stats. Starts from the
+ * RANSAC plane `start` when given (an unweighted first fit is dragged by gutter / fold returns)
+ * and works in coordinates centred on the points (conditioning; the 1e-9 determinant test
+ * is meaningless on raw NC-frame metres).
+ */
+export function robustFit(raw: LP[], start?: Coef): { coef: Coef; fit: Omit<PlaneFit, 'refit' | 'pointCount'> } | null {
+  if (raw.length < 6) return null
+  const cx = raw.reduce((a, p) => a + p.x, 0) / raw.length
+  const cy = raw.reduce((a, p) => a + p.y, 0) / raw.length
+  const cz = raw.reduce((a, p) => a + p.z, 0) / raw.length
+  const pts = raw.map((p) => ({ x: p.x - cx, y: p.y - cy, z: p.z - cz }))
+  let c: Coef | null = start ? [start[0], start[1], start[0] * cx + start[1] * cy + start[2] - cz] : fitPlaneW(pts, pts.map(() => 1))
   if (!c) return null
   let w = pts.map(() => 1)
   for (let it = 0; it < 5; it++) {
@@ -118,7 +129,9 @@ export function robustFit(pts: LP[], start?: Coef): { coef: Coef; fit: Omit<Plan
   const spread = Math.sqrt(t.reduce((a, b) => a + (b - mean) ** 2, 0) / t.length)
   const seSlope = spread > 1e-6 ? rms / (Math.sqrt(inl.length) * spread) : 1
   const pitchSeDegrees = ((seSlope / (1 + g * g)) * 180) / Math.PI
-  return { coef: c, fit: { rms, inliers: inl.length, pitchSeDegrees } }
+  // back to the caller's coordinates: z = a·x + b·y + c
+  const coef: Coef = [c[0], c[1], c[2] + cz - c[0] * cx - c[1] * cy]
+  return { coef, fit: { rms, inliers: inl.length, pitchSeDegrees } }
 }
 
 /**
@@ -220,7 +233,60 @@ export function ringArea(r: Pt[]): number {
  * both sides, so neighbours have no slivers or overlaps. A plane whose ring cannot be built or
  * whose area moves more than 25% from its cells is omitted (caller falls back to the raw trace).
  */
+type Loops = { outer: Pt[]; holes: Pt[][] }
+
+/** Zero-width cut from the outer ring to each hole so one ring carries the hole (shoelace area = outer − holes). */
+function bridgeHoles(outer: Pt[], holes: Pt[][]): Pt[] {
+  let ring = outer.slice()
+  for (const hole of holes) {
+    let bi = 0, bj = 0, bd = Infinity
+    ring.forEach((p, i) => hole.forEach((q, j) => { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d < bd) { bd = d; bi = i; bj = j } }))
+    const h = [...hole.slice(bj), ...hole.slice(0, bj), hole[bj]]
+    ring = [...ring.slice(0, bi + 1), ...h, ...ring.slice(bi)]
+  }
+  return ring
+}
+
 export function sharedOutlines(grid: Map<string, number>, planes: FoldPlane[]): Map<number, Pt[]> {
+  const cellCount = new Map<number, number>()
+  for (const id of Array.from(grid.values())) cellCount.set(id, (cellCount.get(id) || 0) + 1)
+  const loopArea = (l: Loops) => ringArea(l.outer) + l.holes.reduce((a, h) => a + ringArea(h), 0)
+  // planes whose rings cross themselves, their own holes, or a neighbour's ring ("bow-ties")
+  const badPlanes = (m: Map<number, Loops>): Set<number> => {
+    const bad = new Set<number>()
+    const ids = Array.from(m.keys())
+    for (const id of ids) {
+      const l = m.get(id)!
+      if (ringSelfIntersects(l.outer) || l.holes.some((h) => ringSelfIntersects(h) || ringsCross(l.outer, h))) bad.add(id)
+      const cells = (cellCount.get(id) || 0) * CELL_M * CELL_M
+      if (!(cells > 0) || Math.abs(loopArea(l) - cells) / cells > 0.15) bad.add(id)
+    }
+    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
+      if (bad.has(ids[i]) && bad.has(ids[j])) continue
+      if (ringsCross(m.get(ids[i])!.outer, m.get(ids[j])!.outer)) { bad.add(ids[i]); bad.add(ids[j]) }
+    }
+    return bad
+  }
+  // 1) straightened (axis snap, fold lines, moved junctions); 2) if anything crosses, plain
+  // simplification with every junction left on the grid; 3) still bad → that plane is omitted
+  // (the caller keeps its raw traced outline).
+  let loops = buildLoops(grid, planes, false)
+  let bad = badPlanes(loops)
+  if (bad.size) {
+    const plain = buildLoops(grid, planes, true)
+    const badPlain = badPlanes(plain)
+    loops = plain
+    bad = badPlain
+  }
+  const out = new Map<number, Pt[]>()
+  for (const [id, l] of Array.from(loops.entries())) {
+    if (bad.has(id)) continue
+    out.set(id, l.holes.length ? bridgeHoles(l.outer, l.holes) : l.outer)
+  }
+  return out
+}
+
+function buildLoops(grid: Map<string, number>, planes: FoldPlane[], plain: boolean): Map<number, Loops> {
   // directed boundary edges, label on the left
   type DEdge = { u: string; v: string; left: number; right: number }
   const edges: DEdge[] = []
@@ -349,7 +415,7 @@ export function sharedOutlines(grid: Map<string, number>, planes: FoldPlane[]): 
     addLine(b.chain.verts[0], b.lines[0])
     addLine(b.chain.verts[b.chain.verts.length - 1], b.lines[b.lines.length - 1])
   }
-  for (const [k, ls] of Array.from(nodeLines.entries())) {
+  for (const [k, ls] of plain ? [] : Array.from(nodeLines.entries())) {
     const orig = toM(unkey(k) as [number, number])
     const p = lsPoint(ls, orig)
     if (p) nodePos.set(k, p)
@@ -362,7 +428,9 @@ export function sharedOutlines(grid: Map<string, number>, planes: FoldPlane[]): 
     const { chain } = b
     let pts = b.pts.map((p) => ({ ...p }))
     if (!chain.closed) { pts[0] = nodeAt(chain.verts[0]); pts[pts.length - 1] = nodeAt(chain.verts[chain.verts.length - 1]) }
-    if (b.fold && !chain.closed) {
+    if (plain) {
+      // DP simplification only: junctions stay on the grid, nothing is moved
+    } else if (b.fold && !chain.closed) {
       pts = [pts[0], pts[pts.length - 1]]
     } else {
       // snap interior vertices onto their axis lines; H/V corners become exact intersections
@@ -379,14 +447,25 @@ export function sharedOutlines(grid: Map<string, number>, planes: FoldPlane[]): 
           pts[v] = ka === 'H' ? { x: pts[v].x, y: after.d } : { x: after.d, y: pts[v].y }
         }
       }
+      // a closed loop's start vertex is a corner too: square it, then close the ring on the same point
+      if (chain.closed && L.length >= 2) {
+        const before = L[L.length - 1], after = L[0]
+        const kb = b.kinds[L.length - 1], ka = b.kinds[0]
+        if (before && after && kb !== ka && kb !== 'D' && ka !== 'D') {
+          const det = before.nx * after.ny - before.ny * after.nx
+          if (Math.abs(det) > 1e-6) pts[0] = { x: (before.d * after.ny - before.ny * after.d) / det, y: (before.nx * after.d - before.d * after.nx) / det }
+        }
+        pts[pts.length - 1] = { ...pts[0] }
+      }
       // drop vertices that became collinear duplicates
       pts = pts.filter((p, i) => i === 0 || i === pts.length - 1 || Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) > 0.05)
     }
     finalChain.set(chain, pts)
   }
 
-  // assemble each plane's outer ring from the chains that have it on the left
-  const out = new Map<number, Pt[]>()
+  // assemble each plane's rings from the chains that have it on the left: the biggest
+  // counter-clockwise loop is the outer ring, clockwise loops are holes (an enclosed dormer)
+  const out = new Map<number, Loops>()
   const byLabel = new Map<number, { chain: Chain; pts: Pt[] }[]>()
   for (const b of built) {
     const pts = finalChain.get(b.chain)!
@@ -399,14 +478,14 @@ export function sharedOutlines(grid: Map<string, number>, planes: FoldPlane[]): 
     push(b.chain.left, pts)
     push(b.chain.right, pts.slice().reverse())
   }
-  const cellCount = new Map<number, number>()
-  for (const id of Array.from(grid.values())) cellCount.set(id, (cellCount.get(id) || 0) + 1)
   for (const [label, list] of Array.from(byLabel.entries())) {
     const q = (p: Pt) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`
     const unusedIdx = new Set(list.map((_, i) => i))
     const startMap = new Map<string, number[]>()
     list.forEach((c, i) => { const k = q(c.pts[0]); const l = startMap.get(k) ?? []; l.push(i); startMap.set(k, l) })
-    let best: Pt[] = [], bestA = 0
+    let outer: Pt[] = []
+    const holes: Pt[][] = []
+    let broken = false
     while (unusedIdx.size) {
       const first = unusedIdx.values().next().value as number
       unusedIdx.delete(first)
@@ -420,13 +499,13 @@ export function sharedOutlines(grid: Map<string, number>, planes: FoldPlane[]): 
         ring.push(...list[nxt].pts.slice(1))
         endKey = q(list[nxt].pts[list[nxt].pts.length - 1])
       }
-      if (endKey !== startKey) continue
+      if (endKey !== startKey) { broken = true; continue }
       ring.pop() // closing duplicate
+      if (ring.length < 3) continue
       const a = ringArea(ring)
-      if (a > bestA) { bestA = a; best = ring }
+      if (a > 0) { if (outer.length) broken = true; outer = ring } else if (a < 0) holes.push(ring)
     }
-    const cellsM2 = (cellCount.get(label) || 0) * CELL_M * CELL_M
-    if (best.length >= 3 && cellsM2 > 0 && Math.abs(bestA - cellsM2) / cellsM2 <= 0.25) out.set(label, best)
+    if (outer.length >= 3 && !broken) out.set(label, { outer, holes })
   }
   return out
 }

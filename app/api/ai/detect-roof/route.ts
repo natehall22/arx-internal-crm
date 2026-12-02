@@ -11,7 +11,8 @@ import { registerOutlinesToImage } from '@/lib/lidar/image-register'
 import { getBitmapDimensionsFromBase64 } from '@/lib/png-dimensions-from-base64'
 import sharp from 'sharp'
 import { computeStaticLogicalSize, fetchStaticSatelliteMapBase64, staticMapImageBounds } from '@/lib/static-satellite-map'
-import { ROOF_MEASURE_LIDAR_ENABLED, ROOF_MEASURE_VISION_TRACE_ENABLED } from '@/lib/roof-measure-flags'
+import { ROOF_MEASURE_LIDAR_ENABLED, ROOF_MEASURE_LIDAR_V2, ROOF_MEASURE_VISION_TRACE_ENABLED } from '@/lib/roof-measure-flags'
+import { regularizeSolarFacetOutlines } from '@/lib/roof-outline-regularize'
 import {
   buildSolarBboxFacetPayloads,
   SOLAR_BBOX_ONLY_USER_NOTES,
@@ -1661,9 +1662,11 @@ export async function POST(request: Request) {
               : 'Roof sections from satellite (no photo AI). Shapes may be simple boxes—drag corners to match the roof. Use “Trace from photo” only for an AI redraw (extra cost).'
         const notes = [dropped_note, solarNotes].filter(Boolean).join(' ')
 
+        // v2 (flag): square up Solar-mask outlines (house-axis snap, shared edges). Off = untouched.
+        const facetsFinal = ROOF_MEASURE_LIDAR_V2 ? regularizeSolarFacetOutlines(facetsOut) : facetsOut
         const dsmResult = mapsKey
-          ? await enrichFacetsWithDsmSamples(facetsOut, captureCenter.lat, captureCenter.lng, mapsKey)
-          : { facets: facetsOut, dsm_coverage: 'unavailable' as const }
+          ? await enrichFacetsWithDsmSamples(facetsFinal, captureCenter.lat, captureCenter.lng, mapsKey)
+          : { facets: facetsFinal, dsm_coverage: 'unavailable' as const }
 
         return NextResponse.json({
           facets: dsmResult.facets,

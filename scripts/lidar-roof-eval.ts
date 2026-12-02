@@ -92,8 +92,21 @@ async function dbCases(): Promise<Case[]> {
     const l = await loadBuildingPointsNear(db, f.lat, f.lng)
     if (l.status === 'ok') out.push({ tier: 'carrier', name: f.name, points: l.points, truth: f })
   }
-  const { data } = await db.from('instant_estimate_checks').select('address,lat,lng,truth_source,truth_base_squares').eq('measure_source', 'lidar').not('truth_base_squares', 'is', null).limit(200)
+  // Truth rows that came from a lidar review grade lidar against itself: leave them out. One row
+  // per address (newest), so a re-checked house is not counted twice.
+  const { data } = await db
+    .from('instant_estimate_checks')
+    .select('address,lat,lng,truth_source,truth_base_squares,created_at')
+    .eq('measure_source', 'lidar')
+    .not('truth_base_squares', 'is', null)
+    .neq('truth_source', 'lidar_reviewed')
+    .order('created_at', { ascending: false })
+    .limit(400)
+  const seenAddress = new Set<string>()
   for (const row of data ?? []) {
+    const addr = String(row.address ?? '').trim().toLowerCase()
+    if (!addr || seenAddress.has(addr)) continue
+    seenAddress.add(addr)
     if (row.lat == null || row.lng == null || !(Number(row.truth_base_squares) > 0)) continue
     const l = await loadBuildingPointsNear(db, row.lat, row.lng)
     if (l.status === 'ok') out.push({ tier: `ie-checks (${row.truth_source})`, name: String(row.address).slice(0, 28), points: l.points, truth: { squares: Number(row.truth_base_squares) } })
