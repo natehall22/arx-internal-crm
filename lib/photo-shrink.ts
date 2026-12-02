@@ -14,9 +14,16 @@
  *  - JPEG, WebP, HEIC and the rest become JPEG (EXIF orientation is applied while decoding, so the result is upright).
  *    PNG stays PNG, so a transparent picture keeps its see-through; a big PNG is only downscaled.
  *  - If the result is not smaller than the original, the original is sent.
- *  - CLAIM EVIDENCE keeps the original: a photo or document going to an insurance job (`job_source = 'insurance'`: supplements, the
- *    depreciation package, carrier disputes) is sent byte for byte (no resize, EXIF intact). Callers pass `keepOriginal`; ordinary
- *    jobs keep shrinking. The job is the narrowest thing known at upload time (a photo has no "claim evidence" flag of its own).
+ *  - CLAIM EVIDENCE (a job with `job_source = 'insurance'`; a photo has no flag of its own, the job is the narrowest thing known at
+ *    upload time) keeps the original WITHOUT changing what everything else loads:
+ *      photos          BOTH files: this shrunk JPEG is the display copy (screens, thumbnails, the portal, the claim email all read
+ *                      `photos.storage_path`) and the untouched original goes to its own slot (`photos.original_path`, evidence
+ *                      downloads only: `.../photos/<id>/download?original=1`). See lib/job-photo-queue.ts.
+ *      job documents   the original only (they are downloaded, never thumbnailed or emailed): `documentImageMayShrink(..., true)`.
+ *    Decided to STAY shrunk on insurance jobs: daily-log photos and cost receipts / attachments (not claim evidence), and the
+ *    sub's work-done / cleanup photos (they travel as a multipart body capped near 4.5 MB, so an original cannot go through that
+ *    route). Customer documents are not tied to a job; claim paperwork there is category `insurance` / contract / permit etc.,
+ *    which `documentImageMayShrink` already keeps full size (only plain "misc" pictures shrink).
  *  - `shrinkFileForUpload` returns a File whose name / type match what was actually made (a converted photo is `.jpg`,
  *    `image/jpeg`), so the registered filename, content type and the size sent to finalize all agree.
  */
@@ -151,8 +158,7 @@ export function shrunkFileName(originalName: string, type: string): string {
 }
 
 /** `shrinkImage` for callers that need a File (upload name + type must match the bytes). Not an image / not shrunk = the same File. */
-export async function shrinkFileForUpload(file: File, opts: { keepOriginal?: boolean } = {}): Promise<File> {
-  if (opts.keepOriginal) return file // claim evidence: the original bytes, untouched
+export async function shrinkFileForUpload(file: File): Promise<File> {
   const out = await shrinkImage(file)
   if (out === file) return file
   return new File([out], shrunkFileName(file.name, out.type), { type: out.type, lastModified: file.lastModified })

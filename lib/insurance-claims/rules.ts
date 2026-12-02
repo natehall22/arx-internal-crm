@@ -428,5 +428,10 @@ export function claimNeedsAttention(status: string | null | undefined, stage: In
 export function portalClaimVisible(status: string | null | undefined, stage: InsuranceStage | null): boolean {
   if (!stage) return false
   if (status === 'cancelled' || status === 'on_hold') return false
-  return !(status && DONE_JOB_STATUSES.includes(status) && STAGES_BEFORE_COMPLETE.includes(stage))
+  if (status && DONE_JOB_STATUSES.includes(status)) {
+    // A finished job: only a KNOWN stage from job complete on says something true. An unknown stage hides the card; the neutral
+    // "in progress" words are for open jobs only.
+    return isClaimStage(stage) && !STAGES_BEFORE_COMPLETE.includes(stage)
+  }
+  return true
 }

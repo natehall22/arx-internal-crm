@@ -32,6 +32,10 @@ describe('portal claim progress', () => {
     expect((await load([job('j1', { status: 'complete', insurance_stage: 'claim_approved' })]))[0].claim ?? null).toBeNull()
     expect((await load([job('j1', { status: 'complete', insurance_stage: 'job_complete' })]))[0].claim?.now).toMatch(/project is complete/)
   })
+  it('an unknown stage: neutral "in progress" on an open job, hidden on a finished one', async () => {
+    expect((await load([job('j1', { status: 'scheduled', insurance_stage: 'made_up' })]))[0].claim).toEqual(HOMEOWNER_NEUTRAL_WORDS)
+    for (const status of ['complete', 'collected']) expect((await load([job('j1', { status, insurance_stage: 'made_up' })]))[0].claim ?? null).toBeNull()
+  })
   it('shows the stage in plain words and nothing else about the claim', async () => {
     const [j] = await load([job('j1')])
     expect(j.claim?.now).toMatch(/first payment has arrived/)

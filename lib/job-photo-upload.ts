@@ -16,11 +16,22 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { FILES_BUCKET, buildJobPhotoStoragePath, buildVisitPhotoStoragePath, safeUploadFilename, visitPhotoFolder } from '@/lib/files/storage'
+import { FILES_BUCKET, buildJobPhotoOriginalPath, buildJobPhotoStoragePath, buildVisitPhotoStoragePath, jobPhotoOriginalFolder, safeUploadFilename, visitPhotoFolder } from '@/lib/files/storage'
 import { signedUploadTokenForPath } from '@/lib/files/signed-upload'
 import { findStorageObjectByRecordPrefix } from '@/lib/files/direct-upload-utils'
 
-type Registered = { photoId: string; storagePath: string; bucket: string; signedUploadToken: string } | { error: string; status: number }
+/** Largest file the server accepts for a photo (display copy or claim-evidence original). */
+export const MAX_PHOTO_BYTES = 50 * 1024 * 1024
+
+/** What a stored photo / original may be: any image, or a PDF. Checked from the storage object's own metadata when it has one. */
+export function photoTypeAllowed(mime: string | null | undefined): boolean {
+  if (!mime) return true // storage gave no type: the extension-less case is not refused here
+  return /^image\//i.test(mime) || mime === 'application/pdf' || mime === 'application/octet-stream'
+}
+
+type Registered =
+  | { photoId: string; storagePath: string; bucket: string; signedUploadToken: string; original?: { storagePath: string; signedUploadToken: string } }
+  | { error: string; status: number }
 
 async function registerPhoto(admin: SupabaseClient, filename: string, pathFor: (photoId: string, safeName: string) => string): Promise<Registered> {
   if (!filename.trim()) return { error: 'filename is required', status: 400 }
@@ -31,8 +42,18 @@ async function registerPhoto(admin: SupabaseClient, filename: string, pathFor: (
   return { photoId, storagePath, bucket: FILES_BUCKET, signedUploadToken: signed.token }
 }
 
-export async function registerJobPhotoUpload(admin: SupabaseClient, args: { orgId: string; jobId: string; filename: string }): Promise<Registered> {
-  return registerPhoto(admin, args.filename, (photoId, filename) => buildJobPhotoStoragePath({ orgId: args.orgId, jobId: args.jobId, photoId, filename }))
+/**
+ * `withOriginal` (an insurance job's photo = claim evidence): a SECOND upload slot for the original file, in its own folder. The
+ * normal slot holds the display copy (the shrunk JPEG every screen, the portal and the claim package use); the original is
+ * kept only as evidence and is never what a thumbnail or an email loads.
+ */
+export async function registerJobPhotoUpload(admin: SupabaseClient, args: { orgId: string; jobId: string; filename: string; withOriginal?: boolean; originalFilename?: string | null }): Promise<Registered> {
+  const main = await registerPhoto(admin, args.filename, (photoId, filename) => buildJobPhotoStoragePath({ orgId: args.orgId, jobId: args.jobId, photoId, filename }))
+  if ('error' in main || !args.withOriginal) return main
+  const originalPath = buildJobPhotoOriginalPath({ orgId: args.orgId, jobId: args.jobId, photoId: main.photoId, filename: safeUploadFilename(args.originalFilename || args.filename, 'photo') })
+  const signed = await signedUploadTokenForPath(admin, FILES_BUCKET, originalPath)
+  if ('error' in signed) return { error: signed.error, status: 500 }
+  return { ...main, original: { storagePath: originalPath, signedUploadToken: signed.token } }
 }
 
 /** A service visit's photo (no job): its own folder under the visit. */
@@ -53,9 +74,12 @@ export async function finalizeJobPhotoUpload(
     uploadedBy: string | null
     /** The trade (work order) the photo documents, when known. */
     workOrderId?: string | null
+    /** Claim evidence: the original was uploaded to its own slot at register (`original`), or IS the stored file (`originalIsDisplay`). */
+    original?: boolean
+    originalIsDisplay?: boolean
   }
 ): Promise<{ photo: Record<string, unknown> } | { error: string; status: number }> {
-  return finalizePhoto(admin, `${args.orgId}/jobs/${args.jobId}/photos`, { ...args, jobId: args.jobId })
+  return finalizePhoto(admin, `${args.orgId}/jobs/${args.jobId}/photos`, { ...args, jobId: args.jobId }, args.original ? { folder: jobPhotoOriginalFolder(args.orgId, args.jobId), isDisplay: !!args.originalIsDisplay } : null)
 }
 
 /** Records a service visit's photo (`job_id` NULL, `work_order_id` = the visit) once it is in the visit's folder. */
@@ -69,16 +93,33 @@ export async function finalizeVisitPhotoUpload(
 async function finalizePhoto(
   admin: SupabaseClient,
   folderPath: string,
-  args: { orgId: string; jobId: string | null; photoId: string; photoTag: string | null; mimeType: string | null; fileSize: number | null; uploadedBy: string | null; workOrderId?: string | null }
+  args: { orgId: string; jobId: string | null; photoId: string; photoTag: string | null; mimeType: string | null; fileSize: number | null; uploadedBy: string | null; workOrderId?: string | null },
+  originalSlot: { folder: string; isDisplay: boolean } | null = null
 ): Promise<{ photo: Record<string, unknown> } | { error: string; status: number }> {
   const found = await findStorageObjectByRecordPrefix(admin, FILES_BUCKET, folderPath, args.photoId)
   if (!found) {
     return { error: 'Upload not found in storage. Try uploading again.', status: 400 }
   }
+  // Size / type limits on what actually landed in storage (the browser's numbers are not trusted).
+  const tooBig = (n: number | null) => n != null && n > MAX_PHOTO_BYTES
+  if (tooBig(found.size) || !photoTypeAllowed(found.mimeType)) {
+    await admin.storage.from(FILES_BUCKET).remove([found.storagePath])
+    return { error: tooBig(found.size) ? 'That photo is too large (50 MB limit).' : 'Only pictures and PDFs can be uploaded here.', status: 400 }
+  }
+  let originalPath: string | null = null
+  if (originalSlot?.isDisplay) originalPath = found.storagePath
+  else if (originalSlot) {
+    const orig = await findStorageObjectByRecordPrefix(admin, FILES_BUCKET, originalSlot.folder, args.photoId)
+    if (!orig) return { error: 'The original file did not arrive. Try uploading again.', status: 400 }
+    if (tooBig(orig.size) || !photoTypeAllowed(orig.mimeType)) {
+      await admin.storage.from(FILES_BUCKET).remove([orig.storagePath])
+      await admin.storage.from(FILES_BUCKET).remove([found.storagePath])
+      return { error: tooBig(orig.size) ? 'That photo is too large (50 MB limit).' : 'Only pictures and PDFs can be uploaded here.', status: 400 }
+    }
+    originalPath = orig.storagePath
+  }
 
-  const { data: photo, error } = await admin
-    .from('photos')
-    .insert({
+  const row = {
       id: args.photoId,
       org_id: args.orgId,
       job_id: args.jobId,
@@ -89,9 +130,11 @@ async function finalizePhoto(
       mime_type: args.mimeType || found.mimeType,
       photo_tag: args.photoTag || null,
       uploaded_by: args.uploadedBy,
-    })
-    .select('*')
-    .single()
+  }
+  const insert = (r: Record<string, unknown>) => admin.from('photos').insert(r).select('*').single()
+  let { data: photo, error } = await insert(originalPath ? { ...row, original_path: originalPath } : row)
+  // Migration 202612020030 (photos.original_path) not applied yet: save the photo without the link (the original stays in storage).
+  if (error && originalPath && /original_path/i.test(error.message || '')) ({ data: photo, error } = await insert(row))
 
   if (error || !photo) {
     // A duplicate finalize (retry after a dropped response) hits the primary key:
@@ -102,9 +145,9 @@ async function finalizePhoto(
       const { data: existing } = await again.maybeSingle()
       if (existing) return { photo: existing }
     }
-    await admin.storage.from(FILES_BUCKET).remove([found.storagePath])
+    await admin.storage.from(FILES_BUCKET).remove([found.storagePath, ...(originalPath && originalPath !== found.storagePath ? [originalPath] : [])])
     return { error: error?.message || 'Failed to save photo', status: 500 }
   }
 
-  return { photo }
+  return { photo: photo as Record<string, unknown> }
 }

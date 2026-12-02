@@ -32,9 +32,9 @@ export async function POST(request: Request, { params }: { params: { token: stri
     return NextResponse.json({ error: refusal }, { status: 429 })
   }
 
-  const body = (await request.json().catch(() => null)) as { filename?: unknown } | null
+  const body = (await request.json().catch(() => null)) as { filename?: unknown; original?: unknown; original_filename?: unknown } | null
   const filename = typeof body?.filename === 'string' ? body.filename : ''
-  const result = await registerJobPhotoUpload(admin, { orgId: link.ctx.orgId, jobId: link.ctx.jobId, filename })
+  const result = await registerJobPhotoUpload(admin, { orgId: link.ctx.orgId, jobId: link.ctx.jobId, filename, withOriginal: body?.original === true, originalFilename: typeof body?.original_filename === 'string' ? body.original_filename : null })
   if ('error' in result) {
     return NextResponse.json({ error: result.error }, { status: result.status })
   }

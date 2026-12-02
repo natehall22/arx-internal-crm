@@ -82,10 +82,20 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
   async function uploadOne(file: File, tag: string, label: string): Promise<boolean> {
     setUpload({ status: 'uploading', label })
     try {
-      const body = await shrinkFileForUpload(file, { keepOriginal })
+      // Always a shrunk display copy (what every screen and the claim package use). Insurance job: the untouched original also goes up
+      // as evidence in its own slot (or IS the stored file when nothing needed shrinking).
+      const body = await shrinkFileForUpload(file)
+      const separate = keepOriginal && body !== file
       const reg = await postJson(`/api/crew/${token}/photos/register`, {
         filename: body.name || 'photo.jpg',
+        ...(separate ? { original: true, original_filename: file.name } : {}),
       })
+      if (separate) {
+        const orig = reg.original as { storagePath: string; signedUploadToken: string } | undefined
+        if (!orig) throw new Error('Upload failed — try again')
+        const { error: origError } = await createClientBrowser().storage.from(String(reg.bucket)).uploadToSignedUrl(orig.storagePath, orig.signedUploadToken, file, { contentType: file.type || 'application/octet-stream' })
+        if (origError) throw new Error('Upload failed — check signal and try again')
+      }
       const { error } = await createClientBrowser()
         .storage.from(String(reg.bucket))
         .uploadToSignedUrl(String(reg.storagePath), String(reg.signedUploadToken), body, {
@@ -97,6 +107,7 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
         photo_tag: tag,
         mime_type: body.type || 'image/jpeg',
         file_size: body.size,
+        ...(keepOriginal ? { original: true, original_is_display: !separate } : {}),
       })
       setCounts((c) => ({ ...c, [tag]: (c[tag] ?? 0) + 1 }))
       setUpload({ status: 'idle' })

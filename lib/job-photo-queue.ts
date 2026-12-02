@@ -15,10 +15,21 @@ export type QueuedPhoto = {
   createdAt: number
   attempts: number
   lastError: string | null
-  /** Claim evidence (a photo for an insurance job): upload these exact bytes, never shrink them. Stored with the photo so a retry after a reload keeps it. */
+  /**
+   * Claim evidence (a photo for an insurance job): BOTH files go up. `blob` becomes the shrunk display copy (what screens, the
+   * portal and the claim package use); `original` is the untouched file, uploaded to its own slot as evidence. Stored with the photo
+   * so a retry after a reload keeps it.
+   */
   keepOriginal?: boolean
+  /** The untouched original, held once `prepare` made the display copy. Absent on a keepOriginal photo = the stored file IS the original. */
+  original?: Blob | null
+  originalMime?: string | null
+  /** The original's own file name (the display copy may be renamed .jpg while the original stays .heic). */
+  originalFilename?: string | null
+  /** The original reached its slot (so a retry of the display copy does not send it again). */
+  originalUploaded?: boolean
   /** Result of `register`, kept so a retry resumes the same photo instead of making a second one. */
-  reg?: { photoId: string; storagePath: string; bucket: string; signedUploadToken: string } | null
+  reg?: { photoId: string; storagePath: string; bucket: string; signedUploadToken: string; original?: { storagePath: string; signedUploadToken: string } | null } | null
   blob: Blob
 }
 
@@ -26,13 +37,15 @@ export interface PhotoQueueStore {
   put(item: QueuedPhoto): Promise<void>
   list(jobId?: string): Promise<QueuedPhoto[]>
   remove(id: string): Promise<void>
-  update(id: string, patch: Partial<Pick<QueuedPhoto, 'attempts' | 'lastError' | 'reg' | 'blob' | 'mime' | 'size' | 'filename'>>): Promise<void>
+  update(id: string, patch: Partial<Pick<QueuedPhoto, 'attempts' | 'lastError' | 'reg' | 'blob' | 'mime' | 'size' | 'filename' | 'original' | 'originalMime' | 'originalFilename' | 'originalUploaded'>>): Promise<void>
 }
 
 export type UploadSteps = {
-  register(jobId: string, filename: string): Promise<{ photoId: string; storagePath: string; bucket: string; signedUploadToken: string }>
+  register(jobId: string, filename: string, opts?: { withOriginal?: boolean; originalFilename?: string | null }): Promise<{ photoId: string; storagePath: string; bucket: string; signedUploadToken: string; original?: { storagePath: string; signedUploadToken: string } | null }>
   upload(reg: { storagePath: string; bucket: string; signedUploadToken: string }, blob: Blob, mime: string | null): Promise<void>
-  finalize(jobId: string, body: { photoId: string; photo_tag: string | null; mime_type: string | null; file_size: number; work_order_id: string | null }): Promise<unknown>
+  /** Claim evidence: the original file into its own slot (same bucket). */
+  uploadOriginal?(reg: { bucket: string; original?: { storagePath: string; signedUploadToken: string } | null }, blob: Blob, mime: string | null): Promise<void>
+  finalize(jobId: string, body: { photoId: string; photo_tag: string | null; mime_type: string | null; file_size: number; work_order_id: string | null; original?: boolean; original_is_display?: boolean }): Promise<unknown>
 }
 
 /** After this many failed tries a photo stops retrying on its own and shows as failed (the person can retry or remove it). */
@@ -78,7 +91,7 @@ export async function flushPhotoQueue(
      * Runs once per photo, one at a time, right before its upload slot is requested (never at save time: the original is
      * already safe on the phone). A returned replacement is stored in the queue so a retry uploads the same bytes.
      */
-    prepare?: (item: QueuedPhoto) => Promise<Pick<QueuedPhoto, 'blob' | 'mime' | 'size' | 'filename'> | null>
+    prepare?: (item: QueuedPhoto) => Promise<Pick<QueuedPhoto, 'blob' | 'mime' | 'size' | 'filename'> & Partial<Pick<QueuedPhoto, 'original' | 'originalMime' | 'originalFilename'>> | null>
   } = {}
 ): Promise<FlushResult> {
   const items = (await store.list(opts.jobId)).sort((a, b) => a.createdAt - b.createdAt)
@@ -97,15 +110,23 @@ export async function flushPhotoQueue(
           item = { ...item, ...smaller }
         }
       }
-      const reg = item.reg ?? (await steps.register(item.jobId, item.filename))
+      // Claim evidence goes up as two files unless the stored file already IS the original (nothing was shrunk).
+      const separateOriginal = !!item.keepOriginal && !!item.original && !!steps.uploadOriginal
+      const reg = item.reg ?? (await steps.register(item.jobId, item.filename, item.keepOriginal ? { withOriginal: separateOriginal, originalFilename: item.originalFilename ?? null } : undefined))
       if (!item.reg) await store.update(item.id, { reg })
+      if (separateOriginal && !reg.original) throw new Error('The server did not open a slot for the original file') // never call the shrunk copy the original
       try {
+        if (separateOriginal && reg.original && !item.originalUploaded) {
+          await steps.uploadOriginal!(reg, item.original as Blob, item.originalMime ?? null)
+          await store.update(item.id, { originalUploaded: true })
+          item = { ...item, originalUploaded: true }
+        }
         await steps.upload(reg, item.blob, item.mime)
       } catch (error) {
-        if (!isOfflineError(error)) await store.update(item.id, { reg: null }) // the upload slot may be spent: start a fresh one next time
+        if (!isOfflineError(error)) { await store.update(item.id, { reg: null, originalUploaded: false }); item = { ...item, originalUploaded: false } } // the upload slots may be spent: start fresh ones next time
         throw error
       }
-      const photo = await steps.finalize(item.jobId, { photoId: reg.photoId, photo_tag: item.tag, mime_type: item.mime, file_size: item.size, work_order_id: item.workOrderId })
+      const photo = await steps.finalize(item.jobId, { photoId: reg.photoId, photo_tag: item.tag, mime_type: item.mime, file_size: item.size, work_order_id: item.workOrderId, ...(item.keepOriginal ? { original: true, original_is_display: !separateOriginal } : {}) })
       await store.remove(item.id)
       uploaded++
       opts.onUploaded?.(item, photo)

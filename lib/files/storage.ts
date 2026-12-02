@@ -57,6 +57,15 @@ export function buildJobPhotoStoragePath(args: {
   return `${args.orgId}/jobs/${args.jobId}/photos/${finalName}`
 }
 
+/** Folder of the ORIGINAL file of a claim-evidence job photo (the display copy sits in `photos/`; `<id>_` prefixes never collide). */
+export function jobPhotoOriginalFolder(orgId: string, jobId: string): string {
+  return `${orgId}/jobs/${jobId}/photo-originals`
+}
+
+export function buildJobPhotoOriginalPath(args: { orgId: string; jobId: string; photoId: string; filename: string }) {
+  return `${jobPhotoOriginalFolder(args.orgId, args.jobId)}/${buildStoredFileName(args.photoId, args.filename)}`
+}
+
 /** A service visit's photos (visits have no job): `<org>/visits/<visit>/photos/<id>-<name>`. */
 export function buildVisitPhotoStoragePath(args: { orgId: string; visitId: string; photoId: string; filename: string }) {
   return `${visitPhotoFolder(args.orgId, args.visitId)}/${buildStoredFileName(args.photoId, args.filename)}`
