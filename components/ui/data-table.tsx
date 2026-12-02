@@ -267,6 +267,22 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
         {toolbar}
       </FilterBar>
 
+      {(filters ?? []).filter((f) => f.hidden && chosen[f.key]).length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2" aria-label="Active filters">
+          {(filters ?? []).filter((f) => f.hidden && chosen[f.key]).map((f) => (
+            <Button
+              key={f.key}
+              variant="secondary"
+              size="sm"
+              aria-label={`Remove filter ${f.label}`}
+              onClick={() => setChosen((c) => ({ ...c, [f.key]: '' }))}
+            >
+              {f.label}: {f.options.find((o) => o.value === chosen[f.key])?.label ?? chosen[f.key]} {'\u00d7'}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+
       {loading ? (
         <div className="flex flex-col gap-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-12" />)}</div>
       ) : rows.length === 0 ? (
