@@ -11,7 +11,7 @@ describe('file events', () => {
     expect(isFileEvent('page_view', 'job')).toBe(false)
   })
   it('the migration CHECK lists exactly these keys and stores no customer detail', () => {
-    const sql = readFileSync('supabase/migrations/202612010170_file_events.sql', 'utf8')
+    const sql = readFileSync('supabase/migrations/202612020010_file_events.sql', 'utf8')
     for (const k of FILE_EVENT_KEYS) expect(sql).toContain(`'${k}'`)
     expect(sql).not.toMatch(/customer_id|opportunity_id|job_id|\bbody\b/i)
   })

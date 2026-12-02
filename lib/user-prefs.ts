@@ -5,7 +5,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 
 /**
  * THE writer of one key of `users.ui_prefs` (jobPageV2, fileSections, …). One SQL function, `set_user_ui_pref` (migration
- * 202612010180), changes only that key in one UPDATE, so saves of different keys never overwrite each other. Until it is applied,
+ * 202612020020), changes only that key in one UPDATE, so saves of different keys never overwrite each other. Until it is applied,
  * ONLY a missing function falls back to read -> merge -> write; any other error is returned.
  */
 export async function setUserPref(admin: SupabaseClient, who: { userId: string; orgId: string }, key: string, value: unknown): Promise<{ ok: boolean; found: boolean }> {

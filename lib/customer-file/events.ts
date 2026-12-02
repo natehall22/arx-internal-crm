@@ -1,5 +1,5 @@
 /**
- * Customer File usage log (migration 202612010170): a fixed list of what can be logged, nothing else. No customer, deal or job
+ * Customer File usage log (migration 202612020010): a fixed list of what can be logged, nothing else. No customer, deal or job
  * id and no free text ever goes in; only the company, the person, the kind and one of these keys. Client-safe (the writer
  * is app/api/file-events).
  */
