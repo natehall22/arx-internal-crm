@@ -49,13 +49,10 @@ export async function mayPriceFreely(admin: SupabaseClient, actor: Actor): Promi
 }
 
 /** Has migration 202612030020 been applied? Reads no rows; any error reads as "not ready". */
-export async function priceLockReady(admin: SupabaseClient): Promise<boolean> {
-  // org-scope-ok: column / table probe only — limit(0) reads no rows of any company
-  const a = await admin.from('proposals').select('price_approval, price_fingerprint').limit(0)
-  // org-scope-ok: table probe only — limit(0) reads no rows of any company
-  const b = await admin.from('proposal_price_changes').select('id').limit(0)
-  // org-scope-ok: table probe only — limit(0) reads no rows of any company
-  const c = await admin.from('quote_pricing_settings_log').select('id').limit(0)
+export async function priceLockReady(admin: SupabaseClient, orgId: string): Promise<boolean> {
+  const a = await admin.from('proposals').select('price_approval, price_fingerprint').eq('org_id', orgId).limit(0)
+  const b = await admin.from('proposal_price_changes').select('id').eq('org_id', orgId).limit(0)
+  const c = await admin.from('quote_pricing_settings_log').select('id').eq('org_id', orgId).limit(0)
   if (a.error || b.error || c.error) {
     if (!(a.error && isMissingColumn(a.error, 'price_approval')) && !(b.error ?? c.error)?.code?.startsWith('42') && !(b.error ?? c.error)?.code?.startsWith('PGRST')) console.error('[quote-pricing] readiness check failed', a.error?.message ?? b.error?.message ?? c.error?.message)
     return false
@@ -144,7 +141,7 @@ const sameOrNull = <Q extends { eq: (c: string, v: unknown) => Q; is: (c: string
 
 /** A fresh approver list: every owner plus anyone with `pricebook:edit` (the people who may approve a price). */
 async function approverIds(admin: SupabaseClient, orgId: string, exceptId: string | null): Promise<string[]> {
-  const { data } = await orgDb(admin, orgId).from('users').select('id, role, custom_role_id, is_super_admin, active').eq('active', true).limit(200)
+  const { data } = await orgDb(admin, orgId).from('users').select('id, role, custom_role_id, is_super_admin, active').eq('active', true).limit(2000)
   const users = (data ?? []) as Actor[]
   const ids = new Set<string>()
   const candidates: Actor[] = []
@@ -153,7 +150,7 @@ async function approverIds(admin: SupabaseClient, orgId: string, exceptId: strin
     if (isSuperAdmin(u)) ids.add(u.id)
     else candidates.push(u)
   }
-  for (let i = 0; i < candidates.length && i < 60; i += 20) {
+  for (let i = 0; i < candidates.length; i += 20) {
     const part = candidates.slice(i, i + 20)
     const ok = await Promise.all(part.map((u) => mayPriceFreely(admin, u).catch(() => false)))
     part.forEach((u, k) => { if (ok[k]) ids.add(u.id) })
@@ -405,7 +402,7 @@ export async function sendPriceBack(admin: SupabaseClient, orgId: string, propos
  * that quote's own one-time total — otherwise the contract screen would be a way round the quote's price.
  * Returns the answer to refuse with, or null.
  */
-export async function contractPriceMismatch(admin: SupabaseClient, orgId: string, actor: Actor, input: { proposalId: string | null; projectCost: number }, quoteTotalCents: (proposalId: string) => Promise<number | null>): Promise<PriceBlock | null> {
+export async function contractPriceMismatch(admin: SupabaseClient, orgId: string, actor: Actor, input: { proposalId: string | null; projectCost: number }, quoteTotalCents: (proposalId: string) => Promise<number | number[] | null>): Promise<PriceBlock | null> {
   try {
     const settings = await loadQuotePricing(admin, orgId)
     if (!settings.lockPrices) return null
@@ -413,7 +410,9 @@ export async function contractPriceMismatch(admin: SupabaseClient, orgId: string
     if (!input.proposalId) return { status: 409, error: 'Start the agreement from the quote so its price can be checked.' }
     const total = await quoteTotalCents(input.proposalId)
     if (total == null) return { status: 409, error: 'The quote could not be found.' }
-    if (Math.abs(total - cents(input.projectCost)) > 1) return { status: 409, error: 'The agreement amount does not match the quote. Change the quote, not the agreement.' }
+    // The quote's one-time total, or (financed deals) its stored financed contract total.
+    const accepted = Array.isArray(total) ? total : [total]
+    if (!accepted.some((t) => Math.abs(t - cents(input.projectCost)) <= 1)) return { status: 409, error: 'The agreement amount does not match the quote. Change the quote, not the agreement.' }
     return null
   } catch (err) {
     console.error('[quote-pricing] contract price check failed, refusing', err instanceof Error ? err.message : err)

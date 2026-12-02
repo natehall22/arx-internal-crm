@@ -181,14 +181,14 @@ describe('price lock: the decision is made from the stored rows, before anything
   const put = (body: unknown) => PUT(new NextRequest('http://localhost/api/proposals/builder', { method: 'PUT', headers: { cookie: `sb-proj-auth-token=${encodeURIComponent(JSON.stringify({ access_token: 't' }))}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }))
   const prop = (status: string) => ({ ...proposal, status })
 
-  it('H1: a PUT with NO lines still settles from the stored lines and does not send a quote that is past the limit', async () => {
+  it('H1: a PUT with NO lines array is refused (400) with the lock on, and writes nothing', async () => {
     const db = createFakeDb(base('sales_rep'))
     mockDb.current = db.client
     const res = await put({ proposal_id: 'p9', proposal: prop('sent') })
-    expect(res.status).toBe(200)
-    expect((await res.json()).priceApproval).toMatchObject({ state: 'needed', notSent: true })
-    expect(db.tables.proposals[0]).toMatchObject({ status: 'draft', price_approval: 'needed' })
-    expect(db.tables.proposals[0].sent_at).toBeNull()
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe('lineItems required')
+    expect(db.tables.proposals[0]).toMatchObject({ status: 'draft' })
+    expect(db.writes.filter((w) => w.table === 'proposal_line_items')).toEqual([])
   })
   it('a blocked "send" never writes sent first and never nulls a historical sent_at', async () => {
     const db = createFakeDb(base('sales_rep', { proposals: [{ id: 'p9', org_id: O, status: 'draft', sent_at: '2026-11-01T10:00:00.000Z', created_by: 'u1', discount_amount: 0, discount_percent: 0 }] }))

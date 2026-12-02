@@ -455,7 +455,7 @@ type PriceLock = { on: false } | { on: true; free: boolean; settings: QuotePrici
 async function priceLockFor(admin: ReturnType<typeof createServiceClient>, orgId: string, actor: Actor): Promise<PriceLock> {
   const settings = await loadQuotePricing(admin, orgId)
   if (!settings.lockPrices) return { on: false }
-  if (!(await priceLockReady(admin))) {
+  if (!(await priceLockReady(admin, orgId))) {
     console.error('[builder] the price lock is on but migration 202612030020 is not applied; saving without it')
     return { on: false }
   }
@@ -856,6 +856,8 @@ export async function PUT(request: NextRequest) {
       }
       throw e
     }
+    // With the price lock on, a save must carry the lines it is pricing: the stored ones are never judged blind.
+    if (lock.on && !Array.isArray(lineItems)) return NextResponse.json({ error: 'lineItems required' }, { status: 400 })
     let priced: Awaited<ReturnType<typeof priceQuoteLines>> | null = null
     try {
       priced = Array.isArray(lineItems) ? await priceQuoteLines(adminClient, profile.org_id, lock.on ? (lineItems as Record<string, unknown>[]) : withoutLockFields(lineItems as Record<string, unknown>[]), { withList: lock.on }) : null
@@ -936,8 +938,8 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: `Failed to update proposal: ${updateError.message}` }, { status: 400 })
     }
 
-    // A save that sends no lines keeps the stored ones (it used to wipe them); the price check below then judges what is stored.
-    const { error: delErr } = Array.isArray(lineItems)
+    // Price lock off: unchanged (a save without lines replaces them with none). Lock on: lines are required (400 above).
+    const { error: delErr } = Array.isArray(lineItems) || !lock.on
       ? await adminClient.from('proposal_line_items').delete().eq('proposal_id', proposal_id)
       : { error: null }
 

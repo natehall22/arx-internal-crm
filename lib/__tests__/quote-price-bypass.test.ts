@@ -77,6 +77,13 @@ describe('M2: who is rung and who may approve', () => {
     expect(to).not.toContain('rep1')
     expect(String(db.tables.notifications[0].body)).toMatch(/owner or admin/)
   })
+  it('an admin listed after 100 other people is still rung (no 60-person cut-off)', async () => {
+    const db = seed()
+    const many = Array.from({ length: 100 }, (_, i) => ({ id: `r${i}`, org_id: O, full_name: `R${i}`, is_super_admin: false, active: true, role: 'sales_rep' }))
+    db.tables.users.splice(1, 0, ...many)
+    await requestPriceApproval(db.client, O, 'p1', { id: 'rep1', role: 'sales_rep', is_super_admin: false })
+    expect(db.tables.notifications.map((n) => n.recipient_user_id)).toContain('adm1')
+  })
 })
 
 describe('H5 / H4 are wired where the money moves', () => {

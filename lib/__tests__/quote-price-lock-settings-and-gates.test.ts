@@ -48,7 +48,7 @@ describe('Settings → Price lock', () => {
     const client = db.client as unknown as { from: (t: string) => unknown }
     const from = client.from.bind(client)
     const saved = db
-    db = { ...saved, client: { ...client, from: (t: string) => (t === 'proposal_price_changes' ? { select: () => ({ limit: async () => ({ data: null, error: { code: '42P01', message: 'relation does not exist' } }) }) } : from(t)) } } as never
+    db = { ...saved, client: { ...client, from: (t: string) => (t === 'proposal_price_changes' ? { select: () => ({ eq: () => ({ limit: async () => ({ data: null, error: { code: '42P01', message: 'relation does not exist' } }) }) }) } : from(t)) } } as never
     const res = await patch({ lockPrices: true })
     db = saved
     expect(res.status).toBe(409)

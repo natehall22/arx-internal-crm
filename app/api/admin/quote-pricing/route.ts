@@ -29,7 +29,7 @@ export async function GET() {
   const o = await owner(null)
   if (o.error) return o.error
   try {
-    return NextResponse.json({ settings: await loadQuotePricing(o.admin, o.orgId), ready: await priceLockReady(o.admin) })
+    return NextResponse.json({ settings: await loadQuotePricing(o.admin, o.orgId), ready: await priceLockReady(o.admin, o.orgId) })
   } catch {
     return NextResponse.json({ error: PRICE_CHECK_UNKNOWN }, { status: 503 })
   }
@@ -41,7 +41,7 @@ export async function PATCH(request: Request) {
   const parsed = parseQuotePricingPatch(await request.json().catch(() => null))
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
   // The lock can't hold without the database columns: never turn it on (or tune it) until they are there.
-  if (!(await priceLockReady(o.admin))) return NextResponse.json({ error: 'Price lock needs a database update first (migration 202612030020). Nothing was saved.', code: 'price_lock_not_ready' }, { status: 409 })
+  if (!(await priceLockReady(o.admin, o.orgId))) return NextResponse.json({ error: 'Price lock needs a database update first (migration 202612030020). Nothing was saved.', code: 'price_lock_not_ready' }, { status: 409 })
   let before
   try {
     before = await loadQuotePricing(o.admin, o.orgId)

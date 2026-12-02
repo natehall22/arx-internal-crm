@@ -23,6 +23,6 @@ export async function GET() {
   } catch {
     return NextResponse.json({ error: PRICE_CHECK_UNKNOWN }, { status: 503 })
   }
-  if (!settings.lockPrices || !(await priceLockReady(admin))) return NextResponse.json({ on: false, bandPercent: 0, free: false })
+  if (!settings.lockPrices || !(await priceLockReady(admin, auth.profile.org_id))) return NextResponse.json({ on: false, bandPercent: 0, free: false })
   return NextResponse.json({ on: true, bandPercent: settings.repBandPercent, free: await mayPriceFreely(admin, { ...auth.profile, id: auth.authUser.id }) })
 }

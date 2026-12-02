@@ -290,6 +290,12 @@ describe('H5: the agreement amount cannot be a way round the quote', () => {
     expect(await contractPriceMismatch(db.client, O, rep, input(), total)).toBeNull()
     expect(await contractPriceMismatch(db.client, O, rep, input(), async () => null)).toMatchObject({ status: 409 })
   })
+  it('a financed deal may carry the proposal\'s stored financed contract total', async () => {
+    const db = seed()
+    const two = async () => [1700_00, 1850_00]
+    expect(await contractPriceMismatch(db.client, O, rep, input({ projectCost: 1850 }), two)).toBeNull()
+    expect(await contractPriceMismatch(db.client, O, rep, input({ projectCost: 1851 }), two)).toMatchObject({ status: 409 })
+  })
   it('unreadable settings refuse', async () => {
     const bad = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: 'x' } }) }) }) }) } as never
     expect(await contractPriceMismatch(bad, O, rep, input(), total)).toMatchObject({ status: 503 })

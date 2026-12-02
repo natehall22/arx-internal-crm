@@ -7,6 +7,7 @@ import { orgAppUrl } from '@/lib/company-links'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
+import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getOrgBrandResult, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import { builtInContractsAvailable, loadOrgProfileStrict } from '@/lib/org-profile'
@@ -179,7 +180,12 @@ export async function POST(request: NextRequest) {
     if (needsProjectPrice) {
       const mismatch = await contractPriceMismatch(supabase, profile.org_id, { ...profile, id: authUser.id }, { proposalId: typeof proposalId === 'string' && proposalId ? proposalId : null, projectCost: safeProjectCost }, async (id) => {
         const ctx = await loadQuoteContext(supabase, profile.org_id, id)
-        return ctx ? priceForSelection(ctx, defaultSelectedIds(ctx.lines)).totalCents : null
+        if (!ctx) return null
+        const totals = [priceForSelection(ctx, defaultSelectedIds(ctx.lines)).totalCents]
+        const { data: pr } = await orgDb(supabase, profile.org_id).from('proposals').select('financed_contract_total').eq('id', id).maybeSingle()
+        const fin = Number((pr as { financed_contract_total?: number | string | null } | null)?.financed_contract_total)
+        if (Number.isFinite(fin) && fin > 0) totals.push(Math.round(fin * 100))
+        return totals
       })
       if (mismatch) return NextResponse.json({ error: mismatch.error, code: mismatch.status === 503 ? 'price_check_unknown' : 'price_amount_mismatch' }, { status: mismatch.status })
     }
