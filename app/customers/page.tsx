@@ -1,7 +1,7 @@
 import { requireAuth } from '@/lib/auth'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
-import Nav from '@/components/Nav'
+import { PageShell } from '@/components/ui/page-shell'
 import CustomersPageClient from '@/components/customers/CustomersPageClient'
 import NewCustomerPlan from '@/components/service-plans/NewCustomerPlan'
 import { canAccessCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
@@ -14,11 +14,16 @@ import { loadCustomerCategories, loadOrgCategories } from '@/lib/categories-db'
 import { customerFileDefaultFor } from '@/lib/customer-file/redirects'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { loadLastContacts } from '@/lib/customer-last-contact'
+import { customerTiles, customerViewFromParam } from '@/lib/customer-tiles'
+import { canSeeInvoiceMoney } from '@/lib/needs-doing'
+import { loadUnpaidInvoices } from '@/lib/service-billing-db'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 
 export default async function CustomersPage({
   searchParams,
 }: {
-  searchParams?: { q?: string }
+  searchParams?: { q?: string; view?: string }
 }) {
   const { profile, authUser } = await requireAuth()
   const supabase = createClient()
@@ -41,12 +46,12 @@ export default async function CustomersPage({
       .not('customer_id', 'is', null)
     const customerIds = Array.from(new Set((projectRows || []).map((row) => row.customer_id)))
     if (customerIds.length > 0) {
-      const { data } = await applyCategoryScope(supabase.from('customers').select('id, name, phone, email, address_text').in('id', customerIds), categoryScopeOf(profile)).order('created_at', { ascending: false }).limit(1000)
+      const { data } = await applyCategoryScope(supabase.from('customers').select('id, name, phone, email, address_text, created_at').in('id', customerIds), categoryScopeOf(profile)).order('created_at', { ascending: false }).limit(1000)
       customers = (data ?? []).map((c) => ({ ...c, bought: true }))
     }
   } else {
     // Non-reps: the org's customers, newest first. The table filters (Customers / Prospects) and searches the loaded rows.
-    let customerQuery = supabase.from('customers').select('id, name, phone, email, address_text').eq('org_id', profile.org_id)
+    let customerQuery = supabase.from('customers').select('id, name, phone, email, address_text, created_at').eq('org_id', profile.org_id)
     // A ?q= link searches the whole customer list on the server (the table's own search only covers what is loaded).
     if (query) customerQuery = customerQuery.or(`name.ilike.%${query}%,email.ilike.%${query}%,phone.ilike.%${query}%,address_text.ilike.%${query}%`)
     // Limited to some work categories: only customers inside them (no-op for everyone else).
@@ -109,18 +114,34 @@ export default async function CustomersPage({
     customers = customers.map((c) => ({ ...c, last_contact: last.get(c.id as string) ?? null }))
   }
 
+  // Number tiles: counts of the rows above (so they agree with the list), plus how many of THESE customers owe on a sent invoice —
+  // only for someone who may see invoice amounts. Same loader as Today's unpaid-invoices card, intersected with the rows on screen,
+  // so a rep or a category-limited viewer never counts anyone outside their own list.
+  const CUSTOMER_ROW_CAP = 3000
+  const monthStartIso = getDateRangeForTimeFrame('month', await loadOrgTimeZone(adminForCategories, profile.org_id)).start.toISOString()
+  let owing: number | null | undefined
+  if (!rep && (await canSeeInvoiceMoney(adminForCategories, profile, customerPermissions).catch(() => false))) {
+    const unpaid = await loadUnpaidInvoices(adminForCategories, profile.org_id).catch((e) => { console.error('customers: unpaid invoices failed', e); return null })
+    const onScreen = new Set(customers.map((c) => c.id as string))
+    owing = unpaid ? new Set(unpaid.rows.filter((r) => onScreen.has(r.customerId)).map((r) => r.customerId)).size : null
+  }
+  const tiles = customerTiles(customers, { recurringOn: showRecurring, monthStartIso, owing, rowCap: query || rep ? null : CUSTOMER_ROW_CAP })
+
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Service companies: the common job is a new customer signing up for a plan (shows only when service plans are on). */}
-        {!rep ? (
-          <div className="mb-4 flex justify-end">
-            <NewCustomerPlan size="md" />
-          </div>
-        ) : null}
-        <CustomersPageClient customers={customers} categories={categories} showRecurring={showRecurring} query={query} isAdmin={profile.role === 'admin' && unlinked > 0} customerFile={fileDefault} showLinkTools={linkTools} showLastContact={showLastContact} />
-      </div>
-    </div>
+    <PageShell width="detail">
+      <CustomersPageClient
+        customers={customers}
+        categories={categories}
+        showRecurring={showRecurring}
+        query={query}
+        isAdmin={profile.role === 'admin' && unlinked > 0}
+        customerFile={fileDefault}
+        showLinkTools={linkTools}
+        showLastContact={showLastContact}
+        tiles={tiles}
+        view={customerViewFromParam(searchParams?.view)}
+        headerActions={!rep ? <NewCustomerPlan size="md" /> : null}
+      />
+    </PageShell>
   )
 }

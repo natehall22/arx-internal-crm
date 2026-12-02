@@ -857,8 +857,7 @@
     "shadow": 1
   },
   "components/customers/CustomersPageClient.tsx": {
-    "h1": 1,
-    "radius": 3,
+    "radius": 2,
     "solid": 1
   },
   "components/customers/EditCustomerSheet.tsx": {

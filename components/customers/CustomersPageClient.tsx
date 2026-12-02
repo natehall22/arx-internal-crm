@@ -1,8 +1,11 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import type { ColumnDef } from '@tanstack/react-table'
+import { PageHeader } from '@/components/ui/page-header'
+import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
+import { Button } from '@/components/ui/button'
 import { DataTable, type TableFilter, type TableView } from '@/components/ui/data-table'
 import LinkCreateCustomerModal from './LinkCreateCustomerModal'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
@@ -57,6 +60,12 @@ interface Props {
   showLinkTools?: boolean
   /** Add the sortable "Last contact" column (service and builder companies). */
   showLastContact?: boolean
+  /** The number tiles above the list (lib/customer-tiles.ts). */
+  tiles?: StatTile[]
+  /** A tile opened the list on this view (?view=): a system view id. */
+  view?: string
+  /** Page actions from the server page ("New customer + plan" where service plans are on). */
+  headerActions?: ReactNode
 }
 
 // A prospect (never bought, no plan) is neither: '' shows a dash and matches no Plan filter.
@@ -88,7 +97,7 @@ function withCategory(categories: Category[], customers: Customer[]) {
   }
 }
 
-export default function CustomersPageClient({ customers, categories = [], query, isAdmin = false, showRecurring = false, customerFile = false, showLinkTools = true, showLastContact = false }: Props) {
+export default function CustomersPageClient({ customers, categories = [], query, isAdmin = false, showRecurring = false, customerFile = false, showLinkTools = true, showLastContact = false, tiles = [], view, headerActions }: Props) {
   const withCat = withCategory(categories, customers)
   const columns = [...withCat.columns, ...(showRecurring ? [planKindColumn] : []), ...(showLastContact ? [lastContactColumn] : [])]
   const filters = showRecurring ? [...withCat.filters, planKindFilter] : withCat.filters
@@ -125,29 +134,26 @@ export default function CustomersPageClient({ customers, categories = [], query,
 
   return (
     <>
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-3xl font-bold text-gray-900">Customers</h1>
-        <div className="flex items-center gap-3">
-          {isAdmin && (
-            <button
-              onClick={handleBackfill}
-              disabled={isBackfilling}
-              className="bg-gray-600 text-white px-4 py-2 rounded-md hover:bg-gray-700 disabled:opacity-50 text-sm"
-            >
-              {isBackfilling ? 'Running...' : 'Backfill Missing Links'}
-            </button>
-          )}
-          {showLinkTools && (
-            <button
-              onClick={() => setIsModalOpen(true)}
-              className="min-h-[44px] bg-brand-700 text-white px-4 py-2 rounded-md hover:bg-brand-800"
-            >
-              Link / Create Customer
-            </button>
-          )}
-        </div>
-      </div>
-      
+      <PageHeader
+        title="Customers"
+        actions={
+          <>
+            {headerActions}
+            {isAdmin && (
+              <button
+                onClick={handleBackfill}
+                disabled={isBackfilling}
+                className="bg-gray-600 text-white px-4 py-2 rounded-md hover:bg-gray-700 disabled:opacity-50 text-sm"
+              >
+                {isBackfilling ? 'Running...' : 'Backfill Missing Links'}
+              </button>
+            )}
+          </>
+        }
+        primary={showLinkTools ? <Button onClick={() => setIsModalOpen(true)}>Link / Create Customer</Button> : undefined}
+      />
+      {tiles.length > 0 ? <section aria-label="Customers at a glance" className="mb-4"><StatTiles tiles={tiles} /></section> : null}
+
       {backfillResult && (
         <div className={`mb-4 p-3 rounded-md text-sm ${backfillResult.startsWith('Error') ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'}`}>
           {backfillResult}
@@ -155,6 +161,7 @@ export default function CustomersPageClient({ customers, categories = [], query,
       )}
 
       <DataTable
+        key={view ?? ''}
         columns={columns}
         data={customers}
         tableKey="customers"
@@ -163,7 +170,7 @@ export default function CustomersPageClient({ customers, categories = [], query,
         searchPlaceholder="Search name, phone, email or address"
         filters={filters}
         systemViews={systemViews}
-        defaultViewId={query || !showLinkTools ? 'sys:everyone' : 'sys:customers'}
+        defaultViewId={view ?? (query || !showLinkTools ? 'sys:everyone' : 'sys:customers')}
         initialSearch={query}
         initialSorting={[{ id: 'name', desc: false }]}
         empty={showLinkTools

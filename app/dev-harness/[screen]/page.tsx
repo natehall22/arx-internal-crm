@@ -74,6 +74,7 @@ import { HARNESS_OPS_JOBS,
   HARNESS_LOT_JOBS, HARNESS_WORK_ORDERS, HARNESS_CUSTOMERS, HARNESS_PROFIT_ROWS } from '@/e2e/fixtures'
 import WorkOrdersClient from '@/app/work-orders/WorkOrdersClient'
 import CustomersPageClient from '@/components/customers/CustomersPageClient'
+import { customerTiles } from '@/lib/customer-tiles'
 import JobProfitTable from '@/components/admin/JobProfitTable'
 import ProposalsPage from '@/app/proposals/page'
 import ProposalBuilderPage from '@/app/proposals/builder/page'
@@ -815,11 +816,11 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'work-orders':
       return <WorkOrdersClient initialWorkOrders={HARNESS_WORK_ORDERS as never} />
     case 'customers':
-      return <div className="mx-auto max-w-7xl p-4"><CustomersPageClient customers={HARNESS_CUSTOMERS} query="" /></div>
+      return <div className="mx-auto max-w-7xl p-4"><CustomersPageClient customers={HARNESS_CUSTOMERS} query="" tiles={customerTiles(HARNESS_CUSTOMERS.map((c) => ({ ...c, bought: true })), { recurringOn: false, monthStartIso: '2026-10-01T00:00:00Z', owing: 3, rowCap: null })} /></div>
     case 'customers-empty-lawn':
       return <div className="mx-auto max-w-7xl p-4"><CustomersPageClient customers={[]} query="" customerFile showLinkTools={false} /></div>
     case 'customers-recurring':
-      return <div className="mx-auto max-w-7xl p-4"><CustomersPageClient customers={HARNESS_CUSTOMERS.map((c) => ({ ...c, recurring: c.id === 'c1' }))} query="" showRecurring /></div>
+      return <div className="mx-auto max-w-7xl p-4"><CustomersPageClient customers={HARNESS_CUSTOMERS.map((c) => ({ ...c, recurring: c.id === 'c1' }))} query="" showRecurring tiles={customerTiles(HARNESS_CUSTOMERS.map((c) => ({ ...c, bought: true, recurring: c.id === 'c1' })), { recurringOn: true, monthStartIso: '2026-10-01T00:00:00Z', owing: null, rowCap: null })} /></div>
     case 'proposals':
       return <ProposalsPage />
     case 'proposal-builder':
