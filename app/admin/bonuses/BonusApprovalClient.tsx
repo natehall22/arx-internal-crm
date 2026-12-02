@@ -403,6 +403,11 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
       if (filter === 'pending_approval') {
         setPendingCount(parsed.length)
       }
+      if (filter === 'all') {
+        // The All tab already holds every line: it also feeds the tiles and the badge (no second request).
+        setAllLines(parsed)
+        setPendingCount(parsed.filter((line) => line.status === 'pending_approval').length)
+      }
     } catch {
       setLoadError('Unable to load bonus lines')
       setLines([])
@@ -416,7 +421,7 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
   }, [statusFilter, loadLines])
 
   useEffect(() => {
-    void fetchPendingCount()
+    if (statusFilter !== 'all') void fetchPendingCount()
   }, [statusFilter, fetchPendingCount])
   const tiles = bonusTiles(allLines && windows ? computeBonusStats(allLines, windows) : null)
   const shownLines = weekOnly && windows ? lines.filter((l) => bonusApprovedSoFar(l, windows)) : lines
@@ -519,8 +524,9 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
             return next
           })
         }, 1500)
-        void fetchPendingCount()
       }
+      // The tiles and the badge count the same rows: re-read them after every decision, on every tab.
+      void fetchPendingCount()
     } catch (err) {
       setActionStates((prev) => ({ ...prev, [lineId]: 'error' }))
       setActionErrors((prev) => ({
