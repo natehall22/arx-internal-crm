@@ -8,5 +8,15 @@
 --   ALTER POLICY "Users can view report access" ON public.report_role_access USING (true) WITH CHECK (true);
 --   ALTER POLICY "Users can view report schedules" ON public.report_schedules USING (true) WITH CHECK (true);
 
-ALTER POLICY "Users can view report access" ON public.report_role_access USING (false) WITH CHECK (false);
-ALTER POLICY "Users can view report schedules" ON public.report_schedules USING (false) WITH CHECK (false);
+-- Each ALTER runs only if its policy exists. Both exist in production (created outside the migration history), so there the
+-- effect is identical to the plain ALTER; a database built from the migrations alone has neither policy, so nothing to tighten.
+DO $do$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'report_role_access' AND policyname = 'Users can view report access') THEN
+    ALTER POLICY "Users can view report access" ON public.report_role_access USING (false) WITH CHECK (false);
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'report_schedules' AND policyname = 'Users can view report schedules') THEN
+    ALTER POLICY "Users can view report schedules" ON public.report_schedules USING (false) WITH CHECK (false);
+  END IF;
+END
+$do$;
