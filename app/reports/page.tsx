@@ -1,7 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import Nav from '@/components/Nav'
+import { PageShell } from '@/components/ui/page-shell'
+import { PageHeader } from '@/components/ui/page-header'
+import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import Link from 'next/link'
 import type { ReportResult } from '@/lib/reporting/run'
@@ -93,20 +95,22 @@ function Tile({ template, preset, labelled = false }: { template: ReportTemplate
   )
 }
 
-function Kpi({ label, spec, preset }: { label: string; spec: Omit<ReportSpec, 'date'>; preset: DatePreset }) {
-  const [value, setValue] = useState<number | null | undefined>(undefined)
+/** The KPI row: one StatTiles row, each number from the reporting layer; a read that fails shows a dash, never a 0. */
+function KpiTiles({ defs, preset }: { defs: KpiDef[]; preset: DatePreset }) {
+  const [values, setValues] = useState<Record<string, number | null | undefined>>({})
+  const keys = defs.map((k) => k.key).join(',')
   useEffect(() => {
-    setValue(undefined)
-    void run({ ...spec, date: { preset } }).then((r) => setValue(r ? r.summary?.value ?? r.rows.reduce((s, x) => s + (Number(x.value) || 0), 0) : null))
-  }, [spec, preset])
-  return (
-    <div style={card}>
-      <p style={{ margin: 0, fontSize: 13 }}>{label}</p>
-      <p style={{ margin: '4px 0 0', fontSize: 28, fontWeight: 700 }}>
-        {value === undefined ? '…' : value === null ? '—' : label.includes('$') ? value.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }) : value.toLocaleString()}
-      </p>
-    </div>
-  )
+    setValues({})
+    defs.forEach((k) => {
+      void run({ ...k.spec, date: { preset } }).then((r) => setValues((v) => ({ ...v, [k.key]: r ? r.summary?.value ?? r.rows.reduce((sum, x) => sum + (Number(x.value) || 0), 0) : null })))
+    })
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the KPI keys: the defs array is rebuilt every render
+  }, [keys, preset])
+  const tiles: StatTile[] = defs.map((k) => {
+    const v = values[k.key]
+    return { key: k.key, label: k.label, value: v === undefined ? '…' : v === null ? null : k.label.includes('$') ? usd(v) : v.toLocaleString(), href: `/reports/explore` }
+  })
+  return <StatTiles tiles={tiles} className="mb-4" />
 }
 
 export default function ReportsPage() {
@@ -130,25 +134,23 @@ export default function ReportsPage() {
   const have = new Set((meta?.templates ?? []).map((t) => t.spec.dataset))
   const kpis = kpiKeys.map((key) => KPI_DEFS.find((k) => k.key === key)).filter((k): k is KpiDef => !!k)
 
+  // Money numbers only with reports:financials (an own-scope viewer keeps their own non-revenue money, as before).
+  const shownKpis = kpis.filter((k) => have.has(k.spec.dataset) && (meta?.finance || !k.money || (meta?.scope === 'own' && k.spec.dataset !== 'revenue')))
+
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8" style={{ color: INK }}>
-        <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
-          <div>
-            <h1 className="text-3xl font-bold">Reports</h1>
-            <p className="mt-1">Performance at a glance. Click any card for the full report, filters, CSV and email.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            {activeTab === 'overview' && (
-              <select value={preset} onChange={(e) => setPreset(e.target.value as DatePreset)} className="min-h-[44px] rounded-lg border border-[#8a877d] bg-white px-3 py-2 text-base">
-                <option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option>
-                <option value="ytd">This year</option><option value="all">All time</option>
-              </select>
-            )}
-            <Link href="/reports/explore" className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white">All reports</Link>
-          </div>
-        </div>
+    <PageShell>
+      <div style={{ color: INK }}>
+        <PageHeader
+          title="Reports"
+          subtitle="Performance at a glance. Click any card for the full report, filters, CSV and email."
+          actions={activeTab === 'overview' ? (
+            <select aria-label="Period" value={preset} onChange={(e) => setPreset(e.target.value as DatePreset)} className="min-h-[44px] rounded-lg border border-[#8a877d] bg-white px-3 py-2 text-base">
+              <option value="7d">Last 7 days</option><option value="30d">Last 30 days</option><option value="90d">Last 90 days</option>
+              <option value="ytd">This year</option><option value="all">All time</option>
+            </select>
+          ) : undefined}
+          primary={<Link href="/reports/explore" className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white">All reports</Link>}
+        />
 
         <div className="flex gap-1 mb-6 border-b overflow-x-auto">
           {(meta?.finance ? (['overview', 'forecast'] as const) : (['overview'] as const)).map((t) => (
@@ -167,16 +169,14 @@ export default function ReportsPage() {
         {meta?.finance && activeTab === 'forecast' && <ForecastTab currentUser={{ role: meta.role }} />}
         {meta && activeTab === 'overview' && (
           <>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginBottom: 16 }}>
-              {kpis.filter((k) => have.has(k.spec.dataset) && (meta.finance || !k.money || (meta.scope === 'own' && k.spec.dataset !== 'revenue'))).map((k) => <Kpi key={k.label} label={k.label} spec={k.spec} preset={preset} />)}
-            </div>
+            <KpiTiles defs={shownKpis} preset={preset} />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
               {tiles.map((t) => <Tile key={t.key} template={t} preset={preset} labelled={!!meta.overview} />)}
             </div>
           </>
         )}
       </div>
-    </div>
+    </PageShell>
   )
 }
 

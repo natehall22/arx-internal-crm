@@ -495,7 +495,6 @@
   },
   "app/reports/page.tsx": {
     "card": 3,
-    "h1": 1,
     "pill": 1,
     "radius": 9
   },
