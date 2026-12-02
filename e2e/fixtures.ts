@@ -452,6 +452,11 @@ export const HARNESS_APPOINTMENTS = {
   ],
 }
 
+/** The ticker counts + the company's week for the appointments page (the week holds Bill Cox, Oct 1; Dana Whitfield is last week). */
+export const HARNESS_APPOINTMENT_STATS = {
+  stats: { thisWeek: 1, lastWeek: 1, done: 0, donePrev: 1, lost: 0, lostPrev: 0, needsFeedback: 1, needsFeedbackCapped: false },
+  windows: { weekStart: '2026-09-27T04:00:00.000Z', soFarEnd: '2026-10-04T04:00:00.000Z', weekEnd: '2026-10-04T04:00:00.000Z', prevWeekStart: '2026-09-20T04:00:00.000Z', prevSoFarEnd: '2026-09-27T04:00:00.000Z' },
+}
 
 // Operations Dashboard (components/ops/OpsDashboardView): long names and addresses on purpose, urgent + on-hold callouts.
 export const HARNESS_OPS_DASHBOARD = {

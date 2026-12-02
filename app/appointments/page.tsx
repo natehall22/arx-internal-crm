@@ -10,6 +10,7 @@ import ScheduleView from '@/components/appointments/ScheduleView'
 import Nav from '@/components/Nav'
 import { PageHeader } from '@/components/ui/page-header'
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
+import { apptViewFromParam } from '@/lib/appointment-tiles'
 import { appointmentsWord } from '@/lib/industry-profiles'
 
 /**
@@ -45,7 +46,7 @@ function Hub() {
               <Link href="/appointments" className={tab(view === 'list')} aria-current={view === 'list' ? 'page' : undefined}>List</Link>
               <Link href="/appointments?view=calendar" className={tab(view === 'calendar')} aria-current={view === 'calendar' ? 'page' : undefined}>Calendar</Link>
             </nav>
-            {view === 'calendar' ? <CalendarView /> : <AppointmentsList />}
+            {view === 'calendar' ? <CalendarView /> : <AppointmentsList view={apptViewFromParam(params.get('view'))} visitWord={visitWord} />}
           </>
         )}
       </main>
