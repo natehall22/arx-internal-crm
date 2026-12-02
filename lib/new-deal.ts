@@ -43,11 +43,13 @@ export type DealCustomer = { id: string; name?: string | null; email?: string | 
 
 /** True when this customer already has a lead of any kind (the lead's own customer link, or a lead on any of their deals). */
 async function customerHasLead(client: SupabaseClient, orgId: string, customerId: string): Promise<boolean> {
-  const [{ data: byLead }, { data: byDeal }] = await Promise.all([
+  const [byLead, byDeal] = await Promise.all([
     client.from('leads').select('id').eq('org_id', orgId).eq('customer_id', customerId).limit(1),
     client.from('opportunities').select('id').eq('org_id', orgId).eq('customer_id', customerId).not('lead_id', 'is', null).limit(1),
   ])
-  return (byLead?.length ?? 0) > 0 || (byDeal?.length ?? 0) > 0
+  // A failed read is "has a lead": no new lead (the deal keeps lead_id null) rather than a possible duplicate.
+  if (byLead.error || byDeal.error) return true
+  return (byLead.data?.length ?? 0) > 0 || (byDeal.data?.length ?? 0) > 0
 }
 
 /**

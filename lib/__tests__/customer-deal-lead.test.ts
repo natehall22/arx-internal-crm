@@ -11,7 +11,7 @@ jest.mock('@/lib/org-brand', () => ({ getOrgBrandResult: jest.fn(async () => nul
 
 type Call = { table: string; op: string; payload?: any; filters: Record<string, unknown> }
 
-function fakeClient(opts: { oppError?: boolean; oppThrows?: boolean; existingLead?: 'byLead' | 'byDeal' } = {}) {
+function fakeClient(opts: { oppError?: boolean; oppThrows?: boolean; existingLead?: 'byLead' | 'byDeal'; readError?: boolean } = {}) {
   const calls: Call[] = []
   const client = {
     from(table: string) {
@@ -24,6 +24,7 @@ function fakeClient(opts: { oppError?: boolean; oppThrows?: boolean; existingLea
         not() { return b },
         limit() {
           const hit = (table === 'leads' && opts.existingLead === 'byLead') || (table === 'opportunities' && opts.existingLead === 'byDeal')
+          if (opts.readError) return Promise.resolve({ data: null, error: { message: 'read failed' } })
           return Promise.resolve({ data: hit ? [{ id: 'x' }] : [], error: null })
         },
         eq(k: string, v: unknown) { call.filters[k] = v; return b },
@@ -83,6 +84,22 @@ describe('a first deal made from a customer gets a lead', () => {
     expect(calls.some((c) => c.table === 'leads' && c.op === 'insert')).toBe(false)
     const opp = calls.find((c) => c.table === 'opportunities' && c.op === 'insert')!
     expect(opp.payload.lead_id).toBeNull()
+  })
+
+  it('a failed lead lookup counts as "has a lead": no new lead, deal lead_id null', async () => {
+    const { client, calls } = fakeClient({ readError: true })
+    const res = await insertCustomerDealWithLead(client, 'org1', 'user1', customer, { org_id: 'org1', customer_id: 'c1' }, 'id')
+    expect(res.error).toBeNull()
+    expect(calls.some((c) => c.table === 'leads' && c.op === 'insert')).toBe(false)
+    expect(calls.find((c) => c.table === 'opportunities' && c.op === 'insert')!.payload.lead_id).toBeNull()
+  })
+
+  it('the data-fix undo decides keep-vs-delete before unlinking', () => {
+    const sql = readFileSync(join(process.cwd(), 'supabase/data-fixes/2026-12-01_create_leads_for_leadless_deals.sql'), 'utf8')
+    const undo = sql.slice(sql.indexOf('undo_create_leads_for_leadless_deals(p_org'))
+    expect(undo.indexOf('IF v_ref THEN')).toBeGreaterThan(-1)
+    expect(undo.indexOf('IF v_ref THEN')).toBeLessThan(undo.indexOf('UPDATE opportunities SET lead_id'))
+    expect(undo).toContain('kept_still_linked')
   })
 
   it('removes the lead when the deal insert throws', async () => {

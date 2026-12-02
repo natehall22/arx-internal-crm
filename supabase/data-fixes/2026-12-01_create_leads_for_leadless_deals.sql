@@ -19,7 +19,8 @@
 --   3. Apply, ONE company per run:  SELECT release_backups.create_leads_for_leadless_deals('<org id>', 'apply');
 --   4. Undo, one command:  SELECT release_backups.undo_create_leads_for_leadless_deals('<org id>');   (or (NULL, '<run id>'))
 -- Backup + undo: every change records the previous lead_id (NULL) AND the applied lead id. Undo only clears a deal that STILL holds
--- the applied lead, and only deletes the created lead when no foreign key anywhere points at it, so work done since is never lost.
+-- the applied lead. A lead that was edited since apply, or that anything besides the deal's own link points at (foreign keys,
+-- notification json), is KEPT: its deal stays linked, the row is skipped and listed in the result.
 
 CREATE SCHEMA IF NOT EXISTS release_backups;
 REVOKE ALL ON SCHEMA release_backups FROM PUBLIC;
@@ -121,34 +122,51 @@ $$;
 
 CREATE OR REPLACE FUNCTION release_backups.undo_create_leads_for_leadless_deals(p_org uuid DEFAULT NULL, p_run uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
-DECLARE r record; fk record; v_unlinked int := 0; v_deleted int := 0; v_kept int := 0; v_ref boolean; v_n bigint; v_edited boolean;
+DECLARE
+  r record; fk record; v_unlinked int := 0; v_deleted int := 0; v_n bigint; v_ref boolean; v_edited boolean; v_n2 int;
+  v_kept jsonb := '[]'::jsonb;
 BEGIN
   IF p_org IS NULL AND p_run IS NULL THEN RAISE EXCEPTION 'pass one org id or one run id — never all companies'; END IF;
   FOR r IN
     SELECT * FROM release_backups.leadless_deal_leads b
      WHERE b.undone_at IS NULL AND (p_org IS NULL OR b.org_id = p_org) AND (p_run IS NULL OR b.run_id = p_run)
   LOOP
-    -- only a deal that STILL holds the applied lead goes back
-    UPDATE opportunities SET lead_id = r.prev_lead_id WHERE id = r.opportunity_id AND org_id = r.org_id AND lead_id = r.applied_lead_id;
-    IF FOUND THEN v_unlinked := v_unlinked + 1; END IF;
-    -- delete the created lead only when nothing points at it (foreign keys, notification json) and nobody edited it since apply
+    -- 1. decide keep-vs-delete FIRST. Kept = edited since apply, or anything other than this deal's own link points at the lead.
     v_ref := false;
     SELECT (l.updated_at > r.applied_at) INTO v_edited FROM leads l WHERE l.id = r.applied_lead_id AND l.org_id = r.org_id;
     IF coalesce(v_edited, false) THEN v_ref := true; END IF;
     IF NOT v_ref AND EXISTS (SELECT 1 FROM notifications WHERE data->>'lead_id' = r.applied_lead_id::text) THEN v_ref := true; END IF;
-    FOR fk IN
-      SELECT c.conrelid::regclass AS tbl, a.attname AS col
-        FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
-       WHERE c.contype = 'f' AND c.confrelid = 'public.leads'::regclass AND array_length(c.conkey, 1) = 1
-    LOOP
-      EXECUTE format('SELECT count(*) FROM %s WHERE %I = $1', fk.tbl, fk.col) INTO v_n USING r.applied_lead_id;
-      IF v_n > 0 THEN v_ref := true; EXIT; END IF;
-    END LOOP;
-    IF v_ref THEN v_kept := v_kept + 1;
-    ELSE DELETE FROM leads WHERE id = r.applied_lead_id AND org_id = r.org_id; v_deleted := v_deleted + 1; END IF;
+    IF NOT v_ref THEN
+      FOR fk IN
+        SELECT c.conrelid::regclass AS tbl, a.attname AS col, (c.conrelid = 'public.opportunities'::regclass) AS is_opps
+          FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+         WHERE c.contype = 'f' AND c.confrelid = 'public.leads'::regclass AND array_length(c.conkey, 1) = 1
+      LOOP
+        IF fk.is_opps THEN
+          EXECUTE format('SELECT count(*) FROM %s WHERE %I = $1 AND id <> $2', fk.tbl, fk.col) INTO v_n USING r.applied_lead_id, r.opportunity_id;
+        ELSE
+          EXECUTE format('SELECT count(*) FROM %s WHERE %I = $1', fk.tbl, fk.col) INTO v_n USING r.applied_lead_id;
+        END IF;
+        IF v_n > 0 THEN v_ref := true; EXIT; END IF;
+      END LOOP;
+    END IF;
+    -- 2. kept: leave the deal linked, change nothing, report it (a later undo run looks at it again)
+    IF v_ref THEN
+      v_kept := v_kept || jsonb_build_object('opportunity_id', r.opportunity_id, 'lead_id', r.applied_lead_id, 'edited_since_apply', coalesce(v_edited, false));
+      CONTINUE;
+    END IF;
+    -- 3. delete path: unlink the deal (only if it STILL holds the applied lead), then delete the lead
+    UPDATE opportunities SET lead_id = r.prev_lead_id WHERE id = r.opportunity_id AND org_id = r.org_id AND lead_id = r.applied_lead_id;
+    GET DIAGNOSTICS v_n2 = ROW_COUNT;
+    v_unlinked := v_unlinked + v_n2;
+    IF EXISTS (SELECT 1 FROM opportunities WHERE id = r.opportunity_id AND lead_id = r.applied_lead_id) THEN
+      CONTINUE; -- not unlinked: never delete a lead a deal still holds
+    END IF;
+    DELETE FROM leads WHERE id = r.applied_lead_id AND org_id = r.org_id;
+    v_deleted := v_deleted + 1;
     UPDATE release_backups.leadless_deal_leads SET undone_at = now() WHERE run_id = r.run_id AND opportunity_id = r.opportunity_id;
   END LOOP;
-  RETURN jsonb_build_object('deals_unlinked', v_unlinked, 'leads_deleted', v_deleted, 'leads_kept_in_use', v_kept);
+  RETURN jsonb_build_object('deals_unlinked', v_unlinked, 'leads_deleted', v_deleted, 'kept_still_linked', v_kept, 'kept_count', jsonb_array_length(v_kept));
 END;
 $$;
 
