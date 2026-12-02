@@ -26,7 +26,7 @@ export async function POST(
 
     const { data: customer, error: customerError } = await supabase
       .from('customers')
-      .select('id, name, email, phone, address_text')
+      .select('id, name, email, phone, address_text, category')
       .eq('id', params.id)
       .eq('org_id', profile.org_id)
       .maybeSingle()

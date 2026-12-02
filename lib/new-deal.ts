@@ -39,14 +39,27 @@ export async function insertOpportunityRow(
   return res
 }
 
-export type DealCustomer = { id: string; name?: string | null; email?: string | null; phone?: string | null; address_text?: string | null }
+export type DealCustomer = { id: string; name?: string | null; email?: string | null; phone?: string | null; address_text?: string | null; category?: string | null }
+
+/** True when this customer already has a lead of any kind (the lead's own customer link, or a lead on any of their deals). */
+async function customerHasLead(client: SupabaseClient, orgId: string, customerId: string): Promise<boolean> {
+  const [{ data: byLead }, { data: byDeal }] = await Promise.all([
+    client.from('leads').select('id').eq('org_id', orgId).eq('customer_id', customerId).limit(1),
+    client.from('opportunities').select('id').eq('org_id', orgId).eq('customer_id', customerId).not('lead_id', 'is', null).limit(1),
+  ])
+  return (byLead?.length ?? 0) > 0 || (byDeal?.length ?? 0) > 0
+}
 
 /**
- * A deal made from a CUSTOMER (the Customer File's "new deal / add-on", no lead behind it) still gets a lead: Leads, search, the
- * pipeline rule (`lead_in_pipeline`) and the reports all key on `opportunities.lead_id`, so a deal with none was invisible there.
- * The lead is written by the ONE lead writer (`createLeadRecord`), is born past 'new' (so the untouched-lead reminder never
- * fires for it), and carries the customer's contact details. `leads.customer_id` is deliberately NOT written (canvass reads it as
- * "existing customer"; the deal itself holds `customer_id`). If the deal insert fails the lead made for it is removed again.
+ * A deal made from a CUSTOMER with no lead behind it (the Customer File's "new deal / add-on") gets a lead ONLY when the customer
+ * has no lead at all (their first deal): Leads, search, the pipeline rule (`lead_in_pipeline`) and the reports all key on
+ * `opportunities.lead_id`, so that first deal was invisible there. A customer who already has a lead keeps the add-on deal with
+ * `lead_id` null (it shows in the Pipeline Deals view); it is never linked to the old lead, because lost / contract routes write the
+ * deal status onto its lead.
+ * The lead is written by the ONE lead writer (`createLeadRecord`): no lat/lng (a lead with coordinates is a canvass pin), channel
+ * null, no closer, category from the customer, born past 'new' (the untouched-lead reminder never fires for it). `leads.customer_id`
+ * is NOT written (canvass reads it as "existing customer"; the deal holds `customer_id`). If the deal insert fails or throws, the
+ * lead made for it is removed again.
  */
 export async function insertCustomerDealWithLead(
   client: SupabaseClient,
@@ -56,21 +69,26 @@ export async function insertCustomerDealWithLead(
   row: Record<string, unknown>,
   columns?: string
 ) {
+  if (await customerHasLead(client, orgId, customer.id)) return insertOpportunityRow(client, orgId, { ...row, lead_id: null }, columns)
   const created = await createLeadRecord(client, orgId, ownerUserId, {
     homeowner_name: customer.name,
     phone: customer.phone,
     email: customer.email,
     address_text: row.address_text ?? customer.address_text,
-    lat: row.lat,
-    lng: row.lng,
     source: 'other',
+    channel: null,
     status: 'contacted',
     notes: typeof row.notes === 'string' ? row.notes : null,
+    category: customer.category || undefined,
   })
   if (!created.ok) return { data: null, error: { message: `Could not create the deal's lead: ${created.error}` } }
-  const res = await insertOpportunityRow(client, orgId, { ...row, lead_id: created.id }, columns)
-  if (res.error || !res.data) {
-    await client.from('leads').delete().eq('id', created.id).eq('org_id', orgId)
+  const removeLead = () => client.from('leads').delete().eq('id', created.id).eq('org_id', orgId)
+  try {
+    const res = await insertOpportunityRow(client, orgId, { ...row, lead_id: created.id }, columns)
+    if (res.error || !res.data) await removeLead()
+    return res
+  } catch (e) {
+    await removeLead()
+    throw e
   }
-  return res
 }
