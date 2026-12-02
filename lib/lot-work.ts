@@ -29,6 +29,8 @@ export type LotWorkLine = {
   invoiceId: string | null
   /** An invoiced line is locked (void its invoice to free it). */
   locked: boolean
+  /** An automatic small-order charge: not edited or removed by hand, it follows the item's quantity. */
+  auto?: boolean
 }
 
 export const MAX_LOT_LINE_QTY = 100_000

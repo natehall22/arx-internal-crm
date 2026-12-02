@@ -6,10 +6,10 @@ import { addInvoiceItem, createInvoiceForJob, voidInvoice } from '@/lib/invoices
 import { recordJobChanges } from '@/lib/job-changes'
 import { checkLotQty, priceChangeRefusal, workToBillCents, type LotWorkLine } from '@/lib/lot-work'
 import { LotPoRequiredError, loadLotContext } from '@/lib/lot-jobs'
-import { loadCustomerCatalog } from '@/lib/one-off-invoice'
+import { loadCustomerCatalog, type CatalogItem } from '@/lib/one-off-invoice'
 import { lineNameWithOption, resolveLinePrice } from '@/lib/price-list'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
-import { isMissingTable } from '@/lib/supabase/errors'
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { JobInvoice } from '@/lib/types/invoices'
 
@@ -20,9 +20,23 @@ const YMD = /^\d{4}-\d{2}-\d{2}$/
 const dollars = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 const asRows = <T,>(v: unknown) => (Array.isArray(v) ? (v as T[]) : [])
 
+/** The catalog item in the shape the ONE price resolver reads (cents back to dollars; breaks only on an item with no sizes). */
+const ruleOf = (item: CatalogItem) => ({
+  unit_price: item.unitPriceCents / 100,
+  price_options: item.options.map((o) => ({ key: o.key, label: o.label, price: o.priceCents / 100 })),
+  quantity_breaks: (item.breaks ?? []).map((b) => ({ minQty: b.minQty, price: b.priceCents / 100 })),
+})
+
+/** Ids of the lot's automatic (small-order) lines. Empty when migration 202612030010 is not applied: the charge is simply not made. */
+async function autoLineIds(admin: SupabaseClient, orgId: string, jobId: string): Promise<{ ready: boolean; ids: Set<string> }> {
+  const { data, error } = await orgDb(admin, orgId).from('lot_work_lines').select('id').eq('job_id', jobId).eq('auto_kind', 'small_order').is('removed_at', null)
+  if (error) return { ready: false, ids: new Set() }
+  return { ready: true, ids: new Set(asRows<{ id: string }>(data).map((r) => r.id)) }
+}
+
 type Row = { id: string; job_id: string; item_id: string | null; description: string; unit: string | null; qty: number | string; unit_price_cents: number; list_price_cents: number | null; taxable: boolean; line_date: string; price_reason: string | null; added_by: string | null; invoice_id: string | null }
 
-const toLine = (r: Row, names: Map<string, string>, withMoney: boolean): LotWorkLine => {
+const toLine = (r: Row, names: Map<string, string>, withMoney: boolean, auto = false): LotWorkLine => {
   const qty = Number(r.qty)
   return {
     id: r.id, jobId: r.job_id, itemId: r.item_id, description: r.description, unit: r.unit, qty,
@@ -30,7 +44,7 @@ const toLine = (r: Row, names: Map<string, string>, withMoney: boolean): LotWork
     listPriceCents: withMoney ? r.list_price_cents : null,
     totalCents: withMoney ? lineTotalCents(qty, r.unit_price_cents) : null,
     taxable: r.taxable, lineDate: r.line_date, addedBy: r.added_by, addedByName: r.added_by ? names.get(r.added_by) ?? null : null,
-    priceReason: withMoney ? r.price_reason : null, invoiceId: r.invoice_id, locked: !!r.invoice_id,
+    priceReason: withMoney ? r.price_reason : null, invoiceId: r.invoice_id, locked: !!r.invoice_id || auto, auto,
   }
 }
 
@@ -47,7 +61,8 @@ export async function loadLotWork(admin: SupabaseClient, orgId: string, jobId: s
   const { data, error } = await orgDb(admin, orgId).from('lot_work_lines').select(COLS).eq('job_id', jobId).is('removed_at', null).order('line_date', { ascending: true }).order('created_at', { ascending: true })
   if (error) return isMissingTable(error) ? NOT_READY : { ok: false, status: 500, error: 'Could not load the work' }
   const rows = asRows<Row>(data)
-  const lines = rows.map((r) => toLine(r, new Map(), withMoney))
+  const autos = await autoLineIds(admin, orgId, jobId)
+  const lines = rows.map((r) => toLine(r, new Map(), withMoney, autos.ids.has(r.id)))
   const names = await nameMap(admin, orgId, rows.map((r) => r.added_by).filter((x): x is string => !!x))
   return { ok: true, lines: lines.map((l) => ({ ...l, addedByName: l.addedBy ? names.get(l.addedBy) ?? null : null })), workToBillCents: withMoney ? workToBillCents(lines) : null }
 }
@@ -85,7 +100,7 @@ export async function addLotWorkLine(admin: SupabaseClient, orgId: string, userI
   if (!item) return { ok: false, status: 404, error: 'That item is not on this builder’s price list' }
   const q = checkLotQty(input.qty, item.unit)
   if (!q.ok) return { ok: false, status: 400, error: q.error }
-  const listed = resolveLinePrice({ item: { unit_price: item.unitPriceCents / 100, price_options: item.options.map((o) => ({ key: o.key, label: o.label, price: o.priceCents / 100 })) }, optionKey: input.optionKey })
+  const listed = resolveLinePrice({ item: ruleOf(item), optionKey: input.optionKey, qty: q.qty })
   if (!listed.ok) return { ok: false, status: 400, error: listed.error === 'choose_option' ? `Pick a size for ${item.name}` : `That size is not offered for ${item.name}` }
   const listCents = Math.round(listed.line.unitPrice * 100)
   const refusal = priceChangeRefusal({ listCents, priceCents: input.priceCents, mayChangePrice, reason: input.reason })
@@ -98,6 +113,7 @@ export async function addLotWorkLine(admin: SupabaseClient, orgId: string, userI
     .select('id')
     .single()
   if (error || !data) return isMissingTable(error) ? NOT_READY : { ok: false, status: 500, error: 'Could not add the line' }
+  await syncLotSmallOrder(admin, orgId, userId, jobId, item.id, lot.customerId)
   // A price different from the list is a money decision: it goes on the job's history with its reason (who, when, old → new).
   if (changed) await recordJobChanges(admin, orgId, jobId, userId, 'billing', [{ field: 'lot_work_price', label: `Lot work price: ${item.name}`, old: dollars(listCents), new: dollars(input.priceCents as number) }], `Price changed on a lot work line: ${input.reason ?? ''}`)
   return { ok: true, id: String((data as { id: string }).id) }
@@ -113,6 +129,7 @@ export async function updateLotWorkLine(admin: SupabaseClient, orgId: string, us
   const row = cur as Row | null
   if (!row) return { ok: false, status: 404, error: 'Line not found' }
   if (row.invoice_id) return { ok: false, status: 409, error: 'This line is already on an invoice. Void that invoice to change it.' }
+  if ((await autoLineIds(admin, orgId, jobId)).ids.has(lineId)) return { ok: false, status: 409, error: 'This is an automatic charge. It follows the quantity of the item it belongs to.' }
   const set: Record<string, unknown> = { updated_at: new Date().toISOString() }
   if (patch.qty !== undefined) {
     const q = checkLotQty(patch.qty, row.unit)
@@ -137,6 +154,19 @@ export async function updateLotWorkLine(admin: SupabaseClient, orgId: string, us
     }
   }
   if (patch.qty !== undefined && Number(row.qty) === set.qty) delete set.qty
+  // A line sitting at its list price follows the quantity break of the new quantity (a typed price is kept as typed).
+  if (set.qty !== undefined && patch.priceCents === undefined && row.item_id && row.list_price_cents != null && row.unit_price_cents === row.list_price_cents) {
+    const lot = await loadLotContext(admin, jobId, orgId)
+    const item = lot?.customerId ? (await loadCustomerCatalog(admin, orgId, lot.customerId)).find((i) => i.id === row.item_id) : undefined
+    if (item && item.options.length === 0) {
+      const re = resolveLinePrice({ item: ruleOf(item), qty: set.qty as number })
+      if (re.ok) {
+        const cents = Math.round(re.line.unitPrice * 100)
+        set.unit_price_cents = cents
+        set.list_price_cents = cents
+      }
+    }
+  }
   if (patch.lineDate !== undefined && row.line_date === set.line_date) delete set.line_date
   if (Object.keys(set).length === 1) return { ok: true } // nothing differs: no write
   // Conditional: a line another tap just invoiced is not changed.
@@ -144,14 +174,55 @@ export async function updateLotWorkLine(admin: SupabaseClient, orgId: string, us
   if (upErr) return { ok: false, status: 500, error: 'Could not save the line' }
   if (asRows(done).length === 0) return { ok: false, status: 409, error: 'This line is already on an invoice.' }
   if (priceChange) await recordJobChanges(admin, orgId, jobId, userId, 'billing', [{ field: 'lot_work_price', label: `Lot work price: ${row.description}`, old: dollars(priceChange.from), new: dollars(priceChange.to) }], `Price changed on a lot work line: ${(patch.reason ?? '').trim()}`)
+  if (set.qty !== undefined && row.item_id) await syncLotSmallOrder(admin, orgId, userId, jobId, row.item_id, null)
   return { ok: true }
 }
 
-export async function removeLotWorkLine(admin: SupabaseClient, orgId: string, jobId: string, lineId: string): Promise<{ ok: true } | Fail> {
-  const { data, error } = await orgDb(admin, orgId).from('lot_work_lines').update({ removed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', lineId).eq('job_id', jobId).is('invoice_id', null).is('removed_at', null).select('id')
+export async function removeLotWorkLine(admin: SupabaseClient, orgId: string, jobId: string, lineId: string, userId: string | null = null): Promise<{ ok: true } | Fail> {
+  if ((await autoLineIds(admin, orgId, jobId)).ids.has(lineId)) return { ok: false, status: 409, error: 'This is an automatic charge. It goes away when the item it belongs to is removed or reaches the minimum.' }
+  const { data, error } = await orgDb(admin, orgId).from('lot_work_lines').update({ removed_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq('id', lineId).eq('job_id', jobId).is('invoice_id', null).is('removed_at', null).select('id, item_id')
   if (error) return isMissingTable(error) ? NOT_READY : { ok: false, status: 500, error: 'Could not remove the line' }
-  if (asRows(data).length === 0) return { ok: false, status: 409, error: 'This line is already on an invoice or gone.' }
+  const gone = asRows<{ id: string; item_id: string | null }>(data)
+  if (gone.length === 0) return { ok: false, status: 409, error: 'This line is already on an invoice or gone.' }
+  if (gone[0].item_id) await syncLotSmallOrder(admin, orgId, userId, jobId, gone[0].item_id, null)
   return { ok: true }
+}
+
+/**
+ * The lot's small-order charge for ONE item: when the lot's total quantity of the item (live, un-automatic lines) is above 0 and below
+ * the item's `belowQty`, exactly ONE automatic line carries the charge; otherwise an un-invoiced one is removed. An invoiced charge is
+ * never touched (void its invoice). Tolerates migration 202612030010 not being applied (nothing is made) and a racing second writer
+ * (the unique index `lot_work_lines_small_order_once` refuses a second live row, which is then simply re-read).
+ */
+export async function syncLotSmallOrder(admin: SupabaseClient, orgId: string, userId: string | null, jobId: string, itemId: string, customerId: string | null): Promise<void> {
+  const db = orgDb(admin, orgId)
+  const { data, error } = await db.from('lot_work_lines').select('id, qty, invoice_id, auto_kind, line_date').eq('job_id', jobId).eq('item_id', itemId).is('removed_at', null)
+  if (error) {
+    if (!isMissingColumn(error, 'auto_kind')) console.error('[lot-work] small-order read failed', jobId, error.message)
+    return
+  }
+  const rows = asRows<{ id: string; qty: number | string; invoice_id: string | null; auto_kind: string | null; line_date: string }>(data)
+  const total = rows.filter((r) => !r.auto_kind).reduce((t, r) => t + Number(r.qty), 0)
+  const autos = rows.filter((r) => r.auto_kind === 'small_order')
+  const cust = customerId ?? (await loadLotContext(admin, jobId, orgId))?.customerId ?? null
+  const item = cust ? (await loadCustomerCatalog(admin, orgId, cust)).find((i) => i.id === itemId) : undefined
+  const rule = item?.smallOrder ?? null
+  const due = !!rule && total > 0 && total < rule.belowQty
+  const now = new Date().toISOString()
+  if (!due || !rule || !item) {
+    const open = autos.filter((a) => !a.invoice_id).map((a) => a.id)
+    if (open.length) await db.from('lot_work_lines').update({ removed_at: now, updated_at: now }).in('id', open).is('invoice_id', null).is('removed_at', null)
+    return
+  }
+  if (autos.length > 0) {
+    const open = autos.filter((a) => !a.invoice_id)
+    if (open.length) await db.from('lot_work_lines').update({ unit_price_cents: rule.priceCents, list_price_cents: rule.priceCents, description: rule.label.slice(0, 200), updated_at: now }).in('id', open.map((a) => a.id)).is('invoice_id', null).is('removed_at', null)
+    return // an invoiced charge stays as billed
+  }
+  const lineDate = rows[0]?.line_date ?? (await orgTodayYmd(admin, orgId))
+  const { error: insErr } = await db.from('lot_work_lines').insert({ job_id: jobId, item_id: itemId, description: rule.label.slice(0, 200), unit: 'each', qty: 1, unit_price_cents: rule.priceCents, list_price_cents: rule.priceCents, taxable: item.taxable, line_date: lineDate, added_by: userId, auto_kind: 'small_order' })
+  // 23505 on lot_work_lines_small_order_once = another request made the same charge a moment ago: that is the one we wanted.
+  if (insErr && insErr.code !== '23505') console.error('[lot-work] small-order charge not made', jobId, insErr.message)
 }
 
 /**

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import PriceBookTabs from '@/components/admin/PriceBookTabs'
+import ItemPricingRules, { emptyRules, rulesFromItem, rulesPayload, type RulesForm } from '@/components/admin/ItemPricingRules'
 import { getManagerSpoRoleSummary } from '@/lib/manager-commission-roles'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
@@ -121,6 +122,11 @@ export default function AdminProposalsPage() {
   
   // Form states
   const [adderForm, setAdderForm] = useState(emptyAdderForm(defaultShowToCustomer(orgProfile)))
+  /** Pricing rules (migration 202612030010): quantity breaks, small order charge, coverage, crew hours, kit. Their own state so they never ride along in the form spread. */
+  const [rulesForm, setRulesForm] = useState<RulesForm>(emptyRules())
+  const [rulesInitial, setRulesInitial] = useState(JSON.stringify(emptyRules()))
+  const [pricingRulesReady, setPricingRulesReady] = useState(false)
+  const [canSeeCosts, setCanSeeCosts] = useState(false)
   
   const [templateForm, setTemplateForm] = useState({
     name: '',
@@ -158,6 +164,8 @@ export default function AdminProposalsPage() {
       
       const data = await response.json()
       setPricebookItems(data.pricebookItems || [])
+      setPricingRulesReady(data.pricingRulesReady === true)
+      setCanSeeCosts(data.canSeeCosts === true)
       setTemplates(data.templates || [])
       setMyRole(data.role || '')
       const lists: Array<{ id: string; name: string; is_default: boolean; retired_at?: string | null }> = data.priceLists || []
@@ -210,6 +218,15 @@ export default function AdminProposalsPage() {
     setSaving(false)
   }
 
+  /** The rules box: not for roofing, and only once the database has the columns. */
+  const showRules = pricingRulesReady && !isRoofing
+
+  const openRules = (item: PricebookItem | null) => {
+    const r = item ? rulesFromItem(item as unknown as Record<string, unknown>) : emptyRules()
+    setRulesForm(r)
+    setRulesInitial(JSON.stringify(r))
+  }
+
   const saveAdder = async () => {
     // Calculate unit_price from costs + profit margin if costs are provided
     const materialCost = parseFloat(adderForm.material_cost) || 0
@@ -257,6 +274,8 @@ export default function AdminProposalsPage() {
         price_options: optionRows.map((o) => ({ ...(o.key ? { key: o.key } : {}), label: o.label.trim(), price: o.price })),
         pricebook_id: listId,
         id: editingAdder?.id, // Include ID if editing
+        // Only when the person changed a rule (a plain edit never names the new columns).
+        ...(showRules && (JSON.stringify(rulesForm) !== rulesInitial || (optionRows.length > 0 && JSON.parse(rulesInitial).breaks.length > 0)) ? { pricing_rules: rulesPayload(rulesForm, canSeeCosts, optionRows.length > 0) } : {}),
       }
       console.log('Data to save:', dataToSave)
 
@@ -373,6 +392,7 @@ export default function AdminProposalsPage() {
       price_options: readPriceOptions(adder.price_options).map((o) => ({ key: o.key, label: o.label, price: String(o.price) })),
       description: adder.description ?? '',
     })
+    openRules(adder)
     setShowAddAdder(true)
   }
 
@@ -657,6 +677,7 @@ export default function AdminProposalsPage() {
                 onClick={() => {
                   setEditingAdder(null)
                   setAdderForm(emptyAdderForm(defaultShowToCustomer(orgProfile)))
+                  openRules(null)
                   setShowAddAdder(true)
                 }}
                 className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700"
@@ -680,6 +701,7 @@ export default function AdminProposalsPage() {
                     onClick={() => {
                       setEditingAdder(null)
                       setAdderForm(emptyAdderForm(defaultShowToCustomer(orgProfile)))
+                      openRules(null)
                       setShowAddAdder(true)
                     }}
                     className="px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700"
@@ -985,6 +1007,17 @@ export default function AdminProposalsPage() {
                         <p className="text-xs text-gray-600 mt-2">With sizes, the selling price below is ignored; the lowest size shows as “from”.</p>
                       )}
                     </div>
+
+                    {showRules && (
+                      <ItemPricingRules
+                        value={rulesForm}
+                        onChange={setRulesForm}
+                        unit={adderForm.unit}
+                        hasSizes={adderForm.price_options.length > 0}
+                        canSeeCosts={canSeeCosts}
+                        kitChoices={listItems.filter((i) => i.active && i.id !== editingAdder?.id).map((i) => ({ id: i.id, name: i.name }))}
+                      />
+                    )}
 
                     <div>
                       <label htmlFor="adder-description" className="block text-sm font-medium text-gray-900 mb-1">Notes on the quote (optional)</label>

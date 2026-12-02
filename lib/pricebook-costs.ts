@@ -4,7 +4,7 @@
  * a page through the service role - and this strips them for anyone without the permission. One list, used by every reader.
  * Callers decide `canSeeCosts` once with canSeeFinancials() (lib/financials-access.ts).
  */
-export const PRICEBOOK_COST_FIELDS = ['cost_price', 'material_cost', 'labor_cost', 'profit_margin_percent'] as const
+export const PRICEBOOK_COST_FIELDS = ['cost_price', 'material_cost', 'labor_cost', 'profit_margin_percent', 'labor_hours_per_unit', 'components'] as const
 /** Derived by the proposal builder from the roofing type's cost columns. */
 const DERIVED_COST_FIELDS = ['material_cost_per_square', 'labor_cost_per_square'] as const
 

@@ -108,6 +108,33 @@ export async function saveSalesTaxSettings(
   return { error: null, value: parsed.value }
 }
 
+/** The lines that count in a quote's stored total, as the tax rule reads them. Optional lines the customer starts with unticked are not in it (lib/quotes/pricing.ts). */
+function countedTaxItems(lineItems: readonly Record<string, unknown>[]) {
+  return lineItems.filter((i) => i.is_optional !== true || i.optional_default_on === true).map((i) => ({
+    line_total: Number(i.line_total) || 0,
+    unit_price: Number(i.unit_price) || 0,
+    unit: typeof i.unit === 'string' ? i.unit : null,
+    price_type: typeof i.price_type === 'string' ? i.price_type : null,
+    taxable: typeof i.taxable === 'boolean' ? i.taxable : null,
+  }))
+}
+
+/**
+ * A quote the SERVER repriced (a quantity break, an automatic small-order line) on a company with no saved tax rates: the money
+ * fields from the lines, with the one typed rate on every line — the same computeProposalTotals the builder screen runs. Only
+ * called when the server changed the lines; every other save keeps the browser's numbers, as before.
+ */
+export function legacyProposalMoneyFields(proposal: Record<string, unknown>, lineItems: readonly Record<string, unknown>[]): Record<string, unknown> {
+  const t = computeProposalTotals({
+    items: countedTaxItems(lineItems),
+    discountPercent: Number(proposal.discount_percent) || 0,
+    discountAmount: Number(proposal.discount_amount) || 0,
+    rates: null,
+    legacyRatePercent: Number(proposal.tax_rate) || 0,
+  })
+  return { subtotal: t.subtotalCents / 100, discount_amount: t.discountCents / 100, tax_amount: t.taxCents / 100, total: t.totalCents / 100 }
+}
+
 /**
  * Server check of a proposal save (builder POST/PUT). A quote that carries `tax_lines` was priced with company rates:
  * the server recomputes subtotal, discount, tax and total from the line items with the SAME helper the screen uses
@@ -137,14 +164,7 @@ export async function proposalSalesTaxFields(
   const exemption = await loadCustomerTaxExemption(client, orgId, customerId)
   const rates = taxRatesByIds(settings, rateIds)
   const t = computeProposalTotals({
-    // Optional lines the customer starts with unticked are not in the stored total (lib/quotes/pricing.ts).
-    items: lineItems.filter((i) => i.is_optional !== true || i.optional_default_on === true).map((i) => ({
-      line_total: Number(i.line_total) || 0,
-      unit_price: Number(i.unit_price) || 0,
-      unit: typeof i.unit === 'string' ? i.unit : null,
-      price_type: typeof i.price_type === 'string' ? i.price_type : null,
-      taxable: typeof i.taxable === 'boolean' ? i.taxable : null,
-    })),
+    items: countedTaxItems(lineItems),
     discountPercent: Number(proposal.discount_percent) || 0,
     discountAmount: Number(proposal.discount_amount) || 0,
     rates,
