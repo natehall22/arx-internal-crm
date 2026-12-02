@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
@@ -33,12 +33,18 @@ export default function OpportunitiesTable({
   outcomeRows,
   outcomeLookup,
   initial,
+  tab = null,
+  onFilterState,
 }: {
   opportunities: OpportunityListRow[]
   loading: boolean
   outcomeRows: InspectionOutcomeConfigRow[]
   outcomeLookup: Map<string, InspectionOutcomeConfigRow>
   initial: OpportunityListFilters
+  /** Stage tab this list is the body of (null = no stage tabs): carried on every row link, and it narrows the Status choices. */
+  tab?: 'opportunity' | 'customer' | null
+  /** The filters and search ON SCREEN (the table's own state, which the URL does not hold), so the page can act on them. */
+  onFilterState?: (f: OpportunityListFilters) => void
 }) {
   const orgProfile = useOrgProfile()
   const [ctx, setCtx] = useState<ViewState>({ sorting: [], search: initial.q, filters: {} })
@@ -46,10 +52,14 @@ export default function OpportunitiesTable({
     () =>
       buildOpportunityListQuery(
         { q: ctx.search, status: ctx.filters?.status ?? '', inspection_outcome: ctx.filters?.outcome ?? '', project_type: ctx.filters?.type ?? '' },
-        { queue: '1' }
+        { queue: '1', ...(tab === 'customer' ? { stage: 'customer' } : {}) }
       ),
-    [ctx]
+    [ctx, tab]
   )
+  useEffect(() => {
+    onFilterState?.({ q: ctx.search, status: ctx.filters?.status ?? '', inspection_outcome: ctx.filters?.outcome ?? '', project_type: ctx.filters?.type ?? '' })
+    // Also when the page hands a new callback (the address changed): the table re-reports what is on screen.
+  }, [ctx, onFilterState])
 
   const columns = useMemo<ColumnDef<OpportunityListRow, any>[]>(
     () => [
@@ -73,7 +83,8 @@ export default function OpportunitiesTable({
 
   const filters = useMemo<TableFilter<OpportunityListRow>[]>(
     () => [
-      { key: 'status', label: 'Status', options: ['open', 'in_progress', 'negotiation', 'won', 'lost'].map((v) => ({ value: v, label: v.replace(/_/g, ' ') })), accessor: (o) => String(o.status || '').toLowerCase() },
+      // Signed deals are the Customers tab: there only Won can match (Open / In progress / Lost would show an empty list).
+      { key: 'status', label: 'Status', options: (tab === 'customer' ? ['won'] : ['open', 'in_progress', 'negotiation', 'won', 'lost']).map((v) => ({ value: v, label: v.replace(/_/g, ' ') })), accessor: (o) => String(o.status || '').toLowerCase() },
       {
         key: 'outcome',
         label: 'Inspection result',
@@ -83,8 +94,9 @@ export default function OpportunitiesTable({
       // A roofing-shaped list of types: only the roofing company filters by it (the other profiles' deals are all one trade).
       ...(orgProfile.id === 'roofing' ? [{ key: 'type', label: 'Project type', options: ['roofing', 'siding', 'windows', 'mixed'].map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) })), accessor: (o: OpportunityListRow) => String(o.project_type || '').toLowerCase() }] : []),
     ],
-    [outcomeRows, orgProfile]
+    [outcomeRows, orgProfile, tab]
   )
+  const views = useMemo(() => (tab === 'customer' ? SYSTEM_VIEWS.filter((v) => !['sys:open', 'sys:in_progress', 'sys:lost'].includes(v.id)) : SYSTEM_VIEWS), [tab])
 
   return (
     <DataTable
@@ -96,7 +108,7 @@ export default function OpportunitiesTable({
       getRowHref={(o) => `/opportunities/${o.id}${qs ? `?${qs}` : ''}`}
       searchPlaceholder="Search name or address"
       filters={filters}
-      systemViews={SYSTEM_VIEWS}
+      systemViews={views}
       initialSorting={NEWEST}
       initialSearch={initial.q}
       initialFilters={{ status: initial.status, outcome: initial.inspection_outcome, type: initial.project_type }}

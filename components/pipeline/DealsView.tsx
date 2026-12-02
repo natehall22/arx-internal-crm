@@ -1,9 +1,11 @@
 'use client'
 
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { dealStageTiles } from '@/lib/pipeline-tiles'
+import { useSetStageTabs } from '@/components/pipeline/PipelineFrame'
+import { matchesInOtherTabs, stageForListLink, type PipelineStage } from '@/lib/pipeline-stage'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import OpportunitiesTable from '@/components/opportunities/OpportunitiesTable'
 import InsideSalesFollowUpDrawer from '@/components/opportunities/InsideSalesFollowUpDrawer'
@@ -13,6 +15,7 @@ import {
   type InspectionOutcomeConfigRow,
 } from '@/lib/inspection-outcomes'
 import {
+  applyOpportunityListFilters,
   buildOpportunityListQuery,
   EMPTY_OPPORTUNITY_LIST_FILTERS,
   filtersFromSearchParams,
@@ -72,6 +75,8 @@ export default function DealsView() {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const [opportunities, setOpportunities] = useState<Opportunity[]>([])
+  // Stage tabs (lib/pipeline-stage.ts): on only when the server says so; each deal then carries its stage. Off = every deal, as before.
+  const [stageTabs, setStageTabs] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [showFilters, setShowFilters] = useState(false)
@@ -88,6 +93,22 @@ export default function DealsView() {
   const filters = useMemo(() => filtersFromSearchParams(searchParams), [searchParams])
   const [searchInput, setSearchInput] = useState(filters.q)
   const activeView = searchParams.get('view') === 'inside_sales' ? 'inside_sales' : 'all'
+  // Opportunities tab by default (a sent quote, not signed); ?stage=customer is the signed deals.
+  // What is ON SCREEN in the table (its own filter state; the URL only holds what the page was opened with).
+  // Tagged with the address it was reported under: state from an older address (another tab, a cleared filter) is ignored, so
+  // clicking the Opportunities tab from Customers + Won can't read the old 'won' and bounce back.
+  const addressKey = searchParams.toString()
+  const [reported, setReported] = useState<{ key: string; f: OpportunityListFilters } | null>(null)
+  const tableFilters = reported && reported.key === addressKey ? reported.f : null
+  const setTableFilters = useCallback((f: OpportunityListFilters) => setReported({ key: addressKey, f }), [addressKey])
+  const shownStatus = tableFilters ? tableFilters.status : (searchParams.get('status') ?? '')
+  const requestedStage = stageForListLink({ stage: searchParams.get('stage'), status: shownStatus })
+  const activeStage: PipelineStage = requestedStage === 'customer' ? 'customer' : 'opportunity'
+  useSetStageTabs(stageTabs)
+  const stageOpportunities = useMemo(
+    () => (stageTabs ? opportunities.filter((o) => (o as Opportunity & { list_stage?: string }).list_stage === activeStage) : opportunities),
+    [opportunities, stageTabs, activeStage]
+  )
 
   useEffect(() => {
     setSearchInput(filters.q)
@@ -98,6 +119,38 @@ export default function DealsView() {
     [filters, searchInput]
   )
   const deferredFilters = useDeferredValue(activeFilters)
+
+  // An old link or bookmark (/opportunities?status=won) lands on the tab its records live in (Customers).
+  const redirected = useRef('')
+  // An address that already names a stage (or none at all) re-arms the redirect for the next time.
+  useEffect(() => {
+    if (searchParams.get('stage') || !searchParams.get('status')) redirected.current = ''
+  }, [addressKey, searchParams])
+  useEffect(() => {
+    if (stageTabs && requestedStage === 'customer' && searchParams.get('stage') !== 'customer') {
+      // Once per address + status (never on every render).
+      const mark = `${addressKey}|${shownStatus}`
+      if (redirected.current === mark) return
+      redirected.current = mark
+      const next = new URLSearchParams(searchParams.toString())
+      next.set('stage', 'customer')
+      if (shownStatus) next.set('status', shownStatus)
+      router.replace(`${pathname}?${next.toString()}`, { scroll: false })
+    }
+  }, [stageTabs, requestedStage, shownStatus, addressKey, searchParams, pathname, router])
+
+  // Records matching the filters that sit in another tab: said out loud, never silently hidden.
+  const otherTabs = useMemo(() => {
+    if (!stageTabs || loading || error) return null
+    const here = new Set(stageOpportunities)
+    const rest = opportunities.filter((o) => !here.has(o))
+    // Only when a filter or a search is ON (the table's own state): with none, every sibling deal would "match".
+    const f = tableFilters ?? filters
+    if (!(f.q || f.status || f.inspection_outcome || (showProjectType && f.project_type))) return null
+    const matching = applyOpportunityListFilters(rest as never[], showProjectType ? f : { ...f, project_type: '' }) as Array<{ list_stage?: string | null }>
+    const counts = matchesInOtherTabs(matching, activeStage)
+    return counts.lead + counts.opportunity + counts.customer > 0 ? counts : null
+  }, [stageTabs, loading, error, opportunities, stageOpportunities, tableFilters, filters, showProjectType, activeStage])
 
   const outcomeLookup = useMemo(() => {
     const map = new Map<string, InspectionOutcomeConfigRow>()
@@ -125,8 +178,9 @@ export default function DealsView() {
         return
       }
 
-      const { opportunities: opps, projectTypeFilter } = await response.json()
+      const { opportunities: opps, projectTypeFilter, pipeline: pipelineInfo } = await response.json()
       setOpportunities(opps || [])
+      setStageTabs(Boolean(pipelineInfo?.tabs))
       setProjectTypeFilterApi(typeof projectTypeFilter === 'boolean' ? projectTypeFilter : null)
     } catch (err) {
       console.error('Error loading opportunities:', err)
@@ -226,9 +280,10 @@ export default function DealsView() {
       const query = buildOpportunityListQuery(nextFilters)
       const next = query ? new URLSearchParams(query) : new URLSearchParams()
       if (activeView === 'inside_sales') next.set('view', 'inside_sales')
+      if (searchParams.get('stage') === 'customer') next.set('stage', 'customer')
       router.replace(next.toString() ? `${pathname}?${next.toString()}` : pathname, { scroll: false })
     },
-    [activeView, pathname, router]
+    [activeView, pathname, router, searchParams]
   )
 
   useEffect(() => {
@@ -328,7 +383,7 @@ export default function DealsView() {
     return counts
   }, [insideSalesItems])
 
-  const dealTiles: StatTile[] = dealStageTiles(loading || error ? null : opportunities, '/opportunities')
+  const dealTiles: StatTile[] = dealStageTiles(loading || error ? null : stageOpportunities, '/opportunities', stageTabs ? activeStage : null)
 
   return (
     <>
@@ -343,7 +398,7 @@ export default function DealsView() {
                   leads after that (already sorted)
                 </>
               ) : (
-                `${opportunities.length} opportunities`
+                `${stageOpportunities.length} ${stageTabs && activeStage === 'customer' ? 'customers' : 'opportunities'}`
               )}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -700,9 +755,29 @@ export default function DealsView() {
             )
           ) : (
             <div className="p-3 sm:p-4">
+              {otherTabs ? (
+                <p className="mb-3 text-sm text-gray-800" data-testid="other-tab-matches">
+                  {[
+                    otherTabs.opportunity > 0 ? { n: otherTabs.opportunity, label: 'Opportunities', href: '/opportunities' } : null,
+                    otherTabs.customer > 0 ? { n: otherTabs.customer, label: 'Customers', href: '/opportunities?stage=customer' } : null,
+                    otherTabs.lead > 0 ? { n: otherTabs.lead, label: 'Leads', href: '/leads' } : null,
+                  ].filter(Boolean).map((x, i) => {
+                    const t2 = x as { n: number; label: string; href: string }
+                    return (
+                      <span key={t2.label}>
+                        {i > 0 ? ' · ' : ''}
+                        {t2.n} {t2.n === 1 ? 'deal' : 'deals'} in another tab:{' '}
+                        <Link href={t2.href} className="font-medium underline">{t2.label}</Link>
+                      </span>
+                    )
+                  })}
+                </p>
+              ) : null}
               <OpportunitiesTable
-                key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}`}
-                opportunities={opportunities}
+                key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}|${stageTabs ? activeStage : ''}`}
+                tab={stageTabs ? activeStage : null}
+                onFilterState={setTableFilters}
+                opportunities={stageOpportunities}
                 loading={loading}
                 outcomeRows={inspectionOutcomeRows}
                 outcomeLookup={outcomeLookup}

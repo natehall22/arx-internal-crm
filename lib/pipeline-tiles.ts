@@ -24,12 +24,21 @@ export function leadStatusTiles(counts: Record<string, number | null>, base = '/
   return LEAD_TILE_STATUSES.map((t) => ({ key: t.status, label: t.label, value: counts[t.status] ?? null, href: `${base}?status=${t.status}` }))
 }
 
-/** Opportunities: counted from the rows the page loaded (null rows = still loading / failed). */
-export function dealStageTiles(rows: Array<{ status?: string | null }> | null, base = '/opportunities'): StatTile[] {
-  return DEAL_TILE_STATUSES.map((t) => ({
+/**
+ * Opportunities: counted from the rows the page loaded (null rows = still loading / failed). With stage tabs on, the rows are one
+ * stage's: the Opportunities tab (quote sent) counts its open / in progress / negotiation / lost deals, the Customers tab (signed)
+ * counts Won, so a tile always opens a list that holds what it counted. No stage = the four tiles as before.
+ */
+export function dealStageTiles(rows: Array<{ status?: string | null }> | null, base = '/opportunities', stage?: 'opportunity' | 'customer' | null): StatTile[] {
+  const defs: ReadonlyArray<{ status: string; label: string }> =
+    stage === 'customer' ? [{ status: 'won', label: 'Won' }]
+    : stage === 'opportunity' ? [...DEAL_TILE_STATUSES.filter((t) => t.status !== 'won'), { status: 'lost', label: 'Lost' }]
+    : DEAL_TILE_STATUSES
+  const prefix = stage === 'customer' ? `${base}?stage=customer&status=` : `${base}?status=`
+  return defs.map((t) => ({
     key: t.status,
     label: t.label,
     value: rows ? rows.filter((r) => String(r.status || '').toLowerCase() === t.status).length : null,
-    href: `${base}?status=${t.status}`,
+    href: `${prefix}${t.status}`,
   }))
 }

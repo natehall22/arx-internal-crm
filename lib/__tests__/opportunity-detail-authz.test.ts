@@ -8,8 +8,7 @@
  * guessing/obtaining its id, even though the list endpoint
  * (app/api/opportunities/route.ts) correctly hides it from them.
  *
- * The fix mirrors the list endpoint's existing `isRep` + owner/setter/lead-closer
- * scoping and returns the same 404 "Opportunity not found" used for org
+ * The fix uses the list endpoint's own deal scope (lib/deal-scope.ts, the database rule) and returns the same 404 "Opportunity not found" used for org
  * mismatches, so the endpoint doesn't leak whether the record exists.
  */
 
@@ -64,6 +63,15 @@ function createMockSupabase(responses: Record<string, MockResponse[]>) {
     from: jest.fn((table: string) => {
       currentTable = table
       return builder
+    }),
+    // public.deal_scope_ids (the ONE deal-scope rule, lib/deal-scope.ts): the database says which deals this person is on.
+    // Stand-in: the owner, the setter, and 'user-lead-closer' (closer on the deal's lead) are in scope; anyone else is not.
+    rpc: jest.fn((_name: string, args: { p_user: string; p_ids?: string[] | null }) => {
+      const inScope = [OWNING_REP_ID, 'user-setter', 'user-lead-closer'].includes(args.p_user)
+      const result = { data: inScope ? [OPP_ID] : [], error: null }
+      const chain: Record<string, unknown> = { then: (res: (v: unknown) => unknown) => Promise.resolve(result).then(res) }
+      chain.range = () => chain
+      return chain
     }),
   }
 }

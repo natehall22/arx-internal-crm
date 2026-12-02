@@ -1,4 +1,5 @@
 import { dealHiddenFrom } from '@/lib/category-scope'
+import { dealInViewerScope } from '@/lib/deal-scope'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { effectiveHasPermission, resolveEffectivePermissionNames } from '@/lib/effective-permissions'
@@ -52,26 +53,9 @@ export async function GET(
       return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })
     }
 
-    // Reps only see proposals for opportunities they own, set, or are the assigned closer on —
-    // mirrors app/api/opportunities/route.ts (list) and app/api/opportunities/[id]/route.ts
-    // (detail) scoping so this sub-resource can't leak another rep's proposal totals.
-    const repLikeRoles = ['rep', 'sales_rep', 'closer'] as const
-    if (repLikeRoles.includes(profile.role as (typeof repLikeRoles)[number])) {
-      const isOwner = opportunity.owner_user_id === authContext.authUser.id
-      const isSetter = opportunity.setter_user_id === authContext.authUser.id
-      let isLeadCloser = false
-      if (!isOwner && !isSetter && opportunity.lead_id) {
-        const { data: lead } = await adminClient
-          .from('leads')
-          .select('closer_user_id')
-          .eq('id', opportunity.lead_id)
-          .eq('org_id', profile.org_id)
-          .maybeSingle()
-        isLeadCloser = lead?.closer_user_id === authContext.authUser.id
-      }
-      if (!isOwner && !isSetter && !isLeadCloser) {
-        return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })
-      }
+    // Same deal scope as the lists and the detail route (lib/deal-scope.ts), so this sub-resource can't leak another person's proposal totals.
+    if (!(await dealInViewerScope(adminClient, { id: authContext.authUser.id, org_id: profile.org_id, role: profile.role, is_super_admin: (profile as { is_super_admin?: boolean | null }).is_super_admin }, opportunity))) {
+      return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })
     }
 
     const { data: rows, error: proposalsError } = await adminClient

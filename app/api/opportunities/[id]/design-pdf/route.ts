@@ -1,4 +1,5 @@
 import { dealHiddenFrom } from '@/lib/category-scope'
+import { dealInViewerScope } from '@/lib/deal-scope'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
@@ -30,7 +31,7 @@ export async function POST(
 
     const { data: opportunity, error: oppErr } = await admin
       .from('opportunities')
-      .select('id, org_id, status, owner_user_id, setter_user_id, leads(closer_user_id)')
+      .select('id, org_id, status, owner_user_id, setter_user_id, lead_id')
       .eq('id', params.id)
       .eq('org_id', profile.org_id)
       .maybeSingle()
@@ -39,22 +40,9 @@ export async function POST(
       return NextResponse.json({ error: 'Not found' }, { status: 404 })
     }
 
-    const leadRow = opportunity.leads
-      ? Array.isArray(opportunity.leads)
-        ? opportunity.leads[0]
-        : opportunity.leads
-      : null
-    const closerUserIdFromLead = (leadRow as { closer_user_id?: string | null } | null)
-      ?.closer_user_id ?? null
-
-    const repLikeRoles = ['rep', 'sales_rep', 'closer'] as const
-    if (repLikeRoles.includes(profile.role as (typeof repLikeRoles)[number])) {
-      const isOwner = opportunity.owner_user_id === profile.id
-      const isSetter = opportunity.setter_user_id === profile.id
-      const isLeadCloser = closerUserIdFromLead === profile.id
-      if (!isOwner && !isSetter && !isLeadCloser) {
-        return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-      }
+    // Same deal scope as the lists and the detail route (lib/deal-scope.ts).
+    if (!(await dealInViewerScope(admin, { id: profile.id, org_id: profile.org_id, role: profile.role, is_super_admin: (profile as { is_super_admin?: boolean | null }).is_super_admin }, { id: opportunity.id, owner_user_id: opportunity.owner_user_id, setter_user_id: opportunity.setter_user_id, lead_id: (opportunity as { lead_id?: string | null }).lead_id ?? null }))) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
     const formData = await request.formData()
