@@ -2,11 +2,12 @@
 
 import { useOrgBrandNames, useRoofingWord } from '@/hooks/useOrgFeatures'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, usePathname } from 'next/navigation'
 
 import { TextBlockedNotice, useTextStatus } from '@/components/customer/TextCustomer'
 import { Badge } from '@/components/ui'
+import { MoreMenu } from '@/components/ui/more-menu'
 import { STAFF_TEXT_MAX } from '@/lib/sms/compliance'
 import type { TextDelivery } from '@/lib/sms/delivery'
 import { noteMentionHighlightRegex } from '@/lib/note-mentions'
@@ -45,36 +46,16 @@ const AUDIENCE_HINT: Record<Audience, string> = {
 }
 const AUDIENCE_TONE: Record<Audience, 'neutral' | 'info' | 'warning' | 'accent'> = { team: 'neutral', sales: 'accent', production: 'info', crew: 'warning', customer: 'warning', private: 'neutral' }
 
-/**
- * The rail sits below the page header until you scroll, so a fixed max-height ("viewport minus a constant") runs off the
- * bottom of the screen on load and pushes the composer out of sight. Fit it to the room that is actually left under
- * its current top edge (and re-fit on scroll / resize), so the list scrolls inside and the composer stays on screen.
- */
-function useFitToViewport(ref: RefObject<HTMLElement>, on: boolean) {
-  useEffect(() => {
-    const el = ref.current
-    if (!on || !el) return
-    let raf = 0
-    const fit = () => {
-      raf = 0
-      const room = window.innerHeight - Math.max(el.getBoundingClientRect().top, 0) - 16
-      el.style.maxHeight = `${Math.max(room, 240)}px`
-    }
-    const queue = () => { if (!raf) raf = requestAnimationFrame(fit) }
-    fit()
-    window.addEventListener('scroll', queue, { passive: true })
-    window.addEventListener('resize', queue)
-    // The header above can change height after load (banners, a tab switch): re-fit when the page itself resizes.
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(queue) : null
-    ro?.observe(document.documentElement)
-    return () => {
-      ro?.disconnect()
-      if (raf) cancelAnimationFrame(raf)
-      window.removeEventListener('scroll', queue)
-      window.removeEventListener('resize', queue)
-      el.style.maxHeight = ''
-    }
-  }, [ref, on])
+/** Timeline filter chips. Money = pricing-flagged rows, offered only to people who see money (the server already hides what they may not read). */
+export type TimelineChip = 'all' | 'notes' | 'calls' | 'money' | 'job'
+export function matchesChip(m: Pick<ThreadMessage, 'type' | 'audience' | 'restricted_pricing'>, chip: TimelineChip): boolean {
+  switch (chip) {
+    case 'all': return true
+    case 'calls': return m.type === 'call' || m.type === 'text' || m.type === 'email' || m.type === 'visit'
+    case 'notes': return m.type !== 'call' && m.type !== 'text' && m.type !== 'email' && m.type !== 'visit'
+    case 'money': return m.restricted_pricing
+    case 'job': return m.audience === 'production' || m.audience === 'crew'
+  }
 }
 
 /** Newest-first union by id (a poll refreshes the head; older pages stay). */
@@ -120,7 +101,7 @@ function renderBody(text: string) {
 }
 
 /** The deal's conversation: one thread, audiences enforced on the server. `variant="page"` is the mobile Notes tab. */
-export default function ThreadPanel({ customerId, dealId, variant = 'rail' }: { customerId: string; dealId: string; variant?: 'rail' | 'page' }) {
+export default function ThreadPanel({ customerId, dealId, variant = 'rail', canSeeMoney = false }: { customerId: string; dealId: string; variant?: 'rail' | 'page'; canSeeMoney?: boolean }) {
   const pathname = usePathname()
   const params = useParams() as { messageId?: string }
   const highlightId = params?.messageId ?? null
@@ -131,6 +112,7 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail' }: { 
   const [scope, setScope] = useState<'deal' | 'customer'>('deal')
   const [humanOnly, setHumanOnly] = useState(true)
   const [salesHistory, setSalesHistory] = useState(false)
+  const [chip, setChip] = useState<TimelineChip>('all')
   const [loadingMore, setLoadingMore] = useState(false)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const scrolled = useRef<string | null>(null)
@@ -202,7 +184,7 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail' }: { 
   // Collapse runs of system rows into one gray line between human messages.
   const rows = useMemo(() => {
     const out: Array<{ kind: 'msg'; m: ThreadMessage } | { kind: 'sys'; id: string; items: ThreadMessage[] }> = []
-    for (const m of data?.messages ?? []) {
+    for (const m of (data?.messages ?? []).filter((x) => matchesChip(x, chip))) {
       if (m.origin === 'system') {
         const prev = out[out.length - 1]
         if (prev?.kind === 'sys') prev.items.push(m)
@@ -210,35 +192,35 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail' }: { 
       } else out.push({ kind: 'msg', m })
     }
     return out
-  }, [data])
+  }, [data, chip])
 
   const [replyTo, setReplyTo] = useState<ThreadMessage | null>(null)
-  const railRef = useRef<HTMLElement>(null)
-  useFitToViewport(railRef, variant === 'rail' && !/\/notes(\/|$)/.test(pathname))
-
-  // On the phone's Notes tab at desktop width, the page panel is the one shown: don't mount a second poller + duplicate ids.
-  if (variant === 'rail' && /\/notes(\/|$)/.test(pathname)) return null
-
   return (
-    <section ref={railRef} aria-label="Notes" className={variant === 'rail' ? 'flex max-h-[calc(100dvh-9rem)] flex-col rounded-ui border border-surface-line bg-surface' : 'rounded-ui border border-surface-line bg-surface'}>
-      <header className="flex flex-wrap items-center gap-2 border-b border-surface-line p-3">
-        <h2 className="mr-auto text-ui-base font-semibold text-ink">Notes</h2>
-        <button type="button" onClick={() => setScope(scope === 'deal' ? 'customer' : 'deal')} className="min-h-tap rounded-ui border border-surface-line px-3 text-ui-sm text-ink" aria-pressed={scope === 'customer'}>
-          {scope === 'deal' ? 'This deal' : 'All deals'}
-        </button>
-        <button type="button" onClick={() => setHumanOnly(!humanOnly)} className="min-h-tap rounded-ui border border-surface-line px-3 text-ui-sm text-ink" aria-pressed={!humanOnly}>
-          {humanOnly ? 'Hide updates' : 'Show updates'}
-        </button>
-        {data?.seesSalesHistoryChip && (
-          <button type="button" onClick={() => setSalesHistory(!salesHistory)} className="min-h-tap rounded-ui border border-surface-line px-3 text-ui-sm text-ink" aria-pressed={salesHistory}>
-            Sales history{data.hiddenSalesCount && !salesHistory ? ` (${data.hiddenSalesCount})` : ''}
-          </button>
-        )}
+    <section aria-label="Notes" className={variant === 'rail' ? 'flex h-[calc(100dvh-5rem)] flex-col rounded-ui border border-surface-line bg-surface' : 'rounded-ui border border-surface-line bg-surface'}>
+      <header className="shrink-0 border-b border-surface-line p-3">
+        <div className="flex items-center gap-2">
+          <h2 className="mr-auto text-ui-base font-semibold text-ink">Notes</h2>
+          <MoreMenu
+            label="View"
+            items={[
+              { key: 'scope', label: scope === 'deal' ? 'Show all deals' : 'Show this deal only', onSelect: () => setScope(scope === 'deal' ? 'customer' : 'deal') },
+              { key: 'updates', label: humanOnly ? 'Show updates' : 'Hide updates', onSelect: () => setHumanOnly(!humanOnly) },
+              ...(data?.seesSalesHistoryChip ? [{ key: 'sales', label: `${salesHistory ? 'Hide' : 'Show'} sales history${data.hiddenSalesCount && !salesHistory ? ` (${data.hiddenSalesCount})` : ''}`, onSelect: () => setSalesHistory(!salesHistory) }] : []),
+            ]}
+          />
+        </div>
+        <div role="group" aria-label="Filter the timeline" className="mt-2 flex flex-wrap gap-1">
+          {(['all', 'notes', 'calls', ...(canSeeMoney ? (['money'] as const) : []), 'job'] as TimelineChip[]).map((c) => (
+            <button key={c} type="button" onClick={() => setChip(c)} aria-pressed={chip === c} className={`min-h-tap rounded-full border px-3 text-ui-sm ${chip === c ? 'border-ink bg-ink font-semibold text-white' : 'border-surface-line text-ink'}`}>
+              {c === 'all' ? 'All' : c === 'notes' ? 'Notes' : c === 'calls' ? 'Calls' : c === 'money' ? 'Money' : 'Job'}
+            </button>
+          ))}
+        </div>
       </header>
 
       {error && <p role="alert" className="m-3 rounded-ui bg-red-50 p-3 text-ui-sm text-danger">{error}</p>}
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div className={variant === 'rail' ? 'min-h-0 flex-1 overflow-y-auto p-3' : 'p-3'}>
         {!data && !error && <p className="text-ui-sm text-ink-muted">Loading…</p>}
         {data?.pinned.map((p) => (
           <div key={`pin-${p.id}`} className="mb-2 rounded-ui border-l-4 border-amber-600 bg-amber-50 p-3 text-ui-sm text-ink">
@@ -404,7 +386,7 @@ function Composer({ dealId, data, replyTo, onClearReply, onSent }: { dealId: str
   }
 
   return (
-    <div className="border-t border-surface-line p-3">
+    <div className="shrink-0 border-t border-surface-line p-3">
       {replyTo && <p className="mb-1 text-ui-sm text-ink-muted">Replying to {replyTo.author_name} <button type="button" onClick={onClearReply} className="min-h-tap px-2 underline">Cancel</button></p>}
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <label className="sr-only" htmlFor="aud">Audience</label>
