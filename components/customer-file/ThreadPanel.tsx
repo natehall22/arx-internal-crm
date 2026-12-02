@@ -26,6 +26,7 @@ type Payload = {
   hiddenSalesCount: number
   writable: Audience[]
   defaultAudience: Audience
+  defaultAudiences?: Partial<Record<ThreadSurface, Audience>>
   canAllowSetters: boolean
   canPin: boolean
   canPinOwn?: boolean
@@ -97,13 +98,20 @@ function renderBody(text: string) {
   return out
 }
 
+/** The audience a fresh composer starts on for the place the person is working in (falls back to the read's own default). */
+export function startAudienceFor(data: Pick<Payload, 'defaultAudience' | 'defaultAudiences'>, surface: ThreadSurface): Audience {
+  return data.defaultAudiences?.[surface] ?? data.defaultAudience
+}
+
 /** The deal's conversation: one thread, audiences enforced on the server. `variant="page"` is the mobile Notes tab. */
 export default function ThreadPanel({ customerId, dealId, variant = 'rail', canSeeMoney = false, surface: stageSurface = 'other' }: { customerId: string; dealId: string; variant?: 'rail' | 'page' | 'sheet'; canSeeMoney?: boolean; /** The section the person is working in (the one that owns the deal's current step), from the server: not the URL. */ surface?: ThreadSurface }) {
   const params = useParams() as { messageId?: string }
   const highlightId = params?.messageId ?? null
-  // The section the person is in wins over the deal's stage once they have moved (Sales section -> sales audience).
+  // The section the person is in only picks the STARTING audience of an untouched composer (client side, from defaults the read
+  // already carries). It is never part of the read, so moving between sections refetches nothing.
   const activeSection = useActiveSection()
-  const surface: ThreadSurface = activeSection ? surfaceOfSection(activeSection) : stageSurface
+  const surface: ThreadSurface = stageSurface
+  const startSurface: ThreadSurface = activeSection ? surfaceOfSection(activeSection) : stageSurface
 
   const [data, setData] = useState<Payload | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -253,7 +261,7 @@ export default function ThreadPanel({ customerId, dealId, variant = 'rail', canS
       </div>
 
       {data && data.writable.length > 0 && (
-        <Composer dealId={dealId} data={data} replyTo={replyTo} onClearReply={() => setReplyTo(null)} onSent={load} />
+        <Composer dealId={dealId} data={data} startSurface={startSurface} replyTo={replyTo} onClearReply={() => setReplyTo(null)} onSent={load} />
       )}
       <span className="hidden" data-customer={customerId} />
     </section>
@@ -322,10 +330,12 @@ function MessageBubble({ m, data, highlighted, onAct, onReply, parent }: { m: Th
   )
 }
 
-function Composer({ dealId, data, replyTo, onClearReply, onSent }: { dealId: string; data: Payload; replyTo: ThreadMessage | null; onClearReply: () => void; onSent: () => void }) {
+function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent }: { dealId: string; data: Payload; startSurface: ThreadSurface; replyTo: ThreadMessage | null; onClearReply: () => void; onSent: () => void }) {
   const rw = useRoofingWord()
   const [body, setBody] = useState('')
-  const [audience, setAudience] = useState<Audience>(data.defaultAudience)
+  const startAudience = startAudienceFor(data, startSurface)
+  const [audience, setAudience] = useState<Audience>(startAudience)
+  const touched = useRef(false) // the person picked an audience or typed: the starting default never moves it again
   const [priority, setPriority] = useState<'fyi' | 'needs_reply' | 'urgent'>('fyi')
   const [allowSetters, setAllowSetters] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -339,7 +349,7 @@ function Composer({ dealId, data, replyTo, onClearReply, onSent }: { dealId: str
   // "To customer" can go by email (default) or by text — picked on purpose, never inferred. Never chosen for the sender: Text is only ever an explicit pick.
   const [byText, setByText] = useState(false)
 
-  useEffect(() => { if (data.writable.includes(data.defaultAudience)) setAudience(data.defaultAudience) }, [data.defaultAudience]) // eslint-disable-line react-hooks/exhaustive-deps -- only when the server's default changes, never on a poll
+  useEffect(() => { if (!touched.current && !body && data.writable.includes(startAudience)) setAudience(startAudience) }, [startAudience]) // eslint-disable-line react-hooks/exhaustive-deps -- only the starting default of an untouched, empty composer; never on a poll, a keystroke or a scroll
   useEffect(() => { if (replyTo?.audience === 'customer') setAudience('team') }, [replyTo?.id]) // eslint-disable-line react-hooks/exhaustive-deps -- replying to a customer message starts as Team; "To customer" is picked on purpose
   const locked = !!replyTo?.audience && replyTo.audience !== 'customer' // a reply keeps its thread's audience, except customer: that is picked on purpose
   const effective = locked && replyTo?.audience && data.writable.includes(replyTo.audience) ? replyTo.audience : audience
@@ -373,6 +383,7 @@ function Composer({ dealId, data, replyTo, onClearReply, onSent }: { dealId: str
         body: JSON.stringify({ body, audience: effective, ...(choosingReaders ? { visibleUserIds: readers } : {}), ...(sendingText ? { channel: 'sms' } : {}), replyToId: replyTo?.id ?? null, selectedMentionIds: picked, priority: priority === 'fyi' ? null : priority, allowSetters, clientId: clientId.current, surface: 'other' }),
       })
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Not sent — tap to retry')
+      touched.current = false
       setBody(''); setPicked([]); setReaders([]); setPriority('fyi'); setAllowSetters(false); onClearReply()
       clientId.current = crypto.randomUUID()
       onSent()
@@ -388,7 +399,7 @@ function Composer({ dealId, data, replyTo, onClearReply, onSent }: { dealId: str
       {replyTo && <p className="mb-1 text-ui-sm text-ink-muted">Replying to {replyTo.author_name} <button type="button" onClick={onClearReply} className="min-h-tap px-2 underline">Cancel</button></p>}
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <label className="sr-only" htmlFor="aud">Audience</label>
-        <select id="aud" value={effective} disabled={locked} onChange={(e) => setAudience(e.target.value as Audience)} className="min-h-tap rounded-ui border border-surface-line bg-surface px-2 text-ui-base text-ink">
+        <select id="aud" value={effective} disabled={locked} onChange={(e) => { touched.current = true; setAudience(e.target.value as Audience) }} className="min-h-tap rounded-ui border border-surface-line bg-surface px-2 text-ui-base text-ink">
           {data.writable.map((a) => <option key={a} value={a}>{AUDIENCE_LABEL[a]}</option>)}
         </select>
         <select aria-label="Priority" value={priority} onChange={(e) => setPriority(e.target.value as typeof priority)} className="min-h-tap rounded-ui border border-surface-line bg-surface px-2 text-ui-base text-ink">
@@ -445,7 +456,7 @@ function Composer({ dealId, data, replyTo, onClearReply, onSent }: { dealId: str
       )}
       <textarea
         value={body}
-        onChange={(e) => setBody(e.target.value)}
+        onChange={(e) => { if (e.target.value) touched.current = true; setBody(e.target.value) }}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send() }}
         rows={3}
         placeholder="Write a note. @ to mention someone."
