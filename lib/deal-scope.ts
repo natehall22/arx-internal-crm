@@ -67,7 +67,9 @@ function scopeMode(viewer: DealViewer): 'all' | 'self' | 'team' {
 function functionMissing(error: { code?: string; message?: string } | null): boolean {
   if (!error) return false
   const m = String(error.message ?? '')
-  return error.code === '42883' || error.code === 'PGRST202' || (/deal_scope_ids/.test(m) && /(does not exist|schema cache|could not find)/i.test(m))
+  // An inner missing function (42883 naming something else) is a real error, never "see everything".
+  if (error.code === '42883' || error.code === 'PGRST202') return /deal_scope_ids/.test(m)
+  return /deal_scope_ids/.test(m) && /(does not exist|schema cache|could not find)/i.test(m)
 }
 
 let warnedMissing = false

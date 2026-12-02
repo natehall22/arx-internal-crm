@@ -40,7 +40,7 @@ BEGIN
   IF array_length(got,1) <> 4 THEN RAISE EXCEPTION 'boss team must be boss,mid,rep,ex (inactive kept, other company out): %', got; END IF;
   IF '00000000-0000-4000-8000-000000000020'::uuid = ANY(got) THEN RAISE EXCEPTION 'other company person leaked into the team'; END IF;
   SELECT count(*) INTO n FROM arx_private.user_team_ids(a, l1);
-  IF n <> 2 THEN RAISE EXCEPTION 'a reporting loop must end with both people once, got %', n; END IF;
+  IF n <> 2 THEN RAISE EXCEPTION 'a reporting loop (ended by the depth cap) must give both people once, got %', n; END IF;
   SELECT count(*) INTO n FROM arx_private.user_team_ids('bbbbbbbb-0000-4000-8000-00000000000b', boss);
   IF n <> 0 THEN RAISE EXCEPTION 'asking with the wrong company must be empty'; END IF;
   -- boss as team: d1 (rep owns), d2 (inactive ex closer), d3 (rep is appointment closer), d4 (assigned to mid) = 4; not d3's owner-only reading, not loop d5, not other company d6

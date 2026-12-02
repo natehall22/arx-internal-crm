@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 
 import { visibleNav, type NavContext } from '@/lib/nav-config'
+import { matchesInOtherTabs, stageForListLink } from '@/lib/pipeline-stage'
 import { pipelineTabs } from '@/lib/pipeline-tabs'
 import { dealStageTiles, leadStatusTiles, DEAL_TILE_STATUSES } from '@/lib/pipeline-tiles'
 import { applyTableFilters } from '@/components/ui/data-table'
@@ -63,8 +64,9 @@ describe('lead tiles', () => {
 
 // ---- the real views, rendered: same requests as before, every row reachable ----
 const search = new URLSearchParams()
+const mockReplace = jest.fn()
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
+  useRouter: () => ({ replace: mockReplace, push: jest.fn() }),
   usePathname: () => '/opportunities',
   useSearchParams: () => search,
   useParams: () => ({}),
@@ -127,7 +129,30 @@ describe('Leads view (rendered)', () => {
 describe('Opportunities view with stage tabs on (view only: every deal in exactly one tab)', () => {
   const mk = (i: number, status: string, list_stage: string) => ({ id: `s${i}`, lead_id: null, customer_id: null, owner_user_id: null, address_text: `${i} Elm St`, project_type: 'roofing', status, created_at: '2026-01-0' + ((i % 8) + 1), customers: { name: `Stage ${i}` }, leads: null, users: null, inspection_outcome: null, inspection_notes: null, inspection_date: null, list_stage, quote_sent: list_stage !== 'lead' })
   const rows = [mk(0, 'open', 'opportunity'), mk(1, 'in_progress', 'opportunity'), mk(2, 'lost', 'opportunity'), mk(3, 'won', 'customer'), mk(4, 'won', 'customer'), mk(5, 'open', 'lead')]
-  afterEach(() => search.delete('stage'))
+  afterEach(() => { search.delete('stage'); search.delete('status'); mockReplace.mockClear() })
+  it('an old ?status=won link goes to the Customers tab', async () => {
+    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
+    search.set('status', 'won')
+    const DealsView = (await import('@/components/pipeline/DealsView')).default
+    render(<DealsView />)
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/opportunities?status=won&stage=customer', { scroll: false }))
+    expect(stageForListLink({ status: 'won' })).toBe('customer')
+    expect(stageForListLink({ status: 'open' })).toBeNull()
+    expect(stageForListLink({ stage: 'opportunity', status: 'won' })).toBe('opportunity')
+  })
+  it('a filter that matches deals in another tab says so (no silent empty list), including lost deals with no quote (they live in Leads)', async () => {
+    const lostNoQuote = mk(6, 'lost', 'lead')
+    mockFetch([...rows, lostNoQuote], {}, { tabs: true, canViewLeads: true })
+    search.set('status', 'lost')
+    const DealsView = (await import('@/components/pipeline/DealsView')).default
+    render(<DealsView />)
+    await waitFor(() => expect(screen.getByTestId('other-tab-matches').textContent).toContain('1 deal in another tab: Leads'))
+    expect(screen.getAllByText('Stage 2').length).toBeGreaterThan(0) // the quoted lost deal still shows here
+    // Customers tab with a non-won filter: nothing here, but the opportunity-tab match is named
+  })
+  it('counting helper: matches in sibling tabs only', () => {
+    expect(matchesInOtherTabs([{ list_stage: 'customer' }, { list_stage: 'lead' }, { list_stage: 'opportunity' }], 'opportunity')).toEqual({ lead: 1, opportunity: 0, customer: 1 })
+  })
   it('the Opportunities tab shows quoted deals, the Customers tab shows signed ones, and stage-lead deals stay in the Leads tab', async () => {
     mockFetch(rows, {}, { tabs: true, canViewLeads: true })
     const DealsView = (await import('@/components/pipeline/DealsView')).default

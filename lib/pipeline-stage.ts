@@ -92,3 +92,25 @@ export function partitionPipeline(visibleLeads: readonly StageLead[], visibleDea
   }
   return out
 }
+
+/** Where an old link lands: ?status=won (the old Won tile, bookmarks) is the Customers tab when no tab was named. */
+export function stageForListLink(params: { stage?: string | null; status?: string | null }): PipelineStage | null {
+  if (params.stage) return parseStage(params.stage)
+  return String(params.status || '').toLowerCase() === 'won' ? 'customer' : null
+}
+
+/**
+ * Records that match the active filters but sit in another tab (nothing is dropped: the page says so and links there).
+ * Lead-stage deals live in the Leads tab (a different page).
+ */
+export function matchesInOtherTabs<T extends { list_stage?: string | null }>(
+  matching: readonly T[],
+  activeStage: PipelineStage
+): Record<PipelineStage, number> {
+  const out: Record<PipelineStage, number> = { lead: 0, opportunity: 0, customer: 0 }
+  for (const d of matching) {
+    const s = parseStage(d.list_stage ?? null) ?? 'lead'
+    if (s !== activeStage) out[s] += 1
+  }
+  return out
+}

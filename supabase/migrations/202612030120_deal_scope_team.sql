@@ -2,8 +2,8 @@
 -- Additive (two new functions, nothing altered). Service role only. The app tolerates this being unapplied (logs a warning and
 -- keeps today's behaviour: reps / closers owner-setter-lead-closer, managers everything).
 --
--- Team = the person plus everyone under them through users.manager_user_id, walked recursively inside ONE company, with a cycle guard
--- (UNION de-duplicates, so a loop ends) and a depth cap. Inactive people stay in the set: their deals stay with their manager.
+-- Team = the person plus everyone under them through users.manager_user_id, walked recursively inside ONE company, with a depth cap (12) that ends
+-- any reporting loop (UNION also de-duplicates rows). Inactive people stay in the set: their deals stay with their manager.
 -- A deal is in scope when its owner / setter / assigned user, its lead's closer, or an appointment's closer is in the set — the same
 -- test as arx_private.opp_mine (migration 202610290080), widened from one person to the set.
 begin;

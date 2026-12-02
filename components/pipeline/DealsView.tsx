@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { dealStageTiles } from '@/lib/pipeline-tiles'
 import { useSetStageTabs } from '@/components/pipeline/PipelineFrame'
-import { parseStage, type PipelineStage } from '@/lib/pipeline-stage'
+import { matchesInOtherTabs, stageForListLink, type PipelineStage } from '@/lib/pipeline-stage'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import OpportunitiesTable from '@/components/opportunities/OpportunitiesTable'
 import InsideSalesFollowUpDrawer from '@/components/opportunities/InsideSalesFollowUpDrawer'
@@ -15,6 +15,7 @@ import {
   type InspectionOutcomeConfigRow,
 } from '@/lib/inspection-outcomes'
 import {
+  applyOpportunityListFilters,
   buildOpportunityListQuery,
   EMPTY_OPPORTUNITY_LIST_FILTERS,
   filtersFromSearchParams,
@@ -93,7 +94,8 @@ export default function DealsView() {
   const [searchInput, setSearchInput] = useState(filters.q)
   const activeView = searchParams.get('view') === 'inside_sales' ? 'inside_sales' : 'all'
   // Opportunities tab by default (a sent quote, not signed); ?stage=customer is the signed deals.
-  const activeStage: PipelineStage = parseStage(searchParams.get('stage')) === 'customer' ? 'customer' : 'opportunity'
+  const requestedStage = stageForListLink({ stage: searchParams.get('stage'), status: searchParams.get('status') })
+  const activeStage: PipelineStage = requestedStage === 'customer' ? 'customer' : 'opportunity'
   useSetStageTabs(stageTabs)
   const stageOpportunities = useMemo(
     () => (stageTabs ? opportunities.filter((o) => (o as Opportunity & { list_stage?: string }).list_stage === activeStage) : opportunities),
@@ -109,6 +111,25 @@ export default function DealsView() {
     [filters, searchInput]
   )
   const deferredFilters = useDeferredValue(activeFilters)
+
+  // An old link or bookmark (/opportunities?status=won) lands on the tab its records live in (Customers).
+  useEffect(() => {
+    if (stageTabs && requestedStage === 'customer' && searchParams.get('stage') !== 'customer') {
+      const next = new URLSearchParams(searchParams.toString())
+      next.set('stage', 'customer')
+      router.replace(`${pathname}?${next.toString()}`, { scroll: false })
+    }
+  }, [stageTabs, requestedStage, searchParams, pathname, router])
+
+  // Records matching the filters that sit in another tab: said out loud, never silently hidden.
+  const otherTabs = useMemo(() => {
+    if (!stageTabs || loading || error) return null
+    const here = new Set(stageOpportunities)
+    const rest = opportunities.filter((o) => !here.has(o))
+    const matching = applyOpportunityListFilters(rest as never[], deferredFilters) as Array<{ list_stage?: string | null }>
+    const counts = matchesInOtherTabs(matching, activeStage)
+    return counts.lead + counts.opportunity + counts.customer > 0 ? counts : null
+  }, [stageTabs, loading, error, opportunities, stageOpportunities, deferredFilters, activeStage])
 
   const outcomeLookup = useMemo(() => {
     const map = new Map<string, InspectionOutcomeConfigRow>()
@@ -713,6 +734,24 @@ export default function DealsView() {
             )
           ) : (
             <div className="p-3 sm:p-4">
+              {otherTabs ? (
+                <p className="mb-3 text-sm text-gray-800" data-testid="other-tab-matches">
+                  {[
+                    otherTabs.opportunity > 0 ? { n: otherTabs.opportunity, label: 'Opportunities', href: '/opportunities' } : null,
+                    otherTabs.customer > 0 ? { n: otherTabs.customer, label: 'Customers', href: '/opportunities?stage=customer' } : null,
+                    otherTabs.lead > 0 ? { n: otherTabs.lead, label: 'Leads', href: '/leads' } : null,
+                  ].filter(Boolean).map((x, i) => {
+                    const t2 = x as { n: number; label: string; href: string }
+                    return (
+                      <span key={t2.label}>
+                        {i > 0 ? ' · ' : ''}
+                        {t2.n} {t2.n === 1 ? 'deal' : 'deals'} in another tab:{' '}
+                        <Link href={t2.href} className="font-medium underline">{t2.label}</Link>
+                      </span>
+                    )
+                  })}
+                </p>
+              ) : null}
               <OpportunitiesTable
                 key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}`}
                 opportunities={stageOpportunities}

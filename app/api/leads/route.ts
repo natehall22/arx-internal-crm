@@ -534,22 +534,36 @@ export async function GET(request: NextRequest) {
     if (tabsOn && orphanDealIds.length > 0) {
       try {
         const db = orgDb(adminClient, profile.org_id)
-        const { data: dealRows, error: dealErr } = await db
-          .from('opportunities')
-          .select('id, lead_id, customer_id, owner_user_id, address_text, status, created_at, updated_at')
-          .in('id', orphanDealIds)
-          .order('updated_at', { ascending: false })
-        if (dealErr) throw new Error(dealErr.message)
+        const dealRows: unknown[] = []
+        for (let i = 0; i < orphanDealIds.length; i += 100) {
+          const { data, error: dealErr } = await db
+            .from('opportunities')
+            .select('id, lead_id, customer_id, owner_user_id, address_text, status, created_at, updated_at')
+            .in('id', orphanDealIds.slice(i, i + 100))
+          if (dealErr) throw new Error(dealErr.message)
+          dealRows.push(...(data ?? []))
+        }
+        dealRows.sort((a: any, b: any) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')))
         const rows = (dealRows ?? []) as Array<{ id: string; lead_id: string | null; customer_id: string | null; owner_user_id: string | null }>
         const leadIds = rows.map((r) => r.lead_id).filter(Boolean) as string[]
         const customerIds = rows.map((r) => r.customer_id).filter(Boolean) as string[]
         const ownerIds = rows.map((r) => r.owner_user_id).filter(Boolean) as string[]
+        // The lookups are chunked like the deal read (a long id list in one .in() overflows the request).
+        const lookup = async (table: 'leads' | 'customers' | 'users', cols: string, ids: string[]) => {
+          const out: any[] = []
+          for (let i = 0; i < ids.length; i += 100) {
+            const { data, error } = await db.from(table).select(cols).in('id', ids.slice(i, i + 100))
+            if (error) return { data: null, error }
+            out.push(...(data ?? []))
+          }
+          return { data: out, error: null as null | { message: string } }
+        }
         const [{ data: ls, error: lErr }, { data: cs, error: cErr }, { data: us, error: uErr }] = await Promise.all([
-          leadIds.length ? db.from('leads').select('id, homeowner_name, phone, email').in('id', leadIds) : Promise.resolve({ data: [], error: null }),
-          customerIds.length ? db.from('customers').select('id, name, phone, email').in('id', customerIds) : Promise.resolve({ data: [], error: null }),
-          ownerIds.length ? db.from('users').select('id, full_name').in('id', ownerIds) : Promise.resolve({ data: [], error: null }),
+          lookup('leads', 'id, homeowner_name, phone, email', leadIds),
+          lookup('customers', 'id, name, phone, email', customerIds),
+          lookup('users', 'id, full_name', ownerIds),
         ])
-        if (lErr || cErr || uErr) throw new Error((lErr || cErr || uErr).message)
+        if (lErr || cErr || uErr) throw new Error((lErr || cErr || uErr)!.message)
         const lm = new Map((ls ?? []).map((r: any) => [r.id, r]))
         const cm = new Map((cs ?? []).map((r: any) => [r.id, r]))
         const um = new Map((us ?? []).map((r: any) => [r.id, r.full_name]))
