@@ -569,6 +569,12 @@ struct LidarElevationPayload: Encodable {
 struct LidarMeasurePayload: Encodable {
     let elevations: [LidarElevationPayload]
     let device_model: String?
+    /// Set after the rep taps "Replace" on the finalized/hand-edited question.
+    var confirmReplace: Bool? = nil
+    /// Set after the rep taps "Keep old".
+    var keepOld: Bool? = nil
+    /// The wall names the rep was shown in the question; the server replaces only these.
+    var confirmedWalls: [String]? = nil
 
     static func from(wallFaces: [WallFace]) -> LidarMeasurePayload {
         let elevations = wallFaces.map { face -> LidarElevationPayload in
@@ -1004,10 +1010,47 @@ struct APIClient {
         return (try JSONDecoder().decode(Response.self, from: data)).opportunity
     }
 
+    /// What the server said about a siding scan upload.
+    enum LidarUploadResult {
+        /// `nothingChanged` = Keep old and no other wall needed writing.
+        case saved(nothingChanged: Bool)
+        /// Nothing was written: these walls are in a finalized report or were edited by hand. Ask the rep.
+        case needsConfirm(walls: [String])
+    }
+
+    enum LidarConflictChoice { case replace(walls: [String]), keepOld }
+
     /// POST siding wall-face data to the opportunity's LiDAR measure endpoint.
-    static func postLidarMeasure(opportunityId: String, wallFaces: [WallFace]) async throws {
-        let payload = LidarMeasurePayload.from(wallFaces: wallFaces)
-        _ = try await post(path: "/api/opportunities/\(opportunityId)/measure/lidar", body: payload)
+    /// First call without `choice`; if the result is `.needsConfirm`, ask the rep and call again with their answer.
+    /// Throws the server's plain message when nothing could be saved.
+    static func postLidarMeasure(opportunityId: String, wallFaces: [WallFace], choice: LidarConflictChoice? = nil) async throws -> LidarUploadResult {
+        guard let token = await bearerToken() else { throw APIError.unauthenticated }
+        var payload = LidarMeasurePayload.from(wallFaces: wallFaces)
+        // Always send a key: a request with neither is treated by the server as an old app build (Keep old).
+        payload.confirmReplace = false
+        switch choice {
+        case .replace(let walls)?: payload.confirmReplace = true; payload.confirmedWalls = walls
+        case .keepOld?: payload.keepOld = true
+        case nil: break
+        }
+        var req = URLRequest(url: URL(string: baseURL + "/api/opportunities/\(opportunityId)/measure/lidar")!)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(payload)
+        req.timeoutInterval = 30
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+        let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        if http.statusCode == 409, (obj?["code"] as? String) == "needs_confirm" {
+            return .needsConfirm(walls: (obj?["affected"] as? [String]) ?? [])
+        }
+        if http.statusCode >= 400 {
+            if let msg = obj?["error"] as? String, !msg.isEmpty { throw APIError.serverMessage(msg) }
+            throw APIError.httpError(http.statusCode)
+        }
+        let wrote = ((obj?["created"] as? [Any])?.count ?? 0) + ((obj?["updated"] as? [Any])?.count ?? 0)
+        return .saved(nothingChanged: wrote == 0)
     }
 
     // MARK: - Measurements

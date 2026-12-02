@@ -6,6 +6,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import {
   exteriorMeasureErrorMessage,
+  exteriorMeasureErrorStatus,
   loadExteriorMeasure,
   resolveJobMeasureContext,
   saveExteriorMeasure,
@@ -55,6 +56,6 @@ export async function PUT(request: Request, { params }: { params: { id: string }
     return NextResponse.json({ subject: context.subject, context, ...measure })
   } catch (error: unknown) {
     console.error('Failed to save job measure report:', error)
-    return NextResponse.json({ error: exteriorMeasureErrorMessage(error, 'Failed to save measure report') }, { status: 500 })
+    return NextResponse.json({ error: exteriorMeasureErrorMessage(error, 'Failed to save measure report') }, { status: exteriorMeasureErrorStatus(error) })
   }
 }

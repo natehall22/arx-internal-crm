@@ -43,7 +43,6 @@
   "lib/job-run-sheet.ts": 1,
   "lib/job-settlement.ts": 1,
   "lib/job-trades-db.ts": 1,
-  "lib/lidar-measure-ingest.ts": 1,
   "lib/money-permission-guard.ts": 1,
   "lib/ops-board-sold-squares.ts": 1,
   "lib/payroll-hours.ts": 1,
