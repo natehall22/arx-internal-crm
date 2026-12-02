@@ -2,8 +2,7 @@
  * Sales tax — THE one calculation and THE one settings reader (client-safe, pure).
  *
  * Every document that charges sales tax computes it here: proposals (builder screen, proposal page, customer PDF,
- * server save), invoices (`job_invoices`, lib/invoices.ts recalculation), the legacy estimates tool
- * (lib/calculations.ts) and service plans. Never write a second `amount * rate` anywhere else.
+ * server save), invoices (`job_invoices`, lib/invoices.ts recalculation) and service plans. Never write a second `amount * rate` anywhere else.
  *
  * Settings: `orgs.settings.salesTax` = { enabled, rates: [{ id, name, percent, active }], defaultRateIds }.
  *   - Rates stack: a document's tax is one line per rate (e.g. "NC state 4.75%" + "Cabarrus County 2.25%").

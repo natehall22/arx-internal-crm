@@ -50,10 +50,9 @@ export async function DELETE(
       }, { status: 400 })
     }
 
-    // Delete associated records first (files, activities, estimates, etc.)
+    // Delete associated records first (files, activities, etc.)
     await adminClient.from('files').delete().eq('project_id', params.id)
     await adminClient.from('activities').delete().eq('project_id', params.id)
-    await adminClient.from('estimates').delete().eq('project_id', params.id)
 
     // Delete the project
     const { error: deleteError } = await adminClient

@@ -150,12 +150,6 @@ export default async function ProjectDetailPage({
     .eq('project_id', params.id)
     .order('created_at', { ascending: false })
 
-  const { data: estimates } = await supabase
-    .from('estimates')
-    .select('*')
-    .eq('project_id', params.id)
-    .order('created_at', { ascending: false })
-
   // Check if production job exists for this project
   const { data: productionJob } = await supabase
     .from('production_jobs')
@@ -447,12 +441,6 @@ export default async function ProjectDetailPage({
                 jobId={productionJob?.id ?? null}
                 initialReview={projectReviewStored}
               />
-              <Link
-                href={`/estimates/new?project_id=${project.id}`}
-                className="bg-brand-700 text-white px-4 py-2 rounded-md hover:bg-brand-800 text-sm"
-              >
-                Create Estimate
-              </Link>
               {isOrgSuperuserRoleSlug(profile.role) && (
                 <DeleteProjectButton 
                   projectId={project.id}
@@ -635,32 +623,6 @@ export default async function ProjectDetailPage({
             repName={profile.full_name || ''}
             changeOrders={changeOrders}
           />
-        )}
-
-        {estimates && estimates.length > 0 && (
-          <div className="bg-white shadow rounded-lg p-6 mb-6">
-            <h2 className="text-xl font-bold text-gray-900 mb-4">Estimates</h2>
-            <div className="space-y-2">
-              {estimates.map((estimate: any) => (
-                <div key={estimate.id} className="flex items-center justify-between p-3 border rounded">
-                  <div>
-                    <span className="text-sm font-medium text-gray-900 capitalize">
-                      {estimate.status}
-                    </span>
-                    <span className="text-sm text-gray-700 ml-4">
-                      ${estimate.total.toFixed(2)}
-                    </span>
-                  </div>
-                  <Link
-                    href={`/estimates/${estimate.id}`}
-                    className="text-brand-700 hover:text-brand-900 text-sm font-medium"
-                  >
-                    View →
-                  </Link>
-                </div>
-              ))}
-            </div>
-          </div>
         )}
 
         {/* What Was Sold — the job page's Sold Scope card (lib/job-sold-scope.ts) is the single

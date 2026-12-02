@@ -2293,8 +2293,6 @@ export default function JobDetailClient({
               {/* Sold Scope + Job Packet - What was sold (from accepted proposal) */}
               <SoldScopeCard
                 scope={job.sold_scope ?? null}
-                projectId={job.project_id}
-                acceptedEstimateId={job.accepted_estimate_id}
                 opportunityId={job.opportunity_id}
                 jobId={job.id}
                 orgId={job.org_id}

@@ -69,7 +69,6 @@ export default function DeleteProjectButton({ projectId, address }: DeleteProjec
                 <strong>Warning:</strong> Deleting this project will also delete:
               </p>
               <ul className="text-sm text-red-700 mt-2 ml-4 list-disc">
-                <li>All estimates linked to this project</li>
                 <li>All files and photos</li>
                 <li>All activities and notes</li>
               </ul>

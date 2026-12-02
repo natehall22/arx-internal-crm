@@ -9,7 +9,7 @@ import type { JobNoteWithAuthor } from '@/lib/types/job-notes'
 import type { JobSoldScope } from '@/lib/job-sold-scope'
 import { toast } from '@/components/ui/toast'
 
-/** Display shape shared by proposal line items (from `scope`) and estimate lines (fetched here). */
+/** Display shape for the proposal line items taken from `scope`. */
 type DisplayLineItem = {
   id: string
   name: string
@@ -61,8 +61,6 @@ interface SoldScopeCardProps {
    * `null` means nothing sold and nothing measured resolved for this job.
    */
   scope: JobSoldScope | null
-  projectId: string
-  acceptedEstimateId?: string | null
   opportunityId?: string | null
   jobId?: string
   orgId?: string
@@ -75,8 +73,6 @@ interface SoldScopeCardProps {
 
 export default function SoldScopeCard({
   scope,
-  projectId,
-  acceptedEstimateId,
   opportunityId,
   jobId,
   orgId,
@@ -89,7 +85,6 @@ export default function SoldScopeCard({
   const [lineItems, setLineItems] = useState<DisplayLineItem[]>([])
   const [scopeText, setScopeText] = useState<string | null>(null)
   const [proposalMeta, setProposalMeta] = useState<ProposalMeta | null>(null)
-  const [estimateInfo, setEstimateInfo] = useState<{ id: string; total: number } | null>(null)
 
   // Manual linking state
   const [showLinkDropdown, setShowLinkDropdown] = useState(false)
@@ -111,7 +106,6 @@ export default function SoldScopeCard({
   const loadSoldScope = useCallback(async () => {
     setLoading(true)
     setProposalMeta(null)
-    setEstimateInfo(null)
     setScopeText(null)
     setLineItems([])
 
@@ -142,82 +136,12 @@ export default function SoldScopeCard({
         setLineItems(scope?.line_items ?? [])
         return
       }
-
-      // No proposal backs this job — fall back to an accepted estimate: explicit id first, then
-      // the most recently approved estimate on the project.
-      if (acceptedEstimateId) {
-        const { data: estimate } = await supabase
-          .from('estimates')
-          .select('id, total, scope_text')
-          .eq('id', acceptedEstimateId)
-          .single()
-
-        if (estimate) {
-          setEstimateInfo({ id: estimate.id, total: estimate.total })
-          setScopeText(estimate.scope_text)
-
-          const { data: items } = await supabase
-            .from('estimate_lines')
-            .select('id, name, category, qty, unit, unit_price, line_total')
-            .eq('estimate_id', acceptedEstimateId)
-            .order('sort_order')
-
-          setLineItems(
-            (items || []).map((item) => ({
-              id: item.id,
-              name: item.name,
-              description: null,
-              category: item.category,
-              quantity: item.qty,
-              unit: item.unit,
-              unit_price: item.unit_price,
-              line_total: item.line_total,
-            }))
-          )
-          return
-        }
-      }
-
-      if (projectId) {
-        const { data: estimates } = await supabase
-          .from('estimates')
-          .select('id, total, scope_text, status')
-          .eq('project_id', projectId)
-          .eq('status', 'approved')
-          .order('created_at', { ascending: false })
-          .limit(1)
-
-        if (estimates && estimates.length > 0) {
-          const estimate = estimates[0]
-          setEstimateInfo({ id: estimate.id, total: estimate.total })
-          setScopeText(estimate.scope_text)
-
-          const { data: items } = await supabase
-            .from('estimate_lines')
-            .select('id, name, category, qty, unit, unit_price, line_total')
-            .eq('estimate_id', estimate.id)
-            .order('sort_order')
-
-          setLineItems(
-            (items || []).map((item) => ({
-              id: item.id,
-              name: item.name,
-              description: null,
-              category: item.category,
-              quantity: item.qty,
-              unit: item.unit,
-              unit_price: item.unit_price,
-              line_total: item.line_total,
-            }))
-          )
-        }
-      }
     } catch (err) {
       console.error('Error loading sold scope:', err)
     } finally {
       setLoading(false)
     }
-  }, [scope, proposalId, acceptedEstimateId, projectId])
+  }, [scope, proposalId])
 
   const loadAdditionalScope = useCallback(async () => {
     if (!jobId) return
@@ -390,8 +314,7 @@ export default function SoldScopeCard({
   const hasSquareData =
     soldRoofSquares != null || measuredSquares != null || effectiveWastePercent != null
 
-  const showEstimateBox = Boolean(estimateInfo) && !hasProposal
-  const showEmptyState = !hasProposal && !estimateInfo
+  const showEmptyState = !hasProposal
 
   return (
     <div className="bg-white rounded-xl shadow-sm border p-6">
@@ -561,17 +484,6 @@ export default function SoldScopeCard({
                   </div>
                 </div>
               )}
-            </div>
-          )}
-
-          {showEstimateBox && estimateInfo && (
-            <div className="mb-4 p-3 bg-green-50 rounded-lg border border-green-200">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-green-800">Accepted Estimate</span>
-                <span className="text-sm font-bold text-green-800">
-                  ${estimateInfo.total.toLocaleString()}
-                </span>
-              </div>
             </div>
           )}
 
