@@ -77,12 +77,12 @@ jest.mock('@/hooks/useOrgCategories', () => ({ useOrgCategories: () => [] }))
 jest.mock('@/components/service-plans/NewCustomerPlan', () => ({ __esModule: true, default: () => null }))
 
 const fetchLog: string[] = []
-function mockFetch(opps: unknown[], leadTotals: Record<string, number>) {
+function mockFetch(opps: unknown[], leadTotals: Record<string, number>, pipeline?: unknown) {
   fetchLog.length = 0
   ;(global as any).fetch = jest.fn(async (url: string) => {
     fetchLog.push(String(url))
     const u = String(url)
-    if (u.startsWith('/api/opportunities?full=true')) return { ok: true, status: 200, json: async () => ({ opportunities: opps, projectTypeFilter: true }) }
+    if (u.startsWith('/api/opportunities?full=true')) return { ok: true, status: 200, json: async () => ({ opportunities: opps, projectTypeFilter: true, ...(pipeline ? { pipeline } : {}) }) }
     if (u.startsWith('/api/opportunities/inside-sales')) return { ok: false, status: 403, json: async () => ({}) }
     if (u.startsWith('/api/inspections/outcomes')) return { ok: true, status: 200, json: async () => ({ outcomes: [] }) }
     if (u.startsWith('/api/table-views')) return { ok: true, status: 200, json: async () => ({ views: [] }) }
@@ -112,13 +112,38 @@ describe('Opportunities view (rendered)', () => {
 })
 
 describe('Leads view (rendered)', () => {
-  it('asks the list API exactly as before (no new filter) and the tiles ask the same API per status', async () => {
+  it('asks the list API as before plus stage=lead (the server decides whether stage tabs apply to this person) and the tiles ask the same API per status', async () => {
     mockFetch([], { new: 30, contacted: 5, appointment: 4, estimate_sent: 2 })
     const LeadsClient = (await import('@/app/leads/LeadsClient')).default
     render(<LeadsClient profile={{ id: 'u1', org_id: 'o1', role: 'sales_manager' }} canViewInbound campaigns={[]} leadSources={[]} users={[]} />)
     await waitFor(() => expect(screen.getByText('41 leads')).toBeTruthy())
-    expect(fetchLog).toContain('/api/leads?page=1&limit=50')
-    for (const s of ['new', 'contacted', 'appointment', 'estimate_sent']) expect(fetchLog).toContain(`/api/leads?page=1&limit=1&status=${s}`)
+    expect(fetchLog).toContain('/api/leads?page=1&limit=50&stage=lead')
+    for (const s of ['new', 'contacted', 'appointment', 'estimate_sent']) expect(fetchLog).toContain(`/api/leads?page=1&limit=1&status=${s}&stage=lead`)
     await waitFor(() => expect(within(screen.getAllByText('New leads').map((e) => e.closest('a')).find(Boolean)!).getByText('30')).toBeTruthy())
+  })
+})
+
+describe('Opportunities view with stage tabs on (view only: every deal in exactly one tab)', () => {
+  const mk = (i: number, status: string, list_stage: string) => ({ id: `s${i}`, lead_id: null, customer_id: null, owner_user_id: null, address_text: `${i} Elm St`, project_type: 'roofing', status, created_at: '2026-01-0' + ((i % 8) + 1), customers: { name: `Stage ${i}` }, leads: null, users: null, inspection_outcome: null, inspection_notes: null, inspection_date: null, list_stage, quote_sent: list_stage !== 'lead' })
+  const rows = [mk(0, 'open', 'opportunity'), mk(1, 'in_progress', 'opportunity'), mk(2, 'lost', 'opportunity'), mk(3, 'won', 'customer'), mk(4, 'won', 'customer'), mk(5, 'open', 'lead')]
+  afterEach(() => search.delete('stage'))
+  it('the Opportunities tab shows quoted deals, the Customers tab shows signed ones, and stage-lead deals stay in the Leads tab', async () => {
+    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
+    const DealsView = (await import('@/components/pipeline/DealsView')).default
+    const first = render(<DealsView />)
+    await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
+    for (const n of [0, 1, 2]) expect(screen.getAllByText(`Stage ${n}`).length).toBeGreaterThan(0)
+    for (const n of [3, 4, 5]) expect(screen.queryByText(`Stage ${n}`)).toBeNull()
+    first.unmount()
+    search.set('stage', 'customer')
+    render(<DealsView />)
+    await waitFor(() => expect(screen.getByText('2 customers')).toBeTruthy())
+    for (const n of [3, 4]) expect(screen.getAllByText(`Stage ${n}`).length).toBeGreaterThan(0)
+  })
+  it('tiles follow the stage so each opens a list that holds what it counted', () => {
+    const t = dealStageTiles(rows.filter((r) => r.list_stage === 'opportunity'), '/opportunities', 'opportunity')
+    expect(t.map((x) => [x.key, x.value])).toEqual([['open', 1], ['in_progress', 1], ['negotiation', 0], ['lost', 1]])
+    const c = dealStageTiles(rows.filter((r) => r.list_stage === 'customer'), '/opportunities', 'customer')
+    expect(c).toEqual([{ key: 'won', label: 'Won', value: 2, href: '/opportunities?stage=customer&status=won' }])
   })
 })

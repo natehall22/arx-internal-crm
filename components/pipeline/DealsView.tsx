@@ -4,6 +4,8 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'rea
 import Link from 'next/link'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { dealStageTiles } from '@/lib/pipeline-tiles'
+import { useSetStageTabs } from '@/components/pipeline/PipelineFrame'
+import { parseStage, type PipelineStage } from '@/lib/pipeline-stage'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import OpportunitiesTable from '@/components/opportunities/OpportunitiesTable'
 import InsideSalesFollowUpDrawer from '@/components/opportunities/InsideSalesFollowUpDrawer'
@@ -72,6 +74,8 @@ export default function DealsView() {
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const [opportunities, setOpportunities] = useState<Opportunity[]>([])
+  // Stage tabs (lib/pipeline-stage.ts): on only when the server says so; each deal then carries its stage. Off = every deal, as before.
+  const [stageTabs, setStageTabs] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [showFilters, setShowFilters] = useState(false)
@@ -88,6 +92,13 @@ export default function DealsView() {
   const filters = useMemo(() => filtersFromSearchParams(searchParams), [searchParams])
   const [searchInput, setSearchInput] = useState(filters.q)
   const activeView = searchParams.get('view') === 'inside_sales' ? 'inside_sales' : 'all'
+  // Opportunities tab by default (a sent quote, not signed); ?stage=customer is the signed deals.
+  const activeStage: PipelineStage = parseStage(searchParams.get('stage')) === 'customer' ? 'customer' : 'opportunity'
+  useSetStageTabs(stageTabs)
+  const stageOpportunities = useMemo(
+    () => (stageTabs ? opportunities.filter((o) => (o as Opportunity & { list_stage?: string }).list_stage === activeStage) : opportunities),
+    [opportunities, stageTabs, activeStage]
+  )
 
   useEffect(() => {
     setSearchInput(filters.q)
@@ -125,8 +136,9 @@ export default function DealsView() {
         return
       }
 
-      const { opportunities: opps, projectTypeFilter } = await response.json()
+      const { opportunities: opps, projectTypeFilter, pipeline: pipelineInfo } = await response.json()
       setOpportunities(opps || [])
+      setStageTabs(Boolean(pipelineInfo?.tabs))
       setProjectTypeFilterApi(typeof projectTypeFilter === 'boolean' ? projectTypeFilter : null)
     } catch (err) {
       console.error('Error loading opportunities:', err)
@@ -226,9 +238,10 @@ export default function DealsView() {
       const query = buildOpportunityListQuery(nextFilters)
       const next = query ? new URLSearchParams(query) : new URLSearchParams()
       if (activeView === 'inside_sales') next.set('view', 'inside_sales')
+      if (searchParams.get('stage') === 'customer') next.set('stage', 'customer')
       router.replace(next.toString() ? `${pathname}?${next.toString()}` : pathname, { scroll: false })
     },
-    [activeView, pathname, router]
+    [activeView, pathname, router, searchParams]
   )
 
   useEffect(() => {
@@ -328,7 +341,7 @@ export default function DealsView() {
     return counts
   }, [insideSalesItems])
 
-  const dealTiles: StatTile[] = dealStageTiles(loading || error ? null : opportunities, '/opportunities')
+  const dealTiles: StatTile[] = dealStageTiles(loading || error ? null : stageOpportunities, '/opportunities', stageTabs ? activeStage : null)
 
   return (
     <>
@@ -343,7 +356,7 @@ export default function DealsView() {
                   leads after that (already sorted)
                 </>
               ) : (
-                `${opportunities.length} opportunities`
+                `${stageOpportunities.length} ${stageTabs && activeStage === 'customer' ? 'customers' : 'opportunities'}`
               )}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -702,7 +715,7 @@ export default function DealsView() {
             <div className="p-3 sm:p-4">
               <OpportunitiesTable
                 key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}`}
-                opportunities={opportunities}
+                opportunities={stageOpportunities}
                 loading={loading}
                 outcomeRows={inspectionOutcomeRows}
                 outcomeLookup={outcomeLookup}

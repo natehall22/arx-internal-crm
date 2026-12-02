@@ -8,6 +8,7 @@ import { leadOwnerLabel } from '@/lib/lead-owner-display'
 import { Button } from '@/components/ui/button'
 import { StatusPill } from '@/components/ui/badge'
 import { StatTiles } from '@/components/ui/stat-tiles'
+import { useSetStageTabs } from '@/components/pipeline/PipelineFrame'
 import { LEAD_TILE_STATUSES, leadStatusTiles } from '@/lib/pipeline-tiles'
 import { DataTable, type TableFilter, type TableView } from '@/components/ui/data-table'
 import { formatPhone } from '@/lib/format'
@@ -36,6 +37,19 @@ type Lead = {
   campaigns: { name: string } | null
   lead_sources: { name: string } | null
   opportunity_id: string | null
+  /** A stage-LEAD deal this person has no lead row for (see lib/pipeline-stage.ts): the row opens the deal. */
+  deal_only?: boolean
+}
+
+type PipelineDeal = {
+  id: string
+  name: string | null
+  phone: string | null
+  email: string | null
+  address_text: string | null
+  status: string
+  owner_name: string | null
+  created_at: string
 }
 
 type Campaign = {
@@ -80,6 +94,11 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
   const [leads, setLeads] = useState<Lead[]>([])
   const [loading, setLoading] = useState(true)
   const [total, setTotal] = useState(0)
+  // Stage tabs: the server turns them on for people who work the whole pipeline (everyone else sees the list exactly as before).
+  const [pipelineTabs, setPipelineTabs] = useState(false)
+  useSetStageTabs(pipelineTabs)
+  const [pipelineDeals, setPipelineDeals] = useState<PipelineDeal[]>([])
+  const [pipelineDealsFailed, setPipelineDealsFailed] = useState(false)
   // A number tile opens this list on its status (/leads?status=new): same filter the Status dropdown sets.
   const presetStatus = useSearchParams().get('status') || ''
   const [query, setQuery] = useState<{ page: number; search: string; filters: Record<string, string> }>({ page: 1, search: '', filters: presetStatus ? { status: presetStatus } : {} })
@@ -94,7 +113,7 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
     // The list API's own total per status, so each tile agrees with the list it opens (same role scope, no second count rule).
     void Promise.all(LEAD_TILE_STATUSES.map(async ({ status }) => {
       try {
-        const r = await fetch(`/api/leads?page=1&limit=1&status=${status}`)
+        const r = await fetch(`/api/leads?page=1&limit=1&status=${status}&stage=lead`)
         if (!r.ok) return [status, null] as const
         const d = await r.json()
         return [status, typeof d.pagination?.total === 'number' ? d.pagination.total : null] as const
@@ -122,7 +141,7 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const params = new URLSearchParams({ page: String(debounced.page), limit: String(ITEMS_PER_PAGE) })
+      const params = new URLSearchParams({ page: String(debounced.page), limit: String(ITEMS_PER_PAGE), stage: 'lead' })
       const f = debounced.filters
       if (f.status) params.set('status', f.status)
       if (debounced.search) params.set('search', debounced.search)
@@ -142,6 +161,9 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
       if (!canViewInbound) rows = rows.filter((lead) => lead.channel === 'outbound' || !lead.channel || lead.owner_user_id === profile.id)
       setLeads(rows)
       setTotal(data.pagination?.total ?? rows.length)
+      setPipelineTabs(Boolean(data.pipeline?.tabs))
+      setPipelineDeals(Array.isArray(data.pipeline?.deals) ? data.pipeline.deals : [])
+      setPipelineDealsFailed(Boolean(data.pipeline?.dealsFailed))
     } catch (error) {
       console.error('Error loading leads:', error)
       setLeads([])
@@ -151,6 +173,21 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
     }
   }, [debounced, canViewInbound, profile.id])
   useEffect(() => { void load() }, [load])
+
+  // Deals still at the LEAD stage that this person has no lead row for: first page, only when no filter is on (a filter is about lead
+  // fields a deal does not have); the search box matches them by name, phone, email or address.
+  const dealRows = useMemo<Lead[]>(() => {
+    if (!pipelineTabs || debounced.page !== 1 || Object.values(debounced.filters).some(Boolean)) return []
+    const q = debounced.search.trim().toLowerCase()
+    return pipelineDeals
+      .filter((d) => !q || [d.name, d.phone, d.email, d.address_text].some((v) => (v ?? '').toLowerCase().includes(q)))
+      .map((d) => ({
+        id: d.id, homeowner_name: d.name, email: d.email, phone: d.phone, address_text: d.address_text, status: d.status, source: null, source_type: null,
+        channel: null, campaign_id: null, lead_source_id: null, owner_user_id: null, owner_display_name: d.owner_name, created_at: d.created_at,
+        users: null, campaigns: null, lead_sources: null, opportunity_id: d.id, deal_only: true,
+      }))
+  }, [pipelineTabs, pipelineDeals, debounced])
+  const rows = useMemo(() => [...dealRows, ...leads], [dealRows, leads])
 
   const columns = useMemo<ColumnDef<Lead, any>[]>(() => {
     const cols: ColumnDef<Lead, any>[] = [
@@ -170,7 +207,7 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
         meta: { mobile: 'title' },
       },
       { id: 'address', header: 'Address', enableSorting: false, accessorFn: (l) => l.address_text ?? '', cell: (c) => <span className="block max-w-[14rem] truncate">{(c.getValue() as string) || 'N/A'}</span> },
-      { id: 'status', header: 'Status', enableSorting: false, accessorFn: (l) => l.status, cell: (c) => <StatusPill domain="lead" value={c.getValue()} /> },
+      { id: 'status', header: 'Status', enableSorting: false, accessorFn: (l) => l.status, cell: (c) => (c.row.original.deal_only ? <span className="capitalize">{String(c.getValue()).replace(/_/g, ' ')}</span> : <StatusPill domain="lead" value={c.getValue()} />) },
     ]
     if (canViewInbound) cols.push({ id: 'channel', header: 'Channel', enableSorting: false, accessorFn: (l) => l.channel ?? '', cell: (c) => (c.getValue() ? <span className="capitalize">{c.getValue()}</span> : '—'), meta: { mobile: 'hide' } })
     if (categories && categories.length > 0) cols.push({ id: 'category', header: 'Category', enableSorting: false, accessorFn: (l) => l.category ?? '', cell: (c) => (c.getValue() ? categoryLabel(c.getValue() as string, categories) : '—'), meta: { mobile: 'hide' } })
@@ -230,18 +267,19 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
     <div className="flex flex-col gap-4">
       <StatTiles tiles={leadStatusTiles(tileCounts)} />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-ui-base text-ink-muted">{total.toLocaleString()} leads</p>
+        <p className="text-ui-base text-ink-muted">{(total + dealRows.length).toLocaleString()} leads</p>
+        {pipelineDealsFailed ? <p className="text-ui-base text-ink">Some deals could not be loaded here. Open Opportunities to see them.</p> : null}
         {startAll ? <NewCustomerPlan size="md" /> : <Button asChild><Link href="/leads/new">New lead</Link></Button>}
       </div>
       <DataTable
         key={presetStatus}
         initialFilters={presetStatus ? { status: presetStatus } : undefined}
         columns={columns}
-        data={leads}
+        data={rows}
         loading={loading}
         tableKey="leads"
         getRowId={(l) => l.id}
-        getRowHref={(l) => `/leads/${l.id}`}
+        getRowHref={(l) => (l.deal_only ? `/opportunities/${l.id}` : `/leads/${l.id}`)}
         searchPlaceholder="Search name, email, phone or address"
         filters={filters}
         systemViews={systemViews}

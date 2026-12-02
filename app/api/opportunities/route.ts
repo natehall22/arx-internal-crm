@@ -8,7 +8,12 @@ import {
 } from '@/lib/effective-inspection-state'
 import { effectiveHasPermission, resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { createServiceClient } from '@/lib/supabase/service'
+import { orgDb } from '@/lib/supabase/org-db'
 import { loadOrgProfile } from '@/lib/org-profile'
+import { opportunityRepScopeFilter } from '@/lib/opportunity-scope'
+import { dealStage, usesPipelineTabs } from '@/lib/pipeline-stage'
+import { loadQuoteSentDealIds } from '@/lib/pipeline-stage-db'
+import { shouldScopeLeadsToInsideSalesWorker } from '@/lib/inside-sales-follow-up'
 
 export const dynamic = 'force-dynamic'
 
@@ -67,29 +72,10 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Role-based filtering for reps (closers see their own; managers see org-wide above)
-    const isRep = ['rep', 'sales_rep', 'closer'].includes(profile.role)
-
+    // Role-based filtering for reps (closers see their own; managers see org-wide above) — the one rule in lib/opportunity-scope.ts
     if (!bypassRoleFilter) {
-      if (isRep) {
-        // Closers see opportunities they own, set, or are assigned on the lead (lead.closer_user_id is source of truth when calendar reassignment syncs the rep)
-        const { data: closerLeadRows } = await adminClient
-          .from('leads')
-          .select('id')
-          .eq('org_id', profile.org_id)
-          .eq('closer_user_id', authContext.authUser.id)
-
-        const leadIdsWhereCloser = (closerLeadRows || []).map((r: { id: string }) => r.id)
-
-        const orParts = [
-          `owner_user_id.eq.${authContext.authUser.id}`,
-          `setter_user_id.eq.${authContext.authUser.id}`,
-        ]
-        if (leadIdsWhereCloser.length > 0) {
-          orParts.push(`lead_id.in.(${leadIdsWhereCloser.join(',')})`)
-        }
-        query = query.or(orParts.join(','))
-      }
+      const repFilter = await opportunityRepScopeFilter(adminClient, profile.org_id, authContext.authUser.id, profile.role)
+      if (repFilter) query = query.or(repFilter)
     }
 
     if (leadIds) {
@@ -253,7 +239,38 @@ export async function GET(request: NextRequest) {
     // profile gets no filter, so the page never offers choices that match nothing.
     const orgProfile = await loadOrgProfile(adminClient, profile.org_id)
     const projectTypeFilter = orgProfile.id === 'roofing'
-    return NextResponse.json({ opportunities: enrichedOpportunities, projectTypeFilter })
+
+    // Stage tabs (lib/pipeline-stage.ts): each deal says which tab it belongs under; the page filters. View only — nothing stored changes.
+    // Anyone who does not work the whole pipeline (field roles, inside sales) or any failed read gets no stage and sees every deal, as before.
+    let pipeline: { tabs: boolean; canViewLeads: boolean } | undefined
+    if (fullData && !bypassRoleFilter) {
+      try {
+        const effective = await resolveEffectivePermissionNames(adminClient, authContext.authUser.id, { role: profile.role, custom_role_id: profile.custom_role_id ?? null })
+        let customRoleName: string | null = null
+        if (profile.custom_role_id) {
+          const { data: cr } = await orgDb(adminClient, profile.org_id).from('custom_roles').select('name, display_name').eq('id', profile.custom_role_id).maybeSingle()
+          customRoleName = [cr?.name, cr?.display_name].filter(Boolean).join(' ') || null
+        }
+        const insideSalesScoped = shouldScopeLeadsToInsideSalesWorker({ role: profile.role, customRoleName, customRoleDisplayName: null, permissionNames: effective.permissionNames })
+        const tabs = usesPipelineTabs({ role: profile.role, canViewOpportunities: true, insideSalesScoped })
+        const canViewLeads =
+          effective.fullAccess ||
+          ['leads:view', 'leads:create', 'leads:edit', 'leads:view_inbound', 'leads:manage_inbound', 'leads:claim_inbound'].some((p) => effectiveHasPermission(effective, p))
+        if (tabs) {
+          const sent = await loadQuoteSentDealIds(adminClient, profile.org_id, enrichedOpportunities.map((o: any) => o.id))
+          enrichedOpportunities.forEach((o: any) => {
+            o.quote_sent = sent.has(o.id)
+            o.list_stage = dealStage(o, o.quote_sent)
+          })
+        }
+        pipeline = { tabs, canViewLeads }
+      } catch (stageError) {
+        console.error('Pipeline stage read failed (showing every deal):', stageError)
+        enrichedOpportunities.forEach((o: any) => { delete o.quote_sent; delete o.list_stage })
+        pipeline = undefined
+      }
+    }
+    return NextResponse.json({ opportunities: enrichedOpportunities, projectTypeFilter, ...(pipeline ? { pipeline } : {}) })
   } catch (error) {
     console.error('Opportunities API error:', error)
     return NextResponse.json({ 
