@@ -27,8 +27,8 @@ describe('dev harness gate', () => {
     expect(DEV_HARNESS_FAKE_SUPABASE_URL).toBe('http://127.0.0.1:9')
   })
 
-  it('middleware and the page both ask the one rule, with literal env reads', () => {
-    for (const f of ['middleware.ts', 'app/dev-harness/[screen]/page.tsx']) {
+  it('middleware and the /dev-harness layout both ask the one rule, with literal env reads', () => {
+    for (const f of ['middleware.ts', 'app/dev-harness/layout.tsx']) {
       const src = read(f)
       expect(src).toContain('devHarnessAllowed(')
       expect(src).toContain('process.env.ENABLE_DEV_HARNESS')
@@ -37,29 +37,27 @@ describe('dev harness gate', () => {
     }
   })
 
-  it('the route file is a server page that 404s, not a client file that renders the screens unconditionally', () => {
-    const page = read('app/dev-harness/[screen]/page.tsx')
-    expect(page).not.toMatch(/^['"]use client['"]/m)
-    expect(page).toContain('notFound()')
-    expect(page).toContain("export const dynamic = 'force-dynamic'")
-    // The screens file must not carry its own (build-time inlined) production check any more.
-    expect(read('app/dev-harness/[screen]/HarnessScreens.tsx')).not.toContain("NODE_ENV === 'production'")
+  it('the layout is a server component that 404s, decided per request', () => {
+    const layout = read('app/dev-harness/layout.tsx')
+    expect(layout).not.toMatch(/^['"]use client['"]/m)
+    expect(layout).toContain('notFound()')
+    expect(layout).toContain("export const dynamic = 'force-dynamic'")
   })
 
-  it('every other route file under app/dev-harness goes through the gated server page, never the screens directly', () => {
+  it('every page under app/dev-harness sits below that layout, and none keeps its own build-time production check', () => {
     const dir = path.join(ROOT, 'app/dev-harness')
     const files: string[] = []
     const walk = (d: string) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else files.push(f) } }
     walk(dir)
+    expect(files.some((f) => f.endsWith('page.tsx'))).toBe(true)
     for (const f of files) {
-      const rel = path.relative(ROOT, f)
-      if (rel.endsWith('HarnessScreens.tsx') || rel === path.join('app/dev-harness/[screen]/page.tsx')) continue
-      const src = fs.readFileSync(f, 'utf8')
-      expect(rel).toMatch(/page\.tsx$/)
-      expect(src).toMatch(/from '\.\.(\/\.\.)*\/page'/) // the gated page
-      expect(src).not.toContain('HarnessScreens')
-      expect(src).toContain("export const dynamic = 'force-dynamic'")
+      expect(path.relative(dir, f).startsWith('..')).toBe(false)
+      expect(fs.readFileSync(f, 'utf8')).not.toContain("NODE_ENV === 'production'")
     }
+  })
+
+  it('the screens page stays a plain client page (a server page in front of it broke its production server render)', () => {
+    expect(read('app/dev-harness/[screen]/page.tsx')).toMatch(/^'use client'/)
   })
 
   it('nothing in deploy config sets the flag; only playwright.config.ts does, for `next start` in CI', () => {

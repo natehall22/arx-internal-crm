@@ -13,7 +13,7 @@ RUN_AS=""; if [ "$(id -u)" = 0 ]; then chown "$(id -u postgres 2>/dev/null || ec
 pgrun() { if [ -n "$RUN_AS" ]; then su postgres -c "$*"; else sh -c "$*"; fi; }
 cleanup() { [ -n "${PIDS:-}" ] && kill $PIDS 2>/dev/null; pgrun "$PGBIN/pg_ctl -D $WORK/data stop -m immediate" >/dev/null 2>&1; rm -rf "$WORK"; }
 trap cleanup EXIT
-pgrun "$PGBIN/initdb -D $WORK/data -A trust" >/dev/null || exit 2
+pgrun "$PGBIN/initdb -D $WORK/data -A trust -U postgres" >/dev/null || exit 2
 pgrun "$PGBIN/pg_ctl -D $WORK/data -o '-p $PGPORT_ -k $WORK -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c listen_addresses=127.0.0.1' -l $WORK/log -w start" >/dev/null || exit 2
 export PGHOST="$WORK" PGPORT="$PGPORT_" PGUSER=postgres PGDATABASE=postgres
 supabase/tests/money/build_db.sh || { echo "test-money: the database did not build (see the failing migrations above)" >&2; exit 1; }

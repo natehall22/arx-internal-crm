@@ -161,6 +161,14 @@ describe('required list vs .github/workflows/ci.yml', () => {
       expect(required).toContain(name)
     }
   })
+  it('only the two dependency-free ratchets skip npm install (roofing words needs typescript)', () => {
+    const skips = Array.from(ci.matchAll(/if: matrix\.gate != 'hardcode ratchet'([^\n]*)/g)).map((m) => m[1])
+    expect(skips.length).toBeGreaterThan(0)
+    for (const rest of skips) expect(rest.trim()).toBe("&& matrix.gate != 'ui ratchet'")
+  })
+  it('the money suite creates the database superuser as postgres (CI runs as a non-root user whose initdb default is not postgres)', () => {
+    expect(read('scripts/test-money.sh')).toContain('initdb -D $WORK/data -A trust -U postgres')
+  })
   it('CI runs on every branch push, not on pull_request (a PR run tests a merge commit, not the commit that reaches main)', () => {
     expect(ci).toMatch(/^on:\n {2}push:\n {4}branches: \['\*\*'\]/m)
     expect(ci).not.toMatch(/^ {2}pull_request:/m)

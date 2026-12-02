@@ -78,13 +78,13 @@ jobs:
           git rev-parse --verify origin/main
 
       - uses: actions/setup-node@v4
-        if: matrix.gate != 'hardcode ratchet' && matrix.gate != 'ui ratchet' && matrix.gate != 'roofing words'
+        if: matrix.gate != 'hardcode ratchet' && matrix.gate != 'ui ratchet'
         with:
           node-version: 22
           cache: npm
 
       - name: Install
-        if: matrix.gate != 'hardcode ratchet' && matrix.gate != 'ui ratchet' && matrix.gate != 'roofing words'
+        if: matrix.gate != 'hardcode ratchet' && matrix.gate != 'ui ratchet'
         run: npm ci --no-audit --no-fund
 
       - name: ${{ matrix.gate }}

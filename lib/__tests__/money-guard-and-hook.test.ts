@@ -1,9 +1,5 @@
 /** @jest-environment node */
-import { execFileSync, spawnSync } from 'child_process'
-import { mkdirSync, mkdtempSync, writeFileSync, copyFileSync, chmodSync } from 'fs'
-import { tmpdir } from 'os'
-import { join } from 'path'
-
+// The pre-push hook is tested in ci-required-checks.test.ts (one home for the hook).
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { lockMoneyPermissions } from '@/lib/money-permission-guard'
 
@@ -39,30 +35,5 @@ describe('job billing check', () => {
     expect(await callerCanAccessJobBilling(fake({}), { id: 'u', role: 'operations' })).toBe(true)
     expect(await callerCanAccessJobBilling(fake({}), { id: 'u', role: 'sales_rep' })).toBe(false)
     expect(await callerCanAccessJobBilling(fake({}), { id: 'u', role: 'regional_manager' })).toBe(false)
-  })
-})
-
-describe('pre-push hook', () => {
-  function repo() {
-    const dir = mkdtempSync(join(tmpdir(), 'hook-'))
-    const run = (...a: string[]) => execFileSync('git', a, { cwd: dir, encoding: 'utf8' }).trim()
-    run('init', '-q'); run('config', 'user.email', 't@t'); run('config', 'user.name', 't')
-    writeFileSync(join(dir, 'f'), '1'); run('add', '.'); run('commit', '-qm', 'one')
-    mkdirSync(join(dir, '.githooks')); copyFileSync(join(process.cwd(), '.githooks/pre-push'), join(dir, '.githooks/pre-push')); chmodSync(join(dir, '.githooks/pre-push'), 0o755)
-    return { dir, sha: run('rev-parse', 'HEAD'), run }
-  }
-  const hook = (dir: string, sha: string) => spawnSync('bash', ['.githooks/pre-push'], { cwd: dir, input: `refs/heads/main ${sha} refs/heads/main ${'0'.repeat(40)}\n`, encoding: 'utf8' })
-  it('refuses a commit with no stamp, accepts the stamped one, and a new commit needs its own stamp', () => {
-    const { dir, sha, run } = repo()
-    expect(hook(dir, sha).status).toBe(1)
-    mkdirSync(join(dir, '.git/arx-gates-passed')); writeFileSync(join(dir, '.git/arx-gates-passed', sha), 'ok')
-    expect(hook(dir, sha).status).toBe(0)
-    writeFileSync(join(dir, 'f'), '2'); run('commit', '-qam', 'two')
-    expect(hook(dir, run('rev-parse', 'HEAD')).status).toBe(1)
-  })
-  it('lets a branch deletion through', () => {
-    const { dir } = repo()
-    const r = spawnSync('bash', ['.githooks/pre-push'], { cwd: dir, input: `(delete) ${'0'.repeat(40)} refs/heads/x abc\n`, encoding: 'utf8' })
-    expect(r.status).toBe(0)
   })
 })

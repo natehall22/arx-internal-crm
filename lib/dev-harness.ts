@@ -1,6 +1,6 @@
 /**
  * Whether the mobile-test harness (`/dev-harness/*`, app/dev-harness) may be served. ONE rule, used by middleware.ts (lets the
- * path through without a login) and by app/dev-harness/[screen]/page.tsx (renders it or 404s).
+ * path through without a login) and by app/dev-harness/layout.tsx (404s).
  *
  * - Not a production build (`next dev`, local Playwright): allowed, as before.
  * - A production build (what Vercel runs, and what CI's phone suite runs with `next start`): allowed ONLY when BOTH
