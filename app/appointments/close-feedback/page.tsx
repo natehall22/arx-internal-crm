@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Nav from '@/components/Nav'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import Link from 'next/link'
+import BackLink from '@/components/BackLink'
 import {
   DEFAULT_CLOSE_OUTCOMES,
   getCloseOutcomeAction,
@@ -168,7 +169,7 @@ export default function CloseAppointmentFeedbackPage() {
       }
 
       setSuccess(true)
-      setTimeout(() => router.push(`/opportunities/${opportunityId}`), 2000)
+      setTimeout(() => router.replace(`/opportunities/${opportunityId}`), 2000)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to submit')
     } finally {
@@ -252,12 +253,7 @@ export default function CloseAppointmentFeedbackPage() {
       <Nav />
       <div className="max-w-2xl mx-auto px-4 py-8 pb-16">
         <div className="mb-6">
-          <Link
-            href={opportunityId ? `/opportunities/${opportunityId}` : '/dashboard'}
-            className="text-brand-700 hover:text-brand-900 text-sm font-medium"
-          >
-            ← Back to opportunity
-          </Link>
+          <BackLink href={opportunityId ? `/opportunities/${opportunityId}` : '/dashboard'} label="Opportunity" />
         </div>
 
         <div className="bg-white rounded-xl shadow-sm border p-6 mb-6">

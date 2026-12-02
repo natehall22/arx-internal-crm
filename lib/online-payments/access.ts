@@ -22,7 +22,12 @@ export type OnlinePaymentsCaller = { admin: SupabaseClient; profile: Profile; er
  * another site (the phone app, server-to-server) → allowed; those carry their own bearer token.
  */
 export function crossSiteWrite(request: Request): boolean {
-  if (request.headers.get('sec-fetch-site') === 'cross-site') return true
+  const fetchSite = request.headers.get('sec-fetch-site')
+  if (fetchSite === 'cross-site') return true
+  // A page with Referrer-Policy: no-referrer (the customer portal) makes the browser send `Origin: null` on its own form posts;
+  // the browser's own same-origin signal is the stronger answer, so trust it. 'same-site' (another company's address) still
+  // falls through to the Origin check below.
+  if (fetchSite === 'same-origin') return false
   const origin = request.headers.get('origin')
   if (!origin) return false
   let host: string

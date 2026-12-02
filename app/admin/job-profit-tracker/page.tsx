@@ -6,6 +6,7 @@ import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import JobProfitTable from '@/components/admin/JobProfitTable'
 import { requireAuth } from '@/lib/auth'
 import { categoryScopeOf } from '@/lib/category-scope'
+import { canSeeFinancials } from '@/lib/financials-access'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
@@ -100,6 +101,10 @@ export default async function AdminJobProfitTrackerPage({
     redirect('/dashboard')
   }
   if (!isPayrollAdminRole(profile.role)) {
+    redirect('/dashboard')
+  }
+  // Profit, cost and commissions are company financials: reports:financials (an owner's OFF switch counts), not just the role name.
+  if (!(await canSeeFinancials(createServiceClient(), profile))) {
     redirect('/dashboard')
   }
 

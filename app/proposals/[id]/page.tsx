@@ -15,6 +15,7 @@ import { userCanDeleteProposal } from '@/lib/proposal-delete-access'
 import { isCountedLine } from '@/lib/quotes/pricing'
 import QuoteLinkCard from '@/components/quotes/QuoteLinkCard'
 import { useOrgBrandNames, useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
+import { sendFormHref } from '@/lib/signing/send-form-href'
 import { builtInContractsAvailable, roofingOr, t } from '@/lib/org-profile'
 import CreateContractButton from '@/components/contracts/CreateContractButton'
 import { getProposalCustomerPricing, formatSelectedFinancingTerms } from '@/lib/proposal-pricing-visibility'
@@ -1130,7 +1131,7 @@ export default function ProposalDetailPage() {
                 <h3 className="text-lg font-semibold text-gray-900 mb-4">Next Step</h3>
                 <div className="flex gap-4 items-center">
                   {!builtInContracts ? (
-                    <Link href="/signing" className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800">
+                    <Link href={sendFormHref({ opportunityId: proposal.opportunity_id, name: proposal.customer_name, email: proposal.customer_email })} className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800">
                       Send an agreement
                     </Link>
                   ) : proposal.opportunity_id ? (

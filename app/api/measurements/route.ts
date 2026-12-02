@@ -88,6 +88,15 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json()
     const { measurements, opportunityId } = body
+    // A siding scan belongs to a customer's job: this table is for ROOF measurements, so an unattached siding scan
+    // would sit among them looking like a roof. (Only the phone sends scan_type; the web roof tool never does.)
+    if (measurements?.scan_type === 'siding' && !opportunityId) {
+      return NextResponse.json(
+        // roofing-ok: the measure tool is gated by the roofMeasure switch; siding scans are exterior work
+        { error: 'A siding scan must be saved to a customer. Open the customer\'s opportunity and start the siding scan from there.' },
+        { status: 400 }
+      )
+    }
     if (opportunityId && (await dealHiddenFrom(adminClient, profile, opportunityId))) {
       return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })
     }
@@ -177,6 +186,9 @@ export async function POST(request: NextRequest) {
     }
 
     // Save facets
+    // A main face with a dormer stores its drawn (gross) ring in polygon_coords and the NET area after the dormer cut in
+    // area_sqft. Safe: nothing reads roof_facets rows (app, lib, scripts, SQL views all grepped 2026-12) and a reopened
+    // measurement is rebuilt from raw_data, which carries the cut_regions holes.
     if (measurement && measurements.facets && measurements.facets.length > 0) {
       const facetInserts = measurements.facets.map((f: any, idx: number) => ({
         measurement_id: measurement.id,

@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { legacyLockPayrollPeriod } from '@/lib/legacy-payroll-lock'
 import { isPayWeekEnabled } from '@/lib/payroll-flag'
 import { oldPayrollWriteGone } from '@/lib/payroll-admin-api'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { PAYROLL_PERIOD_COLUMNS as PERIOD_COLUMNS } from '@/lib/payroll-period-lock'
 
 export const dynamic = 'force-dynamic'
@@ -46,7 +46,7 @@ export async function PATCH(
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-    if (!isPayrollAdminRole(profile.role)) {
+    if (!(await payrollAdminAllowed(profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 

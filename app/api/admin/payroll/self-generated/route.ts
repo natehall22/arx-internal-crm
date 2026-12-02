@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { createServiceClient } from '@/lib/supabase/service'
 import { saveDealSaleCredit } from '@/lib/deal-sale-credit'
 import { isSuperAdmin } from '@/lib/super-admin'
@@ -16,7 +16,7 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  if (!isPayrollAdminRole(profile.role) && !isSuperAdmin(profile)) {
+  if (!(await payrollAdminAllowed(profile)) && !isSuperAdmin(profile)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 

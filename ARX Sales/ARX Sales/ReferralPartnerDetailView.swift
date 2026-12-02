@@ -147,7 +147,7 @@ struct ReferralPartnerDetailView: View {
 
         HStack(spacing: 8) {
             fact(p.status == "company_relationship" ? "Never" : (p.opensInLabel?.replacingOccurrences(of: "Opens ", with: "") ?? "—"), "Opens up")
-            fact("\(detail.jobs_sold) · \(Self.money.string(from: NSNumber(value: detail.revenue_sold)) ?? "$0")", "Jobs sold")
+            fact(detail.revenue_hidden == true || detail.revenue_sold == nil ? "\(detail.jobs_sold)" : "\(detail.jobs_sold) · \(Self.money.string(from: NSNumber(value: detail.revenue_sold ?? 0)) ?? "$0")", "Jobs sold")
             fact("\(detail.referred_count)", "Referred")
         }
 

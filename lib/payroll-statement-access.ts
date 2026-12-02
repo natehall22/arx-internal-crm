@@ -1,18 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { User, UserRole } from '@/lib/types/database'
+import type { User } from '@/lib/types/database'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
-import { legacyRoleHierarchyLevels } from '@/lib/permissions'
+import { financialsSwitchedOff } from '@/lib/financials-access'
+import { canUseManagerStatementView } from '@/lib/payroll-statement-roles'
 
-const MANAGER_STATEMENT_MIN_LEVEL = 50
-
-function managerHierarchyLevel(role: string | null | undefined): number {
-  if (!role) return 0
-  return legacyRoleHierarchyLevels[role as UserRole] ?? 0
-}
-
-export function canUseManagerStatementView(role: string | null | undefined): boolean {
-  return managerHierarchyLevel(role) >= MANAGER_STATEMENT_MIN_LEVEL
-}
+export { canUseManagerStatementView, resolvePayrollStatementTargetUserId } from '@/lib/payroll-statement-roles'
 
 /**
  * Walk `manager_user_id` chain from target up; true if viewer is an ancestor manager.
@@ -49,25 +41,8 @@ export async function canViewPayrollStatement(
   targetUserId: string
 ): Promise<boolean> {
   if (viewer.id === targetUserId) return true
-  if (isPayrollAdminRole(viewer.role)) return true
+  // `supabase` is the caller's service client (the statement route's): the OFF switch is read with it, never a client of our own.
+  if (isPayrollAdminRole(viewer.role)) return !(await financialsSwitchedOff(supabase, viewer as never))
   if (!canUseManagerStatementView(viewer.role)) return false
   return isUserInManagerHierarchy(supabase, viewer.org_id, viewer.id, targetUserId)
-}
-
-/**
- * Resolve which user's statement may be loaded. Reps may only ever request themselves,
- * even if they tamper with ?user_id= on the statement URL from email links.
- */
-export function resolvePayrollStatementTargetUserId(
-  viewer: Pick<User, 'id' | 'role'>,
-  requestedUserId: string | null | undefined
-): { userId: string; viewingOtherUser: boolean } | { error: 'forbidden' } {
-  const trimmed = requestedUserId?.trim()
-  if (!trimmed || trimmed === viewer.id) {
-    return { userId: viewer.id, viewingOtherUser: false }
-  }
-  if (!isPayrollAdminRole(viewer.role) && !canUseManagerStatementView(viewer.role)) {
-    return { error: 'forbidden' }
-  }
-  return { userId: trimmed, viewingOtherUser: true }
 }

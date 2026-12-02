@@ -19,6 +19,8 @@ type Opening = {
 
 type Elevation = {
   id?: string
+  /** Version of the wall as loaded; sent back so a save can tell it changed meanwhile. */
+  updated_at?: string
   elevation_name: string
   wall_width_ft: number
   wall_height_ft: number
@@ -50,6 +52,8 @@ type MeasurePhoto = {
 
 type Report = {
   id?: string
+  /** Version of the report as loaded (see saveExteriorMeasure). */
+  updated_at?: string
   measure_kind: 'roof' | 'siding' | 'windows' | 'gutters_soffit_fascia' | 'full_exterior'
   status: 'draft' | 'reviewed' | 'final'
   report_title: string
@@ -117,6 +121,7 @@ function newSide(name = 'New side', wastePercent = 10): Elevation {
 function mapElevation(el: any): Elevation {
   return {
     id: el.id,
+    updated_at: el.updated_at || undefined,
     elevation_name: el.elevation_name || 'Side',
     wall_width_ft:    cleanNumber(el.wall_width_ft),
     wall_height_ft:   cleanNumber(el.wall_height_ft),
@@ -185,6 +190,9 @@ export default function ExteriorMeasureClient({
   const [aiNotes, setAiNotes]       = useState<Map<string, string>>(new Map())
   const [detailOpen, setDetailOpen] = useState<Set<string>>(new Set())
   const [isNewMeasure, setIsNewMeasure] = useState(false)
+  // Walls the person removed on this page (saved walls only): the only walls a save may delete.
+  const [removedIds, setRemovedIds] = useState<string[]>([])
+  const [conflict, setConflict] = useState(false)
 
   const fileRef = useRef<HTMLInputElement>(null)
   const pendingElevId = useRef<string>('general')
@@ -206,7 +214,7 @@ export default function ExteriorMeasureClient({
   // ── Load ─────────────────────────────────────────────────────────────────
 
   async function loadMeasure() {
-    setLoading(true); setError(null)
+    setLoading(true); setError(null); setConflict(false); setRemovedIds([])
     try {
       const res  = await fetch(apiBase, { cache: 'no-store' })
       const data = await res.json().catch(() => ({}))
@@ -214,6 +222,7 @@ export default function ExteriorMeasureClient({
       if (data.report) {
         setReport({
           id: data.report.id,
+          updated_at:    data.report.updated_at || undefined,
           measure_kind:  data.report.measure_kind  || 'siding',
           status:        data.report.status        || 'draft',
           report_title:  data.report.report_title  || defaultReport.report_title,
@@ -264,12 +273,21 @@ export default function ExteriorMeasureClient({
       const res  = await fetch(apiBase, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ report: { ...report, status: nextStatus || report.status }, elevations: elevationsForApi }),
+        body: JSON.stringify({
+          report: { ...report, status: nextStatus || report.status },
+          elevations: elevationsForApi,
+          // Only walls removed on this page are deleted; the versions let the server refuse a save over a newer scan.
+          deleted_elevation_ids: removedIds,
+          expected_report_updated_at: report.updated_at ?? null,
+        }),
       })
       const data = await res.json().catch(() => ({}))
+      if (res.status === 409) setConflict(true)
       if (!res.ok) throw new Error(data.error || 'Failed to save')
+      setRemovedIds([])
       setReport({
         id: data.report.id,
+        updated_at:    data.report.updated_at || undefined,
         measure_kind:  data.report.measure_kind  || 'siding',
         status:        data.report.status        || 'draft',
         report_title:  data.report.report_title  || defaultReport.report_title,
@@ -442,7 +460,17 @@ export default function ExteriorMeasureClient({
         </div>
       </div>
 
-      {error && <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
+      {error && (
+        <div className="mb-4 flex flex-col gap-2 rounded-ui border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 sm:flex-row sm:items-center sm:justify-between">
+          <span>{error}</span>
+          {conflict && (
+            <button
+              type="button" onClick={() => void loadMeasure()}
+              className="min-h-[44px] rounded-ui border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-800 hover:bg-red-100"
+            >Reload (discards unsaved changes)</button>
+          )}
+        </div>
+      )}
 
       {loading ? (
         <div className="rounded-xl border bg-white p-6 text-sm text-gray-700">Loading…</div>
@@ -503,6 +531,7 @@ export default function ExteriorMeasureClient({
                     <button
                       type="button"
                       onClick={() => {
+                        if (activeSide?.id) setRemovedIds((ids) => [...ids, activeSide.id as string])
                         setSides((curr) => curr.filter((_, i) => i !== activeSideIdx))
                         setActiveSideIdx((i) => Math.max(0, i - 1))
                       }}

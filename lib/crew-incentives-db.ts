@@ -420,13 +420,14 @@ export async function loadVisitMarks(admin: SupabaseClient, orgId: string, workO
 // Scoreboard
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type ScoreboardPerson = { userId: string; name: string; earned: number; pending: number; isMe: boolean }
+/** `earned` / `pending` are left out for everyone but the signed-in viewer: a crewmate's pay is not theirs to see (crew lead included). */
+export type ScoreboardPerson = { userId: string; name: string; earned?: number; pending?: number; isMe: boolean }
 export type ScoreboardCrew = {
   subId: string
   name: string
   /** Per person. Empty on a crew link (public): the link shows crew-level progress only, never one person's dollars. */
   people: ScoreboardPerson[]
-  /** The whole crew's crew-bonus total this pay week. */
+  /** Crew link (public): the whole crew's crew-bonus total this pay week. Signed in: the VIEWER's own lines only (crewmates' dollars are never sent). */
   totals: { earned: number; pending: number }
   target: ReturnType<typeof targetProgress>
 }
@@ -473,7 +474,9 @@ export async function loadScoreboard(admin: SupabaseClient, orgId: string, scope
     const pendingOf = (l: (typeof crewLines)[number]) => l.status === 'pending_approval'
     const people: ScoreboardPerson[] = me
       ? userIds
-          .map((u) => ({ userId: u, name: names.get(u) ?? 'Crew member', earned: sum(crewLines.filter((l) => l.user_id === u), earnedOf), pending: sum(crewLines.filter((l) => l.user_id === u), pendingOf), isMe: u === me }))
+          .map((u): ScoreboardPerson => u === me
+            ? { userId: u, name: names.get(u) ?? 'Crew member', earned: sum(crewLines.filter((l) => l.user_id === u), earnedOf), pending: sum(crewLines.filter((l) => l.user_id === u), pendingOf), isMe: true }
+            : { userId: u, name: names.get(u) ?? 'Crew member', isMe: false })
           .sort((a, b) => Number(b.isMe) - Number(a.isMe) || a.name.localeCompare(b.name))
       : []
     // Weekly target progress: this crew's completed visits in the current pay week, counted by the rule's own predicate.
@@ -487,7 +490,8 @@ export async function loadScoreboard(admin: SupabaseClient, orgId: string, scope
       subId,
       name: (sub as { company_name: string | null }).company_name ?? 'Crew',
       people,
-      totals: { earned: sum(crewLines, earnedOf), pending: sum(crewLines, pendingOf) },
+      // Signed in: only the viewer's own dollars (a crew total would let two-person crews read each other's pay). A crew link keeps its crew total.
+      totals: me ? { earned: sum(crewLines, (l) => earnedOf(l) && l.user_id === me), pending: sum(crewLines, (l) => pendingOf(l) && l.user_id === me) } : { earned: sum(crewLines, earnedOf), pending: sum(crewLines, pendingOf) },
       target: targetProgress(state.settings, { visits: counted.length, dollars }),
     })
   }

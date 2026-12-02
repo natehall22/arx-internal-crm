@@ -2301,6 +2301,7 @@ export default function JobDetailClient({
                 showJobPacketButton={true}
                 jobScopeOfWork={job.project?.scope_of_work || null}
                 jobMaterialsNotes={job.materials_notes}
+                canSeePrices={canViewProfitability}
               />
             </div>
 

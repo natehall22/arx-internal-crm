@@ -17,6 +17,8 @@ jest.mock('@/lib/org-features-server', () => ({ getOrgFeatureState: async () => 
     return featureOn ? null : NextResponse.json({ error: 'off', code: 'feature_off' }, { status: 403 })
   },
 }))
+// The money OFF switch read (payrollAdminAllowed) is not what this test is about; real code fails closed when it cannot be read.
+jest.mock('@/lib/financials-access', () => ({ ...jest.requireActual('@/lib/financials-access'), financialsSwitchedOff: async () => false }))
 jest.mock('@/lib/auth', () => ({
   requireAuthApi: async () => {
     if (!profile) throw new Error('no session')

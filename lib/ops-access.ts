@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { callerCanAccessJobBilling } from '@/lib/finance-access'
+import { hasFinancials } from '@/lib/financials-access'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 import {
   canAccessJobBoardFromPermissionNames,
@@ -72,25 +74,76 @@ export function canReadJobNotes(access: { canJobBoard: boolean }): boolean {
   return access.canJobBoard === true
 }
 
-/** Mirrors SSR `/ops` board — coarse cost fields gated by jobs:financials:view (+ fullAccess). */
-const REDACT_PRODUCTION_JOB_FINANCIAL_SUMMARY_KEYS = ['labor_cost', 'material_cost', 'dealer_fee_amount', 'job_costs'] as const
+/**
+ * Money columns on a production job, by the gate that opens them (2026-12-01 audit; one list, every reader).
+ *  - COST: coarse cost fields, `jobs:financials:view` (as before).
+ *  - FINANCIALS: commission base / rates, dealer fee PERCENT, financed amount + terms - `reports:financials`.
+ *  - BOOKS: what the customer has paid - `money:record`.
+ * `sale_amount` stays visible to the job board (listed exception in CLAUDE.md). A column added to production_jobs whose name looks
+ * like money must be put in one of these lists (money-gates test fails on a migration that adds one unclassified).
+ */
+// The dealer fee is a line in the one cost ledger ops reviews, so its AMOUNT follows the cost gate; its percent and the financing terms stay FINANCIALS.
+export const JOB_COST_COLUMNS = ['labor_cost', 'material_cost', 'job_costs', 'dealer_fee_amount'] as const
+export const JOB_FINANCIALS_COLUMNS = [
+  'dealer_fee_percent',
+  'commission_comp_base',
+  'commission_pre_tax_subtotal',
+  'ntp_commission_percent',
+  'commission_hold_status',
+  'commission_change_due_at',
+  'commission_change_wait',
+  'financed_contract_total',
+  'financing_rate',
+  'financing_term_months',
+] as const
+export const JOB_BOOKS_COLUMNS = ['collected_cents'] as const
 
+export type JobMoneyGates = {
+  /** `jobs:financials:view` (resolveOpsAccess.canViewJobFinancials). */
+  costs: boolean
+  /** `reports:financials` (hasFinancials). */
+  financials: boolean
+  /** `money:record` (callerCanAccessJobBilling). */
+  books: boolean
+}
+
+/** Mirrors SSR `/ops` board - coarse cost fields gated by jobs:financials:view (+ fullAccess). */
 export function redactProductionJobFinancialSummaryFields<T extends Record<string, unknown>>(
   job: T,
-  canViewJobFinancials: boolean
+  canViewJobFinancials: boolean,
+  more?: { financials: boolean; books: boolean }
 ): T {
-  if (canViewJobFinancials || !job || typeof job !== 'object') return job
-  const out = { ...job }
-  for (const k of REDACT_PRODUCTION_JOB_FINANCIAL_SUMMARY_KEYS) {
-    delete out[k]
+  if (!job || typeof job !== 'object') return job
+  const out = { ...job } as Record<string, unknown>
+  const drop = (keys: readonly string[]) => {
+    for (const k of keys) delete out[k]
+  }
+  if (!canViewJobFinancials) drop(JOB_COST_COLUMNS)
+  if (more) {
+    if (!more.financials) drop(JOB_FINANCIALS_COLUMNS)
+    if (!more.books) drop(JOB_BOOKS_COLUMNS)
   }
   return out as T
 }
 
 export function redactProductionJobsFinancialSummaryRows(
   jobs: Array<Record<string, unknown>>,
-  canViewJobFinancials: boolean
+  canViewJobFinancials: boolean,
+  more?: { financials: boolean; books: boolean }
 ): Array<Record<string, unknown>> {
-  if (canViewJobFinancials) return jobs
-  return jobs.map((j) => redactProductionJobFinancialSummaryFields({ ...j }, false))
+  if (canViewJobFinancials && !more) return jobs
+  return jobs.map((j) => redactProductionJobFinancialSummaryFields({ ...j }, canViewJobFinancials, more))
+}
+
+/** The one place a job reader turns "who is asking" into the three money gates (financials / books come from the permission resolver, so the OFF switch counts). */
+export async function resolveJobMoneyGates(
+  admin: SupabaseClient,
+  profile: { id: string; role?: string | null; custom_role_id?: string | null },
+  access: { permissions?: Parameters<typeof hasFinancials>[0]; canViewJobFinancials: boolean }
+): Promise<JobMoneyGates> {
+  return {
+    costs: access.canViewJobFinancials,
+    financials: access.permissions ? hasFinancials(access.permissions) : false,
+    books: await callerCanAccessJobBilling(admin, profile).catch(() => false),
+  }
 }

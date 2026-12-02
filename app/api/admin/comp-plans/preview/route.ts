@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { COMP_PLAN_BODY_FIELDS, compPlanBodyChanged } from '@/lib/comp-plan-version'
 import { isPayWeekEnabled } from '@/lib/payroll-flag'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { isUuid } from '@/lib/payroll-pay-week'
 import { previewPlanChange } from '@/lib/payroll-plan-preview'
 import { parseWeeklyMinimum } from '@/lib/payroll-weekly-minimum'
@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
-  if (!isPayrollAdminRole(profile.role)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (!(await payrollAdminAllowed(profile))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const b = (await request.json().catch(() => null)) as Record<string, unknown> | null
   if (!b || !isUuid(b.id)) return NextResponse.json({ error: 'Bad request' }, { status: 400 })
   const admin = createServiceClient()

@@ -439,7 +439,9 @@ describe('scoreboard visibility', () => {
     const names = sb!.crews[0].people.map((p) => p.name)
     expect(names).toEqual(['Ana', 'Ben'])
     expect(sb!.crews[0].people[0]).toMatchObject({ isMe: true, earned: 5, pending: 7 })
-    expect(sb!.crews[0].people[1]).toMatchObject({ earned: 3, pending: 0 })
+    // A crewmate's dollars are left out (money-gates 2026-12-01): name only.
+    expect(sb!.crews[0].people[1]).toEqual({ userId: B, name: 'Ben', isMe: false })
+    expect(sb!.crews[0].totals).toEqual({ earned: 5, pending: 7 })
     expect(JSON.stringify(sb)).not.toContain('Zed')
     expect(JSON.stringify(sb)).not.toContain('99')
   })

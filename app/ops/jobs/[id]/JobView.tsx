@@ -12,16 +12,13 @@ import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { notFound, redirect } from 'next/navigation'
 import JobDetailClient from './JobDetailClient'
 import { livePlanCountForProposal } from '@/lib/quotes/recurring-plans'
-import { callerCanAccessJobBilling } from '@/lib/finance-access'
-import { redactProductionJobFinancialSummaryFields, resolveOpsAccess } from '@/lib/ops-access'
+import { redactProductionJobFinancialSummaryFields, resolveJobMoneyGates, resolveOpsAccess } from '@/lib/ops-access'
 import { buildJobSoldScope, type JobSoldScope } from '@/lib/job-sold-scope'
 import { isSuperAdmin } from '@/lib/super-admin'
 import {
   resolveMaterialsCoverageOverrides,
   type MaterialsCoverageOverrides,
 } from '@/lib/materials-coverage-overrides'
-import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
-import { hasFinancials } from '@/lib/financials-access'
 import JobClockCard from '@/components/time/JobClockCard'
 import JobHourlyCard from '@/components/billing/JobHourlyCard'
 import { resolveHourlyAccess } from '@/lib/hourly-billing-access'
@@ -79,11 +76,12 @@ const jobSelectWithoutPaymentMethod = `
 export default async function JobView({ params, embedded = false, initialTab = null, notesSlot }: PageProps) {
   const { authUser, profile } = await requireAuth()
   const admin = createServiceClient()
-  const { canJobBoard, canViewJobFinancials, canDeleteProductionJob, canEditJobs } = await resolveOpsAccess(
+  const opsAccess = await resolveOpsAccess(
     admin,
     authUser.id,
     profile
   )
+  const { canJobBoard, canViewJobFinancials, canDeleteProductionJob, canEditJobs } = opsAccess
   if (!canJobBoard) {
     redirect('/dashboard')
   }
@@ -92,7 +90,8 @@ export default async function JobView({ params, embedded = false, initialTab = n
   const canEditFinancialSource = canViewJobFinancials
   const supabase = createClient()
 
-  const canViewJobBilling = await callerCanAccessJobBilling(admin, profile)
+  const moneyGates = await resolveJobMoneyGates(admin, profile, opsAccess)
+  const canViewJobBilling = moneyGates.books
 
   const jobQueryWithPaymentMethod = supabase
     .from('production_jobs')
@@ -569,7 +568,8 @@ export default async function JobView({ params, embedded = false, initialTab = n
       // false = no materials step on this job (a lawn job that sold nothing needing an order). Left out for roofing.
       ...(materialsNeed.policy === 'per_job' ? { needs_materials: materialsNeed.jobIds.has(jobRes.data.id) } : {}),
     } as Record<string, unknown>,
-    canViewJobFinancials
+    canViewJobFinancials,
+    { financials: moneyGates.financials, books: moneyGates.books }
   )
 
   // Sale credit is confirmed at contract signing; afterwards only an owner (super admin) may
@@ -679,7 +679,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
       materialsCoverageOverrides={materialsCoverageOverrides}
       userRole={profile.role}
       canViewProfitability={canViewJobFinancials}
-      canViewReportFinancials={hasFinancials(await resolveEffectivePermissionNames(admin, authUser.id, profile))}
+      canViewReportFinancials={moneyGates.financials}
       companyShortName={orgBrand.shortName || orgBrand.name}
       canDeleteProductionJob={canDeleteProductionJob}
       canEditJobs={canEditJobs}

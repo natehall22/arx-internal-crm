@@ -5,7 +5,7 @@ import { isTeamAdminRoleSlug } from '@/lib/org-role-constants'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import { firstForeignRef } from '@/lib/supabase/org-db'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { validateWeeklyMinimumInput } from '@/lib/payroll-weekly-minimum'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { compPlanBodyChanged, COMP_PLAN_VERSION_FLOOR_DATE } from '@/lib/comp-plan-version'
@@ -88,7 +88,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url)
     const resource = searchParams.get('resource')
 
-    if (!isAdmin && !(resource === 'comp_plans' && isPayrollAdminRole(profile.role))) {
+    if (!isAdmin && !(resource === 'comp_plans' && (await payrollAdminAllowed(profile)))) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
 
@@ -336,7 +336,7 @@ export async function POST(request: NextRequest) {
     const { resource, ...data } = body
     const { profile, adminClient, isAdmin } = auth
 
-    if (!isAdmin && !(['comp_plan', 'user_comp_plan'].includes(resource) && isPayrollAdminRole(profile.role))) {
+    if (!isAdmin && !(['comp_plan', 'user_comp_plan'].includes(resource) && (await payrollAdminAllowed(profile)))) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
 
@@ -374,7 +374,7 @@ export async function POST(request: NextRequest) {
 
     // Create Comp Plan
     if (resource === 'comp_plan') {
-      if (!isPayrollAdminRole(profile.role)) {
+      if (!(await payrollAdminAllowed(profile))) {
         return NextResponse.json({ error: 'Payroll administrator access required' }, { status: 403 })
       }
       const basePercentage = data.base_percentage === null || data.base_percentage === undefined || data.base_percentage === ''
@@ -482,7 +482,7 @@ export async function POST(request: NextRequest) {
 
     // Assign Comp Plan to User
     if (resource === 'user_comp_plan') {
-      if (!isPayrollAdminRole(profile.role)) {
+      if (!(await payrollAdminAllowed(profile))) {
         return NextResponse.json({ error: 'Payroll administrator access required' }, { status: 403 })
       }
       const reason = typeof data.change_reason === 'string' ? data.change_reason.trim() : ''
@@ -554,7 +554,7 @@ export async function PATCH(request: NextRequest) {
     const { resource, id, ...data } = body
     const { profile, adminClient, isAdmin } = auth
 
-    if (!isAdmin && !(resource === 'comp_plan' && isPayrollAdminRole(profile.role))) {
+    if (!isAdmin && !(resource === 'comp_plan' && (await payrollAdminAllowed(profile)))) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
 
@@ -602,7 +602,7 @@ export async function PATCH(request: NextRequest) {
     // each job's sale date. This replaces the old blanket 409 on assigned plans, which
     // protected paid history by making every plan in the system uneditable.
     if (resource === 'comp_plan') {
-      if (!isPayrollAdminRole(profile.role)) {
+      if (!(await payrollAdminAllowed(profile))) {
         return NextResponse.json({ error: 'Payroll administrator access required' }, { status: 403 })
       }
 
@@ -935,7 +935,7 @@ export async function DELETE(request: NextRequest) {
     const id = searchParams.get('id')
     const { profile, adminClient, isAdmin } = auth
 
-    if (!isAdmin && !(['comp_plan', 'user_comp_plan'].includes(resource || '') && isPayrollAdminRole(profile.role))) {
+    if (!isAdmin && !(['comp_plan', 'user_comp_plan'].includes(resource || '') && (await payrollAdminAllowed(profile)))) {
       return NextResponse.json({ error: 'Access denied' }, { status: 403 })
     }
 
@@ -973,7 +973,7 @@ export async function DELETE(request: NextRequest) {
 
     // Delete Comp Plan
     if (resource === 'comp_plan') {
-      if (!isPayrollAdminRole(profile.role)) {
+      if (!(await payrollAdminAllowed(profile))) {
         return NextResponse.json({ error: 'Payroll administrator access required' }, { status: 403 })
       }
       const { error } = await adminClient
@@ -990,7 +990,7 @@ export async function DELETE(request: NextRequest) {
 
     // Delete User Comp Plan Assignment
     if (resource === 'user_comp_plan') {
-      if (!isPayrollAdminRole(profile.role)) {
+      if (!(await payrollAdminAllowed(profile))) {
         return NextResponse.json({ error: 'Payroll administrator access required' }, { status: 403 })
       }
       const { data: assignment, error: readError } = await adminClient

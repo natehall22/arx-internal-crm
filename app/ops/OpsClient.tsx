@@ -56,6 +56,8 @@ interface OpsClientProps {
   initialJobs: OpsBoardJob[]
   orgId: string
   canViewProfitability: boolean
+  /** `reports:financials`: company totals (the Pipeline Value tile). Decided on the server. */
+  canViewCompanyTotals?: boolean
   /** Job catch-up (org setting). Absent = off: the board renders exactly as before. */
   catchUp?: { enabled: boolean; stuckDays: number; failed?: boolean; viewerId?: string }
   /** The company's industry profile resolved on the server (lib/org-profile.ts), so the heading paints first time. */
@@ -133,7 +135,7 @@ function formatJobTypeLabel(jobType: string): string {
     .join(' ')
 }
 
-export default function OpsClient({ initialJobs, orgId, canViewProfitability, catchUp, orgProfile, categories = [] }: OpsClientProps) {
+export default function OpsClient({ initialJobs, orgId, canViewProfitability: canViewJobFinancialsProp, canViewCompanyTotals = false, catchUp, orgProfile, categories = [] }: OpsClientProps) {
   // The company's words (industry profile, lib/org-profile.ts; server-resolved by the page so the first paint is right).
   const terms = useOrgProfile(orgProfile).terms
   const orgFeatures = useOrgFeatures()
@@ -205,6 +207,9 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
 
   // Costs come from the one job cost ledger (`job.job_costs`, attached server-side by
   // enrichJobsWithCostLedger) — never the old production_jobs.labor_cost/material_cost columns.
+  // Profit and margin subtract dealer_fee_amount, which only reports:financials viewers
+  // receive — without it the result would be inflated, so both gates are required.
+  const canViewProfitability = canViewJobFinancialsProp && canViewCompanyTotals
   const getProfitability = (job: OpsBoardJob) => {
     const revenue = job.sale_amount ?? 0
     const costs = job.job_costs ?? null
@@ -399,9 +404,9 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
   const strip = useMemo(() => stageStrip(stripJobs, { materialsOn, catchUpOn, catchUpFailed }), [stripJobs, materialsOn, catchUpOn, catchUpFailed])
   const stats = useMemo(
     () => ({
-      totalValue: filteredActiveJobs.reduce((sum, j) => sum + (j.sale_amount || 0), 0),
+      totalValue: canViewCompanyTotals ? filteredActiveJobs.reduce((sum, j) => sum + (j.sale_amount || 0), 0) : 0,
     }),
-    [filteredActiveJobs]
+    [filteredActiveJobs, canViewCompanyTotals]
   )
 
   const knownGrossProfit = useMemo(() => {
@@ -532,7 +537,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
           className="mb-4"
           tiles={[
             { label: 'Open jobs', value: stripJobs.length },
-            { label: 'Pipeline value', value: `$${(stats.totalValue / 1000).toFixed(0)}k` },
+            ...(canViewCompanyTotals ? [{ label: 'Pipeline value', value: `$${(stats.totalValue / 1000).toFixed(0)}k` }] : []),
             ...(canViewProfitability && knownGrossProfit !== null ? [{ label: 'Gross profit (known)', value: `$${knownGrossProfit.toLocaleString()}` }] : []),
             ...(catchUpOn && !catchUpFailed ? [{ label: 'Stuck', value: strip.reduce((n, t) => n + (t.stuck ?? 0), 0), tone: strip.some((t) => (t.stuck ?? 0) > 0) ? ('bad' as const) : ('neutral' as const) }] : []),
           ]}

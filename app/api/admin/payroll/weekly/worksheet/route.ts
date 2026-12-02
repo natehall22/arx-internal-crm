@@ -3,7 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { requireAuthApi } from '@/lib/auth'
 import { classifyWeeklyPayrollJob } from '@/lib/weekly-payroll/eligibility'
 import { hasResolvableCompPlanForUserOnDate } from '@/lib/payroll-export'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { loadJobCostLedger } from '@/lib/job-cost-ledger'
 import { evaluateJobCollection } from '@/lib/job-collection'
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-    if (!isPayrollAdminRole(profile.role)) {
+    if (!(await payrollAdminAllowed(profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 

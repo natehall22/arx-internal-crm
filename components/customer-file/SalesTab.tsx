@@ -7,6 +7,8 @@ import DeleteProposalButton from '@/components/opportunities/DeleteProposalButto
 import ReferredByPicker from '@/components/referral-partners/ReferredByPicker'
 import { Card, CardContent, CardHeader, CardTitle, StatusPill } from '@/components/ui'
 import { requireAuth } from '@/lib/auth'
+import { maySendForms } from '@/lib/signing/access'
+import { loadHasSaleFlow } from '@/lib/signing/sale-flow'
 import { sendFormHref } from '@/lib/signing/send-form-href'
 import { workStepLink } from '@/lib/customer-file/next-step'
 import { loadFile } from '@/lib/customer-file/load'
@@ -33,6 +35,8 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const admin = createServiceClient()
   const orgId = ctx.viewer.orgId
   const [orgProfile, features] = await Promise.all([loadOrgProfile(admin, orgId), getOrgFeatures(orgId)])
+  // Agreements/forms are sent from /signing only by someone maySendForms allows; a company with a sale flow calls it a form.
+  const [canSendForm, saleFlow] = await Promise.all([maySendForms(admin, orgId, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id }), loadHasSaleFlow(admin, orgId)])
   const lane = creditLaneWords(features.canvassing)
   const inspWord = t(orgProfile, 'inspection')
   const propWord = t(orgProfile, 'proposal')
@@ -164,7 +168,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
       <Card>
         <CardHeader>
           <CardTitle>Agreements</CardTitle>
-          <Link href={sendFormHref({ customerId, opportunityId: dealId, name: ctx.customer.name, email: ctx.customer.email })} className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-4 text-ui-sm font-semibold text-ink">Send an agreement</Link>
+          {canSendForm && <Link href={sendFormHref({ customerId, opportunityId: dealId, name: ctx.customer.name, email: ctx.customer.email })} className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-4 text-ui-sm font-semibold text-ink">{saleFlow ? 'Send a form' : 'Send an agreement'}</Link>}
         </CardHeader>
         <CardContent>
           {(contracts ?? []).length === 0 ? <p className="text-ink-muted">No agreements yet.</p> : (

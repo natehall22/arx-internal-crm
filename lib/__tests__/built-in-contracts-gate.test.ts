@@ -40,7 +40,7 @@ describe('built-in roofing agreements', () => {
     for (const f of ['app/opportunities/[id]/OpportunityView.tsx', 'app/proposals/[id]/page.tsx']) {
       const src = read(f)
       expect(src).toContain('builtInContracts')
-      expect(src).toContain('href="/signing"')
+      expect(src).toContain('sendFormHref(')
     }
     // Signing links already sent keep working: the sign route is not gated.
     expect(read('app/api/contracts/sign/route.ts')).not.toContain('builtInContractsAvailable')

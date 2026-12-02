@@ -2,6 +2,18 @@ import { jobHiddenFrom } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { requireAuthApi } from '@/lib/auth'
+import { resolveOpsAccess } from '@/lib/ops-access'
+
+/** Job board to read, jobs:edit to change; the prices need jobs:financials:view (which honours the money OFF switch). Field roles hold none of these. */
+async function scopeAccess(profile: { id: string; role: string; custom_role_id?: string | null }) {
+  return resolveOpsAccess(createServiceClient(), profile.id, profile)
+}
+const FORBIDDEN = () => NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+
+function withoutScopePrices<T extends Record<string, unknown>>(row: T): Omit<T, 'unit_price' | 'line_total'> {
+  const { unit_price: _u, line_total: _l, ...rest } = row
+  return rest
+}
 
 export async function POST(
   request: NextRequest,
@@ -10,6 +22,8 @@ export async function POST(
   try {
     const { profile } = await requireAuthApi()
     if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
+    const access = await scopeAccess(profile)
+    if (!access.canJobBoard || !access.canEditJobs) return FORBIDDEN()
     const jobId = params.id
     
     const body = await request.json()
@@ -34,7 +48,8 @@ export async function POST(
     }
 
     const qty = parseFloat(quantity) || 1
-    const price = parseFloat(unit_price) || 0
+    // Someone who cannot see prices cannot set them either (the line is saved unpriced).
+    const price = access.canViewJobFinancials ? parseFloat(unit_price) || 0 : 0
     const lineTotal = qty * price
 
     const { data, error } = await serviceSupabase
@@ -57,7 +72,7 @@ export async function POST(
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
-    return NextResponse.json(data)
+    return NextResponse.json(access.canViewJobFinancials ? data : withoutScopePrices(data))
   } catch (error: any) {
     console.error('[Additional Scope] Error:', error)
     return NextResponse.json({ error: error?.message || 'Failed to add scope item' }, { status: 500 })
@@ -71,6 +86,8 @@ export async function GET(
   try {
     const { profile } = await requireAuthApi()
     if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
+    const access = await scopeAccess(profile)
+    if (!access.canJobBoard) return FORBIDDEN()
     const jobId = params.id
     
     const serviceSupabase = createServiceClient()
@@ -87,7 +104,7 @@ export async function GET(
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
 
-    return NextResponse.json(data || [])
+    return NextResponse.json((data || []).map((r) => (access.canViewJobFinancials ? r : withoutScopePrices(r))))
   } catch (error: any) {
     console.error('[Additional Scope] Error:', error)
     return NextResponse.json({ error: error?.message || 'Failed to fetch scope items' }, { status: 500 })
@@ -101,6 +118,8 @@ export async function DELETE(
   try {
     const { profile } = await requireAuthApi()
     if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
+    const access = await scopeAccess(profile)
+    if (!access.canJobBoard || !access.canEditJobs) return FORBIDDEN()
     const { searchParams } = new URL(request.url)
     const itemId = searchParams.get('itemId')
 
@@ -114,6 +133,7 @@ export async function DELETE(
       .from('job_additional_scope')
       .delete()
       .eq('id', itemId)
+      .eq('job_id', params.id)
       .eq('org_id', profile.org_id)
 
     if (error) {

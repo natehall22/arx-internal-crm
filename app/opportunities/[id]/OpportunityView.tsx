@@ -1,8 +1,10 @@
 import { requireAuth } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
+import BackLink from '@/components/BackLink'
 import Nav from '@/components/Nav'
 import { getOrgFeatures, isOrgFeatureOn } from '@/lib/org-features-server'
+import { sendFormHref } from '@/lib/signing/send-form-href'
 import { builtInContractsAvailable, loadOrgProfile, outcomeLabel, pageHidden, roofSectionsAvailable, t } from '@/lib/org-profile'
 import { BASE_TERMS } from '@/lib/industry-profiles'
 import { markOpportunityLost } from '@/lib/opportunity-lost'
@@ -836,16 +838,10 @@ export default async function OpportunityView({
 
           <div className={queueEnabled ? 'min-w-0 flex-1' : ''}>
             <div className="mb-4 sm:mb-6">
-              <Link
+              <BackLink
                 href={backHref}
-                className="text-brand-700 hover:text-brand-900 text-sm font-medium"
-              >
-                {insideSalesView
-                  ? '← Back to Inside Sales'
-                  : queueEnabled
-                    ? '← Back to Filtered Opportunities'
-                    : '← Back to Opportunities'}
-              </Link>
+                label={insideSalesView ? 'Inside Sales' : queueEnabled ? 'Filtered Opportunities' : 'Opportunities'}
+              />
             </div>
 
         {/* Header card — customer name as title */}
@@ -1403,7 +1399,7 @@ export default async function OpportunityView({
               orgFeatures={orgFeatures}
             />
             ) : (
-              <Link href="/signing" className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
+              <Link href={sendFormHref({ customerId: opportunity.customer_id ?? null, opportunityId: params.id, name: leadRow?.homeowner_name || opportunity.customers?.name || null, email: leadRow?.email || opportunity.customers?.email || null })} className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">
                 Send an agreement
               </Link>
             )}

@@ -69,6 +69,8 @@ interface SoldScopeCardProps {
   showJobPacketButton?: boolean
   jobScopeOfWork?: string | null
   jobMaterialsNotes?: string | null
+  /** jobs:financials:view — without it the price box and per-item prices are hidden (the server omits them too). */
+  canSeePrices?: boolean
 }
 
 export default function SoldScopeCard({
@@ -81,6 +83,7 @@ export default function SoldScopeCard({
   showJobPacketButton = false,
   jobScopeOfWork = null,
   jobMaterialsNotes = null,
+  canSeePrices = false,
 }: SoldScopeCardProps) {
   const [loading, setLoading] = useState(true)
   const [lineItems, setLineItems] = useState<DisplayLineItem[]>([])
@@ -635,7 +638,7 @@ export default function SoldScopeCard({
                 <div className="text-right ml-4 flex-shrink-0 flex items-center gap-2">
                   <p className="text-sm text-gray-600">
                     {item.quantity} {item.unit}
-                    {item.unit_price > 0 && (
+                    {canSeePrices && item.unit_price > 0 && (
                       <span className="text-gray-600 ml-1">@ ${item.unit_price}</span>
                     )}
                   </p>
@@ -695,6 +698,7 @@ export default function SoldScopeCard({
                   <option value="hours">hours</option>
                 </select>
               </div>
+              {canSeePrices && (
               <div>
                 <label className="text-xs text-gray-700">Unit Price ($)</label>
                 <input
@@ -705,8 +709,9 @@ export default function SoldScopeCard({
                   className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                 />
               </div>
+              )}
             </div>
-            {parseFloat(newItem.quantity) > 0 && parseFloat(newItem.unit_price) > 0 && (
+            {canSeePrices && parseFloat(newItem.quantity) > 0 && parseFloat(newItem.unit_price) > 0 && (
               <p className="text-sm text-gray-700">
                 Total: ${(parseFloat(newItem.quantity) * parseFloat(newItem.unit_price)).toFixed(2)}
               </p>

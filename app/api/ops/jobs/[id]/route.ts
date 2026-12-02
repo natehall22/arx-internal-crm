@@ -6,7 +6,7 @@ import { getJobPaymentSummary } from '@/lib/job-payments'
 import { requireAuthApi } from '@/lib/auth'
 import { insuranceFieldsSetInPatch } from '@/lib/org-features'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
-import { resolveOpsAccess, redactProductionJobFinancialSummaryFields } from '@/lib/ops-access'
+import { resolveOpsAccess, resolveJobMoneyGates, redactProductionJobFinancialSummaryFields } from '@/lib/ops-access'
 import { CANCELLED_JOB_STATUS, projectStatusForJobStatus } from '@/lib/job-status'
 import { normalizeCustomerPo } from '@/lib/invoice-batch'
 import { jobPatchChanges, recordJobChanges, splitStatusChange } from '@/lib/job-changes'
@@ -39,11 +39,12 @@ export async function PATCH(
     if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     const adminClient = createServiceClient()
 
-    const { canEditJobs, canViewJobFinancials } = await resolveOpsAccess(
+    const patchAccess = await resolveOpsAccess(
       adminClient,
       authUser.id,
       profile
     )
+    const { canEditJobs, canViewJobFinancials } = patchAccess
     if (!canEditJobs) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
@@ -202,7 +203,8 @@ export async function PATCH(
       job: updatedJob
         ? redactProductionJobFinancialSummaryFields(
             updatedJob as Record<string, unknown>,
-            canViewJobFinancials
+            canViewJobFinancials,
+            await resolveJobMoneyGates(adminClient, profile, patchAccess)
           )
         : updatedJob,
     })
@@ -222,11 +224,12 @@ export async function GET(
     const { authUser, profile } = await requireAuthApi()
     if (await jobHiddenFrom(createServiceClient(), profile, params.id)) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     const adminClient = createServiceClient()
-    const { canJobBoard, canViewJobFinancials } = await resolveOpsAccess(
+    const getAccess = await resolveOpsAccess(
       adminClient,
       authUser.id,
       profile
     )
+    const { canJobBoard, canViewJobFinancials } = getAccess
     if (!canJobBoard) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
@@ -262,7 +265,8 @@ export async function GET(
     return NextResponse.json({
       job: redactProductionJobFinancialSummaryFields(
         job as Record<string, unknown>,
-        canViewJobFinancials
+        canViewJobFinancials,
+        await resolveJobMoneyGates(adminClient, profile, getAccess)
       ),
     })
 

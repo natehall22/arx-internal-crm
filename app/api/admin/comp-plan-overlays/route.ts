@@ -8,7 +8,7 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    if (!isPayrollAdminRole(auth.profile.role)) {
+    if (!(await payrollAdminAllowed(auth.profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
@@ -151,7 +151,7 @@ export async function PATCH(request: NextRequest) {
   try {
     const auth = await requireAuthApi().catch(() => null)
     if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (!isPayrollAdminRole(auth.profile.role)) {
+    if (!(await payrollAdminAllowed(auth.profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     const body = (await request.json()) as Record<string, unknown>
@@ -181,7 +181,7 @@ export async function DELETE(request: NextRequest) {
   try {
     const auth = await requireAuthApi().catch(() => null)
     if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    if (!isPayrollAdminRole(auth.profile.role)) {
+    if (!(await payrollAdminAllowed(auth.profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     const body = (await request.json()) as Record<string, unknown>

@@ -107,3 +107,10 @@ Scored the current classifier against the carrier-report jobs where tool scope m
 - Takeaway: ~10% actual waste holds on simpler roofs, not this one. Supports pricing waste by complexity rather than a flat 10%.
 - Siding on the same job measured out perfectly, but by hand — says nothing yet about the exterior measure tool.
 - **CSV row:** `mclaughlin-brigstock-2026-10` (assumes the order matched the sheet; confirm).
+
+### Lidar v2 (flag `ROOF_MEASURE_LIDAR_V2`, default OFF) — 2026-12-01
+- **What:** clean shared boundaries (F3), coplanar pieces split into their own sections (F1), small faces kept and flagged (F2), robust per-face refit (P1), tighter merge (P2), real confidence + "Lidar 6.6/12 — 6 or 7?" hints (P3), flat planes as their own "Flat / low slope (not shingle)" draft (F5), "Lidar measured" label (P4). Manual draw, 2D classifier, `slopedAreaSqft` and waste are untouched; the Instant Estimate is pinned to v1 (`v2: false`).
+- **F5 bands (Nathan: porches are often a real 2/12):** under 1.5/12 = flat, own section, not in shingle squares until added; 1.5–2.5/12 = normal section in squares, pitch UNSET + hint; 2.5/12 and up = normal. Edges live in `lib/lidar/pitch-bands.ts`.
+- **Every Load roof now logs `raw_data.lidar_draft`** (planes: pitch, cell vs outline sq ft, inliers; photo-alignment gain/shift; totals) so saves become eval data even when the rep deletes the sections.
+- **Eval (offline synthetic scenes, `npm run lidar:eval`; truth analytic; the real-roof tiers need the service key and were NOT run):** page-squares error on the cross-gable scene: v1 -7.2% (area lost to the split face) -> v2 +5.7%. Mean over 5 scenes: totals.squares 6.6% -> 6.4%, page squares 5.5% -> 6.1%. The ~+6% on every scene is the existing 0.5 m edge-cell bias; v2 outlines follow the cell edge faithfully where v1's simplification accidentally shaved it. Not tuned blind: re-run with `--db` before turning v2 on.
+- **Known limit:** one RANSAC plane can still average a 7/12 + 8/12 pair that meet with NO step (bend < the 0.12 m tolerance). v2 separates them only when there is a step of ~0.25 m or more.

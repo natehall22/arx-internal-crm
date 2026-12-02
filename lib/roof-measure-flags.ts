@@ -44,3 +44,10 @@ export const ROOF_MEASURE_RECON_LF =
  */
 export const ROOF_MEASURE_TOPOLOGY_GRAPH =
   process.env.NEXT_PUBLIC_ROOF_MEASURE_TOPOLOGY_GRAPH === 'true'
+
+/**
+ * Lidar "Load roof" v2 (clean shared boundaries, split coplanar pieces, per-face robust pitch,
+ * tighter merge, pitch hints). Default OFF; set ROOF_MEASURE_LIDAR_V2=true (server env) for the
+ * measure tool only. The Instant Estimate always passes v2:false and keeps v1 totals.
+ */
+export const ROOF_MEASURE_LIDAR_V2 = process.env.ROOF_MEASURE_LIDAR_V2 === 'true'

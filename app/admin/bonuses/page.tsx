@@ -3,7 +3,8 @@ import { redirect } from 'next/navigation'
 import Nav from '@/components/Nav'
 import { requireAuth } from '@/lib/auth'
 import { getOrgFeatures } from '@/lib/org-features-server'
-import { isPayrollAdminRole, isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
+import { isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import BonusApprovalClient from './BonusApprovalClient'
 
 export const dynamic = 'force-dynamic'
@@ -17,7 +18,9 @@ export const revalidate = 0
  */
 export default async function BonusesPage() {
   const { profile } = await requireAuth()
-  const canAccess = isPayrollAdminRole(profile.role) || isRegionalBonusApproverRole(profile.role)
+  // A payroll admin whose money OFF switch is on is redirected (not shown a page whose APIs refuse them).
+  const isPayrollAdmin = await payrollAdminAllowed(profile)
+  const canAccess = isPayrollAdmin || isRegionalBonusApproverRole(profile.role)
   if (!canAccess) redirect('/dashboard')
 
   // The company's own switches decide which bonus programs the intro names (lib/bonus-programs.ts).
@@ -27,12 +30,12 @@ export default async function BonusesPage() {
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <main className="mx-auto max-w-3xl px-4 py-4 sm:px-6">
-        {isPayrollAdminRole(profile.role) && (
+        {isPayrollAdmin && (
           <Link href="/admin/payroll" className="mb-3 inline-flex min-h-[44px] items-center text-sm font-medium text-brand-800 hover:text-brand-900">
             ← Payroll
           </Link>
         )}
-        <BonusApprovalClient isFullAdmin={isPayrollAdminRole(profile.role)} features={features} />
+        <BonusApprovalClient isFullAdmin={isPayrollAdmin} features={features} />
       </main>
     </div>
   )
