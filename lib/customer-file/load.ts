@@ -135,7 +135,6 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
           scheduled: !!job.scheduled_date,
           completed: !!job.completed_at,
           paid: job.status === 'collected' || !!job.payroll_sent_at,
-          payrollSent: !!job.payroll_sent_at,
           cancelled,
         }
       : null,

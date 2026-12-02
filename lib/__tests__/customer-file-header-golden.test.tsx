@@ -28,7 +28,7 @@ describe('Customer File header (roofing)', () => {
     const text = container.textContent ?? ''
     for (const w of ['Ashley Gaines', '1423 Maple Ridge Dr, Concord NC', 'Job 26-0026']) expect(text).toContain(w)
     const steps = Array.from(container.querySelectorAll('ol[aria-label="Progress"] li')).map((li) => li.textContent?.replace('✓ ', ''))
-    expect(steps).toEqual(['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled', 'Installed', 'Paid', 'Payroll'])
+    expect(steps).toEqual(['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled', 'Installed', 'Paid'])
     expect(text).toContain('Mark installed')
     expect(text).toContain('Dog in back yard. Gate code 4471. Call before arrival.')
   })

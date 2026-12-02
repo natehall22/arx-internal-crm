@@ -2066,6 +2066,21 @@ for (const height of [800, 600]) {
   })
 }
 
+// CF-3: the stepper has 7 steps (no Payroll). Phone = one "Step n of 7" line, no sideways scroll; sm+ = chips with one aria-current step.
+test('customer file stepper / 7 steps, phone line, no Payroll chip', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/customer-file-rail')
+  await page.waitForSelector('text=Materials ordered')
+  const phone = page.viewportSize()!.width < 640
+  if (phone) await expect(page.getByText(/^Step \d of 7: /)).toBeVisible()
+  else {
+    await expect(page.getByRole('list', { name: 'Progress' }).getByRole('listitem')).toHaveCount(7)
+    await expect(page.locator('[aria-current="step"]')).toHaveCount(1)
+  }
+  await expect(page.getByText('Payroll', { exact: true })).toHaveCount(0)
+  await expectNoSidewaysScroll(page)
+})
+
 // PageShell / BottomBar with the app shell ON: on a phone the bar sits ABOVE the Nav tab bar (never under it); at md–lg it starts
 // right of the sidebar; neither covers the last row.
 test('page shell bottom bar / with Nav: above the phone tab bar, right of the sidebar', async ({ page }) => {

@@ -43,15 +43,15 @@ describe('customer file tabs', () => {
 })
 
 describe('stage stepper', () => {
-  it('walks lead → payroll and points at the next action', () => {
+  it('walks lead → paid and points at the next action', () => {
     const open = buildStages({ inspectionSet: true, hasProposal: false, signed: false, job: null })
-    expect(open.map((s) => s.state)).toEqual(['done', 'done', 'current', 'todo', 'todo', 'todo', 'todo', 'todo'])
+    expect(open.map((s) => s.state)).toEqual(['done', 'done', 'current', 'todo', 'todo', 'todo', 'todo'])
     expect(nextAction(open, false)).toEqual({ label: 'Build the proposal', tab: 'sales' })
-    const scheduled = buildStages({ inspectionSet: true, hasProposal: true, signed: true, job: { status: 'scheduled', scheduled: true, completed: false, paid: false, payrollSent: false, cancelled: false } })
+    const scheduled = buildStages({ inspectionSet: true, hasProposal: true, signed: true, job: { status: 'scheduled', scheduled: true, completed: false, paid: false, cancelled: false } })
     expect(scheduled.find((s) => s.state === 'current')?.key).toBe('installed')
   })
   it('a cancelled job has no next action', () => {
-    const s = buildStages({ inspectionSet: true, hasProposal: true, signed: true, job: { status: 'cancelled', scheduled: true, completed: false, paid: false, payrollSent: false, cancelled: true } })
+    const s = buildStages({ inspectionSet: true, hasProposal: true, signed: true, job: { status: 'cancelled', scheduled: true, completed: false, paid: false, cancelled: true } })
     expect(nextAction(s, true)).toBeNull()
   })
 })

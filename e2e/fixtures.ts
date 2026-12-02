@@ -394,7 +394,6 @@ export const HARNESS_FILE_CTX = {
     { key: 'scheduled', label: 'Scheduled', tab: 'job', state: 'done' },
     { key: 'installed', label: 'Installed', tab: 'job', state: 'current' },
     { key: 'paid', label: 'Paid', tab: 'money', state: 'todo' },
-    { key: 'payroll', label: 'Payroll', tab: 'money', state: 'todo' },
   ],
   next: { label: 'Mark installed', tab: 'job' },
   tabs: ['overview', 'sales', 'job', 'money', 'files', 'notes'],
@@ -408,7 +407,7 @@ export const HARNESS_FILE_CTX_LAWN = {
   deal: { ...HARNESS_FILE_CTX.deal, address_text: '12 Oak Ln, Concord NC' },
   deals: [HARNESS_FILE_CTX.deals[0]],
   job: { ...HARNESS_FILE_CTX.job, job_number: '26-0002', status: 'scheduled', completed_at: null },
-  stages: HARNESS_FILE_CTX.stages.filter((x) => x.key !== 'payroll').map((x) => (x.key === 'scheduled' ? { ...x, state: 'current' } : x.key === 'installed' ? { ...x, state: 'todo' } : x)),
+  stages: HARNESS_FILE_CTX.stages.map((x) => (x.key === 'scheduled' ? { ...x, state: 'current' } : x.key === 'installed' ? { ...x, state: 'todo' } : x)),
   next: { label: 'Mark done', tab: 'job' },
   pinned: [],
 }

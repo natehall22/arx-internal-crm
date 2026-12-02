@@ -63,12 +63,12 @@ describe('roofing profile = the app as it was (the original company is unchanged
 
   it('customer file steps, "Next" button and tab names: today’s exact words', () => {
     const input: StageInput = { inspectionSet: true, hasProposal: false, signed: false, job: null }
-    expect(buildStages(input, roof.terms).map((s) => s.label)).toEqual(['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled', 'Installed', 'Paid', 'Payroll'])
+    expect(buildStages(input, roof.terms).map((s) => s.label)).toEqual(['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled', 'Installed', 'Paid'])
     expect(buildStages(input, roof.terms)).toEqual(buildStages(input))
-    const words = ['lead', 'inspection', 'proposal', 'signed', 'scheduled', 'installed', 'paid', 'payroll'].map((key) =>
+    const words = ['lead', 'inspection', 'proposal', 'signed', 'scheduled', 'installed', 'paid'].map((key) =>
       nextAction([{ key, label: key, tab: 'sales', state: 'current' }], false, roof.terms)?.label
     )
-    expect(words).toEqual(['Set the inspection', 'Do the inspection', 'Build the proposal', 'Get it signed', 'Schedule the install', 'Mark installed', 'Collect payment', 'Send to payroll'])
+    expect(words).toEqual(['Set the inspection', 'Do the inspection', 'Build the proposal', 'Get it signed', 'Schedule the install', 'Mark installed', 'Collect payment'])
     expect(tabLabelsFor(roof.terms)).toEqual(TAB_LABELS)
   })
 
@@ -128,7 +128,7 @@ describe('lawn & landscape profile (Precision Maintenance)', () => {
 
   it('customer file speaks lawn', () => {
     const steps = buildStages({ inspectionSet: false, hasProposal: false, signed: false, job: null }, lawn.terms)
-    expect(steps.map((s) => s.label)).toEqual(['Lead', 'Estimate visit', 'Quote', 'Signed', 'Scheduled', 'Done', 'Paid', 'Payroll'])
+    expect(steps.map((s) => s.label)).toEqual(['Lead', 'Estimate visit', 'Quote', 'Signed', 'Scheduled', 'Done', 'Paid'])
     expect(nextAction(steps, false, lawn.terms)?.label).toBe('Do the estimate visit')
     expect(tabLabelsFor(lawn.terms).job).toBe('Project')
   })

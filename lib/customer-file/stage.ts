@@ -4,7 +4,7 @@ import { BASE_TERMS, type Terms } from '@/lib/industry-profiles'
 /** The company's words for the steps (lib/org-profile.ts terms; default = today's words). */
 export type StageTerms = Pick<Terms, 'inspection' | 'proposal' | 'install' | 'installed'>
 
-/** The progress stepper in the file header. Clicking a step jumps to the tab that owns it. */
+/** The progress stepper in the file header (7 steps: payroll is not a step anyone works; "sent to payroll" shows in the Money section). Clicking a step jumps to the tab that owns it. */
 export type StageInput = {
   inspectionSet: boolean
   hasProposal: boolean
@@ -14,7 +14,6 @@ export type StageInput = {
     scheduled: boolean
     completed: boolean
     paid: boolean
-    payrollSent: boolean
     cancelled: boolean
   }
 }
@@ -31,7 +30,6 @@ export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): Stag
     !!j && j.scheduled && !j.cancelled,
     !!j && j.completed,
     !!j && j.paid,
-    !!j && j.payrollSent,
   ]
   const defs: Array<[string, string, FileTab]> = [
     ['lead', 'Lead', 'sales'],
@@ -41,7 +39,6 @@ export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): Stag
     ['scheduled', 'Scheduled', 'job'],
     ['installed', terms.installed, 'job'],
     ['paid', 'Paid', 'money'],
-    ['payroll', 'Payroll', 'money'],
   ]
   // The current step is the first one not done.
   const firstOpen = done.findIndex((d) => !d)
@@ -66,7 +63,6 @@ export function nextAction(steps: StageStep[], cancelled: boolean, terms: StageT
     scheduled: `Schedule the ${terms.install.toLowerCase()}`,
     installed: `Mark ${terms.installed.toLowerCase()}`,
     paid: 'Collect payment',
-    payroll: 'Send to payroll',
   }
   return { label: label[cur.key] ?? cur.label, tab: cur.tab }
 }

@@ -2,6 +2,7 @@ import Link from 'next/link'
 
 import FileActions from '@/components/customer-file/FileActions'
 import { StatusPill } from '@/components/ui'
+import Stepper from '@/components/customer-file/Stepper'
 import NotesSheetButton from '@/components/customer-file/NotesSheetButton'
 import { BottomBar } from '@/components/ui/bottom-bar'
 import { Button } from '@/components/ui/button'
@@ -56,17 +57,7 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
           )}
         </div>
 
-        <ol aria-label="Progress" className="mt-2 flex gap-1 overflow-x-auto pb-1">
-          {stages.map((s) => {
-            const allowed = ctx.tabs.includes(s.tab)
-            const cls = `inline-flex min-h-tap items-center whitespace-nowrap rounded-full border px-3 text-ui-sm ${s.state === 'done' ? 'border-green-700 bg-green-50 text-ink' : s.state === 'current' ? 'border-brand-700 bg-brand-100 font-semibold text-ink' : 'border-surface-line text-ink-muted'}`
-            return (
-              <li key={s.key}>
-                {allowed ? <Link href={`${base}/${s.tab}`} className={cls} title={`Open ${(ctx.tabLabels ?? TAB_LABELS)[s.tab]}`}>{s.state === 'done' ? '✓ ' : ''}{s.label}</Link> : <span className={cls}>{s.state === 'done' ? '✓ ' : ''}{s.label}</span>}
-              </li>
-            )
-          })}
-        </ol>
+        <Stepper ctx={ctx} base={base} />
         {/* Phone: the ONE bottom bar holds Notes (full-height sheet) and the ONE next step; from lg up Notes is the side rail and the
             next step sits inline here. No next step on desktop = nothing to show. */}
         <BottomBar nav inlineAt="lg" className={`lg:pt-2 ${next && ctx.tabs.includes(next.tab) ? '' : 'lg:hidden'}`}>
