@@ -6,7 +6,6 @@ import {
   KNOCK_NOT_A_DOOR_SOURCES,
   LEAD_NOT_A_DOOR_SOURCES,
   ONE_DOOR_COUNT_EFFECTIVE_FROM,
-  ONE_DOOR_COUNT_SHIPPED,
   FIELD_KNOCK_SOURCE,
   knockSourceToLog,
   PAY_NOT_A_DOOR_SOURCES,
@@ -65,7 +64,7 @@ describe('one door rule (Known Redundancy #8 / #14)', () => {
     const marker = /FUNCTION\s+(public\.)?canvass_knock_is_door_eligible\s*\(/i
     const newest = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()
       .filter((f) => marker.test(readFileSync(join(dir, f), 'utf8'))).pop()!
-    expect(newest).toBeTruthy()
+    expect(newest).toBe('202612040010_door_rule_excludes_call_center.sql')
     const sql = readFileSync(join(dir, newest), 'utf8')
     const fn = sql.slice(sql.search(marker))
     const lists = Array.from(fn.matchAll(/IN \(([^)]*)\)/g)).slice(0, 2).map((m) => m[1].match(/'([^']+)'/g)!.map((x) => x.slice(1, -1)).sort())
@@ -125,16 +124,21 @@ describe('knockCountsAsDoor — forward-only cutoff', () => {
 
   it('a rep knocking an imported pin in the field earns a door from the cutoff; bulk import rows never do', () => {
     // field knock on an imported pin, after the cutoff: logged as a field knock, counts for pay
-    const src = knockSourceToLog('csv_import', true, AFTER)
+    const NOW = new Date(AFTER)
+    const src = knockSourceToLog('csv_import', true, AFTER, NOW)
     expect(src).toBe(FIELD_KNOCK_SOURCE)
     expect(knockCountsAsDoor(knock(src, 'not_home', AFTER), { purpose: 'pay', legacy: 'source_only' })).toBe(true)
-    expect(knockSourceToLog('CSV_IMPORT', true, AT)).toBe(FIELD_KNOCK_SOURCE)
+    expect(knockSourceToLog('CSV_IMPORT', true, AT, NOW)).toBe(FIELD_KNOCK_SOURCE)
     // before the cutoff: written exactly as before (no restating)
-    expect(knockSourceToLog('csv_import', true, BEFORE)).toBe('csv_import')
+    expect(knockSourceToLog('csv_import', true, BEFORE, NOW)).toBe('csv_import')
     // not from the field (office forward, no knocked_at): keeps the lead's source
-    expect(knockSourceToLog('csv_import', false, AFTER)).toBe('csv_import')
+    expect(knockSourceToLog('csv_import', false, AFTER, NOW)).toBe('csv_import')
+    // a phone clock more than 7 days off the server is treated as an office knock
+    expect(knockSourceToLog('csv_import', true, '2026-12-16T15:00:01.000Z', NOW)).toBe('csv_import')
+    expect(knockSourceToLog('csv_import', true, '2026-12-15T15:00:00.000Z', NOW)).toBe(FIELD_KNOCK_SOURCE)
+    expect(knockSourceToLog('csv_import', true, 'not a date', NOW)).toBe('csv_import')
     // other sources are never rewritten
-    for (const s of ['canvass', 'door_to_door', 'solar_import', 'call_center', 'web', null]) expect(knockSourceToLog(s, true, AFTER)).toBe(s)
+    for (const s of ['canvass', 'door_to_door', 'solar_import', 'call_center', 'web', null]) expect(knockSourceToLog(s, true, AFTER, NOW)).toBe(s)
     // the import route's own rows stay csv_import and never count for pay
     expect(knockCountsAsDoor(knock('csv_import', null, AFTER), { purpose: 'pay', legacy: 'none' })).toBe(false)
   })
@@ -154,14 +158,12 @@ describe('knockCountsAsDoor — forward-only cutoff', () => {
     }
   })
 
-  it('the cutoff was set after the last change to it and, until shipped, is still ahead', () => {
-    // A late merge must move the cutoff, or the days between it and the deploy restate.
+  it('the cutoff is later than the commit that set it (no wall clock: the release step keeps it ahead of the deploy)', () => {
     let changedAt: string | null = null
     try {
       changedAt = execFileSync('git', ['log', '-1', '--format=%cI', "-GONE_DOOR_COUNT_EFFECTIVE_FROM = '", '--', 'lib/door-counts.ts'], { encoding: 'utf8' }).trim() || null
-    } catch { changedAt = null } // no git (tarball build): the clock check below still runs
+    } catch { changedAt = null } // no git (tarball build): nothing to compare against
     if (changedAt) expect(Date.parse(ONE_DOOR_COUNT_EFFECTIVE_FROM)).toBeGreaterThan(Date.parse(changedAt))
-    if (!ONE_DOOR_COUNT_SHIPPED) expect(Date.now()).toBeLessThan(Date.parse(ONE_DOOR_COUNT_EFFECTIVE_FROM))
   })
 
   it('the cutoff is Sunday 00:00 in the company zone (start of a Sisu / ramp week)', () => {

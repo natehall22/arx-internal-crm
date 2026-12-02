@@ -603,7 +603,7 @@ export default function AccountabilityClient() {
                   <SortHeader label="Role" sortKey="role" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
                 </th>
                 <th className="px-4 py-3 text-left">
-                  <SortHeader label="Doors This Week" sortKey="doors_knocked" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
+                  <SortHeader label="Field Doors This Week" sortKey="doors_knocked" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
                 </th>
                 <th className="px-4 py-3 text-left">
                   <SortHeader label="Inspections Set" sortKey="inspections_set" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />

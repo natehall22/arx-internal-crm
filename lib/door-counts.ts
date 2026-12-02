@@ -79,16 +79,14 @@ export function knockIsDoor(knock: { source?: string | null; disposition?: strin
  * Knocks made at or after this instant are counted by {@link knockIsDoor} everywhere. Before it, each reader keeps
  * the rule it always used ({@link LegacyDoorRule}). Sunday 2026-12-06 00:00 in the company's zone — the start of a
  * Sisu week (Sun–Sat) and of the setter-ramp week.
- * MUST be in the future when this ships: if the release is later, move it to the next Sunday and keep
- * ONE_DOOR_COUNT_SHIPPED false until the release commit (door-counts.test.ts fails otherwise).
+ * RELEASE STEP (CLAUDE.md Known Redundancy #8): it MUST still be in the future on the day this deploys. If the
+ * release is later, move it to the next Sunday 00:00 in the company's zone in the release commit. The test only
+ * checks it is a Sunday midnight and later than the commit that set it (no wall clock in the shared suite).
  */
 export const ONE_DOOR_COUNT_EFFECTIVE_FROM = '2026-12-06T05:00:00.000Z'
 
-/**
- * Flip to true in the release commit that deploys this. While false, the test suite fails once the clock passes
- * the cutoff, so a late merge cannot quietly restate the days between the cutoff and the deploy.
- */
-export const ONE_DOOR_COUNT_SHIPPED = false
+/** A phone's knocked_at further than this from the server clock is not trusted as a field knock. */
+export const FIELD_KNOCK_MAX_CLOCK_SKEW_MS = 7 * 24 * 60 * 60 * 1000
 
 /** Source written on a knock a rep made in the field on a pin that came from a bulk import. */
 export const FIELD_KNOCK_SOURCE = 'canvass'
@@ -99,9 +97,18 @@ export const FIELD_KNOCK_SOURCE = 'canvass'
  * and earns credit like any other. Every other knock keeps the lead's source: the import route's own bulk rows stay
  * csv_import (never pay), and knocks before the cutoff are written exactly as before (nothing restates).
  */
-export function knockSourceToLog(leadSource: string | null | undefined, fromField: boolean, knockedAt: string | Date, effectiveFrom = ONE_DOOR_COUNT_EFFECTIVE_FROM): string | null {
+export function knockSourceToLog(
+  leadSource: string | null | undefined,
+  fromField: boolean,
+  knockedAt: string | Date,
+  now: Date = new Date(),
+  effectiveFrom = ONE_DOOR_COUNT_EFFECTIVE_FROM,
+): string | null {
   const at = typeof knockedAt === 'string' ? Date.parse(knockedAt) : knockedAt.getTime()
-  if (fromField && norm(leadSource) === 'csv_import' && Number.isFinite(at) && at >= Date.parse(effectiveFrom)) return FIELD_KNOCK_SOURCE
+  // knocked_at comes from the phone: a time outside now ± 7 days is not trusted as a field knock (treated as an
+  // office one, so it keeps the lead's source and earns no pay credit).
+  const plausible = Number.isFinite(at) && Math.abs(at - now.getTime()) <= FIELD_KNOCK_MAX_CLOCK_SKEW_MS
+  if (fromField && plausible && norm(leadSource) === 'csv_import' && at >= Date.parse(effectiveFrom)) return FIELD_KNOCK_SOURCE
   return leadSource ?? null
 }
 

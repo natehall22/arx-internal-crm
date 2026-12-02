@@ -56,3 +56,5 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-02 · Widening a count rule (doors for heats / ramp pay) pulled in bulk CSV-import knocks the import route had promised never count toward bonuses. Before widening any count, read every WRITER of the rows it counts and give pay readers an explicit purpose flag.
 - 2026-12-02 · A forward-only cutoff constant restates the days between it and a late deploy. Ship it with a test that fails once the clock passes it while unshipped, plus a deploy-checklist line.
 - 2026-12-02 · A SQL/TS parity test must read the NEWEST migration that defines the function, not the one that first did.
+- 2026-12-02 · A test that compares a constant to the wall clock breaks the shared suite for everyone on a date. Keep clock-based release checks out of jest: put them in the release step and test only what the commit fixes.
+- 2026-12-02 · A phone-supplied timestamp that changes credit or pay must be clamped server-side (now ± N days); outside the window, treat it as the untrusted path.
