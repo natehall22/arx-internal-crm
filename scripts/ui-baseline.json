@@ -902,12 +902,8 @@
     "h1": 1,
     "pill": 1
   },
-  "components/customer-file/HeaderMore.tsx": {
-    "card": 1,
-    "radius": 2
-  },
   "components/customer/ContactActions.tsx": {
-    "radius": 6
+    "radius": 3
   },
   "components/customer/CustomerMessagesCard.tsx": {
     "radius": 1

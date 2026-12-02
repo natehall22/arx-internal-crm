@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { forwardRef, useImperativeHandle, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { textKey as norm } from '@/lib/text-key'
@@ -18,7 +18,9 @@ const INPUT = 'mt-1 block min-h-tap w-full rounded-lg border border-gray-300 px-
  * PATCH /api/customers/[id] — the route decides who may (customer-edit permission; reps only on their own customers).
  * Used by the Customer File header and by the contact card (and so the older account page).
  */
-export default function EditCustomerButton({ customer, deal, className, label = 'Edit' }: { customer: EditableCustomer; deal?: EditDeal | null; className?: string; label?: string }) {
+export type EditCustomerHandle = { open: () => void }
+
+const EditCustomerButton = forwardRef<EditCustomerHandle, { customer: EditableCustomer; deal?: EditDeal | null; className?: string; label?: string; /** true = no button here; the caller opens the sheet from its own menu through the ref. */ hideTrigger?: boolean }>(function EditCustomerButton({ customer, deal, className, label = 'Edit', hideTrigger = false }, ref) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -32,6 +34,8 @@ export default function EditCustomerButton({ customer, deal, className, label = 
     setAlsoDeal(!!deal && norm(deal.address_text) === norm(customer.address_text))
     setOpen(true)
   }
+
+  useImperativeHandle(ref, () => ({ open: start }))
 
   const addressChanged = norm(form.address_text) !== norm(customer.address_text) && !!form.address_text.trim()
   const offerDeal = !!deal && addressChanged
@@ -62,9 +66,11 @@ export default function EditCustomerButton({ customer, deal, className, label = 
 
   return (
     <>
-      <button type="button" onClick={start} className={className ?? 'inline-flex min-h-tap items-center rounded-ui border border-surface-line px-4 text-ui-sm font-semibold text-ink'}>
-        {label}
-      </button>
+      {hideTrigger ? null : (
+        <button type="button" onClick={start} className={className ?? 'inline-flex min-h-tap items-center rounded-ui border border-surface-line px-4 text-ui-sm font-semibold text-ink'}>
+          {label}
+        </button>
+      )}
       <Dialog open={open} onOpenChange={(o) => !saving && setOpen(o)}>
         {open && (
           <DialogContent title="Edit customer" description="Name, phone, email and address.">
@@ -87,4 +93,6 @@ export default function EditCustomerButton({ customer, deal, className, label = 
       </Dialog>
     </>
   )
-}
+})
+
+export default EditCustomerButton

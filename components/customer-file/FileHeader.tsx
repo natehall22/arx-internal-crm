@@ -1,9 +1,6 @@
 import Link from 'next/link'
 
-import ContactActions from '@/components/customer/ContactActions'
-import SendFormMenu from '@/components/signing/SendFormMenu'
-import RemindButton from '@/components/reminders/RemindButton'
-import EditCustomerButton from '@/components/customers/EditCustomerSheet'
+import FileActions from '@/components/customer-file/FileActions'
 import { StatusPill } from '@/components/ui'
 import { describeLastContact, type LastContact } from '@/lib/customer-last-contact'
 import type { FileContext } from '@/lib/customer-file/load'
@@ -30,15 +27,14 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
             )}
             {propertySlot ? <PropertyActionsSlot /> : null}
           </div>
-          <div className="flex flex-wrap gap-2">
-            <ContactActions dealId={deal.id} phone={customer.phone} email={customer.email} surface={job ? 'job' : 'overview'} />
-            <RemindButton target={job ? { jobId: job.id, customerId: customer.id } : { customerId: customer.id }} />
-            {canEditCustomer && <EditCustomerButton customer={customer} deal={{ id: deal.id, address_text: deal.address_text, lead_id: deal.lead_id }} />}
-            {canSendForSignature && (
-              <SendFormMenu customerId={customer.id} opportunityId={deal.id} name={customer.name} email={customer.email} />
-            )}
-            <Link href={`${base}/notes`} className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-4 text-ui-sm font-semibold text-ink lg:hidden">+ Note</Link>
-          </div>
+          <FileActions
+            customer={customer}
+            deal={{ id: deal.id, address_text: deal.address_text, lead_id: deal.lead_id }}
+            jobId={job?.id ?? null}
+            surface={job ? 'job' : 'overview'}
+            canEditCustomer={canEditCustomer}
+            canSendForm={canSendForSignature}
+          />
         </div>
 
         <div className="mt-2 flex flex-wrap items-center gap-2 text-ui-sm text-ink-muted">

@@ -70,7 +70,7 @@ export function MoreMenu({ items, label = 'More' }: { items: MoreMenuItem[]; lab
         aria-expanded={open}
         aria-controls={phone ? undefined : id}
         onClick={() => setOpen((o) => !o)}
-        className="inline-flex h-11 min-w-[44px] items-center justify-center rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
+        className="inline-flex min-h-tap min-w-tap items-center justify-center rounded-ui border border-gray-300 bg-white px-3 text-ui-sm font-semibold text-[#2c2c2a] hover:bg-gray-50"
       >
         {label}
       </button>
@@ -81,7 +81,7 @@ export function MoreMenu({ items, label = 'More' }: { items: MoreMenuItem[]; lab
           </DialogContent>
         </Dialog>
       ) : open ? (
-        <div id={id} className={`absolute z-30 mt-1 min-w-[14rem] rounded-lg border border-gray-300 bg-white py-1 shadow-lg ${alignRight ? 'right-0' : 'left-0'}`}>{list}</div>
+        <div id={id} className={`absolute z-30 mt-1 min-w-[14rem] rounded-ui border border-gray-300 bg-white py-1 shadow-lg ${alignRight ? 'right-0' : 'left-0'}`}>{list}</div>
       ) : null}
     </div>
   )

@@ -7,6 +7,7 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), repla
 jest.mock('@/lib/supabase/client', () => ({ createClientBrowser: () => ({}) }))
 
 beforeEach(() => {
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as never // desktop width
   // Client pieces ask for the person's permissions; answer "nothing" so the render is the same everywhere.
   global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ role: 'owner', fullAccess: true, permissions: [] }) })) as never
 })

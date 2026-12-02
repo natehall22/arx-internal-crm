@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useRef, useState } from 'react'
+import { forwardRef, useImperativeHandle, useRef, useState } from 'react'
 
 import { TextCustomerDialog, useTextStatus } from '@/components/customer/TextCustomer'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -16,6 +16,9 @@ import {
 import { telHref } from '@/lib/format'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { ACTION_COLORS, type ActionColor } from '@/lib/action-colors'
+
+/** One size for every action button: 44px tall, the kit radius, the kit type. */
+const BTN = 'inline-flex min-h-tap min-w-tap items-center justify-center gap-1.5 rounded-ui px-3 text-ui-sm font-semibold'
 
 const LONG_PRESS_MS = 550
 /** Long enough for the phone/SMS app to take over first, so the question is waiting when they come back. */
@@ -61,12 +64,22 @@ function ActionLink({ href, label, value, icon, color, onTap }: { href: string; 
         if (held.current) e.preventDefault()
         else onTap()
       }}
-      className={`inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium ${ACTION_COLORS[color]}`}
+      className={`${BTN} select-none ${ACTION_COLORS[color]}`}
     >
       <span aria-hidden>{icon}</span>
       <span className="sr-only sm:not-sr-only">{copied ? 'Copied' : label}</span>
     </a>
   )
+}
+
+type ContactActionsProps = {
+  dealId: string | null
+  phone: string | null
+  email: string | null
+  surface?: 'job' | 'sales' | 'overview' | 'other'
+  onLogged?: (c: LoggedContact) => void
+  /** false = no "+ Log contact" button here; the caller opens the same sheet from its own menu through the ref (Customer File header). */
+  showLog?: boolean
 }
 
 /**
@@ -75,21 +88,16 @@ function ActionLink({ href, label, value, icon, color, onTap }: { href: string; 
  * contact made from somewhere else (a personal phone, a visit). With no deal there is nowhere to log, so the
  * buttons just open the apps.
  */
-export default function ContactActions({
+export type ContactActionsHandle = { openLog: () => void }
+
+const ContactActions = forwardRef<ContactActionsHandle, ContactActionsProps>(function ContactActions({
   dealId,
   phone,
   email,
   surface = 'other',
   onLogged,
   showLog = true,
-}: {
-  dealId: string | null
-  phone: string | null
-  email: string | null
-  surface?: 'job' | 'sales' | 'overview' | 'other'
-  onLogged?: (c: LoggedContact) => void
-  showLog?: boolean
-}) {
+}, ref) {
   const router = useRouter()
   // Texting (switch `texting`): "Text" opens the in-app box that sends from the company number and logs itself. Off, or the
   // customer can't be texted for a reason staff can't fix here: the phone's own texting app, as before.
@@ -104,6 +112,8 @@ export default function ContactActions({
   const clientId = useRef<string | null>(null)
   // A ref, not state: two taps in the same frame both see the old state and would log twice.
   const savingRef = useRef(false)
+
+  useImperativeHandle(ref, () => ({ openLog: () => ask('call', 0) }))
 
   const tel = phone ? telHref(phone) ?? `tel:${phone}` : null
   const sms = tel ? tel.replace(/^tel:/, 'sms:') : null
@@ -149,7 +159,7 @@ export default function ContactActions({
             type="button"
             onClick={() => setTextOpen(true)}
             aria-label={`Text: ${phone}`}
-            className={`inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium ${ACTION_COLORS.text}`}
+            className={`${BTN} select-none ${ACTION_COLORS.text}`}
           >
             <span aria-hidden>💬</span>
             <span className="sr-only sm:not-sr-only">Text</span>
@@ -161,7 +171,7 @@ export default function ContactActions({
           <button
             type="button"
             onClick={() => ask('call', 0)}
-            className={`inline-flex h-11 min-w-[44px] items-center justify-center rounded-lg px-3 text-sm font-medium ${ACTION_COLORS.neutral}`}
+            className={`${BTN} ${ACTION_COLORS.neutral}`}
           >
             + Log contact
           </button>
@@ -233,4 +243,6 @@ export default function ContactActions({
       </Dialog>
     </>
   )
-}
+})
+
+export default ContactActions

@@ -1980,3 +1980,19 @@ test('visits board / reorder controls: tap-sized, move a stop, save sends the ne
   expect(saved[0]).toMatchObject({ crew: 'sub-1', action: 'set', order: ['v6', 'v1'] })
   await expectNoSidewaysScroll(page)
 })
+
+// Customer File header at DESKTOP width (design-customer-file-layout CF-1): every control is 44px tall at 1200px too, one corner
+// radius, and the More menu holds Log contact / Edit customer / Send a form (the old separate buttons are gone).
+test('customer file header / desktop: every action control is 44px tall, More holds the rest', async ({ page }) => {
+  await mockApi(page)
+  await page.route('**/api/signing/templates', (route) => route.fulfill(json({ templates: [], saleFlow: true })))
+  await page.setViewportSize({ width: 1200, height: 800 })
+  await page.goto('/dev-harness/customer-file-lawn')
+  await page.waitForSelector('text=Testing Tester')
+  const header = page.locator('h1').locator('xpath=ancestor::div[contains(@class,"border-b")][1]')
+  const heights = await header.locator('a[aria-label^="Call"], a[aria-label^="Text"], a[aria-label^="Email"], button:has-text("Remind"), button:has-text("More")').evaluateAll((els) => els.map((e) => ({ t: (e.textContent || '').trim(), h: Math.round(e.getBoundingClientRect().height) })))
+  expect(heights.length).toBeGreaterThanOrEqual(4)
+  for (const x of heights) expect(x.h, `${x.t} is ${x.h}px tall`).toBeGreaterThanOrEqual(44)
+  await header.getByRole('button', { name: 'More', exact: true }).click()
+  for (const name of ['Log contact', 'Edit customer', 'Send a form']) await expect(page.getByRole('button', { name })).toBeVisible()
+})

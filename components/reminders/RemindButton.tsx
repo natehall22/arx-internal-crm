@@ -96,7 +96,7 @@ export default function RemindButton({ target, className }: { target: Target; cl
 
   return (
     <>
-      <Button variant="secondary" size="sm" className={cn(ACTION_COLORS.remind, className)} onClick={() => void openSheet()}>
+      <Button variant="secondary" size="md" className={cn(ACTION_COLORS.remind, className)} onClick={() => void openSheet()}>
         Remind…{open_.length > 0 ? ` (${open_.length})` : ''}
       </Button>
       {open ? (
