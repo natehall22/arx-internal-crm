@@ -103,7 +103,7 @@ describe('1, 4, 7. UI guards', () => {
     expect(src('app/api/admin/settings/route.ts')).toContain('canEditBrand: isSuperAdmin(profile)')
   })
   it('4. opportunities inside-sales view: Storm filter and Storm count card follow the Storm alerts switch', () => {
-    const s = src('app/opportunities/page.tsx')
+    const s = src('components/pipeline/DealsView.tsx')
     expect(s).toContain('{featureTabs.showStorm && <option value="storm">')
     expect(s).toMatch(/\{featureTabs\.showStorm && \(\s*<div className="rounded-xl border border-sky-200/)
   })

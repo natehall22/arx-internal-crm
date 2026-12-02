@@ -103,7 +103,7 @@ describe('lawn: leads, dashboard, sale credit, comp plans, time clock', () => {
 
   it('Opportunities: Project Type filter is roofing-only (API flag), insurance/knockback filters follow the switches', () => {
     expect(read('app/api/opportunities/route.ts')).toContain("orgProfile.id === 'roofing'")
-    const page = read('app/opportunities/page.tsx')
+    const page = read('components/pipeline/DealsView.tsx')
     expect(page).toContain('showProjectType &&')
     expect(page).toContain('orgFeaturesNow.canvassing &&')
   })

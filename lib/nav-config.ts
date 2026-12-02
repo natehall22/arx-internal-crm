@@ -61,7 +61,7 @@ const has = (c: NavContext, ...names: string[]) => c.fullAccess || names.some((n
 const gated = (...names: string[]) => (c: NavContext) => c.permsReady && has(c, ...names)
 
 const SCHEDULING = ['scheduling:view', 'scheduling:create', 'scheduling:edit', 'scheduling:manage_team', 'scheduling:manage_region', 'scheduling:manage_queue']
-const LEADS = ['leads:view', 'leads:create', 'leads:edit', 'leads:delete', 'leads:assign', 'leads:view_inbound', 'leads:manage_inbound', 'leads:claim_inbound']
+export const LEADS_PERMISSIONS = ['leads:view', 'leads:create', 'leads:edit', 'leads:delete', 'leads:assign', 'leads:view_inbound', 'leads:manage_inbound', 'leads:claim_inbound']
 const REPORTS = ['reports:view_own', 'reports:view_team', 'reports:view_region', 'reports:view_all']
 
 export const NAV_SECTIONS: NavSection[] = [
@@ -72,7 +72,7 @@ export const NAV_SECTIONS: NavSection[] = [
     id: 'pipeline',
     label: 'Pipeline',
     children: [
-      { href: '/leads', label: 'Leads', show: gated(...LEADS) },
+      { href: '/leads', label: 'Leads', show: gated(...LEADS_PERMISSIONS) },
       {
         href: '/opportunities',
         label: 'Opportunities',

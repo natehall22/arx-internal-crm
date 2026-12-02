@@ -377,14 +377,6 @@
     "h1": 1,
     "radius": 4
   },
-  "app/opportunities/page.tsx": {
-    "card": 2,
-    "h1": 1,
-    "pill": 3,
-    "radius": 18,
-    "shadow": 2,
-    "solid": 1
-  },
   "app/ops/OpsClient.tsx": {
     "card": 2,
     "h1": 1,
@@ -1174,6 +1166,13 @@
   "components/payroll/PayrollStatementView.tsx": {
     "card": 3,
     "radius": 12
+  },
+  "components/pipeline/DealsView.tsx": {
+    "card": 2,
+    "pill": 3,
+    "radius": 18,
+    "shadow": 2,
+    "solid": 1
   },
   "components/po/PoConfirmClient.tsx": {
     "h1": 2,

@@ -2,19 +2,9 @@ import { requireAuth } from '@/lib/auth'
 import { effectiveHasPermission, resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { createServiceClient } from '@/lib/supabase/service'
 import { redirect } from 'next/navigation'
-import Nav from '@/components/Nav'
+import { PipelineFrame } from '@/components/pipeline/PipelineFrame'
+import { pipelineTabs } from '@/lib/pipeline-tabs'
 import LeadsClient from './LeadsClient'
-
-const LEADS_PAGE_PERMISSIONS = [
-  'leads:view',
-  'leads:create',
-  'leads:edit',
-  'leads:delete',
-  'leads:assign',
-  'leads:view_inbound',
-  'leads:manage_inbound',
-  'leads:claim_inbound',
-] as const
 
 export default async function LeadsPage() {
   const { profile, authUser: user } = await requireAuth()
@@ -25,11 +15,9 @@ export default async function LeadsPage() {
     custom_role_id: profile.custom_role_id,
   })
 
-  const canAccessLeads =
-    fullAccess ||
-    LEADS_PAGE_PERMISSIONS.some((permission) => effectiveHasPermission({ fullAccess, permissionNames }, permission))
+  const tabs = pipelineTabs({ fullAccess, permissionNames }, profile.role)
 
-  if (!canAccessLeads) {
+  if (!tabs.leads) {
     redirect('/dashboard')
   }
 
@@ -65,8 +53,7 @@ export default async function LeadsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <Nav />
+    <PipelineFrame active="leads" tabs={tabs}>
       <LeadsClient
         profile={profile}
         canViewInbound={canViewInbound}
@@ -74,6 +61,6 @@ export default async function LeadsPage() {
         leadSources={leadSources || []}
         users={users}
       />
-    </div>
+    </PipelineFrame>
   )
 }

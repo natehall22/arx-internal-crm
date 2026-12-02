@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import type { ColumnDef } from '@tanstack/react-table'
 import { leadOwnerLabel } from '@/lib/lead-owner-display'
 import { Button } from '@/components/ui/button'
 import { StatusPill } from '@/components/ui/badge'
-import { PageHeader } from '@/components/ui/page-header'
+import { StatTiles } from '@/components/ui/stat-tiles'
+import { LEAD_TILE_STATUSES, leadStatusTiles } from '@/lib/pipeline-tiles'
 import { DataTable, type TableFilter, type TableView } from '@/components/ui/data-table'
 import { formatPhone } from '@/lib/format'
 import { useOrgCategories } from '@/hooks/useOrgCategories'
@@ -78,7 +80,30 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
   const [leads, setLeads] = useState<Lead[]>([])
   const [loading, setLoading] = useState(true)
   const [total, setTotal] = useState(0)
-  const [query, setQuery] = useState<{ page: number; search: string; filters: Record<string, string> }>({ page: 1, search: '', filters: {} })
+  // A number tile opens this list on its status (/leads?status=new): same filter the Status dropdown sets.
+  const presetStatus = useSearchParams().get('status') || ''
+  const [query, setQuery] = useState<{ page: number; search: string; filters: Record<string, string> }>({ page: 1, search: '', filters: presetStatus ? { status: presetStatus } : {} })
+  const firstPreset = useRef(true)
+  useEffect(() => {
+    if (firstPreset.current) { firstPreset.current = false; return }
+    setQuery({ page: 1, search: '', filters: presetStatus ? { status: presetStatus } : {} })
+  }, [presetStatus])
+  const [tileCounts, setTileCounts] = useState<Record<string, number | null>>({})
+  useEffect(() => {
+    let live = true
+    // The list API's own total per status, so each tile agrees with the list it opens (same role scope, no second count rule).
+    void Promise.all(LEAD_TILE_STATUSES.map(async ({ status }) => {
+      try {
+        const r = await fetch(`/api/leads?page=1&limit=1&status=${status}`)
+        if (!r.ok) return [status, null] as const
+        const d = await r.json()
+        return [status, typeof d.pagination?.total === 'number' ? d.pagination.total : null] as const
+      } catch {
+        return [status, null] as const
+      }
+    })).then((rows) => { if (live) setTileCounts(Object.fromEntries(rows)) })
+    return () => { live = false }
+  }, [])
   const categories = useOrgCategories()
   // Companies not priced from a roof (lawn, cleaning) start every new caller from one "+ New customer" sheet.
   // Roofing's stage "inspection" shows the company's own visit word elsewhere (value unchanged; roofing reads "inspection" as before).
@@ -202,9 +227,15 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
   }, [canViewInbound, users.length])
 
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-4 px-3 py-4 sm:px-6 sm:py-6 lg:px-8">
-      <PageHeader title="Leads" subtitle={`${total.toLocaleString()} leads`} actions={startAll ? <NewCustomerPlan size="md" /> : <Button asChild><Link href="/leads/new">New lead</Link></Button>} />
+    <div className="flex flex-col gap-4">
+      <StatTiles tiles={leadStatusTiles(tileCounts)} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-ui-base text-ink-muted">{total.toLocaleString()} leads</p>
+        {startAll ? <NewCustomerPlan size="md" /> : <Button asChild><Link href="/leads/new">New lead</Link></Button>}
+      </div>
       <DataTable
+        key={presetStatus}
+        initialFilters={presetStatus ? { status: presetStatus } : undefined}
         columns={columns}
         data={leads}
         loading={loading}

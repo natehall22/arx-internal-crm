@@ -78,7 +78,8 @@ import JobProfitTable from '@/components/admin/JobProfitTable'
 import ProposalsPage from '@/app/proposals/page'
 import ProposalBuilderPage from '@/app/proposals/builder/page'
 import LeadsClient from '@/app/leads/LeadsClient'
-import OpportunitiesPage from '@/app/opportunities/page'
+import DealsView from '@/components/pipeline/DealsView'
+import { PipelineFrame } from '@/components/pipeline/PipelineFrame'
 import JobDetailClient from '@/app/ops/jobs/[id]/JobDetailClient'
 import { HARNESS_JOB, HARNESS_JOB_0037 } from '@/e2e/fixtures'
 import AnnouncementBanner from '@/components/AnnouncementBanner'
@@ -824,11 +825,11 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'proposal-builder':
       return <ProposalBuilderPage />
     case 'leads':
-      return <LeadsClient profile={{ id: 'u1', org_id: 'org-1', role: 'admin' }} canViewInbound campaigns={[{ id: 'cm1', name: 'Fall storm' }]} leadSources={[{ id: 'ls1', name: 'Website' }]} users={[{ id: 'u1', full_name: 'Jordan Setter' }]} />
+      return <PipelineFrame active="leads" tabs={{ leads: true, deals: true }}><LeadsClient profile={{ id: 'u1', org_id: 'org-1', role: 'admin' }} canViewInbound campaigns={[{ id: 'cm1', name: 'Fall storm' }]} leadSources={[{ id: 'ls1', name: 'Website' }]} users={[{ id: 'u1', full_name: 'Jordan Setter' }]} /></PipelineFrame>
     case 'job-profit':
       return <div className="p-4"><JobProfitTable rows={HARNESS_PROFIT_ROWS} /></div>
     case 'opportunities':
-      return <OpportunitiesPage />
+      return <PipelineFrame active="deals" tabs={{ leads: true, deals: true }}><DealsView /></PipelineFrame>
     case 'appointments':
       return <div className="mx-auto max-w-7xl p-4"><AppointmentsList /></div>
     case 'ui-kit':
