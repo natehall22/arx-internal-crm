@@ -6,7 +6,7 @@ import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { measureLidarRoofNear } from '@/lib/lidar/measure-near'
 import { distanceMetersR6371 } from '@/lib/roof-measure-geometry'
-import { LIDAR_FACET_SOURCE, lidarRoofToEdges, lidarRoofToFacets } from '@/lib/lidar/roof-facets'
+import { LIDAR_FACET_SOURCE, lidarDraftLog, lidarRoofToEdges, lidarRoofToFacets } from '@/lib/lidar/roof-facets'
 import { registerOutlinesToImage } from '@/lib/lidar/image-register'
 import { getBitmapDimensionsFromBase64 } from '@/lib/png-dimensions-from-base64'
 import sharp from 'sharp'
@@ -1384,6 +1384,7 @@ export async function POST(request: Request) {
           const pin = lidar.status === 'ok' ? lidar.pin : requestedCenter
           // Line the sections up with the photo the rep edits on (survey vs imagery drift).
           let shift = { eastM: 0, northM: 0 }
+          let register: { gain: number; eastM: number; northM: number; confident: boolean } | null = null
           if (roof) {
             try {
               const zoom = 21
@@ -1393,6 +1394,7 @@ export async function POST(request: Request) {
               const widthPx = meta.width ?? 1280
               const mpp = ((bounds.east - bounds.west) * 111_320 * Math.cos((pin.lat * Math.PI) / 180)) / widthPx
               const reg = await registerOutlinesToImage({ outlines: roof.planes.map((p) => p.outline), image: photo, metersPerPixel: mpp })
+              register = { gain: reg.gain, eastM: reg.eastM, northM: reg.northM, confident: reg.confident }
               if (reg.confident) shift = { eastM: reg.eastM, northM: reg.northM }
             } catch (regError) {
               console.warn('[detect-roof] lidar photo alignment skipped', regError)
@@ -1401,6 +1403,15 @@ export async function POST(request: Request) {
           const lidarFacets = roof ? lidarRoofToFacets(roof, pin.lat, pin.lng, shift) : []
           if (lidar.status === 'ok' && roof && lidarFacets.length > 0) {
             const surveyYear = lidar.collectedEnd ? lidar.collectedEnd.slice(0, 4) : null
+            const lowSlopeCount = lidarFacets.filter((f) => f.low_slope).length
+            const smallCount = lidarFacets.filter((f) => f.small_section).length
+            const pitchCheckCount = lidarFacets.filter((f) => f.pitch_hint && !f.low_slope).length
+            const v2Notes =
+              roof.version === 'v2'
+                ? (lowSlopeCount ? ` ${lowSlopeCount} flat / low-slope section${lowSlopeCount === 1 ? '' : 's'} (not shingle) waiting — not in squares until you add them.` : '') +
+                  (smallCount ? ` ${smallCount} small section${smallCount === 1 ? '' : 's'}.` : '') +
+                  (pitchCheckCount ? ` ${pitchCheckCount} section${pitchCheckCount === 1 ? '' : 's'} need a pitch check (lidar reading shown).` : '')
+                : ''
             return NextResponse.json({
               facets: lidarFacets,
               ridges: [],
@@ -1409,7 +1420,7 @@ export async function POST(request: Request) {
               wall_flashing: [],
               notes:
                 `Roof loaded from USGS lidar${surveyYear ? ` (${surveyYear} survey)` : ''}: ${lidarFacets.length} planes, ` +
-                `pitch and slope direction measured. Anything built after the survey won't be here — check for new additions.`,
+                `pitch and slope direction measured. Anything built after the survey won't be here — check for new additions.` + v2Notes,
               solar_segments: solarSegments,
               solar_ground_footprint_sqft: solarGroundFootprintSqFtEarly,
               facet_source: LIDAR_FACET_SOURCE,
@@ -1417,6 +1428,7 @@ export async function POST(request: Request) {
               lidar_edges: lidarRoofToEdges(roof),
               lidar_collected_end: lidar.collectedEnd,
               lidar_other_structures: lidar.otherStructures,
+              lidar_draft: lidarDraftLog(roof, register),
               detection_mode: 'lidar',
               openai_calls: 0,
             })

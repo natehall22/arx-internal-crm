@@ -133,6 +133,8 @@ interface RoofFacet {
   lidar_plane_id?: number | null
   lidar_eave_lf?: number | null
   lidar_rake_lf?: number | null
+  /** Lidar v2 hint for an unset pitch. */
+  pitch_hint?: string | null
   dsm_median_height_m?: number | null
   pitch_suggested_from_dsm?: number | null
   dsm_available?: boolean
@@ -210,6 +212,8 @@ interface MeasurementData {
   solar_coverage_ground_sqft?: number | null
   /** Plane-to-plane lines from lidar (ridge/hip/valley between plane ids) — see lib/lidar/roof-facets.ts. */
   lidar_edges?: LidarEdgePayload[] | null
+  /** What lidar did on the last Load roof (planes, photo alignment, totals) — eval data; additive. */
+  lidar_draft?: unknown
   manual_draw_facet_count?: number
   overlap_override?: {
     acknowledged_at: string
@@ -237,6 +241,10 @@ interface AIDraftSection {
   lidar_plane_id?: number | null
   lidar_eave_lf?: number | null
   lidar_rake_lf?: number | null
+  /** Lidar v2: flat / low-slope plane (not shingle) — waits as a draft, not in squares until added. */
+  low_slope?: boolean
+  /** Lidar v2: "Lidar 6.6/12 — 6 or 7?" — shown while the pitch is unset. */
+  pitch_hint?: string | null
   dsm_median_height_m?: number | null
   pitch_suggested_from_dsm?: number | null
   dsm_available?: boolean
@@ -372,6 +380,12 @@ function pitchSourceLabel(source: RoofFacet['pitch_source']): string | null {
     default:
       return null
   }
+}
+
+/** Lidar sections applied their pitch from lidar, not Solar; the saved pitch_source stays 'solar_auto' (save gate unchanged). */
+function facetPitchSourceLabel(facet: RoofFacet): string | null {
+  if (facet.geometry_source === 'lidar_plane' && facet.pitch_source === 'solar_auto') return 'Lidar measured'
+  return pitchSourceLabel(facet.pitch_source)
 }
 
 function sectionDisplaySlopedSqft(facet: RoofFacet, footprintScale: number): number {
@@ -535,6 +549,8 @@ export default function RoofMeasurePage() {
   const solarCoverageRef = useRef<{ lat: number; lng: number; sqft: number | null } | null>(null)
   /** Lines between lidar planes from the last lidar "Load roof" (or the reopened save). */
   const lidarEdgesRef = useRef<LidarEdgePayload[] | null>(null)
+  /** Lidar's own log of the last Load roof; saved under raw_data.lidar_draft. */
+  const lidarDraftRef = useRef<unknown>(null)
   const solarCoverageInFlightRef = useRef<string | null>(null)
   /**
    * Last `/api/ai/detect-roof` `facet_source` (solar_mask_plane, vision, …), updated synchronously so
@@ -874,6 +890,7 @@ export default function RoofMeasurePage() {
       })
     const restoredFeatures = (saved.linear_features || []).filter((feature) => feature.points?.length >= 2)
     lidarEdgesRef.current = Array.isArray(saved.lidar_edges) ? saved.lidar_edges : null
+    lidarDraftRef.current = saved.lidar_draft ?? null
     if (restoredFacets.length === 0 && restoredFeatures.length === 0) return false
 
     polygonsRef.current.forEach((polygon) => polygon.setMap(null))
@@ -1776,6 +1793,7 @@ export default function RoofMeasurePage() {
       }
 
       lidarEdgesRef.current = Array.isArray(data.lidar_edges) ? (data.lidar_edges as LidarEdgePayload[]) : null
+      lidarDraftRef.current = data.lidar_draft ?? null
 
       const apiFacets =
         Array.isArray(data.facets) && data.facets.length > 0
@@ -1801,6 +1819,8 @@ export default function RoofMeasurePage() {
         lidar_plane_id: typeof facet.lidar_plane_id === 'number' ? facet.lidar_plane_id : null,
         lidar_eave_lf: typeof facet.lidar_eave_lf === 'number' ? facet.lidar_eave_lf : null,
         lidar_rake_lf: typeof facet.lidar_rake_lf === 'number' ? facet.lidar_rake_lf : null,
+        low_slope: facet.low_slope === true,
+        pitch_hint: typeof facet.pitch_hint === 'string' ? facet.pitch_hint : null,
         dsm_median_height_m:
           typeof facet.dsm_median_height_m === 'number' ? Number(facet.dsm_median_height_m) : null,
         pitch_suggested_from_dsm:
@@ -1876,12 +1896,14 @@ export default function RoofMeasurePage() {
       facetGeometrySourceRef.current = facetSrc
 
       if (autoAcceptAllDrafts) {
-        draftFacets.forEach((facet) => acceptDraftItem(facet.id, facet))
+        // Lidar v2: flat / low-slope planes (not shingle) are not added to squares by default; they wait
+        // as drafts the rep can add. v1 and every other source never set low_slope.
+        draftFacets.filter((facet) => !facet.low_slope).forEach((facet) => acceptDraftItem(facet.id, facet))
         allDrafts.forEach((item) => {
           if (item.type === 'facet') return
           acceptDraftItem(item.id, item)
         })
-        setAiDraftSections([])
+        setAiDraftSections(draftFacets.filter((facet) => facet.low_slope))
       } else {
         setAiDraftSections(allDrafts)
       }
@@ -2045,6 +2067,7 @@ export default function RoofMeasurePage() {
         lidar_plane_id: draft.lidar_plane_id ?? null,
         lidar_eave_lf: draft.lidar_eave_lf ?? null,
         lidar_rake_lf: draft.lidar_rake_lf ?? null,
+        ...(draft.pitch_hint && !solarPitchOption ? { pitch_hint: draft.pitch_hint } : {}),
         // Lidar measured which way the plane drains; don't guess it from the outline.
         ...(geometrySource === 'lidar_plane' && typeof facingAz === 'number'
           ? { drain_azimuth_degrees: facingAz, drain_azimuth_source: 'dsm' as const }
@@ -2130,7 +2153,7 @@ export default function RoofMeasurePage() {
 
   const acceptAllAIDrafts = () => {
     aiDraftSections
-      .filter((item) => item.status === 'pending')
+      .filter((item) => item.status === 'pending' && !item.low_slope)
       .forEach((item) => acceptDraftItem(item.id))
   }
 
@@ -3288,6 +3311,7 @@ export default function RoofMeasurePage() {
       solar_ground_footprint_sqft: solarRef,
       solar_coverage_ground_sqft: solarCoverageRef.current?.sqft ?? null,
       lidar_edges: lidarEdgesRef.current,
+      ...(lidarDraftRef.current ? { lidar_draft: lidarDraftRef.current } : {}),
       manual_draw_facet_count: manualDrawFacetCount,
     })
   }
@@ -3697,7 +3721,32 @@ export default function RoofMeasurePage() {
               </>
             )}
 
-            {aiDraftSections.some((s) => s.status === 'pending') && (
+            {aiDraftSections.some((s) => s.status === 'pending' && s.low_slope) && (
+              <div className="mb-3 rounded-lg border border-sky-500/35 bg-sky-950/20 p-3">
+                <p className="text-xs font-medium text-sky-100 mb-1">Flat / low slope (not shingle)</p>
+                <p className="text-[11px] text-gray-300 mb-2">
+                  Lidar found these nearly flat. They are not in shingle squares unless you add them as a section.
+                </p>
+                {aiDraftSections
+                  .filter((s) => s.status === 'pending' && s.low_slope)
+                  .map((s) => (
+                    <div key={s.id} className="flex items-center justify-between gap-2 py-1">
+                      <span className="text-xs text-gray-100">
+                        {s.estimated_sq_ft ? `${Math.round(s.estimated_sq_ft)} sq ft flat` : 'Flat section'}
+                        {s.pitch_hint ? ` · ${s.pitch_hint}` : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => acceptDraftItem(s.id)}
+                        className="text-xs px-2 py-1 rounded bg-sky-700 text-white hover:bg-sky-600 shrink-0"
+                      >
+                        Add as section
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            )}
+            {aiDraftSections.some((s) => s.status === 'pending' && !s.low_slope) && (
               <div className="mb-3 rounded-lg border border-amber-500/35 bg-amber-950/20 p-3">
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <p className="text-xs font-medium text-amber-100">Suggested outlines waiting</p>
@@ -3967,9 +4016,9 @@ export default function RoofMeasurePage() {
                             {geometrySourceLabel(facet.geometry_source)}
                           </span>
                         ) : null}
-                        {pitchSourceLabel(facet.pitch_source) ? (
+                        {facetPitchSourceLabel(facet) ? (
                           <span className="text-[10px] px-1.5 py-0 rounded bg-indigo-900/50 text-indigo-300 font-medium">
-                            {pitchSourceLabel(facet.pitch_source)}
+                            {facetPitchSourceLabel(facet)}
                           </span>
                         ) : null}
                       </div>
@@ -4024,7 +4073,10 @@ export default function RoofMeasurePage() {
                           </option>
                         ))}
                       </select>
-                      {facet.suggested_pitch && facet.pitch === 'Unset' && (
+                      {facet.geometry_source === 'lidar_plane' && facet.pitch === 'Unset' && facet.pitch_hint && (
+                        <p className="mt-1 text-xs text-sky-200">{facet.pitch_hint}</p>
+                      )}
+                      {facet.suggested_pitch && facet.pitch === 'Unset' && !(facet.geometry_source === 'lidar_plane' && facet.pitch_hint) && (
                         <p className="mt-1 text-xs text-sky-200">
                           Suggested by Google Solar: {facet.suggested_pitch}
                           {typeof facet.suggested_pitch_degrees === 'number'
