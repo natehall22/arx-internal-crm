@@ -436,7 +436,7 @@ export default function UsersPage() {
       const data = await response.json()
 
       if (response.ok) {
-        toast.error(`Password reset email sent to ${user.email}`)
+        toast.success(`Password reset email sent to ${user.email}`)
       } else {
         toast.error(data.error || 'Failed to send reset email')
       }
@@ -1402,7 +1402,7 @@ export default function UsersPage() {
                           })
                           const data = await response.json()
                           if (response.ok) {
-                            toast.error(`Password reset email sent to ${formEmail}`)
+                            toast.success(`Password reset email sent to ${formEmail}`)
                           } else {
                             toast.error(data.error || 'Failed to send reset email')
                           }
