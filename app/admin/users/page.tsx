@@ -393,18 +393,14 @@ export default function UsersPage() {
     return getRoleDisplayName(user.role as UserRole)
   }
 
-  const handleToggleActive = async (user: UserWithDetails) => {
-    const action = user.active ? 'deactivate' : 'activate'
-    if (!(await confirmDialog({ title: `${action.charAt(0).toUpperCase() + action.slice(1)} ${user.full_name || 'this user'}?` }))) return
-
+  // The ONE place that activates / deactivates a person (toggle button and the delete-refused offer).
+  const setUserActive = async (user: UserWithDetails, active: boolean) => {
+    const action = active ? 'activate' : 'deactivate'
     try {
       const response = await fetch('/api/admin/users', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: user.id,
-          active: !user.active,
-        }),
+        body: JSON.stringify({ id: user.id, active }),
       })
 
       if (response.ok) {
@@ -416,6 +412,12 @@ export default function UsersPage() {
     } catch {
       toast.error(`Could not ${action} this user`)
     }
+  }
+
+  const handleToggleActive = async (user: UserWithDetails) => {
+    const action = user.active ? 'deactivate' : 'activate'
+    if (!(await confirmDialog({ title: `${action.charAt(0).toUpperCase() + action.slice(1)} ${user.full_name || 'this user'}?` }))) return
+    await setUserActive(user, !user.active)
   }
 
   const handleDeleteUser = async (user: UserWithDetails) => {
@@ -440,27 +442,23 @@ export default function UsersPage() {
       const data = await response.json()
 
       if (response.ok) {
+        if (data.warning) toast(data.warning)
         await loadData()
       } else if (response.status === 409 && data.code === 'has_history') {
+        const setupOnly = data.reason === 'setup_only'
         // Refused: this person has history. Offer the safe option instead.
         if (user.active) {
           const deactivate = await confirmDialog({
-            title: 'This person has history',
-            description: `${user.full_name || 'This person'} has pay, time, leads or other records, so they can't be deleted. Deactivate them instead? They lose access now and their history stays.`,
+            title: setupOnly ? "This person can't be deleted yet" : 'This person has history',
+            description: setupOnly
+              ? `${user.full_name || 'This person'} is still in territories, crews or set as a manager. Remove them from those first, or deactivate them now (they lose access, nothing else changes).`
+              : `${user.full_name || 'This person'} has pay, time, leads or other records, so they can't be deleted. Deactivate them instead? They lose access now and their history stays.`,
             confirmLabel: 'Deactivate',
             cancelLabel: 'Keep as is',
           })
-          if (deactivate) {
-            const res = await fetch('/api/admin/users', {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ id: user.id, active: false }),
-            })
-            if (res.ok) await loadData()
-            else toast.error((await res.json().catch(() => ({}))).error || 'Could not deactivate this user')
-          }
+          if (deactivate) await setUserActive(user, false)
         } else {
-          toast('This person has history, so they cannot be deleted. They are already deactivated.')
+          toast(setupOnly ? data.error : 'This person has history, so they cannot be deleted. They are already deactivated.')
         }
       } else {
         toast.error(data.error || 'Failed to delete user')

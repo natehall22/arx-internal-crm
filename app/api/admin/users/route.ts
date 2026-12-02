@@ -7,7 +7,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { loadOrgCategories } from '@/lib/categories-db'
 import { resolveCategoryLimitInput } from '@/lib/category-scope'
 import { isSuperAdmin } from '@/lib/super-admin'
-import { deleteUserIfNoHistory, HAS_HISTORY_MESSAGE } from '@/lib/user-delete'
+import { deleteUserIfNoHistory, HAS_HISTORY_MESSAGE, NOT_READY_MESSAGE, SETUP_ONLY_MESSAGE } from '@/lib/user-delete'
 import { actorIsOwner, isMoneyPermissionName, lockMoneyPermissions, moneyPermissionIds } from '@/lib/money-permission-guard'
 
 export const dynamic = 'force-dynamic'
@@ -476,18 +476,34 @@ export async function DELETE(request: NextRequest) {
         case 'super_admin':
           return NextResponse.json({ error: 'An owner cannot be deleted' }, { status: 403 })
         case 'has_history':
-          return NextResponse.json({ error: HAS_HISTORY_MESSAGE, code: 'has_history', canDeactivate: true }, { status: 409 })
+          return NextResponse.json(
+            { error: result.reason === 'setup_only' ? SETUP_ONLY_MESSAGE : HAS_HISTORY_MESSAGE, code: 'has_history', reason: result.reason ?? 'history', canDeactivate: true },
+            { status: 409 }
+          )
+        case 'not_ready':
+          return NextResponse.json({ error: NOT_READY_MESSAGE, code: 'not_ready', canDeactivate: true }, { status: 503 })
         default:
           return NextResponse.json({ error: 'Could not check this person\'s history, so nothing was deleted' }, { status: 500 })
       }
     }
 
-    // Delete auth user
-    const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(userId)
-
+    // Delete the login. The profile is already gone (no profile = no access); retry once, and tell the caller if it sticks.
+    let authDeleteError: unknown = null
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const { error } = await adminClient.auth.admin.deleteUser(userId)
+        authDeleteError = error ?? null
+      } catch (e) {
+        authDeleteError = e
+      }
+      if (!authDeleteError) break
+    }
     if (authDeleteError) {
       console.error('Auth delete error:', authDeleteError)
-      // The profile is already gone (no profile = no access); just log it
+      return NextResponse.json({
+        success: true,
+        warning: 'Login could not be removed; re-inviting this email may fail',
+      })
     }
 
     return NextResponse.json({ success: true })
