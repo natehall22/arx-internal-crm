@@ -120,12 +120,14 @@ export default async function CustomersPage({
   const CUSTOMER_ROW_CAP = 3000
   const monthStartIso = getDateRangeForTimeFrame('month', await loadOrgTimeZone(adminForCategories, profile.org_id)).start.toISOString()
   let owing: number | null | undefined
+  let owingCapped = false
   if (!rep && (await canSeeInvoiceMoney(adminForCategories, profile, customerPermissions).catch(() => false))) {
     const unpaid = await loadUnpaidInvoices(adminForCategories, profile.org_id).catch((e) => { console.error('customers: unpaid invoices failed', e); return null })
     const onScreen = new Set(customers.map((c) => c.id as string))
+    owingCapped = !!unpaid?.capped
     owing = unpaid ? new Set(unpaid.rows.filter((r) => onScreen.has(r.customerId)).map((r) => r.customerId)).size : null
   }
-  const tiles = customerTiles(customers, { recurringOn: showRecurring, monthStartIso, owing, rowCap: query || rep ? null : CUSTOMER_ROW_CAP })
+  const tiles = customerTiles(customers, { recurringOn: showRecurring, monthStartIso, owing, owingCapped, rowCap: query || rep ? null : CUSTOMER_ROW_CAP })
 
   return (
     <PageShell width="detail">

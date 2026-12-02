@@ -20,6 +20,7 @@ describe('customer tiles', () => {
   it('no plans tile without service plans; no money tile when the viewer may not see money; a failed read is a dash, never 0', () => {
     expect(customerTiles(rows, { ...base, recurringOn: false, owing: undefined }).map((x) => x.key)).toEqual(['customers', 'new'])
     expect(byKey(customerTiles(rows, { ...base, owing: null })).owe).toBeNull()
+    expect(byKey(customerTiles(rows, { ...base, owing: 7, owingCapped: true })).owe).toBe('7+')
   })
   it('a list cut off at the row cap says N+ instead of quietly undercounting', () => {
     const many = Array.from({ length: 5 }, () => ({ bought: true, created_at: '2026-12-02T00:00:00Z' }))

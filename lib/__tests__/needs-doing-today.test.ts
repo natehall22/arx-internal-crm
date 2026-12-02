@@ -40,3 +40,29 @@ describe('Today as one ranked list', () => {
     expect(NEEDS_GROUP_AFTER).toBe(8)
   })
 })
+
+describe('dashboard cards that moved to Today reach the same people', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../needs-doing.ts'), 'utf8') as string
+
+  it('visits left from earlier days + visits with no crew: ops and owner, service-plan companies, same category scope', () => {
+    expect(src).toMatch(/const visitCardsOn = kind === 'ops' \|\| kind === 'owner'/)
+    expect(src).toContain('visitsOn && visitCardsOn ? await Promise.all([')
+    expect(src).toMatch(/loadCarriedOverVisitsQueue\(admin, profile\.org_id, new Date\(\), undefined, categoryScopeOf\(profile\)\)/)
+    expect(src).toMatch(/loadUnassignedVisitsQueue\(admin, profile\.org_id, new Date\(\), undefined, categoryScopeOf\(profile\)\)/)
+    expect(src).toContain('...officeVisitQueues')
+  })
+
+  it('unanswered texts reach office staff (ops) company-wide without the owner-only link; owners keep them in the owner list', () => {
+    expect(src).toMatch(/kind === 'ops' \? await loadSmsInboxQueue\(admin, profile\.org_id\)/)
+    expect(src).toMatch(/href: ''/)
+  })
+
+  it('waiting leads: ops see the company-wide list, closers only their own', () => {
+    expect(src).toMatch(/kind === 'ops' \? \{\} : \{ ownerUserId: profile\.id \}/)
+  })
+
+  it('the new rows appear as ordinary Today rows with their links', () => {
+    const n = queuesToNeeds([q('carried-over-visits', [item('v1')]), q('unassigned-visits', [item('v2')]), q('texts-waiting', [item('t1', { href: '' })])])
+    expect(n.items.map((i) => i.queueItem?.id).sort()).toEqual(['t1', 'v1', 'v2'])
+  })
+})
