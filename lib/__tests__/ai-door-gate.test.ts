@@ -13,11 +13,10 @@ const PROVIDER_DIR = 'lib/ai/providers/'
 /** Allowed by name. */
 const ALLOWED = new Set(['app/api/ai/detect-roof/route.ts'])
 /**
- * Being deleted on branch chore/delete-estimates-tool (the old estimates tool). Tolerated only while the file exists;
- * once that branch merges this list must be emptied (a release step, CLAUDE.md AI door section). A file here is never a
- * place to add AI code.
+ * Files tolerated while another branch deleted them. Empty since chore/delete-estimates-tool merged (release 2026-12-02);
+ * never a place to add AI code.
  */
-const LEAVING = new Set(['app/api/ai/scope/route.ts', 'app/api/ai/sanity-check/route.ts'])
+const LEAVING = new Set<string>()
 
 const OPENAI_IMPORT = /(?:from\s+['"]openai(?:\/[^'"]*)?['"]|require\(\s*['"]openai(?:\/[^'"]*)?['"]\s*\)|import\(\s*['"]openai(?:\/[^'"]*)?['"]\s*\))/
 const OPENAI_HOST = /api\.openai\.com/i
