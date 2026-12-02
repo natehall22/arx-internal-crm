@@ -1512,6 +1512,52 @@ async function selectInChunks<T>(
 
 export const VISIT_PAGE_SIZE = 300
 
+/** The ONE visit query shape (days, crew, person, plan, customer, ids): the Visits board's pages and the ticker's counts both build it. */
+function visitQuery(admin: SupabaseClient, orgId: string, opts: Omit<VisitFilter, 'accessNotes'>, cols: string, selectOpts?: { count: 'exact' }) {
+  let q = orgDb(admin, orgId)
+    .from('work_orders')
+    .select(cols, selectOpts)
+    .eq('work_order_type', SERVICE_VISIT_TYPE)
+    .gte('scheduled_date', opts.from)
+    .lte('scheduled_date', opts.to)
+  if (opts.subId === null) q = q.is('assigned_sub_id', null)
+  else if (opts.subId) q = q.eq('assigned_sub_id', opts.subId)
+  if (opts.userId) q = q.eq('assigned_user_id', opts.userId)
+  if (opts.planId) q = q.eq('service_plan_id', opts.planId)
+  if (opts.customerId) q = q.eq('customer_id', opts.customerId)
+  if (opts.ids) q = q.in('id', opts.ids)
+  return q
+}
+
+/**
+ * Every visit on [from, to] as a thin row (status, day, crew, person) for the ticker's counts: the same rows, with the same category
+ * limit, that the Visits board lists (a limited person counts only visits of customers inside their categories). Throws on a read error
+ * (the route answers 500 and the tiles show dashes, never a false 0); an unapplied migration reads as no visits.
+ */
+export async function loadVisitStatusRows(
+  admin: SupabaseClient,
+  orgId: string,
+  opts: { from: string; to: string; scope?: CategoryScope }
+): Promise<Array<{ id: string; status: string; scheduledDate: string; subId: string | null; userId: string | null }>> {
+  type Raw = { id: string; status: string; scheduled_date: string; assigned_sub_id: string | null; assigned_user_id: string | null; customer_id: string | null }
+  const all: Raw[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await visitQuery(admin, orgId, opts, 'id, status, scheduled_date, assigned_sub_id, assigned_user_id, customer_id')
+      .order('scheduled_date')
+      .order('id')
+      .range(from, from + 999)
+    if (error) {
+      if (isServicePlansNotReadyError(error)) return []
+      throw error
+    }
+    const rows = (data ?? []) as unknown as Raw[]
+    all.push(...rows)
+    if (rows.length < 1000) break
+  }
+  const seen = opts.scope?.limited ? await filterByCustomerScope(admin, orgId, opts.scope, all, (r) => r.customer_id) : all
+  return seen.map((r) => ({ id: r.id, status: r.status, scheduledDate: r.scheduled_date, subId: r.assigned_sub_id, userId: r.assigned_user_id }))
+}
+
 /**
  * One page of visits on [from, to] (by the day they sit on), in day order — plus the total, so a screen can say
  * "300 of 1,240" and offer "Load more" instead of silently stopping. Within a page: day, stop number, address.
@@ -1524,21 +1570,7 @@ export async function loadVisitsPage(
   const limit = Math.min(Math.max(opts.limit ?? VISIT_PAGE_SIZE, 1), 1000)
   const offset = Math.max(opts.offset ?? 0, 0)
   // A fresh query per call: a builder is never reused across pages.
-  const build = (cols: string, selectOpts?: { count: 'exact' }) => {
-    let q = orgDb(admin, orgId)
-      .from('work_orders')
-      .select(cols, selectOpts)
-      .eq('work_order_type', SERVICE_VISIT_TYPE)
-      .gte('scheduled_date', opts.from)
-      .lte('scheduled_date', opts.to)
-    if (opts.subId === null) q = q.is('assigned_sub_id', null)
-    else if (opts.subId) q = q.eq('assigned_sub_id', opts.subId)
-    if (opts.userId) q = q.eq('assigned_user_id', opts.userId)
-    if (opts.planId) q = q.eq('service_plan_id', opts.planId)
-    if (opts.customerId) q = q.eq('customer_id', opts.customerId)
-    if (opts.ids) q = q.in('id', opts.ids)
-    return q
-  }
+  const build = (cols: string, selectOpts?: { count: 'exact' }) => visitQuery(admin, orgId, opts, cols, selectOpts)
   if (opts.scope?.limited) return loadScopedVisitsPage(admin, orgId, () => build('id, customer_id'), opts.scope, offset, limit, opts.accessNotes)
   const { data, error, count } = await build(VISIT_COLS, { count: 'exact' })
     .order('scheduled_date')

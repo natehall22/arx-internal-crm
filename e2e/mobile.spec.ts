@@ -581,6 +581,7 @@ const SCREENS: Screen[] = [
     ] },
   { name: 'visits-board', path: '/dev-harness/visits-board', ready: 'text=Gate code 4421. Dog in back yard. >> nth=0', mock: async (p) => {
     await p.route(/\/api\/ops\/visits(\?.*)?$/, (route) => route.fulfill(json(HARNESS_VISITS)))
+    await p.route('**/api/ops/visits/stats', (route) => route.fulfill(json({ stats: { week: 12, weekPrev: 10, done: 4, donePrev: 5, skipped: 1, skippedPrev: 0, noCrew: 2 }, week: { weekStart: '2026-11-15', today: '2026-11-17' } })))
     await p.route('**/api/ops/visits/*/photos', (route) => route.fulfill(json({ photos: [{ id: 'ph1', filename: 'front.jpg', created_at: '2026-11-10T15:00:00Z' }] })))
     await p.route(/\/api\/service-plans$/, (route) => route.fulfill(json({ ...HARNESS_SERVICE_PLANS, properties: [] })))
     await p.route('**/api/ops/subs/*/crew-day-link', (route) => route.fulfill(json({ path: '/crew/day/tok123' })))
@@ -589,6 +590,12 @@ const SCREENS: Screen[] = [
     await p.route('**/api/ops/visits/shift', (route) => route.fulfill(json({ preview: { selectionKey: 'k1', count: 9, landing: [{ day: '2026-11-18', count: 5 }, { day: '2026-11-19', count: 4 }], sample: [{ id: 'v1', from: '2026-11-17', to: '2026-11-18', what: 'Weekly mowing', customer: 'Pat Lee', crew: 'Green Crew' }], staying: { done: 2, skipped: 1 }, intoPast: 0 } })))
   },
     states: [
+      { name: 'ticker', run: async (p) => {
+        // Four tiles for the company's week; each opens the board on that week + list (?from=&focus=), 2 across on a phone.
+        await p.waitForSelector('text=No crew yet >> visible=true')
+        const hrefs = await p.locator('section[aria-label="Visits at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+        if (hrefs.length !== 4 || !hrefs.every((h) => h && /^\/ops\/schedule\?from=\d{4}-\d{2}-\d{2}&focus=(week|done|skipped|nocrew)$/.test(h))) throw new Error(`visit tiles should open a week and list: ${hrefs.join(' ')}`)
+      } },
       { name: 'skip-sheet', run: async (p) => { await p.getByRole('button', { name: 'Skip' }).first().click(); await p.waitForSelector('[role=dialog] >> text=Why?') } },
       { name: 'roll-chips', run: async (p) => { await p.getByRole('button', { name: 'Not ready — roll' }).first().click(); await p.getByRole('button', { name: 'Site not ready' }).waitFor(); await p.getByRole('button', { name: 'Just roll' }).waitFor() } },
       { name: 'step-result', run: async (p) => { await p.getByRole('button', { name: 'Done', exact: true }).nth(1).click(); await p.waitForSelector('[role=dialog] >> text=How did it go?') } },

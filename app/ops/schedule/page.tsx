@@ -14,6 +14,7 @@ import InstallScheduleClient from './InstallScheduleClient'
 import VisitsBoard from '@/components/service-plans/VisitsBoard'
 import AllWorkCalendar from '@/components/schedule/AllWorkCalendar'
 import { scheduleViewFor } from '@/lib/schedule-view'
+import { visitFocusFromParam } from '@/lib/visit-tiles'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 
 function transformCalendarJobs(rows: unknown[]): ProductionCalendarJob[] {
@@ -30,7 +31,7 @@ function transformCalendarJobs(rows: unknown[]): ProductionCalendarJob[] {
  * one screen, 2 clicks to put a sold job on a sub's day); "Calendar" is the production calendar of scheduled jobs.
  * Replaces the separate /ops/schedule and /ops/calendar screens (/ops/calendar redirects here).
  */
-export default async function JobsSchedulePage({ searchParams }: { searchParams?: { view?: string } }) {
+export default async function JobsSchedulePage({ searchParams }: { searchParams?: { view?: string; from?: string; focus?: string } }) {
   const { authUser, profile } = await requireAuth()
   const admin = createServiceClient()
   const { canJobBoard } = await resolveOpsAccess(admin, authUser.id, profile)
@@ -87,7 +88,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
         <Link href={visitsOn ? '/ops/schedule?view=board' : '/ops/schedule'} className={tab(!calendar && !visits && !all)} aria-current={!calendar && !visits && !all ? 'page' : undefined}>Board</Link>
         <Link href="/ops/schedule?view=calendar" className={tab(calendar)} aria-current={calendar ? 'page' : undefined}>Calendar</Link>
       </nav>
-      {all ? <AllWorkCalendar /> : visits ? <VisitsBoard /> : calendar ? <ProductionCalendarClient jobs={calendarJobs} crews={crews} canJobBoard={canJobBoard} embedded /> : <InstallScheduleClient embedded />}
+      {all ? <AllWorkCalendar /> : visits ? <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={/^\d{4}-\d{2}-\d{2}$/.test(searchParams?.from ?? '') ? (searchParams?.from as string) : null} initialFocus={visitFocusFromParam(searchParams?.focus)} /> : calendar ? <ProductionCalendarClient jobs={calendarJobs} crews={crews} canJobBoard={canJobBoard} embedded /> : <InstallScheduleClient embedded />}
     </div>
   )
 }
