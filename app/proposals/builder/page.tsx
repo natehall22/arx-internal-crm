@@ -296,6 +296,13 @@ export default function ProposalBuilderPage() {
   useEffect(() => {
     const overrides = Object.fromEntries(Object.entries(chargeEdits).filter((e): e is [string, { price: number; reason: string }] => e[1] !== null))
     const want = smallOrderCharges(lineItems, itemsById, overrides).map((c) => ({ ...smallOrderQuoteLine(c), small_order_item_id: c.itemId, price_reason: c.reason ?? '' }))
+    // A charge that is no longer owed (more quantity, an unticked option) takes its edit with it: the edit goes back to the price book's amount
+    // (sent as null so the saved quote forgets it too).
+    const owed = new Set(want.map((w) => w.small_order_item_id))
+    if (itemsById.size > 0 && lineItems.some((l) => !l.auto_kind) && Object.entries(chargeEdits).some(([id, e]) => e !== null && !owed.has(id))) {
+      setChargeEdits((prev) => Object.fromEntries(Object.entries(prev).map(([id, e]) => [id, e !== null && !owed.has(id) ? null : e])))
+      return
+    }
     const have = lineItems.filter((l) => l.auto_kind === 'small_order')
     const same = want.length === have.length && want.every((w, i) => w.name === have[i].name && w.unit_price === have[i].unit_price && w.taxable === (have[i].taxable ?? null) && w.small_order_item_id === have[i].small_order_item_id && w.price_reason === (have[i].price_reason ?? ''))
     if (same) return

@@ -23,8 +23,8 @@ import { NextRequest } from 'next/server'
 import { POST, PUT } from '@/app/api/proposals/builder/route'
 import { addLotWorkLine, updateLotWorkLine } from '@/lib/lot-work-db'
 import { overridesOf, readFrozenSmallOrderRules, readSmallOrderOverride, smallOrderCharges } from '@/lib/price-list'
-import { assessQuote, readQuotePricing } from '@/lib/quote-pricing'
-import { approvePrice, quotePriceBlock } from '@/lib/quote-pricing-db'
+import { assessQuote, chargeEditsOf, readQuotePricing } from '@/lib/quote-pricing'
+import { approvePrice, priceFingerprint, quotePriceBlock } from '@/lib/quote-pricing-db'
 import { priceQuote } from '@/lib/quotes/pricing'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
@@ -70,19 +70,32 @@ describe('pure: the charge with this quote\'s own amount', () => {
     expect(plain.totalCents).toBe(47500)
   })
   const settings = readQuotePricing({ quotePricing: { lockPrices: true, repBandPercent: 5, repTypedLines: false } })
-  const charge = (unit_price: number, over: Record<string, unknown> = {}) => ({ name: 'Small order charge', quantity: 1, unit: 'each', unit_price, line_total: unit_price, auto_kind: 'small_order', list_price: 75, ...over })
+  const edit = (price: number, reason: string | null = null) => ({ itemId: 'sod', name: 'Small order charge', listPrice: 75, price, reason })
   const sod = { pricebook_item_id: 'sod', name: 'Sod', quantity: 2, unit: 'pallet', unit_price: 200, line_total: 400, list_price: 200 }
   it('lock: up needs a reason but no owner; down needs a reason AND an owner (even inside the band); untouched is clean', () => {
-    const a = (c: Record<string, unknown>, free = false) => assessQuote({ lines: [sod, c], settings, free })
-    expect(a(charge(75)).exceedsRepLimit).toBe(false)
-    const up = a(charge(100, { price_reason: 'far site' }))
+    const a = (e: ReturnType<typeof edit>[], free = false) => assessQuote({ lines: [sod], settings, free, chargeEdits: e })
+    expect(a([]).exceedsRepLimit).toBe(false)
+    const up = a([edit(100, 'far site')])
     expect(up).toMatchObject({ exceedsRepLimit: false, refusal: null })
     expect(up.changes[0]).toMatchObject({ listCents: 7500, priceCents: 10000 })
-    expect(a(charge(100)).refusal).toMatch(/Say why/)
-    const down = a(charge(70, { price_reason: 'repeat customer' })) // 5 of 475 is inside the 5% band
+    expect(a([edit(100)]).refusal).toMatch(/Say why/)
+    const down = a([edit(70, 'repeat customer')]) // 5 of 475 is inside the 5% band
     expect(down).toMatchObject({ beyondBand: true, exceedsRepLimit: true, needsApproval: true, refusal: null })
-    expect(a(charge(70)).refusal).toMatch(/Say why/)
-    expect(a(charge(70, { price_reason: 'x' }), true)).toMatchObject({ exceedsRepLimit: true, needsApproval: false }) // an owner is not held
+    expect(a([edit(70)]).refusal).toMatch(/Say why/)
+    expect(a([edit(70, 'x')], true)).toMatchObject({ exceedsRepLimit: true, needsApproval: false }) // an owner is not held
+  })
+  it('a saved edit is judged with NO charge line on the quote (the customer can tick an option that owes it)', () => {
+    expect(assessQuote({ lines: [], settings, free: false, chargeEdits: [edit(0, 'waived')] })).toMatchObject({ exceedsRepLimit: true, needsApproval: true })
+  })
+  it('chargeEditsOf reads the frozen rules; the fingerprint moves with an edit and is unchanged without one', () => {
+    const rules = { sod: { rule: { belowQty: 5, price: 75, label: 'Small order charge' }, taxable: true, override: { price: 40, reason: 'r' } }, wood: { rule: { belowQty: 3, price: 20, label: 'Small order charge' }, taxable: null } }
+    expect(chargeEditsOf(rules)).toEqual([{ itemId: 'sod', name: 'Small order charge', listPrice: 75, price: 40, reason: 'r' }])
+    const prop = { discount_amount: 0, discount_percent: 0, tax_amount: 0, tax_rate: 0, tax_lines: null }
+    const line = [{ name: 'Sod', quantity: 2, unit: 'pallet', unit_price: 200, line_total: 400 }]
+    const none = priceFingerprint(prop, line)
+    expect(priceFingerprint(prop, line, [])).toBe(none)
+    expect(priceFingerprint(prop, line, [edit(40)])).not.toBe(none)
+    expect(priceFingerprint(prop, line, [edit(40)])).not.toBe(priceFingerprint(prop, line, [edit(30)]))
   })
 })
 
@@ -190,7 +203,7 @@ describe('the gate and the approval', () => {
     const db = createFakeDb(cutQuote())
     expect(await quotePriceBlock(db.client as never, O, 'p9')).toMatchObject({ status: 409 })
   })
-  it('a charge saved while the lock was off (no price book amount on the line) is still caught once the lock is on (read from the frozen rules)', async () => {
+  it('a charge saved while the lock was off is still caught once the lock is on (judged from the frozen rules, by item)', async () => {
     const q = cutQuote()
     delete (q.proposal_line_items[1] as Record<string, unknown>).list_price
     delete (q.proposal_line_items[1] as Record<string, unknown>).price_reason
@@ -205,6 +218,38 @@ describe('the gate and the approval', () => {
   })
 })
 
+describe('H1: an edit stored apart from the lines is still gated', () => {
+  const rules = { sod: { rule: { belowQty: 5, price: 75, label: 'Small order charge' }, taxable: true, override: { price: 0, reason: 'waived' } } }
+  const quote = (lines: Array<Record<string, unknown>>) => seed({ lock: true, proposals: [{ id: 'p9', org_id: O, status: 'draft', created_by: 'u1', discount_amount: 0, discount_percent: 0, proposal_number: 'P-9', small_order_rules: rules }], lines })
+  it('saved data with an edit but NO charge line (an unticked option) is blocked by the gate', async () => {
+    const db = createFakeDb(quote([{ org_id: O, proposal_id: 'p9', name: 'Sod pallet', quantity: 2, unit: 'pallet', unit_price: 200, line_total: 400, pricebook_item_id: 'sod', list_price: 200, is_optional: true, optional_default_on: false, sort_order: 0 }]))
+    expect(await quotePriceBlock(db.client as never, O, 'p9')).toMatchObject({ status: 409 })
+  })
+  it('the save cannot create that state: an edit for a charge that is not owed (unticked option, enough quantity, an item that is not on the save) is dropped', async () => {
+    for (const lines of [[{ ...sod2, is_optional: true, optional_default_on: false }], [{ ...sod2, quantity: 6, line_total: 1200 }]]) {
+      const db = createFakeDb(seed({ lock: true }))
+      mockDb.current = db.client
+      const res = await call('POST', { proposal: proposal(), lineItems: lines, smallOrderEdits: { sod: { price: 0, reason: 'x' }, ghost: { price: 0, reason: 'x' } } })
+      expect(res.status).toBe(200)
+      expect(auto(db)).toBeUndefined()
+      const r = (db.tables.proposals[0].small_order_rules ?? {}) as Record<string, Record<string, unknown>>
+      expect(r.sod?.override).toBeUndefined()
+      expect(r.ghost).toBeUndefined()
+      expect((await res.json()).priceApproval).toMatchObject({ state: null })
+    }
+  })
+  it('an edit on an already-approved quote voids the approval (the approved fingerprint no longer matches)', async () => {
+    const db = createFakeDb(seed({ lock: true, role: 'admin' }))
+    mockDb.current = db.client
+    const first = await call('POST', { proposal: proposal(), lineItems: [sod2], smallOrderEdits: { sod: { price: 60, reason: 'a' } } })
+    expect((await first.json()).priceApproval).toMatchObject({ state: 'approved' })
+    const id = String(db.tables.proposals[0].id)
+    const approvedFp = db.tables.proposals[0].price_approved_fingerprint
+    await call('PUT', { proposal_id: id, proposal: proposal(), lineItems: [sod2], smallOrderEdits: { sod: { price: 30, reason: 'b' } } })
+    expect(db.tables.proposals[0].price_approved_fingerprint).not.toBe(approvedFp)
+  })
+})
+
 describe('the invoice side: a lot\'s automatic charge', () => {
   const catalog = [{ id: 'sod', name: 'Sod pallet', unit: 'each', unitPriceCents: 20000, taxable: true, options: [], breaks: [], smallOrder: { belowQty: 5, priceCents: 7500, label: 'Small order charge' } }]
   const base = () => ({
@@ -213,7 +258,7 @@ describe('the invoice side: a lot\'s automatic charge', () => {
     users: [{ id: 'u1', org_id: O, full_name: 'Dana' }],
     lot_work_lines: [] as Array<Record<string, unknown>>,
   })
-  const noFn = { rpc: { lot_small_order_sync: () => { throw Object.assign(new Error('function does not exist'), { code: '42883' }) } } }
+  const noFn = { rpc: { lot_small_order_sync_v2: () => { throw Object.assign(new Error('function does not exist'), { code: '42883' }) } } }
   const add = (c: never, qty: number) => addLotWorkLine(c, O, 'u1', 'j1', { itemId: 'sod', optionKey: null, qty, lineDate: '2026-12-01', priceCents: null, reason: null }, false)
   const live = (db: ReturnType<typeof createFakeDb>) => db.tables.lot_work_lines.filter((l) => !l.removed_at)
   beforeEach(() => { mockCatalog.mockReset().mockResolvedValue(catalog) })

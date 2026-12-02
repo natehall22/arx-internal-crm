@@ -134,7 +134,7 @@ describe('lot work: breaks and the small-order charge', () => {
   const add = (c: never, qty: number) => addLotWorkLine(c, O, U, 'j1', { itemId: 'sod', optionKey: null, qty, lineDate: '2026-12-01', priceCents: null, reason: null }, false)
   const live = (db: ReturnType<typeof createFakeDb>) => db.tables.lot_work_lines.filter((l) => !l.removed_at)
   // The locked SQL function (migration 202612030011) is not applied in these tests: the two-step fallback runs. The real SQL: supabase/tests/run-lot-small-order.sh.
-  const noFn = { rpc: { lot_small_order_sync: () => { throw Object.assign(new Error('function does not exist'), { code: '42883' }) } } }
+  const noFn = { rpc: { lot_small_order_sync_v2: () => { throw Object.assign(new Error('function does not exist'), { code: '42883' }) } } }
   beforeEach(() => { mockCatalog.mockReset().mockResolvedValue(catalog) })
 
   it('prices at the quantity break and records the list price', async () => {
@@ -178,7 +178,7 @@ describe('lot work: breaks and the small-order charge', () => {
   })
   it('asks the locked SQL step to recount (item rule, lot total) and does nothing else when it answers', async () => {
     const calls: Array<Record<string, unknown>> = []
-    const db = createFakeDb(base(), { rpc: { lot_small_order_sync: (a) => { calls.push(a); return 'added' } }, onRpc: () => {} })
+    const db = createFakeDb(base(), { rpc: { lot_small_order_sync_v2: (a) => { calls.push(a); return 'added' } }, onRpc: () => {} })
     await add(db.client as never, 2)
     expect(calls).toHaveLength(1)
     expect(calls[0]).toMatchObject({ p_org: O, p_job: 'j1', p_item: 'sod', p_below: 5, p_price_cents: 7500, p_taxable: true })

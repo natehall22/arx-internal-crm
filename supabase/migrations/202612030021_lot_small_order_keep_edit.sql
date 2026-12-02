@@ -1,11 +1,15 @@
 -- A lot's automatic small-order charge can have its amount changed by staff (money access + a reason). The sync must not put the price
--- book's amount back over that edit. Same function as 202612030011; the only change is the UPDATE of an existing, un-invoiced charge:
--- an edited one (reason set and amount different from the price book's) keeps its amount; the price book's amount, label and tax still follow the item.
--- Additive (CREATE OR REPLACE). Apply after 202612030011. Rollback: re-run 202612030011.
+-- book's amount back over that edit. This is a NEW function (lot_small_order_sync_v2): production already has 202612030011's
+-- lot_small_order_sync, which restores the price book amount on every call, so it is left exactly as it is and the app calls v2.
+-- Until THIS migration is applied the app falls back to its two-step sync, which keeps an edit (so edits are safe either way; v2 adds the
+-- per-lot advisory lock). Apply BEFORE deploying the code that calls v2 if you want the locked version from the first minute.
+-- v2 = the 0011 function with ONE change, in the UPDATE of an existing, un-invoiced charge: an edited one (reason set and amount different
+-- from the price book's) keeps its amount; the price book's amount, label and tax still follow the item.
+-- Additive (a new function). Apply after 202612030011. Rollback: DROP FUNCTION public.lot_small_order_sync_v2(uuid, uuid, uuid, numeric, integer, text, boolean, uuid).
 
 SET LOCAL lock_timeout = '5s';
 
-CREATE OR REPLACE FUNCTION public.lot_small_order_sync(
+CREATE OR REPLACE FUNCTION public.lot_small_order_sync_v2(
   p_org uuid, p_job uuid, p_item uuid,
   p_below numeric, p_price_cents integer, p_label text, p_taxable boolean, p_user uuid
 ) RETURNS text
@@ -20,10 +24,10 @@ DECLARE
   v_date date;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM production_jobs WHERE id = p_job AND org_id = p_org) THEN
-    RAISE EXCEPTION 'lot_small_order_sync: job is not in this company' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'lot_small_order_sync_v2: job is not in this company' USING ERRCODE = '42501';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pricebook_items WHERE id = p_item AND org_id = p_org) THEN
-    RAISE EXCEPTION 'lot_small_order_sync: item is not in this company' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'lot_small_order_sync_v2: item is not in this company' USING ERRCODE = '42501';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('lot_small_order:' || p_job::text || ':' || p_item::text, 0));
 
@@ -60,5 +64,5 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.lot_small_order_sync(uuid, uuid, uuid, numeric, integer, text, boolean, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.lot_small_order_sync(uuid, uuid, uuid, numeric, integer, text, boolean, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.lot_small_order_sync_v2(uuid, uuid, uuid, numeric, integer, text, boolean, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.lot_small_order_sync_v2(uuid, uuid, uuid, numeric, integer, text, boolean, uuid) TO service_role;

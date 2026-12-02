@@ -20,7 +20,7 @@ INSERT INTO production_jobs VALUES ('aaaaaaaa-0000-4000-8000-000000000001', '111
 \set job '''aaaaaaaa-0000-4000-8000-000000000001'''
 \set item '''bbbbbbbb-0000-4000-8000-000000000001'''
 CREATE FUNCTION pg_temp.sync(p_below numeric) RETURNS text LANGUAGE sql AS $$
-  SELECT lot_small_order_sync('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001', p_below, CASE WHEN p_below IS NULL THEN NULL ELSE 7500 END, 'Small order charge', true, NULL) $$;
+  SELECT lot_small_order_sync_v2('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001', p_below, CASE WHEN p_below IS NULL THEN NULL ELSE 7500 END, 'Small order charge', true, NULL) $$;
 CREATE FUNCTION pg_temp.live_autos() RETURNS int LANGUAGE sql AS $$ SELECT count(*)::int FROM lot_work_lines WHERE auto_kind = 'small_order' AND removed_at IS NULL $$;
 DO $$
 DECLARE r text;
@@ -54,13 +54,13 @@ BEGIN
   ASSERT pg_temp.sync(NULL) = 'removed', 'no rule: no charge';
   -- another company's job is refused
   BEGIN
-    PERFORM lot_small_order_sync('22222222-2222-4222-8222-222222222222', 'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001', 5, 7500, 'x', true, NULL);
+    PERFORM lot_small_order_sync_v2('22222222-2222-4222-8222-222222222222', 'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001', 5, 7500, 'x', true, NULL);
     RAISE EXCEPTION 'should have been refused';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   -- another company's price-book item is refused
   BEGIN
-    PERFORM lot_small_order_sync('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000002', 5, 7500, 'x', true, NULL);
+    PERFORM lot_small_order_sync_v2('11111111-1111-4111-8111-111111111111', 'aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000002', 5, 7500, 'x', true, NULL);
     RAISE EXCEPTION 'should have been refused';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;

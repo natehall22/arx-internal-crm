@@ -173,9 +173,12 @@ export async function updateLotWorkLine(admin: SupabaseClient, orgId: string, us
   if (patch.lineDate !== undefined && row.line_date === set.line_date) delete set.line_date
   if (Object.keys(set).length === 1) return { ok: true } // nothing differs: no write
   // Conditional: a line another tap just invoiced is not changed.
-  const { data: done, error: upErr } = await db.from('lot_work_lines').update(set).eq('id', lineId).is('invoice_id', null).is('removed_at', null).select('id')
+  // A price change also holds only if the amount is still the one that was read (a re-sync or another edit in between is never overwritten).
+  let up = db.from('lot_work_lines').update(set).eq('id', lineId).is('invoice_id', null).is('removed_at', null)
+  if (priceChange) up = up.eq('unit_price_cents', row.unit_price_cents)
+  const { data: done, error: upErr } = await up.select('id')
   if (upErr) return { ok: false, status: 500, error: 'Could not save the line' }
-  if (asRows(done).length === 0) return { ok: false, status: 409, error: 'This line is already on an invoice.' }
+  if (asRows(done).length === 0) return { ok: false, status: 409, error: priceChange ? 'This line just changed. Open it again, then change the amount.' : 'This line is already on an invoice.' }
   if (priceChange) await recordJobChanges(admin, orgId, jobId, userId, 'billing', [{ field: 'lot_work_price', label: `Lot work price: ${row.description}`, old: dollars(priceChange.from), new: dollars(priceChange.to) }], `Price changed on a lot work line: ${(patch.reason ?? '').trim()}`)
   if (set.qty !== undefined && row.item_id) await syncLotSmallOrder(admin, orgId, userId, jobId, row.item_id, null)
   return { ok: true }
@@ -201,8 +204,8 @@ export async function syncLotSmallOrder(admin: SupabaseClient, orgId: string, us
   const cust = customerId ?? (await loadLotContext(admin, jobId, orgId))?.customerId ?? null
   const item = cust ? (await loadCustomerCatalog(admin, orgId, cust)).find((i) => i.id === itemId) : undefined
   const rule = item?.smallOrder ?? null
-  // ONE locked SQL step (migration 202612030011): recount + add / update / remove under a per-(job, item) advisory lock.
-  const { error: rpcErr } = await admin.rpc('lot_small_order_sync', { p_org: orgId, p_job: jobId, p_item: itemId, p_below: rule ? rule.belowQty : null, p_price_cents: rule ? rule.priceCents : null, p_label: rule ? rule.label : null, p_taxable: item ? item.taxable : null, p_user: userId })
+  // ONE locked SQL step (migration 202612030021, lot_small_order_sync_v2): recount + add / update / remove under a per-(job, item) advisory lock.
+  const { error: rpcErr } = await admin.rpc('lot_small_order_sync_v2', { p_org: orgId, p_job: jobId, p_item: itemId, p_below: rule ? rule.belowQty : null, p_price_cents: rule ? rule.priceCents : null, p_label: rule ? rule.label : null, p_taxable: item ? item.taxable : null, p_user: userId })
   if (!rpcErr) return
   // The function is not there yet (or its schema cache is stale): the two-step version below, which a second tap can race.
   if (rpcErr.code !== '42883' && rpcErr.code !== 'PGRST202') {

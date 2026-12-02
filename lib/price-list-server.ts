@@ -174,13 +174,16 @@ export async function priceQuoteLines<T extends Record<string, unknown>>(admin: 
   const overrides = { ...overridesOf(opts.storedRules ?? {}) }
   if (opts.smallOrderEdits && typeof opts.smallOrderEdits === 'object') {
     for (const [itemId, raw] of Object.entries(opts.smallOrderEdits)) {
-      if (!items.has(itemId) && !(itemId in overrides)) continue
+      if (!items.has(itemId)) continue // an edit for an item that is not on this save is refused
       const ov = raw === null ? null : readSmallOrderOverride(raw)
       if (ov) overrides[itemId] = ov
       else delete overrides[itemId]
     }
   }
   const charges = smallOrderCharges(repriced, items, overrides)
+  // An edit exists only for a charge this save actually owes (and so shows): one for a charge that is not owed (an unticked option, enough quantity) is dropped.
+  const owed = new Set(charges.map((c) => c.itemId))
+  for (const id of Object.keys(overrides)) if (!owed.has(id)) delete overrides[id]
   // The charge counts as the server's doing only when it differs from what the browser sent (a plain re-save of a quote that already has it changes nothing).
   const sig = (name: unknown, price: unknown, taxable: unknown) => `${String(name)}|${Math.round((Number(price) || 0) * 100)}|${taxable ?? ''}`
   const sent = stamped.filter((l) => l.auto_kind === 'small_order').map((l) => sig(l.name, l.unit_price, l.taxable)).sort()

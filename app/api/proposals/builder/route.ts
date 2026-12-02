@@ -14,7 +14,7 @@ import { roundMoney } from '@/lib/money'
 import { builderPlanTemplates, cleanRecurringLines } from '@/lib/quotes/recurring-lines'
 import { isRecurringLine } from '@/lib/quotes/recurring'
 import { readSalesTaxSettings } from '@/lib/sales-tax'
-import { assessQuote, type QuoteAssessment, type QuotePricingSettings } from '@/lib/quote-pricing'
+import { assessQuote, chargeEditsOf, type QuoteAssessment, type QuotePricingSettings } from '@/lib/quote-pricing'
 import { loadQuotePricing, mayPriceFreely, PRICE_CHECK_UNKNOWN, priceLockReady, QuotePricingReadError, settlePriceState } from '@/lib/quote-pricing-db'
 import { legacyProposalMoneyFields, proposalSalesTaxFields } from '@/lib/sales-tax-server'
 import { loadOrgProfile, resolveOrgProfile, roofingOr, t } from '@/lib/org-profile'
@@ -660,7 +660,7 @@ export async function POST(request: NextRequest) {
     const savedLines = recurringChecked ? recurringChecked.lines : stampedLines
     // Price lock: every price that differs from the price book (recurring lines: from the plan's price) needs a reason before anything is written.
     // The approval decision itself is made AFTER the save from the stored rows (settleAndGate), never from these numbers.
-    const assessment: QuoteAssessment | null = lock.on && Array.isArray(savedLines) ? assessQuote({ lines: savedLines as never, discountAmount: Number(cleanProposal.discount_amount) || 0, discountPercent: Number(cleanProposal.discount_percent) || 0, settings: lock.settings, free: lock.free }) : null
+    const assessment: QuoteAssessment | null = lock.on && Array.isArray(savedLines) ? assessQuote({ lines: savedLines as never, discountAmount: Number(cleanProposal.discount_amount) || 0, discountPercent: Number(cleanProposal.discount_percent) || 0, settings: lock.settings, free: lock.free, chargeEdits: chargeEditsOf(priced?.smallOrderRules) }) : null
     if (assessment?.refusal) return NextResponse.json({ error: assessment.refusal, code: 'price_reason_needed' }, { status: 400 })
 
     // Company sales-tax rates: the server recomputes the money fields (lib/sales-tax-server.ts). Legacy quotes: unchanged.
@@ -892,7 +892,7 @@ export async function PUT(request: NextRequest) {
     const savedLines = recurringChecked ? recurringChecked.lines : stampedLines
     // Price lock: every price that differs from the price book (recurring lines: from the plan's price) needs a reason before anything is written.
     // The approval decision itself is made AFTER the save from the stored rows (settleAndGate), never from these numbers.
-    const assessment: QuoteAssessment | null = lock.on && Array.isArray(savedLines) ? assessQuote({ lines: savedLines as never, discountAmount: Number(cleanProposal.discount_amount) || 0, discountPercent: Number(cleanProposal.discount_percent) || 0, settings: lock.settings, free: lock.free }) : null
+    const assessment: QuoteAssessment | null = lock.on && Array.isArray(savedLines) ? assessQuote({ lines: savedLines as never, discountAmount: Number(cleanProposal.discount_amount) || 0, discountPercent: Number(cleanProposal.discount_percent) || 0, settings: lock.settings, free: lock.free, chargeEdits: chargeEditsOf(priced?.smallOrderRules) }) : null
     if (assessment?.refusal) return NextResponse.json({ error: assessment.refusal, code: 'price_reason_needed' }, { status: 400 })
 
     // Company sales-tax rates: the server recomputes the money fields (lib/sales-tax-server.ts). Legacy quotes: unchanged.

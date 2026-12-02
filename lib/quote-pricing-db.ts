@@ -16,7 +16,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { effectiveHasPermission, resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { readFrozenSmallOrderRules } from '@/lib/price-list'
 import { fillMissingListPrices } from '@/lib/price-list-server'
-import { assessQuote, readQuotePricing, type PriceApprovalState, type PricedLine, type QuoteAssessment, type QuotePricingSettings } from '@/lib/quote-pricing'
+import { assessQuote, chargeEditsOf, readQuotePricing, type ChargeEdit, type PriceApprovalState, type PricedLine, type QuoteAssessment, type QuotePricingSettings } from '@/lib/quote-pricing'
 import { revokeQuoteLinks } from '@/lib/quotes/links'
 import { fillRecurringListPrices } from '@/lib/quotes/recurring-lines'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
@@ -65,7 +65,7 @@ type StoredLine = PricedLine & { description?: string | null; plan_start_date?: 
 type ProposalRow = { id: string; created_by?: string | null; discount_amount?: number | null; discount_percent?: number | null; tax_amount?: number | null; tax_rate?: number | null; tax_lines?: unknown; price_approval?: string | null; price_approved_fingerprint?: string | null; price_approved_by?: string | null; price_approved_at?: string | null; price_fingerprint?: string | null; price_approval_requested_at?: string | null; price_approval_requested_by?: string | null; proposal_number?: string | null; customer_name?: string | null; status?: string | null; sent_at?: string | null }
 const PROPOSAL_COLS = 'id, created_by, discount_amount, discount_percent, tax_amount, tax_rate, price_approval, price_approved_fingerprint, price_approved_by, price_approved_at, price_fingerprint, price_approval_requested_at, price_approval_requested_by, proposal_number, customer_name, status, sent_at'
 
-async function readProposal(admin: SupabaseClient, orgId: string, proposalId: string): Promise<{ proposal: ProposalRow; lines: StoredLine[] } | null | 'not_ready'> {
+async function readProposal(admin: SupabaseClient, orgId: string, proposalId: string): Promise<{ proposal: ProposalRow; lines: StoredLine[]; edits: ChargeEdit[] } | null | 'not_ready'> {
   const db = orgDb(admin, orgId)
   let res = await db.from('proposals').select(`${PROPOSAL_COLS}, tax_lines`).eq('id', proposalId).maybeSingle()
   if (res.error && isMissingColumn(res.error, 'tax_lines')) res = await db.from('proposals').select(PROPOSAL_COLS).eq('id', proposalId).maybeSingle()
@@ -78,7 +78,15 @@ async function readProposal(admin: SupabaseClient, orgId: string, proposalId: st
   // Every line column (the size option, the recurring facts, the description): the fingerprint must see everything the customer reads.
   const { data: l, error: lErr } = await db.from('proposal_line_items').select('*').eq('proposal_id', proposalId).order('sort_order', { ascending: true })
   if (lErr) throw new Error(`quote price: read lines: ${lErr.message}`)
-  return { proposal: p as ProposalRow, lines: ((l ?? []) as Array<Record<string, unknown>>).map((r) => ({ ...r, quantity: r.quantity == null ? null : Number(r.quantity), unit_price: Number(r.unit_price) || 0, line_total: Number(r.line_total) || 0, list_price: r.list_price == null ? null : Number(r.list_price) })) as StoredLine[] }
+  // The quote's saved small-order edits (frozen with it). A database without the column has none; any other read error fails the check.
+  let edits: ChargeEdit[] = []
+  {
+    const { data: fr, error: frErr } = await db.from('proposals').select('small_order_rules').eq('id', proposalId).maybeSingle()
+    if (frErr) {
+      if (!isMissingColumn(frErr, 'small_order_rules')) throw new Error(`quote price: read small-order rules: ${frErr.message}`)
+    } else edits = chargeEditsOf(readFrozenSmallOrderRules((fr as { small_order_rules?: unknown } | null)?.small_order_rules))
+  }
+  return { edits, proposal: p as ProposalRow, lines: ((l ?? []) as Array<Record<string, unknown>>).map((r) => ({ ...r, quantity: r.quantity == null ? null : Number(r.quantity), unit_price: Number(r.unit_price) || 0, line_total: Number(r.line_total) || 0, list_price: r.list_price == null ? null : Number(r.list_price) })) as StoredLine[] }
 }
 
 const cents = (n: unknown) => Math.round((Number(n) || 0) * 100)
@@ -88,35 +96,18 @@ const cents = (n: unknown) => Math.round((Number(n) || 0) * 100)
  * unit, prices, tax flag, optional flags, recurring plan and start), the discount and the tax. NOT row ids, so a re-save with nothing
  * changed keeps its approval; any change to anything above voids it. Computed only here, on the server, from stored rows.
  */
-export function priceFingerprint(proposal: Pick<ProposalRow, 'discount_amount' | 'discount_percent' | 'tax_amount' | 'tax_rate' | 'tax_lines'>, lines: readonly StoredLine[]): string {
+export function priceFingerprint(proposal: Pick<ProposalRow, 'discount_amount' | 'discount_percent' | 'tax_amount' | 'tax_rate' | 'tax_lines'>, lines: readonly StoredLine[], edits: readonly ChargeEdit[] = []): string {
   const body = JSON.stringify({
     l: lines.map((l) => [l.name ?? '', (l.description ?? '').trim(), l.quantity == null ? null : Number(l.quantity), l.unit ?? 'each', cents(l.unit_price), cents(l.line_total), l.pricebook_item_id ?? null, l.taxable ?? null, l.price_type ?? null, l.is_optional === true, l.optional_default_on === true, l.auto_kind ?? null, l.service_plan_template_id ?? null, l.plan_start_date ?? null, l.plan_weekday ?? null]),
     da: cents(proposal.discount_amount),
     dp: Number(proposal.discount_percent) || 0,
     ta: cents(proposal.tax_amount),
     tr: Number(proposal.tax_rate) || 0,
+    // Saved small-order edits are part of what was approved (only when there are any, so every other quote's fingerprint is unchanged).
+    ...(edits.length > 0 ? { ce: edits.map((e) => [e.itemId, cents(e.price), cents(e.listPrice)]) } : {}),
     tl: Array.isArray(proposal.tax_lines) ? (proposal.tax_lines as Array<Record<string, unknown>>).map((t) => [String(t.id ?? ''), Number(t.percent) || 0, Number(t.amount_cents) || 0]) : null,
   })
   return createHash('sha256').update(body).digest('hex')
-}
-
-/**
- * A small-order charge saved while the lock was off has no `list_price`; the price book's amount for it is on the quote's frozen rules
- * (matched by the charge's label, only when exactly one rule has that label). A read failure throws (the gate then answers 503).
- */
-async function fillChargeListPrices(admin: SupabaseClient, orgId: string, proposalId: string, lines: StoredLine[]): Promise<StoredLine[]> {
-  if (!lines.some((l) => l.auto_kind === 'small_order' && l.list_price == null)) return lines
-  const { data, error } = await orgDb(admin, orgId).from('proposals').select('small_order_rules').eq('id', proposalId).maybeSingle()
-  if (error) {
-    if (isMissingColumn(error, 'small_order_rules')) return lines
-    throw new Error(`quote price: read small-order rules: ${error.message}`)
-  }
-  const rules = Object.values(readFrozenSmallOrderRules((data as { small_order_rules?: unknown } | null)?.small_order_rules))
-  return lines.map((l) => {
-    if (l.auto_kind !== 'small_order' || l.list_price != null) return l
-    const same = rules.filter((x) => x.rule.label === l.name)
-    return same.length === 1 ? { ...l, list_price: same[0].rule.price } : l
-  })
 }
 
 type Evaluated = { proposal: ProposalRow; lines: StoredLine[]; settings: QuotePricingSettings; assessment: QuoteAssessment; fingerprint: string }
@@ -125,9 +116,9 @@ type Evaluated = { proposal: ProposalRow; lines: StoredLine[]; settings: QuotePr
 async function evaluate(admin: SupabaseClient, orgId: string, proposalId: string, settings: QuotePricingSettings): Promise<Evaluated | null | 'not_ready'> {
   const r = await readProposal(admin, orgId, proposalId)
   if (r === null || r === 'not_ready') return r
-  const filled = await fillChargeListPrices(admin, orgId, proposalId, await fillRecurringListPrices(admin, orgId, await fillMissingListPrices(admin, orgId, r.lines)))
-  const assessment = assessQuote({ lines: filled, discountAmount: r.proposal.discount_amount, discountPercent: r.proposal.discount_percent, settings, free: false })
-  return { proposal: r.proposal, lines: r.lines, settings, assessment, fingerprint: priceFingerprint(r.proposal, r.lines) }
+  const filled = await fillRecurringListPrices(admin, orgId, await fillMissingListPrices(admin, orgId, r.lines))
+  const assessment = assessQuote({ lines: filled, discountAmount: r.proposal.discount_amount, discountPercent: r.proposal.discount_percent, settings, free: false, chargeEdits: r.edits })
+  return { proposal: r.proposal, lines: r.lines, settings, assessment, fingerprint: priceFingerprint(r.proposal, r.lines, r.edits) }
 }
 
 const approvedForThis = (e: Evaluated) => e.proposal.price_approval === 'approved' && e.proposal.price_approved_fingerprint === e.fingerprint

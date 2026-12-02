@@ -112,7 +112,17 @@ type SelectionTotals = { list: number; net: number }
  * resolved (unknown option, size not chosen), and a percent line whose percentage differs from the item's. A negative amount is a
  * discount from $0. Recurring (service plan) lines are priced against the template and count in the band like any other line.
  */
-export function assessQuote(input: { lines: readonly PricedLine[]; discountAmount?: number | null; discountPercent?: number | null; settings: QuotePricingSettings; free: boolean }): QuoteAssessment {
+/** A saved edit to a small-order charge (frozen on the quote in small_order_rules), as the lock judges it: the price book's amount, the amount this quote charges, why. */
+export type ChargeEdit = { itemId: string; name: string; listPrice: number; price: number; reason: string | null }
+
+/** The edits a quote's frozen small-order rules carry, whether or not a charge line is on the quote right now. */
+export function chargeEditsOf(rules: Record<string, { rule: { price: number; label: string }; override?: { price: number; reason: string | null } }> | null | undefined): ChargeEdit[] {
+  const out: ChargeEdit[] = []
+  for (const [itemId, r] of Object.entries(rules ?? {})) if (r.override) out.push({ itemId, name: r.rule.label, listPrice: r.rule.price, price: r.override.price, reason: r.override.reason })
+  return out.sort((a, b) => a.itemId.localeCompare(b.itemId))
+}
+
+export function assessQuote(input: { lines: readonly PricedLine[]; discountAmount?: number | null; discountPercent?: number | null; settings: QuotePricingSettings; free: boolean; /** Every saved edit to a small-order charge: judged whether or not a charge line is on the quote. */ chargeEdits?: readonly ChargeEdit[] }): QuoteAssessment {
   const lines = input.lines
   const isRecurring = (l: PricedLine) => !!l.service_plan_template_id
   const toQuoteLine = (l: PricedLine, i: number): QuoteLine => ({ id: String(i), name: l.name ?? '', quantity: l.quantity ?? null, unit: l.unit ?? 'each', unit_price: Number(l.unit_price) || 0, line_total: Number(l.line_total) || 0, taxable: l.taxable ?? null, price_type: l.price_type ?? undefined, is_optional: l.is_optional === true, optional_default_on: l.optional_default_on === true, auto_kind: l.auto_kind ?? null, pricebook_item_id: l.pricebook_item_id ?? null })
@@ -165,20 +175,7 @@ export function assessQuote(input: { lines: readonly PricedLine[]; discountAmoun
   let chargeBelowDefault = false
   const lineCentsAll = priceQuote({ lines: qlines, selectedOptionalIds: new Set(optionalIds), discountAmount: 0, discountPercent: 0, tax: { kind: 'legacy', percent: 0 } }).lineCents
   lines.forEach((l, i) => {
-    if (l.auto_kind) {
-      // The server's own automatic charge is never "typed" and never part of the band. The ONE thing a quote may do to it is change its amount
-      // (the price book's amount is stamped as `list_price`): any change needs a reason, and an amount below the price book's needs an owner.
-      if (l.auto_kind === 'small_order' && typeof l.list_price === 'number' && Number.isFinite(l.list_price) && cents(l.list_price) !== cents(l.unit_price)) {
-        const lu = cents(l.list_price)
-        const pc = cents(l.unit_price)
-        const no = priceChangeRefusal({ listCents: lu, priceCents: pc, mayChangePrice: true, reason: (l.price_reason ?? '').trim() })
-        if (no && !refusal) refusal = `${l.name || 'The small order charge'}: ${no}`
-        const below = pc < lu
-        if (below) chargeBelowDefault = true
-        changes.push({ name: l.name ?? '', itemId: null, quantity: 1, listCents: lu, priceCents: pc, reason: (l.price_reason ?? '').trim(), belowPercent: below && lu > 0 ? roundPct(((lu - pc) / lu) * 100) : 0 })
-      }
-      return
-    }
+    if (l.auto_kind) return // the server's own automatic charge: never typed, never part of the band (an EDIT of it is judged from the quote's saved edits below)
     const lu = listUnitCents(l)
     const priceCents = cents(l.unit_price)
     const quoted = quotedOf(l, lineCentsAll[String(i)])
@@ -206,6 +203,19 @@ export function assessQuote(input: { lines: readonly PricedLine[]; discountAmoun
     changes.push({ name: l.name ?? '', itemId: l.pricebook_item_id ?? null, quantity: isRecurring(l) ? 1 : qtyOf(l), listCents: lu, priceCents, reason, belowPercent: below ? roundPct(((lu - priceCents) / lu) * 100) : 0 })
   })
 
+  // A saved edit of a small-order charge: any change needs a reason; an amount below the price book's is always an owner's call. Judged for EVERY saved
+  // edit, with or without a charge line on the quote (the customer can tick an option that owes the charge).
+  for (const e of input.chargeEdits ?? []) {
+    const lu = cents(e.listPrice)
+    const pc = cents(e.price)
+    if (lu === pc) continue
+    const reason = (e.reason ?? '').trim()
+    const no = priceChangeRefusal({ listCents: lu, priceCents: pc, mayChangePrice: true, reason })
+    if (no && !refusal) refusal = `${e.name || 'The small order charge'}: ${no}`
+    const below = pc < lu
+    if (below) chargeBelowDefault = true
+    changes.push({ name: e.name, itemId: null, quantity: 1, listCents: lu, priceCents: pc, reason, belowPercent: below && lu > 0 ? roundPct(((lu - pc) / lu) * 100) : 0 })
+  }
   if (chargeBelowDefault) {
     beyondBand = true // a charge cut below the price book's amount is always an owner's call, whatever the band says
     for (const c of changes) if (c.itemId === null && c.belowPercent > belowPercent) belowPercent = c.belowPercent
