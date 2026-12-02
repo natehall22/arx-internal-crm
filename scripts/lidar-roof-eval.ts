@@ -92,22 +92,39 @@ async function dbCases(): Promise<Case[]> {
     const l = await loadBuildingPointsNear(db, f.lat, f.lng)
     if (l.status === 'ok') out.push({ tier: 'carrier', name: f.name, points: l.points, truth: f })
   }
-  // Truth rows that came from a lidar review grade lidar against itself: leave them out. One row
-  // per address (newest), so a re-checked house is not counted twice.
+  // Truth rows that came from a lidar review grade lidar against itself: leave them out, and so are
+  // checks marked untrusted ('untrusted:<old source>', see supabase/data-fixes/2026-12-02_untrust_bad_roof_truths.sql).
+  // One case per address, using the BEST truth at that address (most facets, then the largest total) rather
+  // than the newest: a deal can hold several measures and a partial one (a porch, one wing) is often the
+  // newest. Facets come from the measurement the check points at ("measurement <id>" in notes).
   const { data } = await db
     .from('instant_estimate_checks')
-    .select('address,lat,lng,truth_source,truth_base_squares,created_at')
+    .select('address,lat,lng,truth_source,truth_base_squares,notes,created_at')
     .eq('measure_source', 'lidar')
     .not('truth_base_squares', 'is', null)
     .neq('truth_source', 'lidar_reviewed')
+    .not('truth_source', 'like', 'untrusted:%')
     .order('created_at', { ascending: false })
     .limit(400)
-  const seenAddress = new Set<string>()
-  for (const row of data ?? []) {
+  const rows = data ?? []
+  const measureId = (notes: unknown) => /measurement ([0-9a-f-]{36})/.exec(String(notes ?? ''))?.[1] ?? null
+  const ids = Array.from(new Set(rows.map((r) => measureId(r.notes)).filter((x): x is string => !!x)))
+  const facets = new Map<string, number>()
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data: ms } = await db.from('roof_measurements').select('id,facet_count').in('id', ids.slice(i, i + 100))
+    for (const m of ms ?? []) facets.set(String(m.id), Number(m.facet_count) || 0)
+  }
+  const best = new Map<string, (typeof rows)[number]>()
+  const rank = (r: (typeof rows)[number]) => [facets.get(measureId(r.notes) ?? '') ?? 0, Number(r.truth_base_squares) || 0] as const
+  for (const row of rows) {
     const addr = String(row.address ?? '').trim().toLowerCase()
-    if (!addr || seenAddress.has(addr)) continue
-    seenAddress.add(addr)
-    if (row.lat == null || row.lng == null || !(Number(row.truth_base_squares) > 0)) continue
+    if (!addr || row.lat == null || row.lng == null || !(Number(row.truth_base_squares) > 0)) continue
+    const cur = best.get(addr)
+    const [f, t] = rank(row)
+    const [cf, ct] = cur ? rank(cur) : [-1, -1]
+    if (!cur || f > cf || (f === cf && t > ct)) best.set(addr, row)
+  }
+  for (const row of Array.from(best.values())) {
     const l = await loadBuildingPointsNear(db, row.lat, row.lng)
     if (l.status === 'ok') out.push({ tier: `ie-checks (${row.truth_source})`, name: String(row.address).slice(0, 28), points: l.points, truth: { squares: Number(row.truth_base_squares) } })
   }
