@@ -30,14 +30,14 @@ async function caller(request: Request | null, ownerOnly: boolean): Promise<Call
   return { ok: true, admin: createServiceClient(), orgId, isOwner: owner }
 }
 
-/** The company's mulch depth and pine straw coverage (anyone who can open the tool reads them). */
+/** The company's yard estimate numbers: mulch depth, pine straw coverage, house story height and wall calibration (anyone who can open the tool reads them). */
 export async function GET(): Promise<NextResponse> {
   const c = await caller(null, false)
   if (!c.ok) return c.response
   return NextResponse.json({ settings: await loadAreaMeasureSettings(c.admin, c.orgId), canEdit: c.isOwner })
 }
 
-/** Owners change them: { mulchDepthIn?, strawSqftPerBale? }. Saved per key, so no other company setting is touched. */
+/** Owners change them: { mulchDepthIn?, strawSqftPerBale?, storyHeightFt?, wallCalibration? }. Saved per key, so no other company setting is touched. */
 export async function PATCH(request: Request): Promise<NextResponse> {
   const c = await caller(request, true)
   if (!c.ok) return c.response

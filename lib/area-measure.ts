@@ -73,13 +73,16 @@ export const SHAPE_TYPE_LABELS: Record<ShapeType, string> = {
   house: 'House',
 }
 
+/** Phone chip words (five chips share 375 px): only Cut-out is shortened. */
+export const SHAPE_TYPE_SHORT: Record<ShapeType, string> = { lawn: 'Lawn', bed: 'Bed', cutout: 'Cut', line: 'Line', house: 'House' }
+
 /** One-line plain help under the type picker. */
 export const SHAPE_TYPE_HELP: Record<ShapeType, string> = {
   lawn: 'Grass to mow',
   bed: 'Flower beds and landscaping',
-  cutout: 'House, driveway, pool: only the part on the lawn or beds comes out',
+  cutout: 'Driveway, pool, the house footprint: only the part on the lawn or beds comes out',
   line: 'Edging, fence, borders (feet)',
-  house: 'House outline: trace the roofline, then pick the stories (walls and eaves, est.)',
+  house: 'House outline: trace the roofline, pick the stories (walls and eaves, est.). It does not take the house out of the lawn: draw a Cut-out for that.',
 }
 
 export type AreaShape = {

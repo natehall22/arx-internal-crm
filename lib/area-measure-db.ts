@@ -246,19 +246,30 @@ export async function loadAreaMeasurements(
 }
 
 /**
- * The newest measurement that has a house outline, as the plain numbers a quote needs (wall sq ft for per-sq-ft items, eaves ft for
- * linear-foot items; both "est."). `latest` can be a newer lawn-only re-measure, so this looks for the newest row WITH a house.
- * Rows are newest first (what `loadAreaMeasurements` returns). Rows saved before house outlines, or without one, are skipped.
+ * The house numbers a quote needs (wall sq ft for per-sq-ft items, eaves ft for linear-foot items; both "est."), PER PROPERTY.
+ * For each property (rows with no property are one group of their own) the NEWEST row decides: if it has a house outline the numbers
+ * are that row's; if it does not (the house was removed in a later measurement) that property has none. Properties are never mixed.
+ * Rows are newest first (what `loadAreaMeasurements` returns). Rows saved before house outlines count as "no house".
  */
 export type LatestHouse = { measurementId: string; measuredAt: string; propertyId: string | null; wallSqft: number; eavesFt: number; perimeterFt: number; stories: number[] }
-export function latestHouseFromRows(rows: readonly AreaMeasurementRow[]): LatestHouse | null {
+export function latestHousesByProperty(rows: readonly AreaMeasurementRow[]): { groups: number; houses: LatestHouse[] } {
+  const seen = new Set<string | null>()
+  const houses: LatestHouse[] = []
   for (const r of rows) {
+    if (seen.has(r.property_id)) continue
+    seen.add(r.property_id)
     const h = (r.totals as Partial<AreaTotals>).house
     if (h && typeof h.wallSqft === 'number' && h.count > 0) {
-      return { measurementId: r.id, measuredAt: r.created_at, propertyId: r.property_id, wallSqft: h.wallSqft, eavesFt: h.eavesFt, perimeterFt: h.perimeterFt, stories: h.stories }
+      houses.push({ measurementId: r.id, measuredAt: r.created_at, propertyId: r.property_id, wallSqft: h.wallSqft, eavesFt: h.eavesFt, perimeterFt: h.perimeterFt, stories: h.stories })
     }
   }
-  return null
+  return { groups: seen.size, houses }
+}
+
+/** The one house for a query: a property's own, or the only property in the list; null when none, or when several properties are listed (use the per-property list). */
+export function latestHouseFromRows(rows: readonly AreaMeasurementRow[]): LatestHouse | null {
+  const { groups, houses } = latestHousesByProperty(rows)
+  return groups === 1 ? houses[0] ?? null : null
 }
 
 export type SaveInput = {

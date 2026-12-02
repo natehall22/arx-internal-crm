@@ -33,6 +33,7 @@ import {
   SHAPE_TYPES,
   SHAPE_TYPE_HELP,
   SHAPE_TYPE_LABELS,
+  SHAPE_TYPE_SHORT,
   bedMaterials,
   computeTotals,
   cookieCutter,
@@ -683,8 +684,17 @@ export default function AreaMeasureClient(props: AreaMeasureClientProps) {
             </p>
             <div className="grid grid-cols-5 gap-1.5 lg:grid-cols-2 lg:gap-2" role="group" aria-label="What are you measuring">
               {SHAPE_TYPES.map((t) => (
-                <button key={t} type="button" aria-pressed={editType === t} className={chip(editType === t && !!draft)} onClick={() => pickType(t)}>
-                  {draft ? SHAPE_TYPE_LABELS[t] : `+ ${SHAPE_TYPE_LABELS[t]}`}
+                <button
+                  key={t}
+                  type="button"
+                  aria-pressed={editType === t}
+                  aria-label={draft ? SHAPE_TYPE_LABELS[t] : `+ ${SHAPE_TYPE_LABELS[t]}`}
+                  className={`${chip(editType === t && !!draft)} whitespace-nowrap`}
+                  onClick={() => pickType(t)}
+                >
+                  {/* Five chips share a 375 px phone: the one long word (Cut-out) is shortened there so no chip wraps. */}
+                  <span aria-hidden className="lg:hidden">{draft ? '' : '+ '}{SHAPE_TYPE_SHORT[t]}</span>
+                  <span aria-hidden className="max-lg:hidden">{draft ? SHAPE_TYPE_LABELS[t] : `+ ${SHAPE_TYPE_LABELS[t]}`}</span>
                 </button>
               ))}
             </div>

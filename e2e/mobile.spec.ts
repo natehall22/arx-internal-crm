@@ -1286,6 +1286,15 @@ const SCREENS: Screen[] = [
         const want = 40 * 80 * 0.1153
         if (Math.abs(removed - want) > 12) throw new Error(`removed ${removed} sq ft, wanted about ${want} (only the half on the lawn)`)
       } },
+      { name: 'toolbar-five-chips-no-wrap', run: async (p) => {
+        const chips = p.getByRole('group', { name: 'What are you measuring' }).getByRole('button')
+        if ((await chips.count()) !== 5) throw new Error('expected five shape chips')
+        for (let i = 0; i < 5; i++) {
+          const b = (await chips.nth(i).boundingBox())!
+          if (b.height > 48 || b.height < 44) throw new Error(`chip ${i} is ${b.height}px tall (wrapped or too small)`)
+        }
+        if (await p.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) throw new Error('sideways page scroll')
+      } },
       { name: 'house-outline-walls-and-eaves', run: async (p) => {
         const sent = await captureYardSave(p)
         // A house needs no lawn first. The live line shows walls and eaves, est.

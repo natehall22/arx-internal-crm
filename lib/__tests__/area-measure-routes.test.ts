@@ -378,15 +378,25 @@ describe('house outline', () => {
     expect((await route.POST(post({ customerId: 'c1', shapes: [{ ...houseShape, points: [a, b, { lat: 'x', lng: 1 }], sqft: undefined }] }))).status).toBe(400)
     expect(saved()).toHaveLength(0)
   })
-  it('GET exposes wall sq ft / eaves ft from the newest row that HAS a house (a newer lawn-only row does not hide it)', async () => {
+  it('GET exposes the house of the property\'s NEWEST row; a newer row without a house means it was removed', async () => {
     await route.POST(post({ customerId: 'c1', propertyId: 'p1', shapes: [houseShape] }))
+    const first = (await (await route.GET(get('property_id=p1'))).json()) as { latestHouse: { wallSqft: number; eavesFt: number; stories: number[] } | null }
+    expect(first.latestHouse?.stories).toEqual([2])
+    expect(first.latestHouse?.eavesFt).toBeCloseTo(perimeter, 0)
+    expect(first.latestHouse!.wallSqft).toBeGreaterThan(first.latestHouse!.eavesFt)
     await new Promise((r) => setTimeout(r, 5))
     await route.POST(post({ customerId: 'c1', propertyId: 'p1', shapes: [lawn] }))
-    const body = (await (await route.GET(get('property_id=p1'))).json()) as { latest: { lawn_sqft: number }; latestHouse: { wallSqft: number; eavesFt: number; stories: number[] } | null }
-    expect(body.latest.lawn_sqft).toBeGreaterThan(0)
-    expect(body.latestHouse?.stories).toEqual([2])
-    expect(body.latestHouse?.eavesFt).toBeCloseTo(perimeter, 0)
-    expect(body.latestHouse?.wallSqft).toBeGreaterThan(body.latestHouse!.eavesFt)
+    const after = (await (await route.GET(get('property_id=p1'))).json()) as { latest: { lawn_sqft: number }; latestHouse: unknown; latestHouses: unknown[] }
+    expect(after.latest.lawn_sqft).toBeGreaterThan(0)
+    expect(after.latestHouse).toBeNull()
+    expect(after.latestHouses).toEqual([])
+  })
+  it('a customer with several properties never mixes them: no single latestHouse, one entry per property', async () => {
+    await route.POST(post({ customerId: 'c1', propertyId: 'p1', shapes: [houseShape] }))
+    await route.POST(post({ customerId: 'c1', shapes: [lawn] }))
+    const body = (await (await route.GET(get('customer_id=c1'))).json()) as { latestHouse: unknown; latestHouses: Array<{ propertyId: string | null }> }
+    expect(body.latestHouse).toBeNull()
+    expect(body.latestHouses.map((h) => h.propertyId)).toEqual(['p1'])
   })
   it('no house anywhere: latestHouse is null', async () => {
     await route.POST(post({ customerId: 'c1', shapes: [lawn] }))
