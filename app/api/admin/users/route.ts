@@ -426,6 +426,11 @@ export async function PUT(request: NextRequest) {
 
 // DELETE - not offered. A person is deactivated (PUT active:false), never deleted (owner decision 2026-12-02).
 export async function DELETE() {
+  try {
+    await requireAuthApi()
+  } catch {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
   return NextResponse.json(
     { error: 'People are not deleted. Deactivate this person instead.', code: 'deactivate_instead', canDeactivate: true },
     { status: 405, headers: { Allow: 'GET, POST, PUT, PATCH' } }

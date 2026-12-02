@@ -125,6 +125,11 @@ test('a non-owner admin ticking money access: the user is created without it and
 })
 
 describe('people are deactivated, never deleted (owner decision 2026-12-02)', () => {
+  test('DELETE signed out → 401', async () => {
+    authResult = null
+    expect((await DELETE()).status).toBe(401)
+  })
+
   test('an admin can still deactivate a person', async () => {
     authResult = as('u-admin', 'admin')
     const res = await put({ id: 'u-rep', active: false })
