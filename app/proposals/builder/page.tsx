@@ -24,7 +24,7 @@ import {
   taxRatesByIds,
   type SalesTaxSettings,
 } from '@/lib/sales-tax'
-import { describeQuantityBreaks, lineNameWithOption, perUnitLabel, readPriceOptions, readQuantityBreaks, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, unitAllowsFraction, unitLabel as getUnitLabel, unitNeedsQuantity, unitsForArea, type PriceOption } from '@/lib/price-list'
+import { describeQuantityBreaks, lineNameWithOption, perUnitLabel, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, unitAllowsFraction, unitLabel as getUnitLabel, unitNeedsQuantity, unitsForArea, type PriceOption } from '@/lib/price-list'
 
 interface PricebookItem {
   id: string
@@ -104,6 +104,8 @@ interface LineItem {
   price_list_follow?: boolean
   /** The server's automatic small-order charge: shown, counted in the totals, never edited or removed by hand; rebuilt on every save. */
   auto_kind?: 'small_order' | null
+  /** For an automatic small-order line: the price-book item whose rule it is (client-only; the amount is edited per item). */
+  small_order_item_id?: string
   /** The area (sq ft) the quantity came from when the rep typed square feet or used Measure yard. */
   measured_sqft?: number | null
   /** Price lock: why this price differs from the price book (required below it). */
@@ -217,6 +219,8 @@ export default function ProposalBuilderPage() {
     void fetch('/api/proposals/price-lock', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setPriceLock(d)).catch(() => null)
   }, [])
   const [editingPriceId, setEditingPriceId] = useState<string | null>(null)
+  /** This quote's own small-order amounts, by price-book item (null = back to the price book's). Sent with every save; frozen on the quote. */
+  const [chargeEdits, setChargeEdits] = useState<Record<string, { price: number; reason: string } | null>>({})
   /** The company's word for a proposal ("Proposal" for roofing, "Quote" for lawn / cleaning). */
   const pw = t(orgProfile, 'proposal')
   const pwLower = pw.toLowerCase()
@@ -290,15 +294,16 @@ export default function ProposalBuilderPage() {
   }
   /** The automatic small-order lines this quote owes (1-9 pallets: one charge). Derived from the lines, kept in `lineItems` so every total, list and review sees them; the server rebuilds them on save. */
   useEffect(() => {
-    const want = smallOrderCharges(lineItems, itemsById).map(smallOrderQuoteLine)
+    const overrides = Object.fromEntries(Object.entries(chargeEdits).filter((e): e is [string, { price: number; reason: string }] => e[1] !== null))
+    const want = smallOrderCharges(lineItems, itemsById, overrides).map((c) => ({ ...smallOrderQuoteLine(c), small_order_item_id: c.itemId, price_reason: c.reason ?? '' }))
     const have = lineItems.filter((l) => l.auto_kind === 'small_order')
-    const same = want.length === have.length && want.every((w, i) => w.name === have[i].name && w.unit_price === have[i].unit_price && w.taxable === (have[i].taxable ?? null))
+    const same = want.length === have.length && want.every((w, i) => w.name === have[i].name && w.unit_price === have[i].unit_price && w.taxable === (have[i].taxable ?? null) && w.small_order_item_id === have[i].small_order_item_id && w.price_reason === (have[i].price_reason ?? ''))
     if (same) return
     setLineItems((prev) => [
       ...prev.filter((l) => l.auto_kind !== 'small_order'),
       ...want.map((w) => ({ ...w, id: crypto.randomUUID() })),
     ])
-  }, [lineItems, itemsById])
+  }, [lineItems, itemsById, chargeEdits])
   const [editingProposalId, setEditingProposalId] = useState<string | null>(null)
   const [resolvedOpportunityId, setResolvedOpportunityId] = useState<string | null>(null)
   /** When editing, preserve sent/viewed so Save does not downgrade status */
@@ -468,6 +473,7 @@ export default function ProposalBuilderPage() {
       if (data.existingProposal) {
         const p = data.existingProposal.proposal as Record<string, unknown>
         setEditingProposalId(String(p.id))
+        setChargeEdits(Object.fromEntries(Object.entries(overridesOf(readFrozenSmallOrderRules(p.small_order_rules))).map(([id, o]) => [id, { price: o.price, reason: o.reason ?? '' }])))
         setInitialProposalStatus(typeof p.status === 'string' ? p.status : null)
         if (data.opportunityIdFromProposal) {
           setResolvedOpportunityId(String(data.opportunityIdFromProposal))
@@ -1116,10 +1122,12 @@ export default function ProposalBuilderPage() {
                 proposal_id: editingProposalId,
                 proposal: proposalData,
                 lineItems: lineItemsData,
+                smallOrderEdits: chargeEdits,
               }
             : {
                 proposal: proposalData,
                 lineItems: lineItemsData,
+                smallOrderEdits: chargeEdits,
               }
         ),
       })
@@ -2075,6 +2083,35 @@ export default function ProposalBuilderPage() {
                           ) : (
                             <p className="text-xs text-gray-700">${item.unit_price.toLocaleString()} per {perUnitLabel(item.unit)}</p>
                           )}
+                          {isAuto && item.small_order_item_id ? (() => {
+                            const itemId = item.small_order_item_id
+                            const so = readSmallOrder(itemsById.get(itemId)?.small_order)
+                            if (!so) return null
+                            const differs = Math.round(item.unit_price * 100) !== Math.round(so.price * 100)
+                            const open = editingPriceId === `charge:${itemId}` || (priceLock?.on === true && differs && !(item.price_reason ?? '').trim())
+                            return (
+                              <div className="mt-1">
+                                <button type="button" onClick={() => setEditingPriceId(editingPriceId === `charge:${itemId}` ? null : `charge:${itemId}`)} className="min-h-[44px] text-sm font-medium text-indigo-700 underline">
+                                  {differs ? `Price book $${so.price.toLocaleString()} · changed` : 'Change amount'}
+                                </button>
+                                {open && (
+                                  <div className="mt-1 flex flex-col gap-2 rounded-lg border border-gray-300 bg-white p-2">
+                                    <label className="text-sm text-gray-800">
+                                      Charge for this quote (price book ${so.price.toLocaleString()})
+                                      <input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.unit_price} onChange={(e) => setChargeEdits((prev) => ({ ...prev, [itemId]: { price: Math.max(0, Number(e.target.value) || 0), reason: prev[itemId]?.reason ?? '' } }))} />
+                                    </label>
+                                    {priceLock?.on && differs && (
+                                      <label className="text-sm text-gray-800">
+                                        Why is it different?
+                                        <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => setChargeEdits((prev) => ({ ...prev, [itemId]: { price: prev[itemId]?.price ?? so.price, reason: e.target.value } }))} />
+                                      </label>
+                                    )}
+                                    {differs && <button type="button" className="min-h-[44px] text-sm font-medium text-gray-800 underline" onClick={() => { setChargeEdits((prev) => ({ ...prev, [itemId]: null })); setEditingPriceId(null) }}>Use the price book amount</button>}
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          })() : null}
                           {priceLock?.on && !isAuto && !isPercent && item.pricebook_item_id ? (() => {
                             const pi = itemsById.get(item.pricebook_item_id)
                             const lp = pi ? resolveLinePrice({ item: pi, optionKey: item.price_option_key ?? null, qty: item.quantity }) : null

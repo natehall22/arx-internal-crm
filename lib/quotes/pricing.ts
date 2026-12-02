@@ -5,7 +5,7 @@
  * prices exactly as it always did.
  */
 import { computeProposalTotals, type ProposalTaxLineItem } from '@/lib/proposal-pricing-visibility'
-import { smallOrderCharges, type SmallOrder } from '@/lib/price-list'
+import { overridesOf, smallOrderCharges, type SmallOrder, type SmallOrderOverride } from '@/lib/price-list'
 import type { TaxRateInput } from '@/lib/sales-tax'
 
 export type QuoteLine = ProposalTaxLineItem & {
@@ -27,7 +27,7 @@ export type QuoteLine = ProposalTaxLineItem & {
 }
 
 /** Small-order rules by price-book item id (what the customer page needs to re-work the charge for the lines they pick). */
-export type SmallOrderRules = Record<string, { rule: SmallOrder; taxable: boolean | null }>
+export type SmallOrderRules = Record<string, { rule: SmallOrder; taxable: boolean | null; override?: SmallOrderOverride }>
 
 export type QuoteTaxMode =
   | { kind: 'rates'; rates: readonly TaxRateInput[]; exempt: boolean }
@@ -91,7 +91,7 @@ export function priceQuote(input: {
   const autoLines: QuotePrice['autoLines'] = []
   if (rules) {
     const items = new Map(Object.entries(rules).map(([id, r]) => [id, { small_order: r.rule, is_taxable: r.taxable }]))
-    for (const c of smallOrderCharges(inc.map((l) => ({ ...l, is_optional: false })), items)) {
+    for (const c of smallOrderCharges(inc.map((l) => ({ ...l, is_optional: false })), items, overridesOf(rules))) {
       const id = `auto:small_order:${c.itemId}`
       autoLines.push({ id, itemId: c.itemId, name: c.label, cents: Math.round(c.price * 100), taxable: c.taxable })
       inc = [...inc, { id, unit: 'each', unit_price: c.price, line_total: c.price, taxable: c.taxable, name: c.label, quantity: 1, auto_kind: 'small_order' }]
@@ -148,7 +148,7 @@ export function quoteFingerprint(input: {
     d: input.deposit ? [input.deposit.mode, input.deposit.percent, input.deposit.fixedCents] : null,
     tm: input.terms ?? '',
     sc: input.scope ?? '',
-    ...(input.smallOrderRules && Object.keys(input.smallOrderRules).length > 0 ? { so: Object.entries(input.smallOrderRules).sort(([a], [b]) => a.localeCompare(b)).map(([id, r]) => [id, r.rule.belowQty, r.rule.price, r.rule.label, r.taxable]), pq: input.lines.map((l) => [l.id, l.pricebook_item_id ?? null]) } : {}),
+    ...(input.smallOrderRules && Object.keys(input.smallOrderRules).length > 0 ? { so: Object.entries(input.smallOrderRules).sort(([a], [b]) => a.localeCompare(b)).map(([id, r]) => [id, r.rule.belowQty, r.rule.price, r.rule.label, r.taxable, ...(r.override ? [r.override.price] : [])]), pq: input.lines.map((l) => [l.id, l.pricebook_item_id ?? null]) } : {}),
   })
   let h = 0x811c9dc5
   for (let i = 0; i < body.length; i++) {

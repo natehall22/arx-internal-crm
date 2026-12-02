@@ -16,6 +16,8 @@ import {
   resolveLinePrice,
   resolvePriceList,
   freezeSmallOrderRules,
+  overridesOf,
+  readSmallOrderOverride,
   type FrozenSmallOrderRules,
   smallOrderCharges,
   smallOrderQuoteLine,
@@ -123,7 +125,7 @@ const roundMoney = (n: number) => Math.round(n * 100) / 100
  * `adjusted` = the server changed a price or added / removed an automatic line, so the caller must recompute the quote's money.
  * A quote whose items have none of these rules comes back byte-for-byte as before (adjusted = false).
  */
-export async function priceQuoteLines<T extends Record<string, unknown>>(admin: SupabaseClient, orgId: string, lines: readonly T[], opts: { /** Stamp each price-book line with the price book's own unit price (`list_price`) — only when the price lock is on. */ withList?: boolean } = {}): Promise<{ lines: Array<T & Record<string, unknown>>; adjusted: boolean; /** The small-order rules frozen onto the quote (see freezeSmallOrderRules). */ smallOrderRules: FrozenSmallOrderRules }> {
+export async function priceQuoteLines<T extends Record<string, unknown>>(admin: SupabaseClient, orgId: string, lines: readonly T[], opts: { /** Edits to small-order charges typed on this save, by price-book item id: `{ price, reason }` sets this quote's own amount, `null` goes back to the price book's; an item left out keeps what the stored quote already had. */ smallOrderEdits?: Record<string, unknown> | null; /** The rules already frozen on the stored quote (a re-save keeps its edits). */ storedRules?: FrozenSmallOrderRules; /** Stamp each price-book line with the price book's own unit price (`list_price`) — only when the price lock is on. */ withList?: boolean } = {}): Promise<{ lines: Array<T & Record<string, unknown>>; adjusted: boolean; /** The small-order rules frozen onto the quote (see freezeSmallOrderRules). */ smallOrderRules: FrozenSmallOrderRules }> {
   const ids = Array.from(new Set(lines.filter((l) => typeof l.pricebook_item_id === 'string' && l.pricebook_item_id).map((l) => l.pricebook_item_id as string)))
   // A price book that cannot be read FAILS the save (the caller answers 503): keeping the browser's prices would silently drop or keep a
   // small-order charge the price book may say otherwise about.
@@ -169,13 +171,22 @@ export async function priceQuoteLines<T extends Record<string, unknown>>(admin: 
       if (lp.ok) repriced[i] = { ...repriced[i], list_price: lp.line.listPrice }
     }
   }
-  const charges = smallOrderCharges(repriced, items)
+  const overrides = { ...overridesOf(opts.storedRules ?? {}) }
+  if (opts.smallOrderEdits && typeof opts.smallOrderEdits === 'object') {
+    for (const [itemId, raw] of Object.entries(opts.smallOrderEdits)) {
+      if (!items.has(itemId) && !(itemId in overrides)) continue
+      const ov = raw === null ? null : readSmallOrderOverride(raw)
+      if (ov) overrides[itemId] = ov
+      else delete overrides[itemId]
+    }
+  }
+  const charges = smallOrderCharges(repriced, items, overrides)
   // The charge counts as the server's doing only when it differs from what the browser sent (a plain re-save of a quote that already has it changes nothing).
   const sig = (name: unknown, price: unknown, taxable: unknown) => `${String(name)}|${Math.round((Number(price) || 0) * 100)}|${taxable ?? ''}`
   const sent = stamped.filter((l) => l.auto_kind === 'small_order').map((l) => sig(l.name, l.unit_price, l.taxable)).sort()
   const want = charges.map((c) => sig(c.label, c.price, c.taxable)).sort()
   if (sent.length !== want.length || sent.some((x, i) => x !== want[i])) adjusted = true
-  return { lines: [...repriced, ...(charges.map(smallOrderQuoteLine) as unknown as Array<T & Record<string, unknown>>)], adjusted, smallOrderRules: freezeSmallOrderRules(repriced, items) }
+  return { lines: [...repriced, ...(charges.map((c) => smallOrderQuoteLine(c, { withList: opts.withList })) as unknown as Array<T & Record<string, unknown>>)], adjusted, smallOrderRules: freezeSmallOrderRules(repriced, items, overrides) }
 }
 
 /**

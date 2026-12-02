@@ -129,7 +129,9 @@ export async function updateLotWorkLine(admin: SupabaseClient, orgId: string, us
   const row = cur as Row | null
   if (!row) return { ok: false, status: 404, error: 'Line not found' }
   if (row.invoice_id) return { ok: false, status: 409, error: 'This line is already on an invoice. Void that invoice to change it.' }
-  if ((await autoLineIds(admin, orgId, jobId)).ids.has(lineId)) return { ok: false, status: 409, error: 'This is an automatic charge. It follows the quantity of the item it belongs to.' }
+  // An automatic charge follows the quantity of its item; the ONE thing staff may change on it is its amount (money access + a reason, like any price).
+  const isAuto = (await autoLineIds(admin, orgId, jobId)).ids.has(lineId)
+  if (isAuto && (patch.qty !== undefined || patch.lineDate !== undefined)) return { ok: false, status: 409, error: 'This is an automatic charge. It follows the quantity of the item it belongs to. You can change its amount.' }
   const set: Record<string, unknown> = { updated_at: new Date().toISOString() }
   if (patch.qty !== undefined) {
     const q = checkLotQty(patch.qty, row.unit)
@@ -145,7 +147,8 @@ export async function updateLotWorkLine(admin: SupabaseClient, orgId: string, us
   if (patch.priceCents !== undefined) {
     if (!Number.isInteger(patch.priceCents) || patch.priceCents < 0 || patch.priceCents > 100_000_000) return { ok: false, status: 400, error: 'A price is not valid' }
     if (patch.priceCents !== row.unit_price_cents) {
-      const refusal = priceChangeRefusal({ listCents: row.unit_price_cents, priceCents: patch.priceCents, mayChangePrice, reason: patch.reason })
+      // An automatic charge is judged against the price book's amount (moving it back to that needs no reason); any other line against what is saved.
+      const refusal = priceChangeRefusal({ listCents: isAuto ? row.list_price_cents ?? row.unit_price_cents : row.unit_price_cents, priceCents: patch.priceCents, mayChangePrice, reason: patch.reason })
       if (refusal) return { ok: false, status: mayChangePrice ? 400 : 403, error: refusal }
       const base = row.list_price_cents ?? row.unit_price_cents
       set.unit_price_cents = patch.priceCents
@@ -211,12 +214,12 @@ export async function syncLotSmallOrder(admin: SupabaseClient, orgId: string, us
 
 async function syncLotSmallOrderTwoStep(admin: SupabaseClient, orgId: string, userId: string | null, jobId: string, itemId: string, item: CatalogItem | undefined, rule: CatalogItem['smallOrder']): Promise<void> {
   const db = orgDb(admin, orgId)
-  const { data, error } = await db.from('lot_work_lines').select('id, qty, invoice_id, auto_kind, line_date').eq('job_id', jobId).eq('item_id', itemId).is('removed_at', null)
+  const { data, error } = await db.from('lot_work_lines').select('id, qty, invoice_id, auto_kind, line_date, unit_price_cents, list_price_cents, price_reason').eq('job_id', jobId).eq('item_id', itemId).is('removed_at', null)
   if (error) {
     if (!isMissingColumn(error, 'auto_kind')) console.error('[lot-work] small-order read failed', jobId, error.message)
     return
   }
-  const rows = asRows<{ id: string; qty: number | string; invoice_id: string | null; auto_kind: string | null; line_date: string }>(data)
+  const rows = asRows<{ id: string; qty: number | string; invoice_id: string | null; auto_kind: string | null; line_date: string; unit_price_cents: number; list_price_cents: number | null; price_reason: string | null }>(data)
   const total = rows.filter((r) => !r.auto_kind).reduce((t, r) => t + Number(r.qty), 0)
   const autos = rows.filter((r) => r.auto_kind === 'small_order')
   const due = !!rule && total > 0 && total < rule.belowQty
@@ -232,8 +235,12 @@ async function syncLotSmallOrderTwoStep(admin: SupabaseClient, orgId: string, us
   if (autos.length > 0) {
     const open = autos.filter((a) => !a.invoice_id)
     if (open.length) {
-      const { error: e } = await db.from('lot_work_lines').update({ unit_price_cents: rule.priceCents, list_price_cents: rule.priceCents, description: rule.label.slice(0, 200), updated_at: now }).in('id', open.map((a) => a.id)).is('invoice_id', null).is('removed_at', null)
-      if (e) console.error('[lot-work] small-order charge not updated', jobId, e.message)
+      // A charge whose amount staff changed (a reason is on it and it differs from the price book's) keeps that amount; the price book's amount, label and tax follow the item.
+      for (const a of open) {
+        const edited = !!a.price_reason && a.list_price_cents != null && a.unit_price_cents !== a.list_price_cents
+        const { error: e } = await db.from('lot_work_lines').update({ ...(edited ? {} : { unit_price_cents: rule.priceCents }), list_price_cents: rule.priceCents, description: rule.label.slice(0, 200), updated_at: now }).eq('id', a.id).is('invoice_id', null).is('removed_at', null)
+        if (e) console.error('[lot-work] small-order charge not updated', jobId, e.message)
+      }
     }
     return // an invoiced charge stays as billed
   }

@@ -14,6 +14,7 @@ import { createHash } from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { effectiveHasPermission, resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { readFrozenSmallOrderRules } from '@/lib/price-list'
 import { fillMissingListPrices } from '@/lib/price-list-server'
 import { assessQuote, readQuotePricing, type PriceApprovalState, type PricedLine, type QuoteAssessment, type QuotePricingSettings } from '@/lib/quote-pricing'
 import { revokeQuoteLinks } from '@/lib/quotes/links'
@@ -99,13 +100,32 @@ export function priceFingerprint(proposal: Pick<ProposalRow, 'discount_amount' |
   return createHash('sha256').update(body).digest('hex')
 }
 
+/**
+ * A small-order charge saved while the lock was off has no `list_price`; the price book's amount for it is on the quote's frozen rules
+ * (matched by the charge's label, only when exactly one rule has that label). A read failure throws (the gate then answers 503).
+ */
+async function fillChargeListPrices(admin: SupabaseClient, orgId: string, proposalId: string, lines: StoredLine[]): Promise<StoredLine[]> {
+  if (!lines.some((l) => l.auto_kind === 'small_order' && l.list_price == null)) return lines
+  const { data, error } = await orgDb(admin, orgId).from('proposals').select('small_order_rules').eq('id', proposalId).maybeSingle()
+  if (error) {
+    if (isMissingColumn(error, 'small_order_rules')) return lines
+    throw new Error(`quote price: read small-order rules: ${error.message}`)
+  }
+  const rules = Object.values(readFrozenSmallOrderRules((data as { small_order_rules?: unknown } | null)?.small_order_rules))
+  return lines.map((l) => {
+    if (l.auto_kind !== 'small_order' || l.list_price != null) return l
+    const same = rules.filter((x) => x.rule.label === l.name)
+    return same.length === 1 ? { ...l, list_price: same[0].rule.price } : l
+  })
+}
+
 type Evaluated = { proposal: ProposalRow; lines: StoredLine[]; settings: QuotePricingSettings; assessment: QuoteAssessment; fingerprint: string }
 
 /** The one evaluation: stored rows (missing price book prices filled in from the price book / template), the whole-quote check as a REP, and the content fingerprint. */
 async function evaluate(admin: SupabaseClient, orgId: string, proposalId: string, settings: QuotePricingSettings): Promise<Evaluated | null | 'not_ready'> {
   const r = await readProposal(admin, orgId, proposalId)
   if (r === null || r === 'not_ready') return r
-  const filled = await fillRecurringListPrices(admin, orgId, await fillMissingListPrices(admin, orgId, r.lines))
+  const filled = await fillChargeListPrices(admin, orgId, proposalId, await fillRecurringListPrices(admin, orgId, await fillMissingListPrices(admin, orgId, r.lines)))
   const assessment = assessQuote({ lines: filled, discountAmount: r.proposal.discount_amount, discountPercent: r.proposal.discount_percent, settings, free: false })
   return { proposal: r.proposal, lines: r.lines, settings, assessment, fingerprint: priceFingerprint(r.proposal, r.lines) }
 }

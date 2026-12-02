@@ -7,7 +7,7 @@ import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { loadBuilderMeasurement } from '@/lib/proposal-builder-measurement'
 import { createServiceClient } from '@/lib/supabase/service'
 import { stripPricebookCosts } from '@/lib/pricebook-costs'
-import { itemsForList } from '@/lib/price-list'
+import { itemsForList, readFrozenSmallOrderRules } from '@/lib/price-list'
 import { ownListIdOrNull, PRICE_BOOK_READ_MESSAGE, PriceBookReadError, priceQuoteLines, resolveQuotePriceList } from '@/lib/price-list-server'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { roundMoney } from '@/lib/money'
@@ -567,6 +567,7 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json()
     const { proposal, lineItems } = body
+    const smallOrderEdits = (body as { smallOrderEdits?: Record<string, unknown> | null }).smallOrderEdits ?? null
     if (proposal?.opportunity_id && (await dealHiddenFrom(adminClient, profile, String(proposal.opportunity_id)))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     const orgProfile = await loadOrgProfile(adminClient, profile.org_id)
 
@@ -636,7 +637,7 @@ export async function POST(request: NextRequest) {
     }
     let priced: Awaited<ReturnType<typeof priceQuoteLines>> | null = null
     try {
-      priced = Array.isArray(lineItems) ? await priceQuoteLines(adminClient, profile.org_id, lock.on ? (lineItems as Record<string, unknown>[]) : withoutLockFields(lineItems as Record<string, unknown>[]), { withList: lock.on }) : null
+      priced = Array.isArray(lineItems) ? await priceQuoteLines(adminClient, profile.org_id, lock.on ? (lineItems as Record<string, unknown>[]) : withoutLockFields(lineItems as Record<string, unknown>[]), { withList: lock.on, smallOrderEdits }) : null
     } catch (e) {
       if (e instanceof PriceBookReadError) {
         console.error('[builder] price book unreadable, save refused', e.message)
@@ -758,7 +759,9 @@ export async function PUT(request: NextRequest) {
       proposal_id?: string
       proposal: Record<string, unknown>
       lineItems?: unknown[]
+      smallOrderEdits?: Record<string, unknown> | null
     }
+    const smallOrderEdits = (body as { smallOrderEdits?: Record<string, unknown> | null }).smallOrderEdits ?? null
     const orgProfile = await loadOrgProfile(adminClient, profile.org_id)
 
     if (!proposal_id || typeof proposal_id !== 'string') {
@@ -858,9 +861,15 @@ export async function PUT(request: NextRequest) {
     }
     // With the price lock on, a save must carry the lines it is pricing: the stored ones are never judged blind.
     if (lock.on && !Array.isArray(lineItems)) return NextResponse.json({ error: 'lineItems required' }, { status: 400 })
+    // The rules already frozen on this quote: a re-save keeps the small-order amounts it was edited to (best effort: a database without the column has none).
+    let storedRules = {} as ReturnType<typeof readFrozenSmallOrderRules>
+    {
+      const { data: fr, error: frErr } = await adminClient.from('proposals').select('small_order_rules').eq('id', proposal_id).eq('org_id', profile.org_id).maybeSingle()
+      if (!frErr) storedRules = readFrozenSmallOrderRules((fr as { small_order_rules?: unknown } | null)?.small_order_rules)
+    }
     let priced: Awaited<ReturnType<typeof priceQuoteLines>> | null = null
     try {
-      priced = Array.isArray(lineItems) ? await priceQuoteLines(adminClient, profile.org_id, lock.on ? (lineItems as Record<string, unknown>[]) : withoutLockFields(lineItems as Record<string, unknown>[]), { withList: lock.on }) : null
+      priced = Array.isArray(lineItems) ? await priceQuoteLines(adminClient, profile.org_id, lock.on ? (lineItems as Record<string, unknown>[]) : withoutLockFields(lineItems as Record<string, unknown>[]), { withList: lock.on, smallOrderEdits, storedRules }) : null
     } catch (e) {
       if (e instanceof PriceBookReadError) {
         console.error('[builder] price book unreadable, save refused', e.message)

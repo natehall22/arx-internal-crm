@@ -323,7 +323,21 @@ export function unitsForArea(sqft: unknown, coverageSqft: unknown): number | nul
   return Math.max(1, Math.ceil(Number((area / per).toFixed(6))))
 }
 
-export type SmallOrderCharge = { itemId: string; label: string; price: number; taxable: boolean | null; belowQty: number; qty: number }
+/** A per-quote edit of a small-order charge: the amount this quote charges instead of the price book's, and why (the price lock asks for it). */
+export type SmallOrderOverride = { price: number; reason: string | null }
+export type SmallOrderOverrides = Record<string, SmallOrderOverride>
+/** `price` is what the quote CHARGES; `listPrice` is the price book's own amount (the default the owner set). They differ only when the quote edited it. */
+export type SmallOrderCharge = { itemId: string; label: string; price: number; listPrice: number; reason: string | null; taxable: boolean | null; belowQty: number; qty: number }
+
+/** One edit as typed or stored: a money amount of zero or more (zero waives the charge) and an optional reason. Anything else is no edit. */
+export function readSmallOrderOverride(raw: unknown): SmallOrderOverride | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  const price = typeof r.price === 'number' || typeof r.price === 'string' ? moneyValue(r.price) : null
+  if (price === null || price < 0 || price > 10_000_000) return null
+  const reason = typeof r.reason === 'string' && r.reason.trim() ? r.reason.trim().slice(0, 300) : null
+  return { price, reason }
+}
 type ChargeLine = { pricebook_item_id?: unknown; quantity?: unknown; is_optional?: unknown; optional_default_on?: unknown; auto_kind?: unknown; service_plan_template_id?: unknown; unit?: unknown }
 
 /**
@@ -331,7 +345,7 @@ type ChargeLine = { pricebook_item_id?: unknown; quantity?: unknown; is_optional
  * is above zero but below `belowQty` ("1–9 pallets: $75 once"). Options that do not start ticked, recurring plan lines
  * and earlier automatic charges are not counted (the same rule as the stored total). The browser shows these and the server stamps them (never taken from the browser).
  */
-export function smallOrderCharges(lines: readonly ChargeLine[], items: ReadonlyMap<string, { small_order?: unknown; is_taxable?: boolean | null }>): SmallOrderCharge[] {
+export function smallOrderCharges(lines: readonly ChargeLine[], items: ReadonlyMap<string, { small_order?: unknown; is_taxable?: boolean | null }>, overrides?: SmallOrderOverrides): SmallOrderCharge[] {
   const qtyByItem = new Map<string, number>()
   for (const l of lines) {
     // The SAME counted rule as the stored total (lib/quotes/pricing.ts isCountedLine): required lines and options that start ticked. A caller pricing a customer's choice passes only the lines they picked.
@@ -346,26 +360,32 @@ export function smallOrderCharges(lines: readonly ChargeLine[], items: ReadonlyM
   qtyByItem.forEach((qty, itemId) => {
     const item = items.get(itemId)
     const rule = item ? readSmallOrder(item.small_order) : null
-    if (item && rule && qty < rule.belowQty) out.push({ itemId, label: rule.label, price: rule.price, taxable: typeof item.is_taxable === 'boolean' ? item.is_taxable : null, belowQty: rule.belowQty, qty })
+    const ov = overrides?.[itemId]
+    // An edit equal to the price book's amount is no edit.
+    const edit = ov && Math.round(ov.price * 100) !== Math.round((rule?.price ?? 0) * 100) ? ov : null
+    if (item && rule && qty < rule.belowQty) out.push({ itemId, label: rule.label, price: edit ? edit.price : rule.price, listPrice: rule.price, reason: edit ? edit.reason : null, taxable: typeof item.is_taxable === 'boolean' ? item.is_taxable : null, belowQty: rule.belowQty, qty })
   })
   return out
 }
 
-export type FrozenSmallOrderRules = Record<string, { rule: SmallOrder; taxable: boolean | null }>
+export type FrozenSmallOrderRules = Record<string, { rule: SmallOrder; taxable: boolean | null; /** This quote's own amount for the charge (frozen with it); absent = the price book's. */ override?: SmallOrderOverride }>
 
 /**
  * The small-order rule of every price-book item a saved quote uses, copied onto the quote when the builder saves it. From then on the
  * customer page, the fingerprint and the approval read ONLY this copy: a later price-book edit never changes a quote that was saved or sent.
  * Items with no rule are left out. An empty result means "no rules" (stored as null).
  */
-export function freezeSmallOrderRules(lines: readonly { pricebook_item_id?: unknown; unit?: unknown; auto_kind?: unknown }[], items: ReadonlyMap<string, { small_order?: unknown; is_taxable?: boolean | null }>): FrozenSmallOrderRules {
+export function freezeSmallOrderRules(lines: readonly { pricebook_item_id?: unknown; unit?: unknown; auto_kind?: unknown }[], items: ReadonlyMap<string, { small_order?: unknown; is_taxable?: boolean | null }>, overrides?: SmallOrderOverrides): FrozenSmallOrderRules {
   const out: FrozenSmallOrderRules = {}
   for (const l of lines) {
     const id = typeof l.pricebook_item_id === 'string' ? l.pricebook_item_id : null
     if (!id || l.auto_kind || l.unit === 'percent' || out[id]) continue
     const item = items.get(id)
     const rule = item ? readSmallOrder(item.small_order) : null
-    if (item && rule) out[id] = { rule, taxable: typeof item.is_taxable === 'boolean' ? item.is_taxable : null }
+    if (item && rule) {
+      const ov = overrides?.[id]
+      out[id] = { rule, taxable: typeof item.is_taxable === 'boolean' ? item.is_taxable : null, ...(ov && Math.round(ov.price * 100) !== Math.round(rule.price * 100) ? { override: ov } : {}) }
+    }
   }
   return out
 }
@@ -378,14 +398,25 @@ export function readFrozenSmallOrderRules(raw: unknown): FrozenSmallOrderRules {
     if (!v || typeof v !== 'object') continue
     const rule = readSmallOrder((v as Record<string, unknown>).rule)
     const t = (v as Record<string, unknown>).taxable
-    if (rule) out[id] = { rule, taxable: typeof t === 'boolean' ? t : null }
+    const ov = readSmallOrderOverride((v as Record<string, unknown>).override)
+    if (rule) out[id] = { rule, taxable: typeof t === 'boolean' ? t : null, ...(ov ? { override: ov } : {}) }
   }
   return out
 }
 
+/** The edits a frozen copy carries, by item. */
+export function overridesOf(rules: FrozenSmallOrderRules): SmallOrderOverrides {
+  const out: SmallOrderOverrides = {}
+  for (const [id, r] of Object.entries(rules)) if (r.override) out[id] = r.override
+  return out
+}
+
 /** The quote line a small-order charge is stored as (the server's row; `auto_kind` marks it so a re-save rebuilds it). */
-export function smallOrderQuoteLine(c: SmallOrderCharge) {
+export function smallOrderQuoteLine(c: SmallOrderCharge, opts: { withList?: boolean } = {}) {
+  const edited = Math.round(c.price * 100) !== Math.round(c.listPrice * 100)
   return {
+    // The price book's amount and the reason are written only when this quote changed the charge AND the price lock is on (the columns exist then).
+    ...(edited && opts.withList ? { list_price: c.listPrice, price_reason: c.reason } : {}),
     pricebook_item_id: null,
     category: 'Charges',
     name: c.label,

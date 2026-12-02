@@ -61,7 +61,7 @@ describe('small order, coverage, kits (pure)', () => {
   const items = new Map([['sod', { small_order: { belowQty: 5, price: 75, label: 'Small order charge' }, is_taxable: true }]])
   it('one charge per item below its limit, counted across lines; optional, automatic and plan lines are ignored', () => {
     const lines = [{ pricebook_item_id: 'sod', quantity: 2 }, { pricebook_item_id: 'sod', quantity: 2 }]
-    expect(smallOrderCharges(lines, items)).toEqual([{ itemId: 'sod', label: 'Small order charge', price: 75, taxable: true, belowQty: 5, qty: 4 }])
+    expect(smallOrderCharges(lines, items)).toEqual([{ itemId: 'sod', label: 'Small order charge', price: 75, listPrice: 75, reason: null, taxable: true, belowQty: 5, qty: 4 }])
     expect(smallOrderCharges([{ pricebook_item_id: 'sod', quantity: 5 }], items)).toEqual([])
     expect(smallOrderCharges([{ pricebook_item_id: 'sod', quantity: 1, is_optional: true }], items)).toEqual([])
     expect(smallOrderCharges([{ pricebook_item_id: 'sod', quantity: 1, auto_kind: 'small_order' }], items)).toEqual([])

@@ -162,9 +162,23 @@ export function assessQuote(input: { lines: readonly PricedLine[]; discountAmoun
   let typedCount = 0
   const changes: PriceChange[] = []
   let refusal: string | null = null
+  let chargeBelowDefault = false
   const lineCentsAll = priceQuote({ lines: qlines, selectedOptionalIds: new Set(optionalIds), discountAmount: 0, discountPercent: 0, tax: { kind: 'legacy', percent: 0 } }).lineCents
   lines.forEach((l, i) => {
-    if (l.auto_kind) return // the server's own automatic charge: never typed, never discounted
+    if (l.auto_kind) {
+      // The server's own automatic charge is never "typed" and never part of the band. The ONE thing a quote may do to it is change its amount
+      // (the price book's amount is stamped as `list_price`): any change needs a reason, and an amount below the price book's needs an owner.
+      if (l.auto_kind === 'small_order' && typeof l.list_price === 'number' && Number.isFinite(l.list_price) && cents(l.list_price) !== cents(l.unit_price)) {
+        const lu = cents(l.list_price)
+        const pc = cents(l.unit_price)
+        const no = priceChangeRefusal({ listCents: lu, priceCents: pc, mayChangePrice: true, reason: (l.price_reason ?? '').trim() })
+        if (no && !refusal) refusal = `${l.name || 'The small order charge'}: ${no}`
+        const below = pc < lu
+        if (below) chargeBelowDefault = true
+        changes.push({ name: l.name ?? '', itemId: null, quantity: 1, listCents: lu, priceCents: pc, reason: (l.price_reason ?? '').trim(), belowPercent: below && lu > 0 ? roundPct(((lu - pc) / lu) * 100) : 0 })
+      }
+      return
+    }
     const lu = listUnitCents(l)
     const priceCents = cents(l.unit_price)
     const quoted = quotedOf(l, lineCentsAll[String(i)])
@@ -192,6 +206,10 @@ export function assessQuote(input: { lines: readonly PricedLine[]; discountAmoun
     changes.push({ name: l.name ?? '', itemId: l.pricebook_item_id ?? null, quantity: isRecurring(l) ? 1 : qtyOf(l), listCents: lu, priceCents, reason, belowPercent: below ? roundPct(((lu - priceCents) / lu) * 100) : 0 })
   })
 
+  if (chargeBelowDefault) {
+    beyondBand = true // a charge cut below the price book's amount is always an owner's call, whatever the band says
+    for (const c of changes) if (c.itemId === null && c.belowPercent > belowPercent) belowPercent = c.belowPercent
+  }
   const typedBlocked = typedCount > 0 && !input.settings.repTypedLines
   const exceedsRepLimit = input.settings.lockPrices && (beyondBand || typedBlocked)
   return { listTotalCents: base.list, quotedNetCents: base.net, belowPercent, changes, typedCount, beyondBand, exceedsRepLimit, needsApproval: exceedsRepLimit && !input.free, refusal }
