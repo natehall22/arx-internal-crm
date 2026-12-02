@@ -433,7 +433,7 @@ export const HARNESS_CUSTOMERS = [
   { id: 'c3', name: 'Dana Whitfield', phone: null, email: null, address_text: '9 Birch Ln, Concord NC', bought: false },
 ]
 export const HARNESS_PROPOSALS = {
-  role: 'admin', current_user_id: 'u1', show_money: true,
+  role: 'admin', current_user_id: 'u1', show_money: true, show_financials: true,
   windows: HARNESS_WEEK,
   proposals: [
     { id: 'p1', proposal_number: 'P-00118', customer_name: 'Ashley Gaines', customer_address: '1423 Maple Ridge Dr, Concord NC', title: 'Roof replacement', status: 'accepted', total: 18400, created_at: '2026-10-01T12:00:00Z', sent_at: '2026-09-29T14:00:00Z', accepted_at: '2026-10-01T15:00:00Z', created_by: 'u1', users: { full_name: 'Nathan Hall' } },

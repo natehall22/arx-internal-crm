@@ -32,6 +32,11 @@ export function computeProposalStats(rows: readonly PropRow[], w: TickerWindows)
   return s
 }
 
+/** All-time total of the accepted rows the list holds (what the old summary card showed). Shown only to reports:financials holders. */
+export function acceptedValueAllTime(rows: ReadonlyArray<{ status: string; total?: number | null }>): number {
+  return rows.filter((p) => p.status === 'accepted').reduce((s, p) => s + (Number(p.total) || 0), 0)
+}
+
 const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 
 /** `word` = the company's word ("Proposal" / "Quote"). `stats` null = the week could not be loaded: dashes. `showMoney` false = no dollar figure anywhere. */

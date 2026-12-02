@@ -43,3 +43,10 @@ it('only known view ids pass', () => {
   expect(proposalViewFromParam('drafts')).toBe('sys:drafts')
   expect(proposalViewFromParam('constructor')).toBeUndefined()
 })
+
+describe('acceptedValueAllTime', () => {
+  it('sums only accepted totals, whatever the week', () => {
+    const { acceptedValueAllTime } = require('@/lib/proposal-tiles')
+    expect(acceptedValueAllTime([{ status: 'accepted', total: 100 }, { status: 'accepted', total: '50.5' as never }, { status: 'sent', total: 999 }, { status: 'accepted', total: null }])).toBe(150.5)
+  })
+})

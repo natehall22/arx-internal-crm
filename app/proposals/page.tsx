@@ -15,7 +15,7 @@ import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { toast } from '@/components/ui/toast'
 import { StatusPill } from '@/components/ui/badge'
 import { formatDate, formatMoney } from '@/lib/format'
-import { acceptedSoFar, computeProposalStats, proposalTiles, proposalViewFromParam, sentSoFar } from '@/lib/proposal-tiles'
+import { acceptedSoFar, acceptedValueAllTime, computeProposalStats, proposalTiles, proposalViewFromParam, sentSoFar } from '@/lib/proposal-tiles'
 import type { TickerWindows } from '@/lib/ticker-windows'
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { userCanDeleteProposal } from '@/lib/proposal-delete-access'
@@ -70,6 +70,7 @@ function ProposalsPageInner() {
   const view = proposalViewFromParam(useSearchParams().get('view'))
   const [windows, setWindows] = useState<TickerWindows | null>(null)
   const [showMoney, setShowMoney] = useState(false)
+  const [showFinancials, setShowFinancials] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   // The company's word for it (lawn: "Quote"; roofing keeps "Proposal").
@@ -94,9 +95,10 @@ function ProposalsPageInner() {
         setProposals([])
         return
       }
-      const { proposals: rows, role, current_user_id: uid, windows: w, show_money: money } = await response.json()
+      const { proposals: rows, role, current_user_id: uid, windows: w, show_money: money, show_financials: fin } = await response.json()
       setWindows(w ?? null)
       setShowMoney(money === true)
+      setShowFinancials(fin === true)
       setProposals(rows || [])
       setUserRole(role || '')
       setCurrentUserId(typeof uid === 'string' ? uid : '')
@@ -159,6 +161,7 @@ function ProposalsPageInner() {
   const filters = useMemo(() => [...FILTERS, ...pieces.filters], [pieces])
   const systemViews = useMemo(() => [...SYSTEM_VIEWS, ...pieces.views], [pieces])
   // Counted from the very rows the list holds, so a tile and the view it opens can never disagree.
+  const acceptedValue = useMemo(() => acceptedValueAllTime(proposals), [proposals])
   const tiles = useMemo(() => proposalTiles(windows && !loading && !error ? computeProposalStats(proposals, windows) : null, word, showMoney), [windows, loading, error, proposals, word, showMoney])
   return (
     <div className="min-h-screen bg-surface-subtle">
@@ -167,6 +170,7 @@ function ProposalsPageInner() {
         <PageHeader title={`${word}s`} subtitle={`Create and manage customer ${word.toLowerCase()}s`} actions={<Button asChild><Link href="/proposals/builder">{`New ${word.toLowerCase()}`}</Link></Button>} />
         {error ? <p role="alert" className="text-ui-base text-danger">{error}</p> : null}
         <section aria-label={`${word}s at a glance`}><StatTiles tiles={tiles} /></section>
+        {showFinancials && !loading && !error ? <p className="text-ui-base text-ink-muted">{`Accepted value, all time: ${formatMoney(acceptedValue)}`}</p> : null}
         <DataTable
           key={`${view ?? ''}:${windows ? 'ready' : 'wait'}`}
           columns={columns}
