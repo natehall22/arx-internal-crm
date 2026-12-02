@@ -16,3 +16,4 @@ AS $$
   SELECT EXISTS (SELECT 1 FROM u);
 $$;
 REVOKE ALL ON FUNCTION public.set_user_ui_pref(uuid, uuid, text, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.set_user_ui_pref(uuid, uuid, text, jsonb) TO service_role;

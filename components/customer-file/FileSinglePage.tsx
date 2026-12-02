@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import ContactLine from '@/components/customer-file/ContactLine'
 import FileTabs from '@/components/customer-file/FileTabs'
 import NeedsDoingStrip from '@/components/customer-file/NeedsDoingStrip'
+import ActiveSectionWatcher from '@/components/customer-file/ActiveSectionWatcher'
 import ScrollToSection from '@/components/customer-file/ScrollToSection'
 import SectionToggle from '@/components/customer-file/SectionToggle'
 import TabBody from '@/components/customer-file/TabBody'
@@ -63,11 +64,12 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
     <>
       <FileTabs base={base} tabs={ctx.tabs} open={open} labels={ctx.tabLabels} />
       <div className="space-y-4 py-4">
+        <ActiveSectionWatcher />
         {focus ? <ScrollToSection id={`sec-${focus}`} /> : null}
         <p data-testid="snapshot-line" className="text-ui-base font-semibold text-ink">{snapshotLine(ctx)}</p>
         <ContactLine customerId={ctx.customer.id} phone={ctx.customer.phone} email={ctx.customer.email} canEdit={canEditCustomer} />
         <NeedsDoingStrip ctx={ctx} />
-        <QuickActionBox remindTarget={ctx.job ? { jobId: ctx.job.id, customerId: ctx.customer.id } : { customerId: ctx.customer.id }} quoteHref={quoteHref} quoteLabel={`Send ${ctx.proposalWord.toLowerCase()}`} canSendForm={canSendForm} />
+        <QuickActionBox remindTarget={ctx.job ? { jobId: ctx.job.id, customerId: ctx.customer.id } : { customerId: ctx.customer.id }} quoteHref={quoteHref} quoteLabel={`Send ${ctx.proposalWord.toLowerCase()}`} canSendForm={canSendForm} canNote={ctx.tabs.includes('notes')} />
         {allowed.map((t) => {
           const isOpen = open.includes(t)
           return (

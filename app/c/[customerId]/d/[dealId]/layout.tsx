@@ -3,6 +3,7 @@ import FileHeader from '@/components/customer-file/FileHeader'
 import DesktopOnly from '@/components/customer-file/DesktopOnly'
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import { requireAuth } from '@/lib/auth'
+import { fileBar } from '@/lib/customer-file/bar'
 import { loadFileAbilities } from '@/lib/customer-file/abilities'
 import { currentStageSection, surfaceOfSection } from '@/lib/customer-file/sections'
 import { loadFile } from '@/lib/customer-file/load'
@@ -24,7 +25,7 @@ export default async function CustomerFileLayout({ children, params }: { childre
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <FileHeader ctx={ctx} canSendForSignature={canSendForSignature} canEditCustomer={canEditCustomer} lastContact={lastContact} />
-      <div className={`mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_24rem] ${ctx.next && ctx.tabs.includes(ctx.next.tab) ? 'pb-28 lg:pb-4' : ''}`}>
+      <div className={`mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_24rem] ${fileBar(ctx).show ? 'pb-28 lg:pb-4' : ''}`}>
         <main className="min-w-0">{children}</main>
         <aside className="hidden lg:block">
           <div className="sticky top-16">

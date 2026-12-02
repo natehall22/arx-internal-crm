@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 
+import { setActiveSection } from '@/lib/customer-file/active-section'
 import { logFileEvent } from '@/lib/customer-file/events'
 import { toggleSection, type SectionTab } from '@/lib/customer-file/sections'
 
@@ -43,6 +44,7 @@ export default function SectionToggle({ base, tab, title, summary, open, openSet
     inflight += 1
     mine.current += 1
     setShown(next.includes(tab))
+    if (next.includes(tab)) setActiveSection(tab)
     logFileEvent(next.includes(tab) ? 'section_open' : 'section_close', tab)
     void fetch('/api/file-prefs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fileSections: next }) }).catch(() => {})
     start(() => router.replace(`${base}?open=${next.join(',')}`, { scroll: false }))

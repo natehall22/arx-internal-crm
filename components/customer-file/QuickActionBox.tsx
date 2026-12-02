@@ -12,12 +12,12 @@ import { fireQuickAction } from '@/lib/customer-file/quick-events'
  * action (the same dialogs and writers the header and the Sales section use); this box only starts them. The server decides
  * which ones this person may do (`quoteHref` / `canSendForm` are null / false when not).
  */
-export default function QuickActionBox({ remindTarget, quoteHref, quoteLabel, canSendForm }: { remindTarget: { jobId?: string; customerId: string }; quoteHref: string | null; quoteLabel: string; canSendForm: boolean }) {
+export default function QuickActionBox({ remindTarget, quoteHref, quoteLabel, canSendForm, canNote }: { remindTarget: { jobId?: string; customerId: string }; quoteHref: string | null; quoteLabel: string; canSendForm: boolean; canNote: boolean }) {
   return (
     <section aria-label="Quick actions" data-testid="quick-actions" className="rounded-ui border border-surface-line bg-surface p-3">
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" onClick={() => fireQuickAction('log_contact')}>Log call</Button>
-        <Button variant="secondary" onClick={() => fireQuickAction('open_notes')}>Add note</Button>
+        {canNote ? <Button variant="secondary" onClick={() => fireQuickAction('open_notes')}>Add note</Button> : null}
         {quoteHref ? (
           <Button asChild variant="secondary"><Link href={quoteHref} onClick={() => logFileEvent('quick_action', 'send_quote')}>{quoteLabel}</Link></Button>
         ) : null}

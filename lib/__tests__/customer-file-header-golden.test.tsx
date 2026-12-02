@@ -3,7 +3,7 @@ import { act, render } from '@testing-library/react'
 import FileHeader from '@/components/customer-file/FileHeader'
 import { HARNESS_FILE_CTX } from '@/e2e/fixtures'
 
-jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn(), refresh: jest.fn() }), usePathname: () => '/c/c1/d/d2/overview', useSearchParams: () => new URLSearchParams() }))
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn(), refresh: jest.fn() }), useParams: () => ({ tab: 'overview' }), usePathname: () => '/c/c1/d/d2/overview', useSearchParams: () => new URLSearchParams() }))
 jest.mock('@/lib/supabase/client', () => ({ createClientBrowser: () => ({}) }))
 
 beforeEach(() => {

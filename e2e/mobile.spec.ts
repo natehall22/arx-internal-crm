@@ -2081,6 +2081,21 @@ test('customer file stepper / 7 steps, phone line, no Payroll chip', async ({ pa
   await expectNoSidewaysScroll(page)
 })
 
+// Deep link to a message on a phone: the thread lives only in the Notes sheet, so the sheet opens on arrival and the message is
+// the highlighted one. (Desktop shows the rail instead: no sheet.)
+test('customer file message link / phone opens the Notes sheet on the message', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/dev-harness/customer-file-rail/m1')
+  const phone = page.viewportSize()!.width < 1024
+  if (phone) {
+    await expect(page.getByRole('dialog', { name: 'Notes' })).toBeVisible()
+    await expect(page.locator('#m-m1')).toBeVisible()
+    await expectNoSidewaysScroll(page)
+  } else {
+    await expect(page.getByRole('dialog', { name: 'Notes' })).toHaveCount(0)
+  }
+})
+
 // PageShell / BottomBar with the app shell ON: on a phone the bar sits ABOVE the Nav tab bar (never under it); at md–lg it starts
 // right of the sidebar; neither covers the last row.
 test('page shell bottom bar / with Nav: above the phone tab bar, right of the sidebar', async ({ page }) => {

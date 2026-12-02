@@ -11,6 +11,8 @@ import { MoreMenu } from '@/components/ui/more-menu'
 import { STAFF_TEXT_MAX } from '@/lib/sms/compliance'
 import type { TextDelivery } from '@/lib/sms/delivery'
 import { noteMentionHighlightRegex } from '@/lib/note-mentions'
+import { useActiveSection } from '@/lib/customer-file/active-section'
+import { surfaceOfSection } from '@/lib/customer-file/sections'
 import { looksLikePricing, type Audience } from '@/lib/threads/visibility'
 import type { ThreadMessage } from '@/lib/threads/get-thread'
 
@@ -96,9 +98,12 @@ function renderBody(text: string) {
 }
 
 /** The deal's conversation: one thread, audiences enforced on the server. `variant="page"` is the mobile Notes tab. */
-export default function ThreadPanel({ customerId, dealId, variant = 'rail', canSeeMoney = false, surface = 'other' }: { customerId: string; dealId: string; variant?: 'rail' | 'page' | 'sheet'; canSeeMoney?: boolean; /** The section the person is working in (the one that owns the deal's current step), from the server: not the URL. */ surface?: ThreadSurface }) {
+export default function ThreadPanel({ customerId, dealId, variant = 'rail', canSeeMoney = false, surface: stageSurface = 'other' }: { customerId: string; dealId: string; variant?: 'rail' | 'page' | 'sheet'; canSeeMoney?: boolean; /** The section the person is working in (the one that owns the deal's current step), from the server: not the URL. */ surface?: ThreadSurface }) {
   const params = useParams() as { messageId?: string }
   const highlightId = params?.messageId ?? null
+  // The section the person is in wins over the deal's stage once they have moved (Sales section -> sales audience).
+  const activeSection = useActiveSection()
+  const surface: ThreadSurface = activeSection ? surfaceOfSection(activeSection) : stageSurface
 
   const [data, setData] = useState<Payload | null>(null)
   const [error, setError] = useState<string | null>(null)

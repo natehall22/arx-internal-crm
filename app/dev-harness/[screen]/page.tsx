@@ -1214,7 +1214,7 @@ function FileSectionsSample() {
     <div className="mx-auto max-w-7xl space-y-3 p-4">
       <p className="text-ui-base font-semibold text-ink">Now: Installed · Proposals 1 · accepted · Install Dec 3</p>
       <ContactLine customerId="c1" phone="(704) 555-0142" email="ashley@example.com" canEdit />
-      <QuickActionBox remindTarget={{ customerId: 'c1' }} quoteHref="/proposals/builder?opportunity_id=d2" quoteLabel="Send quote" canSendForm />
+      <QuickActionBox remindTarget={{ customerId: 'c1' }} quoteHref="/proposals/builder?opportunity_id=d2" quoteLabel="Send quote" canSendForm canNote />
       <section aria-label="Needs doing" className="rounded-ui border border-surface-line bg-surface p-4">
         <h2 className="text-ui-lg font-semibold text-ink">Needs doing</h2>
         <ul><li className="flex flex-wrap items-center justify-between gap-2 py-2"><div><p className="text-ui-base font-semibold text-ink">Call about the gutter quote</p><p className="text-ui-sm text-ink">Overdue · Mon, Nov 30</p></div><ReminderDoneButton id="r1" /></li></ul>

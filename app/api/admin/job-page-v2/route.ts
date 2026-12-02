@@ -5,6 +5,8 @@ import { isOwnerProfile } from '@/lib/super-admin'
 import { setUserPref } from '@/lib/user-prefs'
 import { createServiceClient } from '@/lib/supabase/service'
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 export const dynamic = 'force-dynamic'
 
 /**
@@ -25,8 +27,9 @@ export async function POST(request: NextRequest) {
   const body = (await request.json().catch(() => null)) as { userId?: unknown; enabled?: unknown } | null
   if (typeof body?.enabled !== 'boolean') return NextResponse.json({ error: 'enabled (true/false) is required' }, { status: 400 })
   const targetId = typeof body.userId === 'string' && body.userId ? body.userId : profile.id
+  // Not an id at all = no such person (a bad id would otherwise reach Postgres as a type error, a 500).
+  if (!UUID_RE.test(targetId)) return NextResponse.json({ error: 'User not found' }, { status: 404 })
 
-  const admin = createServiceClient()
   const { ok, found } = await setUserPref(createServiceClient(), { userId: targetId, orgId: profile.org_id }, 'jobPageV2', body.enabled)
   if (!found && ok) return NextResponse.json({ error: 'User not found' }, { status: 404 })
   if (!ok) return NextResponse.json({ error: 'Could not save' }, { status: 500 })

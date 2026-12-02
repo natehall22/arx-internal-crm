@@ -461,32 +461,43 @@ export async function loadUnpaidInvoices(
   // Page through the sent invoices and keep only those still owing, so settled-but-still-"sent" ones can never push a real
   // one past the read cap. Read at most UNPAID_INVOICES_MAX_PAGES pages; `capped` says there may be more.
   const open: Array<{ i: JobInvoice; balance: number }> = []
+  const seen = new Set<string>()
   let capped = false
-  for (let page = 0; ; page++) {
-    if (page >= UNPAID_INVOICES_MAX_PAGES) {
-      capped = true
-      break
+  // A scope is one customer's own invoices plus their jobs' invoices; the job ids go in chunks so the filter never outgrows the
+  // request address (a customer with hundreds of jobs). The customer's own filter rides on the first chunk.
+  const filters: Array<string | null> = scope
+    ? (scope.jobIds.length ? chunks(scope.jobIds) : [[]]).map((part, k) => [...(k === 0 ? [`customer_id.eq.${scope.customerId}`] : []), ...part.map((id) => `job_id.eq.${id}`)].join(','))
+    : [null]
+  for (const filter of filters) {
+    for (let page = 0; ; page++) {
+      if (page >= UNPAID_INVOICES_MAX_PAGES) {
+        capped = true
+        break
+      }
+      let q = orgDb(admin, orgId)
+        .from('job_invoices')
+        .select('*')
+        .in('status', ['sent', 'partially_paid'])
+      if (filter) q = q.or(filter)
+      const { data, error } = await q
+        .order('created_at', { ascending: true })
+        .order('id')
+        .range(page * UNPAID_INVOICES_READ_CAP, (page + 1) * UNPAID_INVOICES_READ_CAP - 1)
+      if (error) {
+        if (notReady(error)) return null
+        throw new Error(`billing: read unpaid invoices: ${error.message}`)
+      }
+      const invoices = (data ?? []) as JobInvoice[]
+      const applied = await loadAppliedCents(admin, invoices.map((i) => i.id))
+      for (const i of invoices) {
+        const balance = i.total_cents - invoicePaidCents(i, applied.get(i.id) ?? 0)
+        if (balance > 0 && !seen.has(i.id)) {
+          seen.add(i.id)
+          open.push({ i, balance })
+        }
+      }
+      if (invoices.length < UNPAID_INVOICES_READ_CAP) break
     }
-    let q = orgDb(admin, orgId)
-      .from('job_invoices')
-      .select('*')
-      .in('status', ['sent', 'partially_paid'])
-    if (scope) q = q.or([`customer_id.eq.${scope.customerId}`, ...scope.jobIds.map((id) => `job_id.eq.${id}`)].join(','))
-    const { data, error } = await q
-      .order('created_at', { ascending: true })
-      .order('id')
-      .range(page * UNPAID_INVOICES_READ_CAP, (page + 1) * UNPAID_INVOICES_READ_CAP - 1)
-    if (error) {
-      if (notReady(error)) return null
-      throw new Error(`billing: read unpaid invoices: ${error.message}`)
-    }
-    const invoices = (data ?? []) as JobInvoice[]
-    const applied = await loadAppliedCents(admin, invoices.map((i) => i.id))
-    for (const i of invoices) {
-      const balance = i.total_cents - invoicePaidCents(i, applied.get(i.id) ?? 0)
-      if (balance > 0) open.push({ i, balance })
-    }
-    if (invoices.length < UNPAID_INVOICES_READ_CAP) break
   }
   // Oldest due first, no due date last (sorted here so it never depends on the database's null ordering).
   open.sort((x, y) => (x.i.due_at ?? '9999').localeCompare(y.i.due_at ?? '9999') || x.i.created_at.localeCompare(y.i.created_at))
