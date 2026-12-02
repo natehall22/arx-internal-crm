@@ -25,6 +25,7 @@ export function AddDormerButton({
   }
   return (
     <div className="rounded-ui border border-sky-500/60 bg-sky-900/30 p-2">
+      {/* roofing-ok: roof measure tool only (roofMeasure switch) */}
       <p className="mb-2 text-sm text-sky-100">What kind of dormer? Then draw each of its roof faces on the map.</p>
       <div className="flex gap-2">
         {(['gable', 'shed'] as DormerKind[]).map((kind) => (
@@ -47,6 +48,7 @@ export function DormerDraftBanner({ kind, onAddFace, onDone }: { kind: DormerKin
   return (
     <div className="mb-3 rounded-ui border border-sky-500/60 bg-sky-900/30 p-3" data-testid="dormer-banner">
       <p className="text-sm font-semibold text-sky-100">Drawing a {DORMER_KIND_LABELS[kind].toLowerCase()}</p>
+      {/* roofing-ok: roof measure tool only (roofMeasure switch) */}
       <p className="mt-1 text-sm text-sky-100">Draw each roof face of the dormer on the map. Tap Add another face for each one, then Done.</p>
       <div className="mt-2 flex gap-2">
         <button type="button" onClick={onAddFace} className="min-h-[44px] flex-1 rounded-ui bg-sky-700 px-2 text-sm font-semibold text-white hover:bg-sky-600">

@@ -92,6 +92,7 @@ export async function POST(request: NextRequest) {
     // would sit among them looking like a roof. (Only the phone sends scan_type; the web roof tool never does.)
     if (measurements?.scan_type === 'siding' && !opportunityId) {
       return NextResponse.json(
+        // roofing-ok: the measure tool is gated by the roofMeasure switch; siding scans are exterior work
         { error: 'A siding scan must be saved to a customer. Open the customer\'s opportunity and start the siding scan from there.' },
         { status: 400 }
       )
