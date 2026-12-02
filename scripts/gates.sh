@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
-# Runs every gate on the EXACT commit you are about to push, and records that it passed.
+# Runs every gate on the EXACT commit and records that it passed (local confidence only: it NO LONGER unlocks a push to main - main takes
+# a commit only when CI is green on that exact sha, see .githooks/pre-push and scripts/ci-verified.mjs).
 #   hardcode ratchet -> ui ratchet -> roofing words -> org scope -> jest -> tsc -> lint -> next build -> phone suite (Playwright)
-# A gate that fails is run once more. If the rerun passes it is reported as FLAKY (so it gets fixed) and the gate counts as passed;
-# if the rerun fails too, nothing is stamped and the push hook refuses. The working tree must be clean: the stamp is for HEAD, not for
-# "HEAD plus whatever is on disk". Run with: npm run gates
+# A gate that fails is run once more (the WHOLE gate, phone suite included). If the rerun passes it is reported as FLAKY (so it gets
+# fixed) and the gate counts as passed; if the rerun fails too, nothing is stamped. The working tree must be clean: the stamp is for
+# HEAD, not for "HEAD plus whatever is on disk". Run with: npm run gates
 #
 #   npm run gates:fast   (= bash scripts/gates.sh --fast)  every gate EXCEPT the phone suite, for local use before pushing a BRANCH.
-#                        It never stamps: the phone suite did not run, so it proves nothing about main. CI (.github/workflows/ci.yml)
-#                        runs the phone suite online; main takes a commit once CI is green on it (.githooks/pre-push), or this full
-#                        mode has stamped it.
-# When the phone suite fails here, the rerun repeats only the failed tests (--last-failed), not the whole suite.
+#                        It never stamps. CI (.github/workflows/ci.yml) runs everything online, the phone suite in 4 shards.
 set -u
 cd "$(git rev-parse --show-toplevel)"
 
@@ -64,14 +62,8 @@ run_gate "lint"       npx next lint                                   || fail "l
 # .next and require the BUILD_ID it writes only on success.
 build_gate() { rm -rf .next && env NODE_OPTIONS=--max-old-space-size=8192 npx next build && test -s .next/BUILD_ID; }
 run_gate "build"      build_gate || fail "build"
-# First attempt = the whole suite; the rerun (run_gate calls the function again) = only what failed, so a flake costs minutes, not 25.
-PHONE_ATTEMPT=0
-phone_gate() {
-  PHONE_ATTEMPT=$((PHONE_ATTEMPT + 1))
-  if [ "$PHONE_ATTEMPT" -gt 1 ]; then npx playwright test --last-failed; else npx playwright test; fi
-}
 if [ "$FAST" -eq 0 ]; then
-  run_gate "phone suite" phone_gate                                       || fail "phone suite"
+  run_gate "phone suite" npx playwright test                              || fail "phone suite"
 fi
 
 # Nothing may have changed while the gates ran (a build or test must not dirty the tree).
@@ -83,8 +75,8 @@ fi
 
 if [ "$FAST" -eq 1 ]; then
   echo ""
-  echo "gates --fast: all gates except the phone suite passed on $SHA. NOT stamped: push the branch and let CI run the phone suite;"
-  echo "gates --fast: main takes the commit only after CI is green on it (or after a full  npm run gates)."
+  echo "gates --fast: all gates except the phone suite passed on $SHA. NOT stamped: push the branch and let CI run everything;"
+  echo "gates --fast: main takes the commit only after CI is green on that exact sha."
   if [ "${#FLAKY[@]}" -gt 0 ]; then echo "gates: flaky (passed only on rerun): ${FLAKY[*]}"; fi
   exit 0
 fi
@@ -92,5 +84,5 @@ fi
 date -u +%FT%TZ > "$STAMP" || { echo "gates: could not write the stamp $STAMP; the push would be refused" >&2; exit 1; }
 [ -f "$STAMP" ] || { echo "gates: stamp missing after write" >&2; exit 1; }
 echo ""
-echo "gates: ALL PASSED on $SHA"
+echo "gates: ALL PASSED on $SHA (local confidence only - main needs CI green on this sha)"
 if [ "${#FLAKY[@]}" -gt 0 ]; then echo "gates: flaky (passed only on rerun): ${FLAKY[*]}"; fi

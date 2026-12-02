@@ -2,10 +2,12 @@
 // Is every required CI check green on this EXACT commit on GitHub?  node scripts/ci-verified.mjs <full-sha>
 // Used by .githooks/pre-push for a push to main when there is no local `npm run gates` stamp. Exit 0 = yes; anything else = no.
 // Fails CLOSED: gh missing, offline, not signed in, commit unknown to GitHub, a required check missing / running / failed / skipped.
-// The required list is scripts/ci-required-checks.txt (checked against .github/workflows/ci.yml by a jest test).
+// The required list is scripts/ci-required-checks.txt (checked against .github/workflows/ci.yml by a jest test), read from BOTH this
+// checkout and origin/main and UNIONED, so a commit cannot weaken its own gate by deleting a name from the list it brings.
+// The hook also runs THIS script from origin/main (not from the commit being pushed) once main has it.
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /** Pure: names of required checks that are NOT green. `runs` = GitHub check-runs, `statuses` = commit statuses. */
@@ -35,6 +37,26 @@ export function failingChecks(required, runs, statuses) {
   return problems
 }
 
+/** Checks that are green but only barely: passed on a re-run, or carry annotations (flaky Playwright retries are annotated). */
+export function warningsFor(required, runs) {
+  const out = []
+  const actions = runs.filter((r) => r?.app?.slug === 'github-actions')
+  for (const name of required) {
+    const mine = actions.filter((r) => r.name === name)
+    if (mine.length === 0) continue
+    const latest = mine.reduce((a, b) => (b.id > a.id ? b : a))
+    if (latest.conclusion !== 'success') continue
+    if (mine.some((r) => r.id !== latest.id && ['failure', 'timed_out'].includes(r.conclusion))) out.push(`${name}: green only on a re-run (an earlier attempt on this commit failed)`)
+    const n = latest.output?.annotations_count ?? 0
+    if (n > 0) out.push(`${name}: green with ${n} annotation(s) - flaky tests retried; open the run and look`)
+  }
+  return out
+}
+
+export function unionLists(...lists) {
+  return [...new Set(lists.flat())]
+}
+
 export function parseRequired(text) {
   return text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
 }
@@ -49,13 +71,25 @@ function items(path, jq) {
   return out.split('\n').filter(Boolean).map((l) => JSON.parse(l))
 }
 
+function git(args) {
+  return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30_000 })
+}
+
+/** Local list (this checkout) union origin/main's list. A missing local file is an error; a missing origin/main one is not (first rollout). */
+function loadRequired() {
+  const top = git(['rev-parse', '--show-toplevel']).trim()
+  const local = parseRequired(readFileSync(join(top, 'scripts/ci-required-checks.txt'), 'utf8'))
+  let remote = []
+  try { git(['fetch', '-q', 'origin', 'main']) } catch { /* offline: use the ref we have; GitHub is unreachable anyway and the run fails closed below */ }
+  try { remote = parseRequired(git(['show', 'origin/main:scripts/ci-required-checks.txt'])) } catch { /* not on main yet */ }
+  return unionLists(local, remote)
+}
+
 function main() {
   const sha = process.argv[2]
   if (!/^[0-9a-f]{40}$/.test(sha ?? '')) { console.error('usage: ci-verified.mjs <40-char commit sha>'); return 2 }
-  const here = dirname(fileURLToPath(import.meta.url))
-  // The list from the commit being pushed would let a commit weaken its own gate; use the one in the working copy that runs the
-  // hook (a checkout of main or a branch rebased on it). The jest test keeps it equal to ci.yml.
-  const required = parseRequired(readFileSync(join(here, 'ci-required-checks.txt'), 'utf8'))
+  let required
+  try { required = loadRequired() } catch (e) { console.error(`ci-verified: cannot read the required-checks list: ${e.message}`); return 2 }
   if (required.length === 0) { console.error('ci-verified: the required-checks list is empty'); return 2 }
   try { gh(['--version']) } catch { console.error('ci-verified: the GitHub CLI (gh) is not available'); return 2 }
   let runs, statuses
@@ -68,6 +102,7 @@ function main() {
   }
   const problems = failingChecks(required, runs, statuses)
   if (problems.length) { for (const p of problems) console.error(`ci-verified: ${p}`); return 1 }
+  for (const w of warningsFor(required, runs)) console.error(`ci-verified: WARNING ${w}`)
   console.log(`ci-verified: all ${required.length} required checks are green on ${sha}`)
   return 0
 }

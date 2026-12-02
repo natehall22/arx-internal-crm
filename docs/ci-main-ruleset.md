@@ -1,0 +1,64 @@
+# Protecting main (GitHub ruleset)
+
+The pre-push hook (`.githooks/pre-push`) only helps people who have it installed and do not use `--no-verify`. The ruleset below is what
+enforces "main takes a commit only when CI is green on that exact commit" for everyone, including admins.
+
+What it does for `refs/heads/main`:
+- required status checks = every name in `scripts/ci-required-checks.txt`, from the GitHub Actions app (id 15368), so a check posted by
+  anything else does not count;
+- no deletion, no force push (`non_fast_forward`), linear history only (a fast-forward of a tested commit; no merge commits);
+- no bypass actors, so admins and the owner are bound too (to change it, edit or disable the ruleset in Settings -> Rules).
+
+Flow it allows: push the branch, wait for CI, `git push origin <sha>:main`. GitHub accepts a direct push to a ref with required checks
+only when the commit already has them green, which is exactly the tested commit.
+
+Apply it once (owner, `gh auth login` with repo admin). The script generates the JSON from `scripts/ci-required-checks.txt`, so the
+list cannot drift from the workflow; run it again after adding a CI job (it updates the same ruleset):
+
+```
+bash scripts/apply-main-ruleset.sh            # prints the JSON, changes nothing
+bash scripts/apply-main-ruleset.sh --apply    # creates / updates the ruleset
+```
+
+The equivalent single command (names shown for the current list; the script is the source of truth):
+
+```
+gh api --method POST repos/{owner}/{repo}/rulesets --input - <<'JSON'
+{
+  "name": "main: CI green, fast-forward only",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["refs/heads/main"], "exclude": [] } },
+  "bypass_actors": [],
+  "rules": [
+    { "type": "deletion" },
+    { "type": "non_fast_forward" },
+    { "type": "required_linear_history" },
+    { "type": "required_status_checks", "parameters": {
+      "strict_required_status_checks_policy": false,
+      "do_not_enforce_on_create": false,
+      "required_status_checks": [
+        { "context": "hardcode ratchet", "integration_id": 15368 },
+        { "context": "roofing words", "integration_id": 15368 },
+        { "context": "org scope", "integration_id": 15368 },
+        { "context": "jest", "integration_id": 15368 },
+        { "context": "typescript", "integration_id": 15368 },
+        { "context": "lint", "integration_id": 15368 },
+        { "context": "build", "integration_id": 15368 },
+        { "context": "phone build", "integration_id": 15368 },
+        { "context": "phone suite 1/4", "integration_id": 15368 },
+        { "context": "phone suite 2/4", "integration_id": 15368 },
+        { "context": "phone suite 3/4", "integration_id": 15368 },
+        { "context": "phone suite 4/4", "integration_id": 15368 },
+        { "context": "money e2e", "integration_id": 15368 }
+      ]
+    } }
+  ]
+}
+JSON
+```
+
+Notes:
+- The hook also treats any other failing or pending check or commit status on the sha as a blocker (Vercel's preview status counts).
+- If a check is renamed in `ci.yml`, change `scripts/ci-required-checks.txt` and re-run the script, or main will wait forever for the old name.
+- Pushing the tested commit to main triggers CI on main again (post-merge verdict); that run is not what gates the push.

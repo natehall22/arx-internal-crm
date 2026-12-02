@@ -51,6 +51,45 @@ describe('ci-verified: which commits are green', () => {
   })
 })
 
+function node(code: string, env: Record<string, string>): string {
+  return execFileSync('node', ['--input-type=module', '-e', code], { env: { ...process.env, ...env }, encoding: 'utf8' })
+}
+
+describe('warnings and the list union', () => {
+  it('warns on a pass after a failed attempt, and on a pass that carries annotations (flaky retries)', () => {
+    const runs = [run(1, 'a', 'failure'), run(5, 'a'), { ...run(2, 'b'), output: { annotations_count: 3 } }, run(3, 'c')]
+    const out = JSON.parse(node(`import { warningsFor } from ${JSON.stringify(SCRIPT)}
+      process.stdout.write(JSON.stringify(warningsFor(['a','b','c'], JSON.parse(process.env.RUNS))))`, { RUNS: JSON.stringify(runs) }))
+    expect(out).toEqual([expect.stringContaining('a: green only on a re-run'), expect.stringContaining('b: green with 3 annotation')])
+  })
+  it('the required list is the UNION of the local and origin/main lists (a commit cannot drop a check)', () => {
+    const out = JSON.parse(node(`import { unionLists } from ${JSON.stringify(SCRIPT)}
+      process.stdout.write(JSON.stringify(unionLists(['a','b'], ['b','c'])))`, {}))
+    expect(out).toEqual(['a', 'b', 'c'])
+    expect(read('scripts/ci-verified.mjs')).toContain("origin/main:scripts/ci-required-checks.txt")
+  })
+  it('flaky Playwright tests are found in a JSON report', () => {
+    const report = { suites: [{ file: 'e2e/a.spec.ts', suites: [{ specs: [{ title: 'x', file: 'e2e/a.spec.ts', tests: [{ projectName: 'pixel-7', status: 'flaky', results: [{}, {}] }, { projectName: 'iphone-se', status: 'expected', results: [{}] }] }] }] }] }
+    const out = JSON.parse(node(`import { flakyTests } from ${JSON.stringify(path.join(ROOT, 'scripts/playwright-flaky.mjs'))}
+      process.stdout.write(JSON.stringify(flakyTests(JSON.parse(process.env.R))))`, { R: JSON.stringify(report) }))
+    expect(out).toEqual([{ title: 'x', file: 'e2e/a.spec.ts', project: 'pixel-7', retries: 1 }])
+  })
+})
+
+describe('main ruleset', () => {
+  it('the generated ruleset lists every required check, blocks deletion / force push, and has no bypass', () => {
+    const out = JSON.parse(execFileSync('bash', ['scripts/apply-main-ruleset.sh'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+    const types = out.rules.map((r: { type: string }) => r.type)
+    expect(types).toEqual(expect.arrayContaining(['deletion', 'non_fast_forward', 'required_linear_history', 'required_status_checks']))
+    expect(out.bypass_actors).toEqual([])
+    expect(out.enforcement).toBe('active')
+    const ctx = out.rules.find((r: { type: string }) => r.type === 'required_status_checks').parameters.required_status_checks.map((c: { context: string }) => c.context)
+    expect(ctx).toEqual(required)
+    const doc = read('docs/ci-main-ruleset.md')
+    for (const name of required) expect(doc).toContain(`"context": "${name}"`)
+  })
+})
+
 describe('required list vs .github/workflows/ci.yml', () => {
   const ci = read('.github/workflows/ci.yml')
   it('every required name is a job the workflow really has', () => {
@@ -87,6 +126,9 @@ describe('required list vs .github/workflows/ci.yml', () => {
   })
   it('the phone suite runs against a production build with the harness flag only on those jobs', () => {
     expect(ci).toContain('PHONE_SERVER: start')
+    expect(ci).toContain('retention-days: 3')
+    expect(read('playwright.config.ts')).toContain('fullyParallel: true')
+    expect(ci).toContain('scripts/playwright-flaky.mjs')
     expect(ci).toContain('NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:9')
     expect(ci.split('\n').filter((l) => !l.trim().startsWith('#') && l.includes('ENABLE_DEV_HARNESS'))).toEqual([]) // set by playwright.config.ts for `next start`, never in a workflow env a deploy could copy
     expect(read('playwright.config.ts')).toContain('ENABLE_DEV_HARNESS=1')
@@ -95,7 +137,7 @@ describe('required list vs .github/workflows/ci.yml', () => {
 
 describe('.githooks/pre-push', () => {
   // A throwaway repo with a fake `gh` that answers from a file, so the hook runs for real.
-  function hook(opts: { remoteRef: string; stamp?: boolean; ghMode?: 'green' | 'red' | 'missing'; scriptPresent?: boolean }): { status: number; err: string } {
+  function hook(opts: { remoteRef: string; stamp?: boolean; ghMode?: 'green' | 'red' | 'missing' | 'rerun'; scriptPresent?: boolean; zero?: boolean }): { status: number; err: string } {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prepush-'))
     const sh = (cmd: string, env: NodeJS.ProcessEnv = {}) => execFileSync('bash', ['-c', cmd], { cwd: dir, encoding: 'utf8', env: { ...process.env, ...env } })
     sh('git init -q && git config user.email a@b.c && git config user.name t && git commit -q --allow-empty -m x')
@@ -113,7 +155,10 @@ describe('.githooks/pre-push', () => {
     const bin = path.join(dir, 'bin')
     fs.mkdirSync(bin)
     if (opts.ghMode !== 'missing') {
-      const body = opts.ghMode === 'red'
+      const ok = { status: 'completed', conclusion: 'success', app: { slug: 'github-actions' } }
+      const body = opts.ghMode === 'rerun'
+        ? [{ id: 1, name: 'a', ...ok, conclusion: 'failure' }, { id: 3, name: 'a', ...ok }, { id: 2, name: 'b', ...ok }]
+        : opts.ghMode === 'red'
         ? [{ id: 1, name: 'a', status: 'completed', conclusion: 'success', app: { slug: 'github-actions' } }, { id: 2, name: 'b', status: 'completed', conclusion: 'failure', app: { slug: 'github-actions' } }]
         : [{ id: 1, name: 'a', status: 'completed', conclusion: 'success', app: { slug: 'github-actions' } }, { id: 2, name: 'b', status: 'completed', conclusion: 'success', app: { slug: 'github-actions' } }]
       fs.writeFileSync(path.join(dir, 'runs.txt'), body.map((r) => JSON.stringify(r)).join('\n') + '\n')
@@ -124,29 +169,40 @@ describe('.githooks/pre-push', () => {
     const pathEnv = [opts.ghMode === 'missing' ? '' : bin, nodeDir, '/usr/bin', '/bin'].filter(Boolean).join(':')
     const res = spawnSync('bash', [path.join(ROOT, '.githooks/pre-push')], {
       cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: pathEnv },
-      input: `refs/heads/work ${sha} ${opts.remoteRef} ${'0'.repeat(40)}\n`,
+      input: `refs/heads/work ${opts.zero ? '0'.repeat(40) : sha} ${opts.remoteRef} ${'0'.repeat(40)}\n`,
     })
     fs.rmSync(dir, { recursive: true, force: true })
     return { status: res.status ?? -1, err: res.stderr }
   }
 
-  it('lets any branch other than main through with no stamp and no gh', () => {
+  it('lets any branch other than main through with no gh and no stamp', () => {
     expect(hook({ remoteRef: 'refs/heads/chore/x', ghMode: 'missing' }).status).toBe(0)
   })
-  it('main: refused with no stamp and no green CI', () => {
-    expect(hook({ remoteRef: 'refs/heads/main', ghMode: 'red' }).status).toBe(1)
+  it('refuses to delete main, and to delete nothing else', () => {
+    expect(hook({ remoteRef: 'refs/heads/main', ghMode: 'green', zero: true }).status).toBe(1)
+    expect(hook({ remoteRef: 'refs/heads/other', ghMode: 'green', zero: true }).status).toBe(0)
   })
-  it('main: refused (fails closed) when gh is missing', () => {
+  it('main: refused with a red CI', () => {
+    const r = hook({ remoteRef: 'refs/heads/main', ghMode: 'red' })
+    expect(r.status).toBe(1)
+    expect(r.err).toContain('b: failure')
+    expect(r.err).toContain('Vercel')
+  })
+  it('main: refused (fails closed) when gh is missing or the verifier script is missing', () => {
     expect(hook({ remoteRef: 'refs/heads/main', ghMode: 'missing' }).status).toBe(1)
-  })
-  it('main: refused when the verifier script is missing', () => {
     expect(hook({ remoteRef: 'refs/heads/main', ghMode: 'green', scriptPresent: false }).status).toBe(1)
   })
-  it('main: allowed with the local stamp, even without gh', () => {
-    expect(hook({ remoteRef: 'refs/heads/main', stamp: true, ghMode: 'missing' }).status).toBe(0)
+  it('main: the local gates stamp no longer unlocks it', () => {
+    expect(hook({ remoteRef: 'refs/heads/main', stamp: true, ghMode: 'red' }).status).toBe(1)
+    expect(hook({ remoteRef: 'refs/heads/main', stamp: true, ghMode: 'missing' }).status).toBe(1)
   })
   it('main: allowed when CI is green on that exact commit', () => {
     const r = hook({ remoteRef: 'refs/heads/main', ghMode: 'green' })
     expect({ status: r.status, err: r.err }).toEqual({ status: 0, err: '' })
+  })
+  it('main: allowed but warned when a check was only green on a re-run', () => {
+    const r = hook({ remoteRef: 'refs/heads/main', ghMode: 'rerun' })
+    expect(r.status).toBe(0)
+    expect(r.err).toContain('WARNING a: green only on a re-run')
   })
 })

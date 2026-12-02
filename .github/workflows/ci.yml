@@ -3,7 +3,7 @@ name: CI
 # The same gates as scripts/gates.sh, run online on EVERY push to ANY branch (and on main), so a branch is verified on the exact commit
 # before it is fast-forwarded to main. One job per gate, all in parallel; the slow phone suite runs as 4 shards against one
 # production build. .githooks/pre-push lets a push to main through only when every check listed in scripts/ci-required-checks.txt
-# is green on that exact commit (scripts/ci-verified.mjs), or the local `npm run gates` stamp exists.
+# is green on that exact commit (scripts/ci-verified.mjs). There is no other way in.
 # Triggered by `push`, not `pull_request`: a pull_request run checks out a merge commit, not the commit that gets fast-forwarded.
 # No secrets: the build gets placeholder public values, the tests and phone suite mock Supabase and /api.
 
@@ -132,7 +132,7 @@ jobs:
             !.next/cache
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
 
   phone-suite:
     name: phone suite ${{ matrix.shard }}/4
@@ -171,6 +171,11 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Phone suite, shard ${{ matrix.shard }}/4
         run: npx playwright test --shard=${{ matrix.shard }}/4
+      # A test that failed and passed on its retry must never be silent: every one becomes a warning annotation (so the check run
+      # carries annotations, which scripts/ci-verified.mjs shows to whoever pushes to main) and a line in the job summary.
+      - name: Flaky tests (passed only on retry)
+        if: always()
+        run: node scripts/playwright-flaky.mjs test-results/report.json
       # Same rule as gates.sh: a test must not dirty the tree.
       - name: Tree unchanged
         run: |

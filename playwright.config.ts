@@ -17,10 +17,16 @@ const server = process.env.PHONE_SERVER === 'start'
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
-  // GitHub runners are slower than the local gates machine: retry a timed-out screen once there (reported as flaky),
-  // the same rule scripts/gates.sh applies locally by re-running a failed gate once.
+  // Every test builds its own page and mocks its own /api calls (no module-level state, no test.describe.serial), so tests run in
+  // parallel and --shard splits by TEST, not by file. Without this one file = one unit, and a 4-way shard came out 419/423/423/4.
+  fullyParallel: true,
+  // GitHub runners are slower than the local gates machine: retry a failed test once there. A retry that passes is FLAKY and is
+  // surfaced (annotation + job summary + a warning in the push hook), never hidden. scripts/gates.sh reruns a failed gate once, whole.
   retries: process.env.CI ? 1 : 0,
-  reporter: [['list']],
+  // CI: also the GitHub annotations reporter and a JSON file that scripts/playwright-flaky.mjs turns into a warning per retried test.
+  reporter: process.env.CI
+    ? [['list'], ['github'], ['json', { outputFile: 'test-results/report.json' }]]
+    : [['list']],
   use: { baseURL: 'http://localhost:3111', trace: 'off' },
   projects: [
     { name: 'iphone-se', use: { ...devices['iPhone SE'], viewport: { width: 375, height: 667 }, browserName: 'chromium' } },
