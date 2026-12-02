@@ -35,3 +35,18 @@ export async function canManageTemplates(admin: SupabaseClient, user: { id: stri
 export async function canViewDocuments(admin: SupabaseClient, user: { id: string; role: string; custom_role_id?: string | null }): Promise<boolean> {
   return effectiveHasPermission(await resolveEffectivePermissionNames(admin, user.id, user), 'contracts:view')
 }
+
+/**
+ * Whether this person is offered "Send a form" at all: not barred from sales documents, may send (`contracts:send`) AND the
+ * company has turned on sending its own documents (`signing.customDocuments`, the same two rules the send route enforces).
+ * The ONE gate for every Send-a-form entry (Customer File header and Files tab, development agreements). A failed read says no.
+ */
+export async function maySendForms(admin: SupabaseClient, orgId: string, user: { id: string; role: string; custom_role_id?: string | null }): Promise<boolean> {
+  try {
+    const [{ loadSigningSettings }, { resolveSalesDocAccessBarred }] = await Promise.all([import('@/lib/signing/settings-server'), import('@/lib/sales-doc-access')])
+    if (await resolveSalesDocAccessBarred(admin, user.id, user)) return false
+    return (await canSendDocuments(admin, user)) && (await loadSigningSettings(admin, orgId)).customDocuments === true
+  } catch {
+    return false
+  }
+}

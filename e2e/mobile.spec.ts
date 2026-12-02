@@ -951,6 +951,16 @@ const SCREENS: Screen[] = [
       { name: 'pricing-guard', run: async (p) => { await p.getByLabel('Message').fill('Signed at $18,400 today'); await p.waitForSelector("text=Looks like pricing") } },
       { name: 'mention-picker', run: async (p) => { await p.getByLabel('Message').fill('@Ril'); await p.waitForSelector('text=Riley Ops') } },
     ] },
+  { name: 'customer-file-send-form', path: '/dev-harness/customer-file-send-form', ready: 'text=Ashley Gaines',
+    mock: async (p) => {
+      await p.route('**/api/signing/templates', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ready: true, canManage: false, saleFlow: true, templates: [{ id: 't1', name: 'Photo release', page_count: 1, roles: [{ key: 'customer', label: 'Customer' }] }] }) }))
+    },
+    states: [{ name: 'more-then-saved-forms', run: async (p) => {
+      await p.getByRole('button', { name: 'More', exact: true }).click()
+      await p.getByRole('button', { name: 'Send a form' }).click()
+      await p.waitForSelector('text=Photo release')
+      await p.waitForSelector('text=Upload a new form')
+    } }] },
   { name: 'list-work-orders', path: '/dev-harness/work-orders', ready: 'text=WO-0015 >> visible=true',
     states: [{ name: 'done-view', run: async (p) => { await expect(async () => { await p.getByLabel('Saved views').selectOption({ label: 'Done' }); await expect(p.getByText('WO-0012', { exact: true }).locator('visible=true').first()).toBeVisible({ timeout: 2_000 }) }).toPass({ timeout: 30_000 }) } }] },
   { name: 'list-customers', path: '/dev-harness/customers', ready: 'text=Ashley Gaines >> visible=true',

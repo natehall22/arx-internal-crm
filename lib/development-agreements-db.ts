@@ -71,8 +71,3 @@ export async function linkDevelopmentAgreement(admin: SupabaseClient, orgId: str
   return !error
 }
 
-/** Sending is contracts:send AND the company's "send your own documents" switch (the same two rules the send route enforces). */
-export async function maySendDevelopmentAgreement(admin: SupabaseClient, orgId: string, user: { id: string; role: string; custom_role_id?: string | null }): Promise<boolean> {
-  const [{ canSendDocuments }, { loadSigningSettings }] = await Promise.all([import('@/lib/signing/access'), import('@/lib/signing/settings-server')])
-  return (await canSendDocuments(admin, user)) && (await loadSigningSettings(admin, orgId)).customDocuments === true
-}

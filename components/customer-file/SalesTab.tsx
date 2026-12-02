@@ -7,6 +7,7 @@ import DeleteProposalButton from '@/components/opportunities/DeleteProposalButto
 import ReferredByPicker from '@/components/referral-partners/ReferredByPicker'
 import { Card, CardContent, CardHeader, CardTitle, StatusPill } from '@/components/ui'
 import { requireAuth } from '@/lib/auth'
+import { sendFormHref } from '@/lib/signing/send-form-href'
 import { workStepLink } from '@/lib/customer-file/next-step'
 import { loadFile } from '@/lib/customer-file/load'
 import { visitDone } from '@/lib/customer-file/stage'
@@ -163,7 +164,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
       <Card>
         <CardHeader>
           <CardTitle>Agreements</CardTitle>
-          <Link href="/signing" className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-4 text-ui-sm font-semibold text-ink">Send an agreement</Link>
+          <Link href={sendFormHref({ customerId, opportunityId: dealId, name: ctx.customer.name, email: ctx.customer.email })} className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-4 text-ui-sm font-semibold text-ink">Send an agreement</Link>
         </CardHeader>
         <CardContent>
           {(contracts ?? []).length === 0 ? <p className="text-ink-muted">No agreements yet.</p> : (

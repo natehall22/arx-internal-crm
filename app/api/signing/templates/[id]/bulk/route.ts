@@ -37,7 +37,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
   const { data: t } = await g.admin.from('signature_templates').select('*').eq('org_id', orgId).eq('id', params.id).is('archived_at', null).maybeSingle()
   if (!t) return json({ error: 'Template not found' }, 404)
   const roles = (t.roles ?? []) as Array<{ key: string; label: string }>
-  if (roles.length !== 1) return json({ error: 'Bulk send needs a template with exactly one signer' }, 400)
+  if (roles.length !== 1) return json({ error: 'Bulk send needs a saved form with exactly one signer' }, 400)
   const batchId = randomUUID()
   const seen = new Set<string>()
   const results: Array<{ row: number; name: string; email: string; ok: boolean; id?: string; error?: string }> = []

@@ -1,0 +1,88 @@
+'use client'
+
+import * as React from 'react'
+
+import { Dialog, DialogContent } from '@/components/ui/dialog'
+
+export type MoreMenuItem = { key: string; label: string; href?: string; onSelect?: () => void; disabled?: boolean }
+
+const PANEL_WIDTH = 224 // px, min-w-[14rem]
+const rowCls = 'flex min-h-[44px] w-full items-center px-3 text-left text-base font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:opacity-60'
+
+/** True on a phone-width screen. Server render and first paint say false (the dropdown); the effect corrects it. */
+function usePhone(): boolean {
+  const [phone, setPhone] = React.useState(false)
+  React.useEffect(() => {
+    const q = window.matchMedia('(max-width: 639px)')
+    const sync = () => setPhone(q.matches)
+    sync()
+    q.addEventListener('change', sync)
+    return () => q.removeEventListener('change', sync)
+  }, [])
+  return phone
+}
+
+/**
+ * The one "More" menu for less-used actions. Desktop: a dropdown that opens toward whichever side keeps it on screen.
+ * Phone: the same bottom sheet as the app's own More (Dialog). Plain disclosure semantics (a button that shows a list of
+ * buttons/links), no menu roles. Items are data, not children, so a dialog an item opens lives OUTSIDE the menu and keeps its
+ * state when the menu closes: keep that dialog in the caller and open it from `onSelect`.
+ */
+export function MoreMenu({ items, label = 'More' }: { items: MoreMenuItem[]; label?: string }) {
+  const phone = usePhone()
+  const [open, setOpen] = React.useState(false)
+  const [alignRight, setAlignRight] = React.useState(false)
+  const box = React.useRef<HTMLDivElement>(null)
+  const trigger = React.useRef<HTMLButtonElement>(null)
+  const id = React.useId()
+
+  React.useEffect(() => {
+    if (!open || phone) return
+    const r = trigger.current?.getBoundingClientRect()
+    if (r) setAlignRight(r.left + PANEL_WIDTH > window.innerWidth - 8)
+    const away = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); trigger.current?.focus() } }
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
+  }, [open, phone])
+
+  if (items.length === 0) return null
+
+  const pick = (it: MoreMenuItem) => {
+    setOpen(false)
+    // After the menu (or sheet) has closed, so a dialog the action opens is not fighting the sheet for focus.
+    if (it.onSelect) window.setTimeout(it.onSelect, 0)
+  }
+  const list = items.map((it) =>
+    it.href ? (
+      <a key={it.key} href={it.href} className={rowCls} onClick={() => setOpen(false)}>{it.label}</a>
+    ) : (
+      <button key={it.key} type="button" disabled={it.disabled} className={rowCls} onClick={() => pick(it)}>{it.label}</button>
+    )
+  )
+
+  return (
+    <div ref={box} className="relative">
+      <button
+        ref={trigger}
+        type="button"
+        aria-expanded={open}
+        aria-controls={phone ? undefined : id}
+        onClick={() => setOpen((o) => !o)}
+        className="inline-flex h-11 min-w-[44px] items-center justify-center rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
+      >
+        {label}
+      </button>
+      {phone ? (
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent title={label}>
+            <div className="flex flex-col divide-y divide-surface-line">{list}</div>
+          </DialogContent>
+        </Dialog>
+      ) : open ? (
+        <div id={id} className={`absolute z-30 mt-1 min-w-[14rem] rounded-lg border border-gray-300 bg-white py-1 shadow-lg ${alignRight ? 'right-0' : 'left-0'}`}>{list}</div>
+      ) : null}
+    </div>
+  )
+}

@@ -108,7 +108,7 @@ export default function SigningSettingsCard() {
           </div>
         )}
 
-        <Row label="Send forms to sign" hint="Upload any PDF, place signature fields, save saved forms and send to many people at once." checked={s.customDocuments} onChange={(v) => change({ ...s, customDocuments: v })} />
+        <Row label="Send forms to sign" hint="Upload any PDF, place signature fields, save forms for reuse and send to many people at once." checked={s.customDocuments} onChange={(v) => change({ ...s, customDocuments: v })} />
         {s.customDocuments && (
           <label className="flex flex-col gap-1 pl-9">
             <span className="text-sm font-medium">Daily limit for bulk sends (people per day)</span>

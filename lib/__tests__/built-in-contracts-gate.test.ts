@@ -23,14 +23,14 @@ describe('built-in roofing agreements', () => {
     profileSettings = { id }
     const res = await POST(req())
     expect(res.status).toBe(403)
-    expect((await res.json()).error).toBe('Use Contracts to send your own agreement')
+    expect((await res.json()).error).toBe('Use Forms to send your own agreement')
   })
 
   it('roofing (nothing stored or roofing stored) is not refused by the gate', async () => {
     for (const stored of [null, { id: 'roofing' }]) {
       profileSettings = stored
       const res = await POST(req())
-      expect(res.status === 403 && (await res.json()).error === 'Use Contracts to send your own agreement').toBe(false)
+      expect(res.status === 403 && (await res.json()).error === 'Use Forms to send your own agreement').toBe(false)
     }
   })
 

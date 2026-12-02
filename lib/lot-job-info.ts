@@ -2,7 +2,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { AGREEMENT_NEEDED, lotPipelineIndex, type AgreementStatus } from '@/lib/development-agreements'
-import { agreementStatusFor, maySendDevelopmentAgreement } from '@/lib/development-agreements-db'
+import { agreementStatusFor } from '@/lib/development-agreements-db'
+import { maySendForms } from '@/lib/signing/access'
 import { jobCollections } from '@/lib/job-collection-db'
 import { loadLotContext } from '@/lib/lot-jobs'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -38,7 +39,7 @@ export async function loadLotJobInfo(admin: SupabaseClient, orgId: string, user:
   if (!lot) return null
   const agreement = lot.customerId ? await agreementStatusFor(admin, orgId, lot.customerId, lot.community).catch(() => AGREEMENT_NEEDED) : AGREEMENT_NEEDED
   const { data } = await orgDb(admin, orgId).from('job_invoices').select('status, total_cents').eq('job_id', job.id)
-  const canSend = lot.customerId && agreement.state === 'needed' ? await maySendDevelopmentAgreement(admin, orgId, user).catch(() => false) : false
+  const canSend = lot.customerId && agreement.state === 'needed' ? await maySendForms(admin, orgId, user).catch(() => false) : false
   return {
     community: lot.community,
     customerId: lot.customerId,
