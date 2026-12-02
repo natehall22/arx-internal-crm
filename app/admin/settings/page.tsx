@@ -192,7 +192,7 @@ export default function AdminSettingsPage() {
   interface ExternalIntegration {
     id: string
     name: string
-    category: 'signatures' | 'measurements' | 'accounting' | 'communication' | 'automation'
+    category: 'signatures' | 'measurements' | 'accounting' | 'communication'
     description: string
     useCases: string[]
     icon: string
@@ -351,24 +351,6 @@ export default function AdminSettingsPage() {
       enabled: true,
       configFields: [
         { key: 'account', label: 'Google Account', type: 'email', placeholder: 'your-email@gmail.com', required: true },
-      ],
-    },
-    // AUTOMATION
-    {
-      id: 'zapier',
-      name: 'Zapier',
-      category: 'automation',
-      description: 'Connect to 5000+ apps with automated workflows',
-      useCases: [
-        'Push new leads to other systems',
-        'Trigger actions on deal stages',
-        'Custom workflow automation',
-      ],
-      icon: '⚡',
-      connected: false,
-      enabled: true,
-      configFields: [
-        { key: 'webhook_url', label: 'Zapier Webhook URL', type: 'text', placeholder: 'https://hooks.zapier.com/...', required: true },
       ],
     },
   ]
@@ -2174,6 +2156,10 @@ export default function AdminSettingsPage() {
               <div className="mb-8">
                 <h1 className="text-2xl font-bold text-gray-900">Integrations</h1>
                 <p className="text-gray-600 mt-1">Connect your tools to streamline your workflow. Each integration shows exactly where it will be used.</p>
+                <p className="text-gray-700 mt-2 text-sm">
+                  To send new leads in from Zapier, your website or another app, use the lead webhook and website form on each lead source:{' '}
+                  <a href="/admin/campaigns" className="font-semibold text-indigo-700 underline">Campaigns &amp; lead sources</a>.
+                </p>
               </div>
 
               {/* Category Filter Pills */}
@@ -2183,7 +2169,6 @@ export default function AdminSettingsPage() {
                   { id: 'signatures', label: 'E-Signatures', icon: '✍️' },
                   { id: 'measurements', label: 'Measurements', icon: '📐' },
                   { id: 'communication', label: 'Communication', icon: '💬' },
-                  { id: 'automation', label: 'Automation', icon: '⚡' },
                 ].map((cat) => (
                   <button
                     key={cat.id}
@@ -2222,7 +2207,7 @@ export default function AdminSettingsPage() {
 
               {/* Integration Cards by Category */}
               <div className="space-y-8">
-                {(['signatures', 'measurements', 'accounting', 'communication', 'automation'] as const)
+                {(['signatures', 'measurements', 'accounting', 'communication'] as const)
                   .filter(category => integrationFilter === 'all' || integrationFilter === category)
                   .map(category => {
                     const categoryIntegrations = externalIntegrations.filter(i => i.category === category)
@@ -2233,7 +2218,6 @@ export default function AdminSettingsPage() {
                       measurements: { label: 'Measurements & Design', desc: 'Get accurate roof measurements and 3D models', icon: '📐' },
                       accounting: { label: 'Accounting', desc: 'Sync invoices and financial data', icon: '💰' },
                       communication: { label: 'Communication', desc: 'Keep customers and team informed', icon: '💬' },
-                      automation: { label: 'Automation', desc: 'Connect to other apps and automate workflows', icon: '⚡' },
                     }
                     
                     return (
