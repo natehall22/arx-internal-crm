@@ -3,7 +3,7 @@
  * capped and every row links straight to where the work is done. One definition per queue — the owner view is the same
  * queues counted org-wide, "exceptions only".
  */
-import { AWAITING_PAYMENT_STATUS, JOBS_TO_SCHEDULE_STATUSES } from '@/lib/job-queue-rules'
+import { AWAITING_PAYMENT_STATUS, JOBS_TO_SCHEDULE_STATUSES, jobHasNothingToCollect } from '@/lib/job-queue-rules'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
@@ -20,7 +20,7 @@ import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { SERVICE_VISIT_TYPE, SKIP_REASON_LABELS, addDaysYmd, reminderCanBecomeVisit, visitDateForReminder, ymdInZone } from '@/lib/service-plans'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadVisits } from '@/lib/service-plans-db'
-import { jobsPaidInFull } from '@/lib/job-collection-db'
+import { jobCollections } from '@/lib/job-collection-db'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
@@ -345,8 +345,9 @@ export async function loadOpsQueues(admin: SupabaseClient, orgId: string, opts: 
   // Finished jobs not yet collected: the same paid-in-full rule as everywhere (lib/job-collection.ts), so a job whose money is
   // all in never sits here even if its status was not moved on. Works for any job-based company, no service-plans needed.
   const finished = (awaiting.data ?? []) as JobRow[]
-  const paid = await jobsPaidInFull(admin, orgId, finished.map((j) => j.id))
-  const owing = finished.filter((j) => !paid.has(j.id))
+  const collections = await jobCollections(admin, orgId, finished.map((j) => j.id))
+  // Not owed: paid in full, or nothing to collect at all (no sale amount, not billed by the hour — a builder's lot job). A job the read did not find stays owing.
+  const owing = finished.filter((j) => { const c = collections.get(j.id); return !(c && (c.paidInFull || jobHasNothingToCollect(c))) })
   const owingCount = Math.max(0, (awaiting.count ?? 0) - (finished.length - owing.length))
   return [
     toScheduleQueue,

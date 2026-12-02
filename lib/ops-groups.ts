@@ -1,145 +1,154 @@
 import { jobNextStepGap } from '@/lib/job-catch-up'
-import { isJobToSchedule } from '@/lib/job-queue-rules'
+import { isJobToSchedule, jobHasNothingToCollect } from '@/lib/job-queue-rules'
 import { jobStage } from '@/lib/ops-stages'
-import { paymentStatusChip } from '@/lib/job-status'
+import { boardJobCollection, resumeStatusForJob, type BoardJobCollectionFields } from '@/lib/job-status'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
-import { daysBetweenYmd } from '@/lib/service-plans'
+import { daysBetweenYmd, ymdInZone } from '@/lib/service-plans'
 
 /**
- * The Work list's groups, in the order they show. Every non-cancelled job has exactly ONE home: the first group that fits
- * (Needs a next step wins over the stage groups), and collected jobs are "Done". Pure.
+ * The Work board's groups: ONE list by stage, every job in exactly one group. "On hold" is a filter, not a group: a paused job
+ * sits in the stage it will resume to (lib/job-status.ts `resumeStatusForJob`) with an "On hold" flag. Cancelled jobs have no group.
  *
- * Agreement with Today's Needs doing: "Needs scheduling" is `isJobToSchedule` and "Waiting on payment" is `complete` and not paid
- * (lib/job-queue-rules.ts, the same constants lib/today.ts queries with); "Needs a next step" is `jobNextStepGap`, which reads
- * the same data-health problems Today's Needs-you list is built from (via job catch-up) plus a missing date / crew.
+ * Today's Needs doing and this board read the same rules (lib/job-queue-rules.ts: jobs to schedule, awaiting payment, nothing to
+ * collect), but they are different lists: the board gives each job ONE home, Today lists a job under every card it fits, so their
+ * counts are not meant to be added or compared line by line. Pure.
  */
 export const WORK_GROUPS = [
-  { key: 'needs_step', label: 'Needs a next step' },
-  { key: 'needs_scheduling', label: 'Needs scheduling' },
+  { key: 'to_schedule', label: 'Sold / To schedule' },
   { key: 'scheduled', label: 'Scheduled' },
   { key: 'in_progress', label: 'In progress' },
-  { key: 'waiting_payment', label: 'Waiting on payment' },
-  { key: 'close_out', label: 'Ready to close out' },
-  { key: 'on_hold', label: 'On hold' },
-  { key: 'other', label: 'Other' },
+  { key: 'to_collect', label: 'To collect' },
+  { key: 'done', label: 'Done' },
 ] as const
 
 export type WorkGroupKey = (typeof WORK_GROUPS)[number]['key']
-export type WorkGroupOrDone = WorkGroupKey | 'done'
+export const OPEN_GROUP_KEYS = ['to_schedule', 'scheduled', 'in_progress', 'to_collect'] as const
 
-type GroupJob = Pick<OpsBoardJob, 'status' | 'needs_materials' | 'scheduled_date' | 'assigned_crew' | 'assigned_sub' | 'catch_up' | 'sale_amount' | 'collected_cents'>
+type GroupJob = Pick<OpsBoardJob, 'status' | 'needs_materials' | 'scheduled_date' | 'assigned_crew' | 'assigned_sub' | 'catch_up' | 'started_at' | 'materials_status'> & Partial<BoardJobCollectionFields> & Pick<BoardJobCollectionFields, 'sale_amount'>
 
-/** A complete job counts as paid by the board's own payment chip (one collection rule, lib/job-collection.ts underneath). */
-function isPaidUp(job: GroupJob): boolean {
-  const label = paymentStatusChip(job as never)?.label
-  return label === 'Paid in full' || label === 'Closed with balance'
+/** Paid in full by the ONE collection rule (lib/job-collection.ts). */
+export function isPaidUp(job: Partial<BoardJobCollectionFields> & Pick<BoardJobCollectionFields, 'sale_amount'>): boolean {
+  return boardJobCollection(job).paidInFull
 }
 
-/** Which group an open or collected job is in. Cancelled jobs have no group (null): they are listed apart. */
-export function jobGroup(job: GroupJob, materialsOn: boolean): WorkGroupOrDone | null {
+/** Which group a job is in. Cancelled jobs have no group (null): they are not on the board. */
+export function jobGroup(job: GroupJob, materialsOn: boolean): WorkGroupKey | null {
   if (job.status === 'cancelled') return null
   if (job.status === 'collected') return 'done'
+  if (job.status === 'on_hold') {
+    const resume = resumeStatusForJob(job)
+    return resume === 'in_progress' ? 'in_progress' : resume === 'scheduled' ? 'scheduled' : 'to_schedule'
+  }
   const stage = jobStage(job, materialsOn)
-  if (stage === 'on_hold') return 'on_hold'
-  if (stage === 'other') return 'other'
-  if (jobNextStepGap(job)) return 'needs_step'
-  if (isJobToSchedule(job)) return 'needs_scheduling'
+  // A status the board does not know waits in the first group (a person has to look at it) — never dropped.
+  if (stage === 'other') return 'to_schedule'
+  if (isJobToSchedule(job)) return 'to_schedule'
   // A sold / materials job that already has an install date is scheduled (Today's "jobs to schedule" leaves it out too).
   if (stage === 'sold' || stage === 'materials' || stage === 'scheduled') return 'scheduled'
   if (stage === 'in_progress') return 'in_progress'
-  return isPaidUp(job) ? 'close_out' : 'waiting_payment'
+  // Complete. Nothing to collect (no sale amount, not billed by the hour — a builder's lot job) = done; it never waits on payment.
+  return jobHasNothingToCollect(boardJobCollection(job)) ? 'done' : 'to_collect'
 }
 
 /* ------------------------------------------------------------------------ *
- * Aging: days in the current stage, amber / red over a target
+ * Aging: days in the current stage, "stuck after N days"
  * ------------------------------------------------------------------------ */
 
-export type AgingTarget = { amber: number; red: number }
-export type WorkBoardTargets = { needs_scheduling: AgingTarget; waiting_payment: AgingTarget }
+/** Days after which a job in the stage is "stuck" (Settings → Job setup → Work board). Scheduled has none: a passed date is stuck. */
+export type WorkBoardTargets = { to_schedule: number; in_progress: number; to_collect: number }
 
-/** THE defaults (days). A company's own are `orgs.settings.workBoardTargets` (read by the page, validated by {@link parseWorkBoardTargets}). */
-export const WORK_BOARD_TARGET_DEFAULTS: WorkBoardTargets = {
-  needs_scheduling: { amber: 3, red: 7 },
-  waiting_payment: { amber: 7, red: 14 },
-}
+/** THE defaults. A company's own are `orgs.settings.workBoardTargets` (validated by {@link parseWorkBoardTargets}). */
+export const WORK_BOARD_TARGET_DEFAULTS: WorkBoardTargets = { to_schedule: 7, in_progress: 30, to_collect: 14 }
+export const TARGET_KEYS = ['to_schedule', 'in_progress', 'to_collect'] as const
 
-/** A stored value that is not a clean pair of whole days (amber < red) falls back to the default for that stage. */
+/** A stored value that is not a whole number of days from 1 to 365 falls back to the default for that stage. */
 export function parseWorkBoardTargets(raw: unknown): WorkBoardTargets {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-  const pick = (key: keyof WorkBoardTargets): AgingTarget => {
-    const t = src[key] as { amber?: unknown; red?: unknown } | undefined
-    const ok = t && Number.isInteger(t.amber) && Number.isInteger(t.red) && (t.amber as number) >= 0 && (t.red as number) > (t.amber as number) && (t.red as number) <= 365
-    return ok ? { amber: t!.amber as number, red: t!.red as number } : WORK_BOARD_TARGET_DEFAULTS[key]
+  const pick = (key: keyof WorkBoardTargets): number => {
+    const v = src[key]
+    return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 365 ? v : WORK_BOARD_TARGET_DEFAULTS[key]
   }
-  return { needs_scheduling: pick('needs_scheduling'), waiting_payment: pick('waiting_payment') }
+  return { to_schedule: pick('to_schedule'), in_progress: pick('in_progress'), to_collect: pick('to_collect') }
 }
 
+/** Amber starts at half the stuck-after days. */
+const amberAfter = (stuckAfter: number) => Math.max(1, Math.floor(stuckAfter / 2))
+
+/** `level` plus a WORD, so the chip never relies on colour alone: "Slow" (amber) / "Stuck" (red). */
 export type RowAging = { days: number | null; level: 'none' | 'amber' | 'red'; label: string }
 const NO_AGING: RowAging = { days: null, level: 'none', label: '' }
 const LEVEL_RANK = { red: 2, amber: 1, none: 0 } as const
 
-type AgingJob = Pick<OpsBoardJob, 'status' | 'scheduled_date' | 'sale_date' | 'started_at' | 'completed_at'> & { catch_up?: { idleWorkingDays: number | null } | null }
+type AgingJob = Pick<OpsBoardJob, 'status' | 'scheduled_date' | 'sale_date' | 'started_at' | 'completed_at'>
 const ymd = (v: string | null | undefined) => (v ? v.slice(0, 10) : null)
+
+/** The company's day (`orgs.timezone`) and today in it. */
+export type WorkClock = { todayYmd: string; timeZone: string }
+export const workClock = (now: Date, timeZone: string): WorkClock => ({ todayYmd: ymdInZone(now, timeZone), timeZone })
+
+/** A timestamp's calendar day in the company's zone (never a UTC slice). Not a valid instant = null. */
+function dayOfInstant(t: string | null | undefined, timeZone: string): string | null {
+  if (!t) return null
+  const d = new Date(t)
+  return Number.isNaN(d.getTime()) ? null : ymdInZone(d, timeZone)
+}
 const dayWord = (n: number) => `${n} day${n === 1 ? '' : 's'}`
 
-function overTarget(days: number, t: AgingTarget): RowAging['level'] {
-  return days >= t.red ? 'red' : days >= t.amber ? 'amber' : 'none'
+function ageChip(days: number, stuckAfter: number): RowAging {
+  const level = days >= stuckAfter ? 'red' : days >= amberAfter(stuckAfter) ? 'amber' : 'none'
+  return { days, level, label: `${dayWord(days)}${level === 'red' ? ' · Stuck' : level === 'amber' ? ' · Slow' : ''}` }
 }
 
 /** Days in the stage the job is in, from what the job row already proves (sale date, start, finish). `todayYmd` is the company's day. */
-export function rowAging(job: AgingJob, group: WorkGroupOrDone | null, todayYmd: string, targets: WorkBoardTargets = WORK_BOARD_TARGET_DEFAULTS): RowAging {
-  const since = (d: string | null | undefined) => {
-    const day = ymd(d)
-    return day ? Math.max(0, daysBetweenYmd(day, todayYmd)) : null
-  }
-  if (group === 'needs_scheduling') {
+export function rowAging(job: AgingJob, group: WorkGroupKey | null, clock: WorkClock, targets: WorkBoardTargets = WORK_BOARD_TARGET_DEFAULTS): RowAging {
+  const todayYmd = clock.todayYmd
+  const sinceDay = (day: string | null) => (day ? Math.max(0, daysBetweenYmd(day, todayYmd)) : null)
+  // sale_date is a DATE; started_at / completed_at are instants, so they are read as the company's calendar day (a 9 PM finish is that evening's day).
+  const since = (d: string | null | undefined) => sinceDay(ymd(d))
+  const sinceInstant = (t: string | null | undefined) => sinceDay(dayOfInstant(t, clock.timeZone))
+  if (job.status === 'on_hold') return NO_AGING
+  if (group === 'to_schedule') {
     const n = since(job.sale_date)
-    return n === null ? NO_AGING : { days: n, level: overTarget(n, targets.needs_scheduling), label: `${dayWord(n)} since sold` }
+    return n === null ? NO_AGING : ageChip(n, targets.to_schedule)
   }
   if (group === 'scheduled') {
     const day = ymd(job.scheduled_date)
     if (day && day < todayYmd) {
       const n = daysBetweenYmd(day, todayYmd)
-      return { days: n, level: 'red', label: `Date passed ${dayWord(n)} ago` }
+      return { days: n, level: 'red', label: `Date passed ${dayWord(n)} ago · Stuck` }
     }
     return NO_AGING
   }
   if (group === 'in_progress') {
-    const n = since(job.started_at)
-    return n === null ? NO_AGING : { days: n, level: 'none', label: `${dayWord(n)} in progress` }
+    const n = sinceInstant(job.started_at)
+    return n === null ? NO_AGING : ageChip(n, targets.in_progress)
   }
-  if (group === 'waiting_payment' || group === 'close_out') {
-    const n = since(job.completed_at)
-    return n === null ? NO_AGING : { days: n, level: group === 'waiting_payment' ? overTarget(n, targets.waiting_payment) : 'none', label: `${dayWord(n)} since complete` }
-  }
-  if (group === 'needs_step') {
-    const n = job.catch_up?.idleWorkingDays ?? null
-    return n === null ? NO_AGING : { days: n, level: 'red', label: `${dayWord(n)} idle` }
+  if (group === 'to_collect') {
+    const n = sinceInstant(job.completed_at)
+    return n === null ? NO_AGING : ageChip(n, targets.to_collect)
   }
   return NO_AGING
 }
 
-/** Most overdue first: red before amber before none, then more days, then (stable) the job's place in the input. */
-function byOverdue<J extends AgingJob & GroupJob>(group: WorkGroupKey, todayYmd: string, targets: WorkBoardTargets) {
-  return (a: J, b: J) => {
-    if (group === 'scheduled') return String(a.scheduled_date ?? '9999').localeCompare(String(b.scheduled_date ?? '9999'))
-    const x = rowAging(a, group, todayYmd, targets)
-    const y = rowAging(b, group, todayYmd, targets)
-    return LEVEL_RANK[y.level] - LEVEL_RANK[x.level] || (y.days ?? -1) - (x.days ?? -1)
-  }
+/** "Stuck": over its stage's stuck-after days (or a passed install date), or job catch-up / a missing date or crew says so. One rule for the strip, the chip and the filter. */
+export function isStuck(job: GroupJob & AgingJob, group: WorkGroupKey | null, clock: WorkClock, targets: WorkBoardTargets): boolean {
+  if (job.status === 'on_hold' || group === 'done' || group === null) return false
+  return rowAging(job, group, clock, targets).level === 'red' || jobNextStepGap(job) !== null
 }
 
 /* ------------------------------------------------------------------------ *
- * Owner of the next step
+ * Job owner: the job's own, else the company default
  * ------------------------------------------------------------------------ */
 
-/** Who has the next move, from fields the job already has: the explicit job owner (job catch-up) and the crew / sub on it. */
-export function nextStepOwner(job: Pick<OpsBoardJob, 'assigned_crew' | 'assigned_sub' | 'catch_up'>): string | null {
-  const c = job.catch_up
-  const person = c && c.ownerKind === 'assigned' && c.owner ? c.owner : null
-  const crew = job.assigned_crew?.name ?? job.assigned_sub?.company_name ?? null
-  if (person && crew) return `${person} · ${crew}`
-  return person ?? crew ?? (c && c.ownerKind === 'unassigned' ? 'No owner' : null)
+/** The owner the board shows and "Mine" uses: `owner_user_id`, else the company's default job owner, else nobody ("No owner"). */
+export function effectiveOwnerId(job: { owner_user_id?: string | null }, defaultOwnerId: string | null | undefined): string | null {
+  return job.owner_user_id || defaultOwnerId || null
+}
+
+export function ownerInitials(name: string | null | undefined): string {
+  const words = (name ?? '').trim().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return '?'
+  return (words.length === 1 ? words[0].slice(0, 2) : words[0][0] + words[words.length - 1][0]).toUpperCase()
 }
 
 /* ------------------------------------------------------------------------ *
@@ -148,47 +157,37 @@ export function nextStepOwner(job: Pick<OpsBoardJob, 'assigned_crew' | 'assigned
 
 export type WorkGroup<J> = { key: WorkGroupKey; label: string; jobs: J[] }
 
+/** Done keeps only jobs that closed out in the last 30 days (by finish day); older ones are found by search. */
+export const DONE_DAYS = 30
+export function isRecentDone(job: Pick<OpsBoardJob, 'completed_at' | 'sale_date'>, clock: WorkClock): boolean {
+  const day = dayOfInstant(job.completed_at, clock.timeZone) ?? ymd(job.sale_date)
+  return !day || daysBetweenYmd(day, clock.todayYmd) <= DONE_DAYS
+}
+
 /**
- * Splits jobs into the groups (non-empty only, in order) and the folded "Done" list. With `aging` the jobs inside each group
- * come most-overdue first; without it the input order is kept.
+ * Splits jobs into the five groups (all of them, in order; empty ones keep their place so the strip never loses a stage). With
+ * `aging` the jobs inside each open group come most-overdue first; without it the input order is kept.
  */
 export function groupWorkJobs<J extends GroupJob & AgingJob>(
   jobs: readonly J[],
   materialsOn: boolean,
-  aging?: { todayYmd: string; targets?: WorkBoardTargets }
-): { groups: WorkGroup<J>[]; done: J[] } {
+  aging?: { clock: WorkClock; targets?: WorkBoardTargets }
+): WorkGroup<J>[] {
   const byKey = new Map<WorkGroupKey, J[]>()
-  const done: J[] = []
   for (const job of jobs) {
     const key = jobGroup(job, materialsOn)
-    if (key === null) continue
-    if (key === 'done') done.push(job)
-    else byKey.set(key, [...(byKey.get(key) ?? []), job])
+    if (key !== null) byKey.set(key, [...(byKey.get(key) ?? []), job])
   }
-  return {
-    groups: WORK_GROUPS.filter((g) => (byKey.get(g.key)?.length ?? 0) > 0).map((g) => {
-      const list = byKey.get(g.key) as J[]
-      return { key: g.key, label: g.label, jobs: aging ? [...list].sort(byOverdue<J>(g.key, aging.todayYmd, aging.targets ?? WORK_BOARD_TARGET_DEFAULTS)) : list }
-    }),
-    done,
-  }
-}
-
-/* ------------------------------------------------------------------------ *
- * Scheduled: the next 14 days
- * ------------------------------------------------------------------------ */
-
-export const SCHEDULE_STRIP_DAYS = 14
-
-function addDays(ymdValue: string, n: number): string {
-  const [y, m, d] = ymdValue.split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10)
-}
-
-/** Counts of scheduled jobs per day for today and the 13 days after (the company's `todayYmd`). */
-export function scheduleStrip(jobs: ReadonlyArray<{ scheduled_date: string | null }>, todayYmd: string): Array<{ day: string; count: number }> {
-  return Array.from({ length: SCHEDULE_STRIP_DAYS }, (_, i) => {
-    const day = addDays(todayYmd, i)
-    return { day, count: jobs.filter((j) => ymd(j.scheduled_date) === day).length }
+  const targets = aging?.targets ?? WORK_BOARD_TARGET_DEFAULTS
+  return WORK_GROUPS.map((g) => {
+    const list = byKey.get(g.key) ?? []
+    if (!aging || g.key === 'done') return { key: g.key, label: g.label, jobs: list }
+    const cmp = (a: J, b: J) => {
+      if (g.key === 'scheduled') return String(a.scheduled_date ?? '9999').localeCompare(String(b.scheduled_date ?? '9999'))
+      const x = rowAging(a, g.key, aging.clock, targets)
+      const y = rowAging(b, g.key, aging.clock, targets)
+      return LEVEL_RANK[y.level] - LEVEL_RANK[x.level] || (y.days ?? -1) - (x.days ?? -1)
+    }
+    return { key: g.key, label: g.label, jobs: [...list].sort(cmp) }
   })
 }

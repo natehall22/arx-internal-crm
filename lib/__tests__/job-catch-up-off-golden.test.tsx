@@ -41,9 +41,16 @@ const jobProps = {
 
 describe('catch-up OFF renders exactly as before', () => {
   it('Production Board', () => {
-    const html = renderToStaticMarkup(<OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals />)
+    const html = renderToStaticMarkup(<OpsClient initialView="board" initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals timeZone="America/New_York" />)
     expect(html).toMatchSnapshot()
-    expect(renderToStaticMarkup(<OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals catchUp={undefined} />)).toBe(html)
+    expect(renderToStaticMarkup(<OpsClient initialView="board" initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals catchUp={undefined} timeZone="America/New_York" />)).toBe(html)
+    expect(html).not.toContain('catch-up')
+  })
+
+  it('Work list (the default view) with catch-up off', () => {
+    const html = renderToStaticMarkup(<OpsClient initialJobs={HARNESS_OPS_JOBS as never} orgId="org-1" canViewProfitability canViewCompanyTotals timeZone="America/New_York" />)
+    // Not a snapshot: the list's age chips follow today's date.
+    expect(html).toContain('id="work-group-in_progress"')
     expect(html).not.toContain('catch-up')
   })
 
@@ -66,7 +73,7 @@ const CATCH_UP = {
 describe('catch-up ON', () => {
   it('board cards carry the one line, amber when stuck', () => {
     const jobs = HARNESS_OPS_JOBS.map((j, i) => (i === 0 ? { ...j, catch_up: CATCH_UP } : j))
-    const html = renderToStaticMarkup(<OpsClient initialJobs={jobs as never} orgId="org-1" canViewProfitability catchUp={{ enabled: true, stuckDays: 7 }} />)
+    const html = renderToStaticMarkup(<OpsClient initialView="board" initialJobs={jobs as never} orgId="org-1" canViewProfitability catchUp={{ enabled: true, stuckDays: 7 }} timeZone="America/New_York" />)
     expect(html).toContain('Steve · Waiting on permit · 2d')
     expect(html).toContain('data-stuck="true"')
     expect(html.match(/data-testid="catch-up-line"/g)).toHaveLength(1)
@@ -123,7 +130,7 @@ describe('owner banner + board "No owner" (catch-up on only)', () => {
   })
 
   it('board: "No owner" in red where the owner would be; nothing when the owner is unknown', () => {
-    const board = (cu: unknown) => renderToStaticMarkup(<OpsClient initialJobs={HARNESS_OPS_JOBS.map((j, i) => (i === 0 ? { ...j, catch_up: cu } : j)) as never} orgId="org-1" canViewProfitability catchUp={{ enabled: true, stuckDays: 7, viewerId: 'u1' }} />)
+    const board = (cu: unknown) => renderToStaticMarkup(<OpsClient initialView="board" initialJobs={HARNESS_OPS_JOBS.map((j, i) => (i === 0 ? { ...j, catch_up: cu } : j)) as never} orgId="org-1" canViewProfitability catchUp={{ enabled: true, stuckDays: 7, viewerId: 'u1' }} timeZone="America/New_York" />)
     expect(board(NO_OWNER)).toMatch(/data-testid="catch-up-no-owner" class="[^"]*text-red-800[^"]*">No owner<\/span> · Waiting on permit · 2d/)
     expect(board(UNKNOWN)).not.toContain('catch-up-no-owner')
   })

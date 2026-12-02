@@ -91,6 +91,7 @@ function OpsBoardJobCardInner({
 
   return (
     <div
+      data-job-id={job.id}
       className="bg-white rounded-lg border shadow-sm p-3.5 hover:shadow-md cursor-pointer [content-visibility:auto] [contain-intrinsic-size:auto_200px]"
       onClick={() => onNavigateToJob(job.id)}
     >

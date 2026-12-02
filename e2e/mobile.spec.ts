@@ -315,14 +315,18 @@ const SCREENS: Screen[] = [
   { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh' },
   { name: 'ops-board', path: '/dev-harness/ops-board', ready: 'text=26-0041',
     states: [
-      { name: 'board-view', run: async (p) => { await p.getByRole('button', { name: 'Board', exact: true }).click(); await p.waitForTimeout(300) } },
-      // The stage strip scrolls inside its own row (never the page); a tap on a stage filters, a second tap clears.
-      { name: 'stage-filter', run: async (p) => { await p.getByRole('navigation', { name: 'Stages' }).getByRole('button').first().click(); await p.waitForTimeout(200); if ((await p.getByRole('navigation', { name: 'Stages' }).locator('[aria-pressed="true"]').count()) !== 1) throw new Error('stage tile not pressed') } },
+      // The Work list is the default: one list grouped by stage, every job once, the stage strip jumps to a group.
+      { name: 'stage-jump', run: async (p) => { await p.getByRole('link', { name: /Scheduled/ }).first().click(); await p.waitForTimeout(300) } },
+      { name: 'mine-chip', run: async (p) => { await p.getByRole('button', { name: 'Mine', exact: true }).click(); await p.waitForTimeout(200) } },
+      { name: 'on-hold-chip', run: async (p) => { await p.getByRole('button', { name: 'On hold', exact: true }).click(); await p.waitForTimeout(200) } },
+      { name: 'done-fold', run: async (p) => { await p.locator('#work-group-done summary').click(); await p.waitForTimeout(200) } },
+      { name: 'old-board', run: async (p) => { await p.getByRole('button', { name: 'Old board', exact: true }).click(); await p.waitForTimeout(300) } },
     ] },
   { name: 'ops-board-lots', path: '/dev-harness/ops-board-lots', ready: 'text=26-0041',
     states: [
-      { name: 'board-view', run: async (p) => { await p.getByRole('button', { name: 'Board', exact: true }).click(); await p.waitForSelector('text=Oak Ridge Estates >> visible=true') } },
-      { name: 'lots-open', run: async (p) => { await p.getByRole('button', { name: 'Board', exact: true }).click(); await p.getByRole('button', { name: 'Show lots' }).click(); await p.waitForSelector('text=26-0047 >> visible=true') } },
+      // A development of up to 6 lots is open by default in the list: its lots are visible without a tap.
+      { name: 'lots-group', run: async (p) => { await p.waitForSelector('text=Oak Ridge Estates >> visible=true'); await p.waitForSelector('text=26-0047 >> visible=true') } },
+      { name: 'old-board-lots', run: async (p) => { await p.getByRole('button', { name: 'Old board', exact: true }).click(); await p.waitForSelector('text=Oak Ridge Estates >> visible=true') } },
     ] },
   { name: 'job-page', path: '/dev-harness/job-page', ready: 'text=26-0042', mock: mockJob0037,
     states: [
@@ -1019,19 +1023,17 @@ const SCREENS: Screen[] = [
       { name: 'run-sheet-email', run: async (p) => { await p.getByRole('tab', { name: 'Crews' }).click(); await p.getByRole('button', { name: 'Email' }).click(); await p.waitForSelector('text=Send the run sheet to') } },
     ],
   })),
-  { name: 'catch-up-board', path: '/dev-harness/catch-up-board', ready: 'text=No owner · Order materials · 9d >> visible=true',
+  { name: 'catch-up-board', path: '/dev-harness/catch-up-board', ready: "text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true",
     states: [
-      { name: 'board-view', run: async (p) => { await p.getByRole('button', { name: 'Board', exact: true }).click(); await p.waitForSelector('[data-stuck=true] >> visible=true') } },
-      { name: 'stuck-view', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Stuck' }); await p.waitForSelector('text=No owner · Order materials · 9d >> visible=true') } },
-      { name: 'my-jobs-view', run: async (p) => {
-        await p.getByLabel('Saved views').selectOption({ label: 'My jobs' })
-        await p.waitForSelector('text=Dana · Roofing crew Nov 12 · today >> visible=true')
-        if (await p.locator('text=No owner · Order materials · 9d >> visible=true').count()) throw new Error('My jobs shows a job owned by nobody')
+      { name: 'old-board', run: async (p) => { await p.getByRole('button', { name: 'Old board', exact: true }).click(); await p.waitForSelector('[data-stuck=true] >> visible=true') } },
+      { name: 'stuck-chip', run: async (p) => {
+        await p.getByRole('button', { name: 'Stuck', exact: true }).click()
+        await p.waitForSelector("text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true")
       } },
-      { name: 'no-owner-view', run: async (p) => {
-        await p.getByLabel('Saved views').selectOption({ label: 'No owner' })
-        await p.waitForSelector('[data-testid=catch-up-no-owner] >> visible=true')
-        if (await p.locator('text=Dana · Roofing crew Nov 12 · today >> visible=true').count()) throw new Error('No owner view shows an owned job')
+      { name: 'mine-chip', run: async (p) => {
+        await p.getByRole('button', { name: 'Mine', exact: true }).click()
+        await p.waitForTimeout(200)
+        if (await p.locator("text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true").count()) throw new Error('Mine shows a job owned by someone else')
       } },
     ] },
   { name: 'catch-up-job', path: '/dev-harness/catch-up-job', ready: 'text=Where this stands',

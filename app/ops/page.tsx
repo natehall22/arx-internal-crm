@@ -18,7 +18,10 @@ import { enrichOpsJobsWithPayrollSentAt } from '@/lib/ops-payroll-enrich'
 import { enrichJobsWithCostLedger } from '@/lib/job-cost-ledger'
 import { enrichJobsWithMaterialsNeed } from '@/lib/job-materials-need'
 import type { OpsBoardJob } from '@/lib/ops-board-types'
-import { attachBoardCatchUps } from '@/lib/job-catch-up-db'
+import { attachBoardCatchUps, selectJobsWithOwner } from '@/lib/job-catch-up-db'
+import { loadJobOwnerCandidates } from '@/lib/job-owner'
+import { loadWorkBoardSettings } from '@/lib/work-board-settings'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import {
   enrichOpsJobsWithMeasureSoldSquaresFallback,
   enrichOpsJobsWithSoldSquares,
@@ -73,6 +76,21 @@ export default async function OpsPage() {
 
   const boardFinancials = hasFinancials(ops.permissions)
 
+  // Job owner (production_jobs.owner_user_id): its own tolerant read — undefined when the column isn't applied yet (the board then
+  // falls back to the company's default owner). Never fails the board.
+  const ownerById = new Map<string, string | null | undefined>()
+  try {
+    const rows = await selectJobsWithOwner<{ id: string }>(admin, profile.org_id, jobIds, 'id')
+    for (const r of rows) ownerById.set(r.id, r.owner_user_id)
+  } catch (error) {
+    console.warn('[ops board] could not read job owners; using the company default', error)
+  }
+  const [workBoard, ownerPeople, timeZone] = await Promise.all([
+    loadWorkBoardSettings(admin, profile.org_id),
+    loadJobOwnerCandidates(admin, profile.org_id).catch(() => []),
+    loadOrgTimeZone(admin, profile.org_id),
+  ])
+
   // Transform data to handle Supabase's array returns for joins
   const transformedJobs = rawJobs.map((job: any) => {
     const rawProject = Array.isArray(job.project) ? job.project[0] : job.project
@@ -97,6 +115,7 @@ export default async function OpsPage() {
 
     const transformed = {
       ...job,
+      owner_user_id: ownerById.get(job.id),
       collected_cents: collectedByJob[job.id] || 0,
       invoice_tax_cents: invoiceTaxByJob.get(job.id)?.taxCents ?? 0,
       tm_invoiced_cents: collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsInvoicedCents, tm_pending: collectionInvoiceFields(invoiceTaxByJob.get(job.id)).timeAndMaterialsPending,
@@ -124,6 +143,11 @@ export default async function OpsPage() {
       catchUp={catchUp.enabled ? { ...catchUp, viewerId: profile.id } : undefined}
       orgProfile={clientOrgProfile(await loadOrgProfile(admin, profile.org_id))}
       categories={categories}
+      viewerId={profile.id}
+      jobOwners={{ people: ownerPeople, defaultOwnerId: workBoard.defaultOwnerId }}
+      canEditJobs={ops.canEditJobs}
+      workBoardTargets={workBoard.targets}
+      timeZone={timeZone}
     />
   )
 }

@@ -87,6 +87,9 @@ export async function mergeOrgSettings(
   if (path.length === 0 && ('dashboardCards' in set || remove.includes('dashboardCards'))) return { error: 'dashboardCards is saved through saveDashboardCards' }
   // Service billing choices (auto draft invoice when a visit is done) are only ever written at path ['serviceBilling'] (owners, /api/admin/service-billing).
   if (path.length === 0 && ('serviceBilling' in set || remove.includes('serviceBilling'))) return { error: 'serviceBilling is saved at path [serviceBilling]' }
+  // The Work board's "stuck after N days" and the default job owner are only ever written at paths ['workBoardTargets'] / ['defaultJobOwner'] (owners, lib/work-board-settings.ts).
+  if (path.length === 0 && ('workBoardTargets' in set || remove.includes('workBoardTargets'))) return { error: 'workBoardTargets is saved at path [workBoardTargets]' }
+  if (path.length === 0 && ('defaultJobOwner' in set || remove.includes('defaultJobOwner'))) return { error: 'defaultJobOwner is saved at path [defaultJobOwner]' }
   if (Object.keys(set).length === 0 && remove.length === 0) return { error: null }
 
   const { error } = await client.rpc('merge_org_settings', { p_org_id: orgId, p_path: path, p_set: set, p_remove: remove })

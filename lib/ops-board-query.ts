@@ -14,6 +14,8 @@ export const OPS_BOARD_JOB_COLUMNS = `
   address_text,
   property_id,
   sale_amount,
+  allow_close_with_balance,
+  close_balance_by,
   sale_date,
   salesperson_id,
   materials_status,

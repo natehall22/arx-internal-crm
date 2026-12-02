@@ -16,6 +16,8 @@ export interface OpsBoardJob {
   /** Set when the job's property is a lot in a builder's development (lib/lot-jobs-queue.ts enrichJobsWithDevelopment). */
   development?: { name: string; key: string; lot: string | null; /** The property's owner (builder) — what /ops/developments filters by. */ customerId?: string | null } | null
   sale_amount: number | null
+  /** Explicit job owner (production_jobs.owner_user_id); undefined = the column is not there yet. The board falls back to the company default (lib/ops-groups.ts effectiveOwnerId). */
+  owner_user_id?: string | null
   sold_squares?: number | null
   measured_squares?: number | null
   sold_waste_percent?: number | null
@@ -56,6 +58,12 @@ export interface OpsBoardJob {
     leads?: unknown
   } | null
   collected_cents?: number
+  /** Inputs of the one paid-in-full rule (lib/job-status.ts BoardJobCollectionFields); set by the /ops page and /api/ops/jobs. */
+  allow_close_with_balance?: boolean | null
+  close_balance_by?: string | null
+  invoice_tax_cents?: number | null
+  tm_invoiced_cents?: number | null
+  tm_pending?: boolean | null
   /** When set, ops marked this job as sent to payroll */
   payroll_sent_at?: string | null
   /** Job catch-up line (lib/job-catch-up.ts); only present when the org has it switched on. */
