@@ -53,3 +53,6 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-11-24 · A per-recipient filter that fails open (read error → nobody treated as limited) sends restricted data. Restriction lookups fail CLOSED.
 - 2026-11-24 · 'Route too big to gate' is not a reason to skip it: a record gate is one line at the top of each handler, after the id is parsed.
 - 2026-11-24 · A setting was added to the CREATE form while the save logic read it on EDIT (two forms on one page); tests only grepped the source. Check the control renders where it's saved: open the real screen (harness or live) before reporting done.
+- 2026-12-02 · Widening a count rule (doors for heats / ramp pay) pulled in bulk CSV-import knocks the import route had promised never count toward bonuses. Before widening any count, read every WRITER of the rows it counts and give pay readers an explicit purpose flag.
+- 2026-12-02 · A forward-only cutoff constant restates the days between it and a late deploy. Ship it with a test that fails once the clock passes it while unshipped, plus a deploy-checklist line.
+- 2026-12-02 · A SQL/TS parity test must read the NEWEST migration that defines the function, not the one that first did.

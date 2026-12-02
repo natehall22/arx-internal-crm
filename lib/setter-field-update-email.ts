@@ -161,8 +161,8 @@ export function summarizeSetterFieldRows(
 
   for (const door of doors) {
     // ONE door rule (lib/door-counts.ts). Knocks before ONE_DOOR_COUNT_EFFECTIVE_FROM keep this report's old
-    // lead rule (it also kept call_center / solar_import knocks out), so past daily reports never restate.
-    if (!knockCountsAsDoor({ user_id: door.user_id, created_at: door.created_at, source: door.source, disposition: door.disposition }, 'lead_rule')) continue
+    // lead rule (it also kept solar_import knocks out), so past daily reports never restate. call_center is never a door.
+    if (!knockCountsAsDoor({ user_id: door.user_id, created_at: door.created_at, source: door.source, disposition: door.disposition }, { purpose: 'display', legacy: 'lead_rule' })) continue
     const userId = door.user_id
     const user = userId ? usersById.get(userId) : null
     if (!userId || !user) continue

@@ -147,13 +147,13 @@ export async function syncOrgSetterRampGates(
     // Single range fetch spanning week 1 through the current week: ONE door count (lib/door-counts.ts),
     // canvass_knocks credited to the rep at the door, paged (weeks 1..N pass 1,000 rows company-wide).
     // Knocks before ONE_DOOR_COUNT_EFFECTIVE_FROM keep the ramp's old source-only rule, so weeks already
-    // gated or paid never restate.
+    // gated or paid never restate. The gate pays a floor, so purpose 'pay' (no csv_import).
     const [knocksResult, appointmentsResult] = await Promise.all([
       loadDoorKnocks(
         admin,
         orgId,
         { start: week1Window.weekStartsAt, end: currentWeekWindow.weekEndsAt },
-        { legacy: 'source_only', userId: enrollment.user_id },
+        { purpose: 'pay', legacy: 'source_only', userId: enrollment.user_id },
       ).then(
         (data) => ({ data, error: null as { message: string } | null }),
         (e: unknown) => ({ data: null, error: { message: e instanceof Error ? e.message : String(e) } }),

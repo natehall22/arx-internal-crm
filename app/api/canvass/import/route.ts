@@ -148,9 +148,9 @@ export async function POST(request: NextRequest) {
     // Historically that came for free from leads.created_at; now that counting reads
     // canvass_knocks (202608250001_canvass_knocks.sql) it has to be logged explicitly,
     // or freshly imported leads would silently show zero doors there. Note this does NOT
-    // extend to setter-ramp / Heat bonus qualification: those already
-    // (pre-dating this change) filter to door_to_door/canvass/door_knock only — a bulk
-    // CSV upload deliberately doesn't count toward a bonus that's meant to reward actual
+    // extend to setter-ramp / Heat bonus qualification: money readers count doors with
+    // purpose 'pay', which never counts csv_import (PAY_NOT_A_DOOR_SOURCES, lib/door-counts.ts)
+    // — a bulk CSV upload deliberately doesn't count toward a bonus that's meant to reward actual
     // door-to-door work. Service-role client: canvass_knocks has no RLS policies
     // (service-role-only), same as every other write to it (app/api/canvass/lead/route.ts).
     if (data && data.length > 0) {

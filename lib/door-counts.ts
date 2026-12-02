@@ -8,9 +8,12 @@
  *
  * Two lists, one module (Known Redundancy #14):
  *  - LOGS A KNOCK (write side): {@link logsACanvassKnock} — does a disposition on this lead write a canvass_knocks
- *    row. Only web / inbound are kept out; a real re-knock of a Solar Home pin is a door.
+ *    row. web / inbound / call_center are kept out; a real re-knock of a Solar Home pin is a door.
  *  - COUNTS ON READ for LEAD rows (channel attribution, lead-based stats): {@link leadCountsAsDoor} — additionally
- *    keeps call_center leads and the bulk-created solar_import pins (nobody knocked them) out.
+ *    keeps the bulk-created solar_import pins (nobody knocked them) out.
+ *
+ * Purpose: money readers (Sisu heats, setter-ramp pay gate) never count csv_import knocks
+ * ({@link PAY_NOT_A_DOOR_SOURCES}); display readers count every eligible knock.
  *
  * Forward-only: readers that used a different rule before this change (source-only lists in Sisu heats,
  * accountability and the setter ramp; the setter field-update email's lead rule) keep that rule for knocks made
@@ -22,14 +25,18 @@ import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 /** Sources that are a door with or without a disposition. Mirrors SQL canvass_knock_is_door_eligible. */
 export const DOOR_SOURCES = new Set(['door_to_door', 'canvass', 'door_knock', 'csv_import'])
 
-/** Write side: a disposition alone never logs a knock for these (CRM edits / bad data on inbound leads). */
-export const KNOCK_NOT_A_DOOR_SOURCES = new Set(['web', 'inbound'])
+/**
+ * A disposition alone never makes a door for these: inbound leads (CRM edits / bad data) and call-center (phone)
+ * contacts, which are never doors anywhere (owner, 2026-12-02). Write gate AND read rule; SQL twin
+ * canvass_knock_is_door_eligible (202612040010).
+ */
+export const KNOCK_NOT_A_DOOR_SOURCES = new Set(['web', 'inbound', 'call_center'])
 
 /** Solar Home pins bulk-created from solar_installs/solar_candidates (2026-10-01). */
 export const SOLAR_IMPORT_LEAD_SOURCE = 'solar_import'
 
-/** Read side for LEAD rows: the write-side list plus phone contacts and bulk Solar pins (nobody knocked them). */
-export const LEAD_NOT_A_DOOR_SOURCES = new Set([...Array.from(KNOCK_NOT_A_DOOR_SOURCES), 'call_center', SOLAR_IMPORT_LEAD_SOURCE])
+/** Read side for LEAD rows: the write-side list plus the bulk Solar pins (nobody knocked them). */
+export const LEAD_NOT_A_DOOR_SOURCES = new Set([...Array.from(KNOCK_NOT_A_DOOR_SOURCES), SOLAR_IMPORT_LEAD_SOURCE])
 
 function norm(source: string | null | undefined): string {
   return String(source ?? '').trim().toLowerCase()
@@ -49,35 +56,60 @@ export function leadCountsAsDoor(lead: { source?: string | null; canvass_disposi
   return Boolean(lead.canvass_disposition) && !LEAD_NOT_A_DOOR_SOURCES.has(src)
 }
 
-/** A canvass_knocks row counts as a door: TS twin of SQL canvass_knock_is_door_eligible / rpt_canvass_doors. */
-export function knockIsDoor(knock: { source?: string | null; disposition?: string | null }): boolean {
+/**
+ * Sources whose knocks never count toward MONEY (Sisu heats, the setter-ramp pay gate, anything that awards pay):
+ * a bulk CSV import logs one knock per row under the importer (app/api/canvass/import/route.ts). Display readers
+ * still show them. (call_center is out for every reader via KNOCK_NOT_A_DOOR_SOURCES.)
+ */
+export const PAY_NOT_A_DOOR_SOURCES = new Set(['csv_import'])
+
+/** What a door count is used for: `display` (dashboards, reports, screens) or `pay` (anything that awards money). */
+export type DoorPurpose = 'display' | 'pay'
+
+/**
+ * A canvass_knocks row counts as a door. `display` = TS twin of SQL canvass_knock_is_door_eligible /
+ * rpt_canvass_doors; `pay` = the same minus {@link PAY_NOT_A_DOOR_SOURCES}.
+ */
+export function knockIsDoor(knock: { source?: string | null; disposition?: string | null }, purpose: DoorPurpose = 'display'): boolean {
+  if (purpose === 'pay' && PAY_NOT_A_DOOR_SOURCES.has(norm(knock.source))) return false
   return logsACanvassKnock({ source: knock.source, canvass_disposition: knock.disposition })
 }
 
 /**
  * Knocks made at or after this instant are counted by {@link knockIsDoor} everywhere. Before it, each reader keeps
- * the rule it always used ({@link LegacyDoorRule}). Sunday 2026-12-06 00:00 in the company's zone — the start of a Sisu
- * week (Sun–Sat) and of the setter-ramp week. Move it to the first Sunday after deploy if this ships later.
+ * the rule it always used ({@link LegacyDoorRule}). Sunday 2026-12-06 00:00 in the company's zone — the start of a
+ * Sisu week (Sun–Sat) and of the setter-ramp week.
+ * MUST be in the future when this ships: if the release is later, move it to the next Sunday and keep
+ * ONE_DOOR_COUNT_SHIPPED false until the release commit (door-counts.test.ts fails otherwise).
  */
 export const ONE_DOOR_COUNT_EFFECTIVE_FROM = '2026-12-06T05:00:00.000Z'
 
 /**
- * The rule a reader applied before the cutoff:
- *  - `rpt`: already the one rule (dashboard, /sisu page, scorecard) — nothing changes.
+ * Flip to true in the release commit that deploys this. While false, the test suite fails once the clock passes
+ * the cutoff, so a late merge cannot quietly restate the days between the cutoff and the deploy.
+ */
+export const ONE_DOOR_COUNT_SHIPPED = false
+
+/**
+ * The rule a reader applied to knocks before the cutoff:
+ *  - `none`: already the one rule (dashboard, /sisu page, scorecard) — nothing changes.
  *  - `source_only`: source IN (door_to_door, canvass, door_knock) — Sisu heats sync, accountability, setter ramp.
  *  - `lead_rule`: {@link leadCountsAsDoor} on the knock's source — the setter field-update email.
  */
-export type LegacyDoorRule = 'rpt' | 'source_only' | 'lead_rule'
+export type LegacyDoorRule = 'none' | 'source_only' | 'lead_rule'
+
+/** Who reads door counts and how: purpose from the cutoff on, legacy rule before it. */
+export type DoorReader = { purpose: DoorPurpose; legacy: LegacyDoorRule }
 
 const LEGACY_SOURCE_ONLY = new Set(['door_to_door', 'canvass', 'door_knock'])
 
 export type DoorKnockRow = { user_id: string | null; created_at: string; source: string | null; disposition: string | null }
 
-/** Whether one knock counts as a door for a reader whose pre-cutoff rule was `legacy`. */
-export function knockCountsAsDoor(knock: DoorKnockRow, legacy: LegacyDoorRule, effectiveFrom = ONE_DOOR_COUNT_EFFECTIVE_FROM): boolean {
+/** Whether one knock counts as a door for this reader. */
+export function knockCountsAsDoor(knock: DoorKnockRow, reader: DoorReader, effectiveFrom = ONE_DOOR_COUNT_EFFECTIVE_FROM): boolean {
   const at = Date.parse(knock.created_at)
-  if (legacy === 'rpt' || !Number.isFinite(at) || at >= Date.parse(effectiveFrom)) return knockIsDoor(knock)
-  if (legacy === 'source_only') return LEGACY_SOURCE_ONLY.has(norm(knock.source))
+  if (reader.legacy === 'none' || !Number.isFinite(at) || at >= Date.parse(effectiveFrom)) return knockIsDoor(knock, reader.purpose)
+  if (reader.legacy === 'source_only') return LEGACY_SOURCE_ONLY.has(norm(knock.source))
   return leadCountsAsDoor({ source: knock.source, canvass_disposition: knock.disposition })
 }
 
@@ -98,7 +130,7 @@ export async function loadDoorKnocks(
   admin: SupabaseClient,
   orgId: string,
   window: DoorWindow,
-  opts: { legacy: LegacyDoorRule; userId?: string },
+  opts: DoorReader & { userId?: string },
 ): Promise<DoorKnockRow[]> {
   const rows = await fetchSupabaseAllPages<DoorKnockRow>((from, to) => {
     let q = admin
@@ -110,7 +142,7 @@ export async function loadDoorKnocks(
     if (opts.userId) q = q.eq('user_id', opts.userId)
     return q.order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to)
   })
-  return rows.filter((k) => knockCountsAsDoor(k, opts.legacy))
+  return rows.filter((k) => knockCountsAsDoor(k, { purpose: opts.purpose, legacy: opts.legacy }))
 }
 
 /** Doors one rep knocked in a window. */
@@ -119,7 +151,7 @@ export async function countUserDoorKnocks(
   orgId: string,
   userId: string,
   window: DoorWindow,
-  legacy: LegacyDoorRule,
+  reader: DoorReader,
 ): Promise<number> {
-  return (await loadDoorKnocks(admin, orgId, window, { legacy, userId })).length
+  return (await loadDoorKnocks(admin, orgId, window, { ...reader, userId })).length
 }

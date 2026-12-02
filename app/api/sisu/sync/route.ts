@@ -146,8 +146,8 @@ async function countDoorsKnocked(
 ) {
   // ONE door count (lib/door-counts.ts): canvass_knocks credited to the rep at the door. Knocks before
   // ONE_DOOR_COUNT_EFFECTIVE_FROM keep this route's old source-only rule, so past heat progress never restates.
-  // End stays inclusive, as this route always counted.
-  return countUserDoorKnocks(admin, orgId, userId, { start: startsAt, end: endsAt, endInclusive: true }, 'source_only')
+  // Heats award money, so purpose 'pay' (bulk CSV imports never count; phone contacts are never doors). End stays inclusive.
+  return countUserDoorKnocks(admin, orgId, userId, { start: startsAt, end: endsAt, endInclusive: true }, { purpose: 'pay', legacy: 'source_only' })
 }
 
 async function getAttributedContracts(
