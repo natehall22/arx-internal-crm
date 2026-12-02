@@ -15,7 +15,7 @@ import { builderPlanTemplates, cleanRecurringLines } from '@/lib/quotes/recurrin
 import { isRecurringLine } from '@/lib/quotes/recurring'
 import { readSalesTaxSettings } from '@/lib/sales-tax'
 import { assessQuote, type QuoteAssessment, type QuotePricingSettings } from '@/lib/quote-pricing'
-import { loadQuotePricing, mayPriceFreely, priceLockReady, settlePriceState } from '@/lib/quote-pricing-db'
+import { loadQuotePricing, mayPriceFreely, PRICE_CHECK_UNKNOWN, priceLockReady, QuotePricingReadError, settlePriceState } from '@/lib/quote-pricing-db'
 import { legacyProposalMoneyFields, proposalSalesTaxFields } from '@/lib/sales-tax-server'
 import { loadOrgProfile, resolveOrgProfile, roofingOr, t } from '@/lib/org-profile'
 
@@ -451,8 +451,8 @@ export async function GET(request: NextRequest) {
 /** One proposal_line_items row from a builder line (POST and PUT). `taxable` only when the builder sent it (company rates). */
 type PriceLock = { on: false } | { on: true; free: boolean; settings: QuotePricingSettings }
 
-/** Is the price lock on for this company (and the migration there)? Off = nothing in the save changes. */
-async function priceLockFor(admin: ReturnType<typeof createServiceClient>, orgId: string, actor: { id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null }): Promise<PriceLock> {
+/** Is the price lock on for this company (and the migration there)? Off = nothing in the save changes. Settings that cannot be read THROW (QuotePricingReadError): the save answers 503, it never assumes "off". */
+async function priceLockFor(admin: ReturnType<typeof createServiceClient>, orgId: string, actor: Actor): Promise<PriceLock> {
   const settings = await loadQuotePricing(admin, orgId)
   if (!settings.lockPrices) return { on: false }
   if (!(await priceLockReady(admin))) {
@@ -462,20 +462,37 @@ async function priceLockFor(admin: ReturnType<typeof createServiceClient>, orgId
   return { on: true, free: await mayPriceFreely(admin, actor), settings }
 }
 
-/** Lines as the lock sees them: only a lock-on save keeps `list_price` / `price_reason` (a browser never names these columns otherwise). */
+/** Lines as the lock sees them: only a lock-on save keeps `price_reason` (a browser never names these columns otherwise). `list_price` and `auto_kind` are always the server's to write (priceQuoteLines drops the browser's). */
 function withoutLockFields<T extends Record<string, unknown>>(lines: readonly T[]): T[] {
   return lines.map((l) => { const { list_price: _a, price_reason: _b, ...rest } = l as Record<string, unknown>; return rest as T })
 }
 
+type Actor = { id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null }
+
 /**
- * After the proposal and its lines are saved with the lock on: store the approval state and the log. A rep's quote that needs an
- * owner and was saved "as sent" is put back (status as before, no sent stamp): the work is kept, only the send is refused.
+ * After the proposal and its lines are saved with the lock on: decide the approval state from the STORED rows and log the changes. The
+ * browser's own numbers play no part. A quote that was asked to go out ("sent") is marked sent here, only now, only when the gate is clear
+ * (nothing is written and then taken back); a check that could not finish leaves it unsent and says so.
  */
-async function settleAndGate(admin: ReturnType<typeof createServiceClient>, orgId: string, proposalId: string, actor: { id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null }, assessment: QuoteAssessment, free: boolean, band: number, revert: { status: string; sent_at: null } | null) {
-  const r = await settlePriceState(admin, orgId, proposalId, actor, assessment, free)
-  if (r.state === 'needed' && revert) await admin.from('proposals').update(revert).eq('id', proposalId).eq('org_id', orgId)
-  return { state: r.state, belowPercent: assessment.belowPercent, bandPercent: band, listTotalCents: assessment.listTotalCents, quotedNetCents: assessment.quotedNetCents, ...(r.state === 'needed' && revert ? { notSent: true } : {}) }
+async function settleAndGate(admin: ReturnType<typeof createServiceClient>, orgId: string, proposalId: string, actor: Actor, free: boolean, band: number, send: { wanted: boolean; sentAtBefore: string | null } | null) {
+  const r = await settlePriceState(admin, orgId, proposalId, actor, free)
+  if (r.error || !r.assessment) return { failed: true as const, error: r.error ?? 'failed' }
+  let notSent = false
+  let sentNow: { status: string; sent_at: string } | null = null
+  if (send?.wanted) {
+    if (r.blocked) notSent = true
+    else {
+      // Only the first time: a quote that was ever sent keeps its original date.
+      const patch = { status: 'sent', sent_at: send.sentAtBefore ?? new Date().toISOString() }
+      const { data, error } = await admin.from('proposals').update(patch).eq('id', proposalId).eq('org_id', orgId).select('id')
+      if (error || (data ?? []).length === 0) return { failed: true as const, error: error?.message ?? 'not updated' }
+      sentNow = patch
+    }
+  }
+  return { failed: false as const, sentNow, summary: { state: r.state, belowPercent: r.assessment.belowPercent, bandPercent: band, listTotalCents: r.assessment.listTotalCents, quotedNetCents: r.assessment.quotedNetCents, ...(notSent ? { notSent: true } : {}) } }
 }
+
+const PRICE_CHECK_FAILED = 'Your changes were saved, but the price check could not finish, so the quote was not sent. Try again in a moment.'
 
 function proposalLineItemRow(item: any, index: number, orgId: string, proposalId: string): Record<string, unknown> {
   const qty = Number(item.quantity)
@@ -607,7 +624,16 @@ export async function POST(request: NextRequest) {
     const quoteListId = await ownListIdOrNull(adminClient, profile.org_id, proposal.pricebook_id)
     if (quoteListId) cleanProposal.pricebook_id = quoteListId
     // The price book prices the lines (size option, quantity break, automatic small-order line): lib/price-list-server.ts priceQuoteLines.
-    const lock = await priceLockFor(adminClient, profile.org_id, { ...profile, id: user.id })
+    let lock: PriceLock
+    try {
+      lock = await priceLockFor(adminClient, profile.org_id, { ...profile, id: user.id })
+    } catch (e) {
+      if (e instanceof QuotePricingReadError) {
+        console.error('[builder] price settings unreadable, save refused', e.message)
+        return NextResponse.json({ error: PRICE_CHECK_UNKNOWN }, { status: 503 })
+      }
+      throw e
+    }
     let priced: Awaited<ReturnType<typeof priceQuoteLines>> | null = null
     try {
       priced = Array.isArray(lineItems) ? await priceQuoteLines(adminClient, profile.org_id, lock.on ? (lineItems as Record<string, unknown>[]) : withoutLockFields(lineItems as Record<string, unknown>[]), { withList: lock.on }) : null
@@ -620,14 +646,21 @@ export async function POST(request: NextRequest) {
     }
     // The small-order rules are frozen onto the quote (customer page, fingerprint and approval read only this copy).
     if (priced && Object.keys(priced.smallOrderRules).length > 0) cleanProposal.small_order_rules = priced.smallOrderRules
-    // Price lock: every price that differs from the price book needs a reason; the whole quote is checked against the rep's band.
-    const assessment: QuoteAssessment | null = lock.on && priced ? assessQuote({ lines: priced.lines as never, discountAmount: Number(cleanProposal.discount_amount) || 0, discountPercent: Number(cleanProposal.discount_percent) || 0, settings: lock.settings, free: lock.free }) : null
-    if (assessment?.refusal) return NextResponse.json({ error: assessment.refusal, code: 'price_reason_needed' }, { status: 400 })
     const stampedLines = priced ? priced.lines : lineItems
-    // Recurring (service plan) lines: checked against the template + company switches, saved with no one-time amount.
-    const recurringChecked = Array.isArray(stampedLines) ? await cleanRecurringLines(adminClient, profile.org_id, stampedLines as Record<string, unknown>[]) : null
+    // Recurring (service plan) lines: checked against the template + company switches, saved with no one-time amount. With the lock on the template's price is stamped as their list price.
+    let recurringChecked: Awaited<ReturnType<typeof cleanRecurringLines>> | null
+    try {
+      recurringChecked = Array.isArray(stampedLines) ? await cleanRecurringLines(adminClient, profile.org_id, stampedLines as Record<string, unknown>[], { withList: lock.on }) : null
+    } catch (e) {
+      console.error('[builder] recurring line check failed', e)
+      return NextResponse.json({ error: PRICE_CHECK_UNKNOWN }, { status: 503 })
+    }
     if (recurringChecked && !recurringChecked.ok) return NextResponse.json({ error: recurringChecked.error }, { status: 400 })
     const savedLines = recurringChecked ? recurringChecked.lines : stampedLines
+    // Price lock: every price that differs from the price book (recurring lines: from the plan's price) needs a reason before anything is written.
+    // The approval decision itself is made AFTER the save from the stored rows (settleAndGate), never from these numbers.
+    const assessment: QuoteAssessment | null = lock.on && Array.isArray(savedLines) ? assessQuote({ lines: savedLines as never, discountAmount: Number(cleanProposal.discount_amount) || 0, discountPercent: Number(cleanProposal.discount_percent) || 0, settings: lock.settings, free: lock.free }) : null
+    if (assessment?.refusal) return NextResponse.json({ error: assessment.refusal, code: 'price_reason_needed' }, { status: 400 })
 
     // Company sales-tax rates: the server recomputes the money fields (lib/sales-tax-server.ts). Legacy quotes: unchanged.
     const taxFields = await proposalSalesTaxFields(adminClient, profile.org_id, cleanProposal.opportunity_id ? { ...proposal, opportunity_id: cleanProposal.opportunity_id } : proposal, Array.isArray(lineItems) ? ((priced?.adjusted ? priced.lines : (lineItems as Record<string, unknown>[])) as Record<string, unknown>[]).filter((li) => !isRecurringLine(li)) : [])
@@ -640,8 +673,6 @@ export async function POST(request: NextRequest) {
       financing_program_id: proposal.financing_program_id,
     })
     Object.assign(cleanProposal, financingMerged)
-
-    console.log('Creating proposal with data:', JSON.stringify(cleanProposal, null, 2))
 
     // Create the proposal
     let { data: newProposal, error: proposalError } = await adminClient
@@ -681,8 +712,9 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const priceApproval = lock.on && assessment ? await settleAndGate(adminClient, profile.org_id, newProposal.id, { ...profile, id: user.id }, assessment, lock.free, lock.settings.repBandPercent, cleanProposal.status === 'sent' ? { status: 'draft', sent_at: null } : null) : null
-    return NextResponse.json({ proposal: priceApproval?.state === 'needed' && cleanProposal.status === 'sent' ? { ...newProposal, status: 'draft', sent_at: null } : newProposal, ...(priced?.adjusted ? { priceNote: PRICE_NOTE } : {}), ...(priceApproval ? { priceApproval } : {}) })
+    const gate = lock.on ? await settleAndGate(adminClient, profile.org_id, newProposal.id, { ...profile, id: user.id }, lock.free, lock.settings.repBandPercent, null) : null
+    if (gate?.failed) console.error('[builder] price check after create failed', gate.error) // the quote is a draft: nothing went out, and the send gate recomputes on its own
+    return NextResponse.json({ proposal: newProposal, ...(priced?.adjusted ? { priceNote: PRICE_NOTE } : {}), ...(gate && !gate.failed ? { priceApproval: gate.summary } : {}) })
   } catch (error) {
     console.error('Proposal builder API error:', error)
     return NextResponse.json({ 
@@ -814,7 +846,16 @@ export async function PUT(request: NextRequest) {
     const quoteListId = await ownListIdOrNull(adminClient, profile.org_id, proposal.pricebook_id, { allowRetired: true })
     if (quoteListId) cleanProposal.pricebook_id = quoteListId
     // The price book prices the lines (size option, quantity break, automatic small-order line): lib/price-list-server.ts priceQuoteLines.
-    const lock = await priceLockFor(adminClient, profile.org_id, { ...profile, id: user.id })
+    let lock: PriceLock
+    try {
+      lock = await priceLockFor(adminClient, profile.org_id, { ...profile, id: user.id })
+    } catch (e) {
+      if (e instanceof QuotePricingReadError) {
+        console.error('[builder] price settings unreadable, save refused', e.message)
+        return NextResponse.json({ error: PRICE_CHECK_UNKNOWN }, { status: 503 })
+      }
+      throw e
+    }
     let priced: Awaited<ReturnType<typeof priceQuoteLines>> | null = null
     try {
       priced = Array.isArray(lineItems) ? await priceQuoteLines(adminClient, profile.org_id, lock.on ? (lineItems as Record<string, unknown>[]) : withoutLockFields(lineItems as Record<string, unknown>[]), { withList: lock.on }) : null
@@ -827,14 +868,21 @@ export async function PUT(request: NextRequest) {
     }
     // The small-order rules are frozen onto the quote (customer page, fingerprint and approval read only this copy).
     if (priced && Object.keys(priced.smallOrderRules).length > 0) cleanProposal.small_order_rules = priced.smallOrderRules
-    // Price lock: every price that differs from the price book needs a reason; the whole quote is checked against the rep's band.
-    const assessment: QuoteAssessment | null = lock.on && priced ? assessQuote({ lines: priced.lines as never, discountAmount: Number(cleanProposal.discount_amount) || 0, discountPercent: Number(cleanProposal.discount_percent) || 0, settings: lock.settings, free: lock.free }) : null
-    if (assessment?.refusal) return NextResponse.json({ error: assessment.refusal, code: 'price_reason_needed' }, { status: 400 })
     const stampedLines = priced ? priced.lines : lineItems
-    // Recurring (service plan) lines: checked against the template + company switches, saved with no one-time amount.
-    const recurringChecked = Array.isArray(stampedLines) ? await cleanRecurringLines(adminClient, profile.org_id, stampedLines as Record<string, unknown>[]) : null
+    // Recurring (service plan) lines: checked against the template + company switches, saved with no one-time amount. With the lock on the template's price is stamped as their list price.
+    let recurringChecked: Awaited<ReturnType<typeof cleanRecurringLines>> | null
+    try {
+      recurringChecked = Array.isArray(stampedLines) ? await cleanRecurringLines(adminClient, profile.org_id, stampedLines as Record<string, unknown>[], { withList: lock.on }) : null
+    } catch (e) {
+      console.error('[builder] recurring line check failed', e)
+      return NextResponse.json({ error: PRICE_CHECK_UNKNOWN }, { status: 503 })
+    }
     if (recurringChecked && !recurringChecked.ok) return NextResponse.json({ error: recurringChecked.error }, { status: 400 })
     const savedLines = recurringChecked ? recurringChecked.lines : stampedLines
+    // Price lock: every price that differs from the price book (recurring lines: from the plan's price) needs a reason before anything is written.
+    // The approval decision itself is made AFTER the save from the stored rows (settleAndGate), never from these numbers.
+    const assessment: QuoteAssessment | null = lock.on && Array.isArray(savedLines) ? assessQuote({ lines: savedLines as never, discountAmount: Number(cleanProposal.discount_amount) || 0, discountPercent: Number(cleanProposal.discount_percent) || 0, settings: lock.settings, free: lock.free }) : null
+    if (assessment?.refusal) return NextResponse.json({ error: assessment.refusal, code: 'price_reason_needed' }, { status: 400 })
 
     // Company sales-tax rates: the server recomputes the money fields (lib/sales-tax-server.ts). Legacy quotes: unchanged.
     const taxFields = await proposalSalesTaxFields(adminClient, profile.org_id, cleanProposal.opportunity_id ? { ...proposal, opportunity_id: cleanProposal.opportunity_id } : proposal, Array.isArray(lineItems) ? ((priced?.adjusted ? priced.lines : (lineItems as Record<string, unknown>[])) as Record<string, unknown>[]).filter((li) => !isRecurringLine(li)) : [])
@@ -850,7 +898,12 @@ export async function PUT(request: NextRequest) {
 
     // Saving a draft as sent is "sending": stamp when it started waiting (this path never wrote it, so follow-up queues
     // had no date). Only on the change to 'sent' — re-saving an already-sent proposal must not restart its clock.
-    if (cleanProposal.status === 'sent' && existing.status !== 'sent' && !existing.sent_at) {
+    // With the price lock on the quote is NOT marked sent by this write: the gate decides from the stored rows first (settleAndGate), and only
+    // then is it marked sent (nothing is written and taken back).
+    const wantsSend = lock.on && cleanProposal.status === 'sent' && existing.status !== 'sent'
+    if (wantsSend) {
+      cleanProposal.status = existing.status ?? 'draft'
+    } else if (cleanProposal.status === 'sent' && existing.status !== 'sent' && !existing.sent_at) {
       cleanProposal.sent_at = new Date().toISOString()
     }
 
@@ -883,10 +936,10 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: `Failed to update proposal: ${updateError.message}` }, { status: 400 })
     }
 
-    const { error: delErr } = await adminClient
-      .from('proposal_line_items')
-      .delete()
-      .eq('proposal_id', proposal_id)
+    // A save that sends no lines keeps the stored ones (it used to wipe them); the price check below then judges what is stored.
+    const { error: delErr } = Array.isArray(lineItems)
+      ? await adminClient.from('proposal_line_items').delete().eq('proposal_id', proposal_id)
+      : { error: null }
 
     if (delErr) {
       console.error('Line items delete error:', delErr)
@@ -907,10 +960,13 @@ export async function PUT(request: NextRequest) {
       }
     }
 
-    const wasSent = existing.status === 'sent'
-    const newlySent = cleanProposal.status === 'sent' && !wasSent
-    const priceApproval = lock.on && assessment ? await settleAndGate(adminClient, profile.org_id, proposal_id, { ...profile, id: user.id }, assessment, lock.free, lock.settings.repBandPercent, newlySent ? { status: String(existing.status ?? 'draft'), sent_at: null } : null) : null
-    return NextResponse.json({ proposal: priceApproval?.state === 'needed' && newlySent ? { ...updated, status: existing.status, sent_at: null } : updated, ...(priced?.adjusted ? { priceNote: PRICE_NOTE } : {}), ...(priceApproval ? { priceApproval } : {}) })
+    const gate = lock.on ? await settleAndGate(adminClient, profile.org_id, proposal_id, { ...profile, id: user.id }, lock.free, lock.settings.repBandPercent, { wanted: wantsSend, sentAtBefore: (existing.sent_at as string | null) ?? null }) : null
+    if (gate?.failed) {
+      console.error('[builder] price check after save failed', gate.error)
+      // Saved, but never sent on an unfinished check. (A save that did not ask to send still succeeded; the send gate recomputes on its own.)
+      if (wantsSend) return NextResponse.json({ error: PRICE_CHECK_FAILED, code: 'price_check_failed', proposal: updated }, { status: 503 })
+    }
+    return NextResponse.json({ proposal: gate && !gate.failed && gate.sentNow ? { ...updated, ...gate.sentNow } : updated, ...(priced?.adjusted ? { priceNote: PRICE_NOTE } : {}), ...(gate && !gate.failed ? { priceApproval: gate.summary } : {}) })
   } catch (error) {
     console.error('Proposal builder PUT error:', error)
     return NextResponse.json(

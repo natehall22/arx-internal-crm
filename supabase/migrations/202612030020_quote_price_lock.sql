@@ -9,8 +9,9 @@
 --  proposals.price_fingerprint        text     content hash at the last save with the lock on (so an unchanged re-save logs nothing).
 --  proposals.price_approval_requested_at/_by   "Ask owner to approve" was pressed (one bell per ask).
 --  proposal_price_changes             the log (service role only): one row per price change / discount / approval / send-back.
+--  quote_pricing_settings_log         who changed the owner's price rules, and when (service role only, only ever added to).
 --
--- Rollback (nothing else reads them): DROP TABLE proposal_price_changes; ALTER TABLE proposals DROP COLUMN price_approval, ...;
+-- Rollback (nothing else reads them): DROP TABLE proposal_price_changes; DROP TABLE quote_pricing_settings_log; ALTER TABLE proposals DROP COLUMN price_approval, ...;
 -- ALTER TABLE proposal_line_items DROP COLUMN list_price, DROP COLUMN price_reason.
 
 SET LOCAL lock_timeout = '5s';
@@ -57,3 +58,15 @@ CREATE INDEX IF NOT EXISTS proposal_price_changes_proposal_idx ON public.proposa
 
 ALTER TABLE public.proposal_price_changes ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.proposal_price_changes FROM PUBLIC, anon, authenticated;
+
+CREATE TABLE IF NOT EXISTS public.quote_pricing_settings_log (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  org_id uuid NOT NULL,
+  by_user_id uuid NULL,
+  -- [{ field, old, new }]
+  changes jsonb NOT NULL DEFAULT '[]'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS quote_pricing_settings_log_org_idx ON public.quote_pricing_settings_log (org_id, created_at DESC);
+ALTER TABLE public.quote_pricing_settings_log ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.quote_pricing_settings_log FROM PUBLIC, anon, authenticated;

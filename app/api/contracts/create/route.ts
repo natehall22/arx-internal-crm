@@ -1,5 +1,7 @@
 import { dealHiddenFrom, proposalHiddenFrom } from '@/lib/category-scope'
-import { quotePriceBlock } from '@/lib/quote-pricing-db'
+import { contractPriceMismatch, quotePriceBlock } from '@/lib/quote-pricing-db'
+import { loadQuoteContext, priceForSelection } from '@/lib/quotes/load'
+import { defaultSelectedIds } from '@/lib/quotes/pricing'
 import { NextRequest, NextResponse } from 'next/server'
 import { orgAppUrl } from '@/lib/company-links'
 import { requireAuthApi } from '@/lib/auth'
@@ -169,7 +171,17 @@ export async function POST(request: NextRequest) {
       }
       // Price lock: an agreement for a quote that is priced past the rep's limit cannot be sent until an owner approves it.
       const priceHold = await quotePriceBlock(supabase, profile.org_id, proposalId)
-      if (priceHold) return NextResponse.json({ error: priceHold, code: 'price_approval_needed' }, { status: 409 })
+      if (priceHold) return NextResponse.json({ error: priceHold.error, code: priceHold.status === 503 ? 'price_check_unknown' : 'price_approval_needed' }, { status: priceHold.status })
+    }
+
+    // Price lock: a person who may not price freely cannot get round the quote's price with the agreement screen. The agreement must come
+    // from a quote and carry that quote's own one-time total (a typed amount is refused).
+    if (needsProjectPrice) {
+      const mismatch = await contractPriceMismatch(supabase, profile.org_id, { ...profile, id: authUser.id }, { proposalId: typeof proposalId === 'string' && proposalId ? proposalId : null, projectCost: safeProjectCost }, async (id) => {
+        const ctx = await loadQuoteContext(supabase, profile.org_id, id)
+        return ctx ? priceForSelection(ctx, defaultSelectedIds(ctx.lines)).totalCents : null
+      })
+      if (mismatch) return NextResponse.json({ error: mismatch.error, code: mismatch.status === 503 ? 'price_check_unknown' : 'price_amount_mismatch' }, { status: mismatch.status })
     }
 
     // Sale credit (closer / setter / self-generated) is confirmed here, on the signing screen,

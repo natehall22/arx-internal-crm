@@ -297,7 +297,7 @@ export async function PATCH(
     // Price lock: marking a quote sent (the stamp the follow-up queues read) is refused while it needs an owner's OK.
     if (currentProposal.status !== 'sent' && (body.status === 'sent' || (body.status === undefined && body.sent_at != null))) {
       const priceHold = await quotePriceBlock(adminClient, profile.org_id, params.id)
-      if (priceHold) return NextResponse.json({ error: priceHold, code: 'price_approval_needed' }, { status: 409 })
+      if (priceHold) return NextResponse.json({ error: priceHold.error, code: priceHold.status === 503 ? 'price_check_unknown' : 'price_approval_needed' }, { status: priceHold.status })
     }
 
     // Update proposal

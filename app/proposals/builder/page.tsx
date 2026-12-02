@@ -2451,6 +2451,11 @@ export default function ProposalBuilderPage() {
                               </select>
                             </label>
                           </div>
+                          {priceLock?.on && tpl && tpl.defaultPrice != null && Math.round(item.unit_price * 100) !== Math.round(tpl.defaultPrice * 100) ? (
+                            <label className="mt-2 block text-sm">Plan price is ${tpl.defaultPrice.toLocaleString()}. Why is it different?
+                              <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, price_reason: e.target.value } : li)))} />
+                            </label>
+                          ) : null}
                           <div className="mt-1 flex flex-wrap items-center gap-x-4">
                             <label className="flex min-h-[44px] items-center gap-3">
                               <input type="checkbox" className="h-5 w-5" checked={item.is_optional === true} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, is_optional: e.target.checked, optional_default_on: e.target.checked ? li.optional_default_on === true : false } : li)))} />

@@ -128,7 +128,13 @@ export async function priceQuoteLines<T extends Record<string, unknown>>(admin: 
   // A price book that cannot be read FAILS the save (the caller answers 503): keeping the browser's prices would silently drop or keep a
   // small-order charge the price book may say otherwise about.
   const items = await loadPricingItems(admin, orgId, ids)
-  const stamped = stampPriceOptions(lines, items) as Array<T & Record<string, unknown>>
+  // A browser never names the price book's price or an automatic-line marker: both are the server's to write (the price lock judges against them).
+  const clean = lines.map((l) => {
+    const { list_price: _list, ...rest } = l as Record<string, unknown>
+    if (rest.auto_kind && rest.auto_kind !== 'small_order') delete rest.auto_kind
+    return rest as T
+  })
+  const stamped = stampPriceOptions(clean, items) as Array<T & Record<string, unknown>>
   let adjusted = false
 
   const repriced: Array<T & Record<string, unknown>> = []
@@ -152,7 +158,13 @@ export async function priceQuoteLines<T extends Record<string, unknown>>(admin: 
     for (let i = 0; i < repriced.length; i++) {
       const r = repriced[i] as Record<string, unknown>
       const item = typeof r.pricebook_item_id === 'string' ? items.get(r.pricebook_item_id) : undefined
-      if (!item || r.unit === 'percent') continue
+      if (!item) continue
+      // A percent item's price book value is its percentage; the line follows it or counts as typed. A line whose size option / quantity cannot
+      // be resolved gets NO list price, so the lock counts it as typed.
+      if (r.unit === 'percent') {
+        repriced[i] = { ...repriced[i], list_price: Number(item.unit_price) || 0 }
+        continue
+      }
       const lp = resolveLinePrice({ item: { unit_price: item.unit_price ?? 0, price_options: item.price_options, quantity_breaks: item.quantity_breaks }, optionKey: typeof r.price_option_key === 'string' ? r.price_option_key : null, qty: Number(r.quantity) })
       if (lp.ok) repriced[i] = { ...repriced[i], list_price: lp.line.listPrice }
     }
@@ -164,6 +176,24 @@ export async function priceQuoteLines<T extends Record<string, unknown>>(admin: 
   const want = charges.map((c) => sig(c.label, c.price, c.taxable)).sort()
   if (sent.length !== want.length || sent.some((x, i) => x !== want[i])) adjusted = true
   return { lines: [...repriced, ...(charges.map(smallOrderQuoteLine) as unknown as Array<T & Record<string, unknown>>)], adjusted, smallOrderRules: freezeSmallOrderRules(repriced, items) }
+}
+
+/**
+ * Stored lines for the send gate: any price-book line with no `list_price` (a quote saved before the lock, or one whose settle failed) gets
+ * the price book's CURRENT price; one that cannot be resolved stays without (the lock counts it as typed). A read failure throws.
+ */
+export async function fillMissingListPrices<T extends Record<string, unknown>>(admin: SupabaseClient, orgId: string, lines: readonly T[]): Promise<T[]> {
+  const need = lines.filter((l) => (l.list_price == null || !Number.isFinite(Number(l.list_price))) && typeof l.pricebook_item_id === 'string' && l.pricebook_item_id && !l.service_plan_template_id && !l.auto_kind)
+  if (need.length === 0) return lines.map((l) => l)
+  const items = await loadPricingItems(admin, orgId, Array.from(new Set(need.map((l) => l.pricebook_item_id as string))))
+  return lines.map((l) => {
+    if (!need.includes(l)) return l
+    const item = items.get(String(l.pricebook_item_id))
+    if (!item) return l
+    if (l.unit === 'percent') return { ...l, list_price: Number(item.unit_price) || 0 }
+    const lp = resolveLinePrice({ item: { unit_price: item.unit_price ?? 0, price_options: item.price_options, quantity_breaks: item.quantity_breaks }, optionKey: typeof l.price_option_key === 'string' ? l.price_option_key : null, qty: Number(l.quantity) })
+    return lp.ok ? { ...l, list_price: lp.line.listPrice } : l
+  })
 }
 
 const PRICING_RULE_COLUMNS = ['quantity_breaks', 'small_order', 'coverage_sqft', 'labor_hours_per_unit', 'components'] as const

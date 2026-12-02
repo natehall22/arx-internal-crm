@@ -41,6 +41,7 @@ import { GET, POST } from '@/app/api/proposals/[id]/price-approval/route'
 import { POST as LINK } from '@/app/api/proposals/[id]/quote-link/route'
 
 const P = { params: { id: PID() } }
+const fp = async () => (await (await GET(new Request('http://x.test/api/x'), P)).json()).fingerprint as string
 const post = (body: unknown, headers: Record<string, string> = {}, p = P) => POST(new Request('http://x.test/api/x', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }), p)
 
 beforeEach(() => {
@@ -49,6 +50,9 @@ beforeEach(() => {
   hidden = false
   jest.clearAllMocks()
   db.tables.proposals[0].price_approval = 'needed'
+  db.tables.proposals[0].price_approved_by = null
+  db.tables.proposals[0].price_approved_fingerprint = null
+  db.tables.proposals[0].price_fingerprint = null
   db.tables.proposals[0].price_approval_requested_at = null
   db.tables.proposal_price_changes.length = 0
   db.tables.notifications.length = 0
@@ -82,7 +86,8 @@ describe('price-approval route', () => {
   })
   it('an owner approves; the same tap twice is one approval', async () => {
     who = { ...who, id: 'own1', role: 'admin', is_super_admin: true }
-    const [a, b] = await Promise.all([post({ action: 'approve' }), post({ action: 'approve' })])
+    const f = await fp()
+    const [a, b] = await Promise.all([post({ action: 'approve', fingerprint: f }), post({ action: 'approve', fingerprint: f })])
     expect(a.status).toBe(200)
     expect(b.status).toBe(200)
     expect(db.tables.proposal_price_changes.filter((r) => r.kind === 'approved')).toHaveLength(1)
@@ -103,7 +108,7 @@ describe('the quote link is refused while approval is needed', () => {
   })
   it('after the owner approves it goes out', async () => {
     who = { ...who, id: 'own1', role: 'admin', is_super_admin: true }
-    await post({ action: 'approve' })
+    expect((await post({ action: 'approve', fingerprint: await fp() })).status).toBe(200)
     who = { ...who, id: 'rep1', role: 'sales_rep', is_super_admin: false }
     expect((await link()).status).toBe(200)
     expect(createQuoteLink).toHaveBeenCalled()

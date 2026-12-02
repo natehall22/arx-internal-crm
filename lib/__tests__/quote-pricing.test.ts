@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // Price lock rules (pure): nothing stored = off, the whole-quote band, reasons, typed lines, the content fingerprint, the send gate.
-import { assessQuote, parseQuotePricingPatch, priceFingerprint, readQuotePricing, sendBlock, type PricedLine, type QuotePricingSettings } from '@/lib/quote-pricing'
+import { assessQuote, parseQuotePricingPatch, readQuotePricing, type PricedLine, type QuotePricingSettings } from '@/lib/quote-pricing'
 import { priceChangeRefusal } from '@/lib/lot-work'
 import { priceChangeRefusal as sharedRefusal } from '@/lib/price-list'
 
@@ -94,23 +94,68 @@ describe('reasons', () => {
   })
 })
 
-describe('fingerprint and the send gate', () => {
-  const lines = [line()]
-  const fp = priceFingerprint(lines, {})
-  it('is the content, not the row ids: an unchanged re-save keeps it; any price, quantity, line or discount change moves it', () => {
-    expect(priceFingerprint([line()], {})).toBe(fp)
-    expect(priceFingerprint([line({ unit_price: 199, line_total: 1990 })], {})).not.toBe(fp)
-    expect(priceFingerprint([line({ quantity: 11, line_total: 2200 })], {})).not.toBe(fp)
-    expect(priceFingerprint([line(), line({ name: 'More' })], {})).not.toBe(fp)
-    expect(priceFingerprint(lines, { percent: 3 })).not.toBe(fp)
+describe('what counts as typed, and what is a discount', () => {
+  it('a price-book line whose price could not be resolved (no list price) counts as typed', () => {
+    const unresolved = line({ list_price: null, unit_price: 500, line_total: 500, quantity: 1 })
+    const a = assess([line(), unresolved])
+    expect(a.typedCount).toBe(1)
+    expect(a.needsApproval).toBe(true)
+    expect(assess([line(), unresolved], { free: true }).needsApproval).toBe(false)
   })
-  it('lock off = never blocked', () => {
-    expect(sendBlock({ lockOn: false, state: 'needed', approvedFingerprint: null, fingerprintNow: fp })).toBeNull()
+  it('a percent line that follows its item is not typed; one with another percentage is', () => {
+    const pct = (price: number): PricedLine => ({ name: 'Permit fee', unit: 'percent', quantity: 1, unit_price: price, line_total: price * 20, pricebook_item_id: 'permit', list_price: 3 })
+    expect(assess([line(), pct(3)]).typedCount).toBe(0)
+    expect(assess([line(), pct(3)]).needsApproval).toBe(false)
+    expect(assess([line(), pct(1)]).typedCount).toBe(1)
+    expect(assess([line(), pct(1)]).needsApproval).toBe(true)
   })
-  it('needed blocks; approved holds only for the approved content', () => {
-    expect(sendBlock({ lockOn: true, state: 'needed', approvedFingerprint: null, fingerprintNow: fp })).toMatch(/needs an owner/)
-    expect(sendBlock({ lockOn: true, state: 'approved', approvedFingerprint: fp, fingerprintNow: fp })).toBeNull()
-    expect(sendBlock({ lockOn: true, state: 'approved', approvedFingerprint: fp, fingerprintNow: priceFingerprint([line({ unit_price: 150, line_total: 1500 })], {}) })).toMatch(/changed after/)
-    expect(sendBlock({ lockOn: true, state: null, approvedFingerprint: null, fingerprintNow: fp })).toBeNull()
+  it('a negative amount is a discount from $0: it counts against the band like any discount', () => {
+    const credit = { name: 'Goodwill credit', quantity: 1, unit: 'each', unit_price: -300, line_total: -300 } as PricedLine
+    const a = assess([line(), credit], { settings: { ...on, repTypedLines: true } })
+    expect(a.listTotalCents).toBe(200000) // the credit has no price book value
+    expect(a.quotedNetCents).toBe(170000)
+    expect(a.beyondBand).toBe(true)
+    expect(a.needsApproval).toBe(true)
+  })
+  it('a negative price-book line is also a discount from $0, never a price "at list"', () => {
+    const a = assess([line(), line({ name: 'Credit', pricebook_item_id: 'cr', unit_price: -300, line_total: -300, quantity: 1, list_price: -300 })])
+    expect(a.beyondBand).toBe(true)
+  })
+})
+
+describe('the band holds for every selection the customer can make', () => {
+  const big = (over: Partial<PricedLine> = {}) => line({ name: 'Big option', pricebook_item_id: 'big', quantity: 1, unit: 'each', unit_price: 9000, line_total: 9000, list_price: 9000, is_optional: true, optional_default_on: true, ...over })
+  it('a discount that looks small with a big default-on option ticked is judged on the required lines alone too', () => {
+    // required 2000 list with a $300 discount = 15% of the required lines; with the 9000 option ticked it is only 2.7%.
+    const a = assess([line(), big()], { discountAmount: 300 })
+    expect(a.beyondBand).toBe(true)
+    expect(a.needsApproval).toBe(true)
+    expect(assess([line(), big()], { discountAmount: 50 }).needsApproval).toBe(false)
+  })
+  it('each optional line must be inside the band by itself, not hidden in a big quote', () => {
+    const small = line({ name: 'Edging', pricebook_item_id: 'edge', quantity: 1, unit: 'each', unit_price: 50, line_total: 50, list_price: 100, is_optional: true, optional_default_on: true, price_reason: 'x' })
+    const a = assess([line({ quantity: 100, unit_price: 200, line_total: 20000, list_price: 200 }), small])
+    expect(a.beyondBand).toBe(true) // 50% off the option, though only 0.25% of the whole quote
+    expect(a.needsApproval).toBe(true)
+  })
+  it('an unticked option that is cut deeply still counts (the customer can tick it)', () => {
+    const cut = big({ optional_default_on: false, unit_price: 4000, line_total: 4000, price_reason: 'x' })
+    expect(assess([line(), cut]).needsApproval).toBe(true)
+  })
+})
+
+describe('recurring (service plan) lines count in the band against the plan price', () => {
+  const plan = (over: Partial<PricedLine> = {}): PricedLine => ({ name: 'Weekly mowing', quantity: 1, unit: 'visit', unit_price: 100, line_total: 0, list_price: 100, service_plan_template_id: 'tpl-1', ...over })
+  it('at the plan price: nothing to approve', () => {
+    expect(assess([plan()]).needsApproval).toBe(false)
+  })
+  it('well below the plan price needs approval and a reason', () => {
+    const cut = plan({ unit_price: 70 })
+    expect(assess([cut]).needsApproval).toBe(true)
+    expect(assess([cut]).refusal).toMatch(/Say why/)
+    expect(assess([plan({ unit_price: 70, price_reason: 'neighbour discount' })]).changes[0]).toMatchObject({ listCents: 10000, priceCents: 7000 })
+  })
+  it('a recurring line with no plan price to compare with is typed', () => {
+    expect(assess([plan({ list_price: null, unit_price: 80 })]).typedCount).toBe(1)
   })
 })

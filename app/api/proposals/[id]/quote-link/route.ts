@@ -57,7 +57,7 @@ async function status(admin: ReturnType<typeof createServiceClient>, orgId: stri
   // Price lock: a quote priced past the rep's limit cannot go out until an owner approves it (lib/quote-pricing-db.ts).
   if (!approval) {
     const hold = await quotePriceBlock(admin, orgId, proposalId)
-    if (hold) problems.push(hold)
+    if (hold) problems.push(hold.error)
   }
   if (!approval) {
     if (!OPEN.includes(String(p.status))) problems.push('This quote is closed.')

@@ -32,8 +32,32 @@ export async function builderPlanTemplates(admin: SupabaseClient, orgId: string)
 
 const UNIT: Record<BillingBasis, string> = { per_visit: 'visit', per_month: 'month', per_year: 'year', per_hour: 'hour' }
 
-/** Check + normalise the recurring lines of a builder save. Lines with no template pass through untouched. */
-export async function cleanRecurringLines<T extends Record<string, unknown>>(admin: SupabaseClient, orgId: string, lines: readonly T[]): Promise<{ ok: true; lines: T[] } | { ok: false; error: string }> {
+/** The template's own price for a recurring line (its first price tier): what the price lock compares a salesperson's price with. Null = none to compare with. */
+export function recurringListPrice(template: { pricing: { tiers: Array<{ price: number }> } }): number | null {
+  const p = template.pricing.tiers[0]?.price
+  return typeof p === 'number' && Number.isFinite(p) && p > 0 ? p : null
+}
+
+/**
+ * Stored recurring lines for the send gate: a recurring line with no `list_price` gets its template's price (a missing template or tier = none,
+ * so the lock counts it as typed). Read failures throw.
+ */
+export async function fillRecurringListPrices<T extends Record<string, unknown>>(admin: SupabaseClient, orgId: string, lines: readonly T[]): Promise<T[]> {
+  const out: T[] = []
+  for (const l of lines) {
+    if (!isRecurringLine(l as { service_plan_template_id?: string | null }) || (l.list_price != null && Number.isFinite(Number(l.list_price)))) {
+      out.push(l)
+      continue
+    }
+    const t = await loadTemplate(admin, orgId, String(l.service_plan_template_id))
+    const lp = t ? recurringListPrice(t) : null
+    out.push(lp == null ? l : { ...l, list_price: lp })
+  }
+  return out
+}
+
+/** Check + normalise the recurring lines of a builder save. Lines with no template pass through untouched. `withList` (price lock on) stamps the template's price. */
+export async function cleanRecurringLines<T extends Record<string, unknown>>(admin: SupabaseClient, orgId: string, lines: readonly T[], opts: { withList?: boolean } = {}): Promise<{ ok: true; lines: T[] } | { ok: false; error: string }> {
   if (!lines.some((l) => isRecurringLine(l as { service_plan_template_id?: string | null }))) return { ok: true, lines: [...lines] }
   if (!(await recurringQuoteLinesOn(admin, orgId))) return { ok: false, error: 'Recurring service lines need Service plans and Online quote approval turned on.' }
   const out: T[] = []
@@ -59,6 +83,8 @@ export async function cleanRecurringLines<T extends Record<string, unknown>>(adm
       unit: UNIT[t.billing_basis],
       quantity: 1,
       unit_price: roundMoney(price),
+      // The browser never names the list price; with the lock on the server stamps the template's own.
+      list_price: opts.withList ? recurringListPrice(t) : undefined,
       line_total: 0,
       is_adder: false,
       price_type: null,

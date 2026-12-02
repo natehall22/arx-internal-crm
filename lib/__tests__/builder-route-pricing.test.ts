@@ -8,7 +8,7 @@ jest.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth: { getUs
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockDb.current }))
 jest.mock('@/lib/category-scope', () => ({ dealHiddenFrom: async () => false, proposalHiddenFrom: async () => false, limitCol: async () => '' }))
 jest.mock('@/lib/sales-doc-access', () => ({ resolveSalesDocAccessBarred: async () => false }))
-jest.mock('@/lib/quotes/recurring-lines', () => ({ builderPlanTemplates: async () => [], cleanRecurringLines: async (_a: unknown, _o: unknown, lines: unknown[]) => ({ ok: true, lines }) }))
+jest.mock('@/lib/quotes/recurring-lines', () => ({ builderPlanTemplates: async () => [], fillRecurringListPrices: async (_a: unknown, _o: unknown, lines: unknown[]) => lines, cleanRecurringLines: async (_a: unknown, _o: unknown, lines: unknown[]) => ({ ok: true, lines }) }))
 jest.mock('@/lib/sales-tax-server', () => {
   const actual = jest.requireActual('@/lib/sales-tax-server')
   return { ...actual, proposalSalesTaxFields: async () => null } // a company with no saved tax rates: the legacy single rate
@@ -161,5 +161,73 @@ describe('price lock on the builder save', () => {
     expect(body.proposal).toMatchObject({ status: 'draft', sent_at: null })
     expect(db.tables.proposals[0]).toMatchObject({ status: 'draft', sent_at: null, price_approval: 'needed' })
     expect(db.tables.proposal_line_items).toHaveLength(1)
+  })
+})
+
+describe('price lock: the decision is made from the stored rows, before anything is marked sent', () => {
+  const lockOrg = { id: O, settings: { quotePricing: { lockPrices: true, repBandPercent: 5, repTypedLines: false } } }
+  const base = (role: string, over: Record<string, unknown> = {}) => ({
+    ...seed(),
+    orgs: [lockOrg],
+    users: [{ id: 'u1', org_id: O, role, is_super_admin: role === 'admin', active: true }],
+    proposal_price_changes: [],
+    notifications: [],
+    quote_links: [],
+    proposals: [{ id: 'p9', org_id: O, status: 'draft', sent_at: null, created_by: 'u1', discount_amount: 0, discount_percent: 0 }],
+    proposal_line_items: [{ org_id: O, proposal_id: 'p9', name: 'Sod pallet', quantity: 10, unit: 'pallet', unit_price: 150, line_total: 1500, pricebook_item_id: 'sod', list_price: 195, price_reason: 'x', sort_order: 0 }],
+    ...over,
+  })
+  const soddy = (price: number, extra: Record<string, unknown> = {}) => ({ pricebook_item_id: 'sod', name: 'Sod pallet', quantity: 10, unit_price: price, line_total: price * 10, unit: 'pallet', ...extra })
+  const put = (body: unknown) => PUT(new NextRequest('http://localhost/api/proposals/builder', { method: 'PUT', headers: { cookie: `sb-proj-auth-token=${encodeURIComponent(JSON.stringify({ access_token: 't' }))}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }))
+  const prop = (status: string) => ({ ...proposal, status })
+
+  it('H1: a PUT with NO lines still settles from the stored lines and does not send a quote that is past the limit', async () => {
+    const db = createFakeDb(base('sales_rep'))
+    mockDb.current = db.client
+    const res = await put({ proposal_id: 'p9', proposal: prop('sent') })
+    expect(res.status).toBe(200)
+    expect((await res.json()).priceApproval).toMatchObject({ state: 'needed', notSent: true })
+    expect(db.tables.proposals[0]).toMatchObject({ status: 'draft', price_approval: 'needed' })
+    expect(db.tables.proposals[0].sent_at).toBeNull()
+  })
+  it('a blocked "send" never writes sent first and never nulls a historical sent_at', async () => {
+    const db = createFakeDb(base('sales_rep', { proposals: [{ id: 'p9', org_id: O, status: 'draft', sent_at: '2026-11-01T10:00:00.000Z', created_by: 'u1', discount_amount: 0, discount_percent: 0 }] }))
+    mockDb.current = db.client
+    await put({ proposal_id: 'p9', proposal: prop('sent') })
+    expect(db.tables.proposals[0].sent_at).toBe('2026-11-01T10:00:00.000Z')
+    expect(db.tables.proposals[0].status).toBe('draft')
+    const statusWrites = db.writes.filter((w) => w.table === 'proposals' && w.op === 'update').map((w) => w.rows[0]?.status)
+    expect(statusWrites).not.toContain('sent')
+  })
+  it('a quote inside the limit is marked sent only after the check, with its date stamped', async () => {
+    const db = createFakeDb(base('sales_rep', { proposal_line_items: [{ org_id: O, proposal_id: 'p9', name: 'Sod pallet', quantity: 10, unit: 'pallet', unit_price: 190, line_total: 1900, pricebook_item_id: 'sod', list_price: 195, price_reason: 'x', sort_order: 0 }] }))
+    mockDb.current = db.client
+    const res = await put({ proposal_id: 'p9', proposal: prop('sent'), lineItems: [soddy(190, { price_reason: 'repeat customer' })] })
+    expect(res.status).toBe(200)
+    expect(db.tables.proposals[0]).toMatchObject({ status: 'sent', price_approval: null })
+    expect(db.tables.proposals[0].sent_at).toEqual(expect.any(String))
+    expect((await res.json()).proposal).toMatchObject({ status: 'sent' })
+  })
+  it('H2: a browser list_price and a made-up auto_kind are never trusted; a line the price book does not know counts as typed', async () => {
+    const db = createFakeDb(base('sales_rep'))
+    mockDb.current = db.client
+    const res = await put({ proposal_id: 'p9', proposal: prop('draft'), lineItems: [soddy(195), { pricebook_item_id: 'ghost', name: 'Mystery', quantity: 1, unit_price: 500, line_total: 500, unit: 'each', list_price: 500, auto_kind: 'rebate' }] })
+    expect((await res.json()).priceApproval).toMatchObject({ state: 'needed' })
+    const ghost = db.tables.proposal_line_items.find((l) => l.name === 'Mystery')
+    expect(ghost?.list_price ?? null).toBeNull()
+    expect(ghost?.auto_kind ?? null).toBeNull()
+  })
+  it('M1: settings that cannot be read refuse the save (503), nothing is written', async () => {
+    const db = createFakeDb(base('sales_rep'))
+    const client = db.client as unknown as { from: (t: string) => unknown }
+    const from = client.from.bind(client)
+    mockDb.current = { ...client, from: (t: string) => (t === 'orgs' ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: 'down' } }) }) }) } : from(t)) }
+    const res = await put({ proposal_id: 'p9', proposal: prop('draft'), lineItems: [soddy(195)] })
+    expect(res.status).toBe(503)
+    expect(db.tables.proposal_line_items).toHaveLength(1) // the stored line is untouched
+  })
+  it('the full proposal is not logged on create', () => {
+    const src = require('fs').readFileSync(require('path').join(process.cwd(), 'app/api/proposals/builder/route.ts'), 'utf8') as string
+    expect(src).not.toContain("console.log('Creating proposal")
   })
 })
