@@ -13,6 +13,8 @@ import { defaultTaxRates, LEGACY_MANUAL_DEFAULT_PERCENT } from '@/lib/sales-tax'
 import { legacyProposalMoneyFields, loadOrgSalesTax } from '@/lib/sales-tax-server'
 import { BUNDLES_PER_SQUARE } from '@/lib/roof-shingle-constants'
 import { isMissingColumn } from '@/lib/supabase/errors'
+import { saveRoofMeasurement } from '@/lib/roof-measurement-save'
+import { orgFeatureOffResponse } from '@/lib/org-features-server'
 
 /** Above the estimate task timeout (90 s), so the door can always settle and audit. */
 export const maxDuration = 120
@@ -69,12 +71,13 @@ const ESTIMATE_DRAFT_SKIPPED_NOTE: Partial<Record<AiRefusalCode, string>> = {
 
 const round2 = (value: number) => Math.round((Number(value) || 0) * 100) / 100
 
-const normalizeUnit = (value: string): 'square' | 'each' | 'lf' | 'sheet' | 'job' => {
-  const v = (value || '').toLowerCase()
-  if (v === 'square' || v === 'each' || v === 'lf' || v === 'sheet' || v === 'job') return v
-  if (v === 'sq') return 'square'
+/** Spelling aliases only ('sq' = square, feet = lf); any other unit is kept as written (a quote line's unit is free text). */
+const normalizeUnit = (value: string): string => {
+  const v = (value || '').trim().toLowerCase()
+  if (!v) return 'each'
+  if (v === 'sq' || v === 'squares') return 'square'
   if (v === 'linear_feet' || v === 'foot' || v === 'feet') return 'lf'
-  return 'each'
+  return v
 }
 
 function deterministicMath(roofSections: RoofSection[], wasteFactor: number) {
@@ -236,15 +239,28 @@ function deterministicFallbackLines(math: ReturnType<typeof deterministicMath>, 
     }))
 }
 
+/**
+ * The price-book item an AI line names: by id when the id is one of the items offered; otherwise by name/description text
+ * of at least 3 characters that matches exactly ONE item (an empty or short text, or one that fits several items, matches
+ * nothing — the line stays unmatched and is flagged).
+ */
+function matchPricebookItem(item: Record<string, any>, items: PricebookItem[]): PricebookItem | null {
+  const byId = typeof item.pricebook_item_id === 'string' ? items.find((p) => p.id === item.pricebook_item_id) : undefined
+  if (byId) return byId
+  const text = typeof item.description === 'string' ? item.description.trim().toLowerCase() : ''
+  if (text.length < 3) return null
+  const hits = items.filter((p) => `${p.name || ''} ${p.description || ''}`.toLowerCase().includes(text))
+  return hits.length === 1 ? hits[0] : null
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
- * One draft quote per drawing (owner, 2026-12-02): the same deal + measurement + sections + options give the same key, so a
+ * One draft quote per drawing (owner, 2026-12-02): the same deal + sections + options give the same key, so a
  * second tap opens the quote the first one made. A changed drawing is a new key (a new draft beside the old one).
  */
 function estimateSourceKey(input: {
   opportunityId: string
-  measurementId: string | null
   roofSections: RoofSection[]
   config: EstimateConfig
 }): string {
@@ -255,7 +271,7 @@ function estimateSourceKey(input: {
   ])
   const c = input.config
   const options = [c.roofType, Number(c.wasteFactor) || 12, c.layers, c.manufacturer, c.productLine, c.preferredColor ?? '', c.replaceDecking]
-  const raw = JSON.stringify(['roof-estimate-v1', input.opportunityId, input.measurementId ?? '', sections, options])
+  const raw = JSON.stringify(['roof-estimate-v1', input.opportunityId, sections, options])
   return `roof:${createHash('sha256').update(raw).digest('hex')}`
 }
 
@@ -263,7 +279,7 @@ function estimateSourceKey(input: {
 async function findQuoteForKey(client: SupabaseClient, orgId: string, key: string) {
   const { data, error } = await client
     .from('proposals')
-    .select('id, proposal_number, opportunity_id, status, subtotal, tax_amount, total')
+    .select('*')
     .eq('org_id', orgId)
     .eq('estimate_source_key', key)
     .maybeSingle()
@@ -287,7 +303,7 @@ async function quoteResponse(
   client: SupabaseClient,
   orgId: string,
   quote: Record<string, any>,
-  extra: { opportunityId: string; measurementId: string | null; math: ReturnType<typeof deterministicMath>; aiFlags: string[]; scopeSummary: string; existing: boolean }
+  extra: { opportunityId: string; math: ReturnType<typeof deterministicMath>; aiFlags: string[]; scopeSummary: string; existing: boolean }
 ) {
   const { data: lines } = await client
     .from('proposal_line_items')
@@ -295,7 +311,8 @@ async function quoteResponse(
     .eq('org_id', orgId)
     .eq('proposal_id', quote.id)
     .order('sort_order')
-  const url = builderUrl(String(quote.id), extra.opportunityId, extra.measurementId, extra.math.totalSquares)
+  const measurementId = typeof quote.roof_measurement_id === 'string' ? quote.roof_measurement_id : null
+  const url = builderUrl(String(quote.id), extra.opportunityId, measurementId, extra.math.totalSquares)
   return NextResponse.json({
     estimate: {
       id: quote.id,
@@ -337,6 +354,9 @@ export async function POST(request: Request) {
     if (await resolveSalesDocAccessBarred(supabase, authUser.id, profile)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
+    // Same switch as the roof measure tool and its Save (it saves a measurement now).
+    const roofMeasureOff = await orgFeatureOffResponse(profile.org_id, 'roofMeasure')
+    if (roofMeasureOff) return roofMeasureOff
 
     const body = await request.json().catch(() => ({}))
     const { opportunityId, roofSections, config } = body as {
@@ -344,13 +364,14 @@ export async function POST(request: Request) {
       roofSections?: RoofSection[]
       config?: EstimateConfig
     }
-    const rawMeasurementId = (body as { measurementId?: unknown }).measurementId
-    const measurementId = typeof rawMeasurementId === 'string' && rawMeasurementId ? rawMeasurementId : null
+    // The drawing as the Save button would save it (MeasurementData). An old page without it: no measurement row is saved.
+    const drawing = (body as { measurements?: unknown }).measurements
+    const measurementsToSave = drawing && typeof drawing === 'object' && !Array.isArray(drawing) ? (drawing as Record<string, unknown>) : null
 
     if (!opportunityId) {
       return NextResponse.json({ error: 'opportunityId is required' }, { status: 400 })
     }
-    if (!UUID_RE.test(opportunityId) || (measurementId && !UUID_RE.test(measurementId))) {
+    if (!UUID_RE.test(opportunityId)) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 })
     }
     if (!Array.isArray(roofSections)) {
@@ -385,25 +406,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })
     }
 
-    // A saved measurement the page is showing: this company's, and on this deal (or on none).
-    if (measurementId) {
-      const { data: measurement } = await supabase
-        .from('roof_measurements')
-        .select('id, opportunity_id')
-        .eq('id', measurementId)
-        .eq('org_id', profile.org_id)
-        .maybeSingle()
-      const m = measurement as { opportunity_id?: string | null } | null
-      if (!m || (m.opportunity_id && m.opportunity_id !== opportunityId)) {
-        return NextResponse.json({ error: 'Measurement not found' }, { status: 404 })
-      }
-    }
-
     // Second tap on the same drawing: open the quote it already made (no second draft, nothing sent to the AI).
-    const sourceKey = estimateSourceKey({ opportunityId, measurementId, roofSections, config })
+    const sourceKey = estimateSourceKey({ opportunityId, roofSections, config })
     const already = await findQuoteForKey(supabase, profile.org_id, sourceKey)
     const answerWith = (quote: Record<string, any>, aiFlags: string[], scopeSummary: string, existing: boolean) =>
-      quoteResponse(supabase, profile.org_id, quote, { opportunityId, measurementId, math, aiFlags, scopeSummary, existing })
+      quoteResponse(supabase, profile.org_id, quote, { opportunityId, math, aiFlags, scopeSummary, existing })
     if (already) {
       return answerWith(already, ['This drawing already has a draft quote. Opening it.'], '', true)
     }
@@ -442,6 +449,15 @@ export async function POST(request: Request) {
       )
     }
 
+    // Save the drawing first, through the roof measure Save button's own writer, so the quote points at a real measurement
+    // (the builder reads its squares from it). Its checks (confirmed pitch, reviewed outlines) apply here too.
+    let roofMeasurementId: string | null = null
+    if (measurementsToSave) {
+      const saved = await saveRoofMeasurement(supabase, { userId: authUser.id, orgId: profile.org_id }, { measurements: measurementsToSave, opportunityId })
+      if (!saved.ok) return NextResponse.json({ error: saved.error }, { status: saved.status })
+      roofMeasurementId = String(saved.measurement.id)
+    }
+
     // The AI draft goes through the AI door (lib/ai/door.ts, task `estimate_match`: pinned model, permission, spend
     // limits, audit). Any refusal or unusable answer = no AI draft, exactly as when no AI key was configured: the
     // deterministic lines below are used. A limit the owner should know about is said in the flags.
@@ -472,34 +488,32 @@ export async function POST(request: Request) {
 
     const normalizedFromAI: GeneratedLineItem[] = aiMatched
       .map((item, idx) => {
-        const matchedById = pricebookItems.find((p) => p.id === item.pricebook_item_id) || null
-        const matchedByName =
-          matchedById ||
-          (typeof item.description === 'string'
-            ? pricebookItems.find((p) =>
-                `${p.name || ''} ${p.description || ''}`.toLowerCase().includes(item.description.toLowerCase())
-              ) || null
-            : null)
-
         const quantity = round2(Number(item.quantity) || 0)
-        // A matched price-book item is priced by the price book, never by the AI; the AI's price only for an unmatched line.
-        const unitPrice = round2(Number(matchedByName ? matchedByName.unit_price ?? 0 : item.unit_price ?? 0))
-        const name = String(item.name || item.description || matchedByName?.name || '').trim()
-        const unit = String(item.unit || matchedByName?.unit || 'each')
-        const category = String(item.category || matchedByName?.category || 'roofing')
-
+        const aiUnit = String(item.unit || '').trim()
+        let matched = matchPricebookItem(item, pricebookItems)
+        const name = String(item.name || item.description || matched?.name || '').trim()
         if (!name || quantity <= 0) return null
+        // A price-book price is only meaningful in the price book's unit. The AI counted in another unit: keep the AI's
+        // own unit and price, drop the link, and say so.
+        if (matched && aiUnit && normalizeUnit(aiUnit) !== normalizeUnit(String(matched.unit || 'each'))) {
+          aiFlags.push(`${name}: the AI counted in ${aiUnit} but your price book prices ${matched.unit || 'each'}. Check the quantity and price.`)
+          matched = null
+        }
+        // A matched item is priced by the price book, in its unit; the AI's price only for an unmatched line.
+        const unitPrice = round2(Number(matched ? matched.unit_price ?? 0 : item.unit_price ?? 0))
+        const unit = matched ? String(matched.unit || 'each') : aiUnit || 'each'
+        const category = String(item.category || matched?.category || 'roofing')
 
         return {
-          pricebook_item_id: matchedByName?.id || null,
+          pricebook_item_id: matched?.id || null,
           category,
           name,
           quantity,
           unit,
           unit_price: unitPrice,
           total_price: round2(quantity * unitPrice),
-          is_labor: Boolean(item.is_labor ?? (matchedByName as any)?.is_labor ?? false),
-          is_taxable: Boolean(item.is_taxable ?? (matchedByName as any)?.is_taxable ?? true),
+          is_labor: Boolean(item.is_labor ?? (matched as any)?.is_labor ?? false),
+          is_taxable: Boolean(item.is_taxable ?? (matched as any)?.is_taxable ?? true),
           sort_order: idx,
         }
       })
@@ -508,6 +522,9 @@ export async function POST(request: Request) {
     const lineItems = normalizedFromAI.length > 0 ? normalizedFromAI : deterministicFallbackLines(math, pricebookItems)
     if (normalizedFromAI.some((l) => !l.pricebook_item_id)) {
       aiFlags.push('Some lines are not in your price book. Check their prices before sending.')
+    }
+    if (lineItems.some((l) => !(l.unit_price > 0))) {
+      aiFlags.push('Some lines have no price ($0). Add a price before sending.')
     }
 
     // Sales tax: a company with saved rates starts on its default rates (the server computes them, as for the builder);
@@ -549,7 +566,7 @@ export async function POST(request: Request) {
     const created = await createProposal(
       supabase,
       { userId: authUser.id, orgId: profile.org_id },
-      { proposal: proposalInput, lineItems: quoteLines, sourceKey }
+      { proposal: proposalInput, lineItems: quoteLines, sourceKey, roofMeasurementId }
     )
     if (!created.ok) {
       // Two taps at once: the other one saved first; open that one.

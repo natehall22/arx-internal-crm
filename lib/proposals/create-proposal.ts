@@ -7,6 +7,7 @@ import { isRecurringLine } from '@/lib/quotes/recurring'
 import { legacyProposalMoneyFields, proposalSalesTaxFields } from '@/lib/sales-tax-server'
 import { loadOrgProfile, roofingOr, t } from '@/lib/org-profile'
 import { isMissingColumn } from '@/lib/supabase/errors'
+import { isMissingFunction } from '@/lib/org-settings'
 
 /**
  * THE proposal create writer (moved out of POST /api/proposals/builder unchanged, 2026-12-02). The builder's POST and the roof
@@ -159,14 +160,39 @@ export function proposalLineItemRow(item: any, index: number, orgId: string, pro
   }
 }
 
+/**
+ * The next P-<n> for this company. SQL `next_proposal_number` (migration 202612020120: a per-company counter whose row lock
+ * serializes saves). Before it is applied: the highest P-<n> + 1 (the old COUNT(*) + 1 repeated a number after a delete).
+ */
+export async function nextProposalNumber(adminClient: SupabaseClient, orgId: string): Promise<string> {
+  const { data, error } = await adminClient.rpc('next_proposal_number', { p_org_id: orgId })
+  if (!error && typeof data === 'string' && data) return data
+  if (error && !isMissingFunction(error)) throw new Error(`proposal number: ${error.message}`)
+  const { data: top, error: readError } = await adminClient
+    .from('proposals')
+    .select('proposal_number')
+    .eq('org_id', orgId)
+    .like('proposal_number', 'P-%')
+    .order('proposal_number', { ascending: false })
+    .limit(50)
+  if (readError) throw new Error(`proposal number: ${readError.message}`)
+  const highest = ((top as Array<{ proposal_number?: string | null }> | null) ?? []).reduce((max, r) => {
+    const m = /^P-(\d{1,18})$/.exec(String(r.proposal_number ?? ''))
+    return m ? Math.max(max, Number(m[1])) : max
+  }, 0)
+  const next = highest + 1
+  return `P-${next < 100000 ? String(next).padStart(5, '0') : String(next)}`
+}
+
 export async function createProposal(
   adminClient: SupabaseClient,
   caller: { userId: string; orgId: string },
-  input: { proposal: any; lineItems: any; sourceKey?: string | null }
+  input: { proposal: any; lineItems: any; sourceKey?: string | null; roofMeasurementId?: string | null }
 ): Promise<CreateProposalResult> {
   const { userId, orgId } = caller
   const { proposal, lineItems } = input
   const sourceKey = input.sourceKey || null
+  const roofMeasurementId = input.roofMeasurementId || null
   const orgProfile = await loadOrgProfile(adminClient, orgId)
 
   // Validate required fields
@@ -177,13 +203,7 @@ export async function createProposal(
     return { ok: false, status: 400, error: 'Customer address is required' }
   }
 
-  // Generate proposal number
-  const { count } = await adminClient
-    .from('proposals')
-    .select('*', { count: 'exact', head: true })
-    .eq('org_id', orgId)
-
-  const proposalNumber = `P-${String((count || 0) + 1).padStart(5, '0')}`
+  const proposalNumber = await nextProposalNumber(adminClient, orgId)
 
   // Clean up proposal data - ensure required fields are not empty
   const cleanProposal: Record<string, unknown> = {
@@ -255,8 +275,9 @@ export async function createProposal(
 
   console.log('Creating proposal with data:', JSON.stringify(cleanProposal, null, 2))
 
-  // The roof measure draft's key (migration 202612020120): written only when given, dropped if the column is not there yet.
+  // The roof measure draft's key + saved drawing (migration 202612020120): written only when given, dropped if not there yet.
   if (sourceKey) cleanProposal.estimate_source_key = sourceKey
+  if (roofMeasurementId) cleanProposal.roof_measurement_id = roofMeasurementId
 
   // Create the proposal
   let { data: newProposal, error: proposalError } = await adminClient
@@ -265,8 +286,9 @@ export async function createProposal(
     .select()
     .single()
 
-  if (proposalError && sourceKey && isMissingColumn(proposalError, 'estimate_source_key')) {
+  if (proposalError && (isMissingColumn(proposalError, 'estimate_source_key') || isMissingColumn(proposalError, 'roof_measurement_id'))) {
     delete cleanProposal.estimate_source_key
+    delete cleanProposal.roof_measurement_id
     ;({ data: newProposal, error: proposalError } = await adminClient
       .from('proposals')
       .insert(cleanProposal)

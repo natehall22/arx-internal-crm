@@ -2232,7 +2232,7 @@ export default function RoofMeasurePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           opportunityId,
-          measurementId: loadedMeasurementIdRef.current,
+          measurements,
           roofSections,
           config: estimateConfig,
         }),

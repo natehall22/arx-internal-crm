@@ -15,6 +15,7 @@ import SalesTaxPicker from '@/components/proposals/SalesTaxPicker'
 import { formatPhone } from '@/lib/format'
 import { computeProposalTotals, isPercentageLineItem } from '@/lib/proposal-pricing-visibility'
 import { quoteCustomerFromOpportunity } from '@/lib/proposals/customer-from-opportunity'
+import { builderBaseSquares } from '@/lib/proposals/builder-squares'
 import {
   LEGACY_MANUAL_DEFAULT_PERCENT,
   combinedTaxPercent,
@@ -253,6 +254,8 @@ export default function ProposalBuilderPage() {
   const [selectedTearOff, setSelectedTearOff] = useState<PricebookItem | null>(null)
   const [wastePercent, setWastePercent] = useState<number>(10) // Default 10% waste
   const [savedProposalWastePercent, setSavedProposalWastePercent] = useState<number | null>(null)
+  // An existing quote's own squares (proposals.measured_squares): they win over any measurement (lib/proposals/builder-squares.ts).
+  const [savedProposalSquares, setSavedProposalSquares] = useState<number | null>(null)
   const [quantityModalItem, setQuantityModalItem] = useState<PricebookItem | null>(null)
   /**
    * Draft text backing the quantity box. Held as a string so a rep can clear the field
@@ -462,6 +465,7 @@ export default function ProposalBuilderPage() {
           accent_color: String(p.accent_color || '#4f46e5'),
           roofing_type_id: null,
         })
+        setSavedProposalSquares(p.measured_squares == null ? null : Number(p.measured_squares))
         const persistedWastePercent = Number(p.sold_waste_percent)
         if (Number.isFinite(persistedWastePercent) && persistedWastePercent > 0) {
           const normalizedWaste = toHalfPercent(persistedWastePercent)
@@ -503,6 +507,7 @@ export default function ProposalBuilderPage() {
         setInitialProposalStatus(null)
         setResolvedOpportunityId(null)
         setSavedProposalWastePercent(null)
+        setSavedProposalSquares(null)
       }
     } catch (error) {
       console.error('Error loading builder data:', error)
@@ -513,7 +518,7 @@ export default function ProposalBuilderPage() {
   }
 
   // Calculate base squares from measurement data
-  const baseSquares = measurementData?.total_squares || parseFloat(urlSquares || '0')
+  const baseSquares = builderBaseSquares({ savedMeasuredSquares: savedProposalSquares, measurementSquares: measurementData?.total_squares, urlSquares })
   const measurementWasteCategory =
     measurementData?.raw_data?.waste_category ?? measurementData?.waste_category ?? 'N/A'
   const measuredSuggestedWaste = Number(measurementData?.suggested_waste_percent || 0)

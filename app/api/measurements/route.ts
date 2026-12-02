@@ -5,7 +5,7 @@ import { firstForeignRef } from '@/lib/supabase/org-db'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
-import { isConfirmedPitchSource } from '@/lib/roof-measure-solar-pitch'
+import { saveRoofMeasurement } from '@/lib/roof-measurement-save'
 
 export const dynamic = 'force-dynamic'
 
@@ -104,111 +104,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Opportunity not found' }, { status: 404 })
     }
 
-    const facetRows = measurements?.facets
-    if (Array.isArray(facetRows) && facetRows.length > 0) {
-      const hasUnresolvedPitch = facetRows.some(
-        (f: { pitch?: string }) =>
-          !f?.pitch || String(f.pitch).trim() === '' || f.pitch === 'Unset'
-      )
-      if (hasUnresolvedPitch) {
-        return NextResponse.json(
-          { error: 'All roof sections must have a confirmed pitch before saving.' },
-          { status: 400 }
-        )
-      }
-
-      const hasUnconfirmedPitch = facetRows.some(
-        (f: { pitch_source?: string }) => !isConfirmedPitchSource(f.pitch_source as 'manual' | 'unknown' | 'solar_auto' | undefined)
-      )
-      if (hasUnconfirmedPitch) {
-        return NextResponse.json(
-          { error: 'Every roof section must have a confirmed slope before saving (choose pitch or accept Solar suggestion).' },
-          { status: 400 }
-        )
-      }
-
-      const hasUnreviewedGeometry = facetRows.some((f: { geometry_reviewed?: boolean }) => f.geometry_reviewed !== true)
-      if (hasUnreviewedGeometry) {
-        return NextResponse.json(
-          { error: 'Every roof outline must be reviewed before saving.' },
-          { status: 400 }
-        )
-      }
-
-      const hasUnsupportedGeometry = facetRows.some((f: { geometry_source?: string }) =>
-        f.geometry_source === 'solar_bbox' || f.geometry_source === 'solar_mask_whole'
-      )
-      if (hasUnsupportedGeometry) {
-        return NextResponse.json(
-          { error: 'Solar box or whole-mask geometry is not quote-ready. Correct or redraw roof faces before saving.' },
-          { status: 400 }
-        )
-      }
-    }
-
-    const quoteReady = measurements?.quote_ready === true && !measurements?.overlap_override
-
-    // Save main measurement
-    const { data: measurement, error: measurementError } = await adminClient
-      .from('roof_measurements')
-      .insert({
-        org_id: profile.org_id,
-        opportunity_id: opportunityId || null,
-        created_by: authContext.authUser.id,
-        address_text: measurements.address,
-        lat: measurements.lat,
-        lng: measurements.lng,
-        source: 'in_house',
-        status: quoteReady ? 'completed' : 'needs_review',
-        total_area_sqft: measurements.total_area_sqft,
-        total_squares: measurements.total_squares,
-        ridges_lf: measurements.ridges_lf,
-        hips_lf: measurements.hips_lf,
-        valleys_lf: measurements.valleys_lf,
-        eaves_lf: measurements.eaves_lf,
-        rakes_lf: measurements.rakes_lf,
-        drip_edge_lf: measurements.drip_edge_lf ?? null,
-        step_flashing_lf: measurements.step_flashing_lf ?? null,
-        penetration_count: measurements.penetration_count ?? null,
-        chimney_count: measurements.chimney_count ?? null,
-        skylight_count: measurements.skylight_count ?? null,
-        predominant_pitch: measurements.predominant_pitch,
-        facet_count: measurements.facets?.length || 0,
-        suggested_waste_percent: measurements.suggested_waste,
-        raw_data: measurements,
-      })
-      .select()
-      .single()
-
-    if (measurementError) {
-      console.error('Measurement save error:', measurementError)
-      return NextResponse.json({ error: `Failed to save measurement: ${measurementError.message}` }, { status: 400 })
-    }
-
-    // Save facets
-    // A main face with a dormer stores its drawn (gross) ring in polygon_coords and the NET area after the dormer cut in
-    // area_sqft. Safe: nothing reads roof_facets rows (app, lib, scripts, SQL views all grepped 2026-12) and a reopened
-    // measurement is rebuilt from raw_data, which carries the cut_regions holes.
-    if (measurement && measurements.facets && measurements.facets.length > 0) {
-      const facetInserts = measurements.facets.map((f: any, idx: number) => ({
-        measurement_id: measurement.id,
-        facet_number: idx + 1,
-        area_sqft: f.area_sqft,
-        pitch: f.pitch,
-        pitch_degrees: f.pitch_degrees,
-        orientation: f.orientation,
-        polygon_coords: f.points,
-      }))
-
-      const { error: facetsError } = await adminClient
-        .from('roof_facets')
-        .insert(facetInserts)
-
-      if (facetsError) {
-        console.error('Facets save error:', facetsError)
-        // Don't fail the whole request, measurement is already saved
-      }
-    }
+    const saved = await saveRoofMeasurement(adminClient, { userId: authContext.authUser.id, orgId: profile.org_id }, { measurements, opportunityId: opportunityId || null })
+    if (!saved.ok) return NextResponse.json({ error: saved.error }, { status: saved.status })
+    const measurement = saved.measurement
 
     return NextResponse.json({ measurement })
   } catch (error) {

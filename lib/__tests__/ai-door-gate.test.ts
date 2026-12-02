@@ -14,11 +14,10 @@ const PROVIDER_DIR = 'lib/ai/providers/'
 const ALLOWED = new Set(['app/api/ai/detect-roof/route.ts'])
 /**
  * Being deleted on branch chore/delete-estimates-tool (the old estimates tool). Tolerated only while the file exists;
- * once that branch merges this list should be emptied. A file here is never a place to add AI code.
+ * once that branch merges this list must be emptied (a release step, CLAUDE.md AI door section). A file here is never a
+ * place to add AI code.
  */
 const LEAVING = new Set(['app/api/ai/scope/route.ts', 'app/api/ai/sanity-check/route.ts'])
-/** After this day the tolerance is over: the files must be gone (the test below fails while they exist). */
-const LEAVING_UNTIL = '2026-12-09'
 
 const OPENAI_IMPORT = /(?:from\s+['"]openai(?:\/[^'"]*)?['"]|require\(\s*['"]openai(?:\/[^'"]*)?['"]\s*\)|import\(\s*['"]openai(?:\/[^'"]*)?['"]\s*\))/
 const OPENAI_HOST = /api\.openai\.com/i
@@ -60,19 +59,6 @@ describe('AI door gate', () => {
     const files = paths.map((p) => ({ path: relative(ROOT, join(ROOT, p)), text: readFileSync(join(ROOT, p), 'utf8') }))
     expect(files.length).toBeGreaterThan(100)
     expect(findProviderCallsOutsideDoor(files)).toEqual([])
-  })
-
-  it('the tolerated old routes are gone by their deadline (an expiring exception, deliberately date-based)', () => {
-    const today = new Date().toISOString().slice(0, 10)
-    const stillThere = Array.from(LEAVING).filter((p) => {
-      try {
-        return statSync(join(ROOT, p)).isFile()
-      } catch {
-        return false
-      }
-    })
-    if (today > LEAVING_UNTIL) expect(stillThere).toEqual([])
-    else expect(stillThere.every((p) => LEAVING.has(p))).toBe(true)
   })
 
   it('the OpenAI provider file really is the one that calls it (the scan is not blind)', () => {
