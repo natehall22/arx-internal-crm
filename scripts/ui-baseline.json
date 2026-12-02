@@ -385,11 +385,11 @@
     "radius": 16
   },
   "app/ops/jobs/[id]/JobDetailClient.tsx": {
-    "card": 16,
+    "card": 14,
     "h1": 1,
-    "radius": 58,
+    "radius": 50,
     "shadow": 2,
-    "solid": 7
+    "solid": 6
   },
   "app/ops/jobs/[id]/measure/ExteriorMeasureClient.tsx": {
     "card": 5,
@@ -1038,9 +1038,6 @@
   "components/ops/JobCatchUp.tsx": {
     "card": 2,
     "radius": 8
-  },
-  "components/ops/JobDocumentsBanner.tsx": {
-    "radius": 11
   },
   "components/ops/JobFileWorkspaceCard.tsx": {
     "card": 1,

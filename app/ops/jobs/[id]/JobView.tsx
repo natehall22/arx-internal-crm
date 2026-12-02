@@ -671,7 +671,6 @@ export default async function JobView({ params, embedded = false, initialTab = n
       orgProfile={clientOrgProfile(orgProfile)}
       catchUp={catchUp}
       embedded={embedded}
-      v2={(profile as { ui_prefs?: { jobPageV2?: unknown } | null }).ui_prefs?.jobPageV2 === true}
       initialTab={initialTab}
       notesSlot={notesSlot}
       initialJob={transformedJob as any}

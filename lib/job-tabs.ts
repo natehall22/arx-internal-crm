@@ -24,6 +24,34 @@ export function isJobTab(v: unknown): v is JobTab {
   return (JOB_TABS as readonly string[]).includes(String(v))
 }
 
+/**
+ * Deep links into the job page (`/ops/jobs/<id>#<anchor>`): which tab holds each anchor. Every producer of such a link
+ * (jobHref in lib/data-health.ts, the board, install schedule, work orders, all work, the certificate link) must use an
+ * anchor listed here — `job-tabs-anchors.test.ts` fails otherwise. An anchor not listed falls back to the tab whose block
+ * contains the element (`data-job-tab` on every tab block).
+ */
+export const JOB_ANCHOR_TABS: Record<string, JobTab> = {
+  'job-trades': 'crews',
+  'materials-section': 'materials',
+  'payments-section': 'money',
+  'invoices-section': 'money',
+  'payroll-attribution-section': 'money',
+  'billing-setup-section': 'money',
+  'job-costs-ledger': 'money',
+  'job-files-workspace-section': 'money', // the cost lines + receipts card (data health "Add costs")
+  'job-costs-section': 'money',
+  'job-files-section': 'files',
+  'completion-certificate-tools': 'files',
+}
+
+/** The tab to open for a URL hash: the listed anchor, else the tab of the block that contains it (`containerTab`), else null. */
+export function jobTabForAnchor(hash: string, containerTab?: string | null): JobTab | null {
+  const anchor = hash.replace(/^#/, '')
+  if (!anchor) return null
+  if (Object.prototype.hasOwnProperty.call(JOB_ANCHOR_TABS, anchor)) return JOB_ANCHOR_TABS[anchor]
+  return isJobTab(containerTab) ? containerTab : null
+}
+
 export type DefaultTabInput = {
   jobStatus: string
   materialsKey: MaterialsStateKey

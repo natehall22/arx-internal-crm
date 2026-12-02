@@ -97,7 +97,6 @@ On A's address or with A's company code, 44 handlers still answer B with **B's o
 | `/api/admin/inspection-feedback` | GET | 200 | 500 | 500 | no |
 | `/api/admin/inspection-feedback/resend` | POST | 400 | 500 | 500 | no |
 | `/api/admin/inspection-feedback/resend-all` | POST | 200 | 500 | 500 | no |
-| `/api/admin/job-page-v2` | POST | 404 | 401 | 401 | yes |
 | `/api/admin/job-setup/trades` | GET | 200 | 403 | 403 | yes |
 | `/api/admin/job-setup/trades` | POST | 400 | 403 | 403 | yes |
 | `/api/admin/logo` | DELETE | 200 | 401 | 401 | yes |

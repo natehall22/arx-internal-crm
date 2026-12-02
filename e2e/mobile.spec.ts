@@ -222,7 +222,6 @@ const SCREENS: Screen[] = [
       { name: 'price-breaks-and-small-order', run: async (p) => { await p.getByTestId('lot-add-work').click(); await p.getByLabel('Item').selectOption('i1'); await p.getByLabel('Quantity').fill('3'); await p.waitForSelector('[data-testid=lot-breaks-hint]'); await p.waitForSelector('[data-testid=lot-small-order-hint]') } }] },
   { name: 'item-pricing-rules-editor', path: '/dev-harness/item-pricing-rules', ready: '[data-testid=item-pricing-rules]' },
   { name: 'item-pricing-rules-office-editor', path: '/dev-harness/item-pricing-rules-office', ready: '[data-testid=item-pricing-rules]' },
-  { name: 'job-documents-banner', path: '/dev-harness/job-documents', ready: 'text=Job documents' },
   { name: 'pay-banners', path: '/dev-harness/pay-banners', ready: 'text=Mark' },
   { name: 'settings-section', path: '/dev-harness/settings-section', ready: 'text=Quotes & signing',
     states: [{ name: 'back-link-and-card', run: async (p) => {
@@ -327,10 +326,11 @@ const SCREENS: Screen[] = [
     ] },
   { name: 'job-page', path: '/dev-harness/job-page', ready: 'text=26-0042', mock: mockJob0037,
     states: [
-      { name: 'trades-card-contained', run: async (p: Page) => { await expectTradesCardContained(p) } },
-      ...['Details', 'Materials', 'Financials', 'Photos & files', 'Notes'].map((tab) => ({
-        name: `tab-${tab.toLowerCase().replace(/[^a-z]+/g, '-')}`,
-        run: async (p: Page) => { await p.getByRole('button', { name: tab, exact: true }).click(); await p.waitForTimeout(500) },
+      // One job page since the v2 cutover (2026-12-02): the five tabs.
+      { name: 'trades-card-contained', run: async (p: Page) => { await expectTradesCardContained(p, async () => { await p.getByRole('tab', { name: 'Crews' }).click() }) } },
+      ...['Materials', 'Money', 'Notes', 'Files'].map((tab) => ({
+        name: `tab-${tab.toLowerCase()}`,
+        run: async (p: Page) => { await p.getByRole('tab', { name: tab, exact: true }).click(); await p.waitForTimeout(500) },
       })),
       { name: 'history-open', run: async (p: Page) => { await p.getByRole('button', { name: 'History', exact: true }).click(); await p.waitForSelector('text=Status: Sold → Scheduled') } },
     ] },
@@ -1923,7 +1923,8 @@ test('top bar fits the phone with a wide company logo, Ask AI and + Partner; min
 // Roofing-words crawl: screens a lawn company opens must not say any roofing / ARX word (the static guard is
 // scripts/roofing-words-ratchet.mjs; this is the rendered counterpart). Fixtures are lawn-safe on these screens.
 const LAWN_CRAWL: Array<{ name: string; path: string; ready: string }> = [
-  { name: 'job-documents-banner', path: '/dev-harness/job-documents', ready: 'text=Job documents' },
+  // The job page (replaces the deleted job-documents banner case; the job page is the only body since 2026-12-02).
+  { name: 'job-page-lawn', path: '/dev-harness/job-page-lawn', ready: 'text=26-0042' },
   { name: 'custom-fields-admin', path: '/dev-harness/custom-fields-admin', ready: 'text=Payment terms' },
   { name: 'checkups', path: '/dev-harness/checkups', ready: 'text=6-month inspection' },
 ]

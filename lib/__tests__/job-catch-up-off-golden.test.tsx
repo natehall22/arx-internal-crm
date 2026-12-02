@@ -47,16 +47,11 @@ describe('catch-up OFF renders exactly as before', () => {
     expect(html).not.toContain('catch-up')
   })
 
-  it('job page, current body', () => {
-    const html = renderToStaticMarkup(<JobDetailClient initialJob={HARNESS_JOB as never} {...jobProps} />)
-    expect(html).toMatchSnapshot()
-    expect(renderToStaticMarkup(<JobDetailClient initialJob={HARNESS_JOB as never} {...jobProps} catchUp={null} />)).toBe(html)
-  })
-
+  // The old six-tab body was deleted at the job page cutover (2026-12-02); its snapshot went with it.
   it('job page, five-tab body (v2)', () => {
-    const html = renderToStaticMarkup(<JobDetailClient v2 canEditJobs initialJob={HARNESS_JOB_0037 as never} {...jobProps} />)
+    const html = renderToStaticMarkup(<JobDetailClient canEditJobs initialJob={HARNESS_JOB_0037 as never} {...jobProps} />)
     expect(html).toMatchSnapshot()
-    expect(renderToStaticMarkup(<JobDetailClient v2 canEditJobs initialJob={HARNESS_JOB_0037 as never} {...jobProps} catchUp={null} />)).toBe(html)
+    expect(renderToStaticMarkup(<JobDetailClient canEditJobs initialJob={HARNESS_JOB_0037 as never} {...jobProps} catchUp={null} />)).toBe(html)
   })
 })
 
@@ -77,9 +72,9 @@ describe('catch-up ON', () => {
     expect(html.match(/data-testid="catch-up-line"/g)).toHaveLength(1)
   })
 
-  it('both job bodies show "Where this stands" at the top, with no dollar amounts from it', () => {
-    for (const v2 of [false, true]) {
-      const html = renderToStaticMarkup(<JobDetailClient v2={v2} initialJob={(v2 ? HARNESS_JOB_0037 : HARNESS_JOB) as never} {...jobProps} catchUp={CATCH_UP} />)
+  it('the job page shows "Where this stands" at the top, with no dollar amounts from it (both fixtures)', () => {
+    for (const job of [HARNESS_JOB, HARNESS_JOB_0037]) {
+      const html = renderToStaticMarkup(<JobDetailClient initialJob={job as never} {...jobProps} catchUp={CATCH_UP} />)
       const start = html.indexOf('data-testid="catch-up-box"')
       const box = html.slice(start, html.indexOf('</section>', start))
       expect(box).toContain('Where this stands')
@@ -94,12 +89,13 @@ describe('catch-up ON', () => {
 describe('owner banner + board "No owner" (catch-up on only)', () => {
   const NO_OWNER = { ...CATCH_UP, owner: 'No owner', ownerKind: 'unassigned' as const, ownerUserId: null, line: 'No owner · Waiting on permit · 2d' }
   const UNKNOWN = { ...CATCH_UP, owner: '', ownerKind: 'unknown' as const, ownerUserId: null, line: 'Waiting on permit · 2d' }
-  const page = (catchUp: unknown, v2: boolean, canEditJobs: boolean) =>
-    renderToStaticMarkup(<JobDetailClient v2={v2} canEditJobs={canEditJobs} initialJob={(v2 ? HARNESS_JOB_0037 : HARNESS_JOB) as never} {...jobProps} catchUp={catchUp as never} />)
+  // `alt` picks the 26-0037 fixture instead of 26-0042 (one job page since the cutover; two fixtures).
+  const page = (catchUp: unknown, alt: boolean, canEditJobs: boolean) =>
+    renderToStaticMarkup(<JobDetailClient canEditJobs={canEditJobs} initialJob={(alt ? HARNESS_JOB_0037 : HARNESS_JOB) as never} {...jobProps} catchUp={catchUp as never} />)
 
-  it('no owner → red banner at the very top of both bodies, before the back link and the job identity', () => {
-    for (const v2 of [false, true]) {
-      const html = page(NO_OWNER, v2, true)
+  it('no owner → red banner at the very top of the page, before the back link and the job identity', () => {
+    for (const alt of [false, true]) {
+      const html = page(NO_OWNER, alt, true)
       const banner = html.indexOf('data-testid="no-owner-banner"')
       expect(banner).toBeGreaterThan(-1)
       expect(banner).toBeLessThan(html.indexOf('Back to Production Board'))

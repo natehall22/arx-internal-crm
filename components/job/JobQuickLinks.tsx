@@ -1,6 +1,7 @@
 'use client'
 
 import { useRoofingWord } from '@/hooks/useOrgFeatures'
+import type { ClientOrgProfile } from '@/lib/org-profile'
 import Link from 'next/link'
 
 import { filesDocHref } from '@/lib/files/files-object'
@@ -15,8 +16,9 @@ type LinkJob = {
 }
 
 /** Desktop side panel: the documents people open all day, one tap each. */
-export default function JobQuickLinks({ job }: { job: LinkJob }) {
-  const rw = useRoofingWord()
+export default function JobQuickLinks({ job, orgProfile = null }: { job: LinkJob; orgProfile?: ClientOrgProfile | null }) {
+  // The job page passes its server-resolved profile so the first paint says the company's word, not roofing's.
+  const rw = useRoofingWord(orgProfile)
   const row = 'flex min-h-[44px] items-center justify-between rounded-lg px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50'
   const agreement = job.installation_agreement?.status === 'completed' ? job.installation_agreement : null
   return (

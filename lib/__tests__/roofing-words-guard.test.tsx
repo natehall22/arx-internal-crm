@@ -10,7 +10,6 @@ import { existsSync, readFileSync } from 'fs'
 import path from 'path'
 import { render, waitFor } from '@testing-library/react'
 
-import JobDocumentsBanner from '@/components/ops/JobDocumentsBanner'
 import JobQuickLinks from '@/components/job/JobQuickLinks'
 import { resetOrgFeaturesCacheForTests } from '@/hooks/useOrgFeatures'
 import { INDUSTRY_PROFILES } from '@/lib/industry-profiles'
@@ -136,18 +135,5 @@ describe('rendered screens: lawn shows none of the term list, roofing keeps its 
     profileFetch('roofing', {})
     const { container } = render(<JobQuickLinks job={job} />)
     await waitFor(() => expect(container.textContent).toContain('Roof report'))
-  })
-
-  it('job documents banner (lawn / roofing)', async () => {
-    resetOrgFeaturesCacheForTests()
-    profileFetch('lawn_landscape', { ...lawn.features })
-    const props = { jobId: 'j1', jobNumber: '26-0001', roofReportId: 'r1', showOrderSheet: false }
-    const a = render(<JobDocumentsBanner {...props} />)
-    await waitFor(() => expect(a.container.textContent).not.toMatch(/roof/i))
-    a.unmount()
-    resetOrgFeaturesCacheForTests()
-    profileFetch('roofing', {})
-    const b = render(<JobDocumentsBanner {...props} />)
-    await waitFor(() => expect(b.container.textContent).toContain('View Roof Report'))
   })
 })

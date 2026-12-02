@@ -149,9 +149,10 @@ export function resetOrgFeaturesCacheForTests(): void {
 /**
  * Roofing-specific wording for a client component: `const rw = useRoofingWord()`; `rw('Roof report', 'Report')`.
  * Roofing (and the original company) keeps the first text byte-for-byte; any other profile reads the second (neutral) one.
+ * A server page that already resolved the profile passes it (`useRoofingWord(serverProfile)`) so the first paint is right.
  */
-export function useRoofingWord(): <T extends string>(roofing: T, other: T) => T {
-  const profile = useOrgProfile()
+export function useRoofingWord(initial?: ClientOrgProfile | null): <T extends string>(roofing: T, other: T) => T {
+  const profile = useOrgProfile(initial)
   return (roofing, other) => roofingOr(profile, roofing, other)
 }
 

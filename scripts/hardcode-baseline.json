@@ -175,9 +175,6 @@
   "components/opportunities/InsideSalesFollowUpDrawer.tsx": {
     "timezone": 1
   },
-  "components/ops/JobDocumentsBanner.tsx": {
-    "timezone": 1
-  },
   "components/ops/JobMaterialsCard.tsx": {
     "timezone": 2
   },
