@@ -491,6 +491,8 @@ export async function loadOwnerExceptions(admin: SupabaseClient, orgId: string, 
  */
 export async function loadSmsInboxQueue(admin: SupabaseClient, orgId: string, cap = LIST_CAP): Promise<Queue> {
   const empty = { id: 'texts-waiting', title: 'Texts waiting for you', count: 0, items: [] as QueueItem[], empty: 'No texts waiting.' }
+  // Texting is off for this company (or not in its plan): nothing to answer, nothing to show.
+  if (!(await (await import('@/lib/org-features-server')).isOrgFeatureOn(orgId, 'texting'))) return empty
   const { data, count, error } = await admin
     .from('sms_inbound')
     .select('id, from_e164, received_at', { count: 'exact' })
@@ -705,6 +707,11 @@ export async function loadDoorCollectionsQueue(admin: SupabaseClient, orgId: str
 }
 
 /** The Today card when the unpaid-invoices read failed: said out loud, never "nothing owed". Same id, so it sits in the same place. */
+/** A list that failed to load stays on Today and says so: never "all clear". */
+export function loadFailedQueue(id: string, title: string): Queue {
+  return { id, title, count: 0, empty: `${title} couldn’t load. Try again.`, items: [] }
+}
+
 export function unpaidInvoicesFailedQueue(): Queue {
   return { id: 'unpaid-invoices', title: 'Unpaid invoices', count: 0, empty: 'Unpaid invoices couldn’t load today.', items: [] }
 }

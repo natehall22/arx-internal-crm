@@ -21,7 +21,7 @@ import { invoiceDaysOverdue } from '@/lib/payment-terms'
 import { daysBetweenYmd } from '@/lib/service-plans'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
-import { listUnsignedProposals, scopeQueues, insuranceClaimsFailedQueue, loadInsuranceClaimsQueue, loadRemindersQueue, loadAiChangesQueue, loadCloserQueues, loadCrewNotDoneQueue, loadDoorCollectionsQueue, loadOpsQueues, loadOwnerExceptions, loadServiceVisitQueues, loadCarriedOverVisitsQueue, loadUnassignedVisitsQueue, loadSmsInboxQueue, loadUnpaidInvoicesQueue, unpaidInvoicesFailedQueue, type Queue, type TodayKind } from '@/lib/today'
+import { listUnsignedProposals, scopeQueues, insuranceClaimsFailedQueue, loadInsuranceClaimsQueue, loadRemindersQueue, loadAiChangesQueue, loadCloserQueues, loadCrewNotDoneQueue, loadDoorCollectionsQueue, loadOpsQueues, loadOwnerExceptions, loadServiceVisitQueues, loadCarriedOverVisitsQueue, loadUnassignedVisitsQueue, loadSmsInboxQueue, loadFailedQueue, loadUnpaidInvoicesQueue, unpaidInvoicesFailedQueue, type Queue, type TodayKind } from '@/lib/today'
 import { applyTodayProfile, type loadOrgProfile } from '@/lib/org-profile'
 import { leadsWaitingFailedQueue, loadLeadsWaitingQueue } from '@/lib/leads-waiting'
 import type { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
@@ -79,11 +79,12 @@ export async function loadTodayQueues(
   const claimsQueue = insuranceOn && (kind === 'owner' || kind === 'ops') ? await loadInsuranceClaimsQueue(admin, profile.org_id).catch((e) => { console.error('today: insurance claims failed', e); return insuranceClaimsFailedQueue() }) : null
   // Office-only extras that used to be dashboard cards: visits left from earlier days, visits with no crew, and unanswered texts
   // (company-wide). Owners already get texts in loadOwnerExceptions. Same category scope as the other visit lists.
-  const officeVisitQueues = visitsOn && visitCardsOn ? await Promise.all([
-    loadCarriedOverVisitsQueue(admin, profile.org_id, new Date(), undefined, categoryScopeOf(profile)),
-    loadUnassignedVisitsQueue(admin, profile.org_id, new Date(), undefined, categoryScopeOf(profile)),
-  ]).then((qs) => qs.filter((q) => q.count > 0)).catch((e) => { console.error('today: office visits failed', e); return [] as Queue[] }) : []
-  const officeTexts = kind === 'ops' ? await loadSmsInboxQueue(admin, profile.org_id).then((q) => (q.count > 0 ? { ...q, items: q.items.map((i) => ({ ...i, href: '' })) } : null)).catch((e) => { console.error('today: texts failed', e); return null }) : null
+  // A read that fails stays on the list as a "couldn’t load" row (never an empty list that looks like all clear).
+  const officeVisitQueues = visitsOn && visitCardsOn ? (await Promise.all([
+    loadCarriedOverVisitsQueue(admin, profile.org_id, new Date(), undefined, categoryScopeOf(profile)).catch((e) => { console.error('today: carried-over visits failed', e); return loadFailedQueue('carried-over-visits', 'Visits left from earlier days') }),
+    loadUnassignedVisitsQueue(admin, profile.org_id, new Date(), undefined, categoryScopeOf(profile)).catch((e) => { console.error('today: unassigned visits failed', e); return loadFailedQueue('unassigned-visits', 'Visits with no crew') }),
+  ])).filter((q) => q.count > 0 || q.empty.includes('couldn’t load')) : []
+  const officeTexts = kind === 'ops' ? await loadSmsInboxQueue(admin, profile.org_id).then((q) => (q.count > 0 ? { ...q, items: q.items.map((i) => ({ ...i, href: '' })) } : null)).catch((e) => { console.error('today: texts failed', e); return loadFailedQueue('texts-waiting', 'Texts waiting for you') }) : null
   const [visitQueues, closerQueues, opsQueues, ownerQueues, report] = await Promise.all([
     visitsOn ? loadServiceVisitQueues(admin, profile.org_id, new Date(), categoryScopeOf(profile)).catch((e) => { console.error('today: visits failed', e); return [] }) : Promise.resolve([]),
     kind === 'closer' ? loadCloserQueues(admin, profile.org_id, profile.id, new Date(), { money: true }) : Promise.resolve([]),
