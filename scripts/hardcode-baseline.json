@@ -145,9 +145,6 @@
   "app/terms/page.tsx": {
     "brand": 3
   },
-  "app/today/page.tsx": {
-    "timezone": 1
-  },
   "app/work-orders/[id]/WorkOrderDetailClient.tsx": {
     "timezone": 1
   },

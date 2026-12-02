@@ -31,6 +31,7 @@ import { loadMyDayCards } from '@/lib/dashboard-cards-server'
 import { applyDashboardWords, type CardData } from '@/lib/dashboard-cards'
 import { categoryScopeOf } from '@/lib/category-scope'
 import { todayKindFor, type TodayKind } from '@/lib/today'
+import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { loadTodayQueues, queuesToNeeds } from '@/lib/needs-doing'
 
@@ -62,11 +63,11 @@ export default async function TodayPage() {
   // A new company's owner gets a "Finish setup" checklist until every step is done (never the original company; hides itself).
   // Started here and awaited with the rest of the page, so it runs in parallel with Today's own load.
   const finishSetupPromise = isSuperAdmin(profile) ? loadFinishSetup(admin, profile.org_id, { servicePlansOn: orgProfile.features.servicePlans }).catch((e) => { console.error('today: finish setup failed', e); return null }) : Promise.resolve(null)
-  const { start, end } = getDateRangeForTimeFrame('week', 'America/New_York')
+  const { start, end } = getDateRangeForTimeFrame('week', DEFAULT_TIMEZONE)
   // A crew member (Field Tech) has no sales numbers: nothing is read for them.
   const rows = kind === 'crew' ? ({ doors: [], sets: [], sits: [], sales: [], calendar: [] } as unknown as Awaited<ReturnType<typeof fetchPeriodMetricRows>>) : await fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: start.toISOString(), endIso: end.toISOString() })
   // The ticker's "vs last week": the same loader over the same elapsed time into last week (never a second definition). Crew has no numbers.
-  const lastWeek = getDateRangeForTimeFrame('last_week', 'America/New_York')
+  const lastWeek = getDateRangeForTimeFrame('last_week', DEFAULT_TIMEZONE)
   const prevEnd = new Date(Math.min(lastWeek.end.getTime(), lastWeek.start.getTime() + (Date.now() - start.getTime())))
   const prevRows = kind === 'crew' || orgProfile.today.ownerTiles ? null : await fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: lastWeek.start.toISOString(), endIso: prevEnd.toISOString() }).catch((e) => { console.error('today: last week failed', e); return null })
   const opts = { setterLane: kind === 'setter', contactDispositionIdSet: getContactDispositionIdSet(undefined) }
