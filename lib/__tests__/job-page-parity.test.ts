@@ -10,7 +10,7 @@ const src = readFileSync(join(process.cwd(), 'app/ops/jobs/[id]/JobDetailClient.
 const CARDS = [
   'JobTradesCard', 'FinalPhotosCard', 'SupplierOrdersCard', 'MaterialsOrderCard', 'JobMaterialsCard', 'SoldScopeCard', 'JobRoofingBrief',
   'OperationsSnapshotCard', 'JobFileWorkspaceCard', 'JobPaymentsCard', 'JobInvoicesCard', 'JobWorkOrdersCard', 'ChangeOrdersSection',
-  'InsuranceCard', 'PayrollAttributionEditor', 'JobRunSheetRow', 'JobCustomerRow', 'JobTabsBar', 'JobQuickLinks',
+  'InsuranceCard', 'PayrollAttributionEditor', 'JobRunSheetRow', 'JobCustomerRow', 'JobSectionHeader', 'JobProgressNext', 'JobQuickLinks',
   'SettledExternallyCard', 'JobReadyToPayBanner', 'CompleteJobModal',
 ]
 

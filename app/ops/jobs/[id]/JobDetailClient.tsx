@@ -24,13 +24,13 @@ import { PAID_IN_FULL_TOLERANCE_CENTS } from '@/lib/job-collection'
 import JobPaymentMethodBanner, { normalizeJobPaymentMethod } from '@/components/ops/JobPaymentMethodBanner'
 import JobCustomerRow from '@/components/job/JobCustomerRow'
 import JobCategory from '@/components/categories/JobCategory'
-import JobTabsBar from '@/components/job/JobTabsBar'
+import { JobSectionHeader, JobProgressNext, JobPhoneBar } from '@/components/job/JobSections'
 import JobRunSheetRow from '@/components/job/JobRunSheetRow'
 import JobQuickLinks from '@/components/job/JobQuickLinks'
 import { deriveMaterialsState, type MaterialsState } from '@/lib/job-materials-state'
 import { JobCatchUpBox, JobOwnerBanner } from '@/components/ops/JobCatchUp'
 import type { JobCatchUpResult } from '@/lib/job-catch-up'
-import { isJobTab, jobTabForAnchor, pickDefaultJobTab, tabsNeedingAttention, type JobTab } from '@/lib/job-tabs'
+import { isJobTab, jobNextStep, jobTabForAnchor, pickDefaultJobTab, tabsNeedingAttention, JOB_SECTION_BASE, type JobTab } from '@/lib/job-tabs'
 import JobReadyToPayBanner from '@/components/ops/JobReadyToPayBanner'
 import SettledExternallyCard from '@/components/ops/SettledExternallyCard'
 import AINoteSummary from '@/components/jobs/AINoteSummary'
@@ -407,7 +407,6 @@ interface JobDetailClientProps {
   jobTypeLabel?: string | null
 }
 
-const LAST_TAB_KEY = 'arx.jobTab'
 
 interface JobNote {
   id: string
@@ -670,7 +669,11 @@ export default function JobDetailClient({
     openAddCostShortcutRef.current = openForm
   }, [])
   // The job page: the five tabs. Deep link wins, then the next thing that needs doing, then the last tab used.
-  const [jobTab, setJobTabState] = useState<JobTab>(isJobTab(initialTab) ? initialTab : 'crews')
+  // One scroll: every section is on the page. `openTabs` = which are expanded; one that needs somebody opens itself, a tap on a
+  // section header opens / closes it, and a shortcut or a #link opens its section.
+  const [openTabs, setOpenTabs] = useState<JobTab[]>(isJobTab(initialTab) && initialTab !== 'notes' ? [initialTab] : [])
+  const isOpen = (t: JobTab) => openTabs.includes(t)
+  const [notesOpen, setNotesOpen] = useState(initialTab === 'notes')
   const tabChosen = useRef(isJobTab(initialTab))
   /** The one materials answer (supplier orders first, stored status as the fallback). */
   const [tradesLoaded, setTradesLoaded] = useState(false)
@@ -681,19 +684,23 @@ export default function JobDetailClient({
   useEffect(() => {
     setMaterialsState((prev) => (prev.source === 'recorded' ? deriveMaterialsState({ stored: job.materials_status }) : prev))
   }, [job.materials_status])
-  const selectJobTab = useCallback((tab: JobTab) => {
+  /** Open a section (no scrolling): a #link, which scrolls to its own element. Notes: the panel on the right / the phone sheet. */
+  const openSection = useCallback((tab: JobTab) => {
     tabChosen.current = true
-    setJobTabState(tab)
-    try {
-      localStorage.setItem(LAST_TAB_KEY, tab)
-      const parts = window.location.pathname.split('/')
-      if (isJobTab(parts[parts.length - 1])) parts.pop()
-      window.history.replaceState(null, '', `${parts.join('/')}/${tab}${window.location.hash}`)
-    } catch {
-      /* storage or history unavailable: the tab still switches */
-    }
+    if (tab === 'notes') setNotesOpen(true)
+    else setOpenTabs((prev) => (prev.includes(tab) ? prev : [...prev, tab]))
   }, [])
-  const ord = (n: number): React.CSSProperties => ({ order: n })
+  /** Open a section and bring it into view (a shortcut, the NEXT box). */
+  const selectJobTab = useCallback((tab: JobTab) => {
+    openSection(tab)
+    setTimeout(() => (tab === 'notes' ? document.querySelector('[data-testid="job-side-panel"]') : document.getElementById(`job-section-${tab}`))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+  }, [openSection])
+  const toggleJobTab = useCallback((tab: JobTab) => {
+    tabChosen.current = true
+    setOpenTabs((prev) => (prev.includes(tab) ? prev.filter((t) => t !== tab) : [...prev, tab]))
+  }, [])
+  // Where a block sits in the one scroll: its section's base + its own place in it (a section header is the base itself).
+  const ord = (n: number, tab: JobTab): React.CSSProperties => ({ order: JOB_SECTION_BASE[tab] + n })
   const jobTabs = useMemo<JobTab[]>(
     () => [
       'crews',
@@ -705,7 +712,7 @@ export default function JobDetailClient({
     [embedded, notesSlot]
   )
   /** Visibility for a block: shown only on its tab. */
-  const onTab = (tab: JobTab): string | undefined => (jobTab === tab ? undefined : 'hidden')
+  const onTab = (tab: JobTab): string | undefined => (isOpen(tab) ? undefined : 'hidden')
 
   // Mention/tagging state
   const [orgUsers, setOrgUsers] = useState<OrgUser[]>([])
@@ -759,7 +766,7 @@ export default function JobDetailClient({
 
       const container = document.getElementById(id)?.closest('[data-job-tab]')?.getAttribute('data-job-tab') ?? null
       const tab = jobTabForAnchor(hash, container)
-      if (tab) selectJobTab(tab)
+      if (tab) openSection(tab)
 
       const scroll = () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       requestAnimationFrame(scroll)
@@ -768,7 +775,7 @@ export default function JobDetailClient({
     applyHash()
     window.addEventListener('hashchange', applyHash)
     return () => window.removeEventListener('hashchange', applyHash)
-  }, [])
+  }, [openSection])
 
   const focusCompletionCertificateTools = useCallback(() => {
     selectJobTab('files')
@@ -1088,17 +1095,34 @@ export default function JobDetailClient({
     () => tabsNeedingAttention({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, materialsStep }).filter((t) => jobTabs.includes(t)),
     [job.status, materialsState.key, jobTrades, todayYmd, unpaidForTabs, jobTabs, materialsStep]
   )
-  // Until the person picks a tab (or arrives by a deep link), follow the next thing that needs doing as the data arrives.
+  // The one NEXT box and what each closed section says about itself. Money is named only when this viewer may see money (unpaidForTabs is null otherwise).
+  const nextStep = useMemo(
+    () => jobNextStep({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, materialsStep, allowed: jobTabs }),
+    [job.status, materialsState.key, jobTrades, todayYmd, unpaidForTabs, materialsStep, jobTabs]
+  )
+  const sectionSummary = (tab: Exclude<JobTab, 'notes'>): string | null => {
+    if (tab === 'crews') {
+      const live = jobTrades.filter((t) => t.status !== 'cancelled')
+      if (live.length === 0) return 'No crew yet'
+      const dates = live.map((t) => t.scheduled_date).filter((d): d is string => !!d).sort()
+      const when = dates[0] ? new Date(`${dates[0]}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'not scheduled'
+      return `${live.length} ${live.length === 1 ? 'crew' : 'crews'} · ${when}`
+    }
+    if (tab === 'materials') return materialsStep ? materialsState.label : null
+    if (tab === 'money') {
+      if (unpaidForTabs === null) return null
+      return unpaidForTabs > 0 ? `$${(unpaidForTabs / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} owed` : 'Paid in full'
+    }
+    return null
+  }
+  // Until the person opens or closes something (or arrives by a deep link), open what needs somebody, or the one next thing, as the data arrives.
   useEffect(() => {
     // Wait until the crews (and payments, when shown) have arrived, pick once, then never move the person on their own.
     if (tabChosen.current || !tradesLoaded || (canViewJobBilling && !paymentSummary)) return
     tabChosen.current = true
-    let last: string | null = null
-    try { last = localStorage.getItem(LAST_TAB_KEY) } catch { /* private mode */ }
-    setJobTabState(
-      pickDefaultJobTab({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, allowed: jobTabs.filter((t) => t !== 'notes'), lastTab: last, materialsStep })
-    )
-  }, [job.status, materialsState.key, jobTrades, tradesLoaded, canViewJobBilling, paymentSummary, todayYmd, unpaidForTabs, jobTabs, materialsStep])
+    const first = pickDefaultJobTab({ jobStatus: job.status, materialsKey: materialsState.key, trades: jobTrades, todayYmd, balanceOwedCents: unpaidForTabs, allowed: jobTabs.filter((t) => t !== 'notes'), lastTab: null, materialsStep })
+    setOpenTabs(Array.from(new Set<JobTab>([...tabAttention.filter((t) => t !== 'notes'), first])))
+  }, [job.status, materialsState.key, jobTrades, tradesLoaded, canViewJobBilling, paymentSummary, todayYmd, unpaidForTabs, jobTabs, materialsStep, tabAttention])
 
   const handleCompleteClick = () => {
     // Warn, don't block: crews finish out one at a time, and ops may know a
@@ -1996,19 +2020,19 @@ export default function JobDetailClient({
         />
 
 
-        <JobTabsBar tabs={jobTabs} active={jobTab} attention={tabAttention} hideOnDesktop={['notes']} onSelect={selectJobTab} />
+        <JobProgressNext status={job.status} materialsStep={materialsStep} next={nextStep} onNext={selectJobTab} onNotes={embedded ? undefined : () => selectJobTab('notes')} />
 
         {/* The tab body, with the Notes panel on the right on desktop. Blocks are ordered with `order` inside the flex column. */}
         <div className="lg:flex lg:items-start lg:gap-6">
           <div className="flex min-w-0 flex-1 flex-col gap-4">
-          {jobTab === 'notes' && (
-            <p className="hidden rounded-xl border bg-white p-3 text-sm text-[#2c2c2a] lg:block">Notes are in the panel on the right.</p>
-          )}
-          <div data-job-tab="crews" className={onTab('crews')} style={ord(1)}>
+                    {(['crews', 'materials', 'money', 'files'] as const).filter((t) => jobTabs.includes(t)).map((t) => (
+            <JobSectionHeader key={t} tab={t} open={isOpen(t)} summary={sectionSummary(t)} needsAttention={tabAttention.includes(t)} onToggle={toggleJobTab} />
+          ))}
+          <div data-job-tab="crews" className={onTab('crews')} style={ord(1, 'crews')}>
             <JobRunSheetRow jobId={job.id} canEdit={canEditJobs} />
           </div>
           {canShowCompletionCertificateBoardLink(job.status) && (
-            <div data-job-tab="crews" style={ord(4)} className={`${jobTab === 'crews' ? '' : 'hidden'} flex flex-wrap items-center gap-3 rounded-xl border bg-white p-3 shadow-sm`}>
+            <div data-job-tab="crews" style={ord(4, 'crews')} className={`${isOpen('crews') ? '' : 'hidden'} flex flex-wrap items-center gap-3 rounded-xl border bg-white p-3 shadow-sm`}>
               <div className="min-w-0 flex-1 basis-48">
                 <p className="text-sm font-semibold text-[#2c2c2a]">Finish up</p>
                 <p className="text-xs text-[#2c2c2a]">Certificate of completion: make the PDF, email it to the customer.</p>
@@ -2024,7 +2048,7 @@ export default function JobDetailClient({
           )}
           <div className="contents">
             {/* MATERIALS TAB — what was sold */}
-            <div data-job-tab="materials" className={onTab('materials')} style={ord(3)}>
+            <div data-job-tab="materials" className={onTab('materials')} style={ord(3, 'materials')}>
               <OperationsSnapshotCard
                 project={job.project}
                 headerAction={
@@ -2071,7 +2095,7 @@ export default function JobDetailClient({
             </div>
 
             {/* MATERIALS TAB */}
-            <div data-job-tab="materials" id="materials-section" className={onTab('materials')} style={ord(1)}>
+            <div data-job-tab="materials" id="materials-section" className={onTab('materials')} style={ord(1, 'materials')}>
               {!materialsStep && orgFeatures.materialOrdering && (
                 <div className="mb-3 rounded-xl border bg-white p-3 shadow-sm" data-testid="materials-not-needed">
                   <p className="text-sm font-medium uppercase tracking-wide text-[#2c2c2a]">Materials</p>
@@ -2116,7 +2140,7 @@ export default function JobDetailClient({
             </div>
 
             {/* FILES TAB — photos and documents (cost attachments are on the Money tab) */}
-            <div data-job-tab="files" id="job-files-section" className={onTab('files')} style={ord(1)}>
+            <div data-job-tab="files" id="job-files-section" className={onTab('files')} style={ord(1, 'files')}>
               <JobFileWorkspaceCard
                 jobId={job.id}
                 userRole={userRole}
@@ -2134,7 +2158,7 @@ export default function JobDetailClient({
 
           <div className="contents">
             {/* CREWS TAB — Schedule & Crews: one row per trade (roofing, gutters, siding…) */}
-            <div data-job-tab="crews" className={onTab('crews')} style={ord(2)}>
+            <div data-job-tab="crews" className={onTab('crews')} style={ord(2, 'crews')}>
               <JobTradesCard
                 jobId={job.id}
                 jobLabel={`${job.job_number} • ${job.customer?.name || job.address_text}`}
@@ -2143,14 +2167,14 @@ export default function JobDetailClient({
             </div>{/* end overview tab wrapper */}
 
             {/* Final photos — Crews tab */}
-            <div data-job-tab="crews" className={onTab('crews')} style={ord(3)}>
+            <div data-job-tab="crews" className={onTab('crews')} style={ord(3, 'crews')}>
               <FinalPhotosCard jobId={job.id} trades={jobTrades} />
             </div>
 
             {/* MONEY TAB — balance, Financials, payments, invoices, costs, change orders */}
             <div className="contents">
             {canViewFinancialTab && (
-              <div data-job-tab="money" className={`${jobTab === 'money' ? '' : 'hidden'} flex flex-wrap items-center gap-3 rounded-xl border bg-white p-3 shadow-sm`} style={ord(1)} data-testid="money-head">
+              <div data-job-tab="money" className={`${isOpen('money') ? '' : 'hidden'} flex flex-wrap items-center gap-3 rounded-xl border bg-white p-3 shadow-sm`} style={ord(1, 'money')} data-testid="money-head">
                 <div className="min-w-0 flex-1 basis-40">
                   <p className="text-xs font-medium uppercase tracking-wide text-[#2c2c2a]">Balance owed</p>
                   <p className="text-2xl font-bold tabular-nums text-[#2c2c2a]">
@@ -2167,7 +2191,7 @@ export default function JobDetailClient({
               </div>
             )}
             {canViewProfitability && canViewReportFinancials && (
-              <div data-job-tab="money" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${jobTab === 'money' ? '' : 'hidden'}`} style={ord(5)}>
+              <div data-job-tab="money" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${isOpen('money') ? '' : 'hidden'}`} style={ord(5, 'money')}>
                 <div className="mb-4 flex items-start justify-between gap-3">
                   <div>
                     <h2 className="text-base sm:text-lg font-semibold text-gray-900 mb-1">Financials</h2>
@@ -2368,7 +2392,7 @@ export default function JobDetailClient({
             )}
 
             {job.payroll_attribution && (canViewJobBilling || canEditPayrollAttribution) && (
-              <div data-job-tab="money" id="payroll-attribution-section" className={`scroll-mt-20 ${jobTab !== 'money' ? 'hidden' : ''}`} style={ord(6)}>
+              <div data-job-tab="money" id="payroll-attribution-section" className={`scroll-mt-20 ${!isOpen('money') ? 'hidden' : ''}`} style={ord(6, 'money')}>
                 <PayrollAttributionEditor
                   opportunityId={job.payroll_attribution.opportunity_id}
                   initial={job.payroll_attribution}
@@ -2381,12 +2405,12 @@ export default function JobDetailClient({
             )}
 
             {billingSlot ? (
-              <div data-job-tab="money" id="billing-setup-section" className={onTab('money')} style={ord(2)}>
+              <div data-job-tab="money" id="billing-setup-section" className={onTab('money')} style={ord(2, 'money')}>
                 {billingSlot}
               </div>
             ) : null}
 
-            <div data-job-tab="money" id="payments-section" className={`scroll-mt-20 ${jobTab !== 'money' ? 'hidden' : ''}`} style={ord(3)}>
+            <div data-job-tab="money" id="payments-section" className={`scroll-mt-20 ${!isOpen('money') ? 'hidden' : ''}`} style={ord(3, 'money')}>
               {canViewJobBilling ? (
                 <JobPaymentsCard
                   jobId={job.id}
@@ -2406,7 +2430,7 @@ export default function JobDetailClient({
             </div>
 
             {canViewJobBilling && (
-              <div data-job-tab="money" id="invoices-section" className={onTab('money')} style={ord(4)}>
+              <div data-job-tab="money" id="invoices-section" className={onTab('money')} style={ord(4, 'money')}>
                 <JobInvoicesCard
                   jobId={job.id}
                   saleAmount={job.sale_amount}
@@ -2417,20 +2441,20 @@ export default function JobDetailClient({
               </div>
             )}
 
-            <div data-job-tab="crews" className={onTab('crews')} style={ord(6)}>
+            <div data-job-tab="crews" className={onTab('crews')} style={ord(6, 'crews')}>
               <JobWorkOrdersCard jobId={job.id} projectId={job.project_id} />
             </div>
 
             {orgFeatures.projectTools && (
-              <div data-job-tab="crews" className={onTab('crews')} style={ord(6)}>
+              <div data-job-tab="crews" className={onTab('crews')} style={ord(6, 'crews')}>
                 <JobProjectTools part="crews" jobId={job.id} canEdit={canEditJobs} isOwner={isSuperAdmin} />
               </div>
             )}
 
-            <div data-job-tab="money" id="job-costs-ledger" className={onTab('money')} style={ord(7)}>
+            <div data-job-tab="money" id="job-costs-ledger" className={onTab('money')} style={ord(7, 'money')}>
               {jobMaterialsCard}
             </div>
-            <div data-job-tab="money" id="job-files-workspace-section" className={onTab('money')} style={ord(8)}>
+            <div data-job-tab="money" id="job-files-workspace-section" className={onTab('money')} style={ord(8, 'money')}>
               <JobFileWorkspaceCard
                 jobId={job.id}
                 userRole={userRole}
@@ -2447,7 +2471,7 @@ export default function JobDetailClient({
             </div>
 
             {changeOrdersSection && (
-              <div data-job-tab="money" className={onTab('money')} style={ord(9)}>
+              <div data-job-tab="money" className={onTab('money')} style={ord(9, 'money')}>
               <ChangeOrdersSection
                 variant="ops"
                 projectId={changeOrdersSection.projectId}
@@ -2466,7 +2490,7 @@ export default function JobDetailClient({
               </div>
             )}
             {orgFeatures.projectTools && (
-              <div data-job-tab="money" className={onTab('money')} style={ord(9)}>
+              <div data-job-tab="money" className={onTab('money')} style={ord(9, 'money')}>
                 <JobProjectTools part="money" jobId={job.id} canEdit={canEditJobs} isOwner={isSuperAdmin} onLedgerMutated={bumpLedgerVersion} />
               </div>
             )}
@@ -2476,7 +2500,7 @@ export default function JobDetailClient({
             <div className="contents">
 
             {orgFeatures.insurance && (
-            <div data-job-tab="money" className={onTab('money')} style={ord(10)}>
+            <div data-job-tab="money" className={onTab('money')} style={ord(10, 'money')}>
             <InsuranceCard job={job} onUpdate={(fields) => {
               setJob(j => ({ ...j, ...fields }))
               fetch(`/api/ops/jobs/${job.id}`, {
@@ -2491,7 +2515,7 @@ export default function JobDetailClient({
 
             {/* Permit — recorded with one tap at each real step (needs one → applied → approved).
                 Before this the status had no way to be set, so every job said "Not needed". */}
-            <div data-job-tab="crews" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${jobTab !== 'crews' ? 'hidden' : ''}`} style={ord(5)}>
+            <div data-job-tab="crews" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${!isOpen('crews') ? 'hidden' : ''}`} style={ord(5, 'crews')}>
               <h2 className="text-base sm:text-lg font-semibold text-gray-900 mb-2">Permit</h2>
               <p className="text-sm text-[#2c2c2a] mb-3">
                 {!job.permit_required
@@ -2542,7 +2566,7 @@ export default function JobDetailClient({
               )}
             </div>
 
-            <div data-job-tab="files" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${jobTab !== 'files' ? 'hidden' : ''}`} style={ord(2)}>
+            <div data-job-tab="files" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${!isOpen('files') ? 'hidden' : ''}`} style={ord(2, 'files')}>
               <h2 className="text-base sm:text-lg font-semibold text-gray-900 mb-4">Related</h2>
               <div className="space-y-1">
                 {/* Sale agreement - from order_form_contracts */}
@@ -2600,7 +2624,7 @@ export default function JobDetailClient({
 
           </div>
           </div>
-          <aside data-job-tab="notes" className={`${jobTab === 'notes' ? '' : 'hidden'} lg:sticky lg:top-4 lg:block lg:w-[340px] lg:shrink-0 ${embedded ? 'lg:hidden' : ''}`} data-testid="job-side-panel">
+          <aside data-job-tab="notes" className={`${notesOpen || embedded ? '' : 'hidden'} lg:sticky lg:top-4 lg:block lg:w-[340px] lg:shrink-0 ${embedded ? 'lg:hidden' : ''}`} data-testid="job-side-panel">
               {embedded ? notesSlot : (
                 <div className="space-y-3">
                   <JobQuickLinks job={job} orgProfile={serverOrgProfile} />
@@ -2609,6 +2633,17 @@ export default function JobDetailClient({
               )}
           </aside>
         </div>
+        {!embedded && <div className="h-28 md:hidden" aria-hidden="true" />}
+        {!embedded && (
+          <JobPhoneBar
+            next={nextStep}
+            onNext={selectJobTab}
+            onNotes={() => {
+              if (notesOpen) setNotesOpen(false)
+              else selectJobTab('notes')
+            }}
+          />
+        )}
       </div>
 
       {showCompleteModal && (

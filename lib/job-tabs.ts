@@ -90,3 +90,42 @@ export function tabsNeedingAttention(i: Omit<DefaultTabInput, 'allowed' | 'lastT
   if (i.jobStatus === 'complete' && (i.balanceOwedCents ?? 0) > 0) out.push('money')
   return out
 }
+
+/** The job page is one scroll of these sections; this is each one's place (a block sits at its section's base + its own number). */
+export const JOB_SECTION_BASE: Record<JobTab, number> = { crews: 100, materials: 200, money: 300, notes: 500, files: 400 }
+
+/** Section titles on the one-scroll job page (the words the owner chose; the tab names above stay for deep links). */
+export const JOB_SECTION_TITLES: Record<Exclude<JobTab, 'notes'>, string> = {
+  crews: 'When & who',
+  materials: 'What’s needed',
+  money: 'Money',
+  files: 'Files',
+}
+
+export type NextStepInput = Omit<DefaultTabInput, 'allowed' | 'lastTab'> & {
+  /** Sections this viewer may open (Money is left out without job-money access). */
+  allowed: ReadonlyArray<JobTab>
+}
+export type JobNext = { text: string; tab: JobTab | null; done: boolean }
+
+/** The ONE next thing on this job, in words, and the section that does it. Same rules as the default tab / attention dots above. */
+export function jobNextStep(i: NextStepInput): JobNext {
+  const ok = (t: JobTab) => i.allowed.includes(t)
+  if (i.jobStatus === 'cancelled') return { text: 'This job was cancelled.', tab: null, done: true }
+  if (i.jobStatus === 'collected') return { text: 'Closed out. Nothing left to do.', tab: null, done: true }
+  if (i.jobStatus === 'on_hold') return { text: 'On hold. Resume it when the customer is ready.', tab: null, done: false }
+  const live = i.trades.filter((t) => t.status !== 'cancelled')
+  if (i.materialsStep !== false && ok('materials') && NEEDS_MATERIALS.has(i.jobStatus) && (i.materialsKey === 'not_ordered' || i.materialsKey === 'partial')) {
+    return { text: i.materialsKey === 'partial' ? 'Finish ordering materials' : 'Order materials', tab: 'materials', done: false }
+  }
+  const late = live.some((t) => t.status !== 'completed' && (crewLastDay(t) ?? '9999') < i.todayYmd)
+  if (late && ok('crews')) return { text: 'A crew’s day has passed: mark it done or move it', tab: 'crews', done: false }
+  if (['sold', 'materials'].includes(i.jobStatus) && ok('crews') && !live.some((t) => t.scheduled_date)) return { text: 'Schedule the crew', tab: 'crews', done: false }
+  if (i.jobStatus === 'complete') {
+    if (ok('money') && (i.balanceOwedCents ?? 0) > 0) return { text: 'Collect the balance', tab: 'money', done: false }
+    if (ok('money') && i.balanceOwedCents !== null) return { text: 'Paid in full: close it out', tab: 'money', done: false }
+    return { text: 'Finished. Waiting on payment.', tab: null, done: false }
+  }
+  if (i.jobStatus === 'in_progress') return { text: 'Crew is working. Mark the job complete when it is done.', tab: ok('crews') ? 'crews' : null, done: false }
+  return { text: 'Nothing is waiting on you.', tab: null, done: false }
+}

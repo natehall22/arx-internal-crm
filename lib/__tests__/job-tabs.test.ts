@@ -34,3 +34,29 @@ describe('which job tab opens first', () => {
     expect(tabsNeedingAttention({ jobStatus: 'in_progress', materialsKey: 'not_ordered', trades: [{ status: 'scheduled', scheduled_date: '2026-10-01', install_days: 1 }], todayYmd: '2026-10-25', balanceOwedCents: null })).toEqual(['materials', 'crews'])
   })
 })
+
+
+import { jobNextStep, JOB_SECTION_BASE, JOB_ANCHOR_TABS } from '@/lib/job-tabs'
+
+describe('the one NEXT box on the job page', () => {
+  const i = { ...base, allowed: [...JOB_TABS] as typeof JOB_TABS[number][] }
+  it('says the same thing the default tab / attention dots point at', () => {
+    expect(jobNextStep({ ...i, materialsKey: 'not_ordered' })).toMatchObject({ text: 'Order materials', tab: 'materials' })
+    expect(jobNextStep({ ...i, trades: [{ status: 'scheduled', scheduled_date: '2026-10-20', install_days: 1 }] }).tab).toBe('crews')
+    expect(jobNextStep({ ...i, jobStatus: 'sold', materialsKey: 'received', trades: [] })).toMatchObject({ text: 'Schedule the crew', tab: 'crews' })
+    expect(jobNextStep({ ...i, jobStatus: 'complete', balanceOwedCents: 5000, trades: [] })).toMatchObject({ text: 'Collect the balance', tab: 'money' })
+    expect(jobNextStep({ ...i, jobStatus: 'complete', balanceOwedCents: 0, trades: [] }).text).toBe('Paid in full: close it out')
+  })
+  it('never names money to someone who may not see it', () => {
+    const r = jobNextStep({ ...i, jobStatus: 'complete', balanceOwedCents: null, allowed: ['crews', 'materials', 'notes', 'files'], trades: [] })
+    expect(r.tab).toBeNull()
+    expect(r.text).not.toMatch(/\$|balance/i)
+  })
+  it('cancelled, collected and on hold have no action chasing the crew or materials', () => {
+    for (const jobStatus of ['cancelled', 'collected', 'on_hold']) expect(jobNextStep({ ...i, jobStatus, materialsKey: 'not_ordered' }).tab).toBeNull()
+  })
+  it('every section has its own place in the scroll and every anchor names a section', () => {
+    expect(new Set(Object.values(JOB_SECTION_BASE)).size).toBe(Object.keys(JOB_SECTION_BASE).length)
+    for (const t of Object.values(JOB_ANCHOR_TABS)) expect(JOB_TABS).toContain(t)
+  })
+})

@@ -57,6 +57,17 @@ async function mockApi(page: Page) {
   })
 }
 
+/** Open a job-page section by its title (the one-scroll job page); a section that is already open is left alone. */
+async function openJobSection(p: Page, title: string) {
+  const header = p.getByRole('button', { name: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first()
+  // The page opens what needs somebody as its data arrives, so settle first, then make sure this one ends open.
+  await p.waitForTimeout(600)
+  for (let i = 0; i < 3 && (await header.getAttribute('aria-expanded')) !== 'true'; i++) {
+    await header.click()
+    await p.waitForTimeout(300)
+  }
+}
+
 /** The Schedule & Crews card: the "Add a trade" select and every control in it stay inside the card's right edge. */
 async function expectTradesCardContained(p: Page, afterReload?: () => Promise<void>) {
   await p.route('**/api/ops/jobs/*/trades', (route) => route.fulfill(json({ ...HARNESS_TRADES_0037, canEdit: true, orgTrades: [...HARNESS_TRADES_0037.orgTrades, { slug: 'long', label: 'Soft wash, pressure washing and exterior cleaning', active: true }] })))
@@ -330,12 +341,13 @@ const SCREENS: Screen[] = [
     ] },
   { name: 'job-page', path: '/dev-harness/job-page', ready: 'text=26-0042', mock: mockJob0037,
     states: [
-      // One job page since the v2 cutover (2026-12-02): the five tabs.
-      { name: 'trades-card-contained', run: async (p: Page) => { await expectTradesCardContained(p, async () => { await p.getByRole('tab', { name: 'Crews' }).click() }) } },
-      ...['Materials', 'Money', 'Notes', 'Files'].map((tab) => ({
-        name: `tab-${tab.toLowerCase()}`,
-        run: async (p: Page) => { await p.getByRole('tab', { name: tab, exact: true }).click(); await p.waitForTimeout(500) },
+      // One scroll: every section is on the page; a section that needs nobody is closed until its header is tapped.
+      { name: 'trades-card-contained', run: async (p: Page) => { await expectTradesCardContained(p, async () => { await openJobSection(p, 'When & who') }) } },
+      ...([['materials', 'What’s needed'], ['money', 'Money'], ['files', 'Files']] as const).map(([name, title]) => ({
+        name: `section-${name}`,
+        run: async (p: Page) => { await openJobSection(p, title); await p.waitForTimeout(300) },
       })),
+      { name: 'notes-bar', run: async (p: Page) => { const bar = p.getByTestId('job-phone-bar'); if ((await bar.count()) && (await bar.isVisible())) { await bar.getByRole('button', { name: 'Notes' }).click(); await p.waitForSelector('[data-testid=job-side-panel] >> visible=true') } } },
       { name: 'history-open', run: async (p: Page) => { await p.getByRole('button', { name: 'History', exact: true }).click(); await p.waitForSelector('text=Status: Sold → Scheduled') } },
     ] },
   { name: 'insurance-claim', path: '/dev-harness/insurance-claim', ready: 'text=Depreciation package', mock: claimScreenMock,
@@ -1014,13 +1026,13 @@ const SCREENS: Screen[] = [
     states: [{ name: 'needs-feedback', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Needs feedback' }); await p.waitForSelector('text=Bill Cox >> visible=true') } }, { name: 'reassign', run: async (p) => { await p.getByRole('button', { name: 'Reassign' }).first().click(); await p.waitForSelector('text=Reassign appointment') } }] },
   { name: 'list-opportunities', path: '/dev-harness/opportunities', ready: 'text=Bill Cox >> visible=true' },
   ...(['ops', 'owner'] as const).map((who): Screen => ({
-    name: `job-v2-${who}`, path: `/dev-harness/job-v2-${who}`, ready: '[role=tablist]', mock: mockJob0037,
+    name: `job-v2-${who}`, path: `/dev-harness/job-v2-${who}`, ready: '[data-testid=job-next]', mock: mockJob0037,
     states: [
-      { name: 'materials', run: async (p) => { await p.getByRole('tab', { name: 'Materials' }).click(); await p.waitForSelector('#materials-section') } },
-      { name: 'money', run: async (p) => { await p.getByRole('tab', { name: 'Money' }).click(); await p.waitForSelector('[data-testid=money-head]') } },
-      { name: 'files', run: async (p) => { await p.getByRole('tab', { name: 'Files' }).click(); await p.waitForSelector('#job-files-section') } },
-      { name: 'trades-card-contained', run: async (p) => { await expectTradesCardContained(p, async () => { await p.getByRole('tab', { name: 'Crews' }).click() }) } },
-      { name: 'run-sheet-email', run: async (p) => { await p.getByRole('tab', { name: 'Crews' }).click(); await p.getByRole('button', { name: 'Email' }).click(); await p.waitForSelector('text=Send the run sheet to') } },
+      { name: 'materials', run: async (p) => { await openJobSection(p, 'What’s needed'); await p.waitForSelector('#materials-section') } },
+      { name: 'money', run: async (p) => { await openJobSection(p, 'Money'); await p.waitForSelector('[data-testid=money-head]') } },
+      { name: 'files', run: async (p) => { await openJobSection(p, 'Files'); await p.waitForSelector('#job-files-section') } },
+      { name: 'trades-card-contained', run: async (p) => { await expectTradesCardContained(p, async () => { await openJobSection(p, 'When & who') }) } },
+      { name: 'run-sheet-email', run: async (p) => { await openJobSection(p, 'When & who'); await p.getByRole('button', { name: 'Email' }).click(); await p.waitForSelector('text=Send the run sheet to') } },
     ],
   })),
   { name: 'catch-up-board', path: '/dev-harness/catch-up-board', ready: "text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true",
