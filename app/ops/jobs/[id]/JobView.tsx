@@ -14,7 +14,7 @@ import JobDetailClient from './JobDetailClient'
 import { livePlanCountForProposal } from '@/lib/quotes/recurring-plans'
 import { redactProductionJobFinancialSummaryFields, resolveJobMoneyGates, resolveOpsAccess } from '@/lib/ops-access'
 import { buildJobSoldScope, resolveJobOpportunityId, resolveJobProposalId, type JobSoldScope } from '@/lib/job-sold-scope'
-import { findJobSaleContracts } from '@/lib/job-contract'
+import { findJobSaleContracts, jobContractSeedTotal } from '@/lib/job-contract'
 import { isSuperAdmin } from '@/lib/super-admin'
 import {
   resolveMaterialsCoverageOverrides,
@@ -165,21 +165,16 @@ export default async function JobView({ params, embedded = false, initialTab = n
 
   const supabaseService = createServiceClient()
 
-  // Financials / change orders: the original signed sale agreement; its amount is every signed sale agreement together
-  // (a split cash/finance deal signs two), the same sum the commission base starts from.
+  // Financials / change orders: the original signed sale agreement (id, date, payment method). The amount is
+  // jobContractSeedTotal below (sale amount first), never this contract's own price.
   const firstSaleContract = saleContracts[0] ?? null
   const originalContract: {
     id: string
-    project_cost: number | null
     created_at: string
     payment_method: string | null
   } | null = firstSaleContract
     ? {
         id: firstSaleContract.id,
-        // No price on any of them = null, so the total falls back to the job's sale amount as before.
-        project_cost: saleContracts.some((c) => c.projectCost != null)
-          ? Math.round(saleContracts.reduce((sum, c) => sum + (c.projectCost ?? 0), 0) * 100) / 100
-          : null,
         created_at: firstSaleContract.createdAt,
         payment_method: firstSaleContract.paymentMethod,
       }
@@ -241,10 +236,12 @@ export default async function JobView({ params, embedded = false, initialTab = n
     customer?.name || projectCustomer?.name || projectLead?.homeowner_name || 'Customer'
   const customerEmail = customer?.email || projectCustomer?.email || projectLead?.email || null
 
-  const currentContractTotal =
-    changeOrders.length > 0
-      ? changeOrders[changeOrders.length - 1].updated_total
-      : (originalContract?.project_cost ?? jobRes.data.sale_amount ?? 0)
+  // Change orders build on this: latest change order, else the sale amount, else the agreements (lib/job-contract.ts).
+  const currentContractTotal = jobContractSeedTotal({
+    latestChangeOrderTotal: changeOrders.length > 0 ? changeOrders[changeOrders.length - 1].updated_total : null,
+    saleAmount: jobRes.data.sale_amount,
+    saleContracts,
+  })
 
   const showChangeOrdersSection = Boolean(
     jobRes.data.project_id && (originalContract || jobRes.data.sale_amount != null)
@@ -428,6 +425,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
       job: jobRes.data,
       // Already resolved above by the same resolver; passed so it isn't read twice.
       opportunityId: resolvedOppId,
+      proposalId: jobProposalId,
     })
   } catch {
     soldScope = null

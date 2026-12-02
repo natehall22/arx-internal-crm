@@ -290,6 +290,8 @@ export async function buildJobSoldScope(input: {
    * use the default proposal → project chain.
    */
   opportunityId?: string | null
+  /** Proposal id when the caller already ran `resolveJobProposalId` for this job (saves the read). Omit to resolve here. */
+  proposalId?: string | null
 }): Promise<JobSoldScope | null> {
   const { admin, orgId, job } = input
 
@@ -309,7 +311,7 @@ export async function buildJobSoldScope(input: {
   const enrichedMeasuredSquares = jobRowForSquares.measured_squares
   const enrichedWastePercent = jobRowForSquares.sold_waste_percent
 
-  const proposalId = await resolveJobProposalId(admin, orgId, job)
+  const proposalId = 'proposalId' in input ? input.proposalId ?? null : await resolveJobProposalId(admin, orgId, job)
 
   let proposal_number: string | null = null
   let proposalSquares: {
@@ -329,13 +331,16 @@ export async function buildJobSoldScope(input: {
     proposal_number = propMeta?.proposal_number ?? null
     proposalSquares = propMeta
 
-    const { data: li } = await admin
-      .from('proposal_line_items')
-      .select(
-        'id, name, description, category, unit, quantity, unit_price, line_total, is_adder, sort_order'
-      )
-      .eq('proposal_id', proposalId)
-      .order('sort_order', { ascending: true })
+    // Lines only of the proposal just loaded company-scoped (the id may come from the caller).
+    const { data: li } = propMeta
+      ? await admin
+          .from('proposal_line_items')
+          .select(
+            'id, name, description, category, unit, quantity, unit_price, line_total, is_adder, sort_order'
+          )
+          .eq('proposal_id', propMeta.id)
+          .order('sort_order', { ascending: true })
+      : { data: [] as never[] }
 
     line_items = (li || []).map((row) => ({
       id: row.id,

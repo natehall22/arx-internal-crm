@@ -176,6 +176,30 @@ export async function findJobSaleContracts(
     }))
 }
 
+/**
+ * The running contract total a page shows and a new change order builds on: the latest change order's total, else the
+ * job's `sale_amount` (the commission base, written only by lib/job-commission-base.ts), else the signed sale agreements
+ * summed. `sale_amount` comes BEFORE the agreements: a split deal can have lost one of its agreements (26-0040: sale
+ * $14,457.84, agreements $9,457.84), and seeding a change order from the lower sum would make the next base sync drop
+ * the commission base (a clawback on a paid job).
+ */
+export function jobContractSeedTotal(input: {
+  latestChangeOrderTotal: number | null | undefined
+  saleAmount: number | string | null | undefined
+  saleContracts: Pick<JobSaleContract, 'projectCost'>[]
+}): number {
+  if (input.latestChangeOrderTotal != null) return Number(input.latestChangeOrderTotal)
+  const sale = Number(input.saleAmount)
+  if (input.saleAmount != null && Number.isFinite(sale) && sale > 0) return sale
+  return jobSaleContractsTotal(input.saleContracts) ?? 0
+}
+
+/** All signed sale agreements together (a split cash/finance deal signs two); null when none carries a price. */
+export function jobSaleContractsTotal(contracts: Pick<JobSaleContract, 'projectCost'>[]): number | null {
+  if (!contracts.some((c) => c.projectCost != null)) return null
+  return Math.round(contracts.reduce((sum, c) => sum + (c.projectCost ?? 0), 0) * 100) / 100
+}
+
 function distinct(values: (string | null)[]): string[] {
   const seen = new Set<string>()
   const out: string[] = []

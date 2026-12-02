@@ -53,3 +53,6 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-11-24 · A per-recipient filter that fails open (read error → nobody treated as limited) sends restricted data. Restriction lookups fail CLOSED.
 - 2026-11-24 · 'Route too big to gate' is not a reason to skip it: a record gate is one line at the top of each handler, after the id is parsed.
 - 2026-11-24 · A setting was added to the CREATE form while the save logic read it on EDIT (two forms on one page); tests only grepped the source. Check the control renders where it's saved: open the real screen (harness or live) before reporting done.
+- 2026-12-02 · A change order seeds from `sale_amount` (the commission base), never a contract sum: a split deal that lost an agreement (26-0040: sale $14,457.84 vs $9,457.84) would seed low and the next base sync silently drops the base (clawback on a paid job).
+- 2026-12-02 · When two pages show the same money figure, grep BOTH pages' fallback order (`a ?? b` vs `b || a`) and make them call one helper; the job page and project page disagreed on sale amount vs contract first.
+- 2026-12-02 · When swapping a lookup, list every place where the old wrong answer caused a refusal or a blank (safe) and the new answer causes a silent write (unsafe), e.g. a change-order seed or base sync; those need a test with old ≠ new.

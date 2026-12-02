@@ -3,7 +3,7 @@
  * contracts (lib/job-contract.ts), never an address match. Fixtures mirror live ARX cases (26-0015/26-0051 and
  * 26-0040/26-0049: two deals at one address, the old job-page lookup showed the other deal's contract).
  */
-import { findJobSaleContracts, findJobSignedContracts } from '@/lib/job-contract'
+import { findJobSaleContracts, findJobSignedContracts, jobContractSeedTotal } from '@/lib/job-contract'
 import { resolveJobOpportunityId, resolveJobProposalId } from '@/lib/job-sold-scope'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
@@ -120,5 +120,23 @@ describe('job → signed contract: one rule', () => {
   it('nothing to anchor on: no contracts, no address guessing at contracts', async () => {
     const r = await contractsFor(db(), { project_id: null, address_text: null })
     expect(r).toEqual({ opportunityId: null, sale: [] })
+  })
+})
+
+describe('contract total a change order builds on', () => {
+  const agreements = [{ projectCost: 9457.84 }]
+  it('split deal that lost an agreement: the sale amount wins over the lower agreement sum (26-0040)', () => {
+    expect(jobContractSeedTotal({ latestChangeOrderTotal: null, saleAmount: '14457.84', saleContracts: agreements })).toBe(14457.84)
+    expect(jobContractSeedTotal({ latestChangeOrderTotal: null, saleAmount: 15501, saleContracts: [{ projectCost: 7939.12 }] })).toBe(15501)
+  })
+  it('latest change order wins over everything', () => {
+    expect(jobContractSeedTotal({ latestChangeOrderTotal: 16000, saleAmount: 14457.84, saleContracts: agreements })).toBe(16000)
+  })
+  it('no sale amount yet: the signed agreements summed', () => {
+    expect(jobContractSeedTotal({ latestChangeOrderTotal: null, saleAmount: null, saleContracts: [{ projectCost: 9457.84 }, { projectCost: 5000 }] })).toBe(14457.84)
+    expect(jobContractSeedTotal({ latestChangeOrderTotal: null, saleAmount: 0, saleContracts: agreements })).toBe(9457.84)
+  })
+  it('nothing priced: 0', () => {
+    expect(jobContractSeedTotal({ latestChangeOrderTotal: null, saleAmount: null, saleContracts: [{ projectCost: null }] })).toBe(0)
   })
 })

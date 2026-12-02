@@ -43,7 +43,7 @@ import { isSuperAdmin } from '@/lib/super-admin'
 import { redirectProjectToFile } from '@/lib/customer-file/redirects'
 import { filesDocHref, filesObjectHref } from '@/lib/files/files-object'
 import { resolveJobOpportunityId, resolveJobProposalId } from '@/lib/job-sold-scope'
-import { findJobSaleContracts } from '@/lib/job-contract'
+import { findJobSaleContracts, jobContractSeedTotal } from '@/lib/job-contract'
 
 export default async function ProjectDetailPage({
   params,
@@ -180,12 +180,9 @@ export default async function ProjectDetailPage({
     ? { pdf_url: newestSaleContract.pdfUrl, status: newestSaleContract.status, agreement_type: newestSaleContract.agreementType }
     : null
   const firstSaleContract = saleContracts[0] ?? null
-  const originalContract: { id: string; project_cost: number | null; created_at: string; payment_method: string | null } | null = firstSaleContract
+  const originalContract: { id: string; created_at: string; payment_method: string | null } | null = firstSaleContract
     ? {
         id: firstSaleContract.id,
-        project_cost: saleContracts.some((c) => c.projectCost != null)
-          ? Math.round(saleContracts.reduce((sum, c) => sum + (c.projectCost ?? 0), 0) * 100) / 100
-          : null,
         created_at: firstSaleContract.createdAt,
         payment_method: firstSaleContract.paymentMethod,
       }
@@ -277,10 +274,12 @@ export default async function ProjectDetailPage({
   )
 
   // Get the current contract total (latest change order or original).
-  // Prefer the production job's sale_amount (the commission-base total); the signed agreements are the fallback.
-  const currentContractTotal = changeOrders.length > 0
-    ? changeOrders[changeOrders.length - 1].updated_total
-    : (productionJob?.sale_amount || originalContract?.project_cost || 0)
+  // Same rule as the job page: latest change order, else the sale amount, else the agreements (lib/job-contract.ts).
+  const currentContractTotal = jobContractSeedTotal({
+    latestChangeOrderTotal: changeOrders.length > 0 ? changeOrders[changeOrders.length - 1].updated_total : null,
+    saleAmount: productionJob?.sale_amount,
+    saleContracts,
+  })
 
   const suggestedSendToOpsSale =
     currentContractTotal != null && Number(currentContractTotal) > 0
