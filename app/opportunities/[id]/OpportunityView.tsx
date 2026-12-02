@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import Nav from '@/components/Nav'
 import { getOrgFeatures, isOrgFeatureOn } from '@/lib/org-features-server'
+import { sendFormHref } from '@/lib/signing/send-form-href'
 import { builtInContractsAvailable, loadOrgProfile, outcomeLabel, pageHidden, roofSectionsAvailable, t } from '@/lib/org-profile'
 import { BASE_TERMS } from '@/lib/industry-profiles'
 import { markOpportunityLost } from '@/lib/opportunity-lost'
@@ -1403,7 +1404,7 @@ export default async function OpportunityView({
               orgFeatures={orgFeatures}
             />
             ) : (
-              <Link href="/signing" className="inline-flex min-h-[44px] items-center rounded-lg bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700">
+              <Link href={sendFormHref({ customerId: opportunity.customer_id ?? null, opportunityId: params.id, name: leadRow?.homeowner_name || opportunity.customers?.name || null, email: leadRow?.email || opportunity.customers?.email || null })} className="inline-flex min-h-[44px] items-center rounded-lg bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700">
                 Send an agreement
               </Link>
             )}

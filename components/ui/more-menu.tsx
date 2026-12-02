@@ -38,13 +38,14 @@ export function MoreMenu({ items, label = 'More' }: { items: MoreMenuItem[]; lab
 
   React.useEffect(() => {
     if (!open || phone) return
-    const r = trigger.current?.getBoundingClientRect()
-    if (r) setAlignRight(r.left + PANEL_WIDTH > window.innerWidth - 8)
     const away = (e: PointerEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false) }
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); trigger.current?.focus() } }
     document.addEventListener('pointerdown', away)
+    // Tabbing out of the menu closes it (focus moving to anything outside the button + list).
+    const leave = (e: FocusEvent) => { if (box.current && e.target instanceof Node && !box.current.contains(e.target)) setOpen(false) }
     document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
+    document.addEventListener('focusin', leave)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc); document.removeEventListener('focusin', leave) }
   }, [open, phone])
 
   if (items.length === 0) return null
@@ -69,7 +70,12 @@ export function MoreMenu({ items, label = 'More' }: { items: MoreMenuItem[]; lab
         type="button"
         aria-expanded={open}
         aria-controls={phone ? undefined : id}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          // Which side keeps the panel on screen is decided here, before it renders (no first-frame jump).
+          const r = trigger.current?.getBoundingClientRect()
+          if (r) setAlignRight(r.left + PANEL_WIDTH > window.innerWidth - 8)
+          setOpen((o) => !o)
+        }}
         className="inline-flex h-11 min-w-[44px] items-center justify-center rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
       >
         {label}
