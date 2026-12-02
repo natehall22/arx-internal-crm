@@ -178,6 +178,8 @@ import ProposalContentCard from '@/components/admin/ProposalContentCard'
 import QuoteApprovalCard from '@/components/admin/QuoteApprovalCard'
 import QuoteClient from '@/components/quotes/QuoteClient'
 import QuoteLinkCard from '@/components/quotes/QuoteLinkCard'
+import PriceApprovalCard from '@/components/quotes/PriceApprovalCard'
+import QuotePriceLockCard from '@/components/admin/QuotePriceLockCard'
 import ProposalSnapshotHistory from '@/components/proposals/ProposalSnapshotHistory'
 import type { QuoteView } from '@/lib/quotes/load'
 import InvoiceOnlinePayments from '@/components/billing/InvoiceOnlinePayments'
@@ -1033,6 +1035,10 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_QUOTE_RECURRING_VIEW, required: [], options: [], hasOneTime: false, lines: HARNESS_QUOTE_RECURRING_VIEW.lines.filter((l) => l.service_plan_template_id) }} />
     case 'quote-page-approved':
       return <QuoteClient token="harness-quote-token-harness-quote-token-ab" view={{ ...HARNESS_QUOTE_VIEW, state: 'approved', approval: { typedName: 'Pat Doe', approvedAt: '2026-11-11T15:00:00.000Z', totalCents: 180000, depositCents: 45000, taxCents: 11800, chosenNames: ['Mulch refresh (6 yards)'], depositState: 'due', canPayOnline: true, copyHref: '/api/files/signed/contract/harness' } }} />
+    case 'price-approval':
+      return <div className="mx-auto max-w-2xl p-4"><PriceApprovalCard proposalId="harness-proposal" /></div>
+    case 'price-lock-settings':
+      return <div className="mx-auto max-w-2xl p-4"><QuotePriceLockCard /></div>
     case 'quote-send-card':
       return <div className="mx-auto max-w-2xl p-4"><QuoteLinkCard proposalId="harness-proposal" /></div>
     case 'proposal-snapshot-history':

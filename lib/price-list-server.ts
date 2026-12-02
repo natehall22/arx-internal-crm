@@ -123,7 +123,7 @@ const roundMoney = (n: number) => Math.round(n * 100) / 100
  * `adjusted` = the server changed a price or added / removed an automatic line, so the caller must recompute the quote's money.
  * A quote whose items have none of these rules comes back byte-for-byte as before (adjusted = false).
  */
-export async function priceQuoteLines<T extends Record<string, unknown>>(admin: SupabaseClient, orgId: string, lines: readonly T[]): Promise<{ lines: Array<T & Record<string, unknown>>; adjusted: boolean; /** The small-order rules frozen onto the quote (see freezeSmallOrderRules). */ smallOrderRules: FrozenSmallOrderRules }> {
+export async function priceQuoteLines<T extends Record<string, unknown>>(admin: SupabaseClient, orgId: string, lines: readonly T[], opts: { /** Stamp each price-book line with the price book's own unit price (`list_price`) — only when the price lock is on. */ withList?: boolean } = {}): Promise<{ lines: Array<T & Record<string, unknown>>; adjusted: boolean; /** The small-order rules frozen onto the quote (see freezeSmallOrderRules). */ smallOrderRules: FrozenSmallOrderRules }> {
   const ids = Array.from(new Set(lines.filter((l) => typeof l.pricebook_item_id === 'string' && l.pricebook_item_id).map((l) => l.pricebook_item_id as string)))
   // A price book that cannot be read FAILS the save (the caller answers 503): keeping the browser's prices would silently drop or keep a
   // small-order charge the price book may say otherwise about.
@@ -148,6 +148,15 @@ export async function priceQuoteLines<T extends Record<string, unknown>>(admin: 
     }
   }
 
+  if (opts.withList) {
+    for (let i = 0; i < repriced.length; i++) {
+      const r = repriced[i] as Record<string, unknown>
+      const item = typeof r.pricebook_item_id === 'string' ? items.get(r.pricebook_item_id) : undefined
+      if (!item || r.unit === 'percent') continue
+      const lp = resolveLinePrice({ item: { unit_price: item.unit_price ?? 0, price_options: item.price_options, quantity_breaks: item.quantity_breaks }, optionKey: typeof r.price_option_key === 'string' ? r.price_option_key : null, qty: Number(r.quantity) })
+      if (lp.ok) repriced[i] = { ...repriced[i], list_price: lp.line.listPrice }
+    }
+  }
   const charges = smallOrderCharges(repriced, items)
   // The charge counts as the server's doing only when it differs from what the browser sent (a plain re-save of a quote that already has it changes nothing).
   const sig = (name: unknown, price: unknown, taxable: unknown) => `${String(name)}|${Math.round((Number(price) || 0) * 100)}|${taxable ?? ''}`

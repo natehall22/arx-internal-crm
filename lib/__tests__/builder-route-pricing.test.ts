@@ -20,7 +20,7 @@ jest.mock('@/lib/org-profile', () => {
 
 import { NextRequest } from 'next/server'
 
-import { POST } from '@/app/api/proposals/builder/route'
+import { POST, PUT } from '@/app/api/proposals/builder/route'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 const O = 'org-a'
@@ -96,5 +96,70 @@ describe('POST /api/proposals/builder: the price book prices the lines', () => {
     mockDb.current = db.client
     await POST(req({ proposal, lineItems: [{ pricebook_item_id: 'roof', name: 'Shingles', quantity: 28, unit_price: 451.2, line_total: 12633.6, unit: 'sq' }] }))
     expect('small_order_rules' in db.tables.proposals[0]).toBe(false)
+  })
+})
+
+describe('price lock on the builder save', () => {
+  const lockOrg = { id: O, settings: { quotePricing: { lockPrices: true, repBandPercent: 5, repTypedLines: false } } }
+  const lockSeed = (role: string) => ({ ...seed(), orgs: [lockOrg], users: [{ id: 'u1', org_id: O, role, is_super_admin: role === 'admin', active: true }], proposal_price_changes: [], notifications: [] })
+  const soddy = (price: number, extra: Record<string, unknown> = {}) => ({ pricebook_item_id: 'sod', name: 'Sod pallet', quantity: 10, unit_price: price, line_total: price * 10, unit: 'pallet', ...extra })
+  const prop = (status = 'draft') => ({ ...proposal, status })
+
+  it('lock OFF (nothing stored): the save writes no price-lock column and logs nothing (ARX unchanged)', async () => {
+    const db = createFakeDb({ ...seed(), orgs: [{ id: O, settings: {} }], proposal_price_changes: [] })
+    mockDb.current = db.client
+    const res = await POST(req({ proposal: prop(), lineItems: [soddy(150, { price_reason: 'typed', list_price: 999 })] }))
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.priceApproval).toBeUndefined()
+    expect(db.tables.proposal_line_items[0]).not.toHaveProperty('list_price')
+    expect(db.tables.proposal_line_items[0]).not.toHaveProperty('price_reason')
+    expect(db.tables.proposals[0]).not.toHaveProperty('price_approval')
+    expect(db.tables.proposal_price_changes).toHaveLength(0)
+  })
+  it('a rep beyond the band: the quote saves and needs approval', async () => {
+    const db = createFakeDb(lockSeed('sales_rep'))
+    mockDb.current = db.client
+    const res = await POST(req({ proposal: prop('sent'), lineItems: [soddy(150, { price_reason: 'match competitor' })] }))
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.priceApproval).toMatchObject({ state: 'needed', bandPercent: 5 })
+    expect(db.tables.proposals[0]).toMatchObject({ price_approval: 'needed', status: 'draft' })
+    expect(db.tables.proposal_line_items[0]).toMatchObject({ list_price: 195, price_reason: 'match competitor' }) // list = the price book's break price for 10
+    expect(db.tables.proposal_price_changes).toHaveLength(1)
+  })
+  it('a missing reason below the price book refuses the save (nothing stored)', async () => {
+    const db = createFakeDb(lockSeed('sales_rep'))
+    mockDb.current = db.client
+    const res = await POST(req({ proposal: prop(), lineItems: [soddy(190)] }))
+    expect(res.status).toBe(400)
+    expect((await res.json()).code).toBe('price_reason_needed')
+    expect(db.tables.proposals).toHaveLength(0)
+  })
+  it('a rep inside the band saves with nothing to approve', async () => {
+    const db = createFakeDb(lockSeed('sales_rep'))
+    mockDb.current = db.client
+    const res = await POST(req({ proposal: prop(), lineItems: [soddy(190, { price_reason: 'repeat customer' })] }))
+    expect((await res.json()).priceApproval).toMatchObject({ state: null })
+    expect(db.tables.proposals[0].price_approval).toBeNull()
+  })
+  it('an owner beyond the rep limit saves as approved; the browser cannot name list_price', async () => {
+    const db = createFakeDb(lockSeed('admin'))
+    mockDb.current = db.client
+    const res = await POST(req({ proposal: prop(), lineItems: [soddy(150, { price_reason: 'owner deal', list_price: 1 })] }))
+    expect((await res.json()).priceApproval).toMatchObject({ state: 'approved' })
+    expect(db.tables.proposal_line_items[0].list_price).toBe(195)
+    expect(db.tables.proposals[0]).toMatchObject({ price_approval: 'approved', price_approved_by: 'u1' })
+  })
+  it('saving a quote that needs approval AS SENT keeps the work but is not sent (status as before, no sent stamp)', async () => {
+    const db = createFakeDb({ ...lockSeed('sales_rep'), proposals: [{ id: 'p9', org_id: O, status: 'draft', sent_at: null }] })
+    mockDb.current = db.client
+    const res = await PUT(new NextRequest('http://localhost/api/proposals/builder', { method: 'PUT', headers: { cookie: `sb-proj-auth-token=${encodeURIComponent(JSON.stringify({ access_token: 't' }))}`, 'content-type': 'application/json' }, body: JSON.stringify({ proposal_id: 'p9', proposal: prop('sent'), lineItems: [soddy(150, { price_reason: 'match competitor' })] }) }))
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.priceApproval).toMatchObject({ state: 'needed', notSent: true })
+    expect(body.proposal).toMatchObject({ status: 'draft', sent_at: null })
+    expect(db.tables.proposals[0]).toMatchObject({ status: 'draft', sent_at: null, price_approval: 'needed' })
+    expect(db.tables.proposal_line_items).toHaveLength(1)
   })
 })

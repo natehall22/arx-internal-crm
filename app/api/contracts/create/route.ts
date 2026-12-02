@@ -1,4 +1,5 @@
 import { dealHiddenFrom, proposalHiddenFrom } from '@/lib/category-scope'
+import { quotePriceBlock } from '@/lib/quote-pricing-db'
 import { NextRequest, NextResponse } from 'next/server'
 import { orgAppUrl } from '@/lib/company-links'
 import { requireAuthApi } from '@/lib/auth'
@@ -166,6 +167,9 @@ export async function POST(request: NextRequest) {
       if (!proposal || (await proposalHiddenFrom(supabase, profile, proposalId))) {
         return NextResponse.json({ error: 'Proposal not found' }, { status: 404 })
       }
+      // Price lock: an agreement for a quote that is priced past the rep's limit cannot be sent until an owner approves it.
+      const priceHold = await quotePriceBlock(supabase, profile.org_id, proposalId)
+      if (priceHold) return NextResponse.json({ error: priceHold, code: 'price_approval_needed' }, { status: 409 })
     }
 
     // Sale credit (closer / setter / self-generated) is confirmed here, on the signing screen,

@@ -1,0 +1,42 @@
+import { NextResponse } from 'next/server'
+
+import { requireAuthApi } from '@/lib/auth'
+import { crossSiteWrite } from '@/lib/online-payments/access'
+import { mergeOrgSettings } from '@/lib/org-settings'
+import { parseQuotePricingPatch, QUOTE_PRICING_SETTINGS_KEY } from '@/lib/quote-pricing'
+import { loadQuotePricing, priceLockReady } from '@/lib/quote-pricing-db'
+import { isSuperAdmin } from '@/lib/super-admin'
+import { createServiceClient } from '@/lib/supabase/service'
+
+export const dynamic = 'force-dynamic'
+
+async function owner(request: Request | null) {
+  if (request && crossSiteWrite(request)) return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) } as const
+  let profile
+  try {
+    ;({ profile } = await requireAuthApi())
+  } catch {
+    return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) } as const
+  }
+  if (!isSuperAdmin(profile as never)) return { error: NextResponse.json({ error: 'Only owners can change price rules' }, { status: 403 }) } as const
+  return { admin: createServiceClient(), orgId: profile.org_id } as const
+}
+
+/** Settings → Quotes → Price lock (owners): reps quote at the price book price or inside a band; beyond it an owner approves. */
+export async function GET() {
+  const o = await owner(null)
+  if (o.error) return o.error
+  return NextResponse.json({ settings: await loadQuotePricing(o.admin, o.orgId), ready: await priceLockReady(o.admin) })
+}
+
+export async function PATCH(request: Request) {
+  const o = await owner(request)
+  if (o.error) return o.error
+  const parsed = parseQuotePricingPatch(await request.json().catch(() => null))
+  if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
+  // The lock can't hold without the database columns: never turn it on (or tune it) until they are there.
+  if (!(await priceLockReady(o.admin))) return NextResponse.json({ error: 'Price lock needs a database update first (migration 202612030020). Nothing was saved.', code: 'price_lock_not_ready' }, { status: 409 })
+  const { error } = await mergeOrgSettings(o.admin, o.orgId, { ...parsed.set }, { path: [QUOTE_PRICING_SETTINGS_KEY] })
+  if (error) return NextResponse.json({ error: 'Could not save' }, { status: 500 })
+  return NextResponse.json({ settings: await loadQuotePricing(o.admin, o.orgId), ready: true })
+}

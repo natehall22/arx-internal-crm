@@ -106,6 +106,8 @@ interface LineItem {
   auto_kind?: 'small_order' | null
   /** The area (sq ft) the quantity came from when the rep typed square feet or used Measure yard. */
   measured_sqft?: number | null
+  /** Price lock: why this price differs from the price book (required below it). */
+  price_reason?: string
   /** Recurring service line (a service plan template): kept in `recurringLines`, never in the one-time lines or totals. */
   service_plan_template_id?: string | null
   plan_start_date?: string | null
@@ -209,6 +211,12 @@ export default function ProposalBuilderPage() {
    * Customer → Items (its price list) → Review. No roofing type, tear-off or waste steps; email optional. Roofing is untouched.
    */
   const simple = !squaresOn
+  /** Price lock (Settings → Quotes): who may change a price, and the rep's band. Off = no price editing here, exactly as before. */
+  const [priceLock, setPriceLock] = useState<{ on: boolean; bandPercent: number; free: boolean } | null>(null)
+  useEffect(() => {
+    void fetch('/api/proposals/price-lock', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setPriceLock(d)).catch(() => null)
+  }, [])
+  const [editingPriceId, setEditingPriceId] = useState<string | null>(null)
   /** The company's word for a proposal ("Proposal" for roofing, "Quote" for lawn / cleaning). */
   const pw = t(orgProfile, 'proposal')
   const pwLower = pw.toLowerCase()
@@ -512,6 +520,7 @@ export default function ProposalBuilderPage() {
           price_option_price: row.price_option_price == null ? null : Number(row.price_option_price),
           auto_kind: row.auto_kind === 'small_order' ? 'small_order' : null,
           measured_sqft: row.measured_sqft == null ? null : Number(row.measured_sqft),
+          price_reason: typeof row.price_reason === 'string' ? row.price_reason : '',
           service_plan_template_id: typeof row.service_plan_template_id === 'string' ? row.service_plan_template_id : null,
           plan_start_date: typeof row.plan_start_date === 'string' ? row.plan_start_date : null,
           plan_weekday: row.plan_weekday == null ? null : Number(row.plan_weekday),
@@ -1094,6 +1103,7 @@ export default function ProposalBuilderPage() {
         ...(item.price_option_key ? { price_option_key: item.price_option_key } : {}),
         ...(item.measured_sqft ? { measured_sqft: item.measured_sqft } : {}),
         ...(follows(item) ? { price_list_follow: true } : {}),
+        ...(priceLock?.on && item.price_reason?.trim() ? { price_reason: item.price_reason.trim() } : {}),
         ...(item.service_plan_template_id ? { service_plan_template_id: item.service_plan_template_id, plan_start_date: item.plan_start_date, plan_weekday: item.plan_weekday ?? null } : {}),
       }))
 
@@ -1122,8 +1132,9 @@ export default function ProposalBuilderPage() {
         return
       }
 
-      const { proposal, priceNote } = await response.json()
+      const { proposal, priceNote, priceApproval } = await response.json()
       if (typeof priceNote === 'string' && priceNote) toast(priceNote)
+      if (priceApproval?.state === 'needed') toast('Saved. This price is below your limit, so it needs an owner’s OK before it can go out.')
       router.replace(`/proposals/${proposal.id}`)
     } catch (error) {
       console.error('Error saving proposal:', error)
@@ -2064,6 +2075,35 @@ export default function ProposalBuilderPage() {
                           ) : (
                             <p className="text-xs text-gray-700">${item.unit_price.toLocaleString()} per {perUnitLabel(item.unit)}</p>
                           )}
+                          {priceLock?.on && !isAuto && !isPercent && item.pricebook_item_id ? (() => {
+                            const pi = itemsById.get(item.pricebook_item_id)
+                            const lp = pi ? resolveLinePrice({ item: pi, optionKey: item.price_option_key ?? null, qty: item.quantity }) : null
+                            const list = lp && lp.ok ? lp.line.listPrice : null
+                            if (list === null) return null
+                            const differs = Math.round(item.unit_price * 100) !== Math.round(list * 100)
+                            return (
+                              <div className="mt-1">
+                                <button type="button" onClick={() => setEditingPriceId(editingPriceId === item.id ? null : item.id)} className="min-h-[44px] text-sm font-medium text-indigo-700 underline">
+                                  {differs ? `Price book $${list.toLocaleString()} · changed` : 'Change price'}
+                                </button>
+                                {(editingPriceId === item.id || (differs && !(item.price_reason ?? '').trim())) && (
+                                  <div className="mt-1 flex flex-col gap-2 rounded-lg border border-gray-300 bg-white p-2">
+                                    <label className="text-sm text-gray-800">
+                                      Price per {perUnitLabel(item.unit)} (price book ${list.toLocaleString()})
+                                      <input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.unit_price || ''} onChange={(e) => updateLineItem(item.id, 'unit_price', Number(e.target.value) || 0)} />
+                                    </label>
+                                    {differs && (
+                                      <label className="text-sm text-gray-800">
+                                        Why is it different?
+                                        <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => updateLineItem(item.id, 'price_reason', e.target.value)} />
+                                      </label>
+                                    )}
+                                    {differs && <button type="button" className="min-h-[44px] text-sm font-medium text-gray-800 underline" onClick={() => { updateLineItem(item.id, 'unit_price', list); updateLineItem(item.id, 'price_reason', ''); setEditingPriceId(null) }}>Back to price book price</button>}
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          })() : null}
                         </div>
                         <div className="flex items-center gap-2 sm:gap-3">
                           {/* Quantity controls for "each" type items (not for percentage items) */}

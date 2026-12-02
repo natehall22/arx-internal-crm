@@ -13,6 +13,7 @@ import type { ProposalPdfContent } from '@/lib/proposal-content'
 import SatelliteImageEditor from '@/components/SatelliteImageEditor'
 import { userCanDeleteProposal } from '@/lib/proposal-delete-access'
 import { isCountedLine } from '@/lib/quotes/pricing'
+import PriceApprovalCard from '@/components/quotes/PriceApprovalCard'
 import QuoteLinkCard from '@/components/quotes/QuoteLinkCard'
 import { useOrgBrandNames, useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { sendFormHref } from '@/lib/signing/send-form-href'
@@ -1121,6 +1122,7 @@ export default function ProposalDetailPage() {
               )}
             </div>
 
+            {proposal.status !== 'declined' ? <PriceApprovalCard proposalId={proposal.id} /> : null}
             {orgFeatures.quoteApproval && proposal.status !== 'declined' ? <QuoteLinkCard proposalId={proposal.id} /> : null}
 
             <ProposalSnapshotHistory proposalId={proposal.id} refreshKey={historyKey} />

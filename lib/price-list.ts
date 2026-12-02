@@ -551,3 +551,15 @@ export function unitLabelForDisplay(unit: string): string {
       return unit
   }
 }
+
+/**
+ * Pure: a price differing from the list needs permission AND a reason. Returns the sentence, or null when fine.
+ * ONE rule for lot work (lib/lot-work-db.ts) and quotes (lib/quote-pricing.ts); a quote caller always has `mayChangePrice` true
+ * (the band, not this rule, decides whether a rep's price needs an owner).
+ */
+export function priceChangeRefusal(a: { listCents: number; priceCents: number | null | undefined; mayChangePrice: boolean; reason: string | null | undefined }): string | null {
+  if (a.priceCents == null || a.priceCents === a.listCents) return null
+  if (!a.mayChangePrice) return 'Changing a price needs billing access. Ask the office.'
+  if (!(a.reason ?? '').trim()) return 'Say why the price is different from the price list'
+  return null
+}

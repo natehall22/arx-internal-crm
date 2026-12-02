@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { proposalHiddenFrom, limitCol } from '@/lib/category-scope'
+import { quotePriceBlock } from '@/lib/quote-pricing-db'
 import { ORG_BRAND_COLUMNS, resolveOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { resolveProposalContent } from '@/lib/proposal-content'
@@ -293,6 +294,11 @@ export async function PATCH(
       return NextResponse.json({ error: 'Proposal not found' }, { status: 404 })
     }
     const proposalSnapshot = currentProposal
+    // Price lock: marking a quote sent (the stamp the follow-up queues read) is refused while it needs an owner's OK.
+    if (currentProposal.status !== 'sent' && (body.status === 'sent' || (body.status === undefined && body.sent_at != null))) {
+      const priceHold = await quotePriceBlock(adminClient, profile.org_id, params.id)
+      if (priceHold) return NextResponse.json({ error: priceHold, code: 'price_approval_needed' }, { status: 409 })
+    }
 
     // Update proposal
     const { data: proposal, error: updateError } = await adminClient

@@ -12,6 +12,7 @@ import ProposalContentCard from '@/components/admin/ProposalContentCard'
 import QuickBooksActivityCard from '@/components/admin/QuickBooksActivityCard'
 import QuickBooksSetup from '@/components/admin/QuickBooksSetup'
 import QuoteApprovalCard from '@/components/admin/QuoteApprovalCard'
+import QuotePriceLockCard from '@/components/admin/QuotePriceLockCard'
 import InsuranceClaimsSettingsCard from '@/components/admin/InsuranceClaimsSettingsCard'
 import SalesTaxCard from '@/components/admin/SalesTaxCard'
 import SigningSettingsCard from '@/components/admin/SigningSettingsCard'
@@ -85,6 +86,7 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
     cards: [
       { anchor: 'proposal-content', render: ({ orgProfile }) => <ProposalContentCard proposalWord={orgProfile.terms.proposal} /> },
       { anchor: 'quotes', render: () => <QuoteApprovalCard /> },
+      { anchor: 'price-lock', render: () => <QuotePriceLockCard /> },
       { anchor: 'signing', render: () => <SigningSettingsCard /> },
     ],
   },
