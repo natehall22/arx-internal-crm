@@ -88,13 +88,25 @@ describe('a check can be renamed or removed only after the ruleset stops requiri
       process.stdout.write(JSON.stringify(effectiveRequired(JSON.parse(process.env.L), JSON.parse(process.env.R), JSON.parse(process.env.V))))`,
     { L: JSON.stringify(local), R: JSON.stringify(remote), V: JSON.stringify(live) }))
   it('a name dropped from the pushed list stays required while the live ruleset still requires it', () => {
-    expect(eff(['a'], ['a', 'b'], ['a', 'b'])).toEqual(['a', 'b'])
+    expect(eff(['a', 'c'], ['a', 'b'], ['a', 'b', 'c'])).toEqual(['a', 'c', 'b'])
   })
-  it('it leaves once the ruleset no longer requires it (owner changed the ruleset first)', () => {
+  it('it leaves once the ruleset requires the whole pushed list and no longer requires it', () => {
     expect(eff(['a', 'c'], ['a', 'b'], ['a', 'c'])).toEqual(['a', 'c'])
+  })
+  it('a stale or partial ruleset (it lacks a name of the pushed list) lets nothing go', () => {
+    expect(eff(['a', 'c'], ['a', 'b'], ['a'])).toEqual(['a', 'c', 'b'])
+    expect(eff(['a', 'c'], ['a', 'b'], [])).toEqual(['a', 'c', 'b'])
   })
   it('with no readable ruleset nothing is ever dropped (fail closed)', () => {
     expect(eff(['a'], ['a', 'b'], null)).toEqual(['a', 'b'])
+  })
+  it('names on main that the live ruleset lacks are reported as stale', () => {
+    const out = (live: string[] | null) => JSON.parse(node(`import { staleRulesetNames } from ${JSON.stringify(SCRIPT)}
+      process.stdout.write(JSON.stringify(staleRulesetNames(['a','b'], JSON.parse(process.env.V))))`, { V: JSON.stringify(live) }))
+    expect(out(['a'])).toEqual(['b'])
+    expect(out(['a', 'b'])).toEqual([])
+    expect(out(null)).toEqual(['a', 'b'])
+    expect(read('scripts/ci-verified.mjs')).toContain('apply-main-ruleset.sh --apply')
   })
   it('a name only in the pushed list is required (a commit cannot skip its own new check)', () => {
     expect(eff(['a', 'n'], ['a'], ['a'])).toEqual(['a', 'n'])
@@ -111,7 +123,11 @@ describe('main ruleset', () => {
     const ctx = out.rules.find((r: { type: string }) => r.type === 'required_status_checks').parameters.required_status_checks.map((c: { context: string }) => c.context)
     expect(ctx).toEqual(required)
     const doc = read('docs/ci-main-ruleset.md')
-    for (const name of required) expect(doc).toContain(`"context": "${name}"`)
+    // Adding a check without updating the docs' list (and its re-apply instruction) fails here.
+    for (const name of required) {
+      if (!doc.includes(`"context": "${name}"`)) throw new Error(`docs/ci-main-ruleset.md must list "${name}" (and the owner must re-run apply-main-ruleset.sh --apply)`)
+    }
+    expect(doc).toContain('Adding or renaming a check: re-run `bash scripts/apply-main-ruleset.sh --apply`')
   })
 })
 
@@ -173,12 +189,14 @@ describe('.githooks/pre-push', () => {
       fs.writeFileSync(path.join(dir, 'scripts/ci-required-checks.txt'), 'a\nb\n')
     }
     const origin = opts.origin ?? 'empty'
+    const bare = path.join(dir, 'origin.git')
+    if (origin !== 'none') sh(`git init -q --bare "${bare}" && git remote add origin "${bare}"`)
     if (origin === 'withVerifier') {
       // origin/main carries the real verifier; the working copy (the "pushed commit") carries one that approves everything.
-      sh('git add -A && git commit -q -m verifier && git update-ref refs/remotes/origin/main HEAD')
+      sh('git add -A && git commit -q -m verifier && git push -q origin HEAD:refs/heads/main')
       fs.writeFileSync(path.join(dir, 'scripts/ci-verified.mjs'), 'process.exit(0)\n')
     } else if (origin === 'empty') {
-      sh('git update-ref refs/remotes/origin/main HEAD')
+      sh('git push -q origin HEAD:refs/heads/main')
     }
     if (opts.stamp) {
       const stampDir = path.join(dir, '.git/arx-gates-passed')
@@ -225,10 +243,10 @@ describe('.githooks/pre-push', () => {
     expect(hook({ remoteRef: 'refs/heads/main', ghMode: 'red', origin: 'withVerifier' }).status).toBe(1)
     expect(hook({ remoteRef: 'refs/heads/main', ghMode: 'green', origin: 'withVerifier' }).status).toBe(0)
   })
-  it('main: refused when origin/main is unknown here', () => {
+  it('main: refused when origin/main cannot be fetched', () => {
     const r = hook({ remoteRef: 'refs/heads/main', ghMode: 'green', origin: 'none' })
     expect(r.status).toBe(1)
-    expect(r.err).toContain('origin/main is unknown')
+    expect(r.err).toContain('could not fetch origin/main')
   })
   it('main: refused (fails closed) when gh is missing or the verifier script is missing', () => {
     expect(hook({ remoteRef: 'refs/heads/main', ghMode: 'missing' }).status).toBe(1)

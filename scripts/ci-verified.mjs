@@ -62,14 +62,22 @@ export function unionLists(...lists) {
 
 /**
  * Required names = this checkout's list UNION origin/main's, so a commit cannot weaken its own gate. The one way a name leaves
- * (a check is renamed or removed): the pushed list no longer has it AND the live GitHub ruleset on main no longer requires it
- * (`rulesetContexts`, null when there is no required-checks rule or it could not be read: then nothing is dropped). The owner changes
- * the ruleset first (docs/ci-main-ruleset.md), then the commit that edits the list lands.
+ * (a check is renamed or removed): `live` = the union of the required checks of EVERY active rule on main (null when none / unreadable:
+ * nothing is dropped), and a name is dropped only when (1) the pushed list no longer has it, (2) no active rule requires it, AND
+ * (3) the live set contains EVERY name of the pushed list - proof the owner applied this exact list (a stale or partial ruleset
+ * never lets anything go). The owner changes the ruleset first (docs/ci-main-ruleset.md), then the list change lands.
  */
-export function effectiveRequired(local, remote, rulesetContexts) {
-  const live = rulesetContexts ? new Set(rulesetContexts) : null
-  const kept = remote.filter((n) => local.includes(n) || !live || live.has(n))
+export function effectiveRequired(local, remote, live) {
+  const set = live ? new Set(live) : null
+  const applied = set !== null && local.every((n) => set.has(n))
+  const kept = remote.filter((n) => local.includes(n) || !applied || set.has(n))
   return unionLists(local, kept)
+}
+
+/** Names origin/main's list requires that the live ruleset does not: the ruleset is stale (or missing: live === null => all of them). */
+export function staleRulesetNames(remote, live) {
+  const set = new Set(live || [])
+  return remote.filter((n) => !set.has(n))
 }
 
 export function parseRequired(text) {
@@ -127,7 +135,9 @@ function main() {
   if (!/^[0-9a-f]{40}$/.test(sha ?? '')) { console.error('usage: ci-verified.mjs <40-char commit sha>'); return 2 }
   try { gh(['--version']) } catch { console.error('ci-verified: the GitHub CLI (gh) is not available'); return 2 }
   let required
-  try { const { local, remote } = loadLists(); required = effectiveRequired(local, remote, rulesetContexts()) } catch (e) { console.error(`ci-verified: cannot read the required-checks list: ${e.message}`); return 2 }
+  let remoteList = []
+  const live = rulesetContexts()
+  try { const { local, remote } = loadLists(); remoteList = remote; required = effectiveRequired(local, remote, live) } catch (e) { console.error(`ci-verified: cannot read the required-checks list: ${e.message}`); return 2 }
   if (required.length === 0) { console.error('ci-verified: the required-checks list is empty'); return 2 }
   let runs, statuses
   try {
@@ -139,6 +149,8 @@ function main() {
   }
   const problems = failingChecks(required, runs, statuses)
   if (problems.length) { for (const p of problems) console.error(`ci-verified: ${p}`); return 1 }
+  const stale = staleRulesetNames(remoteList, live)
+  if (stale.length) console.error(`ci-verified: WARNING the GitHub ruleset on main is stale or missing (${live ? `it lacks: ${stale.join(', ')}` : 'no required-checks rule found'}) - the owner should run: bash scripts/apply-main-ruleset.sh --apply`)
   for (const w of warningsFor(required, runs, flakyCounts(required, runs))) console.error(`ci-verified: WARNING ${w}`)
   console.log(`ci-verified: all ${required.length} required checks are green on ${sha}`)
   return 0

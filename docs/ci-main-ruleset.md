@@ -59,6 +59,7 @@ JSON
 ```
 
 Notes:
+- Adding or renaming a check: re-run `bash scripts/apply-main-ruleset.sh --apply` (and update the list above) in the same change; the hook warns while the live ruleset lacks a name that main's list has.
 - The hook also treats any other failing or pending check or commit status on the sha as a blocker (Vercel's preview status counts).
 - If a check is renamed in `ci.yml`, change `scripts/ci-required-checks.txt` and re-run the script, or main will wait forever for the old name.
 - Pushing the tested commit to main triggers CI on main again (post-merge verdict); that run is not what gates the push.
@@ -71,8 +72,8 @@ UNION the one on origin/main, so a commit cannot drop a check to get itself thro
 1. Owner changes the GitHub ruleset first: edit `scripts/ci-required-checks.txt` locally (new name in, old name out) and run
    `bash scripts/apply-main-ruleset.sh --apply` (it updates the same ruleset). From now on GitHub no longer requires the old name.
 2. Then land the list change as a normal commit: push the branch (CI produces the new name), wait for green, `git push origin <sha>:main`.
-   The hook asks GitHub what the live ruleset requires (`rules/branches/main`); a name that the pushed list no longer has AND the ruleset no
-   longer requires is dropped from the check. A name the ruleset still requires stays required. If the ruleset cannot be read, nothing is dropped.
+   The hook asks GitHub what the live ruleset requires (`rules/branches/main`); a name is dropped only when the pushed list no longer has it, no active rule requires it, AND the live ruleset
+   contains every name of the pushed list (proof the owner applied this exact list). Otherwise it stays required, and nothing is dropped if the ruleset cannot be read.
 
 While step 1 is done and step 2 has not landed, pushes of older commits to main are refused (they lack the new check), which is the safe
 direction. Adding a check is the reverse: add the job and the name in one commit; it is required from that commit on.

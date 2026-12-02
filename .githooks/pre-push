@@ -20,9 +20,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   command -v node >/dev/null 2>&1 || refuse "$commit" "node is not available, so CI cannot be verified."
   command -v gh >/dev/null 2>&1 || refuse "$commit" "the GitHub CLI (gh) is not available, so CI cannot be verified."
   # The verifier comes from origin/main so the commit being pushed cannot change how it is judged. Refresh the ref first (a failed fetch
-  # keeps the ref we have). Only while main genuinely has no verifier yet (first rollout) is this checkout's copy used; once main has it,
+  # refuses: a stale ref could hide a newer list). Only while main genuinely has no verifier yet (first rollout) is this checkout's copy used; once main has it,
   # failing to read it is a refusal, never a fallback to the pushed commit's copy.
-  git fetch -q origin main 2>/dev/null
+  git fetch -q origin main 2>/dev/null || refuse "$commit" "could not fetch origin/main (offline?), so the verifier and the required list cannot be trusted."
   git rev-parse -q --verify origin/main >/dev/null 2>&1 || refuse "$commit" "origin/main is unknown here, so the verifier cannot be trusted. Run: git fetch origin main"
   VDIR="$(mktemp -d "${TMPDIR:-/tmp}/ci-verified.XXXXXX")"   # a dir: works with both GNU and BSD (macOS) mktemp
   VERIFIER="$VDIR/ci-verified.mjs"

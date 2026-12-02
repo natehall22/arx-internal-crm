@@ -43,7 +43,7 @@ run_gate() {
   return 1
 }
 
-fail() { echo "" >&2; echo "gates: $1 failed on $SHA.." >&2; exit 1; }
+fail() { echo "" >&2; echo "gates: $1 failed on $SHA" >&2; exit 1; }
 
 run_gate "hardcode ratchet" node scripts/hardcode-ratchet.mjs         || fail "hardcode ratchet"
 run_gate "ui ratchet" node scripts/ui-ratchet.mjs                    || fail "ui ratchet"
