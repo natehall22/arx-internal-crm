@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { getOrgEmailBlastSettings, resolveEmailBlastRecipients } from '@/lib/admin-email-blasts'
 import { resolveMorningUpdateActivityWindow } from '@/lib/morning-update-windows'
-import { getContactDispositionIdSet, isCanvassDoorLead, isContactDisposition } from '@/lib/sales-metrics'
+import { getContactDispositionIdSet, isContactDisposition } from '@/lib/sales-metrics'
+import { knockCountsAsDoor } from '@/lib/door-counts'
 import { getCrmEmailFrom, getMailTransport } from '@/lib/setter-email'
 
 const TIMEZONE = 'America/New_York'
@@ -159,11 +160,9 @@ export function summarizeSetterFieldRows(
   >()
 
   for (const door of doors) {
-    // canvass_knocks rows are already door-eligible by construction (the write side only
-    // ever inserts one that qualifies), but this report additionally excludes call_center —
-    // a phone contact isn't a physical door — same as the pre-canvass_knocks version of this
-    // report did via isCanvassDoorLead's own source exclusion list.
-    if (!isCanvassDoorLead({ source: door.source, canvass_disposition: door.disposition })) continue
+    // ONE door rule (lib/door-counts.ts). Knocks before ONE_DOOR_COUNT_EFFECTIVE_FROM keep this report's old
+    // lead rule (it also kept call_center / solar_import knocks out), so past daily reports never restate.
+    if (!knockCountsAsDoor({ user_id: door.user_id, created_at: door.created_at, source: door.source, disposition: door.disposition }, 'lead_rule')) continue
     const userId = door.user_id
     const user = userId ? usersById.get(userId) : null
     if (!userId || !user) continue

@@ -6,6 +6,7 @@ import { INSPECTION_SET_APPOINTMENT_TYPE_OR } from '@/lib/inspection-set-metrics
 import { isSisuAdminRole } from '@/lib/sisu-admin-access'
 import type { DbUserRole } from '@/lib/types/database'
 import { createServiceClient } from '@/lib/supabase/service'
+import { loadDoorKnocks } from '@/lib/door-counts'
 
 export const dynamic = 'force-dynamic'
 
@@ -43,7 +44,6 @@ const MANAGER_SCOPED_ROLES = new Set(['setter_manager', 'sales_manager', 'region
 // not a real `user_role` enum label. Inside Sales is a permission-based custom
 // role layered on setter/canvasser, not its own enum value.
 const ACCOUNTABILITY_ROLES: DbUserRole[] = ['setter', 'canvasser']
-const DOOR_SOURCES = ['door_to_door', 'canvass', 'door_knock']
 
 /**
  * Resolves the caller once — identity, active check, role and org in a single pass.
@@ -195,19 +195,12 @@ export async function GET() {
 
   const [usersRes, leadsRes, appointmentsRes, goalsRes] = await Promise.all([
     usersQuery,
-    // canvass_knocks (202608250001_canvass_knocks.sql), not leads: a re-knock of a
-    // pre-existing pin UPDATEs the lead row in place with no new created_at, so counting
-    // leads directly always missed it. user_id is already resolved at knock time (see
-    // app/api/canvass/lead/route.ts): the rep actually at the door for a field knock,
-    // falling back to the frozen pin attribution (pin_attributed_user_id, then
-    // owner_user_id) for non-field callers.
-    admin
-      .from('canvass_knocks')
-      .select('user_id')
-      .eq('org_id', authResult.orgId)
-      .in('source', DOOR_SOURCES)
-      .gte('created_at', weekRange.startsAt)
-      .lt('created_at', weekRange.endsAt),  // exclusive end
+    // ONE door count (lib/door-counts.ts): canvass_knocks credited to the rep at the door, paged (a busy week
+    // passes 1,000 rows). Knocks before ONE_DOOR_COUNT_EFFECTIVE_FROM keep this screen's old source-only rule.
+    loadDoorKnocks(admin, authResult.orgId, { start: weekRange.startsAt, end: weekRange.endsAt }, { legacy: 'source_only' }).then(
+      (data) => ({ data, error: null as { message: string } | null }),
+      (e: unknown) => ({ data: null, error: { message: e instanceof Error ? e.message : String(e) } }),
+    ),
     admin
       .from('scheduled_appointments')
       .select('canvasser_user_id')

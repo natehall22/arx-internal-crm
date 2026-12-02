@@ -7,6 +7,7 @@ import { countClosedSalesForBadgeAward } from '@/lib/sisu-monthly-closed-sales'
 import { INSPECTION_SET_APPOINTMENT_TYPE_OR } from '@/lib/inspection-set-metrics'
 import type { Heat, HeatTriggerMetric } from '@/lib/types/incentive'
 import { createServiceClient } from '@/lib/supabase/service'
+import { countUserDoorKnocks } from '@/lib/door-counts'
 
 export const dynamic = 'force-dynamic'
 
@@ -64,7 +65,6 @@ type ContractMetricRow = {
   opportunities: OpportunityRelation | OpportunityRelation[] | null
 }
 
-const DOOR_KNOCK_SOURCES = ['door_to_door', 'canvass', 'door_knock']
 
 function requestedUserId(body: SyncRequestBody): string | null {
   if (typeof body.userId === 'string') return body.userId
@@ -144,23 +144,10 @@ async function countDoorsKnocked(
   startsAt: string,
   endsAt: string,
 ) {
-  // canvass_knocks.user_id is already resolved at knock time — see 202608250001_canvass_knocks.sql
-  // and app/api/canvass/lead/route.ts. For a field knock (canvass app) it's the rep actually at
-  // the door that visit; other callers fall back to the frozen pin attribution
-  // (pin_attributed_user_id, then owner_user_id). Counting leads directly missed every re-knock
-  // of a pre-existing pin: that request UPDATEs the lead row in place, so it never gets a fresh
-  // created_at for this created_at-windowed count to see.
-  const { count, error } = await admin
-    .from('canvass_knocks')
-    .select('id', { count: 'exact', head: true })
-    .eq('org_id', orgId)
-    .eq('user_id', userId)
-    .in('source', DOOR_KNOCK_SOURCES)
-    .gte('created_at', startsAt)
-    .lte('created_at', endsAt)
-
-  if (error) throw new Error(error.message)
-  return count ?? 0
+  // ONE door count (lib/door-counts.ts): canvass_knocks credited to the rep at the door. Knocks before
+  // ONE_DOOR_COUNT_EFFECTIVE_FROM keep this route's old source-only rule, so past heat progress never restates.
+  // End stays inclusive, as this route always counted.
+  return countUserDoorKnocks(admin, orgId, userId, { start: startsAt, end: endsAt, endInclusive: true }, 'source_only')
 }
 
 async function getAttributedContracts(
