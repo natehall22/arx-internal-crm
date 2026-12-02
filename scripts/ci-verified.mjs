@@ -111,7 +111,7 @@ function loadLists() {
 /** Contexts the live ruleset on main requires, or null (no such rule, or unreadable). */
 function rulesetContexts() {
   try {
-    const out = gh(['api', 'repos/{owner}/{repo}/rules/branches/main', '--jq', '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'])
+    const out = gh(['api', '--paginate', 'repos/{owner}/{repo}/rules/branches/main', '--jq', '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'])
     const names = out.split('\n').map((l) => l.trim()).filter(Boolean)
     return names.length ? names : null
   } catch { return null }
