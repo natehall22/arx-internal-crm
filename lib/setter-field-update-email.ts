@@ -13,7 +13,7 @@ const BREAK_GAP_MINUTES = 15
 const CONTACT_BREAK_GAP_MINUTES = 30
 /**
  * Dispositions the org counts as a contact, but which are a quick door for TIF purposes.
- * Scoped to this report only — org-wide contact metrics (dashboards, 444) are unchanged.
+ * Scoped to this report only — org-wide contact metrics (dashboards) are unchanged.
  */
 const TIF_QUICK_DOOR_DISPOSITIONS = new Set(['renter'])
 

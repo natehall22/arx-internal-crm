@@ -1,6 +1,6 @@
 /**
  * Naming note: this feature is branded "Heat" in the product (SisuHubNav's "Heats"
- * tab, matching the Sisu 444 / Sisu Setter Ramp naming convention) — "SPIFF" was
+ * tab, matching the Sisu Setter Ramp naming convention) — "SPIFF" was
  * reference-only terminology that shouldn't have stuck in the code (renamed
  * 2026-08-25). The TYPE names below reflect that. The underlying Postgres tables
  * (`spiff_programs`, `spiff_achievements`) and their columns, plus the

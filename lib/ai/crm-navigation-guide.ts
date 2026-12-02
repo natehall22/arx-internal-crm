@@ -72,7 +72,7 @@ Top-level menu: **Today** (your work queue), **Dashboard** (the numbers), **Pipe
 - **My commissions**: **Commissions** (\`/commissions/statement\`) or Dashboard widgets.
 - **Team commissions**: \`/commissions/team\` (managers).
 - **Commission estimator**: \`/commissions/estimator\`.
-- **Approve bonuses**: **Money → Bonuses** (\`/admin/bonuses\`) — every bonus line (Sisu 444, setter ramp, manual) waiting for approval; regional managers see their own reports' bonuses.
+- **Approve bonuses**: **Money → Bonuses** (\`/admin/bonuses\`) — every bonus line (setter ramp, manual) waiting for approval; regional managers see their own reports' bonuses.
 - **Payroll / bonuses (admin)**: **Money → Payroll** (\`/admin/payroll\`) — one screen, "Pay this week": Needs you (hours, bonuses), who gets what, jobs waiting, and one Approve button. Earlier weeks are listed at the bottom.
 
 ### Canvassing (setters)

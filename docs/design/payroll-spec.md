@@ -59,7 +59,7 @@ Open **Payroll**. It is already set to this week: cutoff Wed 11:59 PM ET, payday
 1. **Top bar:** `Week ending Wed Oct 21 · Payday Fri Oct 23 · $14,380 to 7 people`.
 2. **"Needs you" box.** It shows only when something is in it, and each item takes one tap.
    - Hourly people with no hours entered. Type the hours right there.
-   - Bonuses waiting for approval (444, setter ramp). Approve or skip; a skipped bonus rolls to next week.
+   - Bonuses waiting for approval (setter ramp). Approve or skip; a skipped bonus rolls to next week.
    - Disputes from reps. Reply, or "Add fix", which creates an adjustment line.
    - New chargebacks from cancelled jobs. Confirm the amount.
    - Warnings: someone's check is negative, a single line is over $3,000, a job's lines add up to more than 27%, or someone is being paid for the first time.
@@ -98,7 +98,7 @@ Fixing a split or an amount **before** approving: tap the line, choose "Change",
 | **Week with zero jobs** | Hourly, bonuses and adjustments still pay as usual. If there are no lines at all, the screen says "Nothing to pay this week" and there's nothing to approve. |
 | **Rep's week nets negative** (chargeback bigger than earnings) | The check is $0, never negative. The remainder carries forward as a balance on their phone. W-2 hourly pay is never reduced below minimum wage (general federal rule; confirm with CPA). |
 | **Hourly canvassers / field marketers** | Hours go in a column on the same screen, or are imported if a time tool is added later. Rate comes from the comp plan (`payroll-hourly-rate.ts`). Hourly pay never touches the 18% pool (existing rule). |
-| **Bonuses** (444, setter ramp, spiffs) | They appear as lines once approved, wherever they were approved (the regional manager hub stays for managers). Unapproved bonuses wait. They **no longer block** the week. Paying the week marks them paid, so there is no second "paid" flag. |
+| **Bonuses** (setter ramp, spiffs) | They appear as lines once approved, wherever they were approved (the regional manager hub stays for managers). Unapproved bonuses wait. They **no longer block** the week. Paying the week marks them paid, so there is no second "paid" flag. |
 | **Draws** (if used, D8) | A fixed weekly draw is a + line. Each later commission line is followed by an automatic "draw recovery" − line until the balance is zero. The balance is always visible. Recommendation: start with **no draws**. |
 | **OPP (Steve and Andrew)** | Every funded job adds OPP lines for the two owners at the rate in D3, outside the 18% sales pool. It's shown on the owners' statements like any other line, unless D3 says OPP stays out of payroll entirely. |
 | **Mistake found after approval** | "Add fix" on the line creates an adjustment in next week's run with a reason. For urgent cases, approve an off-cycle run the same way. |

@@ -1,4 +1,3 @@
-import { compute444WeekWindows } from '@/lib/program-444-utils'
 import {
   computeSetterRampWeekWindow,
   tenureWeekNumberForDate,
@@ -7,19 +6,17 @@ import {
 } from '@/lib/setter-ramp-utils'
 
 // Wednesday start date — exercises the "roll forward to next Sunday" branch,
-// same fixture shape as program-444-period.test.ts uses for 444.
 const START_DATE = new Date('2026-06-10T15:00:00Z') // Wed Jun 10, 2026
 
 describe('computeSetterRampWeekWindow', () => {
-  it('matches compute444WeekWindows exactly for weeks 1 and 2', () => {
-    const legacy = compute444WeekWindows(START_DATE)
+  it('starts week 1 on the following Sunday 00:00 Eastern (exclusive end at the next Sunday)', () => {
     const week1 = computeSetterRampWeekWindow(START_DATE, 1)
     const week2 = computeSetterRampWeekWindow(START_DATE, 2)
 
-    expect(week1.weekStartsAt).toBe(legacy.week1StartsAt)
-    expect(week1.weekEndsAt).toBe(legacy.week1EndsAt)
-    expect(week2.weekStartsAt).toBe(legacy.week2StartsAt)
-    expect(week2.weekEndsAt).toBe(legacy.week2EndsAt)
+    expect(week1.weekStartsAt).toBe('2026-06-14T04:00:00.000Z')
+    expect(week1.weekEndsAt).toBe('2026-06-21T04:00:00.000Z')
+    expect(week2.weekStartsAt).toBe('2026-06-21T04:00:00.000Z')
+    expect(week2.weekEndsAt).toBe('2026-06-28T04:00:00.000Z')
   })
 
   it('produces contiguous, non-overlapping weeks for an open-ended sequence', () => {

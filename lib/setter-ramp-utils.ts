@@ -1,17 +1,16 @@
 // Setter ramp program — tenure-week windowing and gate thresholds.
 //
-// Reuses the exact Sunday-alignment date math from program-444-utils.ts
+// Uses the Sunday-alignment date math in week-window-utils.ts
 // (week 1 begins the following Sunday after start_date, or the same day if
 // start_date is already a Sunday; weeks run Sunday 00:00 -> Saturday 23:59:59
-// in the payroll timezone, stored as an exclusive end boundary). Unlike 444,
-// this ramp is open-ended — week 3+ repeats indefinitely rather than the
-// program completing after two weeks.
+// in the payroll timezone, stored as an exclusive end boundary). The ramp is
+// open-ended — week 3+ repeats indefinitely.
 import {
   WEEKDAY_INDEX,
   addDaysToDateParts,
   getTimeZoneParts,
   zonedDateTimeToUtcIso,
-} from '@/lib/program-444-utils'
+} from '@/lib/week-window-utils'
 
 export const SETTER_RAMP_PAYROLL_TZ = 'America/New_York'
 
@@ -36,9 +35,7 @@ export type RampWeekWindow = {
 }
 
 /**
- * Sunday-aligned window for an arbitrary 1-indexed tenure week, generalizing
- * compute444WeekWindows (which only computed weeks 1-2) to an open-ended
- * sequence. weekNumber=1 matches 444's week1 exactly for the same start_date.
+ * Sunday-aligned window for an arbitrary 1-indexed tenure week (open-ended sequence).
  */
 export function computeSetterRampWeekWindow(
   startDate: Date,

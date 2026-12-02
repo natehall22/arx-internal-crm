@@ -57,7 +57,7 @@ export default function AdminPayrollPage({ features: serverFeatures = null }: { 
   const [selfGenConflictJobIds, setSelfGenConflictJobIds] = useState<string[]>([])
   const [pendingBonusCount, setPendingBonusCount] = useState<number | null>(null)
 
-  // Pending bonus lines (444 week bonuses, setter ramp floor top-ups, manual)
+  // Pending bonus lines (setter ramp floor top-ups, manual)
   // waiting for approval. Surfaced here so payroll doesn't have to detour into
   // Sisu Hub to know a rep's bonus status before a period locks. Best-effort:
   // if this 403s (e.g. a regional approver without the endpoint's exact role

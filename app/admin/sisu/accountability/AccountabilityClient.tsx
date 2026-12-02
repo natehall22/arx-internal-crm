@@ -10,8 +10,6 @@ type AccountabilityRow = {
   role: string | null
   doors_knocked: number
   inspections_set: number
-  week1_qualified: boolean
-  week2_qualified: boolean
   // goal fields — present when goals have been set for this rep
   doors_goal: number | null
   inspections_goal: number | null

@@ -1057,7 +1057,7 @@ account is not required**; do not reintroduce copy claiming otherwise.
 | Work Orders | `app/work-orders/` | Sub dispatch |
 | Sub Portal | `app/sub-portal/` | **Dead since 2026-09-15** (anon RLS policy dropped); replaced by `/crew/[token]`. Deletion candidate. |
 | Jobs / Projects | `app/jobs/`, `app/projects/` | Production tracking |
-| Sisu | `app/sisu/`, `app/admin/sisu/` | Incentive program (444, heats, badges, leaderboard) |
+| Sisu | `app/sisu/`, `app/admin/sisu/` | Incentive program (heats, badges, leaderboard) |
 | Payroll | `app/admin/payroll/` | Bonus approval workflow |
 | Commissions | `app/commissions/` | Rep commission statements |
 | Canvass territories | `app/admin/canvass-territories/` | Territory assignment |
@@ -1066,14 +1066,7 @@ account is not required**; do not reintroduce copy claiming otherwise.
 | Reports | `app/reports/` | Overview + `/reports/explore` over the `rpt_*` views via one runner (`lib/reporting/`); saved/scheduled reports in `saved_reports`. The old builder is gone; its tables `custom_reports`/`report_schedules` remain, unread. |
 | Roof Measure | `app/tools/roof-measure/` | Aerial measurement tool |
 
-## Sisu 444 Program
-Incentive program for setters:
-- **Week 1:** 400 doors knocked + 4 inspections set = Week 1 bonus
-- **Week 2:** Same thresholds again in the same pay period = Week 2 bonus
-- Bonus amount configurable per org (`program_444_week_bonus_label` on orgs table)
-- Pays within the work week covering the activity
-- DB table: `program_444_enrollments` with `week1_qualified_at` / `week2_qualified_at`
-- Live door/inspection counts tracked; auto-qualifies on page view
+Sisu 444 bonus retired 2026-12-02; tables left.
 
 ## Canvassing App Details
 - Google Maps with pin clustering; reps drop pins on houses
