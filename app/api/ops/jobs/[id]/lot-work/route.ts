@@ -17,7 +17,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   if (!lot) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
   const work = await loadLotWork(c.admin, c.orgId, params.id, c.withMoney)
   if (!work.ok) return NextResponse.json({ error: work.error }, { status: work.status })
-  const catalog = c.canEdit && lot.customerId ? (await loadCustomerCatalog(c.admin, c.orgId, lot.customerId)).map((i) => ({ ...i, unitPriceCents: c.withMoney ? i.unitPriceCents : null, options: i.options.map((o) => ({ ...o, priceCents: c.withMoney ? o.priceCents : null })) })) : []
+  const catalog = c.canEdit && lot.customerId ? (await loadCustomerCatalog(c.admin, c.orgId, lot.customerId)).map((i) => ({ ...i, unitPriceCents: c.withMoney ? i.unitPriceCents : null, options: i.options.map((o) => ({ ...o, priceCents: c.withMoney ? o.priceCents : null })), breaks: i.breaks.map((b) => ({ ...b, priceCents: c.withMoney ? b.priceCents : null })), smallOrder: i.smallOrder ? { ...i.smallOrder, priceCents: c.withMoney ? i.smallOrder.priceCents : null } : null })) : []
   return NextResponse.json({ lines: work.lines, workToBillCents: work.workToBillCents, po: lot.po, canEdit: c.canEdit, mayChangePrice: c.mayChangePrice, catalog })
 }
 

@@ -127,7 +127,7 @@ export function itemsForList<T extends { pricebook_id?: string | null }>(items: 
 // What a line costs
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type PriceableItem = { unit_price: number | string | null; price_options?: unknown }
+export type PriceableItem = { unit_price: number | string | null; price_options?: unknown; quantity_breaks?: unknown }
 
 export type PricedLine = {
   unitPrice: number
@@ -136,12 +136,17 @@ export type PricedLine = {
   optionName: string | null
   /** That option's LIST price. `unitPrice` differs when the rep overrode it. */
   optionPrice: number | null
+  /** The item's list price for this line (option price, quantity-break price, or unit_price). `unitPrice` differs when the rep overrode it. */
+  listPrice: number
+  /** The quantity break that set the list price (null = the item's own unit_price, or an option). */
+  breakMinQty: number | null
   source: 'item' | 'option' | 'manual'
 }
 
 /**
- * Pure: the unit price of a quote line.
- *   no options          → the item's unit_price
+ * Pure: the unit price of a quote line. THE one price rule: the builder (screen and server save), lot work, one-off invoices.
+ *   no options, no breaks → the item's unit_price (qty is not read: every item priced before breaks existed prices as it did)
+ *   quantity breaks (items without options only) → the highest break whose minQty is ≤ qty, else unit_price
  *   options             → the tapped option's price (an item with options needs one; nothing is guessed)
  *   typed price (manual) → that price wins, as it does today; the tapped option is still remembered
  */
@@ -149,6 +154,7 @@ export function resolveLinePrice(input: {
   item: PriceableItem
   optionKey?: string | null
   manualPrice?: number | null
+  qty?: number | null
 }): { ok: true; line: PricedLine } | { ok: false; error: 'choose_option' | 'unknown_option' } {
   const options = readPriceOptions(input.item.price_options)
   const itemPrice = roundMoney(Number(input.item.unit_price) || 0)
@@ -162,7 +168,8 @@ export function resolveLinePrice(input: {
     return { ok: false, error: 'choose_option' }
   }
 
-  const listPrice = option ? option.price : itemPrice
+  const brk = !option && options.length === 0 ? breakFor(readQuantityBreaks(input.item.quantity_breaks), input.qty) : null
+  const listPrice = option ? option.price : brk ? brk.price : itemPrice
   const unitPrice = manual !== null ? manual : listPrice
   return {
     ok: true,
@@ -171,9 +178,239 @@ export function resolveLinePrice(input: {
       optionKey: option?.key ?? null,
       optionName: option?.label ?? null,
       optionPrice: option?.price ?? null,
+      listPrice,
+      breakMinQty: brk?.minQty ?? null,
       source: manual !== null && manual !== listPrice ? 'manual' : option ? 'option' : 'item',
     },
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Item pricing rules (migration 202612030010): quantity breaks, small-order charge, coverage, labor hours, kits.
+// Every column is nullable; null = the item prices exactly as it always did.
+// ---------------------------------------------------------------------------------------------------------------------
+
+export const MAX_QUANTITY_BREAKS = 6
+export const MAX_KIT_COMPONENTS = 20
+
+export type QuantityBreak = { minQty: number; price: number }
+
+/** Lenient read of stored breaks: bad rows are dropped, order is ascending by minQty, a repeated minQty keeps the first. */
+export function readQuantityBreaks(raw: unknown): QuantityBreak[] {
+  if (!Array.isArray(raw)) return []
+  const out: QuantityBreak[] = []
+  for (const b of raw) {
+    if (!b || typeof b !== 'object') continue
+    const r = b as Record<string, unknown>
+    const minQty = Number(r.minQty)
+    const price = moneyValue(r.price)
+    if (!Number.isFinite(minQty) || minQty <= 0 || minQty > 1_000_000 || price === null || out.some((x) => x.minQty === minQty)) continue
+    out.push({ minQty, price })
+  }
+  return out.sort((a, b) => a.minQty - b.minQty).slice(0, MAX_QUANTITY_BREAKS)
+}
+
+/** The break that applies at `qty` (highest minQty ≤ qty); null when qty is missing, below the first break, or there are none. */
+function breakFor(breaks: readonly QuantityBreak[], qty: number | null | undefined): QuantityBreak | null {
+  const q = Number(qty)
+  if (!breaks.length || !Number.isFinite(q) || q <= 0) return null
+  let hit: QuantityBreak | null = null
+  for (const b of breaks) if (b.minQty <= q) hit = b
+  return hit
+}
+
+/** Plain words for the break list, "10+ pallets $195 · 50+ $180", for the rep and the editor. */
+export function describeQuantityBreaks(breaks: readonly QuantityBreak[], unit?: string | null): string {
+  return breaks.map((b, i) => `${b.minQty}+${i === 0 && unit ? ` ${unitLabel(unit)}` : ''} $${b.price.toLocaleString(undefined, { maximumFractionDigits: 2 })}`).join(' · ')
+}
+
+/** A save from the editor → clean breaks, or why not. Empty / missing = none (null). Ascending, no repeats, at most 6, not with size options. */
+export function cleanQuantityBreaks(raw: unknown, hasOptions: boolean): { ok: true; value: QuantityBreak[] | null } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, value: null }
+  if (!Array.isArray(raw)) return { ok: false, error: 'Quantity breaks must be a list' }
+  if (raw.length === 0) return { ok: true, value: null }
+  if (hasOptions) return { ok: false, error: 'An item with sizes cannot also have quantity breaks. Use one or the other.' }
+  if (raw.length > MAX_QUANTITY_BREAKS) return { ok: false, error: `At most ${MAX_QUANTITY_BREAKS} quantity breaks` }
+  const out: QuantityBreak[] = []
+  for (const b of raw) {
+    const r = b && typeof b === 'object' ? (b as Record<string, unknown>) : {}
+    const minQty = typeof r.minQty === 'number' ? r.minQty : typeof r.minQty === 'string' && r.minQty.trim() ? Number(r.minQty) : NaN
+    const price = moneyValue(r.price)
+    if (!Number.isFinite(minQty) || minQty <= 0 || minQty > 1_000_000) return { ok: false, error: 'Each quantity break needs a quantity above zero' }
+    if (price === null) return { ok: false, error: `Enter a price for ${minQty}+` }
+    if (out.length && minQty <= out[out.length - 1].minQty) return { ok: false, error: 'Quantity breaks must go up: each one starts at a higher quantity than the one before' }
+    out.push({ minQty, price })
+  }
+  return { ok: true, value: out }
+}
+
+export type SmallOrder = { belowQty: number; price: number; label: string }
+export const DEFAULT_SMALL_ORDER_LABEL = 'Small order charge'
+
+export function readSmallOrder(raw: unknown): SmallOrder | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  const belowQty = Number(r.belowQty)
+  const price = moneyValue(r.price)
+  if (!Number.isFinite(belowQty) || belowQty <= 0 || belowQty > 1_000_000 || price === null || price <= 0) return null
+  const label = typeof r.label === 'string' && r.label.trim() ? r.label.trim().slice(0, MAX_LABEL) : DEFAULT_SMALL_ORDER_LABEL
+  return { belowQty, price, label }
+}
+
+export function cleanSmallOrder(raw: unknown): { ok: true; value: SmallOrder | null } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, value: null }
+  if (typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'The small order charge is not valid' }
+  const r = raw as Record<string, unknown>
+  const empty = (r.belowQty === '' || r.belowQty == null) && (r.price === '' || r.price == null)
+  if (empty) return { ok: true, value: null }
+  const belowQty = typeof r.belowQty === 'number' ? r.belowQty : typeof r.belowQty === 'string' && r.belowQty.trim() ? Number(r.belowQty) : NaN
+  const price = moneyValue(r.price)
+  if (!Number.isFinite(belowQty) || belowQty <= 0 || belowQty > 1_000_000) return { ok: false, error: 'Small order charge: enter the quantity it applies below' }
+  if (price === null || price <= 0) return { ok: false, error: 'Small order charge: enter the charge amount' }
+  if (typeof r.label === 'string' && r.label.trim().length > MAX_LABEL) return { ok: false, error: `The small order name is too long (up to ${MAX_LABEL} characters)` }
+  const label = typeof r.label === 'string' && r.label.trim() ? r.label.trim() : DEFAULT_SMALL_ORDER_LABEL
+  return { ok: true, value: { belowQty, price, label } }
+}
+
+/** Sq ft one unit covers (sod: 475 per pallet) or labor hours per unit: a positive number, or none. */
+export function cleanPositiveNumber(raw: unknown, what: string, max: number, opts: { allowZero?: boolean } = {}): { ok: true; value: number | null } | { ok: false; error: string } {
+  if (raw === undefined || raw === null || raw === '') return { ok: true, value: null }
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw.replace(/[,\s]/g, '')) : NaN
+  if (!Number.isFinite(n) || n < 0 || n > max || (n === 0 && !opts.allowZero)) return { ok: false, error: `${what} must be a number above zero` }
+  return { ok: true, value: Math.round(n * 1_000_000) / 1_000_000 }
+}
+
+export type KitComponent = { itemId: string; qty: number }
+
+export function readKitComponents(raw: unknown): KitComponent[] {
+  if (!Array.isArray(raw)) return []
+  const out: KitComponent[] = []
+  for (const c of raw) {
+    const r = c && typeof c === 'object' ? (c as Record<string, unknown>) : {}
+    const qty = Number(r.qty)
+    if (typeof r.itemId !== 'string' || !r.itemId || !Number.isFinite(qty) || qty <= 0 || out.some((x) => x.itemId === r.itemId)) continue
+    out.push({ itemId: r.itemId, qty })
+  }
+  return out.slice(0, MAX_KIT_COMPONENTS)
+}
+
+/** Shape check only (the server also checks every item is this company's, is not the kit itself and is not a kit). */
+export function cleanKitComponents(raw: unknown): { ok: true; value: KitComponent[] | null } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, value: null }
+  if (!Array.isArray(raw)) return { ok: false, error: 'Kit items must be a list' }
+  if (raw.length === 0) return { ok: true, value: null }
+  if (raw.length > MAX_KIT_COMPONENTS) return { ok: false, error: `At most ${MAX_KIT_COMPONENTS} items in a kit` }
+  const out: KitComponent[] = []
+  for (const c of raw) {
+    const r = c && typeof c === 'object' ? (c as Record<string, unknown>) : {}
+    const qty = typeof r.qty === 'number' ? r.qty : typeof r.qty === 'string' && r.qty.trim() ? Number(r.qty) : NaN
+    if (typeof r.itemId !== 'string' || !r.itemId) return { ok: false, error: 'Pick an item for every kit row' }
+    if (!Number.isFinite(qty) || qty <= 0 || qty > 100_000) return { ok: false, error: 'Every kit item needs a quantity above zero' }
+    if (out.some((x) => x.itemId === r.itemId)) return { ok: false, error: 'An item is listed twice in the kit' }
+    out.push({ itemId: r.itemId, qty })
+  }
+  return { ok: true, value: out }
+}
+
+/**
+ * Whole units needed to cover an area: sod at 475 sq ft a pallet, 4,200 sq ft → 9 pallets (rounded up, never 0 for a real area).
+ * Null when there is no coverage rule or no area.
+ */
+export function unitsForArea(sqft: unknown, coverageSqft: unknown): number | null {
+  const area = Number(sqft)
+  const per = Number(coverageSqft)
+  if (!Number.isFinite(area) || area <= 0 || !Number.isFinite(per) || per <= 0) return null
+  return Math.max(1, Math.ceil(Number((area / per).toFixed(6))))
+}
+
+export type SmallOrderCharge = { itemId: string; label: string; price: number; taxable: boolean | null; belowQty: number; qty: number }
+type ChargeLine = { pricebook_item_id?: unknown; quantity?: unknown; is_optional?: unknown; optional_default_on?: unknown; auto_kind?: unknown; service_plan_template_id?: unknown; unit?: unknown }
+
+/**
+ * Pure: the small-order charges a quote (or a lot) owes. One per item that has the rule and whose TOTAL quantity across the lines
+ * is above zero but below `belowQty` ("1–9 pallets: $75 once"). Options that do not start ticked, recurring plan lines
+ * and earlier automatic charges are not counted (the same rule as the stored total). The browser shows these and the server stamps them (never taken from the browser).
+ */
+export function smallOrderCharges(lines: readonly ChargeLine[], items: ReadonlyMap<string, { small_order?: unknown; is_taxable?: boolean | null }>): SmallOrderCharge[] {
+  const qtyByItem = new Map<string, number>()
+  for (const l of lines) {
+    // The SAME counted rule as the stored total (lib/quotes/pricing.ts isCountedLine): required lines and options that start ticked. A caller pricing a customer's choice passes only the lines they picked.
+    if (l.unit === 'percent') continue // a percentage line has no quantity to count
+    if (l.auto_kind || (l.is_optional === true && l.optional_default_on !== true) || l.service_plan_template_id) continue
+    const id = typeof l.pricebook_item_id === 'string' ? l.pricebook_item_id : null
+    const q = Number(l.quantity)
+    if (!id || !Number.isFinite(q) || q <= 0) continue
+    qtyByItem.set(id, (qtyByItem.get(id) ?? 0) + q)
+  }
+  const out: SmallOrderCharge[] = []
+  qtyByItem.forEach((qty, itemId) => {
+    const item = items.get(itemId)
+    const rule = item ? readSmallOrder(item.small_order) : null
+    if (item && rule && qty < rule.belowQty) out.push({ itemId, label: rule.label, price: rule.price, taxable: typeof item.is_taxable === 'boolean' ? item.is_taxable : null, belowQty: rule.belowQty, qty })
+  })
+  return out
+}
+
+export type FrozenSmallOrderRules = Record<string, { rule: SmallOrder; taxable: boolean | null }>
+
+/**
+ * The small-order rule of every price-book item a saved quote uses, copied onto the quote when the builder saves it. From then on the
+ * customer page, the fingerprint and the approval read ONLY this copy: a later price-book edit never changes a quote that was saved or sent.
+ * Items with no rule are left out. An empty result means "no rules" (stored as null).
+ */
+export function freezeSmallOrderRules(lines: readonly { pricebook_item_id?: unknown; unit?: unknown; auto_kind?: unknown }[], items: ReadonlyMap<string, { small_order?: unknown; is_taxable?: boolean | null }>): FrozenSmallOrderRules {
+  const out: FrozenSmallOrderRules = {}
+  for (const l of lines) {
+    const id = typeof l.pricebook_item_id === 'string' ? l.pricebook_item_id : null
+    if (!id || l.auto_kind || l.unit === 'percent' || out[id]) continue
+    const item = items.get(id)
+    const rule = item ? readSmallOrder(item.small_order) : null
+    if (item && rule) out[id] = { rule, taxable: typeof item.is_taxable === 'boolean' ? item.is_taxable : null }
+  }
+  return out
+}
+
+/** The frozen copy as stored (`proposals.small_order_rules`); anything malformed reads as no rule for that item. */
+export function readFrozenSmallOrderRules(raw: unknown): FrozenSmallOrderRules {
+  const out: FrozenSmallOrderRules = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== 'object') continue
+    const rule = readSmallOrder((v as Record<string, unknown>).rule)
+    const t = (v as Record<string, unknown>).taxable
+    if (rule) out[id] = { rule, taxable: typeof t === 'boolean' ? t : null }
+  }
+  return out
+}
+
+/** The quote line a small-order charge is stored as (the server's row; `auto_kind` marks it so a re-save rebuilds it). */
+export function smallOrderQuoteLine(c: SmallOrderCharge) {
+  return {
+    pricebook_item_id: null,
+    category: 'Charges',
+    name: c.label,
+    description: '',
+    unit: 'each',
+    quantity: 1,
+    unit_price: c.price,
+    line_total: c.price,
+    is_adder: false,
+    show_to_customer: true,
+    price_type: 'fixed' as const,
+    taxable: c.taxable,
+    auto_kind: 'small_order' as const,
+  }
+}
+
+/** A catalog item (cents) at a quantity: what the New invoice sheet and the lot card show before the server prices the line. */
+export function catalogUnitCents(item: { unitPriceCents: number | null; options: ReadonlyArray<{ key: string; priceCents: number | null }>; breaks?: readonly QuantityBreak[] }, optionKey: string | null | undefined, qty: number): number | null {
+  const opt = optionKey ? item.options.find((o) => o.key === optionKey) : undefined
+  if (opt) return opt.priceCents
+  if (item.options.length === 0 && item.breaks?.length) {
+    const b = breakFor(item.breaks, qty)
+    if (b) return Math.round(b.price * 100)
+  }
+  return item.unitPriceCents
 }
 
 /** "Standard yard mowing (Medium lot)" — the name a quote line shows, so every document that prints the name prints the size. */

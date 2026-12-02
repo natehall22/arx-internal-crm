@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import PriceBookTabs from '@/components/admin/PriceBookTabs'
+import ItemPricingRules, { emptyRules, rulesFromItem, rulesPayload, type RulesForm } from '@/components/admin/ItemPricingRules'
 import { getManagerSpoRoleSummary } from '@/lib/manager-commission-roles'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
@@ -95,6 +96,8 @@ export default function AdminProposalsPage() {
   /** The company's words for a price-book add-on and the page heading (roofing: Adder / Adders / Proposal Settings, as before). */
   const addOn = t(orgProfile, 'addOn')
   const addOns = t(orgProfile, 'addOns')
+  /** Roofing keeps the Adder idea (flag column, "Adders are add-on items"); every other company has plain items. */
+  const isRoofing = roofingOr(orgProfile, true, false)
   const addOnLc = addOn.toLowerCase()
   const addOnsLc = addOns.toLowerCase()
   const templateHints = proposalTemplateHints(orgProfile.id)
@@ -119,6 +122,11 @@ export default function AdminProposalsPage() {
   
   // Form states
   const [adderForm, setAdderForm] = useState(emptyAdderForm(defaultShowToCustomer(orgProfile)))
+  /** Pricing rules (migration 202612030010): quantity breaks, small order charge, coverage, crew hours, kit. Their own state so they never ride along in the form spread. */
+  const [rulesForm, setRulesForm] = useState<RulesForm>(emptyRules())
+  const [rulesInitial, setRulesInitial] = useState(JSON.stringify(emptyRules()))
+  const [pricingRulesReady, setPricingRulesReady] = useState(false)
+  const [canSeeCosts, setCanSeeCosts] = useState(false)
   
   const [templateForm, setTemplateForm] = useState({
     name: '',
@@ -156,6 +164,8 @@ export default function AdminProposalsPage() {
       
       const data = await response.json()
       setPricebookItems(data.pricebookItems || [])
+      setPricingRulesReady(data.pricingRulesReady === true)
+      setCanSeeCosts(data.canSeeCosts === true)
       setTemplates(data.templates || [])
       setMyRole(data.role || '')
       const lists: Array<{ id: string; name: string; is_default: boolean; retired_at?: string | null }> = data.priceLists || []
@@ -208,6 +218,15 @@ export default function AdminProposalsPage() {
     setSaving(false)
   }
 
+  /** The rules box: not for roofing, and only once the database has the columns. */
+  const showRules = pricingRulesReady && !isRoofing
+
+  const openRules = (item: PricebookItem | null) => {
+    const r = item ? rulesFromItem(item as unknown as Record<string, unknown>) : emptyRules()
+    setRulesForm(r)
+    setRulesInitial(JSON.stringify(r))
+  }
+
   const saveAdder = async () => {
     // Calculate unit_price from costs + profit margin if costs are provided
     const materialCost = parseFloat(adderForm.material_cost) || 0
@@ -255,6 +274,8 @@ export default function AdminProposalsPage() {
         price_options: optionRows.map((o) => ({ ...(o.key ? { key: o.key } : {}), label: o.label.trim(), price: o.price })),
         pricebook_id: listId,
         id: editingAdder?.id, // Include ID if editing
+        // Only when the person changed a rule (a plain edit never names the new columns).
+        ...(showRules && adderForm.price_type !== 'percentage' && (JSON.stringify(rulesForm) !== rulesInitial || (optionRows.length > 0 && JSON.parse(rulesInitial).breaks.length > 0)) ? { pricing_rules: rulesPayload(rulesForm, canSeeCosts, optionRows.length > 0) } : {}),
       }
       console.log('Data to save:', dataToSave)
 
@@ -371,6 +392,7 @@ export default function AdminProposalsPage() {
       price_options: readPriceOptions(adder.price_options).map((o) => ({ key: o.key, label: o.label, price: String(o.price) })),
       description: adder.description ?? '',
     })
+    openRules(adder)
     setShowAddAdder(true)
   }
 
@@ -587,7 +609,7 @@ export default function AdminProposalsPage() {
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">Category</th>
                   <th className="px-6 py-3 text-right text-xs font-medium text-gray-700 uppercase">Price</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-700 uppercase">Visibility</th>
-                  <th className="px-6 py-3 text-center text-xs font-medium text-gray-700 uppercase">Is {addOn}</th>
+                  {isRoofing && <th className="px-6 py-3 text-center text-xs font-medium text-gray-700 uppercase">Is {addOn}</th>}
                   <th className="px-6 py-3 text-center text-xs font-medium text-gray-700 uppercase">Actions</th>
                 </tr>
               </thead>
@@ -609,7 +631,7 @@ export default function AdminProposalsPage() {
                         ))}
                       </select>
                     </td>
-                    <td className="px-6 py-4 text-center">
+                    {isRoofing && <td className="px-6 py-4 text-center">
                       <input
                         type="checkbox"
                         checked={item.is_adder}
@@ -617,7 +639,7 @@ export default function AdminProposalsPage() {
                         onChange={(e) => toggleAdder(item.id, e.target.checked)}
                         className="w-4 h-4 rounded border-gray-300 text-brand-700"
                       />
-                    </td>
+                    </td>}
                     <td className="px-6 py-4 text-center">
                       {canWrite && <div className="flex items-center justify-center gap-1">
                         <button
@@ -655,6 +677,7 @@ export default function AdminProposalsPage() {
                 onClick={() => {
                   setEditingAdder(null)
                   setAdderForm(emptyAdderForm(defaultShowToCustomer(orgProfile)))
+                  openRules(null)
                   setShowAddAdder(true)
                 }}
                 className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800"
@@ -666,11 +689,11 @@ export default function AdminProposalsPage() {
             <div className="bg-white rounded-xl shadow-sm border overflow-hidden">
               <div className="p-4 bg-blue-50 border-b border-blue-100">
                 <p className="text-sm text-blue-800">
-                  {roofingOr(orgProfile, 'Adders are add-on items', 'Add-ons are items')} that sales reps can quickly add to proposals. They appear in a separate section for easy selection.
+                  {roofingOr(orgProfile, 'Adders are add-on items that sales reps can quickly add to proposals. They appear in a separate section for easy selection.', 'Items are what your reps pick from when they build a quote.')}
                 </p>
               </div>
               
-              {listItems.filter(i => i.is_adder && i.active).length === 0 ? (
+              {listItems.filter(i => (!isRoofing || i.is_adder) && i.active).length === 0 ? (
                 <div className="p-12 text-center">
                   <p className="text-gray-700 mb-4">No {addOnsLc} configured yet</p>
                   {canWrite && (
@@ -678,6 +701,7 @@ export default function AdminProposalsPage() {
                     onClick={() => {
                       setEditingAdder(null)
                       setAdderForm(emptyAdderForm(defaultShowToCustomer(orgProfile)))
+                      openRules(null)
                       setShowAddAdder(true)
                     }}
                     className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800"
@@ -688,7 +712,7 @@ export default function AdminProposalsPage() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 p-6">
-                  {listItems.filter(i => i.is_adder && i.active).map((item) => (
+                  {listItems.filter(i => (!isRoofing || i.is_adder) && i.active).map((item) => (
                     <div key={item.id} className="border rounded-xl p-4 hover:border-brand-200">
                       <div className="flex items-start justify-between">
                         <div>
@@ -983,6 +1007,17 @@ export default function AdminProposalsPage() {
                         <p className="text-xs text-gray-600 mt-2">With sizes, the selling price below is ignored; the lowest size shows as “from”.</p>
                       )}
                     </div>
+
+                    {showRules && (
+                      <ItemPricingRules
+                        value={rulesForm}
+                        onChange={setRulesForm}
+                        unit={adderForm.unit}
+                        hasSizes={adderForm.price_options.length > 0}
+                        canSeeCosts={canSeeCosts}
+                        kitChoices={listItems.filter((i) => i.active && i.id !== editingAdder?.id).map((i) => ({ id: i.id, name: i.name }))}
+                      />
+                    )}
 
                     <div>
                       <label htmlFor="adder-description" className="block text-sm font-medium text-gray-900 mb-1">Notes on the quote (optional)</label>

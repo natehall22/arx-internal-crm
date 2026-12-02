@@ -6,9 +6,9 @@ import * as React from 'react'
 import { agreementLabel, coveredLabel } from '@/lib/development-agreements'
 import type { LotJobInfo } from '@/lib/lot-job-info'
 import type { LotWorkLine } from '@/lib/lot-work'
-import { unitAllowsFraction, unitLabel } from '@/lib/price-list'
+import { catalogUnitCents, unitAllowsFraction, unitLabel } from '@/lib/price-list'
 
-type CatalogItem = { id: string; name: string; unit: string; unitPriceCents: number | null; options: Array<{ key: string; label: string; priceCents: number | null }> }
+type CatalogItem = { id: string; name: string; unit: string; unitPriceCents: number | null; options: Array<{ key: string; label: string; priceCents: number | null }>; breaks?: Array<{ minQty: number; priceCents: number | null }>; smallOrder?: { belowQty: number; priceCents: number | null; label: string } | null }
 type Loaded = { lines: LotWorkLine[]; workToBillCents: number | null; po: string | null; canEdit: boolean; mayChangePrice: boolean; catalog: CatalogItem[] }
 
 const money = (c: number | null) => (c == null ? '' : (c / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' }))
@@ -137,7 +137,9 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
                 {l.totalCents != null ? ` · ${money(l.unitPriceCents)} each · ${money(l.totalCents)}` : ''}
               </p>
               {l.priceReason ? <p className="text-sm text-gray-900">Price changed: {l.priceReason}</p> : null}
-              {l.locked ? (
+              {l.auto && !l.invoiceId ? (
+                <p className="text-sm text-gray-900">Added automatically for a small amount. It follows the quantity above.</p>
+              ) : l.locked ? (
                 <p className="text-sm font-semibold text-gray-900">On an invoice</p>
               ) : canEdit ? (
                 <button type="button" className="min-h-[44px] self-start rounded-lg border border-gray-300 px-3 text-sm font-semibold text-gray-900" disabled={busy} onClick={() => void call(`/api/ops/jobs/${jobId}/lot-work/${l.id}`, 'DELETE').then((ok) => { if (ok) void load() })}>
@@ -189,6 +191,17 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
                 </label>
               </div>
               <p id="qty-hint" className="text-sm text-gray-900">{item && unitAllowsFraction(item.unit) ? 'Part amounts are fine (1.5).' : 'Whole numbers.'} Leave the date blank for today.</p>
+              {item && item.breaks && item.breaks.length > 0 && item.breaks[0].priceCents != null ? (
+                <p className="text-sm text-gray-900" data-testid="lot-breaks-hint">
+                  Price breaks: {item.breaks.map((b) => `${b.minQty}+ at ${money(b.priceCents)}`).join(', ')}.
+                  {catalogUnitCents({ unitPriceCents: item.unitPriceCents, options: item.options, breaks: item.breaks.map((b) => ({ minQty: b.minQty, price: (b.priceCents ?? 0) / 100 })) }, form.optionKey || null, Number(form.qty)) != null ? ` At ${form.qty || 0}: ${money(catalogUnitCents({ unitPriceCents: item.unitPriceCents, options: item.options, breaks: item.breaks.map((b) => ({ minQty: b.minQty, price: (b.priceCents ?? 0) / 100 })) }, form.optionKey || null, Number(form.qty)))} each.` : ''}
+                </p>
+              ) : null}
+              {item?.smallOrder && Number(form.qty) > 0 && Number(form.qty) < item.smallOrder.belowQty ? (
+                <p className="text-sm text-gray-900" data-testid="lot-small-order-hint">
+                  Under {item.smallOrder.belowQty} on this lot adds a {item.smallOrder.label.toLowerCase()}{item.smallOrder.priceCents != null ? ` of ${money(item.smallOrder.priceCents)}` : ''}, once.
+                </p>
+              ) : null}
               {data.mayChangePrice ? (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <label className="flex flex-col gap-1 text-sm font-semibold text-gray-900">

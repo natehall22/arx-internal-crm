@@ -420,7 +420,7 @@ export default function AdminPricingPage() {
                 </label>
                 {typeUnits.length === 0 && (
                   <p className="mb-2 text-sm text-[#2c2c2a]">
-                    Service types are priced from a property measurement. Price your services (per visit, per month, per hour…) as add-ons under Settings → Proposals &amp; add-ons.
+                    Service types are priced from a property measurement. Price your services (per visit, per month, per hour…) as items under Settings → Pricing &amp; price book.
                   </p>
                 )}
                 <div className={`grid gap-2 ${squaresOn || typeForm.pricing_unit === 'square' ? 'grid-cols-3' : 'grid-cols-2'}`}>

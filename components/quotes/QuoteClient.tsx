@@ -35,7 +35,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
   const price = useMemo(
     () =>
       view
-        ? priceQuote({ lines: view.lines, selectedOptionalIds: picked, discountPercent: view.discountPercent, discountAmount: view.discountAmount, tax: view.tax })
+        ? priceQuote({ lines: view.lines, selectedOptionalIds: picked, discountPercent: view.discountPercent, discountAmount: view.discountAmount, tax: view.tax, smallOrderRules: view.smallOrderRules })
         : null,
     [view, picked]
   )
@@ -193,6 +193,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
       <section className="mt-6 rounded-xl bg-[#f1efe8] p-4" aria-label="Total" aria-live="polite">
         {a ? null : (
           <>
+            {price.autoLines.map((l) => <Row key={l.id} label={l.name} value={money(l.cents)} />)}
             <Row label="Subtotal" value={money(price.subtotalCents)} />
             {price.discountCents > 0 ? <Row label="Discount" value={`-${money(price.discountCents)}`} /> : null}
             {taxRows.map((r) => <Row key={r.label} label={r.label} value={money(r.cents)} />)}

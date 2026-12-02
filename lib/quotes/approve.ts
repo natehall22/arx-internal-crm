@@ -85,6 +85,8 @@ export type ApprovalSnapshot = {
   /** Everything the customer read, so the stored PDF is exactly what was agreed (description/quantity/unit were added later: optional). */
   lines: Array<{ id: string; name: string; description?: string; quantity?: number | null; unit?: string; optional: boolean; chosen: boolean; cents: number }>
   declinedIds: string[]
+  /** Automatic small-order charges that apply to what was approved (they are also in `lines`); written onto the proposal when it becomes what was sold. */
+  smallOrder?: Array<{ itemId: string; name: string; cents: number; taxable: boolean | null }>
   taxLines: Array<{ id: string | null; name: string; percent: number; amount_cents: number }>
   taxableCents: number
   legacyTax: boolean
@@ -233,8 +235,10 @@ export async function approveQuote(
     title: p.title,
     customer: { name: (p.customer_name ?? '').trim(), address: (p.customer_address ?? '').trim() },
     terms: quoteTerms(ctx),
-    lines: ctx.lines.filter((l) => !isRecurringLine(l)).map((l) => ({ id: l.id, name: l.name, description: (l.description ?? '').trim(), quantity: l.quantity ?? null, unit: l.unit ?? '', optional: isOptionalLine(l), chosen: !isOptionalLine(l) || picked.has(l.id), cents: price.lineCents[l.id] ?? 0 })),
+    lines: ctx.lines.filter((l) => !isRecurringLine(l)).map((l) => ({ id: l.id, name: l.name, description: (l.description ?? '').trim(), quantity: l.quantity ?? null, unit: l.unit ?? '', optional: isOptionalLine(l), chosen: !isOptionalLine(l) || picked.has(l.id), cents: price.lineCents[l.id] ?? 0 })).concat(price.autoLines.map((a) => ({ id: a.id, name: a.name, description: '', quantity: 1, unit: 'each', optional: false, chosen: true, cents: a.cents }))),
     declinedIds: ctx.lines.filter((l) => isOptionalLine(l) && !picked.has(l.id)).map((l) => l.id),
+    // Written (even as []) only when the quote was priced WITH frozen rules: that is the marker that lets approval replace the stored charge. No marker = approval never touches an automatic line.
+    ...(ctx.smallOrderRules && Object.keys(ctx.smallOrderRules).length > 0 ? { smallOrder: price.autoLines.map((a) => ({ itemId: a.itemId, name: a.name, cents: a.cents, taxable: a.taxable })) } : {}),
     taxLines: price.taxLines,
     taxableCents: price.taxableCents,
     legacyTax: price.legacy,
@@ -386,6 +390,17 @@ export async function finalizeApproval(admin: SupabaseClient, orgId: string, app
     if (!approval.proposal_rewritten_at) {
       if (snap.declinedIds.length > 0) await db.from('proposal_line_items').delete().eq('proposal_id', proposal.id).in('id', snap.declinedIds)
       if (approval.selected_item_ids.length > 0) await db.from('proposal_line_items').update({ is_optional: false }).eq('proposal_id', proposal.id).in('id', approval.selected_item_ids)
+      // The small-order charge follows what was approved, but ONLY for a snapshot priced with the quote's frozen rules (snap.smallOrder is then an
+      // array, empty when nothing is owed). A snapshot with no marker never deletes a charge the customer approved. Delete then insert, so a retry is safe.
+      if (Array.isArray(snap.smallOrder)) {
+        const { error: autoDelErr } = await db.from('proposal_line_items').delete().eq('proposal_id', proposal.id).eq('auto_kind', 'small_order')
+        if (autoDelErr) throw new Error(`rewrite proposal: small order: ${autoDelErr.message}`)
+        if (snap.smallOrder.length > 0) {
+          const { count } = await db.from('proposal_line_items').select('id', { count: 'exact', head: true }).eq('proposal_id', proposal.id)
+          const { error: autoErr } = await db.from('proposal_line_items').insert(snap.smallOrder.map((a, i) => ({ proposal_id: proposal.id, category: 'Charges', name: a.name, description: '', unit: 'each', quantity: 1, unit_price: a.cents / 100, line_total: a.cents / 100, is_adder: false, show_to_customer: true, price_type: 'fixed', ...(a.taxable === null ? {} : { taxable: a.taxable }), auto_kind: 'small_order', sort_order: (count ?? 0) + i })))
+          if (autoErr) throw new Error(`rewrite proposal: small order: ${autoErr.message}`)
+        }
+      }
       const patch: Record<string, unknown> = {
         subtotal: approval.subtotal_cents / 100,
         tax_amount: approval.tax_cents / 100,

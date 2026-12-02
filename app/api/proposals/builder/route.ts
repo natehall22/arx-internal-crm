@@ -8,14 +8,17 @@ import { loadBuilderMeasurement } from '@/lib/proposal-builder-measurement'
 import { createServiceClient } from '@/lib/supabase/service'
 import { stripPricebookCosts } from '@/lib/pricebook-costs'
 import { itemsForList } from '@/lib/price-list'
-import { ownListIdOrNull, resolveQuotePriceList, stampLineOptions } from '@/lib/price-list-server'
+import { ownListIdOrNull, PRICE_BOOK_READ_MESSAGE, PriceBookReadError, priceQuoteLines, resolveQuotePriceList } from '@/lib/price-list-server'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { roundMoney } from '@/lib/money'
 import { builderPlanTemplates, cleanRecurringLines } from '@/lib/quotes/recurring-lines'
 import { isRecurringLine } from '@/lib/quotes/recurring'
 import { readSalesTaxSettings } from '@/lib/sales-tax'
-import { proposalSalesTaxFields } from '@/lib/sales-tax-server'
+import { legacyProposalMoneyFields, proposalSalesTaxFields } from '@/lib/sales-tax-server'
 import { loadOrgProfile, resolveOrgProfile, roofingOr, t } from '@/lib/org-profile'
+
+/** Said after a save when the server changed a price or an automatic charge (never on a save it left alone). */
+const PRICE_NOTE = 'Some prices were updated from your price book.'
 
 export const dynamic = 'force-dynamic'
 
@@ -464,8 +467,11 @@ function proposalLineItemRow(item: any, index: number, orgId: string, proposalId
     sort_order: index,
     ...(typeof item.taxable === 'boolean' ? { taxable: item.taxable } : {}),
     // Quote approval flags: written only when set, so a roofing save sends and stores exactly what it did before.
-    // Size option the rep tapped (stamped from the price book by stampLineOptions, never taken from the browser).
+    // Size option the rep tapped (stamped from the price book by priceQuoteLines, never taken from the browser).
     ...(typeof item.price_option_name === 'string' && item.price_option_name ? { price_option_key: typeof item.price_option_key === 'string' ? item.price_option_key : null, price_option_name: item.price_option_name, price_option_price: roundMoney(Number(item.price_option_price) || 0) } : {}),
+    // Automatic small-order line (stamped by priceQuoteLines) and the area a quantity came from: written only when set, so a save without them never names the columns.
+    ...(item.auto_kind === 'small_order' ? { auto_kind: 'small_order' } : {}),
+    ...(Number.isFinite(Number(item.measured_sqft)) && Number(item.measured_sqft) > 0 ? { measured_sqft: roundMoney(Number(item.measured_sqft)) } : {}),
     ...(item.is_optional === true ? { is_optional: true, optional_default_on: item.optional_default_on === true } : {}),
     // Recurring service line (already checked by cleanRecurringLines): written only when set.
     ...(typeof item.service_plan_template_id === 'string' && item.service_plan_template_id ? { service_plan_template_id: item.service_plan_template_id, plan_start_date: item.plan_start_date, plan_weekday: item.plan_weekday ?? null } : {}),
@@ -567,15 +573,30 @@ export async function POST(request: NextRequest) {
     // Price list this quote was built from (only when the browser sent one that is this company's own).
     const quoteListId = await ownListIdOrNull(adminClient, profile.org_id, proposal.pricebook_id)
     if (quoteListId) cleanProposal.pricebook_id = quoteListId
-    const stampedLines = Array.isArray(lineItems) ? await stampLineOptions(adminClient, profile.org_id, lineItems as Record<string, unknown>[]) : lineItems
+    // The price book prices the lines (size option, quantity break, automatic small-order line): lib/price-list-server.ts priceQuoteLines.
+    let priced: Awaited<ReturnType<typeof priceQuoteLines>> | null = null
+    try {
+      priced = Array.isArray(lineItems) ? await priceQuoteLines(adminClient, profile.org_id, lineItems as Record<string, unknown>[]) : null
+    } catch (e) {
+      if (e instanceof PriceBookReadError) {
+        console.error('[builder] price book unreadable, save refused', e.message)
+        return NextResponse.json({ error: PRICE_BOOK_READ_MESSAGE }, { status: 503 })
+      }
+      throw e
+    }
+    // The small-order rules are frozen onto the quote (customer page, fingerprint and approval read only this copy).
+    if (priced && Object.keys(priced.smallOrderRules).length > 0) cleanProposal.small_order_rules = priced.smallOrderRules
+    const stampedLines = priced ? priced.lines : lineItems
     // Recurring (service plan) lines: checked against the template + company switches, saved with no one-time amount.
     const recurringChecked = Array.isArray(stampedLines) ? await cleanRecurringLines(adminClient, profile.org_id, stampedLines as Record<string, unknown>[]) : null
     if (recurringChecked && !recurringChecked.ok) return NextResponse.json({ error: recurringChecked.error }, { status: 400 })
     const savedLines = recurringChecked ? recurringChecked.lines : stampedLines
 
     // Company sales-tax rates: the server recomputes the money fields (lib/sales-tax-server.ts). Legacy quotes: unchanged.
-    const taxFields = await proposalSalesTaxFields(adminClient, profile.org_id, cleanProposal.opportunity_id ? { ...proposal, opportunity_id: cleanProposal.opportunity_id } : proposal, Array.isArray(lineItems) ? (lineItems as Record<string, unknown>[]).filter((li) => !isRecurringLine(li)) : [])
+    const taxFields = await proposalSalesTaxFields(adminClient, profile.org_id, cleanProposal.opportunity_id ? { ...proposal, opportunity_id: cleanProposal.opportunity_id } : proposal, Array.isArray(lineItems) ? ((priced?.adjusted ? priced.lines : (lineItems as Record<string, unknown>[])) as Record<string, unknown>[]).filter((li) => !isRecurringLine(li)) : [])
     if (taxFields) Object.assign(cleanProposal, taxFields)
+    // The server changed a price or added a small-order line and this company has no saved tax rates: recompute the money from the lines.
+    else if (priced?.adjusted) Object.assign(cleanProposal, legacyProposalMoneyFields(cleanProposal, priced.lines.filter((li) => !isRecurringLine(li))))
 
     const financingMerged = await mergeFinancingIntoProposal(adminClient, profile.org_id, {
       ...cleanProposal,
@@ -623,7 +644,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ proposal: newProposal })
+    return NextResponse.json({ proposal: newProposal, ...(priced?.adjusted ? { priceNote: PRICE_NOTE } : {}) })
   } catch (error) {
     console.error('Proposal builder API error:', error)
     return NextResponse.json({ 
@@ -754,15 +775,30 @@ export async function PUT(request: NextRequest) {
     // Price list this quote was built from (only when the browser sent one that is this company's own).
     const quoteListId = await ownListIdOrNull(adminClient, profile.org_id, proposal.pricebook_id, { allowRetired: true })
     if (quoteListId) cleanProposal.pricebook_id = quoteListId
-    const stampedLines = Array.isArray(lineItems) ? await stampLineOptions(adminClient, profile.org_id, lineItems as Record<string, unknown>[]) : lineItems
+    // The price book prices the lines (size option, quantity break, automatic small-order line): lib/price-list-server.ts priceQuoteLines.
+    let priced: Awaited<ReturnType<typeof priceQuoteLines>> | null = null
+    try {
+      priced = Array.isArray(lineItems) ? await priceQuoteLines(adminClient, profile.org_id, lineItems as Record<string, unknown>[]) : null
+    } catch (e) {
+      if (e instanceof PriceBookReadError) {
+        console.error('[builder] price book unreadable, save refused', e.message)
+        return NextResponse.json({ error: PRICE_BOOK_READ_MESSAGE }, { status: 503 })
+      }
+      throw e
+    }
+    // The small-order rules are frozen onto the quote (customer page, fingerprint and approval read only this copy).
+    if (priced && Object.keys(priced.smallOrderRules).length > 0) cleanProposal.small_order_rules = priced.smallOrderRules
+    const stampedLines = priced ? priced.lines : lineItems
     // Recurring (service plan) lines: checked against the template + company switches, saved with no one-time amount.
     const recurringChecked = Array.isArray(stampedLines) ? await cleanRecurringLines(adminClient, profile.org_id, stampedLines as Record<string, unknown>[]) : null
     if (recurringChecked && !recurringChecked.ok) return NextResponse.json({ error: recurringChecked.error }, { status: 400 })
     const savedLines = recurringChecked ? recurringChecked.lines : stampedLines
 
     // Company sales-tax rates: the server recomputes the money fields (lib/sales-tax-server.ts). Legacy quotes: unchanged.
-    const taxFields = await proposalSalesTaxFields(adminClient, profile.org_id, cleanProposal.opportunity_id ? { ...proposal, opportunity_id: cleanProposal.opportunity_id } : proposal, Array.isArray(lineItems) ? (lineItems as Record<string, unknown>[]).filter((li) => !isRecurringLine(li)) : [])
+    const taxFields = await proposalSalesTaxFields(adminClient, profile.org_id, cleanProposal.opportunity_id ? { ...proposal, opportunity_id: cleanProposal.opportunity_id } : proposal, Array.isArray(lineItems) ? ((priced?.adjusted ? priced.lines : (lineItems as Record<string, unknown>[])) as Record<string, unknown>[]).filter((li) => !isRecurringLine(li)) : [])
     if (taxFields) Object.assign(cleanProposal, taxFields)
+    // The server changed a price or added a small-order line and this company has no saved tax rates: recompute the money from the lines.
+    else if (priced?.adjusted) Object.assign(cleanProposal, legacyProposalMoneyFields(cleanProposal, priced.lines.filter((li) => !isRecurringLine(li))))
 
     const financingMerged = await mergeFinancingIntoProposal(adminClient, profile.org_id, {
       ...cleanProposal,
@@ -774,6 +810,12 @@ export async function PUT(request: NextRequest) {
     // had no date). Only on the change to 'sent' — re-saving an already-sent proposal must not restart its clock.
     if (cleanProposal.status === 'sent' && existing.status !== 'sent' && !existing.sent_at) {
       cleanProposal.sent_at = new Date().toISOString()
+    }
+
+    // A re-save with no small-order rule left clears the frozen copy (best effort: a database without the column has nothing to clear).
+    if (priced && Object.keys(priced.smallOrderRules).length === 0) {
+      const { data: had, error: hadErr } = await adminClient.from('proposals').select('small_order_rules').eq('id', proposal_id).eq('org_id', profile.org_id).maybeSingle()
+      if (!hadErr && (had as { small_order_rules?: unknown } | null)?.small_order_rules) cleanProposal.small_order_rules = null
     }
 
     let { data: updated, error: updateError } = await adminClient
@@ -823,7 +865,7 @@ export async function PUT(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ proposal: updated })
+    return NextResponse.json({ proposal: updated, ...(priced?.adjusted ? { priceNote: PRICE_NOTE } : {}) })
   } catch (error) {
     console.error('Proposal builder PUT error:', error)
     return NextResponse.json(

@@ -1,14 +1,21 @@
 import { canEditProposalSettings, canViewProposalSettings } from '@/lib/price-list-access'
 import { NextRequest, NextResponse } from 'next/server'
-import { defaultShowToCustomer, loadOrgProfile } from '@/lib/org-profile'
+import { defaultShowToCustomer, loadOrgProfile, roofingOr, t } from '@/lib/org-profile'
 import { serviceUnitNotReadyMessage } from '@/lib/industry-profiles'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { stripPricebookCosts } from '@/lib/pricebook-costs'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { cleanPriceOptions, optionsFloorPrice } from '@/lib/price-list'
-import { loadPriceLists, ownListIdOrNull } from '@/lib/price-list-server'
+import { cleanPricingRules, loadPriceLists, ownListIdOrNull, PRICING_RULES_NOT_READY, pricingRulesColumnsReady } from '@/lib/price-list-server'
 import { isMissingColumn } from '@/lib/supabase/errors'
+
+const ROOFING_RULES_REFUSAL = 'Pricing rules are not offered for this company.'
+/** Quantity breaks, small order charges and coverage are for the other industries: the roofing price book never takes them, whatever a request says. */
+async function rulesRefusedForRoofing(admin: Parameters<typeof loadOrgProfile>[0], orgId: string, rules: unknown): Promise<boolean> {
+  if (!rules || typeof rules !== 'object' || Array.isArray(rules) || Object.keys(rules as object).length === 0) return false
+  return roofingOr(await loadOrgProfile(admin, orgId), true, false)
+}
 
 export const dynamic = 'force-dynamic'
 
@@ -119,10 +126,15 @@ export async function GET(request: NextRequest) {
       .eq('org_id', profile.org_id)
       .order('name')
 
+    const canSeeCosts = await canSeeFinancials(adminClient, { id: user.id, role: profile.role, custom_role_id: (profile as { custom_role_id?: string | null }).custom_role_id })
     return NextResponse.json({
-      pricebookItems: stripPricebookCosts(items, await canSeeFinancials(adminClient, { id: user.id, role: profile.role, custom_role_id: (profile as { custom_role_id?: string | null }).custom_role_id })),
+      pricebookItems: stripPricebookCosts(items, canSeeCosts),
+      /** reports:financials: the editor shows the cost-side rules (crew hours, kit parts) only to these people. */
+      canSeeCosts,
       templates: templates || [],
       priceLists: await loadPriceLists(adminClient, profile.org_id, { includeRetired: true }),
+      /** Migration 202612030010: the editor shows the pricing rules (quantity breaks, small order, coverage, kit) only once it is applied. */
+      pricingRulesReady: await pricingRulesColumnsReady(adminClient),
       orgId: profile.org_id,
       role: profile.role,
     })
@@ -149,7 +161,7 @@ export async function POST(request: NextRequest) {
 
     const { data: profile } = await adminClient
       .from('users')
-      .select('org_id, role')
+      .select('org_id, role, custom_role_id')
       .eq('id', user.id)
       .single()
 
@@ -178,6 +190,16 @@ export async function POST(request: NextRequest) {
       // Size options (lib/price-list.ts): the item's own price is its lowest option ("from $45").
       const options = cleanPriceOptions(data.price_options)
       if (!options.ok) return NextResponse.json({ error: options.error }, { status: 400 })
+      // Pricing rules (quantity breaks, small order charge, coverage; labor hours and kit only with reports:financials). Only what the editor sent.
+      if (await rulesRefusedForRoofing(adminClient, profile.org_id, data.pricing_rules)) return NextResponse.json({ error: ROOFING_RULES_REFUSAL }, { status: 400 })
+      const rules = await cleanPricingRules(adminClient, profile.org_id, data.pricing_rules, {
+        canSeeCosts: await canSeeFinancials(adminClient, { id: user.id, role: profile.role, custom_role_id: (profile as { custom_role_id?: string | null }).custom_role_id }),
+        hasOptions: !!options.value,
+        unit: data.price_type === 'percentage' ? 'percent' : data.unit,
+        pricebookId: chosenListId ?? null,
+      })
+      if (!rules.ok) return NextResponse.json({ error: rules.error }, { status: 400 })
+      if (Object.keys(rules.patch).length > 0 && !(await pricingRulesColumnsReady(adminClient))) return NextResponse.json({ error: PRICING_RULES_NOT_READY, code: 'pricing_rules_not_ready' }, { status: 409 })
 
       // Determine commission settings based on the new logic:
       // - is_commissionable=true with no percent/cap = flows through regular comp plan (commission_percent=null)
@@ -206,6 +228,7 @@ export async function POST(request: NextRequest) {
         unit: data.price_type === 'percentage' ? 'percent' : (data.unit || 'each'),
         unit_price: options.value ? optionsFloorPrice(options.value) : parseFloat(data.unit_price) || 0,
         ...(options.value ? { price_options: options.value } : {}),
+        ...rules.patch,
         ...(typeof data.description === 'string' && data.description.trim() ? { description: data.description.trim().slice(0, 500) } : {}),
         is_adder: true,
         adder_category: data.adder_category || 'Other',
@@ -254,7 +277,7 @@ export async function POST(request: NextRequest) {
         const notReady = serviceUnitNotReadyMessage(adderError, insertData.unit)
         if (notReady) return NextResponse.json({ error: notReady, code: 'unit_not_ready' }, { status: 409 })
         console.error('Error creating adder:', adderError)
-        return NextResponse.json({ error: `Failed to create adder: ${adderError.message}` }, { status: 500 })
+        return NextResponse.json({ error: `Failed to create ${t(await loadOrgProfile(adminClient, profile.org_id), 'addOn').toLowerCase()}: ${adderError.message}` }, { status: 500 })
       }
 
       const needsOrderingWarning = await saveNeedsOrdering(adminClient, profile.org_id, (newAdder as { id: string }).id, data.needs_ordering)
@@ -349,7 +372,7 @@ export async function PATCH(request: NextRequest) {
 
     const { data: profile } = await adminClient
       .from('users')
-      .select('org_id, role')
+      .select('org_id, role, custom_role_id')
       .eq('id', user.id)
       .single()
 
@@ -406,6 +429,15 @@ export async function PATCH(request: NextRequest) {
 
       const options = cleanPriceOptions(data.price_options)
       if (!options.ok) return NextResponse.json({ error: options.error }, { status: 400 })
+      if (await rulesRefusedForRoofing(adminClient, profile.org_id, data.pricing_rules)) return NextResponse.json({ error: ROOFING_RULES_REFUSAL }, { status: 400 })
+      const rules = await cleanPricingRules(adminClient, profile.org_id, data.pricing_rules, {
+        canSeeCosts: await canSeeFinancials(adminClient, { id: user.id, role: profile.role, custom_role_id: (profile as { custom_role_id?: string | null }).custom_role_id }),
+        itemId: typeof data.id === 'string' ? data.id : null,
+        hasOptions: !!options.value,
+        unit: data.price_type === 'percentage' ? 'percent' : data.unit,
+      })
+      if (!rules.ok) return NextResponse.json({ error: rules.error }, { status: 400 })
+      if (Object.keys(rules.patch).length > 0 && !(await pricingRulesColumnsReady(adminClient))) return NextResponse.json({ error: PRICING_RULES_NOT_READY, code: 'pricing_rules_not_ready' }, { status: 409 })
 
       // The new columns (price_options, description) are touched only when the editor sent something for them, or the item
       // already has something there (so it can be cleared). A plain edit of an item without them — every roofing item — never
@@ -426,6 +458,7 @@ export async function PATCH(request: NextRequest) {
         unit: data.price_type === 'percentage' ? 'percent' : (data.unit || 'each'),
         unit_price: options.value ? optionsFloorPrice(options.value) : parseFloat(data.unit_price) || 0,
         ...(touchOptions ? { price_options: options.value } : {}),
+        ...rules.patch,
         ...(touchDescription ? { description: sentDescription.slice(0, 500) || null } : {}),
         adder_category: data.adder_category || 'Other',
         price_type: data.price_type || 'fixed',
@@ -468,7 +501,7 @@ export async function PATCH(request: NextRequest) {
         const notReady = serviceUnitNotReadyMessage(updateError, updateData.unit)
         if (notReady) return NextResponse.json({ error: notReady, code: 'unit_not_ready' }, { status: 409 })
         console.error('Error updating adder:', updateError)
-        return NextResponse.json({ error: `Failed to update adder: ${updateError.message}` }, { status: 500 })
+        return NextResponse.json({ error: `Failed to update ${t(await loadOrgProfile(adminClient, profile.org_id), 'addOn').toLowerCase()}: ${updateError.message}` }, { status: 500 })
       }
 
       const needsOrderingWarning = await saveNeedsOrdering(adminClient, profile.org_id, data.id, data.needs_ordering)

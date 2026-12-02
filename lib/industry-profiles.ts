@@ -60,8 +60,8 @@ export const TERM_LABELS: Readonly<Record<TermKey, string>> = Object.freeze({
   subs: 'Subcontractors (Settings)',
   sub: 'One subcontractor (Add button on Settings → Subcontractors)',
   leadName: 'Name on the New Lead form',
-  addOn: 'One price-book add-on ("Is adder", Add New Adder)',
-  addOns: 'Price-book add-ons (tab and list)',
+  addOn: 'One price-book item (roofing keeps "Adder": "Is adder", Add New Adder)',
+  addOns: 'Price-book items (tab and list; roofing keeps "Adders")',
   proposalSettings: 'Quotes & price book settings heading',
   subLabel: 'Assigned crew on a job card ("Sub: …")',
 })
@@ -367,8 +367,8 @@ const lawnLandscape: IndustryProfile = {
     proposal: 'Quote',
     install: 'Work',
     installed: 'Done',
-    addOn: 'Add-on',
-    addOns: 'Add-ons',
+    addOn: 'Item',
+    addOns: 'Items',
     proposalSettings: 'Quotes & price book',
     subLabel: 'Crew',
   },
@@ -381,7 +381,7 @@ const lawnLandscape: IndustryProfile = {
   },
   dispositionText: { bad_roof: 'Not a fit (no contact)' },
   settingsText: {
-    '/admin/proposals': 'Price book items and add-ons, price visibility, quote templates and service prices',
+    '/admin/proposals': 'Price book items, price visibility, quote templates and service prices',
     '/admin/scheduling': 'Who takes estimate visits and your calendar settings',
     '/admin/teams': 'Groups of people in your company',
     '/admin/regions': 'The areas your company works in',
@@ -442,7 +442,7 @@ const exteriorCleaning: IndustryProfile = {
   id: 'exterior_cleaning',
   siteVisitType: { name: 'Estimate Visit', description: 'On-site visit to look at the property and give a quote', durationMinutes: 30 },
   proposalContent: EXTERIOR_CLEANING_PROPOSAL_CONTENT,
-  version: 9,
+  version: 10,
   label: 'Exterior cleaning',
   description: 'Pressure washing, soft washing, window and gutter cleaning — one-off and repeat.',
   // Door knocking stays on: many cleaning companies sell door to door.
@@ -453,9 +453,11 @@ const exteriorCleaning: IndustryProfile = {
     { label: 'Window cleaning', matchKeywords: ['\\bwindows?\\b'] },
     { label: 'Gutter cleaning', matchKeywords: ['gutter'] },
   ],
-  terms: { inspection: 'Estimate', proposal: 'Quote', install: 'Service', installed: 'Done', leadName: 'Customer / company name', addOn: 'Add-on', addOns: 'Add-ons', proposalSettings: 'Quotes & price book', subLabel: 'Crew' },
+  terms: { inspection: 'Estimate', proposal: 'Quote', install: 'Service', installed: 'Done', leadName: 'Customer / company name', addOn: 'Item', addOns: 'Items', proposalSettings: 'Quotes & price book', subLabel: 'Crew' },
   nav: { order: SERVICE_NAV_ORDER, hidden: SERVICE_NAV_HIDDEN },
   settingsHidden: [LEGACY_CREWS_SCREEN],
+  // Words for the price book card: these companies say "items", never "add-ons" (roofing keeps its registry wording).
+  settingsText: { '/admin/proposals': 'Price book items, price visibility, quote templates and service prices' },
   outcomeText: {
     no_problems_found: { label: 'Nothing needed', description: 'The property looked fine; no work needed' },
     needs_repair: { label: 'Small job', description: 'A small fix, not a full job' },
@@ -537,7 +539,7 @@ const HOME_BUILDER_SCHEDULE_TEMPLATES: readonly ScheduleTemplate[] = [
 const homeBuilder: IndustryProfile = {
   id: 'home_builder',
   proposalContent: HOME_BUILDER_PROPOSAL_CONTENT,
-  version: 9,
+  version: 10,
   label: 'Home builder',
   description: 'New homes and major remodels run as projects with many trades and subcontractors.',
   features: { canvassing: false, incentives: false, projectTools: true, customerPortal: true, masterInvoices: true, ...ROOF_ONLY_OFF },
@@ -551,10 +553,12 @@ const homeBuilder: IndustryProfile = {
     { label: 'HVAC', matchKeywords: ['hvac', 'duct'] },
     { label: 'Finishes', matchKeywords: ['drywall', 'paint', 'trim', 'floor', 'cabinet'] },
   ],
-  terms: { job: 'Project', jobs: 'Projects', jobBoard: 'Project board', productionBoard: 'Project board', inspection: 'Site visit', proposal: 'Bid', install: 'Build', installed: 'Built', subs: 'Trade partners', sub: 'Trade partner', leadName: 'Client / company name', addOn: 'Add-on', addOns: 'Add-ons', proposalSettings: 'Quotes & price book', subLabel: 'Trade partner' },
+  terms: { job: 'Project', jobs: 'Projects', jobBoard: 'Project board', productionBoard: 'Project board', inspection: 'Site visit', proposal: 'Bid', install: 'Build', installed: 'Built', subs: 'Trade partners', sub: 'Trade partner', leadName: 'Client / company name', addOn: 'Item', addOns: 'Items', proposalSettings: 'Quotes & price book', subLabel: 'Trade partner' },
   nav: { order: ['today', 'dashboard', 'jobs', 'customers', 'pipeline', 'money', 'reports', 'sisu'], hidden: ['/inside-sales', '/ops/checkups', '/projects', '/opportunities'] },
   dashboard: { cards: PROJECT_DASHBOARD_CARDS },
   settingsHidden: [LEGACY_CREWS_SCREEN],
+  // Words for the price book card: these companies say "items", never "add-ons" (roofing keeps its registry wording).
+  settingsText: { '/admin/proposals': 'Price book items, price visibility, quote templates and service prices' },
   today: {
     order: ['jobs-to-schedule', 'overdue-installs', 'unsigned-proposals', 'awaiting-payment', 'unpaid-invoices'],
     hidden: [],

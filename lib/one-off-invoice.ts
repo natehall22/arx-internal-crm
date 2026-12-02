@@ -10,7 +10,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { createServiceInvoiceFromLines, type ServiceInvoiceLine } from '@/lib/invoices'
-import { itemsForList, lineNameWithOption, readPriceOptions, resolveLinePrice } from '@/lib/price-list'
+import { itemsForList, lineNameWithOption, readPriceOptions, readQuantityBreaks, readSmallOrder, resolveLinePrice } from '@/lib/price-list'
 import { resolveQuotePriceList } from '@/lib/price-list-server'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -50,16 +50,29 @@ export function parseOneOffBody(body: unknown): { ok: true; value: OneOffBody } 
   return { ok: true, value: { lines, propertyId, publicNote } }
 }
 
-export type CatalogItem = { id: string; name: string; unit: string; unitPriceCents: number; taxable: boolean; options: Array<{ key: string; label: string; priceCents: number }> }
+export type CatalogItem = {
+  id: string
+  name: string
+  unit: string
+  unitPriceCents: number
+  taxable: boolean
+  options: Array<{ key: string; label: string; priceCents: number }>
+  /** Quantity breaks and the small-order charge (migration 202612030010), in cents; empty / null = the item prices as it always did. */
+  breaks: Array<{ minQty: number; priceCents: number }>
+  smallOrder: { belowQty: number; priceCents: number; label: string } | null
+}
 
 const ITEM_COLS = 'id, name, unit, unit_price, is_taxable, active, pricebook_id, price_options'
+const ITEM_COLS_RULES = `${ITEM_COLS}, quantity_breaks, small_order`
 
 async function readItems(admin: SupabaseClient, orgId: string, ids?: string[]) {
   const run = (cols: string) => {
     const q = orgDb(admin, orgId).from('pricebook_items').select(cols)
     return (ids ? q.in('id', ids) : q.order('name').limit(1000)) as Promise<{ data: Array<Record<string, unknown>> | null; error: { code?: string; message?: string } | null }>
   }
-  let res = await run(ITEM_COLS)
+  // The pricing-rule columns (migration 202612030010) are read when they exist; before it, the item prices as it always did.
+  let res = await run(ITEM_COLS_RULES)
+  if (res.error && (isMissingColumn(res.error, 'quantity_breaks') || isMissingColumn(res.error, 'small_order'))) res = await run(ITEM_COLS)
   if (res.error && (isMissingColumn(res.error, 'pricebook_id') || isMissingColumn(res.error, 'price_options'))) res = await run('id, name, unit, unit_price, is_taxable, active')
   if (res.error) throw new Error(`one-off invoice: read price book: ${res.error.message}`)
   return res.data ?? []
@@ -78,6 +91,11 @@ export async function loadCustomerCatalog(admin: SupabaseClient, orgId: string, 
       unitPriceCents: Math.round((Number(r.unit_price) || 0) * 100),
       taxable: r.is_taxable !== false,
       options: readPriceOptions(r.price_options).map((o) => ({ key: o.key, label: o.label, priceCents: Math.round(o.price * 100) })),
+      breaks: readPriceOptions(r.price_options).length > 0 ? [] : readQuantityBreaks(r.quantity_breaks).map((b) => ({ minQty: b.minQty, priceCents: Math.round(b.price * 100) })),
+      smallOrder: (() => {
+        const so = readSmallOrder(r.small_order)
+        return so ? { belowQty: so.belowQty, priceCents: Math.round(so.price * 100), label: so.label } : null
+      })(),
     }))
 }
 
@@ -94,7 +112,7 @@ export async function buildOneOffLines(admin: SupabaseClient, orgId: string, cus
     if (l.kind === 'typed') return { description: l.description, qty: l.qty, unit_price_cents: l.priceCents, taxable: l.taxable }
     const item = byId.get(l.itemId)
     if (!item) throw new Error('A price-book item on this invoice is no longer available')
-    const priced = resolveLinePrice({ item: { unit_price: item.unit_price as number, price_options: item.price_options }, optionKey: l.optionKey, manualPrice: l.priceCents == null ? null : l.priceCents / 100 })
+    const priced = resolveLinePrice({ item: { unit_price: item.unit_price as number, price_options: item.price_options, quantity_breaks: item.quantity_breaks }, optionKey: l.optionKey, qty: l.qty, manualPrice: l.priceCents == null ? null : l.priceCents / 100 })
     if (!priced.ok) throw new Error(priced.error === 'choose_option' ? `Pick a size for ${String(item.name)}` : `That size is not offered for ${String(item.name)}`)
     const description = lineNameWithOption(String(item.name ?? 'Item'), priced.line.optionName)
     if (priced.line.source === 'manual') {

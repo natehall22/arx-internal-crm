@@ -16,7 +16,7 @@ async function mockApi(page: Page) {
     if (/\/api\/ops\/jobs\/[^/]+\/payments$/.test(p)) return route.fulfill(json({ payments: [{ id: 'pay1', job_id: 'job-1', paid_at: '2026-10-10', amount_cents: 1632500, payment_type: 'final', method: 'financing', payer: 'financing', note: null, created_at: '2026-10-10T12:00:00Z', created_by: 'u1', funding_status: 'cleared' }], collected_cents: 1632500, collected_dollars: 16325, sale_amount_cents: 1632500, sale_amount_dollars: 16325, remaining_cents: 0, remaining_dollars: 0, payment_count: 1, paid_in_full: true, paid_by_payments: true }))
     if (/\/api\/ops\/jobs\/[^/]+\/history$/.test(p)) return route.fulfill(json({ entries: [{ id: 'h1', source: 'status', at: '2026-11-23T21:12:00Z', by: 'Dana Whitfield', lines: ['Status: Sold → Scheduled'], note: null }, { id: 'h2', source: 'schedule', at: '2026-11-22T15:00:00Z', by: null, lines: ['Gutters date: 2026-11-04 → 2026-11-06'], note: 'Moved by the crew (phone link)' }], hasMore: false, startsAt: '2026-11-20T12:00:00Z' }))
     if (/\/api\/ops\/jobs\/[^/]+\/notes$/.test(p)) return route.fulfill(json({ notes: [{ id: 'n1', note: 'Customer asked for the crew to park on the street, not the driveway. @Stevo Potts please confirm the dumpster drop.', is_internal: true, created_at: '2026-10-11T14:00:00Z', user: { full_name: 'Nathan Hall' } }] }))
-    if (/\/api\/ops\/jobs\/[^/]+\/lot-work$/.test(p)) return route.fulfill(json({ lines: [{ id: 'l1', jobId: 'j1', itemId: 'i1', description: 'Sod install', unit: 'yard', qty: 12.5, unitPriceCents: 900, listPriceCents: 900, totalCents: 11250, taxable: false, lineDate: '2026-11-28', addedBy: 'u1', addedByName: 'Dana Whitfield', priceReason: null, invoiceId: null, locked: false }], workToBillCents: 11250, po: null, canEdit: true, mayChangePrice: true, catalog: [{ id: 'i1', name: 'Sod install', unit: 'yard', unitPriceCents: 900, options: [] }] }))
+    if (/\/api\/ops\/jobs\/[^/]+\/lot-work$/.test(p)) return route.fulfill(json({ lines: [{ id: 'l1', jobId: 'j1', itemId: 'i1', description: 'Sod install', unit: 'yard', qty: 12.5, unitPriceCents: 900, listPriceCents: 900, totalCents: 11250, taxable: false, lineDate: '2026-11-28', addedBy: 'u1', addedByName: 'Dana Whitfield', priceReason: null, invoiceId: null, locked: false }], workToBillCents: 11250, po: null, canEdit: true, mayChangePrice: true, catalog: [{ id: 'i1', name: 'Sod install', unit: 'yard', unitPriceCents: 900, options: [], breaks: [{ minQty: 10, priceCents: 850 }], smallOrder: { belowQty: 5, priceCents: 7500, label: 'Small order charge' } }] }))
     if (/\/api\/ops\/jobs\/[^/]+\/trades$/.test(p)) return route.fulfill(json({ trades: [] }))
     if (p === '/api/ops/purchase-orders/items') return route.fulfill(json({ items: [] }))
     if (/\/api\/ops\/purchase-orders\/[^/]+\/preview$/.test(p)) return route.fulfill(json(PO_PREVIEW))
@@ -218,7 +218,10 @@ const SCREENS: Screen[] = [
     states: [{ name: 'filtered', run: async (p) => { await p.getByLabel('Needs next').selectOption('sod'); await p.waitForSelector('text=Grading 1/1 done') } },
       { name: 'agreement-row', run: async (p) => { await p.waitForSelector('[data-testid=agreement-row]'); await p.waitForSelector('text=Agreement signed Nov 30'); await p.waitForSelector('[data-testid=bulk-po]') } }] },
   { name: 'lot-job-card', path: '/dev-harness/lot-job', ready: 'text=Covered by development agreement (signed Nov 30)',
-    states: [{ name: 'add-work', run: async (p) => { await p.getByTestId('lot-add-work').click(); await p.waitForSelector('[data-testid=lot-add-form]'); await p.waitForSelector('text=Work to bill: $112.50') } }] },
+    states: [{ name: 'add-work', run: async (p) => { await p.getByTestId('lot-add-work').click(); await p.waitForSelector('[data-testid=lot-add-form]'); await p.waitForSelector('text=Work to bill: $112.50') } },
+      { name: 'price-breaks-and-small-order', run: async (p) => { await p.getByTestId('lot-add-work').click(); await p.getByLabel('Item').selectOption('i1'); await p.getByLabel('Quantity').fill('3'); await p.waitForSelector('[data-testid=lot-breaks-hint]'); await p.waitForSelector('[data-testid=lot-small-order-hint]') } }] },
+  { name: 'item-pricing-rules-editor', path: '/dev-harness/item-pricing-rules', ready: '[data-testid=item-pricing-rules]' },
+  { name: 'item-pricing-rules-office-editor', path: '/dev-harness/item-pricing-rules-office', ready: '[data-testid=item-pricing-rules]' },
   { name: 'job-documents-banner', path: '/dev-harness/job-documents', ready: 'text=Job documents' },
   { name: 'pay-banners', path: '/dev-harness/pay-banners', ready: 'text=Mark' },
   { name: 'settings-section', path: '/dev-harness/settings-section', ready: 'text=Quotes & signing',
@@ -1725,6 +1728,35 @@ async function expectNoSidewaysScroll(page: Page) {
 }
 
 // Simple quote (lawn): Customer → price list → Review. No roofing type, tear-off or waste step; email optional; the company's word is "Quote".
+// The quantity sheet for an item with quantity breaks, a small-order charge and a coverage (sod: pallets covering 475 sq ft).
+test('simple quote (lawn) / quantity sheet: breaks, small order and coverage chips fit the phone', async ({ page }) => {
+  await mockApi(page)
+  await asLawnCompany(page)
+  await page.route('**/api/proposals/builder**', (route) => route.fulfill(json({
+    role: 'admin', roofingTypes: [],
+    pricebookItems: [{ id: 'sod', name: 'Sod pallet', category: 'Sod', unit: 'pallet', unit_price: 200, is_adder: false, adder_category: null, visibility: 'all', quantity_breaks: [{ minQty: 10, price: 195 }], small_order: { belowQty: 5, price: 75, label: 'Small order charge' }, coverage_sqft: 475 }],
+    adders: [], priceLists: [], templates: [], financingPrograms: [],
+  })))
+  await page.goto('/dev-harness/proposal-builder?opportunity_id=opp-1')
+  await page.waitForSelector('text=Customer Information')
+  await page.getByPlaceholder('John Smith').fill('Pat Lee')
+  await page.getByPlaceholder('(555) 123-4567').fill('7045550101')
+  await page.getByPlaceholder('123 Main St, City, State 12345').fill('12 Oak Ln, Concord NC')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.waitForSelector('text=Pick from your price list')
+  await page.getByText('Sod pallet').first().click()
+  await page.waitForSelector('[data-testid=item-price-rules-hint]')
+  await expect(page.getByTestId('item-price-rules-hint')).toContainText('Small order charge')
+  const chip = page.getByRole('button', { name: 'Type sq ft' })
+  expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
+  await chip.click()
+  const sqft = page.getByLabel('Area in sq ft')
+  await sqft.fill('4200')
+  await expect(page.getByText('4,200 sq ft')).toBeVisible()
+  expect(await sqft.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16)
+  await expectNoSidewaysScroll(page)
+})
+
 test('simple quote (lawn) / three steps, email optional, price list first', async ({ page }) => {
   await mockApi(page)
   await asLawnCompany(page)

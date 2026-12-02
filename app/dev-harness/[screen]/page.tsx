@@ -206,7 +206,17 @@ const HARNESS_MESSAGES_VIEW = {
   blockers: ['The database needs an update before any email can go out (migration 202611120050).'],
   samples: Object.fromEntries(MESSAGE_KINDS.map((k) => [k, { subject: HARNESS_MESSAGE_SAMPLES[k].subject, html: HARNESS_MESSAGE_SAMPLES[k].html }])) as Record<(typeof MESSAGE_KINDS)[number], { subject: string; html: string }>,
 }
+import ItemPricingRules, { emptyRules, type RulesForm } from '@/components/admin/ItemPricingRules'
 import { HARNESS_CATCH_UP_JOBS, HARNESS_CATCH_UP_STUCK, HARNESS_VIEWER_ID } from '@/e2e/fixtures'
+
+function ItemPricingRulesHarness({ canSeeCosts }: { canSeeCosts: boolean }) {
+  const [value, setValue] = useState<RulesForm>(() => ({ ...emptyRules(), breaks: [{ minQty: '10', price: '195' }], smallBelow: '5', smallPrice: '75', coverage: '475' }))
+  return (
+    <div className="mx-auto max-w-xl p-3">
+      <ItemPricingRules value={value} onChange={setValue} unit="pallet" hasSizes={false} canSeeCosts={canSeeCosts} kitChoices={[{ id: 'k1', name: 'Starter fertilizer' }]} />
+    </div>
+  )
+}
 
 function GeneralSettingsHarness({ canEditBrand }: { canEditBrand: boolean }) {
   const [value, setValue] = useState<GeneralSettingsValues>({
@@ -399,6 +409,10 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <PropertiesCard customerId="cust-3" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'cust-3' }]} ready canEdit accessNotes propertyFields={[]} lots={{ developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: false }} />
         </div>
       )
+    case 'item-pricing-rules':
+      return <ItemPricingRulesHarness canSeeCosts />
+    case 'item-pricing-rules-office':
+      return <ItemPricingRulesHarness canSeeCosts={false} />
     case 'lot-job':
       return (
         <div className="mx-auto max-w-3xl p-3">

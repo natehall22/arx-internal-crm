@@ -48,11 +48,11 @@ describe('which price list', () => {
 describe('line price', () => {
   it('no options: the item price, exactly as before (ARX)', () => {
     const r = resolveLinePrice({ item: { unit_price: '451.2' } })
-    expect(r).toEqual({ ok: true, line: { unitPrice: 451.2, optionKey: null, optionName: null, optionPrice: null, source: 'item' } })
+    expect(r).toMatchObject({ ok: true, line: { unitPrice: 451.2, optionKey: null, optionName: null, optionPrice: null, source: 'item' } })
   })
   it('options: the tapped option’s price and name', () => {
     const r = resolveLinePrice({ item: mowing, optionKey: 'o2' })
-    expect(r).toEqual({ ok: true, line: { unitPrice: 60, optionKey: 'o2', optionName: 'Medium lot', optionPrice: 60, source: 'option' } })
+    expect(r).toMatchObject({ ok: true, line: { unitPrice: 60, optionKey: 'o2', optionName: 'Medium lot', optionPrice: 60, source: 'option' } })
   })
   it('an item with options needs one; an unknown option is refused', () => {
     expect(resolveLinePrice({ item: mowing })).toEqual({ ok: false, error: 'choose_option' })
@@ -60,7 +60,7 @@ describe('line price', () => {
   })
   it('a typed price wins, and the option list price is still remembered', () => {
     const r = resolveLinePrice({ item: mowing, optionKey: 'o3', manualPrice: 70 })
-    expect(r).toEqual({ ok: true, line: { unitPrice: 70, optionKey: 'o3', optionName: 'Large lot', optionPrice: 80, source: 'manual' } })
+    expect(r).toMatchObject({ ok: true, line: { unitPrice: 70, optionKey: 'o3', optionName: 'Large lot', optionPrice: 80, source: 'manual' } })
     const plain = resolveLinePrice({ item: { unit_price: 100 }, manualPrice: 90 })
     expect(plain.ok && plain.line.source).toBe('manual')
     // typing the same number as the list price is not an override

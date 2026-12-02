@@ -25,6 +25,6 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   const g = await lotWorkGate(params.id)
   if (!g.ok) return g.res
   if (!g.c.canEdit) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  const r = await removeLotWorkLine(g.c.admin, g.c.orgId, params.id, params.lineId)
+  const r = await removeLotWorkLine(g.c.admin, g.c.orgId, params.id, params.lineId, g.c.userId)
   return r.ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: r.error }, { status: r.status })
 }

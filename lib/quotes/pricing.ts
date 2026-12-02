@@ -5,6 +5,7 @@
  * prices exactly as it always did.
  */
 import { computeProposalTotals, type ProposalTaxLineItem } from '@/lib/proposal-pricing-visibility'
+import { smallOrderCharges, type SmallOrder } from '@/lib/price-list'
 import type { TaxRateInput } from '@/lib/sales-tax'
 
 export type QuoteLine = ProposalTaxLineItem & {
@@ -15,11 +16,18 @@ export type QuoteLine = ProposalTaxLineItem & {
   name?: string | null
   description?: string | null
   quantity?: number | null
+  /** The price-book item the line came from; the small-order charge counts quantities by it. */
+  pricebook_item_id?: string | null
+  /** 'small_order' = an automatic charge (rebuilt from the price book, never typed). */
+  auto_kind?: string | null
   /** Recurring line (lib/quotes/recurring.ts): tied to a service plan template, never part of the one-time price. */
   service_plan_template_id?: string | null
   /** Template id + version + start + weekday the customer relied on; part of the fingerprint. Set only on recurring lines. */
   recurring_key?: string | null
 }
+
+/** Small-order rules by price-book item id (what the customer page needs to re-work the charge for the lines they pick). */
+export type SmallOrderRules = Record<string, { rule: SmallOrder; taxable: boolean | null }>
 
 export type QuoteTaxMode =
   | { kind: 'rates'; rates: readonly TaxRateInput[]; exempt: boolean }
@@ -60,6 +68,8 @@ export type QuotePrice = {
   exempt: boolean
   /** Each included line's own amount in cents, keyed by line id. */
   lineCents: Record<string, number>
+  /** Automatic small-order charges that apply to THIS selection (already inside the totals above). */
+  autoLines: Array<{ id: string; itemId: string; name: string; cents: number; taxable: boolean | null }>
 }
 
 export function priceQuote(input: {
@@ -68,8 +78,25 @@ export function priceQuote(input: {
   discountPercent?: number | null
   discountAmount?: number | null
   tax: QuoteTaxMode
+  /**
+   * When given, the small-order charge follows what the customer APPROVES: stored automatic lines are set aside and the charge is
+   * worked out again from the lines that count (required + ticked options), by the same smallOrderCharges the builder and the
+   * server save use. Left out, stored lines are priced exactly as they always were.
+   */
+  smallOrderRules?: SmallOrderRules
 }): QuotePrice {
-  const inc = includedLines(input.lines, input.selectedOptionalIds)
+  const rules = input.smallOrderRules && Object.keys(input.smallOrderRules).length > 0 ? input.smallOrderRules : null
+  const base = rules ? input.lines.filter((l) => l.auto_kind !== 'small_order') : input.lines
+  let inc: QuoteLine[] = includedLines(base, input.selectedOptionalIds)
+  const autoLines: QuotePrice['autoLines'] = []
+  if (rules) {
+    const items = new Map(Object.entries(rules).map(([id, r]) => [id, { small_order: r.rule, is_taxable: r.taxable }]))
+    for (const c of smallOrderCharges(inc.map((l) => ({ ...l, is_optional: false })), items)) {
+      const id = `auto:small_order:${c.itemId}`
+      autoLines.push({ id, itemId: c.itemId, name: c.label, cents: Math.round(c.price * 100), taxable: c.taxable })
+      inc = [...inc, { id, unit: 'each', unit_price: c.price, line_total: c.price, taxable: c.taxable, name: c.label, quantity: 1, auto_kind: 'small_order' }]
+    }
+  }
   const t = computeProposalTotals({
     items: inc,
     discountPercent: input.discountPercent,
@@ -92,6 +119,7 @@ export function priceQuote(input: {
     legacy: t.legacy,
     exempt: t.exempt,
     lineCents,
+    autoLines,
   }
 }
 
@@ -109,6 +137,8 @@ export function quoteFingerprint(input: {
   terms?: string
   /** The scope text the customer reads. */
   scope?: string
+  /** Left out (or empty) = the fingerprint of a quote with no small-order rules, unchanged. */
+  smallOrderRules?: SmallOrderRules
 }): string {
   const body = JSON.stringify({
     l: input.lines.map((l) => [l.id, Math.round((Number(l.line_total) || 0) * 100), Math.round((Number(l.unit_price) || 0) * 100), l.unit ?? '', l.price_type ?? '', l.taxable ?? null, l.is_optional === true, l.optional_default_on === true, l.name ?? '', l.description ?? '', l.quantity ?? null, ...(l.recurring_key ? [l.recurring_key] : [])]),
@@ -118,6 +148,7 @@ export function quoteFingerprint(input: {
     d: input.deposit ? [input.deposit.mode, input.deposit.percent, input.deposit.fixedCents] : null,
     tm: input.terms ?? '',
     sc: input.scope ?? '',
+    ...(input.smallOrderRules && Object.keys(input.smallOrderRules).length > 0 ? { so: Object.entries(input.smallOrderRules).sort(([a], [b]) => a.localeCompare(b)).map(([id, r]) => [id, r.rule.belowQty, r.rule.price, r.rule.label, r.taxable]), pq: input.lines.map((l) => [l.id, l.pricebook_item_id ?? null]) } : {}),
   })
   let h = 0x811c9dc5
   for (let i = 0; i < body.length; i++) {

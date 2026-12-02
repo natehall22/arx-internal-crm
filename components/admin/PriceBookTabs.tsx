@@ -1,6 +1,10 @@
+'use client'
+
 import Link from 'next/link'
 
+import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { cn } from '@/lib/cn'
+import { roofingOr } from '@/lib/org-profile'
 
 /**
  * The two price screens behind the ONE "Pricing & price book" Settings entry. Each screen renders this above its title; neither screen's
@@ -12,7 +16,10 @@ export const PRICE_BOOK_TABS = [
 ] as const
 
 export default function PriceBookTabs({ active, showServicePrices }: { active: 'items' | 'prices'; showServicePrices: boolean }) {
-  const tabs = PRICE_BOOK_TABS.filter((t) => t.id === 'items' || showServicePrices)
+  const profile = useOrgProfile()
+  // Roofing keeps "Price book & add-ons"; every other company has plain items (Nathan, 2026-12-02).
+  const itemsLabel = roofingOr(profile, 'Price book & add-ons', 'Price book')
+  const tabs = PRICE_BOOK_TABS.filter((t) => t.id === 'items' || showServicePrices).map((t) => (t.id === 'items' ? { ...t, label: itemsLabel } : t))
   if (tabs.length < 2) return null
   return (
     <nav aria-label="Pricing" data-testid="price-book-tabs" className="mb-4 flex flex-wrap gap-2">
