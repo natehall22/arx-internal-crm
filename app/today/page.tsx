@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { PageHeader } from '@/components/ui/page-header'
 import { requireAuth } from '@/lib/auth'
-import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
+import { getDateRangeForTimeFrame, getPreviousEqualWeekRange } from '@/lib/date-ranges'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { hasFinancials } from '@/lib/financials-access'
 import { canAccessJobBoardFromPermissionNames, isOrgSuperuserRoleSlug } from '@/lib/permissions'
@@ -66,10 +66,9 @@ export default async function TodayPage() {
   const { start, end } = getDateRangeForTimeFrame('week', DEFAULT_TIMEZONE)
   // A crew member (Field Tech) has no sales numbers: nothing is read for them.
   const rows = kind === 'crew' ? ({ doors: [], sets: [], sits: [], sales: [], calendar: [] } as unknown as Awaited<ReturnType<typeof fetchPeriodMetricRows>>) : await fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: start.toISOString(), endIso: end.toISOString() })
-  // The ticker's "vs last week": the same loader over the same elapsed time into last week (never a second definition). Crew has no numbers.
-  const lastWeek = getDateRangeForTimeFrame('last_week', DEFAULT_TIMEZONE)
-  const prevEnd = new Date(Math.min(lastWeek.end.getTime(), lastWeek.start.getTime() + (Date.now() - start.getTime())))
-  const prevRows = kind === 'crew' || orgProfile.today.ownerTiles ? null : await fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: lastWeek.start.toISOString(), endIso: prevEnd.toISOString() }).catch((e) => { console.error('today: last week failed', e); return null })
+  // The ticker's "vs last week": the same loader over the same wall-clock window one week earlier (never a second definition). Crew has no numbers.
+  const prevWeek = getPreviousEqualWeekRange(DEFAULT_TIMEZONE)
+  const prevRows = kind === 'crew' || orgProfile.today.ownerTiles ? null : await fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: prevWeek.start.toISOString(), endIso: prevWeek.end.toISOString() }).catch((e) => { console.error('today: last week failed', e); return null })
   const opts = { setterLane: kind === 'setter', contactDispositionIdSet: getContactDispositionIdSet(undefined) }
   const mine = summarizePeriodRows(rows, kind === 'owner' || kind === 'ops' ? null : new Set([profile.id]), opts)
 

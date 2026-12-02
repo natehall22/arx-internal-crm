@@ -334,7 +334,7 @@ function ForecastTab({ currentUser }: { currentUser: any }) {
                 </div>
                 <div className="w-full bg-gray-100 rounded-full h-3">
                   <div
-                    className={`h-3 rounded-full transition-all ${pct >= 90 ? 'bg-green-500' : pct >= 60 ? 'bg-brand-500' : 'bg-amber-400'}`}
+                    className={`h-3 rounded-full transition-all ${pct >= 90 ? 'bg-green-500' : pct >= 60 ? 'bg-brand-700' : 'bg-amber-400'}`}
                     style={{ width: `${pct}%` }}
                   />
                 </div>

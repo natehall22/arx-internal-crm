@@ -754,7 +754,7 @@ export default async function LeadView({
                   name="homeowner_name"
                   defaultValue={lead.homeowner_name || ''}
                   placeholder="Enter name"
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-600 focus:ring-1 focus:ring-brand-600"
                 />
               </div>
               <div>
@@ -764,7 +764,7 @@ export default async function LeadView({
                   name="phone"
                   defaultValue={lead.phone || ''}
                   placeholder="Enter phone"
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-600 focus:ring-1 focus:ring-brand-600"
                 />
               </div>
               <div>
@@ -774,7 +774,7 @@ export default async function LeadView({
                   name="email"
                   defaultValue={lead.email || ''}
                   placeholder="Enter email"
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-600 focus:ring-1 focus:ring-brand-600"
                 />
               </div>
               <div>
@@ -784,7 +784,7 @@ export default async function LeadView({
                   name="address_text"
                   defaultValue={lead.address_text || ''}
                   placeholder="Enter address"
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-600 focus:ring-1 focus:ring-brand-600"
                 />
               </div>
               <div className="md:col-span-2">
@@ -794,7 +794,7 @@ export default async function LeadView({
                   defaultValue={lead.notes || ''}
                   placeholder="Add notes about this lead..."
                   rows={3}
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:ring-1 focus:ring-brand-500"
+                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-600 focus:ring-1 focus:ring-brand-600"
                 />
               </div>
               <div className="md:col-span-2">

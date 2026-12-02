@@ -980,7 +980,7 @@ export default function JobFileWorkspaceCard({
 
           <div
             className={`rounded-lg border-2 border-dashed transition-colors ${
-              photoDropActive ? 'border-brand-500 bg-brand-50/90' : 'border-gray-200'
+              photoDropActive ? 'border-brand-600 bg-brand-50/90' : 'border-gray-200'
             }`}
             onDragEnter={onPhotoDragEnter}
             onDragLeave={onPhotoDragLeave}
@@ -1007,7 +1007,7 @@ export default function JobFileWorkspaceCard({
                   <li key={photo.id}>
                     <button
                       type="button"
-                      className="relative block w-full aspect-square overflow-hidden rounded-lg bg-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      className="relative block w-full aspect-square overflow-hidden rounded-lg bg-gray-100 focus:outline-none focus:ring-2 focus:ring-brand-600"
                       aria-label={`Open photo ${photo.filename}`}
                       onClick={() => {
                         setJobPhotoLightboxIndex(idx)
@@ -1269,7 +1269,7 @@ export default function JobFileWorkspaceCard({
 
           <div
             className={`rounded-lg border-2 border-dashed transition-colors ${
-              documentDropActive ? 'border-brand-500 bg-brand-50/90' : 'border-gray-200'
+              documentDropActive ? 'border-brand-600 bg-brand-50/90' : 'border-gray-200'
             }`}
             onDragEnter={onDocumentDragEnter}
             onDragLeave={onDocumentDragLeave}
@@ -1462,7 +1462,7 @@ export default function JobFileWorkspaceCard({
 
           <div
             className={`rounded-lg border-2 border-dashed transition-colors ${
-              costDropActive ? 'border-brand-500 bg-brand-50/90' : 'border-gray-200'
+              costDropActive ? 'border-brand-600 bg-brand-50/90' : 'border-gray-200'
             }`}
             onDragEnter={onCostDragEnter}
             onDragLeave={onCostDragLeave}
@@ -1583,7 +1583,7 @@ export default function JobFileWorkspaceCard({
                   type="button"
                   onClick={() => setShowAddCostForm(true)}
                   disabled={tableUnavailable}
-                  className="w-full min-h-[44px] rounded-lg border-2 border-dashed border-gray-200 p-4 text-left text-sm text-gray-600 transition-colors hover:border-brand-500 hover:bg-brand-50/50 focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none"
+                  className="w-full min-h-[44px] rounded-lg border-2 border-dashed border-gray-200 p-4 text-left text-sm text-gray-600 transition-colors hover:border-brand-600 hover:bg-brand-50/50 focus:outline-none focus:ring-2 focus:ring-brand-600 focus:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none"
                 >
                   <p className="mb-1">
                     {costLines.length === 0

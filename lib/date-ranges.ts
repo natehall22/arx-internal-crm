@@ -197,3 +197,16 @@ export function getDateRangeWithDebug(
     endUtc: end.toISOString(),
   }
 }
+
+/**
+ * The window to compare "this week" against: the SAME wall-clock window one week earlier (Sunday 00:00 through the end of the
+ * same weekday), found on the company's calendar, not by subtracting 168 hours. The week that holds a clock change is 167 or 169
+ * hours long, so an elapsed-time shift would end an hour off (Tue 11 AM instead of the end of Tuesday) the week after the change.
+ */
+export function getPreviousEqualWeekRange(timezone: string = DEFAULT_TIMEZONE): { start: Date; end: Date } {
+  const cur = getDateRangeForTimeFrame('week', timezone)
+  return {
+    start: fromZonedTime(subWeeks(toZonedTime(cur.start, timezone), 1), timezone),
+    end: fromZonedTime(subWeeks(toZonedTime(cur.end, timezone), 1), timezone),
+  }
+}

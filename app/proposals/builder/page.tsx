@@ -1238,20 +1238,20 @@ export default function ProposalBuilderPage() {
                 {squaresOn && (
                 <div>
                   <div className="text-3xl font-bold">{measurementData.total_squares?.toFixed(1) || urlSquares}</div>
-                  <div className="text-xs text-brand-200 uppercase tracking-wider">{rw('Squares', 'Area')}</div>
+                  <div className="text-xs text-brand-100 uppercase tracking-wider">{rw('Squares', 'Area')}</div>
                 </div>
                 )}
                 <div>
                   <div className="text-3xl font-bold">{measurementData.total_area_sqft?.toLocaleString() || '-'}</div>
-                  <div className="text-xs text-brand-200 uppercase tracking-wider">Sq Ft</div>
+                  <div className="text-xs text-brand-100 uppercase tracking-wider">Sq Ft</div>
                 </div>
                 <div>
                   <div className="text-3xl font-bold">{measurementData.predominant_pitch || '-'}</div>
-                  <div className="text-xs text-brand-200 uppercase tracking-wider">Pitch</div>
+                  <div className="text-xs text-brand-100 uppercase tracking-wider">Pitch</div>
                 </div>
                 <div>
                   <div className="text-3xl font-bold">{measurementData.facet_count || '-'}</div>
-                  <div className="text-xs text-brand-200 uppercase tracking-wider">Sections</div>
+                  <div className="text-xs text-brand-100 uppercase tracking-wider">Sections</div>
                 </div>
               </div>
             </div>
@@ -1403,7 +1403,7 @@ export default function ProposalBuilderPage() {
                     className={`py-4 px-3 rounded-xl font-semibold border-2 transition-all ${
                       effectiveWastePercent === percent
                         ? 'bg-brand-700 text-white border-brand-700'
-                        : 'bg-white text-gray-700 border-gray-300 hover:border-brand-500'
+                        : 'bg-white text-gray-700 border-gray-300 hover:border-brand-600'
                     }`}
                   >
                     {percent}%

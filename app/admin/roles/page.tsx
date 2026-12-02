@@ -377,7 +377,7 @@ export default function RolesPage() {
               onClick={() => setActiveTab('roles')}
               className={`pb-4 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'roles'
-                  ? 'border-brand-500 text-brand-700'
+                  ? 'border-brand-600 text-brand-700'
                   : 'border-transparent text-gray-700 hover:text-gray-900 hover:border-gray-300'
               }`}
             >
@@ -390,7 +390,7 @@ export default function RolesPage() {
               onClick={() => setActiveTab('users')}
               className={`pb-4 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'users'
-                  ? 'border-brand-500 text-brand-700'
+                  ? 'border-brand-600 text-brand-700'
                   : 'border-transparent text-gray-700 hover:text-gray-900 hover:border-gray-300'
               }`}
             >
@@ -423,7 +423,7 @@ export default function RolesPage() {
                 value={userSearch}
                 onChange={(e) => setUserSearch(e.target.value)}
                 placeholder="Search users by name, email, or role..."
-                className="w-full max-w-md px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                className="w-full max-w-md px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
               />
             </div>
 
@@ -647,7 +647,7 @@ export default function RolesPage() {
                       value={formName}
                       onChange={(e) => setFormName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'))}
                       placeholder="e.g., setter_manager"
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                       disabled={!!editingRole}
                     />
                     <p className="mt-1 text-xs text-gray-700">Lowercase letters, numbers, underscores only</p>
@@ -662,7 +662,7 @@ export default function RolesPage() {
                       value={formDisplayName}
                       onChange={(e) => setFormDisplayName(e.target.value)}
                       placeholder={rw('e.g., Setter Manager', 'e.g., Field Manager')}
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                     />
                   </div>
 
@@ -675,7 +675,7 @@ export default function RolesPage() {
                       onChange={(e) => setFormDescription(e.target.value)}
                       placeholder="Describe what this role is for..."
                       rows={2}
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 resize-none"
+                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 resize-none"
                     />
                   </div>
 
@@ -686,7 +686,7 @@ export default function RolesPage() {
                     <select
                       value={formHierarchyLevel}
                       onChange={(e) => setFormHierarchyLevel(parseInt(e.target.value) || 50)}
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
+                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 bg-white"
                     >
                       <option value={100}>100 - Admin/Owner</option>
                       <option value={90}>90 - Regional Operations</option>
@@ -711,7 +711,7 @@ export default function RolesPage() {
                     <select
                       value={formParentRoleId}
                       onChange={(e) => setFormParentRoleId(e.target.value)}
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
+                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 bg-white"
                     >
                       <option value="">No inheritance</option>
                       {roles
@@ -794,7 +794,7 @@ export default function RolesPage() {
                                     type="checkbox"
                                     checked={formPermissions.has(perm.id)}
                                     onChange={() => togglePermission(perm.id)}
-                                    className="mt-0.5 w-4 h-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+                                    className="mt-0.5 w-4 h-4 rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                                   />
                                   <div>
                                     <p className="text-sm font-medium text-gray-900">{perm.display_name}</p>
@@ -890,7 +890,7 @@ export default function RolesPage() {
                     <select
                       value={userCustomRoleId}
                       onChange={(e) => setUserCustomRoleId(e.target.value)}
-                      className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white text-sm"
+                      className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 bg-white text-sm"
                     >
                       <option value="">No custom role (use base role only)</option>
                       {roles.map((role) => (
@@ -981,7 +981,7 @@ export default function RolesPage() {
                                     type="checkbox"
                                     checked={userPermissions.has(perm.id)}
                                     onChange={() => toggleUserPermission(perm.id)}
-                                    className="mt-0.5 w-4 h-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+                                    className="mt-0.5 w-4 h-4 rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                                   />
                                   <div>
                                     <p className="text-sm font-medium text-gray-900">{perm.display_name}</p>

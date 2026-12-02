@@ -396,14 +396,14 @@ export default function CommissionEstimatorPage() {
                   <div className="text-5xl font-bold">
                     ${estimate.totalEstimate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </div>
-                  <p className="text-brand-200 text-sm mt-1">Total Estimated Commission</p>
+                  <p className="text-brand-100 text-sm mt-1">Total Estimated Commission</p>
                 </div>
 
                 <div className="space-y-3 border-t border-brand-500/30 pt-4">
                   {compPlan?.personal_sales_enabled !== false && (
                     <>
                       <div className="flex justify-between text-sm">
-                        <span className="text-brand-200">Personal Commission</span>
+                        <span className="text-brand-100">Personal Commission</span>
                         <span className="font-medium">
                           ${estimate.personalCommission.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </span>
@@ -412,7 +412,7 @@ export default function CommissionEstimatorPage() {
                   )}
                   {estimate.managerSpoFromAdders > 0 && (
                     <div className="flex justify-between text-sm">
-                      <span className="text-brand-200">Manager SPO (adders)</span>
+                      <span className="text-brand-100">Manager SPO (adders)</span>
                       <span className="font-medium text-cyan-200">
                         +${estimate.managerSpoFromAdders.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
@@ -420,7 +420,7 @@ export default function CommissionEstimatorPage() {
                   )}
                 </div>
                 {compPlan?.is_manager_plan && (
-                  <p className="mt-4 text-xs text-brand-200">
+                  <p className="mt-4 text-xs text-brand-100">
                     Primary-plan estimate only. Management overlays are calculated from dated payroll assignments and are not estimated here.
                   </p>
                 )}

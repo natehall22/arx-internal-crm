@@ -215,7 +215,7 @@ export default function CloseScheduleModal({
                 <select
                   value={selectedCloser}
                   onChange={(e) => setSelectedCloser(e.target.value)}
-                  className="w-full px-4 py-3 border rounded-xl bg-white text-gray-900 focus:ring-2 focus:ring-brand-500"
+                  className="w-full px-4 py-3 border rounded-xl bg-white text-gray-900 focus:ring-2 focus:ring-brand-600"
                 >
                   <option value="">Select team or closer…</option>
                   {hasTeams && (
@@ -250,7 +250,7 @@ export default function CloseScheduleModal({
                         onClick={() => setSelectedDate(date.value)}
                         className={`flex-shrink-0 px-4 py-2 rounded-lg border text-sm font-medium ${
                           selectedDate === date.value
-                            ? 'border-brand-500 bg-brand-50 text-brand-800'
+                            ? 'border-brand-600 bg-brand-50 text-brand-800'
                             : 'border-gray-200 bg-white text-gray-900'
                         }`}
                       >

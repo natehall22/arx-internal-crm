@@ -20,7 +20,9 @@ const config: Config = {
         // Ink: all text. #2c2c2a on white = 13.9:1; ink-muted = 7.4:1 (both AAA). No lighter text tone exists on purpose.
         ink: { DEFAULT: '#2c2c2a', muted: '#55544f' },
         surface: { DEFAULT: '#ffffff', subtle: '#f6f5f2', line: '#e3e1db' },
-        // Brand accent (olive-gold). 600 on white = 5.0:1 (AA); text on tinted 50 uses 900.
+        // Brand accent (olive-gold). On white: 700 = 6.29:1, 800 = 8.57:1, 900 = 11.5:1 (AA); 600 = 4.37:1 and 500 = 2.87:1 FAIL AA, so
+        // 500/600 are for large non-text shapes only (never white text on them, never as text on white). Light text on a 700+ fill
+        // uses 100 (5.21:1 on 700) or white, never 200 (4.34:1). scripts/contrast-sweep.mjs --check enforces this.
         brand: {
           50: '#f7f5e6', 100: '#efebc9', 200: '#e0d89b', 500: '#a79a2e', 600: '#857a20', 700: '#6a6119', 800: '#544d16', 900: '#3f3a12',
         },

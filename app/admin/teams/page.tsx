@@ -373,7 +373,7 @@ export default function TeamsPage() {
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
                     placeholder="e.g., North Dallas Team"
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                     autoFocus
                   />
                 </div>
@@ -385,7 +385,7 @@ export default function TeamsPage() {
                   <select
                     value={formRegionId}
                     onChange={(e) => setFormRegionId(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 bg-white"
                   >
                     <option value="">No region</option>
                     {regions.map((region) => (
@@ -403,7 +403,7 @@ export default function TeamsPage() {
                   <select
                     value={formTimezone}
                     onChange={(e) => setFormTimezone(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 bg-white"
                   >
                     {timezones.map((tz) => (
                       <option key={tz.value} value={tz.value}>

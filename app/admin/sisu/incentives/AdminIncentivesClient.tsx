@@ -258,7 +258,7 @@ function HeatStep2({
               onClick={() => setForm((p) => ({ ...p, reward_type: rt }))}
               className={`flex-1 py-2 px-3 rounded-lg border text-sm font-medium ${
                 form.reward_type === rt
-                  ? 'border-brand-500 bg-brand-500/10 text-brand-500'
+                  ? 'border-brand-600 bg-brand-500/10 text-brand-700'
                   : 'border-slate-800 text-slate-400 hover:border-slate-600'
               }`}
             >
@@ -991,7 +991,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-500" />
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600" />
       </div>
     )
   }
@@ -1018,7 +1018,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
             onClick={() => selectTab(tab)}
             className={`px-4 py-3 font-medium text-sm border-b-2 -mb-px ${
               activeTab === tab
-                ? 'border-brand-500 text-brand-700'
+                ? 'border-brand-600 text-brand-700'
                 : 'border-transparent text-slate-400 hover:text-slate-200'
             }`}
           >
@@ -1094,7 +1094,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                       <div className="flex items-center justify-end gap-2">
                         <button
                           onClick={() => openEditHeat(s)}
-                          className="text-sm text-brand-700 hover:text-brand-200"
+                          className="text-sm text-brand-700 hover:text-brand-900"
                         >
                           Edit
                         </button>
@@ -1175,7 +1175,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                         )}
                         <button
                           onClick={() => openPayout(c)}
-                          className="text-sm text-brand-700 hover:text-brand-200"
+                          className="text-sm text-brand-700 hover:text-brand-900"
                         >
                           {c.locked_at ? 'View Payout' : 'Payout Queue'}
                         </button>
@@ -1473,7 +1473,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
             <div className="p-6">
               {payoutLoading ? (
                 <div className="flex justify-center py-8">
-                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-500" />
+                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600" />
                 </div>
               ) : payoutAchievements.filter((a) => a.qualified).length === 0 ? (
                 <p className="text-center text-slate-400 py-8">No qualified winners for this cycle yet</p>

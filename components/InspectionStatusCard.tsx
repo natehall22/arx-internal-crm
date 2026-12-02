@@ -364,7 +364,7 @@ export default function InspectionStatusCard({
                   }}
                   className={`flex items-center gap-4 p-4 rounded-xl border-2 transition-all text-left ${
                     selectedOutcome === option.id
-                      ? 'border-brand-500 bg-brand-50'
+                      ? 'border-brand-600 bg-brand-50'
                       : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
                   }`}
                 >
@@ -601,7 +601,7 @@ export default function InspectionStatusCard({
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="Add any notes about this appointment..."
                     rows={2}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 resize-none"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 resize-none"
                   />
                 </div>
                 
@@ -618,7 +618,7 @@ export default function InspectionStatusCard({
                       onChange={(e) => setSetterFeedback(e.target.value)}
                       placeholder="Quality of lead, any issues with the appointment..."
                       rows={2}
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 resize-none"
+                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 resize-none"
                     />
                   </div>
                 )}

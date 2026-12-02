@@ -912,7 +912,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
                         }}
                         className={`min-h-[44px] cursor-pointer rounded-lg border p-2.5 text-left shadow-sm transition ${
                           selected
-                            ? 'border-brand-500 bg-brand-100 ring-2 ring-brand-200'
+                            ? 'border-brand-600 bg-brand-100 ring-2 ring-brand-200'
                             : 'border-amber-200 bg-white hover:border-amber-400'
                         }`}
                       >
@@ -1079,7 +1079,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
                                   {placingJob && (
                                     <span
                                       aria-hidden="true"
-                                      className="pointer-events-none absolute inset-0 flex items-center justify-center text-xl font-light text-brand-500"
+                                      className="pointer-events-none absolute inset-0 flex items-center justify-center text-xl font-light text-brand-700"
                                     >
                                       +
                                     </span>

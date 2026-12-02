@@ -2318,7 +2318,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                     value={planForm.readme}
                     onChange={(e) => setPlanForm(prev => ({ ...prev, readme: e.target.value }))}
                     rows={4}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                     style={{ color: INK }}
                     placeholder={original ? 'Example: how a rep qualifies to move onto or off of this plan (tenure, volume, tenure review, manager sign-off), and any other special conditions team members should know about.' : 'Example: how someone qualifies to move onto or off this plan, and any other conditions the team should know about.'}
                   />

@@ -124,7 +124,7 @@ function payoutChip(week: WeeklyStatus) {
   if (week.payout_source === 'floor') {
     return (
       <div className="text-xs">
-        <p className="font-semibold text-brand-500">Floor paid — ${week.floor_amount}</p>
+        <p className="font-semibold text-brand-700">Floor paid — ${week.floor_amount}</p>
         <p className="text-slate-500">Commission was ${week.commission_total}</p>
       </div>
     )
@@ -354,7 +354,7 @@ export default function SetterRampClient({
                           <span
                             className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold capitalize ${
                               enrollment.status === 'active'
-                                ? 'border-brand-500/30 bg-brand-500/15 text-brand-200'
+                                ? 'border-brand-500/30 bg-brand-500/15 text-brand-100'
                                 : 'border-slate-600 bg-slate-700 text-slate-300'
                             }`}
                           >
@@ -460,7 +460,7 @@ export default function SetterRampClient({
                 <select
                   value={selectedUserId}
                   onChange={(event) => setSelectedUserId(event.target.value)}
-                  className={`mt-2 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-sm outline-none transition focus:border-brand-500 [color-scheme:dark] ${
+                  className={`mt-2 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-sm outline-none transition focus:border-brand-600 [color-scheme:dark] ${
                     selectedUserId ? 'text-white' : 'text-slate-300'
                   }`}
                 >
@@ -481,7 +481,7 @@ export default function SetterRampClient({
                   type="date"
                   value={startDate}
                   onChange={(event) => setStartDate(event.target.value)}
-                  className={`mt-2 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-sm outline-none transition focus:border-brand-500 [color-scheme:dark] ${
+                  className={`mt-2 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-sm outline-none transition focus:border-brand-600 [color-scheme:dark] ${
                     startDate ? 'text-white' : 'text-slate-300'
                   }`}
                 />
@@ -500,7 +500,7 @@ export default function SetterRampClient({
                 type="button"
                 onClick={() => void handleEnroll()}
                 disabled={saving || !selectedUserId || !startDate}
-                className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-500 disabled:cursor-not-allowed disabled:opacity-60"
+                className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {saving ? 'Enrolling...' : 'Enroll'}
               </button>

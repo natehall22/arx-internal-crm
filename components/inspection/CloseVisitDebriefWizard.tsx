@@ -374,7 +374,7 @@ export default function CloseVisitDebriefWizard({
                 value={absentDMName}
                 onChange={(e) => setAbsentDMName(e.target.value)}
                 placeholder="e.g. John Smith"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-600"
               />
             </div>
           )}
@@ -388,7 +388,7 @@ export default function CloseVisitDebriefWizard({
               onChange={(e) => setDamageFound(e.target.value)}
               rows={3}
               placeholder="Describe damage found during the inspection"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-600"
             />
           </div>
 
@@ -430,7 +430,7 @@ export default function CloseVisitDebriefWizard({
                 value={roofSlopes}
                 onChange={(e) => setRoofSlopes(e.target.value)}
                 placeholder="e.g. 6/12, 8/12"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-600"
               />
             </div>
             )}
@@ -442,7 +442,7 @@ export default function CloseVisitDebriefWizard({
                 value={homeownerMood}
                 onChange={(e) => setHomeownerMood(e.target.value)}
                 placeholder="e.g. Interested, hesitant, motivated"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-600"
               />
             </div>
 
@@ -456,7 +456,7 @@ export default function CloseVisitDebriefWizard({
                 onChange={(e) => setNotes(e.target.value)}
                 rows={2}
                 placeholder="Anything the closer should know"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-600"
               />
             </div>
 

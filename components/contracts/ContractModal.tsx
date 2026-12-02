@@ -412,7 +412,7 @@ export default function ContractModal({
                       type="text"
                       value={formData.customerName}
                       onChange={e => handleInputChange('customerName', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                       required
                     />
                   </div>
@@ -424,7 +424,7 @@ export default function ContractModal({
                       type="text"
                       value={formData.projectAddress}
                       onChange={e => handleInputChange('projectAddress', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                       required
                     />
                   </div>
@@ -436,7 +436,7 @@ export default function ContractModal({
                       type="tel"
                       value={formData.customerPhone}
                       onChange={e => handleInputChange('customerPhone', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                     />
                   </div>
                   <div>
@@ -447,7 +447,7 @@ export default function ContractModal({
                       type="email"
                       value={formData.customerEmail}
                       onChange={e => handleInputChange('customerEmail', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                     />
                   </div>
                 </div>
@@ -464,7 +464,7 @@ export default function ContractModal({
                         type="checkbox"
                         checked={formData.scopeRoofReplacement}
                         onChange={e => handleInputChange('scopeRoofReplacement', e.target.checked)}
-                        className="rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+                        className="rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
                       <span className="text-sm">Roof Replacement</span>
                     </label>
@@ -473,7 +473,7 @@ export default function ContractModal({
                         type="checkbox"
                         checked={formData.scopeRoofRepair}
                         onChange={e => handleInputChange('scopeRoofRepair', e.target.checked)}
-                        className="rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+                        className="rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
                       <span className="text-sm">Roof Repair</span>
                     </label>
@@ -482,7 +482,7 @@ export default function ContractModal({
                         type="checkbox"
                         checked={formData.scopeGutters}
                         onChange={e => handleInputChange('scopeGutters', e.target.checked)}
-                        className="rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+                        className="rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
                       <span className="text-sm">Gutters</span>
                     </label>
@@ -491,7 +491,7 @@ export default function ContractModal({
                         type="checkbox"
                         checked={formData.scopeSiding}
                         onChange={e => handleInputChange('scopeSiding', e.target.checked)}
-                        className="rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+                        className="rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
                       <span className="text-sm">Siding</span>
                     </label>
@@ -504,7 +504,7 @@ export default function ContractModal({
                       placeholder="Other (specify)"
                       value={formData.scopeOther}
                       onChange={e => handleInputChange('scopeOther', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                     />
                   </div>
                 </div>
@@ -522,7 +522,7 @@ export default function ContractModal({
                           placeholder="e.g., Architectural Shingles"
                           value={formData.roofingMaterial}
                           onChange={e => handleInputChange('roofingMaterial', e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                         />
                       </div>
                       )}
@@ -537,7 +537,7 @@ export default function ContractModal({
                           value={formData.roofColor}
                           maxLength={120}
                           onChange={e => handleInputChange('roofColor', e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                         />
                         <p className="mt-1 text-sm text-gray-700">The customer initials a line confirming this color.</p>
                       </div>
@@ -553,7 +553,7 @@ export default function ContractModal({
                           step="0.1"
                           value={formData.totalSquares || ''}
                           onChange={e => handleInputChange('totalSquares', e.target.value ? parseFloat(e.target.value) : null)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                         />
                       </div>
                       )}
@@ -569,7 +569,7 @@ export default function ContractModal({
                             step="0.01"
                             value={formData.projectCost}
                             onChange={e => handleInputChange('projectCost', e.target.value)}
-                            className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                            className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                             required
                           />
                         </div>
@@ -582,7 +582,7 @@ export default function ContractModal({
                           type="date"
                           value={formData.estCompletionDate}
                           onChange={e => handleInputChange('estCompletionDate', e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                         />
                       </div>
                     </div>
@@ -595,7 +595,7 @@ export default function ContractModal({
                         rows={3}
                         value={formData.exclusions}
                         onChange={e => handleInputChange('exclusions', e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                         placeholder="Any exclusions or observations..."
                       />
                     </div>
@@ -608,7 +608,7 @@ export default function ContractModal({
                         rows={2}
                         value={formData.additionalProducts}
                         onChange={e => handleInputChange('additionalProducts', e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                         placeholder="Any additional products..."
                       />
                     </div>
@@ -635,7 +635,7 @@ export default function ContractModal({
                             step="0.01"
                             value={formData.projectCost}
                             onChange={e => handleInputChange('projectCost', e.target.value)}
-                            className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                            className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                             required
                           />
                         </div>
@@ -648,7 +648,7 @@ export default function ContractModal({
                           type="date"
                           value={formData.estCompletionDate}
                           onChange={e => handleInputChange('estCompletionDate', e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                         />
                       </div>
                     </div>
@@ -660,7 +660,7 @@ export default function ContractModal({
                         rows={3}
                         value={formData.exclusions}
                         onChange={e => handleInputChange('exclusions', e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                         placeholder="What is not included, access notes, etc."
                       />
                     </div>
@@ -692,7 +692,7 @@ export default function ContractModal({
                         value="finance"
                         checked={formData.paymentMethod === 'finance'}
                         onChange={() => handleInputChange('paymentMethod', 'finance')}
-                        className="border-gray-300 text-brand-700 focus:ring-brand-500"
+                        className="border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
                       <span className="text-sm">Finance Co</span>
                     </label>
@@ -702,7 +702,7 @@ export default function ContractModal({
                         placeholder="Finance company name"
                         value={formData.financeCompany}
                         onChange={e => handleInputChange('financeCompany', e.target.value)}
-                        className="ml-6 w-64 px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                        className="ml-6 w-64 px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                       />
                     )}
                     <label className="flex items-center gap-2">
@@ -712,7 +712,7 @@ export default function ContractModal({
                         value="cash"
                         checked={formData.paymentMethod === 'cash'}
                         onChange={() => handleInputChange('paymentMethod', 'cash')}
-                        className="border-gray-300 text-brand-700 focus:ring-brand-500"
+                        className="border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
                       <span className="text-sm">Cash</span>
                     </label>
@@ -724,7 +724,7 @@ export default function ContractModal({
                         value="insurance"
                         checked={formData.paymentMethod === 'insurance'}
                         onChange={() => handleInputChange('paymentMethod', 'insurance')}
-                        className="border-gray-300 text-brand-700 focus:ring-brand-500"
+                        className="border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
                       <span className="text-sm">Insurance Claim</span>
                     </label>
@@ -736,7 +736,7 @@ export default function ContractModal({
                         value="other"
                         checked={formData.paymentMethod === 'other'}
                         onChange={() => handleInputChange('paymentMethod', 'other')}
-                        className="border-gray-300 text-brand-700 focus:ring-brand-500"
+                        className="border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
                       <span className="text-sm">Other</span>
                     </label>
@@ -758,7 +758,7 @@ export default function ContractModal({
                         step="0.01"
                         value={formData.depositAmount}
                         onChange={e => handleInputChange('depositAmount', e.target.value)}
-                        className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                        className="w-full pl-7 pr-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                       />
                     </div>
                   </div>
@@ -772,7 +772,7 @@ export default function ContractModal({
                     rows={4}
                     value={formData.notes}
                     onChange={e => handleInputChange('notes', e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                     placeholder="Additional notes..."
                   />
                 </div>
@@ -872,7 +872,7 @@ export default function ContractModal({
                       type="text"
                       value={formData.repName}
                       onChange={e => handleInputChange('repName', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                       required
                     />
                   </div>
@@ -884,7 +884,7 @@ export default function ContractModal({
                       type="text"
                       value={formData.repTitle}
                       onChange={e => handleInputChange('repTitle', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                     />
                   </div>
                 </div>

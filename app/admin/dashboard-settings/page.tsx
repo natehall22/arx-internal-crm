@@ -268,7 +268,7 @@ export default function DashboardSettingsPage() {
               }}
               className={`p-4 rounded-lg border-2 text-left transition-colors ${
                 selectedScope === 'org'
-                  ? 'border-brand-500 bg-brand-50'
+                  ? 'border-brand-600 bg-brand-50'
                   : 'border-gray-200 hover:border-gray-300'
               }`}
             >
@@ -282,7 +282,7 @@ export default function DashboardSettingsPage() {
               }}
               className={`p-4 rounded-lg border-2 text-left transition-colors ${
                 selectedScope === 'region'
-                  ? 'border-brand-500 bg-brand-50'
+                  ? 'border-brand-600 bg-brand-50'
                   : 'border-gray-200 hover:border-gray-300'
               }`}
             >
@@ -296,7 +296,7 @@ export default function DashboardSettingsPage() {
               }}
               className={`p-4 rounded-lg border-2 text-left transition-colors ${
                 selectedScope === 'team'
-                  ? 'border-brand-500 bg-brand-50'
+                  ? 'border-brand-600 bg-brand-50'
                   : 'border-gray-200 hover:border-gray-300'
               }`}
             >
@@ -310,7 +310,7 @@ export default function DashboardSettingsPage() {
               <select
                 value={selectedRegionId}
                 onChange={(e) => setSelectedRegionId(e.target.value)}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500"
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600"
               >
                 <option value="">Select a region...</option>
                 {regions.map(region => (
@@ -330,7 +330,7 @@ export default function DashboardSettingsPage() {
               <select
                 value={selectedTeamId}
                 onChange={(e) => setSelectedTeamId(e.target.value)}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500"
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600"
               >
                 <option value="">Select a team...</option>
                 {teams.map(team => (
@@ -361,7 +361,7 @@ export default function DashboardSettingsPage() {
                 key={widget.id}
                 className={`flex items-center gap-4 p-4 rounded-lg border cursor-pointer transition-colors ${
                   settings.widgets.includes(widget.id)
-                    ? 'border-brand-500 bg-brand-50'
+                    ? 'border-brand-600 bg-brand-50'
                     : 'border-gray-200 hover:border-gray-300'
                 }`}
               >
@@ -369,7 +369,7 @@ export default function DashboardSettingsPage() {
                   type="checkbox"
                   checked={settings.widgets.includes(widget.id)}
                   onChange={() => toggleWidget(widget.id)}
-                  className="w-5 h-5 text-brand-700 rounded focus:ring-brand-500"
+                  className="w-5 h-5 text-brand-700 rounded focus:ring-brand-600"
                 />
                 <div>
                   <p className="font-medium text-gray-900">{widget.label}</p>
@@ -399,7 +399,7 @@ export default function DashboardSettingsPage() {
                   ...prev,
                   goals: { ...prev.goals, doors_knocked: parseInt(e.target.value) || 0 }
                 }))}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500"
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600"
               />
             </div>
             <div>
@@ -413,7 +413,7 @@ export default function DashboardSettingsPage() {
                   ...prev,
                   goals: { ...prev.goals, inspections: parseInt(e.target.value) || 0 }
                 }))}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500"
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600"
               />
             </div>
             <div>
@@ -427,7 +427,7 @@ export default function DashboardSettingsPage() {
                   ...prev,
                   goals: { ...prev.goals, sales: parseInt(e.target.value) || 0 }
                 }))}
-                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500"
+                className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600"
               />
             </div>
           </div>

@@ -589,7 +589,7 @@ export default function LeadFormWithReferral({
                   value={referralSearch}
                   onChange={(e) => setReferralSearch(e.target.value)}
                   placeholder="Search by name, phone, or address..."
-                  className="w-full px-4 py-2 border border-brand-200 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                  className="w-full px-4 py-2 border border-brand-200 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                 />
                 {searching && (
                   <div className="absolute right-3 top-1/2 -translate-y-1/2">

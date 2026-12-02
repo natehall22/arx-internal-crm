@@ -2453,7 +2453,7 @@ export default function AdminSettingsPage() {
                               ...prev, 
                               config: { ...prev.config, [field.key]: e.target.value } 
                             } : null)}
-                            className="w-full px-4 py-3 border border-gray-300 rounded-lg text-gray-900 focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                            className="w-full px-4 py-3 border border-gray-300 rounded-lg text-gray-900 focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                             placeholder={field.placeholder}
                           />
                         </div>

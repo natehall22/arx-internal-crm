@@ -546,7 +546,7 @@ export default function AppointmentFeedbackPage() {
                 onClick={() => handleOutcomeChange(opt.id)}
                 className={`p-4 rounded-lg border-2 text-left transition-all min-h-[88px] overflow-hidden ${
                   outcome === opt.id
-                    ? 'border-brand-500 bg-brand-50'
+                    ? 'border-brand-600 bg-brand-50'
                     : 'border-gray-200 hover:border-gray-300'
                 }`}
               >
@@ -737,7 +737,7 @@ export default function AppointmentFeedbackPage() {
               onChange={(e) => setFeedbackNotes(e.target.value)}
               rows={4}
               placeholder="Add any additional notes about this appointment..."
-              className="w-full box-border px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 resize-none text-base leading-normal"
+              className="w-full box-border px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 resize-none text-base leading-normal"
             />
           </div>
 

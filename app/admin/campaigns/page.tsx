@@ -425,7 +425,7 @@ export default function CampaignsPage() {
               onClick={() => setActiveTab('campaigns')}
               className={`py-4 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'campaigns'
-                  ? 'border-brand-500 text-brand-700'
+                  ? 'border-brand-600 text-brand-700'
                   : 'border-transparent text-gray-700 hover:text-gray-900 hover:border-gray-300'
               }`}
             >
@@ -435,7 +435,7 @@ export default function CampaignsPage() {
               onClick={() => setActiveTab('sources')}
               className={`py-4 px-1 border-b-2 font-medium text-sm ${
                 activeTab === 'sources'
-                  ? 'border-brand-500 text-brand-700'
+                  ? 'border-brand-600 text-brand-700'
                   : 'border-transparent text-gray-700 hover:text-gray-900 hover:border-gray-300'
               }`}
             >
@@ -714,7 +714,7 @@ export default function CampaignsPage() {
                       type="text"
                       value={campaignForm.name}
                       onChange={(e) => setCampaignForm({ ...campaignForm, name: e.target.value })}
-                      className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-500"
+                      className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-600"
                       placeholder="Spring 2024 Google Ads"
                     />
                   </div>
@@ -724,7 +724,7 @@ export default function CampaignsPage() {
                     <textarea
                       value={campaignForm.description}
                       onChange={(e) => setCampaignForm({ ...campaignForm, description: e.target.value })}
-                      className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-500"
+                      className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-600"
                       rows={2}
                     />
                   </div>
@@ -734,7 +734,7 @@ export default function CampaignsPage() {
                     <select
                       value={campaignForm.source_type}
                       onChange={(e) => setCampaignForm({ ...campaignForm, source_type: e.target.value })}
-                      className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-500 bg-white"
+                      className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-600 bg-white"
                     >
                       {sourceTypes.map((type) => (
                         <option key={type.value} value={type.value}>{type.label}</option>
@@ -747,7 +747,7 @@ export default function CampaignsPage() {
                     <select
                       value={campaignForm.channel}
                       onChange={(e) => setCampaignForm({ ...campaignForm, channel: e.target.value })}
-                      className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-500 bg-white"
+                      className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-600 bg-white"
                     >
                       {channelTypes.map((type) => (
                         <option key={type.value} value={type.value}>{type.label}</option>
@@ -761,7 +761,7 @@ export default function CampaignsPage() {
                       type="number"
                       value={campaignForm.budget}
                       onChange={(e) => setCampaignForm({ ...campaignForm, budget: e.target.value })}
-                      className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-500"
+                      className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-600"
                       placeholder="5000"
                     />
                   </div>
@@ -772,7 +772,7 @@ export default function CampaignsPage() {
                       type="date"
                       value={campaignForm.start_date}
                       onChange={(e) => setCampaignForm({ ...campaignForm, start_date: e.target.value })}
-                      className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-500"
+                      className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-600"
                     />
                   </div>
                 </div>
@@ -888,7 +888,7 @@ export default function CampaignsPage() {
                     type="text"
                     value={sourceForm.name}
                     onChange={(e) => setSourceForm({ ...sourceForm, name: e.target.value })}
-                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-500"
+                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-600"
                     placeholder="Website Contact Form"
                   />
                 </div>
@@ -898,7 +898,7 @@ export default function CampaignsPage() {
                   <select
                     value={sourceForm.source_type}
                     onChange={(e) => setSourceForm({ ...sourceForm, source_type: e.target.value })}
-                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-500 bg-white"
+                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-600 bg-white"
                   >
                     {sourceTypes.map((type) => (
                       <option key={type.value} value={type.value}>{type.label}</option>
@@ -911,7 +911,7 @@ export default function CampaignsPage() {
                   <select
                     value={sourceForm.default_campaign_id}
                     onChange={(e) => setSourceForm({ ...sourceForm, default_campaign_id: e.target.value })}
-                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-500 bg-white"
+                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-600 bg-white"
                   >
                     <option value="">No default campaign</option>
                     {campaigns.filter(c => c.is_active).map((campaign) => (
@@ -929,7 +929,7 @@ export default function CampaignsPage() {
                       <select
                         value={sourceForm.auto_assign_user_id}
                         onChange={(e) => setSourceForm({ ...sourceForm, auto_assign_user_id: e.target.value })}
-                        className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-500 bg-white"
+                        className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-600 bg-white"
                       >
                         <option value="">Don't auto-assign</option>
                         {users.map((user) => (
@@ -949,7 +949,7 @@ export default function CampaignsPage() {
                     value={sourceForm.services}
                     onChange={(e) => setSourceForm({ ...sourceForm, services: e.target.value })}
                     placeholder={'Weekly lawn care\nPressure washing'}
-                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-500 bg-white text-base"
+                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-600 bg-white text-base"
                   />
                   <p className="mt-1 text-sm text-gray-700">These become the Service list on the form. Leave empty for a form without one.</p>
                 </div>

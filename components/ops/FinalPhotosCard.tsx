@@ -278,7 +278,7 @@ export default function FinalPhotosCard({ jobId, trades }: FinalPhotosCardProps)
                   setLightboxIndex(i)
                   setLightboxOpen(true)
                 }}
-                className="relative aspect-square bg-gray-100 rounded-lg overflow-hidden group min-h-[80px] w-full text-left ring-offset-2 focus:outline-none focus:ring-2 focus:ring-brand-500"
+                className="relative aspect-square bg-gray-100 rounded-lg overflow-hidden group min-h-[80px] w-full text-left ring-offset-2 focus:outline-none focus:ring-2 focus:ring-brand-600"
               >
                 <img
                   src={jobPhotoDownloadUrl(jobId, photo.id)}

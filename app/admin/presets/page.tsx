@@ -468,7 +468,7 @@ export default function PresetsPage() {
                       value={formName}
                       onChange={(e) => setFormName(e.target.value)}
                       placeholder="e.g., Senior Sales Rep"
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                     />
                   </div>
 
@@ -479,7 +479,7 @@ export default function PresetsPage() {
                     <select
                       value={formBaseRole}
                       onChange={(e) => setFormBaseRole(e.target.value)}
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
+                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 bg-white"
                     >
                       {roleOptions.map((role) => (
                         <option key={role.value} value={role.value}>
@@ -501,7 +501,7 @@ export default function PresetsPage() {
                       onChange={(e) => setFormDescription(e.target.value)}
                       placeholder="Describe what this preset is for..."
                       rows={2}
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 resize-none"
+                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 resize-none"
                     />
                   </div>
 
@@ -602,7 +602,7 @@ export default function PresetsPage() {
                                     type="checkbox"
                                     checked={formPermissions.has(perm.id)}
                                     onChange={() => togglePermission(perm.id)}
-                                    className="mt-0.5 w-4 h-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+                                    className="mt-0.5 w-4 h-4 rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                                   />
                                   <div>
                                     <p className="text-sm font-medium text-gray-900">{perm.display_name}</p>

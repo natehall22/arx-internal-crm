@@ -666,7 +666,7 @@ export default function SoldScopeCard({
                 placeholder="Description (e.g., Additional decking replacement)"
                 value={newItem.description}
                 onChange={(e) => setNewItem({ ...newItem, description: e.target.value })}
-                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
               />
             </div>
             <div className="grid grid-cols-3 gap-2">
@@ -677,7 +677,7 @@ export default function SoldScopeCard({
                   step="0.01"
                   value={newItem.quantity}
                   onChange={(e) => setNewItem({ ...newItem, quantity: e.target.value })}
-                  className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                  className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                 />
               </div>
               <div>
@@ -685,7 +685,7 @@ export default function SoldScopeCard({
                 <select
                   value={newItem.unit}
                   onChange={(e) => setNewItem({ ...newItem, unit: e.target.value })}
-                  className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                  className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                 >
                   <option value="each">each</option>
                   <option value="squares">squares</option>
@@ -702,7 +702,7 @@ export default function SoldScopeCard({
                   step="0.01"
                   value={newItem.unit_price}
                   onChange={(e) => setNewItem({ ...newItem, unit_price: e.target.value })}
-                  className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                  className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                 />
               </div>
             </div>

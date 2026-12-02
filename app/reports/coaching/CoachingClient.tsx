@@ -434,7 +434,7 @@ export default function CoachingClient({
                 <button
                   type="button"
                   onClick={() => setSelectedMember(teamCombined)}
-                  className="w-full mb-4 bg-gradient-to-r from-brand-50 to-white rounded-xl border-2 border-brand-200 p-4 sm:p-5 text-left hover:border-brand-500 hover:shadow-sm transition-all"
+                  className="w-full mb-4 bg-gradient-to-r from-brand-50 to-white rounded-xl border-2 border-brand-200 p-4 sm:p-5 text-left hover:border-brand-600 hover:shadow-sm transition-all"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>

@@ -457,6 +457,38 @@ if (REPORT || VERBOSE || !CHECK) {
   }
   if (verbose.length) console.log('\n' + verbose.join('\n'))
 }
+
+// ---------- brand token pairs (olive) ----------
+// brand-500 is 2.87:1 and brand-600 4.37:1 on white (both fail AA); brand-200 on brand-700 is 4.34:1. So:
+//   - never white text on a bg-brand-{50,100,200,500,600} fill (use 700+; disabled primaries use opacity, not a light fill)
+//   - never text-brand-{500,600} on a light surface (use 700+) and never text-brand-200 (use 100 on a dark fill, 800+ on white)
+// Dark-themed files and `contrast-ok` lines are left alone.
+const BRAND_DARK_FILES = [/^app\/sisu\/IncentivesClient\.tsx$/, /^app\/admin\/sisu\/SisuHubNav\.tsx$/, /canvass/, /roof-measure/, /pdf/i, /(^|\/)__tests__\//]
+const DARK_LINE = /bg-(gray|slate|zinc)-[789]00|bg-black|bg-ink|bg-brand-[789]00|from-gray-9|bg-\[#[0-3]/
+const brandLight = '(?:50|100|200|500|600)'
+const BRAND_WHITE_ON_LIGHT = new RegExp(`(?<![\\w-])(?:[a-z0-9-]+:)*bg-brand-${brandLight}(?![\\w/-])`)
+const BRAND_TEXT_ON_WHITE = /(?<![\w-])(?:[a-z0-9-]+:)*text-brand-(?:500|600)(?![\w/-])/
+const BRAND_TEXT_200 = /(?<![\w-])(?:[a-z0-9-]+:)*text-brand-200(?![\w/-])/
+const brandViolations = []
+for (const file of listFiles()) {
+  if (BRAND_DARK_FILES.some((re) => re.test(file))) continue
+  let src
+  try { src = readFileSync(file, 'utf8') } catch { continue }
+  if (!src.includes('brand-')) continue
+  const lines = src.split('\n')
+  lines.forEach((line, i) => {
+    if (/contrast-ok/.test(line) || (i > 0 && /contrast-ok/.test(lines[i - 1]))) return
+    if (BRAND_WHITE_ON_LIGHT.test(line) && /(?<![\w-])text-white(?![\w-])/.test(line)) brandViolations.push(`${file}:${i + 1} white text on a light brand fill (use brand-700+)`)
+    else if (BRAND_TEXT_ON_WHITE.test(line) && !DARK_LINE.test(line)) brandViolations.push(`${file}:${i + 1} text-brand-500/600 fails AA on white (use brand-700+)`)
+    else if (BRAND_TEXT_200.test(line)) brandViolations.push(`${file}:${i + 1} text-brand-200 is 4.34:1 on brand-700 (use brand-100)`)
+  })
+}
+if (CHECK && brandViolations.length) {
+  console.error(`contrast-sweep: ${brandViolations.length} brand colour pair(s) below AA:`)
+  for (const v of brandViolations.slice(0, 40)) console.error(`  ${v}`)
+  process.exit(1)
+}
+
 if (CHECK) {
   if (changed.length) {
     console.error(`contrast-sweep: ${tally.fix} light-gray text class(es) left on light surfaces in ${changed.length} file(s):`)

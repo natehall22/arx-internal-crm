@@ -38,7 +38,7 @@ function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove }: 
           const f = e.dataTransfer.files?.[0]
           if (f && !busy) onFile(f)
         }}
-        className={`relative h-32 w-full flex-shrink-0 overflow-hidden rounded-xl border-2 sm:w-32 ${dark ? 'bg-gray-900' : 'bg-white'} ${over ? 'border-brand-500' : url ? 'border-gray-200' : 'border-dashed border-gray-300'}`}
+        className={`relative h-32 w-full flex-shrink-0 overflow-hidden rounded-xl border-2 sm:w-32 ${dark ? 'bg-gray-900' : 'bg-white'} ${over ? 'border-brand-600' : url ? 'border-gray-200' : 'border-dashed border-gray-300'}`}
         data-testid={`logo-swatch-${variant}`}
       >
         {url ? (

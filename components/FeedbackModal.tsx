@@ -173,7 +173,7 @@ export default function FeedbackModal({ isOpen, onClose, userName, userEmail }: 
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   rows={5}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-brand-500 focus:border-brand-500"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-brand-600 focus:border-brand-600"
                   style={{ color: '#111827', backgroundColor: '#ffffff' }}
                   placeholder="Describe the bug in detail..."
                 />
@@ -191,7 +191,7 @@ export default function FeedbackModal({ isOpen, onClose, userName, userEmail }: 
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 rows={6}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-brand-500 focus:border-brand-500"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-brand-600 focus:border-brand-600"
                 style={{ color: '#111827', backgroundColor: '#ffffff' }}
                 placeholder="What feature would help you work better?"
               />

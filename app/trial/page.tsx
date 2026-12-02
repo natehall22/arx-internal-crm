@@ -162,7 +162,7 @@ export default function TrialSignupPage() {
                     required
                     value={formData.firstName}
                     onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
-                    className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-500 focus:ring-brand-500"
+                    className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
                     placeholder="John"
                   />
                 </div>
@@ -175,7 +175,7 @@ export default function TrialSignupPage() {
                     required
                     value={formData.lastName}
                     onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
-                    className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-500 focus:ring-brand-500"
+                    className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
                     placeholder="Smith"
                   />
                 </div>
@@ -190,7 +190,7 @@ export default function TrialSignupPage() {
                   required
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-500 focus:ring-brand-500"
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
                   placeholder="john@yourcompany.com"
                 />
               </div>
@@ -204,7 +204,7 @@ export default function TrialSignupPage() {
                   required
                   value={formData.phone}
                   onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-500 focus:ring-brand-500"
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
                   placeholder="(555) 123-4567"
                 />
               </div>
@@ -218,7 +218,7 @@ export default function TrialSignupPage() {
                   required
                   value={formData.companyName}
                   onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-500 focus:ring-brand-500"
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
                   placeholder="Your Roofing Company"
                 />
               </div>
@@ -231,7 +231,7 @@ export default function TrialSignupPage() {
                   required
                   value={formData.teamSize}
                   onChange={(e) => setFormData({ ...formData, teamSize: e.target.value })}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-500 focus:ring-brand-500"
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
                 >
                   <option value="1-5 people">1-5 people</option>
                   <option value="6-15 people">6-15 people</option>
@@ -249,7 +249,7 @@ export default function TrialSignupPage() {
                   type="text"
                   value={formData.currentCrm}
                   onChange={(e) => setFormData({ ...formData, currentCrm: e.target.value })}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-500 focus:ring-brand-500"
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
                   placeholder="e.g., Salesforce, HubSpot, spreadsheets..."
                 />
               </div>
@@ -261,7 +261,7 @@ export default function TrialSignupPage() {
                 <select
                   value={formData.howDidYouHear}
                   onChange={(e) => setFormData({ ...formData, howDidYouHear: e.target.value })}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-500 focus:ring-brand-500"
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
                 >
                   <option value="">Select an option</option>
                   <option value="Google Search">Google Search</option>

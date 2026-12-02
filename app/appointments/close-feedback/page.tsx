@@ -312,7 +312,7 @@ export default function CloseAppointmentFeedbackPage() {
                     setKnockbackMonths(null)
                   }}
                   className={`p-4 rounded-lg border-2 text-left transition-all min-h-[88px] ${
-                    selected ? 'border-brand-500 bg-brand-50' : 'border-gray-200 hover:border-gray-300'
+                    selected ? 'border-brand-600 bg-brand-50' : 'border-gray-200 hover:border-gray-300'
                   }`}
                 >
                   <div className="flex items-start gap-3">
@@ -321,7 +321,7 @@ export default function CloseAppointmentFeedbackPage() {
                         selected
                           ? row.color?.startsWith('#')
                             ? 'text-white'
-                            : 'bg-brand-500 text-white'
+                            : 'bg-brand-700 text-white'
                           : 'bg-gray-100'
                       }`}
                       style={
@@ -432,7 +432,7 @@ export default function CloseAppointmentFeedbackPage() {
               onChange={(e) => setNotes(e.target.value)}
               rows={4}
               placeholder="Add any additional notes about this close appointment…"
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 resize-none text-base"
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 resize-none text-base"
             />
           </div>
 

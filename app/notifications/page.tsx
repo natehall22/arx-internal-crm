@@ -202,7 +202,7 @@ export default function NotificationsPage() {
                               {formatTime(notification.created_at)}
                             </span>
                             {!notification.read_at && (
-                              <div className="w-2 h-2 bg-brand-500 rounded-full" />
+                              <div className="w-2 h-2 bg-brand-700 rounded-full" />
                             )}
                           </div>
                         </div>

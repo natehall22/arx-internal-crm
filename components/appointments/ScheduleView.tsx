@@ -178,11 +178,11 @@ export default function ScheduleView() {
                       : 'bg-gray-50 hover:bg-gray-100 text-gray-900'
                   }`}
                 >
-                  <p className={`text-xs ${isSelected ? 'text-brand-200' : 'text-gray-700'}`}>
+                  <p className={`text-xs ${isSelected ? 'text-brand-100' : 'text-gray-700'}`}>
                     {dayName}
                   </p>
                   <p className="text-lg font-bold">{dayNum}</p>
-                  <p className={`text-xs ${isSelected ? 'text-brand-200' : 'text-gray-700'}`}>
+                  <p className={`text-xs ${isSelected ? 'text-brand-100' : 'text-gray-700'}`}>
                     {month}
                   </p>
                 </button>
@@ -230,7 +230,7 @@ export default function ScheduleView() {
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Any notes about this appointment..."
             rows={3}
-            className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 resize-none"
+            className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 resize-none"
           />
         </div>
 

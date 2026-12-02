@@ -393,7 +393,10 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
   )
 
   // The stage strip counts every open job under the search / type / category filters, never under its own stage filter.
-  const strip = useMemo(() => stageStrip(filteredActiveJobs, { materialsOn, catchUpOn, catchUpFailed }), [filteredActiveJobs, materialsOn, catchUpOn, catchUpFailed])
+  // The set the strip counts is the set the view below it shows: the board applies the search / type / category filters, the list
+  // does not (its own table filters sit in the table), so a tile's count always equals the rows a tap on it leaves.
+  const stripJobs = viewMode === 'list' ? activeJobs : filteredActiveJobs
+  const strip = useMemo(() => stageStrip(stripJobs, { materialsOn, catchUpOn, catchUpFailed }), [stripJobs, materialsOn, catchUpOn, catchUpFailed])
   const stats = useMemo(
     () => ({
       totalValue: filteredActiveJobs.reduce((sum, j) => sum + (j.sale_amount || 0), 0),
@@ -528,7 +531,7 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
         <StatTiles
           className="mb-4"
           tiles={[
-            { label: 'Open jobs', value: filteredActiveJobs.length },
+            { label: 'Open jobs', value: stripJobs.length },
             { label: 'Pipeline value', value: `$${(stats.totalValue / 1000).toFixed(0)}k` },
             ...(canViewProfitability && knownGrossProfit !== null ? [{ label: 'Gross profit (known)', value: `$${knownGrossProfit.toLocaleString()}` }] : []),
             ...(catchUpOn && !catchUpFailed ? [{ label: 'Stuck', value: strip.reduce((n, t) => n + (t.stuck ?? 0), 0), tone: strip.some((t) => (t.stuck ?? 0) > 0) ? ('bad' as const) : ('neutral' as const) }] : []),

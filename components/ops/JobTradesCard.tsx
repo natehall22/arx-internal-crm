@@ -416,7 +416,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
             type="button"
             disabled={!addTrade || busyId === 'add'}
             onClick={() => void submitAddTrade()}
-            className="min-h-[44px] w-full shrink-0 rounded-lg border border-brand-500 px-4 text-sm font-medium text-brand-900 hover:bg-brand-50 disabled:opacity-60 sm:w-auto"
+            className="min-h-[44px] w-full shrink-0 rounded-lg border border-brand-600 px-4 text-sm font-medium text-brand-900 hover:bg-brand-50 disabled:opacity-60 sm:w-auto"
           >
             + Add
           </button>

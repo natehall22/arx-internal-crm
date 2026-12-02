@@ -123,7 +123,7 @@ interface AttachedSalesResponse {
 const attachedSalesToneClasses: Record<string, { bar: string; chip: string; dot: string }> = {
   blue: { bar: 'bg-blue-500', chip: 'bg-blue-50 text-blue-700 border-blue-200', dot: 'bg-blue-500' },
   amber: { bar: 'bg-amber-500', chip: 'bg-amber-50 text-amber-700 border-amber-200', dot: 'bg-amber-500' },
-  indigo: { bar: 'bg-brand-500', chip: 'bg-brand-50 text-brand-800 border-brand-200', dot: 'bg-brand-500' },
+  indigo: { bar: 'bg-brand-700', chip: 'bg-brand-50 text-brand-800 border-brand-200', dot: 'bg-brand-700' },
   cyan: { bar: 'bg-cyan-500', chip: 'bg-cyan-50 text-cyan-700 border-cyan-200', dot: 'bg-cyan-500' },
   emerald: { bar: 'bg-emerald-500', chip: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' },
   green: { bar: 'bg-green-500', chip: 'bg-green-50 text-green-700 border-green-200', dot: 'bg-green-500' },
@@ -962,7 +962,7 @@ export default function DashboardClient({
             <select
               value={timeFrame}
               onChange={(e) => setTimeFrame(e.target.value as TimeFrame)}
-              className="text-base sm:text-sm min-h-[44px] sm:min-h-0 border border-gray-300 rounded-lg px-3 py-1.5 bg-white focus:ring-2 focus:ring-brand-500"
+              className="text-base sm:text-sm min-h-[44px] sm:min-h-0 border border-gray-300 rounded-lg px-3 py-1.5 bg-white focus:ring-2 focus:ring-brand-600"
             >
               {TIME_FRAMES.map((tf) => (
                 <option key={tf} value={tf}>
@@ -978,7 +978,7 @@ export default function DashboardClient({
                   max={customEndDate || undefined}
                   onChange={(e) => setCustomStartDate(e.target.value)}
                   aria-label="Custom range start date"
-                  className="text-sm border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-gray-900 focus:ring-2 focus:ring-brand-500"
+                  className="text-sm border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-gray-900 focus:ring-2 focus:ring-brand-600"
                 />
                 <span className="text-gray-600 text-sm">to</span>
                 <input
@@ -987,7 +987,7 @@ export default function DashboardClient({
                   min={customStartDate || undefined}
                   onChange={(e) => setCustomEndDate(e.target.value)}
                   aria-label="Custom range end date"
-                  className="text-sm border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-gray-900 focus:ring-2 focus:ring-brand-500"
+                  className="text-sm border border-gray-300 rounded-lg px-2 py-1.5 bg-white text-gray-900 focus:ring-2 focus:ring-brand-600"
                 />
               </div>
             )}
@@ -1208,9 +1208,9 @@ export default function DashboardClient({
               <p className="text-brand-100 text-xs sm:text-sm font-medium mb-1">Estimated Pay This Week</p>
               <p className="text-2xl sm:text-4xl font-bold">${weeklyPay.toLocaleString()}</p>
               {hasCompPlan === false ? (
-                <p className="text-brand-200 text-xs mt-1 sm:mt-2">Ask a manager to assign your comp plan.</p>
+                <p className="text-brand-100 text-xs mt-1 sm:mt-2">Ask a manager to assign your comp plan.</p>
               ) : (
-                <p className="text-brand-200 text-xs mt-1 sm:mt-2">Based on funded/closed work this week.</p>
+                <p className="text-brand-100 text-xs mt-1 sm:mt-2">Based on funded/closed work this week.</p>
               )}
             </div>
             <div className="w-12 h-12 sm:w-16 sm:h-16 bg-white/20 rounded-full flex items-center justify-center flex-shrink-0 ml-3">
@@ -1840,7 +1840,7 @@ export default function DashboardClient({
                   <div className="bg-brand-700 rounded-xl p-3 sm:p-4 text-white">
                     <p className="text-brand-100 text-xs sm:text-sm">Your Plan</p>
                     <h3 className="text-xl sm:text-2xl font-bold">{compPlanDetails.name}</h3>
-                    <p className="text-brand-200 text-xs sm:text-sm mt-1 capitalize">{compPlanDetails.plan_type.replace('_', ' ')} Plan</p>
+                    <p className="text-brand-100 text-xs sm:text-sm mt-1 capitalize">{compPlanDetails.plan_type.replace('_', ' ')} Plan</p>
                   </div>
                   
                   {/* Base Rate - varies by plan type */}
@@ -2035,7 +2035,7 @@ export default function DashboardClient({
                       type="number"
                       value={calcHoursWorked}
                       onChange={(e) => setCalcHoursWorked(e.target.value)}
-                      className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 text-base"
+                      className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 text-base"
                     />
                     <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-2">
                       {[20, 30, 40, 50, 60].map(hrs => (
@@ -2061,7 +2061,7 @@ export default function DashboardClient({
                       type="number"
                       value={calcUnits}
                       onChange={(e) => setCalcUnits(e.target.value)}
-                      className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 text-base"
+                      className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 text-base"
                     />
                     <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-2">
                       {[10, 20, 30, 50, 75, 100].map(u => (
@@ -2085,7 +2085,7 @@ export default function DashboardClient({
                       type="number"
                       value={calcJobsClosed}
                       onChange={(e) => setCalcJobsClosed(e.target.value)}
-                      className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 text-base"
+                      className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 text-base"
                     />
                     <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-2">
                       {[2, 4, 6, 8, 10, 12, 15, 20].map(jobs => (
@@ -2118,7 +2118,7 @@ export default function DashboardClient({
                             type="number"
                             value={calcAvgSalePrice}
                             onChange={(e) => setCalcAvgSalePrice(e.target.value)}
-                            className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 text-base"
+                            className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 text-base"
                           />
                           <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-2">
                             {[8000, 10000, 13500, 18000, 25000].map(price => (
@@ -2139,7 +2139,7 @@ export default function DashboardClient({
                             type="number"
                             value={calcJobsClosed}
                             onChange={(e) => setCalcJobsClosed(e.target.value)}
-                            className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 text-base"
+                            className="w-full px-3 sm:px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 text-base"
                           />
                           <div className="flex flex-wrap gap-1.5 sm:gap-2 mt-2">
                             {[2, 4, 6, 8, 10, 12, 15, 20].map(jobs => (

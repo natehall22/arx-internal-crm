@@ -161,7 +161,7 @@ function Field({
         type="number" inputMode="decimal" min="0" step={step}
         value={value ?? ''}
         onChange={(e) => onChange(cleanNumber(e.target.value))}
-        className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-gray-900 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+        className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-gray-900 shadow-sm focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600"
       />
     </label>
   )
@@ -480,7 +480,7 @@ export default function ExteriorMeasureClient({
                     setSides((curr) => [...curr, newSide(`Side ${curr.length + 1}`, report.waste_percent)])
                     setActiveSideIdx(sides.length)
                   }}
-                  className="rounded-lg border border-dashed border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:border-brand-500 hover:text-brand-700"
+                  className="rounded-lg border border-dashed border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:border-brand-600 hover:text-brand-700"
                 >
                   + Add side
                 </button>
@@ -496,7 +496,7 @@ export default function ExteriorMeasureClient({
                   <input
                     value={activeSide.elevation_name}
                     onChange={(e) => patchSide(activeSideIdx, { elevation_name: e.target.value })}
-                    className="flex-1 rounded-lg border border-gray-200 px-3 py-2 text-lg font-semibold text-gray-950 focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                    className="flex-1 rounded-lg border border-gray-200 px-3 py-2 text-lg font-semibold text-gray-950 focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600"
                     placeholder="e.g. Front, Rear, Garage side…"
                   />
                   {sides.length > 1 && (
@@ -822,7 +822,7 @@ export default function ExteriorMeasureClient({
                     <input
                       value={report.report_title}
                       onChange={(e) => setReport((r) => ({ ...r, report_title: e.target.value }))}
-                      className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-gray-900 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                      className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-gray-900 shadow-sm focus:border-brand-600 focus:outline-none focus:ring-1 focus:ring-brand-600"
                     />
                   </label>
                   <Field label="Default waste %" hint="(all sides)" value={report.waste_percent} onChange={(v) => setReport((r) => ({ ...r, waste_percent: v }))} />
@@ -873,7 +873,7 @@ export default function ExteriorMeasureClient({
                     value={report.notes}
                     onChange={(e) => setReport((r) => ({ ...r, notes: e.target.value }))}
                     placeholder="Product assumptions, field notes, anything worth remembering…"
-                    className="mt-1 min-h-[80px] w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-brand-500 focus:outline-none"
+                    className="mt-1 min-h-[80px] w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-brand-600 focus:outline-none"
                   />
                 </label>
               </div>

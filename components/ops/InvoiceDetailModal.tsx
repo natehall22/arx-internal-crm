@@ -323,7 +323,7 @@ export default function InvoiceDetailModal({
                           placeholder="Description"
                           value={newItem.description}
                           onChange={(e) => setNewItem({ ...newItem, description: e.target.value })}
-                          className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                          className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                           required
                         />
                       </div>
@@ -335,7 +335,7 @@ export default function InvoiceDetailModal({
                           min="0.01"
                           value={newItem.qty}
                           onChange={(e) => setNewItem({ ...newItem, qty: e.target.value })}
-                          className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 tabular-nums focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                          className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 tabular-nums focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                         />
                       </div>
                       <div className="col-span-2">
@@ -346,7 +346,7 @@ export default function InvoiceDetailModal({
                           min="0"
                           value={newItem.unit_price}
                           onChange={(e) => setNewItem({ ...newItem, unit_price: e.target.value })}
-                          className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 tabular-nums focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                          className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 tabular-nums focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                           required
                         />
                       </div>
@@ -421,7 +421,7 @@ export default function InvoiceDetailModal({
                   maxLength={60}
                   onChange={(e) => { setCustomerPo(e.target.value); setNotesChanged(true) }}
                   placeholder="The customer's purchase order number"
-                  className="w-full px-3 py-2 border border-gray-300 rounded text-base text-gray-900 mb-3 focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                  className="w-full px-3 py-2 border border-gray-300 rounded text-base text-gray-900 mb-3 focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                 />
                 <div className="flex items-center justify-between mb-2">
                   <label className="text-sm font-semibold text-gray-900">Customer Note / Terms</label>
@@ -473,7 +473,7 @@ export default function InvoiceDetailModal({
                   onChange={(e) => { setPublicNote(e.target.value); setNotesChanged(true) }}
                   placeholder="Payment terms or notes for the customer..."
                   rows={2}
-                  className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 mb-3 focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                  className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 mb-3 focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                 />
 
                 <div className="flex items-center justify-between mb-2">
@@ -485,7 +485,7 @@ export default function InvoiceDetailModal({
                   onChange={(e) => { setInternalNote(e.target.value); setNotesChanged(true) }}
                   placeholder="Internal notes (not visible to customer)..."
                   rows={2}
-                  className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                  className="w-full px-3 py-2 border border-gray-300 rounded text-sm text-gray-900 focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                 />
 
                 {notesChanged && (

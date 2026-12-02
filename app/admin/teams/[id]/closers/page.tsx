@@ -503,7 +503,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
                   <select
                     value={selectedUserId}
                     onChange={(e) => setSelectedUserId(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 bg-white"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 bg-white"
                   >
                     <option value="">Choose a sales rep...</option>
                     {availableUsers.map((user) => (

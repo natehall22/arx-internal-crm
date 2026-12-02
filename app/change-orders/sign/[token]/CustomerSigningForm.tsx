@@ -101,7 +101,7 @@ export default function CustomerSigningForm({ changeOrder, token, consent = null
               href={pdfUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
             >
               Download Signed Change Order
             </a>
@@ -154,7 +154,7 @@ export default function CustomerSigningForm({ changeOrder, token, consent = null
         <button
           type="submit"
           disabled={submitting}
-          className="w-full min-h-[48px] py-3 bg-brand-800 text-white font-semibold rounded-lg hover:bg-brand-900 disabled:opacity-60"
+          className="w-full min-h-[48px] py-3 bg-indigo-700 text-white font-semibold rounded-lg hover:bg-indigo-800 disabled:opacity-60"
         >
           {submitting ? 'Submitting...' : 'Sign Change Order'}
         </button>

@@ -174,7 +174,7 @@ export default function NotificationBell() {
                         </p>
                       </div>
                       {!notification.read_at && (
-                        <div className="w-2 h-2 bg-brand-500 rounded-full mt-2 flex-shrink-0" />
+                        <div className="w-2 h-2 bg-brand-700 rounded-full mt-2 flex-shrink-0" />
                       )}
                     </div>
                   </div>

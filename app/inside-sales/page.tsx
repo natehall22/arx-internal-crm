@@ -914,7 +914,7 @@ export default function InsideSalesPage() {
                       onClick={() => pickCallResult(r)}
                       className={`rounded-lg border px-3 py-2.5 text-sm font-medium ${
                         callResult === r
-                          ? 'border-brand-500 bg-brand-50 text-brand-900'
+                          ? 'border-brand-600 bg-brand-50 text-brand-900'
                           : 'border-gray-300 bg-white text-gray-700 hover:border-gray-400'
                       }`}
                     >

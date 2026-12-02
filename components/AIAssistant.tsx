@@ -699,7 +699,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
                     msg.role === 'user' ? 'justify-end' : 'justify-between'
                   }`}
                 >
-                  <p className={`text-xs ${msg.role === 'user' ? 'text-brand-200' : 'text-[#6b6b68]'}`}>
+                  <p className={`text-xs ${msg.role === 'user' ? 'text-brand-100' : 'text-[#6b6b68]'}`}>
                     {msg.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </p>
                   {msg.role === 'assistant' && canRateAssistantMessage(index) && (
@@ -783,7 +783,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
               onKeyPress={handleKeyPress}
               placeholder="Where do I enter labor cost?"
               maxLength={AI_CHAT_MAX_MESSAGE_LENGTH}
-              className="flex-1 px-4 py-2 border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-brand-500 focus:border-transparent text-sm text-[#2c2c2a]"
+              className="flex-1 px-4 py-2 border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-brand-600 focus:border-transparent text-sm text-[#2c2c2a]"
               disabled={loading}
             />
             <button

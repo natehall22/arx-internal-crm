@@ -672,7 +672,7 @@ export default function ProposalDetailPage() {
                       generatePDF()
                     }}
                     disabled={generating}
-                    className="w-full px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:bg-brand-500 disabled:text-white disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                    className="w-full px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:opacity-60 disabled:text-white disabled:cursor-not-allowed flex items-center justify-center gap-2"
                   >
                     {generating ? (
                       <>
@@ -1309,7 +1309,7 @@ export default function ProposalDetailPage() {
                       <label className="block text-sm font-medium text-gray-700 mb-2">Adjust Satellite View</label>
                       <button
                         onClick={() => setShowSatelliteEditor(true)}
-                        className="w-full border-2 border-dashed border-brand-200 rounded-xl p-6 text-center hover:border-brand-500 hover:bg-brand-50 transition-colors group"
+                        className="w-full border-2 border-dashed border-brand-200 rounded-xl p-6 text-center hover:border-brand-600 hover:bg-brand-50 transition-colors group"
                       >
                         <svg className="w-10 h-10 text-brand-700 mx-auto mb-2 group-hover:text-brand-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
@@ -1333,7 +1333,7 @@ export default function ProposalDetailPage() {
                   {/* File Upload */}
                   <div className="mb-6">
                     <label className="block text-sm font-medium text-gray-700 mb-2">Upload Image</label>
-                    <div className="border-2 border-dashed border-gray-300 rounded-xl p-6 text-center hover:border-brand-500 transition-colors">
+                    <div className="border-2 border-dashed border-gray-300 rounded-xl p-6 text-center hover:border-brand-600 transition-colors">
                       <input
                         type="file"
                         accept="image/png,image/jpeg,image/jpg,image/webp"
@@ -1386,7 +1386,7 @@ export default function ProposalDetailPage() {
                         value={imageUrlInput}
                         onChange={(e) => setImageUrlInput(e.target.value)}
                         placeholder="https://example.com/property-photo.jpg"
-                        className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
+                        className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                         disabled={uploadingImage}
                       />
                       <button

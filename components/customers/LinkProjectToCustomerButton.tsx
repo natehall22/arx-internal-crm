@@ -150,7 +150,7 @@ export default function LinkProjectToCustomerButton({ customerId, customerName }
                   checked={showAll}
                   onChange={(e) => setShowAll(e.target.checked)}
                   disabled={loading || submitting}
-                  className="rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+                  className="rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                 />
                 Include projects already linked to another customer
               </label>
@@ -179,7 +179,7 @@ export default function LinkProjectToCustomerButton({ customerId, customerName }
                         onClick={() => setSelectedId(p.id)}
                         className={`w-full text-left p-3 rounded-lg border text-sm transition-colors ${
                           selectedId === p.id
-                            ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500'
+                            ? 'border-brand-600 bg-brand-50 ring-1 ring-brand-600'
                             : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
                         }`}
                       >

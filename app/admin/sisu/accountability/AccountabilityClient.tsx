@@ -349,7 +349,7 @@ function GoalCell({
         onBlur={() => void save()}
         onKeyDown={(e) => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') setEditing(false) }}
         disabled={saving}
-        className="w-20 rounded border border-brand-500 bg-slate-900 px-2 py-1 text-xs text-white focus:outline-none"
+        className="w-20 rounded border border-brand-600 bg-slate-900 px-2 py-1 text-xs text-white focus:outline-none"
       />
     )
   }
@@ -420,7 +420,7 @@ function SortHeader({
       className="inline-flex items-center gap-1 text-left text-xs font-semibold uppercase tracking-wide text-slate-400 transition hover:text-slate-100"
     >
       <span>{label}</span>
-      {active && <span className="text-brand-500">{direction === 'asc' ? '↑' : '↓'}</span>}
+      {active && <span className="text-brand-700">{direction === 'asc' ? '↑' : '↓'}</span>}
     </button>
   )
 }

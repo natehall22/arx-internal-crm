@@ -244,7 +244,7 @@ export default function EmailBlastsPage() {
                           type="checkbox"
                           checked={config.enabled}
                           onChange={(e) => updateConfig(definition.id, (current) => ({ ...current, enabled: e.target.checked }))}
-                          className="h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+                          className="h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                         />
                         Enable this blast
                       </label>
@@ -285,7 +285,7 @@ export default function EmailBlastsPage() {
                               type="checkbox"
                               checked={config.role_targets.includes(option.role)}
                               onChange={() => toggleRole(definition.id, option.role)}
-                              className="h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+                              className="h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                             />
                             <span>{option.label}</span>
                           </label>
@@ -306,7 +306,7 @@ export default function EmailBlastsPage() {
                                   type="checkbox"
                                   checked={config.user_targets.includes(user.id)}
                                   onChange={() => toggleUser(definition.id, user.id)}
-                                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-500"
+                                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                                 />
                                 <span className="min-w-0 flex-1">
                                   <span className="block font-medium text-gray-900">{user.full_name || user.email}</span>

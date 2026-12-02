@@ -360,7 +360,7 @@ export default function CommissionWidget() {
           </div>
         </div>
         {!hasCompPlan && (
-          <p className="text-brand-200 text-xs mt-2">No comp plan assigned - contact your manager</p>
+          <p className="text-brand-100 text-xs mt-2">No comp plan assigned - contact your manager</p>
         )}
       </div>
 
@@ -537,7 +537,7 @@ export default function CommissionWidget() {
                   <div className="bg-brand-700 rounded-xl p-4 text-white">
                     <p className="text-brand-100 text-sm">Your Plan</p>
                     <h3 className="text-2xl font-bold">{compPlanDetails.name}</h3>
-                    <p className="text-brand-200 text-sm mt-1 capitalize">{compPlanDetails.plan_type.replace('_', ' ')} Plan</p>
+                    <p className="text-brand-100 text-sm mt-1 capitalize">{compPlanDetails.plan_type.replace('_', ' ')} Plan</p>
                   </div>
                   
                   {/* Base Rate - varies by plan type */}
@@ -761,7 +761,7 @@ export default function CommissionWidget() {
                       type="number"
                       value={calcAvgSalePrice}
                       onChange={(e) => setCalcAvgSalePrice(e.target.value)}
-                      className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 text-lg"
+                      className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 text-lg"
                     />
                   </div>
                   <div className="flex gap-2 mt-2">
@@ -789,7 +789,7 @@ export default function CommissionWidget() {
                     type="number"
                     value={calcJobsClosed}
                     onChange={(e) => setCalcJobsClosed(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 text-lg"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 text-lg"
                     min="0"
                   />
                   <div className="flex gap-2 mt-2">
@@ -817,7 +817,7 @@ export default function CommissionWidget() {
                     type="number"
                     value={calcPeriodSits}
                     onChange={(e) => setCalcPeriodSits(e.target.value)}
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500 text-lg"
+                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-600 focus:border-brand-600 text-lg"
                     min="0"
                   />
                   <p className="text-xs text-gray-700 mt-1">

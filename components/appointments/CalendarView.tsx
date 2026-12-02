@@ -614,7 +614,7 @@ export default function CalendarView() {
     if (t === 'insurance_follow_up') return 'bg-orange-400'
     if (t === 'insurance_call') return 'bg-purple-500'
     if (t === 'adjuster_meeting') return 'bg-sky-600'
-    return 'bg-brand-500'
+    return 'bg-brand-800' // inspection: dark olive, clearly apart from the amber "no show"
   }
 
   const isToday = (date: Date) => ymdInBusinessTz(date) === ymdInBusinessTz(new Date())
@@ -860,7 +860,7 @@ export default function CalendarView() {
               appointment{summaryAppointmentCount === 1 ? '' : 's'}
             </span>
             <span className="flex items-center gap-1 text-xs text-gray-700">
-              <span className="inline-block w-2.5 h-2.5 rounded-full bg-brand-500" /> Inspection
+              <span className="inline-block w-2.5 h-2.5 rounded-full bg-brand-700" /> Inspection
             </span>
             <span className="flex items-center gap-1 text-xs text-gray-700">
               <span className="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500" /> Close
