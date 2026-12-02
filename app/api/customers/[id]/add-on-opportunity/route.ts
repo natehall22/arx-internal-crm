@@ -1,4 +1,4 @@
-import { insertOpportunityRow } from '@/lib/new-deal'
+import { insertCustomerDealWithLead } from '@/lib/new-deal'
 import { categoryScopeOf, customerInScope } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
@@ -115,10 +115,9 @@ export async function POST(
       !hasSourceCoordinates && opportunityAddress ? await geocodeAddressToLatLng(opportunityAddress) : null
 
     const now = new Date().toISOString()
-    const { data: opportunity, error: insertError } = await insertOpportunityRow(supabase, profile.org_id, {
+    const { data: opportunity, error: insertError } = await insertCustomerDealWithLead(supabase, profile.org_id, profile.id, customer, {
         org_id: profile.org_id,
         customer_id: customer.id,
-        lead_id: null,
         owner_user_id: profile.id,
         status: 'open',
         address_text: opportunityAddress,
