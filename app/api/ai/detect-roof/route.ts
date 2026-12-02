@@ -13,7 +13,7 @@ import sharp from 'sharp'
 import { computeStaticLogicalSize, fetchStaticSatelliteMapBase64, staticMapImageBounds } from '@/lib/static-satellite-map'
 import { ROOF_MEASURE_LIDAR_ENABLED, ROOF_MEASURE_LIDAR_V2, ROOF_MEASURE_STRAIGHTEN_OUTLINES, ROOF_MEASURE_VISION_TRACE_ENABLED } from '@/lib/roof-measure-flags'
 import { readRoofMeasureSettings, resolveLidarVersion } from '@/lib/roof-measure-lidar-version'
-import { ADDITION_NOTE, additionNotInLidar } from '@/lib/lidar/addition-check'
+import { solarCoverageShortfall } from '@/lib/roof-measure-solar-overlap'
 import { regularizeSolarFacetOutlines } from '@/lib/roof-outline-regularize'
 import {
   buildSolarBboxFacetPayloads,
@@ -1420,12 +1420,17 @@ export async function POST(request: Request) {
             const lowSlopeCount = lidarFacets.filter((f) => f.low_slope).length
             const smallCount = lidarFacets.filter((f) => f.small_section).length
             const pitchCheckCount = lidarFacets.filter((f) => f.pitch_hint && !f.low_slope).length
-            // Advisory: Google's (newer) footprint for the same building is clearly bigger → likely an addition after the survey.
-            const addition = additionNotInLidar({
-              lidarFootprintSqft: roof.totals.flatSqft,
-              googleFootprintSqft: solarGroundFootprintSqFtEarly,
-              anchorDistanceM: solarContext.anchor ? distanceMetersR6371(solarContext.anchor, pin) : null,
-            })
+            // Logged for tuning only: the measure page shows the "addition not in lidar" note itself, from the same
+            // coverage rule it already runs as sections change (solarCoverageNote), so it clears once the addition is drawn.
+            const anchorM = solarContext.anchor ? distanceMetersR6371(solarContext.anchor, pin) : null
+            const shortfall = solarCoverageShortfall(roof.totals.flatSqft, solarGroundFootprintSqFtEarly)
+            const additionCheck = {
+              lidar_footprint_sqft: roof.totals.flatSqft,
+              google_footprint_sqft: solarGroundFootprintSqFtEarly == null ? null : Math.round(solarGroundFootprintSqFtEarly),
+              anchor_distance_m: anchorM == null ? null : Math.round(anchorM * 10) / 10,
+              coverage_ratio: shortfall ? Math.round(shortfall.ratio * 1000) / 1000 : null,
+              short: shortfall != null,
+            }
             const v2Notes =
               roof.version === 'v2'
                 ? (lowSlopeCount ? ` ${lowSlopeCount} flat / low-slope section${lowSlopeCount === 1 ? '' : 's'} (not shingle) waiting — not in squares until you add them.` : '') +
@@ -1440,8 +1445,7 @@ export async function POST(request: Request) {
               wall_flashing: [],
               notes:
                 `Roof loaded from USGS lidar${surveyYear ? ` (${surveyYear} survey)` : ''}: ${lidarFacets.length} planes, ` +
-                `pitch and slope direction measured. Anything built after the survey won't be here — check for new additions.` + v2Notes +
-                (addition.flagged ? ` ${ADDITION_NOTE}` : ''),
+                `pitch and slope direction measured. Anything built after the survey won't be here — check for new additions.` + v2Notes,
               solar_segments: solarSegments,
               solar_ground_footprint_sqft: solarGroundFootprintSqFtEarly,
               facet_source: LIDAR_FACET_SOURCE,
@@ -1449,9 +1453,8 @@ export async function POST(request: Request) {
               lidar_edges: lidarRoofToEdges(roof),
               lidar_collected_end: lidar.collectedEnd,
               lidar_other_structures: lidar.otherStructures,
-              lidar_draft: { ...lidarDraftLog(roof, register), addition_check: addition },
+              lidar_draft: { ...lidarDraftLog(roof, register), addition_check: additionCheck },
               lidar_version: lidarVersion,
-              lidar_addition_note: addition.flagged ? ADDITION_NOTE : null,
               detection_mode: 'lidar',
               openai_calls: 0,
             })

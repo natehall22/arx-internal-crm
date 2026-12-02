@@ -48,12 +48,12 @@ export const ROOF_MEASURE_TOPOLOGY_GRAPH =
 /**
  * Lidar "Load roof" v2 (clean shared boundaries, split coplanar pieces, per-face robust pitch,
  * tighter merge, pitch hints). Owner decision 2026-12-02: v2 is ON for every company's measure tool.
- * This env is only the emergency KILL SWITCH: ROOF_MEASURE_LIDAR_V2=false (or off) puts everyone back
+ * This env is only the emergency KILL SWITCH: ROOF_MEASURE_LIDAR_V2=false / off / no / disabled / 0 puts everyone back
  * on v1 without a deploy. Per company an owner can also go back to v1 (orgs.settings.roofMeasure.lidarV2,
  * lib/roof-measure-lidar-version.ts), and any rep can tap "Use old Load roof" for one load.
  * The Instant Estimate never reads this: it always passes v2:false and keeps v1 totals.
  */
-export const ROOF_MEASURE_LIDAR_V2 = !['false', 'off', '0'].includes(String(process.env.ROOF_MEASURE_LIDAR_V2 ?? '').trim().toLowerCase())
+export const ROOF_MEASURE_LIDAR_V2 = !['false', 'off', 'no', 'disabled', '0'].includes(String(process.env.ROOF_MEASURE_LIDAR_V2 ?? '').trim().toLowerCase())
 
 /**
  * Outline straightening (default OFF until its eval wins): inside lidar v2, eave/rake edges are fit as

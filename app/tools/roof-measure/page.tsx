@@ -41,7 +41,7 @@ import {
 } from '@/lib/roof-edge-slope-correction'
 import { coveredAutoLf, mergeDrawnAndAutoLf } from '@/lib/roof-drawn-line-supersede'
 import { AddDormerButton, DormerDraftBanner } from '@/components/roof-measure/DormerControls'
-import { LidarLoadBanner, LidarVersionOwnerCard, lidarLoadInfoFrom, type LidarLoadInfo } from '@/components/roof-measure/LidarVersionControls'
+import { LidarLoadBanner, LidarVersionOwnerCard, lidarLoadInfoFrom, pendingLowSlopeSqft, replaceWithOldLoad, type LidarLoadInfo } from '@/components/roof-measure/LidarVersionControls'
 import { DORMER_KIND_LABELS, DORMER_MIN_COVERAGE, dormerCoverage, dormerGroups, dropDormerBoundaryEdges, reconcileDormers, type DormerKind } from '@/lib/roof-dormer'
 import { dsmPitchDisagreesWithSolar, DSM_PITCH_DISAGREE_THRESHOLD_DEG } from '@/lib/solar-dsm'
 import {
@@ -524,6 +524,13 @@ export default function RoofMeasurePage() {
   const [aiNotes, setAiNotes] = useState('')
   /** Last lidar Load roof: which version ran + the "addition not in lidar" note. Cleared with the notes. */
   const [lidarLoadInfo, setLidarLoadInfo] = useState<LidarLoadInfo | null>(null)
+  /** "Part of this house may be newer than the survey": the coverage rule on lidar sections, recomputed as sections change. */
+  const [lidarAdditionNote, setLidarAdditionNote] = useState<string | null>(null)
+  /** Flat / low-slope lidar planes still waiting as drafts: part of the lidar footprint, not yet sections. */
+  const pendingLowSlopeSqftRef = useRef(0)
+  useEffect(() => {
+    pendingLowSlopeSqftRef.current = pendingLowSlopeSqft(aiDraftSections)
+  }, [aiDraftSections])
   const [detectionDiagnostics, setDetectionDiagnostics] = useState('')
   const [showEstimateConfigModal, setShowEstimateConfigModal] = useState(false)
   const [isGeneratingEstimate, setIsGeneratingEstimate] = useState(false)
@@ -1881,6 +1888,8 @@ export default function RoofMeasurePage() {
           status: 'pending',
         }))
 
+      // set now (not in the effect below): auto-accept recomputes the coverage note before the next render
+      pendingLowSlopeSqftRef.current = pendingLowSlopeSqft(draftFacets)
       const allDrafts = [
         ...draftFacets,
         ...mapLines(data.ridges, 'ridge', 'ai_ridge'),
@@ -2904,6 +2913,7 @@ export default function RoofMeasurePage() {
     // Missing-section check against Google's footprint for the building under the drawn roof.
     const drawnPoints = currentFacets.flatMap((f) => f.points || [])
     let coverageShort = false
+    setLidarAdditionNote(null)
     if (drawnPoints.length > 0) {
       const roofCenter = {
         lat: drawnPoints.reduce((sum, p) => sum + p.lat, 0) / drawnPoints.length,
@@ -2912,11 +2922,16 @@ export default function RoofMeasurePage() {
       const coverage = solarCoverageRef.current
       // ~25 m: same building. Anything further (a different house) needs a fresh lookup.
       if (coverage && haversineDistanceFeet(coverage, roofCenter) < 82) {
-        const coverageNote = solarCoverageNote(flatAreaRaw, coverage.sqft)
+        // After a lidar Load roof the same rule reads "newer than the survey" and counts the flat planes still
+        // waiting as drafts (they are lidar footprint, just not shingle squares yet).
+        const lidarLoad = currentFacets.some((f) => f.geometry_source === 'lidar_plane')
+        const coverageFlat = flatAreaRaw + (lidarLoad ? pendingLowSlopeSqftRef.current : 0)
+        const coverageNote = solarCoverageNote(coverageFlat, coverage.sqft, { lidarLoad })
         if (coverageNote) {
           validationNotes.push(coverageNote)
           coverageShort = true
         }
+        setLidarAdditionNote(lidarLoad ? coverageNote : null)
       } else {
         const key = `${roofCenter.lat.toFixed(4)},${roofCenter.lng.toFixed(4)}`
         if (solarCoverageInFlightRef.current !== key) {
@@ -3630,6 +3645,11 @@ export default function RoofMeasurePage() {
 
   const clearAll = async () => {
     if (!(await confirmDialog({ title: 'Clear all measurements?' }))) return
+    clearMapSections()
+  }
+
+  /** Everything on the map goes (sections, lines, drafts, lidar edges/log). No prompt: callers ask first. */
+  function clearMapSections() {
     clearDormerDraft()
 
     // Clear polygons (facets)
@@ -3655,6 +3675,10 @@ export default function RoofMeasurePage() {
     skipAutoDetectAfterFailureRef.current = true
     setSatelliteOutlineFetchSettled(false)
     setOutlineClearedByUser(true)
+    lidarEdgesRef.current = null
+    lidarDraftRef.current = null
+    pendingLowSlopeSqftRef.current = 0
+    setLidarAdditionNote(null)
   }
 
   const unresolvedPitchCount = facets.filter((facet) => !facet.pitch || facet.pitch === 'Unset').length
@@ -3838,7 +3862,6 @@ export default function RoofMeasurePage() {
 
           {/* Roof outline + manual drawing */}
           <div className="p-4 border-b border-gray-700">
-            <LidarVersionOwnerCard />
             <h3 className="text-sm font-medium text-gray-300 mb-1">Roof outline</h3>
             <p className="text-[11px] text-gray-400 mb-3 leading-snug">
               {isDetecting
@@ -3855,7 +3878,19 @@ export default function RoofMeasurePage() {
             >
               {isDetecting ? 'Loading…' : 'Reload outline from satellite'}
             </button>
-            <LidarLoadBanner info={isDetecting ? null : lidarLoadInfo} busy={isDetecting || !googleMapRef.current} onUseOld={() => detectRoofWithAI(true, 'solar', 'v1')} />
+            <LidarLoadBanner
+              info={isDetecting ? null : lidarLoadInfo}
+              additionNote={isDetecting ? null : lidarAdditionNote}
+              busy={isDetecting || !googleMapRef.current}
+              onUseOld={() =>
+                void replaceWithOldLoad({
+                  hasWork: facetsRef.current.length > 0 || linearFeaturesRef.current.length > 0,
+                  confirm: () => confirmDialog({ title: 'Replace the sections on the map?', description: 'Your changes will be lost.' }),
+                  clear: clearMapSections,
+                  load: () => detectRoofWithAI(true, 'solar', 'v1'),
+                })
+              }
+            />
             {showDrawingToolHints && (
               <p className="text-[11px] text-gray-400 mb-2 leading-snug">
                 Free — uses satellite data to outline the roof for you.
@@ -4076,6 +4111,11 @@ export default function RoofMeasurePage() {
             >
               Save roof measurements
             </button>
+          </div>
+
+          {/* Owners only: the company's Load roof version (below the outline, out of a rep's way on phones) */}
+          <div className="px-4 pt-3">
+            <LidarVersionOwnerCard />
           </div>
 
           {/* Facets List */}

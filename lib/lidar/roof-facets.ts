@@ -5,7 +5,6 @@
  * page their linear footage came from lidar.
  */
 import type { LidarRoofResult } from './roof-planes'
-import type { AdditionCheck } from './addition-check'
 import { ncFtToWgs84, US_SURVEY_FOOT_M, wgs84ToNcFt } from './nc-state-plane'
 import { getClosestPitchOption } from '../roof-pitch-options'
 import { pitchBand, riseFromDegrees } from './pitch-bands'
@@ -134,8 +133,8 @@ export type LidarDraftLog = {
   version: 'v1' | 'v2'
   /** v2 loads with outline straightening on (ROOF_MEASURE_STRAIGHTEN_OUTLINES). */
   straightened?: boolean
-  /** "Addition not in lidar" check (lib/lidar/addition-check.ts), added by the detect-roof route. */
-  addition_check?: AdditionCheck
+  /** Google footprint vs the lidar footprint at load time (the solarCoverageShortfall rule), added by the detect-roof route. Tuning data only. */
+  addition_check?: { lidar_footprint_sqft: number; google_footprint_sqft: number | null; anchor_distance_m: number | null; coverage_ratio: number | null; short: boolean }
   register: { gain: number; eastM: number; northM: number; confident: boolean } | null
   planes: {
     id: number

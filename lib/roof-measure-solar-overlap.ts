@@ -91,14 +91,27 @@ export function overlapValidationNote(check: SolarOverlapCheck): string | null {
  */
 export const SOLAR_COVERAGE_UNDER_THRESHOLD = 0.88
 
-export function solarCoverageNote(flatAreaSqft: number, solarGroundSqft: number | null): string | null {
+/** The one under-coverage rule: null when there is nothing to say (no / too small a reference, or covered enough). */
+export function solarCoverageShortfall(flatAreaSqft: number, solarGroundSqft: number | null): { ratio: number; missingSqft: number } | null {
   if (solarGroundSqft == null || solarGroundSqft < SOLAR_OVERLAP_MIN_REFERENCE_SQFT || flatAreaSqft <= 0) return null
   const ratio = flatAreaSqft / solarGroundSqft
   if (ratio >= SOLAR_COVERAGE_UNDER_THRESHOLD) return null
-  const missing = Math.round(solarGroundSqft - flatAreaSqft)
+  return { ratio, missingSqft: Math.round(solarGroundSqft - flatAreaSqft) }
+}
+
+/**
+ * The same rule after a lidar Load roof: the survey is from 2016–17, so a building that is clearly bigger in Google's
+ * (newer) footprint most likely has an addition built since. Same threshold, its own words. Never adds area.
+ */
+export const LIDAR_ADDITION_NOTE = 'Part of this house may be newer than our 2016–17 survey — check and draw it.'
+
+export function solarCoverageNote(flatAreaSqft: number, solarGroundSqft: number | null, opts: { lidarLoad?: boolean } = {}): string | null {
+  const short = solarCoverageShortfall(flatAreaSqft, solarGroundSqft)
+  if (!short || solarGroundSqft == null) return null
+  if (opts.lidarLoad) return `${LIDAR_ADDITION_NOTE} (Google's footprint is about ${short.missingSqft.toLocaleString()} sq ft bigger.)`
   return (
-    `Drawn roof is ${Math.round((1 - ratio) * 100)}% smaller than Google's footprint for this building ` +
-    `(~${Math.round(solarGroundSqft).toLocaleString()} sq ft) — about ${missing.toLocaleString()} sq ft may be missing. ` +
+    `Drawn roof is ${Math.round((1 - short.ratio) * 100)}% smaller than Google's footprint for this building ` +
+    `(~${Math.round(solarGroundSqft).toLocaleString()} sq ft) — about ${short.missingSqft.toLocaleString()} sq ft may be missing. ` +
     `Check for an addition, porch, or garage wing that isn't drawn.`
   )
 }

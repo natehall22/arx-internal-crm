@@ -2,32 +2,53 @@
 
 import * as React from 'react'
 
-/** What the last Load roof came back with: which lidar version ran, and the "addition not in lidar" note (or null). */
-export type LidarLoadInfo = { version: 'v1' | 'v2' | null; additionNote: string | null }
+/** Set by the server layout (isSuperAdmin): only owners load or see the company's Load roof version card. */
+const RoofMeasureOwnerContext = React.createContext(false)
+export function RoofMeasureOwnerProvider({ isOwner, children }: { isOwner: boolean; children: React.ReactNode }) {
+  return <RoofMeasureOwnerContext.Provider value={isOwner}>{children}</RoofMeasureOwnerContext.Provider>
+}
+export const useRoofMeasureOwner = () => React.useContext(RoofMeasureOwnerContext)
+
+/** What the last Load roof came back with: which lidar version ran. */
+export type LidarLoadInfo = { version: 'v1' | 'v2' | null }
 
 /** From a detect-roof response. Null when the load was not a lidar load. */
-export function lidarLoadInfoFrom(data: { detection_mode?: unknown; lidar_version?: unknown; lidar_addition_note?: unknown }): LidarLoadInfo | null {
+export function lidarLoadInfoFrom(data: { detection_mode?: unknown; lidar_version?: unknown }): LidarLoadInfo | null {
   if (data.detection_mode !== 'lidar') return null
-  return {
-    version: data.lidar_version === 'v2' ? 'v2' : data.lidar_version === 'v1' ? 'v1' : null,
-    additionNote: typeof data.lidar_addition_note === 'string' && data.lidar_addition_note ? data.lidar_addition_note : null,
-  }
+  return { version: data.lidar_version === 'v2' ? 'v2' : data.lidar_version === 'v1' ? 'v1' : null }
+}
+
+/** Flat / low-slope lidar planes still waiting as drafts (flat sq ft): lidar footprint that is not a section yet. */
+export function pendingLowSlopeSqft(drafts: { status?: string; low_slope?: boolean; estimated_sq_ft?: number }[]): number {
+  return drafts.reduce((a, d) => a + (d.status === 'pending' && d.low_slope && typeof d.estimated_sq_ft === 'number' && d.estimated_sq_ft > 0 ? d.estimated_sq_ft : 0), 0)
 }
 
 /**
- * Under the Load roof button after a lidar load: the "part of this house may be newer than the survey" note, and the
- * one-tap backup "Use old Load roof" when the new version ran. Any rep can use it; it changes this one load only.
+ * "Use old Load roof" REPLACES what is on the map: ask first when there is anything to lose, then clear every section,
+ * line and lidar edge, then load with v1. Returns false when the person said no (nothing changed).
  */
-export function LidarLoadBanner({ info, busy, onUseOld }: { info: LidarLoadInfo | null; busy: boolean; onUseOld: () => void }) {
-  if (!info) return null
+export async function replaceWithOldLoad(steps: { hasWork: boolean; confirm: () => Promise<boolean>; clear: () => void; load: () => Promise<unknown> | unknown }): Promise<boolean> {
+  if (steps.hasWork && !(await steps.confirm())) return false
+  steps.clear()
+  await steps.load()
+  return true
+}
+
+/**
+ * Under the Load roof button: the "part of this house may be newer than the survey" note (the coverage rule on lidar
+ * sections, recomputed as sections change, so it clears once the addition is drawn), and after a v2 load the one-tap
+ * backup "Use old Load roof". Any rep can use it; it replaces this one load only.
+ */
+export function LidarLoadBanner({ info, additionNote, busy, onUseOld }: { info: LidarLoadInfo | null; additionNote: string | null; busy: boolean; onUseOld: () => void }) {
+  if (!info && !additionNote) return null
   return (
     <div className="mb-2 flex flex-col gap-2" data-testid="lidar-load-banner">
-      {info.additionNote ? (
+      {additionNote ? (
         <p role="status" className="rounded-ui border border-amber-400/70 bg-amber-900/40 px-2 py-2 text-sm font-medium text-amber-50">
-          {info.additionNote}
+          {additionNote}
         </p>
       ) : null}
-      {info.version === 'v2' ? (
+      {info?.version === 'v2' ? (
         <button
           type="button"
           onClick={onUseOld}
@@ -42,8 +63,13 @@ export function LidarLoadBanner({ info, busy, onUseOld }: { info: LidarLoadInfo 
   )
 }
 
-/** Owners only (the GET answers 403 to everyone else, and then nothing shows): the company's Load roof version. */
+/** Owners only (rendered and fetched only for a super admin; the route refuses anyone else): the company's Load roof version. */
 export function LidarVersionOwnerCard() {
+  const isOwner = useRoofMeasureOwner()
+  return isOwner ? <OwnerCard /> : null
+}
+
+function OwnerCard() {
   const [state, setState] = React.useState<{ lidarV2: boolean; killSwitchOff: boolean } | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [msg, setMsg] = React.useState<string | null>(null)

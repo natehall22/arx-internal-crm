@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
+import { crossSiteWrite } from '@/lib/online-payments/access'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { ROOF_MEASURE_LIDAR_V2 } from '@/lib/roof-measure-flags'
 import { readRoofMeasureSettings, ROOF_MEASURE_SETTINGS_KEY } from '@/lib/roof-measure-lidar-version'
@@ -35,6 +36,7 @@ export async function GET() {
 
 /** PATCH { lidarV2: boolean } — the company's Load roof version, saved per key at path ['roofMeasure']. */
 export async function PATCH(request: Request) {
+  if (crossSiteWrite(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const ctx = await owner()
   if (ctx instanceof Response) return ctx
   const body = (await request.json().catch(() => null)) as { lidarV2?: unknown } | null
