@@ -1,4 +1,5 @@
 import { limitCol } from '@/lib/category-scope'
+import { APPT_LIST_CAP } from '@/lib/appointment-tiles'
 import { appointmentVisibility, applyNeedsFeedback } from '@/lib/appointments-scope'
 import { getAccessTokenFromApiRequest } from '@/lib/supabase-api-request-auth'
 import { NextRequest, NextResponse } from 'next/server'
@@ -83,7 +84,7 @@ export async function GET(request: NextRequest) {
 
     query = query.order('scheduled_for', { ascending: filter === 'upcoming' })
 
-    const { data: appointmentsAll, error: appointmentsError } = await query.limit(100)
+    const { data: appointmentsAll, error: appointmentsError } = await query.limit(APPT_LIST_CAP)
 
     if (appointmentsError) {
       console.error('Appointments fetch error:', appointmentsError)

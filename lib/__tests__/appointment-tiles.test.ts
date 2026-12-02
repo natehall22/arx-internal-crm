@@ -1,4 +1,4 @@
-import { appointmentTiles, apptViewFromParam, computeApptStats, needsFeedback, type ApptRow } from '@/lib/appointment-tiles'
+import { APPT_LIST_CAP, appointmentTiles, apptViewFromParam, computeApptStats, needsFeedback, type ApptRow } from '@/lib/appointment-tiles'
 import type { TickerWindows } from '@/lib/ticker-windows'
 
 const W: TickerWindows = {
@@ -25,6 +25,16 @@ describe('computeApptStats', () => {
   })
   it('keeps a failed feedback count as null', () => {
     expect(computeApptStats([], W, null).needsFeedback).toBeNull()
+  })
+})
+
+describe('needs feedback cap', () => {
+  it('the list slice is 100 and a capped count reads 100+', () => {
+    expect(APPT_LIST_CAP).toBe(100)
+    const t = appointmentTiles(computeApptStats([], W, { count: APPT_LIST_CAP, capped: true }), 'visit')
+    expect(t.find((x) => x.label === 'Needs feedback')?.value).toBe('100+')
+    const u = appointmentTiles(computeApptStats([], W, { count: 7, capped: false }), 'visit')
+    expect(u.find((x) => x.label === 'Needs feedback')?.value).toBe('7')
   })
 })
 

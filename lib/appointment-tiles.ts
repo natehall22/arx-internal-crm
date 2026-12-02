@@ -12,6 +12,9 @@ import { inWindow, type TickerWindows } from '@/lib/ticker-windows'
  */
 export type ApptRow = { status: string; scheduled_for: string; appointment_type?: string | null }
 
+/** How many rows one list slice holds (the list API's limit). The Needs feedback tile never claims more than the list can show: past this it reads "100+". */
+export const APPT_LIST_CAP = 100
+
 export const NO_FEEDBACK_TYPES = new Set(['insurance_call', ADJUSTER_MEETING_APPOINTMENT_TYPE])
 
 export type ApptOutcome = 'done' | 'lost' | ''

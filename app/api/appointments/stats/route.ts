@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { appointmentVisibility } from '@/lib/appointments-scope'
-import { computeApptStats, needsFeedback, type ApptRow } from '@/lib/appointment-tiles'
+import { APPT_LIST_CAP, computeApptStats, needsFeedback, type ApptRow } from '@/lib/appointment-tiles'
 import { requireAuthApi } from '@/lib/auth'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -36,7 +36,9 @@ export async function GET() {
     ])
     const [weekRows, pastRows] = await Promise.all([vis.scopeRows(inWeeks), pastScheduled ? vis.scopeRows(pastScheduled) : Promise.resolve(null)])
     const now = Date.now()
-    const feedback = pastRows ? { count: pastRows.filter((a) => needsFeedback(a, now)).length, capped: false } : null
+    // The list holds at most APPT_LIST_CAP of these (newest first), so the tile says "100+" past that instead of a number the list cannot show.
+    const feedbackAll = pastRows ? pastRows.filter((a) => needsFeedback(a, now)).length : null
+    const feedback = feedbackAll === null ? null : { count: Math.min(feedbackAll, APPT_LIST_CAP), capped: feedbackAll > APPT_LIST_CAP }
     return NextResponse.json({ stats: computeApptStats(weekRows, windows, feedback), windows })
   } catch (error) {
     console.error('Appointments stats error:', error)
