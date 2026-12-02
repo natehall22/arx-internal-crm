@@ -78,7 +78,7 @@
   },
   "app/admin/job-profit-tracker/page.tsx": {
     "h1": 1,
-    "radius": 8,
+    "radius": 7,
     "solid": 1
   },
   "app/admin/payroll/InspectionCommissionRateCard.tsx": {
