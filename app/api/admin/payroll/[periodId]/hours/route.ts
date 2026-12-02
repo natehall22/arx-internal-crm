@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { oldPayrollWriteGone } from '@/lib/payroll-admin-api'
 import { loadActiveCompPlanForUser } from '@/lib/payroll-export'
 import { resolveHourlyRate } from '@/lib/payroll-hourly-rate'
@@ -40,7 +40,7 @@ export async function GET(
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-    if (!isPayrollAdminRole(profile.role)) {
+    if (!(await payrollAdminAllowed(profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
@@ -158,7 +158,7 @@ export async function POST(
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-    if (!isPayrollAdminRole(profile.role)) {
+    if (!(await payrollAdminAllowed(profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     // Hours go through Pay this week (and the time clock) once the pay-week path is on.

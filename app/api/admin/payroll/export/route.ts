@@ -21,7 +21,7 @@ import {
   type PayrollExportRow,
 } from '@/lib/payroll-export'
 import type { CompPlanForCalc } from '@/lib/calculate-commission-from-plan'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import {
   buildAdditiveParticipantsForJob,
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-    if (!isPayrollAdminRole(profile.role)) {
+    if (!(await payrollAdminAllowed(profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 

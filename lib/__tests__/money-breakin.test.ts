@@ -148,7 +148,9 @@ describe('money break-in: sentinel money never reaches a role without the gate',
       if (allowed) expect({ label, seen: text.includes(s(v)) }).toEqual({ label, seen: true })
       else expect({ label, seen: text.includes(s(v)) }).toEqual({ label, seen: false })
     }
-    expect(text).not.toContain('commission_comp_base"' + (a.fin ? 'x' : ':'))
+    // Positive control: the admin really sees every sentinel (a test that cannot fail proves nothing).
+    if (r === CONTROL) for (const v of [SENT.commissionBase, SENT.dealerFeePct, SENT.financed, SENT.labor, SENT.material]) expect(text).toContain(s(v))
+    expect(text.includes('commission_comp_base')).toBe(a.fin)
   })
 
   test.each(cases.map((r) => [r.name, r] as const))('GET/POST /api/jobs/[id]/additional-scope as %s', async (_n, r) => {
@@ -180,7 +182,8 @@ describe('money break-in: sentinel money never reaches a role without the gate',
     if (mayFin(r)) expect(text).toContain(s(SENT.partnerRevenue))
     else {
       expect(text).not.toContain(s(SENT.partnerRevenue))
-      expect(text).not.toContain('revenue_sold')
+      expect(JSON.parse(text).revenue_hidden).toBe(true) // iOS decodes revenue_sold as a non-optional Double: placeholder 0 + flag
+      expect(JSON.parse(text).revenue_sold).toBe(0)
     }
   })
 
@@ -201,6 +204,11 @@ describe('money break-in: sentinel money never reaches a role without the gate',
     if (r.role === 'field_tech') {
       expect(res.status).toBe(403)
       expect(text).not.toContain(s(SENT.adderCommission))
+    }
+    else {
+      // Positive control: a role that may use the estimator gets the commission % it is meant to show (field techs get nothing).
+      expect(res.status).toBe(200)
+      if (r === CONTROL) expect(text).toContain(s(SENT.adderCommission))
     }
     // (The route selects named columns without cost; the fake db returns whole rows, so cost is not asserted here.)
   })
@@ -278,6 +286,49 @@ describe('money break-in: morning email revenue', () => {
     expect(without).not.toContain('7,654,321')
     expect(without).not.toContain('9,999,999')
     expect(without).toContain('Sales')
+  })
+})
+
+describe('money break-in: morning email send path (per recipient, each run as themselves)', () => {
+  const metrics = {
+    sentDateLabel: 'Mon', activityPeriodKind: 'weekday', activityPeriodLabel: 'x',
+    doorsKnockedPeriod: 1, inspectionsScheduledPeriod: 1, proposalsShownPeriod: 1, salesPeriod: 1, revenuePeriod: SENT.revenue, insuranceInspectionsPeriod: 0,
+    doorsKnockedWeekToDate: 1, inspectionsScheduledWeekToDate: 1, proposalsShownWeekToDate: 1, salesWeekToDate: 1, revenueWeekToDate: SENT.revenue, insuranceInspectionsWeekToDate: 0,
+    doorsKnockedMonthToDate: 1, inspectionsScheduledMonthToDate: 1, proposalsShownMonthToDate: 1, salesMonthToDate: 1, revenueMonthToDate: SENT.revenue, insuranceInspectionsMonthToDate: 0,
+  } as never
+
+  test.each([['all', undefined], ['crews', 'crews']] as const)('focus %s: revenue only for the recipient holding reports:financials', async (_n, focus) => {
+    const sendMail = jest.fn(async () => ({}))
+    process.env.SMTP_HOST = 'smtp.test'
+    jest.resetModules()
+    jest.doMock('@/lib/setter-email', () => ({ getCrmEmailFrom: async () => 'x@example.com', getMailTransport: () => ({ sendMail }) }))
+    jest.doMock('@/lib/crm-email-from', () => ({ getCrmEmailFrom: async () => 'x@example.com' }))
+    jest.doMock('@/lib/supabase/service', () => ({ createServiceClient: () => db.client }))
+    const { sendMorningUpdateEmail } = await import('@/lib/morning-update-email')
+    fresh(CONTROL, (t) => {
+      t.users = [
+        { id: 'u-own', org_id: ORG, email: 'owner@example.com', role: 'admin', active: true, is_super_admin: true },
+        { id: 'u-ops', org_id: ORG, email: 'ops@example.com', role: 'operations', active: true, is_super_admin: false },
+        { id: 'u-off', org_id: ORG, email: 'off@example.com', role: 'admin', active: true, is_super_admin: false },
+        { id: 'u-unknown-role', org_id: ORG, email: 'rep@example.com', role: 'setter', active: true, is_super_admin: false },
+      ]
+      t.permission_denials = [{ user_id: 'u-off', permission_name: 'reports:financials' }]
+    })
+    const res = await sendMorningUpdateEmail(db.client as never, {
+      orgId: ORG,
+      testToEmails: ['owner@example.com', 'ops@example.com', 'off@example.com', 'rep@example.com', 'ghost@example.com'],
+      testFocus: focus,
+      metrics,
+    })
+    expect(res.skipped).toBe(false)
+    const byTo = new Map<string, string>()
+    for (const c of sendMail.mock.calls as unknown as Array<[{ to: string; html: string }]>) byTo.set(c[0].to, c[0].html)
+    // Positive control: the owner receives the revenue number, whatever their focus.
+    expect(byTo.get('owner@example.com')).toContain('7,654,321')
+    for (const who of ['ops@example.com', 'off@example.com', 'rep@example.com', 'ghost@example.com']) {
+      expect(byTo.has(who)).toBe(true)
+      expect({ who, leaked: byTo.get(who)!.includes('7,654,321') }).toEqual({ who, leaked: false })
+    }
   })
 })
 

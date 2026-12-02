@@ -79,7 +79,9 @@ struct ReferralPartnerDetail: Decodable {
     let touches: [ReferralPartnerTouch]
     let referred_count: Int
     let jobs_sold: Int
-    let revenue_sold: Double
+    let revenue_sold: Double?
+    /// True when the server hid revenue (viewer lacks financials); revenue_sold is then a 0 placeholder.
+    let revenue_hidden: Bool?
 }
 
 struct ReferralPartnerSummary: Decodable {

@@ -32,3 +32,13 @@ export function oldPayrollWriteGone(message = 'Payroll moved to Pay this week.')
   if (!isPayWeekEnabled()) return null
   return NextResponse.json({ error: message, code: 'use_pay_this_week' }, { status: 410 })
 }
+
+/**
+ * The ONE role-plus-OFF-switch check for payroll APIs that open by role (PAYROLL_ADMIN_ROLES, never widened): true only for a payroll
+ * admin whose money switch (reports:financials) is not OFF. Routes that return their own 401/403 shapes call this in place of
+ * `isPayrollAdminRole(profile.role)`, so a switched-off admin is refused by the API and not only by the page.
+ */
+export async function payrollAdminAllowed(profile: { id: string; role: string; custom_role_id?: string | null }): Promise<boolean> {
+  if (!isPayrollAdminRole(profile.role)) return false
+  return !(await financialsSwitchedOff(createServiceClient(), profile))
+}

@@ -545,12 +545,12 @@ export async function sendMorningUpdateEmail(
   // Links open on this company's own address. Null (logged) = the builders fall back to / fail on NEXT_PUBLIC_APP_URL as before.
   const appUrl = await tryOrgAppUrl(params.orgId, 'morning update links')
   // Company revenue goes only to a recipient who holds reports:financials (each run as themselves; the OFF switch counts).
-  // An address with no user row, an ambiguous one, a crews-focus recipient or a failed lookup gets none (fail closed).
+  // An address with no user row, an ambiguous one or a failed lookup (focus never removes it) gets none (fail closed).
   const revenueFor = new Map<string, boolean>()
   for (const to of emails) {
     const v = viewerByEmail.get(to.trim().toLowerCase())
     let ok = false
-    if (v?.id && v.role && v.active !== false && focusFor(to) !== 'crews') {
+    if (v?.id && v.role && v.active !== false) {
       ok = await canSeeFinancials(supabase, { id: v.id, role: v.role, custom_role_id: v.custom_role_id ?? null }).catch(() => false)
     }
     revenueFor.set(to, ok)

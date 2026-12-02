@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { oldPayrollWriteGone } from '@/lib/payroll-admin-api'
 
 export const dynamic = 'force-dynamic'
@@ -15,7 +15,7 @@ export async function GET() {
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-    if (!isPayrollAdminRole(profile.role)) {
+    if (!(await payrollAdminAllowed(profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-    if (!isPayrollAdminRole(profile.role)) {
+    if (!(await payrollAdminAllowed(profile))) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     // Pay weeks are made only by the pay-week path (findOrCreateWeek) once it is on.

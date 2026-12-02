@@ -71,7 +71,9 @@ export async function GET(_request: NextRequest, { params }: Ctx) {
       assignment_log: log.data ?? [],
       referred_count: stats.referredCount.get(partner.id) ?? 0,
       jobs_sold: stats.jobs.length,
-      ...(money ? { revenue_sold: stats.jobs.reduce((sum, j) => sum + j.sale_amount, 0) } : {}),
+      // Placeholder 0 + flag (not omitted/null): the shipped iOS app decodes revenue_sold as a non-optional Double.
+      revenue_sold: money ? stats.jobs.reduce((sum, j) => sum + j.sale_amount, 0) : 0,
+      revenue_hidden: !money,
     })
   } catch (error) {
     return partnerApiError(error, 'referral-partners detail')

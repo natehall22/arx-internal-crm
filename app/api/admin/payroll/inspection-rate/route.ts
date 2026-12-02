@@ -11,7 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { normalizeInspectionRate } from '@/lib/job-inspector-attribution'
 
 export const dynamic = 'force-dynamic'
@@ -21,7 +21,7 @@ const MAX_INSPECTION_RATE = 25
 
 async function requirePayrollAdmin() {
   const ctx = await requireAuthApi()
-  if (!isPayrollAdminRole(ctx.profile.role)) return null
+  if (!(await payrollAdminAllowed(ctx.profile))) return null
   return ctx.profile
 }
 

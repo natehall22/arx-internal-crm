@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -19,7 +19,7 @@ export async function requireTimeOfficeApi(opts: { owner?: boolean } = {}) {
   }
   const off = await orgFeatureOffResponse(profile.org_id, 'timeTracking')
   if (off) return { error: off } as const
-  const allowed = opts.owner ? isSuperAdmin(profile as never) : isPayrollAdminRole(profile.role)
+  const allowed = opts.owner ? isSuperAdmin(profile as never) : await payrollAdminAllowed(profile)
   if (!allowed) return { error: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) } as const
   return { error: null, profile, admin: createServiceClient() } as const
 }

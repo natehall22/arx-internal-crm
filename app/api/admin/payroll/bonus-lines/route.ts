@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
-import { isPayrollAdminRole, isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
+import { isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -40,7 +41,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const isFullAdmin = isPayrollAdminRole(profile.role)
+    const isFullAdmin = (await payrollAdminAllowed(profile))
     const isRegionalApprover = isRegionalBonusApproverRole(profile.role)
 
     if (!isFullAdmin && !isRegionalApprover) {

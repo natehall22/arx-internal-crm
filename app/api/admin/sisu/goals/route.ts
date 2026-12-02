@@ -3,7 +3,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { getEasternTodayIso } from '@/lib/eastern-datetime'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { isUserInManagerHierarchy } from '@/lib/payroll-statement-access'
 import { isSisuAdminRole } from '@/lib/sisu-admin-access'
 
@@ -62,7 +62,7 @@ export async function PUT(request: NextRequest) {
 
   // Non-full-admin roles (setter_manager, sales_manager, manager, etc.) may only
   // set goals for reps within their manager hierarchy — not org-wide.
-  if (!isPayrollAdminRole(profile.role)) {
+  if (!(await payrollAdminAllowed(profile))) {
     const inHierarchy = await isUserInManagerHierarchy(
       admin,
       profile.org_id,

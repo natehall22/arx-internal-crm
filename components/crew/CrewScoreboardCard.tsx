@@ -5,7 +5,7 @@ const dollars = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(2)}`
 /**
  * This week's crew bonuses: earned (approved) and pending per person, and progress to the weekly target. Shows only the
  * crews it was given (the server decides whose), and a dollar target as a percent, never as job money. A crew link (no sign-in)
- * gets crew totals only: no per-person dollars.
+ * gets the crew total only: no per-person dollars. Signed in, `totals` is the viewer's OWN dollars (labelled "Your bonuses"); crewmates' dollars are never sent.
  */
 export default function CrewScoreboardCard({ data }: { data: Scoreboard }) {
   if (data.crews.length === 0) return null
@@ -35,7 +35,15 @@ export default function CrewScoreboardCard({ data }: { data: Scoreboard }) {
                 <span className="block text-sm">Pending {dollars(c.totals.pending)}</span>
               </span>
             </p>
-          ) : null}
+          ) : (
+            <p className="mt-2 flex min-h-[44px] items-center justify-between gap-3 text-base">
+              <span className="font-semibold">Your bonuses</span>
+              <span className="text-right">
+                <span className="block">Earned {dollars(c.totals.earned)}</span>
+                <span className="block text-sm">Pending {dollars(c.totals.pending)}</span>
+              </span>
+            </p>
+          )}
           <ul className="mt-2 divide-y divide-[#e5e3dc]">
             {c.people.map((p) => (
               <li key={p.userId} className="flex min-h-[44px] items-center justify-between gap-3 py-2 text-base">

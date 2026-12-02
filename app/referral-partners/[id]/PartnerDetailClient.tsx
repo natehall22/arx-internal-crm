@@ -29,8 +29,9 @@ type Detail = {
   }>
   referred_count: number
   jobs_sold: number
-  /** Left out by the server unless the viewer has reports:financials. */
-  revenue_sold?: number
+  /** 0 (placeholder) when revenue_hidden: the viewer lacks reports:financials. */
+  revenue_sold: number
+  revenue_hidden?: boolean
 }
 
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
@@ -140,7 +141,7 @@ export default function PartnerDetailClient({
           label="Opens up"
           value={partner.status === 'company_relationship' ? 'Never' : (opens ?? '—').replace('Opens ', '')}
         />
-        <Fact label="Jobs sold" value={detail.revenue_sold === undefined ? String(detail.jobs_sold) : `${detail.jobs_sold} · ${money.format(detail.revenue_sold)}`} />
+        <Fact label="Jobs sold" value={detail.revenue_hidden ? String(detail.jobs_sold) : `${detail.jobs_sold} · ${money.format(detail.revenue_sold)}`} />
       </div>
       <p className="-mt-2 text-center text-xs text-gray-700">{detail.referred_count} referred in total</p>
 

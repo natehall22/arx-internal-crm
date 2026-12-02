@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { createClientBrowser } from '@/lib/supabase/client'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
-import { canUseManagerStatementView } from '@/lib/payroll-statement-access'
+import { canUseManagerStatementView } from '@/lib/payroll-statement-roles'
 import {
   applyFirstMatchingVolumeBonus,
   formatVolumeBonusTierRange,

@@ -132,7 +132,7 @@ function formatJobTypeLabel(jobType: string): string {
     .join(' ')
 }
 
-export default function OpsClient({ initialJobs, orgId, canViewProfitability, canViewCompanyTotals = false, catchUp, orgProfile, categories = [] }: OpsClientProps) {
+export default function OpsClient({ initialJobs, orgId, canViewProfitability: canViewJobFinancialsProp, canViewCompanyTotals = false, catchUp, orgProfile, categories = [] }: OpsClientProps) {
   // The company's words (industry profile, lib/org-profile.ts; server-resolved by the page so the first paint is right).
   const terms = useOrgProfile(orgProfile).terms
   const orgFeatures = useOrgFeatures()
@@ -204,6 +204,9 @@ export default function OpsClient({ initialJobs, orgId, canViewProfitability, ca
 
   // Costs come from the one job cost ledger (`job.job_costs`, attached server-side by
   // enrichJobsWithCostLedger) — never the old production_jobs.labor_cost/material_cost columns.
+  // Profit and margin subtract dealer_fee_amount, which only reports:financials viewers
+  // receive — without it the result would be inflated, so both gates are required.
+  const canViewProfitability = canViewJobFinancialsProp && canViewCompanyTotals
   const getProfitability = (job: OpsBoardJob) => {
     const revenue = job.sale_amount ?? 0
     const costs = job.job_costs ?? null

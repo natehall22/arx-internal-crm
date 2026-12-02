@@ -2301,6 +2301,7 @@ export default function JobDetailClient({
                 showJobPacketButton={true}
                 jobScopeOfWork={job.project?.scope_of_work || null}
                 jobMaterialsNotes={job.materials_notes}
+                canSeePrices={canViewProfitability}
               />
             </div>
 
@@ -2359,7 +2360,7 @@ export default function JobDetailClient({
                 jobStatus={job.status}
                 customerEmail={job.customer?.email || null}
                 registerOpenCostAttachmentShortcut={v2 ? undefined : registerOpenCostAttachmentShortcut}
-                dealerFeeAmount={job.dealer_fee_amount ?? null}
+                dealerFeeAmount={canViewReportFinancials ? job.dealer_fee_amount ?? null : null}
                 ledgerVersion={ledgerVersion}
                 onLedgerMutated={bumpLedgerVersion}
                 sections={v2 ? ['photos', 'documents'] : undefined}
@@ -2692,7 +2693,7 @@ export default function JobDetailClient({
                     jobStatus={job.status}
                     customerEmail={job.customer?.email || null}
                     registerOpenCostAttachmentShortcut={registerOpenCostAttachmentShortcut}
-                    dealerFeeAmount={job.dealer_fee_amount ?? null}
+                    dealerFeeAmount={canViewReportFinancials ? job.dealer_fee_amount ?? null : null}
                     ledgerVersion={ledgerVersion}
                     onLedgerMutated={bumpLedgerVersion}
                     sections={['costs']}

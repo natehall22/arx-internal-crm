@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
-import { isPayrollAdminRole, isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
+import { isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { isUserInManagerHierarchy } from '@/lib/payroll-statement-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isPeriodClaimedError, periodRefusalMessage } from '@/lib/payroll-periods'
@@ -37,7 +38,7 @@ export async function PATCH(
     }
 
     // Quick role check — must be payroll admin OR a regional approver role
-    const isFullAdmin = isPayrollAdminRole(profile.role)
+    const isFullAdmin = (await payrollAdminAllowed(profile))
     const isRegionalApprover = isRegionalBonusApproverRole(profile.role)
     if (!isFullAdmin && !isRegionalApprover) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })

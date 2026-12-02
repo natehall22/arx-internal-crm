@@ -427,7 +427,7 @@ export type ScoreboardCrew = {
   name: string
   /** Per person. Empty on a crew link (public): the link shows crew-level progress only, never one person's dollars. */
   people: ScoreboardPerson[]
-  /** The whole crew's crew-bonus total this pay week. */
+  /** Crew link (public): the whole crew's crew-bonus total this pay week. Signed in: the VIEWER's own lines only (crewmates' dollars are never sent). */
   totals: { earned: number; pending: number }
   target: ReturnType<typeof targetProgress>
 }

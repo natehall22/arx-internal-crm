@@ -26,7 +26,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { getEasternTodayIso } from '@/lib/eastern-datetime'
 import { cutoffYmdEt } from '@/lib/weekly-payroll/cutoff'
 
@@ -59,7 +59,7 @@ function validateRate(raw: unknown, label: string): { rate: number } | { error: 
 
 async function requirePayrollAdmin() {
   const ctx = await requireAuthApi()
-  if (!isPayrollAdminRole(ctx.profile.role)) return null
+  if (!(await payrollAdminAllowed(ctx.profile))) return null
   return ctx
 }
 
