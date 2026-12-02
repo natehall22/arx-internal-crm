@@ -65,10 +65,12 @@ describe('lead tiles', () => {
 // ---- the real views, rendered: same requests as before, every row reachable ----
 const search = new URLSearchParams()
 const mockReplace = jest.fn()
+const mockSp: { k: string | null; v: URLSearchParams } = { k: null, v: new URLSearchParams() }
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ replace: mockReplace, push: jest.fn() }),
   usePathname: () => '/opportunities',
-  useSearchParams: () => search,
+  // Like Next: a new object when the address changes, the same one while it doesn't.
+  useSearchParams: () => { const k = search.toString(); if (mockSp.k !== k) { mockSp.k = k; mockSp.v = new URLSearchParams(k) } return mockSp.v },
   useParams: () => ({}),
 }))
 jest.mock('@/hooks/useOrgFeatures', () => ({
@@ -183,6 +185,19 @@ describe('Opportunities view with stage tabs on (view only: every deal in exactl
     expect(opts).toEqual(['', 'won'])
     const href = screen.getAllByText('Stage 3')[0].closest('a')!.getAttribute('href')!
     expect(href).toContain('stage=customer')
+  })
+  it('Customers + Won, then the Opportunities tab: ends on Opportunities (no bounce back)', async () => {
+    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
+    search.set('stage', 'customer'); search.set('status', 'won')
+    const DealsView = (await import('@/components/pipeline/DealsView')).default
+    const r = render(<DealsView />)
+    await waitFor(() => expect(screen.getByText('2 customers')).toBeTruthy())
+    mockReplace.mockClear()
+    search.delete('stage'); search.delete('status') // the Opportunities tab link: /opportunities
+    r.rerender(<DealsView />)
+    await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
+    await new Promise((res) => setTimeout(res, 50))
+    expect(mockReplace).not.toHaveBeenCalled()
   })
   it('counting helper: matches in sibling tabs only', () => {
     expect(matchesInOtherTabs([{ list_stage: 'customer' }, { list_stage: 'lead' }, { list_stage: 'opportunity' }], 'opportunity')).toEqual({ lead: 1, opportunity: 0, customer: 1 })

@@ -16,7 +16,7 @@ import {
   type StageDeal,
 } from '@/lib/pipeline-stage'
 import { loadQuoteSentDealIds, loadViewerStageDeals, stageTabsFor } from '@/lib/pipeline-stage-db'
-import { dealInViewerScope, loadDealScope } from '@/lib/deal-scope'
+import { dealInViewerScope, loadDealScope, pageNeedsDealScopeCheck } from '@/lib/deal-scope'
 
 type R = Record<string, unknown>
 /** JS mirror of public.deal_scope_ids (the SQL runs for real in supabase/tests/deal_scope_team.test.sql). */
@@ -297,5 +297,19 @@ describe('stage tabs need both Leads and Opportunities (the menu rules) and a pi
     expect(stageTabsFor(eff([], true), 'setter', false)).toBe(false)
     expect(stageTabsFor(eff([], true), 'canvasser', false)).toBe(false)
     expect(stageTabsFor(eff([], true), 'sales_rep', true)).toBe(false)
+  })
+})
+
+describe('the opportunity page inside a Customer File', () => {
+  it('standalone: always checked; embedded: managers and whole-company roles ride on the file, closer-scoped reps are always checked', () => {
+    expect(pageNeedsDealScopeCheck(false, { role: 'admin' })).toBe(true)
+    expect(pageNeedsDealScopeCheck(true, { role: 'sales_manager' })).toBe(false)
+    expect(pageNeedsDealScopeCheck(true, { role: 'admin' })).toBe(false)
+    for (const role of ['rep', 'sales_rep', 'closer']) expect(pageNeedsDealScopeCheck(true, { role })).toBe(true)
+    expect(pageNeedsDealScopeCheck(true, { role: 'sales_rep', is_super_admin: true })).toBe(false)
+  })
+  it('a rep with job-board access still gets only their own deals from the scope the page runs', async () => {
+    const db = createFakeDb({ opportunities: [{ id: 'd1', org_id: 'o', owner_user_id: 'other', setter_user_id: null, assigned_user_id: null, lead_id: null }] }, { rpc: { deal_scope_ids: scopeRpc } }).client
+    expect(await dealInViewerScope(db, { id: 'rep', org_id: 'o', role: 'sales_rep' }, { id: 'd1' })).toBe(false)
   })
 })

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { dealStageTiles } from '@/lib/pipeline-tiles'
@@ -95,7 +95,12 @@ export default function DealsView() {
   const activeView = searchParams.get('view') === 'inside_sales' ? 'inside_sales' : 'all'
   // Opportunities tab by default (a sent quote, not signed); ?stage=customer is the signed deals.
   // What is ON SCREEN in the table (its own filter state; the URL only holds what the page was opened with).
-  const [tableFilters, setTableFilters] = useState<OpportunityListFilters | null>(null)
+  // Tagged with the address it was reported under: state from an older address (another tab, a cleared filter) is ignored, so
+  // clicking the Opportunities tab from Customers + Won can't read the old 'won' and bounce back.
+  const addressKey = searchParams.toString()
+  const [reported, setReported] = useState<{ key: string; f: OpportunityListFilters } | null>(null)
+  const tableFilters = reported && reported.key === addressKey ? reported.f : null
+  const setTableFilters = useCallback((f: OpportunityListFilters) => setReported({ key: addressKey, f }), [addressKey])
   const shownStatus = tableFilters ? tableFilters.status : (searchParams.get('status') ?? '')
   const requestedStage = stageForListLink({ stage: searchParams.get('stage'), status: shownStatus })
   const activeStage: PipelineStage = requestedStage === 'customer' ? 'customer' : 'opportunity'
@@ -116,14 +121,19 @@ export default function DealsView() {
   const deferredFilters = useDeferredValue(activeFilters)
 
   // An old link or bookmark (/opportunities?status=won) lands on the tab its records live in (Customers).
+  const redirected = useRef('')
   useEffect(() => {
     if (stageTabs && requestedStage === 'customer' && searchParams.get('stage') !== 'customer') {
+      // Once per address + status (never on every render).
+      const mark = `${addressKey}|${shownStatus}`
+      if (redirected.current === mark) return
+      redirected.current = mark
       const next = new URLSearchParams(searchParams.toString())
       next.set('stage', 'customer')
       if (shownStatus) next.set('status', shownStatus)
       router.replace(`${pathname}?${next.toString()}`, { scroll: false })
     }
-  }, [stageTabs, requestedStage, shownStatus, searchParams, pathname, router])
+  }, [stageTabs, requestedStage, shownStatus, addressKey, searchParams, pathname, router])
 
   // Records matching the filters that sit in another tab: said out loud, never silently hidden.
   const otherTabs = useMemo(() => {

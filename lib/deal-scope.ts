@@ -12,6 +12,15 @@ export function isCloserScoped(profile: { role?: string | null; is_super_admin?:
   return !profile.is_super_admin && CLOSER_ROLES.has(String(profile.role ?? '').toLowerCase().trim())
 }
 
+/**
+ * Does the opportunity page run the deal-scope check? Always, standalone. Embedded in the Customer File, loadFile's canOpenDeal has
+ * decided for whole-company viewers and managers (no "not found" inside a file they can open), but a closer-scoped rep is ALWAYS
+ * checked: canOpenDeal's job-board bypass (grantable jobs:view) must not widen the deals a rep sees.
+ */
+export function pageNeedsDealScopeCheck(embedded: boolean, profile: { role?: string | null; is_super_admin?: boolean | null }): boolean {
+  return !embedded || isCloserScoped(profile)
+}
+
 /** Which of these deals (opportunities) are this user's own (same SQL rule as RLS). */
 export async function myOpportunityIds(admin: SupabaseClient, userId: string, ids: string[]): Promise<Set<string>> {
   const unique = Array.from(new Set(ids.filter(Boolean)))

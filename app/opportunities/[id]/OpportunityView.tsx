@@ -1,6 +1,6 @@
 import { requireAuth } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { dealInViewerScope } from '@/lib/deal-scope'
+import { dealInViewerScope, pageNeedsDealScopeCheck } from '@/lib/deal-scope'
 import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import BackLink from '@/components/BackLink'
 import Nav from '@/components/Nav'
@@ -168,8 +168,9 @@ export default async function OpportunityView({
   }
 
   // The ONE deal scope (lib/deal-scope.ts): reps their deals, managers their team, the rest everything — same as the lists and the detail API.
-  // Embedded in the Customer File: the file already decided with canOpenDeal (loadFile), so a viewer never sees "not found" inside a file they can open.
-  if (!embedded && !(await dealInViewerScope(supabase, { id: profile.id, org_id: profile.org_id, role: profile.role, is_super_admin: (profile as { is_super_admin?: boolean | null }).is_super_admin }, { id: opportunity.id, owner_user_id: opportunity.owner_user_id, setter_user_id: opportunity.setter_user_id, lead_id: opportunity.lead_id }))) {
+  // Embedded in the Customer File, whole-company viewers and managers are already decided by loadFile's canOpenDeal (so no "not found"
+  // inside a file they can open). A closer-scoped rep is ALWAYS checked: canOpenDeal's job-board bypass must not widen their deals.
+  if (pageNeedsDealScopeCheck(embedded, profile as { role?: string | null; is_super_admin?: boolean | null }) && !(await dealInViewerScope(supabase, { id: profile.id, org_id: profile.org_id, role: profile.role, is_super_admin: (profile as { is_super_admin?: boolean | null }).is_super_admin }, { id: opportunity.id, owner_user_id: opportunity.owner_user_id, setter_user_id: opportunity.setter_user_id, lead_id: opportunity.lead_id }))) {
     notFound()
   }
 
