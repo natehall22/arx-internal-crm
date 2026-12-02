@@ -10,6 +10,7 @@ import { orgLogoHref } from '@/lib/files/files-object'
 import { loadCustomerTaxExemption, loadOrgSalesTax } from '@/lib/sales-tax-server'
 import { taxRatesByIds } from '@/lib/sales-tax'
 import { orgDb } from '@/lib/supabase/org-db'
+import { isMissingColumn } from '@/lib/supabase/errors'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadTemplates } from '@/lib/service-plans-db'
@@ -124,7 +125,10 @@ export async function loadQuoteContext(admin: SupabaseClient, orgId: string, pro
   let smallOrderRules: SmallOrderRules = {}
   {
     const { data: fr, error: frErr } = await db.from('proposals').select('small_order_rules').eq('id', proposalId).maybeSingle()
-    if (!frErr) smallOrderRules = readFrozenSmallOrderRules((fr as { small_order_rules?: unknown } | null)?.small_order_rules)
+    if (frErr) {
+      // Only a database without the column (migration 202612030010 not applied) means "no rules"; any other read error must not price a quote without its charge.
+      if (!isMissingColumn(frErr, 'small_order_rules')) throw new Error(`quote: read small-order rules: ${frErr.message}`)
+    } else smallOrderRules = readFrozenSmallOrderRules((fr as { small_order_rules?: unknown } | null)?.small_order_rules)
   }
   let quoteLines = lines
   if (Object.keys(smallOrderRules).length > 0) {
