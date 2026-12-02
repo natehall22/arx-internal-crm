@@ -15,7 +15,28 @@ import {
   usesPipelineTabs,
   type StageDeal,
 } from '@/lib/pipeline-stage'
-import { loadQuoteSentDealIds, loadViewerStageDeals } from '@/lib/pipeline-stage-db'
+import { loadQuoteSentDealIds, loadViewerStageDeals, stageTabsFor } from '@/lib/pipeline-stage-db'
+import { dealInViewerScope, loadDealScope } from '@/lib/deal-scope'
+
+type R = Record<string, unknown>
+/** JS mirror of public.deal_scope_ids (the SQL runs for real in supabase/tests/deal_scope_team.test.sql). */
+function scopeRpc(args: Record<string, unknown>, t: Record<string, R[]>) {
+  const users = (t.users ?? []).filter((u) => u.org_id === args.p_org)
+  let ids = new Set<string>([String(args.p_user)])
+  if (args.p_team) {
+    for (let again = true; again; ) {
+      again = false
+      for (const u of users) if (u.manager_user_id && ids.has(String(u.manager_user_id)) && !ids.has(String(u.id))) { ids.add(String(u.id)); again = true }
+    }
+  }
+  const want = args.p_ids as string[] | null
+  return (t.opportunities ?? [])
+    .filter((o) => o.org_id === args.p_org && (!want || want.includes(String(o.id))))
+    .filter((o) => [o.owner_user_id, o.setter_user_id, o.assigned_user_id].some((x) => x && ids.has(String(x))) ||
+      (t.leads ?? []).some((l) => l.id === o.lead_id && l.closer_user_id && ids.has(String(l.closer_user_id))) ||
+      (t.scheduled_appointments ?? []).some((a) => a.opportunity_id === o.id && a.closer_user_id && ids.has(String(a.closer_user_id))))
+    .map((o) => o.id)
+}
 
 describe('stage rule', () => {
   it('won is a customer; a sent quote is an opportunity (lost included); no quote is a lead', () => {
@@ -154,7 +175,7 @@ describe('deals each role sees (the Opportunities list scope, reused)', () => {
         { id: 'p2', org_id: ORG, opportunity_id: 'd-theirs', status: 'draft' },
         { id: 'p3', org_id: OTHER, opportunity_id: 'd-theirs', status: 'sent' },
       ],
-    }).client
+    }, { rpc: { deal_scope_ids: scopeRpc } }).client
   const ids = (deals: StageDeal[]) => deals.map((d) => d.id).sort()
 
   it('a rep sees only the deals they own or set; the quote flag follows non-draft proposals of this company', async () => {
@@ -162,8 +183,8 @@ describe('deals each role sees (the Opportunities list scope, reused)', () => {
     expect(ids(deals)).toEqual(['d-mine', 'd-set-by-me'])
     expect(deals.find((d) => d.id === 'd-mine')!.quoteSent).toBe(true)
   })
-  it('a manager / owner sees the whole company, never another company', async () => {
-    for (const role of ['admin', 'sales_manager', 'regional_manager']) {
+  it('an owner / admin / operations / super admin sees the whole company, never another company', async () => {
+    for (const role of ['admin', 'owner', 'operations']) {
       const deals = await loadViewerStageDeals(world(), { id: 'boss', org_id: ORG, role })
       expect(ids(deals)).toEqual(['d-mine', 'd-set-by-me', 'd-theirs'])
       expect(deals.find((d) => d.id === 'd-theirs')!.quoteSent).toBe(false) // draft only; another company's sent proposal never counts
@@ -180,7 +201,7 @@ describe('deals each role sees (the Opportunities list scope, reused)', () => {
         { id: 'c2', org_id: ORG, category: 'commercial' },
       ],
       proposals: [],
-    }).client
+    }, { rpc: { deal_scope_ids: scopeRpc } }).client
     const deals = await loadViewerStageDeals(db, { id: 'u', org_id: ORG, role: 'sales_manager', category_limit: ['residential'] })
     expect(ids(deals)).toEqual(['d1'])
   })
@@ -194,5 +215,87 @@ describe('deals each role sees (the Opportunities list scope, reused)', () => {
   it('a failed read throws (callers then show every record)', async () => {
     const boom = { from: () => { const c: any = { select: () => c, eq: () => c, in: () => c, order: () => c, range: () => Promise.resolve({ data: null, error: { message: 'down' } }) }; return c } } as never
     await expect(loadQuoteSentDealIds(boom, ORG, ['d1'])).rejects.toThrow('down')
+  })
+})
+
+describe('one deal scope for both lists and the detail routes (lib/deal-scope.ts)', () => {
+  const ORG = 'aaaaaaaa-0000-4000-8000-000000000001'
+  const OTHER = 'aaaaaaaa-0000-4000-8000-000000000002'
+  const seed = {
+    users: [
+      { id: 'boss', org_id: ORG, manager_user_id: null, active: true },
+      { id: 'mid', org_id: ORG, manager_user_id: 'boss', active: true },
+      { id: 'rep', org_id: ORG, manager_user_id: 'mid', active: true },
+      { id: 'ex', org_id: ORG, manager_user_id: 'rep', active: false },
+      { id: 'x1', org_id: ORG, manager_user_id: 'x2', active: true },
+      { id: 'x2', org_id: ORG, manager_user_id: 'x1', active: true },
+      { id: 'stranger', org_id: ORG, manager_user_id: null, active: true },
+      { id: 'foreign', org_id: OTHER, manager_user_id: 'boss', active: true },
+    ],
+    leads: [{ id: 'l-ex', org_id: ORG, closer_user_id: 'ex' }],
+    scheduled_appointments: [{ id: 'a1', opportunity_id: 'd-appt', closer_user_id: 'rep' }],
+    opportunities: [
+      { id: 'd-rep', org_id: ORG, lead_id: null, owner_user_id: 'rep', setter_user_id: null, assigned_user_id: null, status: 'open' },
+      { id: 'd-ex', org_id: ORG, lead_id: 'l-ex', owner_user_id: null, setter_user_id: null, assigned_user_id: null, status: 'open' },
+      { id: 'd-appt', org_id: ORG, lead_id: null, owner_user_id: 'stranger', setter_user_id: null, assigned_user_id: null, status: 'open' },
+      { id: 'd-assigned', org_id: ORG, lead_id: null, owner_user_id: null, setter_user_id: null, assigned_user_id: 'mid', status: 'open' },
+      { id: 'd-stranger', org_id: ORG, lead_id: null, owner_user_id: 'stranger', setter_user_id: null, assigned_user_id: null, status: 'open' },
+      { id: 'd-loop', org_id: ORG, lead_id: null, owner_user_id: 'x1', setter_user_id: null, assigned_user_id: null, status: 'open' },
+      { id: 'd-foreign', org_id: OTHER, lead_id: null, owner_user_id: 'foreign', setter_user_id: null, assigned_user_id: null, status: 'open' },
+    ],
+    proposals: [],
+  }
+  const db = () => createFakeDb(seed, { rpc: { deal_scope_ids: scopeRpc } }).client
+  const idsOf = (s: Awaited<ReturnType<typeof loadDealScope>>) => (s.kind === 'ids' ? Array.from(s.ids).sort() : s.kind)
+
+  it('a rep sees deals they own, are assigned, or close (lead closer or appointment closer)', async () => {
+    expect(idsOf(await loadDealScope(db(), { id: 'rep', org_id: ORG, role: 'sales_rep' }))).toEqual(['d-appt', 'd-rep'])
+  })
+  it('sales / regional / setter managers see themselves plus everyone under them, any depth, inactive kept, loop safe, other company out', async () => {
+    for (const role of ['sales_manager', 'regional_manager', 'setter_manager']) {
+      expect(idsOf(await loadDealScope(db(), { id: 'boss', org_id: ORG, role }))).toEqual(['d-appt', 'd-assigned', 'd-ex', 'd-rep'])
+    }
+    expect(idsOf(await loadDealScope(db(), { id: 'x1', org_id: ORG, role: 'sales_manager' }))).toEqual(['d-loop'])
+  })
+  it('owners, admins, operations and a super admin see everything (no list is built)', async () => {
+    for (const role of ['admin', 'owner', 'operations']) expect(await loadDealScope(db(), { id: 'boss', org_id: ORG, role })).toEqual({ kind: 'all' })
+    expect(await loadDealScope(db(), { id: 'rep', org_id: ORG, role: 'sales_rep', is_super_admin: true })).toEqual({ kind: 'all' })
+  })
+  it('the detail routes use the same rule', async () => {
+    const v = { id: 'rep', org_id: ORG, role: 'sales_rep' }
+    expect(await dealInViewerScope(db(), v, { id: 'd-appt' })).toBe(true)
+    expect(await dealInViewerScope(db(), v, { id: 'd-stranger' })).toBe(false)
+    expect(await dealInViewerScope(db(), { id: 'boss', org_id: ORG, role: 'sales_manager' }, { id: 'd-ex' })).toBe(true)
+    expect(await dealInViewerScope(db(), { id: 'boss', org_id: ORG, role: 'sales_manager' }, { id: 'd-stranger' })).toBe(false)
+    expect(await dealInViewerScope(db(), { id: 'boss', org_id: ORG, role: 'admin' }, { id: 'd-stranger' })).toBe(true)
+  })
+  it('migration not applied: managers keep everyone, reps keep the old owner / setter / lead-closer rule, with a logged warning', async () => {
+    jest.resetModules()
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    const { loadDealScope: load, dealInViewerScope: inScope } = await import('@/lib/deal-scope')
+    const missing = createFakeDb(seed, { rpc: { deal_scope_ids: () => { throw Object.assign(new Error('Could not find the function public.deal_scope_ids'), { code: 'PGRST202' }) } } }).client
+    expect(await load(missing, { id: 'boss', org_id: ORG, role: 'sales_manager' })).toEqual({ kind: 'all' })
+    const rep = await load(missing, { id: 'rep', org_id: ORG, role: 'sales_rep' })
+    expect(rep.kind).toBe('legacy')
+    expect(await inScope(missing, { id: 'rep', org_id: ORG, role: 'sales_rep' }, { id: 'd-rep', owner_user_id: 'rep' })).toBe(true)
+    expect(await inScope(missing, { id: 'rep', org_id: ORG, role: 'sales_rep' }, { id: 'd-stranger', owner_user_id: 'stranger' })).toBe(false)
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+  })
+  it('a real database error is never "see everything"', async () => {
+    const broken = createFakeDb(seed, { rpc: { deal_scope_ids: () => { throw new Error('connection lost') } } }).client
+    await expect(loadDealScope(broken, { id: 'rep', org_id: ORG, role: 'sales_rep' })).rejects.toThrow('connection lost')
+  })
+})
+
+describe('stage tabs need both Leads and Opportunities (the menu rules) and a pipeline worker', () => {
+  const eff = (names: string[], fullAccess = false) => ({ fullAccess, permissionNames: names })
+  it('on only when the person can see both', () => {
+    expect(stageTabsFor(eff([], true), 'admin', false)).toBe(true)
+    expect(stageTabsFor(eff(['opportunities:view']), 'sales_rep', false)).toBe(false) // no leads permission: Opportunities keeps showing everything
+    expect(stageTabsFor(eff(['leads:view']), 'sales_rep', false)).toBe(false)
+    expect(stageTabsFor(eff([], true), 'setter', false)).toBe(false)
+    expect(stageTabsFor(eff([], true), 'canvasser', false)).toBe(false)
+    expect(stageTabsFor(eff([], true), 'sales_rep', true)).toBe(false)
   })
 })

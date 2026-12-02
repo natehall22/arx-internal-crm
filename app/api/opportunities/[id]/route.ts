@@ -9,6 +9,7 @@ import { canSetReferredBy, getPartnerAccess } from '@/lib/referral-partners'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isContactScoped, myLeadIds } from '@/lib/contact-scope'
+import { dealInViewerScope } from '@/lib/deal-scope'
 import { canDeleteDeal, deleteDealGuarded, dealDeleteBlock, loadDealDeleteFacts } from '@/lib/deal-delete-guard'
 
 export const dynamic = 'force-dynamic'
@@ -18,35 +19,19 @@ export const dynamic = 'force-dynamic'
 // (app/api/opportunities/route.ts GET) uses to scope org-wide browsing. Everyone else
 // (managers, admins, and any other role) is unrestricted here, matching that same list
 // endpoint's `isRep` gate: only rep/sales_rep/closer get narrowed, nobody else does today.
-const REP_LIKE_ROLES = new Set(['rep', 'sales_rep', 'closer'])
-
 async function canRepAccessOpportunity(
   adminClient: ReturnType<typeof createServiceClient>,
   profile: { role: string; org_id: string; custom_role_id?: string | null; is_super_admin?: boolean | null },
   userId: string,
-  opportunity: { owner_user_id: string | null; setter_user_id: string | null; lead_id: string | null }
+  opportunity: { id: string; owner_user_id: string | null; setter_user_id: string | null; lead_id: string | null }
 ): Promise<boolean> {
   // Setters / canvassers: deals they are on, or on a lead of theirs (lib/contact-scope.ts — same rule as the database).
-  if (await isContactScoped(adminClient, { id: userId, role: profile.role, custom_role_id: (profile as { custom_role_id?: string | null }).custom_role_id ?? null, is_super_admin: (profile as { is_super_admin?: boolean | null }).is_super_admin ?? null })) {
+  if (await isContactScoped(adminClient, { id: userId, role: profile.role, custom_role_id: profile.custom_role_id ?? null, is_super_admin: profile.is_super_admin ?? null })) {
     if ([opportunity.owner_user_id, opportunity.setter_user_id, (opportunity as { assigned_user_id?: string | null }).assigned_user_id].includes(userId)) return true
     return !!opportunity.lead_id && (await myLeadIds(adminClient, userId, [opportunity.lead_id])).has(opportunity.lead_id)
   }
-  if (!REP_LIKE_ROLES.has(profile.role)) return true
-
-  if (opportunity.owner_user_id === userId) return true
-  if (opportunity.setter_user_id === userId) return true
-
-  if (opportunity.lead_id) {
-    const { data: lead } = await adminClient
-      .from('leads')
-      .select('closer_user_id')
-      .eq('id', opportunity.lead_id)
-      .eq('org_id', profile.org_id)
-      .maybeSingle()
-    if (lead?.closer_user_id === userId) return true
-  }
-
-  return false
+  // Everyone else: the ONE deal scope the lists use (lib/deal-scope.ts — reps their deals, managers their team, the rest all).
+  return dealInViewerScope(adminClient, { id: userId, org_id: profile.org_id, role: profile.role, is_super_admin: profile.is_super_admin }, opportunity)
 }
 
 // GET - Get a single opportunity

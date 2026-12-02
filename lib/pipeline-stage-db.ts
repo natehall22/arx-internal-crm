@@ -1,7 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { categoryScopeOf, filterDealsToScope } from '@/lib/category-scope'
-import { opportunityRepScopeFilter } from '@/lib/opportunity-scope'
-import { QUOTE_SENT_PROPOSAL_STATUSES, type StageDeal } from '@/lib/pipeline-stage'
+import { fetchScopedDeals, loadDealScope, type DealScope } from '@/lib/deal-scope'
+import { shouldScopeLeadsToInsideSalesWorker } from '@/lib/inside-sales-follow-up'
+import { pipelineTabs } from '@/lib/pipeline-tabs'
+import { QUOTE_SENT_PROPOSAL_STATUSES, usesPipelineTabs, type StageDeal } from '@/lib/pipeline-stage'
 import { orgDb } from '@/lib/supabase/org-db'
 
 const PAGE = 1000
@@ -28,24 +30,50 @@ export async function loadQuoteSentDealIds(admin: SupabaseClient, orgId: string,
   return sent
 }
 
-type Viewer = { id: string; org_id: string; role: string | null; [k: string]: unknown }
+type Viewer = { id: string; org_id: string; role: string | null; is_super_admin?: boolean | null; [k: string]: unknown }
+
+/** The ONE "is this person an inside-sales worker" answer (role slug or custom-role name), for both list routes. */
+export async function isInsideSalesScoped(
+  admin: SupabaseClient,
+  profile: { org_id: string; role?: string | null; custom_role_id?: string | null },
+  permissionNames: Iterable<string> | null
+): Promise<boolean> {
+  let name: string | null = null
+  let display: string | null = null
+  if (profile.custom_role_id) {
+    const { data } = await orgDb(admin, profile.org_id).from('custom_roles').select('name, display_name').eq('id', profile.custom_role_id).maybeSingle()
+    name = data?.name ?? null
+    display = data?.display_name ?? null
+  }
+  return shouldScopeLeadsToInsideSalesWorker({ role: profile.role, customRoleName: name, customRoleDisplayName: display, permissionNames })
+}
 
 /**
- * The deals this viewer sees in the Opportunities list (the same role scope and work-category scope that list applies),
- * each with whether its quote was sent. Used by the Leads list to decide which lead rows its deals have moved past.
+ * Stage tabs are on only for a person who can open BOTH Leads and Opportunities (the menu's own rules, lib/pipeline-tabs.ts) and
+ * works the whole pipeline (not a field role, not inside sales). Otherwise both lists show everything they always did.
  */
-export async function loadViewerStageDeals(admin: SupabaseClient, viewer: Viewer): Promise<StageDeal[]> {
-  const rows: Array<{ id: string; lead_id: string | null; customer_id: string | null; status: string | null }> = []
-  const repFilter = await opportunityRepScopeFilter(admin, viewer.org_id, viewer.id, viewer.role)
-  for (let from = 0; ; from += PAGE) {
-    let q = orgDb(admin, viewer.org_id).from('opportunities').select('id, lead_id, customer_id, status').order('id').range(from, from + PAGE - 1)
-    if (repFilter) q = q.or(repFilter)
-    const { data, error } = await q
-    if (error) throw new Error(`deal read failed: ${error.message}`)
-    rows.push(...((data ?? []) as typeof rows))
-    if ((data ?? []).length < PAGE) break
-  }
-  const inScope = await filterDealsToScope(admin, viewer.org_id, categoryScopeOf(viewer as never), rows)
+export function stageTabsFor(
+  effective: { fullAccess: boolean; permissionNames: string[] | Set<string> },
+  role: string,
+  insideSalesScoped: boolean
+): boolean {
+  const both = pipelineTabs(effective, role)
+  return both.leads && both.deals && usesPipelineTabs({ role, canViewOpportunities: both.deals, insideSalesScoped })
+}
+
+/**
+ * The deals this viewer sees in the Opportunities list (the one scope in lib/deal-scope.ts, plus the work-category scope that list
+ * applies), each with whether its quote was sent. Pass `scope` when the request already loaded it.
+ */
+export async function loadViewerStageDeals(admin: SupabaseClient, viewer: Viewer, scope?: DealScope): Promise<StageDeal[]> {
+  const sc = scope ?? (await loadDealScope(admin, viewer))
+  const { data, error } = await fetchScopedDeals<{ id: string; lead_id: string | null; customer_id: string | null; status: string | null }>(
+    sc,
+    () => orgDb(admin, viewer.org_id).from('opportunities').select('id, lead_id, customer_id, status').order('id'),
+    { paged: true }
+  )
+  if (error || !data) throw new Error(`deal read failed: ${error?.message}`)
+  const inScope = await filterDealsToScope(admin, viewer.org_id, categoryScopeOf(viewer as never), data)
   const sent = await loadQuoteSentDealIds(admin, viewer.org_id, inScope.map((d) => d.id))
   return inScope.map((d) => ({ id: d.id, lead_id: d.lead_id, status: d.status, quoteSent: sent.has(d.id) }))
 }

@@ -19,8 +19,9 @@ import { loadOrgCategories, matchLeadCategory } from '@/lib/categories-db'
 import { insertNewLeadBell, loadCompanyServiceChoices, resolveLeadOwner } from '@/lib/lead-intake-db'
 import { matchServiceChoice, readLeadIntakeSettings } from '@/lib/lead-intake'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
-import { canViewInboundList, leadShownInList, parseStage, partitionPipeline, usesPipelineTabs } from '@/lib/pipeline-stage'
-import { loadViewerStageDeals } from '@/lib/pipeline-stage-db'
+import { canViewInboundList, leadShownInList, parseStage, partitionPipeline } from '@/lib/pipeline-stage'
+import { isInsideSalesScoped, loadViewerStageDeals, stageTabsFor } from '@/lib/pipeline-stage-db'
+import { LEADS_PERMISSIONS } from '@/lib/nav-config'
 import { orgDb } from '@/lib/supabase/org-db'
 
 export const dynamic = 'force-dynamic'
@@ -185,17 +186,13 @@ export async function GET(request: NextRequest) {
     // Get user profile for org_id and role
     const { data: profile } = await adminClient
       .from('users')
-      .select(`org_id, role, team_id, custom_role_id, is_super_admin${await limitCol()}, custom_role:custom_roles(name, display_name)` as '*')
+      .select(`org_id, role, team_id, custom_role_id, is_super_admin${await limitCol()}` as '*')
       .eq('id', user.id)
       .single()
 
     if (!profile?.org_id) {
       return NextResponse.json({ error: 'User profile not found' }, { status: 404 })
     }
-
-    const customRole = Array.isArray((profile as { custom_role?: unknown }).custom_role)
-      ? (profile as { custom_role: Array<{ name?: string; display_name?: string }> }).custom_role[0]
-      : (profile as { custom_role?: { name?: string; display_name?: string } | null }).custom_role
 
     const { fullAccess, permissionNames } = await resolveEffectivePermissionNames(adminClient, user.id, {
       role: profile.role,
@@ -204,22 +201,13 @@ export async function GET(request: NextRequest) {
 
     const canViewLeads =
       fullAccess ||
-      ['leads:view', 'leads:create', 'leads:edit', 'leads:view_inbound', 'leads:manage_inbound', 'leads:claim_inbound'].some(
-        (permission) => effectiveHasPermission({ fullAccess, permissionNames }, permission)
-      )
+      LEADS_PERMISSIONS.some((permission) => effectiveHasPermission({ fullAccess, permissionNames }, permission))
 
     if (!canViewLeads) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
-    const insideSalesAccessInput = {
-      role: profile.role,
-      customRoleName: customRole?.name || null,
-      customRoleDisplayName: customRole?.display_name || null,
-      permissionNames,
-    }
-
-    const insideSalesScoped = shouldScopeLeadsToInsideSalesWorker(insideSalesAccessInput)
+    const insideSalesScoped = await isInsideSalesScoped(adminClient, { org_id: profile.org_id, role: profile.role, custom_role_id: profile.custom_role_id }, permissionNames)
     const canViewInboundLeads =
       fullAccess ||
       effectiveHasPermission({ fullAccess, permissionNames }, 'leads:view_inbound') ||
@@ -242,13 +230,9 @@ export async function GET(request: NextRequest) {
 
     // Stage tabs (lib/pipeline-stage.ts): only when the Leads page asks for the Leads tab AND this person works the whole pipeline.
     const stageParam = parseStage(searchParams.get('stage'))
-    const tabsOn =
-      stageParam === 'lead' &&
-      usesPipelineTabs({
-        role: profile.role,
-        canViewOpportunities: effectiveHasPermission({ fullAccess, permissionNames }, 'opportunities:view'),
-        insideSalesScoped,
-      })
+    const tabsOn = stageParam === 'lead' && stageTabsFor({ fullAccess, permissionNames }, profile.role, insideSalesScoped)
+    // The four lead tiles ask for their counts in ONE call (statuses=new,contacted,...): the stage read is shared.
+    const tileStatuses = (searchParams.get('statuses') || '').split(',').map((v) => v.trim()).filter((v) => /^[a-z_]+$/.test(v)).slice(0, 12)
 
     // Role-based filtering - setters/canvassers only see their own leads
     const isRep = ['rep', 'sales_rep', 'canvasser', 'setter'].includes(profile.role)
@@ -305,7 +289,7 @@ export async function GET(request: NextRequest) {
     }
 
     // First, get all lead IDs that have opportunities (for door_to_door filtering)
-    const applyFilters = (query: any, scopeOnly = false): any => {
+    const applyFilters = (query: any, scopeOnly = false, statusOverride?: string): any => {
       // The one pipeline rule (public.lead_in_pipeline, migration 202610290030): bare canvass pins never list here.
       let q = query.eq('lead_in_pipeline', true)
 
@@ -328,8 +312,9 @@ export async function GET(request: NextRequest) {
       if (scopeOnly) return q
 
       // Status filter
-      if (status) {
-        q = q.eq('status', status)
+      const statusToUse = statusOverride ?? status
+      if (statusToUse) {
+        q = q.eq('status', statusToUse)
       }
 
       // Channel filter
@@ -375,6 +360,7 @@ export async function GET(request: NextRequest) {
     // lead row for this person. A failed read shows every record (as before the tabs) rather than hiding any.
     let stageExcluded: Set<string> | null = null
     let orphanDealIds: string[] = []
+    let stageFailed = false
     if (tabsOn) {
       try {
         const deals = await loadViewerStageDeals(adminClient, { ...profile, id: user.id, org_id: profile.org_id, role: profile.role })
@@ -402,7 +388,30 @@ export async function GET(request: NextRequest) {
         console.error('Pipeline stage read failed (showing every lead):', stageError)
         stageExcluded = null
         orphanDealIds = []
+        stageFailed = true
       }
+    }
+
+    // Tile counts for the Leads tab, all statuses from this one request (the stage read above is shared, not repeated per tile).
+    if (tileStatuses.length > 0) {
+      const counts: Record<string, number | null> = {}
+      for (const st of tileStatuses) {
+        if (stageExcluded && stageExcluded.size > 0) {
+          let n = 0
+          let failed = false
+          for (let from = 0; ; from += 1000) {
+            const { data, error } = await applyFilters(adminClient.from('leads').select('id').eq('org_id', profile.org_id), false, st).order('id').range(from, from + 999)
+            if (error) { failed = true; break }
+            for (const r of (data ?? []) as Array<{ id: string }>) if (!stageExcluded.has(r.id)) n += 1
+            if ((data ?? []).length < 1000) break
+          }
+          counts[st] = failed ? null : n
+        } else {
+          const { count, error } = await applyFilters(adminClient.from('leads').select('*', { count: 'exact', head: true }).eq('org_id', profile.org_id), false, st)
+          counts[st] = error ? null : count ?? 0
+        }
+      }
+      return NextResponse.json({ counts, ...(tabsOn ? { pipeline: { tabs: !stageFailed } } : {}) })
     }
 
     let rawCount: number | null = null
@@ -525,20 +534,22 @@ export async function GET(request: NextRequest) {
     if (tabsOn && orphanDealIds.length > 0) {
       try {
         const db = orgDb(adminClient, profile.org_id)
-        const { data: dealRows } = await db
+        const { data: dealRows, error: dealErr } = await db
           .from('opportunities')
           .select('id, lead_id, customer_id, owner_user_id, address_text, status, created_at, updated_at')
           .in('id', orphanDealIds)
           .order('updated_at', { ascending: false })
+        if (dealErr) throw new Error(dealErr.message)
         const rows = (dealRows ?? []) as Array<{ id: string; lead_id: string | null; customer_id: string | null; owner_user_id: string | null }>
         const leadIds = rows.map((r) => r.lead_id).filter(Boolean) as string[]
         const customerIds = rows.map((r) => r.customer_id).filter(Boolean) as string[]
         const ownerIds = rows.map((r) => r.owner_user_id).filter(Boolean) as string[]
-        const [{ data: ls }, { data: cs }, { data: us }] = await Promise.all([
-          leadIds.length ? db.from('leads').select('id, homeowner_name, phone, email').in('id', leadIds) : Promise.resolve({ data: [] }),
-          customerIds.length ? db.from('customers').select('id, name, phone, email').in('id', customerIds) : Promise.resolve({ data: [] }),
-          ownerIds.length ? db.from('users').select('id, full_name').in('id', ownerIds) : Promise.resolve({ data: [] }),
+        const [{ data: ls, error: lErr }, { data: cs, error: cErr }, { data: us, error: uErr }] = await Promise.all([
+          leadIds.length ? db.from('leads').select('id, homeowner_name, phone, email').in('id', leadIds) : Promise.resolve({ data: [], error: null }),
+          customerIds.length ? db.from('customers').select('id, name, phone, email').in('id', customerIds) : Promise.resolve({ data: [], error: null }),
+          ownerIds.length ? db.from('users').select('id, full_name').in('id', ownerIds) : Promise.resolve({ data: [], error: null }),
         ])
+        if (lErr || cErr || uErr) throw new Error((lErr || cErr || uErr).message)
         const lm = new Map((ls ?? []).map((r: any) => [r.id, r]))
         const cm = new Map((cs ?? []).map((r: any) => [r.id, r]))
         const um = new Map((us ?? []).map((r: any) => [r.id, r.full_name]))
@@ -571,7 +582,7 @@ export async function GET(request: NextRequest) {
         totalPages,
         hasMore: page < totalPages,
       },
-      ...(tabsOn ? { pipeline: { tabs: true, deals: pipelineDeals, dealsFailed } } : {}),
+      ...(tabsOn ? { pipeline: { tabs: !stageFailed, deals: pipelineDeals, dealsFailed } } : {}),
     })
   } catch (error) {
     console.error('Leads API error:', error)

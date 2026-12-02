@@ -88,6 +88,7 @@ function mockFetch(opps: unknown[], leadTotals: Record<string, number>, pipeline
     if (u.startsWith('/api/table-views')) return { ok: true, status: 200, json: async () => ({ views: [] }) }
     if (u.startsWith('/api/leads')) {
       const p = new URL(u, 'http://x').searchParams
+      if (p.get('statuses')) return { ok: true, status: 200, json: async () => ({ counts: Object.fromEntries((p.get('statuses') || '').split(',').map((k) => [k, leadTotals[k] ?? 0])) }) }
       const st = p.get('status') || ''
       const total = st ? leadTotals[st] ?? 0 : Object.values(leadTotals).reduce((a, b) => a + b, 0)
       const rows = Array.from({ length: Math.min(Number(p.get('limit') || 50), total) }, (_, i) => ({ id: `l${st}${i}`, homeowner_name: `Lead ${st}${i}`, status: st || 'new', channel: 'outbound', users: null, campaigns: null, lead_sources: null, opportunity_id: null, owner_user_id: null, created_at: '2026-01-01', email: null, phone: null, address_text: null, source: null, source_type: null, campaign_id: null, lead_source_id: null }))
@@ -112,13 +113,13 @@ describe('Opportunities view (rendered)', () => {
 })
 
 describe('Leads view (rendered)', () => {
-  it('asks the list API as before plus stage=lead (the server decides whether stage tabs apply to this person) and the tiles ask the same API per status', async () => {
+  it('asks the list API as before plus stage=lead (the server decides whether stage tabs apply to this person) and the four tiles come from ONE request', async () => {
     mockFetch([], { new: 30, contacted: 5, appointment: 4, estimate_sent: 2 })
     const LeadsClient = (await import('@/app/leads/LeadsClient')).default
     render(<LeadsClient profile={{ id: 'u1', org_id: 'o1', role: 'sales_manager' }} canViewInbound campaigns={[]} leadSources={[]} users={[]} />)
     await waitFor(() => expect(screen.getByText('41 leads')).toBeTruthy())
     expect(fetchLog).toContain('/api/leads?page=1&limit=50&stage=lead')
-    for (const s of ['new', 'contacted', 'appointment', 'estimate_sent']) expect(fetchLog).toContain(`/api/leads?page=1&limit=1&status=${s}&stage=lead`)
+    expect(fetchLog.filter((u) => u.includes('statuses='))).toEqual(['/api/leads?stage=lead&statuses=new,contacted,appointment,estimate_sent'])
     await waitFor(() => expect(within(screen.getAllByText('New leads').map((e) => e.closest('a')).find(Boolean)!).getByText('30')).toBeTruthy())
   })
 })

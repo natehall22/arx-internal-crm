@@ -111,16 +111,17 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
   useEffect(() => {
     let live = true
     // The list API's own total per status, so each tile agrees with the list it opens (same role scope, no second count rule).
-    void Promise.all(LEAD_TILE_STATUSES.map(async ({ status }) => {
+    // ONE request for all four tiles (the server shares one stage read across them).
+    void (async () => {
       try {
-        const r = await fetch(`/api/leads?page=1&limit=1&status=${status}&stage=lead`)
-        if (!r.ok) return [status, null] as const
+        const r = await fetch(`/api/leads?stage=lead&statuses=${LEAD_TILE_STATUSES.map(({ status }) => status).join(',')}`)
+        if (!r.ok) throw new Error('tiles')
         const d = await r.json()
-        return [status, typeof d.pagination?.total === 'number' ? d.pagination.total : null] as const
+        if (live) setTileCounts(Object.fromEntries(LEAD_TILE_STATUSES.map(({ status }) => [status, typeof d.counts?.[status] === 'number' ? d.counts[status] : null])))
       } catch {
-        return [status, null] as const
+        if (live) setTileCounts(Object.fromEntries(LEAD_TILE_STATUSES.map(({ status }) => [status, null])))
       }
-    })).then((rows) => { if (live) setTileCounts(Object.fromEntries(rows)) })
+    })()
     return () => { live = false }
   }, [])
   const categories = useOrgCategories()
@@ -176,17 +177,22 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
 
   // Deals still at the LEAD stage that this person has no lead row for: first page, only when no filter is on (a filter is about lead
   // fields a deal does not have); the search box matches them by name, phone, email or address.
-  const dealRows = useMemo<Lead[]>(() => {
-    if (!pipelineTabs || debounced.page !== 1 || Object.values(debounced.filters).some(Boolean)) return []
+  const dealsHereOnly = pipelineTabs && (debounced.page !== 1 || Object.values(debounced.filters).some(Boolean))
+  const searchedDeals = useMemo(() => {
     const q = debounced.search.trim().toLowerCase()
-    return pipelineDeals
-      .filter((d) => !q || [d.name, d.phone, d.email, d.address_text].some((v) => (v ?? '').toLowerCase().includes(q)))
+    return pipelineDeals.filter((d) => !q || [d.name, d.phone, d.email, d.address_text].some((v) => (v ?? '').toLowerCase().includes(q)))
+  }, [pipelineDeals, debounced.search])
+  // Never silently dropped: when a filter or a later page is on, say how many deals are not in this view.
+  const dealsNotShown = dealsHereOnly ? searchedDeals.length : 0
+  const dealRows = useMemo<Lead[]>(() => {
+    if (!pipelineTabs || dealsHereOnly) return []
+    return searchedDeals
       .map((d) => ({
         id: d.id, homeowner_name: d.name, email: d.email, phone: d.phone, address_text: d.address_text, status: d.status, source: null, source_type: null,
         channel: null, campaign_id: null, lead_source_id: null, owner_user_id: null, owner_display_name: d.owner_name, created_at: d.created_at,
         users: null, campaigns: null, lead_sources: null, opportunity_id: d.id, deal_only: true,
       }))
-  }, [pipelineTabs, pipelineDeals, debounced])
+  }, [pipelineTabs, dealsHereOnly, searchedDeals])
   const rows = useMemo(() => [...dealRows, ...leads], [dealRows, leads])
 
   const columns = useMemo<ColumnDef<Lead, any>[]>(() => {
@@ -268,6 +274,7 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
       <StatTiles tiles={leadStatusTiles(tileCounts)} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-ui-base text-ink-muted">{(total + dealRows.length).toLocaleString()} leads</p>
+        {dealsNotShown > 0 ? <p className="text-ui-base text-ink">{dealsNotShown.toLocaleString()} {dealsNotShown === 1 ? 'deal' : 'deals'} not shown here (a filter or a later page is on). Clear the filters and go to page 1 to see {dealsNotShown === 1 ? 'it' : 'them'}.</p> : null}
         {pipelineDealsFailed ? <p className="text-ui-base text-ink">Some deals could not be loaded here. Open Opportunities to see them.</p> : null}
         {startAll ? <NewCustomerPlan size="md" /> : <Button asChild><Link href="/leads/new">New lead</Link></Button>}
       </div>

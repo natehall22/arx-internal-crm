@@ -8,12 +8,11 @@ import {
 } from '@/lib/effective-inspection-state'
 import { effectiveHasPermission, resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { createServiceClient } from '@/lib/supabase/service'
-import { orgDb } from '@/lib/supabase/org-db'
 import { loadOrgProfile } from '@/lib/org-profile'
-import { opportunityRepScopeFilter } from '@/lib/opportunity-scope'
-import { dealStage, usesPipelineTabs } from '@/lib/pipeline-stage'
-import { loadQuoteSentDealIds } from '@/lib/pipeline-stage-db'
-import { shouldScopeLeadsToInsideSalesWorker } from '@/lib/inside-sales-follow-up'
+import { fetchScopedDeals, loadDealScope } from '@/lib/deal-scope'
+import { dealStage } from '@/lib/pipeline-stage'
+import { isInsideSalesScoped, loadQuoteSentDealIds, stageTabsFor } from '@/lib/pipeline-stage-db'
+import { pipelineTabs } from '@/lib/pipeline-tabs'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,7 +37,9 @@ export async function GET(request: NextRequest) {
     const bypassRoleFilter = searchParams.get('_internal') === 'true' // For internal API calls (reporting, etc.)
 
     // Build the query - fetch all columns explicitly to avoid join issues
-    let query = adminClient
+    const leadIdFilter = (leadIds ?? '').split(',').filter(Boolean)
+    const buildQuery = () => {
+      let q = adminClient
       .from('opportunities')
       .select(`
         id,
@@ -58,6 +59,9 @@ export async function GET(request: NextRequest) {
       `)
       .eq('org_id', profile.org_id)
       .order('created_at', { ascending: false })
+      if (leadIdFilter.length > 0) q = q.in('lead_id', leadIdFilter)
+      return q
+    }
 
     // Admin / Roles: gate on effective `opportunities:view` (legacy matrix + custom roles + user overrides).
     // Internal/reporting calls may bypass with _internal=true (existing behavior).
@@ -72,20 +76,12 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Role-based filtering for reps (closers see their own; managers see org-wide above) — the one rule in lib/opportunity-scope.ts
-    if (!bypassRoleFilter) {
-      const repFilter = await opportunityRepScopeFilter(adminClient, profile.org_id, authContext.authUser.id, profile.role)
-      if (repFilter) query = query.or(repFilter)
-    }
-
-    if (leadIds) {
-      const ids = leadIds.split(',').filter(Boolean)
-      if (ids.length > 0) {
-        query = query.in('lead_id', ids)
-      }
-    }
-
-    const { data: opportunities, error: oppsError } = await query
+    // Which deals this person sees: the one rule in lib/deal-scope.ts (reps their own, managers their team, everyone else all).
+    // Internal / reporting calls keep their bypass.
+    const dealScope = bypassRoleFilter ? ({ kind: 'all' } as const) : await loadDealScope(adminClient, { id: authContext.authUser.id, org_id: profile.org_id, role: profile.role, is_super_admin: (profile as { is_super_admin?: boolean | null }).is_super_admin })
+    const scoped = await fetchScopedDeals<any>(dealScope, buildQuery)
+    const opportunities = scoped.data ? scoped.data.sort((a: any, b: any) => String(b.created_at).localeCompare(String(a.created_at))) : null
+    const oppsError = scoped.error
 
     if (oppsError) {
       console.error('Opportunities fetch error:', oppsError)
@@ -246,16 +242,9 @@ export async function GET(request: NextRequest) {
     if (fullData && !bypassRoleFilter) {
       try {
         const effective = await resolveEffectivePermissionNames(adminClient, authContext.authUser.id, { role: profile.role, custom_role_id: profile.custom_role_id ?? null })
-        let customRoleName: string | null = null
-        if (profile.custom_role_id) {
-          const { data: cr } = await orgDb(adminClient, profile.org_id).from('custom_roles').select('name, display_name').eq('id', profile.custom_role_id).maybeSingle()
-          customRoleName = [cr?.name, cr?.display_name].filter(Boolean).join(' ') || null
-        }
-        const insideSalesScoped = shouldScopeLeadsToInsideSalesWorker({ role: profile.role, customRoleName, customRoleDisplayName: null, permissionNames: effective.permissionNames })
-        const tabs = usesPipelineTabs({ role: profile.role, canViewOpportunities: true, insideSalesScoped })
-        const canViewLeads =
-          effective.fullAccess ||
-          ['leads:view', 'leads:create', 'leads:edit', 'leads:view_inbound', 'leads:manage_inbound', 'leads:claim_inbound'].some((p) => effectiveHasPermission(effective, p))
+        const insideSalesScoped = await isInsideSalesScoped(adminClient, { org_id: profile.org_id, role: profile.role, custom_role_id: profile.custom_role_id }, effective.permissionNames)
+        const tabs = stageTabsFor(effective, profile.role, insideSalesScoped)
+        const canViewLeads = pipelineTabs(effective, profile.role).leads
         if (tabs) {
           const sent = await loadQuoteSentDealIds(adminClient, profile.org_id, enrichedOpportunities.map((o: any) => o.id))
           enrichedOpportunities.forEach((o: any) => {

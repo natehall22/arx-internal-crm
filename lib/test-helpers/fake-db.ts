@@ -224,7 +224,7 @@ export function createFakeDb(
     const chain: Record<string, unknown> = {
       then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => p.then(res, rej),
     }
-    for (const m of ['select', 'eq', 'in', 'order', 'limit', 'returns', 'throwOnError', 'abortSignal']) chain[m] = () => chain
+    for (const m of ['select', 'eq', 'in', 'order', 'limit', 'range', 'returns', 'throwOnError', 'abortSignal']) chain[m] = () => chain
     chain.single = () => p
     chain.maybeSingle = () => p
     return chain
