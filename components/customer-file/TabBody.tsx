@@ -58,7 +58,7 @@ export default async function TabBody({ customerId, dealId, tab, jobTab = null }
     case 'files':
       return <Files customerId={customerId} dealId={dealId} />
     case 'notes':
-      return <ThreadPanel customerId={customerId} dealId={dealId} variant="page" />
+      return notFound() // Notes are the timeline (rail / Notes block), not a section
   }
 }
 

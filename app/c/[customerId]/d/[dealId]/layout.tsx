@@ -1,6 +1,5 @@
 import Nav from '@/components/Nav'
 import FileHeader from '@/components/customer-file/FileHeader'
-import FileTabs from '@/components/customer-file/FileTabs'
 import DesktopOnly from '@/components/customer-file/DesktopOnly'
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import { requireAuth } from '@/lib/auth'
@@ -23,20 +22,16 @@ export default async function CustomerFileLayout({ children, params }: { childre
   // Service and builder companies: "Last contact: Nov 12 · call by Jake" under the name (roofing shows nothing new).
   const orgProfile = await loadOrgProfile(admin, ctx.viewer.orgId)
   const lastContact = orgProfile.features.servicePlans || orgProfile.features.projectTools ? ((await loadLastContacts(admin, ctx.viewer.orgId, authUser.id, [params.customerId])).get(params.customerId) ?? null) : undefined
-  const base = `/c/${params.customerId}/d/${params.dealId}`
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <FileHeader ctx={ctx} canSendForSignature={canSendForSignature} canEditCustomer={canEditCustomer} lastContact={lastContact} propertySlot={orgProfile.id !== 'roofing'} />
-      <div className="sticky top-0 z-10">
-        <FileTabs base={base} tabs={ctx.tabs} labels={ctx.tabLabels} />
-      </div>
       <div className={`mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_24rem] ${ctx.next && ctx.tabs.includes(ctx.next.tab) ? 'pb-28 lg:pb-4' : ''}`}>
         <main className="min-w-0">{children}</main>
         <aside className="hidden lg:block">
           <div className="sticky top-16">
             <DesktopOnly>
-              <ThreadPanel customerId={params.customerId} dealId={params.dealId} />
+              <ThreadPanel customerId={params.customerId} dealId={params.dealId} canSeeMoney={ctx.canViewJobBilling} />
             </DesktopOnly>
           </div>
         </aside>

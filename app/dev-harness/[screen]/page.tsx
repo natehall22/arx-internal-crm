@@ -13,6 +13,8 @@ import { HARNESS_YARD_ROWS } from '@/e2e/fixtures'
 import CompleteJobModal from '@/components/ops/CompleteJobModal'
 import JobDocumentsBanner from '@/components/ops/JobDocumentsBanner'
 import JobMaterialsCard from '@/components/ops/JobMaterialsCard'
+import SectionToggle from '@/components/customer-file/SectionToggle'
+import ReminderDoneButton from '@/components/customer-file/ReminderDoneButton'
 import NeedsYouList from '@/components/ops/NeedsYouList'
 import FinishSetupCard from '@/components/today/FinishSetupCard'
 import { buildFinishSetupItems } from '@/lib/finish-setup'
@@ -775,15 +777,26 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return (
         <div className="min-h-screen bg-surface-subtle">
           <FileHeader ctx={HARNESS_FILE_CTX as never} canSendForSignature canEditCustomer />
-          <FileTabs base="/c/c1/d/d2" tabs={HARNESS_FILE_CTX.tabs as never} />
+          <FileTabs base="/c/c1/d/d2" tabs={HARNESS_FILE_CTX.tabs as never} open={['sales']} />
+          <FileSectionsSample />
           <main className="mx-auto max-w-7xl p-4"><ThreadPanel customerId="c1" dealId="d2" variant="page" /></main>
+        </div>
+      )
+    case 'customer-file-rail':
+      return (
+        <div className="min-h-screen bg-surface-subtle">
+          <FileHeader ctx={HARNESS_FILE_CTX as never} />
+          <div className="mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
+            <main className="h-[2400px]"><FileSectionsSample /></main>
+            <aside className="hidden lg:block"><div className="sticky top-16"><ThreadPanel customerId="c1" dealId="d2" canSeeMoney /></div></aside>
+          </div>
         </div>
       )
     case 'customer-file-lawn':
       return (
         <div className="min-h-screen bg-surface-subtle">
           <FileHeader ctx={HARNESS_FILE_CTX_LAWN as never} canSendForSignature canEditCustomer />
-          <FileTabs base="/c/c1/d/d2" tabs={HARNESS_FILE_CTX_LAWN.tabs as never} />
+          <FileTabs base="/c/c1/d/d2" tabs={HARNESS_FILE_CTX_LAWN.tabs as never} open={['sales']} />
           <main className="mx-auto max-w-7xl p-4"><ThreadPanel customerId="c1" dealId="d2" variant="page" /></main>
         </div>
       )
@@ -1183,4 +1196,19 @@ export default function Harness({ params }: { params: { screen: string } }) {
     default:
       notFound()
   }
+}
+
+/** CF single page: the Needs doing row's buttons and the section headers (one open, one closed) at phone and desktop width. */
+function FileSectionsSample() {
+  return (
+    <div className="mx-auto max-w-7xl space-y-3 p-4">
+      <p className="text-ui-base font-semibold text-ink">Now: Installed · Proposals 1 · accepted · Install Dec 3</p>
+      <section aria-label="Needs doing" className="rounded-ui border border-surface-line bg-surface p-4">
+        <h2 className="text-ui-lg font-semibold text-ink">Needs doing</h2>
+        <ul><li className="flex flex-wrap items-center justify-between gap-2 py-2"><div><p className="text-ui-base font-semibold text-ink">Call about the gutter quote</p><p className="text-ui-sm text-ink">Overdue · Mon, Nov 30</p></div><ReminderDoneButton id="r1" /></li></ul>
+      </section>
+      <SectionToggle base="/c/c1/d/d2" tab="sales" title="Sales" summary="Proposals 1 · accepted · Signed" open={false} openSet={[]} />
+      <SectionToggle base="/c/c1/d/d2" tab="job" title="Job" summary="Job 26-0026 · Install Dec 3" open openSet={['job']} />
+    </div>
+  )
 }

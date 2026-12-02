@@ -2021,3 +2021,40 @@ test('customer file next step / phone bar and desktop inline', async ({ page }) 
   const inline = await bar.evaluate((e) => getComputedStyle(e).position)
   expect(inline).toBe('static')
 })
+
+// CF single page: a section header toggles through ?open= and remembers the choice per person (best-effort POST).
+test('customer file sections / header opens a section and saves the choice', async ({ page }) => {
+  await mockApi(page)
+  const saved: unknown[] = []
+  await page.route('**/api/file-prefs', async (route) => { saved.push(route.request().postDataJSON()); await route.fulfill(json({ ok: true })) })
+  await page.goto('/dev-harness/customer-file')
+  await page.waitForSelector('text=Needs doing')
+  const sales = page.getByRole('button', { name: /^Sales/ })
+  await expect(sales).toHaveAttribute('aria-expanded', 'false')
+  const box = await sales.boundingBox()
+  expect(box!.height).toBeGreaterThanOrEqual(44)
+  await sales.click()
+  await expect.poll(() => saved.length).toBe(1)
+  expect(saved[0]).toEqual({ fileSections: ['sales'] })
+  await expectNoSidewaysScroll(page)
+})
+
+// CF-6: the notes rail is pinned by CSS: the composer (Send) stays on screen at 800 and 600 tall, before and after scrolling the page.
+for (const height of [800, 600]) {
+  test(`customer file notes rail / composer stays on screen at 1200x${height}`, async ({ page }) => {
+    await mockApi(page)
+    await page.setViewportSize({ width: 1200, height })
+    await page.goto('/dev-harness/customer-file-rail')
+    await page.waitForSelector('text=Materials ordered')
+    const send = page.getByRole('button', { name: 'Send', exact: true })
+    for (const y of [0, 400]) {
+      await page.evaluate((top) => window.scrollTo(0, top), y)
+      const b = await send.boundingBox()
+      expect(b!.y + b!.height, `Send bottom at scroll ${y}`).toBeLessThanOrEqual(height)
+      expect(b!.y).toBeGreaterThanOrEqual(0)
+    }
+    await page.getByRole('button', { name: 'View', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Show updates' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Money', exact: true })).toBeVisible()
+  })
+}
