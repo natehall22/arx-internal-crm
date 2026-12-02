@@ -244,6 +244,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
         shown={shownVisits.length}
         show={{ crew: false }}
         viewsKey="sched_visits"
+        ignoreRemembered={initialFocus !== null || initialFrom !== null}
         searchPlaceholder="Search customer, address, plan, crew"
       />
       <div className="flex flex-wrap items-end gap-2">
