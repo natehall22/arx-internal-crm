@@ -59,7 +59,7 @@ export default function TrialSignupPage() {
           </p>
           <Link
             href="/"
-            className="inline-flex items-center gap-2 text-brand-700 hover:text-brand-800 font-medium"
+            className="inline-flex items-center gap-2 text-indigo-600 hover:text-indigo-700 font-medium"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
@@ -77,7 +77,7 @@ export default function TrialSignupPage() {
       <header className="bg-white/95 backdrop-blur-sm border-b border-gray-100">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
           <Link href="/" className="flex items-center gap-2">
-            <div className="w-10 h-10 bg-gradient-to-br from-brand-700 to-brand-800 rounded-xl flex items-center justify-center">
+            <div className="w-10 h-10 bg-gradient-to-br from-indigo-600 to-indigo-700 rounded-xl flex items-center justify-center">
               <span className="text-white font-bold text-lg">A</span>
             </div>
             <span className="text-xl font-bold text-gray-900">{PRODUCT_NAME}</span>
@@ -104,8 +104,8 @@ export default function TrialSignupPage() {
 
             <div className="space-y-6">
               <div className="flex items-start gap-4">
-                <div className="w-10 h-10 bg-brand-100 rounded-lg flex items-center justify-center flex-shrink-0">
-                  <svg className="w-5 h-5 text-brand-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <div className="w-10 h-10 bg-indigo-100 rounded-lg flex items-center justify-center flex-shrink-0">
+                  <svg className="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                   </svg>
                 </div>
@@ -116,8 +116,8 @@ export default function TrialSignupPage() {
               </div>
 
               <div className="flex items-start gap-4">
-                <div className="w-10 h-10 bg-brand-100 rounded-lg flex items-center justify-center flex-shrink-0">
-                  <svg className="w-5 h-5 text-brand-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <div className="w-10 h-10 bg-indigo-100 rounded-lg flex items-center justify-center flex-shrink-0">
+                  <svg className="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 5.636l-3.536 3.536m0 5.656l3.536 3.536M9.172 9.172L5.636 5.636m3.536 9.192l-3.536 3.536M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-5 0a4 4 0 11-8 0 4 4 0 018 0z" />
                   </svg>
                 </div>
@@ -128,8 +128,8 @@ export default function TrialSignupPage() {
               </div>
 
               <div className="flex items-start gap-4">
-                <div className="w-10 h-10 bg-brand-100 rounded-lg flex items-center justify-center flex-shrink-0">
-                  <svg className="w-5 h-5 text-brand-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <div className="w-10 h-10 bg-indigo-100 rounded-lg flex items-center justify-center flex-shrink-0">
+                  <svg className="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
                 </div>
@@ -162,7 +162,7 @@ export default function TrialSignupPage() {
                     required
                     value={formData.firstName}
                     onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
-                    className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
+                    className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-indigo-500 focus:ring-indigo-500"
                     placeholder="John"
                   />
                 </div>
@@ -175,7 +175,7 @@ export default function TrialSignupPage() {
                     required
                     value={formData.lastName}
                     onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
-                    className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
+                    className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-indigo-500 focus:ring-indigo-500"
                     placeholder="Smith"
                   />
                 </div>
@@ -190,7 +190,7 @@ export default function TrialSignupPage() {
                   required
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-indigo-500 focus:ring-indigo-500"
                   placeholder="john@yourcompany.com"
                 />
               </div>
@@ -204,7 +204,7 @@ export default function TrialSignupPage() {
                   required
                   value={formData.phone}
                   onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-indigo-500 focus:ring-indigo-500"
                   placeholder="(555) 123-4567"
                 />
               </div>
@@ -218,7 +218,7 @@ export default function TrialSignupPage() {
                   required
                   value={formData.companyName}
                   onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-indigo-500 focus:ring-indigo-500"
                   placeholder="Your Roofing Company"
                 />
               </div>
@@ -231,7 +231,7 @@ export default function TrialSignupPage() {
                   required
                   value={formData.teamSize}
                   onChange={(e) => setFormData({ ...formData, teamSize: e.target.value })}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-indigo-500 focus:ring-indigo-500"
                 >
                   <option value="1-5 people">1-5 people</option>
                   <option value="6-15 people">6-15 people</option>
@@ -249,7 +249,7 @@ export default function TrialSignupPage() {
                   type="text"
                   value={formData.currentCrm}
                   onChange={(e) => setFormData({ ...formData, currentCrm: e.target.value })}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-indigo-500 focus:ring-indigo-500"
                   placeholder="e.g., Salesforce, HubSpot, spreadsheets..."
                 />
               </div>
@@ -261,7 +261,7 @@ export default function TrialSignupPage() {
                 <select
                   value={formData.howDidYouHear}
                   onChange={(e) => setFormData({ ...formData, howDidYouHear: e.target.value })}
-                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-brand-600 focus:ring-brand-600"
+                  className="w-full rounded-lg border border-gray-300 px-4 py-2.5 text-gray-900 focus:border-indigo-500 focus:ring-indigo-500"
                 >
                   <option value="">Select an option</option>
                   <option value="Google Search">Google Search</option>
@@ -275,7 +275,7 @@ export default function TrialSignupPage() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full rounded-lg bg-brand-700 px-6 py-3 text-base font-semibold text-white hover:bg-brand-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed mt-6"
+                className="w-full rounded-lg bg-indigo-600 px-6 py-3 text-base font-semibold text-white hover:bg-indigo-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed mt-6" // ui-ok: public sign-up page, not the in-app brand
               >
                 {submitting ? (
                   <span className="flex items-center justify-center gap-2">
@@ -292,9 +292,9 @@ export default function TrialSignupPage() {
 
               <p className="text-xs text-gray-700 text-center mt-4">
                 By submitting this form, you agree to our{' '}
-                <Link href="/terms" className="text-brand-700 hover:underline">Terms of Service</Link>
+                <Link href="/terms" className="text-indigo-600 hover:underline">Terms of Service</Link>
                 {' '}and{' '}
-                <Link href="/privacy" className="text-brand-700 hover:underline">Privacy Policy</Link>.
+                <Link href="/privacy" className="text-indigo-600 hover:underline">Privacy Policy</Link>.
               </p>
             </form>
           </div>

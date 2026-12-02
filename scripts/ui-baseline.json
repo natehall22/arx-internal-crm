@@ -577,7 +577,7 @@
     "card": 1,
     "h1": 2,
     "pill": 1,
-    "radius": 15,
+    "radius": 14,
     "shadow": 1
   },
   "app/work-orders/[id]/WorkOrderDetailClient.tsx": {
