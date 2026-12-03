@@ -1,5 +1,6 @@
-/** @jest-environment node */
-import { renderToStaticMarkup } from 'react-dom/server'
+/** @jest-environment jsdom */
+import '@/lib/test-helpers/jsdom-text-encoder'
+import { fireEvent, render as rtlRender } from '@testing-library/react'
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn(), prefetch: jest.fn(), back: jest.fn() }),
@@ -9,8 +10,19 @@ jest.mock('next/navigation', () => ({
   redirect: jest.fn(),
 }))
 
+// Browser-only helpers (Nav's permission fetch, live updates) are not under test here.
+jest.mock('@/lib/supabase/client', () => ({ createClientBrowser: () => ({ auth: { getUser: async () => ({ data: { user: null } }), getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) } }) }))
+
 import OpsClient from '@/app/ops/OpsClient'
 import { HARNESS_OPS_JOBS, HARNESS_LOT_JOBS } from '@/e2e/fixtures'
+
+// The board's effects (live updates, background fetches) need a browser; keep them inert so only what is on screen is tested.
+beforeAll(() => {
+  Object.assign(globalThis, {
+    EventSource: class { close() {} addEventListener() {} removeEventListener() {} },
+    fetch: jest.fn(() => new Promise(() => {})),
+  })
+})
 
 const TZ = 'America/New_York'
 const base = HARNESS_OPS_JOBS[0] as Record<string, unknown>
@@ -30,7 +42,20 @@ const JOBS = [
 const live = JOBS.filter((j) => j.status !== 'cancelled' && j.id !== 'done').map((j) => j.id)
 
 const ids = (html: string) => Array.from(html.matchAll(/data-job-id="([^"]+)"/g)).map((m) => m[1])
-const render = (view: 'list' | 'board') => renderToStaticMarkup(<OpsClient initialView={view} initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />)
+const markup = (view: 'list' | 'board') => rtlRender(<OpsClient initialView={view} initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />).container.innerHTML
+
+/** The board as a person sees it with every development card tapped open (and its lots shown): nothing may be missing. */
+const renderExpanded = (view: 'list' | 'board') => {
+  const { container } = rtlRender(<OpsClient initialView={view} initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />)
+  for (let i = 0; i < 20; i++) {
+    const closed = container.querySelector('button[aria-expanded="false"][aria-label$="Expand"]') as HTMLElement | null
+    if (!closed) break
+    fireEvent.click(closed)
+  }
+  Array.from(container.querySelectorAll('button')).filter((b) => b.textContent === 'Show lots').forEach((b) => fireEvent.click(b))
+  return container.innerHTML
+}
+const render = (view: 'list' | 'board') => renderExpanded(view)
 
 describe('Work board: rows keep what the old cards had', () => {
   it('an on-hold row has a Resume button; a To-collect row keeps Email certificate', () => {
@@ -41,7 +66,7 @@ describe('Work board: rows keep what the old cards had', () => {
     expect(row('collect')).toContain('Collect payment')
   })
   it('an owner we cannot name says "Former user", never a bare mark', () => {
-    const html = renderToStaticMarkup(<OpsClient initialView="list" initialJobs={[{ ...JOBS[0], owner_user_id: 'gone' }] as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} jobOwners={{ people: [], defaultOwnerId: null }} />)
+    const html = rtlRender(<OpsClient initialView="list" initialJobs={[{ ...JOBS[0], owner_user_id: 'gone' }] as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} jobOwners={{ people: [], defaultOwnerId: null }} />).container.innerHTML
     expect(html).toContain('Former user')
     expect(html).not.toContain('>?<')
   })
@@ -81,9 +106,17 @@ describe('Work board: no job is lost', () => {
     }
   })
 
-  it('a development of three lots is open in the list', () => {
-    const html = render('list')
+  it('a development is collapsed by default (lots behind a tap) and opens by itself on a filter or a flagged job', () => {
+    const html = markup('list')
     expect(html).toContain('Oak Ridge Estates')
-    for (const id of ['job-5', 'job-6', 'job-7']) expect(ids(html)).toContain(id)
+    // Collapsed or auto-opened (flagged job): either way the head says which, and a calm one hides its lots.
+    const heads = Array.from(html.matchAll(/aria-expanded="(true|false)"[^>]*aria-label="Oak Ridge Estates[^"]*"/g)).map((m) => m[1])
+    expect(heads.length).toBeGreaterThan(0)
+    const { container } = rtlRender(<OpsClient initialView="list" initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />)
+    const head = container.querySelector('button[aria-label^="Oak Ridge Estates"]') as HTMLElement
+    const wasOpen = head.getAttribute('aria-expanded') === 'true'
+    // Open only because a lot is overdue / urgent / stuck; otherwise it must start closed.
+    const flagged = Boolean(head.parentElement!.querySelector(':scope > p.text-red-700'))
+    expect(wasOpen).toBe(flagged)
   })
 })
