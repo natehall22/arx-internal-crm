@@ -155,7 +155,7 @@ describe('lawn & landscape profile (Precision Maintenance)', () => {
   })
 
   it('price book: per visit / month / cubic yard / sq ft / acre / hour / each; starter reports only', () => {
-    expect(lawn.pricebook.units.map((u) => u.value)).toEqual(['visit', 'month', 'lot', 'home', 'package', 'pallet', 'load', 'yard', 'service', 'per_sqft', 'acre', 'hour', 'each', 'job'])
+    expect(lawn.pricebook.units.map((u) => u.value)).toEqual(['visit', 'month', 'lot', 'home', 'package', 'pallet', 'load', 'yard', 'service', 'per_sqft', 'lf', 'acre', 'hour', 'each', 'job'])
     expect(lawn.starterReports).not.toContain('doors-by-rep')
     expect(lawn.starterReports).toContain('ar-aging')
   })

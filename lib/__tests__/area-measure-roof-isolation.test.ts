@@ -7,7 +7,7 @@
  *           or dynamically imports, or requires) anything on a protected path.
  * Guard 2 — "area measure branch never touches roof measure / lidar paths": the branch's diff against its merge base
  *           with integration/multi-company changes no protected file (committed, uncommitted or untracked). Needs git;
- *           skipped when git or the base is missing. It only runs on the feat/area-measure branch (or with
+ *           skipped when git or the base is missing. It runs on yard-tool branches (feat|fix/area-measure*, feat/house-wash-measure; or with
  *           AREA_MEASURE_GUARD=1, base override AREA_MEASURE_BASE): after the branch merges, other people's legitimate roof
  *           work must not fail this test.
  */
@@ -111,6 +111,9 @@ function git(args: string[]): { ok: boolean; out: string } {
   return { ok: r.status === 0 && !r.error, out: (r.stdout ?? '').trim() }
 }
 
+/** Branches that work on the yard tool: the guard's diff check runs on them with no env var needed (gates and CI included). */
+const AREA_MEASURE_BRANCH = /^(feat|fix)\/(area-measure|house-wash-measure)/
+
 describe('area measure branch never touches roof measure / lidar paths', () => {
   it('the path list covers the roof tool, lidar, detect-roof and the instant estimate', () => {
     for (const p of [
@@ -131,14 +134,19 @@ describe('area measure branch never touches roof measure / lidar paths', () => {
     const inRepo = git(['rev-parse', '--is-inside-work-tree'])
     if (!inRepo.ok) return console.warn('area-measure guard: git is not available here — diff check skipped')
     const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']).out
-    if (branch !== 'feat/area-measure' && process.env.AREA_MEASURE_GUARD !== '1') return console.warn(`area-measure guard: on "${branch}", not feat/area-measure — diff check skipped`)
-    const candidates = [process.env.AREA_MEASURE_BASE, 'integration/multi-company', 'origin/integration/multi-company'].filter((c): c is string => !!c)
+    if (!AREA_MEASURE_BRANCH.test(branch) && process.env.AREA_MEASURE_GUARD !== '1') return console.warn(`area-measure guard: on "${branch}", not an area-measure branch — diff check skipped`)
+    const candidates = [process.env.AREA_MEASURE_BASE, 'origin/main', 'integration/multi-company', 'origin/integration/multi-company'].filter((c): c is string => !!c)
+    // Of the candidates that exist, use the NEWEST merge base (fewest commits from it to HEAD). A stale integration branch must not
+    // win over origin/main: its older base would list every file main changed since as "changed by this branch".
     let base: string | null = null
+    let fewest = Infinity
     for (const c of candidates) {
       const mb = git(['merge-base', 'HEAD', c])
-      if (mb.ok && mb.out) {
+      if (!mb.ok || !mb.out) continue
+      const n = Number(git(['rev-list', '--count', `${mb.out}..HEAD`]).out)
+      if (Number.isFinite(n) && n < fewest) {
+        fewest = n
         base = mb.out
-        break
       }
     }
     if (!base) return console.warn('area-measure guard: no merge base found (integration/multi-company missing) — diff check skipped')

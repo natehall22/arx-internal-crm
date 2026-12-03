@@ -1,7 +1,7 @@
 import Link from 'next/link'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui'
-import { formatAcres, formatCuYd, formatFeet, formatSqft, groupMeasurementHistory, type AreaTotals } from '@/lib/area-measure'
+import { formatAcres, formatCuYd, formatFeet, formatSqft, groupMeasurementHistory, houseSummaryText, type AreaTotals } from '@/lib/area-measure'
 import type { AreaMeasurementRow } from '@/lib/area-measure-db'
 import { formatDate } from '@/lib/format'
 
@@ -57,9 +57,16 @@ export default function YardMeasureCard({
           return (
             <div key={g.propertyId ?? 'none'} className="flex flex-col gap-1.5">
               {name ? <p className="break-words text-ui-base font-semibold text-ink">{name}</p> : null}
-              <p className="text-ui-base text-ink">
-                Lawn {formatSqft(g.latest.lawn_sqft)} ({formatAcres(g.latest.lawn_sqft)}) · Beds {formatSqft(g.latest.bed_sqft)} · Edging {formatFeet(g.latest.line_feet)}
-              </p>
+              {g.latest.lawn_sqft > 0 || g.latest.bed_sqft > 0 || g.latest.line_feet > 0 || !(t.house && t.house.count > 0) ? (
+                <p className="text-ui-base text-ink">
+                  Lawn {formatSqft(g.latest.lawn_sqft)} ({formatAcres(g.latest.lawn_sqft)}) · Beds {formatSqft(g.latest.bed_sqft)} · Edging {formatFeet(g.latest.line_feet)}
+                </p>
+              ) : null}
+              {t.house && t.house.count > 0 ? (
+                <p className="text-ui-base text-ink" data-testid="yard-house-line">
+                  {houseSummaryText(t.house)}
+                </p>
+              ) : null}
               {g.latest.bed_sqft > 0 && m ? (
                 <p className="text-ui-base text-ink">
                   Beds: est. {formatCuYd(m.mulchCuYd)} mulch at {m.mulchDepthIn} in · est. {m.strawBales} bale{m.strawBales === 1 ? '' : 's'} pine straw

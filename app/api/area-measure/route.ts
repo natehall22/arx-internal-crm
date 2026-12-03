@@ -3,6 +3,8 @@ import { NextResponse } from 'next/server'
 import { parseShapesInput } from '@/lib/area-measure'
 import {
   AREA_MEASURE_NOT_READY,
+  latestHouseFromRows,
+  latestHousesByProperty,
   loadAreaMeasureSettings,
   loadAreaMeasurements,
   resolveAreaMeasureTarget,
@@ -19,7 +21,10 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? 
 
 /**
  * GET ?customer_id= | property_id= | opportunity_id= | lead_id= — the saved measurements for that record, newest first
- * (`rows`; `latest` is the newest, with the plain lawn_sqft / bed_sqft / line_feet values a price-book size option would read).
+ * (`rows`; `latest` is the newest, with the plain lawn_sqft / bed_sqft / line_feet values a price-book size option would read;
+ * `latestHouse` = wall sq ft / eaves ft / stories of the property's NEWEST row when that row has a house outline (all "est."), else null
+ * (a newer measurement without a house means the house was removed); with several properties listed it is null and `latestHouses`
+ * has one entry per property whose newest row has a house. Ask with property_id for one home.
  */
 export async function GET(request: Request) {
   const ctx = await threadAuth()
@@ -34,7 +39,7 @@ export async function GET(request: Request) {
     loadAreaMeasurements(ctx.admin, ctx.viewer.orgId, t.target),
     loadAreaMeasureSettings(ctx.admin, ctx.viewer.orgId),
   ])
-  return NextResponse.json({ ready, rows, latest: rows[0] ?? null, settings, canWrite: t.target.canWrite })
+  return NextResponse.json({ ready, rows, latest: rows[0] ?? null, latestHouse: latestHouseFromRows(rows), latestHouses: latestHousesByProperty(rows).houses, settings, canWrite: t.target.canWrite })
 }
 
 /**

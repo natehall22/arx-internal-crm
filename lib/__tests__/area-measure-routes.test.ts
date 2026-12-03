@@ -5,7 +5,7 @@
  */
 import { NextResponse } from 'next/server'
 
-import { pathLengthFeet, polygonAreaSqft } from '@/lib/area-measure'
+import { AREA_MEASURE_DEFAULTS, houseOutlinePerimeterFeet, pathLengthFeet, polygonAreaSqft } from '@/lib/area-measure'
 import { mergeSettingsAt } from '@/lib/org-settings'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import type { ThreadViewer } from '@/lib/threads/visibility'
@@ -38,6 +38,8 @@ const house = withArea({ id: 'h1', type: 'cutout', name: 'House', points: rect(3
 const edgePts = [{ lat: 30.1, lng: -84.2 }, { lat: Math.round((30.1 + 120 * FT_LAT) * 1e7) / 1e7, lng: -84.2 }]
 const edge = { id: 'e1', type: 'line', name: 'Edging', points: edgePts, feet: pathLengthFeet(edgePts) }
 const r1 = (n: number) => Math.round(n * 10) / 10
+const HOUSE_DEFAULTS = { storyHeightFt: AREA_MEASURE_DEFAULTS.storyHeightFt, wallCalibration: AREA_MEASURE_DEFAULTS.wallCalibration }
+const houseShape = withArea({ id: 'hs1', type: 'house', name: 'House', stories: 2, points: rect(30.1001, -84.2, 40, 30) })
 
 function seed(extra: Record<string, Array<Record<string, unknown>>> = {}) {
   db = createFakeDb(
@@ -162,7 +164,7 @@ describe('saving', () => {
     expect(row.line_feet as number).toBeCloseTo(120, 0)
     // ~540 sq ft at 4 in = ~6.67 cu yd; ~540 / 40 = ~13.5 -> 14 bales (the company's numbers, saved with the row)
     expect(row.totals).toMatchObject({ materials: { mulchCuYd: expect.closeTo(6.67, 1), strawBales: 14, mulchDepthIn: 4, strawSqftPerBale: 40 } })
-    expect(row.settings).toEqual({ mulchDepthIn: 4, strawSqftPerBale: 40 })
+    expect(row.settings).toEqual({ mulchDepthIn: 4, strawSqftPerBale: 40, ...HOUSE_DEFAULTS })
     expect((row.shapes as unknown[]).length).toBe(4)
   })
   it('the deal fills in the customer; the property address is the default address', async () => {
@@ -309,7 +311,7 @@ describe('a measurement taken on a lead shows on the customer after conversion',
 describe('company materials settings', () => {
   it('anyone who can use the tool reads them; only an owner changes them', async () => {
     const read = (await (await settingsRoute.GET()).json()) as { settings: unknown; canEdit: boolean }
-    expect(read).toEqual({ settings: { mulchDepthIn: 4, strawSqftPerBale: 40 }, canEdit: false })
+    expect(read).toEqual({ settings: { mulchDepthIn: 4, strawSqftPerBale: 40, ...HOUSE_DEFAULTS }, canEdit: false })
     expect((await settingsRoute.PATCH(patch({ mulchDepthIn: 2 }))).status).toBe(403)
     expect(db.tables.orgs[0].settings).toEqual({ areaMeasure: { mulchDepthIn: 4, strawSqftPerBale: 40 } })
   })
@@ -323,7 +325,7 @@ describe('company materials settings', () => {
     expect(db.tables.orgs[1].settings).toEqual({})
     // the next save uses the new number
     await route.POST(post({ customerId: 'c1', shapes: [bed] }))
-    expect(saved()[0].settings).toEqual({ mulchDepthIn: 2.5, strawSqftPerBale: 40 })
+    expect(saved()[0].settings).toEqual({ mulchDepthIn: 2.5, strawSqftPerBale: 40, ...HOUSE_DEFAULTS })
   })
   it('refuses out-of-range, unknown and forged requests', async () => {
     superAdmin = true
@@ -333,5 +335,90 @@ describe('company materials settings', () => {
     expect((await settingsRoute.PATCH(patch({ mulchDepthIn: 2 }, { origin: 'https://evil.test', host: 'crm.test' }))).status).toBe(403)
     featureOn = false
     expect((await settingsRoute.PATCH(patch({ mulchDepthIn: 2 }))).status).toBe(404)
+  })
+})
+
+describe('house outline', () => {
+  const perimeter = houseOutlinePerimeterFeet(houseShape.points)
+  it('saves with stories, recomputes the walls and eaves on the server, and leaves lawn / bed columns alone', async () => {
+    const res = await route.POST(post({ customerId: 'c1', shapes: [lawn, { ...houseShape, perimeterFeet: perimeter }] }))
+    expect(res.status).toBe(201)
+    const row = saved()[0]
+    // company numbers: 4 in mulch etc. from the seed, house numbers = the defaults
+    const house = (row.totals as { house: { wallSqft: number; eavesFt: number; stories: number[]; count: number } }).house
+    expect(house.count).toBe(1)
+    expect(house.stories).toEqual([2])
+    expect(house.wallSqft).toBeCloseTo(perimeter * 2 * AREA_MEASURE_DEFAULTS.storyHeightFt, 0)
+    expect(house.eavesFt).toBeCloseTo(perimeter, 0)
+    expect(row.lawn_sqft).toBe(r1(lawn.sqft))
+    expect((row.shapes as Array<{ type: string; stories?: number }>).find((x) => x.type === 'house')?.stories).toBe(2)
+  })
+  it('the company numbers are used and saved with the row (calibration, story height)', async () => {
+    db.tables.orgs[0].settings = { areaMeasure: { storyHeightFt: 10, wallCalibration: 1.1 } }
+    await route.POST(post({ customerId: 'c1', shapes: [houseShape] }))
+    const row = saved()[0]
+    expect((row.totals as { house: { wallSqft: number } }).house.wallSqft).toBeCloseTo(perimeter * 2 * 10 * 1.1, 0)
+    expect(row.settings).toMatchObject({ storyHeightFt: 10, wallCalibration: 1.1 })
+  })
+  it('refuses a house with no or a made-up stories pick, and a perimeter that does not match the points', async () => {
+    const { stories: _s, ...none } = houseShape
+    for (const bad of [none, { ...houseShape, stories: 4 }, { ...houseShape, stories: '2' }, { ...houseShape, stories: 0 }]) {
+      const res = await route.POST(post({ customerId: 'c1', shapes: [bad] }))
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { error: string }).error).toMatch(/stories/)
+    }
+    expect((await route.POST(post({ customerId: 'c1', shapes: [{ ...houseShape, perimeterFeet: perimeter * 1.2 }] }))).status).toBe(400)
+    expect((await route.POST(post({ customerId: 'c1', shapes: [{ ...houseShape, sqft: houseShape.sqft * 1.5 }] }))).status).toBe(400)
+    expect(saved()).toHaveLength(0)
+  })
+  it('refuses a house outline that crosses itself or has too few points', async () => {
+    const [a, b, c, d] = houseShape.points
+    expect((await route.POST(post({ customerId: 'c1', shapes: [{ ...houseShape, points: [a, c, b, d], sqft: undefined }] }))).status).toBe(400)
+    expect((await route.POST(post({ customerId: 'c1', shapes: [{ ...houseShape, points: [a, b], sqft: undefined }] }))).status).toBe(400)
+    expect((await route.POST(post({ customerId: 'c1', shapes: [{ ...houseShape, points: [a, b, { lat: 'x', lng: 1 }], sqft: undefined }] }))).status).toBe(400)
+    expect(saved()).toHaveLength(0)
+  })
+  it('GET exposes the house of the property\'s NEWEST row; a newer row without a house means it was removed', async () => {
+    await route.POST(post({ customerId: 'c1', propertyId: 'p1', shapes: [houseShape] }))
+    const first = (await (await route.GET(get('property_id=p1'))).json()) as { latestHouse: { wallSqft: number; eavesFt: number; stories: number[] } | null }
+    expect(first.latestHouse?.stories).toEqual([2])
+    expect(first.latestHouse?.eavesFt).toBeCloseTo(perimeter, 0)
+    expect(first.latestHouse!.wallSqft).toBeGreaterThan(first.latestHouse!.eavesFt)
+    await new Promise((r) => setTimeout(r, 5))
+    await route.POST(post({ customerId: 'c1', propertyId: 'p1', shapes: [lawn] }))
+    const after = (await (await route.GET(get('property_id=p1'))).json()) as { latest: { lawn_sqft: number }; latestHouse: unknown; latestHouses: unknown[] }
+    expect(after.latest.lawn_sqft).toBeGreaterThan(0)
+    expect(after.latestHouse).toBeNull()
+    expect(after.latestHouses).toEqual([])
+  })
+  it('a customer with several properties never mixes them: no single latestHouse, one entry per property', async () => {
+    await route.POST(post({ customerId: 'c1', propertyId: 'p1', shapes: [houseShape] }))
+    await route.POST(post({ customerId: 'c1', shapes: [lawn] }))
+    const body = (await (await route.GET(get('customer_id=c1'))).json()) as { latestHouse: unknown; latestHouses: Array<{ propertyId: string | null }> }
+    expect(body.latestHouse).toBeNull()
+    expect(body.latestHouses.map((h) => h.propertyId)).toEqual(['p1'])
+  })
+  it('no house anywhere: latestHouse is null', async () => {
+    await route.POST(post({ customerId: 'c1', shapes: [lawn] }))
+    expect(((await (await route.GET(get('customer_id=c1'))).json()) as { latestHouse: unknown }).latestHouse).toBeNull()
+  })
+  it('a field role still cannot save a house', async () => {
+    viewer = baseViewer({ setterLike: true, userId: 'u-me' })
+    const res = await route.POST(post({ leadId: 'l-1', shapes: [houseShape] }))
+    expect(res.status).toBe(403)
+  })
+})
+
+describe('house settings (owner only)', () => {
+  it('an owner saves story height and calibration; everything else is kept; a non-owner is refused', async () => {
+    expect((await settingsRoute.PATCH(patch({ wallCalibration: 1.1 }))).status).toBe(403)
+    superAdmin = true
+    const res = await settingsRoute.PATCH(patch({ storyHeightFt: 10, wallCalibration: 1.15 }))
+    expect(res.status).toBe(200)
+    expect(db.tables.orgs[0].settings).toEqual({ areaMeasure: { mulchDepthIn: 4, strawSqftPerBale: 40, storyHeightFt: 10, wallCalibration: 1.15 } })
+    expect(db.tables.orgs[1].settings).toEqual({})
+    expect((await settingsRoute.PATCH(patch({ storyHeightFt: 30 }))).status).toBe(400)
+    expect((await settingsRoute.PATCH(patch({ wallCalibration: 0 }))).status).toBe(400)
+    expect((await settingsRoute.PATCH(patch({ wallCalibration: '1.1' }))).status).toBe(400)
   })
 })
