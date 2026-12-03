@@ -39,6 +39,21 @@ const loader = (calls: string[]) => async (ds: any) => {
   return ds.county === 'Mecklenburg' ? [tileA, tileB] : []
 }
 
+// Extremes of the READY tiles in prod lidar_tiles (read-only query, 2026-12-03). A dataset box that
+// does not contain them would silently stop new deals near those edges from being queued.
+const READY_EXTENTS: Record<string, [number, number, number, number]> = {
+  NC_Phase4_Cabarrus_2016: [-80.7807129686123, 35.2568507300843, -80.4011288179955, 35.505215562022],
+  NC_Phase4_Iredell_2017: [-80.9081297288878, 35.5026837598898, -80.738870831301, 35.7968628699866],
+  NC_Phase4_Mecklenburg_2016: [-80.9891180340939, 35.0799870400225, -80.6407922814854, 35.5075332221392],
+  NC_Phase4_Rowan_2017: [-80.7226565682337, 35.5037534891567, -80.3304630560108, 35.7200805646075],
+}
+describe('dataset extents', () => {
+  it.each(Object.entries(READY_EXTENTS))('%s box contains every ready tile', (workunit, e) => {
+    const b = NC_LIDAR_DATASETS.find((d) => d.workunit === workunit)!.bbox
+    expect([e[0] >= b[0], e[1] >= b[1], e[2] <= b[2], e[3] <= b[3]]).toEqual([true, true, true, true])
+  })
+})
+
 describe('planRowsForDataset (shared planner core)', () => {
   it('scores deals 20, leads 1 and keeps only tiles that hold work', () => {
     const rows = planRowsForDataset(MECK, [tileA, tileB], [{ pts: [inA], weight: 20 }, { pts: [inA, inA], weight: 1 }])
@@ -79,6 +94,18 @@ describe('planLidarTiles', () => {
     expect(res.queued).toBe(1)
     expect(res.deferred).toBe(1)
     expect(upserts.flat().map((r) => r.tile_name)).toEqual(['B'])
+  })
+
+  it('spends the cap on the highest-priority tile across counties, not registry order', async () => {
+    const { db, upserts } = fakeDb()
+    const iredellTile: VpcTile = { name: 'I', bbox: [-80.95, 35.6, -80.9, 35.65], href: 'http://x/I.laz' }
+    const res = await planLidarTiles(db, {
+      readPoints: async (t) => (t === 'opportunities' ? [{ lat: 35.62, lng: -80.92 }, { lat: 35.62, lng: -80.92 }, inA] : []),
+      loadTiles: async (ds) => (ds.county === 'Iredell' ? [iredellTile] : ds.county === 'Mecklenburg' ? [tileA] : []),
+      maxNewTiles: 1,
+    })
+    expect(res.queued).toBe(1)
+    expect(upserts.flat().map((r) => r.tile_name)).toEqual(['I'])
   })
 
   it('passes the recent window to the reader and only plans registered datasets', async () => {

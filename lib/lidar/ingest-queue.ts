@@ -244,7 +244,9 @@ export async function planLidarTiles(db: SupabaseClient, opts: PlanOptions = {})
 
   // Tile indexes load in parallel (a cold run would otherwise be ten slow downloads in a row).
   const loaded = await Promise.allSettled(datasets.map((ds) => loadTiles(ds)))
-  let room = opts.maxNewTiles ?? Infinity
+  // First work out what each dataset still needs, then spend the cap on the highest-priority datasets first.
+  type Planned = { ds: LidarDataset; entry: PlanResult['perCounty'][number]; added: ReturnType<typeof planRowsForDataset> }
+  const planned: Planned[] = []
   for (let i = 0; i < datasets.length; i++) {
     const ds = datasets[i]
     const got = loaded[i]
@@ -266,7 +268,12 @@ export async function planLidarTiles(db: SupabaseClient, opts: PlanOptions = {})
     const entry = { county: ds.county, tiles: tiles.length, wanted: rows.length, queued: 0 }
     result.perCounty.push(entry)
     if (lookupFailed) continue
-    const added = rows.filter((r) => !have.has(r.id)).sort((a, b) => b.priority - a.priority)
+    planned.push({ ds, entry, added: rows.filter((r) => !have.has(r.id)).sort((x, y) => y.priority - x.priority) })
+  }
+  planned.sort((x, y) => (y.added[0]?.priority ?? -1) - (x.added[0]?.priority ?? -1))
+
+  let room = opts.maxNewTiles ?? Infinity
+  for (const { ds, entry, added } of planned) {
     const take = added.slice(0, Math.max(0, room))
     result.deferred += added.length - take.length
     // Insert per dataset as planned, so a timeout later still keeps what was found. Rows come back only when
