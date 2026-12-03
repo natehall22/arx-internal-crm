@@ -101,8 +101,9 @@ export function buildPaySheet(week: Pick<PayWeek, 'state' | 'period'>, p: PayWee
     if (Math.round(l.amount * 100) === 0) continue
     running = Math.round((running + l.amount) * 100) / 100
     // A line tied to a job names its customer and street; one with no job says what it is for, so no row is left blank.
-    const customer = l.customer || (l.kind === 'Adjustment' && !l.address ? (SYSTEM_ADJUSTMENTS.has(l.adjustmentKind ?? '') ? l.what : shortReason(l.math, l.what)) : '')
-    rows.push({ customer, address: l.address ?? (l.kind === 'Commission' ? l.what : ''), payType: payTypeLabel(l, settings.labels), amount: l.amount, running, ...(settings.showMath && l.math ? { math: l.math } : {}) })
+    const payType = payTypeLabel(l, settings.labels)
+    const customer = l.customer || (l.kind === 'Adjustment' && !l.address ? (SYSTEM_ADJUSTMENTS.has(l.adjustmentKind ?? '') ? l.what : settings.showMath ? shortReason(l.math, payType) : payType) : '')
+    rows.push({ customer, address: l.address ?? (l.kind === 'Commission' ? l.what : ''), payType, amount: l.amount, running, ...(settings.showMath && l.math ? { math: l.math } : {}) })
   }
   return { person: p.name, payDate: week.period.payDate, weekStart: week.period.weekStart, weekEnding: week.period.weekEnding, rows, total: p.total, carried: p.raw < 0 ? Math.round(-p.raw * 100) / 100 : 0, preview: week.state !== 'approved', showMath: settings.showMath }
 }

@@ -26,7 +26,7 @@ describe('pay sheet model (golden)', () => {
         { customer: 'Ashley Gaines', address: '12 Elm St', payType: 'Sales Commission', amount: 1400, running: 1400 },
         { customer: 'Sam Lee', address: '5 Oak Dr', payType: 'Self-Generated Sales Commission', amount: 1260, running: 2660 },
         { customer: 'Advance repaid', address: '', payType: 'Advance Repaid', amount: -500, running: 2160 },
-        { customer: 'Gutter credit', address: '', payType: 'Correction', amount: -154.5, running: 2005.5 },
+        { customer: 'Correction', address: '', payType: 'Correction', amount: -154.5, running: 2005.5 },
       ],
     })
   })
@@ -116,16 +116,19 @@ describe('adjustment lines are never blank', () => {
     expect(sheet.rows[0]).toMatchObject({ customer: 'Brigstock Homes', address: '9 Brigstock Ln', payType: 'Sales Commission' })
     expect(sheet.rows[1]).toMatchObject({ customer: 'Carann Brown', address: '172 S Smallwood Pl', payType: 'Commission', amount: 315.45 })
   })
-  it('an adjustment with no job says what it is for (no rates), and a negative one is a Correction', () => {
+  it('an adjustment with no job shows only its pay type unless math is on (then a short reason, no rates); negative is a Correction', () => {
     const { people } = composeWeek({ ...base, rows: [commissionRow], jobs, adjustments: [adj({}), adj({ id: 'a2', amount: -20, reason: 'Duplicate line, took twice' })] })
     const rows = buildPaySheet(week, people[0], settings).rows
-    expect(rows[1]).toMatchObject({ customer: 'Carann Brown 26-0050', address: '', payType: 'Adjustment' })
-    expect(rows[2]).toMatchObject({ customer: 'Duplicate line', payType: 'Correction' })
-    expect(JSON.stringify(rows)).not.toMatch(/7%|6%|\$/)
+    expect(rows[1]).toMatchObject({ customer: 'Adjustment', address: '', payType: 'Adjustment' })
+    expect(rows[2]).toMatchObject({ customer: 'Correction', payType: 'Correction' })
+    expect(JSON.stringify(rows)).not.toMatch(/Carann|Duplicate|7%|6%|\$/)
+    const math = buildPaySheet(week, people[0], { labels: {}, showMath: true }).rows
+    expect(math[1].customer).toBe('Carann Brown 26-0050')
+    expect(math[2].customer).toBe('Duplicate line')
   })
   it('a job that cannot be found falls back to the reason; a company label still wins', () => {
     const { people } = composeWeek({ ...base, rows: [], jobs: new Map(), adjustments: [adj({ jobId: 'gone', amount: -5 })] })
-    expect(buildPaySheet(week, people[0], { labels: { fix: 'Fix-up' }, showMath: false }).rows[0]).toMatchObject({ customer: 'Carann Brown 26-0050', payType: 'Fix-up' })
+    expect(buildPaySheet(week, people[0], { labels: { fix: 'Fix-up' }, showMath: false }).rows[0]).toMatchObject({ customer: 'Fix-up', payType: 'Fix-up' })
   })
   it('pay type: a fix tied to a job is Commission; with no job Adjustment, or Correction when negative', () => {
     const { people } = composeWeek({ ...base, rows: [], jobs, adjustments: [adj({ jobId: 'j26' }), adj({ id: 'a2', jobId: 'j26', amount: -10 }), adj({ id: 'a3' }), adj({ id: 'a4', amount: -10 })] })
