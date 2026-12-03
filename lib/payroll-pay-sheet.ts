@@ -75,13 +75,13 @@ export function payTypeLabel(l: PayWeekLine, labels: Record<string, string>): st
 
 /**
  * The plain words for an adjustment (a payroll_adjustments row, or a pay-week Adjustment line). THE one rule, shared by the pay sheet and
- * the pay statement summary: a fix tied to a job is that job's commission (Nathan); one with no job is a plain adjustment, or a
+ * the pay statement summary: a fix tied to a job is that job's commission, or a Withholding when it takes money back (Nathan); one with no job is a plain adjustment, or a
  * correction when it takes money back; the weekly-minimum top-up keeps its own name. A company's own label for the kind wins.
  */
 export function adjustmentPayTypeLabel(a: { kind: string; jobId?: string | null; amount: number }, labels: Record<string, string>): string {
   const key = a.kind === 'weekly_minimum' ? 'Minimum' : a.kind || 'fix'
   if (labels[key]) return labels[key]
-  if (a.jobId && !SYSTEM_ADJUSTMENTS.has(a.kind)) return 'Commission'
+  if (a.jobId && !SYSTEM_ADJUSTMENTS.has(a.kind)) return a.amount < 0 ? 'Withholding' : 'Commission'
   if (key === 'fix' && a.amount < 0) return 'Correction'
   return DEFAULT_LABELS[key] ?? titleCase(payoutRoleWord(key))
 }
