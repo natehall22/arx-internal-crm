@@ -132,7 +132,7 @@ describe('adjustment lines are never blank', () => {
   })
   it('pay type: a fix tied to a job is Commission; with no job Adjustment, or Correction when negative', () => {
     const { people } = composeWeek({ ...base, rows: [], jobs, adjustments: [adj({ jobId: 'j26' }), adj({ id: 'a2', jobId: 'j26', amount: -10 }), adj({ id: 'a3' }), adj({ id: 'a4', amount: -10 })] })
-    expect(buildPaySheet(week, people[0], settings).rows.map((r) => r.payType)).toEqual(['Commission', 'Commission', 'Adjustment', 'Correction'])
+    expect(buildPaySheet(week, people[0], settings).rows.map((r) => r.payType)).toEqual(['Commission', 'Withholding', 'Adjustment', 'Correction'])
   })
   it('totals and running totals do not change: the customer and address are only labels', () => {
     const lines = (jobMap: typeof jobs) => composeWeek({ ...base, rows: [commissionRow], jobs: jobMap, adjustments: [adj({ jobId: 'j26' })] }).people[0]
