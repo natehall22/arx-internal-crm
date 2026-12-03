@@ -33,6 +33,8 @@ export function buildPayrollStatementEmailHtml(input: {
   statement: PayrollStatementPayload
   statementUrl: string
   pdfAttached: boolean
+  /** The company's own pay-type words (pay sheet labels), so the summary says what the PDF says. */
+  labels?: Record<string, string>
 }): string {
   const { recipientName, statement, statementUrl, pdfAttached } = input
   const { period, totals } = statement
@@ -51,7 +53,7 @@ export function buildPayrollStatementEmailHtml(input: {
     rows.push({ label: 'Bonuses', value: formatPayrollMoney(totals.bonusEarnings) })
   }
   if ((totals.adjustments ?? 0) !== 0) {
-    rows.push({ label: adjustmentsLabel(statement.adjustments), value: formatPayrollMoney(totals.adjustments) })
+    rows.push({ label: adjustmentsLabel(statement.adjustments, input.labels), value: formatPayrollMoney(totals.adjustments) })
   }
   rows.push({ label: 'Chargebacks', value: formatNegativePayrollMoney(totals.chargebacksApplied) })
   rows.push({ label: 'Period status', value: period.status })
@@ -138,6 +140,7 @@ export async function sendPayrollStatementEmail(input: {
     statement: input.statement,
     statementUrl,
     pdfAttached,
+    labels: input.look?.labels,
   })
 
   await getMailTransport(input.orgId).sendMail({

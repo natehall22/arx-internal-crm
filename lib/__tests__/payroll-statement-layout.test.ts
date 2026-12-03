@@ -230,3 +230,44 @@ describe('pay statement summary PDF: company look', () => {
     expect(r.all.some((c) => c.op === 'addImage')).toBe(false)
   })
 })
+
+describe('small fixes', () => {
+  it('a zero Chargebacks row prints $0.00, not -$0.00; a real one keeps its minus', () => {
+    const { formatNegativePayrollMoney } = jest.requireActual('@/lib/pdf/payroll-statement')
+    expect(formatNegativePayrollMoney(0)).toBe('$0.00')
+    expect(formatNegativePayrollMoney(-0)).toBe('$0.00')
+    expect(formatNegativePayrollMoney(25)).toBe('-$25.00')
+    const rows = buildSummaryRows(base([]), DEFAULT_PAY_SHEET)
+    expect(rows[rows.length - 1]).toMatchObject({ label: 'Chargebacks', amount: '$0.00', red: false })
+  })
+
+  it('the screen and email label for the adjustments total uses the same words as the PDF rows', () => {
+    const { adjustmentsLabel } = jest.requireActual('@/lib/payroll-format')
+    expect(adjustmentsLabel(undefined)).toBe('Fixes')
+    expect(adjustmentsLabel([{ kind: 'fix', jobId: 'j', amount: 5 }])).toBe('Commission')
+    expect(adjustmentsLabel([{ kind: 'fix', jobId: 'j', amount: 5 }, { kind: 'fix', amount: -5 }, { kind: 'weekly_minimum', amount: 9 }, { kind: 'advance_recovery', amount: -9 }])).toBe('Commission & Correction & Weekly Minimum & Advance Repaid')
+    expect(adjustmentsLabel([{ kind: 'fix', amount: -5 }], { fix: 'Payroll Fix' })).toBe('Payroll Fix')
+  })
+})
+
+describe('logo download', () => {
+  it('has a ~5 s timeout and falls back to no logo when the download fails or hangs', async () => {
+    const { loadLogo, LOGO_TIMEOUT_MS } = jest.requireActual('@/lib/payroll-pay-look')
+    expect(LOGO_TIMEOUT_MS).toBe(5000)
+    const admin = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { logo_url: null, settings: {} } }) }) }) }) }
+    jest.doMock('@/lib/org-logo-serve', () => ({ signedOrgLogoUrl: async () => 'https://files.example/logo.png' }))
+    jest.resetModules()
+    const mod = jest.requireActual('@/lib/payroll-pay-look')
+    const seen: Array<AbortSignal | undefined> = []
+    const orig = global.fetch
+    global.fetch = jest.fn((_u: unknown, init?: RequestInit) => { seen.push(init?.signal ?? undefined); return Promise.reject(new DOMException('aborted', 'TimeoutError')) }) as never
+    try {
+      expect(await mod.loadLogo(admin as never, 'o1')).toBeNull()
+      expect(seen[0]).toBeInstanceOf(AbortSignal)
+    } finally {
+      global.fetch = orig
+      jest.dontMock('@/lib/org-logo-serve')
+    }
+    void loadLogo
+  })
+})

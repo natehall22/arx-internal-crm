@@ -1,3 +1,5 @@
+import { adjustmentPayTypeLabel } from '@/lib/payroll-pay-sheet'
+
 export function formatPayrollMoney(n: number | null | undefined): string {
   const v = Number(n) || 0
   return v.toLocaleString('en-US', { style: 'currency', currency: 'USD' })
@@ -35,13 +37,17 @@ export function holdStatusClass(
   return 'bg-gray-100 text-gray-600'
 }
 
-/** The statement's label for its "fixes" row: it also carries a weekly-minimum top-up when there is one. Pure. */
-export function adjustmentsLabel(adjustments: ReadonlyArray<{ kind: string }> | undefined): string {
-  const hasMin = (adjustments ?? []).some((a) => a.kind === 'weekly_minimum')
-  const hasAdv = (adjustments ?? []).some((a) => a.kind === 'advance' || a.kind === 'advance_recovery')
-  const hasFix = (adjustments ?? []).some((a) => a.kind !== 'weekly_minimum' && a.kind !== 'advance' && a.kind !== 'advance_recovery')
-  const parts = [hasMin && 'Weekly minimum', hasAdv && 'Advances', hasFix && 'Fixes'].filter(Boolean) as string[]
-  return parts.length === 0 ? 'Fixes' : parts.join(' & ')
+/**
+ * The statement screen's and email's label for the one adjustments total: the distinct pay-type words of the adjustments, from the SAME
+ * rule the PDF rows use (`adjustmentPayTypeLabel`), joined with " & ". No adjustments = "Fixes". Pure.
+ */
+export function adjustmentsLabel(adjustments: ReadonlyArray<{ kind: string; jobId?: string | null; amount?: number }> | undefined, labels: Record<string, string> = {}): string {
+  const words: string[] = []
+  for (const a of adjustments ?? []) {
+    const w = adjustmentPayTypeLabel({ kind: a.kind, jobId: a.jobId, amount: a.amount ?? 0 }, labels)
+    if (!words.includes(w)) words.push(w)
+  }
+  return words.length === 0 ? 'Fixes' : words.join(' & ')
 }
 
 /** The signed amount the server stores: Add money = +, Take money back = −. Pure. */

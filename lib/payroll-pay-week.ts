@@ -153,19 +153,8 @@ export type PayWeek = {
   nextWeek: { periodId: string; weekEnding: string; payDate: string; fixes: Array<{ id: string; name: string; amount: number; reason: string }> } | null
 }
 
-const ROLE_WORDS: Record<string, string> = {
-  sales_rep: 'closer',
-  owner: 'closer',
-  setter: 'setter',
-  inspector: 'inspection',
-  self_gen: 'self-generated lead',
-  setter_manager_override: 'setter manager override',
-  closer_manager_override: 'sales manager override',
-  field_manager: 'manager override',
-  senior_manager: 'manager override',
-  custom: 'custom line',
-}
-export const payoutRoleWord = (role: string) => ROLE_WORDS[role] ?? role.replace(/_/g, ' ')
+import { payoutRoleWord } from '@/lib/payroll-role-words'
+export { payoutRoleWord }
 
 /** The street part of an address (before the first comma). */
 export const streetOf = (a: string | null | undefined): string | undefined => (a ? a.split(',')[0].trim() || undefined : undefined)

@@ -137,7 +137,7 @@
     "lib/org-trades.ts": 3,
     "lib/payroll-format.ts": 3,
     "lib/payroll-pay-sheet.ts": 1,
-    "lib/payroll-pay-week.ts": 2,
+    "lib/payroll-pay-week.ts": 1,
     "lib/pdf/job-material-order.ts": 2,
     "lib/pdf/job-run-sheet.ts": 3,
     "lib/permissions.ts": 25,

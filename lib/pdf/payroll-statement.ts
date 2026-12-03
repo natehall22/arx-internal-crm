@@ -18,6 +18,7 @@ const LOGO_PATH = join(process.cwd(), 'public', 'brand', 'arx-shield.png') // th
 /** ASCII hyphen-minus — avoids garbled U+2212 in Helvetica */
 export function formatNegativePayrollMoney(n: number): string {
   const abs = Math.abs(Number(n) || 0)
+  if (Math.round(abs * 100) === 0) return formatPayrollMoney(0) // never "-$0.00"
   return `-${abs.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}`
 }
 

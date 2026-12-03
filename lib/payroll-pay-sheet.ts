@@ -6,7 +6,7 @@
  * pay-type labels are per company, in `orgs.settings.paySheet`; nothing about any one company is in code.
  */
 import type { PayWeek, PayWeekLine, PayWeekPerson } from '@/lib/payroll-pay-week'
-import { payoutRoleWord } from '@/lib/payroll-pay-week'
+import { payoutRoleWord } from '@/lib/payroll-role-words'
 
 export const PAY_SHEET_SETTINGS_KEY = 'paySheet'
 
