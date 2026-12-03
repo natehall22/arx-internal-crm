@@ -24,7 +24,7 @@ import PayWeekScheduleSheet from './PayWeekScheduleSheet'
 import { AdvancesSection, PayWeekExports, PaySheetButton } from './PayWeekExtras'
 import type { ExportChoice } from '@/lib/payroll-provider-export'
 import { signedFixAmount } from '@/lib/payroll-format'
-import { adjustmentPayTypeLabel, jobLineLabel } from '@/lib/payroll-pay-sheet'
+import { adjustmentPayTypeLabel, jobLineLabel, streetOf } from '@/lib/payroll-pay-sheet'
 
 /** What GET pay-week returns: the week plus what this viewer may do (only owners approve or change the pay week). */
 type PayWeek = PayWeekData & { viewer?: { canApprove: boolean; canEditSchedule: boolean; exportProvider?: ExportChoice | null } }
@@ -237,7 +237,7 @@ export default function PayWeekClient() {
                     <Link href={`/ops/jobs/${j.jobId}`} className="inline-flex min-h-tap items-center font-semibold text-ink underline underline-offset-2">Job {j.jobNumber}</Link>
                     <span className="tabular-nums font-semibold text-ink">{formatMoney(j.total)}</span>
                   </div>
-                  <p className="text-ui-sm text-ink-muted">{j.address} · sale amount (before tax) {formatMoney(j.commissionBase)}</p>
+                  <p className="break-words text-ui-sm text-ink-muted">{[j.customer, streetOf(j.address)].filter(Boolean).join(' · ')}{j.customer || j.address ? ' · ' : ''}sale amount (before tax) {formatMoney(j.commissionBase)}</p>
                   {draft ? <button type="button" onClick={() => setSplitJob(j.jobId)} className="min-h-tap text-ui-base font-semibold text-brand-700 underline underline-offset-2">Change who gets what</button> : null}
                   <ul className="mt-2 flex flex-col gap-1">
                     {j.paid.map((x, i) => (

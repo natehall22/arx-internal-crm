@@ -16,7 +16,7 @@ import { loadHourlyRoster, loadPlanForWeek, loadWeekPeople, type HourlyRosterRow
 import { planPayrollPeriod, type PlannedPayoutRow, type WaitingJob } from '@/lib/payroll-period-materialization'
 import { advanceOutstanding, describeAdvanceRule, loadAdvances, planAdvanceRecoveries, type AdvanceRow, type RecoveryItem } from '@/lib/payroll-advances'
 import { buildMultiStateWarnings, loadPayrollStates } from '@/lib/payroll-state-warnings'
-import { streetOf } from '@/lib/payroll-pay-sheet'
+import { adjustmentPayTypeLabel, streetOf, SYSTEM_ADJUSTMENTS } from '@/lib/payroll-pay-sheet'
 import { personRawTotal, payableTotal, type PayLineKind } from '@/lib/payroll-week-total'
 import { loadMinimumDecisions, minimumBasisTotal, parseWeeklyMinimum, weekMinimumFor, weeklyMinimumMath, weeklyMinimumOutcome, type WeekMinimum } from '@/lib/payroll-weekly-minimum'
 import { addWeeks, clockWords, nextWeekCutoff, sameWeekEnding, cutoffYmd, daysBetweenYmd, describePayWeek, WEEKDAY_NAMES, lastCutoffAtOrBefore, lateFundingUntil, payDateFor, weekDays, weekLabel, type PayWeekSchedule } from '@/lib/payroll-week-schedule'
@@ -83,6 +83,8 @@ export type PayWeekJobView = {
   jobId: string
   jobNumber: string
   address: string
+  /** The job's customer (for the card header). */
+  customer?: string
   commissionBase: number
   total: number
   paid: Array<{ userId: string; name: string; roleLabel: string; amount: number; math: string }>
@@ -219,7 +221,7 @@ export function composeWeek(inp: WeekInputs): { people: PayWeekPerson[]; jobs: P
     p.lines.push({ kind: 'Commission', what: `${job?.job_number ?? ''}${job?.address_text ? ` · ${job.address_text}` : ''}`.trim(), math, amount, jobId: r.job_id, jobNumber: job?.job_number, participantRole: r.participant_role, customer: job?.customer_name ?? undefined, address: streetOf(job?.address_text), roleKey: r.participant_role })
     let jv = byJob.get(r.job_id)
     if (!jv) {
-      jv = { jobId: r.job_id, jobNumber: job?.job_number ?? '', address: job?.address_text ?? '', commissionBase: base ?? 0, total: 0, paid: [] }
+      jv = { jobId: r.job_id, jobNumber: job?.job_number ?? '', address: job?.address_text ?? '', customer: job?.customer_name ?? undefined, commissionBase: base ?? 0, total: 0, paid: [] }
       byJob.set(r.job_id, jv)
     }
     jv.paid.push({ userId: r.user_id, name: p.name, roleLabel: payoutRoleWord(r.participant_role), amount, math })
@@ -246,6 +248,17 @@ export function composeWeek(inp: WeekInputs): { people: PayWeekPerson[]; jobs: P
   for (const a of inp.adjustments ?? []) {
     // An adjustment tied to a job names that job's customer and street (same job map as the commission rows), so it never reads as the line above it.
     const job = a.jobId ? inp.jobs.get(a.jobId) : undefined
+    // The same line also sits under its job in By job, with the same pay-type word (Commission / Withholding), so a job's total is every line on it.
+    if (a.jobId && job && !SYSTEM_ADJUSTMENTS.has(a.kind)) {
+      let jv = byJob.get(a.jobId)
+      if (!jv) {
+        const base = job.commission_comp_base != null ? Number(job.commission_comp_base) : null
+        jv = { jobId: a.jobId, jobNumber: job.job_number ?? '', address: job.address_text ?? '', customer: job.customer_name ?? undefined, commissionBase: base ?? 0, total: 0, paid: [] }
+        byJob.set(a.jobId, jv)
+      }
+      jv.paid.push({ userId: a.userId, name: person(a.userId).name, roleLabel: adjustmentPayTypeLabel({ kind: a.kind, jobId: a.jobId, amount: a.amount }, {}), amount: a.amount, math: a.reason })
+      jv.total = roundMoney(jv.total + a.amount)
+    }
     person(a.userId).lines.push({ kind: 'Adjustment', what: ADJUSTMENT_WORDS[a.kind] ?? 'Fix', math: a.reason, amount: a.amount, adjustmentId: a.kind === 'advance' || a.kind === 'advance_recovery' ? undefined : a.id, adjustmentKind: a.kind, jobId: a.jobId ?? undefined, jobNumber: job?.job_number, customer: job?.customer_name ?? undefined, address: streetOf(job?.address_text) })
   }
   for (const m of inp.minimums ?? []) {
