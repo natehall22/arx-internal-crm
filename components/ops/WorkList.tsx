@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Badge } from '@/components/ui/badge'
 import { useState } from 'react'
 
@@ -72,10 +73,17 @@ function OwnerChip({ job, owners }: { job: OpsBoardJob; owners: WorkOwners }) {
     )
   }
   const cls = `inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-ui border px-3 text-base font-semibold ${id ? 'border-gray-400 bg-gray-100 text-[#2c2c2a]' : 'border-red-400 bg-red-50 text-red-900'}`
-  return owners.canEdit ? (
-    <button type="button" onClick={() => setEditing(true)} aria-label={`${full}. Change owner`} title={full} data-testid="owner-chip" className={cls}>{label}</button>
-  ) : (
-    <span title={full} aria-label={full} data-testid="owner-chip" className={cls}>{label}</span>
+  // No owner shows a dash under the "Owner" title (the title already says what is missing; aria-label says it in words).
+  const shown = id ? label : '—'
+  return (
+    <div className="flex flex-col items-center gap-0.5">
+      <span className="text-xs font-semibold leading-none text-[#2c2c2a]" aria-hidden="true">Owner</span>
+      {owners.canEdit ? (
+        <button type="button" onClick={() => setEditing(true)} aria-label={`${full}. Change owner`} title={full} data-testid="owner-chip" className={cls}>{shown}</button>
+      ) : (
+        <span title={full} aria-label={full} data-testid="owner-chip" className={cls}>{shown}</span>
+      )}
+    </div>
   )
 }
 
@@ -90,8 +98,15 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
   const paid = group === 'to_collect' && isPaidUp(job as never)
   const overdue = isJobPastDue(job)
   const stuck = isStuck(job as never, group, ctx.clock, ctx.targets)
+  const router = useRouter()
+  // The whole card opens the job; anything interactive inside (links, buttons, the owner picker) keeps its own action.
+  const openJob = (e: import("react").MouseEvent<HTMLLIElement>) => {
+    if ((e.target as HTMLElement).closest('a, button, select, input, textarea, label, [role="button"]')) return
+    if (window.getSelection()?.toString()) return
+    router.push(`/ops/jobs/${job.id}`)
+  }
   return (
-    <li data-job-id={job.id} data-stuck={stuck ? 'true' : undefined} className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:gap-4">
+    <li data-job-id={job.id} data-stuck={stuck ? 'true' : undefined} onClick={openJob} className="flex cursor-pointer flex-col gap-2 px-3 py-3 hover:bg-gray-50 sm:flex-row sm:items-center sm:gap-4">
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-baseline gap-x-2 text-[#2c2c2a]">
           <Link href={`/ops/jobs/${job.id}`} className="font-mono text-base font-semibold hover:underline">{job.priority === 'urgent' ? 'Urgent · ' : ''}{job.job_number}</Link>
