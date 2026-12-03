@@ -37,6 +37,8 @@ export type WorkListContext = {
   onResume: (job: OpsBoardJob) => void
   /** Where "Open schedule →" goes (the install Board for service-plan companies). */
   scheduleHref: string
+  /** A search or chip filter is on: development cards open by themselves. */
+  filtering?: boolean
 }
 
 /** The one thing to do with a job from the list. */
@@ -77,7 +79,7 @@ function OwnerChip({ job, owners }: { job: OpsBoardJob; owners: WorkOwners }) {
   const shown = id ? label : '—'
   return (
     <div className="flex flex-col items-center gap-0.5">
-      <span className="text-xs font-semibold leading-none text-[#2c2c2a]" aria-hidden="true">Owner</span>
+      <span className="text-sm font-semibold leading-none text-[#2c2c2a]" aria-hidden="true">Owner</span>
       {owners.canEdit ? (
         <button type="button" onClick={() => setEditing(true)} aria-label={`${full}. Change owner`} title={full} data-testid="owner-chip" className={cls}>{shown}</button>
       ) : (
@@ -102,7 +104,14 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
   // The whole card opens the job; anything interactive inside (links, buttons, the owner picker) keeps its own action.
   const openJob = (e: import("react").MouseEvent<HTMLLIElement>) => {
     if ((e.target as HTMLElement).closest('a, button, select, input, textarea, label, [role="button"]')) return
-    if (window.getSelection()?.toString()) return
+    if (e.shiftKey || e.altKey) return
+    // Only a selection made inside this card blocks the tap (a stale one elsewhere on the page must not).
+    const sel = window.getSelection()
+    if (sel && !sel.isCollapsed && sel.toString() && e.currentTarget.contains(sel.anchorNode)) return
+    if (e.metaKey || e.ctrlKey) {
+      window.open(`/ops/jobs/${job.id}`, '_blank', 'noopener')
+      return
+    }
     router.push(`/ops/jobs/${job.id}`)
   }
   return (
@@ -171,6 +180,7 @@ function Rows({ jobs, group, ctx }: { jobs: OpsBoardJob[]; group: WorkGroupKey; 
               builder={entry.builder}
               customerId={entry.customerId}
               jobs={entry.jobs}
+              forceOpen={ctx.filtering}
               renderJob={(job) => (
                 <div key={job.id} className="rounded-ui border bg-white">
                   <ul><WorkRow job={job} group={group} ctx={ctx} /></ul>

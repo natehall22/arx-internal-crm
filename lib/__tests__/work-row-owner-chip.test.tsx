@@ -31,10 +31,17 @@ describe('owner chip', () => {
 })
 
 describe('development card', () => {
+  const calm = { ...(job as object), priority: 'normal', scheduled_date: null, catch_up: null } as never
   it('is one collapsed row by default', () => {
-    const html = renderToStaticMarkup(<DevelopmentGroupCard name="Cherry Oaks" builder="Testing Tester" customerId={null} jobs={[job]} renderJob={() => null} />)
+    const html = renderToStaticMarkup(<DevelopmentGroupCard name="Cherry Oaks" builder="Testing Tester" customerId={null} jobs={[calm]} renderJob={() => null} />)
     expect(html).toContain('aria-expanded="false"')
     expect(html).not.toContain('Open development')
     expect(html).not.toContain('Show lots')
+  })
+  it('opens by itself while a filter is on, and keeps flags on the collapsed face', () => {
+    const html = renderToStaticMarkup(<DevelopmentGroupCard name="Cherry Oaks" builder={null} customerId={null} jobs={[calm]} renderJob={() => null} forceOpen />)
+    expect(html).toContain('aria-expanded="true"')
+    const urgent = renderToStaticMarkup(<DevelopmentGroupCard name="Cherry Oaks" builder={null} customerId={null} jobs={[{ ...(calm as object), priority: 'urgent' } as never]} renderJob={() => null} />)
+    expect(urgent).toContain('1 urgent')
   })
 })

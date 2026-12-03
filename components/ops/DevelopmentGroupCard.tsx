@@ -23,28 +23,35 @@ export default function DevelopmentGroupCard({
   customerId,
   jobs,
   renderJob,
+  forceOpen = false,
 }: {
   name: string
   builder: string | null
   customerId: string | null
   jobs: OpsBoardJob[]
   renderJob: (job: OpsBoardJob) => ReactNode
+  /** A search or chip filter is active: show what matched without a tap. */
+  forceOpen?: boolean
 }) {
-  // Collapsed by default, always: one row until tapped. Nothing is remembered.
-  const [expanded, setExpanded] = useState(false)
-  const [open, setOpen] = useState(false)
+  // Collapsed by default: one row until tapped. Nothing is remembered. It opens by itself (lots shown) while a search or chip
+  // filter is active or when it holds a flagged job (overdue / urgent / stuck), so a match is never hidden behind a tap.
+  const [tapExpanded, setExpanded] = useState<boolean | null>(null)
+  const [tapOpen, setOpen] = useState<boolean | null>(null)
   const dates = jobs.map((j) => j.scheduled_date).filter((d): d is string => Boolean(d)).sort()
   const overdue = jobs.filter((j) => isJobPastDue(j)).length
   const urgent = jobs.filter((j) => j.priority === 'urgent').length
   const stuck = jobs.filter((j) => j.catch_up?.stuck).length
   const flags = [overdue && `${overdue} overdue`, urgent && `${urgent} urgent`, stuck && `${stuck} stuck`].filter(Boolean).join(' · ')
+  const autoOpen = forceOpen || Boolean(overdue || urgent || stuck)
+  const expanded = tapExpanded ?? autoOpen
+  const open = tapOpen ?? autoOpen
   const lots = jobs.map((j) => j.development?.lot).filter((l): l is string => Boolean(l))
   const href = `/ops/developments?development=${encodeURIComponent(name)}${customerId ? `&customer=${encodeURIComponent(customerId)}` : ''}`
   return (
     <div className="rounded-lg border-2 border-gray-300 bg-white p-3 shadow-sm">
       <button
         type="button"
-        onClick={() => setExpanded((v) => !v)}
+        onClick={() => setExpanded(!expanded)}
         aria-expanded={expanded}
         aria-label={`${name}, ${developmentCountLabel(jobs)}. ${expanded ? 'Collapse' : 'Expand'}`}
         className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left"
@@ -58,9 +65,9 @@ export default function DevelopmentGroupCard({
           <span aria-hidden="true" className={`text-[#2c2c2a] transition-transform ${expanded ? 'rotate-180' : ''}`}>▾</span>
         </span>
       </button>
+      {flags && <p className="mt-1 text-sm font-semibold text-red-700">{flags}</p>}
       {expanded && (
         <>
-      {flags && <p className="mt-2 text-sm font-semibold text-red-700">{flags}</p>}
       {lots.length > 0 && (
         <p className="mt-2 line-clamp-2 text-sm text-[#2c2c2a]">
           Lots {lots.slice(0, 12).join(', ')}
@@ -76,7 +83,7 @@ export default function DevelopmentGroupCard({
       <div className="mt-3 flex gap-2">
         <button
           type="button"
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => setOpen(!open)}
           aria-expanded={open}
           className="min-h-[44px] flex-1 rounded-md border border-gray-300 px-3 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50"
         >
