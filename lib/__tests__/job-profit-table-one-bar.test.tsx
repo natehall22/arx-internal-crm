@@ -70,4 +70,13 @@ describe('Job profit: one bar, tiles that follow it', () => {
     expect(within(tile('Gross profit')).queryByTestId('ticker-change')).toBeNull()
     expect(within(tile('Contract')).queryByTestId('ticker-change')).not.toBeNull()
   })
+  it('the cancelled-jobs note shows only while such a job is on screen', () => {
+    const rows = [...ROWS, row({ id: 'EEE', jobStatus: 'cancelled', commission: null, grossProfit: null })]
+    render(<JobProfitTable rows={rows} month={MONTH} />)
+    expect(screen.queryByText(/Cancelled jobs are never priced/)).toBeNull()
+    fireEvent.change(screen.getByLabelText('Job status'), { target: { value: 'cancelled' } })
+    expect(screen.getByText(/Cancelled jobs are never priced/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Search customer, job number or address'), { target: { value: 'zzzz' } })
+    expect(screen.queryByText(/Cancelled jobs are never priced/)).toBeNull()
+  })
 })

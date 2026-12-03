@@ -7,7 +7,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 import { DataTable, type ViewState } from '@/components/ui/data-table'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { formatMoney } from '@/lib/format'
-import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, profitTicker, profitTiles, type ProfitRow } from '@/lib/job-profit-tiles'
+import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, profitTicker, profitTiles, visibleProfitRows, type ProfitRow } from '@/lib/job-profit-tiles'
 import type { TickerMonthDays } from '@/lib/ticker-windows'
 
 export type { ProfitRow }
@@ -113,7 +113,8 @@ export default function JobProfitTable({
   const ticker = React.useMemo(() => profitTicker(rows, bar.chosen, bar.search, m, oldestLoaded, commissionError), [rows, bar, m, oldestLoaded, commissionError])
   const tiles = React.useMemo(() => profitTiles(ticker, bar.chosen, bar.search), [ticker, bar.chosen, bar.search])
   const unpriced = ticker.listed.unpriced
-  const cancelledUnpaid = rows.some((r) => r.jobStatus === 'cancelled' && r.commission == null) && ticker.listed.count > 0 && (bar.chosen.jstatus === 'cancelled')
+  // Only the rows on screen: the note shows when a listed cancelled job has no paid commission.
+  const cancelledUnpaid = React.useMemo(() => visibleProfitRows(rows, bar.chosen, bar.search).some((r) => r.jobStatus === 'cancelled' && r.commission == null), [rows, bar])
 
   return (
     <>
