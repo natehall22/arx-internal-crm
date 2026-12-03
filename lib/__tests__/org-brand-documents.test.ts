@@ -132,6 +132,8 @@ describe('PDFs are byte-identical for the original company', () => {
       statementUrl: 'https://example.com/commissions/statement/period-123',
       brand: PROD_ARX,
     })
+    // Hash moved on purpose (pay-line-names): the only text change in this fixture is the bottom note, which no longer promises
+    // "Customer names" (job-fix rows now carry them). Extracted PDF text before/after was diffed: nothing else, no brand or layout change.
     expect(sha(buf)).toBe(pdfGolden.sha256.payroll_statement)
   })
 })
