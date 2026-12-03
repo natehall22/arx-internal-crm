@@ -1084,7 +1084,27 @@ const SCREENS: Screen[] = [
     } }, { name: 'accepted-this-week-view', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Accepted this week' }); await p.waitForSelector('text=P-00118 >> visible=true'); if (await p.getByText('P-00121').locator('visible=true').count()) throw new Error('other rows leaked into the accepted-this-week view') } }] },
   { name: 'list-leads', path: '/dev-harness/leads', ready: 'text=Ashley Gaines >> visible=true' },
   { name: 'list-job-profit', path: '/dev-harness/job-profit', ready: 'text=Gaines >> visible=true',
-    states: [{ name: 'low-margin', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Low margin (under 20%)' }); await p.waitForSelector('text=Cox >> visible=true') } }] },
+    states: [{ name: 'low-margin', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Low margin (under 20%)' }); await p.waitForSelector('text=Cox >> visible=true') } },
+    { name: 'ticker-and-one-bar', run: async (p) => {
+      // Six tiles with a change line (this month vs the same days last month); ONE bar (dates, job status, source and the rest, no Apply button).
+      const tiles = p.locator('section[aria-label="Job profit at a glance"] > div > *')
+      if ((await tiles.count()) !== 6) throw new Error(`job profit ticker should have 6 tiles, found ${await tiles.count()}`)
+      await p.waitForSelector('[data-testid=ticker-change] >> visible=true')
+      if (await p.getByRole('button', { name: 'Apply' }).count()) throw new Error('the old Apply button is back: filters apply live')
+      for (const label of ['From', 'To', 'Job status', 'Source', 'Tracker status', 'Gross margin', 'Reconciled', 'Cost lines', 'Commission']) {
+        if (!(await p.getByLabel(label, { exact: true }).first().isVisible())) throw new Error(`filter ${label} is missing from the bar`)
+      }
+      const href = await p.locator('section[aria-label="Job profit at a glance"] a', { hasText: 'Commission' }).getAttribute('href')
+      if (!href || !href.includes('priced=unpriced')) throw new Error(`the Commission tile should open the unpriced jobs: ${href}`)
+      // Cancelled jobs stay out until asked for by name; a filter applies live and the tiles follow the list.
+      if (await p.getByText('Ortega').locator('visible=true').count()) throw new Error('a cancelled job shows in the default list')
+      await p.getByLabel('Job status', { exact: true }).selectOption({ label: 'Cancelled' })
+      await p.waitForSelector('text=Ortega >> visible=true')
+      await p.getByLabel('Job status', { exact: true }).selectOption({ label: 'Job status: all (not cancelled)' })
+      await p.getByLabel('Source', { exact: true }).selectOption({ label: 'Call Center' })
+      await p.waitForSelector('text=Cox >> visible=true')
+      if (await p.getByText('Gaines').locator('visible=true').count()) throw new Error('the Call Center source filter should leave only call center jobs')
+    } }] },
   { name: 'list-appointments', path: '/dev-harness/appointments', ready: 'text=Ashley Gaines >> visible=true',
     states: [{ name: 'ticker-and-one-picker', run: async (p) => {
       // Four tiles with the visit word, the change vs last week, and ONE control that says "Upcoming" (the saved-view picker; no second "When" dropdown).

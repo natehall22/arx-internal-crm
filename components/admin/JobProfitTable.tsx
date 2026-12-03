@@ -1,41 +1,18 @@
 'use client'
 
 import Link from 'next/link'
+import * as React from 'react'
 import type { ColumnDef } from '@tanstack/react-table'
 
-import { DataTable, type TableFilter, type TableView } from '@/components/ui/data-table'
+import { DataTable, type ViewState } from '@/components/ui/data-table'
+import { StatTiles } from '@/components/ui/stat-tiles'
 import { formatMoney } from '@/lib/format'
+import { PROFIT_FILTERS, PROFIT_SYSTEM_VIEWS, profitTicker, profitTiles, type ProfitRow } from '@/lib/job-profit-tiles'
+import type { TickerMonthDays } from '@/lib/ticker-windows'
 
-/** One tracker line, already computed on the server (money math stays there). */
-export type ProfitRow = {
-  id: string
-  jobNumber: string
-  lastName: string
-  customerName: string
-  address: string | null
-  saleDate: string | null
-  saleAmount: number
-  /** Billed by the hour: saleAmount is what has been invoiced so far, not a contract. */
-  billedSoFar?: boolean
-  financeCost: number
-  /** The stored commission base (signed contract + change orders, sales tax out; the dealer fee is never deducted). */
-  commissionBase: number
-  materials: number
-  labor: number
-  misc: number
-  totalExpenses: number
-  /** What payroll paid or computes for this job (lib/job-commission-actual.ts); null = not priced yet. */
-  commission: number | null
-  commissionNote: string | null
-  grossProfit: number | null
-  grossPercent: number | null
-  notes: string | null
-  status: string
-  unreviewed: boolean
-}
+export type { ProfitRow }
 
 const pct = (v: number | null) => (v == null || !Number.isFinite(v) ? '—' : `${v.toFixed(2)}%`)
-const marginBand = (r: ProfitRow) => (r.grossPercent == null ? 'none' : r.grossPercent >= 35 ? 'high' : r.grossPercent >= 20 ? 'ok' : 'low')
 const money = (c: { getValue: () => unknown }) => formatMoney(Number(c.getValue()) || 0)
 const R = { align: 'right' as const }
 
@@ -59,7 +36,7 @@ const COLUMNS: ColumnDef<ProfitRow, any>[] = [
   { id: 'customer', header: 'Customer', accessorFn: (r) => r.customerName, meta: { mobile: 'hide' as const } },
   { id: 'address', header: 'Address', accessorFn: (r) => r.address ?? '', cell: (c) => <span className="block max-w-[16rem] truncate">{(c.getValue() as string) || '—'}</span> },
   {
-    accessorKey: 'saleAmount',
+    accessorKey: 'saleAmount', enableGlobalFilter: false,
     header: 'Contract',
     cell: (c) => (
       <span>
@@ -69,13 +46,13 @@ const COLUMNS: ColumnDef<ProfitRow, any>[] = [
     ),
     meta: R,
   },
-  { accessorKey: 'financeCost', header: 'Finance costs', cell: money, meta: { ...R, mobile: 'hide' as const } },
-  { accessorKey: 'commissionBase', header: 'Commission base', cell: money, meta: { ...R, mobile: 'hide' as const } },
-  { accessorKey: 'materials', header: 'Materials', cell: money, meta: { ...R, mobile: 'hide' as const } },
-  { accessorKey: 'labor', header: 'Labor', cell: money, meta: { ...R, mobile: 'hide' as const } },
-  { accessorKey: 'misc', header: 'Misc', cell: money, meta: { ...R, mobile: 'hide' as const } },
+  { accessorKey: 'financeCost', enableGlobalFilter: false, header: 'Finance costs', cell: money, meta: { ...R, mobile: 'hide' as const } },
+  { accessorKey: 'commissionBase', enableGlobalFilter: false, header: 'Commission base', cell: money, meta: { ...R, mobile: 'hide' as const } },
+  { accessorKey: 'materials', enableGlobalFilter: false, header: 'Materials', cell: money, meta: { ...R, mobile: 'hide' as const } },
+  { accessorKey: 'labor', enableGlobalFilter: false, header: 'Labor', cell: money, meta: { ...R, mobile: 'hide' as const } },
+  { accessorKey: 'misc', enableGlobalFilter: false, header: 'Misc', cell: money, meta: { ...R, mobile: 'hide' as const } },
   {
-    accessorKey: 'totalExpenses',
+    accessorKey: 'totalExpenses', enableGlobalFilter: false,
     header: 'Total expenses',
     cell: (c) => (
       <span>
@@ -86,7 +63,7 @@ const COLUMNS: ColumnDef<ProfitRow, any>[] = [
     meta: R,
   },
   {
-    accessorKey: 'commission',
+    accessorKey: 'commission', enableGlobalFilter: false,
     header: 'Commission',
     cell: (c) => {
       const r = c.row.original
@@ -101,36 +78,73 @@ const COLUMNS: ColumnDef<ProfitRow, any>[] = [
     },
     meta: R,
   },
-  { accessorKey: 'grossProfit', header: 'Gross profit', cell: (c) => (c.getValue() == null ? '—' : formatMoney(Number(c.getValue()))), meta: R },
-  { accessorKey: 'grossPercent', header: 'GP %', cell: (c) => pct(c.getValue()), meta: R },
+  { accessorKey: 'grossProfit', enableGlobalFilter: false, header: 'Gross profit', cell: (c) => (c.getValue() == null ? '—' : formatMoney(Number(c.getValue()))), meta: R },
+  { accessorKey: 'grossPercent', enableGlobalFilter: false, header: 'GP %', cell: (c) => pct(c.getValue()), meta: R },
   { id: 'notes', header: 'Notes', accessorFn: (r) => r.notes ?? '', cell: (c) => <span className="block max-w-[14rem] truncate" title={(c.getValue() as string) || undefined}>{(c.getValue() as string) || '—'}</span>, meta: { mobile: 'hide' as const } },
   { accessorKey: 'status', header: 'Status' },
 ]
 
-const FILTERS: TableFilter<ProfitRow>[] = [
-  { key: 'status', label: 'Tracker status', options: ['Reconciled & Closed', 'Deposit Received', 'Sold', 'Materials', 'Scheduled', 'In Progress', 'Complete', 'Collected', 'On Hold'].map((v) => ({ value: v, label: v })), accessor: (r) => r.status },
-  { key: 'margin', label: 'Gross margin', options: [{ value: 'low', label: 'Under 20%' }, { value: 'ok', label: '20–35%' }, { value: 'high', label: '35% and up' }], accessor: marginBand },
-  { key: 'recon', label: 'Reconciled', options: [{ value: 'open', label: 'Not reconciled yet' }, { value: 'done', label: 'Reconciled & closed' }], accessor: (r) => (r.status === 'Reconciled & Closed' ? 'done' : 'open') },
-  { key: 'costs', label: 'Cost lines', options: [{ value: 'unreviewed', label: 'Has unreviewed lines' }], accessor: (r) => (r.unreviewed ? 'unreviewed' : '') },
-]
-const NEWEST = [{ id: 'job', desc: true }]
-const SYSTEM_VIEWS: TableView[] = [
-  { id: 'sys:low', name: 'Low margin (under 20%)', state: { sorting: [{ id: 'grossPercent', desc: false }], search: '', filters: { margin: 'low' } } },
-  { id: 'sys:unreviewed', name: 'Unreviewed cost lines', state: { sorting: NEWEST, search: '', filters: { costs: 'unreviewed' } } },
-  { id: 'sys:open', name: 'Not reconciled yet', state: { sorting: NEWEST, search: '', filters: { recon: 'open' } } },
-]
+/**
+ * The job profit tracker's tiles + ONE filter bar + list. The tiles are computed from the same rows and the same bar state as the list
+ * (lib/job-profit-tiles.ts), so a tile can never disagree with the rows under it; the change line is the earlier equal period of those rows.
+ */
+export default function JobProfitTable({
+  rows,
+  month,
+  oldestLoaded = null,
+  capped = false,
+  commissionError = false,
+  initialFilters,
+  initialSearch = '',
+}: {
+  rows: ProfitRow[]
+  month?: TickerMonthDays
+  /** Set only when the loader hit its cap: the oldest sale date it holds. */
+  oldestLoaded?: string | null
+  capped?: boolean
+  commissionError?: boolean
+  initialFilters?: Record<string, string>
+  initialSearch?: string
+}) {
+  const [bar, setBar] = React.useState<{ chosen: Record<string, string>; search: string }>({ chosen: initialFilters ?? {}, search: initialSearch })
+  const onState = React.useCallback((s: ViewState) => setBar({ chosen: s.filters ?? {}, search: s.search }), [])
+  const m = React.useMemo<TickerMonthDays>(() => month ?? { monthStart: '9999-01-01', today: '9999-01-01', prevStart: '9999-01-01', prevEnd: '9999-01-01' }, [month])
+  const ticker = React.useMemo(() => profitTicker(rows, bar.chosen, bar.search, m, oldestLoaded), [rows, bar, m, oldestLoaded])
+  const tiles = React.useMemo(() => profitTiles(ticker, bar.chosen), [ticker, bar.chosen])
+  const unpriced = ticker.listed.unpriced
 
-export default function JobProfitTable({ rows }: { rows: ProfitRow[] }) {
   return (
-    <DataTable
-      columns={COLUMNS}
-      data={rows}
-      tableKey="job_profit"
-      getRowId={(r) => r.id}
-      searchPlaceholder="Search customer, job number or address"
-      filters={FILTERS}
-      systemViews={SYSTEM_VIEWS}
-      empty={{ title: 'No jobs match', body: 'Change the date range or status above.' }}
-    />
+    <>
+      {/* The ONE tile row (the kit). Company financials: this whole page is behind reports:financials. */}
+      <section aria-label="Job profit at a glance" className="mb-6">
+        <StatTiles className="sm:grid-cols-3 lg:grid-cols-6" tiles={tiles} />
+      </section>
+
+      {commissionError && (
+        <p className="mb-4 text-sm font-semibold" style={{ color: '#7f1d1d' }}>
+          Payroll could not be reached, so jobs that are not paid yet show no commission or profit. Try again in a minute.
+        </p>
+      )}
+      {unpriced > 0 && (
+        <p className="mb-4 text-sm text-gray-900">
+          {unpriced} {unpriced === 1 ? 'job is' : 'jobs are'} not priced by payroll yet (no sale price or nobody credited), so {unpriced === 1 ? 'it is' : 'they are'} left out of commission and profit.
+        </p>
+      )}
+      {capped && <p className="mb-4 text-sm text-gray-900">Showing the newest {rows.length} jobs. Older jobs are not in these numbers.</p>}
+
+      <DataTable
+        columns={COLUMNS}
+        data={rows}
+        tableKey="job_profit"
+        getRowId={(r) => r.id}
+        searchPlaceholder="Search customer, job number or address"
+        filters={PROFIT_FILTERS}
+        systemViews={PROFIT_SYSTEM_VIEWS}
+        initialFilters={initialFilters}
+        initialSearch={initialSearch}
+        onStateChange={onState}
+        empty={{ title: 'No jobs match', body: 'Change the dates or filters above.' }}
+      />
+    </>
   )
 }

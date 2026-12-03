@@ -1,0 +1,218 @@
+import type { StatTile } from '@/components/ui/stat-tiles'
+import { applyTableFilters, type TableFilter, type TableView } from '@/components/ui/data-table'
+import { addDaysYmd, daysBetweenYmd } from '@/lib/service-plans'
+import type { TickerMonthDays } from '@/lib/ticker-windows'
+
+/**
+ * Job profit tracker: the row, the filters, the totals and the ticker, in ONE place (client-safe, pure).
+ * The page loads every job once (lib/job-cost-ledger + payroll commission, as before); the tiles and the list are the SAME rows through
+ * the SAME filters, and the previous period is those rows again in the earlier window, so no number has a second definition.
+ */
+
+/** One tracker line, already computed on the server (money math stays there). */
+export type ProfitRow = {
+  id: string
+  jobNumber: string
+  lastName: string
+  customerName: string
+  address: string | null
+  saleDate: string | null
+  saleAmount: number
+  /** Billed by the hour: saleAmount is what has been invoiced so far, not a contract. */
+  billedSoFar?: boolean
+  financeCost: number
+  /** The stored commission base (signed contract + change orders, sales tax out; the dealer fee is never deducted). */
+  commissionBase: number
+  materials: number
+  labor: number
+  misc: number
+  totalExpenses: number
+  /** What payroll paid or computes for this job (lib/job-commission-actual.ts); null = not priced yet. */
+  commission: number | null
+  commissionNote: string | null
+  grossProfit: number | null
+  grossPercent: number | null
+  notes: string | null
+  status: string
+  unreviewed: boolean
+  /** The job's own status (production_jobs.status); blank on older callers. */
+  jobStatus?: string
+  /** The lead came from the call center. */
+  callCenter?: boolean
+}
+
+export const CANCELLED = 'cancelled'
+const YMD = /^\d{4}-\d{2}-\d{2}$/
+export const isYmd = (v: unknown): v is string => typeof v === 'string' && YMD.test(v) && !Number.isNaN(Date.parse(v))
+
+export const marginBand = (r: ProfitRow) => (r.grossPercent == null ? 'none' : r.grossPercent >= 35 ? 'high' : r.grossPercent >= 20 ? 'ok' : 'low')
+
+/** The old top bar's Status choices; "all" (blank) = every job but cancelled ones, as before. */
+export const JOB_STATUS_OPTIONS = [
+  { value: 'open', label: 'Open' },
+  { value: 'closed', label: 'Closed' },
+  { value: 'sold', label: 'Sold' },
+  { value: 'materials', label: 'Materials' },
+  { value: 'scheduled', label: 'Scheduled' },
+  { value: 'in_progress', label: 'In progress' },
+  { value: 'complete', label: 'Complete' },
+  { value: 'collected', label: 'Collected' },
+  { value: 'on_hold', label: 'On hold' },
+  { value: CANCELLED, label: 'Cancelled' },
+]
+const CLOSED = ['complete', 'collected']
+export function jobStatusMatches(jobStatus: string | undefined, value: string): boolean {
+  const s = jobStatus ?? ''
+  if (value === 'closed') return CLOSED.includes(s)
+  if (value === 'open') return s !== CANCELLED && !CLOSED.includes(s)
+  return s === value
+}
+
+/** Every filter on the page, in ONE bar. Keys `status`, `margin`, `recon`, `costs` are the saved-view keys that already exist. */
+export const PROFIT_FILTERS: TableFilter<ProfitRow>[] = [
+  { key: 'from', label: 'From', type: 'date', options: [], match: (r, v) => !!r.saleDate && r.saleDate >= v },
+  { key: 'to', label: 'To', type: 'date', options: [], match: (r, v) => !!r.saleDate && r.saleDate <= v },
+  { key: 'jstatus', label: 'Job status', allLabel: 'Job status: all (not cancelled)', options: JOB_STATUS_OPTIONS, match: (r, v) => jobStatusMatches(r.jobStatus, v), whenAll: (r) => r.jobStatus !== CANCELLED },
+  { key: 'source', label: 'Source', allLabel: 'Source: all', options: [{ value: 'call_center', label: 'Call Center' }], match: (r) => r.callCenter === true },
+  { key: 'status', label: 'Tracker status', options: ['Reconciled & Closed', 'Deposit Received', 'Sold', 'Materials', 'Scheduled', 'In Progress', 'Complete', 'Collected', 'On Hold'].map((v) => ({ value: v, label: v })), accessor: (r) => r.status },
+  { key: 'margin', label: 'Gross margin', options: [{ value: 'low', label: 'Under 20%' }, { value: 'ok', label: '20–35%' }, { value: 'high', label: '35% and up' }], accessor: marginBand },
+  { key: 'recon', label: 'Reconciled', options: [{ value: 'open', label: 'Not reconciled yet' }, { value: 'done', label: 'Reconciled & closed' }], accessor: (r) => (r.status === 'Reconciled & Closed' ? 'done' : 'open') },
+  { key: 'costs', label: 'Cost lines', options: [{ value: 'unreviewed', label: 'Has unreviewed lines' }], accessor: (r) => (r.unreviewed ? 'unreviewed' : '') },
+  { key: 'priced', label: 'Commission', options: [{ value: 'unpriced', label: 'Not priced yet' }, { value: 'priced', label: 'Priced' }], accessor: (r) => (r.commission == null ? 'unpriced' : 'priced') },
+]
+export const PROFIT_FILTER_KEYS = PROFIT_FILTERS.map((f) => f.key)
+const DATE_KEYS = ['from', 'to']
+
+const NEWEST = [{ id: 'job', desc: true }]
+export const PROFIT_SYSTEM_VIEWS: TableView[] = [
+  { id: 'sys:low', name: 'Low margin (under 20%)', state: { sorting: [{ id: 'grossPercent', desc: false }], search: '', filters: { margin: 'low' } } },
+  { id: 'sys:unreviewed', name: 'Unreviewed cost lines', state: { sorting: NEWEST, search: '', filters: { costs: 'unreviewed' } } },
+  { id: 'sys:open', name: 'Not reconciled yet', state: { sorting: NEWEST, search: '', filters: { recon: 'open' } } },
+]
+
+/** The words the list's search box looks in (the table's searchable columns): ONE definition for the list and the previous period. */
+export function profitRowSearchText(r: ProfitRow): string[] {
+  return [r.jobNumber, r.customerName, r.address ?? '', r.notes ?? '', r.status]
+}
+export function profitRowMatchesSearch(r: ProfitRow, search: string): boolean {
+  if (!search) return true
+  const needle = search.toLowerCase()
+  return profitRowSearchText(r).some((t) => t.toLowerCase().includes(needle))
+}
+
+/** The rows the list shows for a bar state: the table's own filter rule + the search box. `skip` leaves filters out (the dates, for the previous period). */
+export function visibleProfitRows(all: ProfitRow[], chosen: Record<string, string>, search: string, skip: string[] = []): ProfitRow[] {
+  const filters = skip.length ? PROFIT_FILTERS.filter((f) => !skip.includes(f.key)) : PROFIT_FILTERS
+  return applyTableFilters(all, filters, chosen).filter((r) => profitRowMatchesSearch(r, search))
+}
+
+export type ProfitTotals = { count: number; contract: number; finance: number; expenses: number; commission: number; gross: number; grossBase: number; unpriced: number; margin: number | null }
+
+/** The ONE sum behind a tile row. Gross profit and margin count only jobs payroll could price (a null gross is left out, never a $0). */
+export function computeProfitTotals(rows: readonly ProfitRow[]): ProfitTotals {
+  const t = { count: rows.length, contract: 0, finance: 0, expenses: 0, commission: 0, gross: 0, grossBase: 0, unpriced: 0, margin: null as number | null }
+  for (const r of rows) {
+    t.contract += r.saleAmount
+    t.finance += r.financeCost
+    t.expenses += r.totalExpenses
+    if (r.commission == null) t.unpriced += 1
+    else t.commission += r.commission
+    if (r.grossProfit != null) {
+      t.gross += r.grossProfit
+      t.grossBase += r.saleAmount
+    }
+  }
+  t.margin = t.grossBase > 0 ? (t.gross / t.grossBase) * 100 : null
+  return t
+}
+
+export type CompareWindow = { start: string; end: string }
+export type ProfitCompare = { cur: CompareWindow; prev: CompareWindow; vs: string }
+
+/**
+ * The period a ticker compares: the From/To window against the window right before it of the SAME length; with no dates, this month so
+ * far against the same days of last month. null = no honest comparison (only a To date, or the dates are backwards).
+ */
+export function profitCompare(chosen: Record<string, string>, month: TickerMonthDays): ProfitCompare | null {
+  const from = isYmd(chosen.from) ? chosen.from : ''
+  const to = isYmd(chosen.to) ? chosen.to : ''
+  if (!from && !to) {
+    return { cur: { start: month.monthStart, end: month.today }, prev: { start: month.prevStart, end: month.prevEnd }, vs: 'this month vs same days last month' }
+  }
+  if (!from) return null
+  const end = to || month.today
+  const days = daysBetweenYmd(from, end) + 1
+  if (days < 1) return null
+  return {
+    cur: { start: from, end },
+    prev: { start: addDaysYmd(from, -days), end: addDaysYmd(from, -1) },
+    vs: days === 1 ? 'vs the day before' : `vs the ${days} days before`,
+  }
+}
+
+const inDays = (r: ProfitRow, w: CompareWindow) => !!r.saleDate && r.saleDate >= w.start && r.saleDate <= w.end
+
+/** `listed` = the list as shown; `period` = the rows inside the compared window (differs from `listed` only when no dates are chosen). */
+export type ProfitTicker = { listed: ProfitTotals; period: ProfitTotals; previous: ProfitTotals | null; vs: string | null }
+
+/**
+ * Totals for the list as shown, and for the window before it. Both come from the same rows and the same bar state minus the dates
+ * (which ARE the window). `oldestLoaded` is set only when the loader hit its cap: a previous window that starts before it is not fully
+ * loaded, so no change is shown (never a wrong one).
+ */
+export function profitTicker(all: ProfitRow[], chosen: Record<string, string>, search: string, month: TickerMonthDays, oldestLoaded: string | null): ProfitTicker {
+  const listed = computeProfitTotals(visibleProfitRows(all, chosen, search))
+  const win = profitCompare(chosen, month)
+  if (!win || (oldestLoaded && win.prev.start < oldestLoaded)) return { listed, period: listed, previous: null, vs: null }
+  const base = visibleProfitRows(all, chosen, search, DATE_KEYS)
+  return { listed, period: computeProfitTotals(base.filter((r) => inDays(r, win.cur))), previous: computeProfitTotals(base.filter((r) => inDays(r, win.prev))), vs: win.vs }
+}
+
+const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })
+
+/** Hrefs carry only the filters that decide the window and the job set, so a tap lands on the same jobs, narrowed. */
+export function profitHref(base: string, chosen: Record<string, string>, extra: Record<string, string>): string {
+  const p = new URLSearchParams()
+  if (isYmd(chosen.from)) p.set('from', chosen.from)
+  if (isYmd(chosen.to)) p.set('to', chosen.to)
+  if (chosen.source === 'call_center') p.set('source', 'call_center')
+  if (chosen.jstatus) p.set('status', chosen.jstatus)
+  for (const [k, v] of Object.entries(extra)) p.set(k, v)
+  const q = p.toString()
+  return q ? `${base}?${q}` : base
+}
+
+export function profitTiles(pair: ProfitTicker, chosen: Record<string, string>, base = '/admin/job-profit-tracker'): StatTile[] {
+  const cc = chosen.source === 'call_center'
+  const { listed, period, previous, vs } = pair
+  const cmp = (cur: number, prev: number | undefined, lowerIsBetter = false) => (vs && previous ? { current: cur, previous: prev, vs, lowerIsBetter } : undefined)
+  const pts = previous && vs && period.margin != null && previous.margin != null ? period.margin - previous.margin : null
+  const trend = pts == null || Math.abs(pts) < 0.05 ? undefined : { dir: pts > 0 ? ('up' as const) : ('down' as const), text: `${Math.abs(pts).toFixed(1)} pts ${vs}` }
+  return [
+    { key: 'contract', label: cc ? 'Call Center Contract' : 'Contract', value: usd(listed.contract), hint: `${listed.count} ${listed.count === 1 ? 'job' : 'jobs'} listed`, compare: cmp(period.contract, previous?.contract) },
+    { key: 'finance', label: 'Finance costs', value: usd(listed.finance), compare: cmp(period.finance, previous?.finance, true) },
+    { key: 'expenses', label: 'Expenses', value: usd(listed.expenses), compare: cmp(period.expenses, previous?.expenses, true) },
+    { key: 'gross', label: cc ? 'Call Center Gross Profit' : 'Gross profit', value: usd(listed.gross), compare: cmp(period.gross, previous?.gross) },
+    { key: 'margin', label: 'Gross margin', value: listed.margin == null ? '—' : `${listed.margin.toFixed(1)}%`, hint: listed.unpriced > 0 ? 'priced jobs only' : undefined, trend, tone: listed.margin != null && listed.margin < 20 ? 'warn' : undefined, href: profitHref(base, chosen, { margin: 'low' }) },
+    { key: 'commission', label: 'Commission', value: usd(listed.commission), hint: listed.unpriced > 0 ? `${listed.unpriced} not priced yet` : undefined, compare: cmp(period.commission, previous?.commission, true), href: listed.unpriced > 0 ? profitHref(base, chosen, { priced: 'unpriced' }) : undefined },
+  ]
+}
+
+/**
+ * The bar state a URL opens on. The old top bar's links (?status= ?from= ?to= ?source= ?q=) keep working: they become the same
+ * filters the bar shows; anything not on the allow-list is ignored (a bad link opens the plain list).
+ */
+export function profitStateFromParams(sp: Record<string, string | string[] | undefined> | undefined): { filters: Record<string, string>; search: string } {
+  const one = (k: string) => {
+    const v = sp?.[k]
+    return (Array.isArray(v) ? v[0] : v) ?? ''
+  }
+  const filters: Record<string, string> = {}
+  if (isYmd(one('from'))) filters.from = one('from')
+  if (isYmd(one('to'))) filters.to = one('to')
+  if (JOB_STATUS_OPTIONS.some((o) => o.value === one('status'))) filters.jstatus = one('status')
+  if (one('source') === 'call_center') filters.source = 'call_center'
+  if (['low', 'ok', 'high'].includes(one('margin'))) filters.margin = one('margin')
+  if (['priced', 'unpriced'].includes(one('priced'))) filters.priced = one('priced')
+  return { filters, search: one('q').trim() }
+}

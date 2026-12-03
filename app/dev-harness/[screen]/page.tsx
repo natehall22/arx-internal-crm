@@ -879,7 +879,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'leads':
       return <PipelineFrame active="leads" tabs={{ leads: true, deals: true }}><LeadsClient profile={{ id: 'u1', org_id: 'org-1', role: 'admin' }} canViewInbound campaigns={[{ id: 'cm1', name: 'Fall storm' }]} leadSources={[{ id: 'ls1', name: 'Website' }]} users={[{ id: 'u1', full_name: 'Jordan Setter' }]} /></PipelineFrame>
     case 'job-profit':
-      return <div className="p-4"><JobProfitTable rows={HARNESS_PROFIT_ROWS} /></div>
+      return <div className="p-4"><JobProfitTable rows={HARNESS_PROFIT_ROWS} month={{ monthStart: '2026-10-01', today: '2026-10-15', prevStart: '2026-09-01', prevEnd: '2026-09-15' }} /></div>
     case 'opportunities':
       return <PipelineFrame active="deals" tabs={{ leads: true, deals: true }}><DealsView /></PipelineFrame>
     case 'appointments':

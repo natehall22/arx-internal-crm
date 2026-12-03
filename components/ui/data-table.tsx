@@ -42,13 +42,30 @@ export type TableFilter<T = any> = {
   accessor?: (row: T) => string | null | undefined
   /** Applies (a built-in view or a tile sets it) but gets no dropdown of its own — for a rule the view picker already names, so the bar never shows two "Upcoming" controls. */
   hidden?: boolean
+  /** 'date' renders a date box (value = YYYY-MM-DD) instead of a dropdown; it needs `match`. Default 'select'. */
+  type?: 'select' | 'date'
+  /** A rule that is not "equals the accessor's value" (a range, a group of statuses). Takes the chosen value; runs instead of `accessor`. */
+  match?: (row: T, value: string) => boolean
+  /** Applies while nothing is chosen (the "all" choice still hides something, e.g. cancelled jobs). */
+  whenAll?: (row: T) => boolean
+  /** Text of the blank choice (default "<label>: all"). */
+  allLabel?: string
 }
 
 /** Pure: the rows that pass every chosen filter (an empty value means "all"). Exported so lists and tests share one rule. */
 export function applyTableFilters<T>(rows: T[], filters: TableFilter<T>[] | undefined, chosen: Record<string, string>): T[] {
-  const active = (filters ?? []).filter((f) => f.accessor && chosen[f.key])
-  if (active.length === 0) return rows
-  return rows.filter((r) => active.every((f) => (f.accessor!(r) ?? '') === chosen[f.key]))
+  const tests: Array<(r: T) => boolean> = []
+  for (const f of filters ?? []) {
+    const v = chosen[f.key]
+    if (v) {
+      if (f.match) tests.push((r) => f.match!(r, v))
+      else if (f.accessor) tests.push((r) => (f.accessor!(r) ?? '') === v)
+    } else if (f.whenAll) {
+      tests.push(f.whenAll)
+    }
+  }
+  if (tests.length === 0) return rows
+  return rows.filter((r) => tests.every((t) => t(r)))
 }
 
 /** Server-controlled lists (e.g. 18k leads): the page owns fetching; the table owns the controls. */
@@ -261,12 +278,19 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
             {activeView && !isSystem(activeView) ? <Button variant="ghost" size="sm" onClick={removeView}>Delete view</Button> : null}
           </>
         ) : null}
-        {(filters ?? []).filter((f) => !f.hidden).map((f) => (
-          <Select key={f.key} value={chosen[f.key] ?? ''} onChange={(e) => setChosen((c) => ({ ...c, [f.key]: e.target.value }))} aria-label={f.label} className="w-full sm:w-auto">
-            <option value="">{f.label}: all</option>
-            {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </Select>
-        ))}
+        {(filters ?? []).filter((f) => !f.hidden).map((f) =>
+          f.type === 'date' ? (
+            <label key={f.key} className="flex w-full items-center gap-2 text-ui-sm text-ink sm:w-auto">
+              <span className="shrink-0">{f.label}</span>
+              <Input type="date" value={chosen[f.key] ?? ''} onChange={(e) => setChosen((c) => ({ ...c, [f.key]: e.target.value }))} className="min-w-0 flex-1 sm:w-40 sm:flex-none" />
+            </label>
+          ) : (
+            <Select key={f.key} value={chosen[f.key] ?? ''} onChange={(e) => setChosen((c) => ({ ...c, [f.key]: e.target.value }))} aria-label={f.label} className="w-full sm:w-auto">
+              <option value="">{f.allLabel ?? `${f.label}: all`}</option>
+              {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </Select>
+          )
+        )}
         {toolbar}
       </FilterBar>
 

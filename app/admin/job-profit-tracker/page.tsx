@@ -4,13 +4,15 @@ import { redirect } from 'next/navigation'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import JobProfitTable from '@/components/admin/JobProfitTable'
-import { StatTiles } from '@/components/ui/stat-tiles'
 import { requireAuth } from '@/lib/auth'
 import { categoryScopeOf } from '@/lib/category-scope'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { profitStateFromParams } from '@/lib/job-profit-tiles'
+import { tickerMonthDays } from '@/lib/ticker-windows'
 import { jobDirectCost, ledgerSummaryFor, loadJobCostLedger, type JobCostLedger } from '@/lib/job-cost-ledger'
 import { COMMISSION_SOURCE_LABEL, jobProfitCents, loadJobCommissions, type JobCommission } from '@/lib/job-commission-actual'
 
@@ -18,13 +20,11 @@ export const dynamic = 'force-dynamic'
 export const revalidate = 0
 export const fetchCache = 'force-no-store'
 
-type SearchParams = {
-  status?: string
-  from?: string
-  to?: string
-  q?: string
-  source?: string
-}
+// Old links (?status= ?from= ?to= ?source= ?q=) open the one filter bar on the same filters (lib/job-profit-tiles.ts profitStateFromParams).
+type SearchParams = Record<string, string | string[] | undefined>
+
+/** Newest jobs loaded; every filter and the previous-period ticker run over these rows in the browser. */
+const JOB_LIMIT = 500
 
 type JobRow = {
   id: string
@@ -59,14 +59,6 @@ function moneyValue(value: number | string | null | undefined): number {
     return Number.isFinite(parsed) ? parsed : 0
   }
   return 0
-}
-
-function formatMoney(value: number): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 2,
-  }).format(value)
 }
 
 function humanStatus(status: string): string {
@@ -110,13 +102,10 @@ export default async function AdminJobProfitTrackerPage({
   }
 
   const supabase = createServiceClient()
-  const status = searchParams?.status || 'all'
-  const from = searchParams?.from || ''
-  const to = searchParams?.to || ''
-  const q = (searchParams?.q || '').trim()
-  const sourceFilter = searchParams?.source || 'all'
+  const initial = profitStateFromParams(searchParams)
 
-  let query = supabase
+  // Every job, cancelled ones included: the bar's Job status choice decides what shows (cancelled only when asked for by name).
+  const { data: jobsData, error } = await supabase
     .from('production_jobs')
     .select(
       `
@@ -139,51 +128,19 @@ export default async function AdminJobProfitTrackerPage({
     .eq('org_id', profile.org_id)
     .order('sale_date', { ascending: false, nullsFirst: false })
     .order('created_at', { ascending: false })
-    .limit(500)
-
-  // A cancelled job has no profit to track; it shows only when asked for by name.
-  if (status === 'all') {
-    query = query.neq('status', CANCELLED_JOB_STATUS)
-  } else if (status === 'closed') {
-    query = query.in('status', ['complete', 'collected'])
-  } else if (status === 'open') {
-    query = query.not('status', 'in', `(complete,collected,${CANCELLED_JOB_STATUS})`)
-  } else {
-    query = query.eq('status', status)
-  }
-
-  if (from) query = query.gte('sale_date', from)
-  if (to) query = query.lte('sale_date', to)
-
-  const { data: jobsData, error } = await query
+    .limit(JOB_LIMIT)
   if (error) {
     throw new Error(`Failed to load job profit tracker: ${error.message}`)
   }
 
-  let jobs = (jobsData || []) as unknown as JobRow[]
-  if (q) {
-    const needle = q.toLowerCase()
-    jobs = jobs.filter((job) => {
-      const haystack = [
-        job.job_number,
-        job.address_text || '',
-        customerNameFor(job),
-        job.internal_notes || '',
-      ]
-        .join(' ')
-        .toLowerCase()
-      return haystack.includes(needle)
-    })
+  const jobs = (jobsData || []) as unknown as JobRow[]
+  const isCallCenter = (job: JobRow) => {
+    const leads = job.project?.leads
+    if (!leads) return false
+    if (Array.isArray(leads)) return leads.some((l) => l?.source === 'call_center')
+    return leads.source === 'call_center'
   }
-
-  if (sourceFilter === 'call_center') {
-    jobs = jobs.filter((job) => {
-      const leads = job.project?.leads
-      if (!leads) return false
-      if (Array.isArray(leads)) return leads.some((l) => l?.source === 'call_center')
-      return leads.source === 'call_center'
-    })
-  }
+  const month = tickerMonthDays(await loadOrgTimeZone(supabase, profile.org_id))
 
   const jobIds = jobs.map((job) => job.id)
   const collectedCentsByJob = new Map<string, number>()
@@ -205,7 +162,7 @@ export default async function AdminJobProfitTrackerPage({
         .select('job_id, amount_cents, funding_status')
         .in('job_id', jobIds),
       loadJobInvoiceFacts(supabase, jobIds),
-      loadJobCommissions(supabase, profile.org_id, jobIds).catch((e) => {
+      loadJobCommissions(supabase, profile.org_id, jobs.filter((j) => j.status !== CANCELLED_JOB_STATUS).map((j) => j.id)).catch((e) => {
         // Payroll could not price the unpaid jobs: said out loud below, never shown as $0.
         commissionError = true
         console.error('job profit tracker: commissions failed', e)
@@ -292,19 +249,9 @@ export default async function AdminJobProfitTrackerPage({
     }
   })
 
-  const totals = rows.reduce(
-    (acc, row) => {
-      acc.contract += row.saleAmount
-      acc.finance += row.financeCost
-      acc.expenses += row.totalExpenses
-      if (row.commission == null) acc.unpriced += 1
-      else acc.commission += row.commission
-      if (row.grossProfit != null) acc.gross += row.grossProfit
-      acc.balance += row.balance
-      return acc
-    },
-    { contract: 0, finance: 0, expenses: 0, commission: 0, gross: 0, balance: 0, unpriced: 0 }
-  )
+  // The oldest sale date held, only when the cap was hit: an earlier previous-period window is not fully loaded (no change line then).
+  const capped = jobs.length >= JOB_LIMIT
+  const oldestLoaded = capped ? jobs.reduce<string | null>((min, j) => (j.sale_date && (!min || j.sale_date < min) ? j.sale_date : min), null) : null
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -314,112 +261,21 @@ export default async function AdminJobProfitTrackerPage({
           <SettingsBackLink />
         </div>
 
-        <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <h1 className="text-2xl font-semibold text-gray-900">Job Profit Tracker</h1>
-            <p className="mt-2 max-w-3xl text-sm text-gray-600">
-              Read-only. Commission is what payroll paid, or will pay, on each job; costs come from the job cost list.
-            </p>
-          </div>
-
-          <form className="grid gap-3 rounded-lg border border-gray-200 bg-white p-3 text-sm shadow-sm sm:grid-cols-2 lg:grid-cols-5">
-            <label className="block">
-              <span className="text-xs font-medium uppercase tracking-wide text-gray-700">Status</span>
-              <select
-                name="status"
-                defaultValue={status}
-                className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900"
-              >
-                <option value="all">All jobs</option>
-                <option value="open">Open</option>
-                <option value="closed">Closed</option>
-                <option value="sold">Sold</option>
-                <option value="materials">Materials</option>
-                <option value="scheduled">Scheduled</option>
-                <option value="in_progress">In progress</option>
-                <option value="complete">Complete</option>
-                <option value="collected">Collected</option>
-                <option value="on_hold">On hold</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium uppercase tracking-wide text-gray-700">From</span>
-              <input
-                type="date"
-                name="from"
-                defaultValue={from}
-                className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900"
-              />
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium uppercase tracking-wide text-gray-700">To</span>
-              <input
-                type="date"
-                name="to"
-                defaultValue={to}
-                className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900"
-              />
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium uppercase tracking-wide text-gray-700">Source Filter</span>
-              <select
-                name="source"
-                defaultValue={sourceFilter}
-                className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-gray-900"
-              >
-                <option value="all">All</option>
-                <option value="call_center">Call Center</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="text-xs font-medium uppercase tracking-wide text-gray-700">Search</span>
-              <div className="mt-1 flex gap-2">
-                <input
-                  type="search"
-                  name="q"
-                  defaultValue={q}
-                  placeholder="Name, job, address"
-                  className="min-w-0 flex-1 rounded-md border border-gray-300 px-3 py-2 text-gray-900"
-                />
-                <button
-                  type="submit"
-                  className="rounded-md bg-gray-900 px-3 py-2 font-medium text-white hover:bg-gray-800"
-                >
-                  Apply
-                </button>
-              </div>
-            </label>
-          </form>
+        <div className="mb-6">
+          <h1 className="text-2xl font-semibold text-gray-900">Job Profit Tracker</h1>
+          <p className="mt-2 max-w-3xl text-sm text-gray-600">
+            Read-only. Commission is what payroll paid, or will pay, on each job; costs come from the job cost list.
+          </p>
         </div>
 
-        {/* The ONE tile row (the kit). Company financials: this whole page is behind reports:financials. The totals are of the jobs listed below
-            (the filters above), so they carry no previous-period line: a second full pass of this loader would be needed for it. */}
-        <section aria-label="Job profit at a glance" className="mb-6">
-          <StatTiles
-            className="lg:grid-cols-5"
-            tiles={[
-              { key: 'contract', label: sourceFilter === 'call_center' ? 'Call Center Contract' : 'Contract', value: formatMoney(totals.contract), hint: `${rows.length} ${rows.length === 1 ? 'job' : 'jobs'} listed` },
-              { key: 'finance', label: 'Finance costs', value: formatMoney(totals.finance) },
-              { key: 'expenses', label: 'Expenses', value: formatMoney(totals.expenses) },
-              { key: 'gross', label: sourceFilter === 'call_center' ? 'Call Center Gross Profit' : 'Gross profit', value: formatMoney(totals.gross) },
-              { key: 'commission', label: 'Commission', value: formatMoney(totals.commission), hint: totals.unpriced > 0 ? `${totals.unpriced} not priced yet` : undefined },
-            ]}
-          />
-        </section>
-
-        {commissionError && (
-          <p className="mb-4 text-sm font-semibold" style={{ color: '#7f1d1d' }}>
-            Payroll could not be reached, so jobs that are not paid yet show no commission or profit. Try again in a minute.
-          </p>
-        )}
-        {totals.unpriced > 0 && (
-          <p className="mb-4 text-sm text-gray-900">
-            {totals.unpriced} {totals.unpriced === 1 ? 'job is' : 'jobs are'} not priced by payroll yet (no sale price or nobody credited), so {totals.unpriced === 1 ? 'it is' : 'they are'} left out of commission and profit.
-          </p>
-        )}
-
         <JobProfitTable
+          key={JSON.stringify(initial)}
+          month={month}
+          oldestLoaded={oldestLoaded}
+          capped={capped}
+          commissionError={commissionError}
+          initialFilters={initial.filters}
+          initialSearch={initial.search}
           rows={rows.map((r) => ({
             id: r.job.id,
             jobNumber: r.job.job_number,
@@ -442,6 +298,8 @@ export default async function AdminJobProfitTrackerPage({
             notes: r.job.internal_notes ?? null,
             status: r.trackerStatus,
             unreviewed: r.hasUnreviewedCostLines,
+            jobStatus: r.job.status,
+            callCenter: isCallCenter(r.job),
           }))}
         />
       </main>
