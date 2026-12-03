@@ -7,15 +7,14 @@ export type DealCustomerRow = { name?: string | null; phone?: string | null; ema
 
 export type EnsureDealLead =
   | { ok: true; leadId: string; created: boolean }
-  | { ok: false; code: 'customer_has_lead'; leadId: string | null }
   | { ok: false; code: 'error'; error: string }
 
 /**
  * The lead a deal books its inspection through. Scheduling is lead-keyed AND geocodes the lead (a canvass pin), so a customer who
- * already has a lead must NEVER get a second one (lib/new-deal.ts rule): such a deal answers `customer_has_lead` and the booking is
- * done from that lead. Only a customer with no lead at all gets one, made by the same writer as a first deal (`createDealLead`) and
- * linked with a conditional update (two taps / tabs end with one lead). `created` = this call made it, so a failed booking can take it
- * back.
+ * already has a lead must NEVER get a second one (lib/new-deal.ts rule): the deal books on that lead (newest, deterministic) and the
+ * booking is pinned to THIS deal (opportunity_id on /api/canvass/lead). Only a customer with no lead at all gets one, made by the same
+ * writer as a first deal (`createDealLead`) and linked with a conditional update (two taps / tabs end with one lead). `created` = this
+ * call made it, so a failed booking can take it back.
  */
 export async function ensureDealLead(
   admin: SupabaseClient,
@@ -28,7 +27,7 @@ export async function ensureDealLead(
   if (!deal.customer_id) return { ok: false, code: 'error', error: 'This deal has no customer.' }
   const existing = await findCustomerLead(admin, orgId, deal.customer_id)
   if (existing.failed) return { ok: false, code: 'error', error: 'Could not check the customer’s leads.' }
-  if (existing.leadId) return { ok: false, code: 'customer_has_lead', leadId: existing.leadId }
+  if (existing.leadId) return { ok: true, leadId: existing.leadId, created: false }
 
   const made = await createDealLead(admin, orgId, ownerUserId, customer, deal.address_text)
   if (!made.ok) return { ok: false, code: 'error', error: made.error }

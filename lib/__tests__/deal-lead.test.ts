@@ -52,9 +52,9 @@ describe('ensureDealLead', () => {
     expect(await ensureDealLead(admin, 'o1', 'u1', { ...deal, lead_id: 'L1' }, cust)).toEqual({ ok: true, leadId: 'L1', created: false })
     expect(calls).toHaveLength(0)
   })
-  it('NEVER makes a second lead for a customer who already has one', async () => {
+  it('NEVER makes a second lead for a customer who already has one: books on that lead', async () => {
     const { admin, calls } = fakeAdmin({ customerLead: 'OLD' })
-    expect(await ensureDealLead(admin, 'o1', 'u1', deal, cust)).toEqual({ ok: false, code: 'customer_has_lead', leadId: 'OLD' })
+    expect(await ensureDealLead(admin, 'o1', 'u1', deal, cust)).toEqual({ ok: true, leadId: 'OLD', created: false })
     expect(calls.some((c) => c.op === 'insert')).toBe(false)
   })
   it('a failed lookup is treated as "has a lead": nothing is made', async () => {
@@ -68,6 +68,11 @@ describe('ensureDealLead', () => {
     expect(await ensureDealLead(admin, 'o1', 'u1', deal, cust)).toEqual({ ok: true, leadId: 'new-lead', created: true })
     const ins = calls.find((c) => c.op === 'insert')!.args[0] as Record<string, unknown>
     expect(ins).toMatchObject({ org_id: 'o1', homeowner_name: 'Melony', address_text: '1 Main St', status: 'contacted', source: 'other' })
+  })
+  it('an empty deal address falls back to the customer address', async () => {
+    const { admin, calls } = fakeAdmin({})
+    await ensureDealLead(admin, 'o1', 'u1', { ...deal, address_text: '' }, { ...cust, address_text: '9 Oak Ave' })
+    expect((calls.find((c) => c.op === 'insert')!.args[0] as Record<string, unknown>).address_text).toBe('9 Oak Ave')
   })
   it('a lost race drops its own lead and uses the winner', async () => {
     const { admin, calls } = fakeAdmin({ linkRows: 0, dealLead: 'WIN' })
@@ -110,13 +115,15 @@ describe('one lead-making helper', () => {
     expect(nd.match(/createLeadRecord\(/g)?.length).toBe(1)
     expect(nd).toMatch(/insertCustomerDealWithLead[\s\S]*createDealLead\(/)
   })
-  it('the route and pages: roofing wording kept, a customer with a lead books from it', () => {
+  it('the route and pages: roofing wording kept, the deal id is passed through', () => {
     const view = read('app/opportunities/[id]/OpportunityView.tsx')
     expect(view).toContain("'Run the inspection and submit your results below.'")
     expect(view).toContain("'Submit Inspection'")
-    expect(view).toContain('bookFromLead')
-    expect(read('components/customer-file/SalesTab.tsx')).toContain('bookFromLead')
-    expect(read('app/api/opportunities/[id]/schedule-inspection/route.ts')).toContain('CUSTOMER_HAS_LEAD')
-    expect(read('app/api/opportunities/[id]/schedule-inspection/route.ts')).toContain('active !== false')
+    expect(view).not.toContain('bookFromLead')
+    expect(read('components/customer-file/SalesTab.tsx')).not.toContain('bookFromLead')
+    const route = read('app/api/opportunities/[id]/schedule-inspection/route.ts')
+    expect(route).toContain('opportunity_id: deal.id')
+    expect(route).not.toContain("update({ opportunity_id")
+    expect(route).toContain('active !== false')
   })
 })

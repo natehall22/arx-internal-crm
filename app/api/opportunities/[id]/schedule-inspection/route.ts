@@ -13,8 +13,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
  * Book the inspection for a DEAL. The ONE scheduler is the lead's (`POST /api/leads/[id]/schedule-inspection`, which owns the
- * permission, round-robin and calendar sync); this route only finds the deal's lead (making one for a deal that has none), forwards
- * the same body, and pins the booked appointment to THIS deal.
+ * permission, round-robin and calendar sync); this route only finds the deal's lead (the customer's existing one, or a new one only for a customer with none), forwards
+ * the same body plus this deal's id (so everything is pinned to THIS deal).
  */
 export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -60,12 +60,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       if (setter && setter.active !== false) ownerId = setter.id as string
     }
     const lead = await ensureDealLead(admin, profile.org_id, ownerId, { id: deal.id, lead_id: deal.lead_id, customer_id: deal.customer_id, address_text: deal.address_text }, customer)
-    if (!lead.ok) {
-      if (lead.code === 'customer_has_lead') {
-        return NextResponse.json({ error: 'This customer already has a lead. Book the inspection from that lead.', code: 'CUSTOMER_HAS_LEAD', lead_id: lead.leadId }, { status: 409 })
-      }
-      return NextResponse.json({ error: 'Could not prepare this deal for scheduling.' }, { status: 500 })
-    }
+    if (!lead.ok) return NextResponse.json({ error: 'Could not prepare this deal for scheduling.' }, { status: 500 })
 
     const host = request.headers.get('x-forwarded-host')
     const proto = request.headers.get('x-forwarded-proto')
@@ -78,6 +73,8 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
         inspection_scheduled_for: body.inspection_scheduled_for,
         use_round_robin: body.use_round_robin,
         closer_user_id: body.closer_user_id,
+        // The booking is for THIS deal: the lead scheduler pins the appointment, the closer email and the calendar event to it.
+        opportunity_id: deal.id,
       }),
     })
     const data = await res.json().catch(() => ({ error: 'Invalid response from scheduling service' }))
@@ -87,11 +84,6 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       return NextResponse.json(data, { status: res.status })
     }
 
-    // The lead scheduler pins the appointment to the lead's newest deal; this booking is for THIS deal.
-    const appointmentId = typeof data?.appointment_id === 'string' ? data.appointment_id : null
-    if (appointmentId) {
-      await admin.from('scheduled_appointments').update({ opportunity_id: deal.id }).eq('id', appointmentId).eq('org_id', profile.org_id).eq('lead_id', lead.leadId)
-    }
     return NextResponse.json({ ...data, opportunity_id: deal.id }, { status: res.status })
   } catch (e) {
     const msg = String((e as Error)?.message || 'Unauthorized')

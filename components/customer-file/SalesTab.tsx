@@ -8,7 +8,6 @@ import ReferredByPicker from '@/components/referral-partners/ReferredByPicker'
 import { Card, CardContent, CardHeader, CardTitle, StatusPill } from '@/components/ui'
 import { requireAuth } from '@/lib/auth'
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
-import { findCustomerLead } from '@/lib/new-deal'
 import { dealInspectionState, missingInspectionBasics } from '@/lib/deal-inspection-schedule'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
 import { formatDateTimeInTimezone, orgTimeZone, timeZoneLabel } from '@/lib/timezone'
@@ -85,11 +84,10 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const booking = dealInspectionState(activeInspections)
   const bookedSlot = booking.kind === 'booked' ? booking : null
   const zone = orgTimeZone(orgTz?.timezone)
-  const missingBasics = missingInspectionBasics({ name: ctx.customer.name, phone: ctx.customer.phone, address: opp.address_text || ctx.customer.address_text })
+  // The lead's own details when the deal has one (that is what the scheduler books on), else the customer's.
+  const { data: dealLead } = opp.lead_id ? await admin.from('leads').select('homeowner_name, phone, address_text').eq('id', opp.lead_id).eq('org_id', orgId).maybeSingle() : { data: null }
+  const missingBasics = missingInspectionBasics({ name: dealLead?.homeowner_name || ctx.customer.name, phone: dealLead?.phone || ctx.customer.phone, address: opp.address_text || dealLead?.address_text || ctx.customer.address_text })
   const blockedReason = missingBasics.length > 0 ? `Save ${missingBasics.join(', ')} before scheduling.` : null
-  // No lead of its own but the customer has one: book from that lead (never a second lead for the customer).
-  const customerLeadId = !opp.lead_id && !bookedSlot ? (await findCustomerLead(admin, orgId, ctx.customer.id)).leadId : null
-  const bookFromLead = customerLeadId ? { href: `/leads/${customerLeadId}`, name: ctx.customer.name || 'the customer' } : null
   const visitUrl = ctx.deal.lead_id ? `/appointments/feedback?lead_id=${ctx.deal.lead_id}` : null
 
   const work = workStepLink({ hasJobTab: ctx.tabs.includes('job'), jobStatus: ctx.job?.status ?? null, base, boardWord: t(orgProfile, 'jobBoard') })
@@ -104,9 +102,9 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   else if (!visited && visitUrl) step = {
     title: bookedSlot ? `${inspWord} scheduled` : `${inspWord} needed`,
     body: `Do the ${lower(inspWord)} and log what you found.`,
-    actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule={canSchedule} blockedReason={blockedReason} bookFromLead={bookFromLead} submitHref={visitUrl} submitLabel={`Log the ${lower(inspWord)}`} rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} />,
+    actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule={canSchedule} blockedReason={blockedReason} submitHref={visitUrl} submitLabel={`Log the ${lower(inspWord)}`} rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} />,
   }
-  else if (list.length === 0) step = { title: `Build the ${lower(propWord)}`, body: opp.inspection_outcome ? `The ${lower(inspWord)} is done.` : 'Build it and send it to the customer.', href: builderUrl, label: `Build the ${lower(propWord)}`, ...(!visited && !visitUrl && canSchedule ? { actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule blockedReason={blockedReason} bookFromLead={bookFromLead} submitHref={null} submitLabel="" rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} /> } : {}) }
+  else if (list.length === 0) step = { title: `Build the ${lower(propWord)}`, body: opp.inspection_outcome ? `The ${lower(inspWord)} is done.` : 'Build it and send it to the customer.', href: builderUrl, label: `Build the ${lower(propWord)}`, ...(!visited && !visitUrl && canSchedule ? { actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule blockedReason={blockedReason} submitHref={null} submitLabel="" rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} /> } : {}) }
   else if (!list.some((p) => p.status === 'accepted')) step = { title: `Send the ${lower(propWord)} for approval`, body: features.quoteApproval ? 'Open it to send the customer their approval link.' : 'Open it to send it to the customer.', href: `/proposals/${list[0].id}`, label: `Open the ${lower(propWord)}` }
   else step = work.kind === 'cancelled' ? { title: 'Job cancelled', body: 'This job was cancelled, so there is nothing to schedule.' } : { title: `${propWord} approved`, body: 'Schedule the work.', href: work.href, label: work.label }
 

@@ -1,6 +1,7 @@
 import { insertOpportunityRow } from '@/lib/new-deal'
 import { requireAuthApi } from '@/lib/auth'
 import { orgAppUrl } from '@/lib/company-links'
+import { resolvePinnedDeal } from '@/lib/deal-pin'
 import { NextResponse } from 'next/server'
 import { customerIdForLead } from '@/lib/customer-file/ensure-customer'
 import { assignNextAvailableCloser, getDefaultTeam } from '@/lib/round-robin'
@@ -487,6 +488,21 @@ export async function POST(request: Request) {
       }
     }
 
+    // Booking for ONE deal on this lead (a deal-page booking): validate it here and pin everything to it below. When the lead already has a
+    // won/lost deal, the lead's own status / inspection fields stay as they are (they follow that deal).
+    let pinnedOpportunityId: string | null = null
+    if (scheduleInspection && leadId && typeof body.opportunity_id === 'string' && body.opportunity_id.trim()) {
+      const pin = await resolvePinnedDeal(supabase, profile.org_id, leadId, body.opportunity_id.trim())
+      if (!pin.ok) return NextResponse.json({ error: pin.error }, { status: pin.status })
+      pinnedOpportunityId = pin.dealId
+      if (pin.leadHasClosedDeal) {
+        delete leadPayload.status
+        delete leadPayload.inspection_scheduled_for
+        delete leadPayload.inspection_scheduled_at
+        delete leadPayload.closer_user_id
+      }
+    }
+
     let leadRow: any = null
     /** True when this request inserted a new lead row (not update or client-id dedupe reuse). */
     let insertedNewLeadThisRequest = false
@@ -917,14 +933,16 @@ export async function POST(request: Request) {
     }
 
     if (scheduleInspection) {
-      const { data: existingOpportunity } = await supabase
-        .from('opportunities')
-        .select('id')
-        .eq('org_id', profile.org_id)
-        .eq('lead_id', leadRow.id)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle()
+      const { data: existingOpportunity } = pinnedOpportunityId
+        ? { data: { id: pinnedOpportunityId } }
+        : await supabase
+            .from('opportunities')
+            .select('id')
+            .eq('org_id', profile.org_id)
+            .eq('lead_id', leadRow.id)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle()
       opportunityId = existingOpportunity?.id ?? null
 
       // Restore legacy behavior: scheduling an inspection should create an opportunity.

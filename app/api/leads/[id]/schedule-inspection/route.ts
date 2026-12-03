@@ -77,6 +77,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
         closer_user_id: closerUserId,
         inspection_scheduled_for: inspectionScheduledFor.trim(),
         use_round_robin: useRoundRobin,
+        ...(typeof body.opportunity_id === 'string' && body.opportunity_id.trim() ? { opportunity_id: body.opportunity_id.trim() } : {}),
         homeowner_name: lead.homeowner_name,
         phone: lead.phone,
         email: lead.email,

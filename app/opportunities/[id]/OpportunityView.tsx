@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import { requireAuth } from '@/lib/auth'
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
 import { dealInspectionState, missingInspectionBasics } from '@/lib/deal-inspection-schedule'
-import { findCustomerLead } from '@/lib/new-deal'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
 import { formatDateTimeInTimezone, orgTimeZone, timeZoneLabel } from '@/lib/timezone'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -427,10 +426,6 @@ export default async function OpportunityView({
     .in('status', ['scheduled', 'confirmed'])
   const dealInspection = dealInspectionState(activeInspectionRows)
   const canScheduleInspection = await userHasSchedulingCreate(supabase, profile.id, profile)
-  // A deal with no lead of its own whose customer already has one books from THAT lead (scheduling is lead-keyed and geocodes it).
-  const customerLeadForBooking = !opportunity.lead_id && opportunity.customer_id && dealInspection.kind === 'none'
-    ? (await findCustomerLead(supabase, profile.org_id, opportunity.customer_id)).leadId
-    : null
 
   let closeScheduledFor: string | null = null
   let closeOutcome: string | null = null
@@ -668,7 +663,6 @@ export default async function OpportunityView({
           submitHref={inspectionFeedbackUrl}
           submitLabel={booked ? 'Submit results' : baseInsp ? 'Submit Inspection' : `Submit ${lowerInsp}`}
           rescheduleHref={booked ? `/appointments?reschedule=${booked.slot.id}` : null}
-          bookFromLead={customerLeadForBooking ? { href: `/leads/${customerLeadForBooking}`, name: customerName } : null}
         />
       ),
     }

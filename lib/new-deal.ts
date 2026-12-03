@@ -47,12 +47,17 @@ export type DealCustomer = { id: string; name?: string | null; email?: string | 
  */
 export async function findCustomerLead(client: SupabaseClient, orgId: string, customerId: string): Promise<{ leadId: string | null; failed: boolean }> {
   const [byLead, byDeal] = await Promise.all([
-    client.from('leads').select('id').eq('org_id', orgId).eq('customer_id', customerId).limit(1),
-    client.from('opportunities').select('lead_id').eq('org_id', orgId).eq('customer_id', customerId).not('lead_id', 'is', null).limit(1),
+    client.from('leads').select('id').eq('org_id', orgId).eq('customer_id', customerId).order('created_at', { ascending: false }).limit(1),
+    client.from('opportunities').select('lead_id').eq('org_id', orgId).eq('customer_id', customerId).not('lead_id', 'is', null).order('created_at', { ascending: false }).limit(1),
   ])
   if (byLead.error || byDeal.error) return { leadId: null, failed: true }
-  const id = (byLead.data?.[0]?.id as string | undefined) ?? (byDeal.data?.[0]?.lead_id as string | undefined) ?? null
-  return { leadId: id, failed: false }
+  const ids = [byLead.data?.[0]?.id, byDeal.data?.[0]?.lead_id].filter((x): x is string => typeof x === 'string')
+  if (ids.length <= 1) return { leadId: ids[0] ?? null, failed: false }
+  if (ids[0] === ids[1]) return { leadId: ids[0], failed: false }
+  // Two candidates: the newest lead wins, always the same one for the same data.
+  const { data, error } = await client.from('leads').select('id').eq('org_id', orgId).in('id', ids).order('created_at', { ascending: false }).limit(1)
+  if (error) return { leadId: null, failed: true }
+  return { leadId: (data?.[0]?.id as string | undefined) ?? ids[0], failed: false }
 }
 
 async function customerHasLead(client: SupabaseClient, orgId: string, customerId: string): Promise<boolean> {
@@ -71,7 +76,7 @@ export function createDealLead(client: SupabaseClient, orgId: string, ownerUserI
     homeowner_name: customer?.name,
     phone: customer?.phone,
     email: customer?.email,
-    address_text: address ?? customer?.address_text,
+    address_text: address || customer?.address_text,
     source: 'other',
     channel: null,
     status: 'contacted',

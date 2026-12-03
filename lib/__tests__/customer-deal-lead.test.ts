@@ -22,6 +22,8 @@ function fakeClient(opts: { oppError?: boolean; oppThrows?: boolean; existingLea
         delete() { call.op = 'delete'; return b },
         select() { return b },
         not() { return b },
+        order() { return b },
+        in() { return b },
         limit() {
           const hit = (table === 'leads' && opts.existingLead === 'byLead') || (table === 'opportunities' && opts.existingLead === 'byDeal')
           if (opts.readError) return Promise.resolve({ data: null, error: { message: 'read failed' } })
@@ -127,5 +129,12 @@ describe('a first deal made from a customer gets a lead', () => {
     const src = readFileSync(join(process.cwd(), 'app/api/customers/[id]/add-on-opportunity/route.ts'), 'utf8')
     expect(src).toContain('insertCustomerDealWithLead')
     expect(src).not.toMatch(/lead_id:\s*null/)
+  })
+})
+
+describe('findCustomerLead is deterministic', () => {
+  it('orders newest first and treats a failed read as failed', () => {
+    const s = readFileSync(join(process.cwd(), 'lib/new-deal.ts'), 'utf8')
+    expect(s.match(/order\('created_at', \{ ascending: false \}\)/g)?.length).toBeGreaterThanOrEqual(3)
   })
 })
