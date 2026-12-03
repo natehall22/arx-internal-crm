@@ -1,0 +1,25 @@
+/**
+ * Display-only wording for the measure page's Load roof. Nothing here decides or changes a measurement:
+ * it only words what the last load already did.
+ */
+
+/** The small lidar badge's second line. `lastLoadWasLidar`: null = nothing loaded yet in this session. */
+export function lidarBadgeNote(lastLoadWasLidar: boolean | null): { long: string; short: string } {
+  if (lastLoadWasLidar === true) return { long: 'Lidar used', short: 'Lidar used' }
+  if (lastLoadWasLidar === false) return { long: 'Lidar not loaded for this address yet', short: 'No lidar yet' }
+  return { long: 'Reference only — not applied', short: 'Ref only' }
+}
+
+/** One reason string per section that was not placed (console.warn text, kept in one place). */
+export type DraftPlacement = { placed: true } | { placed: false; reason: string }
+
+/**
+ * Toast text when the server returned sections but every one we tried to place was skipped.
+ * `received` = sections the server returned; `attempted` = those we tried to place (flat/low-slope lidar
+ * planes wait as drafts on purpose and are not attempts); `placed` = how many landed on the map.
+ */
+export function droppedSectionsNotice(args: { received: number; attempted: number; placed: number; lidar: boolean }): string | null {
+  const { received, attempted, placed, lidar } = args
+  if (received <= 0 || attempted <= 0 || placed > 0) return null
+  return `${lidar ? 'Lidar' : 'Satellite'} found ${received} roof section${received === 1 ? '' : 's'} but none could be placed — draw by hand`
+}

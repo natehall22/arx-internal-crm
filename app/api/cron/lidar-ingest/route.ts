@@ -2,10 +2,20 @@ import { NextResponse } from 'next/server'
 
 import { verifyCronSecret } from '@/lib/cron-auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { claimNextTile, completeTile, createTileUploadTarget, failTile } from '@/lib/lidar/ingest-queue'
+import {
+  DEFAULT_MAX_NEW_TILES,
+  DEFAULT_RECENT_DAYS,
+  claimNextTile,
+  completeTile,
+  createTileUploadTarget,
+  failTile,
+  planLidarTiles,
+} from '@/lib/lidar/ingest-queue'
 import { LIDAR_BUILDINGS_BUCKET, lidarStoragePath } from '@/lib/lidar/sources'
 
 export const dynamic = 'force-dynamic'
+// The plan action may download tile indexes (a few MB each) from USGS.
+export const maxDuration = 60
 
 /**
  * POST /api/cron/lidar-ingest — the lidar tile queue for off-box workers (GitHub Actions).
@@ -14,6 +24,8 @@ export const dynamic = 'force-dynamic'
  * never holds the Supabase service key: it claims a tile here, PUTs the encoded tile to the
  * one-time signed URL this returns, then reports back. Bearer CRON_SECRET, like every cron.
  *
+ *   { action: 'plan', catchUp? }                         → { queued, deferred, errors } (queues tiles for deals/leads/measurements
+ *                                                          touched in the last 3 days; catchUp = every row, once)
  *   { action: 'claim' }                                  → { tile, upload } | { tile: null }
  *   { action: 'complete', id, totalPoints, buildingPoints, storedBytes }
  *   { action: 'fail', id, error }
@@ -29,6 +41,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
   const db = createServiceClient()
+
+  if (body.action === 'plan') {
+    // Same planner as `npm run lidar:ingest -- plan`; idempotent and bounded, so safe to call every hour.
+    const since = body.catchUp === true ? undefined : new Date(Date.now() - DEFAULT_RECENT_DAYS * 86_400_000)
+    const res = await planLidarTiles(db, { since, maxNewTiles: DEFAULT_MAX_NEW_TILES })
+    return NextResponse.json({ queued: res.queued, deferred: res.deferred, errors: res.errors })
+  }
 
   if (body.action === 'claim') {
     const tile = await claimNextTile(db)

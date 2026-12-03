@@ -82,6 +82,7 @@ import {
   solarCoverageNote,
 } from '@/lib/roof-measure-solar-overlap'
 import { toast } from '@/components/ui/toast'
+import { droppedSectionsNotice, lidarBadgeNote, type DraftPlacement } from '@/components/roof-measure/load-notices'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 
 declare const google: any
@@ -524,6 +525,8 @@ export default function RoofMeasurePage() {
   const [aiNotes, setAiNotes] = useState('')
   /** Last lidar Load roof: which version ran + the "addition not in lidar" note. Cleared with the notes. */
   const [lidarLoadInfo, setLidarLoadInfo] = useState<LidarLoadInfo | null>(null)
+  // Display only: did the last Load roof come from lidar? null until a load finishes.
+  const [lastLoadWasLidar, setLastLoadWasLidar] = useState<boolean | null>(null)
   /** "Part of this house may be newer than the survey": the coverage rule on lidar sections, recomputed as sections change. */
   const [lidarAdditionNote, setLidarAdditionNote] = useState<string | null>(null)
   /** Flat / low-slope lidar planes still waiting as drafts: part of the lidar footprint, not yet sections. */
@@ -791,6 +794,11 @@ export default function RoofMeasurePage() {
     setOutlineClearedByUser(false)
     if (!searchedAddress) return
     skipAutoDetectAfterFailureRef.current = false
+  }, [searchedAddress])
+
+  // A different address: whatever the last load said about lidar no longer applies.
+  useEffect(() => {
+    setLastLoadWasLidar(null)
   }, [searchedAddress])
 
   useEffect(() => {
@@ -1837,6 +1845,7 @@ export default function RoofMeasurePage() {
       lidarEdgesRef.current = Array.isArray(data.lidar_edges) ? (data.lidar_edges as LidarEdgePayload[]) : null
       lidarDraftRef.current = data.lidar_draft ?? null
       setLidarLoadInfo(lidarLoadInfoFrom(data))
+      setLastLoadWasLidar(data.detection_mode === 'lidar')
 
       const apiFacets =
         Array.isArray(data.facets) && data.facets.length > 0
@@ -1943,7 +1952,20 @@ export default function RoofMeasurePage() {
       if (autoAcceptAllDrafts) {
         // Lidar v2: flat / low-slope planes (not shingle) are not added to squares by default; they wait
         // as drafts the rep can add. v1 and every other source never set low_slope.
-        draftFacets.filter((facet) => !facet.low_slope).forEach((facet) => acceptDraftItem(facet.id, facet))
+        const attemptedFacets = draftFacets.filter((facet) => !facet.low_slope)
+        const placements = attemptedFacets.map((facet) => acceptDraftItem(facet.id, facet))
+        const droppedNotice = droppedSectionsNotice({
+          received: draftFacets.length,
+          attempted: attemptedFacets.length,
+          placed: placements.filter((p) => p.placed).length,
+          lidar: data.detection_mode === 'lidar',
+        })
+        if (droppedNotice) {
+          placements.forEach((p, i) => {
+            if (!p.placed) console.warn('Load roof: section not placed', { id: attemptedFacets[i].id, reason: p.reason })
+          })
+          toast(droppedNotice)
+        }
         allDrafts.forEach((item) => {
           if (item.type === 'facet') return
           acceptDraftItem(item.id, item)
@@ -2031,9 +2053,9 @@ export default function RoofMeasurePage() {
     }
   }, [aiDraftSections])
 
-  const acceptDraftItem = (itemId: string, draftOverride?: AIDraftSection) => {
+  const acceptDraftItem = (itemId: string, draftOverride?: AIDraftSection): DraftPlacement => {
     const draft = draftOverride || aiDraftSections.find((item) => item.id === itemId)
-    if (!draft || draft.status !== 'pending') return
+    if (!draft || draft.status !== 'pending') return { placed: false, reason: 'draft missing or not pending' }
 
     if (draft.type === 'facet' && draft.points && draft.points.length >= 3) {
       const validPoints = draft.points.filter(
@@ -2045,7 +2067,7 @@ export default function RoofMeasurePage() {
       )
       if (validPoints.length < 3) {
         console.warn('acceptDraftItem: skipped facet with invalid coordinates', itemId)
-        return
+        return { placed: false, reason: 'invalid coordinates' }
       }
 
       const areaMeters = google.maps.geometry.spherical.computeArea(
@@ -2056,7 +2078,7 @@ export default function RoofMeasurePage() {
       const flatAreaSqft = computedFlatAreaSqft > 0 ? computedFlatAreaSqft : estimatedFlatAreaSqft
       if (!flatAreaSqft || flatAreaSqft < 10) {
         console.warn('acceptDraftItem: skipped facet with invalid area', { itemId, computedFlatAreaSqft, estimatedFlatAreaSqft })
-        return
+        return { placed: false, reason: `area too small (${flatAreaSqft || 0} sq ft)` }
       }
       const perimeterFt = calculatePerimeter(validPoints.map(([lat, lng]) => ({ lat, lng })))
       const colorIndex = facetsRef.current.length % FACET_COLORS.length
@@ -2194,6 +2216,7 @@ export default function RoofMeasurePage() {
     }
 
     setAiDraftSections((prev) => prev.map((item) => (item.id === itemId ? { ...item, status: 'accepted' } : item)))
+    return { placed: true }
   }
 
   const acceptAllAIDrafts = () => {
@@ -4962,8 +4985,8 @@ export default function RoofMeasurePage() {
                     {lidarAvailability?.selected?.collectEnd
                       ? ` · ${lidarAvailability.selected.collectEnd.slice(0, 4)}`
                       : ''}
-                    <span className="block text-gray-400 max-lg:hidden">Reference only — not applied</span>
-                    <span className="hidden max-lg:block text-gray-300">Ref only</span>
+                    <span className="block text-gray-400 max-lg:hidden">{lidarBadgeNote(lastLoadWasLidar).long}</span>
+                    <span className="hidden max-lg:block text-gray-300">{lidarBadgeNote(lastLoadWasLidar).short}</span>
                   </>
                 )}
               </div>

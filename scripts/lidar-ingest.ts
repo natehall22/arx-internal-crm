@@ -3,8 +3,8 @@
  * the `lidar-buildings` bucket and marks `lidar_tiles` ready. Runs on any machine with
  * the service key in .env.local (bootstrapped on Nathan's Mac; no paid compute).
  *
- *   npm run lidar:ingest -- plan [--counties Cabarrus,Rowan] [--all-tiles]
- *       Queue tiles. Default: only tiles holding an opportunity, measurement or lead,
+ *   npm run lidar:ingest -- plan [--counties Cabarrus,Rowan] [--all-tiles] [--since-days N]
+ *       Queue tiles (the same planner the hourly cron runs). Default: only tiles holding an opportunity, measurement or lead,
  *       prioritised so tiles with real jobs go first.
  *   npm run lidar:ingest -- run [--limit 50] [--concurrency 3]
  *       Process the queue, highest priority first. Safe to stop and restart.
@@ -18,13 +18,16 @@ import { resolve } from 'node:path'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { buildingPointsFromLaz } from '../lib/lidar/laz-building-points'
 import { encodeTilePoints } from '../lib/lidar/tile-store'
-import { NC_LIDAR_DATASETS, lidarStoragePath, lidarTileId, type LidarDataset } from '../lib/lidar/sources'
+import { lidarStoragePath } from '../lib/lidar/sources'
 import {
   claimNextTile,
   completeTile,
   createTileUploadTarget,
   downloadWithRanges,
+  DEFAULT_MAX_NEW_TILES,
+  DEFAULT_RECENT_DAYS,
   failTile,
+  planLidarTiles,
   type LidarTileRow,
 } from '../lib/lidar/ingest-queue'
 
@@ -50,73 +53,29 @@ const cmd = args[0]
 const flag = (name: string) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined }
 const has = (name: string) => args.includes(`--${name}`)
 
-type VpcTile = { name: string; bbox: [number, number, number, number]; href: string }
-
-async function loadVpc(ds: LidarDataset): Promise<VpcTile[]> {
-  const res = await fetch(`${ds.baseUrl}/${ds.workunit}.vpc`)
-  if (!res.ok) throw new Error(`${ds.county} index HTTP ${res.status}`)
-  const vpc = await res.json()
-  return vpc.features.map((f: any) => {
-    const b = f.bbox as number[] // [minLng, minLat, minZ, maxLng, maxLat, maxZ]
-    const wkt = String(f.properties?.['proj:wkt2'] ?? '')
-    if (!wkt.includes('North Carolina (ftUS)')) throw new Error(`${ds.county}: unexpected CRS, not NC State Plane ftUS`)
-    const href = String(Object.values(f.assets as Record<string, { href: string }>)[0].href).replace(/^\.\//, '')
-    return { name: String(f.id), bbox: [b[0], b[1], b[3], b[4]], href: `${ds.baseUrl}/${href}` }
-  })
-}
-
-async function allRows(table: string) {
-  const out: { lat: number; lng: number }[] = []
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await serviceDb().from(table).select('lat, lng').not('lat', 'is', null).not('lng', 'is', null).range(from, from + 999)
-    if (error) throw error
-    out.push(...(data as any[]).map((r) => ({ lat: Number(r.lat), lng: Number(r.lng) })))
-    if (!data || data.length < 1000) break
-  }
-  return out
-}
-
 async function plan() {
-  const wanted = flag('counties')?.split(',').map((s) => s.trim().toLowerCase())
-  const datasets = NC_LIDAR_DATASETS.filter((d) => !wanted || wanted.includes(d.county.toLowerCase()))
-  const [opps, meas, leads] = await Promise.all([allRows('opportunities'), allRows('roof_measurements'), allRows('leads')])
-  let queued = 0
-  for (const ds of datasets) {
-    const tiles = await loadVpc(ds)
-    const score = new Map<string, number>()
-    const tally = (pts: { lat: number; lng: number }[], w: number) => {
-      for (const p of pts) {
-        const t = tiles.find((t) => t.bbox[0] <= p.lng && p.lng <= t.bbox[2] && t.bbox[1] <= p.lat && p.lat <= t.bbox[3])
-        if (t) score.set(t.name, (score.get(t.name) || 0) + w)
-      }
-    }
-    tally(opps, 20); tally(meas, 20); tally(leads, 1)
-    const rows = tiles
-      .filter((t) => has('all-tiles') || score.has(t.name))
-      .map((t) => ({
-        id: lidarTileId(ds.workunit, t.name), dataset: ds.workunit, tile_name: t.name, source_url: t.href,
-        min_lng: t.bbox[0], min_lat: t.bbox[1], max_lng: t.bbox[2], max_lat: t.bbox[3],
-        collected_end: ds.collectedEnd, priority: score.get(t.name) || 0,
-      }))
-    for (let i = 0; i < rows.length; i += 500) {
-      // ignoreDuplicates: re-planning never resets a tile that is already ready/processing
-      const { error } = await serviceDb().from('lidar_tiles').upsert(rows.slice(i, i + 500), { onConflict: 'id', ignoreDuplicates: true })
-      if (error) throw error
-    }
-    queued += rows.length
-    console.log(`${ds.county}: ${tiles.length} tiles, ${rows.length} queued (${rows.filter((r) => r.priority >= 20).length} with a job)`)
-  }
-  console.log(`queued ${queued}`)
+  const wanted = flag('counties')?.split(',').map((s) => s.trim())
+  const sinceDays = flag('since-days')
+  const res = await planLidarTiles(serviceDb(), {
+    counties: wanted,
+    allTiles: has('all-tiles'),
+    since: sinceDays ? new Date(Date.now() - Number(sinceDays) * 86_400_000) : undefined,
+  })
+  for (const c of res.perCounty) console.log(`${c.county}: ${c.tiles} tiles, ${c.wanted} wanted, ${c.queued} newly queued`)
+  console.log(`queued ${res.queued}`)
+  if (res.errors.length) throw new Error(res.errors.join('; '))
 }
 
 /** Where tiles come from and go to: straight to the DB (service key) or via the cron endpoint. */
 type Queue = {
+  plan(catchUp: boolean): Promise<{ queued: number; deferred: number; errors: string[] }>
   claim(): Promise<{ tile: LidarTileRow; signedUrl: string } | null>
   complete(tile: LidarTileRow, stats: { totalPoints: number; buildingPoints: number; storedBytes: number; storagePath: string }): Promise<void>
   fail(tile: LidarTileRow, message: string): Promise<void>
 }
 
 const localQueue: Queue = {
+  plan: (catchUp) => planLidarTiles(serviceDb(), { since: catchUp ? undefined : new Date(Date.now() - DEFAULT_RECENT_DAYS * 86_400_000), maxNewTiles: DEFAULT_MAX_NEW_TILES }),
   async claim() {
     const tile = await claimNextTile(serviceDb())
     if (!tile) return null
@@ -141,6 +100,9 @@ function remoteQueue(endpoint: string): Queue {
     return json
   }
   return {
+    async plan(catchUp) {
+      return call({ action: 'plan', catchUp })
+    },
     async claim() {
       const res = await call({ action: 'claim' })
       return res.tile ? { tile: res.tile, signedUrl: res.upload.signedUrl } : null
@@ -177,6 +139,15 @@ async function run() {
   // Stop taking new tiles after this long so a CI job ends cleanly inside its time limit.
   const deadline = Date.now() + Number(flag('minutes') || Infinity) * 60_000
   const queue = remote ? remoteQueue(remote) : localQueue
+  // Queue tiles for new deals first, so this run (or the next) can pick them up. Never blocks ingest.
+  if (remote || has('plan-first')) {
+    try {
+      const p = await queue.plan(has('catch-up'))
+      console.log(`planned: ${p.queued} new tiles queued, ${p.deferred} deferred${p.errors.length ? `, errors: ${p.errors.join('; ')}` : ''}`)
+    } catch (e: any) {
+      console.error(`plan failed (continuing): ${e?.message ?? e}`)
+    }
+  }
   let done = 0
   await Promise.all(Array.from({ length: concurrency }, async () => {
     while (done < limit && Date.now() < deadline) {

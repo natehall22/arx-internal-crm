@@ -16,6 +16,10 @@ on:
         description: 'Stop claiming new tiles after this many minutes'
         required: false
         default: '50'
+      catch_up:
+        description: 'Also queue tiles for every existing deal/lead/measurement not yet covered (one-time)'
+        required: false
+        default: 'false'
 
 concurrency:
   group: lidar-ingest
@@ -49,4 +53,5 @@ jobs:
           npx tsx scripts/lidar-ingest.ts run \
             --remote "${LIDAR_INGEST_URL}" \
             --concurrency 4 \
-            --minutes "${{ github.event.inputs.minutes || '50' }}"
+            --minutes "${{ github.event.inputs.minutes || '50' }}" \
+            ${{ github.event.inputs.catch_up == 'true' && '--catch-up' || '' }}
