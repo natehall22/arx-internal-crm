@@ -14,12 +14,13 @@ import { loadPeriodAdjustments } from '@/lib/payroll-adjustments'
 import { planPayrollPeriod } from '@/lib/payroll-period-materialization'
 import { COMMISSION_ROLES } from '@/lib/comp-plan-defaults'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
+import { sameDisputeLine } from '@/lib/my-pay-dispute-key'
 import { jobLineLabel, readPaySheetSettings, SYSTEM_ADJUSTMENTS } from '@/lib/payroll-pay-sheet'
 import { composeWeek, findCurrentPayWeekPeriod, loadJobs, loadWeekMinimums, placePeriod, loadUnits, payoutRoleWord, type PayWeekLine, type PayWeekPeriod } from '@/lib/payroll-pay-week'
 
 export type MyPayJob = { key: string; title: string; why: string; amount: number; math: string; jobId?: string; lineKind: string }
 
-export type MyPayDispute = { id: string; label: string; message: string; status: string; reply: string | null; createdAt: string }
+export type MyPayDispute = { id: string; label: string; jobId: string | null; periodId: string | null; message: string; status: string; reply: string | null; createdAt: string }
 
 export type MyPay = {
   name: string
@@ -156,7 +157,7 @@ export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: st
     paid.push({ periodId: pp.id, payDate: pp.payDate, total: pers.total, lines: pers.lines.map((l, i) => line(l, `Paid ${pp.payDate}.`, i, showMath)) })
   }
 
-  const { data: dis } = await admin.from('payroll_disputes').select('id, line_label, message, status, reply, created_at').eq('org_id', orgId).eq('user_id', userId).order('created_at', { ascending: false }).limit(20)
+  const { data: dis } = await admin.from('payroll_disputes').select('id, line_label, job_id, payroll_period_id, message, status, reply, created_at').eq('org_id', orgId).eq('user_id', userId).order('created_at', { ascending: false }).limit(20)
 
   // Fixes the office queued on next week
   const next = await admin.from('payroll_periods').select('id').eq('org_id', orgId).eq('status', 'open').gt('cutoff_at', period.cutoffAt).order('cutoff_at', { ascending: true }).limit(1)
@@ -175,7 +176,7 @@ export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: st
     coming,
     comingTotal: roundMoney(coming.reduce((s, c) => s + c.amount, 0)),
     paid,
-    disputes: (dis ?? []).map((d) => ({ id: d.id as string, label: d.line_label as string, message: d.message as string, status: d.status as string, reply: (d.reply as string) ?? null, createdAt: d.created_at as string })),
+    disputes: (dis ?? []).map((d) => ({ id: d.id as string, label: d.line_label as string, jobId: (d.job_id as string) ?? null, periodId: (d.payroll_period_id as string) ?? null, message: d.message as string, status: d.status as string, reply: (d.reply as string) ?? null, createdAt: d.created_at as string })),
     nextWeekFixes,
   }
 }
@@ -201,8 +202,10 @@ export async function fileDispute(
   const { count: openCount } = await admin.from('payroll_disputes').select('id', { count: 'exact', head: true }).eq('org_id', input.orgId).eq('user_id', input.userId).eq('status', 'open')
   if ((openCount ?? 0) >= 10) return { ok: false, status: 429, error: 'You have 10 open questions already. The office will answer those first.' }
   // One open question per line at a time.
-  const { data: open } = await admin.from('payroll_disputes').select('id').eq('org_id', input.orgId).eq('user_id', input.userId).eq('line_label', label).eq('status', 'open').limit(1)
-  if (open?.length) return { ok: false, status: 409, error: 'You already asked about this line. The office will reply.' }
+  // A line with a job is the same line by job + week + kind (see lib/my-pay-dispute-key.ts); one with no job by its label.
+  const { data: openRows } = await admin.from('payroll_disputes').select('id, line_label, job_id, payroll_period_id').eq('org_id', input.orgId).eq('user_id', input.userId).eq('status', 'open').limit(50)
+  const open = (openRows ?? []).filter((d) => sameDisputeLine({ label: d.line_label as string, jobId: d.job_id as string | null, periodId: d.payroll_period_id as string | null }, { label, jobId: input.jobId, periodId: input.periodId }))
+  if (open.length) return { ok: false, status: 409, error: 'You already asked about this line. The office will reply.' }
   const { data, error } = await admin.from('payroll_disputes').insert({ org_id: input.orgId, user_id: input.userId, payroll_period_id: input.periodId ?? null, job_id: input.jobId ?? null, line_label: label, message, status: 'open' }).select('id').single()
   if (error || !data) {
     console.error('payroll dispute insert', error)

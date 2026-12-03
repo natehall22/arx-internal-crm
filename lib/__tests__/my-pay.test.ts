@@ -78,6 +78,16 @@ describe('Something\'s wrong?', () => {
     expect(mine.disputes[0]).toMatchObject({ label: '26-0141 · 12 Elm St', status: 'open' })
   })
 
+  it('the one-open check is per line: an old-title question blocks only a duplicate of the same line, not the job\'s fix', async () => {
+    const db = build()
+    const J1 = '00000000-0000-4000-8000-000000000001'
+    ;(db.tables.production_jobs as Array<Record<string, unknown>>)[0].id = J1
+    const a = await fileDispute(db.client, { orgId: ORG, userId: 'c1', label: '26-0141 · 12 Elm St', message: 'old', jobId: J1 })
+    expect(a).toMatchObject({ ok: true })
+    expect(await fileDispute(db.client, { orgId: ORG, userId: 'c1', label: '26-0141 · Ashley Gaines · 12 Elm St', message: 'dup', jobId: J1 })).toMatchObject({ ok: false, status: 409 })
+    expect(await fileDispute(db.client, { orgId: ORG, userId: 'c1', label: 'Adjustment · 26-0141 · Ashley Gaines · 12 Elm St', message: 'fix', jobId: J1 })).toMatchObject({ ok: true })
+  })
+
   it('lands in the admin\'s Needs you; a reply closes it and the rep sees it', async () => {
     const db = build()
     await fileDispute(db.client, { orgId: ORG, userId: 'c1', label: '26-0141 · 12 Elm St', message: 'I closed this alone' })

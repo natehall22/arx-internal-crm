@@ -11,6 +11,7 @@ import { toast } from '@/components/ui/toast'
 import { cn } from '@/lib/cn'
 import { formatDateWeekday, formatMoney } from '@/lib/format'
 import type { MyPay, MyPayJob } from '@/lib/my-pay'
+import { disputeLabelFor, sameDisputeLine } from '@/lib/my-pay-dispute-key'
 
 const STATUS_TEXT: Record<string, string> = {
   open: 'Open — the office will reply within 1 business day',
@@ -50,7 +51,7 @@ export default function MyPayClient() {
       const r = await fetch('/api/me/pay/dispute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ label: asking.row.title, message, jobId: asking.row.jobId, periodId: asking.periodId }),
+        body: JSON.stringify({ label: disputeLabelFor(asking.row.lineKind, asking.row.title), message, jobId: asking.row.jobId, periodId: asking.periodId }),
       })
       const body = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(body?.error || 'Could not send that')
@@ -68,9 +69,9 @@ export default function MyPayClient() {
   if (error) return <div className="rounded-ui border border-danger p-4 text-ink">{error} <Button variant="secondary" size="sm" onClick={load}>Try again</Button></div>
   if (!data) return <div className="flex flex-col gap-3"><Skeleton className="h-8 w-1/2" /><Skeleton className="h-16 w-2/3" /><Skeleton className="h-40" /></div>
 
-  const disputeFor = (title: string) => data.disputes.find((d) => d.label === title)
+  const disputeFor = (j: MyPayJob, periodId?: string) => data.disputes.find((d) => sameDisputeLine(d, { label: disputeLabelFor(j.lineKind, j.title), jobId: j.jobId, periodId }))
   const row = (j: MyPayJob, periodId?: string) => {
-    const note = disputeFor(j.title)
+    const note = disputeFor(j, periodId)
     const isOpen = !!open[j.key]
     return (
       <div key={j.key} className="border-b border-surface-line last:border-b-0">
