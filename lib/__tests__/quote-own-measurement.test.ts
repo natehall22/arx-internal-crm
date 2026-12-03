@@ -159,7 +159,7 @@ describe('the builder screen', () => {
   it('every figure reads the quote’s squares, and Use it is a 44px tap that changes nothing until tapped', () => {
     const page = readFileSync(join(process.cwd(), 'app/proposals/builder/page.tsx'), 'utf8')
     expect(page).not.toContain('measurementData.total_squares?.toFixed(1)') // banner + "Based on" used the measurement before
-    expect(page).toContain("{baseSquares > 0 ? baseSquares.toFixed(1) : urlSquares}")
+    expect(page).toContain("bannerSquaresDisplay(baseSquares, effectiveWastePercent,")
     expect(page).toContain('<>Based on {baseSquares.toFixed(1)}')
     const card = page.slice(page.indexOf('data-testid="newer-measurement"'), page.indexOf('{/* Measurement Summary Banner */}'))
     expect(card).toContain('min-h-[44px]')

@@ -57,3 +57,52 @@ export function rebaseCapLines<T extends CapLine>(
     return li
   })
 }
+
+export const DEFAULT_NEW_QUOTE_WASTE_PERCENT = 10
+
+export function toHalfPercent(value: number): number {
+  return Math.round(value * 2) / 2
+}
+
+/**
+ * Waste to use when reopening a saved proposal. A saved percent wins; a null
+ * (0% is saved as null, or an older quote) is derived from saved sold squares
+ * over the measured base when both are > 0, else 0. Never the new-quote default.
+ */
+export function savedProposalWaste(input: {
+  soldWastePercent: unknown
+  soldSquares: unknown
+  measuredSquares: unknown
+}): number {
+  const pct = Number(input.soldWastePercent)
+  if (input.soldWastePercent != null && Number.isFinite(pct) && pct > 0) return toHalfPercent(pct)
+  const sold = Number(input.soldSquares)
+  const measured = Number(input.measuredSquares)
+  if (input.soldSquares != null && input.measuredSquares != null && sold > 0 && measured > 0 && sold > measured) {
+    return toHalfPercent((sold / measured - 1) * 100)
+  }
+  return 0
+}
+
+/**
+ * Display-only: what the measurement banner shows as its big squares number.
+ * Uses the same base squares + waste percent the waste step and pricing use
+ * (no waste rule of its own). Not chosen yet / 0 waste = the measured squares.
+ */
+export function bannerSquaresDisplay(
+  baseSquares: number,
+  wastePercent: number,
+  wasteKnown = true,
+): { value: string; withWaste: boolean; detail: string | null } {
+  const base = Number.isFinite(baseSquares) ? baseSquares : 0
+  const pct = Number.isFinite(wastePercent) ? wastePercent : 0
+  if (base <= 0 || pct <= 0 || !wasteKnown) {
+    return { value: base > 0 ? base.toFixed(1) : '', withWaste: false, detail: null }
+  }
+  const total = base * (1 + pct / 100)
+  return {
+    value: total.toFixed(1),
+    withWaste: true,
+    detail: `${base.toFixed(2).endsWith('0') ? base.toFixed(1) : base.toFixed(2)} measured + ${pct}% waste`,
+  }
+}

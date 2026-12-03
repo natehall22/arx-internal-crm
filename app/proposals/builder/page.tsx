@@ -15,7 +15,7 @@ import SalesTaxPicker from '@/components/proposals/SalesTaxPicker'
 import { formatPhone } from '@/lib/format'
 import { computeProposalTotals, isPercentageLineItem } from '@/lib/proposal-pricing-visibility'
 import { quoteCustomerFromOpportunity } from '@/lib/proposals/customer-from-opportunity'
-import { builderBaseSquares, capLineDescription, rebaseCapLines } from '@/lib/proposals/builder-squares'
+import { DEFAULT_NEW_QUOTE_WASTE_PERCENT, bannerSquaresDisplay, builderBaseSquares, savedProposalWaste, toHalfPercent, capLineDescription, rebaseCapLines } from '@/lib/proposals/builder-squares'
 import {
   LEGACY_MANUAL_DEFAULT_PERCENT,
   combinedTaxPercent,
@@ -188,10 +188,6 @@ const defaultForm: ProposalForm = {
 const RIDGE_CAP_LF_PER_BUNDLE = CAP_LF_PER_BUNDLE
 const HIP_CAP_LF_PER_BUNDLE = CAP_LF_PER_BUNDLE
 
-function toHalfPercent(value: number): number {
-  return Math.round(value * 2) / 2
-}
-
 export default function ProposalBuilderPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -227,6 +223,9 @@ export default function ProposalBuilderPage() {
   const pw = t(orgProfile, 'proposal')
   const pwLower = pw.toLowerCase()
   const rw = <T extends string>(roofing: T, other: T): T => roofingOr(orgProfile, roofing, other)
+  useEffect(() => {
+    if (step >= 2) setWasteStepSeen(true)
+  }, [step])
   useEffect(() => {
     if (!squaresOn && step === 2) setStep(3)
   }, [squaresOn, step])
@@ -264,7 +263,8 @@ export default function ProposalBuilderPage() {
   const [isTearOff, setIsTearOff] = useState<boolean | null>(null)
   const [tearOffOptions, setTearOffOptions] = useState<PricebookItem[]>([])
   const [selectedTearOff, setSelectedTearOff] = useState<PricebookItem | null>(null)
-  const [wastePercent, setWastePercent] = useState<number>(10) // Default 10% waste
+  const [wastePercent, setWastePercent] = useState<number>(DEFAULT_NEW_QUOTE_WASTE_PERCENT) // Default waste for a new quote
+  const [wasteStepSeen, setWasteStepSeen] = useState(false)
   const [savedProposalWastePercent, setSavedProposalWastePercent] = useState<number | null>(null)
   // An existing quote's own squares (proposals.measured_squares): they win over any measurement (lib/proposals/builder-squares.ts).
   const [savedProposalSquares, setSavedProposalSquares] = useState<number | null>(null)
@@ -449,7 +449,9 @@ export default function ProposalBuilderPage() {
         if (!data.existingProposal && measurementQuoteReady) {
           const base =
             data.measurement.total_squares || parseFloat(urlSquares || '0')
-          const wastePct = Number(data.measurement.suggested_waste_percent || 0)
+          // same waste the builder state uses (suggested, half-percent rounded, else the default)
+          const suggestedPct = Number(data.measurement.suggested_waste_percent || 0)
+          const wastePct = suggestedPct > 0 ? toHalfPercent(suggestedPct) : DEFAULT_NEW_QUOTE_WASTE_PERCENT
           const orderSquares =
             base > 0 && wastePct > 0 ? base * (1 + wastePct / 100) : base
           if (orderSquares > 0) {
@@ -491,14 +493,13 @@ export default function ProposalBuilderPage() {
           roofing_type_id: null,
         })
         setSavedProposalSquares(p.measured_squares == null ? null : Number(p.measured_squares))
-        const persistedWastePercent = Number(p.sold_waste_percent)
-        if (Number.isFinite(persistedWastePercent) && persistedWastePercent > 0) {
-          const normalizedWaste = toHalfPercent(persistedWastePercent)
-          setWastePercent(normalizedWaste)
-          setSavedProposalWastePercent(normalizedWaste)
-        } else {
-          setSavedProposalWastePercent(null)
-        }
+        const normalizedWaste = savedProposalWaste({
+          soldWastePercent: p.sold_waste_percent,
+          soldSquares: p.sold_squares,
+          measuredSquares: p.measured_squares,
+        })
+        setWastePercent(normalizedWaste)
+        setSavedProposalWastePercent(normalizedWaste)
         const mapped: LineItem[] = (data.existingProposal.lineItems || []).map((row: Record<string, unknown>) => ({
           id: String(row.id ?? crypto.randomUUID()),
           pricebook_item_id: (row.pricebook_item_id as string) || null,
@@ -556,6 +557,7 @@ export default function ProposalBuilderPage() {
   // Calculate waste squares and total squares
   const wasteSquares = baseSquares * (effectiveWastePercent / 100)
   const totalSquaresWithWaste = baseSquares + wasteSquares
+  const bannerSquares = bannerSquaresDisplay(baseSquares, effectiveWastePercent, savedProposalWastePercent != null || wasteStepSeen)
   const staleSquareLines = findStaleSquareLines(lineItems, totalSquaresWithWaste)
   const rawBundleCount = totalSquaresWithWaste * BUNDLES_PER_SQUARE
   const roundedBundles = Math.ceil(rawBundleCount)
@@ -1383,8 +1385,11 @@ export default function ProposalBuilderPage() {
               <div className="flex flex-wrap gap-x-6 gap-y-2 text-center">
                 {squaresOn && (
                 <div>
-                  <div className="text-3xl font-bold">{baseSquares > 0 ? baseSquares.toFixed(1) : urlSquares}</div>
-                  <div className="text-xs text-brand-100 uppercase tracking-wider">{rw('Squares', 'Area')}</div>
+                  <div className="text-3xl font-bold">{bannerSquares.value || urlSquares}</div>
+                  <div className="text-xs text-brand-100 uppercase tracking-wider">
+                    {bannerSquares.withWaste ? rw('Squares w/ waste', 'Area w/ waste') : rw('Squares', 'Area')}
+                  </div>
+                  {bannerSquares.detail && <div className="text-sm text-white mt-0.5">{bannerSquares.detail}</div>}
                 </div>
                 )}
                 <div>
