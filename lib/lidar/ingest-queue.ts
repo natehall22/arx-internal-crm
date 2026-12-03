@@ -214,7 +214,7 @@ export type PlanOptions = {
  */
 export async function planLidarTiles(db: SupabaseClient, opts: PlanOptions = {}): Promise<PlanResult> {
   const wanted = opts.counties?.map((s) => s.trim().toLowerCase())
-  const datasets = NC_LIDAR_DATASETS.filter((d) => !wanted || wanted.includes(d.county.toLowerCase()))
+  let datasets = NC_LIDAR_DATASETS.filter((d) => !wanted || wanted.includes(d.county.toLowerCase()))
   const read = opts.readPoints ?? ((t: string, since?: Date) => readPlanPoints(db, t, since))
   const loadTiles = opts.loadTiles ?? ((ds: LidarDataset) => loadVpc(ds))
   const result: PlanResult = { queued: 0, deferred: 0, perCounty: [], errors: [] }
@@ -236,13 +236,15 @@ export async function planLidarTiles(db: SupabaseClient, opts: PlanOptions = {})
     if (error) result.errors.push(`lidar_tiles: ${error.message}`)
     const boxes = (known ?? []).map((k: any) => [k.min_lng, k.min_lat, k.max_lng, k.max_lat] as [number, number, number, number])
     uncovered = sources.map((s) => ({ ...s, pts: s.pts.filter((p) => !boxes.some((b) => tileContains(b, p))) }))
-    if (uncovered.every((s) => s.pts.length === 0)) return result
+    // Only datasets whose extent holds an uncovered point are worth a tile-index download: points outside
+    // every registered area (SC, other counties) never trigger one.
+    datasets = datasets.filter((ds) => uncovered.some((s) => s.pts.some((p) => tileContains(ds.bbox, p))))
+    if (datasets.length === 0) return result
   }
 
-  type Row = ReturnType<typeof planRowsForDataset>[number]
-  const fresh: (Row & { county: string })[] = []
   // Tile indexes load in parallel (a cold run would otherwise be ten slow downloads in a row).
   const loaded = await Promise.allSettled(datasets.map((ds) => loadTiles(ds)))
+  let room = opts.maxNewTiles ?? Infinity
   for (let i = 0; i < datasets.length; i++) {
     const ds = datasets[i]
     const got = loaded[i]
@@ -252,29 +254,34 @@ export async function planLidarTiles(db: SupabaseClient, opts: PlanOptions = {})
     }
     const tiles = got.value
     const rows = planRowsForDataset(ds, tiles, uncovered, { allTiles: opts.allTiles })
-    // Which of these already exist — so counts are honest and the cap only spends on new tiles.
+    // Which of these already exist — so the cap only spends on new tiles.
     const have = new Set<string>()
-    for (let i = 0; i < rows.length; i += 200) {
+    let lookupFailed = false
+    for (let j = 0; j < rows.length; j += 200) {
       // org-scope-ok: shared tile registry keyed by tile id, no company data
-      const { data } = await db.from('lidar_tiles').select('id').in('id', rows.slice(i, i + 200).map((r) => r.id))
+      const { data, error } = await db.from('lidar_tiles').select('id').in('id', rows.slice(j, j + 200).map((r) => r.id))
+      if (error) { result.errors.push(`${ds.county} lookup: ${error.message}`); lookupFailed = true; break }
       for (const r of data ?? []) have.add((r as any).id)
     }
-    const added = rows.filter((r) => !have.has(r.id))
-    fresh.push(...added.map((r) => ({ ...r, county: ds.county })))
-    result.perCounty.push({ county: ds.county, tiles: tiles.length, wanted: rows.length, queued: 0 })
+    const entry = { county: ds.county, tiles: tiles.length, wanted: rows.length, queued: 0 }
+    result.perCounty.push(entry)
+    if (lookupFailed) continue
+    const added = rows.filter((r) => !have.has(r.id)).sort((a, b) => b.priority - a.priority)
+    const take = added.slice(0, Math.max(0, room))
+    result.deferred += added.length - take.length
+    // Insert per dataset as planned, so a timeout later still keeps what was found. Rows come back only when
+    // actually inserted (ignoreDuplicates), so a race with another planner is not counted twice.
+    for (let j = 0; j < take.length; j += 500) {
+      const { data, error } = await db
+        .from('lidar_tiles')
+        .upsert(take.slice(j, j + 500), { onConflict: 'id', ignoreDuplicates: true })
+        .select('id')
+      if (error) { result.errors.push(`${ds.county} insert: ${error.message}`); break }
+      const n = (data ?? []).length
+      entry.queued += n
+      result.queued += n
+      room -= n
+    }
   }
-
-  fresh.sort((a, b) => b.priority - a.priority)
-  const cap = opts.maxNewTiles ?? Infinity
-  const take = fresh.slice(0, cap)
-  result.deferred = fresh.length - take.length
-  for (let i = 0; i < take.length; i += 500) {
-    const batch = take.slice(i, i + 500).map(({ county: _c, ...row }) => row)
-    // ignoreDuplicates: a race with another planner can never reset a tile that is already ready/processing
-    const { error } = await db.from('lidar_tiles').upsert(batch, { onConflict: 'id', ignoreDuplicates: true })
-    if (error) { result.errors.push(`insert: ${error.message}`); break }
-    result.queued += batch.length
-  }
-  for (const c of result.perCounty) c.queued = take.filter((r) => r.county === c.county).length
   return result
 }

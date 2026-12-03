@@ -6,7 +6,7 @@
 /** The small lidar badge's second line. `lastLoadWasLidar`: null = nothing loaded yet in this session. */
 export function lidarBadgeNote(lastLoadWasLidar: boolean | null): { long: string; short: string } {
   if (lastLoadWasLidar === true) return { long: 'Lidar used', short: 'Lidar used' }
-  if (lastLoadWasLidar === false) return { long: 'Lidar not loaded for this address yet', short: 'No lidar yet' }
+  if (lastLoadWasLidar === false) return { long: 'Satellite used', short: 'Satellite' }
   return { long: 'Reference only — not applied', short: 'Ref only' }
 }
 
@@ -21,5 +21,6 @@ export type DraftPlacement = { placed: true } | { placed: false; reason: string 
 export function droppedSectionsNotice(args: { received: number; attempted: number; placed: number; lidar: boolean }): string | null {
   const { received, attempted, placed, lidar } = args
   if (received <= 0 || attempted <= 0 || placed > 0) return null
-  return `${lidar ? 'Lidar' : 'Satellite'} found ${received} roof section${received === 1 ? '' : 's'} but none could be placed — draw by hand`
+  // The count is the sections we tried to place, not flat drafts waiting on purpose.
+  return `${lidar ? 'Lidar' : 'Satellite'} found ${attempted} roof section${attempted === 1 ? '' : 's'} but none could be placed — draw by hand`
 }

@@ -15,7 +15,7 @@ import { LIDAR_BUILDINGS_BUCKET, lidarStoragePath } from '@/lib/lidar/sources'
 
 export const dynamic = 'force-dynamic'
 // The plan action may download tile indexes (a few MB each) from USGS.
-export const maxDuration = 60
+export const maxDuration = 300
 
 /**
  * POST /api/cron/lidar-ingest — the lidar tile queue for off-box workers (GitHub Actions).

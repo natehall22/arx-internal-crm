@@ -988,6 +988,7 @@ export default function RoofMeasurePage() {
     setAiDraftSections([])
     setAiNotes('')
     setLidarLoadInfo(null)
+    setLastLoadWasLidar(null)
     skipAutoDetectAfterFailureRef.current = true
     setSatelliteOutlineFetchSettled(true)
 
@@ -1353,6 +1354,7 @@ export default function RoofMeasurePage() {
     setAiDraftSections([])
     setAiNotes('')
     setLidarLoadInfo(null)
+    setLastLoadWasLidar(null)
     facetGeometrySourceRef.current = null
     solarGroundFootprintReferenceRef.current = null
     autoDetectRequestKeyRef.current = null
@@ -1753,6 +1755,7 @@ export default function RoofMeasurePage() {
       setAiDraftSections([])
       setAiNotes('')
       setLidarLoadInfo(null)
+      setLastLoadWasLidar(null)
       facetGeometrySourceRef.current = null
       clearAIDraftOverlays()
 
@@ -2229,6 +2232,7 @@ export default function RoofMeasurePage() {
     setAiDraftSections([])
     setAiNotes('')
     setLidarLoadInfo(null)
+    setLastLoadWasLidar(null)
     facetGeometrySourceRef.current = null
     clearAIDraftOverlays()
   }
@@ -3696,6 +3700,7 @@ export default function RoofMeasurePage() {
     setAiDraftSections([])
     setAiNotes('')
     setLidarLoadInfo(null)
+    setLastLoadWasLidar(null)
     facetGeometrySourceRef.current = null
     autoDetectRequestKeyRef.current = null
     skipAutoDetectAfterFailureRef.current = true

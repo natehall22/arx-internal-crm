@@ -20,11 +20,12 @@ function fakeDb(initial: any[] = []) {
           in: async (_c: string, ids: string[]) => ({ data: ids.filter((i) => rows.has(i)).map((id) => ({ id })) }),
           then: (res: any) => res({ data: Array.from(rows.values()), error: null }),
         }),
-        upsert: async (batch: any[], opts: any) => {
+        upsert: (batch: any[], opts: any) => {
           expect(opts).toEqual({ onConflict: 'id', ignoreDuplicates: true })
           upserts.push(batch)
-          batch.forEach((r) => { if (!rows.has(r.id)) rows.set(r.id, r) })
-          return { error: null }
+          const inserted = batch.filter((r) => !rows.has(r.id))
+          inserted.forEach((r) => rows.set(r.id, r))
+          return { select: async () => ({ data: inserted.map((r) => ({ id: r.id })), error: null }) }
         },
       }
     },
@@ -87,28 +88,44 @@ describe('planLidarTiles', () => {
     const calls: string[] = []
     await planLidarTiles(db, { since, readPoints: async (t, s) => { seen.push(s); return t === 'leads' ? [inA] : [] }, loadTiles: loader(calls) })
     expect(seen).toEqual([since, since, since])
-    expect(calls.sort()).toEqual(NC_LIDAR_DATASETS.map((d) => d.county).sort())
+    expect(calls.sort()).toEqual(['Gaston', 'Mecklenburg']) // only datasets whose extent holds the point
+  })
+
+  it('points outside every registered extent never download an index', async () => {
+    const { db, rows } = fakeDb()
+    const calls: string[] = []
+    const res = await planLidarTiles(db, { readPoints: only([{ lat: 34.0, lng: -80.9 }]), loadTiles: loader(calls) }) // SC
+    expect(calls).toEqual([])
+    expect(res.queued).toBe(0)
+    expect(rows.size).toBe(0)
+  })
+
+  it('keeps what was inserted when a later county fails; counts only inserted rows', async () => {
+    const { db, rows } = fakeDb()
+    const res = await planLidarTiles(db, { readPoints: only([inA]), loadTiles: async (ds) => { if (ds.county === 'Mecklenburg') return [tileA]; throw new Error('timeout') } })
+    expect(rows.size).toBe(1)
+    expect(res.queued).toBe(1)
   })
 
   it('one failing county index is reported, the rest still queue', async () => {
     const { db } = fakeDb()
     const res = await planLidarTiles(db, {
       readPoints: only([inA]),
-      loadTiles: async (ds) => { if (ds.county === 'Cabarrus') throw new Error('HTTP 503'); return ds.county === 'Mecklenburg' ? [tileA] : [] },
+      loadTiles: async (ds) => { if (ds.county === 'Gaston') throw new Error('HTTP 503'); return ds.county === 'Mecklenburg' ? [tileA] : [] },
     })
     expect(res.queued).toBe(1)
-    expect(res.errors.join()).toMatch(/Cabarrus: HTTP 503/)
+    expect(res.errors.join()).toMatch(/Gaston: HTTP 503/)
   })
 })
 
 describe('roof measure load notices (display only)', () => {
   it('badge', () => {
     expect(lidarBadgeNote(true).long).toBe('Lidar used')
-    expect(lidarBadgeNote(false).long).toBe('Lidar not loaded for this address yet')
+    expect(lidarBadgeNote(false).long).toBe('Satellite used')
     expect(lidarBadgeNote(null).long).toBe('Reference only — not applied')
   })
   it('dropped-sections toast', () => {
-    expect(droppedSectionsNotice({ received: 3, attempted: 3, placed: 0, lidar: false })).toBe('Satellite found 3 roof sections but none could be placed — draw by hand')
+    expect(droppedSectionsNotice({ received: 5, attempted: 3, placed: 0, lidar: false })).toBe('Satellite found 3 roof sections but none could be placed — draw by hand')
     expect(droppedSectionsNotice({ received: 1, attempted: 1, placed: 0, lidar: false })).toBe('Satellite found 1 roof section but none could be placed — draw by hand')
     expect(droppedSectionsNotice({ received: 3, attempted: 3, placed: 1, lidar: false })).toBeNull()
     expect(droppedSectionsNotice({ received: 0, attempted: 0, placed: 0, lidar: false })).toBeNull()
