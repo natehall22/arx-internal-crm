@@ -70,7 +70,9 @@ export function check() {
     const start = snapText.indexOf(`\n${e.section}\n`)
     if (start < 0) return
     const next = snapText.indexOf('\n## ', start + 1)
-    snapText = snapText.slice(0, start) + (next < 0 ? '' : snapText.slice(next))
+    const body = snapText.slice(start, next < 0 ? undefined : next).split('\n')
+    const kept = body.filter((ln, k) => k === 0 || !ln.trim() || (e.keep || []).some((p) => ln.startsWith(p)))
+    snapText = snapText.slice(0, start) + kept.join('\n') + (next < 0 ? '' : snapText.slice(next))
     usedExceptions.add(i)
   })
   for (const s of oldUnits(snapText)) {

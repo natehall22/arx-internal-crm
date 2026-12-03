@@ -29,7 +29,12 @@
   },
   {
     "section": "## Active Initiatives (as of June 2026)",
-    "reason": "Section deleted by owner decision 2026-12-03 (Nathan): recruiting plan, iOS app note, SEO engine, proposal/squares work, measure-tool calibration memory, canvass roof-age layer and weather overlay notes."
+    "reason": "Section deleted by owner decision 2026-12-03 (Nathan): recruiting plan, iOS native app note, SEO content engine, proposal/squares work. The measure-tool calibration memory, canvass roof-age layer and weather overlay bullets are technical rules and were moved to docs/rules/measure.md and docs/rules/canvass.md (still checked word for word).",
+    "keep": [
+      "- **Measure tool calibration memory**",
+      "- **Canvass roof-age layer**",
+      "- **Canvass weather overlay**"
+    ]
   },
   {
     "old": "- **Call center:** 1 Philippine rep on Enzo Dialer ($230/mo)",
