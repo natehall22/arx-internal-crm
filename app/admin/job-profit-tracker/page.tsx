@@ -162,7 +162,7 @@ export default async function AdminJobProfitTrackerPage({
         .select('job_id, amount_cents, funding_status')
         .in('job_id', jobIds),
       loadJobInvoiceFacts(supabase, jobIds),
-      loadJobCommissions(supabase, profile.org_id, jobs.filter((j) => j.status !== CANCELLED_JOB_STATUS).map((j) => j.id)).catch((e) => {
+      loadJobCommissions(supabase, profile.org_id, jobIds, new Date(), new Set(jobs.filter((j) => j.status === CANCELLED_JOB_STATUS).map((j) => j.id))).catch((e) => {
         // Payroll could not price the unpaid jobs: said out loud below, never shown as $0.
         commissionError = true
         console.error('job profit tracker: commissions failed', e)

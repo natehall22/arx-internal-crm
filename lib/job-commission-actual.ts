@@ -35,7 +35,8 @@ export class CommissionUnavailableError extends Error {
   }
 }
 
-export async function loadJobCommissions(admin: SupabaseClient, orgId: string, jobIds: string[], now: Date = new Date()): Promise<Map<string, JobCommission>> {
+export async function loadJobCommissions(admin: SupabaseClient, orgId: string, jobIds: string[], now: Date = new Date(), paidOnlyJobIds: ReadonlySet<string> = new Set()): Promise<Map<string, JobCommission>> {
+  // `paidOnlyJobIds`: jobs that only show commission already paid (a cancelled job is never planned for the next pay week).
   const out = new Map<string, JobCommission>()
   if (jobIds.length === 0) return out
 
@@ -53,7 +54,7 @@ export async function loadJobCommissions(admin: SupabaseClient, orgId: string, j
   for (const [jobId, cents] of Array.from(paid)) out.set(jobId, { cents, source: 'paid' })
 
   // 2. Everything else: the payroll planner on the next pay week (nothing is written, no week has to exist).
-  const rest = jobIds.filter((id) => !out.has(id))
+  const rest = jobIds.filter((id) => !out.has(id) && !paidOnlyJobIds.has(id))
   if (rest.length === 0) return out
   try {
     const schedule = await loadPayWeekSchedule(admin, orgId)

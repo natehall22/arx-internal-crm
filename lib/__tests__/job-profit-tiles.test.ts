@@ -83,7 +83,7 @@ describe('totals and the ticker', () => {
     expect(t.previous?.contract).toBe(8000) // c only: d is after Sep 15
   })
   it('dates chosen: the window before it, of the same length', () => {
-    expect(profitCompare({ from: '2026-10-01', to: '2026-10-10' }, MONTH)).toEqual({ cur: { start: '2026-10-01', end: '2026-10-10' }, prev: { start: '2026-09-21', end: '2026-09-30' }, vs: 'vs the 10 days before' })
+    expect(profitCompare({ from: '2026-10-01', to: '2026-10-10' }, MONTH)).toEqual({ cur: { start: '2026-10-01', end: '2026-10-10' }, prev: { start: '2026-09-21', end: '2026-09-30' }, vs: 'vs the 10 days before', monthOnly: false })
     const t = profitTicker(ROWS, { from: '2026-09-01', to: '2026-09-30' }, '', MONTH, null)
     expect(t.period.contract).toBe(18000)
     expect(t.previous?.count).toBe(0) // August has none: previous is a real zero, not a missing number
@@ -114,6 +114,46 @@ describe('totals and the ticker', () => {
     const chosen = { source: 'call_center', from: '2026-10-01', to: '2026-10-10', jstatus: 'open' }
     const tiles = profitTiles(profitTicker(ROWS, chosen, '', MONTH, null), chosen)
     expect(tiles[0].label).toBe('Call Center Contract')
-    expect(tiles[4].href).toBe('/admin/job-profit-tracker?from=2026-10-01&to=2026-10-10&source=call_center&status=open&margin=low')
+    expect(tiles[4].href).toBe('/admin/job-profit-tracker?from=2026-10-01&to=2026-10-10&status=open&source=call_center&margin=low')
+  })
+
+  it('no change line on profit, margin or commission when payroll could not price jobs, or the windows have different unpriced counts', () => {
+    // ROWS: last month holds one unpriced job, this month none -> the three money lines are withheld, contract/expenses keep theirs.
+    const t = profitTiles(profitTicker(ROWS, {}, '', MONTH, null), {})
+    expect(t.find((x) => x.key === 'contract')?.compare).toBeTruthy()
+    for (const k of ['gross', 'commission']) expect(t.find((x) => x.key === k)?.compare).toBeUndefined()
+    expect(t.find((x) => x.key === 'margin')?.trend).toBeUndefined()
+    // Fully priced both sides: the lines are back.
+    const priced = ROWS.map((r) => (r.id === 'c' ? { ...r, commission: 500, grossProfit: 1000 } : r))
+    const ok = profitTiles(profitTicker(priced, {}, '', MONTH, null), {})
+    expect(ok.find((x) => x.key === 'gross')?.compare).toBeTruthy()
+    expect(ok.find((x) => x.key === 'commission')?.compare).toBeTruthy()
+    // Payroll down: withheld even though the numbers look priced.
+    const down = profitTiles(profitTicker(priced, {}, '', MONTH, null, true), {})
+    for (const k of ['gross', 'commission']) expect(down.find((x) => x.key === k)?.compare).toBeUndefined()
+    expect(down.find((x) => x.key === 'margin')?.trend).toBeUndefined()
+    expect(down.find((x) => x.key === 'expenses')?.compare).toBeTruthy()
+  })
+  it('a cancelled job with nothing paid is not an unpriced gap; one with a paid commission still counts its commission', () => {
+    const cancelled = [row({ id: 'k', jobStatus: 'cancelled', commission: null, grossProfit: null }), row({ id: 'l', jobStatus: 'cancelled', commission: 700 })]
+    expect(computeProfitTotals(cancelled)).toMatchObject({ unpriced: 0, commission: 700 })
+    expect(visibleProfitRows(cancelled, { jstatus: 'cancelled', priced: 'unpriced' }, '')).toEqual([])
+    expect(visibleProfitRows(cancelled, { jstatus: 'cancelled', priced: 'priced' }, '').map((r) => r.id)).toEqual(['l'])
+  })
+  it('with no dates the sub-label says what the change line is about; with dates it does not', () => {
+    const priced = ROWS.map((r) => (r.id === 'c' ? { ...r, commission: 500, grossProfit: 1000 } : r))
+    const t = profitTiles(profitTicker(priced, {}, '', MONTH, null), {})
+    expect(t[0].hint).toBe('5 jobs listed · This month so far: $30,000.00')
+    expect(t[2].hint).toBe('This month so far: $18,000.00')
+    const dated = profitTiles(profitTicker(priced, { from: '2026-10-01', to: '2026-10-15' }, '', MONTH, null), { from: '2026-10-01', to: '2026-10-15' })
+    expect(dated[0].hint).toBe('2 jobs listed')
+  })
+  it('a tile tap keeps the whole bar: search, tracker, reconciled, cost lines, dates, job status, source', () => {
+    const chosen = { from: '2026-10-01', jstatus: 'open', source: 'call_center', status: 'Sold', recon: 'open', costs: 'unreviewed' }
+    const href = profitTiles(profitTicker(ROWS, chosen, 'gaines', MONTH, null), chosen, 'gaines')[4].href!
+    const q = new URL(href, 'http://x').searchParams
+    expect(Object.fromEntries(q)).toEqual({ from: '2026-10-01', status: 'open', source: 'call_center', tracker: 'Sold', recon: 'open', costs: 'unreviewed', q: 'gaines', margin: 'low' })
+    // ...and opens the same bar.
+    expect(profitStateFromParams(Object.fromEntries(q))).toEqual({ filters: { from: '2026-10-01', jstatus: 'open', source: 'call_center', status: 'Sold', recon: 'open', costs: 'unreviewed', margin: 'low' }, search: 'gaines' })
   })
 })

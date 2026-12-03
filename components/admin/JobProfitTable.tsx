@@ -14,6 +14,7 @@ export type { ProfitRow }
 
 const pct = (v: number | null) => (v == null || !Number.isFinite(v) ? '—' : `${v.toFixed(2)}%`)
 const money = (c: { getValue: () => unknown }) => formatMoney(Number(c.getValue()) || 0)
+const KEEP_ON_VIEW = ['from', 'to', 'jstatus', 'source']
 const R = { align: 'right' as const }
 
 const COLUMNS: ColumnDef<ProfitRow, any>[] = [
@@ -109,9 +110,10 @@ export default function JobProfitTable({
   const [bar, setBar] = React.useState<{ chosen: Record<string, string>; search: string }>({ chosen: initialFilters ?? {}, search: initialSearch })
   const onState = React.useCallback((s: ViewState) => setBar({ chosen: s.filters ?? {}, search: s.search }), [])
   const m = React.useMemo<TickerMonthDays>(() => month ?? { monthStart: '9999-01-01', today: '9999-01-01', prevStart: '9999-01-01', prevEnd: '9999-01-01' }, [month])
-  const ticker = React.useMemo(() => profitTicker(rows, bar.chosen, bar.search, m, oldestLoaded), [rows, bar, m, oldestLoaded])
-  const tiles = React.useMemo(() => profitTiles(ticker, bar.chosen), [ticker, bar.chosen])
+  const ticker = React.useMemo(() => profitTicker(rows, bar.chosen, bar.search, m, oldestLoaded, commissionError), [rows, bar, m, oldestLoaded, commissionError])
+  const tiles = React.useMemo(() => profitTiles(ticker, bar.chosen, bar.search), [ticker, bar.chosen, bar.search])
   const unpriced = ticker.listed.unpriced
+  const cancelledUnpaid = rows.some((r) => r.jobStatus === 'cancelled' && r.commission == null) && ticker.listed.count > 0 && (bar.chosen.jstatus === 'cancelled')
 
   return (
     <>
@@ -130,6 +132,7 @@ export default function JobProfitTable({
           {unpriced} {unpriced === 1 ? 'job is' : 'jobs are'} not priced by payroll yet (no sale price or nobody credited), so {unpriced === 1 ? 'it is' : 'they are'} left out of commission and profit.
         </p>
       )}
+      {cancelledUnpaid && <p className="mb-4 text-sm text-gray-900">Cancelled jobs are never priced by payroll: a commission shows only where one was already paid.</p>}
       {capped && <p className="mb-4 text-sm text-gray-900">Showing the newest {rows.length} jobs. Older jobs are not in these numbers.</p>}
 
       <DataTable
@@ -143,6 +146,7 @@ export default function JobProfitTable({
         initialFilters={initialFilters}
         initialSearch={initialSearch}
         onStateChange={onState}
+        keepFilterKeys={KEEP_ON_VIEW}
         empty={{ title: 'No jobs match', body: 'Change the dates or filters above.' }}
       />
     </>

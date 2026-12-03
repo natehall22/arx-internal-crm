@@ -68,6 +68,13 @@ export function applyTableFilters<T>(rows: T[], filters: TableFilter<T>[] | unde
   return rows.filter((r) => tests.every((t) => t(r)))
 }
 
+/** The chosen values for just these keys (empty when none are kept). */
+function keepOnly(chosen: Record<string, string>, keys: string[] | undefined): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const k of keys ?? []) if (chosen[k]) out[k] = chosen[k]
+  return out
+}
+
 /** Server-controlled lists (e.g. 18k leads): the page owns fetching; the table owns the controls. */
 export type ServerMode = {
   total: number
@@ -140,9 +147,11 @@ type Props<T> = {
   initialFilters?: Record<string, string>
   /** Reports search / filters / sorting whenever they change (lists that build deep links carrying the list context use this). */
   onStateChange?: (s: ViewState) => void
+  /** Filter keys that are scope, not part of a view (dates, status, source): picking a view keeps what the person chose for these. */
+  keepFilterKeys?: string[]
 }
 
-export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, initialFilters, onStateChange }: Props<T>) {
+export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getRowId, getRowHref, searchPlaceholder = 'Search', empty, toolbar, initialSorting = [], filters, systemViews, defaultViewId, server, onViewChange, initialSearch = '', rowActions, initialFilters, onStateChange, keepFilterKeys }: Props<T>) {
   const [sorting, setSorting] = React.useState<SortingState>(initialSorting)
   const [search, setSearch] = React.useState(initialSearch)
   const [chosen, setChosen] = React.useState<Record<string, string>>(initialFilters ?? {})
@@ -209,16 +218,16 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
     if (!v) {
       setSorting(initialSorting)
       setSearch('')
-      setChosen({})
+      setChosen((c) => keepOnly(c, keepFilterKeys))
     } else {
       setSorting(v.state.sorting ?? [])
       setSearch(v.state.search || (opened.current && id === defaultViewId && !firstApplied.current ? initialSearch : '') )
       firstApplied.current = true
-      setChosen(v.state.filters ?? {})
+      setChosen((c) => ({ ...keepOnly(c, keepFilterKeys), ...(v.state.filters ?? {}) }))
     }
     onViewChange?.(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allViews, onViewChange])
+  }, [allViews, onViewChange, keepFilterKeys])
 
   // Open on the requested view once (system views are known immediately; a saved one after the list loads).
   const opened = React.useRef(false)
