@@ -4,14 +4,15 @@
  *
  *   LEAD        no quote sent yet (includes a deal still at the inspection / estimate-visit step)
  *   OPPORTUNITY a quote has been sent, not signed / approved
- *   CUSTOMER    signed a quote (the deal is won)
+ *   (won)       signed a quote: the deal is a customer and lives on the Customers page and the Jobs board, not in the pipeline
  *
- * One item per deal. A lead that has a deal that the viewer can see is that deal: while the deal is still a LEAD the lead row
+ * One home per deal. A lead that has a deal that the viewer can see is that deal: while the deal is still a LEAD the lead row
  * stands for it in the Leads tab (its Opportunity column opens the deal); once a quote goes out the lead row leaves the Leads
- * tab and the deal row appears under Opportunities / Customers. Pure and client-safe: the one home of the rule.
+ * tab and the deal row appears under Opportunities; once it is won the lead row is gone too (the Customers page has it).
+ * Pure and client-safe: the one home of the rule.
  */
 
-export const PIPELINE_STAGES = ['lead', 'opportunity', 'customer'] as const
+export const PIPELINE_STAGES = ['lead', 'opportunity'] as const
 export type PipelineStage = (typeof PIPELINE_STAGES)[number]
 
 /** A quote is "sent" once its proposal left draft (sent / viewed / accepted / declined / expired): the rule Today's "waiting for a signature" already uses. */
@@ -21,9 +22,9 @@ export function proposalCountsAsSent(status: string | null | undefined): boolean
   return (QUOTE_SENT_PROPOSAL_STATUSES as readonly string[]).includes(String(status ?? '').toLowerCase())
 }
 
-/** Won wins (a signed deal is a customer even if its quote row is odd); otherwise a sent quote makes it an opportunity (lost included); else a lead. */
-export function dealStage(deal: { status?: string | null }, quoteSent: boolean): PipelineStage {
-  if (String(deal.status ?? '').toLowerCase() === 'won') return 'customer'
+/** Won wins (a signed deal is a customer even if its quote row is odd): it is in no pipeline tab. Otherwise a sent quote makes it an opportunity (lost included); else a lead. */
+export function dealStage(deal: { status?: string | null }, quoteSent: boolean): PipelineStage | 'won' {
+  if (String(deal.status ?? '').toLowerCase() === 'won') return 'won'
   return quoteSent ? 'opportunity' : 'lead'
 }
 
@@ -65,11 +66,12 @@ export type PipelineItem =
  *  - `visibleLeads` = lead rows this viewer sees in the Leads list, `visibleDeals` = deals this viewer sees in Opportunities.
  *  - Leads tab = lead rows with no visible deal, lead rows whose deal is still a LEAD (the row stands for the deal), and stage-LEAD
  *    deals the viewer has no lead row for (a closer's deal on a setter's lead, a deal made without a lead).
- *  - Opportunities / Customers tabs = deal rows of that stage.
- * Every lead row and every deal appears in exactly one item.
+ *  - Opportunities tab = deal rows with a sent quote (lost included).
+ *  - Won deals are in neither tab: they are customers (the Customers page).
+ * Every lead row and every non-won deal appears in exactly one item.
  */
 export function partitionPipeline(visibleLeads: readonly StageLead[], visibleDeals: readonly StageDeal[]): Record<PipelineStage, PipelineItem[]> {
-  const out: Record<PipelineStage, PipelineItem[]> = { lead: [], opportunity: [], customer: [] }
+  const out: Record<PipelineStage, PipelineItem[]> = { lead: [], opportunity: [] }
   const leadIds = new Set(visibleLeads.map((l) => l.id))
   const dealsByLead = new Map<string, StageDeal[]>()
   for (const d of visibleDeals) {
@@ -83,6 +85,7 @@ export function partitionPipeline(visibleLeads: readonly StageLead[], visibleDea
   }
   for (const d of visibleDeals) {
     const stage = dealStage(d, d.quoteSent)
+    if (stage === 'won') continue
     if (stage === 'lead') {
       // Represented by its lead row when the viewer has one; otherwise the deal row itself.
       if (!d.lead_id || !leadIds.has(d.lead_id)) out.lead.push({ kind: 'deal', id: d.id, stage, leadId: d.lead_id })
@@ -93,23 +96,18 @@ export function partitionPipeline(visibleLeads: readonly StageLead[], visibleDea
   return out
 }
 
-/** Where an old link lands: ?status=won (the old Won tile, bookmarks) is the Customers tab when no tab was named. */
-export function stageForListLink(params: { stage?: string | null; status?: string | null }): PipelineStage | null {
-  if (params.stage) return parseStage(params.stage)
-  return String(params.status || '').toLowerCase() === 'won' ? 'customer' : null
-}
-
 /**
- * Records that match the active filters but sit in another tab (nothing is dropped: the page says so and links there).
- * Lead-stage deals live in the Leads tab (a different page).
+ * Records that match the active filters but sit somewhere else (nothing is dropped: the page says so and links there).
+ * Lead-stage deals live in the Leads tab (a different page); won deals are customers (the Customers page).
  */
 export function matchesInOtherTabs<T extends { list_stage?: string | null }>(
   matching: readonly T[],
   activeStage: PipelineStage
-): Record<PipelineStage, number> {
-  const out: Record<PipelineStage, number> = { lead: 0, opportunity: 0, customer: 0 }
+): Record<PipelineStage | 'won', number> {
+  const out: Record<PipelineStage | 'won', number> = { lead: 0, opportunity: 0, won: 0 }
   for (const d of matching) {
-    const s = parseStage(d.list_stage ?? null) ?? 'lead'
+    const raw = String(d.list_stage ?? '').toLowerCase()
+    const s = raw === 'won' ? 'won' : (parseStage(raw) ?? 'lead')
     if (s !== activeStage) out[s] += 1
   }
   return out

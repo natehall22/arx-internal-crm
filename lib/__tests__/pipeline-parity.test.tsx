@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 import { visibleNav, type NavContext } from '@/lib/nav-config'
-import { matchesInOtherTabs, stageForListLink } from '@/lib/pipeline-stage'
+import { matchesInOtherTabs } from '@/lib/pipeline-stage'
 import { pipelineTabs } from '@/lib/pipeline-tabs'
 import { dealStageTiles, leadStatusTiles, DEAL_TILE_STATUSES } from '@/lib/pipeline-tiles'
 import { applyTableFilters } from '@/components/ui/data-table'
@@ -11,7 +11,8 @@ import { applyTableFilters } from '@/components/ui/data-table'
 
 const flags = { isOpsOnly: false, canSeeOpsDashboard: false, canSeeJobBoard: false, canSeeInsideSales: false, projectsBarred: false, salesDocBarred: false, customerRecords: false, reports: false, isPayrollAdmin: false, earnsPay: false, payWeek: true }
 const navCtx = (role: string, names: string[], fullAccess = false): NavContext => ({ permsReady: true, role, fullAccess, permissionNames: new Set(names), flags })
-const menuHas = (c: NavContext, href: string) => visibleNav(c).sections.flatMap((s) => s.children.map((l) => l.href)).includes(href)
+/** The page is one the menu's Pipeline section owns (it is a tab on the Pipeline page, not a listed entry). */
+const menuHas = (c: NavContext, href: string) => visibleNav(c).sections.flatMap((s) => s.pages).includes(href)
 
 const ROLES: Array<[string, string, string[], boolean]> = [
   ['owner (full access)', 'owner', [], true],
@@ -130,17 +131,23 @@ describe('Leads view (rendered)', () => {
 
 describe('Opportunities view with stage tabs on (view only: every deal in exactly one tab)', () => {
   const mk = (i: number, status: string, list_stage: string) => ({ id: `s${i}`, lead_id: null, customer_id: null, owner_user_id: null, address_text: `${i} Elm St`, project_type: 'roofing', status, created_at: '2026-01-0' + ((i % 8) + 1), customers: { name: `Stage ${i}` }, leads: null, users: null, inspection_outcome: null, inspection_notes: null, inspection_date: null, list_stage, quote_sent: list_stage !== 'lead' })
-  const rows = [mk(0, 'open', 'opportunity'), mk(1, 'in_progress', 'opportunity'), mk(2, 'lost', 'opportunity'), mk(3, 'won', 'customer'), mk(4, 'won', 'customer'), mk(5, 'open', 'lead')]
+  const rows = [mk(0, 'open', 'opportunity'), mk(1, 'in_progress', 'opportunity'), mk(2, 'lost', 'opportunity'), mk(3, 'won', 'won'), mk(4, 'won', 'won'), mk(5, 'open', 'lead')]
   afterEach(() => { search.delete('stage'); search.delete('status'); mockReplace.mockClear() })
-  it('an old ?status=won link goes to the Customers tab', async () => {
+  it('an old ?status=won link goes to the Customers page (bought customers), when the person may open it', async () => {
+    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
+    search.set('status', 'won')
+    const DealsView = (await import('@/components/pipeline/DealsView')).default
+    render(<DealsView canOpenCustomers />)
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/customers?view=customers'))
+  })
+  it('an old ?status=won link stays put for someone who cannot open Customers', async () => {
     mockFetch(rows, {}, { tabs: true, canViewLeads: true })
     search.set('status', 'won')
     const DealsView = (await import('@/components/pipeline/DealsView')).default
     render(<DealsView />)
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/opportunities?status=won&stage=customer', { scroll: false }))
-    expect(stageForListLink({ status: 'won' })).toBe('customer')
-    expect(stageForListLink({ status: 'open' })).toBeNull()
-    expect(stageForListLink({ stage: 'opportunity', status: 'won' })).toBe('opportunity')
+    await waitFor(() => expect(fetchLog.some((u) => u.startsWith('/api/opportunities?full=true'))).toBe(true))
+    await new Promise((res) => setTimeout(res, 50))
+    expect(mockReplace).not.toHaveBeenCalled()
   })
   it('a filter that matches deals in another tab says so (no silent empty list), including lost deals with no quote (they live in Leads)', async () => {
     const lostNoQuote = mk(6, 'lost', 'lead')
@@ -150,7 +157,6 @@ describe('Opportunities view with stage tabs on (view only: every deal in exactl
     render(<DealsView />)
     await waitFor(() => expect(screen.getByTestId('other-tab-matches').textContent).toContain('1 deal in another tab: Leads'))
     expect(screen.getAllByText('Stage 2').length).toBeGreaterThan(0) // the quoted lost deal still shows here
-    // Customers tab with a non-won filter: nothing here, but the opportunity-tab match is named
   })
   it('no filter on screen: no banner (every sibling deal would otherwise "match")', async () => {
     mockFetch(rows, {}, { tabs: true, canViewLeads: true })
@@ -159,66 +165,46 @@ describe('Opportunities view with stage tabs on (view only: every deal in exactl
     await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
     expect(screen.queryByTestId('other-tab-matches')).toBeNull()
   })
-  it('picking Won in the table (its own state, not the URL) moves to the Customers tab', async () => {
+  it('Won is not offered in the Status filter (won deals are customers)', async () => {
     mockFetch(rows, {}, { tabs: true, canViewLeads: true })
     const DealsView = (await import('@/components/pipeline/DealsView')).default
-    render(<DealsView />)
+    render(<DealsView canOpenCustomers />)
     await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
-    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'won' } })
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/opportunities?stage=customer&status=won', { scroll: false }))
+    const opts = Array.from((screen.getByLabelText('Status') as HTMLSelectElement).options).map((o) => o.value)
+    expect(opts).toEqual(['', 'open', 'in_progress', 'negotiation', 'lost'])
   })
   it('a search typed in the table that matches deals in another tab names them', async () => {
     mockFetch(rows, {}, { tabs: true, canViewLeads: true })
     const DealsView = (await import('@/components/pipeline/DealsView')).default
-    render(<DealsView />)
+    render(<DealsView canOpenCustomers />)
     await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
     fireEvent.change(screen.getByPlaceholderText('Search name or address'), { target: { value: 'Stage 3' } })
     await waitFor(() => expect(screen.getByTestId('other-tab-matches').textContent).toContain('1 deal in another tab: Customers'))
+    expect(screen.getByText('Customers', { selector: 'a' }).getAttribute('href')).toBe('/customers?view=customers')
   })
-  it('on the Customers tab only Won is offered and row links keep the tab', async () => {
+  it('an old ?stage=customer address no longer has a tab: the list is the Opportunities tab', async () => {
     mockFetch(rows, {}, { tabs: true, canViewLeads: true })
     search.set('stage', 'customer')
     const DealsView = (await import('@/components/pipeline/DealsView')).default
     render(<DealsView />)
-    await waitFor(() => expect(screen.getByText('2 customers')).toBeTruthy())
-    const opts = Array.from((screen.getByLabelText('Status') as HTMLSelectElement).options).map((o) => o.value)
-    expect(opts).toEqual(['', 'won'])
-    const href = screen.getAllByText('Stage 3')[0].closest('a')!.getAttribute('href')!
-    expect(href).toContain('stage=customer')
-  })
-  it('Customers + Won, then the Opportunities tab: ends on Opportunities (no bounce back)', async () => {
-    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
-    search.set('stage', 'customer'); search.set('status', 'won')
-    const DealsView = (await import('@/components/pipeline/DealsView')).default
-    const r = render(<DealsView />)
-    await waitFor(() => expect(screen.getByText('2 customers')).toBeTruthy())
-    mockReplace.mockClear()
-    search.delete('stage'); search.delete('status') // the Opportunities tab link: /opportunities
-    r.rerender(<DealsView />)
     await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
-    await new Promise((res) => setTimeout(res, 50))
-    expect(mockReplace).not.toHaveBeenCalled()
+    const href = screen.getAllByText('Stage 0')[0].closest('a')!.getAttribute('href')!
+    expect(href).not.toContain('stage=')
   })
   it('counting helper: matches in sibling tabs only', () => {
-    expect(matchesInOtherTabs([{ list_stage: 'customer' }, { list_stage: 'lead' }, { list_stage: 'opportunity' }], 'opportunity')).toEqual({ lead: 1, opportunity: 0, customer: 1 })
+    expect(matchesInOtherTabs([{ list_stage: 'won' }, { list_stage: 'lead' }, { list_stage: 'opportunity' }], 'opportunity')).toEqual({ lead: 1, opportunity: 0, won: 1 })
   })
-  it('the Opportunities tab shows quoted deals, the Customers tab shows signed ones, and stage-lead deals stay in the Leads tab', async () => {
+  it('the Opportunities tab shows quoted deals only: signed deals (Customers page) and stage-lead deals (Leads tab) are not in it', async () => {
     mockFetch(rows, {}, { tabs: true, canViewLeads: true })
     const DealsView = (await import('@/components/pipeline/DealsView')).default
-    const first = render(<DealsView />)
+    render(<DealsView />)
     await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
     for (const n of [0, 1, 2]) expect(screen.getAllByText(`Stage ${n}`).length).toBeGreaterThan(0)
     for (const n of [3, 4, 5]) expect(screen.queryByText(`Stage ${n}`)).toBeNull()
-    first.unmount()
-    search.set('stage', 'customer')
-    render(<DealsView />)
-    await waitFor(() => expect(screen.getByText('2 customers')).toBeTruthy())
-    for (const n of [3, 4]) expect(screen.getAllByText(`Stage ${n}`).length).toBeGreaterThan(0)
   })
   it('tiles follow the stage so each opens a list that holds what it counted', () => {
     const t = dealStageTiles(rows.filter((r) => r.list_stage === 'opportunity'), '/opportunities', 'opportunity')
     expect(t.map((x) => [x.key, x.value])).toEqual([['open', 1], ['in_progress', 1], ['negotiation', 0], ['lost', 1]])
-    const c = dealStageTiles(rows.filter((r) => r.list_stage === 'customer'), '/opportunities', 'customer')
-    expect(c).toEqual([{ key: 'won', label: 'Won', value: 2, href: '/opportunities?stage=customer&status=won' }])
+    expect(t.every((x) => String(x.href).startsWith('/opportunities?status='))).toBe(true)
   })
 })

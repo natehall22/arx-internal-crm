@@ -61,6 +61,7 @@ import {
 } from '@/lib/opportunity-list-filters'
 import PhoneLink from '@/components/PhoneLink'
 import { filesObjectHref, classifyFilesPath, fieldRoleMayReadFilesPath, signFilesObject } from '@/lib/files/files-object'
+import { CUSTOMERS_WON_PATH } from '@/lib/pipeline-tiles'
 
 /** The opportunity page body, shared by /opportunities/[id] and the Customer File's Sales tab. */
 export default async function OpportunityView({
@@ -82,9 +83,10 @@ export default async function OpportunityView({
   if (insideSalesView) {
     backParams.set('view', 'inside_sales')
   }
-  // Back to the same pipeline tab the person came from (Customers).
-  if (String(searchParams?.stage || '') === 'customer') backParams.set('stage', 'customer')
-  const backHref = backParams.toString() ? `/opportunities?${backParams.toString()}` : '/opportunities'
+  // An old Customers-tab link (?stage=customer) goes back to the Customers page, where won deals live now.
+  const backHref = String(searchParams?.stage || '') === 'customer'
+    ? CUSTOMERS_WON_PATH
+    : backParams.toString() ? `/opportunities?${backParams.toString()}` : '/opportunities'
   // Use service client to bypass RLS
   const supabase = createServiceClient()
   const { canJobBoard } = await resolveOpsAccess(supabase, authUser.id, profile)

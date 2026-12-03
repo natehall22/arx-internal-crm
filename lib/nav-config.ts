@@ -43,7 +43,16 @@ export type NavContext = {
 /** A company feature switch is on (missing / unknown = on, like lib/org-features.ts). */
 const featureOn = (c: NavContext, f: OrgFeature) => c.features?.[f] !== false
 
-export type NavLeaf = { href: string; label: string; show: (c: NavContext) => boolean }
+export type NavLeaf = {
+  href: string
+  label: string
+  show: (c: NavContext) => boolean
+  /**
+   * A page the section owns but does not list as a menu item (the Pipeline's Leads and Opportunities are tabs on its own page).
+   * It still decides who sees the section, where the section's link lands (first visible page) and which section lights up.
+   */
+  entry?: true
+}
 export type NavSection = {
   id: NavSectionId
   label: string
@@ -72,10 +81,12 @@ export const NAV_SECTIONS: NavSection[] = [
     id: 'pipeline',
     label: 'Pipeline',
     children: [
-      { href: '/leads', label: 'Leads', show: gated(...LEADS_PERMISSIONS) },
+      // No menu entries for Leads and Opportunities: they are the tabs of the Pipeline page, and "Pipeline" opens the first one this person may see.
+      { href: '/leads', label: 'Leads', entry: true, show: gated(...LEADS_PERMISSIONS) },
       {
         href: '/opportunities',
         label: 'Opportunities',
+        entry: true,
         show: (c) => gated('opportunities:view', 'opportunities:edit')(c) && c.role !== 'setter' && c.role !== 'canvasser',
       },
       // Only for companies that sell by online quote (default-OFF switch, explicit true): roofing keeps its menu exactly as it was.
@@ -139,7 +150,21 @@ export const ADMIN_ITEM: NavLeaf = {
   show: gated('admin:full', 'admin:access', 'admin:roles', 'admin:permissions', 'admin:settings'),
 }
 
-export type VisibleSection = { id: NavSection['id']; label: string; href: string; children: Array<{ href: string; label: string }>; moreOnly: boolean }
+export type VisibleSection = {
+  id: NavSection['id']
+  label: string
+  href: string
+  /** The pages listed under the section (entry pages are not here). */
+  children: Array<{ href: string; label: string }>
+  /** Every page that belongs to the section, listed or not: what lights the section up. */
+  pages: string[]
+  moreOnly: boolean
+}
+
+/** Whether the section shows a row of its pages: two or more, or one that is not where the section's own link already goes. */
+export function sectionHasSubNav(s: Pick<VisibleSection, 'href' | 'children'>): boolean {
+  return s.children.length > 1 || (s.children.length === 1 && s.children[0].href !== s.href)
+}
 
 /** Profile words on the menu: the Jobs section and its board link (roofing = "Jobs" / "Job Board", unchanged). */
 function profileLabel(c: NavContext, key: string, fallback: string): string {
@@ -158,11 +183,17 @@ export function visibleNav(c: NavContext): { sections: VisibleSection[]; canvass
   const hidden = new Set(c.profile?.nav.hidden ?? [])
   for (const s of NAV_SECTIONS) {
     if (s.children.length === 0 && ((s.show && !s.show(c)) || (s.href && hidden.has(s.href)))) continue
-    const children = s.children
-      .filter((l) => !hidden.has(l.href) && l.show(c))
-      .map(({ href, label }) => ({ href, label: profileLabel(c, href, label) }))
-    if (s.children.length > 0 && children.length === 0) continue
-    sections.push({ id: s.id, label: profileLabel(c, `section:${s.id}`, s.label), href: s.href ?? children[0].href, children, moreOnly: s.moreOnly === true })
+    const visible = s.children.filter((l) => !hidden.has(l.href) && l.show(c))
+    if (s.children.length > 0 && visible.length === 0) continue
+    const children = visible.filter((l) => !l.entry).map(({ href, label }) => ({ href, label: profileLabel(c, href, label) }))
+    sections.push({
+      id: s.id,
+      label: profileLabel(c, `section:${s.id}`, s.label),
+      href: s.href ?? visible[0].href,
+      children,
+      pages: visible.map((l) => l.href),
+      moreOnly: s.moreOnly === true,
+    })
   }
   const order = c.profile?.nav.order ?? []
   const rank = (id: NavSectionId) => {
@@ -178,7 +209,7 @@ export function activeSectionId(pathname: string | null | undefined, nav: { sect
   if (!pathname) return null
   let best: { id: VisibleSection['id']; len: number } | null = null
   for (const s of nav.sections) {
-    for (const href of [s.href, ...s.children.map((c) => c.href)]) {
+    for (const href of [s.href, ...s.pages]) {
       if ((pathname === href || pathname.startsWith(href + '/')) && (!best || href.length > best.len)) best = { id: s.id, len: href.length }
     }
   }

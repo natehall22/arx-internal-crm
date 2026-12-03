@@ -94,14 +94,14 @@ async function mockJob0037(page: Page) {
   await page.route('**/api/ops/jobs/*/run-sheet/email', (route) => route.fulfill(json({ recipients: [{ email: 'sparky@example.test', name: 'Sparky Roofing LLC' }] })))
 }
 
-/** Pipeline stage tabs: the server turned them on, so the Leads / Opportunities pages show the tab bar and one stage each. */
+/** Pipeline stage tabs: the server turned them on, so the Leads / Opportunities pages show the tab bar and one stage each (won deals are customers: neither tab). */
 async function mockPipelineTabs(page: Page) {
   await page.route('**/api/leads?**', (route) => route.fulfill(json({ ...HARNESS_LEADS, pipeline: { tabs: true, deals: [{ id: 'od1', name: 'Riley Nguyen', phone: '(704) 555-0111', email: null, address_text: '12 Elm St', status: 'open', owner_name: 'Sam Closer', created_at: '2026-10-19T12:00:00Z' }] } })))
   await page.route('**/api/opportunities?**', (route) => route.fulfill(json({
     pipeline: { tabs: true, canViewLeads: true },
     opportunities: [
       { id: 'o1', lead_id: 'l2', customer_id: 'c2', owner_user_id: 'u1', address_text: '88 Oak Ave, Kannapolis NC', project_type: 'roofing', status: 'open', created_at: '2026-10-19T12:00:00Z', customers: { name: 'Bill Cox' }, leads: { homeowner_name: 'Bill Cox' }, users: { full_name: 'Sam Closer' }, inspection_outcome: null, inspection_notes: null, inspection_date: null, list_stage: 'opportunity', quote_sent: true },
-      { id: 'o2', lead_id: null, customer_id: 'c1', owner_user_id: 'u1', address_text: '1423 Maple Ridge Dr, Concord NC', project_type: 'roofing', status: 'won', created_at: '2026-10-01T12:00:00Z', customers: { name: 'Ashley Gaines' }, leads: null, users: { full_name: 'Nathan Hall' }, inspection_outcome: 'sale', inspection_notes: null, inspection_date: null, list_stage: 'customer', quote_sent: true },
+      { id: 'o2', lead_id: null, customer_id: 'c1', owner_user_id: 'u1', address_text: '1423 Maple Ridge Dr, Concord NC', project_type: 'roofing', status: 'won', created_at: '2026-10-01T12:00:00Z', customers: { name: 'Ashley Gaines' }, leads: null, users: { full_name: 'Nathan Hall' }, inspection_outcome: 'sale', inspection_notes: null, inspection_date: null, list_stage: 'won', quote_sent: true },
     ],
   })))
 }
@@ -1118,9 +1118,9 @@ const SCREENS: Screen[] = [
     } }, { name: 'this-week-view', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Appointments this week' }); await p.waitForSelector('text=Bill Cox >> visible=true'); if (await p.getByText('Dana Whitfield').locator('visible=true').count()) throw new Error('last week leaked into the this-week view') } },{ name: 'needs-feedback', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Needs feedback' }); await p.waitForSelector('text=Bill Cox >> visible=true') } }, { name: 'reassign', run: async (p) => { await p.getByRole('button', { name: 'Reassign' }).first().click(); await p.waitForSelector('text=Reassign appointment') } }] },
   { name: 'list-opportunities', path: '/dev-harness/opportunities', ready: 'text=Bill Cox >> visible=true' },
   { name: 'list-leads-stage-tabs', path: '/dev-harness/leads', ready: 'text=Riley Nguyen >> visible=true', mock: mockPipelineTabs,
-    states: [{ name: 'tab-bar', run: async (p) => { await expect(p.getByRole('tab', { name: 'Customers' })).toBeVisible() } }] },
+    states: [{ name: 'tab-bar', run: async (p) => { await expect(p.getByRole('tab', { name: 'Opportunities' })).toBeVisible(); await expect(p.getByRole('tab', { name: 'Customers' })).toHaveCount(0) } }] },
   { name: 'list-opportunities-stage-tabs', path: '/dev-harness/opportunities', ready: 'text=Bill Cox >> visible=true', mock: mockPipelineTabs,
-    states: [{ name: 'customers-tab', run: async (p) => { await p.goto('/dev-harness/opportunities?stage=customer'); await p.waitForSelector('text=Ashley Gaines >> visible=true') } }] },
+    states: [{ name: 'won-deal-not-listed', run: async (p) => { await expect(p.getByText('Ashley Gaines')).toHaveCount(0) } }] },
   ...(['ops', 'owner'] as const).map((who): Screen => ({
     name: `job-v2-${who}`, path: `/dev-harness/job-v2-${who}`, ready: '[data-testid=job-next]', mock: mockJob0037,
     states: [

@@ -8,7 +8,6 @@ import { leadOwnerLabel } from '@/lib/lead-owner-display'
 import { Button } from '@/components/ui/button'
 import { StatusPill } from '@/components/ui/badge'
 import { StatTiles } from '@/components/ui/stat-tiles'
-import { useSetStageTabs } from '@/components/pipeline/PipelineFrame'
 import { LEAD_TILE_STATUSES, leadStatusTiles } from '@/lib/pipeline-tiles'
 import { DataTable, type TableFilter, type TableView } from '@/components/ui/data-table'
 import { formatPhone } from '@/lib/format'
@@ -96,7 +95,6 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
   const [total, setTotal] = useState(0)
   // Stage tabs: the server turns them on for people who work the whole pipeline (everyone else sees the list exactly as before).
   const [pipelineTabs, setPipelineTabs] = useState(false)
-  useSetStageTabs(pipelineTabs)
   const [pipelineDeals, setPipelineDeals] = useState<PipelineDeal[]>([])
   const [pipelineDealsFailed, setPipelineDealsFailed] = useState(false)
   // A number tile opens this list on its status (/leads?status=new): same filter the Status dropdown sets.

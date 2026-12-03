@@ -38,10 +38,12 @@ function scopeRpc(args: Record<string, unknown>, t: Record<string, R[]>) {
     .map((o) => o.id)
 }
 
+const listedKeys = (items: Array<{ kind: string; id: string }>) => items.map((i) => `${i.kind}:${i.id}`)
+
 describe('stage rule', () => {
-  it('won is a customer; a sent quote is an opportunity (lost included); no quote is a lead', () => {
-    expect(dealStage({ status: 'won' }, false)).toBe('customer')
-    expect(dealStage({ status: 'won' }, true)).toBe('customer')
+  it('won is a customer (in no pipeline tab); a sent quote is an opportunity (lost included); no quote is a lead', () => {
+    expect(dealStage({ status: 'won' }, false)).toBe('won')
+    expect(dealStage({ status: 'won' }, true)).toBe('won')
     expect(dealStage({ status: 'open' }, true)).toBe('opportunity')
     expect(dealStage({ status: 'in_progress' }, true)).toBe('opportunity')
     expect(dealStage({ status: 'lost' }, true)).toBe('opportunity')
@@ -56,7 +58,8 @@ describe('stage rule', () => {
   })
   it('parses stage values', () => {
     expect(parseStage('lead')).toBe('lead')
-    expect(parseStage('CUSTOMER')).toBe('customer')
+    expect(parseStage('OPPORTUNITY')).toBe('opportunity')
+    expect(parseStage('customer')).toBeNull() // the old Customers tab is gone
     expect(parseStage('won')).toBeNull()
     expect(parseStage(null)).toBeNull()
   })
@@ -67,7 +70,7 @@ describe('partition: nothing dropped, nothing duplicated', () => {
   let seed = 7
   const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
 
-  it('every lead row and every deal is represented exactly once, across 300 random worlds', () => {
+  it('every lead row and every deal that is not won is represented exactly once, across 300 random worlds', () => {
     for (let w = 0; w < 300; w++) {
       const leads = Array.from({ length: Math.floor(rnd() * 12) }, (_, i) => ({ id: `l${i}` }))
       const deals: StageDeal[] = Array.from({ length: Math.floor(rnd() * 14) }, (_, i) => ({
@@ -77,17 +80,17 @@ describe('partition: nothing dropped, nothing duplicated', () => {
         quoteSent: rnd() < 0.4,
       }))
       const tabs = partitionPipeline(leads, deals)
-      const all = [...tabs.lead, ...tabs.opportunity, ...tabs.customer]
+      const all = [...tabs.lead, ...tabs.opportunity]
       // no item listed twice
       const keys = all.map((i) => `${i.kind}:${i.id}`)
       expect(new Set(keys).size).toBe(keys.length)
-      // opportunity / customer tabs hold only deals of that stage
+      // the opportunity tab holds only deals of that stage; a won deal is in neither tab (the Customers page has it)
       for (const i of tabs.opportunity) expect(i.kind === 'deal' && dealStage(deals.find((d) => d.id === i.id)!, deals.find((d) => d.id === i.id)!.quoteSent)).toBe('opportunity')
-      for (const i of tabs.customer) expect(i.kind === 'deal' && deals.find((d) => d.id === i.id)!.status).toBe('won')
-      // nothing dropped: every deal has its own row, or its lead row is listed in the Leads tab
+      for (const d of deals) if (d.status === 'won') expect(listedKeys(all)).not.toContain(`deal:${d.id}`)
+      // nothing dropped: every deal that is not won has its own row, or its lead row is listed in the Leads tab
       const listedLeads = new Set(tabs.lead.filter((i) => i.kind === 'lead').map((i) => i.id))
       const listedDeals = new Set(all.filter((i) => i.kind === 'deal').map((i) => i.id))
-      for (const d of deals) {
+      for (const d of deals.filter((x) => x.status !== 'won')) {
         const own = listedDeals.has(d.id)
         const viaLead = d.lead_id !== null && listedLeads.has(d.lead_id) && dealStage(d, d.quoteSent) === 'lead'
         expect(own || viaLead).toBe(true)
@@ -98,7 +101,7 @@ describe('partition: nothing dropped, nothing duplicated', () => {
         if (listedLeads.has(l.id)) continue
         const its = deals.filter((d) => d.lead_id === l.id)
         expect(its.length).toBeGreaterThan(0)
-        for (const d of its) expect(listedDeals.has(d.id) && dealStage(d, d.quoteSent) !== 'lead').toBe(true)
+        for (const d of its) expect(d.status === 'won' || (listedDeals.has(d.id) && dealStage(d, d.quoteSent) !== 'lead')).toBe(true)
       }
     }
   })
@@ -116,7 +119,9 @@ describe('partition: nothing dropped, nothing duplicated', () => {
     const t = partitionPipeline(leads, deals)
     expect(t.lead.map((i) => `${i.kind}:${i.id}`).sort()).toEqual(['deal:d4', 'deal:d5', 'lead:l1', 'lead:l4'])
     expect(t.opportunity.map((i) => i.id)).toEqual(['d2'])
-    expect(t.customer.map((i) => i.id)).toEqual(['d3'])
+    // d3 is won: a customer, in no pipeline tab (its lead row l3 is gone from Leads too)
+    expect([...t.lead, ...t.opportunity].map((i) => i.id)).not.toContain('d3')
+    expect(t.lead.map((i) => i.id)).not.toContain('l3')
   })
 
   it('a lead with one quoted deal and one unquoted deal keeps its row (the unquoted deal still has a home)', () => {
@@ -132,7 +137,6 @@ describe('partition: nothing dropped, nothing duplicated', () => {
     const t = partitionPipeline([{ id: 'l1' }, { id: 'l2' }], [])
     expect(t.lead).toHaveLength(2)
     expect(t.opportunity).toHaveLength(0)
-    expect(t.customer).toHaveLength(0)
   })
 })
 

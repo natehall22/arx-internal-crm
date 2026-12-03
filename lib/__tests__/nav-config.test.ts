@@ -1,4 +1,4 @@
-import { activeSectionId, visibleNav, type NavContext } from '@/lib/nav-config'
+import { activeSectionId, sectionHasSubNav, visibleNav, type NavContext } from '@/lib/nav-config'
 
 const flags = { isOpsOnly: false, canSeeOpsDashboard: false, canSeeJobBoard: false, canSeeInsideSales: false, projectsBarred: false, salesDocBarred: false, customerRecords: false, reports: false, isPayrollAdmin: false, earnsPay: false, payWeek: true }
 const ctx = (o: Partial<Omit<NavContext, 'flags'>> & { flags?: Partial<NavContext['flags']> } = {}): NavContext => ({
@@ -120,12 +120,33 @@ describe('nav config', () => {
     })
   })
 
-  it('roofing (no profile, or the roofing terms) keeps Opportunities and "Appointments"', () => {
+  it('roofing (no profile, or the roofing terms) lists "Appointments" under Pipeline; Leads and Opportunities are page tabs, not menu entries', () => {
     const perms = new Set(['opportunities:view', 'scheduling:view', 'leads:view'])
-    const none = visibleNav(ctx({ permissionNames: perms })).sections.find((s) => s.id === 'pipeline')!.children
-    expect(none.map((l) => [l.href, l.label])).toEqual([['/leads', 'Leads'], ['/opportunities', 'Opportunities'], ['/appointments', 'Appointments']])
+    const none = visibleNav(ctx({ permissionNames: perms })).sections.find((s) => s.id === 'pipeline')!
+    expect(none.children.map((l) => [l.href, l.label])).toEqual([['/appointments', 'Appointments']])
     const roofing = { nav: { order: ['today', 'dashboard', 'pipeline'] as never, hidden: [] }, terms: { jobs: 'Jobs', jobBoard: 'Job Board', inspection: 'Inspection', proposal: 'Proposal' } }
-    const withProfile = visibleNav(ctx({ permissionNames: perms, profile: roofing })).sections.find((s) => s.id === 'pipeline')!.children
-    expect(withProfile).toEqual(none)
+    const withProfile = visibleNav(ctx({ permissionNames: perms, profile: roofing })).sections.find((s) => s.id === 'pipeline')!
+    expect(withProfile.children).toEqual(none.children)
+  })
+  it('"Pipeline" opens the Leads tab; someone who may open only Opportunities lands there; the section stays lit on every page it owns', () => {
+    const owner = visibleNav(ctx({ role: 'owner', fullAccess: true, flags: { canSeeInsideSales: true } }))
+    const p = owner.sections.find((s) => s.id === 'pipeline')!
+    expect(p.href).toBe('/leads')
+    expect(p.children.map((l) => l.href)).toEqual(['/inside-sales', '/appointments', '/referral-partners'])
+    for (const path of ['/leads', '/leads/new', '/opportunities', '/opportunities/abc', '/appointments']) expect(activeSectionId(path, owner)).toBe('pipeline')
+    const oppsOnly = visibleNav(ctx({ role: 'sales_manager', permissionNames: new Set(['opportunities:view']) })).sections.find((s) => s.id === 'pipeline')!
+    expect(oppsOnly.href).toBe('/opportunities')
+    expect(oppsOnly.children).toEqual([])
+    expect(sectionHasSubNav(oppsOnly)).toBe(false)
+    expect(sectionHasSubNav(p)).toBe(true)
+    // one listed page that is not the section's own link still gets its row (Appointments is not "Pipeline")
+    const apptOnly = visibleNav(ctx({ permissionNames: new Set(['leads:view', 'scheduling:view']) })).sections.find((s) => s.id === 'pipeline')!
+    expect(sectionHasSubNav(apptOnly)).toBe(true)
+  })
+  it('a profile that hides /opportunities still lands on Leads, and a company that hides both entries loses the section only when nothing else shows', () => {
+    const profile = { nav: { order: ['today', 'pipeline'] as never, hidden: ['/opportunities'] }, terms: { jobs: 'Jobs', jobBoard: 'Job Board' } }
+    const p = visibleNav(ctx({ role: 'owner', fullAccess: true, profile })).sections.find((s) => s.id === 'pipeline')!
+    expect(p.href).toBe('/leads')
+    expect(p.pages).not.toContain('/opportunities')
   })
 })

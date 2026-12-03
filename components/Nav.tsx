@@ -18,7 +18,7 @@ import {
 import { canViewInsideSalesFollowUp } from '@/lib/inside-sales-follow-up'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { COMMISSION_ROLES } from '@/lib/comp-plan-defaults'
-import { activeSectionId, visibleNav } from '@/lib/nav-config'
+import { activeSectionId, sectionHasSubNav, visibleNav } from '@/lib/nav-config'
 import type { OrgFeatures } from '@/lib/org-features'
 import { featuresFromEffectivePermissions, fetchEffectivePermissions, firstOrgFeatures, firstOrgProfile, OrgBootstrapContext, navBrandingFromEffectivePermissions, profileFromEffectivePermissions, type NavBranding } from '@/hooks/useOrgFeatures'
 import { pageHidden, type ClientOrgProfile } from '@/lib/org-profile'
@@ -267,7 +267,7 @@ export default function Nav() {
                   <Icon className="h-5 w-5 shrink-0" aria-hidden />
                   {s.label}
                 </Link>
-                {active && s.children.length > 1 && (
+                {active && sectionHasSubNav(s) && (
                   <div className="ml-8 mt-1 flex flex-col gap-0.5 border-l border-gray-700 pl-2">
                     {s.children.map((c) => (
                       <Link key={c.href} href={c.href} aria-current={isActive(c.href) ? 'page' : undefined} className={`flex min-h-[40px] items-center rounded-md px-2 text-sm ${isActive(c.href) ? 'font-semibold text-white' : 'text-gray-300 hover:text-white'}`}>
@@ -334,7 +334,7 @@ export default function Nav() {
           </div>
         </div>
         {/* Phone / tablet: the active section's pages as a scrolling tab strip (desktop has them in the sidebar) */}
-        {activeSection && activeSection.children.length > 1 && (
+        {activeSection && sectionHasSubNav(activeSection) && (
           <div className="flex gap-1 overflow-x-auto border-t border-gray-700 px-2 md:hidden" role="tablist" aria-label={activeSection.label}>
             {activeSection.children.map((c) => (
               <Link key={c.href} href={c.href} aria-current={isActive(c.href) ? 'page' : undefined} className={`flex min-h-[44px] shrink-0 items-center border-b-2 px-3 text-sm font-medium ${isActive(c.href) ? 'border-amber-400 text-white' : 'border-transparent text-gray-300'}`}>

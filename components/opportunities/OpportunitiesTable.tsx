@@ -41,8 +41,8 @@ export default function OpportunitiesTable({
   outcomeRows: InspectionOutcomeConfigRow[]
   outcomeLookup: Map<string, InspectionOutcomeConfigRow>
   initial: OpportunityListFilters
-  /** Stage tab this list is the body of (null = no stage tabs): carried on every row link, and it narrows the Status choices. */
-  tab?: 'opportunity' | 'customer' | null
+  /** Stage tab this list is the body of (null = no stage tabs): it narrows the Status choices (won deals are customers, not here). */
+  tab?: 'opportunity' | null
   /** The filters and search ON SCREEN (the table's own state, which the URL does not hold), so the page can act on them. */
   onFilterState?: (f: OpportunityListFilters) => void
 }) {
@@ -52,9 +52,9 @@ export default function OpportunitiesTable({
     () =>
       buildOpportunityListQuery(
         { q: ctx.search, status: ctx.filters?.status ?? '', inspection_outcome: ctx.filters?.outcome ?? '', project_type: ctx.filters?.type ?? '' },
-        { queue: '1', ...(tab === 'customer' ? { stage: 'customer' } : {}) }
+        { queue: '1' }
       ),
-    [ctx, tab]
+    [ctx]
   )
   useEffect(() => {
     onFilterState?.({ q: ctx.search, status: ctx.filters?.status ?? '', inspection_outcome: ctx.filters?.outcome ?? '', project_type: ctx.filters?.type ?? '' })
@@ -83,8 +83,8 @@ export default function OpportunitiesTable({
 
   const filters = useMemo<TableFilter<OpportunityListRow>[]>(
     () => [
-      // Signed deals are the Customers tab: there only Won can match (Open / In progress / Lost would show an empty list).
-      { key: 'status', label: 'Status', options: (tab === 'customer' ? ['won'] : ['open', 'in_progress', 'negotiation', 'won', 'lost']).map((v) => ({ value: v, label: v.replace(/_/g, ' ') })), accessor: (o) => String(o.status || '').toLowerCase() },
+      // With stage tabs a signed deal is a customer (the Customers page), so Won would only show an empty list here.
+      { key: 'status', label: 'Status', options: (tab === 'opportunity' ? ['open', 'in_progress', 'negotiation', 'lost'] : ['open', 'in_progress', 'negotiation', 'won', 'lost']).map((v) => ({ value: v, label: v.replace(/_/g, ' ') })), accessor: (o) => String(o.status || '').toLowerCase() },
       {
         key: 'outcome',
         label: 'Inspection result',
@@ -96,7 +96,7 @@ export default function OpportunitiesTable({
     ],
     [outcomeRows, orgProfile, tab]
   )
-  const views = useMemo(() => (tab === 'customer' ? SYSTEM_VIEWS.filter((v) => !['sys:open', 'sys:in_progress', 'sys:lost'].includes(v.id)) : SYSTEM_VIEWS), [tab])
+  const views = useMemo(() => (tab === 'opportunity' ? SYSTEM_VIEWS.filter((v) => v.id !== 'sys:won') : SYSTEM_VIEWS), [tab])
 
   return (
     <DataTable
