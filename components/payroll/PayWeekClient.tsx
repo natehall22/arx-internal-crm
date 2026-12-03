@@ -24,6 +24,7 @@ import PayWeekScheduleSheet from './PayWeekScheduleSheet'
 import { AdvancesSection, PayWeekExports, PaySheetButton } from './PayWeekExtras'
 import type { ExportChoice } from '@/lib/payroll-provider-export'
 import { signedFixAmount } from '@/lib/payroll-format'
+import { jobLineLabel } from '@/lib/payroll-pay-sheet'
 
 /** What GET pay-week returns: the week plus what this viewer may do (only owners approve or change the pay week). */
 type PayWeek = PayWeekData & { viewer?: { canApprove: boolean; canEditSchedule: boolean; exportProvider?: ExportChoice | null } }
@@ -400,9 +401,9 @@ function Person({ p, open, toggle, onChange, onRemove }: { p: PayWeekPerson; ope
           {p.lines.length === 0 ? <li className="py-2 text-ui-base text-ink-muted">Nothing this week yet.</li> : null}
           {p.lines.map((l, i) => (
             <li key={i} className="flex items-start justify-between gap-3 border-t border-dashed border-surface-line py-2">
-              <span className="min-w-0">
+              <span className="min-w-0 break-words">
                 <Badge tone="neutral" className="mr-1.5">{l.kind === 'Adjustment' ? 'Fix' : l.kind}</Badge>
-                <span className="text-ui-base text-ink">{l.what}</span>
+                <span className="break-words text-ui-base text-ink">{(l.jobId ? jobLineLabel(l) : '') || l.what}</span>
                 <span className="block text-ui-sm text-ink-muted">{l.math}</span>
               </span>
               <span className="shrink-0 text-right">

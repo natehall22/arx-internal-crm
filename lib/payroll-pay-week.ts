@@ -16,6 +16,7 @@ import { loadHourlyRoster, loadPlanForWeek, loadWeekPeople, type HourlyRosterRow
 import { planPayrollPeriod, type PlannedPayoutRow, type WaitingJob } from '@/lib/payroll-period-materialization'
 import { advanceOutstanding, describeAdvanceRule, loadAdvances, planAdvanceRecoveries, type AdvanceRow, type RecoveryItem } from '@/lib/payroll-advances'
 import { buildMultiStateWarnings, loadPayrollStates } from '@/lib/payroll-state-warnings'
+import { streetOf } from '@/lib/payroll-pay-sheet'
 import { personRawTotal, payableTotal, type PayLineKind } from '@/lib/payroll-week-total'
 import { loadMinimumDecisions, minimumBasisTotal, parseWeeklyMinimum, weekMinimumFor, weeklyMinimumMath, weeklyMinimumOutcome, type WeekMinimum } from '@/lib/payroll-weekly-minimum'
 import { addWeeks, clockWords, nextWeekCutoff, sameWeekEnding, cutoffYmd, daysBetweenYmd, describePayWeek, WEEKDAY_NAMES, lastCutoffAtOrBefore, lateFundingUntil, payDateFor, weekDays, weekLabel, type PayWeekSchedule } from '@/lib/payroll-week-schedule'
@@ -156,8 +157,7 @@ export type PayWeek = {
 import { payoutRoleWord } from '@/lib/payroll-role-words'
 export { payoutRoleWord }
 
-/** The street part of an address (before the first comma). */
-export const streetOf = (a: string | null | undefined): string | undefined => (a ? a.split(',')[0].trim() || undefined : undefined)
+export { streetOf }
 
 /** What a signed adjustment line is called on the screen. Advance lines are changed only through the advance, never removed one by one. */
 const ADJUSTMENT_WORDS: Record<string, string> = { balance: 'Balance carried over', advance: 'Advance', advance_recovery: 'Advance repaid' }

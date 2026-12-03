@@ -227,8 +227,8 @@ export default function PayrollStatementView({
                   return (
                     <tr key={`${d.jobId}-${d.role}`} className="text-gray-900">
                       <td className="px-3 py-2">
-                        <div className="font-medium">{d.customerName || '—'}</div>
-                        <div className="text-xs text-gray-700">{d.jobNumber}</div>
+                        <div className="break-words font-medium">{d.customerName || '—'}</div>
+                        <div className="break-words text-xs text-gray-700">{[d.jobNumber, d.address].filter(Boolean).join(' · ')}</div>
                       </td>
                       <td className="px-3 py-2">
                         <span
@@ -316,7 +316,7 @@ export default function PayrollStatementView({
           <ul className="text-sm space-y-2 border rounded-lg divide-y">
             {chargebacks.map((c) => (
               <li key={c.chargebackId} className="px-4 py-2 flex justify-between gap-4">
-                <span className="text-gray-700">{c.reason || 'Chargeback'}</span>
+                <span className="min-w-0 break-words text-gray-700">{[c.jobLabel, c.reason || 'Chargeback'].filter(Boolean).join(' — ')}</span>
                 <span className="tabular-nums font-medium text-red-700">
                   −{formatPayrollMoney(c.appliedAmount)}
                 </span>

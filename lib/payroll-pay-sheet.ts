@@ -10,6 +10,18 @@ import { payoutRoleWord } from '@/lib/payroll-role-words'
 
 export const PAY_SHEET_SETTINGS_KEY = 'paySheet'
 
+/** The street part of an address (before the first comma). */
+export const streetOf = (a: string | null | undefined): string | undefined => (a ? a.split(',')[0].trim() || undefined : undefined)
+
+/**
+ * THE label of a pay line that is tied to a job: "26-0037 · Jane Smith · 9917 Brigstock Ct" (job number, customer, street only: no city, state,
+ * zip or country). Used by the Pay this week screen, the pay sheet and the pay statement, so they can never read differently. A missing piece
+ * is left out; nothing but the job's own facts goes in (never a typed reason). '' when there is nothing to name. Pure.
+ */
+export function jobLineLabel(j: { jobNumber?: string | null; customer?: string | null; address?: string | null }): string {
+  return [j.jobNumber, j.customer, streetOf(j.address)].map((x) => (x ?? '').trim()).filter(Boolean).join(' · ')
+}
+
 export type PaySheetColors = { primary: string; accent: string; text: string; light: string }
 export type PaySheetSettings = { colors: PaySheetColors; showMath: boolean; /** pay-type key (a payout role like `sales_rep`, or Hourly / Units / Minimum / Bonus / Adjustment / advance) -> the words on the sheet */ labels: Record<string, string> }
 
@@ -89,7 +101,7 @@ export function shortReason(reason: string | null | undefined, fallback = ''): s
 /** Lines the system writes itself: their reason is a sentence with figures, so the column says what the line is. */
 export const SYSTEM_ADJUSTMENTS = new Set(['advance', 'advance_recovery', 'balance'])
 
-export type PaySheetRow = { customer: string; address: string; payType: string; amount: number; running: number; math?: string }
+export type PaySheetRow = { customer: string; address: string; /** `jobLineLabel` of a line tied to a job ('' otherwise): what the sheet prints in its first column. */ job?: string; payType: string; amount: number; running: number; math?: string }
 export type PaySheet = {
   person: string
   payDate: string
@@ -114,7 +126,8 @@ export function buildPaySheet(week: Pick<PayWeek, 'state' | 'period'>, p: PayWee
     // A line tied to a job names its customer and street; one with no job says what it is for, so no row is left blank.
     const payType = payTypeLabel(l, settings.labels)
     const customer = l.customer || (l.kind === 'Adjustment' && !l.address ? (SYSTEM_ADJUSTMENTS.has(l.adjustmentKind ?? '') ? l.what : settings.showMath ? shortReason(l.math, payType) : payType) : '')
-    rows.push({ customer, address: l.address ?? (l.kind === 'Commission' ? l.what : ''), payType, amount: l.amount, running, ...(settings.showMath && l.math ? { math: l.math } : {}) })
+    const job = l.jobId ? jobLineLabel(l) : ''
+    rows.push({ customer, address: l.address ?? (l.kind === 'Commission' ? l.what : ''), ...(job ? { job } : {}), payType, amount: l.amount, running, ...(settings.showMath && l.math ? { math: l.math } : {}) })
   }
   return { person: p.name, payDate: week.period.payDate, weekStart: week.period.weekStart, weekEnding: week.period.weekEnding, rows, total: p.total, carried: p.raw < 0 ? Math.round(-p.raw * 100) / 100 : 0, preview: week.state !== 'approved', showMath: settings.showMath }
 }

@@ -11,6 +11,7 @@ import { loadActiveCompPlanForUser, producerStorageRoleForParticipant } from '@/
 import { roundMoney } from '@/lib/money'
 import { loadPeriodAdjustments } from '@/lib/payroll-adjustments'
 import { placePeriod } from '@/lib/payroll-pay-week'
+import { jobLineLabel, streetOf } from '@/lib/payroll-pay-sheet'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { loadMinimumDecisions, weeklyMinimumMath } from '@/lib/payroll-weekly-minimum'
 import { cutoffYmdEt } from '@/lib/weekly-payroll/cutoff'
@@ -34,6 +35,8 @@ export type PayrollStatementDealRow = {
   jobId: string
   jobNumber: string | null
   customerName: string | null
+  /** Street only (before the first comma); set only when the job has an address. */
+  address?: string
   holdStatus: 'held_till_install' | 'released' | 'paid' | null
   ntpDate: string | null
   installDate: string | null
@@ -57,6 +60,8 @@ export type PayrollStatementChargebackRow = {
   appliedAmount: number
   reason: string | null
   jobId: string | null
+  /** "26-0037 · Jane Smith · 9917 Brigstock Ct" (`jobLineLabel`); present only when the chargeback's job was found. */
+  jobLabel?: string
 }
 
 export type PayrollStatementBonusLine = {
@@ -70,7 +75,7 @@ export type PayrollStatementBonusLine = {
  * `jobId` / `customer` / `jobNumber` are present only on a fix tied to a job (absent otherwise, so a statement with no such fix is
  * byte-identical to before): the pay documents show that fix as the job's Commission, with its customer.
  */
-export type PayrollStatementAdjustment = { id: string; kind: string; reason: string; amount: number; jobId?: string; customer?: string; jobNumber?: string }
+export type PayrollStatementAdjustment = { id: string; kind: string; reason: string; amount: number; jobId?: string; customer?: string; jobNumber?: string; /** street only */ address?: string }
 
 export type PayrollStatementPayload = {
   period: {
@@ -153,7 +158,7 @@ export async function buildPayrollStatement(
       ? supabase
           .from('production_jobs')
           .select(
-            'id, job_number, customer_id, commission_comp_base, ntp_date, commission_hold_status, completed_at, sale_date'
+            'id, job_number, customer_id, address_text, commission_comp_base, ntp_date, commission_hold_status, completed_at, sale_date'
           )
           .in('id', jobIds)
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
@@ -244,6 +249,7 @@ export async function buildPayrollStatement(
       jobId: line.job_id as string,
       jobNumber: (job?.job_number as string) || null,
       customerName: cid ? customerNameById.get(cid) ?? null : null,
+      ...(streetOf(job?.address_text as string | null) ? { address: streetOf(job?.address_text as string | null) } : {}),
       holdStatus,
       ntpDate: (job?.ntp_date as string) || null,
       installDate: job?.completed_at ? String(job.completed_at).slice(0, 10) : null,
@@ -326,19 +332,25 @@ export async function buildPayrollStatement(
   const periodUnitEarnings = periodUnits?.total ?? 0
   const adjustmentRows = (await loadPeriodAdjustments(supabase, orgId, periodId)).filter((a) => a.userId === userId)
   // A fix tied to a job names that job's customer (company-scoped reads; a failed read just leaves the job number to stand in).
-  const fixJobIds = Array.from(new Set(adjustmentRows.map((a) => a.jobId).filter((id): id is string => !!id)))
-  const fixJobs = new Map<string, { jobNumber: string | null; customer: string | null }>()
+  const fixJobIds = Array.from(new Set([...adjustmentRows.map((a) => a.jobId), ...chargebacks.map((c) => c.jobId)].filter((id): id is string => !!id)))
+  const fixJobs = new Map<string, { jobNumber: string | null; customer: string | null; address: string | null }>()
   if (fixJobIds.length > 0) {
-    const { data: fjobs } = await supabase.from('production_jobs').select('id, job_number, customer_id').eq('org_id', orgId).in('id', fixJobIds)
+    const { data: fjobs } = await supabase.from('production_jobs').select('id, job_number, customer_id, address_text').eq('org_id', orgId).in('id', fixJobIds)
     const fcids = Array.from(new Set((fjobs ?? []).map((j) => j.customer_id as string | null).filter((id): id is string => !!id)))
     const { data: fcust } = fcids.length > 0 ? await supabase.from('customers').select('id, name').eq('org_id', orgId).in('id', fcids) : { data: [] as Array<Record<string, unknown>> }
     const nameById = new Map((fcust ?? []).map((c) => [c.id as string, ((c.name as string) || '').trim()]))
-    for (const j of fjobs ?? []) fixJobs.set(j.id as string, { jobNumber: (j.job_number as string) || null, customer: j.customer_id ? nameById.get(j.customer_id as string) || null : null })
+    for (const j of fjobs ?? []) fixJobs.set(j.id as string, { jobNumber: (j.job_number as string) || null, customer: j.customer_id ? nameById.get(j.customer_id as string) || null : null, address: (j.address_text as string) || null })
   }
   const adjustments: PayrollStatementAdjustment[] = adjustmentRows.map((a) => {
     const fj = a.jobId ? fixJobs.get(a.jobId) : undefined
-    return { id: a.id, kind: a.kind, reason: a.reason, amount: a.amount, ...(a.jobId ? { jobId: a.jobId, ...(fj?.customer ? { customer: fj.customer } : {}), ...(fj?.jobNumber ? { jobNumber: fj.jobNumber } : {}) } : {}) }
+    return { id: a.id, kind: a.kind, reason: a.reason, amount: a.amount, ...(a.jobId ? { jobId: a.jobId, ...(fj?.customer ? { customer: fj.customer } : {}), ...(fj?.jobNumber ? { jobNumber: fj.jobNumber } : {}), ...(streetOf(fj?.address) ? { address: streetOf(fj?.address) } : {}) } : {}) }
   })
+  // A chargeback tied to a job is named like every other job line (the job found company-scoped above; unfound = no label).
+  for (const c of chargebacks) {
+    const fj = c.jobId ? fixJobs.get(c.jobId) : undefined
+    const label = fj ? jobLineLabel({ jobNumber: fj.jobNumber, customer: fj.customer, address: fj.address }) : ''
+    if (label) c.jobLabel = label
+  }
   // A weekly-minimum top-up ("greater of $X or commission") stored when the week was approved shows as its own line with its math,
   // so the emailed statement adds up to the check (lib/payroll-weekly-minimum.ts). Open weeks show it on the Pay screen instead.
   if (period.status !== 'open') {

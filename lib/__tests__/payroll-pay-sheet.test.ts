@@ -23,8 +23,8 @@ describe('pay sheet model (golden)', () => {
     expect(s).toEqual({
       person: 'Nathan Hall', payDate: '2026-11-13', weekStart: '2026-11-02', weekEnding: '2026-11-08', total: 2005.5, carried: 0, preview: false, showMath: false,
       rows: [
-        { customer: 'Ashley Gaines', address: '12 Elm St', payType: 'Sales Commission', amount: 1400, running: 1400 },
-        { customer: 'Sam Lee', address: '5 Oak Dr', payType: 'Self-Generated Sales Commission', amount: 1260, running: 2660 },
+        { customer: 'Ashley Gaines', address: '12 Elm St', job: 'Ashley Gaines · 12 Elm St', payType: 'Sales Commission', amount: 1400, running: 1400 },
+        { customer: 'Sam Lee', address: '5 Oak Dr', job: 'Sam Lee · 5 Oak Dr', payType: 'Self-Generated Sales Commission', amount: 1260, running: 2660 },
         { customer: 'Advance repaid', address: '', payType: 'Advance Repaid', amount: -500, running: 2160 },
         { customer: 'Correction', address: '', payType: 'Correction', amount: -154.5, running: 2005.5 },
       ],

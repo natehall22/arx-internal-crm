@@ -33,8 +33,7 @@ export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: st
     ink(c.text)
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(10)
-    doc.text('Customer', cols.customer + 6, y)
-    doc.text('Address', cols.address, y)
+    doc.text('Job · customer · address', cols.customer + 6, y)
     doc.text('Pay type', cols.type, y)
     if (sheet.showMath) doc.text('How', cols.math, y)
     doc.text('Amount', cols.amount, y, { align: 'right' })
@@ -68,14 +67,19 @@ export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: st
       y = head(M + 20)
     }
     ink(c.text)
-    doc.text(doc.splitTextToSize(r.customer, 175)[0] ?? '', cols.customer + 6, y)
-    doc.text(doc.splitTextToSize(r.address, sheet.showMath ? 160 : 230)[0] ?? '', cols.address, y)
-    doc.text(doc.splitTextToSize(r.payType, sheet.showMath ? 130 : 190)[0] ?? '', cols.type, y)
-    if (sheet.showMath && r.math) doc.text(doc.splitTextToSize(r.math, 210)[0] ?? '', cols.math, y)
+    // The first column wraps (a long name or street never runs into the next column); the row is as tall as its tallest cell.
+    const lead = doc.splitTextToSize(r.job || [r.customer, r.address].filter(Boolean).join(' · '), cols.type - cols.customer - 14) as string[]
+    const typeLines = doc.splitTextToSize(r.payType, sheet.showMath ? 130 : 190) as string[]
+    const mathLines = sheet.showMath && r.math ? (doc.splitTextToSize(r.math, 210) as string[]) : []
+    const n = Math.max(lead.length, typeLines.length, mathLines.length, 1)
+    doc.text(lead, cols.customer + 6, y, { lineHeightFactor: 1.2 })
+    doc.text(typeLines, cols.type, y, { lineHeightFactor: 1.2 })
+    if (mathLines.length) doc.text(mathLines, cols.math, y, { lineHeightFactor: 1.2 })
     doc.text(money(r.amount), cols.amount, y, { align: 'right' })
     doc.text(money(r.running), cols.running - 6, y, { align: 'right' })
-    doc.line(M, y + 8, W - M, y + 8)
-    y += 22
+    const rowH = 22 + (n - 1) * 12
+    doc.line(M, y - 14 + rowH, W - M, y - 14 + rowH)
+    y += rowH
   }
   doc.rect(M, top, W - 2 * M, Math.max(y - 12 - top, 24))
   if (sheet.carried > 0) {

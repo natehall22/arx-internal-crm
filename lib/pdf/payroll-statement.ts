@@ -7,7 +7,7 @@ import { BAND_H, dateWords, drawPayBand, payColors, type Rgb } from '@/lib/pdf/p
 import type { PayrollStatementPayload } from '@/lib/payroll-statement'
 import { usesOriginalCompanyAssets, type OrgBrand } from '@/lib/org-brand'
 import { formatPayrollMoney } from '@/lib/payroll-format'
-import { adjustmentPayTypeLabel, DEFAULT_PAY_SHEET, type PaySheetSettings } from '@/lib/payroll-pay-sheet'
+import { adjustmentPayTypeLabel, DEFAULT_PAY_SHEET, jobLineLabel, type PaySheetSettings } from '@/lib/payroll-pay-sheet'
 
 /** Alert colors only: everything else (band, borders, ink) is the company's own pay-sheet colors. */
 const RED: Rgb = [185, 28, 28]
@@ -99,7 +99,7 @@ export function buildSummaryRows(statement: PayrollStatementPayload, look: Pick<
 
   for (const a of statement.adjustments ?? []) {
     if (Math.round(a.amount * 100) === 0) continue
-    const who = a.jobId ? a.customer || a.jobNumber || '' : ''
+    const who = a.jobId ? jobLineLabel({ jobNumber: a.jobNumber, customer: a.customer, address: a.address }) : ''
     const reason = look.showMath ? a.reason.trim() : ''
     rows.push({
       label: adjustmentPayTypeLabel({ kind: a.kind, jobId: a.jobId, amount: a.amount }, look.labels),

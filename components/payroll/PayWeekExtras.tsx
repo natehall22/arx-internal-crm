@@ -272,7 +272,7 @@ export function PayWeekExports({ periodId, draft, provider, canEditCodes, csvHre
   )
 }
 
-type SheetRow = { customer: string; address: string; payType: string; amount: number; running: number; math?: string }
+type SheetRow = import('@/lib/payroll-pay-sheet').PaySheetRow
 type SheetEntry = { userId: string; filename: string; sheet: { person: string; payDate: string; rows: SheetRow[]; total: number; carried: number; preview: boolean; showMath: boolean } }
 type SheetBundle = { companyName: string; colors: { primary: string; accent: string; text: string; light: string }; generatedOn: string; logoHref: string | null; entries: SheetEntry[] }
 
@@ -305,7 +305,7 @@ function SheetCard({ bundle, entry, pdfHref }: { bundle: SheetBundle; entry: She
         <table className="w-full border border-black/30 text-left text-ui-sm text-black">
           <thead style={{ backgroundColor: colors.light }}>
             <tr>
-              <th className="p-2">Customer</th><th className="p-2">Address</th><th className="p-2">Pay type</th>
+              <th className="p-2">Job · customer · address</th><th className="p-2">Pay type</th>
               {sheet.showMath ? <th className="p-2">How</th> : null}
               <th className="p-2 text-right">Amount</th><th className="p-2 text-right">Running total</th>
             </tr>
@@ -313,7 +313,7 @@ function SheetCard({ bundle, entry, pdfHref }: { bundle: SheetBundle; entry: She
           <tbody>
             {sheet.rows.map((r, i) => (
               <tr key={i} className="border-t border-black/20">
-                <td className="p-2">{r.customer}</td><td className="p-2">{r.address}</td><td className="p-2">{r.payType}</td>
+                <td className="break-words p-2">{r.job || [r.customer, r.address].filter(Boolean).join(' · ')}</td><td className="p-2">{r.payType}</td>
                 {sheet.showMath ? <td className="p-2">{r.math ?? ''}</td> : null}
                 <td className="p-2 text-right tabular-nums">{formatMoney(r.amount)}</td><td className="p-2 text-right tabular-nums">{formatMoney(r.running)}</td>
               </tr>
@@ -325,7 +325,7 @@ function SheetCard({ bundle, entry, pdfHref }: { bundle: SheetBundle; entry: She
         {sheet.rows.map((r, i) => (
           <li key={i} className="rounded-ui border border-black/30 p-3 text-ui-sm text-black">
             <div className="flex justify-between gap-3"><span className="font-semibold">{r.payType}</span><span className="font-semibold tabular-nums">{formatMoney(r.amount)}</span></div>
-            {r.customer || r.address ? <p>{[r.customer, r.address].filter(Boolean).join(' · ')}</p> : null}
+            {r.job || r.customer || r.address ? <p className="break-words">{r.job || [r.customer, r.address].filter(Boolean).join(' · ')}</p> : null}
             {sheet.showMath && r.math ? <p>{r.math}</p> : null}
             <p>Running total {formatMoney(r.running)}</p>
           </li>

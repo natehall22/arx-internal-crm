@@ -175,7 +175,7 @@ describe('pay statement summary PDF: words', () => {
     )
     const fixes = rows.slice(3, -1)
     expect(fixes.map((r) => [r.label, r.detail])).toEqual([
-      ['Commission', 'Carann Brown'],
+      ['Commission', '26-0050 · Carann Brown'],
       ['Correction', undefined],
       ['Adjustment', undefined],
       ['Weekly Minimum', undefined],
@@ -186,7 +186,7 @@ describe('pay statement summary PDF: words', () => {
   it('the office reason never prints unless show math is on (same rule as the pay sheet)', () => {
     const s = base([FIX, { id: 'a2', kind: 'fix', reason: 'Gutter credit, 6% back', amount: -40 }])
     const off = render(s).texts.flatMap((t) => t.lines as string[]).join('\n')
-    expect(off).toContain('Carann Brown')
+    expect(off).toContain('26-0050 · Carann Brown')
     expect(off).not.toMatch(/One-off|closer 7%|Gutter credit|change order/)
     const on = render(s, { look: { ...LOOK, showMath: true } }).texts.flatMap((t) => t.lines as string[]).join(' ')
     expect(on).toContain('One-off: Carann')
