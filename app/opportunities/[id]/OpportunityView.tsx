@@ -61,7 +61,8 @@ import {
 } from '@/lib/opportunity-list-filters'
 import PhoneLink from '@/components/PhoneLink'
 import { filesObjectHref, classifyFilesPath, fieldRoleMayReadFilesPath, signFilesObject } from '@/lib/files/files-object'
-import { CUSTOMERS_WON_PATH } from '@/lib/pipeline-tiles'
+import { CUSTOMERS_BOUGHT_PATH } from '@/lib/customer-tiles'
+import { wonGoesToCustomers } from '@/lib/pipeline-stage-db'
 
 /** The opportunity page body, shared by /opportunities/[id] and the Customer File's Sales tab. */
 export default async function OpportunityView({
@@ -83,10 +84,6 @@ export default async function OpportunityView({
   if (insideSalesView) {
     backParams.set('view', 'inside_sales')
   }
-  // An old Customers-tab link (?stage=customer) goes back to the Customers page, where won deals live now.
-  const backHref = String(searchParams?.stage || '') === 'customer'
-    ? CUSTOMERS_WON_PATH
-    : backParams.toString() ? `/opportunities?${backParams.toString()}` : '/opportunities'
   // Use service client to bypass RLS
   const supabase = createServiceClient()
   const { canJobBoard } = await resolveOpsAccess(supabase, authUser.id, profile)
@@ -131,11 +128,16 @@ export default async function OpportunityView({
     viewerCustomRole = customRoleData
   }
 
-  const { permissionNames: viewerPermissionNames } = await resolveEffectivePermissionNames(
+  const viewerEffective = await resolveEffectivePermissionNames(
     supabase,
     authUser.id,
     { role: profile.role, custom_role_id: profile.custom_role_id }
   )
+  const { permissionNames: viewerPermissionNames } = viewerEffective
+  // An old Customers-tab link (?stage=customer) goes back to the Customers page only for people whose won deals live there; others go back to the list.
+  const backHref = String(searchParams?.stage || '') === 'customer' && wonGoesToCustomers(profile, viewerEffective)
+    ? CUSTOMERS_BOUGHT_PATH
+    : backParams.toString() ? `/opportunities?${backParams.toString()}` : '/opportunities'
 
   const insideSalesAccessInput = {
     role: profile.role,

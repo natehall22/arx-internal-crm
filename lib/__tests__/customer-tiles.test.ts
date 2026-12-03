@@ -1,4 +1,4 @@
-import { customerTiles, customerViewFromParam } from '@/lib/customer-tiles'
+import { customerTiles, customerViewFromParam, customerViewPath, CUSTOMERS_BOUGHT_PATH } from '@/lib/customer-tiles'
 
 const rows = [
   { bought: true, recurring: true, created_at: '2026-12-02T10:00:00+00:00' },
@@ -31,5 +31,14 @@ describe('customer tiles', () => {
     expect(customerViewFromParam('__proto__')).toBeUndefined()
     expect(customerViewFromParam('constructor')).toBeUndefined()
     expect(customerViewFromParam(undefined)).toBeUndefined()
+  })
+})
+
+describe('customerViewPath: the one builder of Customers list addresses', () => {
+  it('builds the bought-customers address, the same one the Customers tile opens, optionally on a search', () => {
+    expect(CUSTOMERS_BOUGHT_PATH).toBe('/customers?view=customers')
+    expect(customerTiles([], { recurringOn: false, monthStartIso: '2026-12-01T00:00:00Z', owing: undefined, rowCap: null })[0].href).toBe(CUSTOMERS_BOUGHT_PATH)
+    expect(customerViewPath('customers', '  Ash Gaines ')).toBe('/customers?view=customers&q=Ash%20Gaines')
+    expect(customerViewFromParam('customers')).toBe('sys:customers')
   })
 })

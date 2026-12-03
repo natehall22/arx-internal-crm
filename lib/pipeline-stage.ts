@@ -22,9 +22,13 @@ export function proposalCountsAsSent(status: string | null | undefined): boolean
   return (QUOTE_SENT_PROPOSAL_STATUSES as readonly string[]).includes(String(status ?? '').toLowerCase())
 }
 
-/** Won wins (a signed deal is a customer even if its quote row is odd): it is in no pipeline tab. Otherwise a sent quote makes it an opportunity (lost included); else a lead. */
-export function dealStage(deal: { status?: string | null }, quoteSent: boolean): PipelineStage | 'won' {
-  if (String(deal.status ?? '').toLowerCase() === 'won') return 'won'
+/**
+ * Won wins (a signed deal is a customer even if its quote row is odd). When the viewer's won deals live on the Customers page
+ * (`wonIsCustomer`, see wonGoesToCustomers in lib/pipeline-stage-db.ts) it is in no pipeline tab; for everyone else it stays in the
+ * Opportunities tab, as before. Otherwise a sent quote makes it an opportunity (lost included); else a lead.
+ */
+export function dealStage(deal: { status?: string | null }, quoteSent: boolean, wonIsCustomer: boolean): PipelineStage | 'won' {
+  if (String(deal.status ?? '').toLowerCase() === 'won') return wonIsCustomer ? 'won' : 'opportunity'
   return quoteSent ? 'opportunity' : 'lead'
 }
 
@@ -67,10 +71,10 @@ export type PipelineItem =
  *  - Leads tab = lead rows with no visible deal, lead rows whose deal is still a LEAD (the row stands for the deal), and stage-LEAD
  *    deals the viewer has no lead row for (a closer's deal on a setter's lead, a deal made without a lead).
  *  - Opportunities tab = deal rows with a sent quote (lost included).
- *  - Won deals are in neither tab: they are customers (the Customers page).
+ *  - Won deals are in neither tab when `wonIsCustomer` (they are on the Customers page); otherwise they stay in the Opportunities tab.
  * Every lead row and every non-won deal appears in exactly one item.
  */
-export function partitionPipeline(visibleLeads: readonly StageLead[], visibleDeals: readonly StageDeal[]): Record<PipelineStage, PipelineItem[]> {
+export function partitionPipeline(visibleLeads: readonly StageLead[], visibleDeals: readonly StageDeal[], wonIsCustomer: boolean): Record<PipelineStage, PipelineItem[]> {
   const out: Record<PipelineStage, PipelineItem[]> = { lead: [], opportunity: [] }
   const leadIds = new Set(visibleLeads.map((l) => l.id))
   const dealsByLead = new Map<string, StageDeal[]>()
@@ -80,11 +84,11 @@ export function partitionPipeline(visibleLeads: readonly StageLead[], visibleDea
   for (const l of visibleLeads) {
     const deals = dealsByLead.get(l.id) ?? []
     // A lead row leaves the Leads tab only when every deal it has moved past LEAD (so none of its deals is left without a home).
-    const stillLead = deals.length === 0 || deals.some((d) => dealStage(d, d.quoteSent) === 'lead')
+    const stillLead = deals.length === 0 || deals.some((d) => dealStage(d, d.quoteSent, wonIsCustomer) === 'lead')
     if (stillLead) out.lead.push({ kind: 'lead', id: l.id, stage: 'lead' })
   }
   for (const d of visibleDeals) {
-    const stage = dealStage(d, d.quoteSent)
+    const stage = dealStage(d, d.quoteSent, wonIsCustomer)
     if (stage === 'won') continue
     if (stage === 'lead') {
       // Represented by its lead row when the viewer has one; otherwise the deal row itself.

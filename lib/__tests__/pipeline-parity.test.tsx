@@ -133,25 +133,41 @@ describe('Opportunities view with stage tabs on (view only: every deal in exactl
   const mk = (i: number, status: string, list_stage: string) => ({ id: `s${i}`, lead_id: null, customer_id: null, owner_user_id: null, address_text: `${i} Elm St`, project_type: 'roofing', status, created_at: '2026-01-0' + ((i % 8) + 1), customers: { name: `Stage ${i}` }, leads: null, users: null, inspection_outcome: null, inspection_notes: null, inspection_date: null, list_stage, quote_sent: list_stage !== 'lead' })
   const rows = [mk(0, 'open', 'opportunity'), mk(1, 'in_progress', 'opportunity'), mk(2, 'lost', 'opportunity'), mk(3, 'won', 'won'), mk(4, 'won', 'won'), mk(5, 'open', 'lead')]
   afterEach(() => { search.delete('stage'); search.delete('status'); mockReplace.mockClear() })
-  it('an old ?status=won link goes to the Customers page (bought customers), when the person may open it', async () => {
-    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
-    search.set('status', 'won')
-    const DealsView = (await import('@/components/pipeline/DealsView')).default
-    render(<DealsView canOpenCustomers />)
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/customers?view=customers'))
+  // Reps, managers and anyone who cannot open Customers: the server keeps won deals in the Opportunities tab (list_stage 'opportunity').
+  describe.each([['a sales rep', 'o-rep'], ['a manager without customers access', 'o-mgr']])('%s with a won deal', (_who) => {
+    const kept = [mk(0, 'open', 'opportunity'), mk(3, 'won', 'opportunity'), mk(5, 'open', 'lead')]
+    it('still sees the won deal in Opportunities, with the Won option and tile, and never leaves for Customers', async () => {
+      mockFetch(kept, {}, { tabs: true, canViewLeads: true, wonToCustomers: false })
+      search.set('status', 'won')
+      const DealsView = (await import('@/components/pipeline/DealsView')).default
+      render(<DealsView />)
+      await waitFor(() => expect(screen.getAllByText('Stage 3').length).toBeGreaterThan(0))
+      await new Promise((res) => setTimeout(res, 50))
+      expect(mockReplace).not.toHaveBeenCalled()
+      const opts = Array.from((screen.getByLabelText('Status') as HTMLSelectElement).options).map((o) => o.value)
+      expect(opts).toContain('won')
+      expect(screen.getAllByText('Won').length).toBeGreaterThan(0)
+    })
+    it('a search matching a lead-tab deal names Leads only; no Customers link, no empty banner', async () => {
+      mockFetch(kept, {}, { tabs: true, canViewLeads: true, wonToCustomers: false })
+      const DealsView = (await import('@/components/pipeline/DealsView')).default
+      render(<DealsView />)
+      await waitFor(() => expect(screen.getByText('2 opportunities')).toBeTruthy())
+      fireEvent.change(screen.getByPlaceholderText('Search name or address'), { target: { value: 'Stage 5' } })
+      await waitFor(() => expect(screen.getByTestId('other-tab-matches').textContent).toContain('1 deal in another tab: Leads'))
+      expect(screen.queryByText('Customers', { selector: 'a' })).toBeNull()
+    })
   })
-  it('an old ?status=won link stays put for someone who cannot open Customers', async () => {
-    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
+  it('an admin (whole-company scope, may open Customers) goes to Customers and has no Won option', async () => {
+    mockFetch(rows, {}, { tabs: true, canViewLeads: true, wonToCustomers: true })
     search.set('status', 'won')
     const DealsView = (await import('@/components/pipeline/DealsView')).default
     render(<DealsView />)
-    await waitFor(() => expect(fetchLog.some((u) => u.startsWith('/api/opportunities?full=true'))).toBe(true))
-    await new Promise((res) => setTimeout(res, 50))
-    expect(mockReplace).not.toHaveBeenCalled()
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/customers?view=customers'))
   })
   it('a filter that matches deals in another tab says so (no silent empty list), including lost deals with no quote (they live in Leads)', async () => {
     const lostNoQuote = mk(6, 'lost', 'lead')
-    mockFetch([...rows, lostNoQuote], {}, { tabs: true, canViewLeads: true })
+    mockFetch([...rows, lostNoQuote], {}, { tabs: true, canViewLeads: true, wonToCustomers: true })
     search.set('status', 'lost')
     const DealsView = (await import('@/components/pipeline/DealsView')).default
     render(<DealsView />)
@@ -159,31 +175,31 @@ describe('Opportunities view with stage tabs on (view only: every deal in exactl
     expect(screen.getAllByText('Stage 2').length).toBeGreaterThan(0) // the quoted lost deal still shows here
   })
   it('no filter on screen: no banner (every sibling deal would otherwise "match")', async () => {
-    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
+    mockFetch(rows, {}, { tabs: true, canViewLeads: true, wonToCustomers: true })
     const DealsView = (await import('@/components/pipeline/DealsView')).default
     render(<DealsView />)
     await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
     expect(screen.queryByTestId('other-tab-matches')).toBeNull()
   })
   it('Won is not offered in the Status filter (won deals are customers)', async () => {
-    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
+    mockFetch(rows, {}, { tabs: true, canViewLeads: true, wonToCustomers: true })
     const DealsView = (await import('@/components/pipeline/DealsView')).default
-    render(<DealsView canOpenCustomers />)
+    render(<DealsView />)
     await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
     const opts = Array.from((screen.getByLabelText('Status') as HTMLSelectElement).options).map((o) => o.value)
     expect(opts).toEqual(['', 'open', 'in_progress', 'negotiation', 'lost'])
   })
   it('a search typed in the table that matches deals in another tab names them', async () => {
-    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
+    mockFetch(rows, {}, { tabs: true, canViewLeads: true, wonToCustomers: true })
     const DealsView = (await import('@/components/pipeline/DealsView')).default
-    render(<DealsView canOpenCustomers />)
+    render(<DealsView />)
     await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
     fireEvent.change(screen.getByPlaceholderText('Search name or address'), { target: { value: 'Stage 3' } })
     await waitFor(() => expect(screen.getByTestId('other-tab-matches').textContent).toContain('1 deal in another tab: Customers'))
-    expect(screen.getByText('Customers', { selector: 'a' }).getAttribute('href')).toBe('/customers?view=customers')
+    expect(screen.getByText('Customers', { selector: 'a' }).getAttribute('href')).toBe('/customers?view=customers&q=Stage%203')
   })
   it('an old ?stage=customer address no longer has a tab: the list is the Opportunities tab', async () => {
-    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
+    mockFetch(rows, {}, { tabs: true, canViewLeads: true, wonToCustomers: true })
     search.set('stage', 'customer')
     const DealsView = (await import('@/components/pipeline/DealsView')).default
     render(<DealsView />)
@@ -195,7 +211,7 @@ describe('Opportunities view with stage tabs on (view only: every deal in exactl
     expect(matchesInOtherTabs([{ list_stage: 'won' }, { list_stage: 'lead' }, { list_stage: 'opportunity' }], 'opportunity')).toEqual({ lead: 1, opportunity: 0, won: 1 })
   })
   it('the Opportunities tab shows quoted deals only: signed deals (Customers page) and stage-lead deals (Leads tab) are not in it', async () => {
-    mockFetch(rows, {}, { tabs: true, canViewLeads: true })
+    mockFetch(rows, {}, { tabs: true, canViewLeads: true, wonToCustomers: true })
     const DealsView = (await import('@/components/pipeline/DealsView')).default
     render(<DealsView />)
     await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())

@@ -15,7 +15,7 @@ export function customerTiles(
   const monthStart = Date.parse(o.monthStartIso)
   const capped = o.rowCap !== null && rows.length >= o.rowCap
   const n = (v: number) => (capped ? `${v.toLocaleString('en-US')}+` : v)
-  const tiles: StatTile[] = [{ key: 'customers', label: 'Customers', value: n(rows.filter((r) => r.bought).length), hint: 'have bought', href: '/customers?view=customers' }]
+  const tiles: StatTile[] = [{ key: 'customers', label: 'Customers', value: n(rows.filter((r) => r.bought).length), hint: 'have bought', href: CUSTOMERS_BOUGHT_PATH }]
   if (o.recurringOn) tiles.push({ key: 'plans', label: 'On a service plan', value: n(rows.filter((r) => r.recurring).length), href: '/customers?view=recurring' })
   // undefined = the viewer may not see money (no tile); null = it could not be loaded (a dash, never a false 0).
   if (o.owing !== undefined) tiles.push({ key: 'owe', label: 'Owe money', value: o.owing === null ? null : o.owingCapped ? `${o.owing.toLocaleString('en-US')}+` : o.owing, hint: 'on a sent invoice', href: '/billing' })
@@ -25,6 +25,13 @@ export function customerTiles(
 
 /** The list views a tile opens (?view=): only these ids, anything else is ignored. */
 export const CUSTOMER_VIEW_PARAM = { customers: 'sys:customers', prospects: 'sys:prospects', recurring: 'sys:recurring', everyone: 'sys:everyone' } as const
+/** The Customers page opened on a list view (?view=), optionally on a search (?q=). The one builder of those addresses. */
+export function customerViewPath(view: keyof typeof CUSTOMER_VIEW_PARAM, q?: string | null): string {
+  const query = String(q ?? '').trim()
+  return `/customers?view=${view}${query ? `&q=${encodeURIComponent(query)}` : ''}`
+}
+/** Where won deals live for people whose won deals leave the pipeline: the Customers page, on the customers who have bought. */
+export const CUSTOMERS_BOUGHT_PATH = customerViewPath('customers')
 export function customerViewFromParam(v: string | undefined): string | undefined {
   return v && Object.prototype.hasOwnProperty.call(CUSTOMER_VIEW_PARAM, v) ? CUSTOMER_VIEW_PARAM[v as keyof typeof CUSTOMER_VIEW_PARAM] : undefined
 }

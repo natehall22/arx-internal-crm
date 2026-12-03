@@ -20,7 +20,7 @@ import { insertNewLeadBell, loadCompanyServiceChoices, resolveLeadOwner } from '
 import { matchServiceChoice, readLeadIntakeSettings } from '@/lib/lead-intake'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { canViewInboundList, leadShownInList, parseStage, partitionPipeline } from '@/lib/pipeline-stage'
-import { isInsideSalesScoped, loadViewerStageDeals, stageTabsFor } from '@/lib/pipeline-stage-db'
+import { isInsideSalesScoped, loadViewerStageDeals, stageTabsFor, wonGoesToCustomers } from '@/lib/pipeline-stage-db'
 import { pipelineLeadsViewReady, selectPipelineLeads } from '@/lib/pipeline-leads'
 import { chunks as idChunks } from '@/lib/id-chunks'
 import { LEADS_PERMISSIONS } from '@/lib/nav-config'
@@ -408,7 +408,7 @@ export async function GET(request: NextRequest) {
           ),
         ])
         const visible = scopeRows.filter((l) => leadShownInList(l, user.id, canViewInboundRow)).map((l) => ({ id: l.id }))
-        const leadTab = partitionPipeline(visible, deals).lead
+        const leadTab = partitionPipeline(visible, deals, wonGoesToCustomers(profile, { fullAccess, permissionNames })).lead
         const keep = new Set(leadTab.filter((i) => i.kind === 'lead').map((i) => i.id))
         stageExcluded = new Set(visible.filter((l) => !keep.has(l.id)).map((l) => l.id))
         orphanDealIds = leadTab.filter((i) => i.kind === 'deal').map((i) => i.id)

@@ -5,9 +5,6 @@ import type { StatTile } from '@/components/ui/stat-tiles'
  * the list's own Status filter uses, so tapping a tile opens the list on that filter and the two always agree
  * (lib/__tests__/pipeline-parity.test.ts). Nothing here reads money, a new table or a new status.
  */
-/** Where won deals live: the Customers page, on its "bought" customers (the one filter for who has signed). */
-export const CUSTOMERS_WON_PATH = '/customers?view=customers'
-
 export const LEAD_TILE_STATUSES = [
   { status: 'new', label: 'New leads' },
   { status: 'contacted', label: 'Contacted' },

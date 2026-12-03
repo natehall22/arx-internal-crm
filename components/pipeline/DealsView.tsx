@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { dealStageTiles } from '@/lib/pipeline-tiles'
 import { matchesInOtherTabs } from '@/lib/pipeline-stage'
-import { CUSTOMERS_WON_PATH } from '@/lib/pipeline-tiles'
+import { customerViewPath } from '@/lib/customer-tiles'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import OpportunitiesTable from '@/components/opportunities/OpportunitiesTable'
 import InsideSalesFollowUpDrawer from '@/components/opportunities/InsideSalesFollowUpDrawer'
@@ -62,8 +62,7 @@ type InsideSalesItem = {
   overdueDays?: number | null
 }
 
-/** `canOpenCustomers`: this person may open the Customers page (where won deals live now), so old Won links can go there. */
-export default function DealsView({ canOpenCustomers = false }: { canOpenCustomers?: boolean }) {
+export default function DealsView() {
   /** Storm alerts switched off (Settings → Features): no Storm filter or count card (same rule as /inside-sales). */
   const orgFeaturesNow = useOrgFeatures()
   const featureTabs = insideSalesFeatureTabs(orgFeaturesNow)
@@ -78,6 +77,8 @@ export default function DealsView({ canOpenCustomers = false }: { canOpenCustome
   const [opportunities, setOpportunities] = useState<Opportunity[]>([])
   // Stage tabs (lib/pipeline-stage.ts): on only when the server says so; each deal then carries its stage. Off = every deal, as before.
   const [stageTabs, setStageTabs] = useState(false)
+  // The server says whether THIS person's won deals live on the Customers page (whole-company scope + may open it); otherwise they stay in this list.
+  const [wonToCustomers, setWonToCustomers] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [showFilters, setShowFilters] = useState(false)
@@ -121,8 +122,8 @@ export default function DealsView({ canOpenCustomers = false }: { canOpenCustome
   // An old link or bookmark (/opportunities?status=won) goes where won deals live now: the Customers page, on its bought customers.
   const wantsWon = searchParams.get('status') === 'won'
   useEffect(() => {
-    if (stageTabs && canOpenCustomers && wantsWon) router.replace(CUSTOMERS_WON_PATH)
-  }, [stageTabs, canOpenCustomers, wantsWon, router])
+    if (wonToCustomers && wantsWon) router.replace(customerViewPath('customers'))
+  }, [wonToCustomers, wantsWon, router])
 
   // Records matching the filters that sit in another tab: said out loud, never silently hidden.
   const otherTabs = useMemo(() => {
@@ -136,6 +137,19 @@ export default function DealsView({ canOpenCustomers = false }: { canOpenCustome
     const counts = matchesInOtherTabs(matching, 'opportunity')
     return counts.lead + counts.won > 0 ? counts : null
   }, [stageTabs, loading, error, opportunities, stageOpportunities, tableFilters, filters, showProjectType])
+
+  // The banner's links (never an empty banner). The Customers link carries the typed search.
+  const typedSearch = (tableFilters ?? filters).q
+  const otherTabLinks = useMemo(
+    () =>
+      otherTabs
+        ? [
+            wonToCustomers && otherTabs.won > 0 ? { n: otherTabs.won, label: 'Customers', href: customerViewPath('customers', typedSearch) } : null,
+            otherTabs.lead > 0 ? { n: otherTabs.lead, label: 'Leads', href: '/leads' } : null,
+          ].filter((x): x is { n: number; label: string; href: string } => x !== null)
+        : [],
+    [otherTabs, wonToCustomers, typedSearch]
+  )
 
   const outcomeLookup = useMemo(() => {
     const map = new Map<string, InspectionOutcomeConfigRow>()
@@ -166,6 +180,7 @@ export default function DealsView({ canOpenCustomers = false }: { canOpenCustome
       const { opportunities: opps, projectTypeFilter, pipeline: pipelineInfo } = await response.json()
       setOpportunities(opps || [])
       setStageTabs(Boolean(pipelineInfo?.tabs))
+      setWonToCustomers(Boolean(pipelineInfo?.tabs && pipelineInfo?.wonToCustomers))
       setProjectTypeFilterApi(typeof projectTypeFilter === 'boolean' ? projectTypeFilter : null)
     } catch (err) {
       console.error('Error loading opportunities:', err)
@@ -367,7 +382,7 @@ export default function DealsView({ canOpenCustomers = false }: { canOpenCustome
     return counts
   }, [insideSalesItems])
 
-  const dealTiles: StatTile[] = dealStageTiles(loading || error ? null : stageOpportunities, '/opportunities', stageTabs ? 'opportunity' : null)
+  const dealTiles: StatTile[] = dealStageTiles(loading || error ? null : stageOpportunities, '/opportunities', wonToCustomers ? 'opportunity' : null)
 
   return (
     <>
@@ -739,26 +754,20 @@ export default function DealsView({ canOpenCustomers = false }: { canOpenCustome
             )
           ) : (
             <div className="p-3 sm:p-4">
-              {otherTabs ? (
+              {otherTabLinks.length > 0 ? (
                 <p className="mb-3 text-sm text-gray-800" data-testid="other-tab-matches">
-                  {[
-                    otherTabs.won > 0 && canOpenCustomers ? { n: otherTabs.won, label: 'Customers', href: CUSTOMERS_WON_PATH } : null,
-                    otherTabs.lead > 0 ? { n: otherTabs.lead, label: 'Leads', href: '/leads' } : null,
-                  ].filter(Boolean).map((x, i) => {
-                    const t2 = x as { n: number; label: string; href: string }
-                    return (
-                      <span key={t2.label}>
-                        {i > 0 ? ' · ' : ''}
-                        {t2.n} {t2.n === 1 ? 'deal' : 'deals'} in another tab:{' '}
-                        <Link href={t2.href} className="font-medium underline">{t2.label}</Link>
-                      </span>
-                    )
-                  })}
+                  {otherTabLinks.map((t2, i) => (
+                    <span key={t2.label}>
+                      {i > 0 ? ' · ' : ''}
+                      {t2.n} {t2.n === 1 ? 'deal' : 'deals'} in another tab:{' '}
+                      <Link href={t2.href} className="font-medium underline">{t2.label}</Link>
+                    </span>
+                  ))}
                 </p>
               ) : null}
               <OpportunitiesTable
-                key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}|${stageTabs ? 'opportunity' : ''}`}
-                tab={stageTabs ? 'opportunity' : null}
+                key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}|${wonToCustomers ? 'opportunity' : ''}`}
+                tab={wonToCustomers ? 'opportunity' : null}
                 onFilterState={setTableFilters}
                 opportunities={stageOpportunities}
                 loading={loading}

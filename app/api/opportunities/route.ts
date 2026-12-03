@@ -11,7 +11,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { fetchScopedDeals, loadDealScope } from '@/lib/deal-scope'
 import { dealStage } from '@/lib/pipeline-stage'
-import { isInsideSalesScoped, loadQuoteSentDealIds, stageTabsFor } from '@/lib/pipeline-stage-db'
+import { isInsideSalesScoped, loadQuoteSentDealIds, stageTabsFor, wonGoesToCustomers } from '@/lib/pipeline-stage-db'
 import { pipelineTabs } from '@/lib/pipeline-tabs'
 import { chunks as idChunks } from '@/lib/id-chunks'
 
@@ -248,21 +248,22 @@ export async function GET(request: NextRequest) {
 
     // Stage tabs (lib/pipeline-stage.ts): each deal says which tab it belongs under; the page filters. View only — nothing stored changes.
     // Anyone who does not work the whole pipeline (field roles, inside sales) or any failed read gets no stage and sees every deal, as before.
-    let pipeline: { tabs: boolean; canViewLeads: boolean } | undefined
+    let pipeline: { tabs: boolean; canViewLeads: boolean; wonToCustomers: boolean } | undefined
     if (fullData && !bypassRoleFilter) {
       try {
         if (!effective) throw new Error('permissions not loaded')
         const insideSalesScoped = await isInsideSalesScoped(adminClient, { org_id: profile.org_id, role: profile.role, custom_role_id: profile.custom_role_id }, effective.permissionNames)
         const tabs = stageTabsFor(effective, profile.role, insideSalesScoped)
         const canViewLeads = pipelineTabs(effective, profile.role).leads
+        const wonToCustomers = tabs && wonGoesToCustomers(profile, effective)
         if (tabs) {
           const sent = await loadQuoteSentDealIds(adminClient, profile.org_id, enrichedOpportunities.map((o: any) => o.id))
           enrichedOpportunities.forEach((o: any) => {
             o.quote_sent = sent.has(o.id)
-            o.list_stage = dealStage(o, o.quote_sent)
+            o.list_stage = dealStage(o, o.quote_sent, wonToCustomers)
           })
         }
-        pipeline = { tabs, canViewLeads }
+        pipeline = { tabs, canViewLeads, wonToCustomers }
       } catch (stageError) {
         console.error('Pipeline stage read failed (showing every deal):', stageError)
         enrichedOpportunities.forEach((o: any) => { delete o.quote_sent; delete o.list_stage })
