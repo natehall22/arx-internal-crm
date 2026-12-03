@@ -4,6 +4,7 @@
  * the service-role APIs ask the same question here so the app and the database cannot disagree.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { chunks } from '@/lib/id-chunks'
 
 const CLOSER_ROLES = new Set(['rep', 'sales_rep', 'closer'])
 
@@ -125,8 +126,7 @@ export async function fetchScopedDeals<T = Record<string, unknown>>(
   build: () => any,
   opts: { paged?: boolean } = {}
 ): Promise<{ data: T[] | null; error: { message: string } | null }> {
-  const out: T[] = []
-  const run = async (make: () => any): Promise<{ message: string } | null> => {
+  const run = async (make: () => any, out: T[]): Promise<{ message: string } | null> => {
     if (!opts.paged) {
       const { data, error } = await make()
       if (error) return error
@@ -141,15 +141,20 @@ export async function fetchScopedDeals<T = Record<string, unknown>>(
     }
   }
   if (scope.kind === 'ids') {
-    const all = Array.from(scope.ids)
-    for (let i = 0; i < all.length; i += CHUNK) {
-      const chunk = all.slice(i, i + CHUNK)
-      const error = await run(() => build().in('id', chunk))
-      if (error) return { data: null, error }
-    }
-    return { data: out, error: null }
+    // The chunks are read at the same time; results are joined in chunk order (as before).
+    const parts = await Promise.all(
+      chunks(Array.from(scope.ids), CHUNK).map(async (chunk) => {
+        const part: T[] = []
+        const error = await run(() => build().in('id', chunk), part)
+        return { part, error }
+      })
+    )
+    const failed = parts.find((p) => p.error)
+    if (failed) return { data: null, error: failed.error }
+    return { data: parts.flatMap((p) => p.part), error: null }
   }
-  const error = await run(() => (scope.kind === 'legacy' ? build().or(scope.orFilter) : build()))
+  const out: T[] = []
+  const error = await run(() => (scope.kind === 'legacy' ? build().or(scope.orFilter) : build()), out)
   return error ? { data: null, error } : { data: out, error: null }
 }
 

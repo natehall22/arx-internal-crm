@@ -13,6 +13,7 @@ import { fetchScopedDeals, loadDealScope } from '@/lib/deal-scope'
 import { dealStage } from '@/lib/pipeline-stage'
 import { isInsideSalesScoped, loadQuoteSentDealIds, stageTabsFor } from '@/lib/pipeline-stage-db'
 import { pipelineTabs } from '@/lib/pipeline-tabs'
+import { chunks as idChunks } from '@/lib/id-chunks'
 
 export const dynamic = 'force-dynamic'
 
@@ -65,8 +66,10 @@ export async function GET(request: NextRequest) {
 
     // Admin / Roles: gate on effective `opportunities:view` (legacy matrix + custom roles + user overrides).
     // Internal/reporting calls may bypass with _internal=true (existing behavior).
+    // Read once and reused by the stage tabs below (it was read twice per request).
+    let effective: Awaited<ReturnType<typeof resolveEffectivePermissionNames>> | null = null
     if (!bypassRoleFilter) {
-      const effective = await resolveEffectivePermissionNames(
+      effective = await resolveEffectivePermissionNames(
         adminClient,
         authContext.authUser.id,
         { role: profile.role, custom_role_id: profile.custom_role_id ?? null }
@@ -78,6 +81,7 @@ export async function GET(request: NextRequest) {
 
     // Which deals this person sees: the one rule in lib/deal-scope.ts (reps their own, managers their team, everyone else all).
     // Internal / reporting calls keep their bypass.
+    const orgProfileP = loadOrgProfile(adminClient, profile.org_id)
     const dealScope = bypassRoleFilter ? ({ kind: 'all' } as const) : await loadDealScope(adminClient, { id: authContext.authUser.id, org_id: profile.org_id, role: profile.role, is_super_admin: (profile as { is_super_admin?: boolean | null }).is_super_admin })
     const scoped = await fetchScopedDeals<any>(dealScope, buildQuery)
     const opportunities = scoped.data ? scoped.data.sort((a: any, b: any) => String(b.created_at).localeCompare(String(a.created_at))) : null
@@ -105,19 +109,52 @@ export async function GET(request: NextRequest) {
       const leadIdList = enrichedOpportunities.map((o: any) => o.lead_id).filter(Boolean)
       const customerIdList = enrichedOpportunities.map((o: any) => o.customer_id).filter(Boolean)
 
-      // Leads first — closer_user_id is source of truth for assigned rep (calendar reassignment, etc.)
-      const leadMap: Record<string, any> = {}
-      if (leadIdList.length > 0) {
-        const { data: leads } = await adminClient
-          // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
-          .from('leads')
-          .select('id, homeowner_name, phone, email, closer_user_id')
-          .in('id', leadIdList)
+      // The related reads do not depend on each other: all at once, each id list in chunks of 100 (a list of every deal in one
+      // .in() is near the request size limit and comes back short past it). Rows of one key never span two chunks, so the
+      // per-chunk newest-first order still gives each deal / lead its latest inspection.
+      const inChunks = async (ids: string[], read: (chunk: string[]) => PromiseLike<{ data: any[] | null }>) =>
+        (await Promise.all(idChunks(ids).map((chunk) => read(chunk)))).flatMap((r) => r.data ?? [])
+      const [leads, customers, inspectionStatuses, leadOnlyStatuses] = await Promise.all([
+        // Leads first — closer_user_id is source of truth for assigned rep (calendar reassignment, etc.)
+        inChunks(leadIdList, (chunk) =>
+          adminClient
+            // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
+            .from('leads')
+            .select('id, homeowner_name, phone, email, closer_user_id')
+            .in('id', chunk)
+        ),
+        inChunks(customerIdList, (chunk) =>
+          adminClient
+            // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
+            .from('customers')
+            .select('id, name, phone, email')
+            .in('id', chunk)
+        ),
+        // Latest inspection rows from inspection_status_updates (by opportunity, and by lead when opportunity_id was null)
+        inChunks(oppIdList, (chunk) =>
+          adminClient
+            // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
+            .from('inspection_status_updates')
+            .select('opportunity_id, lead_id, outcome, notes, created_at')
+            .in('opportunity_id', chunk)
+            .order('created_at', { ascending: false })
+        ),
+        // Latest inspection per lead (any opportunity_id). Do NOT require opportunity_id IS NULL.
+        // Otherwise rows linked to a stale/duplicate opportunity id never merge onto the current opportunity row.
+        inChunks(leadIdList, (chunk) =>
+          adminClient
+            // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
+            .from('inspection_status_updates')
+            .select('lead_id, outcome, notes, created_at')
+            .in('lead_id', chunk)
+            .order('created_at', { ascending: false })
+        ),
+      ])
 
-        ;(leads || []).forEach((l: any) => {
-          leadMap[l.id] = l
-        })
-      }
+      const leadMap: Record<string, any> = {}
+      leads.forEach((l: any) => {
+        leadMap[l.id] = l
+      })
 
       const userIdsForDisplay = new Set<string>()
       enrichedOpportunities.forEach((opp: any) => {
@@ -148,18 +185,11 @@ export async function GET(request: NextRequest) {
         opp.lead_phone = lead?.phone || null
         opp.lead_email = lead?.email || null
       })
-      
-      // Fetch customers
-      if (customerIdList.length > 0) {
-        const { data: customers } = await adminClient
-          // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
-          .from('customers')
-          .select('id, name, phone, email')
-          .in('id', customerIdList)
 
+      if (customerIdList.length > 0) {
         const customerMap: Record<string, any> = {}
-        ;(customers || []).forEach((c: any) => { customerMap[c.id] = c })
-        
+        customers.forEach((c: any) => { customerMap[c.id] = c })
+
         enrichedOpportunities.forEach((opp: any) => {
           const customer = opp.customer_id ? customerMap[opp.customer_id] : null
           opp.customers = customer ? { name: customer.name || null } : null
@@ -167,30 +197,9 @@ export async function GET(request: NextRequest) {
           opp.customer_email = customer?.email || null
         })
       }
-      
-      // Latest inspection rows from inspection_status_updates (by opportunity, and by lead when opportunity_id was null)
-      const { data: inspectionStatuses } = await adminClient
-        // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
-        .from('inspection_status_updates')
-        .select('opportunity_id, lead_id, outcome, notes, created_at')
-        .in('opportunity_id', oppIdList)
-        .order('created_at', { ascending: false })
 
-      const inspectionMap = mapLatestInspectionByOpportunityId(inspectionStatuses || [])
-
-      // Latest inspection per lead (any opportunity_id). Do NOT require opportunity_id IS NULL.
-      // Otherwise rows linked to a stale/duplicate opportunity id never merge onto the current opportunity row.
-      let leadInspectionMap = new Map<string, { outcome: string; notes: string | null; created_at: string }>()
-      if (leadIdList.length > 0) {
-        const { data: leadOnlyStatuses } = await adminClient
-          // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
-          .from('inspection_status_updates')
-          .select('lead_id, outcome, notes, created_at')
-          .in('lead_id', leadIdList)
-          .order('created_at', { ascending: false })
-
-        leadInspectionMap = mapLatestInspectionByLeadId(leadOnlyStatuses || [])
-      }
+      const inspectionMap = mapLatestInspectionByOpportunityId(inspectionStatuses)
+      const leadInspectionMap = mapLatestInspectionByLeadId(leadOnlyStatuses)
 
       enrichedOpportunities.forEach((opp: any) => {
         const merged = mergeEffectiveInspectionFields(opp, inspectionMap, leadInspectionMap)
@@ -233,7 +242,8 @@ export async function GET(request: NextRequest) {
 
     // The Project Type filter (roofing / siding / windows / mixed) only means something to a roofing company; every other
     // profile gets no filter, so the page never offers choices that match nothing.
-    const orgProfile = await loadOrgProfile(adminClient, profile.org_id)
+    // Read beside the deals (it never depended on them).
+    const orgProfile = await orgProfileP
     const projectTypeFilter = orgProfile.id === 'roofing'
 
     // Stage tabs (lib/pipeline-stage.ts): each deal says which tab it belongs under; the page filters. View only — nothing stored changes.
@@ -241,7 +251,7 @@ export async function GET(request: NextRequest) {
     let pipeline: { tabs: boolean; canViewLeads: boolean } | undefined
     if (fullData && !bypassRoleFilter) {
       try {
-        const effective = await resolveEffectivePermissionNames(adminClient, authContext.authUser.id, { role: profile.role, custom_role_id: profile.custom_role_id ?? null })
+        if (!effective) throw new Error('permissions not loaded')
         const insideSalesScoped = await isInsideSalesScoped(adminClient, { org_id: profile.org_id, role: profile.role, custom_role_id: profile.custom_role_id }, effective.permissionNames)
         const tabs = stageTabsFor(effective, profile.role, insideSalesScoped)
         const canViewLeads = pipelineTabs(effective, profile.role).leads

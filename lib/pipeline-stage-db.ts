@@ -5,6 +5,7 @@ import { shouldScopeLeadsToInsideSalesWorker } from '@/lib/inside-sales-follow-u
 import { pipelineTabs } from '@/lib/pipeline-tabs'
 import { QUOTE_SENT_PROPOSAL_STATUSES, usesPipelineTabs, type StageDeal } from '@/lib/pipeline-stage'
 import { orgDb } from '@/lib/supabase/org-db'
+import { chunks } from '@/lib/id-chunks'
 
 const PAGE = 1000
 const CHUNK = 100
@@ -12,21 +13,23 @@ const CHUNK = 100
 /** Which of these deals have a quote that was sent (a proposal that left draft). Reads only; a read error throws (callers then show every record, as today). */
 export async function loadQuoteSentDealIds(admin: SupabaseClient, orgId: string, dealIds: readonly string[]): Promise<Set<string>> {
   const sent = new Set<string>()
-  for (let i = 0; i < dealIds.length; i += CHUNK) {
-    const ids = dealIds.slice(i, i + CHUNK)
-    for (let from = 0; ; from += PAGE) {
-      const { data, error } = await orgDb(admin, orgId)
-        .from('proposals')
-        .select('id, opportunity_id')
-        .in('opportunity_id', ids)
-        .in('status', [...QUOTE_SENT_PROPOSAL_STATUSES])
-        .order('id')
-        .range(from, from + PAGE - 1)
-      if (error) throw new Error(`quote-sent read failed: ${error.message}`)
-      for (const r of (data ?? []) as Array<{ opportunity_id: string | null }>) if (r.opportunity_id) sent.add(r.opportunity_id)
-      if ((data ?? []).length < PAGE) break
-    }
-  }
+  // The chunks are read at the same time (one round trip, not one per 100 deals); each chunk still pages.
+  await Promise.all(
+    chunks(dealIds, CHUNK).map(async (ids) => {
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await orgDb(admin, orgId)
+          .from('proposals')
+          .select('id, opportunity_id')
+          .in('opportunity_id', ids)
+          .in('status', [...QUOTE_SENT_PROPOSAL_STATUSES])
+          .order('id')
+          .range(from, from + PAGE - 1)
+        if (error) throw new Error(`quote-sent read failed: ${error.message}`)
+        for (const r of (data ?? []) as Array<{ opportunity_id: string | null }>) if (r.opportunity_id) sent.add(r.opportunity_id)
+        if ((data ?? []).length < PAGE) break
+      }
+    })
+  )
   return sent
 }
 

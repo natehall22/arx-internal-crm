@@ -32,6 +32,7 @@ import {
   type HandoffContext,
 } from '@/lib/inside-sales-priority'
 import { createServiceClient } from '@/lib/supabase/service'
+import { chunks as idChunks } from '@/lib/id-chunks'
 
 export const dynamic = 'force-dynamic'
 
@@ -247,89 +248,90 @@ export async function GET(request: NextRequest) {
     const leadIds = rawOpportunities.map((opportunity: any) => opportunity.lead_id).filter(Boolean)
     const customerIds = rawOpportunities.map((opportunity: any) => opportunity.customer_id).filter(Boolean)
 
+    // These five reads do not depend on each other: all at once, each id list in chunks of 100 (every open deal in one .in()
+    // is near the request size limit). Rows of one key never span two chunks, so newest-first order per chunk is enough.
+    const inChunks = async (ids: string[], read: (chunk: string[]) => PromiseLike<{ data: any[] | null; error: any }>) => {
+      const results = await Promise.all(idChunks(ids).map((chunk) => read(chunk)))
+      const error = results.find((r) => r.error)?.error ?? null
+      return { data: error ? null : results.flatMap((r) => r.data ?? []), error }
+    }
+    const [leadsRes, customersRes, inspectionRes, leadStatusRes, closeRes] = await Promise.all([
+      inChunks(leadIds, (chunk) =>
+        adminClient
+          // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
+          .from('leads')
+          .select('id, homeowner_name, phone, closer_user_id')
+          .in('id', chunk)
+      ),
+      inChunks(customerIds, (chunk) =>
+        adminClient
+          // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
+          .from('customers')
+          .select('id, name, phone')
+          .in('id', chunk)
+      ),
+      inChunks(opportunityIds, (chunk) =>
+        adminClient
+          // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
+          .from('inspection_status_updates')
+          .select('opportunity_id, outcome, notes, created_at')
+          .in('opportunity_id', chunk)
+          .order('created_at', { ascending: false })
+      ),
+      inChunks(leadIds, (chunk) =>
+        adminClient
+          // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
+          .from('inspection_status_updates')
+          .select('lead_id, outcome, notes, created_at')
+          .in('lead_id', chunk)
+          .order('created_at', { ascending: false })
+      ),
+      inChunks(opportunityIds, (chunk) =>
+        adminClient
+          // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
+          .from('close_appointments')
+          .select('opportunity_id, outcome, outcome_submitted_at, created_at')
+          .in('opportunity_id', chunk)
+          .order('outcome_submitted_at', { ascending: false })
+          .order('created_at', { ascending: false })
+      ),
+    ])
+
+    if (leadsRes.error) {
+      console.error('Inside sales leads fetch error:', leadsRes.error)
+      return NextResponse.json(
+        { error: `Failed to fetch inside sales leads: ${leadsRes.error.message}` },
+        { status: 500 }
+      )
+    }
+    if (customersRes.error) {
+      console.error('Inside sales customers fetch error:', customersRes.error)
+      return NextResponse.json(
+        { error: `Failed to fetch inside sales customers: ${customersRes.error.message}` },
+        { status: 500 }
+      )
+    }
+
     const leadMap = new Map<string, any>()
-    if (leadIds.length > 0) {
-      const { data: leads, error: leadsError } = await adminClient
-        // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
-        .from('leads')
-        .select('id, homeowner_name, phone, closer_user_id')
-        .in('id', leadIds)
-
-      if (leadsError) {
-        console.error('Inside sales leads fetch error:', leadsError)
-        return NextResponse.json(
-          { error: `Failed to fetch inside sales leads: ${leadsError.message}` },
-          { status: 500 }
-        )
-      }
-
-      for (const lead of leads || []) {
-        leadMap.set(lead.id, lead)
-      }
+    for (const lead of leadsRes.data || []) {
+      leadMap.set(lead.id, lead)
     }
 
     const customerMap = new Map<string, any>()
-    if (customerIds.length > 0) {
-      const { data: customers, error: customersError } = await adminClient
-        // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
-        .from('customers')
-        .select('id, name, phone')
-        .in('id', customerIds)
-
-      if (customersError) {
-        console.error('Inside sales customers fetch error:', customersError)
-        return NextResponse.json(
-          { error: `Failed to fetch inside sales customers: ${customersError.message}` },
-          { status: 500 }
-        )
-      }
-
-      for (const customer of customers || []) {
-        customerMap.set(customer.id, customer)
-      }
+    for (const customer of customersRes.data || []) {
+      customerMap.set(customer.id, customer)
     }
 
-    let inspectionMap = new Map<string, { outcome: string; notes: string | null; created_at: string }>()
-    if (opportunityIds.length > 0) {
-      const { data: inspectionStatuses } = await adminClient
-        // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
-        .from('inspection_status_updates')
-        .select('opportunity_id, outcome, notes, created_at')
-        .in('opportunity_id', opportunityIds)
-        .order('created_at', { ascending: false })
-
-      inspectionMap = mapLatestInspectionByOpportunityId(inspectionStatuses || [])
-    }
-
-    let leadInspectionMap = new Map<string, { outcome: string; notes: string | null; created_at: string }>()
-    if (leadIds.length > 0) {
-      const { data: leadStatuses } = await adminClient
-        // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
-        .from('inspection_status_updates')
-        .select('lead_id, outcome, notes, created_at')
-        .in('lead_id', leadIds)
-        .order('created_at', { ascending: false })
-
-      leadInspectionMap = mapLatestInspectionByLeadId(leadStatuses || [])
-    }
+    const inspectionMap = mapLatestInspectionByOpportunityId(inspectionRes.data || [])
+    const leadInspectionMap = mapLatestInspectionByLeadId(leadStatusRes.data || [])
 
     const closeOutcomeMap = new Map<string, { outcome: string; created_at: string }>()
-    if (opportunityIds.length > 0) {
-      const { data: closeRows } = await adminClient
-        // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
-        .from('close_appointments')
-        .select('opportunity_id, outcome, outcome_submitted_at, created_at')
-        .in('opportunity_id', opportunityIds)
-        .order('outcome_submitted_at', { ascending: false })
-        .order('created_at', { ascending: false })
-
-      for (const closeRow of closeRows || []) {
-        if (!closeRow.opportunity_id || closeOutcomeMap.has(closeRow.opportunity_id)) continue
-        closeOutcomeMap.set(closeRow.opportunity_id, {
-          outcome: closeRow.outcome,
-          created_at: closeRow.outcome_submitted_at || closeRow.created_at,
-        })
-      }
+    for (const closeRow of closeRes.data || []) {
+      if (!closeRow.opportunity_id || closeOutcomeMap.has(closeRow.opportunity_id)) continue
+      closeOutcomeMap.set(closeRow.opportunity_id, {
+        outcome: closeRow.outcome,
+        created_at: closeRow.outcome_submitted_at || closeRow.created_at,
+      })
     }
 
     const queueItems = rawOpportunities
@@ -391,48 +393,9 @@ export async function GET(request: NextRequest) {
       )
     )
 
-    const userNameMap = new Map<string, string | null>()
-    if (userIds.length > 0) {
-      const { data: users } = await adminClient
-        // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
-        .from('users')
-        .select('id, full_name')
-        .in('id', userIds)
-
-      for (const userRow of users || []) {
-        userNameMap.set(userRow.id, userRow.full_name || null)
-      }
-    }
-
     const queuedOpportunityIds = queueItems.map((item: any) => item.id)
+    const userNameMap = new Map<string, string | null>()
     const activityMap = new Map<string, any[]>()
-    if (queuedOpportunityIds.length > 0) {
-      const { data: activitiesRaw } = await selectWithVisibleCol('id, opportunity_id, type, body, created_at, user_id, audience, restricted_pricing, visible_user_ids, deleted_at, users(full_name)', (cols) =>
-        adminClient
-          // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
-          .from('activities')
-          .select(cols)
-          .in('opportunity_id', queuedOpportunityIds)
-          .order('created_at', { ascending: false })
-      )
-      // Same audience rules as the thread (this client skips RLS).
-      const activities = await visibleActivities(adminClient, profile as any, activitiesRaw as any[] | null)
-
-      for (const activity of activities || []) {
-        const key = activity.opportunity_id
-        if (!key) continue
-        const current = activityMap.get(key) || []
-        current.push({
-          id: activity.id,
-          type: activity.type,
-          body: activity.body,
-          created_at: activity.created_at,
-          users: activity.users,
-        })
-        activityMap.set(key, current)
-      }
-    }
-
     const nowMs = Date.now()
     // Adjuster meetings whose Google Calendar push failed, so the inside rep who
     // booked one can see it never reached the attending rep's phone and retry it.
@@ -445,19 +408,63 @@ export async function GET(request: NextRequest) {
       string,
       { failedAt: string; error: string | null }
     >()
-    if (queuedOpportunityIds.length > 0) {
-      const { data: syncRows, error: syncError } = await adminClient
-        .from('scheduled_appointments')
-        .select('opportunity_id, google_sync_failed_at, google_sync_error, scheduled_for')
-        .eq('org_id', profile.org_id)
-        .eq('appointment_type', ADJUSTER_MEETING_APPOINTMENT_TYPE)
-        .in('opportunity_id', queuedOpportunityIds)
-        .not('google_sync_failed_at', 'is', null)
-        .neq('status', 'cancelled')
 
-      if (syncError) {
-        console.warn('Inside sales queue: adjuster meeting sync state unavailable', syncError.message)
-      } else {
+    // Names, notes and calendar-sync state for the queue: three independent reads, at the same time.
+    await Promise.all([
+      (async () => {
+        if (userIds.length === 0) return
+        const { data: users } = await adminClient
+          // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
+          .from('users')
+          .select('id, full_name')
+          .in('id', userIds)
+
+        for (const userRow of users || []) {
+          userNameMap.set(userRow.id, userRow.full_name || null)
+        }
+      })(),
+      (async () => {
+        if (queuedOpportunityIds.length === 0) return
+        const { data: activitiesRaw } = await selectWithVisibleCol('id, opportunity_id, type, body, created_at, user_id, audience, restricted_pricing, visible_user_ids, deleted_at, users(full_name)', (cols) =>
+          adminClient
+            // org-scope-ok: ids come from rows loaded company-scoped above, then category-filtered
+            .from('activities')
+            .select(cols)
+            .in('opportunity_id', queuedOpportunityIds)
+            .order('created_at', { ascending: false })
+        )
+        // Same audience rules as the thread (this client skips RLS).
+        const activities = await visibleActivities(adminClient, profile as any, activitiesRaw as any[] | null)
+
+        for (const activity of activities || []) {
+          const key = activity.opportunity_id
+          if (!key) continue
+          const current = activityMap.get(key) || []
+          current.push({
+            id: activity.id,
+            type: activity.type,
+            body: activity.body,
+            created_at: activity.created_at,
+            users: activity.users,
+          })
+          activityMap.set(key, current)
+        }
+      })(),
+      (async () => {
+        if (queuedOpportunityIds.length === 0) return
+        const { data: syncRows, error: syncError } = await adminClient
+          .from('scheduled_appointments')
+          .select('opportunity_id, google_sync_failed_at, google_sync_error, scheduled_for')
+          .eq('org_id', profile.org_id)
+          .eq('appointment_type', ADJUSTER_MEETING_APPOINTMENT_TYPE)
+          .in('opportunity_id', queuedOpportunityIds)
+          .not('google_sync_failed_at', 'is', null)
+          .neq('status', 'cancelled')
+
+        if (syncError) {
+          console.warn('Inside sales queue: adjuster meeting sync state unavailable', syncError.message)
+          return
+        }
         for (const row of syncRows || []) {
           const oppId = row.opportunity_id as string | null
           if (!oppId) continue
@@ -466,8 +473,8 @@ export async function GET(request: NextRequest) {
             error: (row.google_sync_error as string | null) ?? null,
           })
         }
-      }
-    }
+      })(),
+    ])
 
     const items = queueItems
       .map((item: any) => {

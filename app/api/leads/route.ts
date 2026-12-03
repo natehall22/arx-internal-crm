@@ -21,6 +21,8 @@ import { matchServiceChoice, readLeadIntakeSettings } from '@/lib/lead-intake'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { canViewInboundList, leadShownInList, parseStage, partitionPipeline } from '@/lib/pipeline-stage'
 import { isInsideSalesScoped, loadViewerStageDeals, stageTabsFor } from '@/lib/pipeline-stage-db'
+import { pipelineLeadsViewReady, selectPipelineLeads } from '@/lib/pipeline-leads'
+import { chunks as idChunks } from '@/lib/id-chunks'
 import { LEADS_PERMISSIONS } from '@/lib/nav-config'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -288,10 +290,16 @@ export async function GET(request: NextRequest) {
       assignedInsideSalesLeadIds = Array.from(scopedLeadIds)
     }
 
-    // First, get all lead IDs that have opportunities (for door_to_door filtering)
+    // Pipeline leads come from public.pipeline_leads (the lead_in_pipeline rule, checked set-wise) once its migration is applied,
+    // else from leads + lead_in_pipeline (lib/pipeline-leads.ts). Same rows either way; the company filter is already on.
+    const viewReady = await pipelineLeadsViewReady(adminClient, profile.org_id)
+    const pipelineLeads = (columns: string, opts?: { count?: 'exact'; head?: boolean }) =>
+      selectPipelineLeads(adminClient, viewReady, profile.org_id, columns, opts)
+
     const applyFilters = (query: any, scopeOnly = false, statusOverride?: string): any => {
-      // The one pipeline rule (public.lead_in_pipeline, migration 202610290030): bare canvass pins never list here.
-      let q = query.eq('lead_in_pipeline', true)
+      // The one pipeline rule (public.lead_in_pipeline, migration 202610290030) is already applied by pipelineLeads: bare canvass
+      // pins never list here.
+      let q = query
 
       // Role-based filtering
       if (insideSalesScoped) {
@@ -356,6 +364,31 @@ export async function GET(request: NextRequest) {
       return q
     }
 
+    // Every row of an ordered query, 1000 a page. Throws on a read error.
+    const readAll = async <T,>(make: () => any): Promise<T[]> => {
+      const out: T[] = []
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await make().range(from, from + 999)
+        if (error) throw new Error(error.message)
+        out.push(...((data ?? []) as T[]))
+        if ((data ?? []).length < 1000) return out
+      }
+    }
+    // Started now, read later: settled at once so a failure is never an unhandled rejection while the stage read runs.
+    const settle = <T,>(p: Promise<T>) =>
+      p.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }))
+
+    const isTileRequest = tileStatuses.length > 0
+    // These reads do not depend on the stage read, so they run beside it (one round trip instead of several in a row).
+    // Tiles: ONE read of id + status for all tile statuses (was one read per status, in turn).
+    const tileRowsP = isTileRequest
+      ? settle(readAll<{ id: string; status: string | null }>(() => applyFilters(pipelineLeads('id, status'), false, '').in('status', tileStatuses).order('id')))
+      : null
+    // Leads tab list: every matching id in list order; the stage read below then drops the rows that left the tab.
+    const orderedIdsP = !isTileRequest && tabsOn
+      ? settle(readAll<{ id: string }>(() => applyFilters(pipelineLeads('id')).order('updated_at', { ascending: false }).order('id')))
+      : null
+
     // Stage tabs: which lead rows have moved past LEAD (their deal has a sent quote / is won) and which stage-LEAD deals have no
     // lead row for this person. A failed read shows every record (as before the tabs) rather than hiding any.
     let stageExcluded: Set<string> | null = null
@@ -363,23 +396,18 @@ export async function GET(request: NextRequest) {
     let stageFailed = false
     if (tabsOn) {
       try {
-        const deals = await loadViewerStageDeals(adminClient, { ...profile, id: user.id, org_id: profile.org_id, role: profile.role })
         const canViewInboundRow = canViewInboundList({
           role: profile.role,
           fullAccess,
           hasInboundPermission: ['leads:view_inbound', 'leads:manage_inbound', 'leads:claim_inbound'].some((p) => effectiveHasPermission({ fullAccess, permissionNames }, p)),
         })
-        const visible: Array<{ id: string }> = []
-        for (let from = 0; ; from += 1000) {
-          const { data, error } = await applyFilters(adminClient.from('leads').select('id, channel, owner_user_id').eq('org_id', profile.org_id), true)
-            .order('id')
-            .range(from, from + 999)
-          if (error) throw new Error(error.message)
-          for (const l of (data ?? []) as Array<{ id: string; channel: string | null; owner_user_id: string | null }>) {
-            if (leadShownInList(l, user.id, canViewInboundRow)) visible.push({ id: l.id })
-          }
-          if ((data ?? []).length < 1000) break
-        }
+        const [deals, scopeRows] = await Promise.all([
+          loadViewerStageDeals(adminClient, { ...profile, id: user.id, org_id: profile.org_id, role: profile.role }),
+          readAll<{ id: string; channel: string | null; owner_user_id: string | null }>(() =>
+            applyFilters(pipelineLeads('id, channel, owner_user_id'), true).order('id')
+          ),
+        ])
+        const visible = scopeRows.filter((l) => leadShownInList(l, user.id, canViewInboundRow)).map((l) => ({ id: l.id }))
         const leadTab = partitionPipeline(visible, deals).lead
         const keep = new Set(leadTab.filter((i) => i.kind === 'lead').map((i) => i.id))
         stageExcluded = new Set(visible.filter((l) => !keep.has(l.id)).map((l) => l.id))
@@ -393,170 +421,78 @@ export async function GET(request: NextRequest) {
     }
 
     // Tile counts for the Leads tab, all statuses from this one request (the stage read above is shared, not repeated per tile).
-    if (tileStatuses.length > 0) {
+    if (tileRowsP) {
+      const res = await tileRowsP
       const counts: Record<string, number | null> = {}
-      for (const st of tileStatuses) {
-        if (stageExcluded && stageExcluded.size > 0) {
-          let n = 0
-          let failed = false
-          for (let from = 0; ; from += 1000) {
-            const { data, error } = await applyFilters(adminClient.from('leads').select('id').eq('org_id', profile.org_id), false, st).order('id').range(from, from + 999)
-            if (error) { failed = true; break }
-            for (const r of (data ?? []) as Array<{ id: string }>) if (!stageExcluded.has(r.id)) n += 1
-            if ((data ?? []).length < 1000) break
-          }
-          counts[st] = failed ? null : n
-        } else {
-          const { count, error } = await applyFilters(adminClient.from('leads').select('*', { count: 'exact', head: true }).eq('org_id', profile.org_id), false, st)
-          counts[st] = error ? null : count ?? 0
+      for (const st of tileStatuses) counts[st] = res.ok ? 0 : null
+      if (res.ok) {
+        for (const r of res.value) {
+          if (r.status && typeof counts[r.status] === 'number' && !(stageExcluded && stageExcluded.has(r.id))) counts[r.status] = (counts[r.status] as number) + 1
         }
+      } else {
+        console.error('Lead tile counts failed:', res.error)
       }
       return NextResponse.json({ counts, ...(tabsOn ? { pipeline: { tabs: !stageFailed } } : {}) })
     }
 
     let rawCount: number | null = null
-    let rawLeads: any[] | null = null
+    let pageIds: string[] = []
     const offset = (page - 1) * limit
 
-    if (stageExcluded && stageExcluded.size > 0) {
+    if (orderedIdsP) {
       // Same filters, then drop the rows that left the Leads tab; page in memory (the list is hundreds, not tens of thousands).
-      const keptIds: string[] = []
-      for (let from = 0; ; from += 1000) {
-        const { data, error } = await applyFilters(adminClient.from('leads').select('id').eq('org_id', profile.org_id))
-          .order('updated_at', { ascending: false })
-          .order('id')
-          .range(from, from + 999)
-        if (error) {
-          console.error('Count error:', error)
-          return NextResponse.json({ error: 'Failed to fetch leads' }, { status: 500 })
-        }
-        for (const r of (data ?? []) as Array<{ id: string }>) if (!stageExcluded.has(r.id)) keptIds.push(r.id)
-        if ((data ?? []).length < 1000) break
+      const res = await orderedIdsP
+      if (!res.ok) {
+        console.error('Count error:', res.error)
+        return NextResponse.json({ error: 'Failed to fetch leads' }, { status: 500 })
       }
+      const keptIds = res.value.map((r) => r.id).filter((id) => !(stageExcluded && stageExcluded.has(id)))
       rawCount = keptIds.length
-      const pageIds = keptIds.slice(offset, offset + limit)
-      if (pageIds.length > 0) {
-        const { data, error } = await adminClient
-          .from('leads')
-          .select(`
-          *,
-          users:users!leads_owner_user_id_fkey(full_name),
-          campaigns(name),
-          lead_sources(name)
-        `)
-          .eq('org_id', profile.org_id)
-          .in('id', pageIds)
-        if (error) {
-          console.error('Leads fetch error:', error)
-          return NextResponse.json({ error: 'Failed to fetch leads' }, { status: 500 })
-        }
-        const byId = new Map((data ?? []).map((r: { id: string }) => [r.id, r]))
-        rawLeads = pageIds.map((id) => byId.get(id)).filter(Boolean) as any[]
-      } else {
-        rawLeads = []
-      }
+      pageIds = keptIds.slice(offset, offset + limit)
     } else {
-    // Get total count (before pagination)
-    const countQuery = applyFilters(
-      adminClient
-        .from('leads')
-        .select('*', { count: 'exact', head: true })
-        .eq('org_id', profile.org_id)
-    )
-    const { count, error: countError } = await countQuery
-    rawCount = count
-
-    if (countError) {
-      console.error('Count error:', countError)
-    }
-
-    // Get paginated data
-    const dataQuery = applyFilters(
-      adminClient
-        .from('leads')
-        .select(`
-          *,
-          users:users!leads_owner_user_id_fkey(full_name),
-          campaigns(name),
-          lead_sources(name)
-        `)
-        .eq('org_id', profile.org_id)
-    )
+      // Total and this page's ids at the same time.
       // Use updated_at so recently scheduled inspections / canvass touches surface even when
       // the lead row is older (sorting only by created_at hid updated door-to-door leads).
-      .order('updated_at', { ascending: false })
-      .range(offset, offset + limit - 1)
-
-    const { data, error: leadsError } = await dataQuery
-    rawLeads = data
-
-    if (leadsError) {
-      console.error('Leads fetch error:', leadsError)
-      return NextResponse.json({ error: 'Failed to fetch leads' }, { status: 500 })
-    }
-    }
-
-    const filteredLeads = rawLeads || []
-
-    // Get opportunity IDs for the filtered leads in a single query
-    const filteredLeadIds = filteredLeads.map((l: { id: string }) => l.id)
-    let opportunityMap: Record<string, string> = {}
-    
-    if (filteredLeadIds.length > 0) {
-      const { data: opps } = await adminClient
-        .from('opportunities')
-        .select('id, lead_id')
-        .eq('org_id', profile.org_id)
-        .in('lead_id', filteredLeadIds)
-      
-      if (opps) {
-        opps.forEach((opp: { id: string; lead_id: string | null }) => {
-          if (opp.lead_id) {
-            opportunityMap[opp.lead_id] = opp.id
-          }
-        })
+      const [{ count, error: countError }, { data: idRows, error: idsError }] = await Promise.all([
+        applyFilters(pipelineLeads('id', { count: 'exact', head: true })),
+        applyFilters(pipelineLeads('id')).order('updated_at', { ascending: false }).order('id').range(offset, offset + limit - 1),
+      ])
+      if (countError) {
+        console.error('Count error:', countError)
       }
+      rawCount = count
+      if (idsError) {
+        console.error('Leads fetch error:', idsError)
+        return NextResponse.json({ error: 'Failed to fetch leads' }, { status: 500 })
+      }
+      pageIds = ((idRows ?? []) as Array<{ id: string }>).map((r) => r.id)
     }
-
-    // Attach opportunity_id to each lead
-    const leadsWithOpportunities = filteredLeads.map((lead: { id: string }) => ({
-      ...lead,
-      opportunity_id: opportunityMap[lead.id] || null,
-    }))
-
-    const totalCount = rawCount || 0
-    const totalPages = Math.ceil(totalCount / limit)
 
     // Stage-LEAD deals this person has no lead row for (a closer's deal on a setter's lead, a deal made without a lead): listed as
     // their own rows in the Leads tab so the move of quoted deals to Opportunities never drops them.
-    let pipelineDeals: unknown[] = []
-    let dealsFailed = false
-    if (tabsOn && orphanDealIds.length > 0) {
+    const loadOrphanDeals = async (): Promise<{ deals: unknown[]; failed: boolean }> => {
+      if (!tabsOn || orphanDealIds.length === 0) return { deals: [], failed: false }
       try {
         const db = orgDb(adminClient, profile.org_id)
-        const dealRows: unknown[] = []
-        for (let i = 0; i < orphanDealIds.length; i += 100) {
-          const { data, error: dealErr } = await db
-            .from('opportunities')
-            .select('id, lead_id, customer_id, owner_user_id, address_text, status, created_at, updated_at')
-            .in('id', orphanDealIds.slice(i, i + 100))
-          if (dealErr) throw new Error(dealErr.message)
-          dealRows.push(...(data ?? []))
-        }
+        // Chunked (a long id list in one .in() overflows the request); the chunks are read at the same time.
+        const dealChunks = await Promise.all(
+          idChunks(orphanDealIds).map((ids) =>
+            db.from('opportunities').select('id, lead_id, customer_id, owner_user_id, address_text, status, created_at, updated_at').in('id', ids)
+          )
+        )
+        const dealErr = dealChunks.find((r: any) => r.error)?.error
+        if (dealErr) throw new Error(dealErr.message)
+        const dealRows: any[] = dealChunks.flatMap((r: any) => r.data ?? [])
         dealRows.sort((a: any, b: any) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')))
-        const rows = (dealRows ?? []) as Array<{ id: string; lead_id: string | null; customer_id: string | null; owner_user_id: string | null }>
+        const rows = dealRows as Array<{ id: string; lead_id: string | null; customer_id: string | null; owner_user_id: string | null }>
         const leadIds = rows.map((r) => r.lead_id).filter(Boolean) as string[]
         const customerIds = rows.map((r) => r.customer_id).filter(Boolean) as string[]
         const ownerIds = rows.map((r) => r.owner_user_id).filter(Boolean) as string[]
-        // The lookups are chunked like the deal read (a long id list in one .in() overflows the request).
         const lookup = async (table: 'leads' | 'customers' | 'users', cols: string, ids: string[]) => {
-          const out: any[] = []
-          for (let i = 0; i < ids.length; i += 100) {
-            const { data, error } = await db.from(table).select(cols).in('id', ids.slice(i, i + 100))
-            if (error) return { data: null, error }
-            out.push(...(data ?? []))
-          }
-          return { data: out, error: null as null | { message: string } }
+          const results = await Promise.all(idChunks(ids).map((chunk) => db.from(table).select(cols).in('id', chunk)))
+          const error = results.find((r: any) => r.error)?.error as { message: string } | undefined
+          if (error) return { data: null, error }
+          return { data: results.flatMap((r: any) => r.data ?? []), error: null as null | { message: string } }
         }
         const [{ data: ls, error: lErr }, { data: cs, error: cErr }, { data: us, error: uErr }] = await Promise.all([
           lookup('leads', 'id, homeowner_name, phone, email', leadIds),
@@ -567,26 +503,73 @@ export async function GET(request: NextRequest) {
         const lm = new Map((ls ?? []).map((r: any) => [r.id, r]))
         const cm = new Map((cs ?? []).map((r: any) => [r.id, r]))
         const um = new Map((us ?? []).map((r: any) => [r.id, r.full_name]))
-        pipelineDeals = rows.map((r: any) => {
-          const l: any = r.lead_id ? lm.get(r.lead_id) : null
-          const c: any = r.customer_id ? cm.get(r.customer_id) : null
-          return {
-            id: r.id,
-            name: l?.homeowner_name || c?.name || null,
-            phone: l?.phone || c?.phone || null,
-            email: l?.email || c?.email || null,
-            address_text: r.address_text,
-            status: r.status,
-            owner_name: r.owner_user_id ? um.get(r.owner_user_id) ?? null : null,
-            created_at: r.created_at,
-          }
-        })
+        return {
+          failed: false,
+          deals: rows.map((r: any) => {
+            const l: any = r.lead_id ? lm.get(r.lead_id) : null
+            const c: any = r.customer_id ? cm.get(r.customer_id) : null
+            return {
+              id: r.id,
+              name: l?.homeowner_name || c?.name || null,
+              phone: l?.phone || c?.phone || null,
+              email: l?.email || c?.email || null,
+              address_text: r.address_text,
+              status: r.status,
+              owner_name: r.owner_user_id ? um.get(r.owner_user_id) ?? null : null,
+              created_at: r.created_at,
+            }
+          }),
+        }
       } catch (dealError) {
         console.error('Stage-lead deal rows failed:', dealError)
-        dealsFailed = true
+        return { deals: [], failed: true }
       }
     }
 
+    // This page's rows (with owner / campaign / source names), their deals and the orphan deal rows, all at once.
+    const [pageRes, oppsRes, orphan] = await Promise.all([
+      pageIds.length > 0
+        ? adminClient
+            .from('leads')
+            .select(`
+          *,
+          users:users!leads_owner_user_id_fkey(full_name),
+          campaigns(name),
+          lead_sources(name)
+        `)
+            .eq('org_id', profile.org_id)
+            .in('id', pageIds)
+        : Promise.resolve({ data: [], error: null }),
+      pageIds.length > 0
+        ? adminClient
+            .from('opportunities')
+            .select('id, lead_id')
+            .eq('org_id', profile.org_id)
+            .in('lead_id', pageIds)
+        : Promise.resolve({ data: [], error: null }),
+      loadOrphanDeals(),
+    ])
+    if (pageRes.error) {
+      console.error('Leads fetch error:', pageRes.error)
+      return NextResponse.json({ error: 'Failed to fetch leads' }, { status: 500 })
+    }
+    const byId = new Map(((pageRes.data ?? []) as Array<{ id: string }>).map((r) => [r.id, r]))
+    const filteredLeads = pageIds.map((id) => byId.get(id)).filter(Boolean) as any[]
+
+    // Attach opportunity_id to each lead
+    const opportunityMap: Record<string, string> = {}
+    for (const opp of (oppsRes.data ?? []) as Array<{ id: string; lead_id: string | null }>) {
+      if (opp.lead_id) opportunityMap[opp.lead_id] = opp.id
+    }
+    const leadsWithOpportunities = filteredLeads.map((lead: { id: string }) => ({
+      ...lead,
+      opportunity_id: opportunityMap[lead.id] || null,
+    }))
+
+    const totalCount = rawCount || 0
+    const totalPages = Math.ceil(totalCount / limit)
+    const pipelineDeals = orphan.deals
+    const dealsFailed = orphan.failed
     return NextResponse.json({ 
       leads: leadsWithOpportunities,
       pagination: {

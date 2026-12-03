@@ -5,6 +5,7 @@
  * calculation (lib/sales-tax.ts) and written in the same SQL call (lib/invoices.ts createServiceInvoiceFromLines). Email: sendCustomerInvoiceOnline (lib/online-payments/autopay.ts; autopay + pay link when online payments are ready).
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { chunks as chunkIds } from '@/lib/id-chunks'
 
 import { filterByCustomerScope, filterJobOrCustomerRows, UNLIMITED_SCOPE, type CategoryScope } from '@/lib/category-scope'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
@@ -63,9 +64,7 @@ export type ReadyToBill =
     }
 
 export function chunks<T>(list: readonly T[], size = ID_CHUNK): T[][] {
-  const out: T[][] = []
-  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size))
-  return out
+  return chunkIds(list, size)
 }
 
 function notReady(error: { code?: string; message?: string } | null | undefined): boolean {
