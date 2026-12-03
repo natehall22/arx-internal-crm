@@ -41,15 +41,43 @@ export async function insertOpportunityRow(
 
 export type DealCustomer = { id: string; name?: string | null; email?: string | null; phone?: string | null; address_text?: string | null; category?: string | null }
 
-/** True when this customer already has a lead of any kind (the lead's own customer link, or a lead on any of their deals). */
-async function customerHasLead(client: SupabaseClient, orgId: string, customerId: string): Promise<boolean> {
+/**
+ * The customer's existing lead (the lead's own customer link, or a lead on any of their deals), if any. `failed` = a read failed:
+ * callers treat that as "has a lead" so a duplicate is never made on a blip.
+ */
+export async function findCustomerLead(client: SupabaseClient, orgId: string, customerId: string): Promise<{ leadId: string | null; failed: boolean }> {
   const [byLead, byDeal] = await Promise.all([
     client.from('leads').select('id').eq('org_id', orgId).eq('customer_id', customerId).limit(1),
-    client.from('opportunities').select('id').eq('org_id', orgId).eq('customer_id', customerId).not('lead_id', 'is', null).limit(1),
+    client.from('opportunities').select('lead_id').eq('org_id', orgId).eq('customer_id', customerId).not('lead_id', 'is', null).limit(1),
   ])
-  // A failed read is "has a lead": no new lead (the deal keeps lead_id null) rather than a possible duplicate.
-  if (byLead.error || byDeal.error) return true
-  return (byLead.data?.length ?? 0) > 0 || (byDeal.data?.length ?? 0) > 0
+  if (byLead.error || byDeal.error) return { leadId: null, failed: true }
+  const id = (byLead.data?.[0]?.id as string | undefined) ?? (byDeal.data?.[0]?.lead_id as string | undefined) ?? null
+  return { leadId: id, failed: false }
+}
+
+async function customerHasLead(client: SupabaseClient, orgId: string, customerId: string): Promise<boolean> {
+  const r = await findCustomerLead(client, orgId, customerId)
+  return r.failed || r.leadId !== null
+}
+
+/**
+ * THE writer of a deal's own lead (a customer's FIRST deal, or a deal booking its inspection): the one lead writer
+ * (`createLeadRecord`), no lat/lng, channel null, no closer, born past 'new'. Callers have already checked the customer has no lead.
+ * Note: scheduling an inspection on a lead geocodes it (ensureLeadHasMapPinOrThrow in /api/canvass/lead), which is why a customer
+ * with a lead must never get a second one.
+ */
+export function createDealLead(client: SupabaseClient, orgId: string, ownerUserId: string, customer: Partial<DealCustomer> | null, address: unknown, notes?: unknown) {
+  return createLeadRecord(client, orgId, ownerUserId, {
+    homeowner_name: customer?.name,
+    phone: customer?.phone,
+    email: customer?.email,
+    address_text: address ?? customer?.address_text,
+    source: 'other',
+    channel: null,
+    status: 'contacted',
+    notes: typeof notes === 'string' ? notes : null,
+    category: customer?.category || undefined,
+  })
 }
 
 /**
@@ -72,17 +100,7 @@ export async function insertCustomerDealWithLead(
   columns?: string
 ) {
   if (await customerHasLead(client, orgId, customer.id)) return insertOpportunityRow(client, orgId, { ...row, lead_id: null }, columns)
-  const created = await createLeadRecord(client, orgId, ownerUserId, {
-    homeowner_name: customer.name,
-    phone: customer.phone,
-    email: customer.email,
-    address_text: row.address_text ?? customer.address_text,
-    source: 'other',
-    channel: null,
-    status: 'contacted',
-    notes: typeof row.notes === 'string' ? row.notes : null,
-    category: customer.category || undefined,
-  })
+  const created = await createDealLead(client, orgId, ownerUserId, customer, row.address_text, row.notes)
   if (!created.ok) return { data: null, error: { message: `Could not create the deal's lead: ${created.error}` } }
   const removeLead = () => client.from('leads').delete().eq('id', created.id).eq('org_id', orgId)
   try {

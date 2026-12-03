@@ -8,7 +8,7 @@ describe('deal inspection scheduling is wired to the one scheduler', () => {
     const s = read('app/opportunities/[id]/OpportunityView.tsx')
     expect(s).toContain('DealInspectionActions')
     expect(s).toContain('dealInspectionState')
-    expect(s).toContain("submitLabel={baseInsp ? 'Submit results'")
+    expect(s).toContain("'Submit results' : baseInsp ? 'Submit Inspection'")
   })
   it('Customer File Sales tab uses the same component', () => {
     expect(read('components/customer-file/SalesTab.tsx')).toContain('DealInspectionActions')

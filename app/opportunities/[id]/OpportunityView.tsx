@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { requireAuth } from '@/lib/auth'
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
 import { dealInspectionState, missingInspectionBasics } from '@/lib/deal-inspection-schedule'
+import { findCustomerLead } from '@/lib/new-deal'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
 import { formatDateTimeInTimezone, orgTimeZone, timeZoneLabel } from '@/lib/timezone'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -426,6 +427,10 @@ export default async function OpportunityView({
     .in('status', ['scheduled', 'confirmed'])
   const dealInspection = dealInspectionState(activeInspectionRows)
   const canScheduleInspection = await userHasSchedulingCreate(supabase, profile.id, profile)
+  // A deal with no lead of its own whose customer already has one books from THAT lead (scheduling is lead-keyed and geocodes it).
+  const customerLeadForBooking = !opportunity.lead_id && opportunity.customer_id && dealInspection.kind === 'none'
+    ? (await findCustomerLead(supabase, profile.org_id, opportunity.customer_id)).leadId
+    : null
 
   let closeScheduledFor: string | null = null
   let closeOutcome: string | null = null
@@ -643,12 +648,13 @@ export default async function OpportunityView({
     const bookedLabel = booked ? `${formatDateTimeInTimezone(booked.slot.scheduled_for, orgZone)} ${timeZoneLabel(orgZone)}` : null
     const missingBasics = missingInspectionBasics({ name: customerName === 'Unknown Customer' ? null : customerName, phone: customerPhone, address: opportunity.address_text || leadRow?.address_text })
     const blockedReason = missingBasics.length > 0 ? `Save ${missingBasics.join(', ')} before scheduling.` : null
+    // Nothing booked: the original wording, byte for byte, with Schedule beside Submit. Only the booked state reads new.
     nextStep = {
       icon: '🔍',
-      title: booked ? (baseInsp ? 'Inspection Scheduled' : `${inspWord} scheduled`) : (baseInsp ? 'Inspection Needed' : `${inspWord} needed`),
+      title: baseInsp ? (booked ? 'Inspection Scheduled' : 'Inspection Needed') : booked ? `${inspWord} scheduled` : `${inspWord} needed`,
       body: booked
         ? (booked.overdue ? `The ${lowerInsp} time has passed. Submit your results, or reschedule it.` : `Run the ${lowerInsp} and submit your results when it is done.`)
-        : `Schedule the ${lowerInsp}, or submit your results below if it is already done.`,
+        : baseInsp ? 'Run the inspection and submit your results below.' : `Do the ${lowerInsp} and submit your results below.`,
       bg: 'bg-blue-50 border-blue-200',
       titleColor: 'text-blue-800',
       actions: (
@@ -660,8 +666,9 @@ export default async function OpportunityView({
           canSchedule={canScheduleInspection}
           blockedReason={blockedReason}
           submitHref={inspectionFeedbackUrl}
-          submitLabel={baseInsp ? 'Submit results' : `Submit ${lowerInsp} results`}
+          submitLabel={booked ? 'Submit results' : baseInsp ? 'Submit Inspection' : `Submit ${lowerInsp}`}
           rescheduleHref={booked ? `/appointments?reschedule=${booked.slot.id}` : null}
+          bookFromLead={customerLeadForBooking ? { href: `/leads/${customerLeadForBooking}`, name: customerName } : null}
         />
       ),
     }

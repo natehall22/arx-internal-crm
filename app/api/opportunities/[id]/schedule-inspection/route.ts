@@ -53,9 +53,19 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
     }
 
     // A rep may only reach leads they own (the lead route enforces it), so a rep's own lead is theirs.
-    const ownerId = profile.role === 'rep' ? profile.id : deal.setter_user_id ?? profile.id
+    // Never a deactivated user as the lead's owner.
+    let ownerId = profile.id
+    if (profile.role !== 'rep' && deal.setter_user_id) {
+      const { data: setter } = await admin.from('users').select('id, active').eq('id', deal.setter_user_id).eq('org_id', profile.org_id).maybeSingle()
+      if (setter && setter.active !== false) ownerId = setter.id as string
+    }
     const lead = await ensureDealLead(admin, profile.org_id, ownerId, { id: deal.id, lead_id: deal.lead_id, customer_id: deal.customer_id, address_text: deal.address_text }, customer)
-    if (!lead.ok) return NextResponse.json({ error: 'Could not prepare this deal for scheduling.' }, { status: 500 })
+    if (!lead.ok) {
+      if (lead.code === 'customer_has_lead') {
+        return NextResponse.json({ error: 'This customer already has a lead. Book the inspection from that lead.', code: 'CUSTOMER_HAS_LEAD', lead_id: lead.leadId }, { status: 409 })
+      }
+      return NextResponse.json({ error: 'Could not prepare this deal for scheduling.' }, { status: 500 })
+    }
 
     const host = request.headers.get('x-forwarded-host')
     const proto = request.headers.get('x-forwarded-proto')

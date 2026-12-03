@@ -8,7 +8,8 @@ import ReferredByPicker from '@/components/referral-partners/ReferredByPicker'
 import { Card, CardContent, CardHeader, CardTitle, StatusPill } from '@/components/ui'
 import { requireAuth } from '@/lib/auth'
 import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
-import { dealInspectionState } from '@/lib/deal-inspection-schedule'
+import { findCustomerLead } from '@/lib/new-deal'
+import { dealInspectionState, missingInspectionBasics } from '@/lib/deal-inspection-schedule'
 import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
 import { formatDateTimeInTimezone, orgTimeZone, timeZoneLabel } from '@/lib/timezone'
 import { maySendForms } from '@/lib/signing/access'
@@ -84,6 +85,11 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const booking = dealInspectionState(activeInspections)
   const bookedSlot = booking.kind === 'booked' ? booking : null
   const zone = orgTimeZone(orgTz?.timezone)
+  const missingBasics = missingInspectionBasics({ name: ctx.customer.name, phone: ctx.customer.phone, address: opp.address_text || ctx.customer.address_text })
+  const blockedReason = missingBasics.length > 0 ? `Save ${missingBasics.join(', ')} before scheduling.` : null
+  // No lead of its own but the customer has one: book from that lead (never a second lead for the customer).
+  const customerLeadId = !opp.lead_id && !bookedSlot ? (await findCustomerLead(admin, orgId, ctx.customer.id)).leadId : null
+  const bookFromLead = customerLeadId ? { href: `/leads/${customerLeadId}`, name: ctx.customer.name || 'the customer' } : null
   const visitUrl = ctx.deal.lead_id ? `/appointments/feedback?lead_id=${ctx.deal.lead_id}` : null
 
   const work = workStepLink({ hasJobTab: ctx.tabs.includes('job'), jobStatus: ctx.job?.status ?? null, base, boardWord: t(orgProfile, 'jobBoard') })
@@ -97,10 +103,10 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   // visit form, so it goes on to the quote — but it can still book its visit from this card (the booking makes the deal its lead).
   else if (!visited && visitUrl) step = {
     title: bookedSlot ? `${inspWord} scheduled` : `${inspWord} needed`,
-    body: bookedSlot ? `Do the ${lower(inspWord)} and log what you found.` : `Schedule the ${lower(inspWord)}, or log what you found if it is done.`,
-    actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule={canSchedule} blockedReason={null} submitHref={visitUrl} submitLabel={`Log the ${lower(inspWord)}`} rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} />,
+    body: `Do the ${lower(inspWord)} and log what you found.`,
+    actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule={canSchedule} blockedReason={blockedReason} bookFromLead={bookFromLead} submitHref={visitUrl} submitLabel={`Log the ${lower(inspWord)}`} rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} />,
   }
-  else if (list.length === 0) step = { title: `Build the ${lower(propWord)}`, body: opp.inspection_outcome ? `The ${lower(inspWord)} is done.` : 'Build it and send it to the customer.', href: builderUrl, label: `Build the ${lower(propWord)}`, ...(!visited && !visitUrl && canSchedule ? { actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule blockedReason={null} submitHref={null} submitLabel="" rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} /> } : {}) }
+  else if (list.length === 0) step = { title: `Build the ${lower(propWord)}`, body: opp.inspection_outcome ? `The ${lower(inspWord)} is done.` : 'Build it and send it to the customer.', href: builderUrl, label: `Build the ${lower(propWord)}`, ...(!visited && !visitUrl && canSchedule ? { actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule blockedReason={blockedReason} bookFromLead={bookFromLead} submitHref={null} submitLabel="" rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} /> } : {}) }
   else if (!list.some((p) => p.status === 'accepted')) step = { title: `Send the ${lower(propWord)} for approval`, body: features.quoteApproval ? 'Open it to send the customer their approval link.' : 'Open it to send it to the customer.', href: `/proposals/${list[0].id}`, label: `Open the ${lower(propWord)}` }
   else step = work.kind === 'cancelled' ? { title: 'Job cancelled', body: 'This job was cancelled, so there is nothing to schedule.' } : { title: `${propWord} approved`, body: 'Schedule the work.', href: work.href, label: work.label }
 
