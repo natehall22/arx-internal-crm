@@ -93,7 +93,7 @@ export function buildCompletionCertificatePdfBuffer(args: {
       const b64 = buf.toString('base64')
       const dataUrl = `data:image/png;base64,${b64}`
       const drawn = drawLogo(doc, { data: dataUrl, format: 'PNG' }, { x: pageW / 2 - 58, y, maxW: 116, maxH: 78, valign: 'top' })
-      if (drawn) y += drawn.h + 8
+      if (drawn) y += 86 // the box height (78) + gap, so the text below does not move
     } catch {
       /* skip broken logo */
     }
