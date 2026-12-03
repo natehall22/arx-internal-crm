@@ -687,6 +687,21 @@ export const HARNESS_CHECKUPS = [
     label: '2-year check-in call', jobNumber: '24-0110', address: '22 Oak St, Concord NC 28025', installedOn: '2024-11-01',
     customerName: 'Pat Customer', phone: '7045550100', email: null, assigneeName: 'Nathan Hall',
   },
+  {
+    id: 'ck-3', production_job_id: 'job-3', customer_id: 'cust-3', opportunity_id: 'opp-3', month_offset: 12, kind: 'inspection', due_on: '2026-11-20',
+    status: 'booked', booked_for: '2026-12-09', booked_start: '09:00:00', booked_end: '11:00:00', booked_user_id: 'u1', calendar_event_id: null, calendar_error: 'The calendar did not accept the event',
+    result: null, notes: null, attempts: 0, last_attempt_at: null, assigned_user_id: 'u1', done_at: null,
+    label: '12-month inspection', jobNumber: '25-0044', address: '9 Maple Ct, Kannapolis NC 28081', installedOn: '2025-11-20',
+    customerName: 'Lee Homeowner', phone: '7045550111', email: null, assigneeName: 'Nathan Hall', bookedUserName: 'Nathan Hall', onCalendar: false,
+  },
+]
+
+export const HARNESS_CHECKUP_TZ_LABEL = 'Eastern Time'
+
+/** Who can do a checkup visit (the booking sheet's person list). */
+export const HARNESS_CHECKUP_PEOPLE = [
+  { id: 'u1', name: 'Nathan Hall' },
+  { id: 'u2', name: 'Ida Inspector-Featherstonehaugh' },
 ]
 
 /** Properties + custom fields harness (lawn / landscape company with a commercial account). */

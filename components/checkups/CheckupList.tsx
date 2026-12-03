@@ -5,10 +5,13 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { useRoofingWord } from '@/hooks/useOrgFeatures'
 
+import CheckupBooking, { type BookingPerson } from '@/components/checkups/CheckupBooking'
 import ContactActions, { type LoggedContact } from '@/components/customer/ContactActions'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { toast } from '@/components/ui/toast'
 import type { CheckupResult, CheckupView } from '@/lib/checkups'
+import { windowLabel } from '@/lib/checkup-booking'
+import { patchCheckup } from '@/lib/checkups-client'
 import { formatDate, formatDateShort } from '@/lib/format'
 import { HEALTH_RESULT_STYLE } from '@/lib/health-result'
 
@@ -27,21 +30,14 @@ const STATUS_TEXT: Record<CheckupView['status'], string> = {
 const fmt = (ymd: string | null) => formatDate(ymd)
 
 async function act(id: string, payload: Record<string, unknown>): Promise<boolean> {
-  const res = await fetch(`/api/ops/checkups/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    toast.error(data.error || 'Could not save')
-    return false
-  }
-  return true
+  return (await patchCheckup(id, payload)).ok
 }
 
-function CheckupCard({ c, today }: { c: CheckupView; today: string }) {
+function CheckupCard({ c, today, people, tzLabel }: { c: CheckupView; today: string; people: BookingPerson[]; tzLabel: string }) {
   const rw = useRoofingWord()
   const router = useRouter()
   const [busy, setBusy] = useState(false)
-  const [sheet, setSheet] = useState<null | 'book' | 'result' | 'close'>(null)
-  const [date, setDate] = useState(c.booked_for ?? today)
+  const [sheet, setSheet] = useState<null | 'result' | 'close'>(null)
   const [notes, setNotes] = useState(c.notes ?? '')
   const open = c.status === 'due' || c.status === 'booked'
   const overdue = open && (c.status === 'due' ? c.due_on < today : !!c.booked_for && c.booked_for < today)
@@ -72,7 +68,7 @@ function CheckupCard({ c, today }: { c: CheckupView; today: string }) {
           <p className="break-words text-ui-sm text-[#2c2c2a]">{c.address || '—'}{c.jobNumber ? ` · Job ${c.jobNumber}` : ''}</p>
         </div>
         <span className={`rounded-full px-3 py-1 text-ui-sm font-semibold ${overdue ? 'bg-red-700 text-white' : open ? 'bg-gray-100 text-[#2c2c2a]' : 'bg-gray-200 text-[#2c2c2a]'}`}>
-          {c.status === 'booked' ? (overdue ? `Visit was ${fmt(c.booked_for)} — record result` : `Booked ${fmt(c.booked_for)}`) : open ? (overdue ? `Overdue · ${fmt(c.due_on)}` : `Due ${fmt(c.due_on)}`) : STATUS_TEXT[c.status]}
+          {c.status === 'booked' ? (overdue ? `Visit was ${fmt(c.booked_for)} — record result` : `Booked ${fmt(c.booked_for)}${windowLabel(c.booked_start, c.booked_end) ? ` · ${windowLabel(c.booked_start, c.booked_end)}` : ''}`) : open ? (overdue ? `Overdue · ${fmt(c.due_on)}` : `Due ${fmt(c.due_on)}`) : STATUS_TEXT[c.status]}
         </span>
       </div>
 
@@ -85,17 +81,13 @@ function CheckupCard({ c, today }: { c: CheckupView; today: string }) {
       </dl>
 
       <div className="mt-3 flex flex-col gap-2">
+        {open && c.kind === 'inspection' && <CheckupBooking c={c} people={people} today={today} tzLabel={tzLabel} />}
         {open && <ContactActions dealId={c.opportunity_id} phone={c.phone} email={c.email} surface="job" onLogged={onLogged} />}
         <div className="flex flex-wrap gap-2">
           {open && c.kind === 'inspection' && (
-            <>
-              <button type="button" disabled={busy} onClick={() => setSheet('book')} className="inline-flex h-11 items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a]">
-                {c.status === 'booked' ? 'Change date' : 'Book visit'}
-              </button>
-              <button type="button" disabled={busy} onClick={() => setSheet('result')} className="inline-flex h-11 items-center rounded-lg bg-[#2c2c2a] px-4 text-sm font-semibold text-white">
-                Record result
-              </button>
-            </>
+            <button type="button" disabled={busy} onClick={() => setSheet('result')} className="inline-flex h-11 items-center rounded-lg bg-[#2c2c2a] px-4 text-sm font-semibold text-white">
+              Record result
+            </button>
           )}
           {open && c.kind === 'touch' && (
             <button type="button" disabled={busy} onClick={() => run({ action: 'done', notes }, 'Marked done')} className="inline-flex h-11 items-center rounded-lg bg-[#2c2c2a] px-4 text-sm font-semibold text-white">
@@ -118,17 +110,6 @@ function CheckupCard({ c, today }: { c: CheckupView; today: string }) {
       </div>
 
       <Dialog open={sheet !== null} onOpenChange={(o) => !o && setSheet(null)}>
-        {sheet === 'book' && (
-          <DialogContent title="Book the visit" description={c.label}>
-            <label className="flex flex-col gap-1 text-sm font-medium text-[#2c2c2a]">
-              Date
-              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-11 rounded-lg border border-gray-300 px-3 text-base text-[#2c2c2a]" />
-            </label>
-            <button type="button" disabled={busy || !date} onClick={() => run({ action: 'book', date }, 'Booked')} className="inline-flex h-12 items-center justify-center rounded-lg bg-[#2c2c2a] px-4 text-base font-semibold text-white">
-              Save date
-            </button>
-          </DialogContent>
-        )}
         {sheet === 'result' && (
           <DialogContent title={rw('How did the roof look?', 'How did it look?')} description={c.label}>
             <label className="flex flex-col gap-1 text-sm font-medium text-[#2c2c2a]">
@@ -165,7 +146,7 @@ function CheckupCard({ c, today }: { c: CheckupView; today: string }) {
   )
 }
 
-export default function CheckupList({ today, sections }: { today: string; sections: Section[] }) {
+export default function CheckupList({ today, sections, people = [], tzLabel = '' }: { today: string; sections: Section[]; people?: BookingPerson[]; tzLabel?: string }) {
   return (
     <div className="flex flex-col gap-6">
       {sections.map((s) => (
@@ -176,7 +157,7 @@ export default function CheckupList({ today, sections }: { today: string; sectio
           {s.rows.length === 0 ? (
             <p className="text-ui-base text-[#2c2c2a]">{s.empty}</p>
           ) : (
-            <ul className="flex flex-col gap-3">{s.rows.map((c) => <CheckupCard key={c.id} c={c} today={today} />)}</ul>
+            <ul className="flex flex-col gap-3">{s.rows.map((c) => <CheckupCard key={c.id} c={c} today={today} people={people} tzLabel={tzLabel} />)}</ul>
           )}
         </section>
       ))}

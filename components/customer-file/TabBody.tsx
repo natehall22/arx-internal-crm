@@ -13,7 +13,10 @@ import JobView from '@/app/ops/jobs/[id]/JobView'
 import SalesTab from '@/components/customer-file/SalesTab'
 import { loadOrgProfile } from '@/lib/org-profile'
 import OpportunityView from '@/app/opportunities/[id]/OpportunityView'
-import { loadCheckups } from '@/lib/checkups'
+import CheckupBooking from '@/components/checkups/CheckupBooking'
+import { loadCheckupBookingContext, loadCheckups } from '@/lib/checkups'
+import { windowLabel } from '@/lib/checkup-booking'
+import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
 import { formatDate } from '@/lib/format'
 import { isFileTab, type FileTab } from '@/lib/customer-file/access'
 import { proposalCountLabel } from '@/lib/customer-file/stage'
@@ -75,6 +78,8 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
     // The customer's own records: properties and the company's custom fields (lib/customer-file/customer-extras.ts).
     loadCustomerExtras(admin, ctx.viewer, customer.id).catch(() => null),
   ])
+  const bookingCtx = checkups && checkups.some((c) => c.kind === 'inspection' && (c.status === 'due' || c.status === 'booked')) ? await loadCheckupBookingContext(admin, ctx.viewer.orgId).catch(() => ({ people: [], tzLabel: '' })) : { people: [], tzLabel: '' }
+  const checkupToday = ymdInBusinessTz(new Date())
   const access = extras?.access ?? (await resolveCustomerAccess(admin, ctx.viewer, customer.id).catch(() => null))
   return (
     <div className="space-y-4">
@@ -135,7 +140,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
                     {c.status === 'done'
                       ? `Done ${c.done_at ? formatDate(c.done_at) : ''}${c.result ? ` · ${HEALTH_RESULT_STYLE[c.result].short}` : ''}`
                       : c.status === 'booked'
-                        ? `Booked ${formatDate(c.booked_for)}`
+                        ? `Booked ${formatDate(c.booked_for)}${windowLabel(c.booked_start, c.booked_end) ? ` · ${windowLabel(c.booked_start, c.booked_end)}` : ''}`
                         : c.status === 'declined'
                           ? 'Customer declined'
                           : c.status === 'unreachable'
@@ -143,6 +148,9 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
                             : `Due ${formatDate(c.due_on)}`}
                   </span>
                   {c.notes && <p className="w-full whitespace-pre-wrap text-ui-sm">{c.notes}</p>}
+                  {ctx.viewer.jobBoard && c.kind === 'inspection' && (c.status === 'due' || c.status === 'booked') && (
+                    <div className="w-full"><CheckupBooking c={c} people={bookingCtx.people} today={checkupToday} tzLabel={bookingCtx.tzLabel} /></div>
+                  )}
                 </li>
               ))}
             </ul>

@@ -27,7 +27,7 @@ import { buildFinishSetupItems } from '@/lib/finish-setup'
 import CheckupList from '@/components/checkups/CheckupList'
 import MoveFromJobber from '@/components/jobber-import/MoveFromJobber'
 import MoveSignedDocuments from '@/components/signed-import/MoveSignedDocuments'
-import { HARNESS_CHECKUPS } from '@/e2e/fixtures'
+import { HARNESS_CHECKUPS, HARNESS_CHECKUP_PEOPLE, HARNESS_CHECKUP_TZ_LABEL } from '@/e2e/fixtures'
 import { HARNESS_CREW_DAY, HARNESS_CREW_DAY_MONEY, HARNESS_CREW_DAY_PROJECTS, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_IN, HARNESS_TIME_WEEK } from '@/e2e/fixtures'
 import JobClockCard from '@/components/time/JobClockCard'
 import MyDayClock from '@/components/time/MyDayClock'
@@ -462,7 +462,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'checkups':
       return (
         <div className="p-3">
-          <CheckupList today="2026-11-09" sections={[{ id: 'overdue', title: 'Due now', empty: 'Nothing due right now.', rows: HARNESS_CHECKUPS as never }, { id: 'soon', title: 'Coming up', empty: 'Nothing coming up.', rows: [] }]} />
+          <CheckupList today="2026-11-09" people={HARNESS_CHECKUP_PEOPLE} tzLabel={HARNESS_CHECKUP_TZ_LABEL} sections={[{ id: 'overdue', title: 'Due now', empty: 'Nothing due right now.', rows: HARNESS_CHECKUPS as never }, { id: 'soon', title: 'Coming up', empty: 'Nothing coming up.', rows: [] }]} />
         </div>
       )
     case 'finish-setup':

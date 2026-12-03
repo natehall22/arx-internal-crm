@@ -6,7 +6,7 @@ import { applyCheckupAction, parseCheckupAction } from '@/lib/checkups'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { createServiceClient } from '@/lib/supabase/service'
 
-/** Book / complete / decline / can't-reach / reopen a customer checkup, or record a call attempt on it. Job-board people only. */
+/** Book / reschedule / cancel the visit (and its calendar event), complete / decline / can't-reach / reopen a customer checkup, or record a call attempt on it. Job-board people only. */
 export async function PATCH(request: Request, { params }: { params: { id: string } }) {
   let auth: Awaited<ReturnType<typeof requireAuthApi>>
   try {
@@ -44,5 +44,5 @@ export async function PATCH(request: Request, { params }: { params: { id: string
 
   const res = await applyCheckupAction(admin, profile.org_id, params.id, action, authUser.id)
   if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status })
-  return NextResponse.json({ ok: true })
+  return NextResponse.json({ ok: true, calendar: res.calendar ?? null, warning: res.warning ?? null })
 }

@@ -82,11 +82,9 @@ describe('checkup actions', () => {
     expect(checkupPatch(touch, { action: 'done', result: 'red' }, 'u', now)).toMatchObject({ status: 'done', result: null })
   })
 
-  it('only inspections are booked, and closed ones cannot be changed until reopened', () => {
-    expect(checkupPatch(touch, { action: 'book', date: '2026-11-20' }, 'u', now)).toEqual({ error: expect.any(String) })
-    expect(checkupPatch(insp, { action: 'book', date: '2026-11-20' }, 'u', now)).toMatchObject({ status: 'booked', booked_for: '2026-11-20' })
+  it('closed ones cannot be changed until reopened', () => {
     const closed = { ...insp, status: 'declined' as const }
-    expect(checkupPatch(closed, { action: 'book', date: '2026-11-20' }, 'u', now)).toEqual({ error: expect.any(String) })
+    expect(checkupPatch(closed, { action: 'done', result: 'green' }, 'u', now)).toEqual({ error: expect.any(String) })
     expect(checkupPatch(closed, { action: 'reopen' }, 'u', now)).toMatchObject({ status: 'due', result: null, done_at: null })
   })
 
@@ -99,7 +97,11 @@ describe('checkup actions', () => {
   })
 
   it('rejects junk input', () => {
-    expect(parseCheckupAction({ action: 'book', date: 'tomorrow' })).toEqual({ error: expect.any(String) })
+    expect(parseCheckupAction({ action: 'book', date: 'tomorrow', startTime: '09:00', endTime: '10:00' })).toEqual({ error: expect.any(String) })
+    expect(parseCheckupAction({ action: 'book', date: '2026-11-20' })).toEqual({ error: 'Pick a start and end time' })
+    expect(parseCheckupAction({ action: 'book', date: '2026-11-20', startTime: '09:00', endTime: '10:00', userId: 'nobody' })).toEqual({ error: expect.any(String) })
+    expect(parseCheckupAction({ action: 'book', date: '2026-11-20', startTime: '09:00:00', endTime: '10:00' })).toMatchObject({ action: 'book', startTime: '09:00', endTime: '10:00', userId: null, inviteCustomer: false })
+    expect(parseCheckupAction({ action: 'cancel_booking' })).toEqual({ action: 'cancel_booking' })
     expect(parseCheckupAction({ action: 'done', result: 'blue' })).toEqual({ error: expect.any(String) })
     expect(parseCheckupAction({ action: 'delete' })).toEqual({ error: expect.any(String) })
     expect(parseCheckupAction({ action: 'contact', outcome: 'reached', activityId: 'x' })).toEqual({ action: 'contact', outcome: 'reached', activityId: 'x' })

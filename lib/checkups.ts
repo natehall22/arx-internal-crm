@@ -17,6 +17,9 @@ import { CHECKUP_LEAD_DAYS, addMonthsYmd, checkupLabel, checkupOffsets, monthsBe
 import { contactConnected, type ContactOutcome } from '@/lib/customer-contact'
 import { HEALTH_RESULTS, type HealthResult } from '@/lib/health-result'
 import { addDaysToDateOnly } from '@/lib/install-calendar'
+import { checkupEventText, isYmd, normalizeHm, parseBookingWindow } from '@/lib/checkup-booking'
+import { isMissingColumn } from '@/lib/supabase/errors'
+import type { CalendarClient, CalendarEvent } from '@/lib/calendar/provider'
 
 export const CHECKUP_STATUSES = ['due', 'booked', 'done', 'declined', 'unreachable'] as const
 export type CheckupStatus = (typeof CHECKUP_STATUSES)[number]
@@ -45,6 +48,12 @@ export type CheckupRow = {
   last_attempt_at: string | null
   assigned_user_id: string | null
   done_at: string | null
+  /** Booking window, inspector and calendar state (migration 202612040040; absent until it is applied). */
+  booked_start?: string | null
+  booked_end?: string | null
+  booked_user_id?: string | null
+  calendar_event_id?: string | null
+  calendar_error?: string | null
 }
 
 export type CheckupView = CheckupRow & {
@@ -56,10 +65,16 @@ export type CheckupView = CheckupRow & {
   phone: string | null
   email: string | null
   assigneeName: string | null
+  /** Who does the booked visit (name), when someone was picked. */
+  bookedUserName?: string | null
+  /** True when the booked visit is on a calendar. */
+  onCalendar?: boolean
 }
 
 const COLS =
   'id, production_job_id, customer_id, opportunity_id, month_offset, kind, due_on, status, booked_for, result, notes, attempts, last_attempt_at, assigned_user_id, done_at'
+/** Booking + calendar columns (migration 202612040040). Read tolerantly: a missing column falls back to COLS. */
+const CAL_VIEW_COLS = 'booked_start, booked_end, booked_user_id, calendar_event_id, calendar_error'
 
 type InstalledJob = { id: string; customer_id: string | null; project_id: string | null; address_text: string | null; completed_at: string }
 
@@ -185,14 +200,19 @@ export async function loadCheckups(
   opts: { customerId?: string; jobId?: string; open?: boolean; closedSince?: string; limit?: number; scope?: CategoryScope } = {}
 ): Promise<CheckupView[]> {
   // Closed lists read newest first so old history never crowds out recent rows under the limit.
-  let q = admin.from('job_checkups').select(COLS).eq('org_id', orgId).order(opts.closedSince ? 'done_at' : 'due_on', { ascending: !opts.closedSince }).limit(opts.limit ?? 1000)
-  if (opts.customerId) q = q.eq('customer_id', opts.customerId)
-  if (opts.jobId) q = q.eq('production_job_id', opts.jobId)
-  if (opts.open) q = q.in('status', OPEN_CHECKUP_STATUSES as string[])
-  if (opts.closedSince) q = q.not('status', 'in', `(${OPEN_CHECKUP_STATUSES.join(',')})`).gte('done_at', opts.closedSince)
-  const { data, error } = await q
+  const run = (cols: string) => {
+    let q = admin.from('job_checkups').select(cols).eq('org_id', orgId).order(opts.closedSince ? 'done_at' : 'due_on', { ascending: !opts.closedSince }).limit(opts.limit ?? 1000)
+    if (opts.customerId) q = q.eq('customer_id', opts.customerId)
+    if (opts.jobId) q = q.eq('production_job_id', opts.jobId)
+    if (opts.open) q = q.in('status', OPEN_CHECKUP_STATUSES as string[])
+    if (opts.closedSince) q = q.not('status', 'in', `(${OPEN_CHECKUP_STATUSES.join(',')})`).gte('done_at', opts.closedSince)
+    return q
+  }
+  let { data, error } = await run(`${COLS}, ${CAL_VIEW_COLS}`)
+  // Migration 202612040040 not applied yet: the list still loads, just without booking times / calendar state.
+  if (error && isCalendarColumnError(error)) ({ data, error } = await run(COLS))
   if (error) throw error
-  const allRows = (data ?? []) as CheckupRow[]
+  const allRows = (data ?? []) as unknown as CheckupRow[]
   // A person limited to some work categories sees only checkups on jobs inside them (job override, else customer).
   const keep = opts.scope?.limited ? await inScopeJobIds(admin, orgId, opts.scope, allRows.map((r) => ({ id: r.production_job_id, customer_id: r.customer_id }))) : null
   const rows = keep ? allRows.filter((r) => keep.has(r.production_job_id)) : allRows
@@ -200,7 +220,7 @@ export async function loadCheckups(
 
   const jobIds = Array.from(new Set(rows.map((r) => r.production_job_id)))
   const custIds = Array.from(new Set(rows.map((r) => r.customer_id).filter((x): x is string => !!x)))
-  const userIds = Array.from(new Set(rows.map((r) => r.assigned_user_id).filter((x): x is string => !!x)))
+  const userIds = Array.from(new Set(rows.flatMap((r) => [r.assigned_user_id, r.booked_user_id ?? null]).filter((x): x is string => !!x)))
   const [jobsRes, custRes, usersRes] = await Promise.all([
     admin.from('production_jobs').select('id, job_number, address_text, completed_at, scheduled_date').eq('org_id', orgId).in('id', jobIds),
     custIds.length ? admin.from('customers').select('id, name, phone, email').eq('org_id', orgId).in('id', custIds) : Promise.resolve({ data: [] }),
@@ -222,28 +242,41 @@ export async function loadCheckups(
       phone: c?.phone ?? null,
       email: c?.email ?? null,
       assigneeName: r.assigned_user_id ? users.get(r.assigned_user_id) ?? null : null,
+      bookedUserName: r.booked_user_id ? users.get(r.booked_user_id) ?? null : null,
+      onCalendar: !!r.calendar_event_id,
     }
   })
 }
 
 export type CheckupAction =
-  | { action: 'book'; date: string }
+  | { action: 'book'; date: string; startTime: string; endTime: string; userId?: string | null; inviteCustomer?: boolean }
+  | { action: 'cancel_booking' }
   | { action: 'done'; result?: CheckupResult; notes?: string }
   | { action: 'decline'; notes?: string }
   | { action: 'unreachable'; notes?: string }
   | { action: 'reopen' }
   | { action: 'contact'; outcome: ContactOutcome; activityId: string | null }
 
-const YMD_RE = /^\d{4}-\d{2}-\d{2}$/
+/** Actions that are plain column changes. Booking (book / cancel_booking) goes through `scheduleCheckup`, which also moves the calendar event. */
+export type CheckupPlainAction = Exclude<CheckupAction, { action: 'book' } | { action: 'cancel_booking' }>
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Pure: a request body → an action, or why not. */
 export function parseCheckupAction(body: unknown): CheckupAction | { error: string } {
   const b = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {}
   const notes = typeof b.notes === 'string' ? b.notes.trim().slice(0, 2000) : undefined
   switch (b.action) {
-    case 'book':
-      if (typeof b.date !== 'string' || !YMD_RE.test(b.date) || Number.isNaN(Date.parse(`${b.date}T12:00:00Z`))) return { error: 'Pick a date' }
-      return { action: 'book', date: b.date }
+    case 'book': {
+      if (!isYmd(b.date)) return { error: 'Pick a date' }
+      const startTime = normalizeHm(b.startTime)
+      const endTime = normalizeHm(b.endTime)
+      if (!startTime || !endTime) return { error: 'Pick a start and end time' }
+      if (b.userId != null && b.userId !== '' && !(typeof b.userId === 'string' && UUID_RE.test(b.userId))) return { error: 'Pick a person from the list' }
+      return { action: 'book', date: b.date, startTime, endTime, userId: typeof b.userId === 'string' && b.userId ? b.userId : null, inviteCustomer: b.inviteCustomer === true }
+    }
+    case 'cancel_booking':
+      return { action: 'cancel_booking' }
     case 'done':
       if (b.result !== undefined && !(CHECKUP_RESULTS as readonly unknown[]).includes(b.result)) return { error: 'Pick green, yellow or red' }
       return { action: 'done', result: b.result as CheckupResult | undefined, notes }
@@ -262,15 +295,11 @@ export function parseCheckupAction(body: unknown): CheckupAction | { error: stri
   }
 }
 
-/** Pure: the column changes for an action on a row, or why it is not allowed. */
-export function checkupPatch(row: Pick<CheckupRow, 'kind' | 'status' | 'attempts'>, a: CheckupAction, userId: string, now: Date): Record<string, unknown> | { error: string } {
+/** Pure: the column changes for a plain action on a row, or why it is not allowed. */
+export function checkupPatch(row: Pick<CheckupRow, 'kind' | 'status' | 'attempts'>, a: CheckupPlainAction, userId: string | null, now: Date): Record<string, unknown> | { error: string } {
   const open = OPEN_CHECKUP_STATUSES.includes(row.status)
   const base = { updated_at: now.toISOString(), updated_by: userId }
   switch (a.action) {
-    case 'book':
-      if (!open) return { error: 'This checkup is already closed' }
-      if (row.kind !== 'inspection') return { error: 'Only inspections are booked' }
-      return { ...base, status: 'booked', booked_for: a.date }
     case 'done':
       if (!open) return { error: 'This checkup is already closed' }
       if (row.kind === 'inspection' && !a.result) return { error: 'Pick how the roof looked: green, yellow or red' }
@@ -292,14 +321,22 @@ export function checkupPatch(row: Pick<CheckupRow, 'kind' | 'status' | 'attempts
   }
 }
 
+export type CheckupWriteResult = { ok: true; warning?: string | null; calendar?: CheckupCalendarState } | { ok: false; status: 400 | 404 | 409; error: string }
+
 export async function applyCheckupAction(
   admin: SupabaseClient,
   orgId: string,
   id: string,
   a: CheckupAction,
-  userId: string,
-  now = new Date()
-): Promise<{ ok: true } | { ok: false; status: 400 | 404 | 409; error: string }> {
+  userId: string | null,
+  now = new Date(),
+  deps: ScheduleDeps = {}
+): Promise<CheckupWriteResult> {
+  if (a.action === 'book') {
+    return scheduleCheckup(admin, orgId, id, { mode: 'book', date: a.date, startTime: a.startTime, endTime: a.endTime, userId: a.userId ?? null, inviteCustomer: a.inviteCustomer }, userId, { ...deps, now })
+  }
+  if (a.action === 'cancel_booking') return scheduleCheckup(admin, orgId, id, { mode: 'cancel' }, userId, { ...deps, now })
+
   const { data: row } = await admin.from('job_checkups').select('id, kind, status, attempts, updated_at').eq('id', id).eq('org_id', orgId).maybeSingle()
   if (!row) return { ok: false, status: 404, error: 'Checkup not found' }
   const r = row as Pick<CheckupRow, 'kind' | 'status' | 'attempts'> & { updated_at: string }
@@ -309,7 +346,365 @@ export async function applyCheckupAction(
   const { data: updated, error } = await admin.from('job_checkups').update(patch).eq('id', id).eq('org_id', orgId).eq('updated_at', r.updated_at).select('id')
   if (error) return { ok: false, status: 409, error: 'Could not save' }
   if (!updated || updated.length === 0) return { ok: false, status: 409, error: 'Someone just changed this checkup — refresh and try again' }
+
+  // A visit that will not happen comes off the calendar. (A finished one stays: it is history.) After the commit a calendar
+  // failure only warns — the checkup is already closed.
+  if ((a.action === 'decline' || a.action === 'unreachable') && r.status === 'booked') {
+    try {
+      const out = await reconcileCheckupCalendar(admin, orgId, id, deps.now ? deps : { ...deps, now })
+      if (out.calendar === 'not_on_calendar') return { ok: true, warning: out.warning, calendar: out.calendar }
+    } catch (e) {
+      console.error('[checkups] could not remove the calendar event after closing', e)
+      return { ok: true, warning: 'Closed, but the calendar event could not be removed. Remove it by hand.' }
+    }
+  }
   return { ok: true }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Booking + calendar: ONE writer. A booked checkup is a job_checkups row (status 'booked'), never a scheduled_appointments row.
+// `scheduleCheckup` sets the booking (CAS on updated_at), then `reconcileCheckupCalendar` makes the calendar event match the
+// row: create, update the SAME event, move it to another person's calendar, or delete it. A future AI texting flow calls
+// scheduleCheckup with the person's chosen date / window and no user (default = the checkup's assignee).
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type CheckupCalendarState = 'synced' | 'removed' | 'none' | 'pending' | 'not_on_calendar' | 'unavailable'
+
+export type ScheduleCheckupInput =
+  | { mode: 'book'; date: string; startTime: string; endTime: string; userId?: string | null; inviteCustomer?: boolean }
+  | { mode: 'cancel' }
+
+export type ScheduleCheckupResult =
+  | { ok: true; booking: 'booked' | 'cancelled' | 'unchanged'; calendar: CheckupCalendarState; warning: string | null }
+  | { ok: false; status: 400 | 404 | 409; error: string }
+
+export type ScheduleDeps = {
+  /** A client for one user's connected calendar (default: lib/calendar/connection getCalendarClient). */
+  getClient?: (admin: SupabaseClient, userId: string) => Promise<CalendarClient | null>
+  /** The company install-scheduling account's client + calendar (default: lib/install-calendar resolveInstallCalendarConfig). */
+  resolveInstall?: (admin: SupabaseClient, orgId: string, fallbackUserId: string) => Promise<{ client: CalendarClient | null; calendarId: string }>
+  timeZone?: string
+  now?: Date
+}
+
+const LEASE_MS = 2 * 60_000
+const BOOK_COLS = 'id, production_job_id, customer_id, kind, month_offset, status, booked_for, assigned_user_id, updated_at'
+const CAL_COLS = 'booked_start, booked_end, booked_user_id, calendar_event_id, calendar_id, calendar_owner_user_id, calendar_guest_invited, calendar_error'
+
+type BookingRow = {
+  id: string
+  production_job_id: string
+  customer_id: string | null
+  kind: 'inspection' | 'touch'
+  month_offset: number
+  status: CheckupStatus
+  booked_for: string | null
+  assigned_user_id: string | null
+  updated_at: string
+  booked_start?: string | null
+  booked_end?: string | null
+  booked_user_id?: string | null
+  calendar_event_id?: string | null
+  calendar_id?: string | null
+  calendar_owner_user_id?: string | null
+  calendar_guest_invited?: boolean | null
+  calendar_error?: string | null
+}
+
+/** Migration 202612040040 is not applied: Postgres 42703 / PostgREST PGRST204 naming one of its columns. */
+export function isCalendarColumnError(error: { code?: string; message?: string } | null | undefined): boolean {
+  return ['booked_start', 'booked_end', 'booked_user_id', 'calendar_event_id', 'calendar_id', 'calendar_owner_user_id', 'calendar_guest_invited', 'calendar_error', 'calendar_lease_at'].some((c) => isMissingColumn(error, c))
+}
+
+async function readBookingRow(admin: SupabaseClient, orgId: string, id: string): Promise<{ row: BookingRow | null; ready: boolean }> {
+  const full = await admin.from('job_checkups').select(`${BOOK_COLS}, ${CAL_COLS}`).eq('id', id).eq('org_id', orgId).maybeSingle()
+  if (!full.error) return { row: (full.data as BookingRow | null) ?? null, ready: true }
+  if (!isCalendarColumnError(full.error)) throw full.error
+  const base = await admin.from('job_checkups').select(BOOK_COLS).eq('id', id).eq('org_id', orgId).maybeSingle()
+  if (base.error) throw base.error
+  return { row: (base.data as BookingRow | null) ?? null, ready: false }
+}
+
+const hm = (v: string | null | undefined) => normalizeHm(v ?? null)
+const bookingSig = (r: BookingRow) => [r.status, r.booked_for, hm(r.booked_start), hm(r.booked_end), r.booked_user_id ?? null, r.calendar_guest_invited ? 1 : 0].join('|')
+
+/**
+ * Book, reschedule or cancel a checkup visit, and keep its calendar event in step. Idempotent: the same request twice
+ * (a double tap) is one booking and one event; a reschedule moves the SAME event; cancel deletes it. A calendar failure
+ * never loses the booking — the row says "not on calendar" and the same call again retries just the calendar.
+ */
+export async function scheduleCheckup(
+  admin: SupabaseClient,
+  orgId: string,
+  id: string,
+  input: ScheduleCheckupInput,
+  actorUserId: string | null,
+  deps: ScheduleDeps = {}
+): Promise<ScheduleCheckupResult> {
+  const now = deps.now ?? new Date()
+  const timeZone = deps.timeZone ?? (await (await import('@/lib/cron-orgs')).loadOrgTimeZone(admin, orgId))
+
+  let window: ReturnType<typeof parseBookingWindow> | null = null
+  if (input.mode === 'book') {
+    window = parseBookingWindow({ date: input.date, startTime: input.startTime, endTime: input.endTime }, timeZone)
+    if ('error' in window) return { ok: false, status: 400, error: window.error }
+  }
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { row, ready } = await readBookingRow(admin, orgId, id)
+    if (!row) return { ok: false, status: 404, error: 'Checkup not found' }
+    const base = { updated_at: now.toISOString(), updated_by: actorUserId }
+    const cas = async (patch: Record<string, unknown>) => {
+      const { data, error } = await admin.from('job_checkups').update(patch).eq('id', id).eq('org_id', orgId).eq('updated_at', row.updated_at).select('id')
+      if (error) throw error
+      return (data ?? []).length > 0
+    }
+
+    if (input.mode === 'cancel') {
+      if (row.status !== 'booked' && !row.calendar_event_id) return { ok: true, booking: 'unchanged', calendar: 'none', warning: null }
+      if (row.status === 'booked') {
+        const patch = ready
+          ? { ...base, status: 'due', booked_for: null, booked_start: null, booked_end: null, booked_user_id: null }
+          : { ...base, status: 'due', booked_for: null }
+        if (!(await cas(patch))) continue // someone changed it between our read and write: look again
+      }
+      if (!ready) return { ok: true, booking: 'cancelled', calendar: 'unavailable', warning: NOT_READY_WARNING }
+      const out = await safeReconcile(admin, orgId, id, { ...deps, timeZone, now })
+      return { ok: true, booking: row.status === 'booked' ? 'cancelled' : 'unchanged', calendar: out.calendar, warning: out.warning }
+    }
+
+    // book / reschedule
+    if (row.kind !== 'inspection') return { ok: false, status: 400, error: 'Only inspections are booked' }
+    if (!OPEN_CHECKUP_STATUSES.includes(row.status)) return { ok: false, status: 400, error: 'This checkup is already closed' }
+    const w = window as { date: string; start: string; end: string }
+    const inspectorId = input.userId || row.booked_user_id || row.assigned_user_id || null
+    if (inspectorId) {
+      const { data: u } = await admin.from('users').select('id').eq('id', inspectorId).eq('org_id', orgId).eq('active', true).maybeSingle()
+      if (!u) return { ok: false, status: 400, error: 'Pick someone from your company' }
+    }
+    const invite = input.inviteCustomer ?? !!row.calendar_guest_invited
+    const same =
+      row.status === 'booked' &&
+      row.booked_for === w.date &&
+      (!ready || (hm(row.booked_start) === w.start && hm(row.booked_end) === w.end && (row.booked_user_id ?? null) === inspectorId && !!row.calendar_guest_invited === invite))
+    if (!same) {
+      const patch = ready
+        ? { ...base, status: 'booked', booked_for: w.date, booked_start: w.start, booked_end: w.end, booked_user_id: inspectorId, calendar_guest_invited: invite }
+        : { ...base, status: 'booked', booked_for: w.date }
+      if (!(await cas(patch))) continue
+    } else if (ready && row.calendar_event_id && !row.calendar_error) {
+      return { ok: true, booking: 'unchanged', calendar: 'synced', warning: null } // a double tap: nothing to do
+    }
+    if (!ready) return { ok: true, booking: same ? 'unchanged' : 'booked', calendar: 'unavailable', warning: NOT_READY_WARNING }
+    const out = await safeReconcile(admin, orgId, id, { ...deps, timeZone, now })
+    return { ok: true, booking: same ? 'unchanged' : 'booked', calendar: out.calendar, warning: out.warning }
+  }
+  return { ok: false, status: 409, error: 'Someone just changed this checkup — refresh and try again' }
+}
+
+/** After the booking is committed a calendar problem only warns; it never turns a saved booking into an error. */
+async function safeReconcile(admin: SupabaseClient, orgId: string, id: string, deps: ScheduleDeps): Promise<{ calendar: CheckupCalendarState; warning: string | null }> {
+  try {
+    return await reconcileCheckupCalendar(admin, orgId, id, deps)
+  } catch (e) {
+    console.error('[checkups] calendar sync failed after saving the booking', e)
+    return { calendar: 'not_on_calendar', warning: 'Saved, but the calendar could not be updated. Tap "Add to calendar" to try again.' }
+  }
+}
+
+const NOT_READY_WARNING = 'Saved, but not added to the calendar yet — the calendar feature needs a one-time database update.'
+
+type Target = { client: CalendarClient; calendarId: string; ownerUserId: string | null }
+
+async function targetFor(admin: SupabaseClient, orgId: string, userId: string | null, deps: ScheduleDeps): Promise<Target | null> {
+  const getClient = deps.getClient ?? (async (a: SupabaseClient, u: string) => (await import('@/lib/calendar/connection')).getCalendarClient(a, u))
+  const resolveInstall = deps.resolveInstall ?? (async (a: SupabaseClient, o: string, f: string) => (await import('@/lib/install-calendar')).resolveInstallCalendarConfig(a, o, f))
+  if (userId) {
+    try {
+      const client = await getClient(admin, userId)
+      if (client) return { client, calendarId: 'primary', ownerUserId: userId }
+    } catch (e) {
+      console.warn('[checkups] could not open the inspector calendar', e)
+    }
+  }
+  try {
+    // '' = no signed-in fallback: only the company's nominated install-scheduling account.
+    const cfg = await resolveInstall(admin, orgId, '')
+    if (cfg.client) return { client: cfg.client, calendarId: cfg.calendarId, ownerUserId: null }
+  } catch (e) {
+    console.warn('[checkups] could not open the install-scheduling calendar', e)
+  }
+  return null
+}
+
+/** The calendar a stored event lives on, from what was stored when it was made (the person's own, else the install account). */
+async function storedTarget(admin: SupabaseClient, orgId: string, row: BookingRow, deps: ScheduleDeps): Promise<Target | null> {
+  if (row.calendar_owner_user_id) {
+    const getClient = deps.getClient ?? (async (a: SupabaseClient, u: string) => (await import('@/lib/calendar/connection')).getCalendarClient(a, u))
+    const client = await getClient(admin, row.calendar_owner_user_id).catch(() => null)
+    return client ? { client, calendarId: row.calendar_id || 'primary', ownerUserId: row.calendar_owner_user_id } : null
+  }
+  const t = await targetFor(admin, orgId, null, deps)
+  return t ? { ...t, calendarId: row.calendar_id || t.calendarId } : null
+}
+
+type SyncOutcome = { calendar: CheckupCalendarState; warning: string | null; ids: { eventId: string | null; calendarId: string | null; ownerUserId: string | null }; error: string | null }
+
+/** Make the calendar match the row once. Pure of leases and bookkeeping writes. */
+async function syncOnce(admin: SupabaseClient, orgId: string, row: BookingRow, timeZone: string, deps: ScheduleDeps): Promise<SyncOutcome> {
+  const keep = { eventId: row.calendar_event_id ?? null, calendarId: row.calendar_id ?? null, ownerUserId: row.calendar_owner_user_id ?? null }
+  const cleared = { eventId: null, calendarId: null, ownerUserId: null }
+  const { isStaleEventIdError } = await import('@/lib/calendar/provider')
+  const sendUpdates = row.calendar_guest_invited ? 'all' : 'none'
+  const start = hm(row.booked_start)
+  const end = hm(row.booked_end)
+  const wantsEvent = row.status === 'booked' && !!row.booked_for && !!start && !!end
+
+  if (!wantsEvent) {
+    if (!row.calendar_event_id) return { calendar: 'none', warning: null, ids: cleared, error: null }
+    const t = await storedTarget(admin, orgId, row, deps)
+    if (!t) {
+      const msg = 'The visit is cancelled, but its calendar event could not be removed (calendar not connected). Remove it by hand.'
+      return { calendar: 'not_on_calendar', warning: msg, ids: keep, error: msg }
+    }
+    try {
+      await t.client.deleteEvent(row.calendar_event_id, t.calendarId, sendUpdates)
+    } catch (e) {
+      if (!isStaleEventIdError(e, row.calendar_event_id, t.client.provider)) {
+        console.error('[checkups] calendar delete failed', e)
+        const msg = 'The visit is cancelled, but its calendar event could not be removed. Remove it by hand.'
+        return { calendar: 'not_on_calendar', warning: msg, ids: keep, error: msg }
+      }
+    }
+    return { calendar: 'removed', warning: null, ids: cleared, error: null }
+  }
+
+  // Event text: job number, customer name, address, phone, inspector. No money.
+  const [{ data: job }, { data: cust }, { data: insp }] = await Promise.all([
+    admin.from('production_jobs').select('job_number, address_text').eq('id', row.production_job_id).eq('org_id', orgId).maybeSingle(),
+    row.customer_id ? admin.from('customers').select('name, phone, email').eq('id', row.customer_id).eq('org_id', orgId).maybeSingle() : Promise.resolve({ data: null }),
+    row.booked_user_id ? admin.from('users').select('full_name').eq('id', row.booked_user_id).eq('org_id', orgId).maybeSingle() : Promise.resolve({ data: null }),
+  ])
+  const j = job as { job_number: string | null; address_text: string | null } | null
+  const c = cust as { name: string | null; phone: string | null; email: string | null } | null
+  const inspectorName = (insp as { full_name: string | null } | null)?.full_name ?? null
+  const text = checkupEventText({ label: checkupLabel(row), jobNumber: j?.job_number ?? null, customerName: c?.name ?? null, address: j?.address_text ?? null, phone: c?.phone ?? null, inspectorName })
+  const event: CalendarEvent = {
+    ...text,
+    start: { dateTime: `${row.booked_for}T${start}:00`, timeZone },
+    end: { dateTime: `${row.booked_for}T${end}:00`, timeZone },
+    ...(row.calendar_guest_invited && c?.email ? { attendees: [{ email: c.email }] } : {}),
+  }
+
+  const target = await targetFor(admin, orgId, row.booked_user_id ?? null, deps)
+  if (!target) {
+    const msg = `No calendar is connected for ${inspectorName ?? 'the inspector'} or the company`
+    return { calendar: 'not_on_calendar', warning: `Booked, but not on the calendar: ${msg}.`, ids: keep, error: msg }
+  }
+  const ids = { eventId: null as string | null, calendarId: target.calendarId, ownerUserId: target.ownerUserId }
+
+  const sameCalendar = !!row.calendar_event_id && (row.calendar_id ?? null) === target.calendarId && (row.calendar_owner_user_id ?? null) === target.ownerUserId
+  let leftover = ''
+  try {
+    if (sameCalendar) {
+      try {
+        const res = await target.client.updateEvent(row.calendar_event_id as string, event, target.calendarId, sendUpdates)
+        if ('skipped' in res && res.skipped) {
+          const msg = 'Outlook would email the customer about this change, so the calendar event was not updated.'
+          return { calendar: 'not_on_calendar', warning: `Booked, but not updated on the calendar: ${msg}`, ids: keep, error: msg }
+        }
+        return { calendar: 'synced', warning: null, ids: { ...ids, eventId: row.calendar_event_id as string }, error: null }
+      } catch (e) {
+        // A stored id the provider no longer has (deleted by hand, or another provider's id): make a new event instead.
+        if (!isStaleEventIdError(e, row.calendar_event_id as string, target.client.provider)) throw e
+      }
+    } else if (row.calendar_event_id) {
+      // The visit moved to a different person's calendar: take the old event off the old one first.
+      const old = await storedTarget(admin, orgId, row, deps)
+      try {
+        if (!old) throw new Error('old calendar not connected')
+        await old.client.deleteEvent(row.calendar_event_id, old.calendarId, sendUpdates)
+      } catch (e) {
+        if (!(old && isStaleEventIdError(e, row.calendar_event_id, old.client.provider))) {
+          console.error('[checkups] could not remove the old calendar event', e)
+          leftover = ' The old calendar event could not be removed — remove it by hand.'
+        }
+      }
+    }
+    const created = await target.client.createEvent(event, target.calendarId, sendUpdates)
+    if (!created.id) throw new Error('The calendar did not return an event id')
+    return { calendar: 'synced', warning: leftover ? `Booked.${leftover}` : null, ids: { ...ids, eventId: created.id }, error: null }
+  } catch (e) {
+    console.error('[checkups] calendar write failed', e)
+    const msg = 'The calendar did not accept the event'
+    return { calendar: 'not_on_calendar', warning: `Booked, but not on the calendar: ${msg}. Tap "Add to calendar" to try again.`, ids: keep, error: msg }
+  }
+}
+
+/**
+ * Bring the calendar event in line with the checkup row. Holds a 2-minute lease so two taps make one event; a tap that
+ * cannot take the lease gets 'pending' (the other one is writing it). After writing, the row is re-read and, if the booking
+ * changed meanwhile, synced once more — so the last booking always wins.
+ */
+export async function reconcileCheckupCalendar(
+  admin: SupabaseClient,
+  orgId: string,
+  id: string,
+  deps: ScheduleDeps = {}
+): Promise<{ calendar: CheckupCalendarState; warning: string | null }> {
+  const now = deps.now ?? new Date()
+  const timeZone = deps.timeZone ?? (await (await import('@/lib/cron-orgs')).loadOrgTimeZone(admin, orgId))
+  let last: SyncOutcome | null = null
+  for (let pass = 0; pass < 3; pass++) {
+    const claimed = await admin
+      .from('job_checkups')
+      .update({ calendar_lease_at: now.toISOString() })
+      .eq('id', id)
+      .eq('org_id', orgId)
+      .or(`calendar_lease_at.is.null,calendar_lease_at.lt.${new Date(now.getTime() - LEASE_MS).toISOString()}`)
+      .select('id')
+    if (claimed.error) {
+      if (isCalendarColumnError(claimed.error)) return { calendar: 'unavailable', warning: NOT_READY_WARNING }
+      throw claimed.error
+    }
+    if ((claimed.data ?? []).length === 0) return last ? { calendar: last.calendar, warning: last.warning } : { calendar: 'pending', warning: null }
+    let sig = ''
+    try {
+      const { row } = await readBookingRow(admin, orgId, id)
+      if (!row) return { calendar: 'none', warning: null }
+      sig = bookingSig(row)
+      last = await syncOnce(admin, orgId, row, timeZone, deps)
+      // Calendar bookkeeping never bumps updated_at: a person's own change (compare-and-set on it) must not lose to it.
+      await admin
+        .from('job_checkups')
+        .update({ calendar_event_id: last.ids.eventId, calendar_id: last.ids.calendarId, calendar_owner_user_id: last.ids.ownerUserId, calendar_error: last.error, calendar_lease_at: null })
+        .eq('id', id)
+        .eq('org_id', orgId)
+    } catch (e) {
+      await admin.from('job_checkups').update({ calendar_lease_at: null }).eq('id', id).eq('org_id', orgId)
+      throw e
+    }
+    const again = await readBookingRow(admin, orgId, id)
+    if (!again.row || bookingSig(again.row) === sig) break
+  }
+  return { calendar: last?.calendar ?? 'none', warning: last?.warning ?? null }
+}
+
+/**
+ * What the booking sheet needs: people who can do a visit (active, never field roles), the company's time zone label. Names only.
+ */
+export async function loadCheckupBookingContext(admin: SupabaseClient, orgId: string, now = new Date()): Promise<{ people: Array<{ id: string; name: string }>; tzLabel: string }> {
+  const [{ loadOrgTimeZone }, { FIELD_ROLE_SLUGS }, { timeZoneLabel }] = await Promise.all([
+    import('@/lib/cron-orgs'),
+    import('@/lib/permissions'),
+    import('@/lib/checkup-booking'),
+  ])
+  const timeZone = await loadOrgTimeZone(admin, orgId)
+  const { data } = await admin.from('users').select('id, full_name, role').eq('org_id', orgId).eq('active', true).order('full_name').limit(500)
+  const people = ((data ?? []) as Array<{ id: string; full_name: string | null; role: string | null }>)
+    .filter((u) => !(u.role && FIELD_ROLE_SLUGS.includes(u.role.toLowerCase())))
+    .map((u) => ({ id: u.id, name: u.full_name || 'Unnamed' }))
+  return { people, tzLabel: timeZoneLabel(timeZone, now) }
 }
 
 /** A new assignee in Settings takes over every open checkup (closed ones keep who did them). */
