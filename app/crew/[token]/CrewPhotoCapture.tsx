@@ -237,16 +237,16 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
         </div>
 
         {dailyLog && (
-          <section aria-label="Daily log" className="mt-6 rounded-xl border border-[#d6d3ca] bg-white p-4">
-            <h2 className="text-lg font-bold">Daily log</h2>
-            {logSaved && !logOpen && <p className="mt-1 text-base font-semibold text-emerald-800">Log saved ✓</p>}
+          <section aria-label="Progress updates" className="mt-6 rounded-xl border border-[#d6d3ca] bg-white p-4">
+            <h2 className="text-lg font-bold">Progress updates</h2>
+            {logSaved && !logOpen && <p className="mt-1 text-base font-semibold text-emerald-800">Update saved ✓</p>}
             {logOpen ? (
               <div className="mt-3">
                 <DailyLogForm photoBase={`/api/crew/${token}/photos`} post={postLog} canSendSummary={false} />
               </div>
             ) : (
               <button type="button" onClick={() => setLogOpen(true)} className="mt-2 min-h-[56px] w-full rounded-xl border-2 border-[#2c2c2a] bg-white px-4 text-lg font-bold">
-                {logSaved ? 'Add another log' : 'Add today’s log'}
+                {logSaved ? 'Add another update' : 'Add today’s update'}
               </button>
             )}
           </section>

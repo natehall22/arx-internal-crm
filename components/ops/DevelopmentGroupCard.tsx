@@ -7,9 +7,6 @@ import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { formatDate } from '@/lib/format'
 import { isJobPastDue } from '@/lib/job-status'
 
-/** A development with this many jobs or fewer opens by default, so its lots are never hidden behind a tap. */
-export const DEVELOPMENT_OPEN_MAX = 6
-
 /** "4 jobs · 4 lots": every job counted, lots counted by distinct lot number (a job with no lot number is one lot). */
 export function developmentCountLabel(jobs: Array<{ id: string; development?: { lot: string | null } | null }>): string {
   const lots = new Set(jobs.map((j) => (j.development?.lot ? `lot:${j.development.lot}` : `job:${j.id}`)))
@@ -33,7 +30,9 @@ export default function DevelopmentGroupCard({
   jobs: OpsBoardJob[]
   renderJob: (job: OpsBoardJob) => ReactNode
 }) {
-  const [open, setOpen] = useState(jobs.length <= DEVELOPMENT_OPEN_MAX)
+  // Collapsed by default, always: one row until tapped. Nothing is remembered.
+  const [expanded, setExpanded] = useState(false)
+  const [open, setOpen] = useState(false)
   const dates = jobs.map((j) => j.scheduled_date).filter((d): d is string => Boolean(d)).sort()
   const overdue = jobs.filter((j) => isJobPastDue(j)).length
   const urgent = jobs.filter((j) => j.priority === 'urgent').length
@@ -43,15 +42,24 @@ export default function DevelopmentGroupCard({
   const href = `/ops/developments?development=${encodeURIComponent(name)}${customerId ? `&customer=${encodeURIComponent(customerId)}` : ''}`
   return (
     <div className="rounded-lg border-2 border-gray-300 bg-white p-3 shadow-sm">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="truncate text-base font-semibold text-[#2c2c2a]">{name}</p>
-          {builder && <p className="truncate text-sm text-[#2c2c2a]">{builder}</p>}
-        </div>
-        <span className="shrink-0 rounded-full bg-gray-900 px-2.5 py-1 text-sm font-semibold text-white">
-          {developmentCountLabel(jobs)}
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        aria-label={`${name}, ${developmentCountLabel(jobs)}. ${expanded ? 'Collapse' : 'Expand'}`}
+        className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left"
+      >
+        <span className="min-w-0">
+          <span className="block truncate text-base font-semibold text-[#2c2c2a]">{name}</span>
+          {builder && <span className="block truncate text-sm text-[#2c2c2a]">{builder}</span>}
         </span>
-      </div>
+        <span className="flex shrink-0 items-center gap-2">
+          <span className="rounded-full bg-gray-900 px-2.5 py-1 text-sm font-semibold text-white">{developmentCountLabel(jobs)}</span>
+          <span aria-hidden="true" className={`text-[#2c2c2a] transition-transform ${expanded ? 'rotate-180' : ''}`}>▾</span>
+        </span>
+      </button>
+      {expanded && (
+        <>
       {flags && <p className="mt-2 text-sm font-semibold text-red-700">{flags}</p>}
       {lots.length > 0 && (
         <p className="mt-2 line-clamp-2 text-sm text-[#2c2c2a]">
@@ -82,6 +90,8 @@ export default function DevelopmentGroupCard({
         </Link>
       </div>
       {open && <div className="mt-3 space-y-3">{jobs.map((j) => renderJob(j))}</div>}
+        </>
+      )}
     </div>
   )
 }
