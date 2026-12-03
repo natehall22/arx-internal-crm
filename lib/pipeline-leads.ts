@@ -40,6 +40,9 @@ export async function pipelineLeadsViewReady(admin: SupabaseClient, orgId: strin
 /**
  * A fresh, company-scoped `select` on the pipeline leads: the view when it is there, else `leads` with the computed-column filter.
  * Only plain columns: embeds (owner name, campaign, source) are read from `leads` by id.
+ *
+ * The chain (filters, order, range) is recorded and run when awaited. If the view turns out to be gone (dropped after this server
+ * saw it), the cache is cleared and the SAME chain is re-run on the old path, so a warm server never answers 500 for it.
  */
 export function selectPipelineLeads(
   admin: SupabaseClient,
@@ -48,9 +51,37 @@ export function selectPipelineLeads(
   columns: string,
   opts?: { count?: 'exact'; head?: boolean }
 ): any {
-  return viewReady
-    ? admin.from(PIPELINE_LEADS_VIEW).select(columns, opts).eq('org_id', orgId)
-    : admin.from('leads').select(columns, opts).eq('org_id', orgId).eq('lead_in_pipeline', true)
+  const ops: Array<[string, unknown[]]> = []
+  const build = (useView: boolean): any => {
+    let q: any = useView
+      ? admin.from(PIPELINE_LEADS_VIEW).select(columns, opts).eq('org_id', orgId)
+      : admin.from('leads').select(columns, opts).eq('org_id', orgId).eq('lead_in_pipeline', true)
+    for (const [method, args] of ops) q = q[method](...args)
+    return q
+  }
+  const run = async (): Promise<any> => {
+    if (!viewReady) return await build(false)
+    const res = await build(true)
+    if (res?.error && viewMissing(res.error)) {
+      console.warn('pipeline_leads view went missing: falling back to lead_in_pipeline.')
+      viewKnown = { present: false, at: Date.now() }
+      return await build(false)
+    }
+    return res
+  }
+  const chain: any = new Proxy(
+    {},
+    {
+      get(_target, prop) {
+        if (prop === 'then') return (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => run().then(resolve, reject)
+        return (...args: unknown[]) => {
+          ops.push([String(prop), args])
+          return chain
+        }
+      },
+    }
+  )
+  return chain
 }
 
 /** Test hook: forget the cached probe. */

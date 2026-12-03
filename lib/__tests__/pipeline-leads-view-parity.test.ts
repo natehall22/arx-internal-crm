@@ -73,18 +73,36 @@ describe('lib/pipeline-leads', () => {
     const { client, calls } = fakeClient(null)
     expect(await pipelineLeadsViewReady(client, 'org-a')).toBe(true)
     expect(calls[0].ops).toContainEqual(['eq', ['org_id', 'org-a']])
-    selectPipelineLeads(client, true, 'org-a', 'id')
+    await selectPipelineLeads(client, true, 'org-a', 'id').order('id')
     const last = calls[calls.length - 1]
     expect(last.table).toBe('pipeline_leads')
     expect(last.ops).toContainEqual(['eq', ['org_id', 'org-a']])
     expect(last.ops.some(([op, a]) => op === 'eq' && (a as unknown[])[0] === 'lead_in_pipeline')).toBe(false)
+    expect(last.ops).toContainEqual(['order', ['id']])
+  })
+
+  it('a view dropped after the probe saw it: the same query re-runs on the old path, and the cache is cleared', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    const ok = fakeClient(null)
+    expect(await pipelineLeadsViewReady(ok.client, 'org-a')).toBe(true)
+    const gone = fakeClient({ code: '42P01', message: 'relation "public.pipeline_leads" does not exist' })
+    const res = await selectPipelineLeads(gone.client, true, 'org-a', 'id').eq('status', 'new').range(0, 9)
+    expect(res.error).toBeNull()
+    expect(gone.calls.map((c) => c.table)).toEqual(['pipeline_leads', 'leads'])
+    const retry = gone.calls[1]
+    expect(retry.ops).toContainEqual(['eq', ['lead_in_pipeline', true]])
+    expect(retry.ops).toContainEqual(['eq', ['status', 'new']])
+    expect(retry.ops).toContainEqual(['range', [0, 9]])
+    // The next request does not trust the view any more.
+    expect(await pipelineLeadsViewReady(gone.client, 'org-a')).toBe(false)
+    warn.mockRestore()
   })
 
   it('before the migration: leads + lead_in_pipeline (the old path), company-scoped', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
     const { client, calls } = fakeClient({ code: 'PGRST205', message: "Could not find the table 'public.pipeline_leads' in the schema cache" })
     expect(await pipelineLeadsViewReady(client, 'org-a')).toBe(false)
-    selectPipelineLeads(client, false, 'org-a', 'id', { count: 'exact', head: true })
+    await selectPipelineLeads(client, false, 'org-a', 'id', { count: 'exact', head: true })
     const last = calls[calls.length - 1]
     expect(last.table).toBe('leads')
     expect(last.ops).toContainEqual(['eq', ['org_id', 'org-a']])

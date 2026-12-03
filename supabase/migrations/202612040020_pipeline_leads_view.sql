@@ -34,6 +34,8 @@ where coalesce(
 -- Server only (the list routes use the service client). Browsers keep reading leads under row security.
 revoke all on public.pipeline_leads from public, anon, authenticated;
 grant select on public.pipeline_leads to service_role;
+-- Read only, even for the server (Supabase's default grants would let service_role write through the view to leads).
+revoke insert, update, delete, truncate, references, trigger on public.pipeline_leads from service_role;
 
 comment on view public.pipeline_leads is
   'Leads in the pipeline: the same rule as public.lead_in_pipeline(leads), inline so it is checked set-wise. Service role only. Keep both in step (pipeline-leads-view-parity test).';
