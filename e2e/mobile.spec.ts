@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { REPORT_TEMPLATES } from '../lib/reporting/templates'
-import { HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC } from './fixtures'
+import { HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS } from './fixtures'
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
@@ -38,6 +38,7 @@ async function mockApi(page: Page) {
     if (p === '/api/sisu/leaderboard') return route.fulfill(json(HARNESS_LEADERBOARD))
     if (p === '/api/ops/install-schedule') return route.fulfill(json(HARNESS_INSTALL_SCHEDULE))
     if (p === '/api/referral-partners') return route.fulfill(json(HARNESS_PARTNERS))
+    if (p === '/api/appointments/stats') return route.fulfill(json(HARNESS_APPOINTMENT_STATS))
     if (p === '/api/appointments') return route.fulfill(json(HARNESS_APPOINTMENTS))
     if (p === '/api/proposals') return route.fulfill(json(HARNESS_PROPOSALS))
     if (p === '/api/leads') return route.fulfill(json(HARNESS_LEADS))
@@ -49,7 +50,7 @@ async function mockApi(page: Page) {
     if (/\/api\/threads\/[^/]+\/read$/.test(p)) return route.fulfill(json({ ok: true }))
     if (p === '/api/file-prefs') return route.fulfill(json({ ok: true }))
     if (p.endsWith('/sale-credit')) return route.fulfill(json(SALE_CREDIT))
-    if (p === '/api/referral-partners/summary') return route.fulfill(json({ assigned_count: 9, opening_soon: [{ id: 'rp1', name: 'Concord Realty Group', days_until_open: 3 }], opening_soon_count: 1, jobs_this_month: 2 }))
+    if (p === '/api/referral-partners/summary') return route.fulfill(json({ assigned_count: 9, opening_soon: [{ id: 'rp1', name: 'Concord Realty Group', days_until_open: 3 }], opening_soon_count: 1, jobs_this_month: 2, jobs_prev_month_to_date: 1, open_count: 4 }))
     if (p === '/api/admin/comp-plans/defaults') return route.fulfill(json(DEFAULT_PLANS))
     if (p === '/api/users') return route.fulfill(json(USERS))
     if (p.includes('/effective-permissions')) return route.fulfill(json({ permissions: [], fullAccess: true, org: { name: 'Summit Lawn Care', logoHref: null, logoDarkHref: null } }))
@@ -331,7 +332,13 @@ const SCREENS: Screen[] = [
       if (xs.size !== 2) throw new Error(`pipeline tiles should sit in 2 columns, found ${xs.size}`)
     } }] },
   { name: 'ops-schedule', path: '/dev-harness/ops-schedule', ready: 'text=26-0044' },
-  { name: 'referral-partners', path: '/dev-harness/referral-partners', ready: 'text=Concord Realty Group' },
+  { name: 'referral-partners', path: '/dev-harness/referral-partners', ready: 'text=Concord Realty Group',
+    states: [{ name: 'ticker', run: async (p) => {
+      // Four tiles; the three partner counts open a list scope, and the scope buttons (now with Opening soon) wrap instead of scrolling sideways.
+      await p.waitForSelector('text=Opening soon >> visible=true')
+      const hrefs = await p.locator('section[aria-label="Referral partners at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+      if (hrefs.length !== 4 || !hrefs.slice(0, 3).every((h) => h && h.startsWith('/referral-partners?scope='))) throw new Error(`partner tiles should open list scopes: ${hrefs.join(' ')}`)
+    } }] },
   { name: 'inside-sales', path: '/dev-harness/inside-sales', ready: 'text=Featherstonehaugh' },
   { name: 'incentives', path: '/dev-harness/incentives', ready: 'text=Doors Knocked',
     states: [{ name: 'leaderboard', run: async (p) => { await p.getByRole('button', { name: /Leaderboard/i }).first().click(); await p.waitForSelector('text=Bartholomew >> visible=true') } }] },
@@ -475,8 +482,14 @@ const SCREENS: Screen[] = [
     } }] },
   { name: 'bonuses', path: '/dev-harness/bonuses', ready: 'text=Bonuses', mock: async (p) => {
     const line = (id: string, name: string, type: string, amount: number) => ({ id, org_id: 'o1', payroll_period_id: 'p1', user_id: `u-${id}`, bonus_type: type, amount, description: 'Week 1: 400 doors and 4 inspections', status: 'pending_approval', reviewed_by: null, reviewed_at: null, review_note: null, created_at: '2026-11-09T12:00:00Z', user: { id: `u-${id}`, full_name: name, role: 'setter' }, period: { id: 'p1', period_label: 'Nov 2 - Nov 8', cutoff_at: null, lock_at: null, scheduled_pay_date: '2026-11-13T12:00:00Z', status: 'open' }, reviewer: null })
-    await p.route('**/api/admin/payroll/bonus-lines**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ bonus_lines: [line('1', 'Jordan Setter', 'sisu_444', 250), line('2', 'Riley Setter', 'manual', 100)] }) }))
-  }, states: [{ name: 'cards', run: async (p) => { await p.getByRole('button', { name: 'Approve' }).first().waitFor() } }] },
+    await p.route('**/api/admin/payroll/bonus-lines**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ bonus_lines: [line('1', 'Jordan Setter', 'sisu_444', 250), line('2', 'Riley Setter', 'manual', 100), { ...line('3', 'Sam Closer', 'manual', 75), status: 'approved', reviewed_at: '2026-10-01T15:00:00Z' }] }) }))
+  }, states: [{ name: 'cards', run: async (p) => { await p.getByRole('button', { name: 'Approve' }).first().waitFor() } },
+    { name: 'ticker', run: async (p) => {
+      // Three tiles (waiting, approved-not-paid, approved this week) counted from the same lines; each opens its subset (?show=).
+      await p.waitForSelector('text=Waiting for approval >> visible=true')
+      const hrefs = await p.locator('section[aria-label="Bonuses at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+      if (hrefs.length !== 3 || !hrefs.every((h) => h && h.startsWith('/admin/bonuses?show='))) throw new Error(`bonus tiles should open a subset: ${hrefs.join(' ')}`)
+    } }] },
   { name: 'nav-shell', path: '/dev-harness/nav', ready: 'text=Page content',
     states: [{ name: 'search-open', run: async (p) => { await p.route('**/api/search**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: [{ kind: 'customer', id: 'c1', title: 'ASHLEY GAINES', subtitle: '1001 LYERLY RIDGE RD NW, CONCORD NC 28027 · (704)707-6274', href: '#' }, { kind: 'proposal', id: 'p1', title: 'ASHLEY P GAINES · #P-00118', subtitle: '(704)707-6274 · accepted', href: '#' }, { kind: 'job', id: 'j1', title: 'Job 26-0026', subtitle: '1001 LYERLY RIDGE RD NW · complete', href: '#' }] }) }));
       await p.getByRole('button', { name: 'Search' }).first().click(); await p.getByRole('combobox', { name: 'Search' }).fill('gaienes'); await p.waitForSelector('text=ASHLEY GAINES') } }, { name: 'more-open', run: async (p) => { await p.getByRole('button', { name: 'More' }).click(); await p.waitForSelector('[role=dialog] >> text=Logout')
@@ -602,6 +615,7 @@ const SCREENS: Screen[] = [
     ] },
   { name: 'visits-board', path: '/dev-harness/visits-board', ready: 'text=Gate code 4421. Dog in back yard. >> nth=0', mock: async (p) => {
     await p.route(/\/api\/ops\/visits(\?.*)?$/, (route) => route.fulfill(json(HARNESS_VISITS)))
+    await p.route('**/api/ops/visits/stats', (route) => route.fulfill(json({ stats: { week: 12, weekPrev: 10, done: 4, donePrev: 5, skipped: 1, skippedPrev: 0, noCrew: 2 }, week: { weekStart: '2026-11-15', today: '2026-11-17' } })))
     await p.route('**/api/ops/visits/*/photos', (route) => route.fulfill(json({ photos: [{ id: 'ph1', filename: 'front.jpg', created_at: '2026-11-10T15:00:00Z' }] })))
     await p.route(/\/api\/service-plans$/, (route) => route.fulfill(json({ ...HARNESS_SERVICE_PLANS, properties: [] })))
     await p.route('**/api/ops/subs/*/crew-day-link', (route) => route.fulfill(json({ path: '/crew/day/tok123' })))
@@ -610,6 +624,12 @@ const SCREENS: Screen[] = [
     await p.route('**/api/ops/visits/shift', (route) => route.fulfill(json({ preview: { selectionKey: 'k1', count: 9, landing: [{ day: '2026-11-18', count: 5 }, { day: '2026-11-19', count: 4 }], sample: [{ id: 'v1', from: '2026-11-17', to: '2026-11-18', what: 'Weekly mowing', customer: 'Pat Lee', crew: 'Green Crew' }], staying: { done: 2, skipped: 1 }, intoPast: 0 } })))
   },
     states: [
+      { name: 'ticker', run: async (p) => {
+        // Four tiles for the company's week; each opens the board on that week + list (?from=&focus=), 2 across on a phone.
+        await p.waitForSelector('text=No crew yet >> visible=true')
+        const hrefs = await p.locator('section[aria-label="Visits at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+        if (hrefs.length !== 4 || !hrefs.every((h) => h && /^\/ops\/schedule\?from=\d{4}-\d{2}-\d{2}&focus=(week|done|skipped|nocrew)$/.test(h))) throw new Error(`visit tiles should open a week and list: ${hrefs.join(' ')}`)
+      } },
       { name: 'skip-sheet', run: async (p) => { await p.getByRole('button', { name: 'Skip' }).first().click(); await p.waitForSelector('[role=dialog] >> text=Why?') } },
       { name: 'roll-chips', run: async (p) => { await p.getByRole('button', { name: 'Not ready — roll' }).first().click(); await p.getByRole('button', { name: 'Site not ready' }).waitFor(); await p.getByRole('button', { name: 'Just roll' }).waitFor() } },
       { name: 'step-result', run: async (p) => { await p.getByRole('button', { name: 'Done', exact: true }).nth(1).click(); await p.waitForSelector('[role=dialog] >> text=How did it go?') } },
@@ -893,6 +913,12 @@ const SCREENS: Screen[] = [
       await p.route(/\/api\/admin\/time\/[0-9a-f-]{36}$/, (route) => route.fulfill(json({ history: [{ action: 'auto_closed', by: 'System', at: '2026-11-10T10:30:00.000Z', reason: null, changes: [{ field: 'ended_at', label: 'End', old: null, new: '2026-11-09T17:30:00.000Z' }] }] })))
     },
     states: [
+      { name: 'ticker', run: async (p) => {
+        // Four tiles of the pay week on screen (no change line: an open pay week is not an equal period); two open a subset (?show=).
+        await p.waitForSelector('text=Paid hours >> visible=true')
+        const hrefs = await p.locator('section[aria-label="Time at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+        if (hrefs.length !== 2 || !hrefs.every((h) => h && h.startsWith('/admin/time?show='))) throw new Error(`time tiles should open a subset: ${hrefs.join(' ')}`)
+      } },
       { name: 'edit-sheet', run: async (p) => { await p.getByRole('button', { name: /Forgot to clock out/ }).first().click(); await p.waitForSelector('[role=dialog] >> text=Why? (required)') } },
       { name: 'add-sheet', run: async (p) => { await p.getByRole('button', { name: '+ Add time', exact: true }).click(); await p.waitForSelector('[role=dialog] >> text=Why? (required)') } },
     ] },
@@ -1023,19 +1049,53 @@ const SCREENS: Screen[] = [
       await p.waitForSelector('text=Photo release')
       await p.waitForSelector('text=Upload a new form')
     } }] },
+  { name: 'signing-list', path: '/dev-harness/signing-list', ready: 'text=Photo release - Pat Lee >> visible=true',
+    mock: async (p) => {
+      await p.route('**/api/signing/templates', (route) => route.fulfill(json({ ready: true, canManage: false, templates: [] })))
+      await p.route('**/api/signing/requests', (route) => route.fulfill(json(HARNESS_SIGNING_REQUESTS)))
+    },
+    states: [{ name: 'ticker-and-waiting-view', run: async (p) => {
+      // Four tiles (2 across on a phone) that open a subset; "Showing" chip + Show all, and only waiting forms stay listed.
+      const hrefs = await p.locator('section[aria-label="Forms at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+      if (hrefs.length !== 4 || !hrefs.every((h) => h && h.startsWith('/signing?show='))) throw new Error(`forms tiles should open a subset: ${hrefs.join(' ')}`)
+    } }] },
   { name: 'list-work-orders', path: '/dev-harness/work-orders', ready: 'text=WO-0015 >> visible=true',
-    states: [{ name: 'done-view', run: async (p) => { await expect(async () => { await p.getByLabel('Saved views').selectOption({ label: 'Done' }); await expect(p.getByText('WO-0012', { exact: true }).locator('visible=true').first()).toBeVisible({ timeout: 2_000 }) }).toPass({ timeout: 30_000 }) } }] },
+    states: [{ name: 'ticker', run: async (p) => {
+      // Four tiles that open a view; the Open / done dropdown no longer duplicates the view picker.
+      await p.waitForSelector('text=Needs scheduling >> visible=true')
+      const hrefs = await p.locator('section[aria-label="Work orders at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+      if (hrefs.length !== 4 || !hrefs.every((h) => h && h.startsWith('/work-orders?view='))) throw new Error(`work order tiles should open views: ${hrefs.join(' ')}`)
+      if (await p.getByLabel('Open / done').count()) throw new Error('Open / done duplicates the view picker')
+    } }, { name: 'done-this-week-view', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Done this week' }); await p.waitForSelector('text=WO-0012 >> visible=true'); if (await p.getByText('WO-0015', { exact: true }).locator('visible=true').count()) throw new Error('an open order leaked into Done this week') } },
+      { name: 'done-view', run: async (p) => { await expect(async () => { await p.getByLabel('Saved views').selectOption({ label: 'Done' }); await expect(p.getByText('WO-0012', { exact: true }).locator('visible=true').first()).toBeVisible({ timeout: 2_000 }) }).toPass({ timeout: 30_000 }) } }] },
   { name: 'list-customers', path: '/dev-harness/customers', ready: 'text=Ashley Gaines >> visible=true',
     states: [{ name: 'prospects', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Prospects (not sold yet)' }); await p.waitForSelector('text=Dana Whitfield >> visible=true') } }] },
   { name: 'list-customers-empty-lawn', path: '/dev-harness/customers-empty-lawn', ready: 'text=Add your first customer' },
   { name: 'list-customers-recurring', path: '/dev-harness/customers-recurring', ready: 'text=Ashley Gaines >> visible=true',
     states: [{ name: 'recurring', run: async (p) => { await expect(async () => { await p.getByLabel('Saved views').selectOption({ label: 'Recurring (active plan)' }); await expect(p.getByText('Bill Cox').locator('visible=true')).toHaveCount(0, { timeout: 2_000 }) }).toPass({ timeout: 30_000 }); await p.waitForSelector('text=Ashley Gaines >> visible=true') } }, { name: 'one-time', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'One-time (no plan)' }); await p.waitForSelector('text=Bill Cox >> visible=true') } }] },
-  { name: 'list-proposals', path: '/dev-harness/proposals', ready: 'text=P-00121 >> visible=true' },
+  { name: 'list-proposals', path: '/dev-harness/proposals', ready: 'text=P-00121 >> visible=true',
+    states: [{ name: 'ticker-and-one-picker', run: async (p) => {
+      // Four tiles that open a view, the dollar figure for someone who may see it, and NO second "Stage" dropdown beside the view picker.
+      await p.waitForSelector('text=Waiting on the customer >> visible=true')
+      const hrefs = await p.locator('section[aria-label$="at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+      if (hrefs.length !== 4 || !hrefs.every((h) => h && h.startsWith('/proposals?view='))) throw new Error(`proposals ticker should be 4 view links: ${hrefs.join(' ')}`)
+      await p.waitForSelector('text=$18,400 >> visible=true')
+      if (await p.getByLabel('Stage').count()) throw new Error('the Stage dropdown duplicates the view picker')
+    } }, { name: 'accepted-this-week-view', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Accepted this week' }); await p.waitForSelector('text=P-00118 >> visible=true'); if (await p.getByText('P-00121').locator('visible=true').count()) throw new Error('other rows leaked into the accepted-this-week view') } }] },
   { name: 'list-leads', path: '/dev-harness/leads', ready: 'text=Ashley Gaines >> visible=true' },
   { name: 'list-job-profit', path: '/dev-harness/job-profit', ready: 'text=Gaines >> visible=true',
     states: [{ name: 'low-margin', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Low margin (under 20%)' }); await p.waitForSelector('text=Cox >> visible=true') } }] },
   { name: 'list-appointments', path: '/dev-harness/appointments', ready: 'text=Ashley Gaines >> visible=true',
-    states: [{ name: 'needs-feedback', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Needs feedback' }); await p.waitForSelector('text=Bill Cox >> visible=true') } }, { name: 'reassign', run: async (p) => { await p.getByRole('button', { name: 'Reassign' }).first().click(); await p.waitForSelector('text=Reassign appointment') } }] },
+    states: [{ name: 'ticker-and-one-picker', run: async (p) => {
+      // Four tiles with the visit word, the change vs last week, and ONE control that says "Upcoming" (the saved-view picker; no second "When" dropdown).
+      await p.waitForSelector('text=Needs feedback >> visible=true')
+      const labels = await p.locator('section[aria-label$="at a glance"] a').allInnerTexts()
+      if (labels.length !== 4) throw new Error(`appointments ticker should have 4 tiles, found ${labels.length}`)
+      const upcoming = await p.locator('select').evaluateAll((els) => els.filter((e) => (e as HTMLSelectElement).selectedOptions[0]?.textContent?.trim() === 'Upcoming').length)
+      if (upcoming !== 1) throw new Error(`expected ONE control showing Upcoming, found ${upcoming}`)
+      const hrefs = await p.locator('section[aria-label$="at a glance"] a').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+      if (!hrefs.every((h) => h && h.startsWith('/appointments?view='))) throw new Error(`tiles must open a list view: ${hrefs.join(' ')}`)
+    } }, { name: 'this-week-view', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Appointments this week' }); await p.waitForSelector('text=Bill Cox >> visible=true'); if (await p.getByText('Dana Whitfield').locator('visible=true').count()) throw new Error('last week leaked into the this-week view') } },{ name: 'needs-feedback', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Needs feedback' }); await p.waitForSelector('text=Bill Cox >> visible=true') } }, { name: 'reassign', run: async (p) => { await p.getByRole('button', { name: 'Reassign' }).first().click(); await p.waitForSelector('text=Reassign appointment') } }] },
   { name: 'list-opportunities', path: '/dev-harness/opportunities', ready: 'text=Bill Cox >> visible=true' },
   { name: 'list-leads-stage-tabs', path: '/dev-harness/leads', ready: 'text=Riley Nguyen >> visible=true', mock: mockPipelineTabs,
     states: [{ name: 'tab-bar', run: async (p) => { await expect(p.getByRole('tab', { name: 'Customers' })).toBeVisible() } }] },

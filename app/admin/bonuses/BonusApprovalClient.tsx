@@ -1,6 +1,10 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { StatTiles } from '@/components/ui/stat-tiles'
+import { bonusApprovedSoFar, bonusTiles, computeBonusStats, type BonusShow } from '@/lib/bonus-tiles'
+import type { TickerWindows } from '@/lib/ticker-windows'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { bonusIntro } from '@/lib/bonus-programs'
 import type { OrgFeatures } from '@/lib/org-features'
@@ -343,9 +347,15 @@ function BonusLineCard({
   )
 }
 
-export default function BonusApprovalClient({ isFullAdmin, features: serverFeatures = null }: { isFullAdmin: boolean; features?: OrgFeatures | null }) {
+const SHOW_STATUS: Record<BonusShow, StatusFilter> = { pending_approval: 'pending_approval', approved: 'approved', approved_week: 'all' }
+
+/** `show` / `windows`: the ticker (a tile opens the screen on its subset: ?show=). Without the company's week the tiles show dashes. */
+export default function BonusApprovalClient({ isFullAdmin, features: serverFeatures = null, windows = null, show: initialShow = null }: { isFullAdmin: boolean; features?: OrgFeatures | null; windows?: TickerWindows | null; show?: BonusShow | null }) {
   const features = useOrgFeatures(serverFeatures)
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('pending_approval')
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialShow ? SHOW_STATUS[initialShow] : 'pending_approval')
+  // "Approved this week" is a subset of the All tab: shown as a chip with a way back, never a tab of its own.
+  const [weekOnly, setWeekOnly] = useState(initialShow === 'approved_week')
+  const [allLines, setAllLines] = useState<BonusLine[] | null>(null)
   const [lines, setLines] = useState<BonusLine[]>([])
   const [pendingCount, setPendingCount] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -356,14 +366,16 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
 
   const fetchPendingCount = useCallback(async () => {
     try {
-      const response = await fetch('/api/admin/payroll/bonus-lines?status=pending_approval')
+      // Every line the person may see, once: the pending badge and the ticker both count these same rows.
+      const response = await fetch('/api/admin/payroll/bonus-lines?status=all')
       if (!response.ok) return
       const payload: unknown = await response.json()
       if (!isRecord(payload) || !Array.isArray(payload.bonus_lines)) return
-      const count = payload.bonus_lines
+      const parsed = payload.bonus_lines
         .map(normalizeBonusLine)
-        .filter((line): line is BonusLine => line !== null).length
-      setPendingCount(count)
+        .filter((line): line is BonusLine => line !== null)
+      setAllLines(parsed)
+      setPendingCount(parsed.filter((line) => line.status === 'pending_approval').length)
     } catch {
       // Keep previous count on failure.
     }
@@ -391,6 +403,11 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
       if (filter === 'pending_approval') {
         setPendingCount(parsed.length)
       }
+      if (filter === 'all') {
+        // The All tab already holds every line: it also feeds the tiles and the badge (no second request).
+        setAllLines(parsed)
+        setPendingCount(parsed.filter((line) => line.status === 'pending_approval').length)
+      }
     } catch {
       setLoadError('Unable to load bonus lines')
       setLines([])
@@ -404,10 +421,10 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
   }, [statusFilter, loadLines])
 
   useEffect(() => {
-    if (statusFilter !== 'pending_approval') {
-      void fetchPendingCount()
-    }
+    if (statusFilter !== 'all') void fetchPendingCount()
   }, [statusFilter, fetchPendingCount])
+  const tiles = bonusTiles(allLines && windows ? computeBonusStats(allLines, windows) : null)
+  const shownLines = weekOnly && windows ? lines.filter((l) => bonusApprovedSoFar(l, windows)) : lines
 
   async function patchStatus(
     lineId: string,
@@ -507,8 +524,9 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
             return next
           })
         }, 1500)
-        void fetchPendingCount()
       }
+      // The tiles and the badge count the same rows: re-read them after every decision, on every tab.
+      void fetchPendingCount()
     } catch (err) {
       setActionStates((prev) => ({ ...prev, [lineId]: 'error' }))
       setActionErrors((prev) => ({
@@ -534,12 +552,14 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
         </p>
       </div>
 
+      <section aria-label="Bonuses at a glance"><StatTiles tiles={tiles} className="sm:grid-cols-3" /></section>
+
       <div className="flex flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1">
         {STATUS_FILTERS.map((filter) => (
           <button
             key={filter.key}
             type="button"
-            onClick={() => setStatusFilter(filter.key)}
+            onClick={() => { setWeekOnly(false); setStatusFilter(filter.key) }}
             className={`min-h-[44px] rounded-lg px-4 py-2 text-sm font-semibold transition ${
               statusFilter === filter.key
                 ? 'bg-brand-800 text-white'
@@ -550,6 +570,13 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
           </button>
         ))}
       </div>
+
+      {weekOnly ? (
+        <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-gray-900">
+          Showing: approved this week
+          <Button type="button" size="sm" variant="secondary" onClick={() => setWeekOnly(false)}>Show all</Button>
+        </p>
+      ) : null}
 
       {loadError && (
         <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
@@ -569,7 +596,7 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
           <BonusLineSkeleton />
           <BonusLineSkeleton />
         </div>
-      ) : lines.length === 0 ? (
+      ) : shownLines.length === 0 ? (
         statusFilter === 'pending_approval' ? (
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-6 py-10 text-center">
             <p className="text-lg font-semibold text-emerald-900">✓ All clear</p>
@@ -582,7 +609,7 @@ export default function BonusApprovalClient({ isFullAdmin, features: serverFeatu
         )
       ) : (
         <div className="space-y-3">
-          {lines.map((line) => (
+          {shownLines.map((line) => (
             <BonusLineCard
               key={line.id}
               line={line}

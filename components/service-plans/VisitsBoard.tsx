@@ -20,6 +20,8 @@ import RollButton from '@/components/schedule/RollButton'
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
 import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, type ScheduleFilters } from '@/lib/schedule-filters'
 import type { OrgTradeOption } from '@/lib/org-trades'
+import { StatTiles } from '@/components/ui/stat-tiles'
+import { visitMatchesFocus, visitTiles, type VisitFocus, type VisitStats, type VisitWeek } from '@/lib/visit-tiles'
 
 type Crew = { id: string; name: string; hasPhoneLink: boolean; phone: string | null }
 type Load = { today: string; from: string; to: string; visits: VisitView[]; total: number; hasMore: boolean; canEdit: boolean; crews: Crew[]; orgTrades?: OrgTradeOption[]; incentiveMarks?: Record<string, { review: boolean; callback: boolean }> }
@@ -58,8 +60,24 @@ function mapHref(v: Pick<VisitView, 'lat' | 'lng' | 'address'>): string {
  * inspection needs green / yellow / red), skip with a reason, move one visit, change its crew, or move a whole day (or
  * days) at once — the rain / hurricane button. Crew phone links are made here too. Data: /api/ops/visits.
  */
-export default function VisitsBoard() {
-  const [from, setFrom] = React.useState<string | null>(null)
+const FOCUS_LABEL: Record<VisitFocus, string> = { week: 'Visits this week', done: 'Done so far', skipped: 'Skipped so far', nocrew: 'No crew yet' }
+
+/** `initialFrom` / `initialFocus`: a ticker tile opened the board on that week and list (?from=&focus=). */
+export default function VisitsBoard({ initialFrom = null, initialFocus = null }: { initialFrom?: string | null; initialFocus?: VisitFocus | null } = {}) {
+  const [from, setFrom] = React.useState<string | null>(initialFrom)
+  const [focus, setFocus] = React.useState<VisitFocus | null>(initialFocus)
+  // The ticker: the company's week, counted on the server over the very rows this board lists (null = could not load: dashes).
+  const [ticker, setTicker] = React.useState<{ stats: VisitStats; week: VisitWeek } | null>(null)
+  const [tickerDone, setTickerDone] = React.useState(false)
+  React.useEffect(() => {
+    let live = true
+    fetch('/api/ops/visits/stats', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (live && j?.stats && j?.week) setTicker({ stats: j.stats, week: j.week }) })
+      .catch(() => null)
+      .finally(() => { if (live) setTickerDone(true) })
+    return () => { live = false }
+  }, [])
   const [crew, setCrew] = React.useState('')
   const [filters, setFilters] = React.useState<ScheduleFilters>(EMPTY_FILTERS)
   const [data, setData] = React.useState<Load | null>(null)
@@ -202,12 +220,21 @@ export default function VisitsBoard() {
     customerName: v.customerName,
     text: [v.planName, v.stepLabel, v.workOrderNumber, v.customerName, v.address, v.subName, v.userName].filter(Boolean).join(' '),
   }))
-  const shownVisits = filterWork(rows, filters).map((r) => r.v)
+  const shownVisits = filterWork(rows, filters).map((r) => r.v).filter((v) => visitMatchesFocus(v, focus))
   const orgTrades = d.orgTrades ?? []
   const byDay = new Map(days.map((day) => [day, shownVisits.filter((v) => v.scheduledDate === day)]))
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-4">
+      <section aria-label="Visits at a glance">
+        <StatTiles tiles={visitTiles(ticker?.stats ?? null, ticker?.week ?? { weekStart: d.from, today: d.today })} className={tickerDone ? undefined : 'opacity-60'} />
+      </section>
+      {focus ? (
+        <p className="flex flex-wrap items-center gap-2 text-ui-base font-semibold text-ink">
+          Showing: {FOCUS_LABEL[focus]}
+          <Button size="sm" variant="secondary" onClick={() => setFocus(null)}>Show all visits</Button>
+        </p>
+      ) : null}
       <ScheduleFilterBar
         value={filters}
         onChange={setFilters}
@@ -217,6 +244,7 @@ export default function VisitsBoard() {
         shown={shownVisits.length}
         show={{ crew: false }}
         viewsKey="sched_visits"
+        ignoreRemembered={initialFocus !== null || initialFrom !== null}
         searchPlaceholder="Search customer, address, plan, crew"
       />
       <div className="flex flex-wrap items-end gap-2">

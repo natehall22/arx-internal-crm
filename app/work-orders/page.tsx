@@ -8,10 +8,13 @@ import { requireAuth } from '@/lib/auth'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { tickerWindows } from '@/lib/ticker-windows'
+import { workOrderViewFromParam } from '@/lib/work-order-tiles'
 import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
 import WorkOrdersClient from './WorkOrdersClient'
 
-export default async function WorkOrdersPage() {
+export default async function WorkOrdersPage({ searchParams }: { searchParams?: { view?: string } }) {
   const { profile } = await requireAuth()
   // A person limited to some work categories does not get this page (it is not split by category).
   if (categoryScopeOf(profile).limited) notFound()
@@ -36,5 +39,7 @@ export default async function WorkOrdersPage() {
   // Only when service plans are on — otherwise no move-log query and no Rolled column.
   const rollsEnabled = await isOrgFeatureOn(profile.org_id, 'servicePlans')
   const rolls = rollsEnabled ? await loadWorkOrderRollCounts(createServiceClient(), profile.org_id, list.map((w) => w.id)) : new Map<string, number>()
-  return <WorkOrdersClient rollsEnabled={rollsEnabled} initialWorkOrders={list.map((w) => ({ ...w, roll_count: rolls.get(w.id) ?? 0 })) as unknown as ComponentProps<typeof WorkOrdersClient>['initialWorkOrders']} />
+  // The company's week, so "this week" is never the phone's clock; a tile opens the list on its view (?view=).
+  const windows = tickerWindows(await loadOrgTimeZone(createServiceClient(), profile.org_id))
+  return <WorkOrdersClient windows={windows} view={workOrderViewFromParam(searchParams?.view)} rollsEnabled={rollsEnabled} initialWorkOrders={list.map((w) => ({ ...w, roll_count: rolls.get(w.id) ?? 0 })) as unknown as ComponentProps<typeof WorkOrdersClient>['initialWorkOrders']} />
 }

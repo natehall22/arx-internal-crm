@@ -40,6 +40,8 @@ export type TableFilter<T = any> = {
   label: string
   options: Array<{ value: string; label: string }>
   accessor?: (row: T) => string | null | undefined
+  /** Applies (a built-in view or a tile sets it) but gets no dropdown of its own — for a rule the view picker already names, so the bar never shows two "Upcoming" controls. */
+  hidden?: boolean
 }
 
 /** Pure: the rows that pass every chosen filter (an empty value means "all"). Exported so lists and tests share one rule. */
@@ -233,6 +235,9 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
     }
   }
 
+  // A hidden filter shows as a chip only when it is not simply what the active built-in view already says (the picker names that).
+  const viewOwn = (systemViews ?? []).find((v) => v.id === activeView)?.state.filters ?? {}
+  const chipFilters = (filters ?? []).filter((f) => f.hidden && chosen[f.key] && chosen[f.key] !== viewOwn[f.key])
   const rows = table.getRowModel().rows
   const meta = (c: { columnDef: ColumnDef<T, any> }) => (c.columnDef.meta ?? {}) as DataTableColumnMeta
   const headers = table.getHeaderGroups()[0]?.headers ?? []
@@ -256,7 +261,7 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
             {activeView && !isSystem(activeView) ? <Button variant="ghost" size="sm" onClick={removeView}>Delete view</Button> : null}
           </>
         ) : null}
-        {(filters ?? []).map((f) => (
+        {(filters ?? []).filter((f) => !f.hidden).map((f) => (
           <Select key={f.key} value={chosen[f.key] ?? ''} onChange={(e) => setChosen((c) => ({ ...c, [f.key]: e.target.value }))} aria-label={f.label} className="w-full sm:w-auto">
             <option value="">{f.label}: all</option>
             {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -264,6 +269,22 @@ export function DataTable<T>({ columns, data, tableKey, viewStore, loading, getR
         ))}
         {toolbar}
       </FilterBar>
+
+      {chipFilters.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2" aria-label="Active filters">
+          {chipFilters.map((f) => (
+            <Button
+              key={f.key}
+              variant="secondary"
+              size="sm"
+              aria-label={`Remove filter ${f.label}`}
+              onClick={() => setChosen((c) => ({ ...c, [f.key]: '' }))}
+            >
+              {f.label}: {f.options.find((o) => o.value === chosen[f.key])?.label ?? chosen[f.key]} {'\u00d7'}
+            </Button>
+          ))}
+        </div>
+      ) : null}
 
       {loading ? (
         <div className="flex flex-col gap-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-12" />)}</div>

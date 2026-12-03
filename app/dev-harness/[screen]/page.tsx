@@ -53,6 +53,7 @@ import SuppliersClient from '@/app/admin/suppliers/SuppliersClient'
 import ContractSigningForm from '@/app/contracts/sign/[token]/CustomerSigningForm'
 import ChangeOrderSigningForm from '@/app/change-orders/sign/[token]/CustomerSigningForm'
 import SigningStatus from '@/components/signing/SigningStatus'
+import SigningList from '@/components/signing/SigningList'
 import SignerFlow from '@/components/signing/SignerFlow'
 import { esignDisclosure } from '@/lib/signing/consent'
 import CrewPhotoCapture from '@/app/crew/[token]/CrewPhotoCapture'
@@ -75,7 +76,7 @@ import ReferralPartnersClient from '@/app/referral-partners/ReferralPartnersClie
 import { HARNESS_OPS_DASHBOARD } from '@/e2e/fixtures'
 import AppointmentsList from '@/components/appointments/AppointmentsList'
 import { HARNESS_OPS_JOBS,
-  HARNESS_LOT_JOBS, HARNESS_WORK_ORDERS, HARNESS_CUSTOMERS, HARNESS_PROFIT_ROWS } from '@/e2e/fixtures'
+  HARNESS_LOT_JOBS, HARNESS_WORK_ORDERS, HARNESS_WEEK, HARNESS_CUSTOMERS, HARNESS_PROFIT_ROWS } from '@/e2e/fixtures'
 import WorkOrdersClient from '@/app/work-orders/WorkOrdersClient'
 import CustomersPageClient from '@/components/customers/CustomersPageClient'
 import { customerTiles } from '@/lib/customer-tiles'
@@ -754,7 +755,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'job-sheets':
       return <JobSheetsEditor initialSheet={HARNESS_RUN_SHEET as never} canEdit scope={null} coverage={{} as never} showOrder={false} />
     case 'bonuses':
-      return <div className="min-h-screen bg-surface-subtle"><main className="mx-auto max-w-3xl px-4 py-4"><BonusApprovalClient isFullAdmin /></main></div>
+      return <div className="min-h-screen bg-surface-subtle"><main className="mx-auto max-w-3xl px-4 py-4"><BonusApprovalClient isFullAdmin windows={HARNESS_WEEK} /></main></div>
     case 'dashboard':
       return <DashboardClient profile={HARNESS_DASHBOARD.profile} stats={HARNESS_DASHBOARD.stats} progress={HARNESS_DASHBOARD.progress} pendingPrompts={[]} settings={{}} />
     case 'dashboard-cards':
@@ -861,8 +862,10 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <main className="mx-auto max-w-7xl p-4"><ThreadPanel customerId="c1" dealId="d2" variant="page" /></main>
         </div>
       )
+    case 'signing-list':
+      return <div className="px-3 py-4"><SigningList /></div>
     case 'work-orders':
-      return <WorkOrdersClient initialWorkOrders={HARNESS_WORK_ORDERS as never} />
+      return <WorkOrdersClient initialWorkOrders={HARNESS_WORK_ORDERS as never} windows={HARNESS_WEEK} />
     case 'customers':
       return <div className="mx-auto max-w-7xl p-4"><CustomersPageClient customers={HARNESS_CUSTOMERS} query="" tiles={customerTiles(HARNESS_CUSTOMERS.map((c) => ({ ...c, bought: true })), { recurringOn: false, monthStartIso: '2026-10-01T00:00:00Z', owing: 3, rowCap: null })} /></div>
     case 'customers-empty-lawn':

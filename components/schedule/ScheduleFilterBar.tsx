@@ -40,6 +40,7 @@ export default function ScheduleFilterBar({
   typeChips = false,
   show = {},
   viewsKey,
+  ignoreRemembered = false,
   defaultFilters,
   searchPlaceholder = 'Search customer, address, job, crew',
   total,
@@ -54,6 +55,8 @@ export default function ScheduleFilterBar({
   typeChips?: boolean
   show?: { crew?: boolean; tech?: boolean; customer?: boolean }
   viewsKey?: string
+  /** A ticker tile opened the screen on its own list: do not restore the remembered filter (it would hide that tile's rows); the cleared state is remembered instead. */
+  ignoreRemembered?: boolean
   /** Used when the person has no remembered filter yet (e.g. a crew lead's own crew). */
   defaultFilters?: ScheduleFilters
   searchPlaceholder?: string
@@ -68,6 +71,8 @@ export default function ScheduleFilterBar({
   const [viewName, setViewName] = React.useState('')
   const hydrated = React.useRef(false)
   const lastSaved = React.useRef('')
+  const valueRef = React.useRef(value)
+  valueRef.current = value
   const changeRef = React.useRef(onChange)
   changeRef.current = onChange
   const defaultsRef = React.useRef(defaultFilters)
@@ -78,11 +83,14 @@ export default function ScheduleFilterBar({
     let alive = true
     const finish = (list: TableView[]) => {
       if (!alive) return
-      const last = list.find((v) => v.name === LAST_FILTER_VIEW)
+      const last = ignoreRemembered ? undefined : list.find((v) => v.name === LAST_FILTER_VIEW)
       const start = last ? viewStateToFilters(last.state) : (defaultsRef.current ?? null)
       if (start) {
         lastSaved.current = JSON.stringify(filtersToViewState(start))
         changeRef.current(start)
+      } else if (ignoreRemembered) {
+        // Opened by a tile: leave the remembered filter alone until the person changes a filter themselves.
+        lastSaved.current = JSON.stringify(filtersToViewState(valueRef.current))
       }
       setViews(list.filter((v) => !v.name.startsWith('__')))
       hydrated.current = true

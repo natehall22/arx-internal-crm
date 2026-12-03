@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import JobProfitTable from '@/components/admin/JobProfitTable'
+import { StatTiles } from '@/components/ui/stat-tiles'
 import { requireAuth } from '@/lib/auth'
 import { categoryScopeOf } from '@/lib/category-scope'
 import { canSeeFinancials } from '@/lib/financials-access'
@@ -392,22 +393,20 @@ export default async function AdminJobProfitTrackerPage({
           </form>
         </div>
 
-        <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {[
-            { label: sourceFilter === 'call_center' ? 'Call Center Contract' : 'Contract', value: totals.contract, className: 'border-sky-200 bg-sky-50 text-sky-950' },
-            { label: 'Finance costs', value: totals.finance, className: 'border-brand-200 bg-brand-50 text-brand-900' },
-            { label: 'Expenses', value: totals.expenses, className: 'border-amber-200 bg-amber-50 text-amber-950' },
-            { label: sourceFilter === 'call_center' ? 'Call Center Gross Profit' : 'Gross profit', value: totals.gross, className: 'border-emerald-200 bg-emerald-50 text-emerald-950' },
-            { label: 'Commission', value: totals.commission, className: 'border-teal-200 bg-teal-50 text-teal-950' },
-          ].map((item) => (
-            <div key={item.label} className={`rounded-lg border px-4 py-3 shadow-sm ${item.className}`}>
-              <div className="text-xs font-medium uppercase tracking-wide opacity-70">{item.label}</div>
-              <div className="mt-1 text-lg font-semibold tabular-nums">
-                {formatMoney(item.value)}
-              </div>
-            </div>
-          ))}
-        </div>
+        {/* The ONE tile row (the kit). Company financials: this whole page is behind reports:financials. The totals are of the jobs listed below
+            (the filters above), so they carry no previous-period line: a second full pass of this loader would be needed for it. */}
+        <section aria-label="Job profit at a glance" className="mb-6">
+          <StatTiles
+            className="lg:grid-cols-5"
+            tiles={[
+              { key: 'contract', label: sourceFilter === 'call_center' ? 'Call Center Contract' : 'Contract', value: formatMoney(totals.contract), hint: `${rows.length} ${rows.length === 1 ? 'job' : 'jobs'} listed` },
+              { key: 'finance', label: 'Finance costs', value: formatMoney(totals.finance) },
+              { key: 'expenses', label: 'Expenses', value: formatMoney(totals.expenses) },
+              { key: 'gross', label: sourceFilter === 'call_center' ? 'Call Center Gross Profit' : 'Gross profit', value: formatMoney(totals.gross) },
+              { key: 'commission', label: 'Commission', value: formatMoney(totals.commission), hint: totals.unpriced > 0 ? `${totals.unpriced} not priced yet` : undefined },
+            ]}
+          />
+        </section>
 
         {commissionError && (
           <p className="mb-4 text-sm font-semibold" style={{ color: '#7f1d1d' }}>

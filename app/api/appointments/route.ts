@@ -1,8 +1,6 @@
-import { ADJUSTER_MEETING_APPOINTMENT_TYPE } from '@/lib/adjuster-meeting'
-import { categoryScopeOf, filterByLeadScope, limitCol } from '@/lib/category-scope'
-import { resolveCanReassignAppointment } from '@/lib/permissions'
-import { isInsideSalesRoleLike } from '@/lib/inside-sales-follow-up'
-import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { limitCol } from '@/lib/category-scope'
+import { APPT_LIST_CAP } from '@/lib/appointment-tiles'
+import { appointmentVisibility, applyNeedsFeedback } from '@/lib/appointments-scope'
 import { getAccessTokenFromApiRequest } from '@/lib/supabase-api-request-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
@@ -55,12 +53,8 @@ export async function GET(request: NextRequest) {
 
     const searchParams = request.nextUrl.searchParams
     const filter = searchParams.get('filter') || 'upcoming'
-    const canReassign = await resolveCanReassignAppointment(adminClient, profile)
-
-    const { permissionNames } = await resolveEffectivePermissionNames(adminClient, user.id, {
-      role: profile.role,
-      custom_role_id: profile.custom_role_id,
-    })
+    const visibility = await appointmentVisibility(adminClient, user.id, profile as never)
+    const { canReassign } = visibility
 
     // Build query
     let query = adminClient
@@ -73,22 +67,7 @@ export async function GET(request: NextRequest) {
 
     // Filter based on role - reps only see their own; scheduling managers see all.
     // Inside-sales users additionally see insurance_call rows (their calendar — calls have no closer).
-    if (!canReassign) {
-      const customRole = Array.isArray((profile as any).custom_role)
-        ? (profile as any).custom_role[0]
-        : (profile as any).custom_role
-      const insideSales = isInsideSalesRoleLike({
-        role: profile.role,
-        customRoleName: customRole?.name || null,
-        customRoleDisplayName: customRole?.display_name || null,
-        permissionNames,
-      })
-      query = query.or(
-        insideSales
-          ? `closer_user_id.eq.${user.id},canvasser_user_id.eq.${user.id},appointment_type.eq.insurance_call`
-          : `closer_user_id.eq.${user.id},canvasser_user_id.eq.${user.id}`
-      )
-    }
+    query = visibility.apply(query)
 
     // Apply time filters
     const now = new Date().toISOString()
@@ -98,20 +77,14 @@ export async function GET(request: NextRequest) {
     } else if (filter === 'past') {
       query = query.lt('scheduled_for', now)
     } else if (filter === 'needs_feedback') {
-      // Insurance calls are dispositioned from the inside-sales queue, and adjuster
-      // meetings are completed by the attending rep on the appointment itself —
-      // neither belongs in the inspection feedback form. Routing an adjuster meeting
-      // there would let it write an inspection_outcome onto the opportunity and
-      // disturb pipeline state for a visit that was never an inspection.
-      query = query
-        .lt('scheduled_for', now)
-        .eq('status', 'scheduled')
-        .not('appointment_type', 'in', `(insurance_call,${ADJUSTER_MEETING_APPOINTMENT_TYPE})`)
+      // One rule shared with the ticker count (lib/appointments-scope.ts): insurance calls and adjuster meetings never take the
+      // inspection feedback form; a visit with no type does.
+      query = applyNeedsFeedback(query, now)
     }
 
     query = query.order('scheduled_for', { ascending: filter === 'upcoming' })
 
-    const { data: appointmentsAll, error: appointmentsError } = await query.limit(100)
+    const { data: appointmentsAll, error: appointmentsError } = await query.limit(APPT_LIST_CAP)
 
     if (appointmentsError) {
       console.error('Appointments fetch error:', appointmentsError)
@@ -119,7 +92,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Limited to some work categories: only appointments on leads inside them (no limit = unchanged).
-    const appointments = appointmentsAll ? await filterByLeadScope(adminClient, profile.org_id, categoryScopeOf(profile), appointmentsAll, (a) => a.lead_id) : appointmentsAll
+    const appointments = appointmentsAll ? await visibility.scopeRows(appointmentsAll) : appointmentsAll
 
     // Get user info for closers and setters
     const userIds = new Set<string>()

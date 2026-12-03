@@ -3,6 +3,9 @@ import { categoryScopeOf, filterProposalsToScope, limitCol } from '@/lib/categor
 import { createClient } from '@supabase/supabase-js'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { canSeeFinancials } from '@/lib/financials-access'
+import { tickerWindows } from '@/lib/ticker-windows'
 
 export const dynamic = 'force-dynamic'
 
@@ -97,7 +100,8 @@ export async function GET(request: NextRequest) {
       .order('created_at', { ascending: false })
 
     // Non-admin users only see their own proposals
-    if (!['admin', 'regional_manager', 'sales_manager'].includes(profile.role)) {
+    const seesAll = ['admin', 'regional_manager', 'sales_manager'].includes(profile.role)
+    if (!seesAll) {
       query = query.eq('created_by', user.id)
     }
 
@@ -108,7 +112,17 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to fetch proposals' }, { status: 500 })
     }
 
+    // The ticker: the company's week (never the phone's clock), and whether a dollar figure may sit on a tile. A person who only
+    // sees their OWN proposals may see those totals; everyone else needs reports:financials. Unreadable = no dollars.
+    const windows = tickerWindows(await loadOrgTimeZone(adminClient, profile.org_id))
+    const financials = await canSeeFinancials(adminClient, { id: user.id, role: profile.role, custom_role_id: profile.custom_role_id }).catch(() => false)
+    const showMoney = !seesAll || financials
+
     return NextResponse.json({
+      windows,
+      show_money: showMoney,
+      // The all-time Accepted value line is a company total: reports:financials only (show_money also covers own-only people's own totals).
+      show_financials: financials,
       // Limited to some work categories: only proposals on deals inside them (no limit = unchanged).
       proposals: await filterProposalsToScope(adminClient, profile.org_id, categoryScopeOf(profile), proposals || []),
       role: profile.role,

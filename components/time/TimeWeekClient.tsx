@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { Button, Card, Dialog, DialogContent, DialogFooter, EmptyState, Select, Textarea } from '@/components/ui'
+import { StatTiles } from '@/components/ui/stat-tiles'
 import { describeChange } from '@/lib/change-log'
+import { timeMatches, timeTiles, type TimeShow } from '@/lib/time-tiles'
 import { formatDuration, localHm, localTimeToInstant, localYmd } from '@/lib/time-tracking'
 import type { TimeEntryHistory, TimeListEntry, TimeListPerson, TimeWeek } from '@/lib/time-tracking-db'
 
@@ -31,7 +33,8 @@ type EditTarget = { mode: 'edit'; entry: TimeListEntry; person: TimeListPerson }
  * Office time list (payroll admins): one pay week, people who need a look first, each person's paid total next to what
  * payroll has, warnings (never deductions), and every entry editable with a reason — while the week is open.
  */
-export default function TimeWeekClient({ initial }: { initial?: TimeWeek | null }) {
+export default function TimeWeekClient({ initial, show: initialShow = null }: { initial?: TimeWeek | null; /** A ticker tile opened the list on this subset (?show=). */ show?: TimeShow | null }) {
+  const [show, setShow] = useState<TimeShow | null>(initialShow)
   const [week, setWeek] = useState<TimeWeek | null>(initial ?? null)
   const [day, setDay] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -53,6 +56,7 @@ export default function TimeWeekClient({ initial }: { initial?: TimeWeek | null 
   if (!week) return <p className="text-ui-base text-ink">{error ?? 'Loading…'}</p>
   if (!week.ready) return <EmptyState title="Time clock not ready" body="It turns on once the database update for it is applied." />
   const tz = week.timeZone
+  const weekRangeLabel = `${dayLabel(`${week.weekStart}T12:00:00Z`, 'UTC')} – ${dayLabel(`${week.weekEnd}T12:00:00Z`, 'UTC')}`
   const go = (n: number) => {
     const d = addDays(week.weekEnd, n * 7)
     setDay(d)
@@ -65,7 +69,7 @@ export default function TimeWeekClient({ initial }: { initial?: TimeWeek | null 
         <Button variant="secondary" onClick={() => go(-1)} aria-label="Previous week">
           ← Previous
         </Button>
-        <p className="flex-1 text-center text-base font-bold">{`${dayLabel(`${week.weekStart}T12:00:00Z`, 'UTC')} – ${dayLabel(`${week.weekEnd}T12:00:00Z`, 'UTC')}`}</p>
+        <p className="flex-1 text-center text-base font-bold">{weekRangeLabel}</p>
         <Button variant="secondary" onClick={() => go(1)} aria-label="Next week">
           Next →
         </Button>
@@ -83,8 +87,16 @@ export default function TimeWeekClient({ initial }: { initial?: TimeWeek | null 
         </Button>
       ) : null}
 
+      <section aria-label="Time at a glance"><StatTiles tiles={timeTiles(week.people, '/admin/time', weekRangeLabel)} /></section>
+      {show ? (
+        <p className="flex flex-wrap items-center gap-2 text-base font-bold">
+          {`Showing: ${show === 'look' ? 'needs a look' : 'not in payroll yet'}`}
+          <Button variant="secondary" size="sm" onClick={() => setShow(null)}>Show everyone</Button>
+        </p>
+      ) : null}
+
       {week.people.length === 0 ? <EmptyState title="No time this week" body="Taps from crew phones and the job page show up here." /> : null}
-      {week.people.map((p) => {
+      {week.people.filter((p) => timeMatches(p, show)).map((p) => {
         const off = p.payrollHours !== null && Math.abs(p.payrollHours - (p.regularHours + p.overtimeHours)) > 0.01
         return (
           <Card key={p.userId} className="flex flex-col gap-3 p-4">

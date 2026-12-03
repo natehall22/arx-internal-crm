@@ -11,11 +11,12 @@ import { financialsSwitchedOff } from '@/lib/financials-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { isSuperAdmin } from '@/lib/super-admin'
+import { timeShowFromParam } from '@/lib/time-tiles'
 
 export const dynamic = 'force-dynamic'
 
 /** Time — the office's week of crew time (payroll admins). Fixes need a reason; an approved week is read-only. */
-export default async function TimePage() {
+export default async function TimePage({ searchParams }: { searchParams?: { show?: string } }) {
   const { profile } = await requireAuth()
   await requireOrgFeaturePage(profile.org_id, 'timeTracking')
   if (!isPayrollAdminRole(profile.role)) redirect('/today')
@@ -27,7 +28,7 @@ export default async function TimePage() {
       <main className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-4 sm:px-6">
         <SettingsBackLink />
         <PageHeader title="Time" subtitle="Crew time for the pay week. Hours go to payroll and labor cost to each job on their own." />
-        <TimeWeekClient />
+        <TimeWeekClient key={searchParams?.show ?? ''} show={timeShowFromParam(searchParams?.show)} />
         {isSuperAdmin(profile) ? <TimeClockSettingsCard canvassing={(await getOrgFeatures(profile.org_id)).canvassing} /> : null}
       </main>
     </div>
