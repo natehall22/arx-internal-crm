@@ -100,7 +100,7 @@
     "lib/ai/chat-record-context.ts": 2,
     "lib/ai/crm-navigation-guide.ts": 22,
     "lib/announcements.ts": 2,
-    "lib/bonus-programs.ts": 2,
+    "lib/bonus-programs.ts": 1,
     "lib/checkups.ts": 1,
     "lib/close-outcomes.ts": 3,
     "lib/closer-briefing-email.ts": 7,

@@ -246,7 +246,7 @@ describe('every upload surface of an insurance job passes the flag', () => {
   it('job page (photos & files + final photos), customer-file Files tab, crew page', () => {
     const job = read('app/ops/jobs/[id]/JobDetailClient.tsx')
     expect(job).toMatch(/<FinalPhotosCard[^>]*claimEvidence=\{job\.job_source === 'insurance'\}/)
-    expect(job).toMatch(/sections=\{v2 \? \['photos', 'documents'\] : undefined\}\s+claimEvidence=\{job\.job_source === 'insurance'\}/)
+    expect(job).toMatch(/sections=\{\['photos', 'documents'\]\}\s+claimEvidence=\{job\.job_source === 'insurance'\}/)
     expect(read('components/customer-file/TabBody.tsx')).toMatch(/<FilesPanel[^>]*claimEvidence=\{ctx\.job\.job_source === 'insurance'\}/)
     expect(read('components/customer-file/FilesPanel.tsx')).toMatch(/claimEvidence=\{props\.claimEvidence\}/)
     expect(read('components/ops/JobFileWorkspaceCard.tsx')).toMatch(/useJobPhotoQueue\(.*claimEvidence\)/)

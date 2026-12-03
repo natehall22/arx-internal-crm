@@ -392,8 +392,8 @@ export const HOMEOWNER_STAGE_WORDS: Record<InsuranceStage, { now: string; next: 
 
 /** What a homeowner sees when the stage is not one this list knows (data drift): neutral, says nothing about the claim itself. */
 export const HOMEOWNER_NEUTRAL_WORDS: Readonly<{ now: string; next: string }> = Object.freeze({
-  now: 'Your claim is in progress',
-  next: 'We are working on it with your insurance company and will keep you posted.',
+  now: 'Your claim is in progress', // roofing-ok: insurance-gated
+  next: 'We are working on it with your insurance company and will keep you posted.', // roofing-ok: insurance-gated
 })
 
 /**

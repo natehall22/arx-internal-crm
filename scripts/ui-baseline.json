@@ -236,7 +236,7 @@
     "card": 4,
     "h1": 1,
     "pill": 5,
-    "radius": 67,
+    "radius": 65,
     "shadow": 3
   },
   "app/ai-changes/[id]/ReviewClient.tsx": {
@@ -315,13 +315,6 @@
   },
   "app/dashboard/page.tsx": {
     "h1": 1
-  },
-  "app/estimates/[id]/page.tsx": {
-    "back": 1
-  },
-  "app/estimates/new/page.tsx": {
-    "back": 2,
-    "radius": 1
   },
   "app/inside-sales/page.tsx": {
     "card": 7,
@@ -438,8 +431,8 @@
   },
   "app/projects/[id]/page.tsx": {
     "h1": 1,
-    "radius": 13,
-    "shadow": 8,
+    "radius": 10,
+    "shadow": 7,
     "solid": 1
   },
   "app/proposals/[id]/page.tsx": {
@@ -625,12 +618,6 @@
     "radius": 5,
     "shadow": 1
   },
-  "components/EstimateBuilder.tsx": {
-    "h1": 1,
-    "radius": 25,
-    "shadow": 1,
-    "solid": 2
-  },
   "components/FeedbackModal.tsx": {
     "pill": 1,
     "radius": 8,
@@ -668,7 +655,7 @@
     "shadow": 1
   },
   "components/PhotoLightbox.tsx": {
-    "radius": 3
+    "radius": 2
   },
   "components/ProjectFileUpload.tsx": {
     "radius": 1
@@ -1117,7 +1104,7 @@
   "components/ops/SoldScopeCard.tsx": {
     "card": 1,
     "pill": 3,
-    "radius": 19
+    "radius": 18
   },
   "components/ops/SupplierOrdersCard.tsx": {
     "radius": 10
