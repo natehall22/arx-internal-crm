@@ -1,5 +1,6 @@
 /**
- * Score the in-house lidar roof measure, old (v1) against new (v2) on the same points.
+ * Score the in-house lidar roof measure, old (v1) against new (v2) and v2 + outline straightening (v2s,
+ * ROOF_MEASURE_STRAIGHTEN_OUTLINES) on the same points.
  *
  *   npm run lidar:eval                 offline synthetic scenes (no database needed)
  *   npm run lidar:eval -- --db         + carrier fixtures + instant_estimate_checks (read-only; needs
@@ -17,7 +18,7 @@ import { measureRoofFromLidar, type LidarRoofResult, type LocalPoint } from '../
 import { ringArea } from '../lib/lidar/roof-planes-v2'
 import { getClosestPitchOption } from '../lib/roof-pitch-options'
 import { pitchBand } from '../lib/lidar/pitch-bands'
-import { buildScenes } from './lidar-eval-scenes'
+import { buildOffGridScenes, buildScenes } from './lidar-eval-scenes'
 
 for (const filename of ['.env.local', '.env']) {
   const p = resolve(process.cwd(), filename)
@@ -32,14 +33,16 @@ for (const filename of ['.env.local', '.env']) {
 type Truth = { squares: number; pitchRise?: number; ridge?: number; hip?: number; cap?: number; valley?: number; eaves?: number }
 type Case = { tier: string; name: string; points: LocalPoint[]; truth: Truth; note?: string }
 const SQFT = 10.7639
-const PAGE_MIN_SQFT = { v1: 40, v2: 15 }
+type Variant = 'v1' | 'v2' | 'v2s'
+const VARIANTS: Variant[] = ['v1', 'v2', 'v2s']
+const PAGE_MIN_SQFT: Record<Variant, number> = { v1: 40, v2: 15, v2s: 15 }
 
 /** What the rep sees: sum over sections of outline polygon area x whole-rise multiplier (v2: low-slope planes wait, not counted). */
-function pageSquares(r: LidarRoofResult, v: 'v1' | 'v2'): number {
+function pageSquares(r: LidarRoofResult, v: Variant): number {
   let sq = 0
   for (const p of r.planes) {
     if (p.flatAreaM2 * SQFT < PAGE_MIN_SQFT[v] || p.outline.length < 3) continue
-    if (v === 'v2' && pitchBand(p.pitchDegrees) === 'flat') continue
+    if (v !== 'v1' && pitchBand(p.pitchDegrees) === 'flat') continue
     sq += (Math.abs(ringArea(p.outline)) * SQFT * (getClosestPitchOption(p.pitchDegrees)?.multiplier ?? 1)) / 100
   }
   return sq
@@ -50,7 +53,7 @@ function predominantRise(r: LidarRoofResult): number | null {
 }
 
 type Row = { squares: number; page: number; pitchSteps: number | null; cap: number | null; sections: number }
-function score(r: LidarRoofResult, c: Case, v: 'v1' | 'v2'): Row {
+function score(r: LidarRoofResult, c: Case, v: Variant): Row {
   const t = r.totals
   const capTruth = c.truth.cap ?? (c.truth.ridge != null && c.truth.hip != null ? c.truth.ridge + c.truth.hip : undefined)
   const pr = predominantRise(r)
@@ -92,22 +95,39 @@ async function dbCases(): Promise<Case[]> {
     const l = await loadBuildingPointsNear(db, f.lat, f.lng)
     if (l.status === 'ok') out.push({ tier: 'carrier', name: f.name, points: l.points, truth: f })
   }
-  // Truth rows that came from a lidar review grade lidar against itself: leave them out. One row
-  // per address (newest), so a re-checked house is not counted twice.
+  // Truth rows that came from a lidar review grade lidar against itself: leave them out, and so are
+  // checks marked untrusted ('untrusted:<old source>', see supabase/data-fixes/2026-12-02_untrust_bad_roof_truths.sql).
+  // One case per address, using the BEST truth at that address (most facets, then the largest total) rather
+  // than the newest: a deal can hold several measures and a partial one (a porch, one wing) is often the
+  // newest. Facets come from the measurement the check points at ("measurement <id>" in notes).
   const { data } = await db
     .from('instant_estimate_checks')
-    .select('address,lat,lng,truth_source,truth_base_squares,created_at')
+    .select('address,lat,lng,truth_source,truth_base_squares,notes,created_at')
     .eq('measure_source', 'lidar')
     .not('truth_base_squares', 'is', null)
     .neq('truth_source', 'lidar_reviewed')
+    .not('truth_source', 'like', 'untrusted:%')
     .order('created_at', { ascending: false })
     .limit(400)
-  const seenAddress = new Set<string>()
-  for (const row of data ?? []) {
+  const rows = data ?? []
+  const measureId = (notes: unknown) => /measurement ([0-9a-f-]{36})/.exec(String(notes ?? ''))?.[1] ?? null
+  const ids = Array.from(new Set(rows.map((r) => measureId(r.notes)).filter((x): x is string => !!x)))
+  const facets = new Map<string, number>()
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data: ms } = await db.from('roof_measurements').select('id,facet_count').in('id', ids.slice(i, i + 100))
+    for (const m of ms ?? []) facets.set(String(m.id), Number(m.facet_count) || 0)
+  }
+  const best = new Map<string, (typeof rows)[number]>()
+  const rank = (r: (typeof rows)[number]) => [facets.get(measureId(r.notes) ?? '') ?? 0, Number(r.truth_base_squares) || 0] as const
+  for (const row of rows) {
     const addr = String(row.address ?? '').trim().toLowerCase()
-    if (!addr || seenAddress.has(addr)) continue
-    seenAddress.add(addr)
-    if (row.lat == null || row.lng == null || !(Number(row.truth_base_squares) > 0)) continue
+    if (!addr || row.lat == null || row.lng == null || !(Number(row.truth_base_squares) > 0)) continue
+    const cur = best.get(addr)
+    const [f, t] = rank(row)
+    const [cf, ct] = cur ? rank(cur) : [-1, -1]
+    if (!cur || f > cf || (f === cf && t > ct)) best.set(addr, row)
+  }
+  for (const row of Array.from(best.values())) {
     const l = await loadBuildingPointsNear(db, row.lat, row.lng)
     if (l.status === 'ok') out.push({ tier: `ie-checks (${row.truth_source})`, name: String(row.address).slice(0, 28), points: l.points, truth: { squares: Number(row.truth_base_squares) } })
   }
@@ -115,13 +135,17 @@ async function dbCases(): Promise<Case[]> {
 }
 
 async function main() {
-  const cases: Case[] = buildScenes().map((s) => ({ tier: 'synthetic', name: s.name, points: s.points, truth: { squares: s.trueSquares, pitchRise: s.truePitchRise }, note: s.note }))
+  const cases: Case[] = [
+    ...buildScenes().map((s) => ({ tier: 'synthetic', name: s.name, points: s.points, truth: { squares: s.trueSquares, pitchRise: s.truePitchRise }, note: s.note })),
+    // off the 0.5 m grid and turned: shows the edge-cell over-read, with analytic cap (ridge + hip) truth
+    ...buildOffGridScenes().map((s) => ({ tier: 'offgrid', name: s.name, points: s.points, truth: { squares: s.trueSquares, pitchRise: s.truePitchRise, cap: s.trueCapM != null ? s.trueCapM * 3.28084 : undefined }, note: s.note })),
+  ]
   if (process.argv.includes('--db')) cases.push(...(await dbCases()))
-  const rows: Record<'v1' | 'v2', { c: Case; s: Row }[]> = { v1: [], v2: [] }
+  const rows: Record<Variant, { c: Case; s: Row }[]> = { v1: [], v2: [], v2s: [] }
   console.log(`${'case'.padEnd(30)} variant  sq-err  page-err  pitch-steps  cap-err  sections`)
   for (const c of cases) {
-    for (const v of ['v1', 'v2'] as const) {
-      const r = measureRoofFromLidar(c.points, { v2: v === 'v2' })
+    for (const v of VARIANTS) {
+      const r = measureRoofFromLidar(c.points, { v2: v !== 'v1', straighten: v === 'v2s' })
       if (!r) { console.log(`${c.name.padEnd(30)} ${v}  no building`); continue }
       const s = score(r, c, v)
       rows[v].push({ c, s })
@@ -130,7 +154,7 @@ async function main() {
   }
   console.log('\nsummary (mean abs error; within 2% / 5% of truth)')
   for (const tier of Array.from(new Set(cases.map((c) => c.tier.split(' ')[0])))) {
-    for (const v of ['v1', 'v2'] as const) {
+    for (const v of VARIANTS) {
       const sel = rows[v].filter((x) => x.c.tier.startsWith(tier)).map((x) => x.s)
       if (!sel.length) continue
       const f = (n: number | null) => (n == null ? 'n/a' : `${(n * 100).toFixed(1)}%`)

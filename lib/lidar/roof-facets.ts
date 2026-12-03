@@ -131,6 +131,10 @@ export function lidarRoofToFacets(
  */
 export type LidarDraftLog = {
   version: 'v1' | 'v2'
+  /** v2 loads with outline straightening on (ROOF_MEASURE_STRAIGHTEN_OUTLINES). */
+  straightened?: boolean
+  /** Google footprint vs the lidar footprint at load time (the solarCoverageShortfall rule), added by the detect-roof route. Tuning data only. */
+  addition_check?: { lidar_footprint_sqft: number; google_footprint_sqft: number | null; anchor_distance_m: number | null; coverage_ratio: number | null; short: boolean }
   register: { gain: number; eastM: number; northM: number; confident: boolean } | null
   planes: {
     id: number
@@ -160,6 +164,7 @@ export function lidarDraftLog(
   const v2 = roof.version === 'v2'
   return {
     version: v2 ? 'v2' : 'v1',
+    ...(roof.straightened ? { straightened: true } : {}),
     register: register ? { gain: Math.round(register.gain * 100) / 100, eastM: Math.round(register.eastM * 100) / 100, northM: Math.round(register.northM * 100) / 100, confident: register.confident } : null,
     planes: roof.planes.map((p) => ({
       id: p.id,

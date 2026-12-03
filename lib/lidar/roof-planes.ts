@@ -18,9 +18,8 @@
  * Pure and deterministic: seeded RANSAC, run over several fixed seeds by measureRoofFromLidar.
  */
 
-import { ROOF_MEASURE_LIDAR_V2 } from '../roof-measure-flags'
 import { ringSelfIntersects, ringsCross } from './ring-geometry'
-import { refitPieces, sharedOutlines, splitIntoPieces, type PlaneFit } from './roof-planes-v2'
+import { polylineLength, refitPieces, ringArea, sharedOutlinesDetailed, splitIntoPieces, type LP, type PlaneFit } from './roof-planes-v2'
 
 export type LocalPoint = { x: number; y: number; z: number }
 export type LidarPlane = {
@@ -71,8 +70,10 @@ export type LidarRoofResult = {
   }
   buildingPoints: number
   pointsPerM2: number
-  /** Set by the v2 pipeline (ROOF_MEASURE_LIDAR_V2). Absent on v1 results. */
+  /** Set by the v2 pipeline. Absent on v1 results. */
   version?: 'v2'
+  /** v2 with outline straightening (ROOF_MEASURE_STRAIGHTEN_OUTLINES): section areas are outline areas, cap LF from fold lines. */
+  straightened?: true
 }
 
 const CELL = 0.5
@@ -200,9 +201,10 @@ export function nearbyStructures(
 
 function measureRoofOnce(
   points: LocalPoint[],
-  opts: { toleranceM?: number; minPlaneAreaM2?: number; seed?: number; v2?: boolean } = {}
+  opts: { toleranceM?: number; minPlaneAreaM2?: number; seed?: number; v2?: boolean; straighten?: boolean } = {}
 ): LidarRoofResult | null {
   const v2 = opts.v2 === true
+  const straighten = v2 && opts.straighten === true
   const tol = opts.toleranceM ?? 0.12
   const minArea = opts.minPlaneAreaM2 ?? 4
   const { pts, footprintCells } = buildingUnderPin(points)
@@ -408,10 +410,24 @@ function measureRoofOnce(
       ...(fitsByLabel && originByLabel ? { fit: fitsByLabel[old], originId: originByLabel[old] } : {}),
     }
   })
+  let pairChains: Map<string, { x: number; y: number }[][]> | null = null
+  const straightAreaIds = new Set<number>()
   if (v2) {
-    // F3: shared, straight, axis-snapped boundaries (falls back to the raw trace per plane)
-    const shared = sharedOutlines(grid, planes)
-    for (const pl of planes) { const o = shared.get(pl.id); if (o) pl.outline = o }
+    // F3: shared, straight, axis-snapped boundaries (falls back to the raw trace per plane).
+    // Straightening: eaves/rakes through the outermost points, and the section's area = its outline's area.
+    const shared = sharedOutlinesDetailed(grid, planes, straighten ? edgePointsOf(pts, grid) : undefined)
+    for (const pl of planes) { const o = shared.outlines.get(pl.id); if (o) pl.outline = o }
+    if (straighten) {
+      pairChains = shared.pairChains
+      for (const pl of planes) {
+        if (!shared.outlines.has(pl.id)) continue
+        const flat = Math.abs(ringArea(pl.outline))
+        if (!(flat > 0)) continue
+        pl.flatAreaM2 = flat
+        pl.slopedAreaM2 = flat / Math.cos((pl.pitchDegrees * Math.PI) / 180)
+        straightAreaIds.add(pl.id)
+      }
+    }
   }
 
   // ── 5b. edges between planes ──────────────────────────────────────────────────
@@ -498,6 +514,17 @@ function measureRoofOnce(
       type = edgeSlope < Math.max(3, Math.min(A.pitchDegrees, B.pitchDegrees) * 0.35) ? 'ridge' : 'hip'
     } else if (concave >= convex * 2 && concave >= samples.length * 0.4) type = 'valley'
     else type = 'unknown'
+    // Straightening: the length is the final shared boundary itself (fold chains lie on the plane-plane intersection,
+    // ends at the corner where the lines meet) instead of a span of grid samples.
+    const chains = pairChains?.get(ia < ib ? `${ia}|${ib}` : `${ib}|${ia}`)
+    if (chains && chains.length) {
+      const planLen = chains.reduce((acc, c) => acc + polylineLength(c), 0)
+      if (planLen > 0) {
+        len = planLen
+        segments.length = 0
+        for (const c of chains) for (let t = 1; t < c.length; t++) segments.push({ x1: c[t - 1].x, y1: c[t - 1].y, x2: c[t].x, y2: c[t].y })
+      }
+    }
     const sloped = type === 'hip' || type === 'valley' ? len * Math.sqrt(1 + d[2] ** 2) : len
     edges.push({ type, lengthM: sloped, planeA: ia, planeB: ib, segments })
   }
@@ -572,6 +599,12 @@ function measureRoofOnce(
       for (const i of fresh) {
         stair.add(i)
         planes[i].outline = outlineOfCells(cellsBy.get(liveIds[i])!, 0).map((q) => ({ x: q.x * cosT - q.y * sinT, y: q.x * sinT + q.y * cosT }))
+        if (straightAreaIds.has(i)) {
+          // back on the cell staircase: the area goes back to the cells too
+          const flat = cellsBy.get(liveIds[i])!.length * CELL * CELL
+          planes[i].flatAreaM2 = flat
+          planes[i].slopedAreaM2 = flat / Math.cos((planes[i].pitchDegrees * Math.PI) / 180)
+        }
       }
     }
   }
@@ -603,7 +636,27 @@ function measureRoofOnce(
     buildingPoints: pts.length,
     pointsPerM2: Math.round(density * 10) / 10,
     ...(v2 ? { version: 'v2' as const } : {}),
+    ...(straighten ? { straightened: true as const } : {}),
   }
+}
+
+/** Points per labelled cell (house frame) and the return density over interior cells (all four neighbours labelled). */
+function edgePointsOf(pts: LocalPoint[], grid: Map<string, number>): { byCell: Map<string, LP[]>; density: number } {
+  const byCell = new Map<string, LP[]>()
+  for (const p of pts) {
+    const k = key(Math.floor(p.x / CELL), Math.floor(p.y / CELL))
+    if (!grid.has(k)) continue
+    const l = byCell.get(k)
+    if (l) l.push(p); else byCell.set(k, [p])
+  }
+  let n = 0, cells = 0
+  for (const [k, l] of Array.from(byCell.entries())) {
+    const [i, j] = unkey(k)
+    if (!NEIGHBOURS_4.every(([di, dj]) => grid.has(key(i + di, j + dj)))) continue
+    n += l.length
+    cells++
+  }
+  return { byCell, density: cells > 0 ? n / (cells * CELL * CELL) : 0 }
 }
 
 /** Outer boundary of a set of grid cells, traced and simplified (Douglas–Peucker, 0.35 m). */
@@ -697,9 +750,10 @@ const ENSEMBLE_SEEDS = [12345, 1, 2, 3, 4, 5, 6]
  */
 export function measureRoofFromLidar(
   points: LocalPoint[],
-  opts: { toleranceM?: number; minPlaneAreaM2?: number; seeds?: number[]; v2?: boolean } = {}
+  opts: { toleranceM?: number; minPlaneAreaM2?: number; seeds?: number[]; v2?: boolean; straighten?: boolean } = {}
 ): LidarRoofResult | null {
-  const v2 = opts.v2 ?? ROOF_MEASURE_LIDAR_V2
+  // Explicit opt-in only (the route passes resolveLidarVersion's answer; the Instant Estimate passes v2:false).
+  const v2 = opts.v2 === true
   const runs = (opts.seeds ?? ENSEMBLE_SEEDS)
     .map((seed) => measureRoofOnce(points, { ...opts, seed, v2 }))
     .filter((r): r is LidarRoofResult => r != null)

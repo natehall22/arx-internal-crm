@@ -6,6 +6,8 @@ import { isBarredFromRoofMeasureAccess } from '@/lib/permissions'
 import { createServiceClient } from '@/lib/supabase/service'
 import { notFound } from 'next/navigation'
 import { requireOrgFeaturePage } from '@/lib/org-features-server'
+import { isSuperAdmin } from '@/lib/super-admin'
+import { RoofMeasureOwnerProvider } from '@/components/roof-measure/LidarVersionControls'
 
 export default async function RoofMeasureLayout({ children }: { children: React.ReactNode }) {
   const { authUser, profile } = await requireAuth()
@@ -40,5 +42,5 @@ export default async function RoofMeasureLayout({ children }: { children: React.
     notFound()
   }
 
-  return children
+  return <RoofMeasureOwnerProvider isOwner={isSuperAdmin(profile)}>{children}</RoofMeasureOwnerProvider>
 }
