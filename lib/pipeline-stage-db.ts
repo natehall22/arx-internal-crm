@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { categoryScopeOf, filterDealsToScope } from '@/lib/category-scope'
 import { fetchScopedDeals, loadDealScope, type DealScope } from '@/lib/deal-scope'
 import { dealScopeMode } from '@/lib/deal-scope'
-import { canAccessCustomerRecordsFromPermissionNames } from '@/lib/permissions'
+import { canAccessCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { shouldScopeLeadsToInsideSalesWorker } from '@/lib/inside-sales-follow-up'
 import { pipelineTabs } from '@/lib/pipeline-tabs'
 import { QUOTE_SENT_PROPOSAL_STATUSES, usesPipelineTabs, type StageDeal } from '@/lib/pipeline-stage'
@@ -68,7 +68,8 @@ export function stageTabsFor(
 
 /**
  * Do this viewer's won deals live on the Customers page (and so leave the Opportunities tab)? Only for whole-company scope
- * (`dealScopeMode === 'all'`: the Customers page then lists every buyer) AND a person who can open /customers. Reps (their Customers
+ * (`dealScopeMode === 'all'`: the Customers page then lists every buyer), not a rep-like Customers role (that page lists only their own
+ * projects), AND a person who can open /customers. Reps (their Customers
  * page lists only projects they own), managers (team scope) and anyone without customers access keep won deals in Opportunities.
  */
 export function wonGoesToCustomers(
@@ -77,6 +78,7 @@ export function wonGoesToCustomers(
 ): boolean {
   return (
     dealScopeMode({ role: viewer.role ?? null, is_super_admin: viewer.is_super_admin ?? false }) === 'all' &&
+    !isRepLikeCustomerRecordRole(viewer.role) &&
     canAccessCustomerRecordsFromPermissionNames({ fullAccess: effective.fullAccess, permissionNames: new Set(effective.permissionNames) })
   )
 }

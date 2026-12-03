@@ -16,7 +16,7 @@ export function customerTiles(
   const capped = o.rowCap !== null && rows.length >= o.rowCap
   const n = (v: number) => (capped ? `${v.toLocaleString('en-US')}+` : v)
   const tiles: StatTile[] = [{ key: 'customers', label: 'Customers', value: n(rows.filter((r) => r.bought).length), hint: 'have bought', href: CUSTOMERS_BOUGHT_PATH }]
-  if (o.recurringOn) tiles.push({ key: 'plans', label: 'On a service plan', value: n(rows.filter((r) => r.recurring).length), href: '/customers?view=recurring' })
+  if (o.recurringOn) tiles.push({ key: 'plans', label: 'On a service plan', value: n(rows.filter((r) => r.recurring).length), href: customerViewPath('recurring') })
   // undefined = the viewer may not see money (no tile); null = it could not be loaded (a dash, never a false 0).
   if (o.owing !== undefined) tiles.push({ key: 'owe', label: 'Owe money', value: o.owing === null ? null : o.owingCapped ? `${o.owing.toLocaleString('en-US')}+` : o.owing, hint: 'on a sent invoice', href: '/billing' })
   tiles.push({ key: 'new', label: 'New this month', value: n(rows.filter((r) => !!r.created_at && Date.parse(r.created_at) >= monthStart).length) })

@@ -153,7 +153,9 @@ describe('won deals: Customers page only for whole-company scope that can open i
   it('a whole-company viewer who can open Customers (admin, owner) sends them to Customers', () => {
     expect(wonGoesToCustomers({ role: 'admin' }, { fullAccess: true, permissionNames: [] })).toBe(true)
     expect(wonGoesToCustomers({ role: 'operations' }, customersAccess)).toBe(true)
-    expect(wonGoesToCustomers({ role: 'sales_rep', is_super_admin: true }, { fullAccess: true, permissionNames: new Set() })).toBe(true)
+    expect(wonGoesToCustomers({ role: 'owner', is_super_admin: true }, { fullAccess: true, permissionNames: new Set() })).toBe(true)
+    // a rep-like role is never sent there, even as super admin: its Customers page lists only owned projects
+    expect(wonGoesToCustomers({ role: 'sales_rep', is_super_admin: true }, { fullAccess: true, permissionNames: new Set() })).toBe(false)
   })
   it('a whole-company viewer WITHOUT customers access keeps them in Opportunities', () => {
     expect(wonGoesToCustomers({ role: 'operations' }, { fullAccess: false, permissionNames: ['opportunities:view'] })).toBe(false)
