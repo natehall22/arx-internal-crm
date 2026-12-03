@@ -23,7 +23,7 @@ type Props = {
   rescheduleHref: string | null
 }
 
-const BTN = 'inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-semibold shadow-sm'
+const BTN = 'inline-flex min-h-[44px] items-center gap-1.5 rounded-ui border px-3 py-2 text-sm font-semibold shadow-sm'
 
 /** Next-step actions for a deal with no inspection result: Schedule (nothing booked) or the booked time + Reschedule, and Submit results. */
 export default function DealInspectionActions({ dealId, stepWord, bookedLabel, overdue, canSchedule, blockedReason, submitHref, submitLabel, rescheduleHref }: Props) {
