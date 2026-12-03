@@ -79,7 +79,7 @@ describe('/api/canvass/lead pins the booking to the named deal', () => {
     expect(s.match(/protectLeadCloser/g)!.length).toBeGreaterThanOrEqual(5)
     // Every update of leads.closer_user_id for leadRow (the 3 recovery / round-robin writes) is guarded by the flag.
     const re = /\.from\('leads'\)\s*\.update\(\{\s*closer_user_id: closerUserId,?\s*\}\)\s*\.eq\('id', leadRow\.id\)/g
-    const hits = [...s.matchAll(re)]
+    const hits = Array.from(s.matchAll(re))
     expect(hits.length).toBe(3)
     for (const h of hits) expect(s.slice(Math.max(0, h.index! - 90), h.index!)).toMatch(/if \(!protectLeadCloser\)/)
   })
