@@ -58,7 +58,7 @@ export default function DailyLogForm({
 
   return (
     <div className="space-y-3" data-testid="daily-log-form">
-      <textarea className={`${inputCls} min-h-[96px] py-2`} value={note} onChange={(e) => setNote(e.target.value)} placeholder={placeholder} aria-label="Daily log note" />
+      <textarea className={`${inputCls} min-h-[96px] py-2`} value={note} onChange={(e) => setNote(e.target.value)} placeholder={placeholder} aria-label="Progress update note" />
       <div
         onDragOver={(e) => { e.preventDefault(); setOver(true) }}
         onDragLeave={() => setOver(false)}
@@ -71,7 +71,10 @@ export default function DailyLogForm({
         <p className="mt-1 text-sm text-[#2c2c2a]">{files.length ? `${files.length} photo${files.length === 1 ? '' : 's'} ready` : 'or drop photos here'}</p>
       </div>
       {showWeather ? (
-        <input className={inputCls} value={weather} onChange={(e) => setWeather(e.target.value)} placeholder="Weather (fills in by itself)" aria-label="Weather" />
+        <label className="block text-base font-semibold text-[#2c2c2a]">
+          Weather
+          <input className={`${inputCls} mt-1 font-normal`} value={weather} onChange={(e) => setWeather(e.target.value)} placeholder="Fills in by itself" />
+        </label>
       ) : (
         <button type="button" className="min-h-[44px] text-base font-semibold text-[#1d4ed8] underline" onClick={() => setShowWeather(true)}>Weather fills in by itself. Change it</button>
       )}
@@ -81,7 +84,7 @@ export default function DailyLogForm({
         </label>
       ) : null}
       {error ? <p role="alert" className="text-base font-semibold text-[#7f1d1d]">{error}</p> : null}
-      <button type="button" className={`${btnPrimary} w-full`} disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save log'}</button>
+      <button type="button" className={`${btnPrimary} w-full`} disabled={busy} onClick={() => void save()}>{busy ? 'Saving…' : 'Save update'}</button>
     </div>
   )
 }

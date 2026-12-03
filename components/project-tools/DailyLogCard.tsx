@@ -10,7 +10,7 @@ import { api, btnGhost, btnPrimary, Card, Pill } from './ui'
 
 const dayLabel = (ymd: string) => ymdLabel(ymd, { weekday: true })
 
-/** Daily log on the job page: tap "Add today's log" → note + photos → Save (3 taps). Past logs below, each can be emailed to the customer. */
+/** Progress updates (the daily log) on the job page: tap "Add today's update" → note + photos → Save (3 taps). Past logs below, each can be emailed to the customer. */
 export default function DailyLogCard({ jobId, canEdit }: { jobId: string; canEdit: boolean }) {
   const [logs, setLogs] = useState<DailyLogView[] | null>(null)
   const [ready, setReady] = useState(true)
@@ -49,10 +49,10 @@ export default function DailyLogCard({ jobId, canEdit }: { jobId: string; canEdi
   }
 
   return (
-    <Card testId="daily-log-card" title="Daily log" subtitle="A note and photos from the day." action={<button type="button" className={btnPrimary} onClick={() => setOpen((o) => !o)} aria-expanded={open}>Add today’s log</button>}>
-      {!ready ? <p className="text-base text-[#2c2c2a]">The daily log needs a database update first. Ask your admin to apply it.</p> : null}
+    <Card testId="daily-log-card" title="Progress updates" subtitle={canEdit ? 'What got done today, with photos. Optionally send it to the customer.' : 'What got done today, with photos.'} action={<button type="button" className={btnPrimary} onClick={() => setOpen((o) => !o)} aria-expanded={open}>Add today’s update</button>}>
+      {!ready ? <p className="text-base text-[#2c2c2a]">Progress updates need a database update first. Ask your admin to apply it.</p> : null}
       {open ? <div className="mb-4"><DailyLogForm photoBase={`/api/ops/jobs/${jobId}/photos`} post={post} canSendSummary={canEdit} /></div> : null}
-      {logs.length === 0 && ready ? <p className="text-base text-[#2c2c2a]">No logs yet.</p> : null}
+      {logs.length === 0 && ready ? <p className="text-base text-[#2c2c2a]">No updates yet.</p> : null}
       <ul className="divide-y divide-[#e5e3dc]">
         {logs.map((l) => (
           <li key={l.id} className="py-3" data-testid="daily-log-row">

@@ -360,8 +360,8 @@ const SCREENS: Screen[] = [
     ] },
   { name: 'ops-board-lots', path: '/dev-harness/ops-board-lots', ready: 'text=26-0041',
     states: [
-      // A development of up to 6 lots is open by default in the list: its lots are visible without a tap.
-      { name: 'lots-group', run: async (p) => { await p.waitForSelector('text=Oak Ridge Estates >> visible=true'); await p.waitForSelector('text=26-0047 >> visible=true') } },
+      // A development is ONE collapsed row until tapped (it opens by itself when it holds a flagged job or a filter is on).
+      { name: 'lots-group', run: async (p) => { const head = p.getByRole('button', { name: /Oak Ridge Estates/ }).first(); if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click(); const more = p.getByRole('button', { name: 'Show lots' }).first(); if (await more.count()) await more.click(); await p.waitForSelector('text=26-0047 >> visible=true') } },
       { name: 'old-board-lots', run: async (p) => { await p.getByRole('button', { name: 'Old board', exact: true }).click(); await p.waitForSelector('text=Oak Ridge Estates >> visible=true') } },
     ] },
   { name: 'job-page', path: '/dev-harness/job-page', ready: 'text=26-0042', mock: mockJob0037,
@@ -1023,7 +1023,7 @@ const SCREENS: Screen[] = [
     },
     states: [
       { name: 'stage-open', run: async (p) => { await p.getByRole('button', { name: /Foundation, Nov 23/ }).click(); await p.waitForSelector('text=Starts after') } },
-      { name: 'log-open', run: async (p) => { await p.getByRole('button', { name: 'Add today’s log' }).click(); await p.waitForSelector('text=or drop photos here') } },
+      { name: 'log-open', run: async (p) => { await p.getByRole('button', { name: 'Add today’s update' }).click(); await p.waitForSelector('text=or drop photos here') } },
     ] },
   { name: 'project-schedule-empty', path: '/dev-harness/project-tools-crews', ready: 'text=Build the schedule',
     mock: async (p) => {
@@ -1036,8 +1036,8 @@ const SCREENS: Screen[] = [
       { name: 'over-allowance', run: async (p) => { await p.getByRole('radio', { name: /Matte black/ }).click(); await p.waitForSelector('text=difference is added to your contract') } },
       { name: 'within-allowance', run: async (p) => { await p.getByRole('radio', { name: /Brushed nickel/ }).click(); await p.waitForSelector('text=under your allowance') } },
     ] },
-  { name: 'crew-daily-log', path: '/dev-harness/crew-daily-log', ready: 'text=Daily log',
-    states: [{ name: 'log-open', run: async (p) => { await p.getByRole('button', { name: 'Add today’s log' }).click(); await p.waitForSelector('text=or drop photos here') } }] },
+  { name: 'crew-daily-log', path: '/dev-harness/crew-daily-log', ready: 'text=Progress updates',
+    states: [{ name: 'log-open', run: async (p) => { await p.getByRole('button', { name: 'Add today’s update' }).click(); await p.waitForSelector('text=or drop photos here') } }] },
   { name: 'my-pay', path: '/dev-harness/my-pay', ready: 'text=My pay',
     states: [
       { name: 'line-open', run: async (p) => { await p.getByRole('button', { name: /26-0141/ }).click(); await p.waitForSelector("text=Something's wrong?") } },
