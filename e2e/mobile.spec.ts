@@ -1285,7 +1285,7 @@ const SCREENS: Screen[] = [
   { name: 'quote-page-recurring', path: '/dev-harness/quote-page-recurring', ready: 'text=Recurring service' },
   { name: 'quote-page-recurring-only', path: '/dev-harness/quote-page-recurring-only', ready: 'text=Nothing due today' },
   { name: 'quote-page-approved', path: '/dev-harness/quote-page-approved', ready: 'text=Approved — thank you!' },
-  { name: 'price-approval-rep', path: '/dev-harness/price-approval', ready: 'text=Needs owner OK before it goes out', mock: async (p) => {
+  { name: 'price-approval-rep', path: '/dev-harness/price-approval', ready: 'text=Needs an owner or admin OK before it goes out', mock: async (p) => {
     await p.route('**/api/proposals/harness-proposal/price-approval', (route) => route.fulfill(json({ lockOn: true, fingerprint: 'fp1', timeZone: 'America/Chicago', state: 'needed', requestedAt: null, approvedAt: null, mayApprove: false, settings: { repBandPercent: 5 }, assessment: { listTotalCents: 200000, quotedNetCents: 170000, belowPercent: 15, typedCount: 0, exceedsRepLimit: true, changes: [{ name: 'Bermuda sod, 10 pallets with a rather long line name for a phone', listCents: 20000, priceCents: 17000, reason: 'Matching a competitor quote the customer showed us', belowPercent: 15 }] }, log: [{ id: 'l1', kind: 'override', lineName: 'Bermuda sod', listCents: 20000, newCents: 17000, belowPercent: 15, reason: 'Matching a competitor', at: '2026-12-02T15:00:00.000Z', byName: 'Riley Rep' }] })))
   } },
   { name: 'price-approval-owner', path: '/dev-harness/price-approval', ready: 'text=Send back…', mock: async (p) => {
@@ -1529,10 +1529,10 @@ const SCREENS: Screen[] = [
         await p.waitForFunction((b) => { const t = document.querySelector('[data-testid=yard-totals]')?.textContent ?? ''; const n = Number((t.match(/([\d,]+) sq ft/) ?? [])[1]?.replace(/,/g, '')); return n > b + 100 }, before)
       } },
       { name: 'owner-changes-numbers', run: async (p) => {
-        await p.route('**/api/area-measure/settings', (route) => route.fulfill(json({ settings: { mulchDepthIn: 4, strawSqftPerBale: 40 }, canEdit: true })))
+        await p.route('**/api/area-measure/settings', (route) => route.fulfill(json({ settings: { mulchDepthIn: 4, strawSqftPerBale: 40, storyHeightFt: 9.5, wallCalibration: 1 }, canEdit: true })))
         await drawShape(p, '+ Bed', 60, 60, 108)
         await openDetails(p)
-        await p.getByRole('button', { name: 'Change mulch and pine straw numbers' }).click()
+        await p.getByRole('button', { name: 'Change the estimate numbers (mulch, pine straw, house walls)' }).click()
         await p.getByLabel('Mulch depth (inches)').fill('4')
         await p.getByLabel('Pine straw: sq ft per bale').fill('40')
         await p.getByRole('button', { name: 'Save for the company' }).click()
