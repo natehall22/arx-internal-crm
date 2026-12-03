@@ -100,7 +100,7 @@ describe('checkup actions', () => {
     expect(parseCheckupAction({ action: 'book', date: 'tomorrow', startTime: '09:00', endTime: '10:00' })).toEqual({ error: expect.any(String) })
     expect(parseCheckupAction({ action: 'book', date: '2026-11-20' })).toEqual({ error: 'Pick a start and end time' })
     expect(parseCheckupAction({ action: 'book', date: '2026-11-20', startTime: '09:00', endTime: '10:00', userId: 'nobody' })).toEqual({ error: expect.any(String) })
-    expect(parseCheckupAction({ action: 'book', date: '2026-11-20', startTime: '09:00:00', endTime: '10:00' })).toMatchObject({ action: 'book', startTime: '09:00', endTime: '10:00', userId: null, inviteCustomer: false })
+    expect(parseCheckupAction({ action: 'book', date: '2026-11-20', startTime: '09:00:00', endTime: '10:00' })).toMatchObject({ action: 'book', startTime: '09:00', endTime: '10:00', })
     expect(parseCheckupAction({ action: 'cancel_booking' })).toEqual({ action: 'cancel_booking' })
     expect(parseCheckupAction({ action: 'done', result: 'blue' })).toEqual({ error: expect.any(String) })
     expect(parseCheckupAction({ action: 'delete' })).toEqual({ error: expect.any(String) })

@@ -8,7 +8,7 @@ import CheckupList from '@/components/checkups/CheckupList'
 import Nav from '@/components/Nav'
 import { PageHeader } from '@/components/ui/page-header'
 import { requireAuth } from '@/lib/auth'
-import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { ensureCheckups, loadCheckupBookingContext, loadCheckups, loadCheckupSettings } from '@/lib/checkups'
 import { CHECKUP_LEAD_DAYS } from '@/lib/checkups-settings'
 import { addDaysToDateOnly } from '@/lib/install-calendar'
@@ -31,7 +31,9 @@ export default async function CheckupsPage() {
       loadError = true
     })
   }
-  const today = ymdInBusinessTz(new Date())
+  // Today on the company's own clock (not the fixed business zone): the booking context carries it; if it can't load, read it alone.
+  const booking = await loadCheckupBookingContext(admin, profile.org_id).catch(() => null)
+  const today = booking?.today ?? (await orgTodayYmd(admin, profile.org_id))
   const soon = addDaysToDateOnly(today, CHECKUP_LEAD_DAYS)
   const closedSince = new Date(Date.now() - 90 * 86_400_000).toISOString()
   const fail = (e: unknown) => {
@@ -39,7 +41,6 @@ export default async function CheckupsPage() {
     loadError = true
     return []
   }
-  const booking = await loadCheckupBookingContext(admin, profile.org_id).catch(() => ({ people: [], tzLabel: '' }))
   const [open, closed] = await Promise.all([
     loadCheckups(admin, profile.org_id, { open: true, scope }).catch(fail),
     loadCheckups(admin, profile.org_id, { closedSince, limit: 200, scope }).catch(fail),
@@ -72,7 +73,7 @@ export default async function CheckupsPage() {
           </p>
         )}
         {loadError && <p className="mb-4 rounded-ui border border-red-700 bg-red-50 p-4 text-ui-base text-ink">Checkups couldn’t fully load. Refresh to try again.</p>}
-        <CheckupList today={today} sections={sections} people={booking.people} tzLabel={booking.tzLabel} />
+        <CheckupList today={today} sections={sections} people={booking?.people ?? []} tzLabel={booking?.tzLabel ?? ''} />
       </main>
     </div>
   )

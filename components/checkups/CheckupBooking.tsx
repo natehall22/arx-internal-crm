@@ -41,7 +41,11 @@ export default function CheckupBooking({ c, people, today, tzLabel }: { c: Booki
   const [date, setDate] = useState(c.booked_for ?? today)
   const [start, setStart] = useState(c.booked_start?.slice(0, 5) ?? '09:00')
   const [end, setEnd] = useState(c.booked_end?.slice(0, 5) ?? '11:00')
-  const [who, setWho] = useState(c.booked_user_id ?? c.assigned_user_id ?? '')
+  // The default must be one of the listed options: the booked / assigned person if they are listed, else the company calendar.
+  const [who, setWho] = useState(() => {
+    const dflt = c.booked_user_id ?? (c.status === 'booked' ? null : c.assigned_user_id)
+    return dflt && people.some((p) => p.id === dflt) ? dflt : 'company'
+  })
 
   if (c.kind !== 'inspection' || (c.status !== 'due' && c.status !== 'booked')) return null
   const booked = c.status === 'booked'
@@ -91,7 +95,7 @@ export default function CheckupBooking({ c, people, today, tzLabel }: { c: Booki
               Reschedule
             </button>
             {(!c.onCalendar || !!c.calendar_error) && (
-              <button type="button" disabled={busy} onClick={() => run({ action: 'book', date: c.booked_for, startTime: c.booked_start?.slice(0, 5) ?? start, endTime: c.booked_end?.slice(0, 5) ?? end, userId: c.booked_user_id ?? (who || null) }, 'Added to the calendar')} className={BTN}>
+              <button type="button" disabled={busy} onClick={() => run({ action: 'book', date: c.booked_for, startTime: c.booked_start?.slice(0, 5) ?? start, endTime: c.booked_end?.slice(0, 5) ?? end, userId: c.booked_user_id ?? 'company' }, 'Added to the calendar')} className={BTN}>
                 Add to calendar
               </button>
             )}
@@ -123,7 +127,7 @@ export default function CheckupBooking({ c, people, today, tzLabel }: { c: Booki
             <label className="flex flex-col gap-1 text-sm font-medium text-[#2c2c2a]">
               Who does it
               <select value={who} onChange={(e) => setWho(e.target.value)} className="h-11 rounded-ui border border-gray-300 bg-white px-3 text-base text-[#2c2c2a]">
-                <option value="">Company calendar</option>
+                <option value="company">Company calendar</option>
                 {people.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -134,7 +138,7 @@ export default function CheckupBooking({ c, people, today, tzLabel }: { c: Booki
             <button
               type="button"
               disabled={busy || !date || !start || !end}
-              onClick={() => run({ action: 'book', date, startTime: start, endTime: end, userId: who || null }, booked ? 'Rescheduled' : 'Scheduled')}
+              onClick={() => run({ action: 'book', date, startTime: start, endTime: end, userId: who }, booked ? 'Rescheduled' : 'Scheduled')}
               className="inline-flex h-12 items-center justify-center rounded-ui bg-[#2c2c2a] px-4 text-base font-semibold text-white"
             >
               {booked ? 'Save new time' : 'Schedule visit'}

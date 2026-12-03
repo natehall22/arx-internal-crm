@@ -1,8 +1,14 @@
+import { calendarSendUpdates } from '@/lib/demo-org'
 import type { CalendarClient, CalendarEvent } from '@/lib/calendar/provider'
 import { CalendarApiError } from '@/lib/calendar/provider'
 import { checkupEventText, parseBookingWindow, wallClockExists, windowLabel } from '@/lib/checkup-booking'
-import { applyCheckupAction, scheduleCheckup, type ScheduleDeps } from '@/lib/checkups'
+import { applyCheckupAction, loadCheckupBookingContext, parseCheckupAction, scheduleCheckup, type ScheduleDeps } from '@/lib/checkups'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
+
+jest.mock('@/lib/demo-org', () => {
+  const actual = jest.requireActual('@/lib/demo-org')
+  return { ...actual, calendarSendUpdates: jest.fn(actual.calendarSendUpdates) }
+})
 
 const TZ = 'America/New_York'
 const NOW = new Date('2026-12-03T15:00:00Z')
@@ -112,14 +118,29 @@ describe('book a checkup', () => {
     expect(u1.create).toHaveBeenCalledTimes(1)
   })
 
-  it('invites the customer only when asked', async () => {
+  it('never invites the customer or emails anyone, even if asked', async () => {
     const db = seed()
     const u1 = fakeCalendar()
-    await scheduleCheckup(db.client, ORG, 'ck1', book({ inviteCustomer: true }), 'u9', deps({ u1 }))
+    await scheduleCheckup(db.client, ORG, 'ck1', book({ inviteCustomer: true } as never), 'u9', deps({ u1 }))
     const [event, , sendUpdates] = u1.create.mock.calls[0]
-    expect(event.attendees).toEqual([{ email: 'pat@example.com' }])
-    expect(sendUpdates).toBe('all')
-    expect(row(db)).toMatchObject({ calendar_guest_invited: true })
+    expect(event.attendees).toBeUndefined()
+    expect(sendUpdates).toBe('none')
+    expect(row(db)).toMatchObject({ calendar_guest_invited: false })
+    await scheduleCheckup(db.client, ORG, 'ck1', book({ date: '2026-12-10' }), 'u9', deps({ u1 }))
+    await scheduleCheckup(db.client, ORG, 'ck1', { mode: 'cancel' }, 'u9', deps({ u1 }))
+    for (const call of u1.update.mock.calls) expect(call[3]).toBe('none')
+    for (const call of u1.del.mock.calls) expect(call[2]).toBe('none')
+    expect(u1.update).toHaveBeenCalled()
+    expect(u1.del).toHaveBeenCalled()
+  })
+
+  it('every calendar write goes through the send door (a support / demo session still gets none)', async () => {
+    const door = calendarSendUpdates as jest.Mock
+    door.mockClear()
+    const db = seed()
+    const u1 = fakeCalendar()
+    await scheduleCheckup(db.client, ORG, 'ck1', book(), 'u9', deps({ u1 }))
+    expect(door).toHaveBeenCalledWith(expect.anything(), ORG, 'none')
   })
 
   it('a double tap is one booking and one event (back to back)', async () => {
@@ -401,5 +422,155 @@ describe('a database error during the calendar step', () => {
     const res = await scheduleCheckup(client as never, ORG, 'ck1', book(), 'u9', deps({ u1 }))
     expect(res).toMatchObject({ ok: true, booking: 'booked', calendar: 'not_on_calendar' })
     expect(row(db)).toMatchObject({ status: 'booked', booked_for: '2026-12-09' })
+  })
+})
+
+describe('who does the visit', () => {
+  it('"company" survives the server: no person, the company calendar, and it clears an earlier person', async () => {
+    const db = seed()
+    const u1 = fakeCalendar()
+    const install = fakeCalendar()
+    const d = deps({ u1, install })
+    await scheduleCheckup(db.client, ORG, 'ck1', book(), 'u9', d)
+    expect(row(db)).toMatchObject({ booked_user_id: 'u1' })
+    const res = await scheduleCheckup(db.client, ORG, 'ck1', book({ userId: 'company' }), 'u9', d)
+    expect(res).toMatchObject({ ok: true, calendar: 'synced' })
+    expect(row(db)).toMatchObject({ booked_user_id: null, calendar_owner_user_id: null, calendar_id: 'install-cal' })
+    expect(u1.events.size).toBe(0)
+    expect(install.events.size).toBe(1)
+    // 'Add to calendar' later keeps the company choice (the client sends 'company' again), never the assignee.
+    await scheduleCheckup(db.client, ORG, 'ck1', book({ userId: 'company' }), 'u9', d)
+    expect(row(db)).toMatchObject({ booked_user_id: null })
+  })
+
+  it('parse: key absent = default, explicit company / null / empty = company', () => {
+    const base = { action: 'book', date: '2026-12-09', startTime: '09:00', endTime: '10:00' }
+    expect(parseCheckupAction(base)).toEqual({ action: 'book', date: '2026-12-09', startTime: '09:00', endTime: '10:00' })
+    for (const v of ['company', null, '']) expect(parseCheckupAction({ ...base, userId: v })).toMatchObject({ userId: 'company' })
+    expect(parseCheckupAction({ ...base, userId: 'nobody' })).toEqual({ error: expect.any(String) })
+    expect(parseCheckupAction({ ...base, inviteCustomer: true })).not.toHaveProperty('inviteCustomer')
+  })
+
+  it('a field role (by slug or custom-role name) cannot be picked; the picker leaves them out', async () => {
+    const db = seed({
+      users: [
+        { id: 'u1', org_id: ORG, full_name: 'Ivan Inspector', active: true, role: 'operations' },
+        { id: 'us', org_id: ORG, full_name: 'Sam Setter', active: true, role: 'setter' },
+        { id: 'uc', org_id: ORG, full_name: 'Cal Custom', active: true, role: 'sales_rep', custom_role_id: 'cr1' },
+        { id: 'um', org_id: ORG, full_name: 'Mia Manager', active: true, role: 'sales_rep', custom_role_id: 'cr2' },
+        { id: 'ui', org_id: ORG, full_name: 'Ian Inactive', active: false, role: 'operations' },
+      ],
+      custom_roles: [
+        { id: 'cr1', org_id: ORG, name: 'inside_sales_team', display_name: 'Inside Sales' },
+        { id: 'cr2', org_id: ORG, name: 'setter_manager', display_name: 'Setter Manager' },
+      ],
+    })
+    const u1 = fakeCalendar()
+    for (const bad of ['us', 'uc', 'ui']) {
+      expect(await scheduleCheckup(db.client, ORG, 'ck1', book({ userId: bad }), 'u9', deps({ u1 }))).toMatchObject({ ok: false, status: 400 })
+    }
+    expect(row(db)).toMatchObject({ status: 'due' })
+    expect(await scheduleCheckup(db.client, ORG, 'ck1', book({ userId: 'um' }), 'u9', deps({ u1 }))).toMatchObject({ ok: true })
+    const ctx = await loadCheckupBookingContext(db.client, ORG, NOW)
+    expect(ctx.people.map((p) => p.id).sort()).toEqual(['u1', 'um'])
+    expect(ctx.today).toBe('2026-12-03')
+  })
+
+  it('an assignee who cannot do visits falls back to the company calendar and the reply says so', async () => {
+    const db = seed({ users: [{ id: 'u1', org_id: ORG, full_name: 'Sam Setter', active: true, role: 'setter' }] })
+    const install = fakeCalendar()
+    const res = await scheduleCheckup(db.client, ORG, 'ck1', book({ userId: undefined }), null, deps({ install }))
+    expect(res).toMatchObject({ ok: true, booking: 'booked', calendar: 'synced' })
+    expect((res as { warning: string }).warning).toMatch(/company calendar/i)
+    expect(row(db)).toMatchObject({ booked_user_id: null })
+  })
+})
+
+describe('dates and bookkeeping', () => {
+  it('refuses a date before today on the company clock; today is fine', async () => {
+    const db = seed()
+    const u1 = fakeCalendar()
+    const res = await scheduleCheckup(db.client, ORG, 'ck1', book({ date: '2026-12-02' }), 'u9', deps({ u1 }))
+    expect(res).toMatchObject({ ok: false, status: 400 })
+    expect(row(db)).toMatchObject({ status: 'due' })
+    expect(u1.create).not.toHaveBeenCalled()
+    // 15:00Z on Dec 3 is still Dec 3 in New York; late evening Dec 3 NY is already Dec 4 UTC.
+    expect(await scheduleCheckup(db.client, ORG, 'ck1', book({ date: '2026-12-03' }), 'u9', deps({ u1 }, { now: new Date('2026-12-04T03:00:00Z') }))).toMatchObject({ ok: true })
+  })
+
+  it('a bookkeeping write that fails is a warning, never "synced"', async () => {
+    const db = seed()
+    const u1 = fakeCalendar()
+    const client = db.client as unknown as { from: (t: string) => unknown }
+    const orig = client.from.bind(client)
+    jest.spyOn(client, 'from').mockImplementation(((t: string) => {
+      const q = orig(t) as { update: (p: Record<string, unknown>) => unknown }
+      if (t !== 'job_checkups') return q
+      const update = q.update.bind(q)
+      q.update = (p: Record<string, unknown>) => {
+        if ('calendar_event_id' in p) {
+          const chain: Record<string, unknown> = {}
+          const self = new Proxy(chain, { get: (_x, k) => (k === 'then' ? (res: (v: unknown) => void) => res({ data: null, error: { message: 'boom' } }) : () => self) })
+          return self
+        }
+        return update(p)
+      }
+      return q
+    }) as never)
+    const res = await scheduleCheckup(db.client, ORG, 'ck1', book(), 'u9', deps({ u1 }))
+    expect(res).toMatchObject({ ok: true, calendar: 'not_on_calendar' })
+    expect((res as { warning: string }).warning).toMatch(/could not be saved/i)
+  })
+
+  it('the lease is released only if it is still ours', async () => {
+    const db = seed()
+    const u1 = fakeCalendar()
+    u1.create.mockImplementationOnce(async (e: CalendarEvent) => {
+      // Someone else took over the lease while we were writing.
+      row(db).calendar_lease_at = '2026-12-03T15:01:00.000Z'
+      return { ...e, id: 'evtX' }
+    })
+    const res = await scheduleCheckup(db.client, ORG, 'ck1', book(), 'u9', deps({ u1 }))
+    expect(row(db).calendar_lease_at).toBe('2026-12-03T15:01:00.000Z') // theirs, untouched
+    expect(res).toMatchObject({ ok: true, calendar: 'not_on_calendar' })
+  })
+
+  it('their calendar token fails but an event is already on it: no move to the company account', async () => {
+    const db = seed()
+    const u1 = fakeCalendar()
+    const install = fakeCalendar()
+    await scheduleCheckup(db.client, ORG, 'ck1', book(), 'u9', deps({ u1, install }))
+    const res = await scheduleCheckup(db.client, ORG, 'ck1', book({ startTime: '10:00', endTime: '12:00' }), 'u9', deps({ install }))
+    expect(res).toMatchObject({ ok: true, calendar: 'not_on_calendar' })
+    expect(install.create).not.toHaveBeenCalled()
+    expect(row(db)).toMatchObject({ status: 'booked', booked_start: '10:00', calendar_event_id: 'evtaaa1', calendar_owner_user_id: 'u1' })
+    expect(String(row(db).calendar_error)).toMatch(/calendar/i)
+  })
+})
+
+describe('closing and reopening', () => {
+  it('decline removes a stored event even when the row was no longer booked', async () => {
+    const db = seed()
+    const u1 = fakeCalendar()
+    const d = deps({ u1 })
+    await scheduleCheckup(db.client, ORG, 'ck1', book(), 'u9', d)
+    row(db).status = 'due' // status drifted; the event is still stored
+    const res = await applyCheckupAction(db.client, ORG, 'ck1', { action: 'unreachable' }, 'u9', NOW, d)
+    expect(res.ok).toBe(true)
+    expect(u1.events.size).toBe(0)
+    expect(row(db)).toMatchObject({ status: 'unreachable', calendar_event_id: null })
+  })
+
+  it('reopening a done row deletes any stored event and clears booked_* and calendar_*', async () => {
+    const db = seed()
+    const u1 = fakeCalendar()
+    const d = deps({ u1 })
+    await scheduleCheckup(db.client, ORG, 'ck1', book(), 'u9', d)
+    await applyCheckupAction(db.client, ORG, 'ck1', { action: 'done', result: 'green' }, 'u9', NOW, d)
+    expect(u1.events.size).toBe(1) // a finished visit stays on the calendar as history
+    const res = await applyCheckupAction(db.client, ORG, 'ck1', { action: 'reopen' }, 'u9', new Date(NOW.getTime() + 1000), d)
+    expect(res.ok).toBe(true)
+    expect(u1.events.size).toBe(0)
+    expect(row(db)).toMatchObject({ status: 'due', booked_for: null, booked_start: null, booked_end: null, booked_user_id: null, calendar_event_id: null, calendar_id: null, calendar_owner_user_id: null, calendar_error: null })
   })
 })
