@@ -77,7 +77,7 @@ export default function MyPayClient() {
       <div key={j.key} className="border-b border-surface-line last:border-b-0">
         <button type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [j.key]: !o[j.key] }))} className="flex min-h-[4rem] w-full items-start gap-3 px-4 py-3 text-left">
           <span className="min-w-0 flex-1">
-            <span className="block break-words font-semibold text-ink">{j.lineKind !== 'Commission' ? `${j.lineKind} · ` : ''}{j.title}</span>
+            <span className="block break-words font-semibold text-ink">{(j.typeWord ?? j.lineKind) !== 'Commission' ? `${j.typeWord ?? j.lineKind} · ` : ''}{j.title}</span>
             <span className="block text-ui-sm text-ink-muted">{j.why}</span>
           </span>
           <span className={cn('shrink-0 text-right text-ui-lg font-bold tabular-nums text-ink', j.amount < 0 && 'text-danger')}>{formatMoney(j.amount)}</span>
