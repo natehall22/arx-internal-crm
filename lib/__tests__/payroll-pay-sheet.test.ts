@@ -1,8 +1,8 @@
 /** @jest-environment node */
 jest.mock('jspdf', () => jest.requireActual('jspdf/dist/jspdf.node.min.js'))
 import { buildPaySheet, paySheetFilename, payTypeLabel, readPaySheetSettings, DEFAULT_PAY_SHEET } from '@/lib/payroll-pay-sheet'
-import { buildPersonPaySheetPdf } from '@/lib/pdf/payroll-person-sheet'
-import { zipSheets } from '@/lib/payroll-pay-sheet-server'
+import { buildPersonPaySheetPdf, fitLogo } from '@/lib/pdf/payroll-person-sheet'
+import { loadPaySheets, zipSheets } from '@/lib/payroll-pay-sheet-server'
 import type { PayWeekPerson } from '@/lib/payroll-pay-week'
 
 const person: PayWeekPerson = {
@@ -74,5 +74,34 @@ describe('pay sheet PDF', () => {
   it('zip: two people with one name do not overwrite each other', () => {
     const z = zipSheets([{ filename: 'A_Pay_Sheet_2026-11-13.pdf', pdf: Buffer.from('1') }, { filename: 'A_Pay_Sheet_2026-11-13.pdf', pdf: Buffer.from('2') }])
     expect(Buffer.from(z).toString('latin1')).toContain('A_Pay_Sheet_2026-11-13_2.pdf')
+  })
+})
+
+describe('logo fit and preview date', () => {
+  it('keeps the logo aspect ratio inside the box', () => {
+    const wide = fitLogo(400, 100)
+    expect(wide.w / wide.h).toBeCloseTo(4)
+    const square = fitLogo(300, 300)
+    expect(square.w).toBeCloseTo(square.h)
+    const tall = fitLogo(100, 400)
+    expect(tall.w / tall.h).toBeCloseTo(0.25)
+    for (const f of [wide, square, tall]) { expect(f.w).toBeLessThanOrEqual(130); expect(f.h).toBeLessThanOrEqual(46) }
+  })
+  it('Preview made is the company day: 7:56 PM Eastern on Dec 2 is Dec 2, not Dec 3', async () => {
+    const admin = {
+      from: (table: string) => ({
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: table === 'orgs' ? { timezone: 'America/New_York', settings: {}, name: 'Acme' } : null }) }) }),
+      }),
+    } as never
+    const now = new Date('2026-12-03T00:56:00Z') // 7:56 PM EST Dec 2 (UTC is already Dec 3)
+    const bundle = await loadPaySheets(admin, 'org-1', { ...week, state: 'draft', people: [person] } as never, { now })
+    expect(bundle.generatedOn).toBe('2026-12-02')
+    const pdf = buildPersonPaySheetPdf(bundle.entries[0].sheet, { companyName: 'Acme', colors: DEFAULT_PAY_SHEET.colors, logo: null, generatedOn: bundle.generatedOn })
+    expect(pdf.toString('latin1')).toContain('Preview made Dec 2, 2026')
+  })
+  it('draws a real PNG logo (wide) without error and the PDF carries the image', () => {
+    const png = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAQAAAABCAIAAAB2XpiaAAAAC0lEQVR4nGNgQAIAAA0AATBGj/4AAAAASUVORK5CYII=', 'base64')) // 4x1
+    const pdf = buildPersonPaySheetPdf(buildPaySheet(week, person, { labels: {}, showMath: false }), { companyName: 'Acme', colors: DEFAULT_PAY_SHEET.colors, logo: { data: png, format: 'PNG' }, generatedOn: '2026-12-02' })
+    expect(pdf.toString('latin1')).toContain('/Subtype /Image')
   })
 })

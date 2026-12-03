@@ -11,9 +11,18 @@ const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('
 const rgb = (hex: string): [number, number, number] => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
 const dateWords = (ymd: string) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 
+const LOGO_MAX_W = 130
+const LOGO_MAX_H = 46
+
+/** The logo's drawn size: its own aspect ratio, fitted inside the box (never stretched). */
+export function fitLogo(width: number, height: number): { w: number; h: number } {
+  const scale = Math.min(LOGO_MAX_W / width, LOGO_MAX_H / height)
+  return { w: width * scale, h: height * scale }
+}
+
 export type Logo = { data: Uint8Array; format: 'PNG' | 'JPEG' } | null
 
-export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: string; colors: PaySheetColors; logo: Logo; generatedOn: string }): Buffer {
+export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: string; colors: PaySheetColors; logo: Logo; /** YYYY-MM-DD on the company's own clock (never the server's UTC day). */ generatedOn: string }): Buffer {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' })
   doc.setCreationDate(new Date('2000-01-01T00:00:00Z')) // the file bytes depend only on the sheet (golden test)
   const W = doc.internal.pageSize.getWidth()
@@ -29,8 +38,15 @@ export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: st
     let x = M
     if (input.logo) {
       try {
-        doc.addImage(input.logo.data, input.logo.format, M, 16, 54, 54)
-        x = M + 66
+        // Natural aspect ratio, fitted inside a box; on a white chip so dark artwork still reads on any header color.
+        const props = doc.getImageProperties(input.logo.data)
+        const { w, h } = fitLogo(props.width, props.height)
+        const pad = 5
+        const chipH = LOGO_MAX_H + 2 * pad
+        fill([255, 255, 255])
+        doc.roundedRect(M, (86 - chipH) / 2, w + 2 * pad, chipH, 4, 4, 'F')
+        doc.addImage(input.logo.data, input.logo.format, M + pad, (86 - h) / 2, w, h)
+        x = M + w + 2 * pad + 12
       } catch {
         /* a logo that will not draw leaves the name alone */
       }

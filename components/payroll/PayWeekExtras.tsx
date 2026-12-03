@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/field'
 import { toast } from '@/components/ui/toast'
-import { formatMoney } from '@/lib/format'
+import { formatDate, formatMoney } from '@/lib/format'
 import type { PayWeekAdvance } from '@/lib/payroll-pay-week'
 import { EXPORT_CHOICES, EXPORT_PROVIDER_LABEL, type ExportChoice } from '@/lib/payroll-provider-export'
 
@@ -272,11 +272,115 @@ export function PayWeekExports({ periodId, draft, provider, canEditCodes, csvHre
   )
 }
 
-/** Pay sheets: an approved week's real ones, or a PREVIEW of the open week. One zip with everyone's PDF. */
-export function PaySheetButton({ periodId, draft }: { periodId: string; draft: boolean }) {
+type SheetRow = { customer: string; address: string; payType: string; amount: number; running: number; math?: string }
+type SheetEntry = { userId: string; filename: string; sheet: { person: string; payDate: string; rows: SheetRow[]; total: number; carried: number; preview: boolean; showMath: boolean } }
+type SheetBundle = { companyName: string; colors: { primary: string; accent: string; text: string; light: string }; generatedOn: string; logoHref: string | null; entries: SheetEntry[] }
+
+/** One person's pay sheet in the page (landscape-style: a header band, a bordered table, a total block). Fed by the same sheet objects the PDF is drawn from. */
+function SheetCard({ bundle, entry, pdfHref }: { bundle: SheetBundle; entry: SheetEntry; pdfHref: string }) {
+  const { sheet } = entry
+  const { colors } = bundle
   return (
-    <Button asChild variant="secondary" size="sm">
-      <a href={`${API}/pay-sheet?period=${periodId}${draft ? '&preview=1' : ''}`}>{draft ? 'Preview pay sheets' : 'Pay sheets (PDF)'}</a>
-    </Button>
+    <section className="relative overflow-hidden rounded-ui border border-surface-line bg-white text-black" aria-label={`Pay sheet for ${sheet.person}`}>
+      <div className="flex flex-wrap items-center gap-3 px-4 py-3 text-white" style={{ backgroundColor: colors.primary }}>
+        {bundle.logoHref ? (
+          <span className="flex h-12 items-center rounded-ui bg-white px-2">
+            {/* natural aspect ratio: fit inside a box, never stretch */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={bundle.logoHref} alt="" className="max-h-9 w-auto max-w-[8rem] object-contain" />
+          </span>
+        ) : null}
+        <div className="min-w-0 flex-1">
+          <p className="text-ui-lg font-bold">{bundle.companyName}</p>
+          <p className="text-ui-sm">Pay sheet</p>
+        </div>
+        <div className="text-right">
+          <p className="text-ui-lg font-bold">{sheet.person}</p>
+          <p className="text-ui-sm">Pay date {formatDate(sheet.payDate)}</p>
+          {sheet.preview ? <p className="text-ui-sm">Preview made {formatDate(bundle.generatedOn)}</p> : null}
+        </div>
+      </div>
+      {sheet.preview ? <p className="px-4 pt-3 text-ui-sm font-bold uppercase tracking-wide text-black">Preview - not final</p> : null}
+      <div className="hidden overflow-x-auto p-4 sm:block">
+        <table className="w-full border border-black/30 text-left text-ui-sm text-black">
+          <thead style={{ backgroundColor: colors.light }}>
+            <tr>
+              <th className="p-2">Customer</th><th className="p-2">Address</th><th className="p-2">Pay type</th>
+              {sheet.showMath ? <th className="p-2">How</th> : null}
+              <th className="p-2 text-right">Amount</th><th className="p-2 text-right">Running total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sheet.rows.map((r, i) => (
+              <tr key={i} className="border-t border-black/20">
+                <td className="p-2">{r.customer}</td><td className="p-2">{r.address}</td><td className="p-2">{r.payType}</td>
+                {sheet.showMath ? <td className="p-2">{r.math ?? ''}</td> : null}
+                <td className="p-2 text-right tabular-nums">{formatMoney(r.amount)}</td><td className="p-2 text-right tabular-nums">{formatMoney(r.running)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ul className="flex flex-col gap-2 p-4 sm:hidden">
+        {sheet.rows.map((r, i) => (
+          <li key={i} className="rounded-ui border border-black/30 p-3 text-ui-sm text-black">
+            <div className="flex justify-between gap-3"><span className="font-semibold">{r.payType}</span><span className="font-semibold tabular-nums">{formatMoney(r.amount)}</span></div>
+            {r.customer || r.address ? <p>{[r.customer, r.address].filter(Boolean).join(' · ')}</p> : null}
+            {sheet.showMath && r.math ? <p>{r.math}</p> : null}
+            <p>Running total {formatMoney(r.running)}</p>
+          </li>
+        ))}
+      </ul>
+      {sheet.carried > 0 ? <p className="px-4 text-ui-sm text-black">{formatMoney(sheet.carried)} is carried to next week (a check cannot go below $0).</p> : null}
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+        <Button asChild variant="secondary" size="sm"><a href={pdfHref}>Download PDF</a></Button>
+        <div className="flex items-center gap-4 rounded-ui px-4 py-3 text-white" style={{ backgroundColor: colors.primary }}>
+          <span className="text-ui-sm font-bold">TOTAL TO PAY</span>
+          <span className="text-ui-xl font-bold tabular-nums">{formatMoney(sheet.total)}</span>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/**
+ * Pay sheets in the page: an approved week's real ones, or a PREVIEW of the open week. Each person's sheet is shown here (the same sheet
+ * objects the PDF is drawn from) with Download PDF per person and one zip for everyone.
+ */
+export function PaySheetButton({ periodId, draft }: { periodId: string; draft: boolean }) {
+  const [open, setOpen] = React.useState(false)
+  const [bundle, setBundle] = React.useState<SheetBundle | null>(null)
+  const [error, setError] = React.useState<string | null>(null)
+  const base = `${API}/pay-sheet?period=${periodId}${draft ? '&preview=1' : ''}`
+  const show = async () => {
+    setOpen(true)
+    setError(null)
+    setBundle(null)
+    try {
+      const r = await fetch(`${base}&format=json`)
+      const body = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(body?.error || 'Could not load the pay sheets')
+      setBundle(body as SheetBundle)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  return (
+    <>
+      <Button variant="secondary" size="sm" onClick={show}>{draft ? 'Preview pay sheets' : 'Pay sheets'}</Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent title={draft ? 'Pay sheets (preview)' : 'Pay sheets'} className="sm:max-w-5xl">
+          {error ? <p className="text-ui-base text-black">{error}</p> : !bundle ? <p className="text-ui-base text-black">Loading…</p> : (
+            <div className="flex flex-col gap-4">
+              {bundle.entries.map((e) => <SheetCard key={e.userId} bundle={bundle} entry={e} pdfHref={`${base}&user=${e.userId}`} />)}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setOpen(false)}>Close</Button>
+            <Button asChild><a href={base}>Download all (zip)</a></Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }

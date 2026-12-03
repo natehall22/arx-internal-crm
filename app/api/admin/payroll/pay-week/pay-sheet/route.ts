@@ -1,12 +1,14 @@
 /**
- * GET ?period=id[&user=id][&preview=1] — pay sheets (landscape PDF) for a week: one person's PDF, or everyone's in one zip.
+ * GET ?period=id[&user=id][&preview=1][&format=json] — pay sheets for a week: one person's PDF, or everyone's in one zip; format=json returns the same
+ * sheet objects the PDF is drawn from, for the in-page view.
  * An approved week is read from its stored lines. An open week is only produced with preview=1 and carries a "PREVIEW - not final" mark.
  * Payroll admins and owners; a rep gets only their own approved sheet from /api/me/pay/sheet.
  */
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requirePayrollAdminApi } from '@/lib/payroll-admin-api'
-import { renderPaySheets, zipSheets } from '@/lib/payroll-pay-sheet-server'
+import { orgLogoHref } from '@/lib/files/files-object'
+import { loadPaySheets, renderPaySheets, zipSheets } from '@/lib/payroll-pay-sheet-server'
 import { isUuid, loadPayWeek } from '@/lib/payroll-pay-week'
 
 export const dynamic = 'force-dynamic'
@@ -22,6 +24,14 @@ export async function GET(request: NextRequest) {
   try {
     const week = await loadPayWeek(a.admin, a.profile.org_id, new Date(), periodId)
     if (week.state !== 'approved' && sp.get('preview') !== '1') return NextResponse.json({ error: 'This week is not approved yet. Use Preview.', code: 'not_approved' }, { status: 409 })
+    if (sp.get('format') === 'json') {
+      const [bundle, { data: org }] = await Promise.all([
+        loadPaySheets(a.admin, a.profile.org_id, week, { userId: userId ?? undefined }),
+        a.admin.from('orgs').select('logo_url, settings').eq('id', a.profile.org_id).maybeSingle(),
+      ])
+      if (bundle.entries.length === 0) return NextResponse.json({ error: 'Nothing to put on a sheet' }, { status: 404 })
+      return NextResponse.json({ ...bundle, logoHref: orgLogoHref(a.profile.org_id, org ?? {}) }, { headers: { 'Cache-Control': 'no-store' } })
+    }
     const sheets = await renderPaySheets(a.admin, a.profile.org_id, week, { userId: userId ?? undefined })
     if (sheets.length === 0) return NextResponse.json({ error: 'Nothing to put on a sheet' }, { status: 404 })
     const headers = { 'Cache-Control': 'no-store' }
