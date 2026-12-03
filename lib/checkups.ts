@@ -456,12 +456,15 @@ export async function loadInspectorCandidates(admin: SupabaseClient, orgId: stri
   const crIds = Array.from(new Set(users.map((u) => u.custom_role_id).filter((x): x is string => !!x)))
   const roles = new Map<string, { name: string | null; display_name: string | null }>()
   if (crIds.length > 0) {
-    const { data: crs } = await admin.from('custom_roles').select('id, name, display_name').eq('org_id', orgId).in('id', crIds)
+    const { data: crs, error: crErr } = await admin.from('custom_roles').select('id, name, display_name').eq('org_id', orgId).in('id', crIds)
+    // Fail closed: a role we can't read might be a field role.
+    if (crErr) return users.filter((u) => !u.custom_role_id && !isFieldRoleLike({ role: u.role, customRoleName: null, customRoleDisplayName: null })).map((u) => ({ id: u.id, name: u.full_name || 'Unnamed' }))
     for (const r of (crs ?? []) as Array<{ id: string; name: string | null; display_name: string | null }>) roles.set(r.id, r)
   }
   return users
     .filter((u) => {
       const cr = u.custom_role_id ? roles.get(u.custom_role_id) : null
+      if (u.custom_role_id && !cr) return false
       return !isFieldRoleLike({ role: u.role, customRoleName: cr?.name ?? null, customRoleDisplayName: cr?.display_name ?? null })
     })
     .map((u) => ({ id: u.id, name: u.full_name || 'Unnamed' }))
