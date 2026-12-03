@@ -56,9 +56,27 @@ export function payTypeKey(l: PayWeekLine): string {
 export function payTypeLabel(l: PayWeekLine, labels: Record<string, string>): string {
   const key = payTypeKey(l)
   if (labels[key]) return labels[key]
+  // A fix tied to a job is that job's commission (Nathan); one with no job is a plain adjustment, or a correction when it takes money back.
+  if (l.kind === 'Adjustment' && l.jobId && !SYSTEM_ADJUSTMENTS.has(l.adjustmentKind ?? '')) return 'Commission'
+  if (l.kind === 'Adjustment' && key === 'fix' && l.amount < 0) return 'Correction'
   if (l.kind === 'Bonus' && l.what && l.what !== 'Bonus') return titleCase(l.what)
   return DEFAULT_LABELS[key] ?? titleCase(payoutRoleWord(key))
 }
+
+/**
+ * What stands in the Customer column of a line with no job: the first plain phrase of its reason, with any rate or dollar figure left
+ * out (the sheet shows no math unless the company turned it on) and cut to fit. Never blank for a line that has any words at all.
+ */
+export function shortReason(reason: string | null | undefined, fallback = ''): string {
+  const parts = String(reason ?? '').split(/[,;]| [-–—] /).map((x) => x.trim())
+  const first = parts.find((x) => x && !/[%$]/.test(x)) ?? ''
+  const text = first.replace(/^(one-off|fix|adjustment)\s*:\s*/i, '').trim() || first
+  const out = text.length > 40 ? `${text.slice(0, 39).trimEnd()}…` : text
+  return out || fallback
+}
+
+/** Lines the system writes itself: their reason is a sentence with figures, so the column says what the line is. */
+const SYSTEM_ADJUSTMENTS = new Set(['advance', 'advance_recovery', 'balance'])
 
 export type PaySheetRow = { customer: string; address: string; payType: string; amount: number; running: number; math?: string }
 export type PaySheet = {
@@ -82,7 +100,9 @@ export function buildPaySheet(week: Pick<PayWeek, 'state' | 'period'>, p: PayWee
   for (const l of p.lines) {
     if (Math.round(l.amount * 100) === 0) continue
     running = Math.round((running + l.amount) * 100) / 100
-    rows.push({ customer: l.customer ?? '', address: l.address ?? (l.kind === 'Commission' ? l.what : ''), payType: payTypeLabel(l, settings.labels), amount: l.amount, running, ...(settings.showMath && l.math ? { math: l.math } : {}) })
+    // A line tied to a job names its customer and street; one with no job says what it is for, so no row is left blank.
+    const customer = l.customer || (l.kind === 'Adjustment' && !l.address ? (SYSTEM_ADJUSTMENTS.has(l.adjustmentKind ?? '') ? l.what : shortReason(l.math, l.what)) : '')
+    rows.push({ customer, address: l.address ?? (l.kind === 'Commission' ? l.what : ''), payType: payTypeLabel(l, settings.labels), amount: l.amount, running, ...(settings.showMath && l.math ? { math: l.math } : {}) })
   }
   return { person: p.name, payDate: week.period.payDate, weekStart: week.period.weekStart, weekEnding: week.period.weekEnding, rows, total: p.total, carried: p.raw < 0 ? Math.round(-p.raw * 100) / 100 : 0, preview: week.state !== 'approved', showMath: settings.showMath }
 }
