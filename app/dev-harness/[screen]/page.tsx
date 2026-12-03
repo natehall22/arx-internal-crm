@@ -212,6 +212,7 @@ const HARNESS_MESSAGES_VIEW = {
   blockers: ['The database needs an update before any email can go out (migration 202611120050).'],
   samples: Object.fromEntries(MESSAGE_KINDS.map((k) => [k, { subject: HARNESS_MESSAGE_SAMPLES[k].subject, html: HARNESS_MESSAGE_SAMPLES[k].html }])) as Record<(typeof MESSAGE_KINDS)[number], { subject: string; html: string }>,
 }
+import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
 import ItemPricingRules, { emptyRules, type RulesForm } from '@/components/admin/ItemPricingRules'
 import { HARNESS_CATCH_UP_JOBS, HARNESS_CATCH_UP_STUCK, HARNESS_VIEWER_ID } from '@/e2e/fixtures'
 
@@ -443,6 +444,19 @@ export default function Harness({ params }: { params: { screen: string } }) {
               ],
             }}
           />
+        </div>
+      )
+    case 'deal-inspection':
+      return (
+        <div className="mx-auto max-w-xl space-y-4 p-3">
+          <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+            <p className="text-base font-semibold text-blue-800">Inspection Needed</p>
+            <DealInspectionActions dealId="deal-1" stepWord="inspection" bookedLabel={null} canSchedule blockedReason={null} submitHref="/appointments/feedback?lead_id=l1" submitLabel="Submit results" rescheduleHref={null} />
+          </div>
+          <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+            <p className="text-base font-semibold text-blue-800">Inspection Scheduled</p>
+            <DealInspectionActions dealId="deal-2" stepWord="inspection" bookedLabel="Thu, Dec 4 at 9:00 AM" canSchedule blockedReason={null} submitHref="/appointments/feedback?lead_id=l2" submitLabel="Submit results" rescheduleHref="/appointments?reschedule=a1" />
+          </div>
         </div>
       )
     case 'checkups':

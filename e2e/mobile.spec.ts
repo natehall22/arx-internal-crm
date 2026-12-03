@@ -774,6 +774,18 @@ const SCREENS: Screen[] = [
     states: [
       { name: 'told', run: async (p) => { await p.getByRole('button', { name: 'On my way' }).first().click(); await p.waitForSelector('text=Customer told you’re on the way') } },
     ] },
+  { name: 'deal-inspection-step', path: '/dev-harness/deal-inspection', ready: 'text=Booked for Thu, Dec 4 at 9:00 AM',
+    mock: async (p) => {
+      await p.route('**/api/leads/scheduling-resources**', (route) => route.fulfill(json({ allowed: true, teams: [], users: [{ id: 'u1', full_name: 'Sam Closer' }], inspectionDurationMinutes: 60 })))
+    },
+    // Nothing booked: Schedule inspection is the primary button and Submit results stays beside it; booked: the time + Reschedule.
+    states: [
+      { name: 'schedule-opens', run: async (p) => {
+        await p.getByRole('button', { name: 'Schedule inspection' }).first().click()
+        await p.waitForSelector('text=Schedule inspection >> nth=1')
+        if ((await p.getByRole('link', { name: /Reschedule inspection/ }).count()) !== 1) throw new Error('Reschedule link missing on the booked deal')
+      } },
+    ] },
   { name: 'new-lead-form', path: '/dev-harness/new-lead', ready: 'text=Service requested',
     mock: async (p) => {
       await p.route('**/api/leads/scheduling-resources**', (route) => route.fulfill(json({ closers: [], inspectionTypes: [] })))

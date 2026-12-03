@@ -12,7 +12,10 @@ type SchedulingResources = {
 }
 
 type Props = {
-  leadId: string
+  /** Book for this lead (the lead page). */
+  leadId?: string
+  /** Book for this deal (the opportunity page); its route finds or makes the lead. Used when no leadId is given. */
+  dealId?: string
   open: boolean
   onClose: () => void
   /** After successful booking — e.g. router.refresh */
@@ -20,11 +23,13 @@ type Props = {
 }
 
 export default function LeadInspectionScheduleModal({
-  leadId,
+  leadId: leadIdProp,
+  dealId,
   open,
   onClose,
   onScheduled,
 }: Props) {
+  const leadId = leadIdProp || dealId || ''
   const [resources, setResources] = useState<SchedulingResources | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -59,7 +64,7 @@ export default function LeadInspectionScheduleModal({
 
       const closerUserId =
         p.useRoundRobin && p.teamId ? `team:${p.teamId}` : p.closerUserId
-      const res = await fetch(`/api/leads/${leadId}/schedule-inspection`, {
+      const res = await fetch(leadIdProp ? `/api/leads/${leadIdProp}/schedule-inspection` : `/api/opportunities/${dealId}/schedule-inspection`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -82,7 +87,7 @@ export default function LeadInspectionScheduleModal({
       onScheduled?.()
       onClose()
     },
-    [leadId, onClose, onScheduled]
+    [leadId, leadIdProp, dealId, onClose, onScheduled]
   )
 
   if (!open || !leadId) return null

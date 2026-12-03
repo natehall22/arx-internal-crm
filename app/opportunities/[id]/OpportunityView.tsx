@@ -1,4 +1,9 @@
+import type { ReactNode } from 'react'
 import { requireAuth } from '@/lib/auth'
+import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
+import { dealInspectionState, missingInspectionBasics } from '@/lib/deal-inspection-schedule'
+import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
+import { formatDateTimeInTimezone, orgTimeZone, timeZoneLabel } from '@/lib/timezone'
 import { createServiceClient } from '@/lib/supabase/service'
 import { dealInViewerScope, pageNeedsDealScopeCheck } from '@/lib/deal-scope'
 import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
@@ -225,7 +230,7 @@ export default async function OpportunityView({
           .eq('lead_id', opportunity.lead_id)
           .order('created_at', { ascending: false })
       : Promise.resolve({ data: [] as any[] }),
-    supabase.from('orgs').select('settings').eq('id', profile.org_id).single(),
+    supabase.from('orgs').select('settings, timezone').eq('id', profile.org_id).single(),
   ])
 
   const inspectionOutcomeSettings = orgSettings?.settings?.inspection_outcomes
@@ -411,6 +416,17 @@ export default async function OpportunityView({
     .limit(1)
     .maybeSingle()
 
+  // Inspections still on the books (booked, not cancelled / completed): drives Schedule vs the booked time + Reschedule.
+  const { data: activeInspectionRows } = await supabase
+    .from('scheduled_appointments')
+    .select('id, scheduled_for, status, appointment_type')
+    .eq('opportunity_id', params.id)
+    .eq('org_id', profile.org_id)
+    .eq('appointment_type', 'inspection')
+    .in('status', ['scheduled', 'confirmed'])
+  const dealInspection = dealInspectionState(activeInspectionRows)
+  const canScheduleInspection = await userHasSchedulingCreate(supabase, profile.id, profile)
+
   let closeScheduledFor: string | null = null
   let closeOutcome: string | null = null
   let closeOutcomeSubmittedAt: string | null = null
@@ -511,6 +527,8 @@ export default async function OpportunityView({
     secondaryLabel?: string
     /** Render Mark as Lost in the banner (same server action as footer) */
     showMarkLost?: boolean
+    /** Replaces the link buttons (the inspection step: Schedule / Reschedule / Submit results). */
+    actions?: ReactNode
   }
   let nextStep: NextStep | null = null
 
@@ -620,7 +638,33 @@ export default async function OpportunityView({
     nextStep = { icon: '📋', title: 'Marked as Lost', body: 'You can still follow up or reopen this opportunity if the customer comes back.', bg: 'bg-gray-50 border-gray-200', titleColor: 'text-gray-700' }
   } else if (!opportunityForInspectionUi.inspection_outcome) {
     // Step 1 — no inspection result yet
-    nextStep = { icon: '🔍', title: baseInsp ? 'Inspection Needed' : `${inspWord} needed`, body: baseInsp ? 'Run the inspection and submit your results below.' : `Do the ${lowerInsp} and submit your results below.`, bg: 'bg-blue-50 border-blue-200', titleColor: 'text-blue-800', link: inspectionFeedbackUrl, linkLabel: baseInsp ? 'Submit Inspection' : `Submit ${lowerInsp}` }
+    const booked = dealInspection.kind === 'booked' ? dealInspection : null
+    const orgZone = orgTimeZone(orgSettings?.timezone)
+    const bookedLabel = booked ? `${formatDateTimeInTimezone(booked.slot.scheduled_for, orgZone)} ${timeZoneLabel(orgZone)}` : null
+    const missingBasics = missingInspectionBasics({ name: customerName === 'Unknown Customer' ? null : customerName, phone: customerPhone, address: opportunity.address_text || leadRow?.address_text })
+    const blockedReason = missingBasics.length > 0 ? `Save ${missingBasics.join(', ')} before scheduling.` : null
+    nextStep = {
+      icon: '🔍',
+      title: booked ? (baseInsp ? 'Inspection Scheduled' : `${inspWord} scheduled`) : (baseInsp ? 'Inspection Needed' : `${inspWord} needed`),
+      body: booked
+        ? (booked.overdue ? `The ${lowerInsp} time has passed. Submit your results, or reschedule it.` : `Run the ${lowerInsp} and submit your results when it is done.`)
+        : `Schedule the ${lowerInsp}, or submit your results below if it is already done.`,
+      bg: 'bg-blue-50 border-blue-200',
+      titleColor: 'text-blue-800',
+      actions: (
+        <DealInspectionActions
+          dealId={params.id}
+          stepWord={lowerInsp}
+          bookedLabel={bookedLabel}
+          overdue={booked?.overdue}
+          canSchedule={canScheduleInspection}
+          blockedReason={blockedReason}
+          submitHref={inspectionFeedbackUrl}
+          submitLabel={baseInsp ? 'Submit results' : `Submit ${lowerInsp} results`}
+          rescheduleHref={booked ? `/appointments?reschedule=${booked.slot.id}` : null}
+        />
+      ),
+    }
   } else if (
     opportunityForInspectionUi.inspection_outcome === 'not_home' &&
     hasInsideSalesFollowUp &&
@@ -1012,7 +1056,8 @@ export default async function OpportunityView({
             <div className="flex-1 min-w-0">
               <p className={`font-semibold text-sm sm:text-base ${nextStep.titleColor}`}>{nextStep.title}</p>
               <p className="text-sm text-gray-600 mt-0.5">{nextStep.body}</p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
+              {nextStep.actions}
+              <div className={`${nextStep.actions ? '' : 'mt-3 '}flex flex-wrap items-center gap-2`}>
                 {nextStep.link && (
                   <Link
                     href={nextStep.link}

@@ -7,6 +7,10 @@ import DeleteProposalButton from '@/components/opportunities/DeleteProposalButto
 import ReferredByPicker from '@/components/referral-partners/ReferredByPicker'
 import { Card, CardContent, CardHeader, CardTitle, StatusPill } from '@/components/ui'
 import { requireAuth } from '@/lib/auth'
+import DealInspectionActions from '@/components/opportunities/DealInspectionActions'
+import { dealInspectionState } from '@/lib/deal-inspection-schedule'
+import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
+import { formatDateTimeInTimezone, orgTimeZone, timeZoneLabel } from '@/lib/timezone'
 import { maySendForms } from '@/lib/signing/access'
 import { loadHasSaleFlow } from '@/lib/signing/sale-flow'
 import { sendFormHref } from '@/lib/signing/send-form-href'
@@ -72,18 +76,31 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const builderUrl = `/proposals/builder?opportunity_id=${dealId}&customer_name=${encodeURIComponent(ctx.customer.name || '')}&customer_address=${encodeURIComponent(opp.address_text || '')}`
   // Same answer as the progress stepper (visitDone): a deal with a quote, a signed contract or a job is past the visit.
   const visited = visitDone({ outcome: opp.inspection_outcome, hasProposal: list.length > 0, signed: (contracts ?? []).some((c) => c.status === 'completed'), hasJob: !!ctx.job, appointmentCompleted: await loadInspectionCompleted(admin, orgId, dealId) })
+  const [{ data: activeInspections }, { data: orgTz }, canSchedule] = await Promise.all([
+    admin.from('scheduled_appointments').select('id, scheduled_for, status, appointment_type').eq('opportunity_id', dealId).eq('org_id', orgId).eq('appointment_type', 'inspection').in('status', ['scheduled', 'confirmed']),
+    admin.from('orgs').select('timezone').eq('id', orgId).maybeSingle(),
+    userHasSchedulingCreate(admin, profile.id, profile),
+  ])
+  const booking = dealInspectionState(activeInspections)
+  const bookedSlot = booking.kind === 'booked' ? booking : null
+  const zone = orgTimeZone(orgTz?.timezone)
   const visitUrl = ctx.deal.lead_id ? `/appointments/feedback?lead_id=${ctx.deal.lead_id}` : null
 
   const work = workStepLink({ hasJobTab: ctx.tabs.includes('job'), jobStatus: ctx.job?.status ?? null, base, boardWord: t(orgProfile, 'jobBoard') })
   // Next step (short version of the opportunity page's): visit → quote → approval → work.
-  let step: { title: string; body: string; href?: string; label?: string } | null = null
+  let step: { title: string; body: string; href?: string; label?: string; actions?: React.ReactNode } | null = null
   if (opp.status === 'won') step = work.kind === 'cancelled'
     ? { title: 'Job cancelled', body: 'This job was cancelled, so there is nothing to schedule.' }
     : { title: 'Won', body: work.kind === 'job' ? 'Schedule the work on the job.' : `Schedule the work from the ${lower(t(orgProfile, 'jobBoard'))}.`, href: work.href, label: work.label }
   else if (opp.status === 'lost') step = { title: 'Marked as lost', body: 'You can reopen this if the customer comes back.' }
-  // A deal with no lead has nothing to log a visit against: go straight to the quote (the header says the same).
-  else if (!visited && visitUrl) step = { title: `${inspWord} needed`, body: `Do the ${lower(inspWord)} and log what you found.`, ...(visitUrl ? { href: visitUrl, label: `Log the ${lower(inspWord)}` } : {}) }
-  else if (list.length === 0) step = { title: `Build the ${lower(propWord)}`, body: opp.inspection_outcome ? `The ${lower(inspWord)} is done.` : 'Build it and send it to the customer.', href: builderUrl, label: `Build the ${lower(propWord)}` }
+  // Not visited yet and a visit form to log it on (the deal has a lead): schedule it here, or log what was found. A deal with no lead has no
+  // visit form, so it goes on to the quote — but it can still book its visit from this card (the booking makes the deal its lead).
+  else if (!visited && visitUrl) step = {
+    title: bookedSlot ? `${inspWord} scheduled` : `${inspWord} needed`,
+    body: bookedSlot ? `Do the ${lower(inspWord)} and log what you found.` : `Schedule the ${lower(inspWord)}, or log what you found if it is done.`,
+    actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule={canSchedule} blockedReason={null} submitHref={visitUrl} submitLabel={`Log the ${lower(inspWord)}`} rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} />,
+  }
+  else if (list.length === 0) step = { title: `Build the ${lower(propWord)}`, body: opp.inspection_outcome ? `The ${lower(inspWord)} is done.` : 'Build it and send it to the customer.', href: builderUrl, label: `Build the ${lower(propWord)}`, ...(!visited && !visitUrl && canSchedule ? { actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule blockedReason={null} submitHref={null} submitLabel="" rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} /> } : {}) }
   else if (!list.some((p) => p.status === 'accepted')) step = { title: `Send the ${lower(propWord)} for approval`, body: features.quoteApproval ? 'Open it to send the customer their approval link.' : 'Open it to send it to the customer.', href: `/proposals/${list[0].id}`, label: `Open the ${lower(propWord)}` }
   else step = work.kind === 'cancelled' ? { title: 'Job cancelled', body: 'This job was cancelled, so there is nothing to schedule.' } : { title: `${propWord} approved`, body: 'Schedule the work.', href: work.href, label: work.label }
 
@@ -132,6 +149,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
           <CardContent>
             <p className="font-semibold text-ink">{step.title}</p>
             <p className="mt-1 text-ink-muted">{step.body}</p>
+            {step.actions}
             {step.href && <Link href={step.href} className="mt-3 inline-flex min-h-tap items-center rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white">{step.label} ▸</Link>}
           </CardContent>
         </Card>
