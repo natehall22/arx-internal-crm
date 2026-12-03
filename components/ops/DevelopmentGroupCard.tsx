@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { formatDate } from '@/lib/format'
@@ -43,6 +43,13 @@ export default function DevelopmentGroupCard({
   const stuck = jobs.filter((j) => j.catch_up?.stuck).length
   const flags = [overdue && `${overdue} overdue`, urgent && `${urgent} urgent`, stuck && `${stuck} stuck`].filter(Boolean).join(' · ')
   const autoOpen = forceOpen || Boolean(overdue || urgent || stuck)
+  // A filter turning on wins over an earlier tap-closed: the match must show. The person can still close it afterwards.
+  useEffect(() => {
+    if (forceOpen) {
+      setExpanded(null)
+      setOpen(null)
+    }
+  }, [forceOpen])
   const expanded = tapExpanded ?? autoOpen
   const open = tapOpen ?? autoOpen
   const lots = jobs.map((j) => j.development?.lot).filter((l): l is string => Boolean(l))
