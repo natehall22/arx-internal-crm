@@ -318,7 +318,7 @@ function Shell({ children, company, bottomBar }: { children: React.ReactNode; co
     <main className={`mx-auto min-h-screen max-w-xl bg-white px-4 py-5 text-[#2c2c2a] ${bottomBar ? 'pb-32' : 'pb-10'}`}>
       {company ? (
         <header className="mb-4 flex items-center gap-3">
-          {company.logoHref ? <img src={company.logoHref} alt={company.name} className="max-h-12 max-w-[200px]" /> : <span className="text-xl font-bold text-[#2c2c2a]">{company.name}</span>}
+          {company.logoHref ? <img src={company.logoHref} alt={company.name} className="h-auto max-h-12 w-auto max-w-[200px] object-contain" /> : <span className="text-xl font-bold text-[#2c2c2a]">{company.name}</span>}
         </header>
       ) : null}
       {children}

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'fs'
 import { PRODUCT_NAME } from '@/lib/product'
 import { join } from 'path'
 import { jsPDF } from 'jspdf'
+import { drawLogo } from '@/lib/pdf/logo-fit'
 import type { PayrollStatementPayload } from '@/lib/payroll-statement'
 import { formatPhoneDashed } from '@/lib/format'
 import { usesOriginalCompanyAssets, type OrgBrand } from '@/lib/org-brand'
@@ -166,7 +167,7 @@ export function buildPayrollStatementPdfBuffer(
     try {
       const buf = readFileSync(COMPANY.logoPath)
       const dataUrl = `data:image/png;base64,${buf.toString('base64')}`
-      doc.addImage(dataUrl, 'PNG', margin, y, 72, 48)
+      drawLogo(doc, { data: dataUrl, format: 'PNG' }, { x: margin, y, maxW: 72, maxH: 48, align: 'left', valign: 'top' })
     } catch {
       /* skip broken logo */
     }

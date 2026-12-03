@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf'
 
 import type { PaySheet, PaySheetColors } from '@/lib/payroll-pay-sheet'
+import { drawLogo, logoSize, type LogoImage } from '@/lib/pdf/logo-fit'
 
 /**
  * The pay sheet PDF: landscape letter, a header band (logo + company name, person, pay date), a bordered table (customer, address,
@@ -14,13 +15,7 @@ const dateWords = (ymd: string) => new Date(`${ymd}T12:00:00Z`).toLocaleDateStri
 const LOGO_MAX_W = 130
 const LOGO_MAX_H = 46
 
-/** The logo's drawn size: its own aspect ratio, fitted inside the box (never stretched). */
-export function fitLogo(width: number, height: number): { w: number; h: number } {
-  const scale = Math.min(LOGO_MAX_W / width, LOGO_MAX_H / height)
-  return { w: width * scale, h: height * scale }
-}
-
-export type Logo = { data: Uint8Array; format: 'PNG' | 'JPEG' } | null
+export type Logo = LogoImage | null
 
 export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: string; colors: PaySheetColors; logo: Logo; /** YYYY-MM-DD on the company's own clock (never the server's UTC day). */ generatedOn: string }): Buffer {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' })
@@ -37,19 +32,17 @@ export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: st
     doc.rect(0, 0, W, 86, 'F')
     let x = M
     if (input.logo) {
+      // Natural aspect ratio, fitted inside a box; on a white chip so dark artwork still reads on any header color.
+      // The image is decoded before the chip is drawn; if the draw itself fails the band is repainted so no white chip stays under white text.
       try {
-        // Natural aspect ratio, fitted inside a box; on a white chip so dark artwork still reads on any header color.
-        const props = doc.getImageProperties(input.logo.data)
-        const { w, h } = fitLogo(props.width, props.height)
+        const { w } = logoSize(doc, input.logo, LOGO_MAX_W, LOGO_MAX_H)
         const pad = 5
         const chipH = LOGO_MAX_H + 2 * pad
         fill([255, 255, 255])
         doc.roundedRect(M, (86 - chipH) / 2, w + 2 * pad, chipH, 4, 4, 'F')
-        doc.addImage(input.logo.data, input.logo.format, M + pad, (86 - h) / 2, w, h)
+        if (!drawLogo(doc, input.logo, { x: M + pad, y: (86 - LOGO_MAX_H) / 2, maxW: w, maxH: LOGO_MAX_H, align: 'left' })) throw new Error('logo did not draw')
         x = M + w + 2 * pad + 12
       } catch {
-        // A logo that will not draw leaves the name alone: the image was decoded before the chip, and if the draw itself failed
-        // the band is repainted so no white chip is left under white text.
         x = M
         fill(c.primary)
         doc.rect(0, 0, W, 86, 'F')

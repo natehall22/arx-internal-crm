@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'fs'
 import { PRODUCT_NAME } from '@/lib/product'
 import { join } from 'path'
 import { jsPDF } from 'jspdf'
+import { drawLogo } from '@/lib/pdf/logo-fit'
 import { SupabaseClient } from '@supabase/supabase-js'
 import { FILES_BUCKET, buildJobDocumentStoragePath } from '@/lib/files/storage'
 import { newDocumentInsert } from '@/lib/files/documents'
@@ -91,8 +92,8 @@ export function buildCompletionCertificatePdfBuffer(args: {
       const buf = readFileSync(args.logoAbsolutePath)
       const b64 = buf.toString('base64')
       const dataUrl = `data:image/png;base64,${b64}`
-      doc.addImage(dataUrl, 'PNG', pageW / 2 - 58, y, 116, 78)
-      y += 86
+      const drawn = drawLogo(doc, { data: dataUrl, format: 'PNG' }, { x: pageW / 2 - 58, y, maxW: 116, maxH: 78, valign: 'top' })
+      if (drawn) y += drawn.h + 8
     } catch {
       /* skip broken logo */
     }

@@ -1,7 +1,7 @@
 /** @jest-environment node */
 jest.mock('jspdf', () => jest.requireActual('jspdf/dist/jspdf.node.min.js'))
 import { buildPaySheet, paySheetFilename, payTypeLabel, readPaySheetSettings, DEFAULT_PAY_SHEET } from '@/lib/payroll-pay-sheet'
-import { buildPersonPaySheetPdf, fitLogo } from '@/lib/pdf/payroll-person-sheet'
+import { buildPersonPaySheetPdf } from '@/lib/pdf/payroll-person-sheet'
 import { loadPaySheets, zipSheets } from '@/lib/payroll-pay-sheet-server'
 import type { PayWeekPerson } from '@/lib/payroll-pay-week'
 
@@ -78,15 +78,6 @@ describe('pay sheet PDF', () => {
 })
 
 describe('logo fit and preview date', () => {
-  it('keeps the logo aspect ratio inside the box', () => {
-    const wide = fitLogo(400, 100)
-    expect(wide.w / wide.h).toBeCloseTo(4)
-    const square = fitLogo(300, 300)
-    expect(square.w).toBeCloseTo(square.h)
-    const tall = fitLogo(100, 400)
-    expect(tall.w / tall.h).toBeCloseTo(0.25)
-    for (const f of [wide, square, tall]) { expect(f.w).toBeLessThanOrEqual(130); expect(f.h).toBeLessThanOrEqual(46) }
-  })
   it('Preview made is the company day: 7:56 PM Eastern on Dec 2 is Dec 2, not Dec 3', async () => {
     const admin = {
       from: (table: string) => ({

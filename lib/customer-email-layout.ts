@@ -102,7 +102,7 @@ export function renderCustomerEmail(m: CustomerEmail): { html: string; text: str
     .join('')
   const logo = safeHref(c.logoUrl)
   const header = logo
-    ? `<img src="${escapeHtml(logo)}" alt="${escapeHtml(c.name)}" style="max-height:56px;max-width:220px;display:block;margin-bottom:16px;">`
+    ? `<img src="${escapeHtml(logo)}" alt="${escapeHtml(c.name)}" style="height:auto;width:auto;max-height:56px;max-width:220px;display:block;margin-bottom:16px;">`
     : `<div style="font-size:20px;font-weight:700;color:${INK};margin-bottom:16px;">${escapeHtml(c.name)}</div>`
   const pre = m.preheader ? `<div style="display:none;max-height:0;overflow:hidden;">${escapeHtml(m.preheader)}</div>` : ''
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;padding:20px;color:${INK};background:#ffffff;">${pre}
