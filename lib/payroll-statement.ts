@@ -116,6 +116,20 @@ export type PayrollStatementPayload = {
 }
 
 /** The one "what is this person paid" formula: statements, the Pay-this-week preview and the CSV all use it. */
+/**
+ * What a non-office viewer gets of a statement: the office's typed reasons (on fixes and chargebacks) are dropped unless the company's pay
+ * sheet has show math on, the same rule as the pay sheet. System lines (advances, carried balance, weekly minimum) keep their own sentence. Pure.
+ */
+export function redactStatementReasons(s: PayrollStatementPayload, showMath: boolean): PayrollStatementPayload {
+  if (showMath) return s
+  const system = new Set(['advance', 'advance_recovery', 'balance', 'weekly_minimum'])
+  return {
+    ...s,
+    adjustments: s.adjustments?.map((a) => (system.has(a.kind) ? a : { ...a, reason: '' })),
+    chargebacks: s.chargebacks.map((c) => ({ ...c, reason: null })),
+  }
+}
+
 export function computeNetPayout(parts: { commission: number; hourly: number; units: number; bonus: number; chargebacks: number; adjustments?: number }): number {
   return parts.commission + parts.hourly + parts.units + parts.bonus + (parts.adjustments ?? 0) - parts.chargebacks
 }
@@ -160,6 +174,7 @@ export async function buildPayrollStatement(
           .select(
             'id, job_number, customer_id, address_text, commission_comp_base, ntp_date, commission_hold_status, completed_at, sale_date'
           )
+          .eq('org_id', orgId)
           .in('id', jobIds)
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
     supabase
@@ -187,6 +202,7 @@ export async function buildPayrollStatement(
     const { data: customers } = await supabase
       .from('customers')
       .select('id, name')
+      .eq('org_id', orgId)
       .in('id', customerIds)
     for (const c of customers || []) {
       customerNameById.set(c.id as string, (c.name as string) || '')

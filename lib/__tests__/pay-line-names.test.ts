@@ -61,3 +61,17 @@ describe('pay statement summary rows', () => {
     expect(buildSummaryRows(st([plain]), { labels: {}, showMath: false })[2].detail).toBeUndefined()
   })
 })
+
+describe('pay sheet PDF layout', () => {
+  const rows = Array.from({ length: 30 }, (_, i) => ({ customer: 'C', address: 'A', job: `26-${i} · ${'Longname '.repeat(i === 29 ? 40 : 1).trim()} · 1 Elm St`, payType: 'Self-Generated Sales Commission', math: i === 29 ? 'x '.repeat(80) : 'm', amount: 12345.67, running: 99999.99 }))
+  const sh = { person: 'Nathan Hall', payDate: '2026-11-13', weekStart: '2026-11-02', weekEnding: '2026-11-08', rows, total: 5000, carried: 0, preview: false }
+  for (const showMath of [false, true]) {
+    it(`a tall last row moves to the next page and TOTAL TO PAY never covers it (math ${showMath ? 'on' : 'off'})`, () => {
+      const b = buildPersonPaySheetPdf({ ...sh, showMath }, { companyName: 'Acme', colors: DEFAULT_PAY_SHEET.colors, logo: null, generatedOn: '2026-11-12' })
+      const t = text(b)
+      expect((t.match(/\/Type \/Page\b/g) ?? []).length).toBeGreaterThan(1)
+      // every row's text is on a page, and the total block is after the last row on the last page
+      expect(t.lastIndexOf('Longname')).toBeLessThan(t.indexOf('TOTAL TO PAY'))
+    })
+  }
+})

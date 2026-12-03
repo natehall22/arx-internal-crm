@@ -57,7 +57,7 @@ describe('pay sheet PDF', () => {
     expect(text(approved).startsWith('%PDF')).toBe(true)
     expect(text(approved)).toMatch(/MediaBox \[0 0 792\.? 612\.?\]/)
     expect(text(approved)).toContain('Acme Exteriors')
-    expect(text(approved)).toContain('Self-Generated Sales Commission')
+    expect(text(approved)).toContain('Self-Generated')
     expect(text(approved)).toContain('TOTAL TO PAY')
     expect(text(approved)).not.toContain('PREVIEW')
     expect(text(approved)).not.toMatch(/7%|6%/)

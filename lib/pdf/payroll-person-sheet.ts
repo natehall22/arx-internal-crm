@@ -26,7 +26,7 @@ export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: st
   const band = () => drawPayBand(doc, { pageW: W, margin: M, primary: c.primary, logo: input.logo, companyName: input.companyName, subtitle: 'Pay sheet', person: sheet.person, payDateLine: `Pay date ${dateWords(sheet.payDate)}`, ...(sheet.preview ? { extraRight: `Preview made ${dateWords(input.generatedOn)}` } : {}) })
   const cols = sheet.showMath
     ? { customer: M, address: M + 120, type: M + 290, math: M + 430, amount: W - M - 90, running: W - M }
-    : { customer: M, address: M + 190, type: M + 430, math: 0, amount: W - M - 120, running: W - M }
+    : { customer: M, address: M + 190, type: M + 400, math: 0, amount: W - M - 120, running: W - M }
   const head = (y: number) => {
     fill(c.light)
     doc.rect(M, y - 14, W - 2 * M, 22, 'F')
@@ -58,26 +58,30 @@ export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: st
   doc.setFontSize(10)
   doc.setDrawColor(c.accent[0], c.accent[1], c.accent[2])
   doc.setLineWidth(0.5)
-  const top = y - 38
+  let top = y - 38
+  // Column widths stop 60pt short of the right-aligned amount (its widest text) and, with math on, the type column stops at the math column.
+  const typeW = (sheet.showMath ? cols.math - 8 : cols.amount - 60) - cols.type
+  const mathW = cols.amount - 60 - cols.math
   for (const r of sheet.rows) {
-    if (y > H - M - 110) {
+    const lead = doc.splitTextToSize(r.job || [r.customer, r.address].filter(Boolean).join(' · '), cols.type - cols.customer - 14) as string[]
+    const typeLines = doc.splitTextToSize(r.payType, typeW) as string[]
+    const mathLines = sheet.showMath && r.math ? (doc.splitTextToSize(r.math, mathW) as string[]) : []
+    const rowH = 22 + (Math.max(lead.length, typeLines.length, mathLines.length, 1) - 1) * 12
+    // Break on the row's own height, keeping room for the total block under the last row.
+    if (y + rowH > H - M - 80) {
       doc.rect(M, top, W - 2 * M, y - 12 - top)
       doc.addPage()
       mark()
       y = head(M + 20)
+      top = y - 38
     }
     ink(c.text)
     // The first column wraps (a long name or street never runs into the next column); the row is as tall as its tallest cell.
-    const lead = doc.splitTextToSize(r.job || [r.customer, r.address].filter(Boolean).join(' · '), cols.type - cols.customer - 14) as string[]
-    const typeLines = doc.splitTextToSize(r.payType, sheet.showMath ? 130 : 190) as string[]
-    const mathLines = sheet.showMath && r.math ? (doc.splitTextToSize(r.math, 210) as string[]) : []
-    const n = Math.max(lead.length, typeLines.length, mathLines.length, 1)
     doc.text(lead, cols.customer + 6, y, { lineHeightFactor: 1.2 })
     doc.text(typeLines, cols.type, y, { lineHeightFactor: 1.2 })
     if (mathLines.length) doc.text(mathLines, cols.math, y, { lineHeightFactor: 1.2 })
     doc.text(money(r.amount), cols.amount, y, { align: 'right' })
     doc.text(money(r.running), cols.running - 6, y, { align: 'right' })
-    const rowH = 22 + (n - 1) * 12
     doc.line(M, y - 14 + rowH, W - M, y - 14 + rowH)
     y += rowH
   }

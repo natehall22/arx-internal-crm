@@ -76,14 +76,14 @@ export default function MyPayClient() {
       <div key={j.key} className="border-b border-surface-line last:border-b-0">
         <button type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [j.key]: !o[j.key] }))} className="flex min-h-[4rem] w-full items-start gap-3 px-4 py-3 text-left">
           <span className="min-w-0 flex-1">
-            <span className="block font-semibold text-ink">{j.lineKind !== 'Commission' ? `${j.lineKind} · ` : ''}{j.title}</span>
+            <span className="block break-words font-semibold text-ink">{j.lineKind !== 'Commission' ? `${j.lineKind} · ` : ''}{j.title}</span>
             <span className="block text-ui-sm text-ink-muted">{j.why}</span>
           </span>
           <span className={cn('shrink-0 text-right text-ui-lg font-bold tabular-nums text-ink', j.amount < 0 && 'text-danger')}>{formatMoney(j.amount)}</span>
         </button>
         {isOpen ? (
           <div className="px-4 pb-3">
-            <p className="text-ui-base text-ink">{j.math}</p>
+            {j.math ? <p className="break-words text-ui-base text-ink">{j.math}</p> : null}
             {note ? (
               <p className="mt-2 rounded-ui bg-surface-subtle p-3 text-ui-base text-ink"><b>You asked:</b> {note.message}<br />{STATUS_TEXT[note.status] ?? note.status}{note.reply ? ` — “${note.reply}”` : ''}</p>
             ) : (
@@ -112,7 +112,7 @@ export default function MyPayClient() {
 
       {data.nextWeekFixes.length ? (
         <p className="rounded-ui border border-surface-line bg-surface p-3 text-ui-base text-ink">
-          <b>Fixes on your next check:</b> {data.nextWeekFixes.map((f) => `${f.amount > 0 ? '+' : ''}${formatMoney(f.amount)} (${f.reason})`).join('; ')}
+          <b>Fixes on your next check:</b> {data.nextWeekFixes.map((f) => `${f.amount > 0 ? '+' : ''}${formatMoney(f.amount)}${[f.label, f.reason].filter(Boolean).length ? ` (${[f.label, f.reason].filter(Boolean).join(' — ')})` : ''}`).join('; ')}
         </p>
       ) : null}
 

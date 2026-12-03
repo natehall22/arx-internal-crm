@@ -16,7 +16,7 @@ import { buildPayrollStatementEmailHtml, buildPayrollStatementEmailSubject } fro
 const GOLDEN = path.join(process.cwd(), 'lib/__tests__/fixtures/payroll-legacy-statement.golden.json')
 const ORG = 'org1'
 
-function build() {
+function build(address?: string) {
   return createFakeDb(
     {
       orgs: [{ id: ORG, timezone: 'America/New_York', settings: {} }],
@@ -25,7 +25,7 @@ function build() {
         { id: 'p1', org_id: ORG, period_label: '2026-W34', cutoff_at: '2026-08-16T22:10:00Z', scheduled_pay_date: '2026-08-21', status: 'locked', units_frozen_at: null },
       ],
       users: [{ id: 'u1', org_id: ORG, full_name: 'Jordan Vale', role: 'sales_rep', active: true }],
-      production_jobs: [{ id: 'j1', org_id: ORG, job_number: '26-0141', customer_id: 'c1', commission_comp_base: 20000, ntp_date: '2026-08-01', commission_hold_status: null, completed_at: '2026-08-12T15:00:00Z', sale_date: '2026-08-01' }],
+      production_jobs: [{ id: 'j1', org_id: ORG, job_number: '26-0141', customer_id: 'c1', ...(address ? { address_text: address } : {}), commission_comp_base: 20000, ntp_date: '2026-08-01', commission_hold_status: null, completed_at: '2026-08-12T15:00:00Z', sale_date: '2026-08-01' }],
       customers: [{ id: 'c1', org_id: ORG, name: 'Ashley Example' }],
       payroll_payout_lines: [{ id: 'l1', org_id: ORG, payroll_period_id: 'p1', job_id: 'j1', user_id: 'u1', participant_role: 'sales_rep', gross_amount: 1400, net_amount: 1400, chargeback_applied_amount: 0, hourly_earnings: 0, total_earnings: 1400, payroll_job_snapshot_id: 's1' }],
       payroll_rep_hours: [{ org_id: ORG, payroll_period_id: 'p1', user_id: 'u1', regular_hours: 10, overtime_hours: 1, hourly_rate_snapshot: 18, hourly_earnings: 207, notes: 'n' }],
@@ -56,5 +56,13 @@ describe('legacy statement is byte-identical while the flag is off', () => {
       fs.writeFileSync(GOLDEN, text)
     }
     expect(text).toBe(fs.readFileSync(GOLDEN, 'utf8'))
+  })
+
+  it('a job with an address adds only the street to its deal row; everything else is the golden', async () => {
+    const plain = await buildPayrollStatement(build().client, ORG, 'p1', 'u1')
+    const withAddr = await buildPayrollStatement(build('12 Elm St, Concord, NC 28027').client, ORG, 'p1', 'u1')
+    expect(withAddr!.deals[0].address).toBe('12 Elm St')
+    const stripped = { ...withAddr!, deals: withAddr!.deals.map(({ address, ...d }) => { void address; return d }) }
+    expect(JSON.stringify(stripped)).toBe(JSON.stringify(plain))
   })
 })

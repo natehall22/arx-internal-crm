@@ -14,7 +14,8 @@ import { loadPeriodAdjustments } from '@/lib/payroll-adjustments'
 import { planPayrollPeriod } from '@/lib/payroll-period-materialization'
 import { COMMISSION_ROLES } from '@/lib/comp-plan-defaults'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
-import { composeWeek, findCurrentPayWeekPeriod, loadWeekMinimums, placePeriod, loadUnits, payoutRoleWord, type PayWeekLine, type PayWeekPeriod } from '@/lib/payroll-pay-week'
+import { jobLineLabel, readPaySheetSettings, SYSTEM_ADJUSTMENTS } from '@/lib/payroll-pay-sheet'
+import { composeWeek, findCurrentPayWeekPeriod, loadJobs, loadWeekMinimums, placePeriod, loadUnits, payoutRoleWord, type PayWeekLine, type PayWeekPeriod } from '@/lib/payroll-pay-week'
 
 export type MyPayJob = { key: string; title: string; why: string; amount: number; math: string; jobId?: string; lineKind: string }
 
@@ -30,33 +31,34 @@ export type MyPay = {
   paid: Array<{ periodId: string; payDate: string; total: number; lines: MyPayJob[] }>
   disputes: MyPayDispute[]
   /** Fixes the office queued on next week's check. */
-  nextWeekFixes: Array<{ id: string; amount: number; reason: string }>
+  nextWeekFixes: Array<{ id: string; amount: number; /** The job's number, customer and street (when the fix is tied to a job). */ label: string; /** The office's typed reason: '' unless the company turned show math on. */ reason: string }>
 }
 
 const payWeekdayWord = (ymd: string) => WEEKDAY_NAMES[weekdayOfYmd(ymd)] ?? 'next'
 
-const line = (l: PayWeekLine, why: string, i: number): MyPayJob => ({
+/**
+ * A line tied to a job is named like the pay sheet (`jobLineLabel`). The office's typed reason on a fix is shown only when the company's
+ * pay sheet has show math on (the same rule as the pay sheet); system lines (advances, carried balance) keep their own sentence.
+ */
+const line = (l: PayWeekLine, why: string, i: number, showMath: boolean): MyPayJob => ({
   key: `${l.kind}-${l.jobId ?? ''}-${i}`,
-  title: l.what || l.kind,
+  title: (l.jobId ? jobLineLabel(l) : '') || l.what || l.kind,
   why,
   amount: l.amount,
-  math: l.math,
+  math: l.kind === 'Adjustment' && !SYSTEM_ADJUSTMENTS.has(l.adjustmentKind ?? '') && !showMath ? '' : l.math,
   jobId: l.jobId,
   lineKind: l.kind,
 })
 
 async function myWeekLines(admin: SupabaseClient, orgId: string, userId: string, period: PayWeekPeriod, rows: Parameters<typeof composeWeek>[0]['rows'], name: string, active: boolean) {
   const jobIds = Array.from(new Set(rows.map((r) => r.job_id)))
-  const jobs = new Map<string, { id: string; job_number: string; address_text: string | null; commission_comp_base: number | null }>()
-  if (jobIds.length) {
-    const { data } = await admin.from('production_jobs').select('id, job_number, address_text, commission_comp_base').eq('org_id', orgId).in('id', jobIds)
-    for (const j of data ?? []) jobs.set(j.id as string, j as never)
-  }
   const [{ data: hoursRow }, { data: bonusRows }, adjustments] = await Promise.all([
     admin.from('payroll_rep_hours').select('regular_hours, overtime_hours, hourly_rate_snapshot, hourly_earnings').eq('org_id', orgId).eq('payroll_period_id', period.id).eq('user_id', userId).maybeSingle(),
     admin.from('payroll_bonus_lines').select('id, bonus_type, amount, description, status').eq('org_id', orgId).eq('payroll_period_id', period.id).eq('user_id', userId).in('status', ['approved', 'paid']),
     loadPeriodAdjustments(admin, orgId, period.id),
   ])
+  // Every job named on a line (commission rows and job-tied fixes), customers loaded in one batch, company-scoped.
+  const jobs = await loadJobs(admin, orgId, Array.from(new Set([...jobIds, ...adjustments.filter((a) => a.userId === userId).map((a) => a.jobId).filter((id): id is string => !!id)])))
   const hours = hoursRow
     ? [{ user_id: userId, full_name: name, role: '', plan_name: null, plan_type: null, hourly_rate: Number(hoursRow.hourly_rate_snapshot) || 0, regular_hours: Number(hoursRow.regular_hours) || 0, overtime_hours: Number(hoursRow.overtime_hours) || 0, hourly_earnings: Number(hoursRow.hourly_earnings) || 0, notes: null, has_entry: true }]
     : []
@@ -111,6 +113,8 @@ export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: st
     return { name, headline: { amount: 0, state: 'draft', payDate: '' }, thisWeek: [], coming: [], comingTotal: 0, paid: [], disputes: [], nextWeekFixes: [] }
   }
   const draft = period.status === 'open'
+  const { data: orgRow } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+  const showMath = readPaySheetSettings(orgRow?.settings).showMath
 
   let rows: Parameters<typeof composeWeek>[0]['rows'] = []
   const coming: MyPayJob[] = []
@@ -118,17 +122,13 @@ export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: st
     const plan = await cachedPlan(admin, orgId, period, now)
     rows = plan.jobs.flatMap((j) => j.rows).filter((r) => r.user_id === userId)
     const waitingIds = plan.waiting.filter((w) => w.rows.some((r) => r.user_id === userId)).map((w) => w.job.id)
-    const info = new Map<string, { job_number: string; address_text: string | null }>()
-    if (waitingIds.length) {
-      const { data } = await admin.from('production_jobs').select('id, job_number, address_text').eq('org_id', orgId).in('id', waitingIds)
-      for (const j of data ?? []) info.set(j.id as string, j as never)
-    }
+    const info = await loadJobs(admin, orgId, waitingIds)
     for (const w of plan.waiting) {
       for (const r of w.rows.filter((x) => x.user_id === userId)) {
         const j = info.get(w.job.id)
         coming.push({
           key: `c-${w.job.id}-${r.participant_role}`,
-          title: `${w.job.job_number}${j?.address_text ? ` · ${j.address_text}` : ''}`,
+          title: jobLineLabel({ jobNumber: w.job.job_number, customer: j?.customer_name, address: j?.address_text }) || w.job.job_number,
           why: w.reasonText,
           amount: roundMoney(Number(r.net_amount) || 0),
           math: `Estimate: ${payoutRoleWord(r.participant_role)} line on this job`,
@@ -142,7 +142,7 @@ export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: st
     rows = (data ?? []) as typeof rows
   }
   const person = await myWeekLines(admin, orgId, userId, period, rows, name, active)
-  const thisWeek = (person?.lines ?? []).map((l, i) => line(l, draft ? `On the ${payWeekdayWord(period.payDate)} check (${period.payDate}).` : `Approved. Paid ${period.payDate}.`, i))
+  const thisWeek = (person?.lines ?? []).map((l, i) => line(l, draft ? `On the ${payWeekdayWord(period.payDate)} check (${period.payDate}).` : `Approved. Paid ${period.payDate}.`, i, showMath))
   const amount = roundMoney(Math.max(0, person?.raw ?? 0))
 
   // Paid history: the last approved weeks (never the open one)
@@ -153,7 +153,7 @@ export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: st
     const { data } = await admin.from('payroll_payout_lines').select('job_id, user_id, participant_role, gross_amount, net_amount, comp_plan_snapshot').eq('org_id', orgId).eq('payroll_period_id', pp.id).eq('user_id', userId)
     const pers = await myWeekLines(admin, orgId, userId, pp, (data ?? []) as typeof rows, name, active)
     if (!pers || (pers.lines.length === 0 && pers.raw === 0)) continue
-    paid.push({ periodId: pp.id, payDate: pp.payDate, total: pers.total, lines: pers.lines.map((l, i) => line(l, `Paid ${pp.payDate}.`, i)) })
+    paid.push({ periodId: pp.id, payDate: pp.payDate, total: pers.total, lines: pers.lines.map((l, i) => line(l, `Paid ${pp.payDate}.`, i, showMath)) })
   }
 
   const { data: dis } = await admin.from('payroll_disputes').select('id, line_label, message, status, reply, created_at').eq('org_id', orgId).eq('user_id', userId).order('created_at', { ascending: false }).limit(20)
@@ -161,7 +161,12 @@ export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: st
   // Fixes the office queued on next week
   const next = await admin.from('payroll_periods').select('id').eq('org_id', orgId).eq('status', 'open').gt('cutoff_at', period.cutoffAt).order('cutoff_at', { ascending: true }).limit(1)
   const nextId = !draft ? ((next.data ?? [])[0]?.id as string | undefined) : undefined
-  const nextWeekFixes = nextId ? (await loadPeriodAdjustments(admin, orgId, nextId)).filter((a) => a.userId === userId).map((a) => ({ id: a.id, amount: a.amount, reason: a.reason })) : []
+  const nextFixes = nextId ? (await loadPeriodAdjustments(admin, orgId, nextId)).filter((a) => a.userId === userId) : []
+  const nextJobs = await loadJobs(admin, orgId, Array.from(new Set(nextFixes.map((a) => a.jobId).filter((id): id is string => !!id))))
+  const nextWeekFixes = nextFixes.map((a) => {
+    const j = a.jobId ? nextJobs.get(a.jobId) : undefined
+    return { id: a.id, amount: a.amount, label: j ? jobLineLabel({ jobNumber: j.job_number, customer: j.customer_name, address: j.address_text }) : '', reason: showMath || SYSTEM_ADJUSTMENTS.has(a.kind) ? a.reason : '' }
+  })
 
   return {
     name,

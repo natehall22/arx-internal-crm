@@ -131,4 +131,48 @@ describe('My pay: reads never write, per-unit pay is included', () => {
     expect(db.tables.payroll_periods).toHaveLength(0)
     expect(mine.headline.amount).toBe(0)
   })
+
+  describe('job labels and typed reasons', () => {
+    const setup = async (showMath: boolean) => {
+      const db = build()
+      db.tables.orgs = [{ id: ORG, settings: showMath ? { paySheet: { showMath: true } } : {} }] as never
+      db.tables.customers = [{ id: 'cu1', org_id: ORG, name: 'Ashley Gaines' }, { id: 'cux', org_id: 'other', name: 'Other Co Customer' }] as never
+      const j1 = (db.tables.production_jobs as Array<Record<string, unknown>>)[0]
+      j1.customer_id = 'cu1'
+      j1.address_text = '12 Elm St, Concord, NC 28027, USA'
+      await loadPayWeek(db.client, ORG, NOW)
+      return db
+    }
+    it('a job line reads number · customer · street; no city or zip', async () => {
+      const db = await setup(false)
+      const mine = await loadMyPay(db.client, ORG, 's1', NOW)
+      expect(mine.thisWeek[0].title).toBe('26-0141 · Ashley Gaines · 12 Elm St')
+      expect(JSON.stringify(mine)).not.toMatch(/Concord|28027|Other Co/)
+    })
+    it('a fix queued on next week shows its job, and its typed reason only with show math', async () => {
+      for (const showMath of [false, true]) {
+        const db = await setup(showMath)
+        const week = await loadPayWeek(db.client, ORG, NOW)
+        await approvePayWeek(db.client, { orgId: ORG, actorUserId: 'a', periodId: week.period.id, expectedTotal: week.totals.amount, now: NOW })
+        const nextWeek = await loadPayWeek(db.client, ORG, new Date(NOW.getTime() + 7 * 86400000))
+        ;(db.tables.payroll_adjustments ??= [] as never)
+        ;(db.tables.payroll_adjustments as Array<Record<string, unknown>>).push({ id: 'nx', org_id: ORG, payroll_period_id: nextWeek.period.id, user_id: 'c1', amount: 25, reason: 'Secret typed reason', kind: 'fix', status: 'applied', job_id: 'j1' })
+        const mine = await loadMyPay(db.client, ORG, 'c1', NOW)
+        expect(mine.nextWeekFixes).toEqual([{ id: 'nx', amount: 25, label: '26-0141 · Ashley Gaines · 12 Elm St', reason: showMath ? 'Secret typed reason' : '' }])
+      }
+    })
+    it('the office typed reason on a fix is hidden unless show math is on', async () => {
+      for (const showMath of [false, true]) {
+        const db = await setup(showMath)
+        const week = await loadPayWeek(db.client, ORG, NOW)
+        ;(db.tables.payroll_adjustments ??= [] as never)
+        ;(db.tables.payroll_adjustments as Array<Record<string, unknown>>).push({ id: 'ax', org_id: ORG, payroll_period_id: week.period.id, user_id: 's1', amount: 25, reason: 'Secret typed reason', kind: 'fix', status: 'applied', job_id: 'j1' })
+        const mine = await loadMyPay(db.client, ORG, 's1', NOW)
+        const fix = mine.thisWeek.find((l) => l.lineKind === 'Adjustment')!
+        expect(fix.title).toBe('26-0141 · Ashley Gaines · 12 Elm St')
+        expect(fix.math).toBe(showMath ? 'Secret typed reason' : '')
+        if (!showMath) expect(JSON.stringify(mine)).not.toContain('Secret typed reason')
+      }
+    })
+  })
 })

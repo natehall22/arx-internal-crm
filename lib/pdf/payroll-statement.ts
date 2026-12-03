@@ -264,7 +264,7 @@ export function buildPayrollStatementPdfBuffer(
   font(false, 9)
   const detailLines = wrapToWidth(
     doc,
-    `Customer names, deal-level commission, sit/sale line items, and chargeback detail are available in ${PRODUCT_NAME} using the link in your pay statement email.`,
+    `Deal-level commission, sit/sale line items, and chargeback detail are available in ${PRODUCT_NAME} using the link in your pay statement email.`,
     calloutW - 24
   )
   font(false, 8)

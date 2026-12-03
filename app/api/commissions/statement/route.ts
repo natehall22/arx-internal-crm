@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { buildPayrollStatement } from '@/lib/payroll-statement'
+import { buildPayrollStatement, redactStatementReasons } from '@/lib/payroll-statement'
+import { PAYROLL_ADMIN_ROLE_SET } from '@/lib/payroll-admin-access'
+import { readPaySheetSettings } from '@/lib/payroll-pay-sheet'
 import {
   canViewPayrollStatement,
   resolvePayrollStatementTargetUserId,
@@ -60,7 +62,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Period not found' }, { status: 404 })
     }
 
-    return NextResponse.json(statement)
+    // The office sees everything; anyone else gets no typed reasons unless the company turned show math on (same rule as the pay sheet).
+    if (PAYROLL_ADMIN_ROLE_SET.has(String(profile.role || '').toLowerCase())) return NextResponse.json(statement)
+    const { data: org } = await supabase.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
+    return NextResponse.json(redactStatementReasons(statement, readPaySheetSettings(org?.settings).showMath))
   } catch (e) {
     console.error('commissions/statement', e)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })

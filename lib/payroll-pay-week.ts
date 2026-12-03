@@ -427,7 +427,7 @@ export async function loadUnits(admin: SupabaseClient, orgId: string, period: Pa
   return new Map(Array.from(res.entries()).map(([id, v]) => [id, v.total]))
 }
 
-async function loadJobs(admin: SupabaseClient, orgId: string, ids: string[]): Promise<Map<string, JobInfo>> {
+export async function loadJobs(admin: SupabaseClient, orgId: string, ids: string[]): Promise<Map<string, JobInfo>> {
   const out = new Map<string, JobInfo>()
   if (ids.length === 0) return out
   const { data, error } = await admin.from('production_jobs').select('id, job_number, address_text, commission_comp_base, customer_id').eq('org_id', orgId).in('id', ids)

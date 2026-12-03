@@ -130,7 +130,7 @@ describe('pay statement summary PDF: layout', () => {
     const linkText = r.texts.filter((t) => t.size === 8 && (t.lines as string[]).join('').includes('0123456789abcdef'))
     expect(linkText.length).toBe(1)
     expect((linkText[0].lines as string[]).length).toBeGreaterThan(1)
-    const para = r.texts.find((t) => (t.lines as string[]).join(' ').includes('Customer names, deal-level'))!
+    const para = r.texts.find((t) => (t.lines as string[]).join(' ').includes('Deal-level commission'))!
     expect(linkText[0].y as number).toBeGreaterThan((para.y as number) + ((para.lines as string[]).length - 1) * (para.lh as number))
   })
 
