@@ -15,7 +15,7 @@ import SalesTaxPicker from '@/components/proposals/SalesTaxPicker'
 import { formatPhone } from '@/lib/format'
 import { computeProposalTotals, isPercentageLineItem } from '@/lib/proposal-pricing-visibility'
 import { quoteCustomerFromOpportunity } from '@/lib/proposals/customer-from-opportunity'
-import { builderBaseSquares, capLineDescription, rebaseCapLines } from '@/lib/proposals/builder-squares'
+import { bannerSquaresDisplay, builderBaseSquares, capLineDescription, rebaseCapLines } from '@/lib/proposals/builder-squares'
 import {
   LEGACY_MANUAL_DEFAULT_PERCENT,
   combinedTaxPercent,
@@ -556,6 +556,7 @@ export default function ProposalBuilderPage() {
   // Calculate waste squares and total squares
   const wasteSquares = baseSquares * (effectiveWastePercent / 100)
   const totalSquaresWithWaste = baseSquares + wasteSquares
+  const bannerSquares = bannerSquaresDisplay(baseSquares, effectiveWastePercent)
   const staleSquareLines = findStaleSquareLines(lineItems, totalSquaresWithWaste)
   const rawBundleCount = totalSquaresWithWaste * BUNDLES_PER_SQUARE
   const roundedBundles = Math.ceil(rawBundleCount)
@@ -1383,8 +1384,11 @@ export default function ProposalBuilderPage() {
               <div className="flex flex-wrap gap-x-6 gap-y-2 text-center">
                 {squaresOn && (
                 <div>
-                  <div className="text-3xl font-bold">{baseSquares > 0 ? baseSquares.toFixed(1) : urlSquares}</div>
-                  <div className="text-xs text-brand-100 uppercase tracking-wider">{rw('Squares', 'Area')}</div>
+                  <div className="text-3xl font-bold">{bannerSquares.value || urlSquares}</div>
+                  <div className="text-xs text-brand-100 uppercase tracking-wider">
+                    {bannerSquares.withWaste ? rw('Squares w/ waste', 'Area w/ waste') : rw('Squares', 'Area')}
+                  </div>
+                  {bannerSquares.detail && <div className="text-sm text-white mt-0.5">{bannerSquares.detail}</div>}
                 </div>
                 )}
                 <div>

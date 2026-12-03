@@ -57,3 +57,25 @@ export function rebaseCapLines<T extends CapLine>(
     return li
   })
 }
+
+/**
+ * Display-only: what the measurement banner shows as its big squares number.
+ * Uses the same base squares + waste percent the waste step and pricing use
+ * (no waste rule of its own). Waste 0 / not chosen = the measured squares.
+ */
+export function bannerSquaresDisplay(
+  baseSquares: number,
+  wastePercent: number,
+): { value: string; withWaste: boolean; detail: string | null } {
+  const base = Number.isFinite(baseSquares) ? baseSquares : 0
+  const pct = Number.isFinite(wastePercent) ? wastePercent : 0
+  if (base <= 0 || pct <= 0) {
+    return { value: base > 0 ? base.toFixed(1) : '', withWaste: false, detail: null }
+  }
+  const total = base * (1 + pct / 100)
+  return {
+    value: total.toFixed(1),
+    withWaste: true,
+    detail: `${base.toFixed(1)} measured + ${pct}% waste`,
+  }
+}
