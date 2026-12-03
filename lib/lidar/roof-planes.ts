@@ -19,7 +19,7 @@
  */
 
 import { ringSelfIntersects, ringsCross } from './ring-geometry'
-import { polylineLength, refitPieces, ringArea, sharedOutlinesDetailed, splitIntoPieces, type LP, type PlaneFit } from './roof-planes-v2'
+import { FOLD_BAND_M, polylineLength, refitPieces, ringArea, sharedOutlinesDetailed, splitIntoPieces, typeBoundaryFromPoints, type LP, type PlaneFit } from './roof-planes-v2'
 
 export type LocalPoint = { x: number; y: number; z: number }
 export type LidarPlane = {
@@ -51,6 +51,8 @@ export type LidarEdge = {
   planeB: number
   /** Plan-view segments (local metres, house frame undone) — one per continuous run. */
   segments: { x1: number; y1: number; x2: number; y2: number }[]
+  /** Only with opts.explain (the eval): why the line got its type. Never set for the app or the Instant Estimate. */
+  why?: string
 }
 export type LidarRoofResult = {
   planes: LidarPlane[]
@@ -74,6 +76,8 @@ export type LidarRoofResult = {
   version?: 'v2'
   /** v2 with outline straightening (ROOF_MEASURE_STRAIGHTEN_OUTLINES): section areas are outline areas, cap LF from fold lines. */
   straightened?: true
+  /** v2 with line typing from how the planes meet (ROOF_MEASURE_LIDAR_LINE_TYPING). Areas are unchanged by it. */
+  lineTyped?: true
 }
 
 const CELL = 0.5
@@ -201,10 +205,11 @@ export function nearbyStructures(
 
 function measureRoofOnce(
   points: LocalPoint[],
-  opts: { toleranceM?: number; minPlaneAreaM2?: number; seed?: number; v2?: boolean; straighten?: boolean } = {}
+  opts: { toleranceM?: number; minPlaneAreaM2?: number; seed?: number; v2?: boolean; straighten?: boolean; lineTyping?: boolean; explain?: boolean } = {}
 ): LidarRoofResult | null {
   const v2 = opts.v2 === true
   const straighten = v2 && opts.straighten === true
+  const lineTyping = v2 && opts.lineTyping === true
   const tol = opts.toleranceM ?? 0.12
   const minArea = opts.minPlaneAreaM2 ?? 4
   const { pts, footprintCells } = buildingUnderPin(points)
@@ -411,11 +416,13 @@ function measureRoofOnce(
     }
   })
   let pairChains: Map<string, { x: number; y: number }[][]> | null = null
+  let cellPoints: { byCell: Map<string, LP[]>; density: number } | null = null
   const straightAreaIds = new Set<number>()
   if (v2) {
     // F3: shared, straight, axis-snapped boundaries (falls back to the raw trace per plane).
     // Straightening: eaves/rakes through the outermost points, and the section's area = its outline's area.
-    const shared = sharedOutlinesDetailed(grid, planes, straighten ? edgePointsOf(pts, grid) : undefined)
+    if (straighten || lineTyping) cellPoints = edgePointsOf(pts, grid)
+    const shared = sharedOutlinesDetailed(grid, planes, straighten ? cellPoints! : undefined)
     for (const pl of planes) { const o = shared.outlines.get(pl.id); if (o) pl.outline = o }
     if (straighten) {
       pairChains = shared.pairChains
@@ -508,12 +515,22 @@ function measureRoofOnce(
     // the steps (it's a flashing line, not a cap or valley line).
     const azGap = Math.abs(((A.drainAzimuthDegrees - B.drainAzimuthDegrees + 540) % 360) - 180)
     const sameDirection = azGap < 45 && Math.min(A.pitchDegrees, B.pitchDegrees) >= 2
+    let why = dihedral < 8 ? 'step:near_parallel' : sameDirection ? 'step:same_direction' : medianGap > (clearFold ? 0.9 : 0.35) ? 'step:grid_gap' : 'vote'
     if (dihedral < 8 || sameDirection || medianGap > (clearFold ? 0.9 : 0.35)) type = 'step'
     else if (convex >= concave * 2 && convex >= samples.length * 0.4) {
       // A ridge runs level; a hip descends at roughly pitch/√2 — judge against the flatter plane.
       type = edgeSlope < Math.max(3, Math.min(A.pitchDegrees, B.pitchDegrees) * 0.35) ? 'ridge' : 'hip'
     } else if (concave >= convex * 2 && concave >= samples.length * 0.4) type = 'valley'
     else type = 'unknown'
+    if (lineTyping && cellPoints && dihedral >= 8) {
+      // Type the line from how the two planes meet (drain directions + the points on the crease surface), not from
+      // the height gap at the grid boundary, which reads a crease 0.5 m off the cell edge as a step.
+      const call = typeBoundaryFromPoints(A, B, samples.map((q) => ({ x: q.x, y: q.y, nx: (q.bx - q.x) / 1.5, ny: (q.by - q.y) / 1.5 })), nearBoundaryPoints(samples, grid, cellPoints.byCell, ia, ib), Math.max(A.fit?.rms ?? 0, B.fit?.rms ?? 0))
+      why = call ? `typed:${call}` : `typed:no_call/${why}`
+      if (call === 'convex') type = edgeSlope < Math.max(3, Math.min(A.pitchDegrees, B.pitchDegrees) * 0.35) ? 'ridge' : 'hip'
+      else if (call === 'concave') type = 'valley'
+      else if (call === 'step' || call === 'pitch_break') type = 'step'
+    }
     // Straightening: the length is the final shared boundary itself (fold chains lie on the plane-plane intersection,
     // ends at the corner where the lines meet) instead of a span of grid samples.
     const chains = pairChains?.get(ia < ib ? `${ia}|${ib}` : `${ib}|${ia}`)
@@ -526,7 +543,7 @@ function measureRoofOnce(
       }
     }
     const sloped = type === 'hip' || type === 'valley' ? len * Math.sqrt(1 + d[2] ** 2) : len
-    edges.push({ type, lengthM: sloped, planeA: ia, planeB: ib, segments })
+    edges.push({ type, lengthM: sloped, planeA: ia, planeB: ib, segments, ...(opts.explain ? { why } : {}) })
   }
 
   // No edge-cell area correction: a 0.5 m grid reads a synthetic gable ~6% high, but on
@@ -637,7 +654,25 @@ function measureRoofOnce(
     pointsPerM2: Math.round(density * 10) / 10,
     ...(v2 ? { version: 'v2' as const } : {}),
     ...(straighten ? { straightened: true as const } : {}),
+    ...(lineTyping ? { lineTyped: true as const } : {}),
   }
+}
+
+/** Lidar points of planes A and B within FOLD_BAND_M of a shared boundary (house frame), each tagged with its side. */
+function nearBoundaryPoints(samples: { x: number; y: number }[], grid: Map<string, number>, byCell: Map<string, LP[]>, ia: number, ib: number): { x: number; y: number; z: number; side: 'A' | 'B' }[] {
+  const r = Math.ceil(FOLD_BAND_M / CELL)
+  const cells = new Set<string>()
+  for (const q of samples) {
+    const i0 = Math.floor(q.x / CELL), j0 = Math.floor(q.y / CELL)
+    for (let di = -r; di <= r; di++) for (let dj = -r; dj <= r; dj++) cells.add(key(i0 + di, j0 + dj))
+  }
+  const out: { x: number; y: number; z: number; side: 'A' | 'B' }[] = []
+  for (const k of Array.from(cells)) {
+    const label = grid.get(k)
+    if (label !== ia && label !== ib) continue
+    for (const p of byCell.get(k) ?? []) out.push({ x: p.x, y: p.y, z: p.z, side: label === ia ? 'A' : 'B' })
+  }
+  return out
 }
 
 /** Points per labelled cell (house frame) and the return density over interior cells (all four neighbours labelled). */
@@ -750,14 +785,25 @@ const ENSEMBLE_SEEDS = [12345, 1, 2, 3, 4, 5, 6]
  */
 export function measureRoofFromLidar(
   points: LocalPoint[],
-  opts: { toleranceM?: number; minPlaneAreaM2?: number; seeds?: number[]; v2?: boolean; straighten?: boolean } = {}
+  opts: { toleranceM?: number; minPlaneAreaM2?: number; seeds?: number[]; v2?: boolean; straighten?: boolean; lineTyping?: boolean; explain?: boolean } = {}
 ): LidarRoofResult | null {
   // Explicit opt-in only (the route passes resolveLidarVersion's answer; the Instant Estimate passes v2:false).
   const v2 = opts.v2 === true
-  const runs = (opts.seeds ?? ENSEMBLE_SEEDS)
-    .map((seed) => measureRoofOnce(points, { ...opts, seed, v2 }))
-    .filter((r): r is LidarRoofResult => r != null)
+  // Line typing changes only lines, but the ensemble picks its run by lines too: pick the run exactly as without it
+  // (so planes, outlines and squares are the same run), then type that run's lines.
+  const lineTyping = v2 && opts.lineTyping === true
+  const seeds = opts.seeds ?? ENSEMBLE_SEEDS
+  const runs = seeds
+    .map((seed) => ({ seed, r: measureRoofOnce(points, { ...opts, seed, v2, lineTyping: false }) }))
+    .filter((x): x is { seed: number; r: LidarRoofResult } => x.r != null)
   if (runs.length === 0) return null
+  const best = pickMedianRun(runs.map((x) => x.r))
+  if (!lineTyping) return best
+  return measureRoofOnce(points, { ...opts, seed: runs[runs.findIndex((x) => x.r === best)].seed, v2, lineTyping: true })
+}
+
+/** The run whose totals sit closest to the median of all runs. */
+function pickMedianRun(runs: LidarRoofResult[]): LidarRoofResult {
   const keys: (keyof LidarRoofResult['totals'])[] = ['squares', 'ridgeLf', 'hipLf', 'valleyLf', 'eaveLf', 'rakeLf']
   const median = (xs: number[]) => { const v = xs.slice().sort((a, b) => a - b); return v[Math.floor(v.length / 2)] }
   const med = Object.fromEntries(keys.map((k) => [k, median(runs.map((r) => r.totals[k]))])) as Record<string, number>

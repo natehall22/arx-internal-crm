@@ -36,6 +36,11 @@
 
 <!-- Append short entries below, newest first. Only needed when the CSV row alone doesn't explain the delta. -->
 
+### Lidar cap LF: missing ridge/hip was typed step (2026-12-02)
+- **Diagnostic (carrier, 94e03a20):** no-line boundaries were tiny; the missing cap sat in STEP LF (Corriher cap 237/326 with 191 step, Magnolia 80/115 with 43 step, Nottingham 98/150 with 25–50 step); Randy Hart's 27' valley read as 26' ridge. Straightening only changes lengths, so cap barely moved (17.3% → 16.4%).
+- **Cause (reasoned, not yet proven on real points):** the classifier tests a height gap between the two plane equations at the GRID boundary first; a crease 0.5 m off the cell edge on 6/12 faces already gaps ~0.5 m → "step". The up/down vote 1.5 m into each face lands on another face on narrow faces.
+- **Built behind `ROOF_MEASURE_LIDAR_LINE_TYPING` (off):** drain direction from the line's own normal + points on the crease surface within max(3σ, 0.10 m). The synthetic scenes do NOT reproduce the real failure (the old rule types them right), so they are guards only; the eval's step-reason split (`step:grid_gap` / `same_direction` / `near_parallel` vs `typed:*`) will show on real roofs whether grid-gap steps are what moves.
+
 ### Lidar v2 for everyone + outline straightening (2026-12-02)
 - **Owner call:** v2 is on for every company's measure tool (real eval on the owner's Mac: carrier n=9 page-squares error v1 7.8% → v2 6.3%, within 5% 2/9 → 6/9; total squares ~5% both; ridge+hip cap ~16–17% both; IE checks median ~7–8% both). The Instant Estimate stays on v1. Backups: env kill switch, company switch, one-tap "Use old Load roof".
 - **Straightening (switch off until it wins on real roofs):** eaves/rakes through the outermost lidar points, area = outline area, cap LF from the fold lines. On-grid synthetics hide the edge-cell over-read (edges on the cell lines), so a new off-grid, turned tier was added (`buildOffGridScenes`). Offline: page squares v2 3.6% → v2s 1.7% mean (within 2%: 0/5 → 4/5), cap 4.0% → 0.8%. Real roofs carry drip-edge overhang that lidar also hits, and an earlier half-cell cut made real error worse (4.7% → 6%, 2026-09-26) — so this ships only on the --db numbers.

@@ -45,6 +45,8 @@ export async function measureLidarRoofNear(
     v2?: boolean
     /** v2 only: outline straightening (ROOF_MEASURE_STRAIGHTEN_OUTLINES). Never set by the Instant Estimate. */
     straighten?: boolean
+    /** v2 only: line typing from how planes meet (ROOF_MEASURE_LIDAR_LINE_TYPING). Never set by the Instant Estimate. */
+    lineTyping?: boolean
   } = {}
 ): Promise<LidarRoofNearResult> {
   const pins: LatLng[] = [requested]
@@ -62,7 +64,7 @@ export async function measureLidarRoofNear(
     const lidar = await loadBuildingPointsNear(admin, pin.lat, pin.lng)
     lastTiles = lidar.tiles
     if (lidar.status !== 'ok') return { status: lidar.status, tiles: lidar.tiles }
-    const roof = opts.v2 ? measureRoofFromLidar(lidar.points, { v2: true, straighten: opts.straighten === true }) : measureRoofFromLidar(lidar.points, { v2: false })
+    const roof = opts.v2 ? measureRoofFromLidar(lidar.points, { v2: true, straighten: opts.straighten === true, lineTyping: opts.lineTyping === true }) : measureRoofFromLidar(lidar.points, { v2: false })
     if (roof) {
       return {
         status: 'ok',

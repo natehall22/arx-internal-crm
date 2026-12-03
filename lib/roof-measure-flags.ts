@@ -63,3 +63,12 @@ export const ROOF_MEASURE_LIDAR_V2 = !['false', 'off', 'no', 'disabled', '0'].in
  * which was never in the lidar eval. Measure tool only; the Instant Estimate never straightens.
  */
 export const ROOF_MEASURE_STRAIGHTEN_OUTLINES = process.env.ROOF_MEASURE_STRAIGHTEN_OUTLINES === 'true'
+
+/**
+ * Lidar line typing (default OFF until its real-roof eval wins), v2 loads only: each line between two planes is typed
+ * from how they meet — both drain away = ridge / hip, both toward = valley, one each way = pitch break (step), and a
+ * fold only stands if the lidar points near the line sit on the crease surface (else a wall step). Replaces the grid
+ * height-gap test that read creases 0.5 m off the cell edge as steps. Lines only: areas / squares never change.
+ * Measure tool only; the Instant Estimate never uses it.
+ */
+export const ROOF_MEASURE_LIDAR_LINE_TYPING = process.env.ROOF_MEASURE_LIDAR_LINE_TYPING === 'true'

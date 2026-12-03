@@ -148,3 +148,41 @@ export function buildScenes(): Scene[] {
     { name: 'gable + 2/12 porch', points: porch, trueSquares: sq(120, 6) + sq(48, 2), truePitchRise: 6, note: 'porch must stay in squares' },
   ]
 }
+
+/** Truth for line typing (metres; hips / valleys their true sloped length). */
+export type LineScene = Scene & { trueLines: { ridge: number; hip: number; valley: number; step: number } }
+
+/**
+ * Scenes for typing the lines between planes (ROOF_MEASURE_LIDAR_LINE_TYPING): a hip, a ridge whose crease is off the
+ * middle (unequal pitches), a narrow gable dormer with its two valleys, a taller wing whose gable end is a real wall step,
+ * and a porch pitch break. Off the 0.5 m grid and turned, like buildOffGridScenes.
+ */
+export function buildLineScenes(): LineScene[] {
+  seed = 202
+  const r6 = rise(6)
+  const sqm = (flatM2: number, r: number) => (flatM2 * Math.sqrt(1 + rise(r) ** 2) * 10.7639) / 100
+  const og = buildOffGridScenes()
+  const hip = og.find((s) => s.name.includes('hip'))!
+  const cross = og.find((s) => s.name.includes('cross'))!
+  const porch = og.find((s) => s.name.includes('porch'))!
+  // unequal pitches: south 4/12 (5.47 m), north 10/12 (3.73 m), ridge off the middle at y = 0.4
+  const ry = 0.4
+  const asym = sampleUnion([{ x0: -6.17, x1: 6.13, y0: -5.07, y1: 4.13, z: (_x, y) => 10 - (y < ry ? rise(4) * (ry - y) : rise(10) * (y - ry)) }])
+  // narrow 7/12 gable dormer, 4.2 m wide, on the south face of a 6/12 main gable; its ridge meets the main roof at
+  // y = -1, its eaves meet it at |y| = 3.45 (valleys between), and its cheeks stand above the main roof south of that
+  const yr = 1, rd = rise(7), hw = 2.1, dx = 0.03
+  const H = 10 - r6 * yr
+  const dormer = sampleUnion([
+    { x0: -7.13, x1: 7.07, y0: -5.04, y1: 4.96, z: (_x, y) => 10 - r6 * Math.abs(y) },
+    { x0: -hw + dx, x1: hw + dx, y0: -5.04, y1: -yr, z: (x) => H - rd * Math.abs(x - dx) },
+  ])
+  const yv = (10 - (H - rd * hw)) / r6 // where each valley meets the dormer's eave line
+  const valley = Math.hypot(hw, yv - yr, rd * hw)
+  return [
+    { ...hip, name: 'lines: hip 6/12', trueLines: { ridge: 4.2, hip: 4 * Math.sqrt(50 + (5 * r6) ** 2), valley: 0, step: 0 } },
+    { name: 'lines: ridge off the middle, 4/12 + 10/12', points: rotate(asym, 31), trueSquares: sqm(12.3 * 5.47, 4) + sqm(12.3 * 3.73, 10), trueLines: { ridge: 12.3, hip: 0, valley: 0, step: 0 } },
+    { name: 'lines: narrow gable dormer, 2 valleys', points: rotate(dormer, 17), trueSquares: 0, trueLines: { ridge: 14.2 + (5.04 - yr), hip: 0, valley: 2 * valley, step: 2 * (5.04 - yv) }, note: 'the cheeks south of the valleys are walls (step)' },
+    { ...cross, name: 'lines: taller wing, gable-end wall step', trueLines: { ridge: 16.3 - 6.1 + 11.16, hip: 0, valley: 0, step: 6.1 + 2 * 5.05 }, note: 'step = its gable end + both side walls over the main roof' },
+    { ...porch, name: 'lines: porch pitch break', trueLines: { ridge: 12.4, hip: 0, valley: 0, step: 12.4 } },
+  ]
+}

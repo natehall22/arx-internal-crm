@@ -634,3 +634,69 @@ export function polylineLength(pts: Pt[]): number {
   for (let i = 1; i < pts.length; i++) l += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
   return l
 }
+
+// ── Line typing from how two planes meet (ROOF_MEASURE_LIDAR_LINE_TYPING, v2 only) ─────────────────────────────
+/**
+ * Fixed before any real-roof run (2026-12-02): a fold holds when the points near the line sit on the crease surface
+ * within max(FOLD_FIT_SIGMAS × σ, FOLD_FIT_FLOOR_M), σ = the larger of the two planes' own fit RMS. USGS QL1 vertical
+ * noise is ~0.05–0.10 m, so this lands at ~0.15–0.30 m; a real step is a wall, whose low side sits a wall height off
+ * any crease surface.
+ */
+export const FOLD_FIT_SIGMAS = 3
+export const FOLD_FIT_FLOOR_M = 0.1
+/** Points within this distance of the shared boundary (each side) are the evidence. */
+export const FOLD_BAND_M = 1.0
+/** Fewer points than this → no call (the caller keeps its old rule). */
+export const FOLD_MIN_POINTS = 10
+/** Below this pitch a plane has no reliable downslope direction → no call. */
+export const FOLD_MIN_PITCH_DEG = 2
+
+export type BoundarySample = { x: number; y: number; /** unit normal from A's side to B's side */ nx: number; ny: number }
+export type FoldCall = 'convex' | 'concave' | 'step' | 'pitch_break' | null
+
+/**
+ * Type one shared boundary between plane A and plane B from how they meet, not from where the grid put the boundary:
+ *  - downslope of both planes points AWAY from the line → convex candidate (ridge / hip);
+ *  - both point TOWARD it → concave candidate (valley);
+ *  - one toward, one away (both drain the same way) → 'pitch_break' (a step / flashing line, never cap);
+ *  - a candidate fold holds only if the lidar points near the line (each side) sit on the crease surface — the LOWER of
+ *    the two planes for a convex fold, the HIGHER for a concave one — else 'step' (a wall between them).
+ * The crease surface does not care where the label boundary sits, so a boundary 0.5 m off the true crease (cells,
+ * smoothing) no longer reads as a height gap. Pure.
+ */
+export function typeBoundaryFromPoints(
+  A: FoldPlane,
+  B: FoldPlane,
+  samples: BoundarySample[],
+  near: { x: number; y: number; z: number; side: 'A' | 'B' }[],
+  sigma: number
+): FoldCall {
+  if (samples.length === 0) return null
+  const pitch = (p: FoldPlane) => (Math.atan(Math.hypot(p.a, p.b)) * 180) / Math.PI
+  if (pitch(A) < FOLD_MIN_PITCH_DEG || pitch(B) < FOLD_MIN_PITCH_DEG) return null
+  // The line's own normal (plan): perpendicular to where the two planes are equal, turned to point from A's side to B's
+  // (the mean of the grid samples' normals). Per-sample grid normals are axis steps on a diagonal line, useless for this.
+  const gx = A.a - B.a, gy = A.b - B.b
+  const g = Math.hypot(gx, gy)
+  if (g < 1e-3) return null
+  const mx = samples.reduce((t, s) => t + s.nx, 0), my = samples.reduce((t, s) => t + s.ny, 0)
+  const sign = gx * mx + gy * my >= 0 ? 1 : -1
+  const nx = (sign * gx) / g, ny = (sign * gy) / g
+  // downslope = −gradient; A drains away from the line when it points against n (A → B), B when it points along n
+  const aOut = -(A.a * nx + A.b * ny) < 0
+  const bOut = -(B.a * nx + B.b * ny) > 0
+  if (aOut !== bOut) return 'pitch_break'
+  const nearA = near.filter((p) => p.side === 'A'), nearB = near.filter((p) => p.side === 'B')
+  if (nearA.length < FOLD_MIN_POINTS / 2 || nearB.length < FOLD_MIN_POINTS / 2 || near.length < FOLD_MIN_POINTS) return null
+  const convex = aOut && bOut
+  const crease = (x: number, y: number) => {
+    const za = A.a * x + A.b * y + A.c, zb = B.a * x + B.b * y + B.c
+    return convex ? Math.min(za, zb) : Math.max(za, zb)
+  }
+  const med = (xs: number[]) => { const v = xs.slice().sort((p, q) => p - q); return v[Math.floor(v.length / 2)] }
+  const off = (pts: typeof near) => med(pts.map((p) => Math.abs(p.z - crease(p.x, p.y))))
+  const tol = Math.max(FOLD_FIT_SIGMAS * (Number.isFinite(sigma) && sigma > 0 ? sigma : 0), FOLD_FIT_FLOOR_M)
+  // each side on its own: on a wall step only the low side is off the crease, which a pooled median could hide
+  if (Math.max(off(nearA), off(nearB)) > tol) return 'step'
+  return convex ? 'convex' : 'concave'
+}

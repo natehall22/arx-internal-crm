@@ -132,7 +132,7 @@ describe('the Instant Estimate is never touched', () => {
     const s = src('lib/public-roof-estimate.ts')
     expect(s).toMatch(/measureLidarRoofNear\([^;]*v2: false/)
     expect(s).not.toMatch(/straighten/)
-    expect(s).not.toMatch(/roof-measure-lidar-version|ROOF_MEASURE_LIDAR_V2|ROOF_MEASURE_STRAIGHTEN_OUTLINES/)
+    expect(s).not.toMatch(/roof-measure-lidar-version|ROOF_MEASURE_LIDAR_V2|ROOF_MEASURE_STRAIGHTEN_OUTLINES|ROOF_MEASURE_LIDAR_LINE_TYPING|lineTyping/)
   })
   it('measureLidarRoofNear runs v1 when v2 is not asked for, and straightening only inside v2', async () => {
     jest.resetModules()
@@ -147,7 +147,7 @@ describe('the Instant Estimate is never touched', () => {
     await measureLidarRoofNear({} as never, { lat: 1, lng: 1 }, null, { v2: false, straighten: true })
     await measureLidarRoofNear({} as never, { lat: 1, lng: 1 }, null, { v2: true })
     await measureLidarRoofNear({} as never, { lat: 1, lng: 1 }, null, { v2: true, straighten: true })
-    expect(calls).toEqual([{ v2: false }, { v2: false }, { v2: true, straighten: false }, { v2: true, straighten: true }])
+    expect(calls).toEqual([{ v2: false }, { v2: false }, { v2: true, straighten: false, lineTyping: false }, { v2: true, straighten: true, lineTyping: false }])
   })
   it('measureRoofFromLidar defaults to v1 whatever the env says (explicit opt-in only)', () => {
     const s = src('lib/lidar/roof-planes.ts')
@@ -160,7 +160,8 @@ describe('detect-roof route wiring', () => {
   const s = src('app/api/ai/detect-roof/route.ts')
   it('reads the company setting, resolves the version once, passes it to lidar and to Solar straightening', () => {
     expect(s).toContain('resolveLidarVersion({ envV2: ROOF_MEASURE_LIDAR_V2, companyV2: companyLidarV2, requested: requestedLidarVersion })')
-    expect(s).toContain("{ v2: lidarVersion === 'v2', straighten: straightenOutlines }")
+    expect(s).toContain("{ v2: lidarVersion === 'v2', straighten: straightenOutlines, lineTyping: lidarLineTyping }")
+    expect(s).toContain("const lidarLineTyping = lidarVersion === 'v2' && ROOF_MEASURE_LIDAR_LINE_TYPING")
     expect(s).toContain("const straightenOutlines = lidarVersion === 'v2' && ROOF_MEASURE_STRAIGHTEN_OUTLINES")
     expect(s).toContain('straightenOutlines ? regularizeSolarFacetOutlines(facetsOut) : facetsOut')
     expect(s).not.toMatch(/ROOF_MEASURE_LIDAR_V2 \? regularize/)

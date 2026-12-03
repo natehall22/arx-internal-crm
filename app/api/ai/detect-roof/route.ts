@@ -11,7 +11,7 @@ import { registerOutlinesToImage } from '@/lib/lidar/image-register'
 import { getBitmapDimensionsFromBase64 } from '@/lib/png-dimensions-from-base64'
 import sharp from 'sharp'
 import { computeStaticLogicalSize, fetchStaticSatelliteMapBase64, staticMapImageBounds } from '@/lib/static-satellite-map'
-import { ROOF_MEASURE_LIDAR_ENABLED, ROOF_MEASURE_LIDAR_V2, ROOF_MEASURE_STRAIGHTEN_OUTLINES, ROOF_MEASURE_VISION_TRACE_ENABLED } from '@/lib/roof-measure-flags'
+import { ROOF_MEASURE_LIDAR_ENABLED, ROOF_MEASURE_LIDAR_LINE_TYPING, ROOF_MEASURE_LIDAR_V2, ROOF_MEASURE_STRAIGHTEN_OUTLINES, ROOF_MEASURE_VISION_TRACE_ENABLED } from '@/lib/roof-measure-flags'
 import { readRoofMeasureSettings, resolveLidarVersion } from '@/lib/roof-measure-lidar-version'
 import { solarCoverageShortfall } from '@/lib/roof-measure-solar-overlap'
 import { regularizeSolarFacetOutlines } from '@/lib/roof-outline-regularize'
@@ -1336,6 +1336,7 @@ export async function POST(request: Request) {
     }
     const lidarVersion = resolveLidarVersion({ envV2: ROOF_MEASURE_LIDAR_V2, companyV2: companyLidarV2, requested: requestedLidarVersion })
     const straightenOutlines = lidarVersion === 'v2' && ROOF_MEASURE_STRAIGHTEN_OUTLINES
+    const lidarLineTyping = lidarVersion === 'v2' && ROOF_MEASURE_LIDAR_LINE_TYPING
     const solarContext = await fetchGoogleSolarContext(lat, lng)
     const validBounds =
       mapBounds &&
@@ -1393,7 +1394,7 @@ export async function POST(request: Request) {
         try {
           // The map centre first; if no building sits under it (the pin is on the yard or
           // street), retry at Google's building centre for this address.
-          const lidar = await measureLidarRoofNear(admin, requestedCenter, solarContext.anchor ?? null, { v2: lidarVersion === 'v2', straighten: straightenOutlines })
+          const lidar = await measureLidarRoofNear(admin, requestedCenter, solarContext.anchor ?? null, { v2: lidarVersion === 'v2', straighten: straightenOutlines, lineTyping: lidarLineTyping })
           const roof = lidar.status === 'ok' ? lidar.roof : null
           const pin = lidar.status === 'ok' ? lidar.pin : requestedCenter
           // Line the sections up with the photo the rep edits on (survey vs imagery drift).
