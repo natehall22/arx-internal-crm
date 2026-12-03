@@ -23,6 +23,7 @@ Stated here in one or two lines; the full rule (with its paths, tests and histor
 - All schema changes must be nullable/additive — system is live and in daily use
 - `bonus_status` enum: `pending_approval | approved | rejected | paid`
 - `manager_user_id` self-referential FK for org hierarchy traversal
+- Users are deactivated, never deleted (`PUT /api/admin/users` `active:false`; `DELETE` answers 405); keep every `users.id` ON DELETE RESTRICT protection → `access-and-permissions.md`.
 - **Data fixes live in `release_backups` (private schema)** as preview/apply/undo functions with previous AND applied values; undo only reverts rows still equal to the applied value.
 - Signed-in users never write money, sales or people tables through a user-token client: write them with the service client inside the route that is the gate → `access-and-permissions.md`.
 
@@ -36,7 +37,7 @@ Stated here in one or two lines; the full rule (with its paths, tests and histor
 - Commission/OPP base = signed contract + signed change orders + issued lot-work extras, minus SALES TAX only; never the dealer fee; ONE writer `lib/job-commission-base.ts` → `money-and-invoicing.md`.
 - "Paid in full" is ONE rule (`lib/job-collection.ts`); sale credit written only by `lib/deal-sale-credit.ts`; super admin = owner via `isSuperAdmin()` only → `money-and-invoicing.md`.
 - Never hard-delete a contract (void it, keep the PDF); contract terms have ONE source (`lib/contracts/terms.ts`); a completed contract never leaves `completed`; new post-signing side effects are named steps in `finishSignedContract` → `quotes-and-signing.md`.
-- A cancelled job is written only by the cancel route; job-based "sales" / "ops work" queries exclude `cancelled` → `jobs-and-production.md`.
+- A cancelled job is written only by the cancel route, and only admins and owners may cancel or undo (`canCancelJob`); job-based "sales" / "ops work" queries exclude `cancelled` → `jobs-and-production.md`.
 - Payroll: per-company pay week, only an owner approves, Approve is one DB transaction, a week's total has ONE definition (`PAY_LINE_SOURCES`) → `payroll.md`.
 
 **Who sees what**
@@ -109,24 +110,24 @@ is wasted work. Most of the value is in steps 1 and 2 — do not skip ahead to 3
 | `docs/rules/access-and-permissions.md` | roles, permissions, field roles, `reports:financials`, RLS / storage policies, files bucket, work categories and category limits |
 | `docs/rules/money-and-invoicing.md` | commission base, collection, sales tax, invoices (job and no-job), hourly billing, Stripe, receipts, statements, QuickBooks |
 | `docs/rules/payroll.md` | `app/admin/payroll/`, `lib/payroll-*`, pay plans / comp plans, crew incentives, `lib/crm-email-from.ts` |
-| `docs/rules/quotes-and-signing.md` | proposals, quote approval (`/q`), recurring quote lines, contracts, change orders, signing safety, the signing engine (`lib/signing/`, `/sign`, `/signing`) |
-| `docs/rules/jobs-and-production.md` | `app/ops/`, `production_jobs`, job cancel, job page (v2), project tools, lots / developments, materials, insurance claims, job change history |
+| `docs/rules/quotes-and-signing.md` | proposals, quote approval (`/q`), recurring quote lines, contracts, change orders, signing safety, quote price lock / band, the signing engine (`lib/signing/`, `/sign`, `/signing`) |
+| `docs/rules/jobs-and-production.md` | `app/ops/`, `production_jobs`, job cancel, job page (five tabs), work board, project tools, lots / developments, materials, insurance claims, job change history |
 | `docs/rules/scheduling.md` | install scheduling (`/ops/schedule`, `lib/job-trades*`), calendars (Google + Outlook), rolls / move log / All work, auto-roll, Schedule & Crews card |
 | `docs/rules/service-plans-and-visits.md` | `lib/service-plans*`, visits, `/crew/day/[token]`, checkups, contact logging, truck sheet, one-off visits |
 | `docs/rules/time-clock.md` | `lib/time-tracking*`, `/admin/time`, clock taps, day first, crew-lead-only clock |
 | `docs/rules/customers-and-threads.md` | `lib/threads/`, Customer File, private notes, properties, custom fields, customer documents, reminders, keyword search, last contact, route order |
-| `docs/rules/sales-and-leads.md` | leads, lead intake / routing / untouched-lead reminder, deals, deal delete, price lists, payment options |
+| `docs/rules/sales-and-leads.md` | leads, lead intake / routing / untouched-lead reminder, deals, deal scope, pipeline stage tabs, deal delete, price lists, payment options |
 | `docs/rules/portal.md` | `/portal`, `lib/portal/` |
 | `docs/rules/messages.md` | automatic customer messages, `/m/[token]`, morning update email, storm hits |
-| `docs/rules/reporting-and-dashboards.md` | `lib/reporting/`, `rpt_*` views, `app/reports/`, `app/dashboard/`, dashboard cards |
-| `docs/rules/measure.md` | roof measure (lidar, instant estimate) and Measure yard (`lib/area-measure*`) |
+| `docs/rules/reporting-and-dashboards.md` | `lib/reporting/`, `rpt_*` views, `app/reports/`, `app/dashboard/`, dashboard cards (moved to Today) |
+| `docs/rules/measure.md` | roof measure (lidar v2, dormer, instant estimate), siding / house-outline scans and Measure yard (`lib/area-measure*`) |
 | `docs/rules/canvass.md` | canvass app, door counts, map layers, Sisu, canvass service worker |
 | `docs/rules/purchase-orders.md` | purchase orders, vendor bills, supplier ordering (ABC Supply) |
 | `docs/rules/imports.md` | Move from Jobber, Move signed documents |
-| `docs/rules/ai-connector.md` | `lib/ai-connector/`, OAuth / MCP, AI change review |
+| `docs/rules/ai-connector.md` | `lib/ai-connector/`, `lib/ai/` (the AI door), OAuth / MCP, AI change review |
 | `docs/rules/ui-and-mobile.md` | any screen or component, text contrast, mobile standard, Nav + announcements, photo shrinking, More menus |
 | `docs/rules/infra-and-tech-debt.md` | route-handler caching, crons, service workers, weather overlay, known tech debt |
-| `docs/rules/company-context.md` | business context: owners, business model, module map, Sisu-era initiatives, iOS app, financial model |
+| `docs/rules/company-context.md` | business context: owners, business model, module map, iOS app, financial model |
 
 Coverage check: `scripts/claude-md-coverage/check.mjs` (jest: `__tests__/claude-md-coverage.test.ts`) fails if any sentence of the pre-split CLAUDE.md (frozen in `scripts/claude-md-coverage/CLAUDE.md.2026-12-02.snapshot` — do not read the snapshot for rules; it is the old copy) is missing from this file + `docs/rules/`, if this file grows past 260 lines, or if this index and `docs/rules/` disagree.
 

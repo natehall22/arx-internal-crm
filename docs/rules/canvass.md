@@ -35,21 +35,7 @@ Roof-age and storm/hail layers are their own features, `canvassRoofAge`, `canvas
 
 - **Not touched:** the weather-refresh / swath crons are global (not per company). No migration.
 
-## Sisu 444 Program
-
-Incentive program for setters:
-
-- **Week 1:** 400 doors knocked + 4 inspections set = Week 1 bonus
-
-- **Week 2:** Same thresholds again in the same pay period = Week 2 bonus
-
-- Bonus amount configurable per org (`program_444_week_bonus_label` on orgs table)
-
-- Pays within the work week covering the activity
-
-- DB table: `program_444_enrollments` with `week1_qualified_at` / `week2_qualified_at`
-
-- Live door/inspection counts tracked; auto-qualifies on page view
+Sisu 444 bonus retired 2026-12-02; tables left.
 
 ## Canvassing App Details
 

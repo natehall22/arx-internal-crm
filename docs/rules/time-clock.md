@@ -46,7 +46,7 @@ Switch `timeTracking` (`ORG_FEATURE_DEFS`, **default OFF**; ARX unchanged). Migr
   it when 1–13 days back — payroll's `weekDays` rule — else one schedule week). Weeks are found/made only with
   `findWeekNear` / `findOrCreateWeek`. Days for travel / warnings use `orgs.timezone`.
 
-- `time_entries.user_id` is ON DELETE RESTRICT: a person with clock time is deactivated, not deleted (users DELETE → 409).
+- `time_entries.user_id` is ON DELETE RESTRICT: a person with clock time is deactivated, not deleted (users are deactivated, never deleted: `DELETE /api/admin/users` → 405).
 
 - **Review fixes (2026-11-11):** (1) every tap first runs the forgot-to-clock-out check AT THE TAP'S TIME (a Monday clock
   still open when Tuesday's tap arrives stops at Monday's last tap, flagged; a shift with no other tap says "pays 0 h until a

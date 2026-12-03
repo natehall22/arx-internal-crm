@@ -7,7 +7,7 @@ Moved verbatim from CLAUDE.md on 2026-12-02 (sections keep their original headin
 ## Core rules for this area (moved verbatim from the old CLAUDE.md "Key Rules — Never Violate")
 
 - **Cancelled jobs (added 2026-09-14).** A sold job that won't be installed is `production_jobs.status = 'cancelled'`, written ONLY by `POST /api/ops/jobs/[id]/cancel` → `cancel_production_job` (atomic: job + project → cancelled, sale agreement → `voided`, job note). A reason code is required (`JOB_CANCELLATION_REASONS` in `lib/job-status.ts`; `other` needs notes) so cancels can be tracked and credit fails worked again. **The opportunity is NOT touched** (Nathan's call). Sales counts drop the deal because they all filter contracts on `status = 'completed'`; any **job-based** query that means "sales" or "ops work" and doesn't allowlist statuses must `.neq('status', CANCELLED_JOB_STATUS)`. Re-signing reinstates the job dated today (`reinstateCancelledJob`); an admin/owner can undo a mistaken cancel (`DELETE` on the same route → `uncancel_production_job`, keeps the original sale date).
-  **PERMISSION REVIEW DUE 2026-11-14:** anyone with ops `jobs:edit` can cancel, "for now". If ARX has ops management by then, that becomes the floor — change `canEditJobs` in the cancel route.
+  **Who may cancel (owner decision 2026-12-02, closed the 2026-11-14 permission review): admins and owners only**, for both cancel and undo — ONE gate, `canCancelJob` in `lib/ops-access.ts` (= the delete gate: full access / admin role, or `isSuperAdmin`). It stays inside the job-board / field-role deny (`canJobBoard && (admin || isSuperAdmin)`), so a super admin with a field role cannot cancel. Ops with `jobs:edit` get 403; the job page shows Cancel Job disabled with "Only an admin or owner can cancel a sold job." Test: `lib/__tests__/job-cancel-permission.test.ts`. Gap: Known Redundancy (KR-71) — an RLS policy still lets a browser write the status directly.
 
 ## Project tools (2026-11-12) — feature `projectTools` (default OFF; home_builder profile ON)
 
@@ -25,7 +25,7 @@ Budget vs actual, selections & allowances, job schedule stages, daily log. Migra
 
 ## Job page v2
 
-- **Job page v2 (built 2026-10-29, OFF for everyone).** `JobDetailClient` renders the old body or the new five-tab body (Crews · Materials · Money · Notes · Files) by the `v2` prop (`users.ui_prefs.jobPageV2`). Both bodies live in the same file until cutover, so the old one is a deletion candidate once the switch is on for all. Materials status is ONE answer, `lib/job-materials-state.ts` (supplier orders first, stored `materials_status` as fallback and mirror). Parity: `docs/job-page-parity-2026-10.md`.
+- **Job page = the five-tab page, for everyone (cut over 2026-12-02, owner decision).** `JobDetailClient` renders ONE body: Crews · Materials · Money · Notes · Files (Notes = side panel on desktop). The old six-tab body, the `v2` prop, the per-person switch (`users.ui_prefs.jobPageV2` — stored values left in place, nothing reads them), `POST /api/admin/job-page-v2`, the owner's "Try the new job page" link and `JobDocumentsBanner` are deleted. The inspection report link is in the Files tab Related card (the desktop side panel's Quick links also has it). Materials status is ONE answer, `lib/job-materials-state.ts` (supplier orders first, stored `materials_status` as fallback and mirror). Parity: `docs/job-page-parity-2026-10.md`; guard `lib/__tests__/job-page-parity.test.ts`.
 
 ## Job change history (2026-11-23)
 
@@ -101,3 +101,10 @@ Whether a JOB has a materials step is decided by what was sold; no company switc
 - **Price book:** "Needs ordering" checkbox (non-roofing profiles only), saved separately and tolerantly in `app/api/admin/proposals/route.ts`.
 
 - **Lot work lines** (`lot_work_lines.item_id`, table from the development-agreements branch; a missing table adds nothing) count as sold lines and feed the PO suggestion. **Change orders carry no price-book item link**, so they cannot count until one exists.
+
+## Work board (2026-12-02, Precision "don't lose jobs")
+The default board is ONE list grouped by stage (`lib/ops-groups.ts` `jobGroup`: Sold / To schedule, Scheduled, In progress, To collect, Done; on hold = a filter, cancelled not shown). Every non-cancelled job is in exactly one group (`work-board-render.test.tsx`).
+- **Job owner: the job's own (`production_jobs.owner_user_id`), else the company's default job owner (Settings → Job setup → Work board, `orgs.settings.defaultJobOwner`), else "No owner".** ONE function, `effectiveOwnerId` (`lib/job-catch-up.ts`), used by the Work board's Mine chip and row owner, the job catch-up line / banner / field (shown "<name> (default)"). This **amends the 2026-11-06 "explicit owner only" note**: the company default now counts. It is a read-time fallback; nothing is stamped on a new job, and the job page owner picker preselects the job's OWN owner (empty option "Company default"), so saving never stamps the default. `owner_user_id` (migration 202611060020) already exists in prod.
+- **Stuck after N days** per stage = `orgs.settings.workBoardTargets` (owners; ONE writer `saveWorkBoardSettings`, `mergeOrgSettings`, top-level writes refused). Defaults in `WORK_BOARD_TARGET_DEFAULTS`.
+- **Done fold** = last 30 days by close-out day: the newest of `close_balance_at` and the last payment for a collected job, else `completed_at`, else the sale day.
+- **Known Redundancy (2-week fallback):** the column "Old board" (`OpsClient` board view, `OpsBoardJobCard`, `jobStage`/`stageOf` in `lib/ops-stages.ts`) exists only as a fallback beside the list. Delete it on <ship date + 14 days> (set the date at release) unless Nathan says keep it.

@@ -26,5 +26,13 @@
   {
     "old": "verified by `npm run test:mobile` (Playwright, iPhone SE 375 + iPhone 13).**",
     "reason": "Phone suite devices changed by owner decision 2026-12-02: iPhone SE + Pixel 7 (playwright.config.ts change is a separate code task)."
+  },
+  {
+    "section": "## Active Initiatives (as of June 2026)",
+    "reason": "Section deleted by owner decision 2026-12-03 (Nathan): recruiting plan, iOS app note, SEO engine, proposal/squares work, measure-tool calibration memory, canvass roof-age layer and weather overlay notes."
+  },
+  {
+    "old": "- **Call center:** 1 Philippine rep on Enzo Dialer ($230/mo)",
+    "reason": "Owner decision 2026-12-03: the call-center rep is gone; company context now says the call center is not currently staffed."
   }
 ]

@@ -63,15 +63,25 @@ export function check() {
   const corpus = normalize([core, ...ruleFiles.map((f) => fs.readFileSync(path.join(rulesDir, f), 'utf8'))].join('\n\n'))
 
   const usedExceptions = new Set()
-  for (const s of oldUnits(snapshot)) {
+  // An exception with "section" retires a whole "## Heading" section of the snapshot (up to the next "## ").
+  let snapText = snapshot
+  exceptions.forEach((e, i) => {
+    if (!e.section) return
+    const start = snapText.indexOf(`\n${e.section}\n`)
+    if (start < 0) return
+    const next = snapText.indexOf('\n## ', start + 1)
+    snapText = snapText.slice(0, start) + (next < 0 ? '' : snapText.slice(next))
+    usedExceptions.add(i)
+  })
+  for (const s of oldUnits(snapText)) {
     if (corpus.includes(s)) continue
-    const ex = exceptions.findIndex((e) => s.includes(normalize(e.old)))
+    const ex = exceptions.findIndex((e) => e.old && s.includes(normalize(e.old)))
     if (ex >= 0) { usedExceptions.add(ex); continue }
     problems.push(`missing from CLAUDE.md + docs/rules: ${s.slice(0, 220)}`)
   }
   exceptions.forEach((e, i) => {
-    if (!usedExceptions.has(i)) problems.push(`exceptions.json entry no longer needed (its text is present or gone from the snapshot): ${e.old.slice(0, 120)}`)
-    if (!e.reason) problems.push(`exceptions.json entry has no reason: ${e.old.slice(0, 120)}`)
+    if (!usedExceptions.has(i)) problems.push(`exceptions.json entry no longer needed (its text is present or gone from the snapshot): ${(e.old || e.section).slice(0, 120)}`)
+    if (!e.reason) problems.push(`exceptions.json entry has no reason: ${(e.old || e.section).slice(0, 120)}`)
   })
 
   const coreLines = core.split('\n').length
