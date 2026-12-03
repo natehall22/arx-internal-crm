@@ -5,6 +5,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { buildPayrollStatement } from '@/lib/payroll-statement'
 import { sendPayrollStatementEmail } from '@/lib/payroll-statement-email'
+import { loadPayDocumentLook } from '@/lib/payroll-pay-look'
 import { getOrgBrand } from '@/lib/org-brand'
 import { pickValidEmail } from '@/lib/setter-email'
 import { isUserActiveForTransactionalEmail } from '@/lib/user-email-eligibility'
@@ -100,6 +101,7 @@ export async function POST(request: NextRequest) {
       statement,
       brand: await getOrgBrand(supabase, orgId),
       linkOrg: await loadOrgForLinks(orgId),
+      look: await loadPayDocumentLook(supabase, orgId),
       attachPdf: body.attach_pdf !== false,
     })
 

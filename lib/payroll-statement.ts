@@ -66,7 +66,11 @@ export type PayrollStatementBonusLine = {
   amount: number
 }
 
-export type PayrollStatementAdjustment = { id: string; kind: string; reason: string; amount: number }
+/**
+ * `jobId` / `customer` / `jobNumber` are present only on a fix tied to a job (absent otherwise, so a statement with no such fix is
+ * byte-identical to before): the pay documents show that fix as the job's Commission, with its customer.
+ */
+export type PayrollStatementAdjustment = { id: string; kind: string; reason: string; amount: number; jobId?: string; customer?: string; jobNumber?: string }
 
 export type PayrollStatementPayload = {
   period: {
@@ -321,7 +325,20 @@ export async function buildPayrollStatement(
   const hourlyEarnings = hourly?.total ?? 0
   const periodUnitEarnings = periodUnits?.total ?? 0
   const adjustmentRows = (await loadPeriodAdjustments(supabase, orgId, periodId)).filter((a) => a.userId === userId)
-  const adjustments: PayrollStatementAdjustment[] = adjustmentRows.map((a) => ({ id: a.id, kind: a.kind, reason: a.reason, amount: a.amount }))
+  // A fix tied to a job names that job's customer (company-scoped reads; a failed read just leaves the job number to stand in).
+  const fixJobIds = Array.from(new Set(adjustmentRows.map((a) => a.jobId).filter((id): id is string => !!id)))
+  const fixJobs = new Map<string, { jobNumber: string | null; customer: string | null }>()
+  if (fixJobIds.length > 0) {
+    const { data: fjobs } = await supabase.from('production_jobs').select('id, job_number, customer_id').eq('org_id', orgId).in('id', fixJobIds)
+    const fcids = Array.from(new Set((fjobs ?? []).map((j) => j.customer_id as string | null).filter((id): id is string => !!id)))
+    const { data: fcust } = fcids.length > 0 ? await supabase.from('customers').select('id, name').eq('org_id', orgId).in('id', fcids) : { data: [] as Array<Record<string, unknown>> }
+    const nameById = new Map((fcust ?? []).map((c) => [c.id as string, ((c.name as string) || '').trim()]))
+    for (const j of fjobs ?? []) fixJobs.set(j.id as string, { jobNumber: (j.job_number as string) || null, customer: j.customer_id ? nameById.get(j.customer_id as string) || null : null })
+  }
+  const adjustments: PayrollStatementAdjustment[] = adjustmentRows.map((a) => {
+    const fj = a.jobId ? fixJobs.get(a.jobId) : undefined
+    return { id: a.id, kind: a.kind, reason: a.reason, amount: a.amount, ...(a.jobId ? { jobId: a.jobId, ...(fj?.customer ? { customer: fj.customer } : {}), ...(fj?.jobNumber ? { jobNumber: fj.jobNumber } : {}) } : {}) }
+  })
   // A weekly-minimum top-up ("greater of $X or commission") stored when the week was approved shows as its own line with its math,
   // so the emailed statement adds up to the check (lib/payroll-weekly-minimum.ts). Open weeks show it on the Pay screen instead.
   if (period.status !== 'open') {

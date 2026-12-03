@@ -2,40 +2,18 @@ import { existsSync, readFileSync } from 'fs'
 import { PRODUCT_NAME } from '@/lib/product'
 import { join } from 'path'
 import { jsPDF } from 'jspdf'
-import { drawLogo } from '@/lib/pdf/logo-fit'
+import type { LogoImage } from '@/lib/pdf/logo-fit'
+import { BAND_H, dateWords, drawPayBand, payColors, type Rgb } from '@/lib/pdf/pay-band'
 import type { PayrollStatementPayload } from '@/lib/payroll-statement'
-import { formatPhoneDashed } from '@/lib/format'
 import { usesOriginalCompanyAssets, type OrgBrand } from '@/lib/org-brand'
-import { adjustmentsLabel, formatPayrollMoney } from '@/lib/payroll-format'
+import { formatPayrollMoney } from '@/lib/payroll-format'
+import { adjustmentPayTypeLabel, DEFAULT_PAY_SHEET, type PaySheetSettings } from '@/lib/payroll-pay-sheet'
 
-const COLORS = {
-  navy: [30, 58, 95] as const,
-  indigo: [79, 70, 229] as const,
-  title: [17, 24, 39] as const,
-  body: [75, 85, 99] as const,
-  muted: [107, 114, 128] as const,
-  border: [229, 231, 235] as const,
-  headerBg: [249, 250, 251] as const,
-  netBg: [238, 242, 255] as const,
-  red: [185, 28, 28] as const,
-  alertBg: [254, 242, 242] as const,
-}
+/** Alert colors only: everything else (band, borders, ink) is the company's own pay-sheet colors. */
+const RED: Rgb = [185, 28, 28]
+const ALERT_BG: Rgb = [254, 242, 242]
 
 const LOGO_PATH = join(process.cwd(), 'public', 'brand', 'arx-shield.png') // the original company's artwork only (see usesOriginalCompanyAssets)
-
-type Rgb = readonly [number, number, number]
-
-function setTextColor(doc: jsPDF, c: Rgb) {
-  doc.setTextColor(c[0], c[1], c[2])
-}
-
-function setFillColor(doc: jsPDF, c: Rgb) {
-  doc.setFillColor(c[0], c[1], c[2])
-}
-
-function setDrawColor(doc: jsPDF, c: Rgb) {
-  doc.setDrawColor(c[0], c[1], c[2])
-}
 
 /** ASCII hyphen-minus — avoids garbled U+2212 in Helvetica */
 export function formatNegativePayrollMoney(n: number): string {
@@ -43,80 +21,34 @@ export function formatNegativePayrollMoney(n: number): string {
   return `-${abs.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}`
 }
 
-function displayDate(value?: string | null): string {
-  if (!value) return '—'
-  const date = new Date(value.includes('T') ? value : `${value}T12:00:00`)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-}
-
 function titleCaseStatus(status: string): string {
   return status.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
-type TableCol = { key: string; title: string; width: number; align?: 'left' | 'right' }
-
-function drawTableHeader(doc: jsPDF, x: number, y: number, cols: TableCol[], rowH: number): number {
-  setFillColor(doc, COLORS.headerBg)
-  setDrawColor(doc, COLORS.border)
-  doc.setLineWidth(0.5)
-  const totalW = cols.reduce((s, c) => s + c.width, 0)
-  doc.rect(x, y, totalW, rowH, 'FD')
-
-  let cx = x
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(8)
-  setTextColor(doc, COLORS.muted)
-  for (const col of cols) {
-    if (col !== cols[0]) doc.line(cx, y, cx, y + rowH)
-    const tx = col.align === 'right' ? cx + col.width - 8 : cx + 8
-    doc.text(col.title, tx, y + 14, { align: col.align ?? 'left' })
-    cx += col.width
+/**
+ * Lines of `text` (jsPDF splitTextToSize) that each fit `width` at the document's CURRENT font and size. Breaks at spaces; a single word
+ * wider than the width (a long link) is broken inside the word, so no line can ever run past its column. Always at least one line.
+ */
+export function wrapToWidth(doc: jsPDF, text: string, width: number): string[] {
+  const out: string[] = []
+  for (const line of doc.splitTextToSize(String(text ?? ''), width) as string[]) {
+    // splitTextToSize leaves a single word wider than the column whole; break such a word (a long link) inside itself.
+    let rest = line
+    while (doc.getTextWidth(rest) > width && rest.length > 1) {
+      let n = rest.length - 1
+      while (n > 1 && doc.getTextWidth(rest.slice(0, n)) > width) n -= 1
+      out.push(rest.slice(0, n))
+      rest = rest.slice(n)
+    }
+    out.push(rest)
   }
-  return y + rowH
+  return out.length > 0 ? out : ['']
 }
 
-function drawTableRow(
-  doc: jsPDF,
-  x: number,
-  y: number,
-  cols: TableCol[],
-  rowH: number,
-  cells: Record<string, string>,
-  opts?: { bold?: boolean; fill?: Rgb; valueColor?: Rgb; subtitle?: string }
-): number {
-  const totalW = cols.reduce((s, c) => s + c.width, 0)
-  if (opts?.fill) {
-    setFillColor(doc, opts.fill)
-    doc.rect(x, y, totalW, rowH, 'F')
-  }
-  setDrawColor(doc, COLORS.border)
-  doc.setLineWidth(0.5)
-  doc.rect(x, y, totalW, rowH, 'S')
-
-  let cx = x
-  doc.setFont('helvetica', opts?.bold ? 'bold' : 'normal')
-  doc.setFontSize(9)
-  for (const col of cols) {
-    if (col !== cols[0]) doc.line(cx, y, cx, y + rowH)
-    setTextColor(doc, opts?.valueColor && col.align === 'right' ? opts.valueColor : COLORS.body)
-    const tx = col.align === 'right' ? cx + col.width - 8 : cx + 8
-    const text = cells[col.key] ?? ''
-    const clipped = doc.splitTextToSize(text, col.width - 16)[0] || text
-    doc.text(clipped, tx, y + (opts?.subtitle && col.key === 'label' ? 12 : 14), {
-      align: col.align ?? 'left',
-    })
-    cx += col.width
-  }
-
-  if (opts?.subtitle) {
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(7)
-    setTextColor(doc, COLORS.muted)
-    doc.text(opts.subtitle, x + 8, y + 22)
-  }
-
-  return y + rowH
+/** What the pay statement is drawn with: the company's pay-sheet look (colors, plain-word labels, math switch) and its logo. */
+export type StatementLook = Pick<PaySheetSettings, 'colors' | 'showMath' | 'labels'> & {
+  /** The company's own logo bytes; null = draw none; left out = the original company's bundled artwork (nobody else's). */
+  logo?: LogoImage | null
 }
 
 function buildActivitySummary(statement: PayrollStatementPayload): string | null {
@@ -140,263 +72,229 @@ function buildActivitySummary(statement: PayrollStatementPayload): string | null
   return parts.length > 0 ? parts.join(' · ') : null
 }
 
-/**
- * One-page branded pay summary for email attachment. Customer/deal detail lives in the CRM link.
- */
-export function buildPayrollStatementPdfBuffer(
-  statement: PayrollStatementPayload,
-  opts: { statementUrl?: string; brand: OrgBrand }
-): Buffer {
-  // Company block from the org brand; company phone (dashed) — this is the company's statement to its rep.
-  const COMPANY = {
-    name: opts.brand.name,
-    address: opts.brand.address,
-    phone: formatPhoneDashed(opts.brand.phone),
-    email: opts.brand.email,
-    logoPath: usesOriginalCompanyAssets(opts.brand) ? LOGO_PATH : '',
-  }
-  const doc = new jsPDF({ unit: 'pt', format: 'letter' })
-  const pageW = doc.internal.pageSize.getWidth()
-  const pageH = doc.internal.pageSize.getHeight()
-  const margin = 48
-  const contentW = pageW - 2 * margin
-  let y = margin
+type SummaryRow = { label: string; detail?: string; amount: string; red?: boolean }
 
-  // Header: logo + company block
-  if (existsSync(COMPANY.logoPath)) {
-    try {
-      const buf = readFileSync(COMPANY.logoPath)
-      const dataUrl = `data:image/png;base64,${buf.toString('base64')}`
-      drawLogo(doc, { data: dataUrl, format: 'PNG' }, { x: margin, y, maxW: 72, maxH: 48, align: 'left', valign: 'top' })
-    } catch {
-      /* skip broken logo */
-    }
-  }
-
-  const companyX = margin + 84
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(14)
-  setTextColor(doc, COLORS.title)
-  doc.text(COMPANY.name, companyX, y + 14)
-
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(9)
-  setTextColor(doc, COLORS.muted)
-  const addressLines = doc.splitTextToSize(COMPANY.address.replace('\n', ', '), contentW - 84)
-  doc.text(addressLines, companyX, y + 28)
-  doc.text(`${COMPANY.phone} · ${COMPANY.email}`, companyX, y + 28 + addressLines.length * 11 + 2)
-  y += 72
-
-  setDrawColor(doc, COLORS.indigo)
-  doc.setLineWidth(2)
-  doc.line(margin, y, pageW - margin, y)
-  y += 20
-
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(20)
-  setTextColor(doc, COLORS.navy)
-  doc.text('Pay Statement Summary', pageW / 2, y, { align: 'center' })
-  y += 16
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(9)
-  setTextColor(doc, COLORS.muted)
-  doc.text('One-page earnings summary for this pay period', pageW / 2, y, { align: 'center' })
-  y += 28
-
-  // Meta card
-  const metaH = 52
-  setFillColor(doc, COLORS.headerBg)
-  setDrawColor(doc, COLORS.border)
-  doc.setLineWidth(1)
-  doc.rect(margin, y, contentW, metaH, 'FD')
-
-  const colW = contentW / 2
-  const metaRows: Array<[string, string]> = [
-    ['Consultant', statement.rep.name],
-    ['Period', statement.period.label],
-    ['Pay date', displayDate(statement.period.payDate)],
-    ['Status', titleCaseStatus(statement.period.status)],
-  ]
-  metaRows.forEach(([label, value], i) => {
-    const col = i % 2
-    const row = Math.floor(i / 2)
-    const mx = margin + 12 + col * colW
-    const my = y + 14 + row * 22
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(8)
-    setTextColor(doc, COLORS.muted)
-    doc.text(label.toUpperCase(), mx, my)
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(10)
-    setTextColor(doc, COLORS.title)
-    doc.text(value, mx, my + 12)
-  })
-  y += metaH + 20
-
-  // Net payout highlight
-  const netBoxH = 56
-  setFillColor(doc, COLORS.netBg)
-  setDrawColor(doc, COLORS.indigo)
-  doc.setLineWidth(1)
-  doc.rect(margin, y, contentW, netBoxH, 'FD')
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(10)
-  setTextColor(doc, COLORS.muted)
-  doc.text('NET PAYOUT', margin + 16, y + 20)
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(24)
-  setTextColor(doc, COLORS.navy)
-  doc.text(formatPayrollMoney(statement.totals.netPayout), margin + 16, y + 44)
-  y += netBoxH + 20
-
-  if (statement.totals.hasDeficit) {
-    setFillColor(doc, COLORS.alertBg)
-    setDrawColor(doc, COLORS.red)
-    doc.setLineWidth(1)
-    doc.rect(margin, y, contentW, 36, 'FD')
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(9)
-    setTextColor(doc, COLORS.red)
-    doc.text('Deficit — chargebacks exceed earnings', margin + 10, y + 14)
-    doc.setFont('helvetica', 'normal')
-    doc.text(
-      `Net payout ${formatPayrollMoney(statement.totals.netPayout)} after ${formatNegativePayrollMoney(statement.totals.chargebacksApplied)} in chargebacks.`,
-      margin + 10,
-      y + 28
-    )
-    y += 44
-  }
-
-  // Earnings breakdown table
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(11)
-  setTextColor(doc, COLORS.navy)
-  doc.text('Earnings breakdown', margin, y)
-  y += 16
-
-  const summaryCols: TableCol[] = [
-    { key: 'label', title: 'Category', width: contentW * 0.62, align: 'left' },
-    { key: 'amount', title: 'Amount', width: contentW * 0.38, align: 'right' },
-  ]
-  y = drawTableHeader(doc, margin, y, summaryCols, 20)
-
-  const summaryRows: Array<{
-    label: string
-    amount: string
-    subtitle?: string
-    red?: boolean
-    bold?: boolean
-    fill?: Rgb
-  }> = [
-    { label: 'Commission', amount: formatPayrollMoney(statement.totals.grossCommission) },
-  ]
+/** The earnings rows. Fixes are one row each, in the pay sheet's words (a fix tied to a job is that job's Commission, with its customer); the office's typed reason prints only when the company turned "show math" on. Pure. */
+export function buildSummaryRows(statement: PayrollStatementPayload, look: Pick<PaySheetSettings, 'labels' | 'showMath'>): SummaryRow[] {
+  const rows: SummaryRow[] = [{ label: 'Commission', amount: formatPayrollMoney(statement.totals.grossCommission) }]
 
   if (statement.hourly) {
     const h = statement.hourly
-    summaryRows.push({
+    rows.push({
       label: 'Hourly',
       amount: formatPayrollMoney(statement.totals.hourlyEarnings),
-      subtitle:
-        h.total > 0
-          ? `${h.regularHours} reg + ${h.overtimeHours} OT hrs @ ${formatPayrollMoney(h.hourlyRate)}/hr`
-          : undefined,
+      detail: h.total > 0 ? `${h.regularHours} reg + ${h.overtimeHours} OT hrs @ ${formatPayrollMoney(h.hourlyRate)}/hr` : undefined,
     })
   } else {
-    summaryRows.push({ label: 'Hourly', amount: formatPayrollMoney(statement.totals.hourlyEarnings) })
+    rows.push({ label: 'Hourly', amount: formatPayrollMoney(statement.totals.hourlyEarnings) })
   }
 
   if (statement.totals.periodUnitEarnings > 0 && statement.periodUnits) {
-    const pu = statement.periodUnits
-    const unitParts = pu.components
-      .filter((c) => c.count > 0)
-      .map((c) => `${c.count} ${c.label.toLowerCase()}`)
-    summaryRows.push({
-      label: 'Sit / sale pay',
-      amount: formatPayrollMoney(statement.totals.periodUnitEarnings),
-      subtitle: unitParts.length > 0 ? unitParts.join(', ') : undefined,
+    const unitParts = statement.periodUnits.components.filter((c) => c.count > 0).map((c) => `${c.count} ${c.label.toLowerCase()}`)
+    rows.push({ label: 'Sit / sale pay', amount: formatPayrollMoney(statement.totals.periodUnitEarnings), detail: unitParts.length > 0 ? unitParts.join(', ') : undefined })
+  }
+
+  if (statement.totals.bonusEarnings > 0) rows.push({ label: 'Bonuses', amount: formatPayrollMoney(statement.totals.bonusEarnings) })
+
+  for (const a of statement.adjustments ?? []) {
+    if (Math.round(a.amount * 100) === 0) continue
+    const who = a.jobId ? a.customer || a.jobNumber || '' : ''
+    const reason = look.showMath ? a.reason.trim() : ''
+    rows.push({
+      label: adjustmentPayTypeLabel({ kind: a.kind, jobId: a.jobId, amount: a.amount }, look.labels),
+      detail: [who, reason].filter(Boolean).join(' — ') || undefined,
+      amount: formatPayrollMoney(a.amount),
     })
   }
 
-  if (statement.totals.bonusEarnings > 0) {
-    summaryRows.push({
-      label: 'Bonuses',
-      amount: formatPayrollMoney(statement.totals.bonusEarnings),
-    })
+  rows.push({ label: 'Chargebacks', amount: formatNegativePayrollMoney(statement.totals.chargebacksApplied), red: statement.totals.chargebacksApplied > 0 })
+  return rows
+}
+
+/**
+ * The pay statement summary: landscape letter like the pay sheet, the same header band, the company's own colors and logo. Laid out
+ * top-down: every block's height is measured from its wrapped text before the next one is placed, so nothing can overlap whatever the
+ * text length; a long list continues on a new page with its header repeated. No footer. Customer/deal detail lives in the CRM link.
+ */
+export function buildPayrollStatementPdfBuffer(
+  statement: PayrollStatementPayload,
+  opts: { statementUrl?: string; brand: OrgBrand; look?: StatementLook }
+): Buffer {
+  const look = opts.look ?? { ...DEFAULT_PAY_SHEET }
+  const c = payColors(look.colors)
+  let logo: LogoImage | null = null
+  if (look.logo !== undefined) logo = look.logo
+  else if (usesOriginalCompanyAssets(opts.brand) && existsSync(LOGO_PATH)) {
+    try {
+      logo = { data: `data:image/png;base64,${readFileSync(LOGO_PATH).toString('base64')}`, format: 'PNG' }
+    } catch {
+      logo = null /* skip broken logo */
+    }
   }
 
-  if ((statement.totals.adjustments ?? 0) !== 0) {
-    summaryRows.push({
-      label: adjustmentsLabel(statement.adjustments),
-      amount: formatPayrollMoney(statement.totals.adjustments),
-      subtitle: statement.adjustments?.map((a) => a.reason).join('; ') || undefined,
-    })
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' })
+  const W = doc.internal.pageSize.getWidth()
+  const H = doc.internal.pageSize.getHeight()
+  const M = 36
+  const contentW = W - 2 * M
+  const bottom = H - M
+  const ink = (col: Rgb) => doc.setTextColor(col[0], col[1], col[2])
+  const fill = (col: Rgb) => doc.setFillColor(col[0], col[1], col[2])
+  const stroke = (col: Rgb) => doc.setDrawColor(col[0], col[1], col[2])
+  const font = (bold: boolean, size: number) => {
+    doc.setFont('helvetica', bold ? 'bold' : 'normal')
+    doc.setFontSize(size)
   }
 
-  summaryRows.push({
-    label: 'Chargebacks',
-    amount: formatNegativePayrollMoney(statement.totals.chargebacksApplied),
-    red: statement.totals.chargebacksApplied > 0,
+  drawPayBand(doc, { pageW: W, margin: M, primary: c.primary, logo, companyName: opts.brand.name, subtitle: 'Pay statement summary', person: statement.rep.name, payDateLine: `Pay date ${dateWords(statement.period.payDate)}` })
+  let y = BAND_H + 24
+
+  // Meta card: period / pay date / status, each value wrapped inside its own cell.
+  const metaRows: Array<[string, string]> = [
+    ['Period', statement.period.label],
+    ['Pay date', dateWords(statement.period.payDate)],
+    ['Status', titleCaseStatus(statement.period.status)],
+  ]
+  const metaCellW = contentW / 3
+  font(true, 10)
+  const metaLines = metaRows.map(([, v]) => wrapToWidth(doc, v, metaCellW - 24))
+  const metaH = 14 + 11 + Math.max(...metaLines.map((l) => l.length)) * 13 + 8
+  fill(c.light)
+  stroke(c.accent)
+  doc.setLineWidth(0.5)
+  doc.rect(M, y, contentW, metaH, 'FD')
+  metaRows.forEach(([label], i) => {
+    const mx = M + 12 + i * metaCellW
+    font(false, 8)
+    ink(c.text)
+    doc.text(label.toUpperCase(), mx, y + 15)
+    font(true, 10)
+    doc.text(metaLines[i], mx, y + 28, { lineHeightFactor: 1.3 })
   })
+  y += metaH + 16
 
-  for (const row of summaryRows) {
-    const rowH = row.subtitle ? 30 : 22
-    y = drawTableRow(
-      doc,
-      margin,
-      y,
-      summaryCols,
-      rowH,
-      { label: row.label, amount: row.amount },
-      { valueColor: row.red ? COLORS.red : undefined, subtitle: row.subtitle }
-    )
+  if (statement.totals.hasDeficit) {
+    const title = 'Deficit — chargebacks exceed earnings'
+    font(false, 9)
+    const bodyLines = wrapToWidth(doc, `Net payout ${formatPayrollMoney(statement.totals.netPayout)} after ${formatNegativePayrollMoney(statement.totals.chargebacksApplied)} in chargebacks.`, contentW - 24)
+    const h = 14 + 14 + bodyLines.length * 12 - 2
+    fill(ALERT_BG)
+    stroke(RED)
+    doc.setLineWidth(1)
+    doc.rect(M, y, contentW, h, 'FD')
+    font(true, 9)
+    ink(RED)
+    doc.text(title, M + 12, y + 16)
+    font(false, 9)
+    doc.text(bodyLines, M + 12, y + 30, { lineHeightFactor: 12 / 9 })
+    y += h + 16
   }
-  y += 20
+
+  // Earnings table: Category | Detail | Amount. A row is as tall as its tallest wrapped cell.
+  const cols = [
+    { key: 'label', title: 'Category', width: 190 },
+    { key: 'detail', title: 'Detail', width: contentW - 190 - 130 },
+    { key: 'amount', title: 'Amount', width: 130, right: true },
+  ] as const
+  const drawHeader = () => {
+    fill(c.light)
+    stroke(c.accent)
+    doc.setLineWidth(0.5)
+    doc.rect(M, y, contentW, 24, 'FD')
+    font(true, 10)
+    ink(c.text)
+    let cx = M
+    for (const col of cols) {
+      if (cx !== M) doc.line(cx, y, cx, y + 24)
+      if ('right' in col) doc.text(col.title, cx + col.width - 8, y + 16, { align: 'right' })
+      else doc.text(col.title, cx + 8, y + 16)
+      cx += col.width
+    }
+    y += 24
+  }
+  drawHeader()
+  for (const row of buildSummaryRows(statement, look)) {
+    font(false, 10)
+    const labelLines = wrapToWidth(doc, row.label, cols[0].width - 16)
+    font(false, 9)
+    const detailLines = row.detail ? wrapToWidth(doc, row.detail, cols[1].width - 16) : ['']
+    const n = Math.max(labelLines.length, detailLines.length)
+    const rowH = 14 + n * 12
+    if (y + rowH > bottom) {
+      doc.addPage()
+      y = M
+      drawHeader()
+    }
+    stroke(c.accent)
+    doc.setLineWidth(0.5)
+    doc.rect(M, y, contentW, rowH, 'S')
+    doc.line(M + cols[0].width, y, M + cols[0].width, y + rowH)
+    doc.line(M + cols[0].width + cols[1].width, y, M + cols[0].width + cols[1].width, y + rowH)
+    ink(c.text)
+    font(false, 10)
+    doc.text(labelLines, M + 8, y + 17, { lineHeightFactor: 1.2 })
+    font(false, 9)
+    if (row.detail) doc.text(detailLines, M + cols[0].width + 8, y + 17, { lineHeightFactor: 12 / 9 })
+    font(false, 10)
+    ink(row.red ? RED : c.text)
+    doc.text(row.amount, M + contentW - 8, y + 17, { align: 'right' })
+    y += rowH
+  }
+  y += 16
 
   const activity = buildActivitySummary(statement)
   if (activity) {
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(9)
-    setTextColor(doc, COLORS.body)
-    doc.text(`Period activity: ${activity}`, margin, y)
-    y += 18
+    font(false, 9)
+    const lines = wrapToWidth(doc, `Period activity: ${activity}`, contentW)
+    const h = lines.length * 12
+    if (y + h > bottom) {
+      doc.addPage()
+      y = M
+    }
+    ink(c.text)
+    doc.text(lines, M, y + 9, { lineHeightFactor: 12 / 9 })
+    y += h + 12
   }
 
-  // CRM callout
-  const calloutH = opts?.statementUrl ? 52 : 40
-  setFillColor(doc, COLORS.headerBg)
-  setDrawColor(doc, COLORS.border)
-  doc.setLineWidth(1)
-  doc.rect(margin, y, contentW, calloutH, 'FD')
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(9)
-  setTextColor(doc, COLORS.navy)
-  doc.text('Full statement detail', margin + 12, y + 16)
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(8)
-  setTextColor(doc, COLORS.body)
-  const detailLines = doc.splitTextToSize(
+  // Bottom row: the CRM pointer (left) and the net payout block (right, same block as the pay sheet's total). Each is measured first;
+  // the row is as tall as the taller one and moves to a new page whole when it does not fit.
+  const netW = 300
+  const calloutW = contentW - netW - 20
+  font(false, 9)
+  const detailLines = wrapToWidth(
+    doc,
     `Customer names, deal-level commission, sit/sale line items, and chargeback detail are available in ${PRODUCT_NAME} using the link in your pay statement email.`,
-    contentW - 24
+    calloutW - 24
   )
-  doc.text(detailLines, margin + 12, y + 30)
-  if (opts?.statementUrl) {
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(7)
-    setTextColor(doc, COLORS.indigo)
-    doc.text(opts.statementUrl, margin + 12, y + calloutH - 10)
+  font(false, 8)
+  const linkLines = opts.statementUrl ? wrapToWidth(doc, opts.statementUrl, calloutW - 24) : []
+  const calloutH = 14 + 14 + detailLines.length * 12 + (linkLines.length > 0 ? 6 + linkLines.length * 10 : 0) + 6
+  const rowH = Math.max(calloutH, 46)
+  if (y + rowH > bottom) {
+    doc.addPage()
+    y = M
   }
-  y += calloutH + 24
-
-  // Footer
-  const footerY = pageH - 40
-  setDrawColor(doc, COLORS.border)
+  fill(c.light)
+  stroke(c.accent)
   doc.setLineWidth(0.5)
-  doc.line(margin, footerY, pageW - margin, footerY)
-  doc.setFont('helvetica', 'normal')
-  doc.setFontSize(8)
-  setTextColor(doc, COLORS.muted)
-  doc.text(`Generated ${displayDate(new Date().toISOString())}`, margin, footerY + 14)
-  doc.text(`Confidential — for ${statement.rep.name} only. Do not distribute.`, margin, footerY + 26)
+  doc.rect(M, y, calloutW, calloutH, 'FD')
+  font(true, 9)
+  ink(c.text)
+  doc.text('Full statement detail', M + 12, y + 16)
+  font(false, 9)
+  doc.text(detailLines, M + 12, y + 30, { lineHeightFactor: 12 / 9 })
+  if (linkLines.length > 0) {
+    font(false, 8)
+    doc.text(linkLines, M + 12, y + 30 + detailLines.length * 12 + 6, { lineHeightFactor: 10 / 8 })
+  }
+
+  fill(c.primary)
+  doc.rect(W - M - netW, y, netW, 46, 'F')
+  ink([255, 255, 255])
+  font(true, 11)
+  doc.text('NET PAYOUT', W - M - netW + 14, y + 28)
+  font(true, 20)
+  doc.text(formatPayrollMoney(statement.totals.netPayout), W - M - 14, y + 31, { align: 'right' })
 
   return Buffer.from(doc.output('arraybuffer'))
 }

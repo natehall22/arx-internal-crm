@@ -7,6 +7,7 @@ import {
   buildPayrollStatementPdfBuffer,
   formatNegativePayrollMoney,
   payrollStatementPdfFilename,
+  type StatementLook,
 } from '@/lib/pdf/payroll-statement'
 import { getCrmEmailFrom, getMailTransport } from '@/lib/setter-email'
 
@@ -103,6 +104,8 @@ export async function sendPayrollStatementEmail(input: {
   brand: OrgBrand
   /** The paying company's link target (lib/company-links loadOrgForLinks): the statement link uses its address. */
   linkOrg: AppUrlOrg
+  /** The company's pay-document look (loadPayDocumentLook); left out = neutral colors and no math, the original company's bundled logo. */
+  look?: StatementLook
   attachPdf?: boolean
   /** The paying company: a demo company's mail is logged, never sent. */
   orgId: string | null
@@ -117,7 +120,7 @@ export async function sendPayrollStatementEmail(input: {
 
   if (input.attachPdf !== false) {
     try {
-      const pdfBuffer = buildPayrollStatementPdfBuffer(input.statement, { statementUrl, brand: input.brand })
+      const pdfBuffer = buildPayrollStatementPdfBuffer(input.statement, { statementUrl, brand: input.brand, look: input.look })
       attachments.push({
         filename: payrollStatementPdfFilename(input.statement.period.label, input.recipientUserId),
         content: pdfBuffer,

@@ -1,7 +1,8 @@
 import { jsPDF } from 'jspdf'
 
 import type { PaySheet, PaySheetColors } from '@/lib/payroll-pay-sheet'
-import { drawLogo, logoSize, type LogoImage } from '@/lib/pdf/logo-fit'
+import type { LogoImage } from '@/lib/pdf/logo-fit'
+import { dateWords, drawPayBand, rgb } from '@/lib/pdf/pay-band'
 
 /**
  * The pay sheet PDF: landscape letter, a header band (logo + company name, person, pay date), a bordered table (customer, address,
@@ -9,11 +10,6 @@ import { drawLogo, logoSize, type LogoImage } from '@/lib/pdf/logo-fit'
  * "PREVIEW - not final" mark and the day it was made; an approved week carries neither. No footer.
  */
 const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-const rgb = (hex: string): [number, number, number] => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
-const dateWords = (ymd: string) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
-
-const LOGO_MAX_W = 130
-const LOGO_MAX_H = 46
 
 export type Logo = LogoImage | null
 
@@ -27,42 +23,7 @@ export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: st
   const fill = (col: [number, number, number]) => doc.setFillColor(col[0], col[1], col[2])
   const ink = (col: [number, number, number]) => doc.setTextColor(col[0], col[1], col[2])
 
-  const band = () => {
-    fill(c.primary)
-    doc.rect(0, 0, W, 86, 'F')
-    let x = M
-    if (input.logo) {
-      // Natural aspect ratio, fitted inside a box; on a white chip so dark artwork still reads on any header color.
-      // The image is decoded before the chip is drawn; if the draw itself fails the band is repainted so no white chip stays under white text.
-      try {
-        const { w } = logoSize(doc, input.logo, LOGO_MAX_W, LOGO_MAX_H)
-        const pad = 5
-        const chipH = LOGO_MAX_H + 2 * pad
-        fill([255, 255, 255])
-        doc.roundedRect(M, (86 - chipH) / 2, w + 2 * pad, chipH, 4, 4, 'F')
-        if (!drawLogo(doc, input.logo, { x: M + pad, y: (86 - LOGO_MAX_H) / 2, maxW: w, maxH: LOGO_MAX_H, align: 'left' })) throw new Error('logo did not draw')
-        x = M + w + 2 * pad + 12
-      } catch {
-        x = M
-        fill(c.primary)
-        doc.rect(0, 0, W, 86, 'F')
-      }
-    }
-    ink([255, 255, 255])
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(18)
-    doc.text(input.companyName, x, 44)
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(11)
-    doc.text('Pay sheet', x, 62)
-    doc.setFont('helvetica', 'bold')
-    doc.setFontSize(16)
-    doc.text(sheet.person, W - M, 40, { align: 'right' })
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(11)
-    doc.text(`Pay date ${dateWords(sheet.payDate)}`, W - M, 58, { align: 'right' })
-    if (sheet.preview) doc.text(`Preview made ${dateWords(input.generatedOn)}`, W - M, 74, { align: 'right' })
-  }
+  const band = () => drawPayBand(doc, { pageW: W, margin: M, primary: c.primary, logo: input.logo, companyName: input.companyName, subtitle: 'Pay sheet', person: sheet.person, payDateLine: `Pay date ${dateWords(sheet.payDate)}`, ...(sheet.preview ? { extraRight: `Preview made ${dateWords(input.generatedOn)}` } : {}) })
   const cols = sheet.showMath
     ? { customer: M, address: M + 120, type: M + 290, math: M + 430, amount: W - M - 90, running: W - M }
     : { customer: M, address: M + 190, type: M + 430, math: 0, amount: W - M - 120, running: W - M }

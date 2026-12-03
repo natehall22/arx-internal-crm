@@ -1,0 +1,232 @@
+/** @jest-environment node */
+/**
+ * The pay statement summary PDF: landscape like the pay sheet, every block measured from its wrapped text and placed top-down, so nothing
+ * overlaps whatever the text length; fixes in the pay sheet's words; the office's typed reason only with "show math"; the company's colors.
+ * jsPDF is wrapped here only to RECORD what is drawn (the real library still lays the page out).
+ */
+type Call = { op: string; page: number; [k: string]: unknown }
+jest.mock('jspdf', () => {
+  const real = jest.requireActual('jspdf/dist/jspdf.node.min.js')
+  const calls: Call[] = []
+  ;(globalThis as unknown as { __calls: Call[] }).__calls = calls
+  function Rec(this: unknown, ...args: unknown[]) {
+    const d = new real.jsPDF(...args)
+    const page = () => d.getCurrentPageInfo().pageNumber as number
+    const wrap = (name: string, rec: (a: unknown[]) => Record<string, unknown>) => {
+      const orig = d[name].bind(d)
+      d[name] = (...a: unknown[]) => {
+        calls.push({ op: name, page: page(), ...rec(a) })
+        return orig(...a)
+      }
+    }
+    wrap('text', (a) => {
+      const lines = Array.isArray(a[0]) ? (a[0] as string[]) : [String(a[0])]
+      const o = (a[3] ?? {}) as { align?: string; lineHeightFactor?: number }
+      return { lines, x: a[1], y: a[2], align: o.align ?? 'left', size: d.getFontSize(), lh: (o.lineHeightFactor ?? 1.15) * d.getFontSize(), widths: lines.map((l) => d.getTextWidth(l)) }
+    })
+    wrap('rect', (a) => ({ x: a[0], y: a[1], w: a[2], h: a[3], style: a[4] }))
+    wrap('line', (a) => ({ a }))
+    wrap('addImage', (a) => ({ x: a[2], y: a[3], w: a[4], h: a[5] }))
+    wrap('setFillColor', (a) => ({ c: a }))
+    wrap('setDrawColor', (a) => ({ c: a }))
+    wrap('setTextColor', (a) => ({ c: a }))
+    return d
+  }
+  return { jsPDF: Rec }
+})
+
+import * as zlib from 'zlib'
+import { buildPayrollStatementPdfBuffer, buildSummaryRows, wrapToWidth, type StatementLook } from '@/lib/pdf/payroll-statement'
+import { DEFAULT_PAY_SHEET } from '@/lib/payroll-pay-sheet'
+import { resolveOrgBrand } from '@/lib/org-brand'
+import type { PayrollStatementPayload } from '@/lib/payroll-statement'
+
+const calls = () => (globalThis as unknown as { __calls: Call[] }).__calls
+const BRAND = resolveOrgBrand({ name: 'Summit Roofing & Siding', phone: '555-010-0199', email: 'office@summit.example', address: '9 Pine Rd\nAsheville, NC 28801' })
+const LOOK: StatementLook = { ...DEFAULT_PAY_SHEET, colors: { primary: '#1F4E79', accent: '#AE9346', text: '#111111', light: '#F2F2F2' }, logo: null }
+
+const LONG_REASON = 'One-off: Carann Brown 26-0050, closer 7% + setter 6% of the $2,140 change order signed after the deposit was already paid, so the difference is made up here and not on the next job'
+const base = (adjustments: PayrollStatementPayload['adjustments'], over: Partial<PayrollStatementPayload['totals']> = {}): PayrollStatementPayload => {
+  const adj = adjustments.reduce((s, a) => s + a.amount, 0)
+  return {
+    period: { id: 'p1', label: '2026-W48 (Nov 23 - Nov 29)', cutoffAt: '2026-11-30T04:59:00Z', startAt: '2026-11-23T05:00:00Z', endAt: '2026-11-30T04:59:00Z', payDate: '2026-12-04', status: 'locked' },
+    rep: { id: 'u1', name: 'Jordan Vale' },
+    deals: [{ jobId: 'j1' } as never],
+    hourly: null,
+    periodUnits: null,
+    totals: { grossCommission: 1400, hourlyEarnings: 0, periodUnitEarnings: 0, bonusEarnings: 250, adjustments: adj, chargebacksApplied: 0, netPayout: 1400 + 250 + adj, hasDeficit: false, ...over },
+    chargebacks: [],
+    bonuses: [],
+    adjustments,
+  }
+}
+const FIX = { id: 'a1', kind: 'fix', reason: LONG_REASON, amount: 154.5, jobId: 'j9', customer: 'Carann Brown', jobNumber: '26-0050' }
+const URL_LONG = `https://crm.summit.example/commissions/statement/${'0123456789abcdef'.repeat(8)}`
+
+type Rect = { x: number; y: number; w: number; h: number; page: number }
+const render = (s: PayrollStatementPayload, o: { look?: StatementLook; statementUrl?: string } = {}) => {
+  calls().length = 0
+  const buf = buildPayrollStatementPdfBuffer(s, { brand: BRAND, look: o.look ?? LOOK, statementUrl: o.statementUrl })
+  const all = [...calls()]
+  const boxes = all.filter((c) => c.op === 'rect' && !(c.x === 0 && c.y === 0)).map((c) => ({ x: c.x as number, y: c.y as number, w: c.w as number, h: c.h as number, page: c.page })) as Rect[]
+  const texts = all.filter((c) => c.op === 'text' && (c.y as number) > 86) // below the header band
+  return { buf, all, boxes, texts, text: (b = buf) => b.toString('latin1') }
+}
+const overlaps = (a: Rect, b: Rect) => a.page === b.page && a.x < b.x + b.w - 0.01 && b.x < a.x + a.w - 0.01 && a.y < b.y + b.h - 0.01 && b.y < a.y + a.h - 0.01
+
+describe('wrapToWidth', () => {
+  it('keeps every line inside the width, even one long word with no spaces', () => {
+    const { jsPDF } = jest.requireMock('jspdf')
+    const doc = new jsPDF({ unit: 'pt', format: 'letter' })
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(9)
+    const lines = wrapToWidth(doc, `a ${'x'.repeat(300)} and then some more words after it`, 200)
+    expect(lines.length).toBeGreaterThan(3)
+    for (const l of lines) expect(doc.getTextWidth(l)).toBeLessThanOrEqual(200 + 0.01)
+    expect(lines.join('').replace(/ /g, '')).toBe(`a${'x'.repeat(300)}andthensomemorewordsafterit`)
+    expect(wrapToWidth(doc, '', 100)).toEqual([''])
+  })
+})
+
+describe('pay statement summary PDF: layout', () => {
+  it('is landscape letter with the same header band as the pay sheet and no footer', () => {
+    const r = render(base([]))
+    expect(r.text()).toMatch(/MediaBox \[0 0 792\.? 612\.?\]/)
+    expect(r.texts.flatMap((t) => t.lines as string[]).join('|')).not.toMatch(/Generated|Confidential/)
+    expect(r.all.find((c) => c.op === 'text' && (c.lines as string[])[0] === 'Pay statement summary')).toBeTruthy()
+    expect(r.all.find((c) => c.op === 'text' && (c.lines as string[])[0] === 'Summit Roofing & Siding')).toBeTruthy()
+  })
+
+  it('long reason, long name and a long link: nothing runs past its column and no two blocks overlap', () => {
+    const s = base([{ ...FIX, customer: 'Carann Brown-Wellington-Smythe the Third of Mecklenburg County' }, { id: 'a2', kind: 'fix', reason: 'x'.repeat(260), amount: -40 }])
+    const r = render(s, { look: { ...LOOK, showMath: true }, statementUrl: URL_LONG })
+    const detailRight = 36 + 190 + (720 - 190 - 130) - 8
+    for (const t of r.texts) {
+      const lines = t.lines as string[]
+      lines.forEach((_l, i) => {
+        const w = (t.widths as number[])[i]
+        const left = t.align === 'right' ? (t.x as number) - w : (t.x as number)
+        expect(left).toBeGreaterThanOrEqual(36 - 0.01)
+        expect(left + w).toBeLessThanOrEqual(792 - 36 + 0.01)
+      })
+    }
+    // the detail column text stays left of the Amount column
+    const detail = r.texts.filter((t) => (t.x as number) === 36 + 190 + 8 && t.size === 9)
+    expect(detail.length).toBeGreaterThan(0)
+    for (const t of detail) for (const w of t.widths as number[]) expect(36 + 190 + 8 + w).toBeLessThanOrEqual(detailRight + 0.01)
+    // wrapped: the long reason took several lines
+    expect(detail.flatMap((t) => t.lines as string[]).length).toBeGreaterThan(4)
+    // no two drawn boxes overlap
+    for (let i = 0; i < r.boxes.length; i++) for (let j = i + 1; j < r.boxes.length; j++) expect(overlaps(r.boxes[i], r.boxes[j])).toBe(false)
+    // top-down: each table row starts where the one above ended
+    const rows = r.boxes.filter((b) => b.w === 720).sort((a, b) => a.y - b.y)
+    for (let i = 1; i < rows.length; i++) if (rows[i].page === rows[i - 1].page) expect(rows[i].y).toBeGreaterThanOrEqual(rows[i - 1].y + rows[i - 1].h - 0.01)
+    // every text baseline sits inside the box it belongs to, with room below its last line
+    const callout = r.boxes.find((b) => b.w < 720 && b.x === 36)!
+    const inCallout = r.texts.filter((t) => (t.x as number) === 36 + 12 && (t.y as number) >= callout.y && (t.y as number) < callout.y + callout.h + 400)
+    const lastBaseline = Math.max(...inCallout.map((t) => (t.y as number) + ((t.lines as string[]).length - 1) * (t.lh as number)))
+    expect(lastBaseline).toBeLessThanOrEqual(callout.y + callout.h - 2)
+    // the link is on its own lines under the paragraph, wrapped inside the box
+    const linkText = r.texts.filter((t) => t.size === 8 && (t.lines as string[]).join('').includes('0123456789abcdef'))
+    expect(linkText.length).toBe(1)
+    expect((linkText[0].lines as string[]).length).toBeGreaterThan(1)
+    const para = r.texts.find((t) => (t.lines as string[]).join(' ').includes('Customer names, deal-level'))!
+    expect(linkText[0].y as number).toBeGreaterThan((para.y as number) + ((para.lines as string[]).length - 1) * (para.lh as number))
+  })
+
+  it('a long list continues on new pages, header repeated, rows always top-down', () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({ id: `a${i}`, kind: 'fix', reason: LONG_REASON, amount: 10, jobId: `j${i}`, customer: `Customer ${i}`, jobNumber: `26-${i}` }))
+    const r = render(base(many), { look: { ...LOOK, showMath: true }, statementUrl: URL_LONG })
+    const pages = Math.max(...r.all.map((c) => c.page))
+    expect(pages).toBeGreaterThan(1)
+    expect(r.all.filter((c) => c.op === 'text' && (c.lines as string[])[0] === 'Category').length).toBe(pages)
+    for (let i = 0; i < r.boxes.length; i++) for (let j = i + 1; j < r.boxes.length; j++) expect(overlaps(r.boxes[i], r.boxes[j])).toBe(false)
+    for (const b of r.boxes) expect(b.y + b.h).toBeLessThanOrEqual(612 - 36 + 0.01)
+    for (let p = 1; p <= pages; p++) {
+      const ys = r.boxes.filter((b) => b.page === p && b.w === 720).map((b) => b.y)
+      expect(ys).toEqual([...ys].sort((a, b) => a - b))
+    }
+  })
+
+  it('a deficit alert wraps inside its own box and the table starts below it', () => {
+    const r = render(base([], { hasDeficit: true, netPayout: -85, chargebacksApplied: 1735 }))
+    const alert = r.boxes.find((b) => b.w === 720 && b.y > 100 && b.h < 80 && b.h > 40)!
+    expect(alert).toBeTruthy()
+    const table = r.all.find((c) => c.op === 'text' && (c.lines as string[])[0] === 'Category')!
+    expect((table.y as number) - 16).toBeGreaterThanOrEqual(alert.y + alert.h)
+  })
+
+  it('totals are unchanged: the rows add up to the net payout printed in the block', () => {
+    const s = base([FIX, { id: 'a2', kind: 'fix', reason: 'gutter credit', amount: -40 }, { id: 'm', kind: 'weekly_minimum', reason: 'Weekly minimum - greater of $1,500 or $1,400', amount: 100 }], { chargebacksApplied: 25 })
+    s.totals.netPayout = 1400 + 250 + 154.5 - 40 + 100 - 25
+    const rows = buildSummaryRows(s, DEFAULT_PAY_SHEET)
+    const money = (t: string) => Number(t.replace(/[$,]/g, ''))
+    expect(Math.round(rows.reduce((a, r) => a + money(r.amount), 0) * 100) / 100).toBe(s.totals.netPayout)
+    const r = render(s)
+    expect(r.all.some((c) => c.op === 'text' && (c.lines as string[])[0] === '$1,839.50')).toBe(true)
+  })
+})
+
+describe('pay statement summary PDF: words', () => {
+  it('a fix tied to a job is Commission with the customer; a plain one is an Adjustment / Correction; the minimum keeps its name', () => {
+    const rows = buildSummaryRows(
+      base([FIX, { id: 'a2', kind: 'fix', reason: 'gutter credit', amount: -40 }, { id: 'a3', kind: 'fix', reason: 'spiff', amount: 25 }, { id: 'm', kind: 'weekly_minimum', reason: 'math', amount: 100 }, { id: 'ar', kind: 'advance_recovery', reason: 'Repaying advance $500', amount: -500 }]),
+      DEFAULT_PAY_SHEET
+    )
+    const fixes = rows.slice(3, -1)
+    expect(fixes.map((r) => [r.label, r.detail])).toEqual([
+      ['Commission', 'Carann Brown'],
+      ['Correction', undefined],
+      ['Adjustment', undefined],
+      ['Weekly Minimum', undefined],
+      ['Advance Repaid', undefined],
+    ])
+  })
+
+  it('the office reason never prints unless show math is on (same rule as the pay sheet)', () => {
+    const s = base([FIX, { id: 'a2', kind: 'fix', reason: 'Gutter credit, 6% back', amount: -40 }])
+    const off = render(s).texts.flatMap((t) => t.lines as string[]).join('\n')
+    expect(off).toContain('Carann Brown')
+    expect(off).not.toMatch(/One-off|closer 7%|Gutter credit|change order/)
+    const on = render(s, { look: { ...LOOK, showMath: true } }).texts.flatMap((t) => t.lines as string[]).join(' ')
+    expect(on).toContain('One-off: Carann')
+    expect(on).toContain('Gutter credit, 6% back')
+  })
+
+  it("a company's own label for a pay type wins", () => {
+    const rows = buildSummaryRows(base([{ id: 'a2', kind: 'fix', reason: 'x', amount: -40 }]), { labels: { fix: 'Payroll Fix' }, showMath: false })
+    expect(rows[3].label).toBe('Payroll Fix')
+  })
+})
+
+describe('pay statement summary PDF: company look', () => {
+  it("uses the company's colors, never the old blue", () => {
+    const r = render(base([]), { look: { ...LOOK, showMath: false } })
+    const colors = r.all.filter((c) => c.op === 'setFillColor' || c.op === 'setDrawColor').map((c) => (c.c as number[]).join(','))
+    expect(colors).toContain('31,78,121') // primary #1F4E79
+    expect(colors).toContain('174,147,70') // accent #AE9346
+    const everything = r.all.filter((c) => c.op.startsWith('set') && Array.isArray(c.c)).map((c) => (c.c as number[]).join(','))
+    expect(everything).not.toContain('79,70,229')
+    expect(everything).not.toContain('30,58,95')
+  })
+
+  it('the logo is fitted by logo-fit at its own ratio inside the band, on a white chip', () => {
+    const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0 })
+    const crc = (b: Buffer) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0 }
+    const chunk = (type: string, data: Buffer) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]) }
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(400, 0); ihdr.writeUInt32BE(100, 4); ihdr[8] = 8; ihdr[9] = 2
+    const raw = Buffer.concat(Array.from({ length: 100 }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(400 * 3)])))
+    const png = new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]))
+    const r = render(base([]), { look: { ...LOOK, logo: { data: png, format: 'PNG' } } })
+    const img = r.all.filter((c) => c.op === 'addImage')
+    expect(img).toHaveLength(1)
+    expect((img[0].w as number) / (img[0].h as number)).toBeCloseTo(4, 5)
+    expect(img[0].w as number).toBeLessThanOrEqual(130 + 1e-9)
+    expect(img[0].h as number).toBeLessThanOrEqual(46 + 1e-9)
+  })
+
+  it('another company gets no original-company logo when none is given', () => {
+    const r = render(base([]), { look: { ...LOOK } })
+    expect(r.all.some((c) => c.op === 'addImage')).toBe(false)
+  })
+})

@@ -3,26 +3,11 @@ import { zipSync } from 'fflate'
 
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { getOrgBrand } from '@/lib/org-brand'
-import { signedOrgLogoUrl } from '@/lib/org-logo-serve'
+import { loadLogo } from '@/lib/payroll-pay-look'
 import { ymdInZone } from '@/lib/service-plans'
 import { buildPaySheet, type PaySheet, type PaySheetColors, paySheetFilename, readPaySheetSettings } from '@/lib/payroll-pay-sheet'
 import type { PayWeek } from '@/lib/payroll-pay-week'
 import { buildPersonPaySheetPdf, type Logo } from '@/lib/pdf/payroll-person-sheet'
-
-async function loadLogo(admin: SupabaseClient, orgId: string): Promise<Logo> {
-  try {
-    const url = await signedOrgLogoUrl(admin, orgId)
-    if (!url) return null
-    const res = await fetch(url)
-    if (!res.ok) return null
-    const bytes = new Uint8Array(await res.arrayBuffer())
-    if (bytes[0] === 0x89 && bytes[1] === 0x50) return { data: bytes, format: 'PNG' }
-    if (bytes[0] === 0xff && bytes[1] === 0xd8) return { data: bytes, format: 'JPEG' }
-    return null // other formats (svg, webp) are not drawn; the company name stands alone
-  } catch {
-    return null
-  }
-}
 
 export type RenderedSheet = { filename: string; pdf: Buffer }
 export type PaySheetEntry = { userId: string; filename: string; sheet: PaySheet }

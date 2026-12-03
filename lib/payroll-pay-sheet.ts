@@ -56,10 +56,21 @@ export function payTypeKey(l: PayWeekLine): string {
 export function payTypeLabel(l: PayWeekLine, labels: Record<string, string>): string {
   const key = payTypeKey(l)
   if (labels[key]) return labels[key]
-  // A fix tied to a job is that job's commission (Nathan); one with no job is a plain adjustment, or a correction when it takes money back.
-  if (l.kind === 'Adjustment' && l.jobId && !SYSTEM_ADJUSTMENTS.has(l.adjustmentKind ?? '')) return 'Commission'
-  if (l.kind === 'Adjustment' && key === 'fix' && l.amount < 0) return 'Correction'
+  if (l.kind === 'Adjustment') return adjustmentPayTypeLabel({ kind: l.adjustmentKind ?? 'fix', jobId: l.jobId, amount: l.amount }, labels)
   if (l.kind === 'Bonus' && l.what && l.what !== 'Bonus') return titleCase(l.what)
+  return DEFAULT_LABELS[key] ?? titleCase(payoutRoleWord(key))
+}
+
+/**
+ * The plain words for an adjustment (a payroll_adjustments row, or a pay-week Adjustment line). THE one rule, shared by the pay sheet and
+ * the pay statement summary: a fix tied to a job is that job's commission (Nathan); one with no job is a plain adjustment, or a
+ * correction when it takes money back; the weekly-minimum top-up keeps its own name. A company's own label for the kind wins.
+ */
+export function adjustmentPayTypeLabel(a: { kind: string; jobId?: string | null; amount: number }, labels: Record<string, string>): string {
+  const key = a.kind === 'weekly_minimum' ? 'Minimum' : a.kind || 'fix'
+  if (labels[key]) return labels[key]
+  if (a.jobId && !SYSTEM_ADJUSTMENTS.has(a.kind)) return 'Commission'
+  if (key === 'fix' && a.amount < 0) return 'Correction'
   return DEFAULT_LABELS[key] ?? titleCase(payoutRoleWord(key))
 }
 
@@ -76,7 +87,7 @@ export function shortReason(reason: string | null | undefined, fallback = ''): s
 }
 
 /** Lines the system writes itself: their reason is a sentence with figures, so the column says what the line is. */
-const SYSTEM_ADJUSTMENTS = new Set(['advance', 'advance_recovery', 'balance'])
+export const SYSTEM_ADJUSTMENTS = new Set(['advance', 'advance_recovery', 'balance'])
 
 export type PaySheetRow = { customer: string; address: string; payType: string; amount: number; running: number; math?: string }
 export type PaySheet = {
