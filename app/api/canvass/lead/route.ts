@@ -491,11 +491,14 @@ export async function POST(request: Request) {
     // Booking for ONE deal on this lead (a deal-page booking): validate it here and pin everything to it below. When the lead already has a
     // won/lost deal, the lead's own status / inspection fields stay as they are (they follow that deal).
     let pinnedOpportunityId: string | null = null
+    /** The lead belongs to a won/lost deal: nothing in this request may rewrite its closer (checked at every closer write below). */
+    let protectLeadCloser = false
     if (scheduleInspection && leadId && typeof body.opportunity_id === 'string' && body.opportunity_id.trim()) {
-      const pin = await resolvePinnedDeal(supabase, profile.org_id, leadId, body.opportunity_id.trim())
+      const pin = await resolvePinnedDeal(supabase, profile.org_id, leadId, body.opportunity_id.trim(), { id: profile.id, org_id: profile.org_id, role: profile.role, is_super_admin: (profile as { is_super_admin?: boolean | null }).is_super_admin })
       if (!pin.ok) return NextResponse.json({ error: pin.error }, { status: pin.status })
       pinnedOpportunityId = pin.dealId
       if (pin.leadHasClosedDeal) {
+        protectLeadCloser = true
         delete leadPayload.status
         delete leadPayload.inspection_scheduled_for
         delete leadPayload.inspection_scheduled_at
@@ -863,12 +866,14 @@ export async function POST(request: Request) {
           appointmentId = assignment.appointmentId || null
           roundRobinGoogleEventId = assignment.googleEventId || null
 
-          await supabase
-            .from('leads')
-            .update({
-              closer_user_id: closerUserId,
-            })
-            .eq('id', leadRow.id)
+          if (!protectLeadCloser) {
+            await supabase
+              .from('leads')
+              .update({
+                closer_user_id: closerUserId,
+              })
+              .eq('id', leadRow.id)
+          }
         } else {
           console.log('Round-robin assignment failed:', assignment.error)
           roundRobinFailureDetail = assignment.error
@@ -905,7 +910,7 @@ export async function POST(request: Request) {
           .eq('id', closerUserId)
           .maybeSingle()
         assignedCloserName = closerNameRow?.full_name ?? assignedCloserName
-        await supabase.from('leads').update({ closer_user_id: closerUserId }).eq('id', leadRow.id)
+        if (!protectLeadCloser) await supabase.from('leads').update({ closer_user_id: closerUserId }).eq('id', leadRow.id)
         console.log('Recovered closer from existing appointment (concurrent scheduling):', {
           leadId: leadRow.id,
           closerUserId,
@@ -1048,10 +1053,12 @@ export async function POST(request: Request) {
             reusedExistingAppointment = true
             if (existingAfterConflict.closer_user_id) {
               closerUserId = existingAfterConflict.closer_user_id
-              await supabase
-                .from('leads')
-                .update({ closer_user_id: closerUserId })
-                .eq('id', leadRow.id)
+              if (!protectLeadCloser) {
+                await supabase
+                  .from('leads')
+                  .update({ closer_user_id: closerUserId })
+                  .eq('id', leadRow.id)
+              }
             }
             console.log('Recovered existing appointment row after insert error:', {
               appointmentId,
