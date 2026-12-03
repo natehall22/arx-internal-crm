@@ -25,7 +25,7 @@ function fakeClient(opts: { oppError?: boolean; oppThrows?: boolean; existingLea
         limit() {
           const hit = (table === 'leads' && opts.existingLead === 'byLead') || (table === 'opportunities' && opts.existingLead === 'byDeal')
           if (opts.readError) return Promise.resolve({ data: null, error: { message: 'read failed' } })
-          return Promise.resolve({ data: hit ? [{ id: 'x' }] : [], error: null })
+          return Promise.resolve({ data: hit ? [{ id: 'x', lead_id: 'x' }] : [], error: null })
         },
         eq(k: string, v: unknown) { call.filters[k] = v; return b },
         single() {
