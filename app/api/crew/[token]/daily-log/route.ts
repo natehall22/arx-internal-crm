@@ -21,7 +21,7 @@ export async function POST(request: Request, { params }: { params: { token: stri
   if (!link.ok) {
     return NextResponse.json({ error: link.reason === 'expired' ? `This link has expired — call ${await crewCallName(admin, link.orgId)}.` : 'This link is no longer active.' }, { status: link.reason === 'expired' ? 410 : 404 })
   }
-  if (!(await isOrgFeatureOn(link.ctx.orgId, 'projectTools'))) return NextResponse.json({ error: 'The daily log is not turned on.' }, { status: 403 })
+  if (!(await isOrgFeatureOn(link.ctx.orgId, 'projectTools'))) return NextResponse.json({ error: 'Progress updates are not turned on.' }, { status: 403 })
   const body = (await request.json().catch(() => ({}))) as { note?: unknown; photoIds?: unknown; weather?: unknown }
   const { data: job } = await admin.from('production_jobs').select('lat, lng').eq('id', link.ctx.jobId).eq('org_id', link.ctx.orgId).maybeSingle()
   const r = await createDailyLog(admin, {

@@ -49,7 +49,7 @@ export default function DailyLogCard({ jobId, canEdit }: { jobId: string; canEdi
   }
 
   return (
-    <Card testId="daily-log-card" title="Progress updates" subtitle="What got done today, with photos. Optionally send it to the customer." action={<button type="button" className={btnPrimary} onClick={() => setOpen((o) => !o)} aria-expanded={open}>Add today’s update</button>}>
+    <Card testId="daily-log-card" title="Progress updates" subtitle={canEdit ? 'What got done today, with photos. Optionally send it to the customer.' : 'What got done today, with photos.'} action={<button type="button" className={btnPrimary} onClick={() => setOpen((o) => !o)} aria-expanded={open}>Add today’s update</button>}>
       {!ready ? <p className="text-base text-[#2c2c2a]">Progress updates need a database update first. Ask your admin to apply it.</p> : null}
       {open ? <div className="mb-4"><DailyLogForm photoBase={`/api/ops/jobs/${jobId}/photos`} post={post} canSendSummary={canEdit} /></div> : null}
       {logs.length === 0 && ready ? <p className="text-base text-[#2c2c2a]">No updates yet.</p> : null}

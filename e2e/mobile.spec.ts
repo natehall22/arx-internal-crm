@@ -360,8 +360,8 @@ const SCREENS: Screen[] = [
     ] },
   { name: 'ops-board-lots', path: '/dev-harness/ops-board-lots', ready: 'text=26-0041',
     states: [
-      // A development is ONE collapsed row until tapped; tap it, then "Show lots" for the job cards.
-      { name: 'lots-group', run: async (p) => { await p.getByRole('button', { name: /Oak Ridge Estates.*Expand/ }).first().click(); await p.getByRole('button', { name: 'Show lots' }).first().click(); await p.waitForSelector('text=26-0047 >> visible=true') } },
+      // A development is ONE collapsed row until tapped (it opens by itself when it holds a flagged job or a filter is on).
+      { name: 'lots-group', run: async (p) => { const head = p.getByRole('button', { name: /Oak Ridge Estates/ }).first(); if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click(); const more = p.getByRole('button', { name: 'Show lots' }).first(); if (await more.count()) await more.click(); await p.waitForSelector('text=26-0047 >> visible=true') } },
       { name: 'old-board-lots', run: async (p) => { await p.getByRole('button', { name: 'Old board', exact: true }).click(); await p.waitForSelector('text=Oak Ridge Estates >> visible=true') } },
     ] },
   { name: 'job-page', path: '/dev-harness/job-page', ready: 'text=26-0042', mock: mockJob0037,

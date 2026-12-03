@@ -379,6 +379,7 @@ export default function OpsClient({
 
   const scheduleHref = orgFeatures.servicePlans ? '/ops/schedule?view=board' : '/ops/schedule'
   const listCtx: WorkListContext = {
+    filtering: searching || mineOnly || holdOnly || stuckOnly,
     clock,
     targets: workBoardTargets,
     owners: { people, others: jobOwners.others, defaultOwnerId: jobOwners.defaultOwnerId, canEdit: canEditJobs, onChange: (id, u) => void changeOwner(id, u) },
@@ -590,7 +591,7 @@ export default function OpsClient({
                           return entry.kind === 'job' ? (
                             renderJob(entry.job)
                           ) : (
-                            <DevelopmentGroupCard key={entry.key} name={entry.name} builder={entry.builder} customerId={entry.customerId} jobs={entry.jobs} renderJob={renderJob} />
+                            <DevelopmentGroupCard key={entry.key} name={entry.name} builder={entry.builder} customerId={entry.customerId} jobs={entry.jobs} renderJob={renderJob} forceOpen={searching || mineOnly || holdOnly || stuckOnly} />
                           )
                         })
                       )}
