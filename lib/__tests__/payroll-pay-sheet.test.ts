@@ -104,4 +104,8 @@ describe('logo fit and preview date', () => {
     const pdf = buildPersonPaySheetPdf(buildPaySheet(week, person, { labels: {}, showMath: false }), { companyName: 'Acme', colors: DEFAULT_PAY_SHEET.colors, logo: { data: png, format: 'PNG' }, generatedOn: '2026-12-02' })
     expect(pdf.toString('latin1')).toContain('/Subtype /Image')
   })
+  it('a logo that cannot be decoded leaves no chip and the name at the left edge', () => {
+    const pdf = buildPersonPaySheetPdf(buildPaySheet(week, person, { labels: {}, showMath: false }), { companyName: 'Acme', colors: DEFAULT_PAY_SHEET.colors, logo: { data: new Uint8Array([1, 2, 3]), format: 'PNG' }, generatedOn: '2026-12-02' })
+    expect(pdf.toString('latin1')).not.toContain('/Subtype /Image')
+  })
 })

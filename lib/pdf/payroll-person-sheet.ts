@@ -48,7 +48,11 @@ export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: st
         doc.addImage(input.logo.data, input.logo.format, M + pad, (86 - h) / 2, w, h)
         x = M + w + 2 * pad + 12
       } catch {
-        /* a logo that will not draw leaves the name alone */
+        // A logo that will not draw leaves the name alone: the image was decoded before the chip, and if the draw itself failed
+        // the band is repainted so no white chip is left under white text.
+        x = M
+        fill(c.primary)
+        doc.rect(0, 0, W, 86, 'F')
       }
     }
     ink([255, 255, 255])

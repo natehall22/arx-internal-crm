@@ -375,7 +375,7 @@ export function PaySheetButton({ periodId, draft }: { periodId: string; draft: b
               {bundle.entries.map((e) => <SheetCard key={e.userId} bundle={bundle} entry={e} pdfHref={`${base}&user=${e.userId}`} />)}
             </div>
           )}
-          <DialogFooter>
+          <DialogFooter className="sticky bottom-0 -mx-5 mt-auto border-t border-surface-line bg-surface px-5 pt-3">
             <Button variant="secondary" onClick={() => setOpen(false)}>Close</Button>
             <Button asChild><a href={base}>Download all (zip)</a></Button>
           </DialogFooter>
