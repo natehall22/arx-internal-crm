@@ -3,6 +3,7 @@ jest.mock('@/lib/payroll-statement-email', () => ({ sendPayrollStatementEmail: j
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { fakePayrollRpcs } from '@/lib/test-helpers/fake-payroll-rpc'
 import { fileDispute, loadMyPay } from '@/lib/my-pay'
+import { disputeLabelFor, sameDisputeLine } from '@/lib/my-pay-dispute-key'
 import { resolveDispute } from '@/lib/payroll-disputes'
 import { approvePayWeek } from '@/lib/payroll-approve'
 import { loadPayWeek } from '@/lib/payroll-pay-week'
@@ -86,6 +87,26 @@ describe('Something\'s wrong?', () => {
     expect(a).toMatchObject({ ok: true })
     expect(await fileDispute(db.client, { orgId: ORG, userId: 'c1', label: '26-0141 · Ashley Gaines · 12 Elm St', message: 'dup', jobId: J1 })).toMatchObject({ ok: false, status: 409 })
     expect(await fileDispute(db.client, { orgId: ORG, userId: 'c1', label: 'Adjustment · 26-0141 · Ashley Gaines · 12 Elm St', message: 'fix', jobId: J1 })).toMatchObject({ ok: true })
+  })
+
+  it('a question asked on This week is saved against that week and keeps matching on the Paid line, and still blocks a duplicate', async () => {
+    const db = build()
+    const J1 = 'j1'
+    const week = await loadPayWeek(db.client, ORG, NOW)
+    const before = await loadMyPay(db.client, ORG, 'c1', NOW)
+    expect(before.currentPeriodId).toBe(week.period.id)
+    const title = before.thisWeek[0].title
+    const label = disputeLabelFor(before.thisWeek[0].lineKind, title)
+    expect(await fileDispute(db.client, { orgId: ORG, userId: 'c1', label, message: 'wrong', jobId: J1, periodId: before.currentPeriodId })).toMatchObject({ ok: true })
+    await approvePayWeek(db.client, { orgId: ORG, actorUserId: 'a', periodId: week.period.id, expectedTotal: week.totals.amount, now: NOW })
+    const later = new Date(NOW.getTime() + 7 * 86400000)
+    await loadPayWeek(db.client, ORG, later)
+    const after = await loadMyPay(db.client, ORG, 'c1', later)
+    const paidLine = after.paid.find((p) => p.periodId === week.period.id)!.lines[0]
+    const d = after.disputes[0]
+    expect(d.periodId).toBe(week.period.id)
+    expect(sameDisputeLine(d, { label: disputeLabelFor(paidLine.lineKind, paidLine.title), jobId: paidLine.jobId, periodId: week.period.id })).toBe(true)
+    expect(await fileDispute(db.client, { orgId: ORG, userId: 'c1', label: disputeLabelFor(paidLine.lineKind, paidLine.title), message: 'again', jobId: J1, periodId: week.period.id })).toMatchObject({ ok: false, status: 409 })
   })
 
   it('lands in the admin\'s Needs you; a reply closes it and the rep sees it', async () => {

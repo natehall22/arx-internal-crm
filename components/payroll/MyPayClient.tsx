@@ -117,7 +117,7 @@ export default function MyPayClient() {
         </p>
       ) : null}
 
-      {group('This week', formatMoney(h.amount), data.thisWeek.map((j) => row(j)), 'Nothing on this week’s check yet.')}
+      {group('This week', formatMoney(h.amount), data.thisWeek.map((j) => row(j, data.currentPeriodId ?? undefined)), 'Nothing on this week’s check yet.')}
       {group('Coming', data.comingTotal ? `about ${formatMoney(data.comingTotal)}` : '', data.coming.map((j) => row(j)), 'Nothing waiting.')}
       {data.paid.length ? (
         <section className="flex flex-col gap-2">

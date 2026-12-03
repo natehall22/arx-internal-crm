@@ -26,6 +26,8 @@ export type MyPay = {
   name: string
   /** The big number: what is (or will be) on the next check. */
   headline: { amount: number; state: 'draft' | 'approved'; payDate: string }
+  /** The week "This week" is drawn from: its questions are saved against it, so they keep matching once it is paid. null when no week exists yet. */
+  currentPeriodId: string | null
   thisWeek: MyPayJob[]
   coming: MyPayJob[]
   comingTotal: number
@@ -111,7 +113,7 @@ export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: st
   const period = await findCurrentPayWeekPeriod(admin, orgId, now)
   if (!period) {
     // No week exists yet (nobody has opened Payroll): nothing is on a check.
-    return { name, headline: { amount: 0, state: 'draft', payDate: '' }, thisWeek: [], coming: [], comingTotal: 0, paid: [], disputes: [], nextWeekFixes: [] }
+    return { name, headline: { amount: 0, state: 'draft', payDate: '' }, currentPeriodId: null, thisWeek: [], coming: [], comingTotal: 0, paid: [], disputes: [], nextWeekFixes: [] }
   }
   const draft = period.status === 'open'
   const { data: orgRow } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
@@ -172,6 +174,7 @@ export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: st
   return {
     name,
     headline: { amount, state: draft ? 'draft' : 'approved', payDate: period.payDate },
+    currentPeriodId: period.id,
     thisWeek,
     coming,
     comingTotal: roundMoney(coming.reduce((s, c) => s + c.amount, 0)),
