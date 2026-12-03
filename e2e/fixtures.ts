@@ -692,7 +692,7 @@ export const HARNESS_CHECKUPS = [
     status: 'booked', booked_for: '2026-12-09', booked_start: '09:00:00', booked_end: '11:00:00', booked_user_id: 'u1', calendar_event_id: null, calendar_error: 'The calendar did not accept the event',
     result: null, notes: null, attempts: 0, last_attempt_at: null, assigned_user_id: 'u1', done_at: null,
     label: '12-month inspection', jobNumber: '25-0044', address: '9 Maple Ct, Kannapolis NC 28081', installedOn: '2025-11-20',
-    customerName: 'Lee Homeowner', phone: '7045550111', email: null, assigneeName: 'Nathan Hall', bookedUserName: 'Nathan Hall', onCalendar: false,
+    customerName: 'Lee Marlow', phone: '7045550111', email: null, assigneeName: 'Nathan Hall', bookedUserName: 'Nathan Hall', onCalendar: false,
   },
 ]
 
