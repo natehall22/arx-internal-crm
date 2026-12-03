@@ -1,9 +1,9 @@
 'use client'
 
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
-import { dealStageTiles } from '@/lib/pipeline-tiles'
+import { dealTickerTiles, dealTileLabel, isDealTile, type PipelineStats } from '@/lib/pipeline-tiles'
 import { matchesInOtherTabs } from '@/lib/pipeline-stage'
 import { customerViewPath } from '@/lib/customer-tiles'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
@@ -103,11 +103,49 @@ export default function DealsView() {
   const tableFilters = reported && reported.key === addressKey ? reported.f : null
   const setTableFilters = useCallback((f: OpportunityListFilters) => setReported({ key: addressKey, f }), [addressKey])
   const shownStatus = tableFilters ? tableFilters.status : (searchParams.get('status') ?? '')
-  // Stage tabs: the Opportunities tab holds the deals with a sent quote (won deals are customers, on the Customers page).
-  const stageOpportunities = useMemo(
-    () => (stageTabs ? opportunities.filter((o) => (o as Opportunity & { list_stage?: string }).list_stage === 'opportunity') : opportunities),
-    [opportunities, stageTabs]
-  )
+  // A ticker tile (/opportunities?tile=waiting) opens THIS list on exactly the deals it counted, whatever tab they sit in (a quote sent
+  // this week may be won since): the ids come from the same SQL as the number (public.pipeline_deal_tile_ids).
+  const tileParam = searchParams.get('tile')
+  const tile = isDealTile(tileParam) ? tileParam : null
+  const [stats, setStats] = useState<PipelineStats | null>(null)
+  const [tileIds, setTileIds] = useState<{ tile: string; ids: Set<string> | null } | null>(null)
+  useEffect(() => {
+    let live = true
+    void (async () => {
+      try {
+        const r = await fetch('/api/pipeline/stats?view=deals', { cache: 'no-store' })
+        const d = r.ok ? await r.json() : null
+        if (live) setStats(d?.stats ?? null)
+      } catch {
+        if (live) setStats(null)
+      }
+    })()
+    return () => { live = false }
+  }, [])
+  useEffect(() => {
+    if (!tile) { setTileIds(null); return }
+    let live = true
+    void (async () => {
+      try {
+        const r = await fetch(`/api/pipeline/stats?view=deals&tile=${tile}`, { cache: 'no-store' })
+        const d = r.ok ? await r.json() : null
+        if (live) setTileIds({ tile, ids: Array.isArray(d?.ids) ? new Set<string>(d.ids) : null })
+      } catch {
+        if (live) setTileIds({ tile, ids: null })
+      }
+    })()
+    return () => { live = false }
+  }, [tile])
+  const tileRef = useRef<string | null>(tile)
+  tileRef.current = tile
+  const tileReady = tile !== null && tileIds?.tile === tile
+  const tileFailed = tileReady && tileIds?.ids === null
+  const tileActive = tileReady && !tileFailed
+  const stageOpportunities = useMemo(() => {
+    if (tileActive) return opportunities.filter((o) => tileIds!.ids!.has(o.id))
+    // Stage tabs: the Opportunities tab holds the deals with a sent quote (won deals are customers, on the Customers page).
+    return stageTabs ? opportunities.filter((o) => (o as Opportunity & { list_stage?: string }).list_stage === 'opportunity') : opportunities
+  }, [opportunities, stageTabs, tileActive, tileIds])
 
   useEffect(() => {
     setSearchInput(filters.q)
@@ -127,7 +165,7 @@ export default function DealsView() {
 
   // Records matching the filters that sit in another tab: said out loud, never silently hidden.
   const otherTabs = useMemo(() => {
-    if (!stageTabs || loading || error) return null
+    if (!stageTabs || loading || error || tile) return null
     const here = new Set(stageOpportunities)
     const rest = opportunities.filter((o) => !here.has(o))
     // Only when a filter or a search is ON (the table's own state): with none, every sibling deal would "match".
@@ -136,7 +174,7 @@ export default function DealsView() {
     const matching = applyOpportunityListFilters(rest as never[], showProjectType ? f : { ...f, project_type: '' }) as Array<{ list_stage?: string | null }>
     const counts = matchesInOtherTabs(matching, 'opportunity')
     return counts.lead + counts.won > 0 ? counts : null
-  }, [stageTabs, loading, error, opportunities, stageOpportunities, tableFilters, filters, showProjectType])
+  }, [stageTabs, loading, error, tile, opportunities, stageOpportunities, tableFilters, filters, showProjectType])
 
   // The banner's links (never an empty banner). The Customers link carries the typed search.
   const typedSearch = (tableFilters ?? filters).q
@@ -276,10 +314,12 @@ export default function DealsView() {
   }, [activeView, canViewInsideSalesTab, insideSalesAccessChecked, pathname, router, searchParams])
 
   const pushFiltersToUrl = useCallback(
-    (nextFilters: OpportunityListFilters) => {
+    (nextFilters: OpportunityListFilters, opts?: { dropTile?: boolean }) => {
       const query = buildOpportunityListQuery(nextFilters)
       const next = query ? new URLSearchParams(query) : new URLSearchParams()
       if (activeView === 'inside_sales') next.set('view', 'inside_sales')
+      // A tile stays on while the person searches or filters inside it; only its chip (or Clear filters) takes it off.
+      if (!opts?.dropTile && tileRef.current) next.set('tile', tileRef.current)
       router.replace(next.toString() ? `${pathname}?${next.toString()}` : pathname, { scroll: false })
     },
     [activeView, pathname, router]
@@ -335,7 +375,7 @@ export default function DealsView() {
 
   const clearFilters = () => {
     setSearchInput('')
-    pushFiltersToUrl(EMPTY_OPPORTUNITY_LIST_FILTERS)
+    pushFiltersToUrl(EMPTY_OPPORTUNITY_LIST_FILTERS, { dropTile: true })
   }
 
   const setView = (view: 'all' | 'inside_sales') => {
@@ -382,7 +422,7 @@ export default function DealsView() {
     return counts
   }, [insideSalesItems])
 
-  const dealTiles: StatTile[] = dealStageTiles(loading || error ? null : stageOpportunities, '/opportunities', wonToCustomers ? 'opportunity' : null)
+  const dealTiles: StatTile[] = dealTickerTiles(stats, t(orgWords, 'proposal'), { wonToCustomers })
 
   return (
     <>
@@ -397,7 +437,7 @@ export default function DealsView() {
                   leads after that (already sorted)
                 </>
               ) : (
-                `${stageOpportunities.length} opportunities`
+                `${stageOpportunities.length} ${tileActive ? (stageOpportunities.length === 1 ? 'deal' : 'deals') : 'opportunities'}`
               )}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -765,12 +805,21 @@ export default function DealsView() {
                   ))}
                 </p>
               ) : null}
+              {tile ? (
+                <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-800" data-testid="tile-chip">
+                  <span className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-gray-300 bg-white px-3 py-1 font-medium">
+                    {dealTileLabel(tile, t(orgWords, 'proposal'))}
+                    <button type="button" aria-label="Remove this filter" className="min-h-[44px] min-w-[44px] text-lg leading-none" onClick={() => pushFiltersToUrl({ ...filters, q: searchInput }, { dropTile: true })}>×</button>
+                  </span>
+                  {tileFailed ? <span>Could not load this list. Showing the usual tab instead.</span> : null}
+                </p>
+              ) : null}
               <OpportunitiesTable
-                key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}|${wonToCustomers ? 'opportunity' : ''}`}
-                tab={wonToCustomers ? 'opportunity' : null}
+                key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}|${tileActive ? tile : wonToCustomers ? 'opportunity' : ''}`}
+                tab={wonToCustomers && !tileActive ? 'opportunity' : null}
                 onFilterState={setTableFilters}
                 opportunities={stageOpportunities}
-                loading={loading}
+                loading={loading || (tile !== null && !tileReady)}
                 outcomeRows={inspectionOutcomeRows}
                 outcomeLookup={outcomeLookup}
                 initial={filters}

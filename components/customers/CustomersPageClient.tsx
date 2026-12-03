@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import type { ColumnDef } from '@tanstack/react-table'
 import { PageHeader } from '@/components/ui/page-header'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
+import { customerViewPath } from '@/lib/customer-tiles'
 import { Button } from '@/components/ui/button'
 import { DataTable, type TableFilter, type TableView } from '@/components/ui/data-table'
 import LinkCreateCustomerModal from './LinkCreateCustomerModal'
@@ -64,6 +65,8 @@ interface Props {
   tiles?: StatTile[]
   /** A tile opened the list on this view (?view=): a system view id. */
   view?: string
+  /** Opened from the Won tile: the list holds only customers whose deal was won in that window (a chip says so and clears it). */
+  wonWindow?: 'won_week' | 'won_prev' | null
   /** Page actions from the server page ("New customer + plan" where service plans are on). */
   headerActions?: ReactNode
 }
@@ -97,7 +100,7 @@ function withCategory(categories: Category[], customers: Customer[]) {
   }
 }
 
-export default function CustomersPageClient({ customers, categories = [], query, isAdmin = false, showRecurring = false, customerFile = false, showLinkTools = true, showLastContact = false, tiles = [], view, headerActions }: Props) {
+export default function CustomersPageClient({ customers, categories = [], query, isAdmin = false, showRecurring = false, customerFile = false, showLinkTools = true, showLastContact = false, tiles = [], view, wonWindow = null, headerActions }: Props) {
   const withCat = withCategory(categories, customers)
   const columns = [...withCat.columns, ...(showRecurring ? [planKindColumn] : []), ...(showLastContact ? [lastContactColumn] : [])]
   const filters = showRecurring ? [...withCat.filters, planKindFilter] : withCat.filters
@@ -152,6 +155,14 @@ export default function CustomersPageClient({ customers, categories = [], query,
         }
         primary={showLinkTools ? <Button onClick={() => setIsModalOpen(true)}>Link / Create Customer</Button> : undefined}
       />
+      {wonWindow ? (
+        <p className="mb-3 text-sm text-gray-800" data-testid="won-window-chip">
+          <span className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-gray-300 bg-white px-3 py-1 font-medium">
+            {wonWindow === 'won_week' ? 'Won this week' : 'Won the same days last week'}
+            <a href={customerViewPath('customers')} aria-label="Remove this filter" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-lg leading-none">×</a>
+          </span>
+        </p>
+      ) : null}
       {tiles.length > 0 ? <section aria-label="Customers at a glance" className="mb-4"><StatTiles tiles={tiles} /></section> : null}
 
       {backfillResult && (

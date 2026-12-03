@@ -484,6 +484,13 @@ export const HARNESS_APPOINTMENT_STATS = {
   windows: HARNESS_WEEK,
 }
 
+// Pipeline tickers (GET /api/pipeline/stats): leads and deals numbers, plus the ids behind a deals tile.
+export const HARNESS_PIPELINE_STATS = {
+  leads: { stats: { new_week: 14, new_prev: 9, not_contacted: 31, appt_week: 5, appt_prev: 6, deal_week: 3, deal_prev: 3 } },
+  deals: { stats: { quotes_week: 6, quotes_prev: 4, waiting: 12, won_week: 2, won_prev: 1, lost_week: 1, lost_prev: 2 } },
+  tile: { ids: ['o1'] },
+}
+
 // Operations Dashboard (components/ops/OpsDashboardView): long names and addresses on purpose, urgent + on-hold callouts.
 export const HARNESS_OPS_DASHBOARD = {
   today: new Date('2026-10-26T14:00:00Z'),

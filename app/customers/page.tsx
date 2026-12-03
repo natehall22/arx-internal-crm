@@ -18,12 +18,15 @@ import { customerTiles, customerViewFromParam } from '@/lib/customer-tiles'
 import { canSeeInvoiceMoney } from '@/lib/needs-doing'
 import { loadUnpaidInvoices } from '@/lib/service-billing-db'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { isWonWindow } from '@/lib/pipeline-tiles'
+import { loadDealTileIds, resolvePipelineScope } from '@/lib/pipeline-scope'
+import { tickerWindows } from '@/lib/ticker-windows'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 
 export default async function CustomersPage({
   searchParams,
 }: {
-  searchParams?: { q?: string; view?: string }
+  searchParams?: { q?: string; view?: string; won?: string }
 }) {
   const { profile, authUser } = await requireAuth()
   const supabase = createClient()
@@ -36,6 +39,7 @@ export default async function CustomersPage({
   const rep = isRepLikeCustomerRecordRole(profile.role)
 
   let customers: any[] = []
+  let wonWindow: 'won_week' | 'won_prev' | null = null
   if (rep) {
     // Reps only see customers from their own projects
     const { data: projectRows } = await supabase
@@ -56,6 +60,26 @@ export default async function CustomersPage({
     if (query) customerQuery = customerQuery.or(`name.ilike.%${query}%,email.ilike.%${query}%,phone.ilike.%${query}%,address_text.ilike.%${query}%`)
     // Limited to some work categories: only customers inside them (no-op for everyone else).
     customerQuery = applyCategoryScope(customerQuery, categoryScopeOf(profile))
+    // The Opportunities "Won this week" tile (when won deals live here): only the customers of the deals it counted, read from the same
+    // SQL ids (public.pipeline_deal_tile_ids) under the viewer's own deal scope. Not readable = the usual list and no filter shown.
+    const won = searchParams?.won
+    if (isWonWindow(won)) {
+      const scopeAdmin = createServiceClient()
+      const scope = await resolvePipelineScope(scopeAdmin, authUser.id, profile as never).catch(() => null)
+      if (scope?.canViewDeals) {
+        const w = tickerWindows(await loadOrgTimeZone(scopeAdmin, profile.org_id))
+        const dealIds = await loadDealTileIds(scopeAdmin, scope, won, w)
+        if (dealIds) {
+          const custIds = new Set<string>()
+          for (let i = 0; i < dealIds.length; i += 400) {
+            const { data: opps } = await scopeAdmin.from('opportunities').select('customer_id').eq('org_id', profile.org_id).in('id', dealIds.slice(i, i + 400))
+            for (const o of opps ?? []) if (o.customer_id) custIds.add(o.customer_id as string)
+          }
+          wonWindow = won
+          customerQuery = customerQuery.in('id', custIds.size ? Array.from(custIds) : ['00000000-0000-0000-0000-000000000000'])
+        }
+      }
+    }
     const { data } = await customerQuery.order('created_at', { ascending: false }).limit(3000)
     const ids = (data ?? []).map((c) => c.id as string)
     // Who has bought (a project or a won deal): asked only for the customers on screen, so no row cap can mislabel anyone.
@@ -142,6 +166,7 @@ export default async function CustomersPage({
         showLastContact={showLastContact}
         tiles={tiles}
         view={customerViewFromParam(searchParams?.view)}
+        wonWindow={wonWindow}
         headerActions={!rep ? <NewCustomerPlan size="md" /> : null}
       />
     </PageShell>

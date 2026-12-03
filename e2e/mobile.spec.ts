@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { REPORT_TEMPLATES } from '../lib/reporting/templates'
-import { HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS } from './fixtures'
+import { HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS } from './fixtures'
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
@@ -38,6 +38,7 @@ async function mockApi(page: Page) {
     if (p === '/api/sisu/leaderboard') return route.fulfill(json(HARNESS_LEADERBOARD))
     if (p === '/api/ops/install-schedule') return route.fulfill(json(HARNESS_INSTALL_SCHEDULE))
     if (p === '/api/referral-partners') return route.fulfill(json(HARNESS_PARTNERS))
+    if (p === '/api/pipeline/stats') return route.fulfill(json(url.searchParams.get('tile') ? HARNESS_PIPELINE_STATS.tile : url.searchParams.get('view') === 'deals' ? HARNESS_PIPELINE_STATS.deals : HARNESS_PIPELINE_STATS.leads))
     if (p === '/api/appointments/stats') return route.fulfill(json(HARNESS_APPOINTMENT_STATS))
     if (p === '/api/appointments') return route.fulfill(json(HARNESS_APPOINTMENTS))
     if (p === '/api/proposals') return route.fulfill(json(HARNESS_PROPOSALS))
@@ -1129,6 +1130,28 @@ const SCREENS: Screen[] = [
       if (!hrefs.every((h) => h && h.startsWith('/appointments?view='))) throw new Error(`tiles must open a list view: ${hrefs.join(' ')}`)
     } }, { name: 'this-week-view', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Appointments this week' }); await p.waitForSelector('text=Bill Cox >> visible=true'); if (await p.getByText('Dana Whitfield').locator('visible=true').count()) throw new Error('last week leaked into the this-week view') } },{ name: 'needs-feedback', run: async (p) => { await p.getByLabel('Saved views').selectOption({ label: 'Needs feedback' }); await p.waitForSelector('text=Bill Cox >> visible=true') } }, { name: 'reassign', run: async (p) => { await p.getByRole('button', { name: 'Reassign' }).first().click(); await p.waitForSelector('text=Reassign appointment') } }] },
   { name: 'list-opportunities', path: '/dev-harness/opportunities', ready: 'text=Bill Cox >> visible=true' },
+  { name: 'list-leads-ticker', path: '/dev-harness/leads', ready: 'text=Ashley Gaines >> visible=true',
+    states: [{ name: 'four-tiles', run: async (p) => {
+      // Four ticker tiles with the change vs last week; each opens the list on its window / status; no "Estimate sent" tile.
+      await p.waitForSelector('text=New leads this week >> visible=true')
+      const hrefs = await p.locator('a[href^="/leads?"]').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+      for (const want of ['/leads?when=new_week', '/leads?status=new', '/leads?when=appt_week', '/leads?when=deal_week']) if (!hrefs.includes(want)) throw new Error(`missing tile link ${want}: ${hrefs.join(' ')}`)
+      if (await p.getByText('Estimate sent').locator('visible=true').count()) throw new Error('the Estimate sent tile should be gone')
+      if ((await p.getByTestId('ticker-change').count()) < 3) throw new Error('ticker tiles should show the change vs last week')
+    } }, { name: 'window-chip', run: async (p) => {
+      await p.goto('/dev-harness/leads?when=new_week'); await p.waitForSelector('text=Ashley Gaines >> visible=true')
+      await p.getByText('New this week').first().waitFor()
+    } }] },
+  { name: 'list-opportunities-ticker', path: '/dev-harness/opportunities', ready: 'text=Bill Cox >> visible=true',
+    states: [{ name: 'four-tiles', run: async (p) => {
+      await p.waitForSelector('text=Waiting on the customer >> visible=true')
+      const hrefs = await p.locator('a[href^="/opportunities?tile="]').evaluateAll((els) => els.map((e) => e.getAttribute('href')))
+      if (hrefs.length !== 4) throw new Error(`deals ticker should have 4 tile links, found ${hrefs.length}`)
+    } }, { name: 'tile-list', run: async (p) => {
+      await p.goto('/dev-harness/opportunities?tile=waiting'); await p.waitForSelector('text=Bill Cox >> visible=true')
+      await p.getByTestId('tile-chip').waitFor()
+      if (await p.getByText('Ashley Gaines').locator('visible=true').count()) throw new Error('rows outside the tile leaked into its list')
+    } }] },
   { name: 'list-leads-stage-tabs', path: '/dev-harness/leads', ready: 'text=Riley Nguyen >> visible=true', mock: mockPipelineTabs,
     states: [{ name: 'tab-bar', run: async (p) => { await expect(p.getByRole('tab', { name: 'Opportunities' })).toBeVisible(); await expect(p.getByRole('tab', { name: 'Customers' })).toHaveCount(0) } }] },
   { name: 'list-opportunities-stage-tabs', path: '/dev-harness/opportunities', ready: 'text=Bill Cox >> visible=true', mock: mockPipelineTabs,

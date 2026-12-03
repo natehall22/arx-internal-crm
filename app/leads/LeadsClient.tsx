@@ -8,11 +8,12 @@ import { leadOwnerLabel } from '@/lib/lead-owner-display'
 import { Button } from '@/components/ui/button'
 import { StatusPill } from '@/components/ui/badge'
 import { StatTiles } from '@/components/ui/stat-tiles'
-import { LEAD_TILE_STATUSES, leadStatusTiles } from '@/lib/pipeline-tiles'
+import { LEAD_WHEN_KEYS, isLeadWhen, leadTickerTiles, leadWhenLabel, type PipelineStats } from '@/lib/pipeline-tiles'
 import { DataTable, type TableFilter, type TableView } from '@/components/ui/data-table'
 import { formatPhone } from '@/lib/format'
 import { useOrgCategories } from '@/hooks/useOrgCategories'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
+import { appointmentsWord } from '@/lib/industry-profiles'
 import NewCustomerPlan from '@/components/service-plans/NewCustomerPlan'
 import { activeCategories, categoryLabel } from '@/lib/categories'
 
@@ -97,27 +98,28 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
   const [pipelineTabs, setPipelineTabs] = useState(false)
   const [pipelineDeals, setPipelineDeals] = useState<PipelineDeal[]>([])
   const [pipelineDealsFailed, setPipelineDealsFailed] = useState(false)
-  // A number tile opens this list on its status (/leads?status=new): same filter the Status dropdown sets.
-  const presetStatus = useSearchParams().get('status') || ''
-  const [query, setQuery] = useState<{ page: number; search: string; filters: Record<string, string> }>({ page: 1, search: '', filters: presetStatus ? { status: presetStatus } : {} })
+  // A ticker tile opens this list on its status (/leads?status=new) or its window (/leads?when=new_week): the same filters the table's own controls set.
+  const sp = useSearchParams()
+  const presetStatus = sp.get('status') || ''
+  const presetWhen = isLeadWhen(sp.get('when')) ? (sp.get('when') as string) : ''
+  const preset = useMemo(() => ({ ...(presetStatus ? { status: presetStatus } : {}), ...(presetWhen ? { when: presetWhen } : {}) }), [presetStatus, presetWhen])
+  const [query, setQuery] = useState<{ page: number; search: string; filters: Record<string, string> }>({ page: 1, search: '', filters: preset })
   const firstPreset = useRef(true)
   useEffect(() => {
     if (firstPreset.current) { firstPreset.current = false; return }
-    setQuery({ page: 1, search: '', filters: presetStatus ? { status: presetStatus } : {} })
-  }, [presetStatus])
-  const [tileCounts, setTileCounts] = useState<Record<string, number | null>>({})
+    setQuery({ page: 1, search: '', filters: preset })
+  }, [preset])
+  const [stats, setStats] = useState<PipelineStats | null>(null)
   useEffect(() => {
     let live = true
-    // The list API's own total per status, so each tile agrees with the list it opens (same role scope, no second count rule).
-    // ONE request for all four tiles (the server shares one stage read across them).
+    // ONE aggregate call (public.pipeline_lead_stats): the week's numbers, in the same scope as the list under them.
     void (async () => {
       try {
-        const r = await fetch(`/api/leads?stage=lead&statuses=${LEAD_TILE_STATUSES.map(({ status }) => status).join(',')}`)
-        if (!r.ok) throw new Error('tiles')
-        const d = await r.json()
-        if (live) setTileCounts(Object.fromEntries(LEAD_TILE_STATUSES.map(({ status }) => [status, typeof d.counts?.[status] === 'number' ? d.counts[status] : null])))
+        const r = await fetch('/api/pipeline/stats?view=leads', { cache: 'no-store' })
+        const d = r.ok ? await r.json() : null
+        if (live) setStats(d?.stats ?? null)
       } catch {
-        if (live) setTileCounts(Object.fromEntries(LEAD_TILE_STATUSES.map(({ status }) => [status, null])))
+        if (live) setStats(null)
       }
     })()
     return () => { live = false }
@@ -125,7 +127,9 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
   const categories = useOrgCategories()
   // Companies not priced from a roof (lawn, cleaning) start every new caller from one "+ New customer" sheet.
   // Roofing's stage "inspection" shows the company's own visit word elsewhere (value unchanged; roofing reads "inspection" as before).
-  const inspectionWord = useOrgProfile().terms.inspection.toLowerCase()
+  const orgTerms = useOrgProfile().terms
+  const inspectionWord = orgTerms.inspection.toLowerCase()
+  const apptsWord = appointmentsWord(orgTerms.inspection)
   const startAll = !useOrgFeatures().squaresPricing
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [debounced, setDebounced] = useState(query)
@@ -143,6 +147,7 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
       const params = new URLSearchParams({ page: String(debounced.page), limit: String(ITEMS_PER_PAGE), stage: 'lead' })
       const f = debounced.filters
       if (f.status) params.set('status', f.status)
+      if (isLeadWhen(f.when)) params.set('when', f.when)
       if (debounced.search) params.set('search', debounced.search)
       if (f.campaign) params.set('campaign_id', f.campaign)
       if (f.source) params.set('source_id', f.source)
@@ -254,8 +259,10 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
     if (canViewInbound && leadSources.length > 0) f.push({ key: 'source', label: 'Source', options: leadSources.map((s) => ({ value: s.id, label: s.name })) })
     if (categories && activeCategories(categories).length > 0) f.push({ key: 'category', label: 'Category', options: activeCategories(categories).map((c) => ({ value: c.slug, label: c.label })) })
     if (users.length > 0) f.push({ key: 'owner', label: 'Owner', options: [{ value: 'unassigned', label: 'Unassigned' }, ...users.map((u) => ({ value: u.id, label: u.full_name }))] })
+    // A ticker tile's window (hidden: no dropdown, a removable chip while it is on).
+    f.push({ key: 'when', label: 'Window', hidden: true, options: LEAD_WHEN_KEYS.map((k) => ({ value: k, label: leadWhenLabel(k, apptsWord) })) })
     return f
-  }, [canViewInbound, campaigns, leadSources, users, categories, inspectionWord])
+  }, [canViewInbound, campaigns, leadSources, users, categories, inspectionWord, apptsWord])
 
   const systemViews = useMemo<TableView[]>(() => {
     const views: TableView[] = [{ id: 'sys:new', name: 'New leads', state: { sorting: [], search: '', filters: { status: 'new' } } }]
@@ -269,7 +276,7 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
 
   return (
     <div className="flex flex-col gap-4">
-      <StatTiles tiles={leadStatusTiles(tileCounts)} />
+      <StatTiles tiles={leadTickerTiles(stats, apptsWord)} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-ui-base text-ink-muted">{(total + dealRows.length).toLocaleString()} leads</p>
         {dealsNotShown > 0 ? <p className="text-ui-base text-ink">{dealsNotShown.toLocaleString()} {dealsNotShown === 1 ? 'deal' : 'deals'} not shown here (a filter or a later page is on). Clear the filters and go to page 1 to see {dealsNotShown === 1 ? 'it' : 'them'}.</p> : null}
@@ -277,8 +284,8 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
         {startAll ? <NewCustomerPlan size="md" /> : <Button asChild><Link href="/leads/new">New lead</Link></Button>}
       </div>
       <DataTable
-        key={presetStatus}
-        initialFilters={presetStatus ? { status: presetStatus } : undefined}
+        key={`${presetStatus}|${presetWhen}`}
+        initialFilters={Object.keys(preset).length > 0 ? preset : undefined}
         columns={columns}
         data={rows}
         loading={loading}

@@ -3,8 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { visibleNav, type NavContext } from '@/lib/nav-config'
 import { matchesInOtherTabs } from '@/lib/pipeline-stage'
 import { pipelineTabs } from '@/lib/pipeline-tabs'
-import { dealStageTiles, leadStatusTiles, DEAL_TILE_STATUSES } from '@/lib/pipeline-tiles'
-import { applyTableFilters } from '@/components/ui/data-table'
+import { dealTickerTiles, leadTickerTiles } from '@/lib/pipeline-tiles'
 
 // The Pipeline page is a UI merge ONLY (Nathan, 2026-12-01: "we don't want to lose data"): Leads and Opportunities keep their own
 // data, filters and saved views. These tests prove every lead / deal that was reachable before is reachable after.
@@ -35,31 +34,41 @@ describe('Pipeline tabs follow the menu rules exactly (nobody gains or loses a p
 })
 
 const STATUSES = ['open', 'in_progress', 'negotiation', 'won', 'lost']
-const deals = Array.from({ length: 23 }, (_, i) => ({ id: `d${i}`, status: i % 7 === 0 ? 'OPEN' : STATUSES[i % 5] }))
 
-describe('deal tiles', () => {
-  it('each tile count equals what the list shows on that same status filter; with Lost every deal is covered', () => {
-    const filters = [{ key: 'status', label: 'Status', options: [], accessor: (o: { status: string }) => String(o.status || '').toLowerCase() }]
-    const tiles = dealStageTiles(deals)
-    for (const t of DEAL_TILE_STATUSES) {
-      const tile = tiles.find((x) => x.key === t.status)!
-      expect(tile.value).toBe(applyTableFilters(deals, filters, { status: t.status }).length)
-      expect(tile.href).toBe(`/opportunities?status=${t.status}`)
+describe('ticker tiles', () => {
+  const stats = { new_week: 7, new_prev: 5, not_contacted: 3, appt_week: 2, deal_week: 1, quotes_week: 4, waiting: 6, won_week: 1, lost_week: 2 }
+  it('lead tiles link to the list on the same window / status, and a missing key is a real 0', () => {
+    const t = leadTickerTiles(stats, 'Appointments')
+    expect(t.map((x) => [x.label, x.value, x.href])).toEqual([
+      ['New leads this week', 7, '/leads?when=new_week'],
+      ['Not contacted yet', 3, '/leads?status=new'],
+      ['Appointments set this week', 2, '/leads?when=appt_week'],
+      ['Became opportunities this week', 1, '/leads?when=deal_week'],
+    ])
+    expect(t[0].compare).toMatchObject({ current: 7, previous: 5 })
+    expect(t[3].compare).toMatchObject({ current: 1, previous: 0 })
+  })
+  it('deal tiles link to the tile list and follow the company word for a quote', () => {
+    const t = dealTickerTiles(stats, 'Quote')
+    expect(t.map((x) => [x.label, x.value, x.href])).toEqual([
+      ['Quotes sent this week', 4, '/opportunities?tile=quotes_week'],
+      ['Waiting on the customer', 6, '/opportunities?tile=waiting'],
+      ['Won this week', 1, '/opportunities?tile=won_week'],
+      ['Lost this week', 2, '/opportunities?tile=lost_week'],
+    ])
+    expect(t[3].compare?.lowerIsBetter).toBe(true)
+    expect(dealTickerTiles(stats, 'Proposal')[0].label).toBe('Proposals sent this week')
+    expect(dealTickerTiles(stats, 'Bid')[0].label).toBe('Bids sent this week')
+  })
+  it('when won deals live on the Customers page, only the Won tile moves there, with its window', () => {
+    const t = dealTickerTiles(stats, 'Quote', { wonToCustomers: true })
+    expect(t.map((x) => x.href)).toEqual(['/opportunities?tile=quotes_week', '/opportunities?tile=waiting', '/customers?view=customers&won=won_week', '/opportunities?tile=lost_week'])
+  })
+  it('numbers that could not load are dashes with no link, never zero', () => {
+    for (const t of [...leadTickerTiles(null, 'Appointments'), ...dealTickerTiles(null, 'Quote')]) {
+      expect(t.value).toBeNull()
+      expect(t.href).toBeUndefined()
     }
-    const lost = applyTableFilters(deals, filters, { status: 'lost' }).length
-    expect(tiles.reduce((n, t) => n + (t.value as number), 0) + lost).toBe(deals.length)
-  })
-  it('a list that has not loaded shows dashes, never zero', () => {
-    expect(dealStageTiles(null).every((t) => t.value === null)).toBe(true)
-  })
-})
-
-describe('lead tiles', () => {
-  it('link to the list on the same status and show a dash for a count that could not load', () => {
-    const tiles = leadStatusTiles({ new: 12, contacted: null })
-    expect(tiles[0]).toMatchObject({ label: 'New leads', value: 12, href: '/leads?status=new' })
-    expect(tiles[1].value).toBeNull()
-    expect(tiles.map((t) => t.href)).toEqual(['new', 'contacted', 'appointment', 'estimate_sent'].map((s) => `/leads?status=${s}`))
   })
 })
 
@@ -82,18 +91,22 @@ jest.mock('@/hooks/useOrgCategories', () => ({ useOrgCategories: () => [] }))
 jest.mock('@/components/service-plans/NewCustomerPlan', () => ({ __esModule: true, default: () => null }))
 
 const fetchLog: string[] = []
-function mockFetch(opps: unknown[], leadTotals: Record<string, number>, pipeline?: unknown) {
+function mockFetch(opps: unknown[], leadTotals: Record<string, number>, pipeline?: unknown, tiles?: { stats?: Record<string, number>; ids?: Record<string, string[]> }) {
   fetchLog.length = 0
   ;(global as any).fetch = jest.fn(async (url: string) => {
     fetchLog.push(String(url))
     const u = String(url)
+    if (u.startsWith('/api/pipeline/stats')) {
+      const p = new URL(u, 'http://x').searchParams
+      const tl = p.get('tile')
+      return { ok: true, status: 200, json: async () => (tl ? { ids: tiles?.ids?.[tl] ?? [] } : { stats: tiles?.stats ?? {} }) }
+    }
     if (u.startsWith('/api/opportunities?full=true')) return { ok: true, status: 200, json: async () => ({ opportunities: opps, projectTypeFilter: true, ...(pipeline ? { pipeline } : {}) }) }
     if (u.startsWith('/api/opportunities/inside-sales')) return { ok: false, status: 403, json: async () => ({}) }
     if (u.startsWith('/api/inspections/outcomes')) return { ok: true, status: 200, json: async () => ({ outcomes: [] }) }
     if (u.startsWith('/api/table-views')) return { ok: true, status: 200, json: async () => ({ views: [] }) }
     if (u.startsWith('/api/leads')) {
       const p = new URL(u, 'http://x').searchParams
-      if (p.get('statuses')) return { ok: true, status: 200, json: async () => ({ counts: Object.fromEntries((p.get('statuses') || '').split(',').map((k) => [k, leadTotals[k] ?? 0])) }) }
       const st = p.get('status') || ''
       const total = st ? leadTotals[st] ?? 0 : Object.values(leadTotals).reduce((a, b) => a + b, 0)
       const rows = Array.from({ length: Math.min(Number(p.get('limit') || 50), total) }, (_, i) => ({ id: `l${st}${i}`, homeowner_name: `Lead ${st}${i}`, status: st || 'new', channel: 'outbound', users: null, campaigns: null, lead_sources: null, opportunity_id: null, owner_user_id: null, created_at: '2026-01-01', email: null, phone: null, address_text: null, source: null, source_type: null, campaign_id: null, lead_source_id: null }))
@@ -105,27 +118,45 @@ function mockFetch(opps: unknown[], leadTotals: Record<string, number>, pipeline
 
 describe('Opportunities view (rendered)', () => {
   const rows = Array.from({ length: 9 }, (_, i) => ({ id: `o${i}`, lead_id: null, customer_id: null, owner_user_id: null, address_text: `${i} Main St`, project_type: 'roofing', status: STATUSES[i % 5], created_at: '2026-01-0' + ((i % 8) + 1), customers: { name: `Cust ${i}` }, leads: null, users: null, inspection_outcome: null, inspection_notes: null, inspection_date: null }))
-  it('loads the same list as before, shows every opportunity, and its tiles add up', async () => {
-    mockFetch(rows, {})
+  it('loads the same list as before, shows every opportunity, and the tiles come from the stats call', async () => {
+    mockFetch(rows, {}, undefined, { stats: { quotes_week: 4, waiting: 6, won_week: 1, lost_week: 2 } })
     const DealsView = (await import('@/components/pipeline/DealsView')).default
     render(<DealsView />)
     await waitFor(() => expect(screen.getByText('9 opportunities')).toBeTruthy())
     expect(fetchLog.filter((u) => u.startsWith('/api/opportunities?full=true'))).toHaveLength(1)
     for (let i = 0; i < 9; i++) expect(screen.getAllByText(`Cust ${i}`).length).toBeGreaterThan(0)
     const tile = (label: string) => within(screen.getAllByText(label).map((e) => e.closest('a')).find(Boolean)!).getAllByText(/^\d+$/)[0].textContent
-    expect([tile('Open'), tile('In progress'), tile('Negotiation'), tile('Won')]).toEqual(['2', '2', '2', '2'])
+    await waitFor(() => expect(tile('Waiting on the customer')).toBe('6'))
+    expect([tile('Proposals sent this week'), tile('Won this week'), tile('Lost this week')]).toEqual(['4', '1', '2'])
+    expect(fetchLog.filter((u) => u.startsWith('/api/pipeline/stats'))).toEqual(['/api/pipeline/stats?view=deals'])
+  })
+  it('a tile opens the list on exactly its ids, whatever tab they sit in, and keeps the chip until removed', async () => {
+    search.set('tile', 'won_week')
+    mockFetch(rows, {}, undefined, { stats: { won_week: 2 }, ids: { won_week: ['o1', 'o4'] } })
+    const DealsView = (await import('@/components/pipeline/DealsView')).default
+    render(<DealsView />)
+    await waitFor(() => expect(screen.getByText('2 deals')).toBeTruthy())
+    expect(screen.getAllByText('Cust 1').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Cust 4').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Cust 0')).toBeNull()
+    expect(screen.getByTestId('tile-chip').textContent).toContain('Won this week')
+    fireEvent.click(screen.getByLabelText('Remove this filter'))
+    expect(mockReplace).toHaveBeenCalledWith('/opportunities', { scroll: false })
+    search.delete('tile'); mockReplace.mockClear()
   })
 })
 
 describe('Leads view (rendered)', () => {
-  it('asks the list API as before plus stage=lead (the server decides whether stage tabs apply to this person) and the four tiles come from ONE request', async () => {
-    mockFetch([], { new: 30, contacted: 5, appointment: 4, estimate_sent: 2 })
+  it('asks the list API as before plus stage=lead (the server decides whether stage tabs apply to this person) and the four tiles come from ONE stats call', async () => {
+    mockFetch([], { new: 30, contacted: 5, appointment: 4, estimate_sent: 2 }, undefined, { stats: { new_week: 9, new_prev: 6, not_contacted: 30, appt_week: 4, deal_week: 2 } })
     const LeadsClient = (await import('@/app/leads/LeadsClient')).default
     render(<LeadsClient profile={{ id: 'u1', org_id: 'o1', role: 'sales_manager' }} canViewInbound campaigns={[]} leadSources={[]} users={[]} />)
     await waitFor(() => expect(screen.getByText('41 leads')).toBeTruthy())
     expect(fetchLog).toContain('/api/leads?page=1&limit=50&stage=lead')
-    expect(fetchLog.filter((u) => u.includes('statuses='))).toEqual(['/api/leads?stage=lead&statuses=new,contacted,appointment,estimate_sent'])
-    await waitFor(() => expect(within(screen.getAllByText('New leads').map((e) => e.closest('a')).find(Boolean)!).getByText('30')).toBeTruthy())
+    expect(fetchLog.filter((u) => u.includes('statuses='))).toEqual([])
+    expect(fetchLog.filter((u) => u.startsWith('/api/pipeline/stats'))).toEqual(['/api/pipeline/stats?view=leads'])
+    await waitFor(() => expect(within(screen.getAllByText('Not contacted yet').map((e) => e.closest('a')).find(Boolean)!).getByText('30')).toBeTruthy())
+    expect(screen.queryByText('Estimate sent')).toBeNull()
   })
 })
 
@@ -217,10 +248,5 @@ describe('Opportunities view with stage tabs on (view only: every deal in exactl
     await waitFor(() => expect(screen.getByText('3 opportunities')).toBeTruthy())
     for (const n of [0, 1, 2]) expect(screen.getAllByText(`Stage ${n}`).length).toBeGreaterThan(0)
     for (const n of [3, 4, 5]) expect(screen.queryByText(`Stage ${n}`)).toBeNull()
-  })
-  it('tiles follow the stage so each opens a list that holds what it counted', () => {
-    const t = dealStageTiles(rows.filter((r) => r.list_stage === 'opportunity'), '/opportunities', 'opportunity')
-    expect(t.map((x) => [x.key, x.value])).toEqual([['open', 1], ['in_progress', 1], ['negotiation', 0], ['lost', 1]])
-    expect(t.every((x) => String(x.href).startsWith('/opportunities?status='))).toBe(true)
   })
 })

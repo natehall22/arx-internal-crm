@@ -5,11 +5,6 @@ import { effectiveHasPermission, resolveEffectivePermissionNames } from '@/lib/e
 import {
   isInsideSalesRoleLike,
   shouldScopeLeadsToInsideSalesWorker,
-  DIDNT_SIT_PIPELINE_PREFIX,
-  HANDOFF_INSIDE_SALES_PIPELINE_PREFIX,
-  KNOCKBACK_PIPELINE_PREFIX,
-  REP_WORKING_HANDOFF_PIPELINE_PREFIX,
-  STORM_PIPELINE_PREFIX,
 } from '@/lib/inside-sales-follow-up'
 import { createServiceClient } from '@/lib/supabase/service'
 import { firstForeignRef } from '@/lib/supabase/org-db'
@@ -21,10 +16,14 @@ import { matchServiceChoice, readLeadIntakeSettings } from '@/lib/lead-intake'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { canViewInboundList, leadShownInList, parseStage, partitionPipeline } from '@/lib/pipeline-stage'
 import { isInsideSalesScoped, loadViewerStageDeals, stageTabsFor, wonGoesToCustomers } from '@/lib/pipeline-stage-db'
+import { loadInsideSalesLeadIds } from '@/lib/pipeline-scope'
 import { pipelineLeadsViewReady, selectPipelineLeads } from '@/lib/pipeline-leads'
 import { chunks as idChunks } from '@/lib/id-chunks'
 import { LEADS_PERMISSIONS } from '@/lib/nav-config'
 import { orgDb } from '@/lib/supabase/org-db'
+import { isLeadWhen, leadWhenRange } from '@/lib/pipeline-tiles'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { tickerWindows } from '@/lib/ticker-windows'
 
 export const dynamic = 'force-dynamic'
 
@@ -229,65 +228,37 @@ export async function GET(request: NextRequest) {
     // Work category slug (leads.category); anything that is not a slug is ignored.
     const categoryParam = searchParams.get('category') || ''
     const categoryFilter = CATEGORY_SLUG_RE.test(categoryParam) ? categoryParam : ''
+    // A Pipeline ticker tile opens this list on its window (?when=new_week ...): a filter on the same column the tile counts (lib/pipeline-tiles.ts).
+    const whenParam = searchParams.get('when')
+    const whenRange = isLeadWhen(whenParam) ? leadWhenRange(whenParam, tickerWindows(await loadOrgTimeZone(adminClient, profile.org_id))) : null
+    // First appointment / first deal in the window: the lead ids come from ONE grouped read (a week's worth, capped like the other id lists
+    // that travel in a query string), so the list filters with id.in(...) instead of calling a function per lead row.
+    let whenIds: string[] | null = null
+    if (whenRange && whenRange.kind !== 'created') {
+      const { data: whenRows, error: whenError } = await adminClient.rpc('pipeline_lead_when_ids', { p_org: profile.org_id, p_kind: whenRange.kind, p_from: whenRange.from, p_to: whenRange.to }).limit(400)
+      if (whenError) {
+        console.error('Lead window ids failed:', whenError.message)
+        return NextResponse.json({ error: 'Failed to fetch leads' }, { status: 500 })
+      }
+      whenIds = (whenRows ?? []).map((r: string | { pipeline_lead_when_ids?: string }) => (typeof r === 'string' ? r : String(r.pipeline_lead_when_ids)))
+    }
 
     // Stage tabs (lib/pipeline-stage.ts): only when the Leads page asks for the Leads tab AND this person works the whole pipeline.
     const stageParam = parseStage(searchParams.get('stage'))
     const tabsOn = stageParam === 'lead' && stageTabsFor({ fullAccess, permissionNames }, profile.role, insideSalesScoped)
-    // The four lead tiles ask for their counts in ONE call (statuses=new,contacted,...): the stage read is shared.
-    const tileStatuses = (searchParams.get('statuses') || '').split(',').map((v) => v.trim()).filter((v) => /^[a-z_]+$/.test(v)).slice(0, 12)
 
     // Role-based filtering - setters/canvassers only see their own leads
     const isRep = ['rep', 'sales_rep', 'canvasser', 'setter'].includes(profile.role)
 
+    // Inside-sales workers also see the leads in their queue (lib/pipeline-scope.ts: the ONE copy of this scope, capped at 400 ids because
+    // they travel in one or(id.in.(...)) query). A failed read keeps the worker's own leads (as before).
     let assignedInsideSalesLeadIds: string[] = []
     if (insideSalesScoped) {
-      // Queue items are org-wide/unclaimed (assigned_user_id NULL until claimed) — without the
-      // queue fetch the rep can't find her own queue customers when they call back. Mirrors the
-      // opportunity detail page's inside-sales scope (app/opportunities/[id]/page.tsx). The
-      // assigned fetch intentionally has no status filter (won/lost records she worked stay findable).
-      // Cap the combined list at 400: these ids feed a PostgREST or(id.in.(...)) querystring,
-      // which rejects somewhere between 400 (verified OK) and 1000 ids. Preserve leads already
-      // assigned to this worker first, then fill remaining slots with the most-due queue items.
-      const [
-        { data: assignedOpps, error: assignedOppsError },
-        { data: queueOpps, error: queueOppsError },
-      ] = await Promise.all([
-        adminClient
-          .from('opportunities')
-          .select('lead_id')
-          .eq('org_id', profile.org_id)
-          .eq('assigned_user_id', user.id)
-          .not('lead_id', 'is', null)
-          .limit(400),
-        adminClient
-          .from('opportunities')
-          .select('lead_id')
-          .eq('org_id', profile.org_id)
-          .not('lead_id', 'is', null)
-          .not('status', 'in', '(won,lost)')
-          .in('pipeline_stage', [
-            DIDNT_SIT_PIPELINE_PREFIX,
-            HANDOFF_INSIDE_SALES_PIPELINE_PREFIX,
-            KNOCKBACK_PIPELINE_PREFIX,
-            STORM_PIPELINE_PREFIX,
-            REP_WORKING_HANDOFF_PIPELINE_PREFIX,
-          ])
-          .order('follow_up_at', { ascending: true, nullsFirst: false })
-          .limit(400),
-      ])
-      if (assignedOppsError || queueOppsError) {
-        console.error(
-          'Inside-sales lead scope fetch failed:',
-          assignedOppsError || queueOppsError
-        )
+      try {
+        assignedInsideSalesLeadIds = await loadInsideSalesLeadIds(adminClient, profile.org_id, user.id)
+      } catch (scopeError) {
+        console.error('Inside-sales lead scope fetch failed:', scopeError)
       }
-
-      const scopedLeadIds = new Set<string>()
-      for (const row of [...(assignedOpps || []), ...(queueOpps || [])]) {
-        if (row.lead_id) scopedLeadIds.add(row.lead_id)
-        if (scopedLeadIds.size >= 400) break
-      }
-      assignedInsideSalesLeadIds = Array.from(scopedLeadIds)
     }
 
     // Pipeline leads come from public.pipeline_leads (the lead_in_pipeline rule, checked set-wise) once its migration is applied,
@@ -324,6 +295,9 @@ export async function GET(request: NextRequest) {
       if (statusToUse) {
         q = q.eq('status', statusToUse)
       }
+
+      if (whenRange?.kind === 'created') q = q.gte('created_at', whenRange.from).lt('created_at', whenRange.to)
+      else if (whenIds) q = q.in('id', whenIds.length > 0 ? whenIds : ['00000000-0000-0000-0000-000000000000'])
 
       // Channel filter
       if (channel === 'inbound') {
@@ -378,14 +352,9 @@ export async function GET(request: NextRequest) {
     const settle = <T,>(p: Promise<T>) =>
       p.then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }))
 
-    const isTileRequest = tileStatuses.length > 0
-    // These reads do not depend on the stage read, so they run beside it (one round trip instead of several in a row).
-    // Tiles: ONE read of id + status for all tile statuses (was one read per status, in turn).
-    const tileRowsP = isTileRequest
-      ? settle(readAll<{ id: string; status: string | null }>(() => applyFilters(pipelineLeads('id, status'), false, '').in('status', tileStatuses).order('id')))
-      : null
+    // This read does not depend on the stage read, so it runs beside it (one round trip instead of several in a row).
     // Leads tab list: every matching id in list order; the stage read below then drops the rows that left the tab.
-    const orderedIdsP = !isTileRequest && tabsOn
+    const orderedIdsP = tabsOn
       ? settle(readAll<{ id: string }>(() => applyFilters(pipelineLeads('id')).order('updated_at', { ascending: false }).order('id')))
       : null
 
@@ -418,21 +387,6 @@ export async function GET(request: NextRequest) {
         orphanDealIds = []
         stageFailed = true
       }
-    }
-
-    // Tile counts for the Leads tab, all statuses from this one request (the stage read above is shared, not repeated per tile).
-    if (tileRowsP) {
-      const res = await tileRowsP
-      const counts: Record<string, number | null> = {}
-      for (const st of tileStatuses) counts[st] = res.ok ? 0 : null
-      if (res.ok) {
-        for (const r of res.value) {
-          if (r.status && typeof counts[r.status] === 'number' && !(stageExcluded && stageExcluded.has(r.id))) counts[r.status] = (counts[r.status] as number) + 1
-        }
-      } else {
-        console.error('Lead tile counts failed:', res.error)
-      }
-      return NextResponse.json({ counts, ...(tabsOn ? { pipeline: { tabs: !stageFailed } } : {}) })
     }
 
     let rawCount: number | null = null
