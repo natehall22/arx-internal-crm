@@ -3,7 +3,7 @@ jest.mock('jspdf', () => jest.requireActual('jspdf/dist/jspdf.node.min.js'))
 import { buildPaySheet, paySheetFilename, payTypeLabel, readPaySheetSettings, DEFAULT_PAY_SHEET } from '@/lib/payroll-pay-sheet'
 import { buildPersonPaySheetPdf } from '@/lib/pdf/payroll-person-sheet'
 import { loadPaySheets, zipSheets } from '@/lib/payroll-pay-sheet-server'
-import type { PayWeekPerson } from '@/lib/payroll-pay-week'
+import { composeWeek, type PayWeekPerson } from '@/lib/payroll-pay-week'
 
 const person: PayWeekPerson = {
   userId: 'u1', name: 'Nathan Hall', roleLabel: 'Owner', total: 2005.5, raw: 2005.5, hoursMissing: false,
@@ -12,7 +12,7 @@ const person: PayWeekPerson = {
     { kind: 'Commission', what: '26-0150 · 5 Oak Dr', math: '$21,000 × 6% = $1,260', amount: 1260, jobId: 'j2', participantRole: 'self_gen', roleKey: 'self_gen', customer: 'Sam Lee', address: '5 Oak Dr' },
     { kind: 'Commission', what: '26-0150', math: 'm', amount: 0, jobId: 'j2', participantRole: 'setter', roleKey: 'setter' },
     { kind: 'Adjustment', what: 'Advance repaid', math: 'x', amount: -500, adjustmentKind: 'advance_recovery' },
-    { kind: 'Adjustment', what: 'Fix', math: 'x', amount: -154.5, adjustmentKind: 'fix' },
+    { kind: 'Adjustment', what: 'Fix', math: 'Gutter credit, 6% back', amount: -154.5, adjustmentKind: 'fix' },
   ],
 }
 const week = { state: 'approved' as const, period: { payDate: '2026-11-13', weekStart: '2026-11-02', weekEnding: '2026-11-08' } } as unknown as import('@/lib/payroll-pay-week').PayWeek
@@ -25,8 +25,8 @@ describe('pay sheet model (golden)', () => {
       rows: [
         { customer: 'Ashley Gaines', address: '12 Elm St', payType: 'Sales Commission', amount: 1400, running: 1400 },
         { customer: 'Sam Lee', address: '5 Oak Dr', payType: 'Self-Generated Sales Commission', amount: 1260, running: 2660 },
-        { customer: '', address: '', payType: 'Advance Repaid', amount: -500, running: 2160 },
-        { customer: '', address: '', payType: 'Adjustment', amount: -154.5, running: 2005.5 },
+        { customer: 'Advance repaid', address: '', payType: 'Advance Repaid', amount: -500, running: 2160 },
+        { customer: 'Gutter credit', address: '', payType: 'Correction', amount: -154.5, running: 2005.5 },
       ],
     })
   })
@@ -98,5 +98,48 @@ describe('logo fit and preview date', () => {
   it('a logo that cannot be decoded leaves no chip and the name at the left edge', () => {
     const pdf = buildPersonPaySheetPdf(buildPaySheet(week, person, { labels: {}, showMath: false }), { companyName: 'Acme', colors: DEFAULT_PAY_SHEET.colors, logo: { data: new Uint8Array([1, 2, 3]), format: 'PNG' }, generatedOn: '2026-12-02' })
     expect(pdf.toString('latin1')).not.toContain('/Subtype /Image')
+  })
+})
+
+describe('adjustment lines are never blank', () => {
+  const job = { id: 'j26', job_number: '26-0050', address_text: '172 S Smallwood Pl, Concord, NC 28027', commission_comp_base: 10000, customer_name: 'Carann Brown' }
+  const base = { names: new Map([['u1', { name: 'Nathan Hall', role: 'owner' }]]), hours: [], units: new Map<string, number>(), bonuses: [] }
+  const commissionRow = { job_id: 'jb', user_id: 'u1', participant_role: 'sales_rep', gross_amount: 700, net_amount: 700, comp_plan_snapshot: {} }
+  const jobs = new Map([['jb', { id: 'jb', job_number: '26-0044', address_text: '9 Brigstock Ln, Kannapolis, NC', commission_comp_base: 10000, customer_name: 'Brigstock Homes' }], ['j26', job]])
+  const reason = 'One-off: Carann Brown 26-0050, closer 7% + setter 6% = $1,300'
+  const adj = (over: object) => ({ id: 'a1', userId: 'u1', jobId: null, amount: 315.45, reason, kind: 'fix', periodId: 'p1', ...over })
+  const settings = { labels: {}, showMath: false }
+
+  it('an adjustment tied to a job shows that job\'s customer and street, not the row above it', () => {
+    const { people } = composeWeek({ ...base, rows: [commissionRow], jobs, adjustments: [adj({ jobId: 'j26' })] })
+    const sheet = buildPaySheet(week, people[0], settings)
+    expect(sheet.rows[0]).toMatchObject({ customer: 'Brigstock Homes', address: '9 Brigstock Ln', payType: 'Sales Commission' })
+    expect(sheet.rows[1]).toMatchObject({ customer: 'Carann Brown', address: '172 S Smallwood Pl', payType: 'Commission', amount: 315.45 })
+  })
+  it('an adjustment with no job says what it is for (no rates), and a negative one is a Correction', () => {
+    const { people } = composeWeek({ ...base, rows: [commissionRow], jobs, adjustments: [adj({}), adj({ id: 'a2', amount: -20, reason: 'Duplicate line, took twice' })] })
+    const rows = buildPaySheet(week, people[0], settings).rows
+    expect(rows[1]).toMatchObject({ customer: 'Carann Brown 26-0050', address: '', payType: 'Adjustment' })
+    expect(rows[2]).toMatchObject({ customer: 'Duplicate line', payType: 'Correction' })
+    expect(JSON.stringify(rows)).not.toMatch(/7%|6%|\$/)
+  })
+  it('a job that cannot be found falls back to the reason; a company label still wins', () => {
+    const { people } = composeWeek({ ...base, rows: [], jobs: new Map(), adjustments: [adj({ jobId: 'gone', amount: -5 })] })
+    expect(buildPaySheet(week, people[0], { labels: { fix: 'Fix-up' }, showMath: false }).rows[0]).toMatchObject({ customer: 'Carann Brown 26-0050', payType: 'Fix-up' })
+  })
+  it('pay type: a fix tied to a job is Commission; with no job Adjustment, or Correction when negative', () => {
+    const { people } = composeWeek({ ...base, rows: [], jobs, adjustments: [adj({ jobId: 'j26' }), adj({ id: 'a2', jobId: 'j26', amount: -10 }), adj({ id: 'a3' }), adj({ id: 'a4', amount: -10 })] })
+    expect(buildPaySheet(week, people[0], settings).rows.map((r) => r.payType)).toEqual(['Commission', 'Commission', 'Adjustment', 'Correction'])
+  })
+  it('totals and running totals do not change: the customer and address are only labels', () => {
+    const lines = (jobMap: typeof jobs) => composeWeek({ ...base, rows: [commissionRow], jobs: jobMap, adjustments: [adj({ jobId: 'j26' })] }).people[0]
+    const withJob = lines(jobs)
+    const withoutJob = lines(new Map([['jb', jobs.get('jb')!]]))
+    expect(withJob.raw).toBe(1015.45)
+    expect(withJob.raw).toBe(withoutJob.raw)
+    const a = buildPaySheet(week, withJob, settings)
+    const b = buildPaySheet(week, withoutJob, settings)
+    expect(a.rows.map((r) => [r.amount, r.running])).toEqual(b.rows.map((r) => [r.amount, r.running]))
+    expect(a.total).toBe(b.total)
   })
 })

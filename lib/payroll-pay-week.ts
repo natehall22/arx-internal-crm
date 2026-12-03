@@ -255,7 +255,9 @@ export function composeWeek(inp: WeekInputs): { people: PayWeekPerson[]; jobs: P
     person(b.userId).lines.push({ kind: 'Bonus', what: b.description || (b.bonusType === 'manual' ? 'Bonus' : b.bonusType.replace(/_/g, ' ')), math: 'Approved bonus', amount: roundMoney(b.amount) })
   }
   for (const a of inp.adjustments ?? []) {
-    person(a.userId).lines.push({ kind: 'Adjustment', what: ADJUSTMENT_WORDS[a.kind] ?? 'Fix', math: a.reason, amount: a.amount, adjustmentId: a.kind === 'advance' || a.kind === 'advance_recovery' ? undefined : a.id, adjustmentKind: a.kind, jobId: a.jobId ?? undefined })
+    // An adjustment tied to a job names that job's customer and street (same job map as the commission rows), so it never reads as the line above it.
+    const job = a.jobId ? inp.jobs.get(a.jobId) : undefined
+    person(a.userId).lines.push({ kind: 'Adjustment', what: ADJUSTMENT_WORDS[a.kind] ?? 'Fix', math: a.reason, amount: a.amount, adjustmentId: a.kind === 'advance' || a.kind === 'advance_recovery' ? undefined : a.id, adjustmentKind: a.kind, jobId: a.jobId ?? undefined, jobNumber: job?.job_number, customer: job?.customer_name ?? undefined, address: streetOf(job?.address_text) })
   }
   for (const m of inp.minimums ?? []) {
     if (m.amount > 0) person(m.userId).lines.push({ kind: 'Minimum', what: 'Weekly minimum', math: weeklyMinimumMath(m.detail.minimum, m.detail.commission, m.amount, m.detail.weekDays ?? 7, m.detail.basis ?? 'gross'), amount: roundMoney(m.amount) })
@@ -544,15 +546,18 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
     rows = (data ?? []) as WeekInputs['rows']
   }
 
-  const jobIds = Array.from(new Set([...rows.map((r) => r.job_id), ...waiting.map((w) => w.job.id)]))
   // Everyone active on any day of the week: read once, shared by the hours roster and per-unit pay.
-  const weekPeople = await loadWeekPeople(admin, orgId, { id: period.id, cutoff_at: period.cutoffAt, clock: period.clock })
+  // Adjustments are read beside it so the one jobs read below also covers the jobs they are tied to (no second round trip).
+  const [weekPeople, adjustmentsAll] = await Promise.all([
+    loadWeekPeople(admin, orgId, { id: period.id, cutoff_at: period.cutoffAt, clock: period.clock }),
+    loadPeriodAdjustments(admin, orgId, period.id),
+  ])
+  const jobIds = Array.from(new Set([...rows.map((r) => r.job_id), ...waiting.map((w) => w.job.id), ...adjustmentsAll.map((a) => a.jobId).filter((id): id is string => !!id)]))
   const warnings: PayWeekWarning[] = []
-  const [jobs, hours, bonusRes, adjustmentsAll] = await Promise.all([
+  const [jobs, hours, bonusRes] = await Promise.all([
     loadJobs(admin, orgId, jobIds),
     draft ? loadHourlyRoster(admin, orgId, { id: period.id, cutoff_at: period.cutoffAt, clock: period.clock }, weekPeople) : loadStoredHours(admin, orgId, period.id),
     admin.from('payroll_bonus_lines').select('id, user_id, bonus_type, amount, description, status').eq('org_id', orgId).eq('payroll_period_id', period.id),
-    loadPeriodAdjustments(admin, orgId, period.id),
   ])
   if (bonusRes.error) throw bonusRes.error
   // A recovery on an open week is always (re)planned below; never read a stored pending one.
