@@ -162,7 +162,7 @@ export { payoutRoleWord }
 export { streetOf }
 
 /** What a signed adjustment line is called on the screen. Advance lines are changed only through the advance, never removed one by one. */
-const ADJUSTMENT_WORDS: Record<string, string> = { balance: 'Balance carried over', advance: 'Advance', advance_recovery: 'Advance repaid' }
+const ADJUSTMENT_WORDS: Record<string, string> = { balance: 'Balance carried over', advance: 'Advance', advance_recovery: 'Advance repaid', recurring_commission: 'Recurring commission' }
 
 /** A real UUID (8-4-4-4-12 hex), not just 36 hex-or-dash characters. */
 export const isUuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
@@ -259,7 +259,7 @@ export function composeWeek(inp: WeekInputs): { people: PayWeekPerson[]; jobs: P
       jv.paid.push({ userId: a.userId, name: person(a.userId).name, roleLabel: adjustmentPayTypeLabel({ kind: a.kind, jobId: a.jobId, amount: a.amount }, {}), amount: a.amount, math: a.reason })
       jv.total = roundMoney(jv.total + a.amount)
     }
-    person(a.userId).lines.push({ kind: 'Adjustment', what: ADJUSTMENT_WORDS[a.kind] ?? 'Fix', math: a.reason, amount: a.amount, adjustmentId: a.kind === 'advance' || a.kind === 'advance_recovery' ? undefined : a.id, adjustmentKind: a.kind, jobId: a.jobId ?? undefined, jobNumber: job?.job_number, customer: job?.customer_name ?? undefined, address: streetOf(job?.address_text) })
+    person(a.userId).lines.push({ kind: 'Adjustment', what: a.kind === 'recurring_commission' && /^Recurring setter/.test(a.reason) ? 'Recurring setter commission' : (ADJUSTMENT_WORDS[a.kind] ?? 'Fix'), math: a.reason, amount: a.amount, adjustmentId: a.kind === 'advance' || a.kind === 'advance_recovery' || a.kind === 'recurring_commission' ? undefined : a.id, adjustmentKind: a.kind, jobId: a.jobId ?? undefined, jobNumber: job?.job_number, customer: job?.customer_name ?? a.customer, address: streetOf(job?.address_text) ?? a.address })
   }
   for (const m of inp.minimums ?? []) {
     if (m.amount > 0) person(m.userId).lines.push({ kind: 'Minimum', what: 'Weekly minimum', math: weeklyMinimumMath(m.detail.minimum, m.detail.commission, m.amount, m.detail.weekDays ?? 7, m.detail.basis ?? 'gross'), amount: roundMoney(m.amount) })
@@ -511,6 +511,8 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
   // Commission changes waiting (an approval was running when hours were paid): put them on the open week before it is shown.
   const { retryDueCommissionChanges } = await import('@/lib/payroll-commission-change')
   await retryDueCommissionChanges(admin, orgId).catch((error) => console.error('[pay week] commission change retry failed', { orgId, error }))
+  // Recurring commission still waiting (a refund, a payment that cleared late): written before the week is shown. One empty read when no company rule.
+  await (await import('@/lib/payroll-recurring-commission')).runRecurringCommissionSweep(admin, orgId, now).catch((error) => console.error('[pay week] recurring commission sweep failed', { orgId, error }))
   const period = await resolvePayWeekPeriod(admin, orgId, now, periodId, schedule)
   const draft = period.status === 'open'
 

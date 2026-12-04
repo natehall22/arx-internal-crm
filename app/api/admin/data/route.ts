@@ -7,6 +7,8 @@ import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import { firstForeignRef } from '@/lib/supabase/org-db'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { validateWeeklyMinimumInput } from '@/lib/payroll-weekly-minimum'
+import { stampRecurringSince, validateRecurringCommissionInput } from '@/lib/payroll-recurring-commission'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { compPlanBodyChanged, COMP_PLAN_VERSION_FLOOR_DATE } from '@/lib/comp-plan-version'
 import { getEasternTodayIso } from '@/lib/eastern-datetime'
@@ -64,6 +66,26 @@ async function getAuthenticatedUser(_req: NextRequest) {
 /** A plan saved with no role list: the original company's historic sales roles; any other company = for anyone (empty). */
 async function defaultApplicableRoles(admin: ReturnType<typeof createServiceClient>, orgId: string): Promise<string[]> {
   return usesOriginalCompanyAssets(await getOrgBrand(admin, orgId)) ? ['sales_rep', 'canvasser'] : []
+}
+
+/**
+ * comp_plans.recurring_commission (lib/payroll-recurring-commission.ts): saved in its own update like the weekly minimum, so a database
+ * without the column (migration 202612040050 not applied) keeps saving everything else and says plainly why this one waits. `since`
+ * is stamped here, the first time the rule is turned on (never taken from the browser).
+ */
+async function saveRecurringCommission(adminClient: ReturnType<typeof createServiceClient>, orgId: string, planId: string, raw: unknown): Promise<NextResponse | null> {
+  const v = validateRecurringCommissionInput(raw)
+  if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 })
+  const prev = await adminClient.from('comp_plans').select('recurring_commission').eq('id', planId).eq('org_id', orgId).maybeSingle()
+  if (prev.error) {
+    if (isMissingColumn(prev.error, 'recurring_commission')) {
+      return v.value ? NextResponse.json({ error: 'The plan was saved, but the recurring commission needs the database update first.', code: 'needs_migration' }, { status: 409 }) : null
+    }
+    return NextResponse.json({ error: prev.error.message }, { status: 400 })
+  }
+  const stored = stampRecurringSince(v.value, (prev.data as { recurring_commission?: unknown } | null)?.recurring_commission, await orgTodayYmd(adminClient, orgId))
+  const { error } = await adminClient.from('comp_plans').update({ recurring_commission: stored }).eq('id', planId).eq('org_id', orgId)
+  return error ? NextResponse.json({ error: error.message }, { status: 400 }) : null
 }
 
 async function saveWeeklyMinimum(adminClient: ReturnType<typeof createServiceClient>, orgId: string, planId: string, raw: unknown): Promise<NextResponse | null> {
@@ -393,6 +415,10 @@ export async function POST(request: NextRequest) {
         const wm = validateWeeklyMinimumInput(data.weekly_minimum)
         if (!wm.ok) return NextResponse.json({ error: wm.error }, { status: 400 })
       }
+      if ('recurring_commission' in data) {
+        const rc = validateRecurringCommissionInput(data.recurring_commission)
+        if (!rc.ok) return NextResponse.json({ error: rc.error }, { status: 400 })
+      }
       const planData = {
         org_id: profile.org_id,
         name: data.name,
@@ -465,6 +491,10 @@ export async function POST(request: NextRequest) {
         if ('weekly_minimum' in data) {
           const wmResponse = await saveWeeklyMinimum(adminClient, profile.org_id, createdPlan.id as string, data.weekly_minimum)
           if (wmResponse) return wmResponse
+        }
+        if ('recurring_commission' in data) {
+          const rcResponse = await saveRecurringCommission(adminClient, profile.org_id, createdPlan.id as string, data.recurring_commission)
+          if (rcResponse) return rcResponse
         }
       }
 
@@ -636,6 +666,10 @@ export async function PATCH(request: NextRequest) {
         const wm = validateWeeklyMinimumInput(data.weekly_minimum)
         if (!wm.ok) return NextResponse.json({ error: wm.error }, { status: 400 })
       }
+      if ('recurring_commission' in data) {
+        const rc = validateRecurringCommissionInput(data.recurring_commission)
+        if (!rc.ok) return NextResponse.json({ error: rc.error }, { status: 400 })
+      }
 
       const nextBody = {
         plan_type: data.plan_type,
@@ -794,6 +828,10 @@ export async function PATCH(request: NextRequest) {
       if ('weekly_minimum' in data) {
         const wmResponse = await saveWeeklyMinimum(adminClient, profile.org_id, id as string, data.weekly_minimum)
         if (wmResponse) return wmResponse
+      }
+      if ('recurring_commission' in data) {
+        const rcResponse = await saveRecurringCommission(adminClient, profile.org_id, id as string, data.recurring_commission)
+        if (rcResponse) return rcResponse
       }
 
       // If setting as default, unset other defaults

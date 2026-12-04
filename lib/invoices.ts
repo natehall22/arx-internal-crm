@@ -1402,6 +1402,8 @@ export async function recordCustomerInvoicePayment(
     const { sendPaymentReceipt } = await import('@/lib/payment-receipt')
     await sendPaymentReceipt(supabase, orgId, { paymentId: String(r.payment_id), payer: 'homeowner', amountCents: p.amountCents, paidAt: p.paidAt, method: p.method, invoiceId })
   }
+  // A plan invoice paid: the seller's recurring commission follows the money (no-op unless a pay plan has the rule; never fails the payment).
+  if (!r.duplicate) await (await import('@/lib/payroll-recurring-commission')).followInvoiceMoney(supabase, orgId, invoiceId)
   return { ok: true, paymentId: String(r.payment_id), status: (r.status ?? 'partially_paid') as InvoiceStatus, balanceCents: Number(r.balance_cents ?? 0), duplicate: !!r.duplicate }
 }
 
@@ -1434,6 +1436,7 @@ export async function recordCustomerInvoiceRefund(
   }
   const r = (data ?? {}) as { payment_id?: string; duplicate?: boolean }
   await enqueuePaymentRecorded(supabase, orgId, String(r.payment_id), { amount_cents: -Math.abs(p.amountCents), paid_at: p.paidAt, payment_type: 'other', method: p.method, payer: 'other' }, 'payment.refunded').catch((e) => console.error('queue refund for QuickBooks failed', e))
+  if (!r.duplicate) await (await import('@/lib/payroll-recurring-commission')).followInvoiceMoney(supabase, orgId, invoiceId) // a refund takes it back
   return { ok: true, paymentId: String(r.payment_id), duplicate: !!r.duplicate }
 }
 

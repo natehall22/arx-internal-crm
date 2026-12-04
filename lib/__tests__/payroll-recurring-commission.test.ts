@@ -1,0 +1,360 @@
+/**
+ * Recurring commission (pay-plan rule, lib/payroll-recurring-commission.ts): rule save/load, each mode (percent / flat per payment /
+ * flat per sale) in integer cents, the months window, a cancelled plan, refunds clawing back, idempotency, self-generated sales (seller
+ * earns both shares as two lines), no back pay before the rule was turned on, rule edits never restating old invoices, the week total
+ * (the lines are ordinary 'Adjustment' pay lines: PAY_LINE_SOURCES is unchanged) and a company with no rule (nothing written).
+ * The SQL writer payroll_add_recurring_commission is mirrored here (KR #38 pattern).
+ */
+const weekStatus: Record<string, string> = {}
+jest.mock('@/lib/payroll-periods', () => ({
+  ...jest.requireActual('@/lib/payroll-periods'),
+  findOrCreateWeek: async (_a: unknown, _o: string, cutoff: Date) => {
+    const ymd = cutoff.toISOString().slice(0, 10)
+    return { id: `W-${ymd}`, status: weekStatus[ymd] ?? 'open', cutoff_at: cutoff.toISOString() }
+  },
+  ensureNextOpenPeriod: async () => ({ id: 'NEXT' }),
+}))
+const plansByUser: Record<string, unknown> = {}
+jest.mock('@/lib/payroll-export', () => ({
+  ...jest.requireActual('@/lib/payroll-export'),
+  loadActiveCompPlanForUser: async (_a: unknown, userId: string) => (plansByUser[userId] ? { comp_plans: plansByUser[userId] } : null),
+}))
+
+import { createFakeDb } from '@/lib/test-helpers/fake-db'
+import {
+  desiredRecurringCents,
+  invoicePaidState,
+  lineEligible,
+  parseRecurringCommission,
+  planRecurringLines,
+  runRecurringCommissionSweep,
+  stampRecurringSince,
+  syncRecurringCommissionForInvoice,
+  validateRecurringCommissionInput,
+  type RecurringCommissionRule,
+} from '@/lib/payroll-recurring-commission'
+import { personTotalsFromTables } from '@/lib/payroll-week-total'
+import { composeWeek } from '@/lib/payroll-pay-week'
+import { buildPaySheet } from '@/lib/payroll-pay-sheet'
+import { voidAdjustment } from '@/lib/payroll-adjustments'
+
+const ORG = 'org1'
+const SELLER = 'u-seller'
+const SETTER = 'u-setter'
+type Row = Record<string, unknown>
+
+describe('the rule', () => {
+  it('saves and loads each mode; blank / malformed pays nothing', () => {
+    expect(parseRecurringCommission({ mode: 'percent', amount: 5, months: 12, setterAmount: 2 })).toEqual({ mode: 'percent', amount: 5, months: 12, setterAmount: 2, since: null })
+    expect(parseRecurringCommission({ mode: 'flat_per_payment', amount: 25, months: 6 })?.setterAmount).toBeNull()
+    expect(parseRecurringCommission({ mode: 'flat_per_sale', amount: 50, months: 3, since: '2026-12-03' })?.since).toBe('2026-12-03')
+    for (const bad of [null, {}, { mode: 'percent', amount: 0, months: 12 }, { mode: 'percent', amount: 101, months: 12 }, { mode: 'x', amount: 5, months: 1 }, { mode: 'percent', amount: 5, months: 0 }, { mode: 'percent', amount: 5, months: 61 }, { mode: 'percent', amount: 5 }]) {
+      expect(parseRecurringCommission(bad)).toBeNull()
+    }
+  })
+  it('validate: blank clears, bad input says why, `since` from the browser is ignored', () => {
+    expect(validateRecurringCommissionInput(null)).toEqual({ ok: true, value: null })
+    expect(validateRecurringCommissionInput({ mode: 'percent', amount: 500, months: 1 }).ok).toBe(false)
+    expect(validateRecurringCommissionInput({ mode: 'percent', amount: 5, months: 12, setterAmount: -1 }).ok).toBe(false)
+    expect(validateRecurringCommissionInput({ mode: 'percent', amount: 5, months: 12, since: '2000-01-01' })).toEqual({ ok: true, value: { mode: 'percent', amount: 5, months: 12, setterAmount: null } })
+  })
+  it('since is stamped once, kept on edits, cleared when turned off', () => {
+    const v = { mode: 'percent' as const, amount: 5, months: 12, setterAmount: null }
+    expect(stampRecurringSince(v, null, '2026-12-03')?.since).toBe('2026-12-03')
+    expect(stampRecurringSince({ ...v, amount: 7 }, { ...v, since: '2026-12-03' }, '2026-12-20')?.since).toBe('2026-12-03')
+    expect(stampRecurringSince(null, { ...v, since: '2026-12-03' }, '2026-12-20')).toBeNull()
+  })
+})
+
+describe('the money, in integer cents', () => {
+  const base = { totalCents: 10000, eligibleSubtotalCents: 10000, netPaidSinceCents: 10000, paidInFullOn: '2026-12-10', isFirstInvoice: true }
+  const rule = (r: Partial<RecurringCommissionRule>): RecurringCommissionRule => ({ mode: 'percent', amount: 5, months: 12, setterAmount: 2, since: null, ...r })
+  it('percent of what was paid before tax (tax is in the total, not the base)', () => {
+    expect(desiredRecurringCents({ ...base, role: 'seller', rule: rule({}) })).toBe(500)
+    expect(desiredRecurringCents({ ...base, role: 'setter', rule: rule({}) })).toBe(200)
+    // $108 invoice ($100 + $8 tax), fully paid: base is the $100 pre-tax part
+    expect(desiredRecurringCents({ ...base, role: 'seller', rule: rule({}), totalCents: 10800, netPaidSinceCents: 10800, eligibleSubtotalCents: 10000 })).toBe(500)
+    expect(desiredRecurringCents({ ...base, role: 'seller', rule: rule({ amount: 2.5 }), netPaidSinceCents: 3333, totalCents: 10000 })).toBe(Math.round((Math.round(3333 * 1) * 2.5) / 100))
+  })
+  it('flat per payment: only once the invoice is paid in full; flat per sale: only the first invoice', () => {
+    const f = rule({ mode: 'flat_per_payment', amount: 25, setterAmount: 10 })
+    expect(desiredRecurringCents({ ...base, role: 'seller', rule: f })).toBe(2500)
+    expect(desiredRecurringCents({ ...base, role: 'setter', rule: f })).toBe(1000)
+    expect(desiredRecurringCents({ ...base, role: 'seller', rule: f, paidInFullOn: null })).toBe(0)
+    const sale = rule({ mode: 'flat_per_sale', amount: 50 })
+    expect(desiredRecurringCents({ ...base, role: 'seller', rule: sale })).toBe(5000)
+    expect(desiredRecurringCents({ ...base, role: 'seller', rule: sale, isFirstInvoice: false })).toBe(0)
+  })
+  it('no setter amount = no setter line; money before `since` earns nothing', () => {
+    expect(desiredRecurringCents({ ...base, role: 'setter', rule: rule({ setterAmount: null }) })).toBe(0)
+    expect(desiredRecurringCents({ ...base, role: 'seller', rule: rule({ mode: 'flat_per_payment', amount: 25, since: '2026-12-20' }) })).toBe(0)
+  })
+  it('months window: start month is month 1; a cancelled plan earns nothing after it ended', () => {
+    const p = { startDate: '2026-12-15', months: 2, endedOn: null as string | null }
+    expect(lineEligible('2026-12-01', p)).toBe(true)
+    expect(lineEligible('2027-01-31', p)).toBe(true)
+    expect(lineEligible('2027-02-01', p)).toBe(false)
+    expect(lineEligible('2026-11-30', p)).toBe(false)
+    expect(lineEligible('2027-01-10', { ...p, endedOn: '2026-12-31' })).toBe(false)
+    expect(lineEligible('2026-12-20', { ...p, endedOn: '2026-12-31' })).toBe(true)
+  })
+  it('paid state: refunds un-pay the invoice', () => {
+    expect(invoicePaidState([{ appliedCents: 4000, paidOn: '2026-12-01' }, { appliedCents: 6000, paidOn: '2026-12-05' }], 10000)).toEqual({ netCents: 10000, paidInFullOn: '2026-12-05' })
+    expect(invoicePaidState([{ appliedCents: 10000, paidOn: '2026-12-01' }, { appliedCents: -10000, paidOn: '2026-12-08' }], 10000)).toEqual({ netCents: 0, paidInFullOn: null })
+  })
+  it('lines = desired minus already written; nothing when equal', () => {
+    const args = { base: { rule: rule({}), ...base }, planName: 'Gutter care', invoiceNo: 'INV-1', people: [{ userId: SELLER, role: 'seller' as const, priorCents: 500 }, { userId: SETTER, role: 'setter' as const, priorCents: 0 }] }
+    const lines = planRecurringLines(args)
+    expect(lines.map((l) => [l.userId, l.deltaCents])).toEqual([[SETTER, 200]])
+    expect(lines[0].reason).toMatch(/^Recurring setter commission, Gutter care, INV-1/)
+  })
+})
+
+/* ---------- with a database ---------- */
+
+function fakeAdd(args: Record<string, unknown>, t: Record<string, Row[]>) {
+  const period = (t.payroll_periods ?? []).find((p) => p.id === args.p_period)
+  if (period && period.status !== 'open') throw Object.assign(new Error('not open'), { code: '55006' })
+  let n = 0
+  for (const l of args.p_lines as Row[]) {
+    const prior = (t.payroll_adjustments ?? []).filter((a) => a.source_key === l.source_key && a.user_id === l.user_id && a.kind === 'recurring_commission' && a.status !== 'void').reduce((s, a) => s + Number(a.amount), 0)
+    if (Math.round(prior * 100) !== Math.round(Number(l.expected_prior) * 100)) throw Object.assign(new Error('recompute'), { code: '40001' })
+    if (Math.round(Number(l.amount) * 100) === 0) continue
+    ;(t.payroll_adjustments ??= []).push({ id: `adj${t.payroll_adjustments.length + 1}`, org_id: args.p_org, payroll_period_id: args.p_period, user_id: l.user_id, amount: l.amount, reason: l.reason, kind: 'recurring_commission', status: 'pending', service_plan_id: l.plan_id, source_key: l.source_key, recurring_rule: l.rule })
+    n++
+  }
+  return n
+}
+
+type Opts = { rule?: Partial<RecurringCommissionRule> | null; plan?: Partial<Row>; opp?: Partial<Row>; itemDate?: string; total?: number; subtotal?: number }
+function seed(o: Opts = {}) {
+  const rule = o.rule === null ? null : { mode: 'percent', amount: 5, months: 12, setterAmount: 2, since: null, ...(o.rule ?? {}) }
+  plansByUser[SELLER] = rule ? { id: 'cp1', recurring_commission: rule } : { id: 'cp1' }
+  const total = o.total ?? 10000
+  return createFakeDb(
+    {
+      orgs: [{ id: ORG, timezone: 'America/New_York', settings: { payWeek: { weekStartDay: 1, cutoffTime: '23:59', paydayWeekday: 5, lateFunding: null } } }],
+      service_plans: [{ id: 'P1', org_id: ORG, name: 'Gutter care', start_date: '2026-12-01', end_date: null, ended_at: null, status: 'active', sold_by_user_id: SELLER, quote_approval_id: 'QA', ...(o.plan ?? {}) }],
+      quote_approvals: [{ id: 'QA', org_id: ORG, proposal_id: 'PR' }],
+      proposals: [{ id: 'PR', org_id: ORG, opportunity_id: 'OPP' }],
+      opportunities: [{ id: 'OPP', org_id: ORG, owner_user_id: SELLER, setter_user_id: SETTER, is_self_generated: false, self_generated_source: null, ...(o.opp ?? {}) }],
+      job_invoices: [{ id: 'I1', org_id: ORG, job_id: null, status: 'paid', invoice_number: 'INV-1', subtotal_cents: o.subtotal ?? total, total_cents: total, created_at: '2026-12-02T15:00:00Z' }],
+      job_invoice_items: [{ id: 'it1', invoice_id: 'I1', service_plan_id: 'P1', billing_month: o.itemDate ?? '2026-12-01', service_date: null, line_total_cents: o.subtotal ?? total }],
+      job_payments: [],
+      invoice_payments: [],
+      payroll_periods: [{ id: 'W-2026-12-14', org_id: ORG, status: 'open' }, { id: 'NEXT', org_id: ORG, status: 'open' }],
+      payroll_adjustments: [],
+      comp_plans: rule ? [{ id: 'cp1', org_id: ORG, recurring_commission: rule }] : [],
+    },
+    { rpc: { payroll_add_recurring_commission: fakeAdd } }
+  )
+}
+type Db = ReturnType<typeof seed>
+let payN = 0
+const pay = (db: Db, cents: number, on = '2026-12-10', invoice = 'I1') => {
+  const id = `pay${++payN}`
+  db.tables.job_payments.push({ id, org_id: ORG, job_id: null, paid_at: on, amount_cents: cents, funding_status: 'cleared' })
+  db.tables.invoice_payments.push({ id: `ip${payN}`, invoice_id: invoice, job_payment_id: id, applied_cents: cents, created_at: `${on}T12:00:00Z` })
+}
+const sync = (db: Db, inv = 'I1') => syncRecurringCommissionForInvoice(db.client, ORG, inv)
+const lines = (db: Db) => db.tables.payroll_adjustments.map((a) => [a.user_id, a.amount, a.payroll_period_id, String(a.source_key).split(':')[3]])
+
+beforeEach(() => {
+  process.env.PAYROLL_PAY_WEEK_ENABLED = 'true'
+  for (const k of Object.keys(weekStatus)) delete weekStatus[k]
+})
+afterAll(() => {
+  delete process.env.PAYROLL_PAY_WEEK_ENABLED
+})
+
+describe('percent', () => {
+  it('pays the seller and the setter on the week the money fell in; partial payments pay as they come; re-running writes nothing', async () => {
+    const db = seed()
+    pay(db, 4000)
+    await sync(db)
+    expect(lines(db)).toEqual([[SELLER, 2, 'W-2026-12-14', 'seller'], [SETTER, 0.8, 'W-2026-12-14', 'setter']])
+    await sync(db)
+    expect(db.tables.payroll_adjustments).toHaveLength(2) // idempotent
+    pay(db, 6000, '2026-12-11')
+    await sync(db)
+    expect(db.tables.payroll_adjustments.map((a) => [a.user_id, a.amount])).toEqual([[SELLER, 2], [SETTER, 0.8], [SELLER, 3], [SETTER, 1.2]])
+    expect(personTotalsFromTables(db.tables, ORG, 'W-2026-12-14').get(SELLER)).toBe(5) // week total uses the ordinary Adjustment source
+  })
+  it('a refund takes it back (negative line), and never twice', async () => {
+    const db = seed()
+    pay(db, 10000)
+    await sync(db)
+    pay(db, -10000, '2026-12-12')
+    await sync(db)
+    await sync(db)
+    expect(db.tables.payroll_adjustments.map((a) => [a.user_id, a.amount])).toEqual([[SELLER, 5], [SETTER, 2], [SELLER, -5], [SETTER, -2]])
+    expect(personTotalsFromTables(db.tables, ORG, 'W-2026-12-14').get(SELLER)).toBe(0)
+  })
+  it('an approved week never changes: the line goes on the next open week', async () => {
+    weekStatus['2026-12-14'] = 'locked'
+    const db = seed()
+    pay(db, 10000)
+    await sync(db)
+    expect(db.tables.payroll_adjustments.every((a) => a.payroll_period_id === 'NEXT')).toBe(true)
+  })
+  it('a sales-tax invoice pays on the pre-tax part only', async () => {
+    const db = seed({ total: 10800, subtotal: 10000 })
+    pay(db, 10800)
+    await sync(db)
+    expect(db.tables.payroll_adjustments[0].amount).toBe(5)
+  })
+})
+
+describe('months window and cancelled plans', () => {
+  it('only the first N months of the plan earn', async () => {
+    const out = seed({ rule: { months: 1 }, itemDate: '2027-01-01' })
+    pay(out, 10000)
+    await sync(out)
+    expect(out.tables.payroll_adjustments).toEqual([])
+    const inside = seed({ rule: { months: 2 }, itemDate: '2027-01-01' })
+    pay(inside, 10000)
+    await sync(inside)
+    expect(inside.tables.payroll_adjustments).toHaveLength(2)
+  })
+  it('a cancelled plan earns nothing for months after it ended, but keeps what service before it earned', async () => {
+    const after = seed({ plan: { status: 'ended', end_date: '2026-12-15' }, itemDate: '2026-12-20' })
+    pay(after, 10000)
+    await sync(after)
+    expect(after.tables.payroll_adjustments).toEqual([])
+    const before = seed({ plan: { status: 'ended', end_date: '2026-12-15' }, itemDate: '2026-12-10' })
+    pay(before, 10000)
+    await sync(before)
+    expect(before.tables.payroll_adjustments).toHaveLength(2)
+  })
+})
+
+describe('flat modes', () => {
+  it('flat per payment: nothing until paid in full, then $X each; a refund takes it back', async () => {
+    const db = seed({ rule: { mode: 'flat_per_payment', amount: 25, setterAmount: 10 } })
+    pay(db, 4000)
+    await sync(db)
+    expect(db.tables.payroll_adjustments).toEqual([])
+    pay(db, 6000, '2026-12-11')
+    await sync(db)
+    expect(lines(db)).toEqual([[SELLER, 25, 'W-2026-12-14', 'seller'], [SETTER, 10, 'W-2026-12-14', 'setter']])
+    pay(db, -2000, '2026-12-13')
+    await sync(db)
+    expect(db.tables.payroll_adjustments.slice(2).map((a) => [a.user_id, a.amount])).toEqual([[SELLER, -25], [SETTER, -10]])
+  })
+  it('flat per sale: once, on the first paid invoice; the second invoice pays nothing; refunding the first takes it back', async () => {
+    const db = seed({ rule: { mode: 'flat_per_sale', amount: 50, setterAmount: null } })
+    db.tables.job_invoices.push({ id: 'I2', org_id: ORG, job_id: null, status: 'paid', invoice_number: 'INV-2', subtotal_cents: 10000, total_cents: 10000, created_at: '2027-01-02T15:00:00Z' })
+    db.tables.job_invoice_items.push({ id: 'it2', invoice_id: 'I2', service_plan_id: 'P1', billing_month: '2027-01-01', service_date: null, line_total_cents: 10000 })
+    pay(db, 10000, '2026-12-10', 'I1')
+    pay(db, 10000, '2027-01-10', 'I2')
+    await sync(db, 'I1')
+    await sync(db, 'I2')
+    expect(db.tables.payroll_adjustments.map((a) => [a.user_id, a.amount])).toEqual([[SELLER, 50]])
+    pay(db, -10000, '2027-01-12', 'I1')
+    await sync(db, 'I1')
+    expect(db.tables.payroll_adjustments.map((a) => a.amount)).toEqual([50, -50])
+  })
+})
+
+describe('self-generated sales', () => {
+  it('the seller earns the seller share AND the setter share, as two visible lines', async () => {
+    const db = seed({ opp: { setter_user_id: null, is_self_generated: true, self_generated_source: 'manual' } })
+    pay(db, 10000)
+    await sync(db)
+    expect(lines(db)).toEqual([[SELLER, 5, 'W-2026-12-14', 'seller'], [SELLER, 2, 'W-2026-12-14', 'setter']])
+    expect(db.tables.payroll_adjustments[1].reason).toMatch(/^Recurring setter commission/)
+    pay(db, -10000, '2026-12-12')
+    await sync(db)
+    expect(personTotalsFromTables(db.tables, ORG, 'W-2026-12-14').get(SELLER)).toBe(0)
+  })
+  it('a closer who is also the setter counts as self-generated; an unconfirmed flag does not', async () => {
+    const same = seed({ opp: { setter_user_id: SELLER } })
+    pay(same, 10000)
+    await sync(same)
+    expect(same.tables.payroll_adjustments.map((a) => [a.user_id, a.amount])).toEqual([[SELLER, 5], [SELLER, 2]])
+    const unconfirmed = seed({ opp: { is_self_generated: true, self_generated_source: 'auto' } }) // not a payable self-gen flag: the real setter is paid
+    pay(unconfirmed, 10000)
+    await sync(unconfirmed)
+    expect(unconfirmed.tables.payroll_adjustments.map((a) => a.user_id)).toEqual([SELLER, SETTER])
+  })
+})
+
+describe('guards', () => {
+  it('editing the numbers never restates an invoice already figured', async () => {
+    const db = seed()
+    pay(db, 10000)
+    await sync(db)
+    plansByUser[SELLER] = { id: 'cp1', recurring_commission: { mode: 'percent', amount: 10, months: 12, setterAmount: 4, since: null } }
+    await sync(db)
+    expect(db.tables.payroll_adjustments).toHaveLength(2)
+  })
+  it('no back pay: money before `since` earns nothing', async () => {
+    const db = seed({ rule: { since: '2026-12-20' } })
+    pay(db, 10000, '2026-12-10')
+    await sync(db)
+    expect(db.tables.payroll_adjustments).toEqual([])
+  })
+  it('no rule on the seller\'s plan, or an invoice on a job: nothing', async () => {
+    const none = seed({ rule: null })
+    pay(none, 10000)
+    await sync(none)
+    expect(none.tables.payroll_adjustments).toEqual([])
+    const job = seed()
+    job.tables.job_invoices[0].job_id = 'J1'
+    pay(job, 10000)
+    await sync(job)
+    expect(job.tables.payroll_adjustments).toEqual([])
+  })
+  it('pay week switched off: waits (the sweep writes it later); migration missing: not ready, never throws', async () => {
+    process.env.PAYROLL_PAY_WEEK_ENABLED = 'false'
+    const off = seed()
+    pay(off, 10000)
+    expect(await sync(off)).toEqual({ written: 0, waiting: 'pay_week_off' })
+    process.env.PAYROLL_PAY_WEEK_ENABLED = 'true'
+    const old = createFakeDb({ ...seed().tables, payroll_adjustments: [] }, { rpc: { payroll_add_recurring_commission: () => { throw Object.assign(new Error('function does not exist'), { code: '42883' }) } } })
+    pay(old as unknown as Db, 10000)
+    expect(await sync(old as unknown as Db)).toEqual({ written: 0, notReady: true })
+  })
+  it('an approval running holds it (no line), nothing is lost', async () => {
+    const db = seed()
+    db.tables.payroll_periods[0].status = 'locked_claim'
+    pay(db, 10000)
+    expect(await sync(db)).toEqual({ written: 0, waiting: 'approval_running' })
+  })
+  it('a voided line cannot be removed by hand (it would just come back)', async () => {
+    const db = seed()
+    pay(db, 10000)
+    await sync(db)
+    const r = await voidAdjustment(db.client, ORG, db.tables.payroll_adjustments[0].id as string)
+    expect(r.ok).toBe(false)
+  })
+})
+
+describe('a company with no rule (ARX)', () => {
+  it('the sweep reads once and writes nothing', async () => {
+    const db = seed({ rule: null })
+    pay(db, 10000)
+    const r = await runRecurringCommissionSweep(db.client, ORG, new Date('2026-12-20T12:00:00Z'))
+    expect(r).toEqual({ written: 0, invoices: 0 })
+    expect(db.writes).toEqual([])
+  })
+  it('the sweep finds recent plan invoices when a rule exists', async () => {
+    const db = seed()
+    pay(db, 10000)
+    const r = await runRecurringCommissionSweep(db.client, ORG, new Date('2026-12-20T12:00:00Z'))
+    expect(r.written).toBe(2)
+  })
+})
+
+describe('what people see', () => {
+  const adj = (over: Partial<Row>) => ({ id: 'a1', userId: SELLER, jobId: null, amount: 5, reason: 'Recurring commission, Gutter care, INV-1: $100.00 paid × 5% = $5.00; adds $5.00', kind: 'recurring_commission', periodId: 'p', customer: 'Jane Smith', address: '12 Oak St', ...over })
+  it('Pay this week names the customer and street; the pay sheet says Recurring Commission / Recurring Setter Commission', () => {
+    const { people } = composeWeek({ rows: [], jobs: new Map(), names: new Map([[SELLER, { name: 'Sam', role: 'sales_rep' }]]), hours: [], units: new Map(), bonuses: [], adjustments: [adj({}) as never, adj({ id: 'a2', amount: 2, reason: 'Recurring setter commission, Gutter care, INV-1: x' }) as never] })
+    const [seller, setter] = people[0].lines
+    expect([seller.kind, seller.customer, seller.address, seller.adjustmentId]).toEqual(['Adjustment', 'Jane Smith', '12 Oak St', undefined])
+    expect(setter.what).toBe('Recurring setter commission')
+    const sheet = buildPaySheet({ state: 'draft', period: { payDate: 'x', weekStart: 'a', weekEnding: 'b' } } as never, people[0], { labels: {}, showMath: false })
+    expect(sheet.rows.map((r) => [r.customer, r.address, r.payType])).toEqual([['Jane Smith', '12 Oak St', 'Recurring Commission'], ['Jane Smith', '12 Oak St', 'Recurring Setter Commission']])
+    expect(sheet.notes).toBeUndefined() // the math is show-math-only, never a typed note
+  })
+})
