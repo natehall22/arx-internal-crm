@@ -62,3 +62,11 @@ describe('PDF text sanitizer', () => {
     expect(b).toContain('Lukasz Nguyen')
   })
 })
+
+describe('pdfSafe decomposed accents', () => {
+  it('prints a decomposed name as its composed form', () => {
+    const { pdfSafe } = require('@/lib/pdf/pdf-text')
+    expect(pdfSafe('Jose\u0301 Pen\u0303a')).toBe('José Peña')
+    expect(pdfSafe('Nguye\u0302\u0303n')).toBe('Nguyen')
+  })
+})

@@ -35,11 +35,13 @@ function foldToAscii(ch: string): string {
 }
 
 export function pdfSafe(value: string): string {
-  let s = String(value ?? '')
+  // NFC first so a letter + separate accent mark ("Jose" + U+0301) becomes one character (é) before the per-character check.
+  let s = String(value ?? '').normalize('NFC')
   for (const [re, to] of REPLACEMENTS) s = s.replace(re, to)
   let out = ''
   for (const ch of s) {
     const c = ch.codePointAt(0) as number
+    if (c >= 0x0300 && c <= 0x036f) continue // a leftover combining mark: drop it, never print '?'
     if (c === 0x0a || (c >= 0x20 && c <= 0x7e) || (c >= 0xa0 && c <= 0xff) || WIN_ANSI_EXTRA.has(c)) out += ch
     else out += foldToAscii(ch)
   }
