@@ -350,6 +350,37 @@ async function resolveRecipients(
   return out
 }
 
+/**
+ * What is already on pay for one (invoice, plan), per role and person (`${role}:${userId}` → cents + the rule the first line was figured on).
+ * One group per role: a self-generated sale pays the same person a seller line AND a setter line. A line on a CANCELLED pay week was never
+ * paid, so it does not count (the SQL sum skips it the same way). 'notReady' = migration missing.
+ */
+async function loadPriorLines(admin: SupabaseClient, orgId: string, sourceKeyBase: string): Promise<Map<string, PriorLines> | 'notReady'> {
+  const { data: ex, error: exErr } = await orgDb(admin, orgId).from('payroll_adjustments').select('user_id, amount, recurring_rule, source_key, status, payroll_period_id').in('source_key', [`${sourceKeyBase}:seller`, `${sourceKeyBase}:setter`]).eq('kind', RECURRING_COMMISSION_KIND).neq('status', 'void')
+  if (exErr) {
+    if (isMissing(exErr)) return 'notReady'
+    throw exErr
+  }
+  const exRows = (ex ?? []) as Row[]
+  const periodIds = Array.from(new Set(exRows.map((r) => r.payroll_period_id as string).filter(Boolean)))
+  const cancelled = new Set<string>()
+  if (periodIds.length) {
+    const { data: pr, error: prErr } = await orgDb(admin, orgId).from('payroll_periods').select('id, status').in('id', periodIds)
+    if (prErr) throw prErr
+    for (const p of (pr ?? []) as Row[]) if (p.status === 'cancelled') cancelled.add(p.id as string)
+  }
+  const prior = new Map<string, PriorLines>()
+  for (const r of exRows.filter((x) => !cancelled.has(x.payroll_period_id as string))) {
+    const role = String(r.source_key).endsWith(':setter') ? 'setter' : 'seller'
+    const k = `${role}:${r.user_id}`
+    const cur = prior.get(k) ?? { cents: 0, rule: null }
+    cur.cents += cents(Number(r.amount) || 0)
+    cur.rule ??= parseRecurringCommission(r.recurring_rule)
+    prior.set(k, cur)
+  }
+  return prior
+}
+
 /** Reads everything and works out the lines to write for one invoice. Writes nothing. null = nothing to do; 'skip' = settled and unchanged (sweep only); 'notReady' = migration missing. */
 async function gather(admin: SupabaseClient, orgId: string, invoiceId: string, now: Date, cache: SweepCache): Promise<Gathered | null | 'skip' | 'notReady'> {
   // org-scope-ok: job_invoice_items / invoice_payments have no org_id; the invoice is loaded company-scoped just below and they hang off it
@@ -395,12 +426,20 @@ async function gather(admin: SupabaseClient, orgId: string, invoiceId: string, n
     sellerRuleByPlan.set(planId, who.sellerId ? await planRuleOf(admin, orgId, who.sellerId, lastMoneyOn || today, cache) : null)
   }
 
+  // What is already on pay (cancelled weeks excluded): a week cancelled after the invoice settled changes this and so the fingerprint.
+  const priorByPlan = new Map<string, Map<string, PriorLines>>()
+  for (const planId of Array.from(plans.keys())) {
+    const prior = await loadPriorLines(admin, orgId, `rc:${invoiceId}:${planId}`)
+    if (prior === 'notReady') return 'notReady'
+    priorByPlan.set(planId, prior)
+  }
+
   // What the result depends on once the invoice is paid: its money (each application and the payment's day and state), its total and
-  // status, each plan's dates / status, and the deal's credit + the seller's rule (above). The same fingerprint as last time = nothing to recompute.
+  // status, each plan's dates / status, the deal's credit + the seller's rule (above) and the lines already on pay. The same fingerprint as last time = nothing to recompute.
   const fingerprint = createHash('sha1').update(JSON.stringify([
     invoice.status, total,
     ((appRows ?? []) as Row[]).map((r) => [r.job_payment_id, r.applied_cents, r.created_at, payRows.find((p) => p.id === r.job_payment_id)?.paid_at ?? null, payRows.find((p) => p.id === r.job_payment_id)?.funding_status ?? null]).sort((x, y) => String(x[2]).localeCompare(String(y[2])) || String(x[0]).localeCompare(String(y[0]))),
-    Array.from(plans.values()).map((p) => [p.id, p.status, p.start_date, p.end_date, p.ended_at, whoByPlan.get(p.id), sellerRuleByPlan.get(p.id) ?? null]).sort((x, y) => String(x[0]).localeCompare(String(y[0]))),
+    Array.from(plans.values()).map((p) => [p.id, p.status, p.start_date, p.end_date, p.ended_at, whoByPlan.get(p.id), sellerRuleByPlan.get(p.id) ?? null, Array.from(priorByPlan.get(p.id)?.entries() ?? []).map(([k, v]) => [k, v.cents]).sort((x, y) => String(x[0]).localeCompare(String(y[0])))]).sort((x, y) => String(x[0]).localeCompare(String(y[0]))),
   ])).digest('hex')
   if (cache.marks?.get(invoiceId) === fingerprint) return 'skip'
 
@@ -413,32 +452,7 @@ async function gather(admin: SupabaseClient, orgId: string, invoiceId: string, n
     if (!plan) continue
     const sourceKeyBase = `rc:${invoiceId}:${planId}`
 
-    // What is already on pay for this (invoice, plan), per role and person, and the rule each person's first line was figured on. (One group
-    // per role: a self-generated sale pays the same person a seller line AND a setter line.)
-    const { data: ex, error: exErr } = await orgDb(admin, orgId).from('payroll_adjustments').select('user_id, amount, recurring_rule, source_key, status, payroll_period_id').in('source_key', [`${sourceKeyBase}:seller`, `${sourceKeyBase}:setter`]).eq('kind', RECURRING_COMMISSION_KIND).neq('status', 'void')
-    if (exErr) {
-      if (isMissing(exErr)) return 'notReady'
-      throw exErr
-    }
-    // A line on a CANCELLED pay week was never paid: it does not count as already written (the SQL sum skips it the same way).
-    const exRows = (ex ?? []) as Row[]
-    const periodIds = Array.from(new Set(exRows.map((r) => r.payroll_period_id as string).filter(Boolean)))
-    const cancelled = new Set<string>()
-    if (periodIds.length) {
-      const { data: pr, error: prErr } = await orgDb(admin, orgId).from('payroll_periods').select('id, status').in('id', periodIds)
-      if (prErr) throw prErr
-      for (const p of (pr ?? []) as Row[]) if (p.status === 'cancelled') cancelled.add(p.id as string)
-    }
-    const prior = new Map<string, PriorLines>() // `${role}:${userId}`
-    for (const r of exRows.filter((x) => !cancelled.has(x.payroll_period_id as string))) {
-      const role = String(r.source_key).endsWith(':setter') ? 'setter' : 'seller'
-      const k = `${role}:${r.user_id}`
-      const cur = prior.get(k) ?? { cents: 0, rule: null }
-      cur.cents += cents(Number(r.amount) || 0)
-      cur.rule ??= parseRecurringCommission(r.recurring_rule)
-      prior.set(k, cur)
-    }
-
+    const prior = priorByPlan.get(planId) as Map<string, PriorLines>
     const who = whoByPlan.get(planId) as Awaited<ReturnType<typeof loadRecipients>>
     if (who.conflict) conflicts.push(invoice.invoice_number ?? invoiceId)
     const recips = await resolveRecipients(admin, orgId, who, prior, lastMoneyOn || today, cache)
