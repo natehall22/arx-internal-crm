@@ -359,7 +359,7 @@ export async function buildPayrollStatement(
   }
   const adjustments: PayrollStatementAdjustment[] = adjustmentRows.map((a) => {
     const fj = a.jobId ? fixJobs.get(a.jobId) : undefined
-    return { id: a.id, kind: a.kind, reason: a.reason, amount: a.amount, ...(a.jobId ? { jobId: a.jobId, ...(fj?.customer ? { customer: fj.customer } : {}), ...(fj?.jobNumber ? { jobNumber: fj.jobNumber } : {}), ...(streetOf(fj?.address) ? { address: streetOf(fj?.address) } : {}) } : {}) }
+    return { id: a.id, kind: a.kind, reason: a.reason, amount: a.amount, ...(a.jobId ? { jobId: a.jobId, ...(fj?.customer ? { customer: fj.customer } : {}), ...(fj?.jobNumber ? { jobNumber: fj.jobNumber } : {}), ...(streetOf(fj?.address) ? { address: streetOf(fj?.address) } : {}) } : { ...(a.customer ? { customer: a.customer } : {}), ...(a.address ? { address: a.address } : {}) }) }
   })
   // A chargeback tied to a job is named like every other job line (the job found company-scoped above; unfound = no label).
   for (const c of chargebacks) {

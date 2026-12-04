@@ -63,6 +63,8 @@ export type PayWeekLine = {
   adjustmentId?: string
   /** 'fix' | 'balance' on 'Adjustment' lines (a job fix counts toward a weekly minimum; a carried balance does not). */
   adjustmentKind?: string
+  /** 'recurring_commission' lines: the seller's or the setter's share. */
+  recurringRole?: 'seller' | 'setter'
 }
 
 export type PayWeekPerson = {
@@ -259,7 +261,7 @@ export function composeWeek(inp: WeekInputs): { people: PayWeekPerson[]; jobs: P
       jv.paid.push({ userId: a.userId, name: person(a.userId).name, roleLabel: adjustmentPayTypeLabel({ kind: a.kind, jobId: a.jobId, amount: a.amount }, {}), amount: a.amount, math: a.reason })
       jv.total = roundMoney(jv.total + a.amount)
     }
-    person(a.userId).lines.push({ kind: 'Adjustment', what: a.kind === 'recurring_commission' && /^Recurring setter/.test(a.reason) ? 'Recurring setter commission' : (ADJUSTMENT_WORDS[a.kind] ?? 'Fix'), math: a.reason, amount: a.amount, adjustmentId: a.kind === 'advance' || a.kind === 'advance_recovery' || a.kind === 'recurring_commission' ? undefined : a.id, adjustmentKind: a.kind, jobId: a.jobId ?? undefined, jobNumber: job?.job_number, customer: job?.customer_name ?? a.customer, address: streetOf(job?.address_text) ?? a.address })
+    person(a.userId).lines.push({ kind: 'Adjustment', what: a.kind === 'recurring_commission' && a.role === 'setter' ? 'Recurring setter commission' : (ADJUSTMENT_WORDS[a.kind] ?? 'Fix'), math: a.reason, amount: a.amount, adjustmentId: a.kind === 'advance' || a.kind === 'advance_recovery' || a.kind === 'recurring_commission' ? undefined : a.id, adjustmentKind: a.kind, ...(a.role ? { recurringRole: a.role } : {}), jobId: a.jobId ?? undefined, jobNumber: job?.job_number, customer: job?.customer_name ?? a.customer, address: streetOf(job?.address_text) ?? a.address })
   }
   for (const m of inp.minimums ?? []) {
     if (m.amount > 0) person(m.userId).lines.push({ kind: 'Minimum', what: 'Weekly minimum', math: weeklyMinimumMath(m.detail.minimum, m.detail.commission, m.amount, m.detail.weekDays ?? 7, m.detail.basis ?? 'gross'), amount: roundMoney(m.amount) })
@@ -511,8 +513,6 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
   // Commission changes waiting (an approval was running when hours were paid): put them on the open week before it is shown.
   const { retryDueCommissionChanges } = await import('@/lib/payroll-commission-change')
   await retryDueCommissionChanges(admin, orgId).catch((error) => console.error('[pay week] commission change retry failed', { orgId, error }))
-  // Recurring commission still waiting (a refund, a payment that cleared late): written before the week is shown. One empty read when no company rule.
-  await (await import('@/lib/payroll-recurring-commission')).runRecurringCommissionSweep(admin, orgId, now).catch((error) => console.error('[pay week] recurring commission sweep failed', { orgId, error }))
   const period = await resolvePayWeekPeriod(admin, orgId, now, periodId, schedule)
   const draft = period.status === 'open'
 
@@ -676,6 +676,11 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
       home: st.home,
       companyState: st.companyState,
     }))
+    // Recurring commission that could not be written yet (an approval was running, the pay week was off, a refund came in): a read-only count
+    // from the same code the morning run uses (nothing is written from a page load; one empty read for a company with no rule).
+    const rc = await (await import('@/lib/payroll-recurring-commission')).runRecurringCommissionSweep(admin, orgId, now, { dryRun: true }).catch(() => null)
+    if (rc?.pending) warnings.push({ code: 'recurring_waiting', text: `${rc.pending} recurring commission line${rc.pending === 1 ? ' is' : 's are'} waiting to be added to a pay week (they are written each morning).` })
+    if (rc?.conflicts?.length) warnings.push({ code: 'recurring_conflict', text: `A self-generated plan sale also has a different setter (${Array.from(new Set(rc.conflicts)).slice(0, 5).join(', ')}), so no recurring setter share was paid on it.` })
     // An advance still owed by someone who is no longer active: nothing will come out of their check any more.
     const gone = advances.filter((a) => advanceOutstanding(a) > 0 && !weekPeople.some((p) => p.id === a.userId && p.active))
     for (const a of gone) warnings.push({ code: 'advance_left', text: `${names.get(a.userId)?.name ?? (await loadNames(admin, orgId, [a.userId])).get(a.userId)?.name ?? 'Someone'} is no longer active and still owes ${fmtMoney(advanceOutstanding(a))} of an advance. Stop it from the Advances list if it will not be repaid.` })
