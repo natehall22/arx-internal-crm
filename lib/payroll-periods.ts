@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { nextWeekCutoff, payDateFor, sameWeekEnding, weekLabel, type PayWeekSchedule } from '@/lib/payroll-week-schedule'
+import { nextWeekCutoff, payDateFor, sameWeekEnding, weekCutoffContaining, weekLabel, type PayWeekSchedule } from '@/lib/payroll-week-schedule'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 
 export type PeriodRow = {
@@ -119,4 +119,23 @@ export function isPeriodClaimedError(error: unknown): boolean {
 export function periodRefusalMessage(error: unknown): string {
   const msg = String((error as { message?: unknown } | null)?.message ?? '')
   return /payroll_period_(not_open|frozen)/.test(msg) ? PERIOD_CLOSED_MESSAGE : PERIOD_CLAIMED_MESSAGE
+}
+
+/**
+ * The open week for something earned at `earnedAt`: the week it belongs to if that week is still open (and not being
+ * approved), else the next open week. A past week that was never opened is skipped, never revived. Null = none found.
+ */
+export async function pickOpenWeek(admin: SupabaseClient, orgId: string, earnedAt: Date, s: PayWeekSchedule, now: Date): Promise<{ id: string; cutoffAt: string } | null> {
+  let target = weekCutoffContaining(earnedAt, s)
+  for (let k = 0; k < 12; k++) {
+    const row = await findWeekNear(admin, orgId, target, s)
+    if (row) {
+      if (periodIsEditable(row)) return { id: row.id, cutoffAt: row.cutoff_at }
+    } else if (target.getTime() > now.getTime()) {
+      const made = await findOrCreateWeek(admin, orgId, target, s)
+      if (periodIsEditable(made as { status?: unknown })) return { id: made.id, cutoffAt: made.cutoff_at }
+    }
+    target = nextWeekCutoff(target, s)
+  }
+  return null
 }

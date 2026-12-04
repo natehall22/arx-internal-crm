@@ -34,8 +34,8 @@ import {
   type VisitFacts,
 } from '@/lib/crew-incentives'
 import { loadOrgProfile } from '@/lib/org-profile'
-import { findOrCreateWeek, findWeekNear, isPeriodClaimedError, periodIsEditable } from '@/lib/payroll-periods'
-import { addWeeks, cutoffYmd, nextWeekCutoff, weekCutoffContaining, type PayWeekSchedule } from '@/lib/payroll-week-schedule'
+import { findWeekNear, isPeriodClaimedError, pickOpenWeek } from '@/lib/payroll-periods'
+import { addWeeks, cutoffYmd, weekCutoffContaining, type PayWeekSchedule } from '@/lib/payroll-week-schedule'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { orgDb } from '@/lib/supabase/org-db'
 import { TIME_ENTRY_COLUMNS, entryFromRow } from '@/lib/time-tracking'
@@ -83,25 +83,6 @@ export async function loadCrewIncentivesState(admin: SupabaseClient, orgId: stri
 // ---------------------------------------------------------------------------------------------------------------------
 // Which pay week a line goes on
 // ---------------------------------------------------------------------------------------------------------------------
-
-/**
- * The open week for something earned at `earnedAt`: the week it belongs to if that week is still open (and not being
- * approved), else the next open week. A past week that was never opened is skipped, never revived. Null = none found.
- */
-export async function pickOpenWeek(admin: SupabaseClient, orgId: string, earnedAt: Date, s: PayWeekSchedule, now: Date): Promise<{ id: string; cutoffAt: string } | null> {
-  let target = weekCutoffContaining(earnedAt, s)
-  for (let k = 0; k < 12; k++) {
-    const row = await findWeekNear(admin, orgId, target, s)
-    if (row) {
-      if (periodIsEditable(row)) return { id: row.id, cutoffAt: row.cutoff_at }
-    } else if (target.getTime() > now.getTime()) {
-      const made = await findOrCreateWeek(admin, orgId, target, s)
-      if (periodIsEditable(made as { status?: unknown })) return { id: made.id, cutoffAt: made.cutoff_at }
-    }
-    target = nextWeekCutoff(target, s)
-  }
-  return null
-}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Writing lines

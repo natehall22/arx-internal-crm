@@ -169,7 +169,7 @@ export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: st
   const nextJobs = await loadJobs(admin, orgId, Array.from(new Set(nextFixes.map((a) => a.jobId).filter((id): id is string => !!id))))
   const nextWeekFixes = nextFixes.map((a) => {
     const j = a.jobId ? nextJobs.get(a.jobId) : undefined
-    return { id: a.id, amount: a.amount, label: j ? jobLineLabel({ jobNumber: j.job_number, customer: j.customer_name, address: j.address_text }) : '', reason: adjustmentReasonVisible(a.kind, showMath) ? a.reason : '' }
+    return { id: a.id, amount: a.amount, label: j ? jobLineLabel({ jobNumber: j.job_number, customer: j.customer_name, address: j.address_text }) : jobLineLabel({ customer: a.customer, address: a.address }), reason: adjustmentReasonVisible(a.kind, showMath) ? a.reason : '' }
   })
 
   return {

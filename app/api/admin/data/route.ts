@@ -58,11 +58,6 @@ async function getAuthenticatedUser(_req: NextRequest) {
 }
 
 // GET - Fetch admin data
-/**
- * comp_plans.weekly_minimum ("greater of $X or the commission", lib/payroll-weekly-minimum.ts) is edited in place, apart from the
- * versioned body: an approved week stores its top-up and never recalculates, so editing it only changes open weeks. Written in its
- * own update so a database without the column (migration 202611120010 not applied) keeps saving everything else.
- */
 /** A plan saved with no role list: the original company's historic sales roles; any other company = for anyone (empty). */
 async function defaultApplicableRoles(admin: ReturnType<typeof createServiceClient>, orgId: string): Promise<string[]> {
   return usesOriginalCompanyAssets(await getOrgBrand(admin, orgId)) ? ['sales_rep', 'canvasser'] : []
@@ -88,6 +83,11 @@ async function saveRecurringCommission(adminClient: ReturnType<typeof createServ
   return error ? NextResponse.json({ error: error.message }, { status: 400 }) : null
 }
 
+/**
+ * comp_plans.weekly_minimum ("greater of $X or the commission", lib/payroll-weekly-minimum.ts) is edited in place, apart from the
+ * versioned body: an approved week stores its top-up and never recalculates, so editing it only changes open weeks. Written in its
+ * own update so a database without the column (migration 202611120010 not applied) keeps saving everything else.
+ */
 async function saveWeeklyMinimum(adminClient: ReturnType<typeof createServiceClient>, orgId: string, planId: string, raw: unknown): Promise<NextResponse | null> {
   const v = validateWeeklyMinimumInput(raw)
   if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 })

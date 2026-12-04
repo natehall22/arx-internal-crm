@@ -26,6 +26,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { roundMoney } from '@/lib/money'
 import { isPayWeekEnabled } from '@/lib/payroll-flag'
 import { localInstant, weekCutoffContaining, ymdInZone } from '@/lib/payroll-week-schedule'
+import { resolveSelfGenCredit } from '@/lib/job-self-gen-attribution'
 import { orgDb } from '@/lib/supabase/org-db'
 
 export const RECURRING_COMMISSION_KIND = 'recurring_commission'
@@ -87,11 +88,13 @@ const monthIndex = (ymd: string) => Number(ymd.slice(0, 4)) * 12 + Number(ymd.sl
 
 /**
  * Does an invoice line (dated by its billing month, else its visit day, else the invoice day) earn commission? Inside the plan's
- * first `months` calendar months (the start month is month 1) and — once the plan has ended — not after the day it ended. Pure.
+ * first `months` calendar months (the start month is month 1; earlier lines count as month 1) and — once the plan has ended — not after the day it ended. Pure.
  */
 export function lineEligible(dateYmd: string, plan: { startDate: string; months: number; endedOn: string | null }): boolean {
-  const idx = monthIndex(dateYmd) - monthIndex(plan.startDate)
-  if (idx < 0 || idx >= plan.months) return false
+  // A line dated before the plan's first month (a prepayment / deposit) counts as month 1; it only EARNS once the plan has started
+  // (syncRecurringCommissionForInvoice holds new lines until today >= start_date).
+  const idx = Math.max(0, monthIndex(dateYmd) - monthIndex(plan.startDate))
+  if (idx >= plan.months) return false
   return !(plan.endedOn && dateYmd > plan.endedOn)
 }
 
@@ -153,7 +156,8 @@ export type RecurringLinePlan = { userId: string; role: 'seller' | 'setter'; des
 
 /** The lines to write for one (invoice, plan): desired minus already written, per person; nothing when equal. Pure. */
 export function planRecurringLines(i: {
-  people: Array<{ userId: string; role: 'seller' | 'setter'; priorCents: number }>
+  /** `current` = still the person credited for that role on the deal now. Anyone else (a setter changed, self-gen confirmed later) has a target of 0: their lines come back. */
+  people: Array<{ userId: string; role: 'seller' | 'setter'; priorCents: number; current: boolean }>
   base: Omit<DesiredInput, 'role'>
   planName: string
   invoiceNo: string
@@ -161,10 +165,13 @@ export function planRecurringLines(i: {
   const out: RecurringLinePlan[] = []
   for (const p of i.people) {
     const input: DesiredInput = { ...i.base, role: p.role }
-    const desired = desiredRecurringCents(input)
+    const desired = p.current ? desiredRecurringCents(input) : 0
     const delta = desired - p.priorCents
     if (delta === 0) continue
-    out.push({ userId: p.userId, role: p.role, desiredCents: desired, priorCents: p.priorCents, deltaCents: delta, reason: recurringMath(input, desired, p.priorCents, i.planName, i.invoiceNo).slice(0, 300) })
+    const reason = p.current
+      ? recurringMath(input, desired, p.priorCents, i.planName, i.invoiceNo)
+      : `Recurring ${p.role === 'setter' ? 'setter ' : ''}commission, ${i.planName}, ${i.invoiceNo}: no longer credited on this sale = $0.00; takes back ${fmt(-delta)}`
+    out.push({ userId: p.userId, role: p.role, desiredCents: desired, priorCents: p.priorCents, deltaCents: delta, reason: reason.slice(0, 300) })
   }
   return out.sort((a, b) => a.userId.localeCompare(b.userId) || a.role.localeCompare(b.role))
 }
@@ -177,43 +184,98 @@ const isMissing = (e: unknown) => {
   return !!x && (x.code === '42703' || x.code === '42P01' || x.code === '42883' || x.code === 'PGRST202' || x.code === 'PGRST204' || /does not exist|schema cache|could not find/i.test(String(x.message ?? '')))
 }
 
-export type RecurringSyncResult = { written: number; notReady?: boolean; waiting?: 'pay_week_off' | 'approval_running' }
+export type RecurringSyncResult = {
+  written: number
+  /** Dry run only: lines that would be written (read-only "waiting" count on Pay this week). */
+  pending?: number
+  /** Invoice numbers whose deal is flagged self-generated AND has a different setter: no setter share is paid (like jobs; look at the deal). */
+  conflicts?: string[]
+  notReady?: boolean
+  waiting?: 'pay_week_off' | 'approval_running' | 'no_open_week'
+}
 const none = (extra: Partial<RecurringSyncResult> = {}): RecurringSyncResult => ({ written: 0, ...extra })
 
 type PlanRow = { id: string; name: string; start_date: string; end_date: string | null; ended_at: string | null; status: string; sold_by_user_id: string | null; quote_approval_id: string | null }
-
-/** The deal's setter share goes to: the setter, or — on a self-generated deal — the seller again (two visible lines, as ARX pays self-gen on jobs). */
-async function loadSetterShareTo(admin: SupabaseClient, orgId: string, approvalId: string | null, sellerId: string): Promise<string | null> {
-  if (!approvalId) return null
-  const db = orgDb(admin, orgId)
-  const { data: a } = await db.from('quote_approvals').select('proposal_id').eq('id', approvalId).maybeSingle()
-  const proposalId = (a as { proposal_id?: string } | null)?.proposal_id
-  if (!proposalId) return null
-  const { data: p } = await db.from('proposals').select('opportunity_id').eq('id', proposalId).maybeSingle()
-  const oppId = (p as { opportunity_id?: string } | null)?.opportunity_id
-  if (!oppId) return null
-  const { loadPayableSaleCredit } = await import('@/lib/deal-sale-credit')
-  const credit = await loadPayableSaleCredit(admin, orgId, oppId)
-  if (!credit) return null
-  return credit.selfGenerated ? sellerId : credit.setterUserId
-}
+type ItemRow = { id: string; invoice_id: string; service_plan_id: string | null; work_order_id: string | null; billing_month: string | null; service_date: string | null; line_total_cents: number }
+const ITEM_COLS = 'id, invoice_id, service_plan_id, work_order_id, billing_month, service_date, line_total_cents'
+const toItem = (r: Row): ItemRow => ({ id: r.id as string, invoice_id: r.invoice_id as string, service_plan_id: (r.service_plan_id as string) ?? null, work_order_id: (r.work_order_id as string) ?? null, billing_month: (r.billing_month as string) ?? null, service_date: (r.service_date as string) ?? null, line_total_cents: Number(r.line_total_cents) || 0 })
 
 /**
- * Bring one invoice's recurring commission in line with its paid state. Safe to call any time, any number of times (after a payment,
- * after a refund, from the sweep). Never throws for "not ready" (migration not applied) or "waiting" (pay week off / approval running).
+ * Who earns on a plan's sale NOW: the deal's CURRENT closer (falling back to the plan's `sold_by_user_id` only when the plan has no deal),
+ * and who gets the setter share — decided by the same self-gen rule as jobs (`resolveSelfGenCredit`: only a manually confirmed flag counts;
+ * a confirmed self-gen deal with a DIFFERENT setter is a conflict: no setter share, flagged). Self-gen = the seller earns it too (a second line).
  */
-export async function syncRecurringCommissionForInvoice(admin: SupabaseClient, orgId: string, invoiceId: string): Promise<RecurringSyncResult> {
+async function loadRecipients(admin: SupabaseClient, orgId: string, plan: PlanRow): Promise<{ sellerId: string | null; setterTo: string | null; conflict: boolean }> {
+  const fallback = { sellerId: plan.sold_by_user_id, setterTo: null as string | null, conflict: false }
+  if (!plan.quote_approval_id) return fallback
+  const db = orgDb(admin, orgId)
+  const { data: a } = await db.from('quote_approvals').select('proposal_id').eq('id', plan.quote_approval_id).maybeSingle()
+  const proposalId = (a as { proposal_id?: string } | null)?.proposal_id
+  if (!proposalId) return fallback
+  const { data: p } = await db.from('proposals').select('opportunity_id').eq('id', proposalId).maybeSingle()
+  const oppId = (p as { opportunity_id?: string } | null)?.opportunity_id
+  if (!oppId) return fallback
+  const { loadPayableSaleCredit } = await import('@/lib/deal-sale-credit')
+  const credit = await loadPayableSaleCredit(admin, orgId, oppId)
+  if (!credit) return fallback
+  const sellerId = credit.closerUserId || plan.sold_by_user_id
+  const sg = resolveSelfGenCredit({ isSelfGenerated: credit.selfGenerated, ownerUserId: credit.closerUserId, setterUserId: credit.setterUserId, salespersonId: plan.sold_by_user_id })
+  if (sg.creditUserId) return { sellerId, setterTo: sg.conflictWithSetter ? null : sg.creditUserId, conflict: sg.conflictWithSetter }
+  return { sellerId, setterTo: credit.setterUserId, conflict: false }
+}
+
+/** A plan's lines on one invoice: tied by `service_plan_id`, else (a per-hour plan) through the visit the line bills. */
+async function planItemsOnInvoice(admin: SupabaseClient, orgId: string, invoiceId: string): Promise<ItemRow[]> {
+  // org-scope-ok: job_invoice_items has no org_id; keyed on the invoice the caller loaded company-scoped
+  const { data, error } = await admin.from('job_invoice_items').select(ITEM_COLS).eq('invoice_id', invoiceId)
+  if (error) {
+    if (isMissing(error)) return []
+    throw error
+  }
+  const items = ((data ?? []) as Row[]).map(toItem)
+  const woIds = Array.from(new Set(items.filter((i) => !i.service_plan_id && i.work_order_id).map((i) => i.work_order_id as string)))
+  if (woIds.length) {
+    const { data: wos } = await orgDb(admin, orgId).from('work_orders').select('id, service_plan_id').in('id', woIds)
+    const planOf = new Map(((wos ?? []) as Row[]).map((w) => [w.id as string, (w.service_plan_id as string) ?? null]))
+    for (const it of items) if (!it.service_plan_id && it.work_order_id) it.service_plan_id = planOf.get(it.work_order_id) ?? null
+  }
+  return items.filter((i) => i.service_plan_id)
+}
+
+/** Every invoice line of one plan (all its invoices), by plan id or through its visits. */
+async function itemsOfPlan(admin: SupabaseClient, orgId: string, planId: string): Promise<ItemRow[]> {
+  // org-scope-ok: job_invoice_items has no org_id; keyed on a plan the caller loaded company-scoped
+  const { data, error } = await admin.from('job_invoice_items').select(ITEM_COLS).eq('service_plan_id', planId).limit(2000)
+  if (error) throw error
+  const out = new Map(((data ?? []) as Row[]).map((r) => [r.id as string, toItem(r)]))
+  const { data: wos } = await orgDb(admin, orgId).from('work_orders').select('id').eq('service_plan_id', planId).limit(2000)
+  const woIds = ((wos ?? []) as Row[]).map((w) => w.id as string)
+  for (let i = 0; i < woIds.length; i += 200) {
+    // org-scope-ok: job_invoice_items has no org_id; the visits above were loaded company-scoped
+    const { data: more } = await admin.from('job_invoice_items').select(ITEM_COLS).in('work_order_id', woIds.slice(i, i + 200)).is('service_plan_id', null)
+    for (const r of (more ?? []) as Row[]) out.set(r.id as string, { ...toItem(r), service_plan_id: planId })
+  }
+  return Array.from(out.values())
+}
+
+type Pending = { planId: string; line: RecurringLinePlan; sourceKey: string; rule: RecurringCommissionRule }
+type Gathered = { toWrite: Pending[]; lastMoneyOn: string; startedOn: string; today: string; conflicts: string[]; schedule: Awaited<ReturnType<typeof import('@/lib/payroll-week-schedule-server').loadPayWeekSchedule>> }
+
+/** Reads everything and works out the lines to write for one invoice. Writes nothing. null = nothing to do; 'notReady' = migration missing. */
+async function gather(admin: SupabaseClient, orgId: string, invoiceId: string, now: Date): Promise<Gathered | null | 'notReady'> {
   // org-scope-ok: job_invoice_items / invoice_payments have no org_id; the invoice is loaded company-scoped just below and they hang off it
   const { data: inv } = await orgDb(admin, orgId).from('job_invoices').select('id, status, invoice_number, subtotal_cents, total_cents, created_at, job_id').eq('id', invoiceId).maybeSingle()
   const invoice = inv as { id: string; status: string; invoice_number: string | null; subtotal_cents: number | null; total_cents: number | null; created_at: string; job_id: string | null } | null
-  if (!invoice || invoice.job_id) return none() // an invoice on a job is job commission, never this
+  if (!invoice || invoice.job_id) return null // an invoice on a job is job commission, never this
   const total = Number(invoice.total_cents) || 0
 
-  const planIds = await planIdsOnInvoice(admin, invoiceId)
-  if (planIds.length === 0) return none()
+  const invoiceItems = await planItemsOnInvoice(admin, orgId, invoiceId)
+  const planIds = Array.from(new Set(invoiceItems.map((i) => i.service_plan_id as string)))
+  if (planIds.length === 0) return null
 
   const schedule = await (await import('@/lib/payroll-week-schedule-server')).loadPayWeekSchedule(admin, orgId)
   const zone = schedule.timeZone
+  const today = ymdInZone(now, zone)
 
   // Money on this invoice: applications of non-pending payments.
   // org-scope-ok: invoice_payments has no org_id; keyed on the checked invoice
@@ -226,22 +288,22 @@ export async function syncRecurringCommissionForInvoice(admin: SupabaseClient, o
   const paid = invoicePaidState(apps, total)
   const lastMoneyOn = apps.reduce((m, a) => (a.paidOn > m ? a.paidOn : m), '')
 
-  let written = 0
-  let waiting: RecurringSyncResult['waiting']
-  const toWrite: Array<{ planId: string; line: RecurringLinePlan; sourceKey: string; rule: RecurringCommissionRule }> = []
+  const toWrite: Pending[] = []
+  const conflicts: string[] = []
+  let startedOn = '' // the latest start date among the plans being paid: money earns no sooner than that day
 
   for (const planId of planIds) {
     const { data: pl, error: plErr } = await orgDb(admin, orgId).from('service_plans').select('id, name, start_date, end_date, ended_at, status, sold_by_user_id, quote_approval_id').eq('id', planId).maybeSingle()
     if (plErr) throw plErr
     const plan = pl as PlanRow | null
-    if (!plan || !plan.sold_by_user_id) continue
+    if (!plan) continue
     const sourceKeyBase = `rc:${invoiceId}:${planId}`
 
     // What is already on pay for this (invoice, plan), per role and person, and the rule it was figured on. (One group per role: a
     // self-generated sale pays the same person a seller line AND a setter line.)
     const { data: ex, error: exErr } = await orgDb(admin, orgId).from('payroll_adjustments').select('user_id, amount, recurring_rule, source_key, status').in('source_key', [`${sourceKeyBase}:seller`, `${sourceKeyBase}:setter`]).eq('kind', RECURRING_COMMISSION_KIND).neq('status', 'void')
     if (exErr) {
-      if (isMissing(exErr)) return none({ notReady: true })
+      if (isMissing(exErr)) return 'notReady'
       throw exErr
     }
     const prior = new Map<string, number>() // `${role}:${userId}`
@@ -252,32 +314,34 @@ export async function syncRecurringCommissionForInvoice(admin: SupabaseClient, o
       prior.set(k, (prior.get(k) ?? 0) + cents(Number(r.amount) || 0))
       snapshot ??= parseRecurringCommission(r.recurring_rule)
     }
+
+    const who = await loadRecipients(admin, orgId, plan)
+    if (who.conflict) conflicts.push(invoice.invoice_number ?? invoiceId)
     let rule = snapshot
-    if (!rule) {
-      // The seller's pay plan on the day the money came in.
+    if (!rule && who.sellerId) {
+      // The current seller's pay plan on the day the money came in.
       const { loadActiveCompPlanForUser } = await import('@/lib/payroll-export')
-      const assignment = await loadActiveCompPlanForUser(admin, plan.sold_by_user_id, orgId, lastMoneyOn || ymdInZone(new Date(), zone))
+      const assignment = await loadActiveCompPlanForUser(admin, who.sellerId, orgId, lastMoneyOn || today)
       rule = parseRecurringCommission((assignment?.comp_plans as Row | null | undefined)?.recurring_commission)
     }
     if (!rule) continue
 
     // Lines of this plan on this invoice inside the months window; and (flat_per_sale) whether this is the plan's first invoice.
-    const planItems = await itemsOfPlan(admin, planId)
+    const planItems = await itemsOfPlan(admin, orgId, planId)
     const invoiceYmd = ymdInZone(new Date(invoice.created_at), zone)
     const endedOn = plan.status === 'ended' ? (plan.end_date ?? (plan.ended_at ? ymdInZone(new Date(plan.ended_at), zone) : null)) : null
     const win = { startDate: plan.start_date, months: rule.months, endedOn }
-    const dateOf = (it: ItemRow, fallback: string) => (it.billing_month ?? it.service_date ?? fallback).slice(0, 10)
-    const eligibleSubtotal = planItems.filter((it) => it.invoice_id === invoiceId && lineEligible(dateOf(it, invoiceYmd), win)).reduce((s, it) => s + it.line_total_cents, 0)
+    const eligibleSubtotal = planItems.filter((it) => it.invoice_id === invoiceId && lineEligible((it.billing_month ?? it.service_date ?? invoiceYmd).slice(0, 10), win)).reduce((s, it) => s + it.line_total_cents, 0)
     let isFirst = true
     if (rule.mode === 'flat_per_sale') isFirst = await isFirstInvoiceOfPlan(admin, orgId, invoiceId, planItems, win, zone)
 
-    const setterTo = rule.setterAmount ? await loadSetterShareTo(admin, orgId, plan.quote_approval_id, plan.sold_by_user_id) : null
-    const people: Array<{ userId: string; role: 'seller' | 'setter'; priorCents: number }> = [{ userId: plan.sold_by_user_id, role: 'seller', priorCents: prior.get(`seller:${plan.sold_by_user_id}`) ?? 0 }]
-    if (setterTo) people.push({ userId: setterTo, role: 'setter', priorCents: prior.get(`setter:${setterTo}`) ?? 0 })
-    // A person who already has lines keeps them in the plan, so a refund still takes them back.
+    const people: Array<{ userId: string; role: 'seller' | 'setter'; priorCents: number; current: boolean }> = []
+    if (who.sellerId) people.push({ userId: who.sellerId, role: 'seller', priorCents: prior.get(`seller:${who.sellerId}`) ?? 0, current: true })
+    if (who.setterTo && rule.setterAmount) people.push({ userId: who.setterTo, role: 'setter', priorCents: prior.get(`setter:${who.setterTo}`) ?? 0, current: true })
+    // Anyone with lines who is no longer the person credited for that role has a target of 0: their lines come back.
     for (const [k, c] of Array.from(prior.entries())) {
       const [role, uid] = k.split(':') as ['seller' | 'setter', string]
-      if (!people.some((p) => p.role === role && p.userId === uid)) people.push({ userId: uid, role, priorCents: c })
+      if (!people.some((p) => p.role === role && p.userId === uid)) people.push({ userId: uid, role, priorCents: c, current: false })
     }
 
     const netSince = apps.filter((a) => !rule.since || a.paidOn >= rule.since).reduce((s, a) => s + a.appliedCents, 0)
@@ -287,56 +351,53 @@ export async function syncRecurringCommissionForInvoice(admin: SupabaseClient, o
       planName: plan.name,
       invoiceNo: invoice.invoice_number ?? 'invoice',
     })
-    for (const line of lines) toWrite.push({ planId, line, sourceKey: `${sourceKeyBase}:${line.role}`, rule })
+    // Nothing is earned before the plan has started (money received early waits for the first run on/after start_date); a clawback is never held.
+    const due = today >= plan.start_date ? lines : lines.filter((l) => l.deltaCents < 0)
+    if (due.some((l) => l.deltaCents > 0) && plan.start_date > startedOn) startedOn = plan.start_date
+    for (const line of due) toWrite.push({ planId, line, sourceKey: `${sourceKeyBase}:${line.role}`, rule })
   }
-  if (!toWrite.length) return none()
+  return { toWrite, lastMoneyOn, startedOn, today, conflicts, schedule }
+}
 
-  // The legacy payroll never reads these lines: wait for the new pay week (the sweep retries).
-  if (!isPayWeekEnabled()) return none({ waiting: 'pay_week_off' })
-
-  // The week the money fell in; an approved week never changes, so the next open one takes it.
-  const { findOrCreateWeek, ensureNextOpenPeriod } = await import('@/lib/payroll-periods')
-  const at = localInstant(lastMoneyOn || ymdInZone(new Date(), zone), '12:00', zone)
-  const cutoff = weekCutoffContaining(at, schedule)
-  const week = await findOrCreateWeek(admin, orgId, cutoff, schedule)
-  const periodId = week.status === 'open' ? week.id : (await ensureNextOpenPeriod(admin, orgId, week.cutoff_at)).id
-
+/**
+ * Bring one invoice's recurring commission in line with its paid state. Safe to call any time, any number of times (after a payment,
+ * after a refund, from the morning sweep). Never throws for "not ready" (migration not applied) or "waiting" (pay week off / approval
+ * running). `dryRun` reads and counts (`pending`) but writes nothing.
+ */
+export async function syncRecurringCommissionForInvoice(admin: SupabaseClient, orgId: string, invoiceId: string, now: Date = new Date(), opts: { dryRun?: boolean } = {}): Promise<RecurringSyncResult> {
   for (let attempt = 0; attempt < 2; attempt++) {
+    const g = await gather(admin, orgId, invoiceId, now)
+    if (g === 'notReady') return none({ notReady: true })
+    if (!g) return none()
+    const conflicts = g.conflicts.length ? { conflicts: g.conflicts } : {}
+    if (g.conflicts.length) console.warn('[recurring commission] self-generated deal with a different setter: no setter share', { orgId, invoiceId })
+    if (opts.dryRun) return none({ pending: g.toWrite.length, ...conflicts })
+    if (!g.toWrite.length) return none(conflicts)
+
+    // The legacy payroll never reads these lines: wait for the new pay week (the morning sweep retries).
+    if (!isPayWeekEnabled()) return none({ waiting: 'pay_week_off', ...conflicts })
+
+    // The pay week the money fell in (or the plan started in, whichever is later). An approved or being-approved week never changes and a
+    // past week that was never opened is never revived: the next open week takes it.
+    const { pickOpenWeek } = await import('@/lib/payroll-periods')
+    const moneyOn = g.lastMoneyOn || g.today
+    const earnedAt = localInstant(g.startedOn > moneyOn ? g.startedOn : moneyOn, '12:00', g.schedule.timeZone)
+    const week = await pickOpenWeek(admin, orgId, earnedAt, g.schedule, now)
+    if (!week) return none({ waiting: 'no_open_week', ...conflicts })
+
     const { data, error } = await admin.rpc('payroll_add_recurring_commission', {
       p_org: orgId,
-      p_period: periodId,
+      p_period: week.id,
       p_actor: null,
-      p_lines: toWrite.map((w) => ({ user_id: w.line.userId, plan_id: w.planId, source_key: w.sourceKey, amount: roundMoney(w.line.deltaCents / 100), reason: w.line.reason, expected_prior: roundMoney(w.line.priorCents / 100), rule: w.rule })),
+      p_lines: g.toWrite.map((w) => ({ user_id: w.line.userId, plan_id: w.planId, source_key: w.sourceKey, amount: roundMoney(w.line.deltaCents / 100), reason: w.line.reason, expected_prior: roundMoney(w.line.priorCents / 100), rule: w.rule })),
     })
-    if (!error) {
-      written = Number(data) || toWrite.length
-      return { written, ...(waiting ? { waiting } : {}) }
-    }
+    if (!error) return { written: Number(data) || g.toWrite.length, ...conflicts }
     if (isMissing(error)) return none({ notReady: true })
-    if (error.code === '55006') return none({ waiting: 'approval_running' })
-    if (error.code === '40001' && attempt === 0) return syncRecurringCommissionForInvoice(admin, orgId, invoiceId) // someone else wrote meanwhile: recompute once
+    if (error.code === '55006') return none({ waiting: 'approval_running', ...conflicts })
+    if (error.code === '40001' && attempt === 0) continue // someone else wrote meanwhile: recompute once
     throw new Error(`recurring commission: ${error.message}`)
   }
   return none()
-}
-
-type ItemRow = { invoice_id: string; service_plan_id: string; billing_month: string | null; service_date: string | null; line_total_cents: number }
-
-async function planIdsOnInvoice(admin: SupabaseClient, invoiceId: string): Promise<string[]> {
-  // org-scope-ok: job_invoice_items has no org_id; keyed on the invoice the caller loaded company-scoped
-  const { data, error } = await admin.from('job_invoice_items').select('service_plan_id').eq('invoice_id', invoiceId).not('service_plan_id', 'is', null)
-  if (error) {
-    if (isMissing(error)) return []
-    throw error
-  }
-  return Array.from(new Set(((data ?? []) as Row[]).map((r) => r.service_plan_id as string)))
-}
-
-async function itemsOfPlan(admin: SupabaseClient, planId: string): Promise<ItemRow[]> {
-  // org-scope-ok: job_invoice_items has no org_id; keyed on a plan the caller loaded company-scoped
-  const { data, error } = await admin.from('job_invoice_items').select('invoice_id, service_plan_id, billing_month, service_date, line_total_cents').eq('service_plan_id', planId).limit(2000)
-  if (error) throw error
-  return ((data ?? []) as Row[]).map((r) => ({ invoice_id: r.invoice_id as string, service_plan_id: planId, billing_month: (r.billing_month as string) ?? null, service_date: (r.service_date as string) ?? null, line_total_cents: Number(r.line_total_cents) || 0 }))
 }
 
 /** The plan's first invoice = the earliest one with a line in the window, ignoring a void invoice that never had money on it. */
@@ -360,13 +421,16 @@ async function isFirstInvoiceOfPlan(admin: SupabaseClient, orgId: string, invoic
 }
 
 const SWEEP_DAYS = 120
+const PAGE = 500
+const MAX_PAGES = 40
 
 /**
- * The morning catch-up and the Pay this week load: every job-less invoice with money moved on it recently is brought in line (a payment that
- * cleared late, a refund, a week that was approved when the money came, the pay week switched on). Quick exit for a company with no rule and
- * no recurring line (one empty read each) — ARX never gets past it. Never throws.
+ * Every job-less invoice with money moved on it in the last 120 days (a payment that cleared late, a refund, a week that was approved when
+ * the money came, the pay week switched on). Pages through ALL of those payments, newest first — nothing ages out unswept inside the window.
+ * Quick exit for a company with no rule and no recurring line (one empty read each): ARX never gets past it. Never throws.
+ * `dryRun` only counts what is waiting (read-only; used by Pay this week).
  */
-export async function runRecurringCommissionSweep(admin: SupabaseClient, orgId: string, now: Date = new Date()): Promise<RecurringSyncResult & { invoices: number }> {
+export async function runRecurringCommissionSweep(admin: SupabaseClient, orgId: string, now: Date = new Date(), opts: { dryRun?: boolean } = {}): Promise<RecurringSyncResult & { invoices: number }> {
   const out = { written: 0, invoices: 0 } as RecurringSyncResult & { invoices: number }
   try {
     const db = orgDb(admin, orgId)
@@ -379,24 +443,33 @@ export async function runRecurringCommissionSweep(admin: SupabaseClient, orgId: 
     }
     if (!any) return out
     const since = new Date(now.getTime() - SWEEP_DAYS * 86_400_000).toISOString().slice(0, 10)
-    const pays = await db.from('job_payments').select('id').is('job_id', null).gte('paid_at', since).limit(1000)
-    if (pays.error) return out
-    const payIds = ((pays.data ?? []) as Row[]).map((r) => r.id as string)
-    if (!payIds.length) return out
-    // org-scope-ok: invoice_payments has no org_id; keyed on payments loaded company-scoped just above
-    const apps = await admin.from('invoice_payments').select('invoice_id').in('job_payment_id', payIds)
-    const invoiceIds = Array.from(new Set(((apps.data ?? []) as Row[]).map((r) => r.invoice_id as string))).slice(0, 300)
-    for (const id of invoiceIds) {
+    const invoiceIds = new Set<string>()
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const pays = await db.from('job_payments').select('id, paid_at').is('job_id', null).gte('paid_at', since).order('paid_at', { ascending: false }).range(page * PAGE, page * PAGE + PAGE - 1)
+      if (pays.error) break
+      const payIds = ((pays.data ?? []) as Row[]).map((r) => r.id as string)
+      for (let i = 0; i < payIds.length; i += 200) {
+        // org-scope-ok: invoice_payments has no org_id; keyed on payments loaded company-scoped just above
+        const apps = await admin.from('invoice_payments').select('invoice_id').in('job_payment_id', payIds.slice(i, i + 200))
+        for (const r of (apps.data ?? []) as Row[]) invoiceIds.add(r.invoice_id as string)
+      }
+      if (payIds.length < PAGE) break
+    }
+    const conflicts: string[] = []
+    for (const id of Array.from(invoiceIds)) {
       try {
-        const r = await syncRecurringCommissionForInvoice(admin, orgId, id)
+        const r = await syncRecurringCommissionForInvoice(admin, orgId, id, now, opts)
         out.invoices++
         out.written += r.written
+        out.pending = (out.pending ?? 0) + (r.pending ?? 0)
         if (r.notReady) out.notReady = true
         out.waiting = r.waiting ?? out.waiting
+        conflicts.push(...(r.conflicts ?? []))
       } catch (e) {
         console.error('[recurring commission] invoice failed', { orgId, invoiceId: id, error: e })
       }
     }
+    if (conflicts.length) out.conflicts = conflicts
   } catch (e) {
     console.error('[recurring commission] sweep failed', { orgId, error: e })
   }

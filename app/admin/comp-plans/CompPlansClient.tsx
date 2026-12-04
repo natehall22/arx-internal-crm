@@ -449,6 +449,12 @@ export default function CompPlansPage({ original = false }: { original?: boolean
       if (!proceed) return
     }
 
+    // A way to pay chosen but no amount: say so instead of silently saving "pays nothing".
+    if (planForm.plan_purpose === 'primary' && planForm.rc_mode !== '' && (planForm.rc_amount.trim() === '' || !(parseFloat(planForm.rc_amount) > 0))) {
+      toast.error('Recurring commission: enter an amount, or choose "Pays nothing".')
+      return
+    }
+
     const planData = {
       resource: editingPlan ? 'comp_plan' : 'comp_plan',
       id: editingPlan?.id,

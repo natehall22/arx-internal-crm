@@ -16,6 +16,8 @@ export type PayrollAdjustment = {
   /** kind recurring_commission only: the service plan's customer and street (no job to name). */
   customer?: string
   address?: string
+  /** kind recurring_commission only: which share this line is (from its source_key). */
+  role?: 'seller' | 'setter'
 }
 
 /** Every live (not void) adjustment on a period. The one read, used by the screen, statements and CSV. */
@@ -43,6 +45,7 @@ export async function loadPeriodAdjustments(admin: SupabaseClient, orgId: string
     kind: r.kind as string,
     periodId: r.payroll_period_id as string,
     ...(who.get(r.service_plan_id as string) ?? {}),
+    ...(r.kind === 'recurring_commission' ? { role: String(r.source_key ?? '').endsWith(':setter') ? ('setter' as const) : ('seller' as const) } : {}),
   }))
 }
 
