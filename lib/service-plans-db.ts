@@ -72,7 +72,7 @@ import type { MoveKind, RollReason } from '@/lib/work-order-rolls'
 import { upsertCustomer } from '@/lib/customers'
 import { createProperty, loadCustomerProperties } from '@/lib/properties-db'
 import { cleanPropertyInput } from '@/lib/properties'
-import { readIncludedServices, servicesDueOn, termEndDate, type IncludedService } from '@/lib/service-packages'
+import { pausePeriodsFromChanges, readIncludedServices, servicesDueOn, termEndDate, type IncludedService, type PausePeriod } from '@/lib/service-packages'
 import { readChecklist, readServiceLines, visitChecklist, type ChecklistItem } from '@/lib/visit-checklist'
 import { filterByCustomerScope, type CategoryScope } from '@/lib/category-scope'
 
@@ -2442,6 +2442,37 @@ export async function loadCompletedServiceVisits(admin: SupabaseClient, orgId: s
       })
     }
     if ((data ?? []).length < PAGE) break
+  }
+  return out
+}
+
+/** Pause periods of the given plans from their history (paused / resumed / auto_resumed). null = could not read (callers fail closed). */
+export async function loadPausePeriods(admin: SupabaseClient, orgId: string, planIds: string[]): Promise<Map<string, PausePeriod[]> | null> {
+  const out = new Map<string, PausePeriod[]>()
+  for (let i = 0; i < planIds.length; i += 100) {
+    const chunk = planIds.slice(i, i + 100)
+    const byPlan = new Map<string, Array<{ action: string; changed_at: string }>>()
+    for (let page = 0; ; page += 1000) {
+      const { data, error } = await orgDb(admin, orgId)
+        .from('service_plan_changes')
+        .select('plan_id, action, changed_at')
+        .in('plan_id', chunk)
+        .in('action', ['paused', 'resumed', 'auto_resumed'])
+        .order('changed_at', { ascending: true })
+        .order('id')
+        .range(page, page + 999)
+      if (error) {
+        console.error('[service-plans] pause history read failed', error)
+        return null
+      }
+      for (const r of (data ?? []) as Array<{ plan_id: string; action: string; changed_at: string }>) {
+        const l = byPlan.get(r.plan_id) ?? []
+        l.push(r)
+        byPlan.set(r.plan_id, l)
+      }
+      if ((data ?? []).length < 1000) break
+    }
+    byPlan.forEach((rows, id) => out.set(id, pausePeriodsFromChanges(rows)))
   }
   return out
 }

@@ -6,6 +6,7 @@ import { buildBillingUnits, serviceInvoiceLines, type BillingPlanFacts, type Don
 import {
   cleanIncludedServices,
   memberMonths,
+  pausePeriodsFromChanges,
   monthsLabel,
   packagePreview,
   serviceCountInMonth,
@@ -344,5 +345,35 @@ describe('package rules also come from the stored template', () => {
   it('an edit of a stored package cannot switch it to per visit', () => {
     expect(cleanTemplateInput({ billing_basis: 'per_visit' }, true, { included_services: BRONZE }).ok).toBe(false)
     expect(cleanTemplateInput({ name: 'Renamed' }, true, { included_services: BRONZE })).toMatchObject({ ok: true, value: { billing_basis: 'per_month' } })
+  })
+})
+
+describe('pauses remove only the paused months', () => {
+  const base = { start_date: '2027-01-01', end_date: '2027-12-31', included_services: BRONZE }
+  const hist = [{ action: 'paused', changed_at: '2027-06-01T14:00:00Z' }, { action: 'resumed', changed_at: '2027-08-01T14:00:00Z' }]
+  it('paused Jun 1 to Aug 1 then resumed: Jun and Jul are never billed, May and Aug are', () => {
+    const pauses = pausePeriodsFromChanges(hist)
+    expect(pauses).toEqual([{ from: '2027-06-01', to: '2027-08-01' }])
+    const m = memberMonths({ ...base, status: 'active' }, '2027-01', '2027-12', pauses)
+    expect(m).not.toContain('2027-06')
+    expect(m).not.toContain('2027-07')
+    expect(m).toContain('2027-05')
+    expect(m).toContain('2027-08')
+    expect(m).toHaveLength(10)
+  })
+  it('still paused: May stays billed, every month from the pause on drops', () => {
+    const pauses = pausePeriodsFromChanges([hist[0]])
+    const m = memberMonths({ ...base, status: 'paused' }, '2027-01', '2027-12', pauses)
+    expect(m).toEqual(['2027-01', '2027-02', '2027-03', '2027-04', '2027-05'])
+  })
+  it('auto-resume closes a pause; a mid-month pause skips only the 1sts it covers; no open pause on a paused plan bills nothing', () => {
+    const pauses = pausePeriodsFromChanges([{ action: 'paused', changed_at: '2027-06-10T00:00:00Z' }, { action: 'auto_resumed', changed_at: '2027-07-01T00:00:00Z' }])
+    const m = memberMonths({ ...base, status: 'active' }, '2027-05', '2027-08', pauses)
+    expect(m).toEqual(['2027-05', '2027-06', '2027-07', '2027-08']) // Jul 1 is the resume day: billed
+    expect(memberMonths({ ...base, status: 'paused' }, '2027-01', '2027-12', [])).toEqual([])
+  })
+  it('contracted value skips the paused months too', () => {
+    const p = { billing_basis: 'per_month', price: 100, previous_price: null, price_starts_on: null, status: 'active', start_date: '2027-01-01', end_date: null, paused_until: null, seasons: [], preferred_weekday: 2, included_services: [MOW], steps: [] } as never
+    expect(planContractValue(p, '2027-01-01', '2027-12-31', pausePeriodsFromChanges(hist)).value).toBe(1000)
   })
 })
