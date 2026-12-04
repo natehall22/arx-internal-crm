@@ -17,7 +17,7 @@ import { addDaysYmd, daysBetweenYmd, SERVICE_STEP, ymdInZone } from '@/lib/servi
 import { UNLIMITED_SCOPE, filterByLeadScope, inScopeJobIds, type CategoryScope } from '@/lib/category-scope'
 import { loadVisitsPage } from '@/lib/service-plans-db'
 import { workStatuses, type WorkFilterable, type WorkType } from '@/lib/schedule-filters'
-import { loadBilled } from '@/lib/service-billing-db'
+import { loadReadyToBill } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
 
@@ -53,7 +53,8 @@ export type AllWork = {
 
 export const ALL_WORK_MAX_DAYS = 62
 
-type Viewer = { visits: boolean; appointments: boolean; timeZone: string; scope?: CategoryScope }
+/** `canBill` = may use Ready to bill (canBillService): only then is a ready_to_bill status ever put in the payload. */
+type Viewer = { visits: boolean; appointments: boolean; timeZone: string; scope?: CategoryScope; canBill?: boolean }
 
 const CAP = 2000
 /** One page of visits (loadVisitsPage's own maximum). */
@@ -114,15 +115,6 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
 
   const rolls = await loadWorkOrderRollCounts(admin, orgId, woRows.map((w) => w.id))
 
-  // Ready to bill, installs: a finished trade on a finished job with no live job invoice (other than a deposit) — the job-level
-  // test loadBillableJobs uses, minus its payment check (a job already paid in full with no invoice is rare; listed as ready).
-  const doneWoJobs = Array.from(new Set(woRows.filter((w) => w.status === 'completed' && jobs.get(w.job_id)?.status === 'complete').map((w) => w.job_id)))
-  const invoicedJobs = new Set<string>()
-  for (let i = 0; i < doneWoJobs.length; i += 200) {
-    const { data } = await db.from('job_invoices').select('job_id, status, invoice_kind').in('job_id', doneWoJobs.slice(i, i + 200)).neq('status', 'void')
-    for (const r of (data ?? []) as Array<{ job_id: string; invoice_kind: string | null; status: string }>) if (r.invoice_kind !== 'deposit') invoicedJobs.add(r.job_id)
-  }
-
   for (const w of woRows) {
     const j = live(w.job_id)
     if (!j || !w.scheduled_date) continue
@@ -133,7 +125,7 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
       title: `${tradeLabel(w.trade, orgTrades)} · ${j.job_number ?? ''}`.trim(), subtitle: j.address_text, time: w.scheduled_time_start ? w.scheduled_time_start.slice(0, 5) : null,
       trade: w.trade, crewId: w.assigned_sub_id, crewName: w.assigned_sub_id ? (subName.get(w.assigned_sub_id) ?? null) : null, techId: null, techName: null,
       customerId: j.customer?.id ?? null, customerName: j.customer?.name ?? null, status: w.status, href: `/ops/jobs/${w.job_id}#job-trades`, rolls: rolls.get(w.id) ?? 0,
-      statuses: workStatuses({ status: w.status, dated: true, rolls: rolls.get(w.id) ?? 0, billed: j.status === 'complete' ? invoicedJobs.has(w.job_id) : null }),
+      statuses: workStatuses({ status: w.status, dated: true, rolls: rolls.get(w.id) ?? 0, billed: null }),
       text: [j.job_number, j.customer?.name, j.address_text, tradeLabel(w.trade, orgTrades), w.assigned_sub_id ? subName.get(w.assigned_sub_id) : ''].filter(Boolean).join(' '),
     })
   }
@@ -154,9 +146,14 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
     })
   }
 
-  // Ready to bill, visits: the Ready to bill screen's own "already on a live invoice" read (null = not set up → never claims ready).
-  const doneVisitIds = visits.visits.filter((v) => v.status === 'completed').map((v) => v.id)
-  const billed = doneVisitIds.length ? await loadBilled(admin, orgId, doneVisitIds, []).catch((e) => (console.error('[all-work] billed read failed', e), null)) : { visitIds: new Set<string>(), planMonths: new Set<string>() }
+  // Ready to bill, visits: ONLY the Ready to bill screen's own answer (loadReadyToBill → buildBillingUnits + loadPlanFacts + loadBilled,
+  // same look-back and category scope): a visit is ready when it sits in one of that screen's visit units or a month unit's visit list.
+  // Installs never get it here (done only). Any failure or "not set up" = unknown = no claim.
+  let readyVisits: Set<string> | null = null
+  if (viewer.canBill && visits.visits.some((v) => v.status === 'completed')) {
+    const rtb = await loadReadyToBill(admin, orgId, { scope: viewer.scope }).catch((e) => (console.error('[all-work] ready to bill read failed', e), null))
+    if (rtb && rtb.ready) readyVisits = new Set(rtb.units.flatMap((u) => u.visits.map((x) => x.visitId)))
+  }
   const community = await loadCommunities(admin, orgId, visits.visits.map((v) => v.propertyId))
   if (visits.hasMore) capped.push('visits')
   for (const v of visits.visits) {
@@ -167,7 +164,7 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
       key: `visit:${v.id}`, kind: 'visit', type: 'visit', date: v.scheduledDate, endDate: v.scheduledDate, title: what, subtitle: v.address, time: null,
       trade, crewId: v.subId, crewName: v.subName, techId: v.userId, techName: v.userName, customerId: v.customerId, customerName: v.customerName,
       community: v.propertyId ? (community.get(v.propertyId) ?? null) : null, status: v.status, href: '/ops/schedule', rolls: v.rolls,
-      statuses: workStatuses({ status: v.status, dated: true, rolls: v.rolls, billed: v.status === 'completed' ? (billed ? billed.visitIds.has(v.id) : null) : null }),
+      statuses: workStatuses({ status: v.status, dated: true, rolls: v.rolls, billed: v.status === 'completed' && readyVisits ? !readyVisits.has(v.id) : null }),
       text: [what, v.workOrderNumber, v.customerName, v.address, v.subName, v.userName, v.propertyId ? community.get(v.propertyId) : ''].filter(Boolean).join(' '),
     })
   }

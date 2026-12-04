@@ -12,7 +12,7 @@ import { EMPTY_FILTERS, NO_TRADE_COLOR, filterOptions, filterWork, tradeColor, t
 import { chipTitle, chipsForDay, typeBadge } from '@/lib/schedule-chips'
 import { rolledLabel } from '@/lib/work-order-rolls'
 
-type Load = { capped?: string[]; cap?: number; items: WorkItem[]; trades: Array<{ slug: string; label: string; active: boolean }>; today: string; myCrewIds: string[]; appointments: boolean; from: string; to: string }
+type Load = { capped?: string[]; cap?: number; items: WorkItem[]; trades: Array<{ slug: string; label: string; active: boolean }>; today: string; myCrewIds: string[]; appointments: boolean; canBill?: boolean; from: string; to: string }
 type Mode = 'month' | 'week' | 'day'
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -123,7 +123,7 @@ export default function AllWorkCalendar() {
         total={data.items.length}
         shown={shown.length}
         typeChips
-        statusChoices={['scheduled', 'rolled', 'done', 'ready_to_bill']}
+        statusChoices={data.canBill ? ['scheduled', 'rolled', 'done', 'ready_to_bill'] : ['scheduled', 'rolled', 'done']}
         assigneePicker
         viewsKey="sched_all"
         defaultFilters={data.myCrewIds.length ? { ...EMPTY_FILTERS, crew: data.myCrewIds.join(',') } : undefined}
