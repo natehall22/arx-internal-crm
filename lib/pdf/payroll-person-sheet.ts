@@ -91,15 +91,45 @@ export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: st
     doc.text(`${money(sheet.carried)} is carried to next week (a check cannot go below $0).`, M + 6, y + 6)
     y += 22
   }
-  // The total block
+  // The total block (right) and, beside it in the empty lower-left, the Notes: the typed reason of every fix / withholding.
   y = Math.min(y + 18, H - M - 52)
+  const boxW = 300
+  const notesW = W - 2 * M - boxW - 24
+  const drawNotes = (x: number, y0: number, width: number, items: string[], title: string, bottom: number): string[] => {
+    ink(c.text)
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(10)
+    doc.text(title, x, y0 + 10)
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(9)
+    let ny = y0 + 26
+    const left: string[] = []
+    items.forEach((n) => {
+      const ls = doc.splitTextToSize(n, width) as string[]
+      if (left.length === 0 && ny + ls.length * 11 <= bottom) {
+        doc.text(ls, x, ny, { lineHeightFactor: 11 / 9 })
+        ny += ls.length * 11 + 4
+      } else left.push(n) // a note moves whole to the next page
+    })
+    return left
+  }
   fill(c.primary)
-  doc.rect(W - M - 300, y, 300, 46, 'F')
+  doc.rect(W - M - boxW, y, boxW, 46, 'F')
   ink([255, 255, 255])
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(11)
-  doc.text('TOTAL TO PAY', W - M - 286, y + 28)
+  doc.text('TOTAL TO PAY', W - M - boxW + 14, y + 28)
   doc.setFontSize(20)
   doc.text(money(sheet.total), W - M - 14, y + 31, { align: 'right' })
+  let rest = sheet.notes ?? []
+  if (rest.length) rest = drawNotes(M, y - 6, notesW, rest, 'Notes', H - M)
+  // What did not fit beside the total continues on fresh pages, full width.
+  while (rest.length) {
+    doc.addPage()
+    mark()
+    const before = rest.length
+    rest = drawNotes(M, M, W - 2 * M, rest, 'Notes (continued)', H - M)
+    if (rest.length === before) break // a single note taller than a page cannot be placed: stop rather than loop
+  }
   return Buffer.from(doc.output('arraybuffer'))
 }

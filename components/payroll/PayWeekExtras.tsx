@@ -273,7 +273,7 @@ export function PayWeekExports({ periodId, draft, provider, canEditCodes, csvHre
 }
 
 type SheetRow = import('@/lib/payroll-pay-sheet').PaySheetRow
-type SheetEntry = { userId: string; filename: string; sheet: { person: string; payDate: string; rows: SheetRow[]; total: number; carried: number; preview: boolean; showMath: boolean } }
+type SheetEntry = { userId: string; filename: string; sheet: { person: string; payDate: string; rows: SheetRow[]; total: number; carried: number; preview: boolean; showMath: boolean; notes?: string[] } }
 type SheetBundle = { companyName: string; colors: { primary: string; accent: string; text: string; light: string }; generatedOn: string; logoHref: string | null; entries: SheetEntry[] }
 
 /** One person's pay sheet in the page (landscape-style: a header band, a bordered table, a total block). Fed by the same sheet objects the PDF is drawn from. */
@@ -331,6 +331,12 @@ function SheetCard({ bundle, entry, pdfHref }: { bundle: SheetBundle; entry: She
           </li>
         ))}
       </ul>
+      {sheet.notes?.length ? (
+        <div className="px-4 pb-2 text-ui-sm text-black">
+          <p className="font-semibold">Notes</p>
+          <ul className="mt-1 flex flex-col gap-1">{sheet.notes.map((n, i) => <li key={i} className="break-words">{n}</li>)}</ul>
+        </div>
+      ) : null}
       {sheet.carried > 0 ? <p className="px-4 text-ui-sm text-black">{formatMoney(sheet.carried)} is carried to next week (a check cannot go below $0).</p> : null}
       <div className="flex flex-wrap items-center justify-between gap-3 p-4">
         <Button asChild variant="secondary" size="sm"><a href={pdfHref}>Download PDF</a></Button>

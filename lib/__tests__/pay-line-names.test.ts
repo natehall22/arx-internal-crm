@@ -33,12 +33,15 @@ describe('pay sheet rows and PDF', () => {
     expect(sheet.rows.map((r) => r.job)).toEqual(['26-0037 · Jane Smith · 9917 Brigstock Ct', '26-0037 · Jane Smith · 9917 Brigstock Ct', undefined])
     expect(sheet.total).toBe(people[0].total)
   })
-  it('the PDF prints the label, no city/zip, and never the typed reason', () => {
+  it('the PDF prints the label and no city/zip; the typed reasons are in the Notes block whatever show math says', () => {
     const t = text(pdf(sheet))
     expect(t).toContain('26-0037')
     expect(t).toContain('Jane Smith')
     expect(t).toContain('9917 Brigstock Ct')
-    expect(t).not.toMatch(/Charlotte|28269|USA|Secret|Gutter/)
+    expect(t).not.toMatch(/Charlotte|28269|USA/)
+    expect(sheet.notes).toEqual(['26-0037 · Commission: Secret typed reason 6%', 'Adjustment: Gutter credit'])
+    expect(t).toContain('Secret typed reason')
+    expect(t).toContain('Gutter credit')
   })
   it('a very long name and street wrap onto more lines instead of being cut off', () => {
     const long = { ...sheet, rows: [{ ...sheet.rows[0], job: `26-0037 · ${'Longname '.repeat(20).trim()} · ${'Streetname '.repeat(12).trim()}` }] }
