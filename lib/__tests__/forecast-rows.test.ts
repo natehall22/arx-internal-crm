@@ -68,6 +68,24 @@ describe('forecast rows: retail', () => {
   })
 })
 
+describe('forecast rows: inspection scheduled', () => {
+  const rows = buildForecastRows(inputs({
+    deals: [deal({ id: 'open' }), deal({ id: 'won', status: 'won' }), deal({ id: 'lost', status: 'lost' }), deal({ id: 'prog', status: 'in_progress', inspection_outcome: 'x' })],
+    scheduledDealIds: new Set(['open', 'won', 'lost', 'prog']),
+    unlinkedScheduled: 3,
+  }))
+  it('only open deals; won and lost deals with a booked inspection are not pipeline', () => {
+    expect(ids(rows, 'retail_scheduled').d.sort()).toEqual(['open', 'prog'])
+  })
+  it('appointments with no deal record keep counting (count-only line), valued as before', () => {
+    const m = dealStepMoney('scheduled', rows.get('retail_scheduled')!, 10000)
+    expect(m.count).toBe(5)
+    expect(m.expectedRevenue).toBeCloseTo(5 * 10000 * 0.2)
+    expect(rowListIds(rows, 'retail_scheduled')).toMatchObject({ dealIds: expect.any(Array), unlinkedAppointments: 3 })
+    expect(rowListIds(rows, 'retail_scheduled').dealIds.sort()).toEqual(['open', 'prog'])
+  })
+})
+
 describe('forecast rows: insurance (bug b + stage rule)', () => {
   const rows = buildForecastRows(inputs({
     jobs: [job({ id: 'jobA', job_source: 'insurance', status: 'in_progress', insurance_stage: 'claim_filed', opportunity_id: 'oA' }), job({ id: 'noStage', job_source: 'insurance', status: 'sold' }), job({ id: 'done', job_source: 'insurance', status: 'collected', insurance_stage: 'fully_collected' })],
@@ -218,3 +236,24 @@ describe('insurance false stamp (Nathan 2026-12-04)', () => {
     expect(sql).not.toMatch(/^\s*SELECT .*insurance_false_contingency\('/m)
   })
 })
+
+describe('forecast list screens', () => {
+  const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
+  it('the deals list says what it cannot show, how jobs map to deals, and counts "deals in this row"', () => {
+    const v = read('components/pipeline/DealsView.tsx')
+    expect(v).toContain('not shown (outside your deals)')
+    expect(v).toContain('Only the first 1,000 deals load')
+    expect(v).toContain("'job' : 'jobs'}") // "N jobs on M deals"
+    expect(v).toContain('deals in this row')
+    expect(v).toContain('appointments have')
+    expect(v).toContain('!forecastKey && !loading')
+  })
+  it('the job board shows a loading line while the row loads', () => {
+    expect(read('app/ops/OpsClient.tsx')).toContain('Loading the jobs in this row')
+  })
+  it('the data-fix apply summary is read back from the run\'s backup rows', () => {
+    const sql = read('supabase/migrations/202612050020_insurance_false_contingency_fix.sql')
+    expect(sql).toContain('WHERE r.run_id = v_run AND o.insurance_stage IS NULL')
+  })
+})
+

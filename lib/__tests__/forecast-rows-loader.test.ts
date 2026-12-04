@@ -2,7 +2,7 @@ import { loadForecastRows } from '@/lib/forecast-rows'
 
 type Row = Record<string, unknown>
 // A tiny in-memory client: select + eq/in/not/gte/lt/neq/order/range, enough for the loader.
-function fakeClient(tables: Record<string, Row[]>) {
+function fakeClient(tables: Record<string, Row[]>, errors: Record<string, { code: string; message: string }> = {}) {
   return {
     from(table: string) {
       let rows = tables[table] ?? []
@@ -18,7 +18,7 @@ function fakeClient(tables: Record<string, Row[]>) {
         order: () => b,
         range: (a: number, z: number) => ((rows = rows.slice(a, z + 1)), b),
         maybeSingle: () => ((single = true), b),
-        then: (ok: (v: unknown) => unknown) => ok({ data: single ? rows[0] ?? null : rows, error: null }),
+        then: (ok: (v: unknown) => unknown) => ok(errors[table] ? { data: null, error: errors[table] } : { data: single ? rows[0] ?? null : rows, error: null }),
       }
       return b
     },
@@ -57,5 +57,37 @@ describe('loadForecastRows with ARX-like data', () => {
     const insDeals = Array.from(rows.values()).filter((r) => r.key.startsWith('ins_')).flatMap((r) => r.deals.map((d) => d.id))
     expect(insDeals).toEqual(['oReal'])
     expect(rows.get('retail_contract_sent')!.deals.map((d) => d.id)).toEqual(['oSent'])
+  })
+  it('a deal whose only job was cancelled is pipeline again; one with a live job is not', async () => {
+    const t = {
+      ...tables,
+      production_jobs: [
+        base({ id: 'jc', project_id: 'pc', customer_id: null, status: 'cancelled', job_source: 'retail', sale_amount: 9000, sale_date: '2026-11-01' }),
+        base({ id: 'jl', project_id: 'pl', customer_id: null, status: 'sold', job_source: 'retail', sale_amount: 9000, sale_date: '2026-11-01' }),
+      ],
+      projects: [base({ id: 'pc', opportunity_id: 'oRe', contract_sent_at: null }), base({ id: 'pl', opportunity_id: 'oLive', contract_sent_at: null })],
+      opportunities: [
+        base({ id: 'oRe', status: 'in_progress', job_source: 'insurance', insurance_stage: 'claim_filed', estimated_value: null, inspection_outcome: null, customer_id: null, lead_id: null }),
+        base({ id: 'oLive', status: 'in_progress', job_source: 'insurance', insurance_stage: 'claim_filed', estimated_value: null, inspection_outcome: null, customer_id: null, lead_id: null }),
+      ],
+    }
+    const { rows } = await loadForecastRows(fakeClient(t), ORG, 'quarter', NOW)
+    expect(rows.get('ins_claim_filed')!.deals.map((d) => d.id)).toEqual(['oRe'])
+  })
+  it('counts appointments with no deal as a count-only line', async () => {
+    const t = { ...tables, scheduled_appointments: [base({ id: 'a1', opportunity_id: null, scheduled_for: '2026-12-10T15:00:00Z' }), base({ id: 'a2', opportunity_id: 'oSent', scheduled_for: '2026-12-11T15:00:00Z' })] }
+    const { rows } = await loadForecastRows(fakeClient(t), ORG, 'quarter', NOW)
+    expect(rows.get('retail_scheduled')!.unlinkedAppointments).toBe(1)
+    expect(rows.get('retail_scheduled')!.deals.map((d) => d.id)).toEqual(['oSent'])
+  })
+  it('a missing leads.category column falls back to the customer category only', async () => {
+    const t = {
+      ...tables,
+      orgs: [{ id: ORG, timezone: 'America/New_York', settings: { categories: { items: [{ slug: 'commercial', label: 'Commercial', sort: 1, active: true }] } } }],
+      opportunities: [base({ id: 'oLeadOnly', status: 'in_progress', job_source: 'retail', insurance_stage: null, estimated_value: null, inspection_outcome: null, customer_id: null, lead_id: 'l1' })],
+    }
+    const { rows, commercialOn } = await loadForecastRows(fakeClient(t, { leads: { code: '42703', message: 'column leads.category does not exist' } }), ORG, 'quarter', NOW)
+    expect(commercialOn).toBe(true)
+    expect(rows.get('retail_ran_pending')!.deals.map((d) => d.id)).toEqual(['oLeadOnly'])
   })
 })

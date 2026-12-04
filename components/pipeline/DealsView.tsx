@@ -148,7 +148,7 @@ export default function DealsView() {
   const forecastPeriod = (FORECAST_PERIODS as readonly string[]).includes(String(periodParam)) ? String(periodParam) : 'quarter'
   const forecastRef = useRef<{ row: string; period: string } | null>(null)
   forecastRef.current = forecastKey ? { row: forecastKey, period: forecastPeriod } : null
-  const [forecastIds, setForecastIds] = useState<{ id: string; ids: Set<string> | null; label: string; unlinked: number } | null>(null)
+  const [forecastIds, setForecastIds] = useState<{ id: string; ids: Set<string> | null; label: string; unlinked: number; unlinkedAppts: number; jobs: number } | null>(null)
   const forecastId = forecastKey ? `${forecastKey}|${forecastPeriod}` : null
   useEffect(() => {
     if (!forecastKey) { setForecastIds(null); return }
@@ -159,9 +159,9 @@ export default function DealsView() {
         const r = await fetch(`/api/reports/forecast/ids?row=${encodeURIComponent(forecastKey)}&period=${forecastPeriod}`, { cache: 'no-store' })
         const d = r.ok ? await r.json() : null
         const ok = d && d.kind === 'deals' && Array.isArray(d.ids)
-        if (live) setForecastIds({ id, ids: ok ? new Set<string>(d.ids) : null, label: ok ? String(d.label) : forecastRowLabel(forecastKey), unlinked: ok ? Number(d.unlinkedJobs) || 0 : 0 })
+        if (live) setForecastIds({ id, ids: ok ? new Set<string>(d.ids) : null, label: ok ? String(d.label) : forecastRowLabel(forecastKey), unlinked: ok ? Number(d.unlinkedJobs) || 0 : 0, unlinkedAppts: ok ? Number(d.unlinkedAppointments) || 0 : 0, jobs: ok ? Number(d.jobCount) || 0 : 0 })
       } catch {
-        if (live) setForecastIds({ id, ids: null, label: forecastRowLabel(forecastKey), unlinked: 0 })
+        if (live) setForecastIds({ id, ids: null, label: forecastRowLabel(forecastKey), unlinked: 0, unlinkedAppts: 0, jobs: 0 })
       }
     })()
     return () => { live = false }
@@ -458,7 +458,7 @@ export default function DealsView() {
   // Empty list while the tiles count deals that live elsewhere (a signed deal is a customer): say so, with the link, instead of "no match".
   const wonThisWeek = stats?.won_week ?? 0
   const emptyOpportunities =
-    wonToCustomers && !tileActive && !loading && stageOpportunities.length === 0 && !hasActiveFilters && wonThisWeek > 0
+    wonToCustomers && !tileActive && !forecastKey && !loading && stageOpportunities.length === 0 && !hasActiveFilters && wonThisWeek > 0
       ? {
           title: 'No open opportunities',
           body: `${wonThisWeek} won this week. Won deals move to Customers.`,
@@ -484,7 +484,7 @@ export default function DealsView() {
                   leads after that (already sorted)
                 </>
               ) : (
-                `${stageOpportunities.length} ${tileActive ? (stageOpportunities.length === 1 ? 'deal' : 'deals') : 'opportunities'}`
+                `${stageOpportunities.length} ${forecastKey ? 'deals in this row' : tileActive ? (stageOpportunities.length === 1 ? 'deal' : 'deals') : 'opportunities'}`
               )}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -869,7 +869,11 @@ export default function DealsView() {
                   </span>
                   <Link href="/reports?tab=forecast" className="inline-flex min-h-[44px] items-center font-medium underline">Back to the forecast</Link>
                   {forecastFailed ? <span>Could not load this list. Showing the usual tab instead.</span> : null}
+                  {forecastActive && forecastIds && forecastIds.jobs > 0 && forecastIds.jobs !== forecastIds.ids!.size ? <span>{forecastIds.jobs} {forecastIds.jobs === 1 ? 'job' : 'jobs'} on {forecastIds.ids!.size} {forecastIds.ids!.size === 1 ? 'deal' : 'deals'}</span> : null}
                   {forecastActive && forecastIds && forecastIds.unlinked > 0 ? <span>{forecastIds.unlinked} {forecastIds.unlinked === 1 ? 'job in this row has' : 'jobs in this row have'} no deal record to show.</span> : null}
+                  {forecastActive && forecastIds && forecastIds.unlinkedAppts > 0 ? <span>{forecastIds.unlinkedAppts} {forecastIds.unlinkedAppts === 1 ? 'appointment has' : 'appointments have'} no deal record.</span> : null}
+                  {forecastActive && forecastIds && opportunities.length >= 1000 ? <span>Only the first 1,000 deals load, so this list may be missing some.</span> : null}
+                  {forecastActive && forecastIds && opportunities.length < 1000 && forecastIds.ids!.size > stageOpportunities.length ? <span>{forecastIds.ids!.size - stageOpportunities.length} not shown (outside your deals).</span> : null}
                 </p>
               ) : null}
               <OpportunitiesTable

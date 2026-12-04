@@ -123,8 +123,10 @@ export type ForecastInputs = {
   deals: ForecastDeal[] // every deal that can be in a row
   contractSentDealIds: ReadonlySet<string> // deals with a project whose contract was sent
   scheduledDealIds: ReadonlySet<string> // deals with an inspection booked from now to the period's end
+  /** Booked inspections that belong to no deal record (a lead's first appointment): counted and valued, but there is no deal to open. */
+  unlinkedScheduled?: number
 }
-export type ForecastRow = { key: string; jobs: ForecastJob[]; deals: ForecastDeal[] }
+export type ForecastRow = { key: string; jobs: ForecastJob[]; deals: ForecastDeal[]; unlinkedAppointments?: number }
 export type ForecastRows = Map<string, ForecastRow>
 
 const isCommercial = (on: boolean, category: string | null) => on && category === COMMERCIAL_CATEGORY
@@ -148,7 +150,9 @@ export function buildForecastRows(inp: ForecastInputs): ForecastRows {
       if (commercial) row(dealRowKey('commercial', 'signed')).jobs.push(j)
       else if (j.job_source === 'retail') row(dealRowKey('retail', 'signed')).jobs.push(j)
     }
-    // Insurance job still in the claim (not collected / cancelled): by its stage (no stage = the first).
+    // Insurance job still in the claim (not collected / cancelled): by its stage (no stage = the first). A COMMERCIAL insurance job
+    // is not counted here on purpose (the original company has none): it is in commercial_signed when its sale date is in the period, and is not
+    // otherwise forecast by claim progress; the claim stage probabilities are the insurance card's.
     if (!commercial && j.job_source === 'insurance' && j.status !== 'collected') {
       const stage = j.insurance_stage || 'contingency_signed'
       row(insuranceRowKey(stage)).jobs.push(j)
@@ -166,19 +170,25 @@ export function buildForecastRows(inp: ForecastInputs): ForecastRows {
     }
     if (inp.contractSentDealIds.has(d.id) && open) row(dealRowKey(bucket, 'contract_sent')).deals.push(d)
     if (d.status === 'in_progress' && !d.inspection_outcome) row(dealRowKey(bucket, 'ran_pending')).deals.push(d)
-    if (inp.scheduledDealIds.has(d.id)) row(dealRowKey(bucket, 'scheduled')).deals.push(d)
+    // Only OPEN deals: a won deal is already a sale (its job counts) and a lost deal is not pipeline. (The old rule counted booked
+    // inspections of won and lost deals too.)
+    if (inp.scheduledDealIds.has(d.id) && open) row(dealRowKey(bucket, 'scheduled')).deals.push(d)
   }
+  // Booked inspections with no deal record keep counting as before (retail: no deal means no category), as a count-only line.
+  if (inp.unlinkedScheduled && inp.unlinkedScheduled > 0) row(dealRowKey('retail', 'scheduled')).unlinkedAppointments = inp.unlinkedScheduled
   return rows
 }
 
 /** The deals (opportunity ids) a row stands for. A job counts as the deal it came from; `unlinkedJobs` have no deal record to open. */
-export function rowListIds(rows: ForecastRows, key: string): { jobIds: string[]; dealIds: string[]; unlinkedJobs: number } {
+export function rowListIds(rows: ForecastRows, key: string): { jobIds: string[]; dealIds: string[]; unlinkedJobs: number; unlinkedAppointments: number } {
   const members = (k: string) => rows.get(k) ?? { key: k, jobs: [], deals: [] }
   const picked = key === INSURANCE_ALL_KEY ? Array.from(rows.values()).filter((r) => r.key.startsWith(INSURANCE_ROW_PREFIX)) : [members(key)]
   const jobIds = new Set<string>()
   const dealIds = new Set<string>()
   let unlinked = 0
+  let unlinkedAppointments = 0
   for (const r of picked) {
+    unlinkedAppointments += r.unlinkedAppointments ?? 0
     for (const j of r.jobs) {
       jobIds.add(j.id)
       if (j.opportunity_id) dealIds.add(j.opportunity_id)
@@ -186,7 +196,7 @@ export function rowListIds(rows: ForecastRows, key: string): { jobIds: string[];
     }
     for (const d of r.deals) dealIds.add(d.id)
   }
-  return { jobIds: Array.from(jobIds), dealIds: Array.from(dealIds), unlinkedJobs: unlinked }
+  return { jobIds: Array.from(jobIds), dealIds: Array.from(dealIds), unlinkedJobs: unlinked, unlinkedAppointments }
 }
 
 // ── Money (probabilities unchanged) ────────────────────────────────────────────────────────────────────────────────
@@ -197,7 +207,8 @@ export function dealStepMoney(step: DealStep, r: ForecastRow, avgDealValue: numb
     const locked = r.jobs.reduce((s, j) => s + (j.sale_amount || avgDealValue), 0)
     return { count: r.jobs.length, expectedRevenue: locked, lockedRevenue: locked }
   }
-  return { count: r.deals.length, expectedRevenue: r.deals.length * avgDealValue * DEAL_STEP_PROBABILITY[step], lockedRevenue: 0 }
+  const n = r.deals.length + (r.unlinkedAppointments ?? 0)
+  return { count: n, expectedRevenue: n * avgDealValue * DEAL_STEP_PROBABILITY[step], lockedRevenue: 0 }
 }
 
 export function insuranceStageMoney(stage: string, r: ForecastRow, avgDealValue: number): RowMoney {
@@ -234,11 +245,11 @@ async function pageAll<T>(read: (from: number, to: number) => PromiseLike<{ data
   return out
 }
 
-async function inChunks<T>(ids: readonly string[], read: (chunk: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
+async function inChunks<T>(ids: readonly string[], read: (chunk: string[]) => PromiseLike<{ data: T[] | null; error: { message: string; code?: string } | null }>): Promise<T[]> {
   const out: T[] = []
   for (const chunk of chunks(Array.from(new Set(ids)))) {
     const { data, error } = await read(chunk)
-    if (error) throw new Error(`forecast: ${error.message}`)
+    if (error) throw Object.assign(new Error(`forecast: ${error.message}`), { code: error.code })
     out.push(...(data ?? []))
   }
   return out
@@ -279,6 +290,8 @@ export async function loadForecastRows(
   const contractSentDealIds = new Set(sentProjects.map((p) => p.opportunity_id).filter((x): x is string => !!x))
   const dealIdsWithJob = new Set<string>()
   for (const j of rawJobs) {
+    // A cancelled job does not make its deal a sale: a reopened deal whose only job was cancelled is pipeline again.
+    if (j.status === CANCELLED_JOB_STATUS) continue
     const opp = j.project_id ? projectOpp.get(j.project_id as string) : null
     if (opp) dealIdsWithJob.add(opp)
   }
@@ -289,6 +302,7 @@ export async function loadForecastRows(
     db.from('scheduled_appointments').select('id, opportunity_id').gte('scheduled_for', now.toISOString()).lt('scheduled_for', endExclusive.toISOString()).order('id').range(a, b)
   )
   const scheduledDealIds = new Set(appts.map((x) => x.opportunity_id).filter((x): x is string => !!x))
+  const unlinkedScheduled = appts.filter((x) => !x.opportunity_id).length
 
   // Deals: open ones, insurance ones, and the ones behind a sent contract or a booked inspection.
   const DEAL_COLS = 'id, customer_id, lead_id, status, job_source, insurance_stage, estimated_value, inspection_outcome'
@@ -306,7 +320,12 @@ export async function loadForecastRows(
     const custIds = [...rawJobs.map((j) => j.customer_id as string | null), ...Array.from(dealMap.values()).map((d) => d.customer_id)].filter((x): x is string => !!x)
     customerCat = await customerCategoryMap(admin, orgId, custIds)
     const leadIds = Array.from(dealMap.values()).filter((d) => !d.customer_id && d.lead_id).map((d) => d.lead_id as string)
-    for (const l of await inChunks<{ id: string; category: string | null }>(leadIds, (c) => db.from('leads').select('id, category').in('id', c))) leadCat.set(l.id, l.category || null)
+    try {
+      for (const l of await inChunks<{ id: string; category: string | null }>(leadIds, (c) => db.from('leads').select('id, category').in('id', c))) leadCat.set(l.id, l.category || null)
+    } catch (e) {
+      // leads.category not there yet (migration pending): a deal with no customer reads as Not set; the customer category still applies.
+      if (!isMissingColumn(e as { code?: string; message?: string }, 'category')) throw e
+    }
   }
 
   const jobs: ForecastJob[] = rawJobs.map((j) => ({
@@ -334,5 +353,5 @@ export async function loadForecastRows(
     hasJob: dealIdsWithJob.has(d.id),
   }))
 
-  return { rows: buildForecastRows({ commercialOn, bounds, jobs, deals, contractSentDealIds, scheduledDealIds }), bounds, commercialOn, timeZone, todayYmd }
+  return { rows: buildForecastRows({ commercialOn, bounds, jobs, deals, contractSentDealIds, scheduledDealIds, unlinkedScheduled }), bounds, commercialOn, timeZone, todayYmd }
 }

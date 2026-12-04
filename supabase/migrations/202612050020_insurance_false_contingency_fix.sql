@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS release_backups.insurance_false_contingency_rows (
   run_id        uuid        NOT NULL,
   opportunity_id uuid       NOT NULL,
   org_id        uuid        NOT NULL,
+  status        text        NULL,
   prev_stage    text        NULL,
   applied_stage text        NULL,
   applied_at    timestamptz NOT NULL DEFAULT now(),
@@ -55,17 +56,27 @@ DECLARE v_run uuid := gen_random_uuid();
 BEGIN
   IF p_mode NOT IN ('preview', 'apply') THEN RAISE EXCEPTION 'mode must be preview or apply'; END IF;
   IF p_mode = 'apply' THEN
-    INSERT INTO release_backups.insurance_false_contingency_rows (run_id, opportunity_id, org_id, prev_stage, applied_stage)
-    SELECT v_run, c.opportunity_id, c.org_id, c.prev_stage, NULL FROM release_backups.insurance_false_contingency_candidates() c WHERE c.org_id = p_org;
+    INSERT INTO release_backups.insurance_false_contingency_rows (run_id, opportunity_id, org_id, status, prev_stage, applied_stage)
+    SELECT v_run, c.opportunity_id, c.org_id, c.status, c.prev_stage, NULL FROM release_backups.insurance_false_contingency_candidates() c WHERE c.org_id = p_org;
     UPDATE public.opportunities o SET insurance_stage = NULL
       FROM release_backups.insurance_false_contingency_rows r
      WHERE r.run_id = v_run AND r.opportunity_id = o.id AND o.org_id = r.org_id AND o.insurance_stage = 'contingency_signed';
   END IF;
+  -- Apply reports what THIS run changed, read back from its backup rows (the deal's stage is now NULL); preview reports what it would.
+  IF p_mode = 'apply' THEN
+    RETURN QUERY
+      SELECT p_mode, r.status, count(*)::bigint, v_run
+        FROM release_backups.insurance_false_contingency_rows r
+        JOIN public.opportunities o ON o.id = r.opportunity_id AND o.org_id = r.org_id
+       WHERE r.run_id = v_run AND o.insurance_stage IS NULL
+       GROUP BY r.status;
+  ELSE
+    RETURN QUERY
+      SELECT p_mode, c.status, count(*)::bigint, NULL::uuid
+        FROM release_backups.insurance_false_contingency_candidates() c WHERE c.org_id = p_org GROUP BY c.status;
+  END IF;
   RETURN QUERY
-    SELECT p_mode, c.status, count(*)::bigint, CASE WHEN p_mode = 'apply' THEN v_run ELSE NULL END
-      FROM release_backups.insurance_false_contingency_candidates() c WHERE c.org_id = p_org GROUP BY c.status
-     UNION ALL
-    SELECT p_mode, 'kept (won / real claim)', count(*)::bigint, NULL
+    SELECT p_mode, 'kept (won / real claim)', count(*)::bigint, NULL::uuid
       FROM public.opportunities o
      WHERE o.org_id = p_org AND o.job_source = 'insurance' AND o.insurance_stage = 'contingency_signed'
        AND o.id NOT IN (SELECT x.opportunity_id FROM release_backups.insurance_false_contingency_candidates() x);

@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic'
 /**
  * The records behind ONE Forecast row, from the same `loadForecastRows` the forecast numbers use (so the list a row opens can never
  * differ from what it counted). Same gates as the forecast itself (reports + reports:financials, not for a category-limited person).
- *   GET ?row=<key>&period=month|quarter|year -> { label, kind: 'jobs' | 'deals', ids, unlinkedJobs }
+ *   GET ?row=<key>&period=month|quarter|year -> { label, kind: 'jobs' | 'deals', ids, unlinkedJobs, unlinkedAppointments, jobCount, dealCount }
  * `ids` are production job ids for a signed row (the job board lists them) and opportunity ids for every other row.
  */
 export async function GET(request: NextRequest) {
@@ -36,9 +36,9 @@ export async function GET(request: NextRequest) {
     if (!(FORECAST_PERIODS as readonly string[]).includes(periodRaw)) return NextResponse.json({ error: 'Unknown period' }, { status: 400 })
 
     const { rows } = await loadForecastRows(admin, profile.org_id, periodRaw as ForecastPeriod)
-    const { jobIds, dealIds, unlinkedJobs } = rowListIds(rows, row)
+    const { jobIds, dealIds, unlinkedJobs, unlinkedAppointments } = rowListIds(rows, row)
     const jobsKind = isJobRowKey(row)
-    return NextResponse.json({ label: forecastRowLabel(row), kind: jobsKind ? 'jobs' : 'deals', ids: jobsKind ? jobIds : dealIds, unlinkedJobs: jobsKind ? 0 : unlinkedJobs })
+    return NextResponse.json({ label: forecastRowLabel(row), kind: jobsKind ? 'jobs' : 'deals', ids: jobsKind ? jobIds : dealIds, unlinkedJobs: jobsKind ? 0 : unlinkedJobs, unlinkedAppointments: jobsKind ? 0 : unlinkedAppointments, jobCount: jobIds.length, dealCount: dealIds.length })
   } catch (error) {
     console.error('[reports/forecast/ids]', error)
     return NextResponse.json({ error: 'Could not load this list' }, { status: 500 })

@@ -496,6 +496,7 @@ export default function OpsClient({
             <Link href="/ops" className="inline-flex min-h-[44px] items-center font-medium underline">Show all jobs</Link>
             <Link href="/reports?tab=forecast" className="inline-flex min-h-[44px] items-center font-medium underline">Back to the forecast</Link>
             {forecastFailed ? <span>Could not load this list. Showing every job instead.</span> : null}
+            {!forecastReady ? <span role="status">Loading the jobs in this row…</span> : null}
           </p>
         ) : null}
         {/* Sticky: on a phone the filters stay in reach while the list scrolls. */}
