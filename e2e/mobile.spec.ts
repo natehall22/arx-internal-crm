@@ -2070,6 +2070,37 @@ test('reports home (lawn) / billed and collected, no roofing numbers', async ({ 
   await expectNoSidewaysScroll(page)
 })
 
+// Reports -> Forecast: linked rows (44px taps, no sideways scroll), the Commercial card and its hint, the real percent of goal.
+const FORECAST = {
+  period: 'quarter', periodLabel: 'Q4 2026', periodGoal: 100000, totalForecast: 292000, totalLocked: 60000, retailTotal: 292000, insuranceTotal: 0, commercialTotal: 0,
+  insuranceRowKey: 'insurance', commercialOn: true, commercialEmpty: true,
+  retailPipeline: [
+    { stage: 'Signed / active jobs', rowKey: 'retail_signed', count: 4, expectedRevenue: 60000, probability: 95, locked: true },
+    { stage: 'Contract sent', rowKey: 'retail_contract_sent', count: 2, expectedRevenue: 20000, probability: 65 },
+  ],
+  insurancePipeline: [], commercialPipeline: [], avgDealValue: 15000, avgDealBasis: '4 sales (all time)',
+}
+test('reports forecast / linked pipeline rows, commercial hint, real percent of goal', async ({ page }) => {
+  await mockApi(page)
+  await page.route('**/api/reports/forecast?**', (route) => route.fulfill(json(FORECAST)))
+  await page.goto('/dev-harness/reports-home')
+  await page.getByRole('button', { name: 'Forecast', exact: true }).click()
+  await expect(page.getByText('292% of goal')).toBeVisible()
+  const row = page.getByRole('link', { name: /Contract sent/ })
+  await expect(row).toHaveAttribute('href', '/opportunities?forecast=retail_contract_sent&period=quarter')
+  expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await expect(page.getByRole('link', { name: /Signed \/ active jobs/ })).toHaveAttribute('href', '/ops?forecast=retail_signed&period=quarter')
+  await expect(page.getByText('Mark customers Commercial to see them here.')).toBeVisible()
+  await expectNoSidewaysScroll(page)
+})
+test('reports forecast / a failed answer shows a message, not a blank page', async ({ page }) => {
+  await mockApi(page)
+  await page.route('**/api/reports/forecast?**', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'x' }) }))
+  await page.goto('/dev-harness/reports-home')
+  await page.getByRole('button', { name: 'Forecast', exact: true }).click()
+  await expect(page.getByText("Couldn't load the forecast")).toBeVisible()
+})
+
 test('Ask AI in the top bar opens the assistant panel', async ({ page }) => {
   await mockApi(page)
   await mockAllowlistedAssistant(page)
