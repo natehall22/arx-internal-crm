@@ -9,7 +9,7 @@
  *   - setterAmount      : the deal's setter earns this in the SAME mode (own amount); blank = no setter share. The setter's own plan is not read.
  *   - since             : stamped by the server the day the rule is first turned on (never from the browser) — no back pay for money
  *                         that came in before it.
- * Blank / missing = pays nothing (ARX and every company that never sets it: nothing here runs).
+ * Blank / missing = pays nothing (every company that never sets it: nothing here runs).
  *
  * How it pays — never an event log, always "what should this person have earned on this invoice vs what is already on pay":
  *   desired (cents, from the invoice's paid state) − already written for (invoice, plan, person) = one signed line on the pay week
@@ -156,21 +156,23 @@ export type RecurringLinePlan = { userId: string; role: 'seller' | 'setter'; des
 
 /** The lines to write for one (invoice, plan): desired minus already written, per person; nothing when equal. Pure. */
 export function planRecurringLines(i: {
-  /** `current` = still the person credited for that role on the deal now. Anyone else (a setter changed, self-gen confirmed later) has a target of 0: their lines come back. */
-  people: Array<{ userId: string; role: 'seller' | 'setter'; priorCents: number; current: boolean }>
-  base: Omit<DesiredInput, 'role'>
+  /**
+   * Each person carries the rule THEY are paid on (`base`, which holds their own months window and `since`). `current` = this person is still
+   * the recipient for that role; anyone else (or someone with no rule) has a target of 0 and their lines come back.
+   */
+  people: Array<{ userId: string; role: 'seller' | 'setter'; priorCents: number; current: boolean; base: Omit<DesiredInput, 'role'> | null }>
   planName: string
   invoiceNo: string
 }): RecurringLinePlan[] {
   const out: RecurringLinePlan[] = []
   for (const p of i.people) {
-    const input: DesiredInput = { ...i.base, role: p.role }
-    const desired = p.current ? desiredRecurringCents(input) : 0
+    const input: DesiredInput | null = p.base ? { ...p.base, role: p.role } : null
+    const desired = p.current && input ? desiredRecurringCents(input) : 0
     const delta = desired - p.priorCents
     if (delta === 0) continue
-    const reason = p.current
+    const reason = p.current && input
       ? recurringMath(input, desired, p.priorCents, i.planName, i.invoiceNo)
-      : `Recurring ${p.role === 'setter' ? 'setter ' : ''}commission, ${i.planName}, ${i.invoiceNo}: no longer credited on this sale = $0.00; takes back ${fmt(-delta)}`
+      : `Recurring ${p.role === 'setter' ? 'setter ' : ''}commission, ${i.planName}, ${i.invoiceNo}: not credited on this sale now = $0.00; takes back ${fmt(-delta)}`
     out.push({ userId: p.userId, role: p.role, desiredCents: desired, priorCents: p.priorCents, deltaCents: delta, reason: reason.slice(0, 300) })
   }
   return out.sort((a, b) => a.userId.localeCompare(b.userId) || a.role.localeCompare(b.role))
@@ -186,13 +188,19 @@ const isMissing = (e: unknown) => {
 
 export type RecurringSyncResult = {
   written: number
-  /** Dry run only: lines that would be written (read-only "waiting" count on Pay this week). */
+  /** Lines worked out but not written yet (the pay week is off, an approval is running, no open week): the count Pay this week shows. */
   pending?: number
   /** Invoice numbers whose deal is flagged self-generated AND has a different setter: no setter share is paid (like jobs; look at the deal). */
   conflicts?: string[]
   notReady?: boolean
   waiting?: 'pay_week_off' | 'approval_running' | 'no_open_week'
 }
+/** Read once per sweep instead of once per invoice: the company's pay week, and each seller's pay plan on a day. */
+export type SweepCache = {
+  schedule?: Promise<Awaited<ReturnType<typeof import('@/lib/payroll-week-schedule-server').loadPayWeekSchedule>>>
+  planRules: Map<string, Promise<RecurringCommissionRule | null>>
+}
+const newCache = (): SweepCache => ({ planRules: new Map() })
 const none = (extra: Partial<RecurringSyncResult> = {}): RecurringSyncResult => ({ written: 0, ...extra })
 
 type PlanRow = { id: string; name: string; start_date: string; end_date: string | null; ended_at: string | null; status: string; sold_by_user_id: string | null; quote_approval_id: string | null }
@@ -208,20 +216,39 @@ const toItem = (r: Row): ItemRow => ({ id: r.id as string, invoice_id: r.invoice
 async function loadRecipients(admin: SupabaseClient, orgId: string, plan: PlanRow): Promise<{ sellerId: string | null; setterTo: string | null; conflict: boolean }> {
   const fallback = { sellerId: plan.sold_by_user_id, setterTo: null as string | null, conflict: false }
   if (!plan.quote_approval_id) return fallback
+  // A failed read is never "no deal / no setter": it throws, the invoice is skipped and retried by the next run.
   const db = orgDb(admin, orgId)
-  const { data: a } = await db.from('quote_approvals').select('proposal_id').eq('id', plan.quote_approval_id).maybeSingle()
+  const { data: a, error: aErr } = await db.from('quote_approvals').select('proposal_id').eq('id', plan.quote_approval_id).maybeSingle()
+  if (aErr) throw aErr
   const proposalId = (a as { proposal_id?: string } | null)?.proposal_id
   if (!proposalId) return fallback
-  const { data: p } = await db.from('proposals').select('opportunity_id').eq('id', proposalId).maybeSingle()
+  const { data: p, error: pErr } = await db.from('proposals').select('opportunity_id').eq('id', proposalId).maybeSingle()
+  if (pErr) throw pErr
   const oppId = (p as { opportunity_id?: string } | null)?.opportunity_id
   if (!oppId) return fallback
-  const { loadPayableSaleCredit } = await import('@/lib/deal-sale-credit')
+  const { loadPayableSaleCredit } = await import('@/lib/deal-sale-credit') // throws on a read error
   const credit = await loadPayableSaleCredit(admin, orgId, oppId)
   if (!credit) return fallback
   const sellerId = credit.closerUserId || plan.sold_by_user_id
   const sg = resolveSelfGenCredit({ isSelfGenerated: credit.selfGenerated, ownerUserId: credit.closerUserId, setterUserId: credit.setterUserId, salespersonId: plan.sold_by_user_id })
   if (sg.creditUserId) return { sellerId, setterTo: sg.conflictWithSetter ? null : sg.creditUserId, conflict: sg.conflictWithSetter }
   return { sellerId, setterTo: credit.setterUserId, conflict: false }
+}
+
+/** The recurring rule on this person's own pay plan on that day (null = none). Cached for a sweep. */
+function planRuleOf(admin: SupabaseClient, orgId: string, userId: string, onDate: string, cache: SweepCache): Promise<RecurringCommissionRule | null> {
+  const key = `${userId}:${onDate}`
+  let hit = cache.planRules.get(key)
+  if (!hit) {
+    hit = (async () => {
+      const { loadActiveCompPlanForUser } = await import('@/lib/payroll-export')
+      const assignment = await loadActiveCompPlanForUser(admin, userId, orgId, onDate)
+      return parseRecurringCommission((assignment?.comp_plans as Row | null | undefined)?.recurring_commission)
+    })()
+    hit.catch(() => cache.planRules.delete(key)) // a failed read is retried, never cached
+    cache.planRules.set(key, hit)
+  }
+  return hit
 }
 
 /** A plan's lines on one invoice: tied by `service_plan_id`, else (a per-hour plan) through the visit the line bills. */
@@ -258,11 +285,42 @@ async function itemsOfPlan(admin: SupabaseClient, orgId: string, planId: string)
   return Array.from(out.values())
 }
 
-type Pending = { planId: string; line: RecurringLinePlan; sourceKey: string; rule: RecurringCommissionRule }
-type Gathered = { toWrite: Pending[]; lastMoneyOn: string; startedOn: string; today: string; conflicts: string[]; schedule: Awaited<ReturnType<typeof import('@/lib/payroll-week-schedule-server').loadPayWeekSchedule>> }
+
+type Pending = { planId: string; line: RecurringLinePlan; sourceKey: string; rule: RecurringCommissionRule | null }
+type Gathered = { toWrite: Pending[]; lastMoneyOn: string; startedOn: string; today: string; conflicts: string[]; schedule: Awaited<NonNullable<SweepCache['schedule']>> }
+type PriorLines = { cents: number; rule: RecurringCommissionRule | null }
+
+/**
+ * Who is paid on one (invoice, plan), per role. Same rule as job payroll: once somebody has been paid on this invoice for a role, the
+ * invoice is FROZEN to them — a later change of closer / setter (or a self-gen flag confirmed afterwards) affects the next invoice, never
+ * this one, and a refund claws back from whoever was paid. Only money not yet paid out follows the deal as it is now. Every person is
+ * paid on THEIR rule: their own first line's snapshot, else their own pay plan (a new seller with no rule earns nothing — never the
+ * old seller's rule). The setter share is defined by the seller of record's rule.
+ */
+async function resolveRecipients(
+  admin: SupabaseClient, orgId: string, who: { sellerId: string | null; setterTo: string | null }, prior: Map<string, PriorLines>, onDate: string, cache: SweepCache,
+): Promise<Array<{ userId: string; role: 'seller' | 'setter'; rule: RecurringCommissionRule | null; current: boolean }>> {
+  const out: Array<{ userId: string; role: 'seller' | 'setter'; rule: RecurringCommissionRule | null; current: boolean }> = []
+  const paidOut = (role: 'seller' | 'setter') => Array.from(prior.entries()).filter(([k, v]) => k.startsWith(`${role}:`) && v.cents > 0).map(([k, v]) => ({ userId: k.slice(role.length + 1), rule: v.rule }))
+  const pick = async (role: 'seller' | 'setter', currentId: string | null, ruleOfCurrent: () => Promise<RecurringCommissionRule | null>) => {
+    const paid = paidOut(role)
+    if (paid.length) for (const p of paid) out.push({ userId: p.userId, role, rule: p.rule, current: true })
+    else if (currentId) out.push({ userId: currentId, role, rule: prior.get(`${role}:${currentId}`)?.rule ?? (await ruleOfCurrent()), current: true })
+  }
+  await pick('seller', who.sellerId, () => planRuleOf(admin, orgId, who.sellerId as string, onDate, cache))
+  const sellerRule = out.find((r) => r.role === 'seller')?.rule ?? null
+  await pick('setter', who.setterTo, async () => sellerRule)
+  // Lines of anyone not paid out and not credited now (e.g. a refund took the money back) are brought to 0.
+  for (const [k, v] of Array.from(prior.entries())) {
+    const role = k.startsWith('setter:') ? 'setter' : 'seller'
+    const userId = k.slice(role.length + 1)
+    if (v.cents !== 0 && !out.some((r) => r.role === role && r.userId === userId)) out.push({ userId, role, rule: v.rule, current: false })
+  }
+  return out
+}
 
 /** Reads everything and works out the lines to write for one invoice. Writes nothing. null = nothing to do; 'notReady' = migration missing. */
-async function gather(admin: SupabaseClient, orgId: string, invoiceId: string, now: Date): Promise<Gathered | null | 'notReady'> {
+async function gather(admin: SupabaseClient, orgId: string, invoiceId: string, now: Date, cache: SweepCache): Promise<Gathered | null | 'notReady'> {
   // org-scope-ok: job_invoice_items / invoice_payments have no org_id; the invoice is loaded company-scoped just below and they hang off it
   const { data: inv } = await orgDb(admin, orgId).from('job_invoices').select('id, status, invoice_number, subtotal_cents, total_cents, created_at, job_id').eq('id', invoiceId).maybeSingle()
   const invoice = inv as { id: string; status: string; invoice_number: string | null; subtotal_cents: number | null; total_cents: number | null; created_at: string; job_id: string | null } | null
@@ -273,7 +331,8 @@ async function gather(admin: SupabaseClient, orgId: string, invoiceId: string, n
   const planIds = Array.from(new Set(invoiceItems.map((i) => i.service_plan_id as string)))
   if (planIds.length === 0) return null
 
-  const schedule = await (await import('@/lib/payroll-week-schedule-server')).loadPayWeekSchedule(admin, orgId)
+  cache.schedule ??= import('@/lib/payroll-week-schedule-server').then((m) => m.loadPayWeekSchedule(admin, orgId))
+  const schedule = await cache.schedule
   const zone = schedule.timeZone
   const today = ymdInZone(now, zone)
 
@@ -299,91 +358,83 @@ async function gather(admin: SupabaseClient, orgId: string, invoiceId: string, n
     if (!plan) continue
     const sourceKeyBase = `rc:${invoiceId}:${planId}`
 
-    // What is already on pay for this (invoice, plan), per role and person, and the rule it was figured on. (One group per role: a
-    // self-generated sale pays the same person a seller line AND a setter line.)
+    // What is already on pay for this (invoice, plan), per role and person, and the rule each person's first line was figured on. (One group
+    // per role: a self-generated sale pays the same person a seller line AND a setter line.)
     const { data: ex, error: exErr } = await orgDb(admin, orgId).from('payroll_adjustments').select('user_id, amount, recurring_rule, source_key, status').in('source_key', [`${sourceKeyBase}:seller`, `${sourceKeyBase}:setter`]).eq('kind', RECURRING_COMMISSION_KIND).neq('status', 'void')
     if (exErr) {
       if (isMissing(exErr)) return 'notReady'
       throw exErr
     }
-    const prior = new Map<string, number>() // `${role}:${userId}`
-    let snapshot: RecurringCommissionRule | null = null
+    const prior = new Map<string, PriorLines>() // `${role}:${userId}`
     for (const r of (ex ?? []) as Row[]) {
       const role = String(r.source_key).endsWith(':setter') ? 'setter' : 'seller'
       const k = `${role}:${r.user_id}`
-      prior.set(k, (prior.get(k) ?? 0) + cents(Number(r.amount) || 0))
-      snapshot ??= parseRecurringCommission(r.recurring_rule)
+      const cur = prior.get(k) ?? { cents: 0, rule: null }
+      cur.cents += cents(Number(r.amount) || 0)
+      cur.rule ??= parseRecurringCommission(r.recurring_rule)
+      prior.set(k, cur)
     }
 
     const who = await loadRecipients(admin, orgId, plan)
     if (who.conflict) conflicts.push(invoice.invoice_number ?? invoiceId)
-    let rule = snapshot
-    if (!rule && who.sellerId) {
-      // The current seller's pay plan on the day the money came in.
-      const { loadActiveCompPlanForUser } = await import('@/lib/payroll-export')
-      const assignment = await loadActiveCompPlanForUser(admin, who.sellerId, orgId, lastMoneyOn || today)
-      rule = parseRecurringCommission((assignment?.comp_plans as Row | null | undefined)?.recurring_commission)
-    }
-    if (!rule) continue
+    const recips = await resolveRecipients(admin, orgId, who, prior, lastMoneyOn || today, cache)
+    if (!recips.some((r) => r.rule)) continue
 
-    // Lines of this plan on this invoice inside the months window; and (flat_per_sale) whether this is the plan's first invoice.
+    // Lines of this plan on this invoice inside each rule's months window; and (flat_per_sale) whether this is the plan's first invoice.
     const planItems = await itemsOfPlan(admin, orgId, planId)
     const invoiceYmd = ymdInZone(new Date(invoice.created_at), zone)
     const endedOn = plan.status === 'ended' ? (plan.end_date ?? (plan.ended_at ? ymdInZone(new Date(plan.ended_at), zone) : null)) : null
-    const win = { startDate: plan.start_date, months: rule.months, endedOn }
-    const eligibleSubtotal = planItems.filter((it) => it.invoice_id === invoiceId && lineEligible((it.billing_month ?? it.service_date ?? invoiceYmd).slice(0, 10), win)).reduce((s, it) => s + it.line_total_cents, 0)
-    let isFirst = true
-    if (rule.mode === 'flat_per_sale') isFirst = await isFirstInvoiceOfPlan(admin, orgId, invoiceId, planItems, win, zone)
-
-    const people: Array<{ userId: string; role: 'seller' | 'setter'; priorCents: number; current: boolean }> = []
-    if (who.sellerId) people.push({ userId: who.sellerId, role: 'seller', priorCents: prior.get(`seller:${who.sellerId}`) ?? 0, current: true })
-    if (who.setterTo && rule.setterAmount) people.push({ userId: who.setterTo, role: 'setter', priorCents: prior.get(`setter:${who.setterTo}`) ?? 0, current: true })
-    // Anyone with lines who is no longer the person credited for that role has a target of 0: their lines come back.
-    for (const [k, c] of Array.from(prior.entries())) {
-      const [role, uid] = k.split(':') as ['seller' | 'setter', string]
-      if (!people.some((p) => p.role === role && p.userId === uid)) people.push({ userId: uid, role, priorCents: c, current: false })
+    const firstBy = new Map<number, boolean>()
+    const baseFor = async (rule: RecurringCommissionRule): Promise<Omit<DesiredInput, 'role'>> => {
+      const win = { startDate: plan.start_date, months: rule.months, endedOn }
+      const eligible = planItems.filter((it) => it.invoice_id === invoiceId && lineEligible((it.billing_month ?? it.service_date ?? invoiceYmd).slice(0, 10), win)).reduce((s, it) => s + it.line_total_cents, 0)
+      let isFirst = true
+      if (rule.mode === 'flat_per_sale') {
+        if (!firstBy.has(rule.months)) firstBy.set(rule.months, await isFirstInvoiceOfPlan(admin, orgId, invoiceId, planItems, win, zone))
+        isFirst = firstBy.get(rule.months) as boolean
+      }
+      const netSince = apps.filter((a) => !rule.since || a.paidOn >= rule.since).reduce((s, a) => s + a.appliedCents, 0)
+      return { rule, totalCents: total, eligibleSubtotalCents: eligible, netPaidSinceCents: netSince, paidInFullOn: paid.paidInFullOn, isFirstInvoice: isFirst }
     }
-
-    const netSince = apps.filter((a) => !rule.since || a.paidOn >= rule.since).reduce((s, a) => s + a.appliedCents, 0)
-    const lines = planRecurringLines({
-      people,
-      base: { rule, totalCents: total, eligibleSubtotalCents: eligibleSubtotal, netPaidSinceCents: netSince, paidInFullOn: paid.paidInFullOn, isFirstInvoice: isFirst },
-      planName: plan.name,
-      invoiceNo: invoice.invoice_number ?? 'invoice',
-    })
+    const people = []
+    for (const r of recips) people.push({ userId: r.userId, role: r.role, priorCents: prior.get(`${r.role}:${r.userId}`)?.cents ?? 0, current: r.current, base: r.current && r.rule ? await baseFor(r.rule) : null })
+    const lines = planRecurringLines({ people, planName: plan.name, invoiceNo: invoice.invoice_number ?? 'invoice' })
     // Nothing is earned before the plan has started (money received early waits for the first run on/after start_date); a clawback is never held.
     const due = today >= plan.start_date ? lines : lines.filter((l) => l.deltaCents < 0)
     if (due.some((l) => l.deltaCents > 0) && plan.start_date > startedOn) startedOn = plan.start_date
-    for (const line of due) toWrite.push({ planId, line, sourceKey: `${sourceKeyBase}:${line.role}`, rule })
+    for (const line of due) toWrite.push({ planId, line, sourceKey: `${sourceKeyBase}:${line.role}`, rule: recips.find((r) => r.role === line.role && r.userId === line.userId)?.rule ?? null })
   }
   return { toWrite, lastMoneyOn, startedOn, today, conflicts, schedule }
 }
 
 /**
  * Bring one invoice's recurring commission in line with its paid state. Safe to call any time, any number of times (after a payment,
- * after a refund, from the morning sweep). Never throws for "not ready" (migration not applied) or "waiting" (pay week off / approval
- * running). `dryRun` reads and counts (`pending`) but writes nothing.
+ * after a refund, from the sweep). Never throws for "not ready" (migration not applied) or "waiting" (pay week off / approval running /
+ * no open week): `pending` says how many lines are waiting.
  */
-export async function syncRecurringCommissionForInvoice(admin: SupabaseClient, orgId: string, invoiceId: string, now: Date = new Date(), opts: { dryRun?: boolean } = {}): Promise<RecurringSyncResult> {
+export async function syncRecurringCommissionForInvoice(admin: SupabaseClient, orgId: string, invoiceId: string, now: Date = new Date(), cache: SweepCache = newCache()): Promise<RecurringSyncResult> {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const g = await gather(admin, orgId, invoiceId, now)
+    const g = await gather(admin, orgId, invoiceId, now, cache)
     if (g === 'notReady') return none({ notReady: true })
     if (!g) return none()
     const conflicts = g.conflicts.length ? { conflicts: g.conflicts } : {}
     if (g.conflicts.length) console.warn('[recurring commission] self-generated deal with a different setter: no setter share', { orgId, invoiceId })
-    if (opts.dryRun) return none({ pending: g.toWrite.length, ...conflicts })
     if (!g.toWrite.length) return none(conflicts)
+    const waiting = (why: NonNullable<RecurringSyncResult['waiting']>) => none({ waiting: why, pending: g.toWrite.length, ...conflicts })
 
-    // The legacy payroll never reads these lines: wait for the new pay week (the morning sweep retries).
-    if (!isPayWeekEnabled()) return none({ waiting: 'pay_week_off', ...conflicts })
+    // The legacy payroll never reads these lines: wait for the new pay week (the sweep retries).
+    if (!isPayWeekEnabled()) return waiting('pay_week_off')
 
     // The pay week the money fell in (or the plan started in, whichever is later). An approved or being-approved week never changes and a
-    // past week that was never opened is never revived: the next open week takes it.
-    const { pickOpenWeek } = await import('@/lib/payroll-periods')
+    // past week that was never opened is never revived: the next open week takes it. Nothing open near that old date (money from months
+    // ago, a plan that started long after a prepayment) never strands the pay: the current / next open week takes it.
+    const { pickOpenWeek, ensureNextOpenPeriod } = await import('@/lib/payroll-periods')
     const moneyOn = g.lastMoneyOn || g.today
     const earnedAt = localInstant(g.startedOn > moneyOn ? g.startedOn : moneyOn, '12:00', g.schedule.timeZone)
-    const week = await pickOpenWeek(admin, orgId, earnedAt, g.schedule, now)
-    if (!week) return none({ waiting: 'no_open_week', ...conflicts })
+    let week: { id: string } | null = await pickOpenWeek(admin, orgId, earnedAt, g.schedule, now)
+    week ??= await pickOpenWeek(admin, orgId, now, g.schedule, now)
+    if (!week) week = await ensureNextOpenPeriod(admin, orgId, weekCutoffContaining(now, g.schedule).toISOString()).catch(() => null)
+    if (!week) return waiting('no_open_week')
 
     const { data, error } = await admin.rpc('payroll_add_recurring_commission', {
       p_org: orgId,
@@ -393,7 +444,7 @@ export async function syncRecurringCommissionForInvoice(admin: SupabaseClient, o
     })
     if (!error) return { written: Number(data) || g.toWrite.length, ...conflicts }
     if (isMissing(error)) return none({ notReady: true })
-    if (error.code === '55006') return none({ waiting: 'approval_running', ...conflicts })
+    if (error.code === '55006') return waiting('approval_running')
     if (error.code === '40001' && attempt === 0) continue // someone else wrote meanwhile: recompute once
     throw new Error(`recurring commission: ${error.message}`)
   }
@@ -423,14 +474,17 @@ async function isFirstInvoiceOfPlan(admin: SupabaseClient, orgId: string, invoic
 const SWEEP_DAYS = 120
 const PAGE = 500
 const MAX_PAGES = 40
+const STATUS_FRESH_MS = 3 * 86_400_000
 
 /**
  * Every job-less invoice with money moved on it in the last 120 days (a payment that cleared late, a refund, a week that was approved when
- * the money came, the pay week switched on). Pages through ALL of those payments, newest first — nothing ages out unswept inside the window.
- * Quick exit for a company with no rule and no recurring line (one empty read each): ARX never gets past it. Never throws.
- * `dryRun` only counts what is waiting (read-only; used by Pay this week).
+ * the money came, the pay week switched on) PLUS every invoice of a plan whose start date fell in that window (money paid before the plan
+ * started waits for its start date, however long before). Pages through all of them — nothing ages out unswept inside the window.
+ * Quick exit for a company with no rule and no recurring line (one empty read each): such a company never gets past it. Never throws.
+ * The result (lines still waiting, self-gen conflicts) is stored once per company for Pay this week to READ — no page ever sweeps.
+ * Runs only from its own cron (`/api/cron/recurring-commission`).
  */
-export async function runRecurringCommissionSweep(admin: SupabaseClient, orgId: string, now: Date = new Date(), opts: { dryRun?: boolean } = {}): Promise<RecurringSyncResult & { invoices: number }> {
+export async function runRecurringCommissionSweep(admin: SupabaseClient, orgId: string, now: Date = new Date()): Promise<RecurringSyncResult & { invoices: number }> {
   const out = { written: 0, invoices: 0 } as RecurringSyncResult & { invoices: number }
   try {
     const db = orgDb(admin, orgId)
@@ -455,10 +509,18 @@ export async function runRecurringCommissionSweep(admin: SupabaseClient, orgId: 
       }
       if (payIds.length < PAGE) break
     }
+    const cache = newCache()
+    // Plans that started inside the window: the invoices they hold may have been paid long before the start (held until it).
+    cache.schedule = import('@/lib/payroll-week-schedule-server').then((m) => m.loadPayWeekSchedule(admin, orgId))
+    const todayYmd = ymdInZone(now, (await cache.schedule).timeZone)
+    const started = await db.from('service_plans').select('id').gte('start_date', since).lte('start_date', todayYmd).limit(500)
+    for (const pl of (started.error ? [] : (started.data ?? [])) as Row[]) {
+      for (const it of await itemsOfPlan(admin, orgId, pl.id as string)) invoiceIds.add(it.invoice_id)
+    }
     const conflicts: string[] = []
     for (const id of Array.from(invoiceIds)) {
       try {
-        const r = await syncRecurringCommissionForInvoice(admin, orgId, id, now, opts)
+        const r = await syncRecurringCommissionForInvoice(admin, orgId, id, now, cache)
         out.invoices++
         out.written += r.written
         out.pending = (out.pending ?? 0) + (r.pending ?? 0)
@@ -470,10 +532,29 @@ export async function runRecurringCommissionSweep(admin: SupabaseClient, orgId: 
       }
     }
     if (conflicts.length) out.conflicts = conflicts
+    await saveRecurringCommissionStatus(admin, orgId, { pending: out.pending ?? 0, conflicts: Array.from(new Set(conflicts)).slice(0, 20), waiting: out.waiting ?? null, ranAt: now.toISOString() })
   } catch (e) {
     console.error('[recurring commission] sweep failed', { orgId, error: e })
   }
   return out
+}
+
+export type RecurringCommissionStatus = { pending: number; conflicts: string[]; waiting: string | null; ranAt: string }
+
+/** The sweep's last result for a company: ONE row (migration 202612040050). A missing table is ignored; the sweep retries every day. */
+async function saveRecurringCommissionStatus(admin: SupabaseClient, orgId: string, s: RecurringCommissionStatus): Promise<void> {
+  const { error } = await orgDb(admin, orgId).from('recurring_commission_status').upsert({ org_id: orgId, pending: s.pending, conflicts: s.conflicts, waiting: s.waiting, ran_at: s.ranAt }, { onConflict: 'org_id' })
+  if (error && !isMissing(error)) console.error('[recurring commission] could not store the sweep result', { orgId, error })
+}
+
+/** What Pay this week shows: the stored result of the last sweep (read only). null = never ran, not ready, or older than 3 days. */
+export async function loadRecurringCommissionStatus(admin: SupabaseClient, orgId: string, now: Date = new Date()): Promise<RecurringCommissionStatus | null> {
+  const { data, error } = await orgDb(admin, orgId).from('recurring_commission_status').select('pending, conflicts, waiting, ran_at').maybeSingle()
+  if (error || !data) return null
+  const r = data as Row
+  const ranAt = String(r.ran_at ?? '')
+  if (!ranAt || now.getTime() - new Date(ranAt).getTime() > STATUS_FRESH_MS) return null
+  return { pending: Number(r.pending) || 0, conflicts: Array.isArray(r.conflicts) ? (r.conflicts as string[]) : [], waiting: (r.waiting as string | null) ?? null, ranAt }
 }
 
 /** After a payment or refund is recorded: never lets a payroll problem fail the payment. */
@@ -481,6 +562,6 @@ export async function followInvoiceMoney(admin: SupabaseClient, orgId: string, i
   try {
     await syncRecurringCommissionForInvoice(admin, orgId, invoiceId)
   } catch (e) {
-    console.error('[recurring commission] could not follow the payment; the morning sweep retries', { orgId, invoiceId, error: e })
+    console.error('[recurring commission] could not follow the payment; the next morning run retries', { orgId, invoiceId, error: e })
   }
 }

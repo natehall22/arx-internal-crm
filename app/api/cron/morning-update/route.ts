@@ -107,11 +107,6 @@ export async function GET(request: NextRequest) {
     await retryDueCommissionChanges(admin, orgId).catch((error) => {
       console.error(`[cron/morning-update] commission change retry failed for org ${orgId}:`, error)
     })
-    // Recurring commission on service plans: brings recent plan invoices in line with their paid state (a late clearing payment, a refund,
-    // a week that was approved when the money came). One empty read for a company with no rule.
-    await (await import('@/lib/payroll-recurring-commission')).runRecurringCommissionSweep(admin, orgId, now).catch((error) => {
-      console.error(`[cron/morning-update] recurring commission sweep failed for org ${orgId}:`, error)
-    })
     // A pay week that is ready (ended, nothing needs anyone) is offered to each owner as a one-tap Approve (new payroll path only;
     // nothing happens while PAYROLL_PAY_WEEK_ENABLED is off).
     if (emailDay) {

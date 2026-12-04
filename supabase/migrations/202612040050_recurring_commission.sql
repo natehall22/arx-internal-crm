@@ -69,4 +69,16 @@ $$;
 revoke all on function public.payroll_add_recurring_commission(uuid, uuid, uuid, jsonb) from public, anon, authenticated;
 grant execute on function public.payroll_add_recurring_commission(uuid, uuid, uuid, jsonb) to service_role;
 
+-- The sweep's last result, one row per company (lines still waiting, self-generated deals with a different setter). The daily run WRITES it;
+-- Pay this week only READS it, so no page load ever sweeps. Service role only (RLS on, no policies, no grants).
+create table if not exists public.recurring_commission_status (
+  org_id uuid primary key references public.orgs(id) on delete cascade,
+  pending integer not null default 0,
+  conflicts text[] not null default '{}',
+  waiting text null,
+  ran_at timestamptz not null default now()
+);
+alter table public.recurring_commission_status enable row level security;
+revoke all on public.recurring_commission_status from public, anon, authenticated;
+
 commit;

@@ -676,11 +676,11 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
       home: st.home,
       companyState: st.companyState,
     }))
-    // Recurring commission that could not be written yet (an approval was running, the pay week was off, a refund came in): a read-only count
-    // from the same code the morning run uses (nothing is written from a page load; one empty read for a company with no rule).
-    const rc = await (await import('@/lib/payroll-recurring-commission')).runRecurringCommissionSweep(admin, orgId, now, { dryRun: true }).catch(() => null)
+    // Recurring commission the daily run could not write yet (an approval was running, the pay week was off, no open week): the stored result of
+    // that run, READ here — nothing is swept or written from a page load.
+    const rc = await (await import('@/lib/payroll-recurring-commission')).loadRecurringCommissionStatus(admin, orgId, now).catch(() => null)
     if (rc?.pending) warnings.push({ code: 'recurring_waiting', text: `${rc.pending} recurring commission line${rc.pending === 1 ? ' is' : 's are'} waiting to be added to a pay week (they are written each morning).` })
-    if (rc?.conflicts?.length) warnings.push({ code: 'recurring_conflict', text: `A self-generated plan sale also has a different setter (${Array.from(new Set(rc.conflicts)).slice(0, 5).join(', ')}), so no recurring setter share was paid on it.` })
+    if (rc?.conflicts.length) warnings.push({ code: 'recurring_conflict', text: `A self-generated plan sale also has a different setter (${rc.conflicts.slice(0, 5).join(', ')}), so no recurring setter share was paid on it.` })
     // An advance still owed by someone who is no longer active: nothing will come out of their check any more.
     const gone = advances.filter((a) => advanceOutstanding(a) > 0 && !weekPeople.some((p) => p.id === a.userId && p.active))
     for (const a of gone) warnings.push({ code: 'advance_left', text: `${names.get(a.userId)?.name ?? (await loadNames(admin, orgId, [a.userId])).get(a.userId)?.name ?? 'Someone'} is no longer active and still owes ${fmtMoney(advanceOutstanding(a))} of an advance. Stop it from the Advances list if it will not be repaid.` })
