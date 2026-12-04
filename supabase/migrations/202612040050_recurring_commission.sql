@@ -76,9 +76,27 @@ create table if not exists public.recurring_commission_status (
   pending integer not null default 0,
   conflicts text[] not null default '{}',
   waiting text null,
-  ran_at timestamptz not null default now()
+  ran_at timestamptz not null default now(),
+  -- A run that hits its time budget stops and the next run resumes after `cursor` (the last invoice id it finished); null = start of a pass.
+  cursor text null,
+  completed_at timestamptz null,   -- when the last full pass finished
+  stopped_early boolean not null default false,
+  failed integer not null default 0, -- invoices (or the whole sweep) that errored in the last run
+  last_error text null
 );
 alter table public.recurring_commission_status enable row level security;
 revoke all on public.recurring_commission_status from public, anon, authenticated;
+
+-- A settled invoice (paid in full, plan started, lines equal the target) is skipped by the sweep until its fingerprint (payments, plan,
+-- invoice) changes. One small row per invoice; service role only.
+create table if not exists public.recurring_commission_synced (
+  org_id uuid not null references public.orgs(id) on delete cascade,
+  invoice_id uuid not null references public.job_invoices(id) on delete cascade,
+  fingerprint text not null,
+  synced_at timestamptz not null default now(),
+  primary key (org_id, invoice_id)
+);
+alter table public.recurring_commission_synced enable row level security;
+revoke all on public.recurring_commission_synced from public, anon, authenticated;
 
 commit;

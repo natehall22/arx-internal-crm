@@ -38,6 +38,7 @@ import {
   parseRecurringCommission,
   planRecurringLines,
   loadRecurringCommissionStatus,
+  orderCompaniesForSweep,
   runRecurringCommissionSweep,
   stampRecurringSince,
   syncRecurringCommissionForInvoice,
@@ -467,6 +468,101 @@ describe('the sweep: paging, prepayments, and the stored result Pay this week re
     expect(src).not.toMatch(/runRecurringCommissionSweep/)
     const cron = require('fs').readFileSync(require('path').resolve(__dirname, '../../app/api/cron/morning-update/route.ts'), 'utf8') as string
     expect(cron).not.toMatch(/runRecurringCommissionSweep/)
+  })
+})
+
+function countReads(db: Db) {
+  const reads: string[] = []
+  const client = db.client as unknown as { from: (t: string) => unknown }
+  const real = client.from.bind(client)
+  client.from = (t: string) => (reads.push(t), real(t))
+  return reads
+}
+function addInvoices(db: Db, ids: string[]) {
+  for (const id of ids) {
+    db.tables.job_invoices.push({ id, org_id: ORG, job_id: null, status: 'paid', invoice_number: `INV-${id}`, subtotal_cents: 10000, total_cents: 10000, created_at: '2026-12-03T15:00:00Z' })
+    db.tables.job_invoice_items.push({ id: `it-${id}`, invoice_id: id, service_plan_id: 'P1', billing_month: '2026-12-01', service_date: null, line_total_cents: 10000 })
+    pay(db, 10000, '2026-12-10', id)
+  }
+}
+const statusRow = (db: Db) => db.tables.recurring_commission_status?.[0]
+
+describe('the sweep at scale: settled invoices skipped, a time budget with a cursor, status always written', () => {
+  it('a settled invoice (paid in full, lines equal the target) is skipped until its money changes', async () => {
+    const db = seed()
+    pay(db, 10000)
+    const reads = countReads(db)
+    await runRecurringCommissionSweep(db.client, ORG, nowAt) // writes the lines
+    await runRecurringCommissionSweep(db.client, ORG, nowAt) // nothing to write: now settled, marked
+    expect(db.tables.recurring_commission_synced).toHaveLength(1)
+    reads.length = 0
+    const again = await runRecurringCommissionSweep(db.client, ORG, nowAt)
+    expect(again.written).toBe(0)
+    expect(reads).not.toContain('quote_approvals') // none of the recipient / rule / items work ran
+    expect(reads).not.toContain('payroll_adjustments')
+    // a refund changes the fingerprint: it is recomputed and the lines come back
+    pay(db, -10000, '2026-12-12')
+    const refunded = await runRecurringCommissionSweep(db.client, ORG, nowAt)
+    expect(refunded.written).toBe(2)
+    expect(db.tables.payroll_adjustments.map((a) => a.amount)).toEqual([5, 2, -5, -2])
+  })
+  it('not settled while unpaid, waiting or before the plan starts: no mark, always recomputed', async () => {
+    const db = seed({ plan: { start_date: '2027-01-10' } })
+    pay(db, 10000)
+    await runRecurringCommissionSweep(db.client, ORG, nowAt)
+    await runRecurringCommissionSweep(db.client, ORG, nowAt)
+    expect(db.tables.recurring_commission_synced ?? []).toHaveLength(0)
+  })
+  it('a run that hits its time budget stops, stores its cursor and status; the next run resumes and finishes with no double pay', async () => {
+    const db = seed()
+    addInvoices(db, ['I2', 'I3', 'I4'])
+    pay(db, 10000)
+    let n = 0
+    const first = await runRecurringCommissionSweep(db.client, ORG, nowAt, { deadlineMs: 4, clock: () => n++ })
+    expect(first.stoppedEarly).toBe(true)
+    expect(first.invoices).toBe(2)
+    expect(statusRow(db)).toMatchObject({ cursor: 'I2', stopped_early: true, failed: 0, completed_at: null })
+    const second = await runRecurringCommissionSweep(db.client, ORG, nowAt)
+    expect(second.stoppedEarly).toBe(false)
+    expect(second.invoices).toBe(2) // I3, I4 — not I1 / I2 again
+    expect(db.tables.payroll_adjustments).toHaveLength(8)
+    expect(statusRow(db)).toMatchObject({ cursor: null, stopped_early: false, failed: 0 })
+    expect(statusRow(db)?.completed_at).toBeTruthy()
+  })
+  it('out of time before the list is even built: nothing worked, the status row is still written', async () => {
+    const db = seed()
+    pay(db, 10000)
+    const r = await runRecurringCommissionSweep(db.client, ORG, nowAt, { deadlineMs: 0, clock: () => 1 })
+    expect([r.stoppedEarly, r.invoices, r.written]).toEqual([true, 0, 0])
+    expect(statusRow(db)).toMatchObject({ stopped_early: true, cursor: null })
+  })
+  it('an invoice that errors is counted, reported (failed / error) and stored; the others still run', async () => {
+    const db = seed()
+    addInvoices(db, ['I2'])
+    pay(db, 10000)
+    const client = db.client as unknown as { from: (t: string) => unknown }
+    const real = client.from.bind(client)
+    const failing: unknown = new Proxy({}, { get: (_t, k) => (k === 'maybeSingle' ? async () => ({ data: null, error: { message: 'boom', code: 'XX000' } }) : () => failing) })
+    jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    let hit = 0
+    client.from = (t: string) => (t === 'quote_approvals' && hit++ === 0 ? failing : real(t))
+    const r = await runRecurringCommissionSweep(db.client, ORG, nowAt)
+    expect([r.failed, r.error, r.invoices]).toEqual([1, 'boom', 1])
+    expect(statusRow(db)).toMatchObject({ failed: 1, last_error: 'boom', completed_at: null })
+    expect(db.tables.payroll_adjustments).toHaveLength(2) // the healthy invoice was paid
+  })
+  it('a plan\'s lines and first invoice are read once per sweep, however many invoices it has', async () => {
+    const db = seed({ rule: { mode: 'flat_per_sale', amount: 50, setterAmount: null } })
+    addInvoices(db, ['I2', 'I3', 'I4'])
+    pay(db, 10000)
+    const reads = countReads(db)
+    await runRecurringCommissionSweep(db.client, ORG, nowAt)
+    expect(reads.filter((t) => t === 'work_orders')).toHaveLength(1)
+  })
+  it('companies are swept longest-since-last-run first (never-run first), so none starves', async () => {
+    const db = seed()
+    db.tables.recurring_commission_status = [{ org_id: 'A', ran_at: '2026-12-19T00:00:00Z' }, { org_id: 'B', ran_at: '2026-12-18T00:00:00Z' }]
+    expect(await orderCompaniesForSweep(db.client, ['A', 'B', 'C'])).toEqual(['C', 'B', 'A'])
   })
 })
 
