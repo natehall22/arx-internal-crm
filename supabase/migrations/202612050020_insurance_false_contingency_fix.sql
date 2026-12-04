@@ -32,11 +32,12 @@ CREATE TABLE IF NOT EXISTS release_backups.insurance_false_contingency_rows (
   undone_at     timestamptz NULL,
   PRIMARY KEY (run_id, opportunity_id)
 );
+ALTER TABLE release_backups.insurance_false_contingency_rows ADD COLUMN IF NOT EXISTS status text NULL;
 
 CREATE OR REPLACE FUNCTION release_backups.insurance_false_contingency_candidates()
 RETURNS TABLE (opportunity_id uuid, org_id uuid, status text, prev_stage text)
 LANGUAGE sql STABLE AS $$
-  SELECT o.id, o.org_id, o.status, o.insurance_stage
+  SELECT o.id, o.org_id, o.status::text, o.insurance_stage::text
     FROM public.opportunities o
    WHERE o.job_source = 'insurance'
      AND o.insurance_stage = 'contingency_signed'
