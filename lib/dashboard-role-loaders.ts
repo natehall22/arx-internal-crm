@@ -107,7 +107,7 @@ export function planContractValue(p: ServicePlan, from: string, to: string, paus
     // A membership package bills every month it covers (the 1st inside the window), visits or not — the same rule as Ready to bill.
     const isPackage = !!p.included_services?.length
     const months = isPackage
-      ? memberMonths(p, from.slice(8, 10) === '01' ? from.slice(0, 7) : nextMonth(from.slice(0, 7)), to.slice(0, 7), pauses)
+      ? memberMonths(p, from.slice(8, 10) === '01' || from <= p.start_date ? from.slice(0, 7) : nextMonth(from.slice(0, 7)), to.slice(0, 7), pauses)
       : Array.from(new Set(dates.map((d) => d.slice(0, 7))))
     const prices = months.map((m) => planPriceOn(p, `${m}-01`))
     return { value: prices.reduce<number>((t, x) => t + (x ?? 0), 0), counted: prices.some((x) => x != null) || months.length === 0 }
