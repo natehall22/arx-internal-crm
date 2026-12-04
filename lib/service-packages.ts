@@ -205,19 +205,46 @@ const monthAfter = (ym: string): string => {
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
 }
 
+export type PausePeriod = { from: string; to: string | null }
+
+/**
+ * Pause periods from a plan's history rows (service_plan_changes: paused / resumed / auto_resumed), oldest first. `from` = the day
+ * it was paused, `to` = the day it resumed (null = still paused). A resume with no open pause, or a second pause while paused, is ignored.
+ */
+export function pausePeriodsFromChanges(rows: ReadonlyArray<{ action: string; changed_at: string }>): PausePeriod[] {
+  const sorted = [...rows].sort((a, b) => (a.changed_at < b.changed_at ? -1 : a.changed_at > b.changed_at ? 1 : 0))
+  const out: PausePeriod[] = []
+  for (const r of sorted) {
+    const day = r.changed_at.slice(0, 10)
+    const open = out.length > 0 && out[out.length - 1].to === null
+    if (r.action === 'paused') {
+      if (!open) out.push({ from: day, to: null })
+    } else if (r.action === 'resumed' || r.action === 'auto_resumed') {
+      if (open) out[out.length - 1].to = day
+    }
+  }
+  return out
+}
+
 /**
  * The months (YYYY-MM, oldest first) a package plan bills a flat fee for, inside [fromMonth, toMonth]: every month whose FIRST
  * day the plan covers (start date on or before the 1st, end date on or after it). So a 12-month term bills exactly 12 months
- * wherever in the month it starts (start Mar 15, end next Mar 14 = Apr … Mar); work done before the first billed 1st is free.
- * A PAUSED plan bills no month (default: the office can bill the months after Resume; nothing says since when it was paused).
+ * wherever in the month it starts (start Mar 15, end next Mar 14 = Apr ... Mar); work done before the first billed 1st is free.
+ * A month whose 1st falls inside a pause period (paused on/before it, resumed after it) is not billed; earlier and later months are.
+ * `pauses` come from `pausePeriodsFromChanges`. A plan that is paused now but has no open pause in its history (unreadable or
+ * missing) bills nothing: the safe answer.
  * Plans without included services are not packages: [] (they keep the visit-based rule).
  */
-export function memberMonths(p: { start_date: string; end_date: string | null; status: string; included_services?: readonly unknown[] | null }, fromMonth: string, toMonth: string): string[] {
+export function memberMonths(p: { start_date: string; end_date: string | null; status: string; included_services?: readonly unknown[] | null }, fromMonth: string, toMonth: string, pauses: readonly PausePeriod[] = []): string[] {
   if (!p.included_services || p.included_services.length === 0) return []
-  if (p.status === 'paused') return []
+  if (p.status === 'paused' && !pauses.some((x) => x.to === null)) return []
   const startMonth = Number(p.start_date.slice(8, 10)) === 1 ? p.start_date.slice(0, 7) : monthAfter(p.start_date.slice(0, 7))
   const endMonth = p.end_date ? p.end_date.slice(0, 7) : null
   const out: string[] = []
-  for (let m = fromMonth > startMonth ? fromMonth : startMonth; m <= toMonth && (!endMonth || m <= endMonth); m = monthAfter(m)) out.push(m)
+  for (let m = fromMonth > startMonth ? fromMonth : startMonth; m <= toMonth && (!endMonth || m <= endMonth); m = monthAfter(m)) {
+    const first = `${m}-01`
+    if (pauses.some((x) => x.from <= first && (x.to === null || first < x.to))) continue
+    out.push(m)
+  }
   return out
 }

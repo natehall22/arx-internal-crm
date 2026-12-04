@@ -33,7 +33,7 @@ import {
   type NotBillable,
 } from '@/lib/service-billing'
 import { memberMonths, readIncludedServices } from '@/lib/service-packages'
-import { loadCompletedServiceVisits } from '@/lib/service-plans-db'
+import { loadCompletedServiceVisits, loadPausePeriods } from '@/lib/service-plans-db'
 import { readServiceBillingSettings } from '@/lib/service-billing-settings'
 import { ymdInZone, addDaysYmd, SERVICE_VISIT_TYPE, type BillingBasis } from '@/lib/service-plans'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -205,17 +205,18 @@ async function loadSkippedServiceVisits(admin: SupabaseClient, orgId: string, fr
 /**
  * Membership packages (per-month plans with included services): the months each one bills a flat fee for, from the calendar —
  * `memberMonths` between the look-back and the current month (lib/service-packages.ts). Active and ended plans (a term that ended
- * still bills the months it covered); paused and one-off plans never. null = could not read (fail closed: the screen says so);
+ * still bills the months it covered); a paused plan loses only the months whose 1st falls inside a pause (history in service_plan_changes); one-off plans never. null = could not read (fail closed: the screen says so);
  * before migration 202612050010 there are no packages, so an empty answer.
  */
 async function loadMemberMonths(admin: SupabaseClient, orgId: string, fromMonth: string, toMonth: string): Promise<{ planIds: string[]; members: Map<string, Set<string>> } | null> {
   const members = new Map<string, Set<string>>()
+  const rows: Array<{ id: string; status: string; start_date: string; end_date: string | null; included_services: unknown; one_off: boolean | null }> = []
   for (let page = 0; ; page += 1000) {
     const { data, error } = await orgDb(admin, orgId)
       .from('service_plans')
       .select('id, status, start_date, end_date, included_services, billing_basis, one_off')
       .eq('billing_basis', 'per_month')
-      .in('status', ['active', 'ended'])
+      .in('status', ['active', 'paused', 'ended'])
       .not('included_services', 'is', null)
       .order('id')
       .range(page, page + 999)
@@ -224,12 +225,15 @@ async function loadMemberMonths(admin: SupabaseClient, orgId: string, fromMonth:
       console.error('[billing] read package plans failed', error)
       return null
     }
-    for (const r of (data ?? []) as Array<{ id: string; status: string; start_date: string; end_date: string | null; included_services: unknown; one_off: boolean | null }>) {
-      if (r.one_off === true) continue
-      const months = memberMonths({ start_date: r.start_date, end_date: r.end_date, status: r.status, included_services: readIncludedServices(r.included_services) }, fromMonth, toMonth)
-      if (months.length) members.set(r.id, new Set(months))
-    }
+    rows.push(...((data ?? []) as typeof rows))
     if ((data ?? []).length < 1000) break
+  }
+  const pauses = await loadPausePeriods(admin, orgId, rows.filter((r) => r.one_off !== true).map((r) => r.id))
+  if (!pauses) return null
+  for (const r of rows) {
+    if (r.one_off === true) continue
+    const months = memberMonths({ start_date: r.start_date, end_date: r.end_date, status: r.status, included_services: readIncludedServices(r.included_services) }, fromMonth, toMonth, pauses.get(r.id) ?? [])
+    members.set(r.id, new Set(months)) // kept even when empty: a package never falls back to the visit rule
   }
   return { planIds: Array.from(members.keys()), members }
 }

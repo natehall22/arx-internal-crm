@@ -24,9 +24,9 @@ import type { OrgFeatures } from '@/lib/org-features'
 import { loadQuickBooksStuckQueue } from '@/lib/quickbooks/activity'
 import type { ReportContext, ReportResult } from '@/lib/reporting/run'
 import type { ReportSpec } from '@/lib/reporting/report-spec'
-import { memberMonths } from '@/lib/service-packages'
+import { memberMonths, type PausePeriod } from '@/lib/service-packages'
 import { addDaysYmd, daysBetweenYmd, planPriceOn, planVisitDates, visitPrice, ymdInZone, type ServicePlan } from '@/lib/service-plans'
-import { loadCompletedServiceVisits, sortVisits, loadVisits, type PlansLoad, type VisitView } from '@/lib/service-plans-db'
+import { loadCompletedServiceVisits, loadPausePeriods, sortVisits, loadVisits, type PlansLoad, type VisitView } from '@/lib/service-plans-db'
 import { loadReadyToBill, type UnpaidServiceInvoice } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadClockState, loadWorkSecondsByJob, loadWorkSecondsByStop } from '@/lib/time-tracking-db'
@@ -96,7 +96,7 @@ function nextMonth(ym: string): string {
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
 }
 
-export function planContractValue(p: ServicePlan, from: string, to: string): { value: number; counted: boolean } {
+export function planContractValue(p: ServicePlan, from: string, to: string, pauses: readonly PausePeriod[] = []): { value: number; counted: boolean } {
   if (p.billing_basis === 'per_hour') return { value: 0, counted: false }
   const dates = planVisitDates(p, from, to)
   if (p.billing_basis === 'per_visit') {
@@ -107,7 +107,7 @@ export function planContractValue(p: ServicePlan, from: string, to: string): { v
     // A membership package bills every month it covers (the 1st inside the window), visits or not — the same rule as Ready to bill.
     const isPackage = !!p.included_services?.length
     const months = isPackage
-      ? memberMonths(p, from.slice(8, 10) === '01' ? from.slice(0, 7) : nextMonth(from.slice(0, 7)), to.slice(0, 7))
+      ? memberMonths(p, from.slice(8, 10) === '01' ? from.slice(0, 7) : nextMonth(from.slice(0, 7)), to.slice(0, 7), pauses)
       : Array.from(new Set(dates.map((d) => d.slice(0, 7))))
     const prices = months.map((m) => planPriceOn(p, `${m}-01`))
     return { value: prices.reduce<number>((t, x) => t + (x ?? 0), 0), counted: prices.some((x) => x != null) || months.length === 0 }
@@ -205,9 +205,12 @@ async function contractedRecurring(ctx: RoleCtx, card: DashboardCard, goal: numb
   let counted = 0
   let hourly = 0
   let unpriced = 0
+  const pkgIds = plans.filter((x) => x.status === 'active' && x.billing_basis === 'per_month' && x.included_services?.length).map((x) => x.id)
+  const pauses = pkgIds.length ? await loadPausePeriods(ctx.admin, ctx.orgId, pkgIds) : new Map<string, PausePeriod[]>()
+  if (!pauses) return tile(card, goal, null)
   for (const p of plans.filter((x) => x.status === 'active')) {
     if (p.billing_basis === 'per_hour') { hourly += 1; continue }
-    const r = planContractValue(p, from, to)
+    const r = planContractValue(p, from, to, pauses.get(p.id) ?? [])
     if (!r.counted) { unpriced += 1; continue }
     total += r.value
     counted += 1
