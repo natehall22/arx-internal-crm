@@ -206,7 +206,7 @@ async function contractedRecurring(ctx: RoleCtx, card: DashboardCard, goal: numb
   let hourly = 0
   let unpriced = 0
   const pkgIds = plans.filter((x) => x.status === 'active' && x.billing_basis === 'per_month' && x.included_services?.length).map((x) => x.id)
-  const pauses = pkgIds.length ? await loadPausePeriods(ctx.admin, ctx.orgId, pkgIds) : new Map<string, PausePeriod[]>()
+  const pauses = pkgIds.length ? await loadPausePeriods(ctx.admin, ctx.orgId, pkgIds, ctx.win.timeZone) : new Map<string, PausePeriod[]>()
   if (!pauses) return tile(card, goal, null)
   for (const p of plans.filter((x) => x.status === 'active')) {
     if (p.billing_basis === 'per_hour') { hourly += 1; continue }

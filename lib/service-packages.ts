@@ -208,14 +208,14 @@ const monthAfter = (ym: string): string => {
 export type PausePeriod = { from: string; to: string | null }
 
 /**
- * Pause periods from a plan's history rows (service_plan_changes: paused / resumed / auto_resumed), oldest first. `from` = the day
+ * Pause periods from a plan's history rows (service_plan_changes: paused / resumed / auto_resumed), oldest first. `dayOf` turns a timestamp into the company's calendar day; `from` = the day
  * it was paused, `to` = the day it resumed (null = still paused). A resume with no open pause, or a second pause while paused, is ignored.
  */
-export function pausePeriodsFromChanges(rows: ReadonlyArray<{ action: string; changed_at: string }>): PausePeriod[] {
+export function pausePeriodsFromChanges(rows: ReadonlyArray<{ action: string; changed_at: string }>, dayOf: (iso: string) => string): PausePeriod[] {
   const sorted = [...rows].sort((a, b) => (a.changed_at < b.changed_at ? -1 : a.changed_at > b.changed_at ? 1 : 0))
   const out: PausePeriod[] = []
   for (const r of sorted) {
-    const day = r.changed_at.slice(0, 10)
+    const day = dayOf(r.changed_at) // the company's own day (service-plans `ymdInZone` with orgs.timezone), never the UTC slice
     const open = out.length > 0 && out[out.length - 1].to === null
     if (r.action === 'paused') {
       if (!open) out.push({ from: day, to: null })

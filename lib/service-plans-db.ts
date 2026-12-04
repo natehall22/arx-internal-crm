@@ -2447,7 +2447,7 @@ export async function loadCompletedServiceVisits(admin: SupabaseClient, orgId: s
 }
 
 /** Pause periods of the given plans from their history (paused / resumed / auto_resumed). null = could not read (callers fail closed). */
-export async function loadPausePeriods(admin: SupabaseClient, orgId: string, planIds: string[]): Promise<Map<string, PausePeriod[]> | null> {
+export async function loadPausePeriods(admin: SupabaseClient, orgId: string, planIds: string[], timeZone: string): Promise<Map<string, PausePeriod[]> | null> {
   const out = new Map<string, PausePeriod[]>()
   for (let i = 0; i < planIds.length; i += 100) {
     const chunk = planIds.slice(i, i + 100)
@@ -2472,7 +2472,7 @@ export async function loadPausePeriods(admin: SupabaseClient, orgId: string, pla
       }
       if ((data ?? []).length < 1000) break
     }
-    byPlan.forEach((rows, id) => out.set(id, pausePeriodsFromChanges(rows)))
+    byPlan.forEach((rows, id) => out.set(id, pausePeriodsFromChanges(rows, (iso) => ymdInZone(new Date(iso), timeZone))))
   }
   return out
 }
