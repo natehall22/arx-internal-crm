@@ -22,7 +22,7 @@ export type WorkStatus = 'needs_scheduling' | 'scheduled' | 'rolled' | 'done' | 
 export const WORK_STATUS_LABELS: Record<WorkStatus, string> = {
   needs_scheduling: 'Needs scheduling',
   scheduled: 'Scheduled',
-  rolled: 'Not ready — rolled',
+  rolled: 'Rolled (not ready)',
   done: 'Done',
   ready_to_bill: 'Done, ready to bill',
 }

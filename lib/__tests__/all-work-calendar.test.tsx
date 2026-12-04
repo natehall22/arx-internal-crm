@@ -60,10 +60,10 @@ describe('All work month chips', () => {
     fireEvent.change(screen.getByPlaceholderText(/Search customer/), { target: { value: 'builder' } })
     await waitFor(() => expect(document.querySelectorAll('[data-month-chips] a')).toHaveLength(2)) // the 2-day grading job sits on Nov 10 and 11
     fireEvent.change(screen.getByPlaceholderText(/Search customer/), { target: { value: '' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Done, ready to bill' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Status filter: Done, ready to bill' }))
     await waitFor(() => expect(document.querySelectorAll('[data-month-chips] a')).toHaveLength(1))
     expect(screen.getByLabelText('Thu, Nov 12: 1 item')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Not ready — rolled' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Status filter: Rolled (not ready)' }))
     await waitFor(() => expect(document.querySelectorAll('[data-month-chips] a')).toHaveLength(2))
   })
 })
@@ -74,8 +74,8 @@ describe('All work filter bar: billing and assignee picker', () => {
     global.fetch = jest.fn(async (url: RequestInfo | URL) => (String(url).startsWith('/api/ops/all-work') ? ({ ok: true, json: async () => ({ ...HARNESS_ALL_WORK, canBill: false }) } as Response) : ({ ok: true, json: async () => ({ views: [] }) } as Response))) as never
     render(<AllWorkCalendar />)
     await screen.findByLabelText('Tue, Nov 10: 3 items')
-    expect(screen.queryByRole('button', { name: 'Done, ready to bill' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Status filter: Done, ready to bill' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Status filter: Done' })).toBeTruthy()
     global.fetch = orig
   })
   it('the picker shows a removed saved id as a removable row, and closes on Escape and outside click', async () => {

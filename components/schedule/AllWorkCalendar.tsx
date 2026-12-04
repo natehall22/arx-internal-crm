@@ -182,8 +182,8 @@ export default function AllWorkCalendar() {
                   </button>
                   <div className="hidden flex-col gap-0.5 lg:flex" data-month-chips>
                     {chips.map((i) => (
-                      <Link key={i.key} href={i.href} title={`${chipTitle(i)}${i.rolls > 0 ? ` (${rolledLabel(i.rolls)})` : ''}`} className="flex items-center gap-1 rounded-sm bg-surface-subtle px-0.5 text-ui-sm leading-5 text-ink hover:bg-surface-line">
-                        <span aria-hidden="true" className="inline-flex h-5 min-w-[1.75rem] shrink-0 items-center justify-center rounded-sm px-0.5 text-ui-sm font-bold text-white" style={{ backgroundColor: color(i.trade) }}>
+                      <Link key={i.key} href={i.href} title={`${chipTitle(i)}${i.rolls > 0 ? ` (${rolledLabel(i.rolls)})` : ''}`} className="flex items-center gap-1 rounded-ui bg-surface-subtle px-0.5 text-ui-sm leading-5 text-ink hover:bg-surface-line">
+                        <span aria-hidden="true" className="inline-flex h-5 min-w-[1.75rem] shrink-0 items-center justify-center rounded-ui px-0.5 text-ui-sm font-bold text-white" style={{ backgroundColor: color(i.trade) }}>
                           {typeBadge(i.trade ? tradeLabelOf(i.trade) : i.kind === 'appointment' ? 'Appointment' : i.title)}
                         </span>
                         <span className="truncate">{chipTitle(i)}</span>

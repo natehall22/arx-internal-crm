@@ -209,7 +209,7 @@ export default function ScheduleFilterBar({
           {statusChoices.map((st) => {
             const on = value.statuses.includes(st)
             return (
-              <button key={st} type="button" aria-pressed={on} onClick={() => toggle('statuses', st)} className={chipClass(on)}>
+              <button key={st} type="button" aria-pressed={on} aria-label={`Status filter: ${WORK_STATUS_LABELS[st]}`} onClick={() => toggle('statuses', st)} className={chipClass(on)}>
                 <span aria-hidden="true" className="h-3 w-3 rounded-full border border-white/70" style={{ backgroundColor: WORK_STATUS_COLORS[st] }} />
                 {WORK_STATUS_LABELS[st]}
               </button>
