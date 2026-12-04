@@ -28,6 +28,8 @@ describe('pay sheet model (golden)', () => {
         { customer: 'Advance repaid', address: '', payType: 'Advance Repaid', amount: -500, running: 2160 },
         { customer: 'Correction', address: '', payType: 'Correction', amount: -154.5, running: 2005.5 },
       ],
+      // adjustment reasons print always (Nathan, 2026-12-03); the advance line is a system line and has none
+      notes: ['Correction: Gutter credit, 6% back'],
     })
   })
   it('a company label wins; math only when switched on; an open week is a preview', () => {
@@ -60,7 +62,8 @@ describe('pay sheet PDF', () => {
     expect(text(approved)).toContain('Self-Generated')
     expect(text(approved)).toContain('TOTAL TO PAY')
     expect(text(approved)).not.toContain('PREVIEW')
-    expect(text(approved)).not.toMatch(/7%|6%/)
+    expect(text(approved)).not.toMatch(/7%/) // commission math stays show-math-only
+    expect(text(approved)).toContain('Gutter credit') // adjustment reasons are always in the Notes
     expect(text(preview)).toContain('PREVIEW - not final')
     expect(text(preview)).toContain('Preview made Nov 12, 2026')
   })
@@ -144,5 +147,34 @@ describe('adjustment lines are never blank', () => {
     const b = buildPaySheet(week, withoutJob, settings)
     expect(a.rows.map((r) => [r.amount, r.running])).toEqual(b.rows.map((r) => [r.amount, r.running]))
     expect(a.total).toBe(b.total)
+  })
+})
+
+describe('Notes block', () => {
+  const w = { state: 'approved' as const, period: { payDate: '2026-12-04', weekStart: '2026-11-23', weekEnding: '2026-11-29' } } as unknown as import('@/lib/payroll-pay-week').PayWeek
+  const p: PayWeekPerson = { userId: 'u', name: 'N', roleLabel: '', total: 0, raw: 0, hoursMissing: false, lines: [
+    { kind: 'Commission', what: 'x', math: '$1 × 7%', amount: 100, jobId: 'a', jobNumber: '26-0037', participantRole: 'sales_rep', roleKey: 'sales_rep', customer: 'Jane', address: '1 Elm St' },
+    { kind: 'Adjustment', what: 'Fix', math: 'job ran negative, split evenly', amount: -226.02, jobId: 'a', jobNumber: '26-0037', adjustmentKind: 'fix', customer: 'Jane', address: '1 Elm St' },
+    { kind: 'Adjustment', what: 'Fix', math: '   ', amount: 5, adjustmentKind: 'fix' },
+    { kind: 'Adjustment', what: 'Advance', math: 'Repaying advance $500', amount: -50, adjustmentKind: 'advance_recovery' },
+  ] }
+  it('one line per fix with a typed reason, with or without show math; commission math and system lines never', () => {
+    for (const showMath of [false, true]) {
+      const s = buildPaySheet(w, p, { labels: {}, showMath })
+      expect(s.notes).toEqual(['26-0037 · Withholding: job ran negative, split evenly'])
+    }
+  })
+  it('no reasons = no notes key; the PDF draws the notes and the total box on one page', () => {
+    const none = buildPaySheet(w, { ...p, lines: [p.lines[0]] }, { labels: {}, showMath: false })
+    expect('notes' in none).toBe(false)
+    const pdf = buildPersonPaySheetPdf(buildPaySheet(w, p, { labels: {}, showMath: false }), { companyName: 'Acme', colors: DEFAULT_PAY_SHEET.colors, logo: null, generatedOn: '2026-12-03' }).toString('latin1')
+    expect(pdf).toContain('Notes')
+    expect(pdf).toContain('job ran negative')
+    expect((pdf.match(/\/Type \/Page\b/g) ?? []).length).toBe(1)
+  })
+  it('long notes flow to a continued page', () => {
+    const s = { ...buildPaySheet(w, p, { labels: {}, showMath: false }), notes: Array.from({ length: 80 }, (_, i) => `26-00${i} · Withholding: ${'long reason '.repeat(12)}`) }
+    const pdf = buildPersonPaySheetPdf(s, { companyName: 'Acme', colors: DEFAULT_PAY_SHEET.colors, logo: null, generatedOn: '2026-12-03' }).toString('latin1')
+    expect(pdf).toContain('Notes \\(continued\\)') // jsPDF escapes parentheses
   })
 })
