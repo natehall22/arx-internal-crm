@@ -6,6 +6,10 @@ import { PageHeader } from '@/components/ui/page-header'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import Link from 'next/link'
+import { Suspense } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { ReportsTabs } from '@/components/reports/ReportsTabs'
+import { canSeeCoaching, reportsTabFromParam } from '@/lib/reports-tabs'
 import type { ReportResult } from '@/lib/reporting/run'
 import type { ReportSpec, DatePreset } from '@/lib/reporting/report-spec'
 import type { ReportTemplate } from '@/lib/reporting/templates'
@@ -113,10 +117,15 @@ function KpiTiles({ defs, preset }: { defs: KpiDef[]; preset: DatePreset }) {
   return <StatTiles tiles={tiles} className="mb-4" />
 }
 
+// useSearchParams needs a Suspense boundary above it for the build.
 export default function ReportsPage() {
+  return <Suspense fallback={null}><ReportsPageInner /></Suspense>
+}
+
+function ReportsPageInner() {
   const [meta, setMeta] = useState<Meta | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState<'overview' | 'forecast'>('overview')
+  const requestedTab = reportsTabFromParam(useSearchParams()?.get('tab'))
   const [preset, setPreset] = useState<DatePreset>('30d')
 
   const load = useCallback(async () => {
@@ -126,6 +135,9 @@ export default function ReportsPage() {
     setMeta(json)
   }, [])
   useEffect(() => { void load() }, [load])
+
+  // ?tab=forecast without reports:financials is just Overview.
+  const activeTab = requestedTab === 'forecast' && meta?.finance ? 'forecast' : 'overview'
 
   // The company's industry profile picks the KPI row and cards (meta.overview); none = today's roofing overview.
   const TILES = meta?.overview?.tiles ?? ROOFING_TILES
@@ -152,17 +164,7 @@ export default function ReportsPage() {
           primary={<Link href="/reports/explore" className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white">All reports</Link>}
         />
 
-        <div className="flex gap-1 mb-6 border-b overflow-x-auto">
-          {(meta?.finance ? (['overview', 'forecast'] as const) : (['overview'] as const)).map((t) => (
-            <button key={t} onClick={() => setActiveTab(t)}
-              className={`min-h-[44px] px-4 py-3 font-medium text-sm border-b-2 -mb-px ${activeTab === t ? 'border-brand-700 text-brand-800' : 'border-transparent text-gray-700 hover:text-gray-900'}`}>
-              {t === 'overview' ? 'Overview' : 'Forecast'}
-            </button>
-          ))}
-          <Link href="/reports/coaching" className="inline-flex min-h-[44px] items-center px-4 py-3 font-medium text-sm border-b-2 border-transparent text-gray-700 hover:text-gray-900">
-            Team Coaching
-          </Link>
-        </div>
+        <ReportsTabs active={activeTab} forecast={!!meta?.finance} coaching={canSeeCoaching(meta?.role)} />
 
         {error && <p style={{ color: '#a32d2d' }}>{error}</p>}
         {!meta && !error && <p>Loading…</p>}

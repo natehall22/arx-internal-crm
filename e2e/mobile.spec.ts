@@ -2070,6 +2070,23 @@ test('reports home (lawn) / billed and collected, no roofing numbers', async ({ 
   await expectNoSidewaysScroll(page)
 })
 
+// Reports tabs are links: Overview / Forecast / Team Coaching, Forecast survives ?tab=, strip scrolls in its own box.
+test('reports tabs / links, active tab, no sideways page scroll', async ({ page }) => {
+  await mockApi(page)
+  await page.route('**/api/reports/run', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    return route.fulfill(json({ ...TEMPLATE_META(REPORT_TEMPLATES), finance: true, role: 'admin' }))
+  })
+  await page.goto('/dev-harness/reports-home?tab=forecast')
+  const tabs = page.getByRole('navigation', { name: 'Reports sections' })
+  await tabs.getByRole('link', { name: 'Team Coaching' }).waitFor()
+  await expect(tabs.getByRole('link', { name: 'Forecast' })).toHaveAttribute('aria-current', 'page')
+  await expect(tabs.getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/reports')
+  await expect(tabs.getByRole('link', { name: 'Team Coaching' })).toHaveAttribute('href', '/reports/coaching')
+  for (const l of await tabs.getByRole('link').all()) expect((await l.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await expectNoSidewaysScroll(page)
+})
+
 test('Ask AI in the top bar opens the assistant panel', async ({ page }) => {
   await mockApi(page)
   await mockAllowlistedAssistant(page)
