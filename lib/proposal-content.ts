@@ -40,6 +40,8 @@ export type ProposalPdfContent = {
   findingsTitle?: string
   /** Set only for a non-roofing company: the PDF lists every line (what the customer's quote page lists), whatever each line's show_to_customer says. Absent for roofing, so its snapshots and PDF are unchanged. */
   listAllLines?: true
+  /** `false` only for a roofing proposal made from now on: "Project Includes" lists Description / Qty / Unit with no dollar amount per line (Nathan, 2026-12-04). Absent = prices print (other profiles, and every snapshot saved before this existed, so a rebuilt old PDF is unchanged). */
+  linePrices?: false
 }
 
 function obj(v: unknown): Record<string, unknown> {
@@ -105,7 +107,7 @@ export function resolveProposalContent(org: { settings?: unknown } | null | unde
     detailsSubtitle: d.detailsSubtitle,
     proposalWord: profile.terms.proposal,
     findingsTitle: profile.terms.inspection && profile.terms.inspection !== BASE_TERMS.inspection ? `${profile.terms.inspection} notes` : 'Inspection Findings',
-    ...(profile.id !== 'roofing' ? { listAllLines: true as const } : {}),
+    ...(profile.id !== 'roofing' ? { listAllLines: true as const } : { linePrices: false as const }),
   }
 }
 
