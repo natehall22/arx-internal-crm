@@ -238,7 +238,7 @@ export default function ServicePlanTemplatesCard() {
                 )}
               </Field>
               {newType !== null ? (
-                <div className="flex flex-col gap-2 rounded-md border border-gray-300 p-3">
+                <div className="flex flex-col gap-2 rounded-ui border border-gray-300 p-3">
                   <Field label="New service type name">
                     {(a) => (
                       <Input
