@@ -1,7 +1,8 @@
 /** @jest-environment node */
 /**
  * One document, one line list: a non-roofing company's proposal PDF lists every line like its quote page does (whatever the
- * line's show_to_customer says); roofing keeps the flag and its resolved content has no new key (snapshots unchanged).
+ * line's show_to_customer says); roofing keeps the flag. Roofing's default is no per-line prices (`linePrices: false`, an owner setting), so its content
+ * carries that key; other profiles and snapshots saved before it have no key and print prices as always.
  */
 jest.mock('@react-pdf/renderer', () => ({ Document: 'document', Page: 'page', Text: 'text', View: 'view', StyleSheet: { create: (s: unknown) => s }, Image: 'image' }))
 
@@ -59,6 +60,21 @@ describe('proposal PDF per-line prices', () => {
       expect(out).toContain('437')
       expect(out).toMatch(/>Total</)
     }
+  })
+  it('prices off: a shown discount line still prints its amount; a percent line prints without its rate; positives stay unpriced', () => {
+    const d = priced({})
+    const lines = [
+      { ...li('Tear off', true, false), unit: 'sq', quantity: 20, unit_price: 437, line_total: 8740 },
+      { ...li('Overhead', true, false), unit: 'percent', quantity: 10, unit_price: 10, line_total: 874 },
+      { ...li('Loyalty credit', true, false), unit: 'ea', quantity: 1, unit_price: -251, line_total: -251 },
+    ]
+    const out = html({ ...d, lineItems: lines })
+    expect(out).toContain('251')
+    expect(out).not.toContain('8,740')
+    expect(out).not.toContain('874')
+    expect(out).toContain('Overhead')
+    expect(out).not.toMatch(/>10</)
+    expect(out).toContain('Tear off')
   })
   it('a snapshot saved before this (no linePrices key) still prints the price, so a rebuilt old PDF is unchanged', () => {
     const d = priced({})

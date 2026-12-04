@@ -1020,7 +1020,9 @@ export default function ProposalDetailPage() {
                   </table>
                 </div>
                 {showVisibilityToggle ? <p className="text-xs text-gray-700 mt-2">
-                  Items with "Show to Customer" enabled will be itemized on the customer-facing proposal. 
+                  {content?.linePrices === false
+                    ? 'Items with "Show to Customer" enabled are listed on the customer-facing proposal without prices (a discount still shows its amount). '
+                    : 'Items with "Show to Customer" enabled will be itemized on the customer-facing proposal. '}
                   Hidden items are still included in the total price.
                 </p> : null}
               </div>

@@ -833,12 +833,16 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
 
   // Roofing proposals list what is included without a dollar amount per line (the investment section still prints the total).
   const showLinePrices = content.linePrices !== false
+  const isDiscountLine = (i: { line_total: number }) => Number(i.line_total) < 0
 
   // Selected add-ons (gutters, decking, ...) are part of the price, so they list with the rest of the scope.
   const visibleLineItems = [
     ...lineItems.filter(i => (content.listAllLines || i.show_to_customer) && !i.is_adder),
     ...lineItems.filter(i => (content.listAllLines || i.show_to_customer) && i.is_adder),
   ]
+
+  // With prices off, a shown discount line still prints its amount (the customer sees the saving), so the column stays only then.
+  const showTotalColumn = showLinePrices || visibleLineItems.some(isDiscountLine)
 
   // The warranties list, Ways to Pay page and insurance line are the original company's own promises: another company never prints them.
   const showOriginalCopy = company?.original !== false
@@ -1017,17 +1021,18 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
               </View>
               <View style={styles.table}>
                 <View style={styles.tableHeader}>
-                  <Text style={[styles.tableHeaderCell, showLinePrices ? styles.col1 : styles.col1Wide]}>Description</Text>
+                  <Text style={[styles.tableHeaderCell, showTotalColumn ? styles.col1 : styles.col1Wide]}>Description</Text>
                   <Text style={[styles.tableHeaderCell, styles.col2]}>Qty</Text>
                   <Text style={[styles.tableHeaderCell, styles.col3]}>Unit</Text>
-                  {showLinePrices && <Text style={[styles.tableHeaderCell, styles.col4]}>Total</Text>}
+                  {showTotalColumn && <Text style={[styles.tableHeaderCell, styles.col4]}>Total</Text>}
                 </View>
                 {visibleLineItems.map((item) => (
                   <View key={item.id} style={styles.tableRow}>
-                    <Text style={[styles.tableCellBold, showLinePrices ? styles.col1 : styles.col1Wide]}>{item.name}</Text>
-                    <Text style={[styles.tableCell, styles.col2]}>{item.quantity}</Text>
-                    <Text style={[styles.tableCell, styles.col3]}>{item.unit}</Text>
-                    {showLinePrices && <Text style={[styles.tableCellBold, styles.col4]}>{formatCurrency(item.line_total)}</Text>}
+                    <Text style={[styles.tableCellBold, showTotalColumn ? styles.col1 : styles.col1Wide]}>{item.name}</Text>
+                    {/* A percent line (Qty / Unit would be the rate) stays blank there when prices are off: the rate reveals the amount. */}
+                    <Text style={[styles.tableCell, styles.col2]}>{!showLinePrices && item.unit === 'percent' ? '' : item.quantity}</Text>
+                    <Text style={[styles.tableCell, styles.col3]}>{!showLinePrices && item.unit === 'percent' ? '' : item.unit}</Text>
+                    {showTotalColumn && <Text style={[styles.tableCellBold, styles.col4]}>{showLinePrices || isDiscountLine(item) ? formatCurrency(item.line_total) : ''}</Text>}
                   </View>
                 ))}
               </View>

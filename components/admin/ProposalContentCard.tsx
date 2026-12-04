@@ -7,13 +7,13 @@ import type { ProposalContentItem } from '@/lib/industry-profiles-proposal'
 import { fillCompanyToken, MAX_BODY_LENGTH, MAX_ITEMS, MAX_TITLE_LENGTH, type ProposalPdfContent } from '@/lib/proposal-content'
 
 type Payload = { content: ProposalPdfContent; defaults: ProposalPdfContent; companyName: string }
-type Form = Pick<ProposalPdfContent, 'coverSubtitle' | 'processTitle' | 'processSubtitle' | 'processSteps' | 'whyUsTitle' | 'whyUsItems'>
+type Form = Pick<ProposalPdfContent, 'coverSubtitle' | 'processTitle' | 'processSubtitle' | 'processSteps' | 'whyUsTitle' | 'whyUsItems'> & { showLinePrices: boolean }
 
 const field = 'min-h-tap w-full rounded-ui border border-surface-line bg-white px-3 text-base text-ink'
 const small = 'min-h-tap rounded-ui border border-surface-line bg-white px-3 text-ui-base font-semibold text-ink disabled:opacity-40'
 
 function toForm(c: ProposalPdfContent): Form {
-  return { coverSubtitle: c.coverSubtitle, processTitle: c.processTitle, processSubtitle: c.processSubtitle, processSteps: c.processSteps.map((i) => ({ ...i })), whyUsTitle: c.whyUsTitle, whyUsItems: c.whyUsItems.map((i) => ({ ...i })) }
+  return { coverSubtitle: c.coverSubtitle, processTitle: c.processTitle, processSubtitle: c.processSubtitle, processSteps: c.processSteps.map((i) => ({ ...i })), whyUsTitle: c.whyUsTitle, whyUsItems: c.whyUsItems.map((i) => ({ ...i })), showLinePrices: c.linePrices !== false }
 }
 
 function ListEditor({ label, noun, items, onChange }: { label: string; noun: string; items: ProposalContentItem[]; onChange: (v: ProposalContentItem[]) => void }) {
@@ -110,6 +110,14 @@ export default function ProposalContentCard({ proposalWord = 'Proposal' }: { pro
               <input value={form.whyUsTitle} maxLength={MAX_TITLE_LENGTH} onChange={(e) => setForm({ ...form, whyUsTitle: e.target.value })} className={field} />
             </label>
             <ListEditor label="Why-choose-us items" noun="item" items={form.whyUsItems} onChange={(whyUsItems) => setForm({ ...form, whyUsItems })} />
+
+            <label className="flex items-start gap-3 rounded-ui border border-surface-line p-3">
+              <input type="checkbox" checked={form.showLinePrices} onChange={(e) => setForm({ ...form, showLinePrices: e.target.checked })} className="mt-1 h-5 w-5" />
+              <span className="flex flex-col gap-1">
+                <span className="text-ui-base font-semibold text-ink">Show line prices on {proposalWord.toLowerCase()}s</span>
+                <span className="text-ui-sm text-ink">Off: the &ldquo;Project Includes&rdquo; list shows each item and quantity without its price (a discount still shows its amount). The total investment always shows.</span>
+              </span>
+            </label>
 
             <section aria-label="Preview" className="flex flex-col gap-2 rounded-ui border border-surface-line bg-surface-subtle p-3 text-ink">
               <h3 className="text-ui-base font-semibold">Preview (text only)</h3>
