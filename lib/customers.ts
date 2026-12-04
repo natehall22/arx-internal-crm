@@ -1,5 +1,6 @@
 import { SupabaseClient } from '@supabase/supabase-js'
 import { enqueueCustomerUpserted } from './integrations'
+import { isPlaceholderEmail } from './format'
 
 interface CustomerData {
   name: string
@@ -46,16 +47,10 @@ function normalizeString(str: string | null | undefined): string {
   return str.toLowerCase().replace(/[^a-z0-9]/g, '')
 }
 
-const PLACEHOLDER_IDENTITY_EMAILS = new Set([
-  'none@none.com',
-  'noemail@noemail.com',
-  'noemail@example.com',
-])
-
 export function normalizeIdentityEmail(email: string | null | undefined): string | null {
   const normalized = email?.trim().toLowerCase()
   if (!normalized) return null
-  if (PLACEHOLDER_IDENTITY_EMAILS.has(normalized)) return null
+  if (isPlaceholderEmail(normalized)) return null
   return normalized
 }
 

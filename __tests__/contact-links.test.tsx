@@ -2,7 +2,8 @@ import { render, screen } from '@testing-library/react'
 
 import EmailLink from '@/components/EmailLink'
 import PhoneLink from '@/components/PhoneLink'
-import { mailtoHref } from '@/lib/format'
+import { isPlaceholderEmail, mailtoHref } from '@/lib/format'
+import { normalizeIdentityEmail } from '@/lib/customers'
 
 describe('PhoneLink / EmailLink: drag-selectable on desktop, still tap-to-call / tap-to-mail', () => {
   it('PhoneLink renders a non-draggable, selectable tel: anchor with the formatted number', () => {
@@ -46,5 +47,11 @@ describe('PhoneLink / EmailLink: drag-selectable on desktop, still tap-to-call /
   it('mailtoHref rejects the none@none.com placeholder', () => {
     expect(mailtoHref('none@none.com')).toBeNull()
     expect(mailtoHref('a@b.co')).toBe('mailto:a@b.co')
+  })
+
+  it.each(['none@none.com', 'noemail@noemail.com', 'NoEmail@example.com'])('placeholder %s is one rule for links and identity matching', (e) => {
+    expect(isPlaceholderEmail(e)).toBe(true)
+    expect(mailtoHref(e)).toBeNull()
+    expect(normalizeIdentityEmail(e)).toBeNull()
   })
 })

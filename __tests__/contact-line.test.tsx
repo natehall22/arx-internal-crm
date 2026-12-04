@@ -24,8 +24,23 @@ describe('ContactLine', () => {
 
   it('lets editors add a missing value through the pencil', () => {
     render(<ContactLine customerId="c1" phone={null} email={null} canEdit />)
-    expect(screen.getByText('Add phone')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Edit email' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add email' }))
     expect(screen.getByLabelText('Email')).toBeInTheDocument()
+  })
+
+  it('treats a placeholder email as empty and returns focus to the opener after Cancel', () => {
+    render(<ContactLine customerId="c1" phone="7045550142" email="noemail@noemail.com" canEdit />)
+    expect(screen.queryByRole('link', { name: /noemail/ })).toBeNull()
+    const add = screen.getByRole('button', { name: 'Add email' })
+    fireEvent.click(add)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('button', { name: 'Add email' })).toHaveFocus()
+  })
+
+  it('keeps focus on the pencil after closing the editor', () => {
+    render(<ContactLine customerId="c1" phone="7045550142" email={null} canEdit />)
+    fireEvent.click(screen.getByRole('button', { name: 'Edit phone' }))
+    fireEvent.keyDown(screen.getByLabelText('Phone'), { key: 'Escape' })
+    expect(screen.getByRole('button', { name: 'Edit phone' })).toHaveFocus()
   })
 })

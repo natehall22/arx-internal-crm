@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import EmailLink from '@/components/EmailLink'
@@ -8,6 +8,7 @@ import PhoneLink from '@/components/PhoneLink'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui'
 import { logFileEvent } from '@/lib/customer-file/events'
+import { isPlaceholderEmail } from '@/lib/format'
 
 type Field = 'phone' | 'email'
 
@@ -22,7 +23,20 @@ export default function ContactLine({ customerId, phone, email, canEdit }: { cus
   const [value, setValue] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const current: Record<Field, string | null> = { phone, email }
+  const current: Record<Field, string | null> = { phone, email: email && !isPlaceholderEmail(email) ? email : null }
+  // After Save / Cancel the editor unmounts; put focus back on that field's pencil / Add button so keyboard and screen-reader users keep their place.
+  const refocus = useRef<Field | null>(null)
+  const openers = useRef<Record<Field, HTMLButtonElement | null>>({ phone: null, email: null })
+  useEffect(() => {
+    if (editing === null && refocus.current) {
+      openers.current[refocus.current]?.focus()
+      refocus.current = null
+    }
+  }, [editing])
+  const close = () => {
+    refocus.current = editing
+    setEditing(null)
+  }
 
   function start(f: Field) {
     setValue(current[f] ?? '')
@@ -39,7 +53,7 @@ export default function ContactLine({ customerId, phone, email, canEdit }: { cus
       if (!res.ok) return setError((await res.json().catch(() => ({}))).error || 'Could not save')
       logFileEvent('quick_action', editing === 'phone' ? 'edit_phone' : 'edit_email')
       toast.success('Saved')
-      setEditing(null)
+      close()
       router.refresh()
     } catch {
       setError('Could not save')
@@ -60,30 +74,34 @@ export default function ContactLine({ customerId, phone, email, canEdit }: { cus
             inputMode={f === 'phone' ? 'tel' : 'email'}
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') setEditing(null) }}
+            onKeyDown={(e) => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') close() }}
             className="min-h-tap w-full max-w-xs rounded-ui border border-surface-line bg-surface px-3 text-base text-ink"
           />
           <Button size="sm" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
-          <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
+          <Button size="sm" variant="ghost" onClick={close}>Cancel</Button>
         </div>
       )
     }
     const text = current[f]
-    const shown = text ? (
-      f === 'phone' ? <PhoneLink value={text} className="inline-flex min-h-tap items-center font-medium text-brand-800 underline-offset-2 hover:underline" /> : <EmailLink value={text} className="inline-flex min-h-tap items-center break-all font-medium text-brand-800 underline-offset-2 hover:underline" />
-    ) : canEdit ? (
-      <span className="font-medium text-ink-muted">{`Add ${label.toLowerCase()}`}</span>
-    ) : null
-    if (!shown) return null
+    if (!text && !canEdit) return null
+    const opener = 'inline-flex min-h-tap items-center justify-center rounded-ui text-ink hover:bg-surface-subtle'
     return (
       <span className="inline-flex flex-wrap items-center gap-x-2 text-ui-base text-ink">
         <span className="text-ink-muted">{label}</span>
-        {shown}
-        {canEdit ? (
-          <button type="button" onClick={() => start(f)} aria-label={`Edit ${label.toLowerCase()}`} className="inline-flex min-h-tap min-w-tap items-center justify-center rounded-ui text-ink hover:bg-surface-subtle">
-            <span aria-hidden="true">✎</span>
+        {text ? (
+          <>
+            {f === 'phone' ? <PhoneLink value={text} className="inline-flex min-h-tap items-center font-medium text-brand-800 underline-offset-2 hover:underline" /> : <EmailLink value={text} className="inline-flex min-h-tap items-center break-all font-medium text-brand-800 underline-offset-2 hover:underline" />}
+            {canEdit ? (
+              <button type="button" ref={(el) => { openers.current[f] = el }} onClick={() => start(f)} aria-label={`Edit ${label.toLowerCase()}`} className={`${opener} min-w-tap`}>
+                <span aria-hidden="true">✎</span>
+              </button>
+            ) : null}
+          </>
+        ) : (
+          <button type="button" ref={(el) => { openers.current[f] = el }} onClick={() => start(f)} aria-label={`Add ${label.toLowerCase()}`} className={`${opener} px-2 font-medium underline decoration-dotted`}>
+            {`Add ${label.toLowerCase()}`}
           </button>
-        ) : null}
+        )}
       </span>
     )
   }
