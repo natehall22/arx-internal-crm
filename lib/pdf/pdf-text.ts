@@ -20,13 +20,28 @@ const REPLACEMENTS: Array<[RegExp, string]> = [
   [/[​-‍﻿]/g, ''],
 ]
 
+/** Letters with no decomposition (a stroke, not an accent) that NFKD cannot fold. */
+const LETTER_MAP: Record<string, string> = { Ł: 'L', ł: 'l', Đ: 'D', đ: 'd', ı: 'i', Ħ: 'H', ħ: 'h' }
+
+/**
+ * A character outside Windows-1252: a tab becomes a space, a mapped stroke letter its base letter, an accented letter (Nguyễn's ễ) its
+ * base letter by NFKD with the combining marks stripped; anything still outside the set becomes '?'.
+ */
+function foldToAscii(ch: string): string {
+  if (ch === '\t') return ' '
+  if (LETTER_MAP[ch]) return LETTER_MAP[ch]
+  const base = ch.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  return base && base !== ch && /^[\x20-\x7e\xa0-\xff]+$/.test(base) ? base : '?'
+}
+
 export function pdfSafe(value: string): string {
   let s = String(value ?? '')
   for (const [re, to] of REPLACEMENTS) s = s.replace(re, to)
   let out = ''
   for (const ch of s) {
     const c = ch.codePointAt(0) as number
-    out += c === 0x0a || (c >= 0x20 && c <= 0x7e) || (c >= 0xa0 && c <= 0xff) || WIN_ANSI_EXTRA.has(c) ? ch : '?'
+    if (c === 0x0a || (c >= 0x20 && c <= 0x7e) || (c >= 0xa0 && c <= 0xff) || WIN_ANSI_EXTRA.has(c)) out += ch
+    else out += foldToAscii(ch)
   }
   return out
 }
