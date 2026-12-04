@@ -180,7 +180,7 @@ describe('My pay: reads never write, per-unit pay is included', () => {
       expect(mine.thisWeek[0].title).toBe('26-0141 · Ashley Gaines · 12 Elm St')
       expect(JSON.stringify(mine)).not.toMatch(/Concord|28027|Other Co/)
     })
-    it('a fix queued on next week shows its job, and its typed reason only with show math', async () => {
+    it('a fix queued on next week shows its job and its typed reason', async () => {
       for (const showMath of [false, true]) {
         const db = await setup(showMath)
         const week = await loadPayWeek(db.client, ORG, NOW)
@@ -189,10 +189,10 @@ describe('My pay: reads never write, per-unit pay is included', () => {
         ;(db.tables.payroll_adjustments ??= [] as never)
         ;(db.tables.payroll_adjustments as Array<Record<string, unknown>>).push({ id: 'nx', org_id: ORG, payroll_period_id: nextWeek.period.id, user_id: 'c1', amount: 25, reason: 'Secret typed reason', kind: 'fix', status: 'applied', job_id: 'j1' })
         const mine = await loadMyPay(db.client, ORG, 'c1', NOW)
-        expect(mine.nextWeekFixes).toEqual([{ id: 'nx', amount: 25, label: '26-0141 · Ashley Gaines · 12 Elm St', reason: showMath ? 'Secret typed reason' : '' }])
+        expect(mine.nextWeekFixes).toEqual([{ id: 'nx', amount: 25, label: '26-0141 · Ashley Gaines · 12 Elm St', reason: 'Secret typed reason' }])
       }
     })
-    it('the office typed reason on a fix is hidden unless show math is on', async () => {
+    it('the office typed reason on a fix is shown, with show math on or off', async () => {
       for (const showMath of [false, true]) {
         const db = await setup(showMath)
         const week = await loadPayWeek(db.client, ORG, NOW)
@@ -201,8 +201,7 @@ describe('My pay: reads never write, per-unit pay is included', () => {
         const mine = await loadMyPay(db.client, ORG, 's1', NOW)
         const fix = mine.thisWeek.find((l) => l.lineKind === 'Adjustment')!
         expect(fix.title).toBe('26-0141 · Ashley Gaines · 12 Elm St')
-        expect(fix.math).toBe(showMath ? 'Secret typed reason' : '')
-        if (!showMath) expect(JSON.stringify(mine)).not.toContain('Secret typed reason')
+        expect(fix.math).toBe('Secret typed reason') // fix reasons are always visible, whatever show math says
       }
     })
   })

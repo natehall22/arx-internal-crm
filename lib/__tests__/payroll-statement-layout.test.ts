@@ -175,22 +175,23 @@ describe('pay statement summary PDF: words', () => {
     )
     const fixes = rows.slice(3, -1)
     expect(fixes.map((r) => [r.label, r.detail])).toEqual([
-      ['Commission', '26-0050 · Carann Brown'],
-      ['Correction', undefined],
-      ['Adjustment', undefined],
-      ['Weekly Minimum', undefined],
-      ['Advance Repaid', undefined],
+      ['Commission', `26-0050 · Carann Brown — ${LONG_REASON}`],
+      ['Correction', 'gutter credit'],
+      ['Adjustment', 'spiff'],
+      ['Weekly Minimum', undefined], // its math stays show-math-only
+      ['Advance Repaid', 'Repaying advance $500'],
     ])
   })
 
-  it('the office reason never prints unless show math is on (same rule as the pay sheet)', () => {
+  it('a fix / withholding reason always prints (adjustmentReasonVisible); show math only adds the weekly-minimum math', () => {
     const s = base([FIX, { id: 'a2', kind: 'fix', reason: 'Gutter credit, 6% back', amount: -40 }])
     const off = render(s).texts.flatMap((t) => t.lines as string[]).join('\n')
     expect(off).toContain('26-0050 · Carann Brown')
-    expect(off).not.toMatch(/One-off|closer 7%|Gutter credit|change order/)
-    const on = render(s, { look: { ...LOOK, showMath: true } }).texts.flatMap((t) => t.lines as string[]).join(' ')
-    expect(on).toContain('One-off: Carann')
-    expect(on).toContain('Gutter credit, 6% back')
+    expect(off).toContain('One-off: Carann')
+    expect(off).toContain('Gutter credit, 6% back')
+    const min = buildSummaryRows(base([{ id: 'm', kind: 'weekly_minimum', reason: 'greater of $1,500 or $1,400', amount: 100 }]), { labels: {}, showMath: false })[3]
+    expect(min.detail).toBeUndefined()
+    expect(buildSummaryRows(base([{ id: 'm', kind: 'weekly_minimum', reason: 'greater of $1,500 or $1,400', amount: 100 }]), { labels: {}, showMath: true })[3].detail).toBe('greater of $1,500 or $1,400')
   })
 
   it("a company's own label for a pay type wins", () => {

@@ -7,7 +7,7 @@ import { BAND_H, dateWords, drawPayBand, payColors, type Rgb } from '@/lib/pdf/p
 import type { PayrollStatementPayload } from '@/lib/payroll-statement'
 import { usesOriginalCompanyAssets, type OrgBrand } from '@/lib/org-brand'
 import { formatPayrollMoney } from '@/lib/payroll-format'
-import { adjustmentPayTypeLabel, DEFAULT_PAY_SHEET, jobLineLabel, type PaySheetSettings } from '@/lib/payroll-pay-sheet'
+import { adjustmentPayTypeLabel, adjustmentReasonVisible, DEFAULT_PAY_SHEET, jobLineLabel, type PaySheetSettings } from '@/lib/payroll-pay-sheet'
 
 /** Alert colors only: everything else (band, borders, ink) is the company's own pay-sheet colors. */
 const RED: Rgb = [185, 28, 28]
@@ -75,7 +75,7 @@ function buildActivitySummary(statement: PayrollStatementPayload): string | null
 
 type SummaryRow = { label: string; detail?: string; amount: string; red?: boolean }
 
-/** The earnings rows. Fixes are one row each, in the pay sheet's words (a fix tied to a job is that job's Commission, with its customer); the office's typed reason prints only when the company turned "show math" on. Pure. */
+/** The earnings rows. Fixes are one row each, in the pay sheet's words (a fix tied to a job is that job's Commission or Withholding, with its job label). The typed reason prints under it per `adjustmentReasonVisible` (always for a fix / withholding; the weekly-minimum math only with "show math"). Pure. */
 export function buildSummaryRows(statement: PayrollStatementPayload, look: Pick<PaySheetSettings, 'labels' | 'showMath'>): SummaryRow[] {
   const rows: SummaryRow[] = [{ label: 'Commission', amount: formatPayrollMoney(statement.totals.grossCommission) }]
 
@@ -100,7 +100,7 @@ export function buildSummaryRows(statement: PayrollStatementPayload, look: Pick<
   for (const a of statement.adjustments ?? []) {
     if (Math.round(a.amount * 100) === 0) continue
     const who = a.jobId ? jobLineLabel({ jobNumber: a.jobNumber, customer: a.customer, address: a.address }) : ''
-    const reason = look.showMath ? a.reason.trim() : ''
+    const reason = adjustmentReasonVisible(a.kind, look.showMath) ? a.reason.trim() : ''
     rows.push({
       label: adjustmentPayTypeLabel({ kind: a.kind, jobId: a.jobId, amount: a.amount }, look.labels),
       detail: [who, reason].filter(Boolean).join(' — ') || undefined,

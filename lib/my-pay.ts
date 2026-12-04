@@ -15,7 +15,7 @@ import { planPayrollPeriod } from '@/lib/payroll-period-materialization'
 import { COMMISSION_ROLES } from '@/lib/comp-plan-defaults'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { sameDisputeLine } from '@/lib/my-pay-dispute-key'
-import { adjustmentPayTypeLabel, jobLineLabel, readPaySheetSettings, SYSTEM_ADJUSTMENTS } from '@/lib/payroll-pay-sheet'
+import { adjustmentPayTypeLabel, adjustmentReasonVisible, jobLineLabel, readPaySheetSettings } from '@/lib/payroll-pay-sheet'
 import { composeWeek, findCurrentPayWeekPeriod, loadJobs, loadWeekMinimums, placePeriod, loadUnits, payoutRoleWord, type PayWeekLine, type PayWeekPeriod } from '@/lib/payroll-pay-week'
 
 export type MyPayJob = { key: string; title: string; why: string; amount: number; math: string; jobId?: string; lineKind: string; /** The pay-type word shown instead of the kind for a job-tied fix (Commission / Withholding). */ typeWord?: string }
@@ -48,7 +48,7 @@ const line = (l: PayWeekLine, why: string, i: number, showMath: boolean): MyPayJ
   title: (l.jobId ? jobLineLabel(l) : '') || l.what || l.kind,
   why,
   amount: l.amount,
-  math: l.kind === 'Adjustment' && !SYSTEM_ADJUSTMENTS.has(l.adjustmentKind ?? '') && !showMath ? '' : l.math,
+  math: l.kind === 'Adjustment' && !adjustmentReasonVisible(l.adjustmentKind, showMath) ? '' : l.math,
   jobId: l.jobId,
   lineKind: l.kind,
   ...(l.kind === 'Adjustment' && l.jobId ? { typeWord: adjustmentPayTypeLabel({ kind: l.adjustmentKind ?? 'fix', jobId: l.jobId, amount: l.amount }, {}) } : {}),
@@ -169,7 +169,7 @@ export async function loadMyPay(admin: SupabaseClient, orgId: string, userId: st
   const nextJobs = await loadJobs(admin, orgId, Array.from(new Set(nextFixes.map((a) => a.jobId).filter((id): id is string => !!id))))
   const nextWeekFixes = nextFixes.map((a) => {
     const j = a.jobId ? nextJobs.get(a.jobId) : undefined
-    return { id: a.id, amount: a.amount, label: j ? jobLineLabel({ jobNumber: j.job_number, customer: j.customer_name, address: j.address_text }) : '', reason: showMath || SYSTEM_ADJUSTMENTS.has(a.kind) ? a.reason : '' }
+    return { id: a.id, amount: a.amount, label: j ? jobLineLabel({ jobNumber: j.job_number, customer: j.customer_name, address: j.address_text }) : '', reason: adjustmentReasonVisible(a.kind, showMath) ? a.reason : '' }
   })
 
   return {
