@@ -13,6 +13,7 @@ type Load = PlanEditorOptions & { ready: boolean; plans: PlanRow[]; canEdit: boo
 
 type Preview = { body: Record<string, unknown>; plan: PlanRow; summary: string; lines: string[] }
 type HistoryEntry = { id: string; action: string; at: string; by: string | null; lines: string[]; effect: { removed: number; added: number; updated: number } | null }
+type PackageChangePreview = { summary: string; oldName: string; newName: string; oldPrice: number | null; newPrice: number | null; effectiveMonth: string; monthsAtNewPrice: number | null; effect: { removed: number; added: number; updated: number } }
 type History = { plan: PlanRow; entries: HistoryEntry[] | null }
 
 const STATUS_TONE = { active: 'success', paused: 'warning', ended: 'neutral' } as const
@@ -41,6 +42,7 @@ export default function ServicePlansCard({ customerId }: { customerId: string })
   const [preview, setPreview] = React.useState<Preview | null>(null)
   const [pausing, setPausing] = React.useState<{ plan: PlanRow; until: string } | null>(null)
   const [history, setHistory] = React.useState<History | null>(null)
+  const [changing, setChanging] = React.useState<{ plan: PlanRow; templateId: string; month: string; result: PackageChangePreview | null } | null>(null)
   const [saving, setSaving] = React.useState(false)
   const [moving, setMoving] = React.useState<Record<string, string>>({})
 
@@ -90,6 +92,29 @@ export default function ServicePlansCard({ customerId }: { customerId: string })
     setPreview(null)
     setEditing(null)
     setPausing(null)
+    await load()
+  }
+
+  const nextMonthValue = () => {
+    const t = todayLocal()
+    const y = Number(t.slice(0, 4))
+    const m = Number(t.slice(5, 7))
+    return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
+  }
+
+  /** Change package: preview first (old vs new price, months, visits), then the same body saves. */
+  async function changePackage(save: boolean) {
+    if (!changing) return
+    const out = await send(`/api/service-plans/${changing.plan.id}/change-package`, 'POST', {
+      templateId: changing.templateId,
+      effectiveMonth: changing.month,
+      preview: !save,
+      expectedUpdatedAt: changing.plan.updated_at,
+    })
+    if (!out) return
+    if (!save) return setChanging({ ...changing, result: out as unknown as PackageChangePreview })
+    toast.success('Package changed')
+    setChanging(null)
     await load()
   }
 
@@ -199,6 +224,11 @@ export default function ServicePlansCard({ customerId }: { customerId: string })
                       <Button size="sm" variant="secondary" onClick={() => setEditing({ plan: p, form: formFromPlan(p) })}>
                         Edit
                       </Button>
+                      {(p.included_services?.length ?? 0) > 0 && d.templates.some((t) => (t.included_services?.length ?? 0) > 0 && t.id !== p.template_id) ? (
+                        <Button size="sm" variant="secondary" onClick={() => setChanging({ plan: p, templateId: '', month: nextMonthValue(), result: null })}>
+                          Change package
+                        </Button>
+                      ) : null}
                       {p.status === 'paused' ? (
                         <Button size="sm" variant="secondary" loading={saving} onClick={() => void previewThenSave(p, { action: 'resume' })}>
                           Resume
@@ -231,6 +261,54 @@ export default function ServicePlansCard({ customerId }: { customerId: string })
           </ul>
         )}
       </CardContent>
+
+      {changing ? (
+        <Dialog open onOpenChange={(o) => !o && !saving && setChanging(null)}>
+          <DialogContent title={`Change package — ${changing.plan.name}`} description="The term does not restart. Months before the start month keep the old price; visits already on the calendar before it do not change.">
+            <Field label="Change to">
+              {(a) => (
+                <Select {...a} className="text-base" value={changing.templateId} onChange={(e) => setChanging({ ...changing, templateId: e.target.value, result: null })}>
+                  <option value="">Pick a package</option>
+                  {d.templates.filter((t) => (t.included_services?.length ?? 0) > 0 && t.id !== changing.plan.template_id).map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label="Starts in (month)">{(a) => <Input {...a} type="month" className="text-base" value={changing.month} min={todayLocal().slice(0, 7)} onChange={(e) => setChanging({ ...changing, month: e.target.value, result: null })} />}</Field>
+            {changing.result ? (
+              <div className="rounded-ui border border-amber-600 bg-amber-50 p-3 text-ui-base text-ink">
+                <p>
+                  {changing.result.oldName} → {changing.result.newName} from {changing.result.effectiveMonth}.
+                </p>
+                {changing.result.newPrice != null ? (
+                  <p>
+                    Price {changing.result.oldPrice != null ? formatMoney(changing.result.oldPrice) : '—'} → {formatMoney(changing.result.newPrice)} a month
+                    {changing.result.monthsAtNewPrice != null ? `, ${changing.result.monthsAtNewPrice} month${changing.result.monthsAtNewPrice === 1 ? '' : 's'} at the new price` : ''}.
+                  </p>
+                ) : null}
+                <p>{changing.result.summary}</p>
+              </div>
+            ) : null}
+            <DialogFooter className="sticky bottom-0 bg-surface pt-2">
+              <Button variant="secondary" disabled={saving} onClick={() => setChanging(null)}>
+                Cancel
+              </Button>
+              {changing.result ? (
+                <Button loading={saving} onClick={() => void changePackage(true)}>
+                  Change package
+                </Button>
+              ) : (
+                <Button loading={saving} disabled={!changing.templateId || !changing.month} onClick={() => void changePackage(false)}>
+                  Next
+                </Button>
+              )}
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
 
       {pausing ? (
         <Dialog open onOpenChange={(o) => !o && !saving && setPausing(null)}>

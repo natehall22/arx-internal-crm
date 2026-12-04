@@ -22,6 +22,12 @@ export type IncludedService = {
   per_year: number
   /** Months it may happen in, 1 = Jan … 12 = Dec, sorted, at least one. */
   months: number[]
+  /**
+   * A PLAN's copy only (never on a template): the day this entry starts (inclusive) / stops (exclusive). "Change package" ends the
+   * old entries at the effective month and adds the new package's entries from it, so visits before that day keep what they were.
+   */
+  from?: string
+  until?: string
 }
 
 export const MAX_INCLUDED_SERVICES = 30
@@ -65,7 +71,7 @@ function slug(name: string): string {
 }
 
 /** Pure: a request body's list → clean services, or why not. Blank = none. Keys are kept when sent, else made from the name. */
-export function cleanIncludedServices(raw: unknown): R<IncludedService[]> {
+export function cleanIncludedServices(raw: unknown, allowRange = false): R<IncludedService[]> {
   if (raw === null || raw === undefined || raw === '') return { ok: true, value: [] }
   if (!Array.isArray(raw)) return { ok: false, error: 'Included services must be a list' }
   if (raw.length > MAX_INCLUDED_SERVICES) return { ok: false, error: `At most ${MAX_INCLUDED_SERVICES} included services` }
@@ -85,14 +91,20 @@ export function cleanIncludedServices(raw: unknown): R<IncludedService[]> {
     for (let i = 2; keys.has(key); i++) key = `${slug(name).slice(0, 34)}_${i}`
     keys.add(key)
     const itemId = typeof o.item_id === 'string' && o.item_id ? o.item_id.slice(0, 64) : null
-    out.push({ key, name, item_id: itemId, per_year: n, months })
+    const entry: IncludedService = { key, name, item_id: itemId, per_year: n, months }
+    if (allowRange) {
+      const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined)
+      if (day(o.from)) entry.from = day(o.from)
+      if (day(o.until)) entry.until = day(o.until)
+    }
+    out.push(entry)
   }
   return { ok: true, value: out }
 }
 
 /** Reads whatever the database holds (never throws). */
 export function readIncludedServices(raw: unknown): IncludedService[] {
-  const r = cleanIncludedServices(Array.isArray(raw) ? raw : [])
+  const r = cleanIncludedServices(Array.isArray(raw) ? raw : [], true)
   return r.ok ? r.value : []
 }
 
@@ -124,8 +136,45 @@ function pickSlots(w: number, c: number): number[] {
   return out
 }
 
+/** An entry applies on a day unless it starts later or already stopped (plans changed to another package). */
+export function activeOn(s: Pick<IncludedService, 'from' | 'until'>, ymd: string): boolean {
+  return (!s.from || ymd >= s.from) && (!s.until || ymd < s.until)
+}
+
+/** The entries in force on a day: what a plan's card and the editor show. */
+export function includedInForce(list: readonly IncludedService[], ymd: string): IncludedService[] {
+  return list.filter((s) => activeOn(s, ymd))
+}
+
+/**
+ * "Change package" on a sold plan: the old package's entries stop at `effectiveDay` (the 1st of the effective month), the new
+ * package's start there. Entries that already stopped earlier stay as they are (history). A second change before the first took
+ * effect is refused by the caller. Pure.
+ */
+export function switchIncluded(current: readonly IncludedService[], next: readonly IncludedService[], effectiveDay: string): IncludedService[] {
+  const kept = current.map((s) => (s.until && s.until <= effectiveDay ? s : { ...s, until: effectiveDay }))
+  const taken = new Set(kept.map((s) => s.key))
+  const added = next.map((s) => {
+    let key = s.key
+    for (let i = 2; taken.has(key); i++) key = `${s.key.slice(0, 34)}_${i}`
+    taken.add(key)
+    return { key, name: s.name, item_id: s.item_id, per_year: s.per_year, months: s.months, from: effectiveDay }
+  })
+  return [...kept, ...added]
+}
+
+/** A template push to a plan that was changed to this package: keep the stopped entries, replace the entries in force, same start day. */
+export function refreshCurrentIncluded(current: readonly IncludedService[], next: readonly IncludedService[]): IncludedService[] {
+  const stopped = current.filter((s) => s.until)
+  const live = current.filter((s) => !s.until)
+  const fromDay = live.map((s) => s.from).filter((x): x is string => !!x).sort()[0]
+  if (!fromDay || stopped.length === 0) return next.map((s) => ({ ...s }))
+  return switchIncluded(stopped, next, fromDay)
+}
+
 /** The services due on `ymd` (a date that is the plan's visit weekday); empty when none. Pure and window-independent. */
-export function servicesDueOn(services: readonly IncludedService[], ymd: string): IncludedService[] {
+export function servicesDueOn(all: readonly IncludedService[], ymd: string): IncludedService[] {
+  const services = all.filter((x) => activeOn(x, ymd))
   if (!services.length) return []
   const year = Number(ymd.slice(0, 4))
   const month = Number(ymd.slice(5, 7))
@@ -194,7 +243,7 @@ export function packagePrice(t: { pricing: { tiers: Array<{ price: number }> } }
 // Membership months (billing): a package bills its flat monthly fee for every month of its term, visits or not.
 // ---------------------------------------------------------------------------------------------------------------------
 
-const monthAfter = (ym: string): string => {
+export const monthAfter = (ym: string): string => {
   const y = Number(ym.slice(0, 4))
   const m = Number(ym.slice(5, 7))
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
