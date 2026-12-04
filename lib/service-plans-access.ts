@@ -9,6 +9,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { canManageTemplates } from '@/lib/service-plans-access-rules'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 
@@ -21,10 +22,7 @@ export function servicePlanAccessFor(feature: boolean, ops: { canJobBoard: boole
   return { feature, view, edit: ops.canEditJobs, prices: view && (ops.canEditJobs || ops.canViewJobFinancials) }
 }
 
-/** Pure (tested): who edits plan templates and packages and pushes them to plans: admins (users.role 'admin') and owners only (Nathan, 2026-12-03). Office / operations / field roles never. */
-export function canManageTemplates(feature: boolean, role: string | null | undefined, owner: boolean): boolean {
-  return feature && (owner || role === 'admin' || role === 'owner')
-}
+export { canManageTemplates }
 
 export async function resolveServicePlanAccess(
   admin: SupabaseClient,

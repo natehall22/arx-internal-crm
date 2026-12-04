@@ -3,6 +3,7 @@ import { canManageCanvassTerritories } from '@/lib/canvass-territory-manager-rol
 import type { User } from '@/lib/types/database'
 import type { ResolvedOrgProfile } from '@/lib/org-profile'
 import type { SettingsFlags } from '@/lib/settings-registry'
+import { canManageTemplates } from '@/lib/service-plans-access-rules'
 import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 
 export function settingsFlagsFor(profile: User, orgProfile: ResolvedOrgProfile): SettingsFlags {
@@ -18,5 +19,6 @@ export function settingsFlagsFor(profile: User, orgProfile: ResolvedOrgProfile):
     canWorkAreas: canManageCanvassTerritories(profile.role),
     canOwner: isOwnerProfile(profile),
     canSuperAdmin: isSuperAdmin(profile),
+    canPlanTemplates: canManageTemplates(true, profile.role, isSuperAdmin(profile)),
   }
 }

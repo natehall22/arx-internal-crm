@@ -135,3 +135,9 @@ A package is a plan TEMPLATE that carries `included_services` (`[{ key, name, it
 - **Billing:** the existing per-month path: one flat plan-month line, included visits at $0. Known: a month with no done or skipped visit bills nothing (existing rule).
 - **UI:** Settings > Jobs & plans > Membership packages (`PackagesCard`) lists cards; `/admin/packages/[id]` (`PackageEditor`, `new` = create) edits with the "+ Add service" sheet and a visits-by-month preview. The old Plan templates card hides packages.
 - **Not built:** renewal at term end (the plan simply ends), seasonal custom-priced bundles (quote templates later), term reserve.
+
+### Annual packages: review rules (2026-12-03)
+- **Flat fee follows the calendar, not visits.** `memberMonths` (lib/service-packages.ts): a month bills if the plan covers its FIRST day (a 12-month term bills exactly 12). A paused plan bills no month; an ended plan bills the months it covered. `loadReadyToBill` (`loadMemberMonths`) and `planContractValue` use it for packages only; other plans keep the visit rule.
+- `service_plan_save` (migration 202612050010) carries `included_services`, so a plan edit is one transaction.
+- **Fail closed:** if a package plan's services cannot be read the plan is flagged `included_unreadable`: the generator skips it, edits and Done answer 503 (never treated as "no services").
+- Settings: package and plan-template cards use `canPlanTemplates` (admin / owner / super admin); the nightly schedule card is super admin only.

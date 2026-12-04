@@ -59,7 +59,7 @@ export async function rollWorkOrder(
 
   if (isVisit) {
     const res = await applyVisitAction(admin, orgId, wo.id, { action: 'move', date: to, ...(o.reason ? { reason: o.reason } : {}) }, o.by, { onlySubId: o.onlySubId, now, moveKind, expectFrom: from })
-    if (!res.ok) return { ok: false, status: res.status, error: res.error }
+    if (!res.ok) return { ok: false, status: res.status === 503 ? 500 : res.status, error: res.error }
   } else {
     if (!wo.assigned_sub_id) return { ok: false, status: 409, error: 'Only scheduled work can be rolled' }
     const res = await assignInstallTrade(admin, { orgId, schedulingUserId: o.schedulingUserId, by: o.by }, { workOrderId: wo.id, subId: wo.assigned_sub_id, scheduledDate: to, reason: o.reason, kind: moveKind, expect: { scheduledDate: from } })

@@ -1,9 +1,11 @@
 /** @jest-environment node */
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { fakeServicePlanRpc } from '@/lib/test-helpers/fake-service-plan-rpc'
+import { planContractValue } from '@/lib/dashboard-role-loaders'
 import { buildBillingUnits, serviceInvoiceLines, type BillingPlanFacts, type DoneVisit } from '@/lib/service-billing'
 import {
   cleanIncludedServices,
+  memberMonths,
   monthsLabel,
   packagePreview,
   serviceCountInMonth,
@@ -11,7 +13,7 @@ import {
   termEndDate,
   type IncludedService,
 } from '@/lib/service-packages'
-import { applyTemplateToPlans, createServicePlan, ensureServiceVisits, loadServicePlan, loadTemplate, loadVisits, saveTemplate } from '@/lib/service-plans-db'
+import { INCLUDED_UNREADABLE, applyTemplateToPlans, applyVisitAction, createServicePlan, updateServicePlan, ensureServiceVisits, loadServicePlan, loadTemplate, loadVisits, saveTemplate } from '@/lib/service-plans-db'
 import { canManageTemplates } from '@/lib/service-plans-access'
 import { cleanTemplateInput, planVisitDates, type ServicePlanSchedule } from '@/lib/service-plans'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
@@ -259,5 +261,88 @@ describe('billing: one flat monthly line per plan month, visits at $0', () => {
     const { lines } = serviceInvoiceLines([units[0]], () => null)
     expect(lines.filter((l) => l.unit_price_cents === 16900)).toHaveLength(1)
     expect(lines.filter((l) => l.unit_price_cents === 0)).toHaveLength(4)
+  })
+})
+
+describe('membership months: the flat fee follows the calendar', () => {
+  const pkg = (o: Record<string, unknown> = {}) => ({ start_date: '2027-03-01', end_date: '2028-02-29', status: 'active', included_services: BRONZE, ...o })
+  it('a 12-month term bills exactly 12 months wherever in the month it starts', () => {
+    expect(memberMonths(pkg(), '2020-01', '2030-01')).toHaveLength(12)
+    const mid = memberMonths(pkg({ start_date: '2027-03-15', end_date: '2028-03-14' }), '2020-01', '2030-01')
+    expect(mid).toHaveLength(12)
+    expect([mid[0], mid[11]]).toEqual(['2027-04', '2028-03']) // Mar 15-31 is free; the 1st must be covered
+  })
+  it('only up to the current month and from the look-back; paused bills none; not a package = visit rule', () => {
+    expect(memberMonths(pkg(), '2027-05', '2027-07')).toEqual(['2027-05', '2027-06', '2027-07'])
+    expect(memberMonths(pkg({ status: 'paused' }), '2027-01', '2027-12')).toEqual([])
+    expect(memberMonths(pkg({ included_services: [] }), '2027-01', '2027-12')).toEqual([])
+    expect(memberMonths(pkg({ status: 'ended', end_date: '2027-05-20' }), '2027-01', '2027-12')).toEqual(['2027-03', '2027-04', '2027-05'])
+  })
+  const plan: BillingPlanFacts = { id: 'br', name: 'Bronze', billing_basis: 'per_month', price: 169, previous_price: null, price_starts_on: null, taxable: false, customer_id: 'c1', property_id: 'p1' }
+  const none = { visitIds: new Set<string>(), planMonths: new Set<string>() }
+  it('a month with no visit still bills; done visits merge into it; a billed month and a month outside the term do not', () => {
+    const members = new Map([['br', new Set(['2027-01', '2027-02', '2027-03'])]])
+    const done: DoneVisit = { visitId: 'a', planId: 'br', customerId: 'c1', propertyId: 'p1', servedOn: '2027-03-09', visitStep: 'service', price: null, taxable: false }
+    const before: DoneVisit = { ...done, visitId: 'z', servedOn: '2026-12-08' } // outside the member months: free
+    const { units } = buildBillingUnits([done, before], new Map([['br', plan]]), { visitIds: new Set(), planMonths: new Set(['br|2027-02-01']) }, members)
+    expect(units.map((u) => [u.key, u.amountCents, u.visits.map((v) => v.visitId)])).toEqual([['m:br:2027-01', 16900, []], ['m:br:2027-03', 16900, ['a']]])
+    // Without package months nothing changes (visit rule).
+    expect(buildBillingUnits([done], new Map([['br', plan]]), none).units.map((u) => u.key)).toEqual(['m:br:2027-03'])
+  })
+  it('contracted revenue counts every covered month for a package, visits or not', () => {
+    const p = { ...(({} as unknown) as object), billing_basis: 'per_month', price: 169, previous_price: null, price_starts_on: null, status: 'active', start_date: '2027-01-01', end_date: null, paused_until: null, seasons: [], preferred_weekday: 2, included_services: [MOW], steps: [] } as never
+    expect(planContractValue(p, '2027-01-01', '2027-12-31')).toEqual({ value: 169 * 12, counted: true })
+  })
+})
+
+describe('fails closed when the package services cannot be read', () => {
+  const errChain: unknown = new Proxy({}, { get: (_t, prop) => (prop === 'then' ? (res: (v: unknown) => void) => res({ data: null, error: { message: 'boom', code: 'XX000' } }) : () => errChain) })
+  const broken = (db: ReturnType<typeof seed>) =>
+    ({
+      ...(db.client as object),
+      from: (t: string) => {
+        const b = (db.client as any).from(t)
+        return t === 'service_plans' ? new Proxy(b, { get: (target, prop) => (prop === 'select' ? (cols: string, ...a: unknown[]) => (String(cols).startsWith('id, included_services') ? errChain : target.select(cols, ...a)) : target[prop]) }) : b
+      },
+    }) as never
+  it('the generator skips the plan, edits and done refuse (never "no services")', async () => {
+    const db = seed()
+    const t = await saveTemplate(db.client, ORG, 'u1', null, bronzeBody)
+    if (!t.ok) throw new Error(t.error)
+    const sold = await createServicePlan(db.client, ORG, 'u1', 'c1', { template_id: t.template.id, property_id: 'p1', start_date: '2027-03-01', preferred_weekday: 2, tier_key: 'monthly' }, NOW)
+    if (!sold.ok) throw new Error(sold.error)
+    const count = visitsOf(db, sold.plan.id).length
+    ;(db.tables.work_orders as Array<Record<string, unknown>>).length = 0
+    expect((await ensureServiceVisits(broken(db), ORG, { now: NOW })).created).toBe(0)
+    expect(visitsOf(db, sold.plan.id)).toHaveLength(0) // not regenerated as an ordinary plan
+    const r = await updateServicePlan(broken(db), ORG, 'u1', sold.plan.id, { name: 'New name' }, null, NOW)
+    expect(r).toMatchObject({ ok: false, status: 503, error: INCLUDED_UNREADABLE })
+    // And when it can be read again everything is back.
+    expect((await ensureServiceVisits(db.client, ORG, { now: NOW })).created).toBe(count)
+  })
+})
+
+describe('a finished package visit keeps its services', () => {
+  it('after a template push changes the list, a done visit still shows what it was', async () => {
+    const db = seed()
+    const t = await saveTemplate(db.client, ORG, 'u1', null, bronzeBody)
+    if (!t.ok) throw new Error(t.error)
+    const sold = await createServicePlan(db.client, ORG, 'u1', 'c1', { template_id: t.template.id, property_id: 'p1', start_date: '2027-03-01', preferred_weekday: 2, tier_key: 'monthly' }, NOW)
+    if (!sold.ok) throw new Error(sold.error)
+    const first = visitsOf(db, sold.plan.id)[0]
+    const before = (await loadVisits(db.client, ORG, { from: String(first.service_planned_date), to: String(first.service_planned_date), planId: sold.plan.id, accessNotes: false }))[0]
+    expect((await applyVisitAction(db.client, ORG, String(first.id), { action: 'done' } as never, { userId: 'u1', subId: null }, { now: NOW })).ok).toBe(true)
+    const e = await saveTemplate(db.client, ORG, 'u1', t.template.id, { included_services: [{ ...BEDS, per_year: 4, months: [6, 7, 8, 9] }] })
+    if (!e.ok) throw new Error(e.error)
+    await applyTemplateToPlans(db.client, ORG, 'u1', t.template.id, { preview: false, now: NOW })
+    const after = (await loadVisits(db.client, ORG, { from: String(first.service_planned_date), to: String(first.service_planned_date), planId: sold.plan.id, accessNotes: false }))[0]
+    expect(after.services).toEqual(before.services)
+  })
+})
+
+describe('package rules also come from the stored template', () => {
+  it('an edit of a stored package cannot switch it to per visit', () => {
+    expect(cleanTemplateInput({ billing_basis: 'per_visit' }, true, { included_services: BRONZE }).ok).toBe(false)
+    expect(cleanTemplateInput({ name: 'Renamed' }, true, { included_services: BRONZE })).toMatchObject({ ok: true, value: { billing_basis: 'per_month' } })
   })
 })

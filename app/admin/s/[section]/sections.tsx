@@ -1,3 +1,4 @@
+import { isSuperAdmin } from '@/lib/super-admin'
 import type * as React from 'react'
 
 import CheckupSettingsCard from '@/components/admin/CheckupSettingsCard'
@@ -97,10 +98,11 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
       {
         anchor: 'plan-templates',
         // Companies with project tools get the nightly card as its own entry (they may have no service plans).
-        render: ({ orgProfile }) => (
+        // The nightly card is owners only (its own entry is `superAdmin`): admins now see this anchor for plan templates, so it must not ride along for them.
+        render: ({ orgProfile, profile }) => (
           <>
             <ServicePlanTemplatesCard />
-            {orgProfile.features.projectTools ? null : <NightlyScheduleCard />}
+            {orgProfile.features.projectTools || !isSuperAdmin(profile) ? null : <NightlyScheduleCard />}
           </>
         ),
       },

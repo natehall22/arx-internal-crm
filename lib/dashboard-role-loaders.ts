@@ -24,6 +24,7 @@ import type { OrgFeatures } from '@/lib/org-features'
 import { loadQuickBooksStuckQueue } from '@/lib/quickbooks/activity'
 import type { ReportContext, ReportResult } from '@/lib/reporting/run'
 import type { ReportSpec } from '@/lib/reporting/report-spec'
+import { memberMonths } from '@/lib/service-packages'
 import { addDaysYmd, daysBetweenYmd, planPriceOn, planVisitDates, visitPrice, ymdInZone, type ServicePlan } from '@/lib/service-plans'
 import { loadCompletedServiceVisits, sortVisits, loadVisits, type PlansLoad, type VisitView } from '@/lib/service-plans-db'
 import { loadReadyToBill, type UnpaidServiceInvoice } from '@/lib/service-billing-db'
@@ -89,6 +90,12 @@ async function readAll<T>(make: (from: number, to: number) => PromiseLike<{ data
  * per visit = each planned visit's price; per month = the plan price for every month with at least one visit (the invoicing
  * rule); per year = the yearly price once. Per-hour plans and plans with no price are not counted (`counted: false`).
  */
+function nextMonth(ym: string): string {
+  const y = Number(ym.slice(0, 4))
+  const m = Number(ym.slice(5, 7))
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
+}
+
 export function planContractValue(p: ServicePlan, from: string, to: string): { value: number; counted: boolean } {
   if (p.billing_basis === 'per_hour') return { value: 0, counted: false }
   const dates = planVisitDates(p, from, to)
@@ -97,7 +104,11 @@ export function planContractValue(p: ServicePlan, from: string, to: string): { v
     return { value: prices.reduce<number>((t, x) => t + (x ?? 0), 0), counted: prices.some((x) => x != null) || dates.length === 0 }
   }
   if (p.billing_basis === 'per_month') {
-    const months = Array.from(new Set(dates.map((d) => d.slice(0, 7))))
+    // A membership package bills every month it covers (the 1st inside the window), visits or not — the same rule as Ready to bill.
+    const isPackage = !!p.included_services?.length
+    const months = isPackage
+      ? memberMonths(p, from.slice(8, 10) === '01' ? from.slice(0, 7) : nextMonth(from.slice(0, 7)), to.slice(0, 7))
+      : Array.from(new Set(dates.map((d) => d.slice(0, 7))))
     const prices = months.map((m) => planPriceOn(p, `${m}-01`))
     return { value: prices.reduce<number>((t, x) => t + (x ?? 0), 0), counted: prices.some((x) => x != null) || months.length === 0 }
   }

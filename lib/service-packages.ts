@@ -194,3 +194,30 @@ export function nameWithServices(planName: string, services: readonly string[] |
 export function packagePrice(t: { pricing: { tiers: Array<{ price: number }> } }): number | null {
   return t.pricing.tiers[0]?.price ?? null
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Membership months (billing): a package bills its flat monthly fee for every month of its term, visits or not.
+// ---------------------------------------------------------------------------------------------------------------------
+
+const monthAfter = (ym: string): string => {
+  const y = Number(ym.slice(0, 4))
+  const m = Number(ym.slice(5, 7))
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
+}
+
+/**
+ * The months (YYYY-MM, oldest first) a package plan bills a flat fee for, inside [fromMonth, toMonth]: every month whose FIRST
+ * day the plan covers (start date on or before the 1st, end date on or after it). So a 12-month term bills exactly 12 months
+ * wherever in the month it starts (start Mar 15, end next Mar 14 = Apr … Mar); work done before the first billed 1st is free.
+ * A PAUSED plan bills no month (default: the office can bill the months after Resume; nothing says since when it was paused).
+ * Plans without included services are not packages: [] (they keep the visit-based rule).
+ */
+export function memberMonths(p: { start_date: string; end_date: string | null; status: string; included_services?: readonly unknown[] | null }, fromMonth: string, toMonth: string): string[] {
+  if (!p.included_services || p.included_services.length === 0) return []
+  if (p.status === 'paused') return []
+  const startMonth = Number(p.start_date.slice(8, 10)) === 1 ? p.start_date.slice(0, 7) : monthAfter(p.start_date.slice(0, 7))
+  const endMonth = p.end_date ? p.end_date.slice(0, 7) : null
+  const out: string[] = []
+  for (let m = fromMonth > startMonth ? fromMonth : startMonth; m <= toMonth && (!endMonth || m <= endMonth); m = monthAfter(m)) out.push(m)
+  return out
+}
