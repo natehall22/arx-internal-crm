@@ -21,6 +21,11 @@ export function servicePlanAccessFor(feature: boolean, ops: { canJobBoard: boole
   return { feature, view, edit: ops.canEditJobs, prices: view && (ops.canEditJobs || ops.canViewJobFinancials) }
 }
 
+/** Pure (tested): who edits plan templates and packages and pushes them to plans: admins (users.role 'admin') and owners only (Nathan, 2026-12-03). Office / operations / field roles never. */
+export function canManageTemplates(feature: boolean, role: string | null | undefined, owner: boolean): boolean {
+  return feature && (owner || role === 'admin' || role === 'owner')
+}
+
 export async function resolveServicePlanAccess(
   admin: SupabaseClient,
   userId: string,
@@ -35,15 +40,17 @@ export async function resolveServicePlanAccess(
  * Route guard shared by every /api route for plans and visits: signed in (401), feature on (404 — a company without
  * service plans has no such API), then `need` ('view' or 'edit', 403).
  */
-export async function servicePlanRouteAuth(need: 'view' | 'edit' | 'owner'): Promise<
+export async function servicePlanRouteAuth(need: 'view' | 'edit' | 'templates'): Promise<
   | {
       admin: SupabaseClient
       userId: string
       orgId: string
       profile: { id: string; org_id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null; active?: boolean | null }
       access: ServicePlanAccess
-      /** Owner (super admin): manages plan templates. */
+      /** Owner (super admin). */
       owner: boolean
+      /** May create / edit plan templates and packages and push them to plans: admin role or owner. */
+      templates: boolean
     }
   | Response
 > {
@@ -62,9 +69,10 @@ export async function servicePlanRouteAuth(need: 'view' | 'edit' | 'owner'): Pro
   const access = await resolveServicePlanAccess(admin, auth.authUser.id, profile)
   if (!access.feature) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const owner = isSuperAdmin(profile)
-  const allowed = need === 'view' ? access.view || owner : need === 'edit' ? access.edit : owner
-  if (!allowed) return NextResponse.json({ error: need === 'owner' ? 'Only an owner can change plan templates' : 'Forbidden' }, { status: 403 })
-  return { admin, userId: profile.id, orgId: profile.org_id, profile, access, owner }
+  const templates = canManageTemplates(access.feature, profile.role, owner)
+  const allowed = need === 'view' ? access.view || owner : need === 'edit' ? access.edit : templates
+  if (!allowed) return NextResponse.json({ error: need === 'templates' ? 'Only an admin or owner can change plan templates' : 'Forbidden' }, { status: 403 })
+  return { admin, userId: profile.id, orgId: profile.org_id, profile, access, owner, templates }
 }
 
 /**

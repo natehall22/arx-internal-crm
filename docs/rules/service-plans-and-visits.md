@@ -82,7 +82,7 @@ follow-on visit). Feature switch `servicePlans` — the first **default-OFF** sw
   5 min and wipes addresses and gate codes when dead; gate codes only on visits still to do). Today + morning email
   "Today's visits" / "Visits skipped this week" when on.
 
-- **Access** `lib/service-plans-access.ts`: view = job board; edit = `jobs:edit`; prices = edit or job financials; templates = owners.
+- **Access** `lib/service-plans-access.ts`: view = job board; edit = `jobs:edit`; prices = edit or job financials; templates = owners. **Amended 2026-12-03 (Nathan):** templates and packages are edited (and pushed with Update plans) by admins (`users.role` 'admin'/'owner') and owners (`isSuperAdmin`) via `canManageTemplates`, NOT everyone with `jobs:edit` (`servicePlanRouteAuth('templates')`, Settings cards `access: 'superuser'`).
 
 - **Visit photos**: `photos` with `job_id` NULL + `work_order_id`, via `registerVisitPhotoUpload` / `finalizeVisitPhotoUpload`.
 
@@ -126,3 +126,12 @@ Migration `202612010060_truck_sheet.sql` (NOT applied; apply BEFORE the code —
 - **Deploy:** needs `…193` (`work_orders.stop_order`, Precision scheduling) applied first — it is — plus `202612010060`.
 
 - **Not built:** machines on JOB stops cannot be set yet (only service visits have the picker; job stops use the visit-level list if present); notes are never pruned; the time clock's `equipment_start` still checks only `active`; machine totals do not feed the time clock or billing; a per-crew work week or holiday list; load items from a recurring quote line sold per visit (by the rule above).
+
+
+## Annual membership packages (2026-12-03, Precision Maintenance)
+A package is a plan TEMPLATE that carries `included_services` (`[{ key, name, item_id, per_year, months[1..12] }]`) and a `term_months`; billing is per month at ONE flat price (the template's single price tier `monthly`, no second price field). No second plan system: sold, scheduled, billed and edited as any plan. Migration `202612050010_annual_packages.sql` (additive, NOT applied; `service_plan_templates.included_services/term_months`, `service_plans.included_services`). The app reads/writes these columns APART from `TEMPLATE_COLUMNS` / `SERVICE_PLAN_COLUMNS` (`loadPlanIncluded`, `attachTemplateExtras`, `savePackageFields`), so a company without the migration never sees an error; saving a package then answers 503 "Packages turn on once the database update for them is applied" (`packagesReady` probe). Ordinary templates/plans never touch the columns (test-locked).
+- **ONE schedule rule: `lib/service-packages.ts`.** `planVisitDates` uses `servicesDueOn` when the plan has services (seasons are a placeholder `none` season). N a year spread over the ticked months by cumulative rounding (sums to exactly N), then across that month's plan-weekday dates; a date with several services due is ONE visit, so the visit key stays (plan, planned date, 'service') and the SQL generator, unique index, charges and billing are unchanged. The visit's services are derived from its planned date (`servicesOnVisit`, no stored label): checklist lines, the board / crew page / truck sheet name (`nameWithServices`). Calendar-year counts; max one visit a week per service (`n <= 4 x months`).
+- **Sale / push:** `templatePlanValues` copies the list (only a package template carries it); `prepareNewPlan` ends the plan at `termEndDate` unless the form names an end date; the list is saved beside the `service_plan_save` transaction like `service_lines`, before the generator runs. Update plans works as for any template.
+- **Billing:** the existing per-month path: one flat plan-month line, included visits at $0. Known: a month with no done or skipped visit bills nothing (existing rule).
+- **UI:** Settings > Jobs & plans > Membership packages (`PackagesCard`) lists cards; `/admin/packages/[id]` (`PackageEditor`, `new` = create) edits with the "+ Add service" sheet and a visits-by-month preview. The old Plan templates card hides packages.
+- **Not built:** renewal at term end (the plan simply ends), seasonal custom-priced bundles (quote templates later), term reserve.

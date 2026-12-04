@@ -8,6 +8,7 @@
  * UTC-noon dates and daylight saving can never move a visit. The only clock input is "today", which the caller works out
  * in the company's own time zone (`ymdInZone`).
  */
+import { cleanIncludedServices, cleanTermMonths, servicesDueOn, PACKAGE_PLACEHOLDER_SEASONS, type IncludedService } from '@/lib/service-packages'
 import { HEALTH_RESULTS, HEALTH_RESULT_STYLE } from '@/lib/health-result'
 import { cleanServiceLines } from '@/lib/visit-checklist'
 import { cleanEquipmentIds } from '@/lib/truck-sheet'
@@ -73,6 +74,8 @@ export type ServicePlanSchedule = {
   paused_until: string | null
   seasons: Season[]
   preferred_weekday: number | null
+  /** Annual package: when it has services, THEY decide the visit days (lib/service-packages.ts) and `seasons` is a placeholder. */
+  included_services?: IncludedService[] | null
 }
 
 export type ServicePlan = ServicePlanSchedule & {
@@ -103,6 +106,8 @@ export type ServicePlan = ServicePlanSchedule & {
   route_position: number | null
   /** A one-off visit's plan (see isOneOffPlan). */
   one_off: boolean
+  /** Package services copied from the template at sale ([] = an ordinary plan). Loaded apart from SERVICE_PLAN_COLUMNS (migration 202612050010). */
+  included_services: IncludedService[]
   created_by: string
   created_at: string
   updated_at: string
@@ -309,7 +314,12 @@ export function planVisitDates(p: ServicePlanSchedule, from: string, to: string)
   // Step to the first visit-weekday on/after `start`, then walk week by week.
   let d = addDaysYmd(start, (planWeekday(p) - weekdayOfYmd(start) + 7) % 7)
   const out: string[] = []
+  const pkg = p.included_services && p.included_services.length ? p.included_services : null
   for (; d <= end; d = addDaysYmd(d, 7)) {
+    if (pkg) {
+      if (servicesDueOn(pkg, d).length) out.push(d)
+      continue
+    }
     const season = seasonFor(p.seasons, d)
     if (season && frequencyHits(season.frequency, anchor, d)) out.push(d)
   }
@@ -463,6 +473,8 @@ export type ServicePlanInput = {
   preferred_weekday: number | null
   default_sub_id: string | null
   route_position: number | null
+  /** Package services (only present when the request names them). */
+  included_services: IncludedService[]
   /** Machines the plan's visits use by default (price-book items, unit 'hour'); only present when the request names them (lib/truck-sheet.ts). */
   equipment_item_ids: string[] | null
 }
@@ -550,6 +562,11 @@ export function cleanPlanInput(
       if (!Number.isInteger(n) || n < 0 || n > 6) return { ok: false, error: 'Pick a weekday' }
       out.preferred_weekday = n
     }
+  }
+  if ('included_services' in b) {
+    const r = cleanIncludedServices(b.included_services)
+    if (!r.ok) return r
+    out.included_services = r.value
   }
   if ('equipment_item_ids' in b) {
     const e = cleanEquipmentIds(b.equipment_item_ids)
@@ -1009,6 +1026,9 @@ export type ServicePlanTemplate = {
   taxable: boolean
   pricing: PlanPricing
   steps: PlanStep[]
+  /** Annual package (migration 202612050010; loaded apart from TEMPLATE_COLUMNS): what is included, and the term. */
+  included_services: IncludedService[]
+  term_months: number | null
   active: boolean
   version: number
   updated_at: string
@@ -1016,7 +1036,7 @@ export type ServicePlanTemplate = {
 
 export const TEMPLATE_COLUMNS = 'id, org_id, name, trade, description, service_lines, seasons, billing_basis, taxable, pricing, steps, active, version, updated_at'
 
-export type TemplateInput = Pick<ServicePlanTemplate, 'name' | 'trade' | 'description' | 'service_lines' | 'seasons' | 'billing_basis' | 'taxable' | 'pricing' | 'steps' | 'active'>
+export type TemplateInput = Pick<ServicePlanTemplate, 'name' | 'trade' | 'description' | 'service_lines' | 'seasons' | 'billing_basis' | 'taxable' | 'pricing' | 'steps' | 'active'> & { included_services: IncludedService[]; term_months: number | null }
 
 /** Pure: a template save → clean values, or why not. `partial` = edit. */
 export function cleanTemplateInput(body: unknown, partial = false): R<Partial<TemplateInput>> {
@@ -1038,12 +1058,28 @@ export function cleanTemplateInput(body: unknown, partial = false): R<Partial<Te
     if (!lines.ok) return lines
     out.service_lines = lines.value
   }
-  if (has('seasons')) {
+  if ('included_services' in b) {
+    const r = cleanIncludedServices(b.included_services)
+    if (!r.ok) return r
+    out.included_services = r.value
+  }
+  if ('term_months' in b) {
+    const r = cleanTermMonths(b.term_months)
+    if (!r.ok) return r
+    out.term_months = r.value
+  }
+  const isPackage = (out.included_services?.length ?? 0) > 0
+  if (isPackage) {
+    // A package is billed per month at its flat price; its package list decides the visits, so seasons are a placeholder.
+    if ('billing_basis' in b && b.billing_basis !== 'per_month') return { ok: false, error: 'A package is billed per month' }
+    out.billing_basis = 'per_month'
+    out.seasons = PACKAGE_PLACEHOLDER_SEASONS.map((x) => ({ ...x }))
+  } else if (has('seasons')) {
     const r = cleanSeasons(b.seasons)
     if (!r.ok) return r
     out.seasons = r.value
   }
-  if (has('billing_basis')) {
+  if (has('billing_basis') && !isPackage) {
     const bb = b.billing_basis ?? 'per_visit'
     if (!(BILLING_BASES as readonly unknown[]).includes(bb)) return { ok: false, error: 'Bill per visit, per month, per year or per hour' }
     out.billing_basis = bb as BillingBasis
@@ -1064,7 +1100,7 @@ export function cleanTemplateInput(body: unknown, partial = false): R<Partial<Te
 }
 
 /** The parts of a template copied onto a plan at sale (and pushed later, on purpose). Seasons included. */
-export const TEMPLATE_PLAN_FIELDS = ['trade', 'seasons', 'billing_basis', 'taxable', 'pricing', 'steps'] as const
+export const TEMPLATE_PLAN_FIELDS = ['trade', 'seasons', 'billing_basis', 'taxable', 'pricing', 'steps', 'included_services'] as const
 export type TemplatePlanField = (typeof TEMPLATE_PLAN_FIELDS)[number]
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1091,6 +1127,7 @@ export const PLAN_FIELD_LABELS: Record<string, string> = {
   pricing_inputs: 'Answers about the home',
   tier_key: 'Price tier',
   steps: 'Follow-on steps',
+  included_services: 'Included services',
   default_sub_id: 'Crew',
   route_position: 'Stop #',
   status: 'Status',
@@ -1108,6 +1145,8 @@ export const TEMPLATE_FIELD_LABELS: Record<string, string> = {
   taxable: 'Sales tax',
   pricing: 'Price rules',
   steps: 'Follow-on steps',
+  included_services: 'Included services',
+  term_months: 'Term (months)',
   active: 'Offered',
 }
 
