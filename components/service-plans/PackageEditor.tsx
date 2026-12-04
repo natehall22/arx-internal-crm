@@ -184,7 +184,7 @@ export default function PackageEditor({ id }: { id: string | null }) {
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {draft.services.length === 0 ? (
-            <p className="text-ui-base text-ink">No services yet. Add what the member gets: mowing, leaf removal, gutter cleaning…</p>
+            <p className="text-ui-base text-ink">No services yet. Add what the member gets: mowing, leaf removal, shrub trimming…</p>
           ) : (
             <ul className="divide-y divide-surface-line">
               {draft.services.map((s, i) => (
