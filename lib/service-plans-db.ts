@@ -72,6 +72,7 @@ import type { MoveKind, RollReason } from '@/lib/work-order-rolls'
 import { upsertCustomer } from '@/lib/customers'
 import { createProperty, loadCustomerProperties } from '@/lib/properties-db'
 import { cleanPropertyInput } from '@/lib/properties'
+import { readIncludedServices, servicesDueOn, termEndDate, type IncludedService } from '@/lib/service-packages'
 import { readChecklist, readServiceLines, visitChecklist, type ChecklistItem } from '@/lib/visit-checklist'
 import { filterByCustomerScope, type CategoryScope } from '@/lib/category-scope'
 
@@ -91,6 +92,44 @@ export function isServicePlansNotReadyError(error: { code?: string; message?: st
     (/(service_plans?|service_planned_date|service_visit_charges|skip_reason|crew_day_links|service_plan_save|service_plan_add_visits)/.test(msg) &&
       /does not exist|could not find/i.test(msg))
   )
+}
+
+/** "The package columns are not there yet" — migration 202612050010 not applied (packages only; ordinary plans never touch them). */
+export function isPackagesNotReadyError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false
+  return error.code === '42703' || error.code === 'PGRST204' || /(included_services|term_months)/.test(String(error.message ?? ''))
+}
+export const PACKAGES_NOT_READY = 'Packages turn on once the database update for them is applied.'
+
+/** Package services per plan, read apart from the plan columns so a company without the migration never sees an error (empty map). */
+export async function loadPlanIncluded(admin: SupabaseClient, orgId: string, ids: string[]): Promise<Map<string, IncludedService[]>> {
+  const out = new Map<string, IncludedService[]>()
+  for (let i = 0; i < ids.length; i += ID_CHUNK) {
+    const { data, error } = await orgDb(admin, orgId).from('service_plans').select('id, included_services').in('id', ids.slice(i, i + ID_CHUNK))
+    if (error) {
+      if (!isPackagesNotReadyError(error)) console.error('[service-plans] included services load failed', error)
+      return new Map()
+    }
+    for (const r of (data ?? []) as Array<{ id: string; included_services: unknown }>) {
+      const list = readIncludedServices(r.included_services)
+      if (list.length) out.set(r.id, list)
+    }
+  }
+  return out
+}
+
+async function attachIncluded(admin: SupabaseClient, orgId: string, plans: ServicePlan[]): Promise<void> {
+  if (plans.length === 0) return
+  const map = await loadPlanIncluded(admin, orgId, plans.map((p) => p.id))
+  for (const p of plans) p.included_services = map.get(p.id) ?? []
+}
+
+/** Is the packages migration applied? (a probe; only asked when someone tries to save a package). */
+export async function packagesReady(admin: SupabaseClient, orgId: string): Promise<boolean> {
+  const a = await orgDb(admin, orgId).from('service_plans').select('included_services').limit(1)
+  if (a.error) return false
+  const b = await orgDb(admin, orgId).from('service_plan_templates').select('included_services, term_months').limit(1)
+  return !b.error
 }
 
 export const SERVICE_PLANS_NOT_READY = 'Service plans turn on once the database update for them is applied.'
@@ -132,6 +171,7 @@ export function planFromRow(r: Record<string, unknown>): ServicePlan {
     default_sub_id: (r.default_sub_id as string | null) ?? null,
     route_position: num(r.route_position),
     one_off: r.one_off === true,
+    included_services: readIncludedServices(r.included_services),
     created_by: String(r.created_by ?? ''),
     created_at: String(r.created_at ?? ''),
     updated_at: String(r.updated_at ?? ''),
@@ -163,6 +203,7 @@ export async function loadServicePlans(
     out.push(...((data ?? []) as Record<string, unknown>[]).map(planFromRow))
     if ((data ?? []).length < PAGE) break
   }
+  await attachIncluded(admin, orgId, out)
   return { ready: true, plans: out }
 }
 
@@ -203,7 +244,10 @@ export async function loadServicePlan(admin: SupabaseClient, orgId: string, plan
     if (!isServicePlansNotReadyError(error)) console.error('[service-plans] load one failed', error)
     return null
   }
-  return data ? planFromRow(data as Record<string, unknown>) : null
+  if (!data) return null
+  const plan = planFromRow(data as Record<string, unknown>)
+  await attachIncluded(admin, orgId, [plan])
+  return plan
 }
 
 type Fail = { ok: false; status: number; error: string }
@@ -385,6 +429,7 @@ function planChanges(
     if (field === 'seasons') return (v as Season[]).map(seasonLabel)
     if (field === 'steps') return (v as Array<{ label: string }>).map((x) => x.label)
     if (field === 'service_lines') return (v as string[]).join(', ')
+    if (field === 'included_services') return (v as IncludedService[]).map((x) => `${x.name} ×${x.per_year}`)
     if (field === 'pricing') return (v as { tiers: Array<{ label: string; price: number }> }).tiers.map((t) => `${t.label} $${t.price}`)
     return v
   }
@@ -434,6 +479,8 @@ export function templateFromRow(r: Record<string, unknown>): ServicePlanTemplate
     taxable: r.taxable === true,
     pricing: readPricing(r.pricing ?? {}),
     steps: readSteps(r.steps ?? []),
+    included_services: readIncludedServices(r.included_services),
+    term_months: num(r.term_months),
     active: r.active !== false,
     version: num(r.version) ?? 1,
     updated_at: String(r.updated_at ?? ''),
@@ -452,16 +499,34 @@ export async function loadTemplates(
     if (!isServicePlansNotReadyError(error)) console.error('[service-plans] templates load failed', error)
     return { ready: false, templates: [] }
   }
-  return {
-    ready: true,
-    templates: ((data ?? []) as Record<string, unknown>[]).map(templateFromRow),
+  const templates = ((data ?? []) as Record<string, unknown>[]).map(templateFromRow)
+  await attachTemplateExtras(admin, orgId, templates)
+  return { ready: true, templates }
+}
+
+/** Package fields of templates, read apart from TEMPLATE_COLUMNS (tolerant before migration 202612050010). */
+async function attachTemplateExtras(admin: SupabaseClient, orgId: string, templates: ServicePlanTemplate[]): Promise<void> {
+  if (templates.length === 0) return
+  const { data, error } = await orgDb(admin, orgId).from('service_plan_templates').select('id, included_services, term_months').in('id', templates.map((t) => t.id))
+  if (error) {
+    if (!isPackagesNotReadyError(error)) console.error('[service-plans] template packages load failed', error)
+    return
+  }
+  const by = new Map(((data ?? []) as Array<{ id: string; included_services: unknown; term_months: unknown }>).map((r) => [r.id, r]))
+  for (const t of templates) {
+    const r = by.get(t.id)
+    t.included_services = readIncludedServices(r?.included_services)
+    t.term_months = num(r?.term_months)
   }
 }
 
 export async function loadTemplate(admin: SupabaseClient, orgId: string, id: string): Promise<ServicePlanTemplate | null> {
   if (typeof id !== 'string' || !id) return null
   const { data } = await orgDb(admin, orgId).from('service_plan_templates').select(TEMPLATE_COLUMNS).eq('id', id).maybeSingle()
-  return data ? templateFromRow(data as Record<string, unknown>) : null
+  if (!data) return null
+  const t = templateFromRow(data as Record<string, unknown>)
+  await attachTemplateExtras(admin, orgId, [t])
+  return t
 }
 
 export type TemplateSave = { ok: true; template: ServicePlanTemplate } | Fail
@@ -472,7 +537,15 @@ export async function saveTemplate(admin: SupabaseClient, orgId: string, userId:
   if (id && !old) return { ok: false, status: 404, error: 'Template not found' }
   const clean = cleanTemplateInput(body, !!old)
   if (!clean.ok) return { ok: false, status: 400, error: clean.error }
-  const v = clean.value
+  // Package fields are saved apart from the row (tolerant before migration 202612050010): never through the insert / update spread.
+  const { included_services: pkgServices, term_months: pkgTerm, ...v } = clean.value
+  const touchesPackage = pkgServices !== undefined || pkgTerm !== undefined
+  const wantsPackage = (pkgServices?.length ?? 0) > 0 || pkgTerm != null
+  const changesPackage =
+    wantsPackage ||
+    (!!old && ((pkgServices !== undefined && JSON.stringify(pkgServices) !== JSON.stringify(old.included_services)) || (pkgTerm !== undefined && pkgTerm !== old.term_months)))
+  if (touchesPackage && changesPackage && !(await packagesReady(admin, orgId)))
+    return { ok: false, status: 503, error: PACKAGES_NOT_READY }
   const hourly = await hourlyBasisRefusal(orgId, v.billing_basis, v.pricing, old?.billing_basis)
   if (hourly) return hourly
   const refs = await checkRefs(admin, orgId, null, {
@@ -494,6 +567,12 @@ export async function saveTemplate(admin: SupabaseClient, orgId: string, userId:
       return { ok: false, status: 500, error: 'Could not save the template' }
     }
     const t = templateFromRow(data as Record<string, unknown>)
+    if (touchesPackage && wantsPackage) {
+      const saved = await savePackageFields(admin, orgId, t.id, pkgServices ?? [], pkgTerm ?? null)
+      if (!saved) return { ok: false, status: 500, error: 'The template was made, but its package did not save. Open it and save again.' }
+      t.included_services = pkgServices ?? []
+      t.term_months = pkgTerm ?? null
+    }
     await writeChange(admin, orgId, {
       template_id: t.id,
       action: 'created',
@@ -502,7 +581,11 @@ export async function saveTemplate(admin: SupabaseClient, orgId: string, userId:
     })
     return { ok: true, template: t }
   }
-  const changes = diffFields(old as unknown as Record<string, unknown>, v as Record<string, unknown>, TEMPLATE_FIELD_LABELS)
+  const pkgPatch: Record<string, unknown> = {}
+  // Only what really differs: an ordinary template sending empty package fields never touches the columns.
+  if (pkgServices !== undefined && JSON.stringify(pkgServices) !== JSON.stringify(old.included_services)) pkgPatch.included_services = pkgServices
+  if (pkgTerm !== undefined && pkgTerm !== old.term_months) pkgPatch.term_months = pkgTerm
+  const changes = diffFields(old as unknown as Record<string, unknown>, { ...v, ...pkgPatch } as Record<string, unknown>, TEMPLATE_FIELD_LABELS)
   if (changes.length === 0) return { ok: true, template: old }
   let q = db
     .from('service_plan_templates')
@@ -518,13 +601,27 @@ export async function saveTemplate(admin: SupabaseClient, orgId: string, userId:
       status: 409,
       error: 'Someone just changed this template — refresh and try again',
     }
+  const saved = templateFromRow(row)
+  saved.included_services = old.included_services
+  saved.term_months = old.term_months
+  if (Object.keys(pkgPatch).length) {
+    if (!(await savePackageFields(admin, orgId, old.id, (pkgServices ?? old.included_services) as IncludedService[], pkgTerm !== undefined ? pkgTerm : old.term_months))) return { ok: false, status: 500, error: 'Saved, but the package did not save. Try again.' }
+    if (pkgServices !== undefined) saved.included_services = pkgServices
+    if (pkgTerm !== undefined) saved.term_months = pkgTerm
+  }
   await writeChange(admin, orgId, {
     template_id: old.id,
     action: 'updated',
     changed_by: userId,
     changes,
   })
-  return { ok: true, template: templateFromRow(row) }
+  return { ok: true, template: saved }
+}
+
+async function savePackageFields(admin: SupabaseClient, orgId: string, templateId: string, services: IncludedService[], term: number | null): Promise<boolean> {
+  const { error } = await orgDb(admin, orgId).from('service_plan_templates').update({ included_services: services, term_months: term }).eq('id', templateId)
+  if (error) console.error('[service-plans] template package save failed', error)
+  return !error
 }
 
 /**
@@ -546,6 +643,8 @@ export function templatePlanValues(
     taxable: t.taxable,
     pricing: t.pricing,
     steps: t.steps,
+    // Only a package template carries the list (an ordinary plan's template never touches the plan's column).
+    ...(t.included_services.length ? { included_services: t.included_services } : {}),
     template_id: t.id,
     template_version: t.version,
   }
@@ -582,6 +681,7 @@ async function prepareNewPlan(
 ): Promise<{ ok: true; base: Record<string, unknown>; v: ServicePlanInput } | Fail> {
   const b = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {}
   let base: Record<string, unknown> = {}
+  let termMonths: number | null = null
   if (typeof b.template_id === 'string' && b.template_id) {
     const t = await loadTemplate(admin, orgId, b.template_id)
     if (!t || !t.active)
@@ -591,13 +691,17 @@ async function prepareNewPlan(
         error: 'That plan template is not offered',
       }
     base = templatePlanValues(t, true)
+    if (t.included_services.length) termMonths = t.term_months
   }
-  const merged = {
+  const merged: Record<string, unknown> = {
     ...base,
     ...Object.fromEntries(Object.entries(b).filter(([, v]) => v !== undefined)),
   }
+  // A package's term: unless the form names an end date, the plan ends when the term does (the office can change or extend it).
+  if (termMonths && !merged.end_date && typeof merged.start_date === 'string' && isYmd(merged.start_date)) merged.end_date = termEndDate(merged.start_date, termMonths)
   const clean = cleanPlanInput(merged)
   if (!clean.ok) return { ok: false, status: 400, error: clean.error }
+  if ((clean.value.included_services?.length ?? 0) > 0 && !(await packagesReady(admin, orgId))) return { ok: false, status: 503, error: PACKAGES_NOT_READY }
   const refs = await checkRefs(admin, orgId, customerId, clean.value)
   if (!refs.ok) return refs
   const p = priced(clean.value, null)
@@ -624,7 +728,7 @@ export async function createServicePlan(
   if (!prep.ok) return prep
   const { base, v: prepared } = prep
   // Machines are saved after the insert (tolerant before migration 202612010060), never through the insert spread.
-  const { equipment_item_ids: machines, ...v } = prepared
+  const { equipment_item_ids: machines, included_services: pkg, ...v } = prepared
   const { data, error } = await orgDb(admin, orgId)
     .from('service_plans')
     .insert({
@@ -634,6 +738,7 @@ export async function createServicePlan(
       template_version: (base.template_version as number | undefined) ?? null,
       customer_id: customerId,
       status: 'active',
+      ...(pkg && pkg.length ? { included_services: pkg } : {}),
       ...(opts.oneOff ? { one_off: true, ...(opts.oneOffKey ? { one_off_key: opts.oneOffKey } : {}) } : {}),
       created_by: userId,
       updated_by: userId,
@@ -651,6 +756,7 @@ export async function createServicePlan(
     return { ok: false, status: 500, error: 'Could not save the plan' }
   }
   const plan = planFromRow(data as Record<string, unknown>)
+  plan.included_services = pkg ?? []
   let warning: string | undefined
   if (machines) {
     const saved = await savePlanEquipment(admin, orgId, plan.id, machines)
@@ -1062,7 +1168,8 @@ export async function updateServicePlan(
   const steps = await regenerationSteps(admin, orgId, old, next, today)
   // `service_lines` (what was sold) never changes a visit's date / crew / price, so it is written beside the transaction,
   // not inside it (service_plan_save lists its columns; it is read live by the crew page).
-  const { service_lines: newLines, ...rpcPatch } = patch
+  const { service_lines: newLines, included_services: newIncluded, ...rpcPatch } = patch
+  if (newIncluded !== undefined && !(await packagesReady(admin, orgId))) return { ok: false, status: 503, error: PACKAGES_NOT_READY }
   const { data, error } = await admin.rpc('service_plan_save', {
     p_org_id: orgId,
     p_plan_id: planId,
@@ -1091,6 +1198,15 @@ export async function updateServicePlan(
       return { ok: false, status: 500, error: 'Saved, but “What’s included” did not save. Try again.' }
     }
     plan = planFromRow(saved as Record<string, unknown>)
+  }
+  if (Array.isArray(newIncluded)) {
+    // Beside the transaction like service_lines; written BEFORE the generator below, which reads the plan fresh.
+    const { error: pkgError } = await orgDb(admin, orgId).from('service_plans').update({ included_services: newIncluded }).eq('id', plan.id)
+    if (pkgError) {
+      console.error('[service-plans] included services save failed', pkgError)
+      return { ok: false, status: 500, error: 'Saved, but the included services did not save. Try again.' }
+    }
+    plan.included_services = newIncluded as IncludedService[]
   }
   // After the commit a side save failing warns and carries on: visits are topped up and the history is written (without the machines line).
   let warning: string | undefined
@@ -1173,6 +1289,7 @@ export async function applyTemplateToPlans(
         values.pricing = { ...t.pricing, allowCustom: true }
         needsPriceCheck.push(p.name)
       }
+      if (p.included_services.length && !t.included_services.length) values.included_services = []
       if (!fits || !p.tier_key) {
         values.price = p.price
         values.billing_basis = p.billing_basis
@@ -1461,6 +1578,8 @@ export type VisitView = {
   completedAt: string | null
   /** What the office wrote for the crew (the plan's "Notes for the crew"). */
   officeNotes: string | null
+  /** Package plans: the included services due on this visit's planned day (empty for an ordinary plan or a step visit). */
+  services: string[]
   /** The services sold, with what the crew has checked (lib/visit-checklist.ts); empty for a follow-on step visit. */
   checklist: ChecklistItem[]
   photoCount: number
@@ -1665,6 +1784,7 @@ async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record
     loadWorkOrderRollCounts(admin, orgId, ids),
   ])
   const plans = { data: plansData }
+  const includedBy = await loadPlanIncluded(admin, orgId, uniq('service_plan_id'))
   const custs = { data: custsData }
   const props = { data: propsData }
   const subs = { data: subsData }
@@ -1680,7 +1800,7 @@ async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record
         steps: unknown
         service_lines: unknown
       }>
-    ).map((p) => [p.id, { ...p, steps: readSteps(p.steps), lines: readServiceLines(p.service_lines) }])
+    ).map((p) => [p.id, { ...p, steps: readSteps(p.steps), lines: readServiceLines(p.service_lines), included: includedBy.get(p.id) ?? [] }])
   )
   const custBy = new Map(((custs.data ?? []) as Array<{ id: string; name: string | null }>).map((c) => [c.id, c.name]))
   const propBy = new Map(
@@ -1746,13 +1866,25 @@ async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record
       // What the office wrote for the crew, and the checklist from what was sold (still to do: the plan's lines as they are
       // now; finished: what was stored). A follow-on step visit (inspection) has no checklist.
       officeNotes: ((r.description as string | null) ?? '').trim() || null,
-      checklist: !r.visit_step || r.visit_step === SERVICE_STEP ? visitChecklist(plan?.lines ?? [], readChecklist(r.visit_checklist), r.status === 'scheduled') : [],
+      services: !r.visit_step || r.visit_step === SERVICE_STEP ? servicesOnVisit(plan?.included ?? [], String(r.service_planned_date)) : [],
+      checklist: !r.visit_step || r.visit_step === SERVICE_STEP ? visitChecklist(visitLines(plan?.lines ?? [], plan?.included ?? [], String(r.service_planned_date)), readChecklist(r.visit_checklist), r.status === 'scheduled') : [],
       photoCount: photoCount.get(String(r.id)) ?? 0,
       rolls: rollCounts.get(String(r.id)) ?? 0,
       updatedAt: String(r.updated_at ?? ''),
     }
   })
   return sortVisits(views)
+}
+
+/** Package services due on a visit's planned day, by name. */
+export function servicesOnVisit(included: readonly IncludedService[], plannedDate: string): string[] {
+  return servicesDueOn(included, plannedDate).map((s) => s.name)
+}
+
+/** A visit's checklist lines: a package visit lists the services due that day, any other plan its own lines. */
+export function visitLines(lines: string[], included: readonly IncludedService[], plannedDate: string): string[] {
+  const due = servicesOnVisit(included, plannedDate)
+  return included.length && due.length ? due : lines
 }
 
 /** Day, then stop number (unnumbered last), then address. */
@@ -1917,7 +2049,7 @@ export async function applyVisitAction(
   // later plan edit cannot rewrite what this visit was.
   if (a.action === 'done' && (r.visit_step ?? SERVICE_STEP) === SERVICE_STEP) {
     const plan = await loadServicePlan(admin, orgId, r.service_plan_id)
-    const list = visitChecklist(plan?.service_lines ?? [], readChecklist(r.visit_checklist), true)
+    const list = visitChecklist(visitLines(plan?.service_lines ?? [], plan?.included_services ?? [], r.service_planned_date), readChecklist(r.visit_checklist), true)
     if (list.length > 0) (patch as Record<string, unknown>).visit_checklist = list
   }
   let upd = db.from('work_orders').update(patch).eq('id', visitId).eq('updated_at', r.updated_at)

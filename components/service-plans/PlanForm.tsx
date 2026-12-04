@@ -56,6 +56,8 @@ export type PlanFormValues = {
   end_date: string
   preferred_weekday: string
   seasons: Season[]
+  /** Package plans: how many included services drive the visits (the seasons below are then not used). 0 = an ordinary plan. */
+  packageServices: number
   pricing: PlanPricing
   pricing_inputs: Record<string, string>
   tier_key: string
@@ -91,9 +93,11 @@ export function formFromTemplate(t: ServicePlanTemplate | null, d: PlanEditorOpt
     end_date: '',
     preferred_weekday: '',
     seasons: t?.seasons?.length ? clone(t.seasons) : [{ from: '01-01', to: '12-31', frequency: 'weekly' }],
+    packageServices: t?.included_services?.length ?? 0,
     pricing: t ? clone(t.pricing) : { fields: [], tiers: [], allowCustom: true },
     pricing_inputs: {},
-    tier_key: '',
+    // A package sells at one flat monthly price: pick it for the office.
+    tier_key: t && t.included_services?.length && t.pricing.tiers.length === 1 && t.pricing.tiers[0].conditions.length === 0 ? t.pricing.tiers[0].key : '',
     price: '',
     price_starts_on: '',
     billing_basis: t?.billing_basis ?? 'per_visit',
@@ -118,6 +122,7 @@ export function formFromPlan(p: PlanRow): PlanFormValues {
     end_date: p.end_date ?? '',
     preferred_weekday: String(planWeekday(p)),
     seasons: clone(p.seasons),
+    packageServices: p.included_services?.length ?? 0,
     pricing: clone(p.pricing),
     pricing_inputs: Object.fromEntries(Object.entries(p.pricing_inputs).map(([k, v]) => [k, String(v)])),
     tier_key: p.tier_key ?? '',
@@ -179,7 +184,7 @@ function summaryLine(f: PlanFormValues, d: PlanEditorOptions): string {
       : f.price.trim()
         ? `${formatMoney(Number(f.price))} ${BILLING_BASIS_LABELS[f.billing_basis]}`
         : null
-  return [scheduleSummary(f.seasons), `${WEEKDAY_LABELS[weekday]}s`, price, f.steps.length ? `then ${f.steps.map((s) => s.label).join(', ')}` : null].filter(Boolean).join(' · ')
+  return [f.packageServices > 0 ? `${f.packageServices} included services` : scheduleSummary(f.seasons), `${WEEKDAY_LABELS[weekday]}s`, price, f.steps.length ? `then ${f.steps.map((s) => s.label).join(', ')}` : null].filter(Boolean).join(' · ')
 }
 
 export function PlanFields({
@@ -341,7 +346,7 @@ export function PlanFields({
               )}
             </Field>
           </div>
-          <SeasonsEditor value={f.seasons} onChange={(seasons) => set({ seasons })} />
+          {f.packageServices > 0 ? null : <SeasonsEditor value={f.seasons} onChange={(seasons) => set({ seasons })} />}
           <Field label="Stop #" hint="Order on the crew’s day">{(a) => <Input {...a} type="number" inputMode="numeric" min={1} max={999} className="text-base" value={f.route_position} onChange={(e) => set({ route_position: e.target.value })} />}</Field>
           <StepsEditor value={f.steps} onChange={(steps) => set({ steps })} crews={d.crews} people={d.people} />
           <Field label="What’s included (one per line)" hint="The crew checks these off on every visit — e.g. Mow, Edge, Blow, Beds. No prices.">{(a) => <Textarea {...a} className="text-base" rows={4} maxLength={1800} value={f.service_lines} onChange={(e) => set({ service_lines: e.target.value })} />}</Field>

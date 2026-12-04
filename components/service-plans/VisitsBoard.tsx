@@ -1,5 +1,6 @@
 'use client'
 
+import { nameWithServices } from '@/lib/service-packages'
 import * as React from 'react'
 import Link from 'next/link'
 
@@ -364,7 +365,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
                           ) : null}
                         </div>
                         <p className="break-words text-ui-sm text-ink">
-                          {[v.step !== SERVICE_STEP ? `${v.stepLabel ?? 'Follow-on'} — ${v.planName}` : v.planName, v.address, v.subName ?? v.userName ?? 'No crew'].filter(Boolean).join(' · ')}
+                          {[v.step !== SERVICE_STEP ? `${v.stepLabel ?? 'Follow-on'} — ${v.planName}` : nameWithServices(v.planName, v.services), v.address, v.subName ?? v.userName ?? 'No crew'].filter(Boolean).join(' · ')}
                           {v.skipReason ? ` · ${SKIP_REASON_LABELS[v.skipReason as SkipReason] ?? v.skipReason}` : ''}
                           {v.photoCount ? ` · ${v.photoCount} photo${v.photoCount === 1 ? '' : 's'}` : ''}
                           {v.address || v.lat != null ? (

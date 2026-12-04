@@ -1,3 +1,4 @@
+import { nameWithServices } from '@/lib/service-packages'
 import type { Metadata } from 'next'
 import { cache } from 'react'
 
@@ -96,7 +97,7 @@ export default async function CrewDayPage({ params }: { params: { token: string 
       visits={visits.map((v) => ({
         id: v.id,
         scheduledDate: v.scheduledDate,
-        planName: v.step !== SERVICE_STEP && v.stepLabel ? `${v.stepLabel} — ${v.planName}` : v.planName,
+        planName: v.step !== SERVICE_STEP && v.stepLabel ? `${v.stepLabel} — ${v.planName}` : nameWithServices(v.planName, v.services),
         resultOptions: v.resultOptions,
         address: v.address,
         lat: v.lat,

@@ -38,7 +38,7 @@ function draftFrom(t: Partial<ServicePlanTemplate> | StarterTemplate | null, tra
 }
 
 /**
- * Settings → Plan templates (owners): what the company sells — name, service type, seasons, billing, tax, price rules
+ * Settings → Plan templates (admins and owners): what the company sells — name, service type, seasons, billing, tax, price rules
  * (questions about the home + tiers + custom price) and follow-on steps with their results. Plans copy a template when
  * sold; editing one never changes a plan already sold. "Update plans" pushes the new version to them after a preview.
  * Data: /api/admin/service-plan-templates.
@@ -181,7 +181,7 @@ export default function ServicePlanTemplatesCard() {
           <p className="text-ui-base text-ink">No templates yet.</p>
         ) : (
           <ul className="divide-y divide-surface-line">
-            {d.templates.map((t) => (
+            {d.templates.filter((t) => !(t.included_services?.length)).map((t) => (
               <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <div className="min-w-0">
                   <p className="break-words text-ui-base font-semibold text-ink">

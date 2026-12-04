@@ -18,6 +18,7 @@ import SalesTaxCard from '@/components/admin/SalesTaxCard'
 import SigningSettingsCard from '@/components/admin/SigningSettingsCard'
 import NightlyScheduleCard from '@/components/service-plans/NightlyScheduleCard'
 import HourlyBillingSettingsCard from '@/components/billing/HourlyBillingSettingsCard'
+import PackagesCard from '@/components/service-plans/PackagesCard'
 import ServicePlanTemplatesCard from '@/components/service-plans/ServicePlanTemplatesCard'
 import type { User } from '@/lib/types/database'
 import { loadCheckupSettings } from '@/lib/checkups'
@@ -103,6 +104,7 @@ export const SECTION_PAGES: Record<string, SectionPage> = {
           </>
         ),
       },
+      { anchor: 'packages', render: () => <PackagesCard /> },
       { anchor: 'insurance-claims', render: () => <InsuranceClaimsSettingsCard /> },
       { anchor: 'nightly-schedule', render: () => <NightlyScheduleCard /> },
       {

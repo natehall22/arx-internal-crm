@@ -9,6 +9,7 @@
  * Never a price on a service or a load line. The one money line is what the customer owes, exactly as before (crew + staff with
  * money access). Rules: lib/truck-sheet.ts.
  */
+import { nameWithServices } from '@/lib/service-packages'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadAreaMeasureSettings, loadAreaMeasurements } from '@/lib/area-measure-db'
@@ -153,7 +154,7 @@ export async function buildCrewDaySheet(admin: SupabaseClient, orgId: string, o:
       stop: {
         firstName: firstNameOf(v.customerName),
         address: v.address,
-        what: v.step !== SERVICE_STEP && v.stepLabel ? `${v.stepLabel} — ${v.planName}` : v.planName,
+        what: v.step !== SERVICE_STEP && v.stepLabel ? `${v.stepLabel} — ${v.planName}` : nameWithServices(v.planName, v.services),
         accessNotes: v.accessNotes,
         notes: v.officeNotes,
         checklist: v.checklist.map((c) => c.label),
