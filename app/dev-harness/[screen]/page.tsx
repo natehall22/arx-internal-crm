@@ -426,21 +426,25 @@ export default function Harness({ params }: { params: { screen: string } }) {
         </div>
       )
     case 'development-board':
+    case 'development-board-detail':
       return (
         <div className="mx-auto max-w-6xl p-4">
           <DevelopmentBoard
+            customerId={params.screen === 'development-board-detail' ? 'c1' : ''}
+            development={params.screen === 'development-board-detail' ? 'Oak Ridge' : ''}
             board={{
               truncated: false,
-              total: 2,
+              total: 3,
               options: { builders: [{ id: 'c1', name: 'Maple Homes' }], developments: ['Oak Ridge', 'Pine Hollow'] },
-              trades: [{ slug: 'grading', label: 'Grading' }, { slug: 'sod', label: 'Sod' }, { slug: 'landscaping', label: 'Landscaping' }],
+              trades: [{ slug: 'grading', label: 'Grading' }, { slug: 'sod', label: 'Sod' }, { slug: 'landscaping', label: 'Landscaping' }, { slug: 'irrigation', label: 'Irrigation' }],
               agreements: { 'c1|oak ridge': { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' } },
               canSendAgreement: true,
               canEditPo: true,
               withMoney: true,
               lots: [
-                { propertyId: 'p1', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '14', address: '120 Oak Ridge Dr', jobId: 'j1', po: null, workCents: 125000, nextTrade: 'sod', cells: { grading: { state: 'done', date: '2026-11-12', jobId: 'j1' }, sod: { state: 'scheduled', date: '2026-11-20', jobId: 'j1' }, landscaping: { state: 'not_scheduled', date: null, jobId: 'j1' } } },
-                { propertyId: 'p2', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '15', address: '124 Oak Ridge Dr', jobId: null, po: null, workCents: 0, nextTrade: null, cells: { grading: { state: 'none', date: null, jobId: null }, sod: { state: 'none', date: null, jobId: null }, landscaping: { state: 'none', date: null, jobId: null } } },
+                { propertyId: 'p1', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '14', address: '120 Oak Ridge Dr', jobId: 'j1', po: null, workCents: 125000, nextTrade: 'sod', cells: { grading: { state: 'done', date: '2026-11-12', jobId: 'j1' }, sod: { state: 'scheduled', date: '2026-11-20', jobId: 'j1' }, landscaping: { state: 'not_scheduled', date: null, jobId: 'j1' }, irrigation: { state: 'none', date: null, jobId: null } } },
+                { propertyId: 'p2', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '15', address: '124 Oak Ridge Dr', jobId: null, po: null, workCents: 0, nextTrade: null, cells: { grading: { state: 'none', date: null, jobId: null }, sod: { state: 'none', date: null, jobId: null }, landscaping: { state: 'none', date: null, jobId: null }, irrigation: { state: 'none', date: null, jobId: null } } },
+                { propertyId: 'p3', customerId: 'c1', customerName: 'Maple Homes', community: 'Pine Hollow', lot: '3', address: '9 Pine Hollow Ln', jobId: 'j3', po: '4471', workCents: 0, nextTrade: null, cells: { grading: { state: 'done', date: '2026-11-02', jobId: 'j3' }, sod: { state: 'none', date: null, jobId: null }, landscaping: { state: 'none', date: null, jobId: null }, irrigation: { state: 'none', date: null, jobId: null } } },
               ],
             }}
           />
