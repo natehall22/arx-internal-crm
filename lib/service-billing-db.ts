@@ -228,7 +228,7 @@ async function loadMemberMonths(admin: SupabaseClient, orgId: string, fromMonth:
     rows.push(...((data ?? []) as typeof rows))
     if ((data ?? []).length < 1000) break
   }
-  const pauses = await loadPausePeriods(admin, orgId, rows.filter((r) => r.one_off !== true).map((r) => r.id))
+  const pauses = await loadPausePeriods(admin, orgId, rows.filter((r) => r.one_off !== true).map((r) => r.id), await loadOrgTimeZone(admin, orgId))
   if (!pauses) return null
   for (const r of rows) {
     if (r.one_off === true) continue

@@ -16,7 +16,7 @@ import {
 } from '@/lib/service-packages'
 import { INCLUDED_UNREADABLE, applyTemplateToPlans, applyVisitAction, createServicePlan, updateServicePlan, ensureServiceVisits, loadServicePlan, loadTemplate, loadVisits, saveTemplate } from '@/lib/service-plans-db'
 import { canManageTemplates } from '@/lib/service-plans-access'
-import { cleanTemplateInput, planVisitDates, type ServicePlanSchedule } from '@/lib/service-plans'
+import { cleanTemplateInput, planVisitDates, ymdInZone, type ServicePlanSchedule } from '@/lib/service-plans'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_York' }))
@@ -349,10 +349,11 @@ describe('package rules also come from the stored template', () => {
 })
 
 describe('pauses remove only the paused months', () => {
+  const TZ = (iso: string) => iso.slice(0, 10)
   const base = { start_date: '2027-01-01', end_date: '2027-12-31', included_services: BRONZE }
   const hist = [{ action: 'paused', changed_at: '2027-06-01T14:00:00Z' }, { action: 'resumed', changed_at: '2027-08-01T14:00:00Z' }]
   it('paused Jun 1 to Aug 1 then resumed: Jun and Jul are never billed, May and Aug are', () => {
-    const pauses = pausePeriodsFromChanges(hist)
+    const pauses = pausePeriodsFromChanges(hist, TZ)
     expect(pauses).toEqual([{ from: '2027-06-01', to: '2027-08-01' }])
     const m = memberMonths({ ...base, status: 'active' }, '2027-01', '2027-12', pauses)
     expect(m).not.toContain('2027-06')
@@ -362,18 +363,28 @@ describe('pauses remove only the paused months', () => {
     expect(m).toHaveLength(10)
   })
   it('still paused: May stays billed, every month from the pause on drops', () => {
-    const pauses = pausePeriodsFromChanges([hist[0]])
+    const pauses = pausePeriodsFromChanges([hist[0]], TZ)
     const m = memberMonths({ ...base, status: 'paused' }, '2027-01', '2027-12', pauses)
     expect(m).toEqual(['2027-01', '2027-02', '2027-03', '2027-04', '2027-05'])
   })
   it('auto-resume closes a pause; a mid-month pause skips only the 1sts it covers; no open pause on a paused plan bills nothing', () => {
-    const pauses = pausePeriodsFromChanges([{ action: 'paused', changed_at: '2027-06-10T00:00:00Z' }, { action: 'auto_resumed', changed_at: '2027-07-01T00:00:00Z' }])
+    const pauses = pausePeriodsFromChanges([{ action: 'paused', changed_at: '2027-06-10T00:00:00Z' }, { action: 'auto_resumed', changed_at: '2027-07-01T00:00:00Z' }], TZ)
     const m = memberMonths({ ...base, status: 'active' }, '2027-05', '2027-08', pauses)
     expect(m).toEqual(['2027-05', '2027-06', '2027-07', '2027-08']) // Jul 1 is the resume day: billed
     expect(memberMonths({ ...base, status: 'paused' }, '2027-01', '2027-12', [])).toEqual([])
   })
   it('contracted value skips the paused months too', () => {
     const p = { billing_basis: 'per_month', price: 100, previous_price: null, price_starts_on: null, status: 'active', start_date: '2027-01-01', end_date: null, paused_until: null, seasons: [], preferred_weekday: 2, included_services: [MOW], steps: [] } as never
-    expect(planContractValue(p, '2027-01-01', '2027-12-31', pausePeriodsFromChanges(hist)).value).toBe(1000)
+    expect(planContractValue(p, '2027-01-01', '2027-12-31', pausePeriodsFromChanges(hist, TZ)).value).toBe(1000)
+  })
+  it('uses the company day: paused 11pm local on May 31 skips June; resumed 11pm Jul 31 local bills Aug', () => {
+    const ny = (iso: string) => ymdInZone(new Date(iso), 'America/New_York') // EDT, UTC-4
+    const pauses = pausePeriodsFromChanges([{ action: 'paused', changed_at: '2027-06-01T03:00:00Z' }, { action: 'resumed', changed_at: '2027-08-01T03:00:00Z' }], ny)
+    expect(pauses).toEqual([{ from: '2027-05-31', to: '2027-07-31' }])
+    expect(memberMonths({ ...base, status: 'active' }, '2027-04', '2027-09', pauses)).toEqual(['2027-04', '2027-05', '2027-08', '2027-09'])
+    // Paused 11pm Jun 30 local (Jul 1 in UTC): July is already paused, June is not.
+    const late = pausePeriodsFromChanges([{ action: 'paused', changed_at: '2027-07-01T03:00:00Z' }], ny)
+    expect(late).toEqual([{ from: '2027-06-30', to: null }])
+    expect(memberMonths({ ...base, status: 'paused' }, '2027-05', '2027-09', late)).toEqual(['2027-05', '2027-06'])
   })
 })
