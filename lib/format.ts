@@ -94,10 +94,17 @@ export function telHref(v: Maybe<string>): string | null {
   return null
 }
 
-/** "mailto:name@example.com" for a plausible address (one @, a dot in the domain, no spaces); null otherwise (also the "none@none.com" placeholder). */
+/** Stand-in addresses typed when a customer has no email; they are never a real contact or an identity match. The ONE list. */
+export const PLACEHOLDER_IDENTITY_EMAILS: ReadonlySet<string> = new Set(['none@none.com', 'noemail@noemail.com', 'noemail@example.com'])
+
+export function isPlaceholderEmail(v: Maybe<string>): boolean {
+  return PLACEHOLDER_IDENTITY_EMAILS.has((v ?? '').trim().toLowerCase())
+}
+
+/** "mailto:name@example.com" for a plausible address (one @, a dot in the domain, no spaces); null otherwise (also the placeholder addresses). */
 export function mailtoHref(v: Maybe<string>): string | null {
   const e = v?.trim()
-  if (!e || e.toLowerCase() === 'none@none.com' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return null
+  if (!e || isPlaceholderEmail(e) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return null
   return `mailto:${e}`
 }
 

@@ -3,6 +3,7 @@
 import EditCustomerButton from '@/components/customers/EditCustomerSheet'
 import PhoneLink from '@/components/PhoneLink'
 import EmailLink from '@/components/EmailLink'
+import { isPlaceholderEmail } from '@/lib/format'
 
 interface Customer {
   id: string
@@ -34,7 +35,7 @@ export default function CustomerInfoCard({ customer, canEdit = true, actions }: 
       <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-gray-700">
         <div>
           <span className="font-medium">Email:</span>{' '}
-          {customer.email && customer.email !== 'none@none.com' ? (
+          {customer.email && !isPlaceholderEmail(customer.email) ? (
             <EmailLink value={customer.email} className="inline-flex min-h-tap items-center break-all text-brand-700 hover:text-brand-900" />
           ) : (
             <span className="text-gray-600">No email</span>
