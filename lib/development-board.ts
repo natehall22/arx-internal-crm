@@ -148,6 +148,76 @@ export function groupByBuilderAndDevelopment(lots: readonly BoardLot[], trades: 
   return Array.from(groups.values())
 }
 
+/** Pure. The company's trades that any of these lots actually has work in (company order). The detail grid shows only these. */
+export function tradesUsed(lots: readonly BoardLot[], trades: readonly BoardTrade[]): BoardTrade[] {
+  return trades.filter((t) => lots.some((l) => (l.cells[t.slug]?.state ?? 'none') !== 'none'))
+}
+
+/** Pure. A lot is done when it has crew work and every trade it has is finished. */
+export function lotIsDone(l: BoardLot): boolean {
+  return l.nextTrade === null && Object.values(l.cells).some((c) => c.state !== 'none')
+}
+
+export type GroupSummary = DevelopmentGroup & {
+  lotsDone: number
+  /** Per trade (company order): how many lots need it next. */
+  needs: Array<{ slug: string; label: string; count: number }>
+  /** Lots that have a job but no builder PO # yet. */
+  poMissing: number
+  /** Any lot has crew work. */
+  hasWork: boolean
+}
+
+/** Pure. A development card's numbers: lots done of all, what is needed next per trade, lots needing a PO. */
+export function summarizeGroup(g: DevelopmentGroup, trades: readonly BoardTrade[]): GroupSummary {
+  return {
+    ...g,
+    lotsDone: g.lots.filter(lotIsDone).length,
+    needs: trades.map((t) => ({ slug: t.slug, label: t.label, count: g.lots.filter((l) => l.nextTrade === t.slug).length })).filter((n) => n.count > 0),
+    poMissing: g.lots.filter((l) => l.jobId && !l.po).length,
+    hasWork: g.lots.some((l) => Object.values(l.cells).some((c) => c.state !== 'none')),
+  }
+}
+
+/** Pure. "Final grade on 3 lots · Sod on 2 lots" (first two, then "+N more"); "All crews done"; "No crews yet". */
+export function nextNeededText(s: Pick<GroupSummary, 'needs' | 'hasWork'>): string {
+  if (s.needs.length === 0) return s.hasWork ? 'All crews done' : 'No crews yet'
+  const parts = s.needs.slice(0, 2).map((n) => `${n.label} on ${n.count} lot${n.count === 1 ? '' : 's'}`)
+  if (s.needs.length > 2) parts.push(`+${s.needs.length - 2} more`)
+  return parts.join(' · ')
+}
+
+export type BuilderSection = { customerId: string; customerName: string; groups: GroupSummary[] }
+
+/** Pure. Builder section headers with their developments underneath, in the order given (the board already sorts by builder then development). */
+export function groupByBuilder(groups: readonly GroupSummary[]): BuilderSection[] {
+  const out = new Map<string, BuilderSection>()
+  for (const g of groups) {
+    const s = out.get(g.customerId) ?? { customerId: g.customerId, customerName: g.customerName, groups: [] }
+    s.groups.push(g)
+    out.set(g.customerId, s)
+  }
+  return Array.from(out.values())
+}
+
+const norm = (v: string | null | undefined) => (v ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
+
+/** Pure. Search over builder, development and lot (number or address). Blank matches everything. */
+export function groupMatchesSearch(g: DevelopmentGroup, q: string): boolean {
+  const n = norm(q)
+  if (!n) return true
+  return norm(g.customerName).includes(n) || norm(g.development).includes(n) || g.lots.some((l) => lotMatchesSearch(l, n))
+}
+export function lotMatchesSearch(l: BoardLot, q: string): boolean {
+  const n = norm(q)
+  return !n || norm(l.lot).includes(n) || norm(l.address).includes(n)
+}
+
+/** Pure. List view: keep developments that match the search and (when set) have a lot that needs that trade next. */
+export function filterGroups(groups: readonly GroupSummary[], f: { q: string; needsNext: string }): GroupSummary[] {
+  return groups.filter((g) => groupMatchesSearch(g, f.q) && (!f.needsNext || g.lots.some((l) => l.nextTrade === f.needsNext)))
+}
+
 /**
  * Job Board column: a builder's lots in one development, two or more in the same stage, become ONE entry (placed where its
  * first lot sorts); everything else stays one card per job, in the same order. Two builders in one development stay separate.
