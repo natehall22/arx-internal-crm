@@ -35,13 +35,10 @@ describe('Development board: builder and development are database filters', () =
     const db = createFakeDb(seed())
     const all = await loadDevelopmentBoard(db.client as never, O)
     expect(all.lots.map((l) => l.propertyId).sort()).toEqual(['p1', 'p2', 'p3'])
-    expect(all.options.builders.map((b) => b.name)).toEqual(['Acme', 'Beta'])
-    expect(all.options.developments).toEqual(['Oak Ridge', 'Pine Hollow'])
     const dev = await loadDevelopmentBoard(db.client as never, O, { development: 'oak  ridge ' })
     expect(dev.lots.map((l) => l.propertyId).sort()).toEqual(['p1', 'p3'])
     const both = await loadDevelopmentBoard(db.client as never, O, { customerId: 'c1', development: 'OAK RIDGE' })
     expect(both.lots.map((l) => l.propertyId)).toEqual(['p1'])
-    expect(both.options.developments).toEqual(['Oak Ridge', 'Pine Hollow']) // the builder's own developments
     expect(both.total).toBe(1)
     expect(both.truncated).toBe(false)
   })

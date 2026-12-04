@@ -16,6 +16,7 @@ import {
   groupByBuilderAndDevelopment,
   lotMatchesSearch,
   nextNeededText,
+  pickDetailGroup,
   summarizeGroup,
   tradesUsed,
   type BoardData,
@@ -23,7 +24,7 @@ import {
   type GroupSummary,
   type LotCell,
 } from '@/lib/development-board'
-import { lotLabel } from '@/lib/properties'
+import { developmentKey, lotLabel } from '@/lib/properties'
 
 const STATE_TEXT: Record<LotCell['state'], (c: LotCell) => string> = {
   none: () => '—',
@@ -83,19 +84,18 @@ export default function DevelopmentBoard({ board, customerId = '', development =
   const [f, setF] = React.useState(NO_FILTERS)
   const all = React.useMemo(() => groupByBuilderAndDevelopment(board.lots, board.trades).map((g) => summarizeGroup(g, board.trades)), [board.lots, board.trades])
 
-  // Detail = a development was chosen and it resolves to exactly one builder's development.
-  if (development) {
-    if (all.length === 1) return <Detail board={board} group={all[0]} />
-    if (all.length === 0) {
-      return (
-        <div className="flex flex-col gap-3">
-          <BackToList />
-          <p className="rounded-ui border border-surface-line bg-surface p-4 text-ui-base text-ink">No lots found for this development.</p>
-        </div>
-      )
-    }
+  // Detail = the URL's development (and builder) picks exactly one group of the unfiltered data.
+  const pick = pickDetailGroup(all, customerId, development)
+  if (pick.kind === 'detail') return <Detail board={board} group={pick.group} />
+  if (pick.kind === 'empty') {
+    return (
+      <div className="flex flex-col gap-3">
+        <BackToList />
+        <p className="rounded-ui border border-surface-line bg-surface p-4 text-ui-base text-ink">No lots found for this development.</p>
+      </div>
+    )
   }
-  return <ListView board={board} all={all} customerId={customerId} q={q} setQ={setQ} f={f} setF={setF} />
+  return <ListView board={board} all={all} customerId={customerId} development={development} q={q} setQ={setQ} f={f} setF={setF} />
 }
 
 function BackToList() {
@@ -124,7 +124,7 @@ function SearchAndNeeds({ q, setQ, needsNext, setNeeds, trades }: { q: string; s
   )
 }
 
-function ListView({ board, all, customerId, q, setQ, f, setF }: { board: BoardData; all: GroupSummary[]; customerId: string; q: string; setQ: (v: string) => void; f: typeof NO_FILTERS; setF: (v: typeof NO_FILTERS) => void }) {
+function ListView({ board, all, customerId, development, q, setQ, f, setF }: { board: BoardData; all: GroupSummary[]; customerId: string; development: string; q: string; setQ: (v: string) => void; f: typeof NO_FILTERS; setF: (v: typeof NO_FILTERS) => void }) {
   const shown = React.useMemo(() => filterGroups(all, { q, needsNext: f.needsNext }), [all, q, f.needsNext])
   const sections = React.useMemo(() => groupByBuilder(shown), [shown])
   const used = React.useMemo(() => tradesUsed(board.lots, board.trades), [board.lots, board.trades])
@@ -132,11 +132,28 @@ function ListView({ board, all, customerId, q, setQ, f, setF }: { board: BoardDa
   if (board.lots.length === 0 && !customerId) {
     return <p className="rounded-ui border border-surface-line bg-surface p-4 text-ui-base text-ink">No lots yet. Open a builder’s Customer File and use Add lots.</p>
   }
+  if (board.lots.length === 0) {
+    return (
+      <div className="flex flex-col gap-3">
+        <BackToList />
+        <p className="rounded-ui border border-surface-line bg-surface p-4 text-ui-base text-ink">This builder has no lots yet.</p>
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col gap-4">
       {board.truncated ? (
         <p className="rounded-ui border border-amber-600 bg-amber-50 p-3 text-ui-base text-ink" data-testid="board-truncated">
-          Showing the first {board.lots.length} of {board.total} lots, so some developments may be missing. Use “Only this builder” on a builder below to see its developments in full.
+          Showing the first {board.lots.length} of {board.total} lots, so some developments may be missing and the last one’s counts may be partial.{' '}
+          {customerId ? 'Search for a development to narrow it.' : 'Use “Only this builder” on a builder below to see its developments in full.'}
+        </p>
+      ) : null}
+      {development && new Set(all.map((g) => g.customerId)).size > 1 ? (
+        <p className="text-ui-base text-ink" data-testid="multi-builder-note">
+          Showing {development} for {new Set(all.map((g) => g.customerId)).size} builders.{' '}
+          <Link href="/ops/developments" className="font-semibold text-brand-800 underline">
+            All developments
+          </Link>
         </p>
       ) : null}
       {customerId ? (
@@ -184,12 +201,13 @@ function agreementOf(board: BoardData, g: GroupSummary): AgreementStatus {
 function DevelopmentCard({ group: g, board }: { group: GroupSummary; board: BoardData }) {
   const agreement = agreementOf(board, g)
   const showMoney = board.withMoney && g.workCents != null && g.workCents > 0
+  const partial = !!board.partialKey && developmentKey(g.development) === board.partialKey
   return (
     <Link href={hrefFor(g.customerId, g.development)} className="flex min-h-tap flex-col gap-2 rounded-ui border border-surface-line bg-surface p-4 shadow-sm active:bg-surface-subtle" data-testid="development-card">
       <span className="flex flex-wrap items-baseline justify-between gap-x-3">
         <span className="min-w-0 break-words text-ui-base font-bold text-ink">{g.development}</span>
         <span className="text-ui-base font-semibold text-ink" data-testid="lots-done">
-          {g.lotsDone} / {g.lots.length} lots done
+          {partial ? `${g.lots.length}+ lots — open for all` : `${g.lotsDone} / ${g.lots.length} lots done`}
         </span>
       </span>
       <span className="text-ui-base text-ink" data-testid="next-needed">
@@ -198,7 +216,7 @@ function DevelopmentCard({ group: g, board }: { group: GroupSummary; board: Boar
       <span className="flex flex-wrap items-center gap-2">
         {showMoney ? <Chip tone={CHIP_GREEN} testId="to-bill">{money(g.workCents as number)} to bill</Chip> : null}
         {agreement.state !== 'signed' ? <Chip tone={agreementTone(agreement)} testId="chip-agreement">{agreementLabel(agreement)}</Chip> : null}
-        {g.poMissing > 0 ? <Chip tone={CHIP_AMBER} testId="chip-po">{lots(g.poMissing)} need a PO</Chip> : null}
+        {g.poMissing > 0 ? <Chip tone={CHIP_AMBER} testId="chip-po">{g.poMissing === 1 ? '1 lot needs a PO' : `${g.poMissing} lots need a PO`}</Chip> : null}
       </span>
     </Link>
   )
@@ -242,10 +260,10 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
         {g.poMissing > 0 ? (
           board.canEditPo ? (
             <button type="button" onClick={() => setPoOpen(true)} className={`inline-flex min-h-tap items-center rounded-full border px-4 text-ui-sm font-semibold underline ${CHIP_AMBER}`} data-testid="bulk-po">
-              {lots(g.poMissing)} need a PO
+              {g.poMissing === 1 ? '1 lot needs a PO' : `${g.poMissing} lots need a PO`}
             </button>
           ) : (
-            <Chip tone={CHIP_AMBER} testId="chip-po">{lots(g.poMissing)} need a PO</Chip>
+            <Chip tone={CHIP_AMBER} testId="chip-po">{g.poMissing === 1 ? '1 lot needs a PO' : `${g.poMissing} lots need a PO`}</Chip>
           )
         ) : null}
       </div>
@@ -338,6 +356,15 @@ function PoDialog({ open, onOpenChange, group, onDone }: { open: boolean; onOpen
   const [po, setPo] = React.useState('')
   const [busy, setBusy] = React.useState(false)
   const [msg, setMsg] = React.useState<string | null>(null)
+  const [saved, setSaved] = React.useState<string | null>(null)
+  // A fresh open starts clean (no old error or "added" line from the last time).
+  React.useEffect(() => {
+    if (open) {
+      setMsg(null)
+      setSaved(null)
+      setPo('')
+    }
+  }, [open])
   const save = async () => {
     setBusy(true)
     setMsg(null)
@@ -346,27 +373,41 @@ function PoDialog({ open, onOpenChange, group, onDone }: { open: boolean; onOpen
       const d = await res.json().catch(() => ({}))
       if (!res.ok) setMsg(d.error ?? 'Could not save')
       else {
+        const skipped = Number(d.skipped) || 0
+        setSaved(`PO added to ${lots(Number(d.updated) || 0)}.${skipped > 0 ? ` ${lots(skipped)} skipped — they already had a PO or changed since this page loaded.` : ''}`)
         setPo('')
-        onOpenChange(false)
         onDone()
       }
+    } catch {
+      setMsg('Could not save — check your connection')
     } finally {
       setBusy(false)
     }
   }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="Builder PO #" description={`For the ${lots(missing.length)} in ${group.development} without one. Lots that already have a PO are not changed.`}>
-        <label className="flex flex-col gap-1 text-ui-sm font-semibold text-ink">
-          PO #
-          <input value={po} onChange={(e) => setPo(e.target.value)} maxLength={60} inputMode="text" autoFocus className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink" data-testid="po-input" />
-        </label>
-        {msg ? <p className="text-ui-sm font-semibold text-red-800" role="alert">{msg}</p> : null}
-        <DialogFooter>
-          <Button type="button" onClick={() => void save()} disabled={busy || !po.trim() || missing.length === 0}>
-            {busy ? 'Saving…' : 'Set PO'}
-          </Button>
-        </DialogFooter>
+      <DialogContent title="Builder PO #" description={saved ? undefined : `For the ${lots(missing.length)} in ${group.development} without one. Lots that already have a PO are not changed.`}>
+        {saved ? (
+          <>
+            <p className="text-ui-base font-semibold text-ink" role="status" data-testid="po-saved">{saved}</p>
+            <DialogFooter>
+              <Button type="button" onClick={() => onOpenChange(false)}>Done</Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
+            <label className="flex flex-col gap-1 text-ui-sm font-semibold text-ink">
+              PO #
+              <input value={po} onChange={(e) => setPo(e.target.value)} maxLength={60} inputMode="text" autoFocus className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink" data-testid="po-input" />
+            </label>
+            {msg ? <p className="text-ui-sm font-semibold text-red-800" role="alert">{msg}</p> : null}
+            <DialogFooter>
+              <Button type="button" onClick={() => void save()} disabled={busy || !po.trim() || missing.length === 0}>
+                {busy ? 'Saving…' : 'Set PO'}
+              </Button>
+            </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   )

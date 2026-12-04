@@ -38,8 +38,8 @@ export type BoardData = {
   /** The lots matching the builder / development filter, before the screen cap. */
   total: number
   truncated: boolean
-  /** What the two server-side filters offer (the whole company's, or the chosen builder's developments). */
-  options: { builders: Array<{ id: string; name: string }>; developments: string[] }
+  /** Over the cap: the development the cut-off fell in (its lot count may be partial). `developmentKey` form. */
+  partialKey?: string | null
   /** Development agreement status per builder + development (`agreementKey`); a key that is missing means "needed". */
   agreements: Record<string, AgreementStatus>
   /** May send a development agreement (contracts:send) / set PO numbers (jobs:edit) / see dollars (money access). */
@@ -197,7 +197,18 @@ export function groupByBuilder(groups: readonly GroupSummary[]): BuilderSection[
     s.groups.push(g)
     out.set(g.customerId, s)
   }
-  return Array.from(out.values())
+  return Array.from(out.values()).sort((a, b) => naturally(a.customerName, b.customerName))
+}
+
+/**
+ * Pure. Which view the URL asks for, from the UNFILTERED groups: a chosen development (+ builder when given) that matches exactly one
+ * group is the detail; none = "empty"; several (no builder given) = the list.
+ */
+export function pickDetailGroup<G extends { customerId: string; development: string }>(groups: readonly G[], customerId: string, development: string): { kind: 'detail'; group: G } | { kind: 'empty' } | { kind: 'list' } {
+  if (!development) return { kind: 'list' }
+  const hit = groups.filter((g) => developmentKey(g.development) === developmentKey(development) && (!customerId || g.customerId === customerId))
+  if (hit.length === 1) return { kind: 'detail', group: hit[0] }
+  return hit.length === 0 ? { kind: 'empty' } : { kind: 'list' }
 }
 
 const norm = (v: string | null | undefined) => (v ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
