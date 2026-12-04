@@ -17,6 +17,7 @@ import { addDaysYmd, daysBetweenYmd, SERVICE_STEP, ymdInZone } from '@/lib/servi
 import { UNLIMITED_SCOPE, filterByLeadScope, inScopeJobIds, type CategoryScope } from '@/lib/category-scope'
 import { loadVisitsPage } from '@/lib/service-plans-db'
 import { workStatuses, type WorkFilterable, type WorkType } from '@/lib/schedule-filters'
+import { unitWaits } from '@/lib/service-billing'
 import { loadReadyToBill } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
@@ -152,7 +153,8 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
   let readyVisits: Set<string> | null = null
   if (viewer.canBill && visits.visits.some((v) => v.status === 'completed')) {
     const rtb = await loadReadyToBill(admin, orgId, { scope: viewer.scope }).catch((e) => (console.error('[all-work] ready to bill read failed', e), null))
-    if (rtb && rtb.ready) readyVisits = new Set(rtb.units.flatMap((u) => u.visits.map((x) => x.visitId)))
+    // Units that WAIT under the screen's default (by month, this month not included) are not ready yet: those visits read just "done".
+    if (rtb && rtb.ready) readyVisits = new Set(rtb.units.filter((u) => !unitWaits(u, 'month', rtb.currentMonth, false)).flatMap((u) => u.visits.map((x) => x.visitId)))
   }
   const community = await loadCommunities(admin, orgId, visits.visits.map((v) => v.propertyId))
   if (visits.hasMore) capped.push('visits')

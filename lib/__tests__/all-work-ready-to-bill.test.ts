@@ -4,7 +4,8 @@ import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 const ORG = 'org-1'
 const visit = (id: string, status: string) => ({ id, status, step: 'service', stepLabel: null, planName: 'Mowing', trade: 'lawn', scheduledDate: '2026-11-10', address: '1 Oak', subId: null, subName: null, userId: null, userName: null, customerId: 'c1', customerName: 'Pat', propertyId: null, workOrderNumber: `WO-${id}`, rolls: 0 })
-let ready: unknown = { ready: true, units: [{ visits: [{ visitId: 'v1' }] }, { visits: [{ visitId: 'v2' }, { visitId: 'v2b' }] }] }
+const U = (month: string, ...ids: string[]) => ({ kind: 'visit', month, visits: ids.map((visitId) => ({ visitId })) })
+let ready: unknown = { ready: true, currentMonth: '2026-11', units: [U('2026-10', 'v1'), U('2026-10', 'v2', 'v2b')] }
 const loadReadyToBill = jest.fn(async () => ready)
 jest.mock('@/lib/service-billing-db', () => ({ loadReadyToBill: (...a: unknown[]) => (loadReadyToBill as (...x: unknown[]) => unknown)(...a) }))
 jest.mock('@/lib/service-plans-db', () => ({ loadVisitsPage: async () => ({ visits: [visit('v1', 'completed'), visit('v2', 'completed'), visit('v3', 'completed'), visit('v4', 'scheduled')], total: 4, hasMore: false }) }))
@@ -26,13 +27,20 @@ const run = async (canBill: boolean) => {
 }
 
 describe('ready to bill on All work', () => {
-  beforeEach(() => { loadReadyToBill.mockClear(); ready = { ready: true, units: [{ visits: [{ visitId: 'v1' }] }, { visits: [{ visitId: 'v2' }, { visitId: 'v2b' }] }] } })
+  beforeEach(() => { loadReadyToBill.mockClear(); ready = { ready: true, currentMonth: '2026-11', units: [U('2026-10', 'v1'), U('2026-10', 'v2', 'v2b')] } })
   it('a done visit is ready only when it sits in a visit unit or a month unit of the Ready to bill screen', async () => {
     const m = await run(true)
     expect(m.get('visit:v1')).toEqual(['done', 'ready_to_bill'])
     expect(m.get('visit:v2')).toEqual(['done', 'ready_to_bill'])
     expect(m.get('visit:v3')).toEqual(['done']) // not in any unit (billed / not billable): no claim
     expect(m.get('visit:v4')).toEqual(['scheduled'])
+  })
+  it('units that wait under the screen default (this month, not included) read just done', async () => {
+    ready = { ready: true, currentMonth: '2026-11', units: [U('2026-10', 'v1'), U('2026-11', 'v2'), { ...U('2026-11', 'v3'), kind: 'month' }] }
+    const m = await run(true)
+    expect(m.get('visit:v1')).toEqual(['done', 'ready_to_bill'])
+    expect(m.get('visit:v2')).toEqual(['done'])
+    expect(m.get('visit:v3')).toEqual(['done'])
   })
   it('install trades are done only, never ready to bill', async () => {
     expect((await run(true)).get('wo:w1')).toEqual(['done'])
