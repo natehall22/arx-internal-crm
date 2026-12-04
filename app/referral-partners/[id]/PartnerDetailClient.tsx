@@ -13,6 +13,7 @@ import {
 } from '@/lib/referral-partners'
 import { OwnerBadge } from '../ReferralPartnersClient'
 import PhoneLink from '@/components/PhoneLink'
+import EmailLink from '@/components/EmailLink'
 
 type Detail = {
   partner: PartnerListItem
@@ -108,9 +109,7 @@ export default function PartnerDetailClient({
             <PhoneLink value={partner.phone} className="inline-flex min-h-tap items-center font-semibold text-brand-800" />
           )}
           {partner.email && (
-            <a href={`mailto:${partner.email}`} className="font-semibold text-brand-800">
-              {partner.email}
-            </a>
+            <EmailLink value={partner.email} className="inline-flex min-h-tap items-center break-all font-semibold text-brand-800" />
           )}
         </div>
         <div className="mt-3">

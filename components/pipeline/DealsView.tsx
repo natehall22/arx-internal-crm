@@ -24,7 +24,7 @@ import {
   type OpportunityListFilters,
 } from '@/lib/opportunity-list-filters'
 import { type OpportunityListRow as Opportunity } from '@/components/opportunities/opportunity-list-shared'
-import { formatPhone } from '@/lib/format'
+import PhoneLink from '@/components/PhoneLink'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { t } from '@/lib/org-profile'
 import { insideSalesFeatureTabs } from '@/lib/inside-sales-follow-up'
@@ -690,7 +690,6 @@ export default function DealsView() {
                           ? 'bg-cyan-100 text-cyan-800'
                           : 'bg-amber-100 text-amber-800'
                   const statusPretty = String(item.followUpStatus || 'new').replace(/_/g, ' ')
-                  const phoneDigits = item.customerPhone ? String(item.customerPhone).replace(/\D/g, '') : ''
 
                   return (
                     <div key={item.id} className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
@@ -752,16 +751,7 @@ export default function DealsView() {
                           <div>
                             <p className="text-xs font-medium uppercase tracking-wide text-gray-600">Phone</p>
                             <p className="mt-1 font-medium text-gray-900">
-                              {item.customerPhone && phoneDigits ? (
-                                <a
-                                  href={`tel:${phoneDigits}`}
-                                  className="text-brand-800 hover:text-brand-900 hover:underline"
-                                >
-                                  {formatPhone(item.customerPhone)}
-                                </a>
-                              ) : (
-                                item.customerPhone ? formatPhone(item.customerPhone) : 'No phone'
-                              )}
+                              <PhoneLink value={item.customerPhone} empty="No phone" className="text-brand-800 hover:text-brand-900 hover:underline" />
                             </p>
                           </div>
                           <div>
