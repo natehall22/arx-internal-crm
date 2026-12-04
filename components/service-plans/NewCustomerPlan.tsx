@@ -23,7 +23,7 @@ const EMPTY: Who = { name: '', phone: '', email: '', address_line1: '', city: ''
  * sheet: who, where, which plan. Uses the same plan form as the Customer File (PlanForm). Shows nothing when the company
  * doesn't use service plans or this person can't start one (GET /api/service-plans answers 403 / 404).
  */
-export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = false, startRef }: { onCreated?: (customerId: string) => void; size?: 'sm' | 'md'; /** A menu owns the button: render only the sheet and hand it `start` through startRef. */ hideTrigger?: boolean; startRef?: React.MutableRefObject<(() => void) | null> }) {
+export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = false, startRef, onAvailable }: { onCreated?: (customerId: string) => void; size?: 'sm' | 'md'; /** A menu owns the button: render only the sheet and hand it `start` through startRef. */ hideTrigger?: boolean; startRef?: React.MutableRefObject<(() => void) | null>; /** Tells a menu whether the start is offered (and its label) once the plan options are known: null = not offered. */ onAvailable?: (label: string | null) => void }) {
   const router = useRouter()
   const done = (id: string) => (onCreated ? onCreated(id) : router.push(`/c/${id}`))
   const [options, setOptions] = React.useState<PlanEditorOptions | null>(null)
@@ -49,6 +49,12 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
       live = false
     }
   }, [])
+  const offered = !(!options && !startAll)
+  const onAvailableRef = React.useRef(onAvailable)
+  onAvailableRef.current = onAvailable
+  React.useEffect(() => {
+    onAvailableRef.current?.(offered ? (startAll ? 'New customer' : 'New customer + plan') : null)
+  }, [offered, startAll])
   // No plan access: roofing shows nothing (as before); a start-everything sheet still offers lead and quote.
   if (!options && !startAll) return null
   const d = options

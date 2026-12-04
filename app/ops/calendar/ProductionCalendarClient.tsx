@@ -48,7 +48,7 @@ type Props = {
   jobs: ProductionCalendarJob[]
   crews: ProductionCalendarCrew[]
   /** The company's trades (slug + label): a job's chip takes its trade's color, the same palette as the Visits / All work badges. */
-  trades?: Array<{ slug: string; label: string }>
+  trades?: Array<{ slug: string; label: string; active?: boolean }>
   canJobBoard: boolean
   /** Inside Jobs → Schedule: no Nav (the page provides it). */
   embedded?: boolean
@@ -149,6 +149,7 @@ export default function ProductionCalendarClient({ jobs, crews, trades = [], can
     const c = tradeColor(job.job_type, trades)
     return c !== NO_TRADE_COLOR ? c : job.assigned_crew?.color || NO_TRADE_COLOR
   }
+  const activeTrades = trades.filter((t) => t.active !== false)
   const tradeNameOf = (job: ProductionCalendarJob) => trades.find((t) => t.slug === job.job_type)?.label ?? ''
 
   const JobCard = ({ job }: { job: ProductionCalendarJob }) => {
@@ -232,7 +233,7 @@ export default function ProductionCalendarClient({ jobs, crews, trades = [], can
               <select
                 value={filterCrew}
                 onChange={(e) => setFilterCrew(e.target.value)}
-                className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                className="min-h-[44px] px-3 border border-gray-300 rounded-lg text-sm"
               >
                 <option value="all">All Crews</option>
                 {crews.map((crew) => (
@@ -245,14 +246,14 @@ export default function ProductionCalendarClient({ jobs, crews, trades = [], can
                 <button
                   type="button"
                   onClick={() => setViewMode('week')}
-                  className={`px-4 py-2 text-sm ${viewMode === 'week' ? 'bg-brand-700 text-white' : 'bg-white text-gray-700'}`}
+                  className={`min-h-[44px] px-4 text-sm ${viewMode === 'week' ? 'bg-brand-700 text-white' : 'bg-white text-gray-700'}`}
                 >
                   Week
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode('month')}
-                  className={`px-4 py-2 text-sm ${viewMode === 'month' ? 'bg-brand-700 text-white' : 'bg-white text-gray-700'}`}
+                  className={`min-h-[44px] px-4 text-sm ${viewMode === 'month' ? 'bg-brand-700 text-white' : 'bg-white text-gray-700'}`}
                 >
                   Month
                 </button>
@@ -261,30 +262,31 @@ export default function ProductionCalendarClient({ jobs, crews, trades = [], can
           </div>
         </div>
 
-        {trades.length > 0 && (
+        {(crews.length > 0 || activeTrades.length > 0) && (
           <div className="bg-white rounded-lg border p-4 mb-6">
             <div className="flex flex-wrap items-center gap-4">
-              <span className="text-sm font-medium text-gray-800">Trades:</span>
-              {trades.map((t) => (
-                <div key={t.slug} className="flex items-center gap-2">
-                  <div className="w-3 h-3 rounded-full" style={{ backgroundColor: tradeColor(t.slug, trades) }} />
-                  <span className="text-sm text-gray-800">{t.label}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {crews.length > 0 && (
-          <div className="bg-white rounded-lg border p-4 mb-6">
-            <div className="flex flex-wrap items-center gap-4">
-              <span className="text-sm font-medium text-gray-700">Crews:</span>
+              {activeTrades.length > 0 && (
+                <>
+                  <span className="text-sm font-medium text-gray-800">Trades:</span>
+                  {activeTrades.map((t) => (
+                    <div key={t.slug} className="flex items-center gap-2">
+                      <div className="w-3 h-3 rounded-full" style={{ backgroundColor: tradeColor(t.slug, trades) }} />
+                      <span className="text-sm text-gray-800">{t.label}</span>
+                    </div>
+                  ))}
+                </>
+              )}
+              {crews.length > 0 && (
+                <>
+                  <span className="text-sm font-medium text-gray-700">Crews:</span>
               {crews.map((crew) => (
                 <div key={crew.id} className="flex items-center gap-2">
                   <div className="w-3 h-3 rounded-full" style={{ backgroundColor: crew.color }} />
                   <span className="text-sm text-gray-800">{crew.name}</span>
                 </div>
               ))}
+                </>
+              )}
             </div>
           </div>
         )}
