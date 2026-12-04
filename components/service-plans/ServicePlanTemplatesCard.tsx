@@ -11,6 +11,8 @@ import type { StarterTemplate } from '@/lib/service-plan-starters'
 import { BILLING_BASIS_LABELS, EMPTY_PRICING, billingBasisChoices, type BillingBasis, type PlanPricing, type PlanStep, type Season, type ServicePlanTemplate } from '@/lib/service-plans'
 
 type Option = { id: string; name: string }
+const ADD_TYPE = '__add_service_type__'
+
 type Load = { ready: boolean; canEdit: boolean; templates: ServicePlanTemplate[]; starters: StarterTemplate[]; trades: Array<{ slug: string; label: string }>; crews: Option[]; people: Option[] }
 type Draft = { id: string | null; updated_at: string | null; name: string; trade: string; description: string; service_lines: string; seasons: Season[]; billing_basis: BillingBasis; taxable: boolean; pricing: PlanPricing; steps: PlanStep[]; active: boolean }
 type Detail = { template: ServicePlanTemplate; plans: number; behind: number; history: Array<{ id: string; action: string; at: string; by: string | null; lines: string[] }> }
@@ -47,8 +49,15 @@ export default function ServicePlanTemplatesCard() {
   const [detail, setDetail] = React.useState<Detail | null>(null)
   const [push, setPush] = React.useState<{ id: string; summary: string } | null>(null)
   const [busy, setBusy] = React.useState(false)
+  // "+ Add a service type…": an owner adds a trade through the same route Settings → Job setup uses.
+  const [newType, setNewType] = React.useState<string | null>(null)
+  const [newTypeError, setNewTypeError] = React.useState<string | null>(null)
   // "New prices start on": plans keep today's price for visits before this day (empty = from each plan's next visit).
   const [startsOn, setStartsOn] = React.useState('')
+
+  React.useEffect(() => {
+    if (!draft) setNewType(null)
+  }, [draft])
 
   const load = React.useCallback(async () => {
     const res = await fetch('/api/admin/service-plan-templates', { cache: 'no-store' }).catch(() => null)
@@ -86,6 +95,23 @@ export default function ServicePlanTemplatesCard() {
     setDraft(null)
     await load()
     if (id) await openDetail(id)
+  }
+
+  async function addServiceType() {
+    if (!draft || newType === null) return
+    const label = newType.trim()
+    if (!label) return setNewTypeError('Enter a name')
+    setBusy(true)
+    setNewTypeError(null)
+    const res = await fetch('/api/admin/job-setup/trades', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'add', label }) }).catch(() => null)
+    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; trades?: Array<{ slug: string; label: string; active?: boolean }> }
+    setBusy(false)
+    if (!res || !res.ok) return setNewTypeError(out.error || 'Could not add the service type')
+    const added = (out.trades ?? []).find((t) => t.label.toLowerCase() === label.toLowerCase())
+    if (!added) return setNewTypeError('Added, but it did not come back — refresh and pick it from the list')
+    setData((cur) => (cur && !cur.trades.some((t) => t.slug === added.slug) ? { ...cur, trades: [...cur.trades, { slug: added.slug, label: added.label }] } : cur))
+    setDraft({ ...draft, trade: added.slug })
+    setNewType(null)
   }
 
   async function previewPush(id: string) {
@@ -159,13 +185,54 @@ export default function ServicePlanTemplatesCard() {
               <Field label="Name *">{(a) => <Input {...a} className="text-base" maxLength={120} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />}</Field>
               <Field label="Service type *">
                 {(a) => (
-                  <Select {...a} className="text-base" value={draft.trade} onChange={(e) => setDraft({ ...draft, trade: e.target.value })}>
+                  <Select
+                    {...a}
+                    className="text-base"
+                    value={newType !== null ? ADD_TYPE : draft.trade}
+                    onChange={(e) => {
+                      if (e.target.value === ADD_TYPE) {
+                        setNewType('')
+                        setNewTypeError(null)
+                      } else {
+                        setNewType(null)
+                        setDraft({ ...draft, trade: e.target.value })
+                      }
+                    }}
+                  >
                     {d.trades.map((t) => (
                       <option key={t.slug} value={t.slug}>{t.label}</option>
                     ))}
+                    {d.canEdit ? <option value={ADD_TYPE}>+ Add a service type…</option> : null}
                   </Select>
                 )}
               </Field>
+              {newType !== null ? (
+                <div className="flex flex-col gap-2 rounded-md border border-gray-300 p-3">
+                  <Field label="New service type name">
+                    {(a) => (
+                      <Input
+                        {...a}
+                        className="text-base"
+                        maxLength={40}
+                        autoFocus
+                        value={newType}
+                        onChange={(e) => setNewType(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            void addServiceType()
+                          }
+                        }}
+                      />
+                    )}
+                  </Field>
+                  {newTypeError ? <p role="alert" className="text-sm font-medium text-red-700">{newTypeError}</p> : null}
+                  <div className="flex gap-2">
+                    <Button type="button" size="sm" loading={busy} disabled={!newType.trim()} onClick={() => void addServiceType()}>Add service type</Button>
+                    <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => setNewType(null)}>Cancel</Button>
+                  </div>
+                </div>
+              ) : null}
               <Field label="What’s included (one per line)" hint="Copied onto each plan sold (and onto sold plans only when you push “Update plans”); the crew checks these off on every visit. No prices.">{(a) => <Textarea {...a} className="text-base" rows={4} maxLength={1800} value={draft.service_lines} onChange={(e) => setDraft({ ...draft, service_lines: e.target.value })} />}</Field>
               <Field label="Description (optional)">{(a) => <Textarea {...a} className="text-base" maxLength={2000} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />}</Field>
               <SeasonsEditor value={draft.seasons} onChange={(seasons) => setDraft({ ...draft, seasons })} />
