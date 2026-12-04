@@ -35,6 +35,38 @@ describe('proposal PDF line list', () => {
   })
 })
 
+describe('proposal PDF per-line prices', () => {
+  // A line amount nothing else on the page equals, so a match can only be the line's own price.
+  const priced = (settings: unknown): ProposalPDFData => {
+    const d = data(settings)
+    return { ...d, lineItems: [{ ...li('Shown line', true, false), unit_price: 437, line_total: 437 }] }
+  }
+  it('roofing: Project Includes has no Total column or line amount, the investment total still prints', () => {
+    const d = priced({})
+    expect(d.content?.linePrices).toBe(false)
+    const out = html(d)
+    expect(out).toContain('Shown line')
+    expect(out).toContain('Project Includes')
+    expect(out).not.toContain('437')
+    expect(out).not.toMatch(/>Total</)
+    expect(out).toContain('800')
+  })
+  it('lawn and cleaning keep the per-line price', () => {
+    for (const id of ['lawn_landscape', 'exterior_cleaning']) {
+      const d = priced({ profile: { id, version: 1 } })
+      expect('linePrices' in (d.content ?? {})).toBe(false)
+      const out = html(d)
+      expect(out).toContain('437')
+      expect(out).toMatch(/>Total</)
+    }
+  })
+  it('a snapshot saved before this (no linePrices key) still prints the price, so a rebuilt old PDF is unchanged', () => {
+    const d = priced({})
+    const old = { ...d, content: { ...d.content!, linePrices: undefined } }
+    expect(html(old)).toContain('437')
+  })
+})
+
 import { defaultShowToCustomer, defaultOrgProfile } from '@/lib/org-profile'
 
 describe('new price-book add-on default', () => {

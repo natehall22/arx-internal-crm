@@ -690,6 +690,8 @@ const createStyles = (theme: Theme) => {
     col2: { width: '15%', textAlign: 'right' },
     col3: { width: '17%', textAlign: 'right' },
     col4: { width: '18%', textAlign: 'right' },
+    // No per-line prices (content.linePrices === false): the description takes the price column's width.
+    col1Wide: { width: '68%' },
 
     // ========== FOOTER ==========
     footer: {
@@ -828,6 +830,9 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
     total: Number(proposal.total) > 0 ? Number(proposal.total) : breakdown.total,
   }
   const showSelectedPayment = shouldShowSelectedFinancingPayment(financing)
+
+  // Roofing proposals list what is included without a dollar amount per line (the investment section still prints the total).
+  const showLinePrices = content.linePrices !== false
 
   // Selected add-ons (gutters, decking, ...) are part of the price, so they list with the rest of the scope.
   const visibleLineItems = [
@@ -1012,17 +1017,17 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
               </View>
               <View style={styles.table}>
                 <View style={styles.tableHeader}>
-                  <Text style={[styles.tableHeaderCell, styles.col1]}>Description</Text>
+                  <Text style={[styles.tableHeaderCell, showLinePrices ? styles.col1 : styles.col1Wide]}>Description</Text>
                   <Text style={[styles.tableHeaderCell, styles.col2]}>Qty</Text>
                   <Text style={[styles.tableHeaderCell, styles.col3]}>Unit</Text>
-                  <Text style={[styles.tableHeaderCell, styles.col4]}>Total</Text>
+                  {showLinePrices && <Text style={[styles.tableHeaderCell, styles.col4]}>Total</Text>}
                 </View>
                 {visibleLineItems.map((item) => (
                   <View key={item.id} style={styles.tableRow}>
-                    <Text style={[styles.tableCellBold, styles.col1]}>{item.name}</Text>
+                    <Text style={[styles.tableCellBold, showLinePrices ? styles.col1 : styles.col1Wide]}>{item.name}</Text>
                     <Text style={[styles.tableCell, styles.col2]}>{item.quantity}</Text>
                     <Text style={[styles.tableCell, styles.col3]}>{item.unit}</Text>
-                    <Text style={[styles.tableCellBold, styles.col4]}>{formatCurrency(item.line_total)}</Text>
+                    {showLinePrices && <Text style={[styles.tableCellBold, styles.col4]}>{formatCurrency(item.line_total)}</Text>}
                   </View>
                 ))}
               </View>
