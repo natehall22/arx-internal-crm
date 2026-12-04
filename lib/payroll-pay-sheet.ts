@@ -56,6 +56,7 @@ const DEFAULT_LABELS: Record<string, string> = {
   balance: 'Balance Carried Over',
   advance: 'Advance',
   advance_recovery: 'Advance Repaid',
+  recurring_commission: 'Recurring Commission',
 }
 const titleCase = (s: string) => s.replace(/\b\w/g, (m) => m.toUpperCase())
 
@@ -68,6 +69,7 @@ export function payTypeKey(l: PayWeekLine): string {
 export function payTypeLabel(l: PayWeekLine, labels: Record<string, string>): string {
   const key = payTypeKey(l)
   if (labels[key]) return labels[key]
+  if (l.kind === 'Adjustment' && l.adjustmentKind === 'recurring_commission' && /setter/i.test(l.what)) return labels.recurring_commission_setter ?? 'Recurring Setter Commission'
   if (l.kind === 'Adjustment') return adjustmentPayTypeLabel({ kind: l.adjustmentKind ?? 'fix', jobId: l.jobId, amount: l.amount }, labels)
   if (l.kind === 'Bonus' && l.what && l.what !== 'Bonus') return titleCase(l.what)
   return DEFAULT_LABELS[key] ?? titleCase(payoutRoleWord(key))
@@ -102,7 +104,7 @@ export function shortReason(reason: string | null | undefined, fallback = ''): s
 export const SYSTEM_ADJUSTMENTS = new Set(['advance', 'advance_recovery', 'balance'])
 
 /** Adjustments whose reason is the system's commission / minimum MATH (rates, paid bases, dollar figures): show-math-only, like commission math. */
-export const MATH_ADJUSTMENTS = new Set(['weekly_minimum', 'commission_change'])
+export const MATH_ADJUSTMENTS = new Set(['weekly_minimum', 'commission_change', 'recurring_commission'])
 
 /** A fix / withholding / one-off typed by the office (not a system line, not a math line). */
 export const isTypedAdjustmentKind = (kind: string | null | undefined): boolean => !SYSTEM_ADJUSTMENTS.has(kind ?? '') && !MATH_ADJUSTMENTS.has(kind ?? '')

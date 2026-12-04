@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { roundMoney } from '@/lib/money'
+import { streetOf } from '@/lib/payroll-pay-sheet'
+import { orgDb } from '@/lib/supabase/org-db'
 import { ensureNextOpenPeriod, isPeriodClaimedError, periodIsEditable, periodRefusalMessage } from '@/lib/payroll-periods'
 
 export type PayrollAdjustment = {
@@ -11,13 +13,16 @@ export type PayrollAdjustment = {
   reason: string
   kind: string
   periodId: string
+  /** kind recurring_commission only: the service plan's customer and street (no job to name). */
+  customer?: string
+  address?: string
 }
 
 /** Every live (not void) adjustment on a period. The one read, used by the screen, statements and CSV. */
 export async function loadPeriodAdjustments(admin: SupabaseClient, orgId: string, periodId: string): Promise<PayrollAdjustment[]> {
   const { data, error } = await admin
     .from('payroll_adjustments')
-    .select('id, user_id, job_id, amount, reason, kind, payroll_period_id, status')
+    .select('*')
     .eq('org_id', orgId)
     .eq('payroll_period_id', periodId)
     .neq('status', 'void')
@@ -27,7 +32,9 @@ export async function loadPeriodAdjustments(admin: SupabaseClient, orgId: string
     if ((error as { code?: string }).code === '42P01' || /does not exist|schema cache/i.test(String(error.message))) return []
     throw error
   }
-  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
+  const rows = (data ?? []) as Array<Record<string, unknown>>
+  const who = await recurringLineWho(admin, orgId, rows)
+  return rows.map((r) => ({
     id: r.id as string,
     userId: r.user_id as string,
     jobId: (r.job_id as string | null) ?? null,
@@ -35,7 +42,28 @@ export async function loadPeriodAdjustments(admin: SupabaseClient, orgId: string
     reason: r.reason as string,
     kind: r.kind as string,
     periodId: r.payroll_period_id as string,
+    ...(who.get(r.service_plan_id as string) ?? {}),
   }))
+}
+
+/** Recurring-commission lines have no job: name the plan's customer and street instead (read only when such a line exists). */
+async function recurringLineWho(admin: SupabaseClient, orgId: string, rows: Array<Record<string, unknown>>): Promise<Map<string, { customer?: string; address?: string }>> {
+  const out = new Map<string, { customer?: string; address?: string }>()
+  const planIds = Array.from(new Set(rows.filter((r) => r.kind === 'recurring_commission' && r.service_plan_id).map((r) => r.service_plan_id as string)))
+  if (!planIds.length) return out
+  const db = orgDb(admin, orgId)
+  const { data: plans } = await db.from('service_plans').select('id, customer_id, property_id').in('id', planIds)
+  const ps = (plans ?? []) as Array<{ id: string; customer_id: string | null; property_id: string | null }>
+  const cIds = Array.from(new Set(ps.map((p) => p.customer_id).filter(Boolean))) as string[]
+  const pIds = Array.from(new Set(ps.map((p) => p.property_id).filter(Boolean))) as string[]
+  const [cs, pr] = await Promise.all([
+    cIds.length ? db.from('customers').select('id, name').in('id', cIds) : Promise.resolve({ data: [] }),
+    pIds.length ? db.from('properties').select('id, address_line1').in('id', pIds) : Promise.resolve({ data: [] }),
+  ])
+  const cName = new Map(((cs.data ?? []) as Array<{ id: string; name: string | null }>).map((c) => [c.id, c.name ?? '']))
+  const pAddr = new Map(((pr.data ?? []) as Array<{ id: string; address_line1: string | null }>).map((p) => [p.id, p.address_line1 ?? '']))
+  for (const p of ps) out.set(p.id, { customer: cName.get(p.customer_id ?? '') || undefined, address: streetOf(pAddr.get(p.property_id ?? '')) })
+  return out
 }
 
 export type AddAdjustmentResult = { ok: true; id: string; periodId: string; nextWeek: boolean } | { ok: false; status: number; error: string }
@@ -92,6 +120,7 @@ export async function addAdjustment(
 export async function voidAdjustment(admin: SupabaseClient, orgId: string, id: string): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   const { data: adj } = await admin.from('payroll_adjustments').select('id, payroll_period_id, status, kind').eq('id', id).eq('org_id', orgId).maybeSingle()
   if (!adj || adj.status === 'void') return { ok: false, status: 404, error: 'Fix not found' }
+  if (adj.kind === 'recurring_commission') return { ok: false, status: 409, error: 'That line follows the customer’s payments on its own. Change the pay plan’s recurring commission instead.' }
   if (adj.kind === 'advance' || adj.kind === 'advance_recovery') return { ok: false, status: 409, error: 'That line belongs to an advance. Stop the advance from the Advances list instead.' }
   const { data: period } = await admin.from('payroll_periods').select('status, lock_claimed_at').eq('id', adj.payroll_period_id as string).eq('org_id', orgId).maybeSingle()
   if (!period || !periodIsEditable(period)) return { ok: false, status: 409, error: 'That week is already approved (or being approved)' }

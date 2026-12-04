@@ -67,6 +67,7 @@ interface CompPlan {
   hourly_rate: number | null
   unit_rate: number | null
   /** "Greater of this amount or the commission" each week (lib/payroll-weekly-minimum.ts). */
+  recurring_commission?: { mode: 'percent' | 'flat_per_payment' | 'flat_per_sale'; amount: number; months: number; setterAmount?: number | null } | null
   weekly_minimum?: { amount: number; needsCheck?: boolean; prorate?: boolean; basis?: 'gross' | 'commission' } | null
   unit_type: string | null  // 'square', 'kw', 'linear_foot', etc.
   tiers: { min: number; max: number | null; rate: number }[] | null
@@ -273,6 +274,10 @@ export default function CompPlansPage({ original = false }: { original?: boolean
     weekly_minimum_check: true,
     weekly_minimum_prorate: true,
     weekly_minimum_basis: 'gross' as 'gross' | 'commission',
+    rc_mode: '' as '' | 'percent' | 'flat_per_payment' | 'flat_per_sale',
+    rc_amount: '',
+    rc_months: '12',
+    rc_setter: '',
     tiers: [{ min: '0', max: '10000', rate: '5' }] as TierFormRow[],
     volume_bonuses: [] as VolumeTierForm[],
     // Hybrid components
@@ -465,6 +470,9 @@ export default function CompPlansPage({ original = false }: { original?: boolean
         : null,
       weekly_minimum: planForm.plan_purpose === 'primary' && planForm.plan_type !== 'hourly' && planForm.weekly_minimum_amount.trim() !== ''
         ? { amount: parseFloat(planForm.weekly_minimum_amount), needsCheck: planForm.weekly_minimum_check, prorate: planForm.weekly_minimum_prorate, basis: planForm.weekly_minimum_basis }
+        : null,
+      recurring_commission: planForm.plan_purpose === 'primary' && planForm.rc_mode !== '' && planForm.rc_amount.trim() !== ''
+        ? { mode: planForm.rc_mode, amount: parseFloat(planForm.rc_amount), months: parseInt(planForm.rc_months, 10), setterAmount: planForm.rc_setter.trim() !== '' ? parseFloat(planForm.rc_setter) : null }
         : null,
       unit_type: planForm.plan_purpose === 'primary' && planForm.plan_type === 'unit_based'
         ? (planForm.unit_type === 'custom' ? planForm.custom_unit_label : planForm.unit_type)
@@ -730,6 +738,10 @@ export default function CompPlansPage({ original = false }: { original?: boolean
       weekly_minimum_check: true,
       weekly_minimum_prorate: true,
       weekly_minimum_basis: 'gross',
+      rc_mode: '',
+      rc_amount: '',
+      rc_months: '12',
+      rc_setter: '',
       tiers: [{ min: '0', max: '10000', rate: '5' }],
       volume_bonuses: [],
       hybrid_components: [],
@@ -764,6 +776,10 @@ export default function CompPlansPage({ original = false }: { original?: boolean
       weekly_minimum_check: plan.weekly_minimum?.needsCheck !== false,
       weekly_minimum_prorate: plan.weekly_minimum?.prorate !== false,
       weekly_minimum_basis: plan.weekly_minimum?.basis === 'commission' ? 'commission' : 'gross',
+      rc_mode: plan.recurring_commission?.mode ?? '',
+      rc_amount: plan.recurring_commission?.amount != null ? String(plan.recurring_commission.amount) : '',
+      rc_months: plan.recurring_commission?.months != null ? String(plan.recurring_commission.months) : '12',
+      rc_setter: plan.recurring_commission?.setterAmount != null ? String(plan.recurring_commission.setterAmount) : '',
       tiers: (plan.tiers || [{ min: 0, max: 10000, rate: 5 }]).map((t) => ({
         min: formatNumericDraft(t.min),
         max: t.max == null ? '' : formatNumericDraft(t.max),
@@ -1705,6 +1721,37 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                           <option value="commission">Commission only (plus job fixes)</option>
                         </select>
                       </label>
+                    )}
+                  </div>
+                )}
+
+                {/* Recurring commission: what the seller (and setter) earn on each PAID service-plan invoice. Blank = pays nothing. */}
+                {planForm.plan_purpose === 'primary' && (orgFeatures.servicePlans || planForm.rc_mode !== '') && (
+                  <div className="rounded-lg border border-gray-300 p-3">
+                    <label className="block text-sm font-medium mb-1" style={{ color: INK }}>Recurring commission on service plans (optional)</label>
+                    <select
+                      value={planForm.rc_mode}
+                      onChange={(e) => setPlanForm(prev => ({ ...prev, rc_mode: e.target.value as typeof prev.rc_mode }))}
+                      className="w-full min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-base"
+                    >
+                      <option value="">Pays nothing</option>
+                      <option value="percent">A percent of each paid invoice</option>
+                      <option value="flat_per_payment">A flat dollar amount for each paid invoice</option>
+                      <option value="flat_per_sale">One flat dollar amount per plan sold</option>
+                    </select>
+                    {planForm.rc_mode !== '' && (
+                      <>
+                        <label className="mt-2 block text-sm" style={{ color: INK }}>{planForm.rc_mode === 'percent' ? 'Percent (before sales tax)' : 'Dollars'}
+                          <input type="number" inputMode="decimal" min={0} step="0.01" value={planForm.rc_amount} onChange={(e) => setPlanForm(prev => ({ ...prev, rc_amount: e.target.value }))} className="mt-1 w-full min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-base" placeholder={planForm.rc_mode === 'percent' ? 'e.g. 5' : 'e.g. 25'} />
+                        </label>
+                        <label className="mt-2 block text-sm" style={{ color: INK }}>For the first how many months of the plan
+                          <input type="number" inputMode="numeric" min={1} max={60} step={1} value={planForm.rc_months} onChange={(e) => setPlanForm(prev => ({ ...prev, rc_months: e.target.value }))} className="mt-1 w-full min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-base" />
+                        </label>
+                        <label className="mt-2 block text-sm" style={{ color: INK }}>Setter share ({planForm.rc_mode === 'percent' ? 'percent' : 'dollars'}, optional)
+                          <input type="number" inputMode="decimal" min={0} step="0.01" value={planForm.rc_setter} onChange={(e) => setPlanForm(prev => ({ ...prev, rc_setter: e.target.value }))} className="mt-1 w-full min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-base" placeholder="blank = none" />
+                        </label>
+                        <p className="mt-1 text-sm" style={{ color: INK }}>Paid on the week the customer&apos;s money comes in, to whoever sold the plan. On a self-generated sale the seller also gets the setter share. A refund takes it back; a cancelled plan earns nothing further. Only money received after you turn this on counts.</p>
+                      </>
                     )}
                   </div>
                 )}

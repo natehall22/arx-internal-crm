@@ -45,13 +45,13 @@ const payWeekdayWord = (ymd: string) => WEEKDAY_NAMES[weekdayOfYmd(ymd)] ?? 'nex
  */
 const line = (l: PayWeekLine, why: string, i: number, showMath: boolean): MyPayJob => ({
   key: `${l.kind}-${l.jobId ?? ''}-${i}`,
-  title: (l.jobId ? jobLineLabel(l) : '') || l.what || l.kind,
+  title: (l.jobId || l.adjustmentKind === 'recurring_commission' ? jobLineLabel(l) : '') || l.what || l.kind,
   why,
   amount: l.amount,
   math: l.kind === 'Adjustment' && !adjustmentReasonVisible(l.adjustmentKind, showMath) ? '' : l.math,
   jobId: l.jobId,
   lineKind: l.kind,
-  ...(l.kind === 'Adjustment' && l.jobId ? { typeWord: adjustmentPayTypeLabel({ kind: l.adjustmentKind ?? 'fix', jobId: l.jobId, amount: l.amount }, {}) } : {}),
+  ...(l.kind === 'Adjustment' && (l.jobId || l.adjustmentKind === 'recurring_commission') ? { typeWord: adjustmentPayTypeLabel({ kind: l.adjustmentKind ?? 'fix', jobId: l.jobId, amount: l.amount }, {}) } : {}),
 })
 
 async function myWeekLines(admin: SupabaseClient, orgId: string, userId: string, period: PayWeekPeriod, rows: Parameters<typeof composeWeek>[0]['rows'], name: string, active: boolean) {
