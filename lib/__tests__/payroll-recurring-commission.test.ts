@@ -491,14 +491,14 @@ describe('the sweep at scale: settled invoices skipped, a time budget with a cur
   it('a settled invoice (paid in full, lines equal the target) is skipped until its money changes', async () => {
     const db = seed()
     pay(db, 10000)
-    const reads = countReads(db)
     await runRecurringCommissionSweep(db.client, ORG, nowAt) // writes the lines
     await runRecurringCommissionSweep(db.client, ORG, nowAt) // nothing to write: now settled, marked
     expect(db.tables.recurring_commission_synced).toHaveLength(1)
-    reads.length = 0
+    const marks = () => db.writes.filter((w) => w.table === 'recurring_commission_synced').length
+    const before = marks()
     const again = await runRecurringCommissionSweep(db.client, ORG, nowAt)
     expect(again.written).toBe(0)
-    expect(reads).not.toContain('payroll_adjustments')
+    expect(marks()).toBe(before) // skipped: it was not recomputed (a recomputed settled invoice re-stores its mark)
     // a refund changes the fingerprint: it is recomputed and the lines come back
     pay(db, -10000, '2026-12-12')
     const refunded = await runRecurringCommissionSweep(db.client, ORG, nowAt)
@@ -582,14 +582,28 @@ describe('settled invoices still notice the deal changing, and a cancelled pay w
     pay(db, 10000)
     await runRecurringCommissionSweep(db.client, ORG, nowAt)
     await runRecurringCommissionSweep(db.client, ORG, nowAt)
-    const reads = countReads(db)
+    const marks = () => db.writes.filter((w) => w.table === 'recurring_commission_synced').length
+    const before = marks()
     await runRecurringCommissionSweep(db.client, ORG, nowAt)
-    expect(reads).not.toContain('payroll_adjustments') // unchanged = still skipped
+    expect(marks()).toBe(before) // unchanged = still skipped
     plansByUser[SELLER] = { id: 'cp1', recurring_commission: { mode: 'percent', amount: 10, months: 12, setterAmount: 4, since: null } }
-    reads.length = 0
     await runRecurringCommissionSweep(db.client, ORG, nowAt)
-    expect(reads).toContain('payroll_adjustments') // rule edit: recomputed (paid roles stay frozen, nothing restated)
+    expect(marks()).toBe(before + 1) // rule edit: recomputed (paid roles stay frozen, nothing restated)
     expect(db.tables.payroll_adjustments).toHaveLength(2)
+  })
+  it('a week cancelled AFTER the invoice settled is noticed: the next sweep re-pays once', async () => {
+    const db = seed()
+    pay(db, 10000)
+    await runRecurringCommissionSweep(db.client, ORG, nowAt)
+    await runRecurringCommissionSweep(db.client, ORG, nowAt) // settled, marked
+    expect(db.tables.recurring_commission_synced).toHaveLength(1)
+    db.tables.payroll_periods[0].status = 'cancelled'
+    weekStatus['2026-12-14'] = 'cancelled'
+    const r = await runRecurringCommissionSweep(db.client, ORG, nowAt)
+    expect(r.written).toBe(2)
+    expect(db.tables.payroll_adjustments.filter((a) => a.payroll_period_id === 'NEXT').map((a) => [a.user_id, a.amount])).toEqual([[SELLER, 5], [SETTER, 2]])
+    expect((await runRecurringCommissionSweep(db.client, ORG, nowAt)).written).toBe(0)
+    expect(db.tables.payroll_adjustments).toHaveLength(4)
   })
   it('lines on a CANCELLED pay week were never paid: not counted as written, written again on an open week, once', async () => {
     const db = seed()

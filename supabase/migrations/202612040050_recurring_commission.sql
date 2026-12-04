@@ -3,7 +3,8 @@
 --   Blank = pays nothing. Lines are ordinary payroll_adjustments (kind 'recurring_commission', counted by PAY_LINE_SOURCES 'Adjustment':
 --   no change to payroll_week_person_totals). Additive; the code answers "not ready" until this is applied. Apply BEFORE the code.
 -- Rollback: drop function payroll_add_recurring_commission; restore the kind CHECK without 'recurring_commission';
---   alter table payroll_adjustments drop column service_plan_id, source_key, recurring_rule; alter table comp_plans drop column recurring_commission.
+--   alter table payroll_adjustments drop column service_plan_id, source_key, recurring_rule; alter table comp_plans drop column recurring_commission;
+--   drop table recurring_commission_status; drop table recurring_commission_synced (both additive, service role only; the sweep and Pay this week treat a missing table as "nothing stored").
 begin;
 
 alter table public.comp_plans add column if not exists recurring_commission jsonb null;
