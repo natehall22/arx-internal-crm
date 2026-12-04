@@ -5,6 +5,7 @@ import { loadAllWork, ALL_WORK_MAX_DAYS } from '@/lib/all-work-db'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { resolveCanReassignAppointment } from '@/lib/permissions'
 import { addDaysYmd, daysBetweenYmd, isYmd, weekdayOfYmd, ymdInZone } from '@/lib/service-plans'
+import { canBillService } from '@/lib/service-billing-access'
 import { servicePlanRouteAuth } from '@/lib/service-plans-access'
 import { loadCrewSubIds } from '@/lib/time-tracking-db'
 
@@ -30,9 +31,10 @@ export async function GET(request: Request) {
   if (to < from || daysBetweenYmd(from, to) > ALL_WORK_MAX_DAYS) return NextResponse.json({ error: 'Pick up to 9 weeks' }, { status: 400 })
   const { data: me } = await ctx.admin.from('users').select('role, custom_role_id').eq('id', ctx.userId).eq('org_id', ctx.orgId).maybeSingle()
   const appointments = me ? await resolveCanReassignAppointment(ctx.admin, me as { role: string; custom_role_id?: string | null }).catch(() => false) : false
+  const canBill = (await canBillService(ctx.admin, ctx.profile).catch(() => ({ bill: false }))).bill
   const [work, led] = await Promise.all([
-    loadAllWork(ctx.admin, ctx.orgId, from, to, { visits: ctx.access.view, appointments, timeZone, scope: categoryScopeOf(ctx.profile) }),
+    loadAllWork(ctx.admin, ctx.orgId, from, to, { visits: ctx.access.view, appointments, timeZone, scope: categoryScopeOf(ctx.profile), canBill }),
     loadCrewSubIds(ctx.admin, ctx.orgId, ctx.userId).catch(() => ({ all: [] as string[], led: [] as string[] })),
   ])
-  return NextResponse.json({ ...work, today, myCrewIds: led.led, appointments })
+  return NextResponse.json({ ...work, today, myCrewIds: led.led, appointments, canBill })
 }

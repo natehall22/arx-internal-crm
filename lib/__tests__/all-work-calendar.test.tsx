@@ -3,6 +3,7 @@ import * as React from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import AllWorkCalendar from '@/components/schedule/AllWorkCalendar'
+import { EMPTY_FILTERS } from '@/lib/schedule-filters'
 import RollButton from '@/components/schedule/RollButton'
 import { HARNESS_ALL_WORK } from '../../e2e/fixtures'
 
@@ -64,6 +65,32 @@ describe('All work month chips', () => {
     expect(screen.getByLabelText('Thu, Nov 12: 1 item')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Not ready — rolled' }))
     await waitFor(() => expect(document.querySelectorAll('[data-month-chips] a')).toHaveLength(2))
+  })
+})
+
+describe('All work filter bar: billing and assignee picker', () => {
+  it('a person who cannot bill is not offered the ready to bill chip', async () => {
+    const orig = global.fetch
+    global.fetch = jest.fn(async (url: RequestInfo | URL) => (String(url).startsWith('/api/ops/all-work') ? ({ ok: true, json: async () => ({ ...HARNESS_ALL_WORK, canBill: false }) } as Response) : ({ ok: true, json: async () => ({ views: [] }) } as Response))) as never
+    render(<AllWorkCalendar />)
+    await screen.findByLabelText('Tue, Nov 10: 3 items')
+    expect(screen.queryByRole('button', { name: 'Done, ready to bill' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy()
+    global.fetch = orig
+  })
+  it('the picker shows a removed saved id as a removable row, and closes on Escape and outside click', async () => {
+    const { AssigneePicker } = await import('@/components/schedule/ScheduleFilterBar')
+    const patches: Array<Record<string, unknown>> = []
+    render(<AssigneePicker value={{ ...EMPTY_FILTERS, crew: 'gone-1' }} options={{ crews: [{ value: 's1', label: 'Green Team' }], techs: [], customers: [], developments: [] }} onChange={(p) => patches.push(p)} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Assignee (1)' }))
+    fireEvent.click(screen.getByLabelText('Unknown (removed)'))
+    expect(patches[0]).toEqual({ crew: '' })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByLabelText('Search assignees')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Assignee (1)' }))
+    expect(screen.getByLabelText('Search assignees')).toBeTruthy()
+    fireEvent.mouseDown(document.body)
+    expect(screen.queryByLabelText('Search assignees')).toBeNull()
   })
 })
 

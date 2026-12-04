@@ -1275,6 +1275,7 @@ export const HARNESS_ALL_WORK = {
   to: '2026-12-06',
   myCrewIds: [],
   appointments: true,
+  canBill: true,
   trades: [{ slug: 'lawn', label: 'Lawn care', active: true }, { slug: 'grading', label: 'Grading', active: true }, { slug: 'softwash', label: 'Soft wash', active: true }],
   items: [
     workItem({ key: 'visit:v1', kind: 'visit', type: 'visit', date: '2026-11-10', title: 'Weekly mowing', trade: 'lawn', href: '/ops/schedule' }),

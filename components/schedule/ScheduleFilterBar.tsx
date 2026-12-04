@@ -294,6 +294,22 @@ export default function ScheduleFilterBar({
 export function AssigneePicker({ value, options, onChange }: { value: ScheduleFilters; options: FilterBarOptions; onChange: (patch: Partial<ScheduleFilters>) => void }) {
   const [open, setOpen] = React.useState(false)
   const [q, setQ] = React.useState('')
+  const box = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    if (!open) return
+    const away = (e: MouseEvent | TouchEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false)
+    }
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', away)
+    document.addEventListener('touchstart', away)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('mousedown', away)
+      document.removeEventListener('touchstart', away)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [open])
   const crews = value.crew.split(',').filter(Boolean)
   const techs = value.tech.split(',').filter(Boolean)
   const count = crews.length + techs.length
@@ -304,7 +320,9 @@ export function AssigneePicker({ value, options, onChange }: { value: ScheduleFi
   }
   if (options.crews.length + options.techs.length === 0 && count === 0) return null
   const group = (title: string, key: 'crew' | 'tech', list: FilterOption[], picked: string[]) => {
-    const rows = list.filter(match)
+    // A saved id nothing on screen carries (crew removed, or just out of this date range) stays visible so it can be unticked.
+    const stale = picked.filter((id) => !list.some((o) => o.value === id)).map((id) => ({ value: id, label: 'Unknown (removed)' }))
+    const rows = [...stale, ...list].filter((o) => o.label === 'Unknown (removed)' || match(o))
     if (rows.length === 0) return null
     return (
       <fieldset key={key} className="flex flex-col">
@@ -319,7 +337,7 @@ export function AssigneePicker({ value, options, onChange }: { value: ScheduleFi
     )
   }
   return (
-    <div className="relative w-full sm:w-auto">
+    <div ref={box} className="relative w-full sm:w-auto">
       <button type="button" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)} className={chipClass(count > 0)}>
         {count > 0 ? `Assignee (${count})` : 'Assignee'}
       </button>
