@@ -1,3 +1,4 @@
+import { sanitizeDocText } from '@/lib/pdf/pdf-text'
 import { jsPDF } from 'jspdf'
 
 import type { PaySheet, PaySheetColors } from '@/lib/payroll-pay-sheet'
@@ -14,7 +15,7 @@ const money = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('
 export type Logo = LogoImage | null
 
 export function buildPersonPaySheetPdf(sheet: PaySheet, input: { companyName: string; colors: PaySheetColors; logo: Logo; /** YYYY-MM-DD on the company's own clock (never the server's UTC day). */ generatedOn: string }): Buffer {
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' })
+  const doc = sanitizeDocText(new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' }))
   doc.setCreationDate(new Date('2000-01-01T00:00:00Z')) // the file bytes depend only on the sheet (golden test)
   const W = doc.internal.pageSize.getWidth()
   const H = doc.internal.pageSize.getHeight()
