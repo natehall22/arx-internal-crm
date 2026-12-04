@@ -96,6 +96,8 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
   // The two sheets behind "+ Add visit": their own buttons are hidden, the menu opens them.
   const startOneOff = React.useRef<(() => void) | null>(null)
   const startNewCustomer = React.useRef<(() => void) | null>(null)
+  // The label of the new-customer start (lawn: 'New customer'), or null while it is not offered; the menu lists it only then.
+  const [newCustomerLabel, setNewCustomerLabel] = React.useState<string | null>(null)
   const toggle = (id: string) => setOpen((o) => {
     const n = new Set(o)
     if (n.has(id)) n.delete(id)
@@ -240,13 +242,13 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
           <span className="text-ui-base font-semibold text-ink">{formatDateWeekday(d.from)} – {formatDateWeekday(addDaysYmd(d.from, 6))}</span>
         </div>
         {d.canEdit ? (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2" role="group" aria-label="Visit actions">
             <MoreMenu
               primary
               label="+ Add visit"
               items={[
                 { key: 'one-off', label: 'One-off visit', onSelect: () => startOneOff.current?.() },
-                { key: 'new-customer', label: 'New customer + plan', onSelect: () => startNewCustomer.current?.() },
+                ...(newCustomerLabel ? [{ key: 'new-customer', label: newCustomerLabel, onSelect: () => startNewCustomer.current?.() }] : []),
               ]}
             />
             <MoreMenu
@@ -256,7 +258,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
               ]}
             />
             <OneOffVisit hideTrigger startRef={startOneOff} onCreated={() => void load()} />
-            <NewCustomerPlan hideTrigger startRef={startNewCustomer} onCreated={() => void load()} />
+            <NewCustomerPlan hideTrigger startRef={startNewCustomer} onAvailable={setNewCustomerLabel} onCreated={() => void load()} />
           </div>
         ) : null}
       </div>

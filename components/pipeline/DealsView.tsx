@@ -2,6 +2,7 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { Button } from '@/components/ui/button'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { customersWonPath, dealTickerTiles, dealTileLabel, isDealTile, type PipelineStats } from '@/lib/pipeline-tiles'
 import { matchesInOtherTabs } from '@/lib/pipeline-stage'
@@ -430,9 +431,9 @@ export default function DealsView() {
           title: 'No open opportunities',
           body: `${wonThisWeek} won this week. Won deals move to Customers.`,
           action: (
-            <Link href={customersWonPath('won_week')} className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-900">
-              See them in Customers
-            </Link>
+            <Button asChild variant="secondary" className="min-h-tap">
+              <Link href={customersWonPath('won_week')}>See them in Customers</Link>
+            </Button>
           ),
         }
       : undefined

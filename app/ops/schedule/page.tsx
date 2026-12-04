@@ -51,10 +51,10 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
   const all = view === 'all'
   let calendarJobs: ProductionCalendarJob[] = []
   let crews: ProductionCalendarCrew[] = []
-  let calendarTrades: Array<{ slug: string; label: string }> = []
+  let calendarTrades: Array<{ slug: string; label: string; active?: boolean }> = []
   if (calendar) {
     const supabase = createClient()
-    const [jobsRes, crewsRes] = await Promise.all([
+    const [jobsRes, crewsRes, orgTrades] = await Promise.all([
       supabase
         .from('production_jobs')
         .select(`
@@ -69,12 +69,13 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
         .in('status', ['scheduled', 'in_progress'])
         .order('scheduled_date'),
       supabase.from('crews').select('id, name, color, daily_capacity').eq('org_id', profile.org_id).eq('active', true).order('name'),
+      loadOrgTrades(createServiceClient(), profile.org_id),
     ])
     // Limited to some work categories: only jobs inside them (job override, else customer).
     const calendarRows = await filterJobsToScope(createServiceClient(), profile.org_id, categoryScopeOf(profile), (jobsRes.data ?? []) as unknown as Array<{ id: string; customer_id?: string | null }>)
     calendarJobs = transformCalendarJobs(calendarRows as unknown[])
     crews = (crewsRes.data ?? []) as ProductionCalendarCrew[]
-    calendarTrades = (await loadOrgTrades(createServiceClient(), profile.org_id)).map((t) => ({ slug: t.slug, label: t.label }))
+    calendarTrades = orgTrades.map((t) => ({ slug: t.slug, label: t.label, active: t.active }))
   }
 
   const tab = (active: boolean) => `inline-flex min-h-tap items-center rounded-ui px-4 text-ui-sm font-semibold ${active ? 'bg-brand-700 text-white' : 'border border-surface-line bg-surface text-ink'}`
