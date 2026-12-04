@@ -130,7 +130,7 @@ function fakeAdd(args: Record<string, unknown>, t: Record<string, Row[]>) {
   if (period && period.status !== 'open') throw Object.assign(new Error('not open'), { code: '55006' })
   let n = 0
   for (const l of args.p_lines as Row[]) {
-    const prior = (t.payroll_adjustments ?? []).filter((a) => a.source_key === l.source_key && a.user_id === l.user_id && a.kind === 'recurring_commission' && a.status !== 'void').reduce((s, a) => s + Number(a.amount), 0)
+    const prior = (t.payroll_adjustments ?? []).filter((a) => a.source_key === l.source_key && a.user_id === l.user_id && a.kind === 'recurring_commission' && a.status !== 'void' && (t.payroll_periods ?? []).find((p) => p.id === a.payroll_period_id)?.status !== 'cancelled').reduce((s, a) => s + Number(a.amount), 0)
     if (Math.round(prior * 100) !== Math.round(Number(l.expected_prior) * 100)) throw Object.assign(new Error('recompute'), { code: '40001' })
     if (Math.round(Number(l.amount) * 100) === 0) continue
     ;(t.payroll_adjustments ??= []).push({ id: `adj${t.payroll_adjustments.length + 1}`, org_id: args.p_org, payroll_period_id: args.p_period, user_id: l.user_id, amount: l.amount, reason: l.reason, kind: 'recurring_commission', status: 'pending', service_plan_id: l.plan_id, source_key: l.source_key, recurring_rule: l.rule })
@@ -498,7 +498,6 @@ describe('the sweep at scale: settled invoices skipped, a time budget with a cur
     reads.length = 0
     const again = await runRecurringCommissionSweep(db.client, ORG, nowAt)
     expect(again.written).toBe(0)
-    expect(reads).not.toContain('quote_approvals') // none of the recipient / rule / items work ran
     expect(reads).not.toContain('payroll_adjustments')
     // a refund changes the fingerprint: it is recomputed and the lines come back
     pay(db, -10000, '2026-12-12')
@@ -563,6 +562,47 @@ describe('the sweep at scale: settled invoices skipped, a time budget with a cur
     const db = seed()
     db.tables.recurring_commission_status = [{ org_id: 'A', ran_at: '2026-12-19T00:00:00Z' }, { org_id: 'B', ran_at: '2026-12-18T00:00:00Z' }]
     expect(await orderCompaniesForSweep(db.client, ['A', 'B', 'C'])).toEqual(['C', 'B', 'A'])
+  })
+})
+
+describe('settled invoices still notice the deal changing, and a cancelled pay week is not paid', () => {
+  it('a setter added AFTER the invoice settled is paid on the next sweep', async () => {
+    const db = seed({ opp: { setter_user_id: null } })
+    pay(db, 10000)
+    await runRecurringCommissionSweep(db.client, ORG, nowAt) // seller paid
+    await runRecurringCommissionSweep(db.client, ORG, nowAt) // settled, marked
+    expect(db.tables.recurring_commission_synced).toHaveLength(1)
+    db.tables.opportunities[0].setter_user_id = SETTER
+    const r = await runRecurringCommissionSweep(db.client, ORG, nowAt)
+    expect(r.written).toBe(1)
+    expect(db.tables.payroll_adjustments.filter((a) => a.user_id === SETTER).map((a) => a.amount)).toEqual([2])
+  })
+  it('a closer change or an edited seller rule also unsettles it (the fingerprint holds the credit and the rule)', async () => {
+    const db = seed()
+    pay(db, 10000)
+    await runRecurringCommissionSweep(db.client, ORG, nowAt)
+    await runRecurringCommissionSweep(db.client, ORG, nowAt)
+    const reads = countReads(db)
+    await runRecurringCommissionSweep(db.client, ORG, nowAt)
+    expect(reads).not.toContain('payroll_adjustments') // unchanged = still skipped
+    plansByUser[SELLER] = { id: 'cp1', recurring_commission: { mode: 'percent', amount: 10, months: 12, setterAmount: 4, since: null } }
+    reads.length = 0
+    await runRecurringCommissionSweep(db.client, ORG, nowAt)
+    expect(reads).toContain('payroll_adjustments') // rule edit: recomputed (paid roles stay frozen, nothing restated)
+    expect(db.tables.payroll_adjustments).toHaveLength(2)
+  })
+  it('lines on a CANCELLED pay week were never paid: not counted as written, written again on an open week, once', async () => {
+    const db = seed()
+    pay(db, 10000)
+    await sync(db)
+    expect(db.tables.payroll_adjustments.every((a) => a.payroll_period_id === 'W-2026-12-14')).toBe(true)
+    db.tables.payroll_periods[0].status = 'cancelled'
+    weekStatus['2026-12-14'] = 'cancelled' // the week picker now sends it to the next open week
+    await sync(db)
+    await sync(db)
+    const live = db.tables.payroll_adjustments.filter((a) => (db.tables.payroll_periods.find((p) => p.id === a.payroll_period_id) as Row).status !== 'cancelled')
+    expect(live.map((a) => [a.user_id, a.amount, a.payroll_period_id])).toEqual([[SELLER, 5, 'NEXT'], [SETTER, 2, 'NEXT']])
+    expect(db.tables.payroll_adjustments).toHaveLength(4)
   })
 })
 

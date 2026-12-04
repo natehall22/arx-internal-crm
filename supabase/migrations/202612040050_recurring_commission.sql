@@ -53,7 +53,8 @@ begin
     end if;
     select coalesce(sum(a.amount), 0) into v_prior from public.payroll_adjustments a
      where a.org_id = p_org and a.source_key = v_line->>'source_key' and a.user_id = (v_line->>'user_id')::uuid
-       and a.kind = 'recurring_commission' and a.status <> 'void';
+       and a.kind = 'recurring_commission' and a.status <> 'void'
+       and not exists (select 1 from public.payroll_periods cp where cp.id = a.payroll_period_id and cp.status = 'cancelled');
     if round(v_prior, 2) is distinct from round(coalesce((v_line->>'expected_prior')::numeric, 0), 2) then
       raise exception 'payroll_add_recurring_commission: changed meanwhile — recompute' using errcode = '40001';
     end if;
