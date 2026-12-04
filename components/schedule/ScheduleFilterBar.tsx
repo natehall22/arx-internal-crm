@@ -16,7 +16,10 @@ import {
   viewStateToFilters,
   type FilterOption,
   type ScheduleFilters,
+  type WorkStatus,
   type WorkType,
+  WORK_STATUS_COLORS,
+  WORK_STATUS_LABELS,
 } from '@/lib/schedule-filters'
 
 export type FilterBarOptions = { crews: FilterOption[]; techs: FilterOption[]; customers: FilterOption[]; developments: FilterOption[] }
@@ -38,6 +41,8 @@ export default function ScheduleFilterBar({
   options,
   trades,
   typeChips = false,
+  statusChoices,
+  assigneePicker = false,
   show = {},
   viewsKey,
   ignoreRemembered = false,
@@ -53,6 +58,10 @@ export default function ScheduleFilterBar({
   /** Inactive trades are listed only while one of them is selected (a saved view must not lose its chip). */
   trades?: Array<{ slug: string; label: string; color: string; active?: boolean }>
   typeChips?: boolean
+  /** Status chips (multi-select, colored dot) for exactly these statuses; omit for none. Each screen lists only what its rows can carry. */
+  statusChoices?: WorkStatus[]
+  /** One searchable multi-select over crews AND staff in place of the two dropdowns. */
+  assigneePicker?: boolean
   show?: { crew?: boolean; tech?: boolean; customer?: boolean }
   viewsKey?: string
   /** A ticker tile opened the screen on its own list: do not restore the remembered filter (it would hide that tile's rows); the cleared state is remembered instead. */
@@ -122,7 +131,7 @@ export default function ScheduleFilterBar({
     setActiveView('')
     onChange({ ...value, ...patch })
   }
-  const toggle = <K extends 'trades' | 'types'>(key: K, v: ScheduleFilters[K][number]) => {
+  const toggle = <K extends 'trades' | 'types' | 'statuses'>(key: K, v: ScheduleFilters[K][number]) => {
     const cur = value[key] as string[]
     set({ [key]: cur.includes(v as string) ? cur.filter((x) => x !== v) : [...cur, v as string] } as Partial<ScheduleFilters>)
   }
@@ -195,6 +204,19 @@ export default function ScheduleFilterBar({
           })}
         </div>
       ) : null}
+      {statusChoices && statusChoices.length > 0 ? (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Status">
+          {statusChoices.map((st) => {
+            const on = value.statuses.includes(st)
+            return (
+              <button key={st} type="button" aria-pressed={on} onClick={() => toggle('statuses', st)} className={chipClass(on)}>
+                <span aria-hidden="true" className="h-3 w-3 rounded-full border border-white/70" style={{ backgroundColor: WORK_STATUS_COLORS[st] }} />
+                {WORK_STATUS_LABELS[st]}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
       {typeChips ? (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Type of work">
           {(Object.keys(TYPE_LABELS) as WorkType[]).map((t) => {
@@ -208,8 +230,9 @@ export default function ScheduleFilterBar({
         </div>
       ) : null}
       <FilterBar search={value.q} onSearch={(q) => set({ q })} searchPlaceholder={searchPlaceholder}>
-        {show.crew !== false ? select('crew', 'Crews', options.crews, multiCrew ? { value: value.crew, label: 'My crews' } : undefined) : null}
-        {show.tech !== false && options.techs.length > 0 ? select('tech', 'Techs', options.techs) : null}
+        {assigneePicker && show.crew !== false ? <AssigneePicker value={value} options={options} onChange={set} /> : null}
+        {!assigneePicker && show.crew !== false ? select('crew', 'Crews', options.crews, multiCrew ? { value: value.crew, label: 'My crews' } : undefined) : null}
+        {!assigneePicker && show.tech !== false && options.techs.length > 0 ? select('tech', 'Techs', options.techs) : null}
         {show.customer !== false ? select('customer', 'Customers', options.customers) : null}
         {options.developments.length > 0 ? select('development', 'Developments', options.developments) : null}
         {isFiltering(value) ? (
@@ -263,6 +286,53 @@ export default function ScheduleFilterBar({
           </>
         ) : null}
       </FilterBar>
+    </div>
+  )
+}
+
+/** Searchable multi-select over crews and staff: crews fill `crew`, staff fill `tech` (both already comma-joined id lists). */
+export function AssigneePicker({ value, options, onChange }: { value: ScheduleFilters; options: FilterBarOptions; onChange: (patch: Partial<ScheduleFilters>) => void }) {
+  const [open, setOpen] = React.useState(false)
+  const [q, setQ] = React.useState('')
+  const crews = value.crew.split(',').filter(Boolean)
+  const techs = value.tech.split(',').filter(Boolean)
+  const count = crews.length + techs.length
+  const match = (o: FilterOption) => !q.trim() || o.label.toLowerCase().includes(q.trim().toLowerCase())
+  const flip = (key: 'crew' | 'tech', id: string) => {
+    const cur = key === 'crew' ? crews : techs
+    onChange({ [key]: (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]).join(',') } as Partial<ScheduleFilters>)
+  }
+  if (options.crews.length + options.techs.length === 0 && count === 0) return null
+  const group = (title: string, key: 'crew' | 'tech', list: FilterOption[], picked: string[]) => {
+    const rows = list.filter(match)
+    if (rows.length === 0) return null
+    return (
+      <fieldset key={key} className="flex flex-col">
+        <legend className="py-1 text-ui-sm font-bold text-ink">{title}</legend>
+        {rows.map((o) => (
+          <label key={o.value} className="flex min-h-tap items-center gap-2 text-ui-sm text-ink">
+            <input type="checkbox" checked={picked.includes(o.value)} onChange={() => flip(key, o.value)} className="h-5 w-5" />
+            {o.label}
+          </label>
+        ))}
+      </fieldset>
+    )
+  }
+  return (
+    <div className="relative w-full sm:w-auto">
+      <button type="button" aria-expanded={open} aria-haspopup="true" onClick={() => setOpen((o) => !o)} className={chipClass(count > 0)}>
+        {count > 0 ? `Assignee (${count})` : 'Assignee'}
+      </button>
+      {open ? (
+        <div role="group" aria-label="Assignee" className="z-20 mt-1 flex max-h-[60dvh] w-full flex-col gap-1 overflow-y-auto rounded-ui border border-surface-line bg-surface p-2 shadow-lg sm:absolute sm:w-72">
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search people and crews" aria-label="Search assignees" className="min-h-tap rounded-ui border border-surface-line bg-surface px-3 text-base text-ink" />
+          {group('Crews', 'crew', options.crews, crews)}
+          {group('Staff', 'tech', options.techs, techs)}
+          <button type="button" onClick={() => setOpen(false)} className="min-h-tap self-end text-ui-sm font-bold text-brand-800 underline">
+            Done
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }

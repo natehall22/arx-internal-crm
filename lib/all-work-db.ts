@@ -16,7 +16,8 @@ import { isMissingProjectToolsSchema } from '@/lib/project-tools/budget-db'
 import { addDaysYmd, daysBetweenYmd, SERVICE_STEP, ymdInZone } from '@/lib/service-plans'
 import { UNLIMITED_SCOPE, filterByLeadScope, inScopeJobIds, type CategoryScope } from '@/lib/category-scope'
 import { loadVisitsPage } from '@/lib/service-plans-db'
-import type { WorkFilterable, WorkType } from '@/lib/schedule-filters'
+import { workStatuses, type WorkFilterable, type WorkType } from '@/lib/schedule-filters'
+import { loadBilled } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
 
@@ -113,6 +114,15 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
 
   const rolls = await loadWorkOrderRollCounts(admin, orgId, woRows.map((w) => w.id))
 
+  // Ready to bill, installs: a finished trade on a finished job with no live job invoice (other than a deposit) — the job-level
+  // test loadBillableJobs uses, minus its payment check (a job already paid in full with no invoice is rare; listed as ready).
+  const doneWoJobs = Array.from(new Set(woRows.filter((w) => w.status === 'completed' && jobs.get(w.job_id)?.status === 'complete').map((w) => w.job_id)))
+  const invoicedJobs = new Set<string>()
+  for (let i = 0; i < doneWoJobs.length; i += 200) {
+    const { data } = await db.from('job_invoices').select('job_id, status, invoice_kind').in('job_id', doneWoJobs.slice(i, i + 200)).neq('status', 'void')
+    for (const r of (data ?? []) as Array<{ job_id: string; invoice_kind: string | null; status: string }>) if (r.invoice_kind !== 'deposit') invoicedJobs.add(r.job_id)
+  }
+
   for (const w of woRows) {
     const j = live(w.job_id)
     if (!j || !w.scheduled_date) continue
@@ -123,6 +133,7 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
       title: `${tradeLabel(w.trade, orgTrades)} · ${j.job_number ?? ''}`.trim(), subtitle: j.address_text, time: w.scheduled_time_start ? w.scheduled_time_start.slice(0, 5) : null,
       trade: w.trade, crewId: w.assigned_sub_id, crewName: w.assigned_sub_id ? (subName.get(w.assigned_sub_id) ?? null) : null, techId: null, techName: null,
       customerId: j.customer?.id ?? null, customerName: j.customer?.name ?? null, status: w.status, href: `/ops/jobs/${w.job_id}#job-trades`, rolls: rolls.get(w.id) ?? 0,
+      statuses: workStatuses({ status: w.status, dated: true, rolls: rolls.get(w.id) ?? 0, billed: j.status === 'complete' ? invoicedJobs.has(w.job_id) : null }),
       text: [j.job_number, j.customer?.name, j.address_text, tradeLabel(w.trade, orgTrades), w.assigned_sub_id ? subName.get(w.assigned_sub_id) : ''].filter(Boolean).join(' '),
     })
   }
@@ -138,11 +149,14 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
     items.push({
       key: `stage:${s.id}`, kind: 'stage', type: 'job', date: start, endDate: end, title: `${String(s.name)} · ${j.job_number ?? ''}`.trim(), subtitle: j.address_text, time: null,
       trade, crewId: null, crewName: null, techId: null, techName: null, customerId: j.customer?.id ?? null, customerName: j.customer?.name ?? null,
-      status: 'planned', href: `/ops/jobs/${j.id}`, rolls: 0,
+      status: 'planned', href: `/ops/jobs/${j.id}`, rolls: 0, statuses: workStatuses({ status: 'planned', dated: true }),
       text: [String(s.name), j.job_number, j.customer?.name, j.address_text, trade ? tradeLabel(trade, orgTrades) : ''].filter(Boolean).join(' '),
     })
   }
 
+  // Ready to bill, visits: the Ready to bill screen's own "already on a live invoice" read (null = not set up → never claims ready).
+  const doneVisitIds = visits.visits.filter((v) => v.status === 'completed').map((v) => v.id)
+  const billed = doneVisitIds.length ? await loadBilled(admin, orgId, doneVisitIds, []).catch((e) => (console.error('[all-work] billed read failed', e), null)) : { visitIds: new Set<string>(), planMonths: new Set<string>() }
   const community = await loadCommunities(admin, orgId, visits.visits.map((v) => v.propertyId))
   if (visits.hasMore) capped.push('visits')
   for (const v of visits.visits) {
@@ -153,6 +167,7 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
       key: `visit:${v.id}`, kind: 'visit', type: 'visit', date: v.scheduledDate, endDate: v.scheduledDate, title: what, subtitle: v.address, time: null,
       trade, crewId: v.subId, crewName: v.subName, techId: v.userId, techName: v.userName, customerId: v.customerId, customerName: v.customerName,
       community: v.propertyId ? (community.get(v.propertyId) ?? null) : null, status: v.status, href: '/ops/schedule', rolls: v.rolls,
+      statuses: workStatuses({ status: v.status, dated: true, rolls: v.rolls, billed: v.status === 'completed' ? (billed ? billed.visitIds.has(v.id) : null) : null }),
       text: [what, v.workOrderNumber, v.customerName, v.address, v.subName, v.userName, v.propertyId ? community.get(v.propertyId) : ''].filter(Boolean).join(' '),
     })
   }
@@ -211,7 +226,7 @@ async function loadAppointments(admin: SupabaseClient, orgId: string, from: stri
     out.push({
       key: `appt:${r.id}`, kind: 'appointment', type: 'appointment', date: day, endDate: day, title: kind.charAt(0).toUpperCase() + kind.slice(1), subtitle: lead?.address_text ?? null, time,
       trade: null, crewId: null, crewName: null, techId: r.closer_user_id, techName: r.closer_user_id ? (names.get(r.closer_user_id) ?? null) : null,
-      customerId: null, customerName: lead?.homeowner_name ?? null, status: r.status, href: '/appointments?view=calendar', rolls: 0,
+      customerId: null, customerName: lead?.homeowner_name ?? null, status: r.status, href: '/appointments?view=calendar', rolls: 0, statuses: workStatuses({ status: r.status, dated: true }),
       text: [kind, lead?.homeowner_name, lead?.address_text, r.closer_user_id ? names.get(r.closer_user_id) : ''].filter(Boolean).join(' '),
     })
   }

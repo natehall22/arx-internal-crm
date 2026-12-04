@@ -49,6 +49,24 @@ describe('All work calendar', () => {
   })
 })
 
+describe('All work month chips', () => {
+  it('lists chips with a type badge, narrows live with the search box, and filters by status', async () => {
+    render(<AllWorkCalendar />)
+    await screen.findByLabelText('Tue, Nov 10: 3 items')
+    const chips = Array.from(document.querySelectorAll('[data-month-chips] a')).map((a) => a.getAttribute('title'))
+    expect(chips).toContain('Pat Lee · Weekly mowing')
+    expect(screen.getAllByText('LC').length).toBeGreaterThan(0) // Lawn care badge (two words → initials)
+    fireEvent.change(screen.getByPlaceholderText(/Search customer/), { target: { value: 'builder' } })
+    await waitFor(() => expect(document.querySelectorAll('[data-month-chips] a')).toHaveLength(2)) // the 2-day grading job sits on Nov 10 and 11
+    fireEvent.change(screen.getByPlaceholderText(/Search customer/), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Done, ready to bill' }))
+    await waitFor(() => expect(document.querySelectorAll('[data-month-chips] a')).toHaveLength(1))
+    expect(screen.getByLabelText('Thu, Nov 12: 1 item')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Not ready — rolled' }))
+    await waitFor(() => expect(document.querySelectorAll('[data-month-chips] a')).toHaveLength(2))
+  })
+})
+
 describe('RollButton', () => {
   it('opens the reason chips and sends the chosen reason (or none)', async () => {
     const onRoll = jest.fn(async () => ({ ok: true as const, to: '2026-11-11' }))

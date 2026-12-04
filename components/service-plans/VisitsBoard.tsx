@@ -18,7 +18,7 @@ import { checklistSummary } from '@/lib/visit-checklist'
 import MoveHistory from '@/components/schedule/MoveHistory'
 import RollButton from '@/components/schedule/RollButton'
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
-import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, type ScheduleFilters } from '@/lib/schedule-filters'
+import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, workStatuses, type ScheduleFilters } from '@/lib/schedule-filters'
 import type { OrgTradeOption } from '@/lib/org-trades'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { visitMatchesFocus, visitTiles, type VisitFocus, type VisitStats, type VisitWeek } from '@/lib/visit-tiles'
@@ -218,6 +218,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
     techName: v.userName,
     customerId: v.customerId,
     customerName: v.customerName,
+    statuses: workStatuses({ status: v.status, dated: true, rolls: v.rolls }),
     text: [v.planName, v.stepLabel, v.workOrderNumber, v.customerName, v.address, v.subName, v.userName].filter(Boolean).join(' '),
   }))
   const shownVisits = filterWork(rows, filters).map((r) => r.v).filter((v) => visitMatchesFocus(v, focus))
@@ -243,6 +244,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
         total={rows.length}
         shown={shownVisits.length}
         show={{ crew: false }}
+        statusChoices={['scheduled', 'rolled', 'done']}
         viewsKey="sched_visits"
         ignoreRemembered={initialFocus !== null || initialFrom !== null}
         searchPlaceholder="Search customer, address, plan, crew"

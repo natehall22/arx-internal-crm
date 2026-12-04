@@ -15,7 +15,7 @@ import { formatPhone } from '@/lib/format'
 import { useOrgBrandNames, useRoofingWord } from '@/hooks/useOrgFeatures'
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
 import { RollChips } from '@/components/schedule/RollButton'
-import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, type ScheduleFilters } from '@/lib/schedule-filters'
+import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, type ScheduleFilters, type WorkStatus } from '@/lib/schedule-filters'
 import { rolledLabel, type RollReason } from '@/lib/work-order-rolls'
 
 /* ------------------------------------------------------------------------ *
@@ -367,6 +367,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
     techId: null,
     customerId: null,
     customerName: j.customer_name,
+    statuses: ['assigned_sub_id' in j ? 'scheduled' : 'needs_scheduling'] as WorkStatus[],
     text: [j.job_number, j.customer_name, j.address_text, labelOf(j.trade), 'assigned_sub_id' in j ? allSubs.find((s) => s.id === j.assigned_sub_id)?.company_name : ''].filter(Boolean).join(' '),
   })
   const scheduled = useMemo(() => filterWork(allScheduled.map(filterRow), filters).map((r) => r.j as ScheduledJob), [allScheduled, filters, allSubs, orgTrades]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -839,6 +840,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
               options={filterOpts}
               trades={orgTrades.map((t) => ({ slug: t.slug, label: t.label, color: tradeColor(t.slug, orgTrades), active: t.active }))}
               show={{ tech: false }}
+              statusChoices={['needs_scheduling', 'scheduled']}
               viewsKey="sched_board"
               total={allScheduled.length + allUnscheduled.length}
               shown={scheduled.length + unscheduled.length}

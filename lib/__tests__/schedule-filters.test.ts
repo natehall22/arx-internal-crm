@@ -1,4 +1,4 @@
-import { EMPTY_FILTERS, filterOptions, filterWork, filtersToViewState, tradeColor, viewStateToFilters, type WorkFilterable } from '@/lib/schedule-filters'
+import { workStatuses, EMPTY_FILTERS, filterOptions, filterWork, filtersToViewState, tradeColor, viewStateToFilters, type WorkFilterable, type WorkStatus } from '@/lib/schedule-filters'
 
 const row = (o: Partial<WorkFilterable> & { text: string; crewName?: string; techName?: string }): WorkFilterable & { crewName?: string; techName?: string } => ({ trade: null, crewId: null, techId: null, customerId: null, customerName: null, ...o })
 const rows = [
@@ -44,5 +44,34 @@ describe('options, colors and saved state', () => {
     expect(viewStateToFilters(state)).toEqual(f)
     expect(viewStateToFilters(null)).toEqual(EMPTY_FILTERS)
     expect(viewStateToFilters({ filters: { types: 'visit,bogus' } }).types).toEqual(['visit'])
+  })
+})
+
+describe('status chips', () => {
+  it('maps the existing states', () => {
+    expect(workStatuses({ status: 'scheduled', dated: true })).toEqual(['scheduled'])
+    expect(workStatuses({ status: 'planned', dated: true })).toEqual(['scheduled'])
+    expect(workStatuses({ status: 'scheduled', dated: true, rolls: 2 })).toEqual(['scheduled', 'rolled'])
+    expect(workStatuses({ status: 'scheduled', dated: false })).toEqual(['needs_scheduling'])
+    expect(workStatuses({ status: 'completed', dated: true, rolls: 3, billed: true })).toEqual(['done'])
+    expect(workStatuses({ status: 'completed', dated: true, billed: false })).toEqual(['done', 'ready_to_bill'])
+    // unknown invoice state never claims ready to bill
+    expect(workStatuses({ status: 'completed', dated: true, billed: null })).toEqual(['done'])
+    expect(workStatuses({ status: 'cancelled', dated: true })).toEqual([])
+  })
+  const r = (statuses: WorkStatus[] | undefined, o: Partial<WorkFilterable> = {}): WorkFilterable => ({ trade: null, crewId: null, techId: null, customerId: null, customerName: null, text: 'x', statuses, ...o })
+  it('filters multi-select; a row with no status never matches a chosen status', () => {
+    const rowsS = [r(['scheduled']), r(['scheduled', 'rolled']), r(['done', 'ready_to_bill']), r(undefined)]
+    expect(filterWork(rowsS, { ...EMPTY_FILTERS, statuses: ['rolled'] })).toHaveLength(1)
+    expect(filterWork(rowsS, { ...EMPTY_FILTERS, statuses: ['rolled', 'ready_to_bill'] })).toHaveLength(2)
+    expect(filterWork(rowsS, { ...EMPTY_FILTERS, statuses: ['scheduled'], q: 'x' })).toHaveLength(2)
+  })
+  it('staff filter takes several ids; saved state round-trips', () => {
+    const rowsT = [r([], { techId: 'u1' }), r([], { techId: 'u2' }), r([], { techId: null })]
+    expect(filterWork(rowsT, { ...EMPTY_FILTERS, tech: 'u1,u2' })).toHaveLength(2)
+    expect(filterWork(rowsT, { ...EMPTY_FILTERS, tech: 'u2' })).toHaveLength(1)
+    const f = { ...EMPTY_FILTERS, statuses: ['done', 'rolled'] as WorkStatus[], tech: 'u1,u2' }
+    expect(viewStateToFilters(filtersToViewState(f))).toEqual(f)
+    expect(viewStateToFilters({ filters: { statuses: 'bogus,done' } }).statuses).toEqual(['done'])
   })
 })
