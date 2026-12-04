@@ -116,7 +116,9 @@ export function monthLabel(month: string): string {
 export function buildBillingUnits(
   visits: readonly DoneVisit[],
   plans: ReadonlyMap<string, BillingPlanFacts>,
-  billed: { visitIds: ReadonlySet<string>; planMonths: ReadonlySet<string> }
+  billed: { visitIds: ReadonlySet<string>; planMonths: ReadonlySet<string> },
+  /** Membership packages: plan id → the months it bills a flat fee for (lib/service-packages.ts memberMonths), visits or not. */
+  members: ReadonlyMap<string, ReadonlySet<string>> = new Map()
 ): { units: BillingUnit[]; notBillable: NotBillable[] } {
   const units: BillingUnit[] = []
   const notBillable: NotBillable[] = []
@@ -128,6 +130,8 @@ export function buildBillingUnits(
     const customerId = v.customerId ?? plan?.customer_id ?? null
     if (!plan || !customerId) continue // a plan that no longer loads (deleted customer) never bills by accident
     const month = monthOf(v.servedOn)
+    // A package bills only its member months (calendar rule); a visit outside them (before its first billed 1st) is free, not "not billable".
+    if (members.has(plan.id) && !members.get(plan.id)?.has(month)) continue
     // A skipped visit bills nothing on a per-visit plan; on a monthly-fee plan the month still bills (the plan's own
     // billing basis decides). A paused plan has no visits in its paused weeks, so a paused month never bills.
     if (v.skipped && plan.billing_basis !== 'per_month') continue
@@ -172,6 +176,28 @@ export function buildBillingUnits(
       continue
     }
     notBillable.push({ visitId: v.visitId, customerId, planName: plan.name, date: v.servedOn, reason: plan.billing_basis === 'per_year' ? 'yearly' : plan.billing_basis === 'per_hour' ? 'hourly' : 'no_price' })
+  }
+  // Member months with no visit at all still bill: the flat fee follows the calendar, not the weather.
+  for (const [planId, set] of Array.from(members.entries())) {
+    const plan = plans.get(planId)
+    if (!plan || plan.billing_basis !== 'per_month') continue
+    for (const month of Array.from(set).sort()) {
+      const mkey = `${planId}|${monthFirstDay(month)}`
+      if (billed.planMonths.has(mkey) || months.has(mkey)) continue
+      months.set(mkey, {
+        key: `m:${planId}:${month}`,
+        kind: 'month',
+        customerId: plan.customer_id,
+        propertyId: plan.property_id,
+        planId,
+        planName: plan.name,
+        month,
+        date: monthFirstDay(month),
+        amountCents: dollarsToCents(planPriceOn(plan, monthFirstDay(month))),
+        taxable: plan.taxable,
+        visits: [],
+      })
+    }
   }
   for (const u of Array.from(months.values())) {
     if (u.amountCents > 0) {

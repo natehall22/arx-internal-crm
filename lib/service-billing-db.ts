@@ -32,6 +32,7 @@ import {
   type DoneVisit,
   type NotBillable,
 } from '@/lib/service-billing'
+import { memberMonths, readIncludedServices } from '@/lib/service-packages'
 import { loadCompletedServiceVisits } from '@/lib/service-plans-db'
 import { readServiceBillingSettings } from '@/lib/service-billing-settings'
 import { ymdInZone, addDaysYmd, SERVICE_VISIT_TYPE, type BillingBasis } from '@/lib/service-plans'
@@ -201,6 +202,38 @@ async function loadSkippedServiceVisits(admin: SupabaseClient, orgId: string, fr
   return out
 }
 
+/**
+ * Membership packages (per-month plans with included services): the months each one bills a flat fee for, from the calendar —
+ * `memberMonths` between the look-back and the current month (lib/service-packages.ts). Active and ended plans (a term that ended
+ * still bills the months it covered); paused and one-off plans never. null = could not read (fail closed: the screen says so);
+ * before migration 202612050010 there are no packages, so an empty answer.
+ */
+async function loadMemberMonths(admin: SupabaseClient, orgId: string, fromMonth: string, toMonth: string): Promise<{ planIds: string[]; members: Map<string, Set<string>> } | null> {
+  const members = new Map<string, Set<string>>()
+  for (let page = 0; ; page += 1000) {
+    const { data, error } = await orgDb(admin, orgId)
+      .from('service_plans')
+      .select('id, status, start_date, end_date, included_services, billing_basis, one_off')
+      .eq('billing_basis', 'per_month')
+      .in('status', ['active', 'ended'])
+      .not('included_services', 'is', null)
+      .order('id')
+      .range(page, page + 999)
+    if (error) {
+      if (error.code === '42703' || error.code === 'PGRST204' || /included_services/.test(String(error.message ?? ''))) return { planIds: [], members }
+      console.error('[billing] read package plans failed', error)
+      return null
+    }
+    for (const r of (data ?? []) as Array<{ id: string; status: string; start_date: string; end_date: string | null; included_services: unknown; one_off: boolean | null }>) {
+      if (r.one_off === true) continue
+      const months = memberMonths({ start_date: r.start_date, end_date: r.end_date, status: r.status, included_services: readIncludedServices(r.included_services) }, fromMonth, toMonth)
+      if (months.length) members.set(r.id, new Set(months))
+    }
+    if ((data ?? []).length < 1000) break
+  }
+  return { planIds: Array.from(members.keys()), members }
+}
+
 /** Everything the Ready to bill screen needs: done, unbilled units within the look-back, and the facts to preview them. */
 export async function loadReadyToBill(admin: SupabaseClient, orgId: string, opts: { lookbackDays?: number; now?: Date; scope?: CategoryScope } = {}): Promise<ReadyToBill> {
   const now = opts.now ?? new Date()
@@ -213,10 +246,12 @@ export async function loadReadyToBill(admin: SupabaseClient, orgId: string, opts
     loadSkippedServiceVisits(admin, orgId, from, today),
   ])
   const visits: DoneVisit[] = [...done, ...skipped]
-  const planIds = Array.from(new Set(visits.map((v) => v.planId)))
+  const packages = await loadMemberMonths(admin, orgId, monthOf(from), monthOf(today))
+  if (!packages) return { ready: false, error: 'Could not read the membership packages — try again in a moment.' }
+  const planIds = Array.from(new Set([...visits.map((v) => v.planId), ...packages.planIds]))
   const [plans, billed] = await Promise.all([loadPlanFacts(admin, orgId, planIds), loadBilled(admin, orgId, done.map((v) => v.visitId), planIds)])
   if (!billed) return { ready: false, error: SERVICE_BILLING_NOT_READY }
-  const built = buildBillingUnits(visits, plans, billed)
+  const built = buildBillingUnits(visits, plans, billed, packages.members)
   // A person limited to some work categories bills only customers inside them (visits follow their customer).
   const scope = opts.scope ?? UNLIMITED_SCOPE
   const units = await filterByCustomerScope(admin, orgId, scope, built.units, (u) => u.customerId)

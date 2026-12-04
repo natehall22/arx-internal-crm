@@ -6,7 +6,7 @@ import Nav from '@/components/Nav'
 import PackageEditor from '@/components/service-plans/PackageEditor'
 import { requireAuth } from '@/lib/auth'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
-import { canManageTemplates } from '@/lib/service-plans-access'
+import { canManageTemplates } from '@/lib/service-plans-access-rules'
 import { isSuperAdmin } from '@/lib/super-admin'
 
 /** One membership package, full page (new = /admin/packages/new). Same gate as the server routes: admins and owners. */

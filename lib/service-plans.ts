@@ -108,6 +108,8 @@ export type ServicePlan = ServicePlanSchedule & {
   one_off: boolean
   /** Package services copied from the template at sale ([] = an ordinary plan). Loaded apart from SERVICE_PLAN_COLUMNS (migration 202612050010). */
   included_services: IncludedService[]
+  /** Set when the package services could not be read (not "none"): the plan is not touched until they can be (lib/service-plans-db.ts). */
+  included_unreadable?: boolean
   created_by: string
   created_at: string
   updated_at: string
@@ -1039,7 +1041,8 @@ export const TEMPLATE_COLUMNS = 'id, org_id, name, trade, description, service_l
 export type TemplateInput = Pick<ServicePlanTemplate, 'name' | 'trade' | 'description' | 'service_lines' | 'seasons' | 'billing_basis' | 'taxable' | 'pricing' | 'steps' | 'active'> & { included_services: IncludedService[]; term_months: number | null }
 
 /** Pure: a template save → clean values, or why not. `partial` = edit. */
-export function cleanTemplateInput(body: unknown, partial = false): R<Partial<TemplateInput>> {
+/** `existing` = the stored template on an edit: a stored package keeps its package rules (per month, placeholder seasons) even when the body leaves the list out. */
+export function cleanTemplateInput(body: unknown, partial = false, existing?: Pick<ServicePlanTemplate, 'included_services'> | null): R<Partial<TemplateInput>> {
   const b = obj(body)
   const has = (k: string) => !partial || k in b
   const out: Partial<TemplateInput> = {}
@@ -1068,10 +1071,10 @@ export function cleanTemplateInput(body: unknown, partial = false): R<Partial<Te
     if (!r.ok) return r
     out.term_months = r.value
   }
-  const isPackage = (out.included_services?.length ?? 0) > 0
+  const isPackage = (out.included_services ?? existing?.included_services ?? []).length > 0
   if (isPackage) {
     // A package is billed per month at its flat price; its package list decides the visits, so seasons are a placeholder.
-    if ('billing_basis' in b && b.billing_basis !== 'per_month') return { ok: false, error: 'A package is billed per month' }
+    if ('billing_basis' in b && b.billing_basis !== 'per_month' && b.billing_basis !== undefined) return { ok: false, error: 'A package is billed per month' }
     out.billing_basis = 'per_month'
     out.seasons = PACKAGE_PLACEHOLDER_SEASONS.map((x) => ({ ...x }))
   } else if (has('seasons')) {

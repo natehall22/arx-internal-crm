@@ -6,7 +6,7 @@ import type { OrgFeature, OrgFeatures } from '@/lib/org-features'
 import type { IndustryProfileId, Terms } from '@/lib/industry-profiles'
 
 /** `superAdmin` = `isSuperAdmin` (users.is_super_admin) — stricter than `owner`, which also lets the owner role in. */
-export type SettingsAccess = 'leadership' | 'cost' | 'payroll' | 'superuser' | 'workAreas' | 'owner' | 'superAdmin'
+export type SettingsAccess = 'leadership' | 'cost' | 'payroll' | 'superuser' | 'workAreas' | 'owner' | 'superAdmin' | 'planTemplates'
 
 /** `cards` = a topic page (/admin/s/<page>): the hub shows the page, not each card; it is shown when at least one of its SETTINGS_CARDS is, and its text and search words come from the cards this viewer can see.
  * `feature` = hidden when the company has that feature switched off (lib/org-features.ts). */
@@ -107,8 +107,8 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
  */
 export const SETTINGS_CARDS: SettingsItem[] = [
       { title: 'Nightly schedule', description: 'Roll unfinished visits and job crew work to the next working day, and the end-of-day reminder (owners only)', href: '/admin/s/jobs#nightly-schedule', access: 'superAdmin', feature: 'projectTools', keywords: 'roll unfinished carry over end of day reminder crew not ready' },
-      { title: 'Service plans', description: 'Recurring services like weekly or bi-weekly mowing: seasons, prices, what’s included', href: '/admin/s/jobs#plan-templates', access: 'superuser', feature: 'servicePlans', keywords: 'mowing recurring plan template weekly biweekly season' },
-      { title: 'Membership packages', description: 'Annual packages: a flat monthly price for a list of included services and the months they happen', href: '/admin/s/jobs#packages', access: 'superuser', feature: 'servicePlans', keywords: 'package membership annual bronze silver gold included services monthly' },
+      { title: 'Service plans', description: 'Recurring services like weekly or bi-weekly mowing: seasons, prices, what’s included', href: '/admin/s/jobs#plan-templates', access: 'planTemplates', feature: 'servicePlans', keywords: 'mowing recurring plan template weekly biweekly season' },
+      { title: 'Membership packages', description: 'Annual packages: a flat monthly price for a list of included services and the months they happen', href: '/admin/s/jobs#packages', access: 'planTemplates', feature: 'servicePlans', keywords: 'package membership annual bronze silver gold included services monthly' },
       { title: 'E-sign settings', description: 'The e-sign notice, decline, filing, reminders and signed-copy emails (owners only)', href: '/admin/s/quotes#signing', access: 'superAdmin', keywords: 'signature signing esign reminder decline signed copy notice' },
       { title: 'Payment terms', description: 'When invoices are due: due on receipt, Net 15 or Net 30 (a customer can have their own; owners only)', href: '/admin/s/payments#payment-terms', access: 'superAdmin', keywords: 'net 30 net 15 due date overdue invoice terms' },
       { title: 'Online payments', description: 'Connect your Stripe account, pay links, bank payments and automatic payments (owners only)', href: '/admin/s/payments#online-payments', access: 'superAdmin', feature: 'onlinePayments', keywords: 'stripe card credit ach bank autopay pay link deposit' },
@@ -138,7 +138,7 @@ export function canOpenSettingsHub(role: string): boolean {
   return LEADERSHIP.includes(role)
 }
 
-export type SettingsFlags = { canCost: boolean; canPayroll: boolean; canSuperuser: boolean; canWorkAreas: boolean; canOwner?: boolean; canSuperAdmin?: boolean; features?: Partial<OrgFeatures>; terms?: Pick<Terms, 'subs'>; profileId?: IndustryProfileId; hiddenHrefs?: readonly string[]; text?: Readonly<Record<string, string>> }
+export type SettingsFlags = { canCost: boolean; canPayroll: boolean; canSuperuser: boolean; canWorkAreas: boolean; canOwner?: boolean; canSuperAdmin?: boolean; /** Plan templates and packages: admins and owners (lib/service-plans-access.ts canManageTemplates, the same predicate the routes use). */ canPlanTemplates?: boolean; features?: Partial<OrgFeatures>; terms?: Pick<Terms, 'subs'>; profileId?: IndustryProfileId; hiddenHrefs?: readonly string[]; text?: Readonly<Record<string, string>> }
 
 const findItem = (href: string) => [...SETTINGS_GROUPS.flatMap((g) => g.items), ...SETTINGS_CARDS].find((i) => i.href === href)
 
@@ -148,7 +148,7 @@ export function isSettingsItemVisible(i: SettingsItem, flags: SettingsFlags): bo
   // A topic page is shown when at least one of its cards is.
   if (i.cards) return i.cards.some((h) => { const c = findItem(h); return !!c && isSettingsItemVisible(c, flags) })
   const ok = (a: SettingsAccess) =>
-    a === 'leadership' || (a === 'cost' && flags.canCost) || (a === 'payroll' && flags.canPayroll) || (a === 'superuser' && flags.canSuperuser) || (a === 'workAreas' && flags.canWorkAreas) || (a === 'owner' && !!flags.canOwner) || (a === 'superAdmin' && !!flags.canSuperAdmin)
+    a === 'leadership' || (a === 'cost' && flags.canCost) || (a === 'payroll' && flags.canPayroll) || (a === 'superuser' && flags.canSuperuser) || (a === 'workAreas' && flags.canWorkAreas) || (a === 'owner' && !!flags.canOwner) || (a === 'superAdmin' && !!flags.canSuperAdmin) || (a === 'planTemplates' && !!flags.canPlanTemplates)
   return ok(i.access) && (!i.feature || flags.features?.[i.feature] !== false) && (!i.profile || flags.profileId === i.profile)
 }
 
