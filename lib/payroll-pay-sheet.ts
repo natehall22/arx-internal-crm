@@ -101,6 +101,19 @@ export function shortReason(reason: string | null | undefined, fallback = ''): s
 /** Lines the system writes itself: their reason is a sentence with figures, so the column says what the line is. */
 export const SYSTEM_ADJUSTMENTS = new Set(['advance', 'advance_recovery', 'balance'])
 
+/** A fix / withholding / one-off typed by the office (not a system line, not the weekly-minimum top-up). */
+export const isTypedAdjustmentKind = (kind: string | null | undefined): boolean => !SYSTEM_ADJUSTMENTS.has(kind ?? '') && kind !== 'weekly_minimum'
+
+/**
+ * THE rule for whether an employee sees the office's reason on an adjustment line (pay sheet Notes, pay statement, My pay, the statement API).
+ * Nathan, 2026-12-03: employees see what a line is AND why, so the typed reason of a fix / withholding is ALWAYS visible, whatever "show math"
+ * says. "Show math" keeps governing commission math (rates, dollar figures) and the weekly-minimum math only. System lines (advance, balance)
+ * keep their own sentence, which was never hidden. Do not re-implement this test anywhere: call it.
+ */
+export function adjustmentReasonVisible(kind: string | null | undefined, showMath: boolean): boolean {
+  return isTypedAdjustmentKind(kind) || SYSTEM_ADJUSTMENTS.has(kind ?? '') || showMath
+}
+
 export type PaySheetRow = { customer: string; address: string; /** `jobLineLabel` of a line tied to a job ('' otherwise): what the sheet prints in its first column. */ job?: string; payType: string; amount: number; running: number; math?: string }
 export type PaySheet = {
   person: string
@@ -130,7 +143,7 @@ export function buildPaySheet(week: Pick<PayWeek, 'state' | 'period'>, p: PayWee
     const payType = payTypeLabel(l, settings.labels)
     const customer = l.customer || (l.kind === 'Adjustment' && !l.address ? (SYSTEM_ADJUSTMENTS.has(l.adjustmentKind ?? '') ? l.what : settings.showMath ? shortReason(l.math, payType) : payType) : '')
     const job = l.jobId ? jobLineLabel(l) : ''
-    const reason = l.kind === 'Adjustment' && l.adjustmentKind !== 'weekly_minimum' && !SYSTEM_ADJUSTMENTS.has(l.adjustmentKind ?? '') ? (l.math ?? '').trim() : ''
+    const reason = l.kind === 'Adjustment' && isTypedAdjustmentKind(l.adjustmentKind) ? (l.math ?? '').trim() : ''
     if (reason) notes.push(`${[l.jobNumber, payType].filter(Boolean).join(' · ')}: ${reason}`)
     rows.push({ customer, address: l.address ?? (l.kind === 'Commission' ? l.what : ''), ...(job ? { job } : {}), payType, amount: l.amount, running, ...(settings.showMath && l.math ? { math: l.math } : {}) })
   }

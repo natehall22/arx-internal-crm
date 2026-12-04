@@ -82,10 +82,11 @@ describe('chargebacks and reasons on a statement', () => {
     expect(s!.deals[0].address).toBe('9917 Brigstock Ct')
   })
 
-  it('redaction: typed reasons are dropped unless show math is on; system lines and amounts stay', async () => {
+  it('redaction: fix reasons stay, weekly-minimum math and chargeback reasons are dropped unless show math is on; amounts stay', async () => {
     const s = (await buildPayrollStatement(buildCb().client, ORG, 'p1', 'u1'))!
     const off = redactStatementReasons(s, false)
-    expect(off.adjustments![0]).toMatchObject({ reason: '', customer: 'Jane Smith', amount: 10 })
+    expect(off.adjustments![0]).toMatchObject({ reason: 'Secret typed reason', customer: 'Jane Smith', amount: 10 })
+    expect(redactStatementReasons({ ...s, adjustments: [{ id: 'm', kind: 'weekly_minimum', reason: 'math $1,500', amount: 5 }] }, false).adjustments![0].reason).toBe('')
     expect(off.chargebacks.every((c) => c.reason === null)).toBe(true)
     expect(off.chargebacks.map((c) => c.appliedAmount)).toEqual(s.chargebacks.map((c) => c.appliedAmount))
     expect(off.totals).toEqual(s.totals)

@@ -54,14 +54,14 @@ describe('pay sheet rows and PDF', () => {
 describe('pay statement summary rows', () => {
   const st = (adj: object[]) => ({ totals: { grossCommission: 0, hourlyEarnings: 0, periodUnitEarnings: 0, bonusEarnings: 0, chargebacksApplied: 0 }, adjustments: adj, hourly: null, periodUnits: null }) as never
   const a = { id: 'a1', kind: 'fix', reason: 'Secret typed reason', amount: 50, jobId: 'j1', customer: 'Jane Smith', jobNumber: '26-0037', address: '9917 Brigstock Ct' }
-  it('a job fix shows number · customer · street; the typed reason stays hidden unless show math is on', () => {
-    expect(buildSummaryRows(st([a]), { labels: {}, showMath: false })[2].detail).toBe('26-0037 · Jane Smith · 9917 Brigstock Ct')
+  it('a job fix shows number · customer · street; the typed reason always shows', () => {
+    expect(buildSummaryRows(st([a]), { labels: {}, showMath: false })[2].detail).toBe('26-0037 · Jane Smith · 9917 Brigstock Ct — Secret typed reason')
     expect(buildSummaryRows(st([a]), { labels: {}, showMath: true })[2].detail).toBe('26-0037 · Jane Smith · 9917 Brigstock Ct — Secret typed reason')
   })
   it('a fix with no job stays as it was', () => {
     const { jobId, customer, jobNumber, address, ...plain } = a
     void jobId; void customer; void jobNumber; void address
-    expect(buildSummaryRows(st([plain]), { labels: {}, showMath: false })[2].detail).toBeUndefined()
+    expect(buildSummaryRows(st([plain]), { labels: {}, showMath: false })[2].detail).toBe('Secret typed reason')
   })
 })
 

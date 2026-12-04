@@ -11,7 +11,7 @@ import { loadActiveCompPlanForUser, producerStorageRoleForParticipant } from '@/
 import { roundMoney } from '@/lib/money'
 import { loadPeriodAdjustments } from '@/lib/payroll-adjustments'
 import { placePeriod } from '@/lib/payroll-pay-week'
-import { jobLineLabel, streetOf } from '@/lib/payroll-pay-sheet'
+import { adjustmentReasonVisible, jobLineLabel, streetOf } from '@/lib/payroll-pay-sheet'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
 import { loadMinimumDecisions, weeklyMinimumMath } from '@/lib/payroll-weekly-minimum'
 import { cutoffYmdEt } from '@/lib/weekly-payroll/cutoff'
@@ -117,15 +117,15 @@ export type PayrollStatementPayload = {
 
 /** The one "what is this person paid" formula: statements, the Pay-this-week preview and the CSV all use it. */
 /**
- * What a non-office viewer gets of a statement: the office's typed reasons (on fixes and chargebacks) are dropped unless the company's pay
- * sheet has show math on, the same rule as the pay sheet. System lines (advances, carried balance, weekly minimum) keep their own sentence. Pure.
+ * What a non-office viewer gets of a statement. Adjustment (fix / withholding) reasons stay (`adjustmentReasonVisible`); the weekly-minimum math
+ * and chargeback reasons are dropped unless the company's pay sheet has show math on. System lines keep their own sentence. Pure.
  */
 export function redactStatementReasons(s: PayrollStatementPayload, showMath: boolean): PayrollStatementPayload {
   if (showMath) return s
-  const system = new Set(['advance', 'advance_recovery', 'balance', 'weekly_minimum'])
   return {
     ...s,
-    adjustments: s.adjustments?.map((a) => (system.has(a.kind) ? a : { ...a, reason: '' })),
+    // `adjustmentReasonVisible` is the one rule: fix / withholding reasons stay; only the weekly-minimum math is cleared here.
+    adjustments: s.adjustments?.map((a) => (adjustmentReasonVisible(a.kind, showMath) ? a : { ...a, reason: '' })),
     chargebacks: s.chargebacks.map((c) => ({ ...c, reason: null })),
   }
 }
