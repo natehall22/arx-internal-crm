@@ -1,4 +1,4 @@
-import { filterGroups, groupByBuilder, groupByBuilderAndDevelopment, groupMatchesSearch, lotIsDone, nextNeededText, summarizeGroup, tradesUsed, type BoardLot, type BoardTrade, type CellState } from '@/lib/development-board'
+import { filterGroups, groupByBuilder, pickDetailGroup, groupByBuilderAndDevelopment, groupMatchesSearch, lotIsDone, nextNeededText, summarizeGroup, tradesUsed, type BoardLot, type BoardTrade, type CellState } from '@/lib/development-board'
 
 const trades: BoardTrade[] = [{ slug: 'grade', label: 'Final grade' }, { slug: 'sod', label: 'Sod' }, { slug: 'irr', label: 'Irrigation' }]
 const cell = (state: CellState) => ({ state, date: null, jobId: state === 'none' ? null : 'j' })
@@ -63,5 +63,26 @@ describe('grouping and filters', () => {
   it('needs next keeps developments with a lot waiting on that trade', () => {
     expect(filterGroups(groups, { q: '', needsNext: 'sod' }).map((g) => g.development)).toEqual(['Oak'])
     expect(filterGroups(groups, { q: '', needsNext: 'irr' })).toEqual([])
+  })
+})
+
+describe('detail group comes from the URL, not from how many groups are loaded', () => {
+  const unfiltered = [
+    ...groupByBuilderAndDevelopment([lot('1', 'b1', 'Oak', { grade: 'done' }), lot('2', 'b1', 'Pine', { grade: 'done' }), lot('3', 'b2', 'Oak', { grade: 'done' })], trades),
+  ]
+  it('picks the one group named by builder + development even with other groups loaded', () => {
+    const r = pickDetailGroup(unfiltered, 'b1', 'oak ')
+    expect(r.kind).toBe('detail')
+    if (r.kind === 'detail') expect([r.group.customerId, r.group.development]).toEqual(['b1', 'Oak'])
+  })
+  it('no builder given and two builders match = list; none = empty; no development = list', () => {
+    expect(pickDetailGroup(unfiltered, '', 'Oak').kind).toBe('list')
+    expect(pickDetailGroup(unfiltered, 'b2', 'Pine').kind).toBe('empty')
+    expect(pickDetailGroup(unfiltered, 'b1', '').kind).toBe('list')
+    expect(pickDetailGroup(unfiltered, '', 'Pine').kind).toBe('detail')
+  })
+  it('builder sections sort by builder name', () => {
+    const gs = groupByBuilderAndDevelopment([lot('1', 'b2', 'X', {}, { customerName: 'Zed' }), lot('2', 'b1', 'Y', {}, { customerName: 'Alpha' })], trades).map((g) => summarizeGroup(g, trades))
+    expect(groupByBuilder(gs).map((s) => s.customerName)).toEqual(['Alpha', 'Zed'])
   })
 })

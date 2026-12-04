@@ -14,6 +14,8 @@ import { requireOrgFeaturePage } from '@/lib/org-features-server'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { createServiceClient } from '@/lib/supabase/service'
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 /** Jobs → Developments: every lot of every development, one cell per crew. Property tools must be on (a company without them never sees it). */
 export default async function DevelopmentsPage({ searchParams }: { searchParams: { customer?: string; development?: string } }) {
   const { authUser, profile } = await requireAuth()
@@ -23,7 +25,9 @@ export default async function DevelopmentsPage({ searchParams }: { searchParams:
   const admin = createServiceClient()
   const { canJobBoard, canEditJobs, canViewJobFinancials } = await resolveOpsAccess(admin, authUser.id, profile)
   if (!canJobBoard) redirect('/today')
-  const board = await loadDevelopmentBoard(admin, profile.org_id, { customerId: searchParams.customer || undefined, development: searchParams.development || undefined }, {
+  const customerParam = searchParams.customer || undefined
+  const badBuilder = !!customerParam && !UUID_RE.test(customerParam)
+  const board = badBuilder ? null : await loadDevelopmentBoard(admin, profile.org_id, { customerId: customerParam, development: searchParams.development || undefined }, {
     canSendAgreement: await maySendForms(admin, profile.org_id, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id }),
     canEditPo: canEditJobs,
     withMoney: canViewJobFinancials || (await canRecordMoney(admin, profile)) || (await canSeeFinancials(admin, profile)),
@@ -38,6 +42,8 @@ export default async function DevelopmentsPage({ searchParams }: { searchParams:
         <PageHeader title="Developments" subtitle="Every lot, and where each crew stands on it." />
         {board ? (
           <DevelopmentBoard board={board} customerId={searchParams.customer ?? ''} development={searchParams.development ?? ''} />
+        ) : badBuilder ? (
+          <p className="rounded-ui border border-surface-line bg-surface p-4 text-ui-base text-ink">Builder not found. <a href="/ops/developments" className="font-semibold text-brand-800 underline">All developments</a></p>
         ) : (
           <p className="rounded-ui border border-surface-line bg-surface p-4 text-ui-base text-ink">The board could not be loaded. Try again in a moment.</p>
         )}

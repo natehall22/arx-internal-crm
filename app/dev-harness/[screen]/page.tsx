@@ -435,7 +435,6 @@ export default function Harness({ params }: { params: { screen: string } }) {
             board={{
               truncated: false,
               total: 3,
-              options: { builders: [{ id: 'c1', name: 'Maple Homes' }], developments: ['Oak Ridge', 'Pine Hollow'] },
               trades: [{ slug: 'grading', label: 'Grading' }, { slug: 'sod', label: 'Sod' }, { slug: 'landscaping', label: 'Landscaping' }, { slug: 'irrigation', label: 'Irrigation' }],
               agreements: { 'c1|oak ridge': { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' } },
               canSendAgreement: true,

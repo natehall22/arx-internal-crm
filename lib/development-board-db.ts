@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadAgreementStatuses } from '@/lib/development-agreements-db'
 import { loadWorkToBillByJob } from '@/lib/lot-work-db'
 import { isMissingColumn } from '@/lib/supabase/errors'
-import { listDevelopments } from '@/lib/developments-db'
+import { developmentKey } from '@/lib/properties'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { buildBoard, jobIsCancelled, type BoardCrew, type BoardData, type BoardProperty } from '@/lib/development-board'
 import { activeTrades, loadOrgTrades } from '@/lib/org-trades'
@@ -55,14 +55,6 @@ export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string,
   const customerIds = Array.from(new Set(properties.map((p) => p.customer_id)))
   const customers = await inChunks<{ id: string; name: string | null }>(customerIds, (ids) => db.from('customers').select('id, name').in('id', ids))
   const names = new Map(customers.map((c) => [c.id, c.name ?? 'Customer']))
-  // What the two filters offer: every builder with lots, and the developments of the chosen builder (or all).
-  const [everyone, mine] = await Promise.all([listDevelopments(admin, orgId), filter.customerId ? listDevelopments(admin, orgId, filter.customerId) : null])
-  const builderIds = Array.from(new Set(everyone.flatMap((d) => d.builders.map((b) => b.customerId))))
-  const builderNames = await inChunks<{ id: string; name: string | null }>(builderIds, (ids) => db.from('customers').select('id, name').in('id', ids))
-  const options = {
-    builders: builderNames.map((c) => ({ id: c.id, name: c.name ?? 'Customer' })).sort((a, b) => a.name.localeCompare(b.name)),
-    developments: (mine ?? everyone).map((d) => d.name),
-  }
   const lots = buildBoard(properties, crews, jobsOpen, names, trades, (at) => ymdInZone(new Date(at), tz))
   // Each lot's job: the builder's PO # (shown to everyone who sees the board) and, with money access, the work not yet invoiced.
   const lotJobIds = Array.from(new Set(lots.map((l) => l.jobId).filter((j): j is string => !!j)))
@@ -82,5 +74,5 @@ export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string,
     console.error('[developments] agreements failed', e)
     return new Map()
   })
-  return { trades, lots: filled, total, truncated, options, agreements: Object.fromEntries(statuses), canSendAgreement: caps.canSendAgreement === true, canEditPo: caps.canEditPo === true, withMoney: caps.withMoney === true }
+  return { trades, lots: filled, total, truncated, partialKey: truncated && properties.length ? developmentKey(properties[properties.length - 1].community) : null, agreements: Object.fromEntries(statuses), canSendAgreement: caps.canSendAgreement === true, canEditPo: caps.canEditPo === true, withMoney: caps.withMoney === true }
 }
