@@ -101,13 +101,16 @@ export function shortReason(reason: string | null | undefined, fallback = ''): s
 /** Lines the system writes itself: their reason is a sentence with figures, so the column says what the line is. */
 export const SYSTEM_ADJUSTMENTS = new Set(['advance', 'advance_recovery', 'balance'])
 
-/** A fix / withholding / one-off typed by the office (not a system line, not the weekly-minimum top-up). */
-export const isTypedAdjustmentKind = (kind: string | null | undefined): boolean => !SYSTEM_ADJUSTMENTS.has(kind ?? '') && kind !== 'weekly_minimum'
+/** Adjustments whose reason is the system's commission / minimum MATH (rates, paid bases, dollar figures): show-math-only, like commission math. */
+export const MATH_ADJUSTMENTS = new Set(['weekly_minimum', 'commission_change'])
+
+/** A fix / withholding / one-off typed by the office (not a system line, not a math line). */
+export const isTypedAdjustmentKind = (kind: string | null | undefined): boolean => !SYSTEM_ADJUSTMENTS.has(kind ?? '') && !MATH_ADJUSTMENTS.has(kind ?? '')
 
 /**
  * THE rule for whether an employee sees the office's reason on an adjustment line (pay sheet Notes, pay statement, My pay, the statement API).
  * Nathan, 2026-12-03: employees see what a line is AND why, so the typed reason of a fix / withholding is ALWAYS visible, whatever "show math"
- * says. "Show math" keeps governing commission math (rates, dollar figures) and the weekly-minimum math only. System lines (advance, balance)
+ * says. "Show math" keeps governing commission math (rates, dollar figures) and the math adjustments (`MATH_ADJUSTMENTS`: weekly minimum, commission change). System lines (advance, balance)
  * keep their own sentence, which was never hidden. Do not re-implement this test anywhere: call it.
  */
 export function adjustmentReasonVisible(kind: string | null | undefined, showMath: boolean): boolean {

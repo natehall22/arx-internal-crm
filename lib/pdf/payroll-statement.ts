@@ -1,3 +1,4 @@
+import { sanitizeDocText } from '@/lib/pdf/pdf-text'
 import { existsSync, readFileSync } from 'fs'
 import { PRODUCT_NAME } from '@/lib/product'
 import { join } from 'path'
@@ -133,7 +134,7 @@ export function buildPayrollStatementPdfBuffer(
     }
   }
 
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' })
+  const doc = sanitizeDocText(new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' }))
   const W = doc.internal.pageSize.getWidth()
   const H = doc.internal.pageSize.getHeight()
   const M = 36
