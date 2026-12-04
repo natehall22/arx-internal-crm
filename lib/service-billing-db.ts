@@ -232,7 +232,12 @@ async function loadMemberMonths(admin: SupabaseClient, orgId: string, fromMonth:
   if (!pauses) return null
   for (const r of rows) {
     if (r.one_off === true) continue
-    const months = memberMonths({ start_date: r.start_date, end_date: r.end_date, status: r.status, included_services: readIncludedServices(r.included_services) }, fromMonth, toMonth, pauses.get(r.id) ?? [])
+    const list = readIncludedServices(r.included_services)
+    if (list === null) {
+      console.error('[billing] package plan has an unreadable services list', r.id)
+      return null // fail closed: the screen says so; never "this plan has no package"
+    }
+    const months = memberMonths({ start_date: r.start_date, end_date: r.end_date, status: r.status, included_services: list }, fromMonth, toMonth, pauses.get(r.id) ?? [])
     members.set(r.id, new Set(months)) // kept even when empty: a package never falls back to the visit rule
   }
   return { planIds: Array.from(members.keys()), members }

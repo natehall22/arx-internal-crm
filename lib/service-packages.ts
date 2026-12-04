@@ -74,7 +74,11 @@ function slug(name: string): string {
 export function cleanIncludedServices(raw: unknown, allowRange = false): R<IncludedService[]> {
   if (raw === null || raw === undefined || raw === '') return { ok: true, value: [] }
   if (!Array.isArray(raw)) return { ok: false, error: 'Included services must be a list' }
-  if (raw.length > MAX_INCLUDED_SERVICES) return { ok: false, error: `At most ${MAX_INCLUDED_SERVICES} included services` }
+  // The cap counts the entries IN FORCE (no stop day). A plan's copy also keeps entries already stopped (until a change is behind
+  // today, then they are pruned on the next write), under a generous hard ceiling so the column can never grow without end.
+  const inForce = allowRange ? raw.filter((r) => !(r && typeof r === 'object' && typeof (r as Record<string, unknown>).until === 'string' && (r as Record<string, unknown>).until)).length : raw.length
+  if (inForce > MAX_INCLUDED_SERVICES) return { ok: false, error: `At most ${MAX_INCLUDED_SERVICES} included services` }
+  if (raw.length > MAX_INCLUDED_SERVICES * 4) return { ok: false, error: 'Too many earlier package entries on this plan' }
   const out: IncludedService[] = []
   const keys = new Set<string>()
   for (const r of raw) {
@@ -102,10 +106,15 @@ export function cleanIncludedServices(raw: unknown, allowRange = false): R<Inclu
   return { ok: true, value: out }
 }
 
-/** Reads whatever the database holds (never throws). */
-export function readIncludedServices(raw: unknown): IncludedService[] {
-  const r = cleanIncludedServices(Array.isArray(raw) ? raw : [], true)
-  return r.ok ? r.value : []
+/**
+ * Reads what the database holds, with the SAME rule as a write (`cleanIncludedServices`, ranges allowed). Never throws and never
+ * turns a stored list that fails the rule into "no services": that is `null` (callers treat it as unreadable and fail closed).
+ * Nothing / empty = [].
+ */
+export function readIncludedServices(raw: unknown): IncludedService[] | null {
+  if (raw === null || raw === undefined) return []
+  const r = cleanIncludedServices(raw, true)
+  return r.ok ? r.value : null
 }
 
 /** How many of a service fall in calendar month `month` (1–12): even spread by cumulative rounding; 0 outside its months. */
@@ -148,11 +157,12 @@ export function includedInForce(list: readonly IncludedService[], ymd: string): 
 
 /**
  * "Change package" on a sold plan: the old package's entries stop at `effectiveDay` (the 1st of the effective month), the new
- * package's start there. Entries that already stopped earlier stay as they are (history). A second change before the first took
+ * package's start there. Entries that stopped on/before `today` are dropped; ones that stop later stay. A second change before the first took
  * effect is refused by the caller. Pure.
  */
-export function switchIncluded(current: readonly IncludedService[], next: readonly IncludedService[], effectiveDay: string): IncludedService[] {
-  const kept = current.map((s) => (s.until && s.until <= effectiveDay ? s : { ...s, until: effectiveDay }))
+export function switchIncluded(current: readonly IncludedService[], next: readonly IncludedService[], effectiveDay: string, today = ''): IncludedService[] {
+  // Entries that stopped on/before today can never apply to a visit that is still to be made: pruned on write.
+  const kept = current.filter((s) => !(s.until && s.until <= today)).map((s) => (s.until && s.until <= effectiveDay ? s : { ...s, until: effectiveDay }))
   const taken = new Set(kept.map((s) => s.key))
   const added = next.map((s) => {
     let key = s.key
