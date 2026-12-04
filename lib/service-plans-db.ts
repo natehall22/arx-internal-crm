@@ -72,7 +72,7 @@ import type { MoveKind, RollReason } from '@/lib/work-order-rolls'
 import { upsertCustomer } from '@/lib/customers'
 import { createProperty, loadCustomerProperties } from '@/lib/properties-db'
 import { cleanPropertyInput } from '@/lib/properties'
-import { pausePeriodsFromChanges, readIncludedServices, servicesDueOn, termEndDate, type IncludedService, type PausePeriod } from '@/lib/service-packages'
+import { pausePeriodsFromChanges, readIncludedServices, refreshCurrentIncluded, servicesDueOn, termEndDate, type IncludedService, type PausePeriod } from '@/lib/service-packages'
 import { readChecklist, readServiceLines, visitChecklist, type ChecklistItem } from '@/lib/visit-checklist'
 import { filterByCustomerScope, type CategoryScope } from '@/lib/category-scope'
 
@@ -440,7 +440,7 @@ function planChanges(
     if (field === 'seasons') return (v as Season[]).map(seasonLabel)
     if (field === 'steps') return (v as Array<{ label: string }>).map((x) => x.label)
     if (field === 'service_lines') return (v as string[]).join(', ')
-    if (field === 'included_services') return (v as IncludedService[]).map((x) => `${x.name} ×${x.per_year}`)
+    if (field === 'included_services') return (v as IncludedService[]).map((x) => `${x.name} ×${x.per_year}${x.from ? ` from ${x.from}` : ''}${x.until ? ` until ${x.until}` : ''}`)
     if (field === 'pricing') return (v as { tiers: Array<{ label: string; price: number }> }).tiers.map((t) => `${t.label} $${t.price}`)
     return v
   }
@@ -1123,7 +1123,7 @@ export async function updateServicePlan(
   body: unknown,
   statusChange: PlanStatusChange | null,
   now = new Date(),
-  opts: { action?: ChangeAction; extraPatch?: Record<string, unknown> } = {}
+  opts: { action?: ChangeAction; extraPatch?: Record<string, unknown>; extraChanges?: FieldChange[] } = {}
 ): Promise<PlanSave | PlanPreview> {
   const old = await loadServicePlan(admin, orgId, planId)
   if (!old) return { ok: false, status: 404, error: 'Plan not found' }
@@ -1141,7 +1141,7 @@ export async function updateServicePlan(
     [old.default_sub_id, patch.default_sub_id as string | undefined],
     [old.property_id, patch.property_id as string | undefined]
   )
-  const changes = planChanges(old, patch, names)
+  const changes = [...(opts.extraChanges ?? []), ...planChanges(old, patch, names)]
   const machines = await equipmentEdit(admin, orgId, planId, b)
   if (!machines.ok) return machines
   if (machines.change) changes.push(machines.change.entry)
@@ -1286,14 +1286,20 @@ export async function applyTemplateToPlans(
         values.pricing = { ...t.pricing, allowCustom: true }
         needsPriceCheck.push(p.name)
       }
+      let includedPatch: IncludedService[] | undefined
       if (p.included_services.length && !t.included_services.length) values.included_services = []
+      else if (t.included_services.length && p.included_services.some((x) => x.from || x.until)) {
+        // A plan changed to this package keeps the entries of the one before (visits already made); only the ones in force follow the template.
+        delete values.included_services
+        includedPatch = refreshCurrentIncluded(p.included_services, t.included_services)
+      }
       if (!fits || !p.tier_key) {
         values.price = p.price
         values.billing_basis = p.billing_basis
       }
       const r = await updateServicePlan(admin, orgId, userId, p.id, { ...values, price_starts_on: opts.priceStartsOn ?? null, preview: opts.preview }, null, opts.now, {
         action: 'template_applied',
-        extraPatch: { template_version },
+        extraPatch: { template_version, ...(includedPatch ? { included_services: includedPatch } : {}) },
       })
       if (!r.ok) {
         failed.push({ planId: p.id, name: p.name, error: r.error })

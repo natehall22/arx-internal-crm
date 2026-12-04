@@ -6,6 +6,7 @@ import { buildBillingUnits, serviceInvoiceLines, type BillingPlanFacts, type Don
 import {
   cleanIncludedServices,
   memberMonths,
+  switchIncluded,
   pausePeriodsFromChanges,
   monthsLabel,
   packagePreview,
@@ -15,8 +16,9 @@ import {
   type IncludedService,
 } from '@/lib/service-packages'
 import { INCLUDED_UNREADABLE, applyTemplateToPlans, applyVisitAction, createServicePlan, updateServicePlan, ensureServiceVisits, loadServicePlan, loadTemplate, loadVisits, saveTemplate } from '@/lib/service-plans-db'
+import { changePackage } from '@/lib/service-package-change'
 import { canManageTemplates } from '@/lib/service-plans-access'
-import { cleanTemplateInput, planVisitDates, ymdInZone, type ServicePlanSchedule } from '@/lib/service-plans'
+import { cleanTemplateInput, planPriceOn, planVisitDates, ymdInZone, type ServicePlanSchedule } from '@/lib/service-plans'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_York' }))
@@ -393,5 +395,76 @@ describe('pauses remove only the paused months', () => {
     const late = pausePeriodsFromChanges([{ action: 'paused', changed_at: '2027-07-01T03:00:00Z' }], ny)
     expect(late).toEqual([{ from: '2027-06-30', to: null }])
     expect(memberMonths({ ...base, status: 'paused' }, '2027-05', '2027-09', late)).toEqual(['2027-05', '2027-06'])
+  })
+})
+
+describe('change package: upgrade mid-term', () => {
+  const GUTTER: IncludedService = { key: 'gutter', name: 'Gutter cleaning', item_id: null, per_year: 2, months: [4, 10] }
+  const goldBody = { ...bronzeBody, name: 'Gold', included_services: [{ ...MOW, per_year: 36 }, GUTTER, BEDS], pricing: { ...bronzeBody.pricing, tiers: [{ ...bronzeBody.pricing.tiers[0], price: 249 }] } }
+  async function sold() {
+    const db = seed()
+    const b = await saveTemplate(db.client, ORG, 'u1', null, bronzeBody)
+    const g = await saveTemplate(db.client, ORG, 'u1', null, goldBody)
+    if (!b.ok || !g.ok) throw new Error('template')
+    const p = await createServicePlan(db.client, ORG, 'u1', 'c1', { template_id: b.template.id, property_id: 'p1', start_date: '2027-03-01', preferred_weekday: 2, tier_key: 'monthly' }, NOW)
+    if (!p.ok) throw new Error(p.error)
+    return { db, bronze: b.template, gold: g.template, plan: p.plan }
+  }
+
+  it('keeps the term end, old price before the month and new from it, services switch on the 1st, earlier visits untouched, history says so', async () => {
+    const { db, gold, plan } = await sold()
+    const before = visitsOf(db, plan.id).map((v) => [v.id, v.service_planned_date])
+    const r = await changePackage(db.client, ORG, 'u1', plan.id, { templateId: gold.id }, NOW) // default: next month = Apr 2027
+    if (!r.ok || 'preview' in r) throw new Error(JSON.stringify(r))
+    const p = (await loadServicePlan(db.client, ORG, plan.id))!
+    expect(p.end_date).toBe('2028-02-29') // the term does not restart
+    expect(p.template_id).toBe(gold.id)
+    expect(p.name).toBe('Gold')
+    expect(planPriceOn(p, '2027-03-01')).toBe(169)
+    expect(planPriceOn(p, '2027-04-01')).toBe(249)
+    // Services: Mar still the old list, April on the new one (gutter cleaning only exists from the effective day).
+    expect(servicesDueOn(p.included_services, '2027-03-30').some((x) => x.key === 'gutter')).toBe(false)
+    const apr = planVisitDates(p, '2027-04-01', '2027-04-30').filter((d) => servicesDueOn(p.included_services, d).some((x) => x.key === 'gutter'))
+    expect(apr.length).toBeGreaterThan(0)
+    // Visits before April are exactly the ones that were there.
+    const after = visitsOf(db, plan.id).filter((v) => String(v.service_planned_date) < '2027-04-01').map((v) => [v.id, v.service_planned_date])
+    expect(after).toEqual(before.filter((x) => String(x[1]) < '2027-04-01'))
+    // Billing: the member months bill old price, then new price; every month 12 payments Mar..Feb.
+    const months = memberMonths(p, '2027-01', '2028-12')
+    expect(months).toHaveLength(12)
+    const facts: BillingPlanFacts = { id: p.id, name: p.name, billing_basis: 'per_month', price: p.price, previous_price: p.previous_price, price_starts_on: p.price_starts_on, taxable: false, customer_id: 'c1', property_id: 'p1' }
+    const { units } = buildBillingUnits([], new Map([[p.id, facts]]), { visitIds: new Set(), planMonths: new Set() }, new Map([[p.id, new Set(months)]]))
+    expect(units.map((u) => [u.key.split(':')[2], u.amountCents]).slice(0, 3)).toEqual([['2027-03', 16900], ['2027-04', 24900], ['2027-05', 24900]])
+    // History row.
+    const rows = db.tables.service_plan_changes as Array<{ changes: Array<{ label: string; old: unknown; new: unknown }> }>
+    const line = rows.flatMap((x) => x.changes).find((c) => c.label === 'Package changed')
+    expect(line).toMatchObject({ old: 'Bronze', new: 'Gold from Apr 2027' })
+  })
+
+  it('preview writes nothing and says old vs new price and months', async () => {
+    const { db, gold, plan } = await sold()
+    const copy = JSON.stringify(db.tables.service_plans)
+    const r = await changePackage(db.client, ORG, 'u1', plan.id, { templateId: gold.id, effectiveMonth: '2027-06', preview: true }, NOW)
+    if (!r.ok || !('preview' in r)) throw new Error(JSON.stringify(r))
+    expect(r).toMatchObject({ oldPrice: 169, newPrice: 249, effectiveMonth: '2027-06', monthsAtNewPrice: 9, oldName: 'Bronze', newName: 'Gold' })
+    expect(JSON.stringify(db.tables.service_plans)).toBe(copy)
+  })
+
+  it('refuses: a past month, the same package, a later change already scheduled, a plain plan', async () => {
+    const { db, bronze, gold, plan } = await sold()
+    expect(await changePackage(db.client, ORG, 'u1', plan.id, { templateId: gold.id, effectiveMonth: '2027-02' }, NOW)).toMatchObject({ ok: false, status: 400 })
+    expect(await changePackage(db.client, ORG, 'u1', plan.id, { templateId: bronze.id }, NOW)).toMatchObject({ ok: false, status: 400 })
+    expect(await changePackage(db.client, ORG, 'u1', plan.id, { templateId: gold.id, effectiveMonth: '2029-01' }, NOW)).toMatchObject({ ok: false, status: 400 }) // after the term
+    const ok = await changePackage(db.client, ORG, 'u1', plan.id, { templateId: gold.id, effectiveMonth: '2027-08' }, NOW)
+    expect(ok.ok).toBe(true)
+    expect(await changePackage(db.client, ORG, 'u1', plan.id, { templateId: bronze.id, effectiveMonth: '2027-05' }, NOW)).toMatchObject({ ok: false, status: 409 })
+  })
+
+  it('a downgrade is the same flow; switchIncluded ends old entries and starts new ones on the same day', () => {
+    const out = switchIncluded([MOW], [LEAF], '2027-06-01')
+    expect(out).toEqual([{ ...MOW, until: '2027-06-01' }, { ...LEAF, from: '2027-06-01' }])
+    expect(servicesDueOn(out, '2027-05-25').map((x) => x.key)).toEqual(['mow']) // before the day: only the old entry
+    expect(servicesDueOn(out, '2027-06-08').some((x) => x.key === 'mow')).toBe(false) // from it: only the new
+    expect(planPriceOn({ price: 149, previous_price: 249, price_starts_on: '2027-06-01', billing_basis: 'per_month' }, '2027-05-01')).toBe(249)
   })
 })

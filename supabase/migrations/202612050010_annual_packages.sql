@@ -28,8 +28,8 @@ BEGIN
   END IF;
 END $$;
 
--- service_plan_save: the plan's included services change in the SAME locked transaction as its visits (the ONLY change from
--- 202611300194 is the included_services assignment). Same signature and grants. Rollback: re-run 202611300194's function.
+-- service_plan_save: the plan's included services change in the SAME locked transaction as its visits (the ONLY changes from
+-- 202611300194 are the included_services and template_id assignments: "Change package" moves a plan to another template). Same signature and grants. Rollback: re-run 202611300194's function.
 CREATE OR REPLACE FUNCTION public.service_plan_save(
   p_org_id uuid, p_plan_id uuid, p_expected_updated_at timestamptz, p_patch jsonb, p_remove uuid[], p_updates jsonb
 ) RETURNS jsonb
@@ -58,7 +58,7 @@ BEGIN
     pricing_inputs = v_new.pricing_inputs, tier_key = v_new.tier_key, steps = v_new.steps, status = v_new.status,
     start_date = v_new.start_date, end_date = v_new.end_date, paused_until = v_new.paused_until, seasons = v_new.seasons,
     preferred_weekday = v_new.preferred_weekday, default_sub_id = v_new.default_sub_id, route_position = v_new.route_position,
-    ended_at = v_new.ended_at, template_version = v_new.template_version, updated_by = v_new.updated_by,
+    ended_at = v_new.ended_at, template_id = v_new.template_id, template_version = v_new.template_version, updated_by = v_new.updated_by,
     included_services = v_new.included_services
   WHERE id = p_plan_id
   RETURNING * INTO v_new;
