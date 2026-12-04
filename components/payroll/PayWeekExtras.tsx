@@ -136,6 +136,14 @@ export function PayWeekExports({ periodId, draft, provider, canEditCodes, csvHre
   const base = `${API}/export?period=${periodId}`
   const moreRef = React.useRef<HTMLDetailsElement>(null)
   const closeMore = () => moreRef.current?.removeAttribute('open')
+  // The More menu is a <details>: close it on an outside press (mouse or touch) and on Escape.
+  React.useEffect(() => {
+    const away = (e: PointerEvent) => { if (moreRef.current && !moreRef.current.contains(e.target as Node)) closeMore() }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') closeMore() }
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
+  }, [])
   const [pick, setPick] = React.useState(false)
   const choose = async (p: ExportChoice) => {
     closeMore()
@@ -208,7 +216,7 @@ export function PayWeekExports({ periodId, draft, provider, canEditCodes, csvHre
       <details ref={moreRef} className="relative">
         <summary className="inline-flex min-h-tap cursor-pointer list-none items-center rounded-ui border border-surface-line bg-surface px-3 text-ui-sm font-semibold text-ink">More</summary>
         <div className="absolute right-0 z-20 mt-1 w-64 rounded-ui border border-surface-line bg-surface py-1 shadow-lg">
-          <a href={csvHref} className={item}>Download raw CSV</a>
+          <a href={csvHref} className={item} onClick={closeMore}>Download raw CSV</a>
           {canEditCodes ? <button type="button" className={item} onClick={() => { closeMore(); setPick(true) }}>{provider ? 'Change payroll company' : 'Choose payroll company'}</button> : null}
           {canEditCodes && !draft ? <button type="button" className={item} onClick={openTax}>Advance export settings</button> : null}
           <button type="button" className={item} onClick={() => { closeMore(); onHelp() }}>How this is calculated</button>
