@@ -61,7 +61,7 @@ describe('resolveProposalContent', () => {
     expect(pairs(c.whyUsItems)).toEqual(TODAY.whyUsItems)
   })
 
-  it('the PDF is byte-identical for roofing: with resolved content, and with none (a snapshot from before)', () => {
+  it('with no lines, the PDF is byte-identical for roofing: with resolved content, and with none (a snapshot from before)', () => {
     const measurement = { total_squares: 28, total_area_sqft: 2800, predominant_pitch: '6/12', facet_count: 8 }
     for (const m of [undefined, measurement]) {
       const legacy = markup({ ...base, measurement: m })
@@ -164,7 +164,7 @@ describe('parseProposalContentPatch', () => {
     expect(r.remove.sort()).toEqual(['coverSubtitle', 'coverSubtitleHidden', 'processSteps', 'processTitle'])
   })
   it('reset clears everything', () => {
-    expect((parseProposalContentPatch({ reset: true }, d) as { remove: string[] }).remove).toHaveLength(7)
+    expect((parseProposalContentPatch({ reset: true }, d) as { remove: string[] }).remove).toHaveLength(8)
   })
   it('a blank cover subtitle switches the line off; typing one switches it back on', () => {
     const off = parseProposalContentPatch({ settings: { coverSubtitle: '  ' } }, d) as { set: Record<string, unknown>; remove: string[] }
@@ -173,6 +173,56 @@ describe('parseProposalContentPatch', () => {
     const on = parseProposalContentPatch({ settings: { coverSubtitle: 'Mine' } }, d) as { set: Record<string, unknown>; remove: string[] }
     expect(on.set).toEqual({ coverSubtitle: 'Mine' })
     expect(on.remove).toEqual(['coverSubtitleHidden'])
+  })
+})
+
+describe('show line prices setting', () => {
+  const roofD = defaultProposalContent('roofing')
+  const line = { id: 'l1', category: 'x', name: 'Tear off', unit: 'sq', quantity: 20, unit_price: 437, line_total: 8740, is_adder: false, show_to_customer: true }
+  it('default per profile: off for roofing, on for every other profile', () => {
+    expect(resolve({}).linePrices).toBe(false)
+    for (const id of INDUSTRY_PROFILE_IDS.filter((i) => i !== 'roofing')) expect('linePrices' in resolve({ profile: { id, version: 1 } })).toBe(false)
+  })
+  it('an owner override works in both directions', () => {
+    expect('linePrices' in resolve({ proposalContent: { showLinePrices: true } })).toBe(false)
+    expect(resolve({ profile: { id: 'lawn_landscape', version: 1 }, proposalContent: { showLinePrices: false } }).linePrices).toBe(false)
+    expect(resolve({ proposalContent: { showLinePrices: 'yes' } }).linePrices).toBe(false) // junk reads as not set
+    const on = text({ ...base, lineItems: [line], content: resolve({ proposalContent: { showLinePrices: true } }) })
+    const off = text({ ...base, lineItems: [line], content: resolve({}) })
+    expect(on).toContain('8,740')
+    expect(off).not.toContain('8,740')
+    expect(off).toContain('Tear off')
+  })
+  it('the save parser: whitelisted boolean, equal to the profile default clears it, junk refused', () => {
+    expect(parseProposalContentPatch({ settings: { showLinePrices: true } }, roofD, false)).toEqual({ set: { showLinePrices: true }, remove: [] })
+    expect(parseProposalContentPatch({ settings: { showLinePrices: false } }, roofD, false)).toEqual({ set: {}, remove: ['showLinePrices'] })
+    expect(parseProposalContentPatch({ settings: { showLinePrices: false } }, roofD, true)).toEqual({ set: { showLinePrices: false }, remove: [] })
+    expect(parseProposalContentPatch({ settings: { showLinePrices: 'no' } }, roofD, false)).toHaveProperty('error')
+  })
+  it('the route: owner saves it for its own org only; a non-owner cannot write it', async () => {
+    const mk = (superAdmin: boolean) => {
+      const d = createFakeDb({ orgs: [{ id: 'org-1', name: 'One', settings: {} }, { id: 'org-2', name: 'Two', settings: {} }] }, {
+        rpc: { merge_org_settings: (a, tables) => { const row = tables.orgs!.find((o) => o.id === a.p_org_id)!; row.settings = mergeSettingsAt(row.settings, a.p_path as string[], a.p_set as Record<string, unknown>, a.p_remove as string[]); return { data: null, error: null } } },
+      })
+      mockAdmin = d.client
+      requireAuthApi.mockResolvedValue({ profile: { org_id: 'org-1', role: 'admin', is_super_admin: superAdmin, active: true } })
+      return d
+    }
+    const r = (b: unknown) => new Request('https://crm.example/api/admin/proposal-content', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })
+    const denied = mk(false)
+    expect((await PATCH(r({ settings: { showLinePrices: true } })))!.status).toBe(403)
+    expect((denied.tables.orgs as Array<{ settings: Record<string, unknown> }>)[0]!.settings.proposalContent).toBeUndefined()
+    const d = mk(true)
+    const res = (await PATCH(r({ settings: { showLinePrices: true } })))!
+    expect(res.status).toBe(200)
+    expect('linePrices' in (await res.json()).content).toBe(false)
+    const orgs = d.tables.orgs as Array<{ settings: Record<string, unknown> }>
+    expect(orgs[0]!.settings.proposalContent).toEqual({ showLinePrices: true })
+    expect(orgs[1]!.settings).toEqual({})
+    // Back to the roofing default clears the stored value.
+    const back = (await PATCH(r({ settings: { showLinePrices: false } })))!
+    expect((await back.json()).content.linePrices).toBe(false)
+    expect(orgs[0]!.settings.proposalContent).toEqual({})
   })
 })
 

@@ -4,7 +4,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { crossSiteWrite } from '@/lib/online-payments/access'
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { mergeOrgSettings } from '@/lib/org-settings'
-import { defaultProposalContent, parseProposalContentPatch, PROPOSAL_CONTENT_SETTINGS_KEY, resolveProposalContent } from '@/lib/proposal-content'
+import { defaultProposalContent, defaultShowLinePrices, parseProposalContentPatch, PROPOSAL_CONTENT_SETTINGS_KEY, resolveProposalContent } from '@/lib/proposal-content'
 import { ORG_BRAND_COLUMNS, resolveOrgBrand } from '@/lib/org-brand'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -48,7 +48,7 @@ export async function PATCH(request: Request) {
   if ('error' in o) return o.error
   const { data } = await o.admin.from('orgs').select('settings').eq('id', o.orgId).maybeSingle()
   const profile = resolveOrgProfile((data as { settings?: unknown } | null)?.settings)
-  const parsed = parseProposalContentPatch(await request.json().catch(() => null), defaultProposalContent(profile.id))
+  const parsed = parseProposalContentPatch(await request.json().catch(() => null), defaultProposalContent(profile.id), defaultShowLinePrices(profile.id))
   if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 })
   const { error } = await mergeOrgSettings(o.admin, o.orgId, { ...parsed.set }, { path: [PROPOSAL_CONTENT_SETTINGS_KEY], remove: parsed.remove })
   if (error) return NextResponse.json({ error: 'Could not save' }, { status: 500 })
