@@ -67,7 +67,7 @@ export function validateRecurringCommissionInput(raw: unknown): { ok: true; valu
     const pct = r.mode === 'percent'
     return { ok: false, error: `Recurring commission needs a way to pay, ${pct ? 'a percent between 0 and 100' : 'a dollar amount above $0'}, and a number of months (1 to ${MAX_RECURRING_MONTHS}).` }
   }
-  if (r.setterAmount != null && r.setterAmount !== '' && rule.setterAmount == null) return { ok: false, error: 'The setter share must be above 0 (or leave it blank).' }
+  if (r.setterAmount != null && r.setterAmount !== '' && rule.setterAmount == null) return { ok: false, error: 'The setter share must be above 0 (or leave it blank).' } // roofing-ok: setter is a sales role in every industry
   return { ok: true, value: { mode: rule.mode, amount: rule.amount, months: rule.months, setterAmount: rule.setterAmount } }
 }
 

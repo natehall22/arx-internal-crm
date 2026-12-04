@@ -1733,12 +1733,12 @@ export default function CompPlansPage({ original = false }: { original?: boolean
 
                 {/* Recurring commission: what the seller (and setter) earn on each PAID service-plan invoice. Blank = pays nothing. */}
                 {planForm.plan_purpose === 'primary' && (orgFeatures.servicePlans || planForm.rc_mode !== '') && (
-                  <div className="rounded-lg border border-gray-300 p-3">
+                  <div className="rounded-ui border border-gray-300 p-3">
                     <label className="block text-sm font-medium mb-1" style={{ color: INK }}>Recurring commission on service plans (optional)</label>
                     <select
                       value={planForm.rc_mode}
                       onChange={(e) => setPlanForm(prev => ({ ...prev, rc_mode: e.target.value as typeof prev.rc_mode }))}
-                      className="w-full min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-base"
+                      className="w-full min-h-[44px] px-4 py-2 border border-gray-300 rounded-ui text-base"
                     >
                       <option value="">Pays nothing</option>
                       <option value="percent">A percent of each paid invoice</option>
@@ -1748,15 +1748,15 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                     {planForm.rc_mode !== '' && (
                       <>
                         <label className="mt-2 block text-sm" style={{ color: INK }}>{planForm.rc_mode === 'percent' ? 'Percent (before sales tax)' : 'Dollars'}
-                          <input type="number" inputMode="decimal" min={0} step="0.01" value={planForm.rc_amount} onChange={(e) => setPlanForm(prev => ({ ...prev, rc_amount: e.target.value }))} className="mt-1 w-full min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-base" placeholder={planForm.rc_mode === 'percent' ? 'e.g. 5' : 'e.g. 25'} />
+                          <input type="number" inputMode="decimal" min={0} step="0.01" value={planForm.rc_amount} onChange={(e) => setPlanForm(prev => ({ ...prev, rc_amount: e.target.value }))} className="mt-1 w-full min-h-[44px] px-4 py-2 border border-gray-300 rounded-ui text-base" placeholder={planForm.rc_mode === 'percent' ? 'e.g. 5' : 'e.g. 25'} />
                         </label>
                         <label className="mt-2 block text-sm" style={{ color: INK }}>For the first how many months of the plan
-                          <input type="number" inputMode="numeric" min={1} max={60} step={1} value={planForm.rc_months} onChange={(e) => setPlanForm(prev => ({ ...prev, rc_months: e.target.value }))} className="mt-1 w-full min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-base" />
+                          <input type="number" inputMode="numeric" min={1} max={60} step={1} value={planForm.rc_months} onChange={(e) => setPlanForm(prev => ({ ...prev, rc_months: e.target.value }))} className="mt-1 w-full min-h-[44px] px-4 py-2 border border-gray-300 rounded-ui text-base" />
                         </label>
-                        <label className="mt-2 block text-sm" style={{ color: INK }}>Setter share ({planForm.rc_mode === 'percent' ? 'percent' : 'dollars'}, optional)
-                          <input type="number" inputMode="decimal" min={0} step="0.01" value={planForm.rc_setter} onChange={(e) => setPlanForm(prev => ({ ...prev, rc_setter: e.target.value }))} className="mt-1 w-full min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-base" placeholder="blank = none" />
+                        <label className="mt-2 block text-sm" style={{ color: INK }}>Setter share ({planForm.rc_mode === 'percent' ? 'percent' : 'dollars'}, optional) {/* roofing-ok: setter is a sales role in every industry */}
+                          <input type="number" inputMode="decimal" min={0} step="0.01" value={planForm.rc_setter} onChange={(e) => setPlanForm(prev => ({ ...prev, rc_setter: e.target.value }))} className="mt-1 w-full min-h-[44px] px-4 py-2 border border-gray-300 rounded-ui text-base" placeholder="blank = none" />
                         </label>
-                        <p className="mt-1 text-sm" style={{ color: INK }}>Paid on the week the customer&apos;s money comes in, to whoever sold the plan. On a self-generated sale the seller also gets the setter share. A refund takes it back; a cancelled plan earns nothing further. Only money received after you turn this on counts.</p>
+                        <p className="mt-1 text-sm" style={{ color: INK }}>Paid on the week the customer&apos;s money comes in, to whoever sold the plan. On a self-generated sale the seller also gets the setter share. A refund takes it back; a cancelled plan earns nothing further. Only money received after you turn this on counts.</p> {/* roofing-ok: setter is a sales role in every industry */}
                       </>
                     )}
                   </div>

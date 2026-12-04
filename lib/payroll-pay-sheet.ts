@@ -69,7 +69,7 @@ export function payTypeKey(l: PayWeekLine): string {
 export function payTypeLabel(l: PayWeekLine, labels: Record<string, string>): string {
   const key = payTypeKey(l)
   if (labels[key]) return labels[key]
-  if (l.kind === 'Adjustment' && l.adjustmentKind === 'recurring_commission' && l.recurringRole === 'setter') return labels.recurring_commission_setter ?? 'Recurring Setter Commission'
+  if (l.kind === 'Adjustment' && l.adjustmentKind === 'recurring_commission' && l.recurringRole === 'setter') return labels.recurring_commission_setter ?? 'Recurring Setter Commission' // roofing-ok: setter is a sales role in every industry
   if (l.kind === 'Adjustment') return adjustmentPayTypeLabel({ kind: l.adjustmentKind ?? 'fix', jobId: l.jobId, amount: l.amount }, labels)
   if (l.kind === 'Bonus' && l.what && l.what !== 'Bonus') return titleCase(l.what)
   return DEFAULT_LABELS[key] ?? titleCase(payoutRoleWord(key))
