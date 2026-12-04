@@ -12,6 +12,7 @@ import { offeredDatasets, offeredTemplates } from '@/lib/reporting/offered'
 import { ReportAccessError, buildReportContext, resultToCsv, runReport, visibleColumns } from '@/lib/reporting/run'
 import { parseSpec } from '@/lib/reporting/report-spec'
 import { templateByKey } from '@/lib/reporting/templates'
+import { categoryScopeOf } from '@/lib/category-scope'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -71,5 +72,5 @@ export async function GET() {
   const datasets = offeredDatasets(ctx).map((d) => ({ key: d.key, label: d.label, description: d.description, columns: visibleColumns(ctx, d) }))
   // Starter templates follow the company's industry profile (null = all); Explore still offers every allowed dataset.
   const templates = offeredTemplates(ctx)
-  return NextResponse.json({ templates, datasets, canExport: ctx.canExport, finance: ctx.finance, scope: ctx.scope, role: profile.role ?? null, overview: ctx.overview ?? null })
+  return NextResponse.json({ templates, datasets, canExport: ctx.canExport, finance: ctx.finance, forecast: ctx.finance && !categoryScopeOf(profile).limited, scope: ctx.scope, role: profile.role ?? null, overview: ctx.overview ?? null })
 }

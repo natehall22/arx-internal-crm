@@ -19,7 +19,7 @@ import type { ReportTemplate } from '@/lib/reporting/templates'
  * applies the company fence and the viewer's scope on the server. The old Overview ran ~25 queries
  * from the browser, which has no database session here and so showed zeros.
  */
-type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; scope: string; role: string | null; overview?: { kpis: string[]; tiles: string[] } | null }
+type Meta = { templates: ReportTemplate[]; canExport: boolean; finance: boolean; /** Forecast tab: financials AND not category-limited (the forecast route 404s those people). */ forecast?: boolean; scope: string; role: string | null; overview?: { kpis: string[]; tiles: string[] } | null }
 
 const INK = '#2c2c2a'
 const card: React.CSSProperties = { background: '#fff', color: INK, border: '1px solid #d3d1c7', borderRadius: 12, padding: 16 }
@@ -119,7 +119,7 @@ function KpiTiles({ defs, preset }: { defs: KpiDef[]; preset: DatePreset }) {
 
 // useSearchParams needs a Suspense boundary above it for the build.
 export default function ReportsPage() {
-  return <Suspense fallback={null}><ReportsPageInner /></Suspense>
+  return <Suspense fallback={<PageShell><p>Loading…</p></PageShell>}><ReportsPageInner /></Suspense>
 }
 
 function ReportsPageInner() {
@@ -136,8 +136,8 @@ function ReportsPageInner() {
   }, [])
   useEffect(() => { void load() }, [load])
 
-  // ?tab=forecast without reports:financials is just Overview.
-  const activeTab = requestedTab === 'forecast' && meta?.finance ? 'forecast' : 'overview'
+  // ?tab=forecast without the forecast gate is just Overview.
+  const activeTab = requestedTab === 'forecast' && meta?.forecast ? 'forecast' : 'overview'
 
   // The company's industry profile picks the KPI row and cards (meta.overview); none = today's roofing overview.
   const TILES = meta?.overview?.tiles ?? ROOFING_TILES
@@ -164,11 +164,11 @@ function ReportsPageInner() {
           primary={<Link href="/reports/explore" className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-800 px-4 py-2 text-sm font-medium text-white">All reports</Link>}
         />
 
-        <ReportsTabs active={activeTab} forecast={!!meta?.finance} coaching={canSeeCoaching(meta?.role)} />
+        <ReportsTabs active={activeTab} forecast={!!meta?.forecast} coaching={canSeeCoaching(meta?.role)} />
 
         {error && <p style={{ color: '#a32d2d' }}>{error}</p>}
         {!meta && !error && <p>Loading…</p>}
-        {meta?.finance && activeTab === 'forecast' && <ForecastTab currentUser={{ role: meta.role }} />}
+        {meta?.forecast && activeTab === 'forecast' && <ForecastTab currentUser={{ role: meta.role }} />}
         {meta && activeTab === 'overview' && (
           <>
             <KpiTiles defs={shownKpis} preset={preset} />
