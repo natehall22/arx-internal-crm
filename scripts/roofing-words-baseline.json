@@ -34,7 +34,6 @@
     "app/api/inspections/status/route.ts": 17,
     "app/api/leads/[id]/schedule-inspection/route.ts": 1,
     "app/api/opportunities/[id]/inside-sales-follow-up/route.ts": 19,
-    "app/api/reports/forecast/route.ts": 2,
     "app/api/webhooks/leads/route.ts": 3,
     "app/appointments/close-feedback/page.tsx": 3,
     "app/appointments/feedback/page.tsx": 9,

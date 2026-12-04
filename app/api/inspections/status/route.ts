@@ -524,7 +524,9 @@ export async function POST(request: NextRequest) {
           inspection_outcome_at: outcomeAt,
           inspection_notes: notes || null,
           job_source: isInsuranceOutcome ? 'insurance' : 'retail',
-          insurance_stage: isInsuranceOutcome ? 'contingency_signed' : null,
+          // An insurance outcome is an insurance LEAD: nothing is signed, so no claim stage (NULL). A stage is set only by a signed
+          // contingency or a claim-step change.
+          insurance_stage: null,
           handoff_context: sanitizedHandoffContext,
           // A rep-scheduled insurance call sends the lead straight to inside sales at that time —
           // no rep-working grace period.
@@ -589,7 +591,6 @@ export async function POST(request: NextRequest) {
         opportunityUpdate.pipeline_stage = HANDOFF_INSIDE_SALES_PIPELINE_PREFIX
         opportunityUpdate.follow_up_at = insuranceCallAtIso
         opportunityUpdate.job_source = 'insurance'
-        opportunityUpdate.insurance_stage = 'contingency_signed'
       } else if (delayedInsideSalesHandoffEnabled) {
         const delayDays = insideSalesHandoffConfig.delayDays || 0
         opportunityUpdate.pipeline_stage =
@@ -597,7 +598,6 @@ export async function POST(request: NextRequest) {
         opportunityUpdate.follow_up_at = followUpAtFromDelayDays(delayDays)
         if (isInsuranceOutcome) {
           opportunityUpdate.job_source = 'insurance'
-          opportunityUpdate.insurance_stage = 'contingency_signed'
         }
       } else if (routesToDidntSitQueue) {
         opportunityUpdate.pipeline_stage = DIDNT_SIT_PIPELINE_PREFIX

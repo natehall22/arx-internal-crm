@@ -313,8 +313,8 @@ export async function POST(request: NextRequest) {
       oppUpdate.follow_up_at = followUpAt
     }
     if (outcomeNorm === 'insurance_follow_up' || outcomeNorm === 'waiting_on_insurance') {
+      // An insurance LEAD, not a signed claim: leave insurance_stage alone (a real stage is set by a signed contingency / claim step).
       oppUpdate.job_source = 'insurance'
-      oppUpdate.insurance_stage = 'contingency_signed'
     }
 
     if (Object.keys(oppUpdate).length > 0) {

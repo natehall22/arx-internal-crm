@@ -32,6 +32,12 @@ export type JobStatus = (typeof JOB_STATUSES)[number]
 export const CANCELLED_JOB_STATUS = 'cancelled' satisfies JobStatus
 
 /**
+ * Every status of a job that was sold and still stands: all of them except `cancelled` (on hold and collected included).
+ * The allowlist for "sales / signed jobs" readers such as the forecast; a new status is counted unless it is the cancelled one.
+ */
+export const SOLD_JOB_STATUSES: readonly JobStatus[] = JOB_STATUSES.filter((s) => s !== CANCELLED_JOB_STATUS)
+
+/**
  * Why a job was cancelled. Required to cancel, so cancels can be tracked — and
  * credit fails worked again later. Keep in sync with
  * `production_jobs_cancellation_reason_check`.

@@ -480,9 +480,9 @@
     "radius": 12
   },
   "app/reports/page.tsx": {
-    "card": 3,
+    "card": 2,
     "pill": 1,
-    "radius": 9
+    "radius": 7
   },
   "app/settings/page.tsx": {
     "card": 7,

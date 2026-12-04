@@ -7,6 +7,7 @@ import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { customersWonPath, dealTickerTiles, dealTileLabel, isDealTile, type PipelineStats } from '@/lib/pipeline-tiles'
 import { matchesInOtherTabs } from '@/lib/pipeline-stage'
 import { customerViewPath } from '@/lib/customer-tiles'
+import { FORECAST_PERIODS, forecastRowLabel, isForecastRowKey } from '@/lib/forecast-row-keys'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import OpportunitiesTable from '@/components/opportunities/OpportunitiesTable'
 import InsideSalesFollowUpDrawer from '@/components/opportunities/InsideSalesFollowUpDrawer'
@@ -139,14 +140,44 @@ export default function DealsView() {
   }, [tile])
   const tileRef = useRef<string | null>(tile)
   tileRef.current = tile
+  // A Reports -> Forecast row (/opportunities?forecast=<row>&period=quarter) opens THIS list on exactly the deals that row counted:
+  // the ids come from the same rows the forecast numbers use (lib/forecast-rows.ts), whatever tab the deals sit in.
+  const forecastParam = searchParams.get('forecast')
+  const forecastKey = !tile && isForecastRowKey(forecastParam) ? forecastParam : null
+  const periodParam = searchParams.get('period')
+  const forecastPeriod = (FORECAST_PERIODS as readonly string[]).includes(String(periodParam)) ? String(periodParam) : 'quarter'
+  const forecastRef = useRef<{ row: string; period: string } | null>(null)
+  forecastRef.current = forecastKey ? { row: forecastKey, period: forecastPeriod } : null
+  const [forecastIds, setForecastIds] = useState<{ id: string; ids: Set<string> | null; label: string; unlinked: number } | null>(null)
+  const forecastId = forecastKey ? `${forecastKey}|${forecastPeriod}` : null
+  useEffect(() => {
+    if (!forecastKey) { setForecastIds(null); return }
+    let live = true
+    const id = `${forecastKey}|${forecastPeriod}`
+    void (async () => {
+      try {
+        const r = await fetch(`/api/reports/forecast/ids?row=${encodeURIComponent(forecastKey)}&period=${forecastPeriod}`, { cache: 'no-store' })
+        const d = r.ok ? await r.json() : null
+        const ok = d && d.kind === 'deals' && Array.isArray(d.ids)
+        if (live) setForecastIds({ id, ids: ok ? new Set<string>(d.ids) : null, label: ok ? String(d.label) : forecastRowLabel(forecastKey), unlinked: ok ? Number(d.unlinkedJobs) || 0 : 0 })
+      } catch {
+        if (live) setForecastIds({ id, ids: null, label: forecastRowLabel(forecastKey), unlinked: 0 })
+      }
+    })()
+    return () => { live = false }
+  }, [forecastKey, forecastPeriod])
+  const forecastReady = forecastId !== null && forecastIds?.id === forecastId
+  const forecastFailed = forecastReady && forecastIds?.ids === null
+  const forecastActive = forecastReady && !forecastFailed
   const tileReady = tile !== null && tileIds?.tile === tile
   const tileFailed = tileReady && tileIds?.ids === null
   const tileActive = tileReady && !tileFailed
   const stageOpportunities = useMemo(() => {
     if (tileActive) return opportunities.filter((o) => tileIds!.ids!.has(o.id))
+    if (forecastActive) return opportunities.filter((o) => forecastIds!.ids!.has(o.id))
     // Stage tabs: the Opportunities tab holds the deals with a sent quote (won deals are customers, on the Customers page).
     return stageTabs ? opportunities.filter((o) => (o as Opportunity & { list_stage?: string }).list_stage === 'opportunity') : opportunities
-  }, [opportunities, stageTabs, tileActive, tileIds])
+  }, [opportunities, stageTabs, tileActive, tileIds, forecastActive, forecastIds])
 
   useEffect(() => {
     setSearchInput(filters.q)
@@ -166,7 +197,7 @@ export default function DealsView() {
 
   // Records matching the filters that sit in another tab: said out loud, never silently hidden.
   const otherTabs = useMemo(() => {
-    if (!stageTabs || loading || error || tile) return null
+    if (!stageTabs || loading || error || tile || forecastKey) return null
     const here = new Set(stageOpportunities)
     const rest = opportunities.filter((o) => !here.has(o))
     // Only when a filter or a search is ON (the table's own state): with none, every sibling deal would "match".
@@ -175,7 +206,7 @@ export default function DealsView() {
     const matching = applyOpportunityListFilters(rest as never[], showProjectType ? f : { ...f, project_type: '' }) as Array<{ list_stage?: string | null }>
     const counts = matchesInOtherTabs(matching, 'opportunity')
     return counts.lead + counts.won > 0 ? counts : null
-  }, [stageTabs, loading, error, tile, opportunities, stageOpportunities, tableFilters, filters, showProjectType])
+  }, [stageTabs, loading, error, tile, forecastKey, opportunities, stageOpportunities, tableFilters, filters, showProjectType])
 
   // The banner's links (never an empty banner). The Customers link carries the typed search.
   const typedSearch = (tableFilters ?? filters).q
@@ -321,6 +352,7 @@ export default function DealsView() {
       if (activeView === 'inside_sales') next.set('view', 'inside_sales')
       // A tile stays on while the person searches or filters inside it; only its chip (or Clear filters) takes it off.
       if (!opts?.dropTile && tileRef.current) next.set('tile', tileRef.current)
+      if (!opts?.dropTile && forecastRef.current) { next.set('forecast', forecastRef.current.row); next.set('period', forecastRef.current.period) }
       router.replace(next.toString() ? `${pathname}?${next.toString()}` : pathname, { scroll: false })
     },
     [activeView, pathname, router]
@@ -829,12 +861,23 @@ export default function DealsView() {
                   {tileFailed ? <span>Could not load this list. Showing the usual tab instead.</span> : null}
                 </p>
               ) : null}
+              {forecastKey ? (
+                <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-gray-800" data-testid="forecast-chip">
+                  <span className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-gray-300 bg-white px-3 py-1 font-medium">
+                    {forecastReady && forecastIds ? forecastIds.label : forecastRowLabel(forecastKey)}
+                    <button type="button" aria-label="Remove this filter" className="min-h-[44px] min-w-[44px] text-lg leading-none" onClick={() => pushFiltersToUrl({ ...filters, q: searchInput }, { dropTile: true })}>×</button>
+                  </span>
+                  <Link href="/reports?tab=forecast" className="inline-flex min-h-[44px] items-center font-medium underline">Back to the forecast</Link>
+                  {forecastFailed ? <span>Could not load this list. Showing the usual tab instead.</span> : null}
+                  {forecastActive && forecastIds && forecastIds.unlinked > 0 ? <span>{forecastIds.unlinked} {forecastIds.unlinked === 1 ? 'job in this row has' : 'jobs in this row have'} no deal record to show.</span> : null}
+                </p>
+              ) : null}
               <OpportunitiesTable
-                key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}|${tileActive ? tile : wonToCustomers ? 'opportunity' : ''}`}
-                tab={wonToCustomers && !tileActive ? 'opportunity' : null}
+                key={`${filters.status}|${filters.inspection_outcome}|${filters.project_type}|${tileActive ? tile : forecastActive ? forecastId : wonToCustomers ? 'opportunity' : ''}`}
+                tab={wonToCustomers && !tileActive && !forecastActive ? 'opportunity' : null}
                 onFilterState={setTableFilters}
                 opportunities={stageOpportunities}
-                loading={loading || (tile !== null && !tileReady)}
+                loading={loading || (tile !== null && !tileReady) || (forecastKey !== null && !forecastReady)}
                 outcomeRows={inspectionOutcomeRows}
                 outcomeLookup={outcomeLookup}
                 initial={filters}
