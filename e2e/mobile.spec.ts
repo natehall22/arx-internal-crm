@@ -618,6 +618,8 @@ const SCREENS: Screen[] = [
       { name: 'day-list', run: async (p) => { await p.locator('button[aria-label^="Tue, Nov 10: 3 items"]').click(); await p.waitForSelector('text=Green Team >> visible=true'); await p.waitForSelector('text=Rolled 2×') } },
       { name: 'week', run: async (p) => { await p.getByRole('button', { name: 'Week', exact: true }).click(); await p.waitForSelector('text=Grading · 26-0201') } },
       { name: 'section-chip', run: async (p) => { await p.getByRole('button', { name: 'Grading' }).click(); await p.waitForSelector('button[aria-label^="Tue, Nov 10: 1 item"]') } },
+      { name: 'status-chip', run: async (p) => { await p.getByRole('button', { name: 'Done, ready to bill' }).click(); await p.waitForSelector('button[aria-label^="Thu, Nov 12: 1 item"]') } },
+      { name: 'assignee-picker', run: async (p) => { await p.getByRole('button', { name: 'Assignee', exact: true }).click(); await p.waitForSelector('text=Green Team >> visible=true') } },
     ] },
   { name: 'visits-board', path: '/dev-harness/visits-board', ready: 'text=Gate code 4421. Dog in back yard. >> nth=0', mock: async (p) => {
     await p.route(/\/api\/ops\/visits(\?.*)?$/, (route) => route.fulfill(json(HARNESS_VISITS)))

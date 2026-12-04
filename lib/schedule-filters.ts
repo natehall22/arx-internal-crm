@@ -9,6 +9,41 @@
 
 export type WorkType = 'visit' | 'job' | 'appointment'
 
+/**
+ * Status chips, mapped from states that already exist (no second status store):
+ *  - needs_scheduling: no day yet (Board's to-be-scheduled queue; the calendar only holds dated work)
+ *  - scheduled: has a day and is not done / cancelled
+ *  - rolled: "Not ready" rolled at least once (work_order_moves kind 'roll', the same count as "Rolled N×") and still not done
+ *  - done: completed
+ *  - ready_to_bill: done AND not on a live invoice (Ready to bill's own test; see lib/all-work-db.ts for what each source checks)
+ * A row can carry several (a rolled row is also scheduled; a ready-to-bill row is also done).
+ */
+export type WorkStatus = 'needs_scheduling' | 'scheduled' | 'rolled' | 'done' | 'ready_to_bill'
+export const WORK_STATUS_LABELS: Record<WorkStatus, string> = {
+  needs_scheduling: 'Needs scheduling',
+  scheduled: 'Scheduled',
+  rolled: 'Not ready — rolled',
+  done: 'Done',
+  ready_to_bill: 'Done, ready to bill',
+}
+export const WORK_STATUS_COLORS: Record<WorkStatus, string> = {
+  needs_scheduling: '#b91c1c',
+  scheduled: '#1d6fa5',
+  rolled: '#c2410c',
+  done: '#2f855a',
+  ready_to_bill: '#6d28d9',
+}
+export const WORK_STATUSES = Object.keys(WORK_STATUS_LABELS) as WorkStatus[]
+
+/** The one mapping from a row's raw facts to its statuses. `billed: null` = unknown (never claims ready to bill). Cancelled = none. */
+export function workStatuses(f: { status: string | null | undefined; dated: boolean; rolls?: number; billed?: boolean | null }): WorkStatus[] {
+  const s = (f.status ?? '').toLowerCase()
+  if (s === 'cancelled' || s === 'canceled' || s === 'skipped') return []
+  if (s === 'completed' || s === 'complete' || s === 'collected' || s === 'done') return f.billed === false ? ['done', 'ready_to_bill'] : ['done']
+  if (!f.dated) return ['needs_scheduling']
+  return (f.rolls ?? 0) > 0 ? ['scheduled', 'rolled'] : ['scheduled']
+}
+
 /** What a schedule row exposes to the filters. Missing = null (a row with no value never matches a chosen value). */
 export type WorkFilterable = {
   trade: string | null
@@ -18,6 +53,8 @@ export type WorkFilterable = {
   customerId: string | null
   customerName: string | null
   community?: string | null
+  /** See WorkStatus. Missing = no status (never matches a chosen status chip). */
+  statuses?: WorkStatus[] | null
   /** Everything searchable on the row (number, customer, address, crew, tech…), any case. */
   text: string
 }
@@ -30,15 +67,18 @@ export type ScheduleFilters = {
   types: WorkType[]
   /** A crew (sub) id; several ids comma-joined ("my crews"). '' = all. */
   crew: string
+  /** Staff ids, several comma-joined like `crew`. */
   tech: string
   customer: string
   development: string
+  /** Status chips (multi-select; empty = all). */
+  statuses: WorkStatus[]
 }
 
-export const EMPTY_FILTERS: ScheduleFilters = { q: '', trades: [], types: [], crew: '', tech: '', customer: '', development: '' }
+export const EMPTY_FILTERS: ScheduleFilters = { q: '', trades: [], types: [], statuses: [], crew: '', tech: '', customer: '', development: '' }
 
 export function isFiltering(f: ScheduleFilters): boolean {
-  return !!(f.q.trim() || f.trades.length || f.types.length || f.crew || f.tech || f.customer || f.development)
+  return !!(f.q.trim() || f.trades.length || f.types.length || f.statuses.length || f.crew || f.tech || f.customer || f.development)
 }
 
 const ids = (v: string): string[] => v.split(',').filter(Boolean)
@@ -47,13 +87,15 @@ export function filterWork<T extends WorkFilterable>(rows: readonly T[], f: Sche
   if (!isFiltering(f)) return [...rows]
   const q = f.q.trim().toLowerCase()
   const crews = ids(f.crew)
+  const techs = ids(f.tech)
   return rows.filter(
     (r) =>
       (!q || r.text.toLowerCase().includes(q)) &&
       (f.trades.length === 0 || (!!r.trade && f.trades.includes(r.trade))) &&
       (f.types.length === 0 || (!!r.type && f.types.includes(r.type))) &&
       (crews.length === 0 || (!!r.crewId && crews.includes(r.crewId))) &&
-      (!f.tech || r.techId === f.tech) &&
+      (techs.length === 0 || (!!r.techId && techs.includes(r.techId))) &&
+      (f.statuses.length === 0 || (r.statuses ?? []).some((x) => f.statuses.includes(x))) &&
       (!f.customer || r.customerId === f.customer || (!r.customerId && !!r.customerName && r.customerName === f.customer)) &&
       (!f.development || r.community === f.development)
   )
@@ -104,6 +146,7 @@ export function filtersToViewState(f: ScheduleFilters): FilterViewState {
   const filters: Record<string, string> = {}
   if (f.trades.length) filters.trades = f.trades.join(',')
   if (f.types.length) filters.types = f.types.join(',')
+  if (f.statuses.length) filters.statuses = f.statuses.join(',')
   if (f.crew) filters.crew = f.crew
   if (f.tech) filters.tech = f.tech
   if (f.customer) filters.customer = f.customer
@@ -119,6 +162,7 @@ export function viewStateToFilters(s: { search?: string; filters?: Record<string
     q: s?.search ?? '',
     trades: ids(f.trades ?? ''),
     types: ids(f.types ?? '').filter((t): t is WorkType => (TYPES as readonly string[]).includes(t)),
+    statuses: ids(f.statuses ?? '').filter((t): t is WorkStatus => (WORK_STATUSES as readonly string[]).includes(t)),
     crew: f.crew ?? '',
     tech: f.tech ?? '',
     customer: f.customer ?? '',

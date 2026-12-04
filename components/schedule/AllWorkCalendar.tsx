@@ -9,6 +9,7 @@ import { formatDateWeekday } from '@/lib/format'
 import type { WorkItem } from '@/lib/all-work-db'
 import { addDaysYmd, weekdayOfYmd } from '@/lib/service-plans'
 import { EMPTY_FILTERS, NO_TRADE_COLOR, filterOptions, filterWork, tradeColor, type ScheduleFilters } from '@/lib/schedule-filters'
+import { chipTitle, chipsForDay, typeBadge } from '@/lib/schedule-chips'
 import { rolledLabel } from '@/lib/work-order-rolls'
 
 type Load = { capped?: string[]; cap?: number; items: WorkItem[]; trades: Array<{ slug: string; label: string; active: boolean }>; today: string; myCrewIds: string[]; appointments: boolean; from: string; to: string }
@@ -24,7 +25,7 @@ const monthLabel = (ymd: string) => new Intl.DateTimeFormat('en-US', { month: 'l
 export const onDay = (items: readonly WorkItem[], day: string) => items.filter((i) => i.date <= day && i.endDate >= day)
 
 /**
- * Jobs → Schedule → All work: the owner's big picture. Month = a count per section on each day (in the section's color); tap a
+ * Jobs → Schedule → All work: the owner's big picture. Month = item chips per day (colored type badge + title, 4 then "+N more"; a count per section below the large breakpoint); tap a
  * day for that day's list grouped by crew; Week shows every item. Tap an item to open its job / visit / appointment. Read-only.
  * Data: /api/ops/all-work. Filters: the shared ScheduleFilterBar (remembered per person; saved views in table_views).
  */
@@ -68,6 +69,7 @@ export default function AllWorkCalendar() {
   const color = React.useCallback((slug: string | null) => tradeColor(slug, data?.trades ?? []), [data])
   const shown = React.useMemo(() => filterWork(data?.items ?? [], filters), [data, filters])
   const options = React.useMemo(() => filterOptions(data?.items ?? []), [data])
+  const tradeLabelOf = (slug: string) => data?.trades.find((t) => t.slug === slug)?.label ?? slug
   const day = anchor ?? data?.today ?? ''
 
   const step = (dir: 1 | -1) => {
@@ -121,6 +123,8 @@ export default function AllWorkCalendar() {
         total={data.items.length}
         shown={shown.length}
         typeChips
+        statusChoices={['scheduled', 'rolled', 'done', 'ready_to_bill']}
+        assigneePicker
         viewsKey="sched_all"
         defaultFilters={data.myCrewIds.length ? { ...EMPTY_FILTERS, crew: data.myCrewIds.join(',') } : undefined}
       />
@@ -162,23 +166,36 @@ export default function AllWorkCalendar() {
               const bySection = new Map<string, number>()
               for (const i of here) bySection.set(i.trade ?? '', (bySection.get(i.trade ?? '') ?? 0) + 1)
               const inMonth = monthKey(d) === monthKey(day)
+              const { shown: chips, more } = chipsForDay(here)
               return (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => openDay(d)}
-                  aria-label={`${formatDateWeekday(d)}: ${here.length} item${here.length === 1 ? '' : 's'}`}
-                  className={`flex min-h-[64px] flex-col items-start gap-1 border-b border-r border-surface-line p-1 text-left ${inMonth ? 'bg-surface' : 'bg-surface-subtle'} ${d === data.today ? 'ring-2 ring-inset ring-brand-600' : ''}`}
-                >
-                  <span className="text-ui-sm font-semibold text-ink">{Number(d.slice(8))}</span>
-                  <span className="flex flex-wrap gap-1">
-                    {Array.from(bySection, ([slug, n]) => (
-                      <span key={slug || 'none'} className="inline-flex min-w-[1.5rem] items-center justify-center rounded-full px-1.5 text-ui-sm font-bold text-white" style={{ backgroundColor: slug ? color(slug) : NO_TRADE_COLOR }}>
-                        {n}
-                      </span>
+                <div key={d} className={`flex min-h-[64px] flex-col items-stretch gap-1 border-b border-r border-surface-line p-1 lg:min-h-[132px] ${inMonth ? 'bg-surface' : 'bg-surface-subtle'} ${d === data.today ? 'ring-2 ring-inset ring-brand-600' : ''}`}>
+                  <button type="button" onClick={() => openDay(d)} aria-label={`${formatDateWeekday(d)}: ${here.length} item${here.length === 1 ? '' : 's'}`} className="flex min-h-[44px] flex-col items-start gap-1 text-left lg:min-h-0">
+                    <span className="text-ui-sm font-semibold text-ink">{Number(d.slice(8))}</span>
+                    {/* Phone: a count per section (tap the day for the list). */}
+                    <span className="flex flex-wrap gap-1 lg:hidden">
+                      {Array.from(bySection, ([slug, n]) => (
+                        <span key={slug || 'none'} className="inline-flex min-w-[1.5rem] items-center justify-center rounded-full px-1.5 text-ui-sm font-bold text-white" style={{ backgroundColor: slug ? color(slug) : NO_TRADE_COLOR }}>
+                          {n}
+                        </span>
+                      ))}
+                    </span>
+                  </button>
+                  <div className="hidden flex-col gap-0.5 lg:flex" data-month-chips>
+                    {chips.map((i) => (
+                      <Link key={i.key} href={i.href} title={`${chipTitle(i)}${i.rolls > 0 ? ` (${rolledLabel(i.rolls)})` : ''}`} className="flex items-center gap-1 rounded-sm bg-surface-subtle px-0.5 text-ui-sm leading-5 text-ink hover:bg-surface-line">
+                        <span aria-hidden="true" className="inline-flex h-5 min-w-[1.75rem] shrink-0 items-center justify-center rounded-sm px-0.5 text-ui-sm font-bold text-white" style={{ backgroundColor: color(i.trade) }}>
+                          {typeBadge(i.trade ? tradeLabelOf(i.trade) : i.kind === 'appointment' ? 'Appointment' : i.title)}
+                        </span>
+                        <span className="truncate">{chipTitle(i)}</span>
+                      </Link>
                     ))}
-                  </span>
-                </button>
+                    {more > 0 ? (
+                      <button type="button" onClick={() => openDay(d)} className="min-h-[20px] text-left text-ui-sm font-semibold text-brand-800 underline">
+                        {`+${more} more`}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
               )
             })}
           </div>
