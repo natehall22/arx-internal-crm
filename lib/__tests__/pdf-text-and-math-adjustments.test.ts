@@ -36,6 +36,10 @@ describe('PDF text sanitizer', () => {
     expect(pdfSafe('$18,000 → $16,500 ← x ≥ 1 ≈ 2 − 3')).toBe('$18,000 -> $16,500 <- x >= 1 ~ 2 - 3')
     expect(pdfSafe('Jane · Smith × 7% — “ok” … é ñ')).toBe('Jane · Smith × 7% — “ok” … é ñ')
     expect(pdfSafe('日本 ✓')).toBe('?? ?')
+    // outside Windows-1252 only: fold accents, map stroke letters, tab -> space; é / ñ are already in the set and stay
+    expect(pdfSafe('Łukasz Nguyễn')).toBe('Lukasz Nguyen')
+    expect(pdfSafe('Đạt łódź ı Ħħ\tx')).toBe('Dat lódz i Hh x')
+    expect(pdfSafe('José Ñandú')).toBe('José Ñandú')
   })
   it('a doc made safe draws, wraps and measures the clean text', () => {
     const doc = sanitizeDocText(new jsPDF())
@@ -49,8 +53,12 @@ describe('PDF text sanitizer', () => {
     const a = buildPersonPaySheetPdf(sheet, { companyName: 'Acme', colors: DEFAULT_PAY_SHEET.colors, logo: null, generatedOn: '2026-12-03' }).toString('latin1')
     expect(a).toContain('base $1 -> $2')
     expect(a).not.toContain('→')
-    const st = { rep: { name: 'R' }, period: { label: 'w', payDate: '2026-12-04', status: 'locked' }, totals: { grossCommission: 0, hourlyEarnings: 0, periodUnitEarnings: 0, bonusEarnings: 0, chargebacksApplied: 0, netPayout: 0, hasDeficit: false, adjustments: 5 }, adjustments: [{ id: '1', kind: 'fix', reason: 'base $1 → $2', amount: 5 }], chargebacks: [], hourly: null, periodUnits: null, deals: [], bonuses: [] } as never
+    const st = { rep: { name: 'Łukasz Nguyễn' }, period: { label: 'w', payDate: '2026-12-04', status: 'locked' }, totals: { grossCommission: 0, hourlyEarnings: 0, periodUnitEarnings: 0, bonusEarnings: 0, chargebacksApplied: 0, netPayout: 0, hasDeficit: false, adjustments: 5 }, adjustments: [{ id: '1', kind: 'fix', reason: 'base $1 → $2', amount: 5 }], chargebacks: [], hourly: null, periodUnits: null, deals: [], bonuses: [] } as never
+    const names = buildPersonPaySheetPdf({ ...sheet, person: 'Łukasz Nguyễn', notes: ['26-0037 · Fix: for Łukasz Nguyễn'] }, { companyName: 'Acme', colors: DEFAULT_PAY_SHEET.colors, logo: null, generatedOn: '2026-12-03' }).toString('latin1')
+    expect(names).toContain('Lukasz Nguyen')
+    expect(names).not.toContain('?ukasz')
     const b = buildPayrollStatementPdfBuffer(st, { brand: resolveOrgBrand({ name: 'Acme', original_brand: false }) as never }).toString('latin1')
     expect(b).toContain('base $1 -> $2')
+    expect(b).toContain('Lukasz Nguyen')
   })
 })
