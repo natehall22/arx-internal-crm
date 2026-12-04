@@ -6,6 +6,7 @@ import { buildBillingUnits, serviceInvoiceLines, type BillingPlanFacts, type Don
 import {
   cleanIncludedServices,
   memberMonths,
+  readIncludedServices,
   switchIncluded,
   pausePeriodsFromChanges,
   monthsLabel,
@@ -466,5 +467,41 @@ describe('change package: upgrade mid-term', () => {
     expect(servicesDueOn(out, '2027-05-25').map((x) => x.key)).toEqual(['mow']) // before the day: only the old entry
     expect(servicesDueOn(out, '2027-06-08').some((x) => x.key === 'mow')).toBe(false) // from it: only the new
     expect(planPriceOn({ price: 149, previous_price: 249, price_starts_on: '2027-06-01', billing_basis: 'per_month' }, '2027-05-01')).toBe(249)
+  })
+})
+
+describe('the stored list: cap on entries in force, pruning, never silently empty', () => {
+  const mk = (n: number, extra: Partial<IncludedService> = {}): IncludedService[] => Array.from({ length: n }, (_, i) => ({ key: `s${i}`, name: `S${i}`, item_id: null, per_year: 1, months: [3], ...extra }))
+  it('30 in force plus stopped ones is valid; 31 in force is not; a list that fails is null (unreadable), never []', () => {
+    expect(readIncludedServices([...mk(30), ...mk(20, { until: '2027-04-01' }).map((s, i) => ({ ...s, key: `old${i}` }))])).toHaveLength(50)
+    expect(readIncludedServices(mk(31))).toBeNull()
+    expect(readIncludedServices([{ name: '', per_year: 1, months: [1] }])).toBeNull()
+    expect(readIncludedServices('nope')).toBeNull()
+    expect(readIncludedServices(null)).toEqual([])
+    expect(readIncludedServices([])).toEqual([])
+    expect(readIncludedServices(mk(130, { until: '2027-04-01' }))).toBeNull() // hard ceiling
+  })
+  it('repeated changes stay bounded: entries stopped on/before today are pruned, later ones stay', () => {
+    let list: IncludedService[] = BRONZE
+    for (let m = 1; m <= 12; m++) {
+      const day = `2027-${String(m).padStart(2, '0')}-01`
+      list = switchIncluded(list, m % 2 ? [MOW, LEAF, BEDS] : [BEDS], day, `2027-${String(m).padStart(2, '0')}-15`)
+      expect(readIncludedServices(list)).not.toBeNull()
+    }
+    expect(list.length).toBeLessThanOrEqual(8)
+    const out = switchIncluded([{ ...MOW, until: '2027-05-01' }, { ...LEAF, until: '2027-07-01' }], [BEDS], '2027-09-01', '2027-06-01')
+    expect(out.map((s) => s.key)).toEqual(['leaf', 'beds'])
+  })
+  it('a plan whose stored list fails the rule is flagged unreadable: no visits are made from it and a change refuses', async () => {
+    const db = seed()
+    const t = await saveTemplate(db.client, ORG, 'u1', null, bronzeBody)
+    if (!t.ok) throw new Error(t.error)
+    const sold = await createServicePlan(db.client, ORG, 'u1', 'c1', { template_id: t.template.id, property_id: 'p1', start_date: '2027-03-01', preferred_weekday: 2, tier_key: 'monthly' }, NOW)
+    if (!sold.ok) throw new Error(sold.error)
+    ;(db.tables.service_plans as Array<Record<string, unknown>>)[0].included_services = mk(31)
+    ;(db.tables.work_orders as Array<Record<string, unknown>>).length = 0
+    expect((await loadServicePlan(db.client, ORG, sold.plan.id))?.included_unreadable).toBe(true)
+    expect((await ensureServiceVisits(db.client, ORG, { now: NOW })).created).toBe(0)
+    expect(await changePackage(db.client, ORG, 'u1', sold.plan.id, { templateId: t.template.id }, NOW)).toMatchObject({ ok: false, status: 503 })
   })
 })

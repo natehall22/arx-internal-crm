@@ -106,30 +106,40 @@ export const PACKAGES_NOT_READY = 'Packages turn on once the database update for
  * simply has none (empty map); any OTHER read error returns null, never an empty map — treating "could not read" as "no
  * services" would regenerate a package's visits as nothing.
  */
-export async function loadPlanIncluded(admin: SupabaseClient, orgId: string, ids: string[]): Promise<Map<string, IncludedService[]> | null> {
-  const out = new Map<string, IncludedService[]>()
+export async function loadPlanIncluded(admin: SupabaseClient, orgId: string, ids: string[]): Promise<{ lists: Map<string, IncludedService[]>; bad: Set<string> } | null> {
+  const lists = new Map<string, IncludedService[]>()
+  const bad = new Set<string>()
   for (let i = 0; i < ids.length; i += ID_CHUNK) {
     const { data, error } = await orgDb(admin, orgId).from('service_plans').select('id, included_services').in('id', ids.slice(i, i + ID_CHUNK))
     if (error) {
-      if (isPackagesNotReadyError(error)) return new Map()
+      if (isPackagesNotReadyError(error)) return { lists: new Map(), bad: new Set() }
       console.error('[service-plans] included services load failed', error)
       return null
     }
     for (const r of (data ?? []) as Array<{ id: string; included_services: unknown }>) {
       const list = readIncludedServices(r.included_services)
-      if (list.length) out.set(r.id, list)
+      // A stored list that fails the rule is unreadable (flagged below), never "no services".
+      if (list === null) bad.add(r.id)
+      else if (list.length) lists.set(r.id, list)
     }
   }
-  return out
+  return { lists, bad }
+}
+
+/** A template's stored list: it is written only through the strict editor rule, so one that fails it is corrupt — loud, never "no services". */
+function includedOrThrow(raw: unknown): IncludedService[] {
+  const list = readIncludedServices(raw)
+  if (list === null) throw new Error('A package template has an unreadable services list')
+  return list
 }
 
 async function attachIncluded(admin: SupabaseClient, orgId: string, plans: ServicePlan[]): Promise<void> {
   if (plans.length === 0) return
-  const map = await loadPlanIncluded(admin, orgId, plans.map((p) => p.id))
+  const got = await loadPlanIncluded(admin, orgId, plans.map((p) => p.id))
   for (const p of plans) {
-    p.included_services = map?.get(p.id) ?? []
-    // Could not read: the plan is flagged, never treated as an ordinary plan (the generator skips it, edits and "done" refuse).
-    if (!map) p.included_unreadable = true
+    p.included_services = got?.lists.get(p.id) ?? []
+    // Could not read (or stored invalid): the plan is flagged, never treated as an ordinary plan (the generator skips it, edits and "done" refuse).
+    if (!got || got.bad.has(p.id)) p.included_unreadable = true
   }
 }
 
@@ -182,7 +192,8 @@ export function planFromRow(r: Record<string, unknown>): ServicePlan {
     default_sub_id: (r.default_sub_id as string | null) ?? null,
     route_position: num(r.route_position),
     one_off: r.one_off === true,
-    included_services: readIncludedServices(r.included_services),
+    included_services: readIncludedServices(r.included_services) ?? [],
+    ...(readIncludedServices(r.included_services) === null ? { included_unreadable: true } : {}),
     created_by: String(r.created_by ?? ''),
     created_at: String(r.created_at ?? ''),
     updated_at: String(r.updated_at ?? ''),
@@ -490,7 +501,7 @@ export function templateFromRow(r: Record<string, unknown>): ServicePlanTemplate
     taxable: r.taxable === true,
     pricing: readPricing(r.pricing ?? {}),
     steps: readSteps(r.steps ?? []),
-    included_services: readIncludedServices(r.included_services),
+    included_services: includedOrThrow(r.included_services),
     term_months: num(r.term_months),
     active: r.active !== false,
     version: num(r.version) ?? 1,
@@ -528,7 +539,7 @@ async function attachTemplateExtras(admin: SupabaseClient, orgId: string, templa
   const by = new Map(((data ?? []) as Array<{ id: string; included_services: unknown; term_months: unknown }>).map((r) => [r.id, r]))
   for (const t of templates) {
     const r = by.get(t.id)
-    t.included_services = readIncludedServices(r?.included_services)
+    t.included_services = includedOrThrow(r?.included_services)
     t.term_months = num(r?.term_months)
   }
 }
@@ -1787,7 +1798,7 @@ async function viewsFor(admin: SupabaseClient, orgId: string, rows: Array<Record
     loadWorkOrderRollCounts(admin, orgId, ids),
   ])
   const plans = { data: plansData }
-  const includedBy = (await loadPlanIncluded(admin, orgId, uniq('service_plan_id'))) ?? new Map<string, IncludedService[]>() // display only: a failed read shows no services; saves and "done" refuse (INCLUDED_UNREADABLE)
+  const includedBy = (await loadPlanIncluded(admin, orgId, uniq('service_plan_id')))?.lists ?? new Map<string, IncludedService[]>() // display only: a failed read shows no services; saves and "done" refuse (INCLUDED_UNREADABLE)
   const custs = { data: custsData }
   const props = { data: propsData }
   const subs = { data: subsData }

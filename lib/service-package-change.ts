@@ -16,7 +16,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
-import { MONTH_NAMES, memberMonths, monthAfter, packagePrice, switchIncluded } from '@/lib/service-packages'
+import { MONTH_NAMES, cleanIncludedServices, memberMonths, monthAfter, packagePrice, switchIncluded } from '@/lib/service-packages'
 import { loadBilled } from '@/lib/service-billing-db'
 import { addDaysYmd, planPriceOn, ymdInZone, type ServicePlan } from '@/lib/service-plans'
 import { PACKAGES_NOT_READY, INCLUDED_UNREADABLE, loadServicePlan, loadTemplate, packagesReady, templatePlanValues, updateServicePlan, type PlanPreview, type PlanSave } from '@/lib/service-plans-db'
@@ -98,11 +98,15 @@ export async function changePackage(
     price: newPrice,
     previous_price: priceChanges ? inForce : null,
     price_starts_on: priceChanges ? effDay : null,
-    included_services: switchIncluded(old.included_services, t.included_services, effDay),
     template_id,
     template_version,
   }
-  const body: Record<string, unknown> = { preview: input.preview === true, ...(input.expectedUpdatedAt ? { expectedUpdatedAt: input.expectedUpdatedAt } : {}) }
+  // Same rule as every write and read of the list (the cap counts entries in force; ones stopped before today are pruned above).
+  const switched = switchIncluded(old.included_services, t.included_services, effDay, today)
+  if (!cleanIncludedServices(switched, true).ok) return { ok: false, status: 400, error: 'This plan has too many package entries to change right now' }
+  extraPatch.included_services = switched
+  // The save refuses if someone else changed the plan since it was read here (default: the version this function loaded).
+  const body: Record<string, unknown> = { preview: input.preview === true, expectedUpdatedAt: input.expectedUpdatedAt || old.updated_at }
   const result = await updateServicePlan(admin, orgId, userId, planId, body, null, now, {
     action: 'updated',
     extraPatch,
