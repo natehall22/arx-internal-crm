@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 
-import { Button, Card, Field, Select } from '@/components/ui'
+import { Button, Card, Checkbox, Field, Select } from '@/components/ui'
 import type { NightlySettings } from '@/lib/schedule-nightly'
 import { timeZoneLabel } from '@/lib/timezone'
 
@@ -41,8 +41,8 @@ export default function NightlyScheduleCard() {
   const hours = Array.from({ length: 24 }, (_, h) => h)
   const row = (key: 'autoRoll' | 'endOfDay', title: string, help: string, hourLabelText: string) => (
     <div className="space-y-2">
-      <label className="flex min-h-[48px] items-start gap-3 text-base">
-        <input type="checkbox" className="mt-1 h-6 w-6" checked={s[key].enabled} onChange={(e) => setS({ ...s, [key]: { ...s[key], enabled: e.target.checked } })} />
+      <label className="flex min-h-[44px] items-start gap-3 py-1 text-base leading-6">
+        <Checkbox checked={s[key].enabled} onChange={(e) => setS({ ...s, [key]: { ...s[key], enabled: e.target.checked } })} />
         <span>
           <span className="font-semibold">{title}</span>
           <span className="block text-sm">{help}</span>
