@@ -50,6 +50,8 @@ export default function ScheduleFilterBar({
   searchPlaceholder = 'Search customer, address, job, crew',
   total,
   shown,
+  compact = false,
+  inline,
 }: {
   value: ScheduleFilters
   onChange: (f: ScheduleFilters) => void
@@ -72,7 +74,12 @@ export default function ScheduleFilterBar({
   /** Rows before / after the filter: drives the "Filtered — N hidden" banner. */
   total?: number
   shown?: number
+  /** One search row (search + `inline` + a Filters button); trade / status / type chips, the other dropdowns and saved views sit behind Filters. */
+  compact?: boolean
+  /** Controls that share the search row in compact mode (e.g. a Crew picker). */
+  inline?: React.ReactNode
 }) {
+  const [panel, setPanel] = React.useState(false)
   const store = React.useMemo(() => (viewsKey ? apiViewStore(viewsKey) : null), [viewsKey])
   const [views, setViews] = React.useState<TableView[]>([])
   const [activeView, setActiveView] = React.useState('')
@@ -157,6 +164,7 @@ export default function ScheduleFilterBar({
     ...(trades ?? []).filter((t) => t.active !== false || value.trades.includes(t.slug)),
     ...value.trades.filter((s) => !(trades ?? []).some((t) => t.slug === s)).map((s) => ({ slug: s, label: s, color: NO_TRADE_COLOR })),
   ]
+  const activeCount = value.trades.length + value.statuses.length + value.types.length + (value.customer ? 1 : 0) + (value.development ? 1 : 0) + (show.crew !== false && value.crew ? 1 : 0) + (show.tech !== false && value.tech ? 1 : 0)
   const multiCrew = value.crew.includes(',')
   const saveView = async () => {
     if (!store || !viewName.trim()) return
@@ -181,16 +189,8 @@ export default function ScheduleFilterBar({
     }
   }
 
-  return (
-    <div className="flex flex-col gap-2" data-schedule-filters>
-      {isFiltering(value) ? (
-        <div role="status" className="flex flex-wrap items-center gap-3 rounded-ui bg-ink px-3 py-2 text-ui-sm font-semibold text-white">
-          <span>{typeof total === 'number' && typeof shown === 'number' ? `Filtered — ${Math.max(0, total - shown)} hidden` : 'Filtered'}</span>
-          <button type="button" onClick={() => set({ ...EMPTY_FILTERS })} className="min-h-tap font-bold underline">
-            Clear
-          </button>
-        </div>
-      ) : null}
+  const chipsBlock = (
+    <>
       {tradeChips.length > 0 ? (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Section">
           {tradeChips.map((t) => {
@@ -229,17 +229,19 @@ export default function ScheduleFilterBar({
           })}
         </div>
       ) : null}
-      <FilterBar search={value.q} onSearch={(q) => set({ q })} searchPlaceholder={searchPlaceholder}>
+    </>
+  )
+  const selectsBlock = (
+    <>
         {assigneePicker && show.crew !== false ? <AssigneePicker value={value} options={options} onChange={set} /> : null}
         {!assigneePicker && show.crew !== false ? select('crew', 'Crews', options.crews, multiCrew ? { value: value.crew, label: 'My crews' } : undefined) : null}
         {!assigneePicker && show.tech !== false && options.techs.length > 0 ? select('tech', 'Techs', options.techs) : null}
         {show.customer !== false ? select('customer', 'Customers', options.customers) : null}
         {options.developments.length > 0 ? select('development', 'Developments', options.developments) : null}
-        {isFiltering(value) ? (
-          <Button variant="ghost" size="sm" onClick={() => set({ ...EMPTY_FILTERS })}>
-            Clear filters
-          </Button>
-        ) : null}
+    </>
+  )
+  const viewsBlock = (
+    <>
         {store ? (
           <>
             <Select
@@ -285,7 +287,54 @@ export default function ScheduleFilterBar({
             ) : null}
           </>
         ) : null}
-      </FilterBar>
+    </>
+  )
+
+  return (
+    <div className="flex flex-col gap-2" data-schedule-filters>
+      {isFiltering(value) ? (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-ui bg-ink px-3 py-2 text-ui-sm font-semibold text-white">
+          <span>{typeof total === 'number' && typeof shown === 'number' ? `Filtered — ${Math.max(0, total - shown)} hidden` : 'Filtered'}</span>
+          <button type="button" onClick={() => set({ ...EMPTY_FILTERS })} className="min-h-tap font-bold underline">
+            Clear
+          </button>
+        </div>
+      ) : null}
+      {compact ? null : chipsBlock}
+      {compact ? (
+        <>
+          <FilterBar search={value.q} onSearch={(q) => set({ q })} searchPlaceholder={searchPlaceholder}>
+            {inline}
+            <Button variant="secondary" size="sm" aria-expanded={panel} onClick={() => setPanel((o) => !o)}>
+              {activeCount > 0 ? `Filters (${activeCount})` : 'Filters'}
+            </Button>
+            {isFiltering(value) ? (
+              <Button variant="ghost" size="sm" onClick={() => set({ ...EMPTY_FILTERS })}>
+                Clear filters
+              </Button>
+            ) : null}
+          </FilterBar>
+          {panel ? (
+            <div className="flex flex-col gap-3 rounded-ui border border-surface-line bg-surface p-3">
+              {chipsBlock}
+              <div className="flex flex-wrap items-center gap-2">
+                {selectsBlock}
+                {viewsBlock}
+              </div>
+            </div>
+          ) : null}
+        </>
+      ) : (
+        <FilterBar search={value.q} onSearch={(q) => set({ q })} searchPlaceholder={searchPlaceholder}>
+          {selectsBlock}
+        {isFiltering(value) ? (
+          <Button variant="ghost" size="sm" onClick={() => set({ ...EMPTY_FILTERS })}>
+            Clear filters
+          </Button>
+        ) : null}
+          {viewsBlock}
+        </FilterBar>
+      )}
     </div>
   )
 }

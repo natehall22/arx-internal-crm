@@ -28,7 +28,7 @@ function usePhone(): boolean {
  * buttons/links), no menu roles. Items are data, not children, so a dialog an item opens lives OUTSIDE the menu and keeps its
  * state when the menu closes: keep that dialog in the caller and open it from `onSelect`.
  */
-export function MoreMenu({ items, label = 'More' }: { items: MoreMenuItem[]; label?: string }) {
+export function MoreMenu({ items, label = 'More', primary = false }: { items: MoreMenuItem[]; label?: string; /** The screen's main action (filled button). */ primary?: boolean }) {
   const phone = usePhone()
   const [open, setOpen] = React.useState(false)
   const [alignRight, setAlignRight] = React.useState(false)
@@ -76,7 +76,7 @@ export function MoreMenu({ items, label = 'More' }: { items: MoreMenuItem[]; lab
           if (r) setAlignRight(r.left + PANEL_WIDTH > window.innerWidth - 8)
           setOpen((o) => !o)
         }}
-        className="inline-flex min-h-tap min-w-tap items-center justify-center rounded-ui border border-gray-300 bg-white px-3 text-ui-sm font-semibold text-[#2c2c2a] hover:bg-gray-50"
+        className={primary ? 'inline-flex min-h-tap min-w-tap items-center justify-center rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white hover:bg-brand-800' : 'inline-flex min-h-tap min-w-tap items-center justify-center rounded-ui border border-gray-300 bg-white px-3 text-ui-sm font-semibold text-[#2c2c2a] hover:bg-gray-50'}
       >
         {label}
       </button>

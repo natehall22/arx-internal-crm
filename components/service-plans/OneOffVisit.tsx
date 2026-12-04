@@ -20,7 +20,7 @@ export type OneOffPrefill = { customerId: string; propertyId?: string | null; da
  * `prefill` = "Make a visit" from a reminder: the customer (and property, when the reminder has one), the day; the reminder text is shown above the form for the office person and is never copied into the crew note.
  * The save also sends the reminder id so the server marks the reminder done. A reminder that names a property keeps the visit at it.
  */
-export default function OneOffVisit({ customerId, onCreated, size = 'sm', variant = 'secondary', prefill, label = '+ One-off visit', className }: { customerId?: string; onCreated?: () => void; size?: 'sm' | 'md'; variant?: 'primary' | 'secondary'; prefill?: OneOffPrefill; label?: string; className?: string }) {
+export default function OneOffVisit({ customerId, onCreated, size = 'sm', variant = 'secondary', prefill, label = '+ One-off visit', className, hideTrigger = false, startRef }: { customerId?: string; onCreated?: () => void; size?: 'sm' | 'md'; variant?: 'primary' | 'secondary'; prefill?: OneOffPrefill; label?: string; className?: string; /** A menu owns the button: render only the sheet and hand it `start` through startRef. */ hideTrigger?: boolean; startRef?: React.MutableRefObject<(() => void) | null> }) {
   customerId = prefill?.customerId ?? customerId
   const [open, setOpen] = React.useState(false)
   const [saving, setSaving] = React.useState(false)
@@ -88,9 +88,11 @@ export default function OneOffVisit({ customerId, onCreated, size = 'sm', varian
     onCreated?.()
   }
 
+  if (startRef) startRef.current = start
+
   return (
     <>
-      <Button size={size} variant={variant} className={className} onClick={start}>{label}</Button>
+      {hideTrigger ? null : <Button size={size} variant={variant} className={className} onClick={start}>{label}</Button>}
       {open ? (
         <Dialog open onOpenChange={(o) => !o && !saving && setOpen(false)}>
           <DialogContent className="scroll-pb-40" title="One-off visit" description="One visit, not a plan. It goes on the crew’s day and is billed like any visit.">

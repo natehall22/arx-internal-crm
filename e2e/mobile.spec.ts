@@ -641,21 +641,21 @@ const SCREENS: Screen[] = [
       { name: 'skip-sheet', run: async (p) => { await p.getByRole('button', { name: 'Skip' }).first().click(); await p.waitForSelector('[role=dialog] >> text=Why?') } },
       { name: 'roll-chips', run: async (p) => { await p.getByRole('button', { name: 'Not ready — roll' }).first().click(); await p.getByRole('button', { name: 'Site not ready' }).waitFor(); await p.getByRole('button', { name: 'Just roll' }).waitFor() } },
       { name: 'step-result', run: async (p) => { await p.getByRole('button', { name: 'Done', exact: true }).nth(1).click(); await p.waitForSelector('[role=dialog] >> text=How did it go?') } },
-      { name: 'bulk-move', run: async (p) => { await p.getByRole('button', { name: 'Rain day — move visits' }).click(); await p.waitForSelector('[role=dialog] >> text=Move them to'); await p.getByRole('button', { name: 'Pick a day' }).click(); await p.waitForSelector('[role=dialog] >> text=New day for the first one') } },
-      { name: 'bulk-move-preview', run: async (p) => { await p.getByRole('button', { name: 'Rain day — move visits' }).click(); await p.getByRole('button', { name: 'Preview' }).click(); await p.waitForSelector('[role=dialog] >> text=9 visits will move.'); await p.getByRole('button', { name: 'Move 9 visits' }).waitFor() } },
+      { name: 'bulk-move', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).first().click(); await p.getByRole('button', { name: 'Rain day — move visits' }).click(); await p.waitForSelector('[role=dialog] >> text=Move them to'); await p.getByRole('button', { name: 'Pick a day' }).click(); await p.waitForSelector('[role=dialog] >> text=New day for the first one') } },
+      { name: 'bulk-move-preview', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).first().click(); await p.getByRole('button', { name: 'Rain day — move visits' }).click(); await p.getByRole('button', { name: 'Preview' }).click(); await p.waitForSelector('[role=dialog] >> text=9 visits will move.'); await p.getByRole('button', { name: 'Move 9 visits' }).waitFor() } },
       { name: 'crew-note', run: async (p) => { await p.getByLabel('Crew', { exact: true }).selectOption({ label: 'Green Team' }); await p.getByRole('button', { name: /note for the crew/i }).first().click(); await p.waitForSelector('[role=dialog] >> text=Note for the crew (they will see this)') } },
-      { name: 'visit-machines', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).first().click(); await p.getByRole('button', { name: 'Machines', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Different machines for this visit'); await p.getByLabel('Different machines for this visit').check(); await p.waitForSelector('[role=dialog] >> text=Backpack blower') } },
-      { name: 'crew-links', run: async (p) => { await p.getByRole('button', { name: 'Crew phone links' }).click(); await p.getByRole('button', { name: 'Make link' }).first().click(); await p.getByRole('button', { name: 'Copy' }).waitFor() } },
-      { name: 'more', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).first().click(); await p.waitForSelector('text=Add photos (drop or tap)') } },
-      { name: 'new-customer', run: async (p) => { await p.getByRole('button', { name: '+ New customer + plan' }).click(); await p.waitForSelector('[role=dialog] >> text=Customer name *') } },
+      { name: 'visit-machines', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).nth(1).click(); await p.getByRole('button', { name: 'Machines', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Different machines for this visit'); await p.getByLabel('Different machines for this visit').check(); await p.waitForSelector('[role=dialog] >> text=Backpack blower') } },
+      { name: 'crew-links', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).first().click(); await p.getByRole('button', { name: 'Crew phone links' }).click(); await p.getByRole('button', { name: 'Make link' }).first().click(); await p.getByRole('button', { name: 'Copy' }).waitFor() } },
+      { name: 'more', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).nth(1).click(); await p.waitForSelector('text=Add photos (drop or tap)') } },
+      { name: 'new-customer', run: async (p) => { await p.getByRole('button', { name: '+ Add visit' }).click(); await p.getByRole('button', { name: 'New customer + plan' }).click(); await p.waitForSelector('[role=dialog] >> text=Customer name *') } },
       { name: 'one-off-visit', run: async (p) => {
         await p.route('**/api/customers/search*', (route) => route.fulfill(json({ customers: [{ id: 'cust-1', name: 'Pat Lee', phone: '7045550101' }] })))
         await p.route('**/api/customers/cust-1/service-plans', (route) => route.fulfill(json(HARNESS_SERVICE_PLANS)))
-        await p.getByRole('button', { name: '+ One-off visit' }).click()
+        await p.getByRole('button', { name: '+ Add visit' }).click(); await p.getByRole('button', { name: 'One-off visit' }).click()
         await p.getByLabel('Customer *').fill('Pat')
         await p.getByRole('button', { name: /Pat Lee/ }).click()
         await p.waitForSelector('[role=dialog] >> text=Notes for the crew')
-        await p.getByRole('button', { name: 'Add visit' }).waitFor()
+        await p.getByRole('button', { name: 'Add visit', exact: true }).waitFor()
       } },
     ] },
   { name: 'ready-to-bill', path: '/dev-harness/ready-to-bill', ready: 'text=Pat Lee', mock: async (p) => {

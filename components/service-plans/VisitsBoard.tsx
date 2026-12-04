@@ -21,6 +21,7 @@ import RollButton from '@/components/schedule/RollButton'
 import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
 import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, workStatuses, type ScheduleFilters } from '@/lib/schedule-filters'
 import type { OrgTradeOption } from '@/lib/org-trades'
+import { MoreMenu } from '@/components/ui/more-menu'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { visitMatchesFocus, visitTiles, type VisitFocus, type VisitStats, type VisitWeek } from '@/lib/visit-tiles'
 
@@ -92,6 +93,9 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
   const [arranged, setArranged] = React.useState<Record<string, string[]>>({})
   const [routeNote, setRouteNote] = React.useState<Record<string, string>>({})
   const dragId = React.useRef<string | null>(null)
+  // The two sheets behind "+ Add visit": their own buttons are hidden, the menu opens them.
+  const startOneOff = React.useRef<(() => void) | null>(null)
+  const startNewCustomer = React.useRef<(() => void) | null>(null)
   const toggle = (id: string) => setOpen((o) => {
     const n = new Set(o)
     if (n.has(id)) n.delete(id)
@@ -228,8 +232,36 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-4 px-4 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2" role="group" aria-label="Week">
+          <Button variant="secondary" size="sm" className="min-h-tap" aria-label="Week before" onClick={() => setFrom(addDaysYmd(d.from, -7))}>←</Button>
+          <Button variant="secondary" size="sm" className="min-h-tap" onClick={() => setFrom(null)}>This week</Button>
+          <Button variant="secondary" size="sm" className="min-h-tap" aria-label="Week after" onClick={() => setFrom(addDaysYmd(d.from, 7))}>→</Button>
+          <span className="text-ui-base font-semibold text-ink">{formatDateWeekday(d.from)} – {formatDateWeekday(addDaysYmd(d.from, 6))}</span>
+        </div>
+        {d.canEdit ? (
+          <div className="flex items-center gap-2">
+            <MoreMenu
+              primary
+              label="+ Add visit"
+              items={[
+                { key: 'one-off', label: 'One-off visit', onSelect: () => startOneOff.current?.() },
+                { key: 'new-customer', label: 'New customer + plan', onSelect: () => startNewCustomer.current?.() },
+              ]}
+            />
+            <MoreMenu
+              items={[
+                { key: 'rain', label: 'Rain day — move visits', onSelect: () => setSheet({ kind: 'shift', from: addDaysYmd(d.today, 1), to: addDaysYmd(d.today, 1), move: 'next', date: '', crew: crew && crew !== 'mine' ? crew : 'all', preview: null }) },
+                { key: 'links', label: 'Crew phone links', onSelect: () => setSheet({ kind: 'links', made: {} }) },
+              ]}
+            />
+            <OneOffVisit hideTrigger startRef={startOneOff} onCreated={() => void load()} />
+            <NewCustomerPlan hideTrigger startRef={startNewCustomer} onCreated={() => void load()} />
+          </div>
+        ) : null}
+      </div>
       <section aria-label="Visits at a glance">
-        <StatTiles tiles={visitTiles(ticker?.stats ?? null, ticker?.week ?? { weekStart: d.from, today: d.today })} className={tickerDone ? undefined : 'opacity-60'} />
+        <StatTiles compact tiles={visitTiles(ticker?.stats ?? null, ticker?.week ?? { weekStart: d.from, today: d.today })} className={tickerDone ? undefined : 'opacity-60'} />
       </section>
       {focus ? (
         <p className="flex flex-wrap items-center gap-2 text-ui-base font-semibold text-ink">
@@ -238,6 +270,17 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
         </p>
       ) : null}
       <ScheduleFilterBar
+        compact
+        inline={
+          <Select aria-label="Crew" className="max-w-[14rem] text-base" value={crew} onChange={(e) => setCrew(e.target.value)}>
+            <option value="">All crews</option>
+            <option value="mine">My visits</option>
+            <option value="none">No crew</option>
+            {d.crews.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </Select>
+        }
         value={filters}
         onChange={setFilters}
         options={filterOptions(rows)}
@@ -250,27 +293,6 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
         ignoreRemembered={initialFocus !== null || initialFrom !== null}
         searchPlaceholder="Search customer, address, plan, crew"
       />
-      <div className="flex flex-wrap items-end gap-2">
-        <Button variant="secondary" size="sm" onClick={() => setFrom(addDaysYmd(d.from, -7))}>← Week before</Button>
-        <Button variant="secondary" size="sm" onClick={() => setFrom(null)}>This week</Button>
-        <Button variant="secondary" size="sm" onClick={() => setFrom(addDaysYmd(d.from, 7))}>Week after →</Button>
-        <Select aria-label="Crew" className="max-w-[14rem] text-base" value={crew} onChange={(e) => setCrew(e.target.value)}>
-          <option value="">All crews</option>
-          <option value="mine">My visits</option>
-          <option value="none">No crew</option>
-          {d.crews.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </Select>
-        {d.canEdit ? (
-          <>
-            <Button size="sm" onClick={() => setSheet({ kind: 'shift', from: addDaysYmd(d.today, 1), to: addDaysYmd(d.today, 1), move: 'next', date: '', crew: crew && crew !== 'mine' ? crew : 'all', preview: null })}>Rain day — move visits</Button>
-            <Button size="sm" variant="secondary" onClick={() => setSheet({ kind: 'links', made: {} })}>Crew phone links</Button>
-            <OneOffVisit onCreated={() => void load()} />
-            <NewCustomerPlan onCreated={() => void load()} />
-          </>
-        ) : null}
-      </div>
 
       {d.total > d.visits.length ? (
         <p className="text-ui-base font-semibold text-ink">
