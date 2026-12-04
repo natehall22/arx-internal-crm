@@ -103,8 +103,10 @@ describe('package schedule rule (pure)', () => {
     expect(monthsLabel(MOW.months)).toBe('Mar–Nov')
     expect(monthsLabel(LEAF.months)).toBe('Nov–Feb')
     expect(monthsLabel(BEDS.months)).toBe('Year-round')
-    expect(termEndDate('2027-03-15', 12)).toBe('2028-03-14')
-    expect(termEndDate('2027-01-31', 1)).toBe('2027-02-27')
+    expect(termEndDate('2027-03-15', 12)).toBe('2028-02-29')
+    expect(termEndDate('2027-03-01', 12)).toBe('2028-02-29')
+    expect(termEndDate('2027-01-31', 1)).toBe('2027-01-31')
+    expect(termEndDate('2027-11-20', 3)).toBe('2028-01-31')
   })
 })
 
@@ -269,9 +271,14 @@ describe('membership months: the flat fee follows the calendar', () => {
   const pkg = (o: Record<string, unknown> = {}) => ({ start_date: '2027-03-01', end_date: '2028-02-29', status: 'active', included_services: BRONZE, ...o })
   it('a 12-month term bills exactly 12 months wherever in the month it starts', () => {
     expect(memberMonths(pkg(), '2020-01', '2030-01')).toHaveLength(12)
-    const mid = memberMonths(pkg({ start_date: '2027-03-15', end_date: '2028-03-14' }), '2020-01', '2030-01')
+    const mid = memberMonths(pkg({ start_date: '2027-03-15', end_date: termEndDate('2027-03-15', 12) }), '2020-01', '2030-01')
     expect(mid).toHaveLength(12)
-    expect([mid[0], mid[11]]).toEqual(['2027-04', '2028-03']) // Mar 15-31 is free; the 1st must be covered
+    expect([mid[0], mid[11]]).toEqual(['2027-03', '2028-02']) // the start month bills in full
+  })
+  it('the start month counts as covered from the start date, for the pause rule too', () => {
+    const p = pkg({ start_date: '2027-03-15', end_date: '2028-02-29' })
+    expect(memberMonths(p, '2027-01', '2027-05', [{ from: '2027-03-20', to: '2027-04-10' }])).toEqual(['2027-03', '2027-05'])
+    expect(memberMonths(p, '2027-01', '2027-05', [{ from: '2027-03-15', to: '2027-04-10' }])).toEqual(['2027-05'])
   })
   it('only up to the current month and from the look-back; paused bills none; not a package = visit rule', () => {
     expect(memberMonths(pkg(), '2027-05', '2027-07')).toEqual(['2027-05', '2027-06', '2027-07'])

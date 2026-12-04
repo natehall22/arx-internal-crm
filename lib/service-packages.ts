@@ -161,17 +161,12 @@ export function packagePreview(services: readonly IncludedService[], year = 2027
   }))
 }
 
-/** The last day of a term of `months` starting on `start` (start 2027-03-15, 12 months → 2028-03-14). */
+/** The last day of a term of `months` payments starting in `start`'s month: start month + months - 1, last day (start 2027-03-15, 12 months → 2028-02-29). */
 export function termEndDate(start: string, months: number): string {
-  const y = Number(start.slice(0, 4))
-  const m = Number(start.slice(5, 7)) - 1
-  const d = Number(start.slice(8, 10))
-  const total = m + months
-  const ty = y + Math.floor(total / 12)
+  const total = Number(start.slice(5, 7)) - 1 + months - 1
+  const ty = Number(start.slice(0, 4)) + Math.floor(total / 12)
   const tm = ((total % 12) + 12) % 12
-  const daysIn = new Date(Date.UTC(ty, tm + 1, 0)).getUTCDate()
-  const first = Date.UTC(ty, tm, Math.min(d, daysIn), 12)
-  return new Date(first - DAY_MS).toISOString().slice(0, 10)
+  return new Date(Date.UTC(ty, tm + 1, 0, 12)).toISOString().slice(0, 10)
 }
 
 /** Pure: term months from a body (blank = none). */
@@ -227,10 +222,11 @@ export function pausePeriodsFromChanges(rows: ReadonlyArray<{ action: string; ch
 }
 
 /**
- * The months (YYYY-MM, oldest first) a package plan bills a flat fee for, inside [fromMonth, toMonth]: every month whose FIRST
- * day the plan covers (start date on or before the 1st, end date on or after it). So a 12-month term bills exactly 12 months
- * wherever in the month it starts (start Mar 15, end next Mar 14 = Apr ... Mar); work done before the first billed 1st is free.
+ * The months (YYYY-MM, oldest first) a package plan bills a flat fee for, inside [fromMonth, toMonth]: the month containing the
+ * start date bills in full, then every following month up to the end date's month, so a term of N months is N payments
+ * (start Mar 15, 12 months, end Feb 29 = Mar ... Feb).
  * A month whose 1st falls inside a pause period (paused on/before it, resumed after it) is not billed; earlier and later months are.
+ * The start month counts as covered from the start date.
  * `pauses` come from `pausePeriodsFromChanges`. A plan that is paused now but has no open pause in its history (unreadable or
  * missing) bills nothing: the safe answer.
  * Plans without included services are not packages: [] (they keep the visit-based rule).
@@ -238,11 +234,11 @@ export function pausePeriodsFromChanges(rows: ReadonlyArray<{ action: string; ch
 export function memberMonths(p: { start_date: string; end_date: string | null; status: string; included_services?: readonly unknown[] | null }, fromMonth: string, toMonth: string, pauses: readonly PausePeriod[] = []): string[] {
   if (!p.included_services || p.included_services.length === 0) return []
   if (p.status === 'paused' && !pauses.some((x) => x.to === null)) return []
-  const startMonth = Number(p.start_date.slice(8, 10)) === 1 ? p.start_date.slice(0, 7) : monthAfter(p.start_date.slice(0, 7))
+  const startMonth = p.start_date.slice(0, 7) // the month containing the start date bills in full
   const endMonth = p.end_date ? p.end_date.slice(0, 7) : null
   const out: string[] = []
   for (let m = fromMonth > startMonth ? fromMonth : startMonth; m <= toMonth && (!endMonth || m <= endMonth); m = monthAfter(m)) {
-    const first = `${m}-01`
+    const first = m === startMonth && p.start_date > `${m}-01` ? p.start_date : `${m}-01` // the start month counts as covered from the start date
     if (pauses.some((x) => x.from <= first && (x.to === null || first < x.to))) continue
     out.push(m)
   }
