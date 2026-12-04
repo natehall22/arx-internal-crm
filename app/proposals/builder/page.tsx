@@ -1,5 +1,6 @@
 'use client'
 
+import { categoryLabel } from '@/lib/categories'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Nav from '@/components/Nav'
@@ -188,14 +189,8 @@ const defaultForm: ProposalForm = {
 const RIDGE_CAP_LF_PER_BUNDLE = CAP_LF_PER_BUNDLE
 const HIP_CAP_LF_PER_BUNDLE = CAP_LF_PER_BUNDLE
 
-/** Human label for a price-list category slug ("addons" -> "Add-ons"); never shows a raw slug. */
-function categoryLabel(raw: string | null | undefined): string {
-  const t = String(raw ?? '').trim()
-  if (!t) return ''
-  if (t.toLowerCase().replace(/[^a-z]/g, '') === 'addons') return 'Add-ons'
-  const spaced = t.replace(/[_-]+/g, ' ')
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
-}
+const PRICE_LIST_CATEGORY_LABELS = [{ slug: 'addons', label: 'Add-ons' }]
+const priceListCategoryLabel = (raw: string | null | undefined) => categoryLabel(raw, PRICE_LIST_CATEGORY_LABELS)
 
 export default function ProposalBuilderPage() {
   const router = useRouter()
@@ -1240,7 +1235,14 @@ export default function ProposalBuilderPage() {
   // The item in the quantity box: its size options (if any) and the price the box shows right now.
   // Simple quote: the whole price list in one picker (items and add-ons alike), grouped by each item's own category.
   const simpleItems = [...pricebookItems, ...adders.filter((a) => !pricebookItems.some((p) => p.id === a.id))]
-  const simpleCategories = Array.from(new Set(simpleItems.map((i) => i.adder_category || i.category).filter(Boolean)))
+  const simpleCategories = Array.from(
+    simpleItems
+      .map((i) => i.adder_category || i.category)
+      .filter(Boolean)
+      .reduce((m, c) => { const l = priceListCategoryLabel(c).toLowerCase(); return m.has(l) ? m : m.set(l, c) }, new Map<string, string>())
+      .values()
+  )
+  const typedLineIncomplete = !typedLine.name.trim() || !(Number(typedLine.qty) > 0) || !(Number(typedLine.price) >= 0) || typedLine.price === ''
   const modalOptions = quantityModalItem ? readPriceOptions(quantityModalItem.price_options) : []
   // The price shown in the quantity box is the same one rule the line gets (size option, or the quantity break at the typed quantity).
   const modalPrice = quantityModalItem
@@ -2101,7 +2103,7 @@ export default function ProposalBuilderPage() {
                       selectedAdderCategory === cat ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                     }`}
                   >
-                    {simple ? categoryLabel(cat) : cat}
+                    {simple ? priceListCategoryLabel(cat) : cat}
                   </button>
                 ))}
               </div>
@@ -2272,7 +2274,7 @@ export default function ProposalBuilderPage() {
               {/* Available adders */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {(simple ? simpleItems : adders)
-                  .filter(a => selectedAdderCategory === 'all' || (simple ? (a.adder_category || a.category) : a.adder_category) === selectedAdderCategory)
+                  .filter(a => selectedAdderCategory === 'all' || (simple ? priceListCategoryLabel(a.adder_category || a.category).toLowerCase() === priceListCategoryLabel(selectedAdderCategory).toLowerCase() : a.adder_category === selectedAdderCategory))
                   .filter(a => !lineItems.find(li => li.pricebook_item_id === a.id))
                   .map((adder) => {
                     const isPercent = adder.price_type === 'percentage' || adder.unit === 'percent'
@@ -2293,7 +2295,7 @@ export default function ProposalBuilderPage() {
                         <div className="min-w-0">
                         <p className="font-medium text-gray-900">{adder.name}</p>
                         <div className="flex items-center gap-2">
-                          <p className="text-sm text-gray-700">{simple ? categoryLabel(adder.adder_category || adder.category) : (adder.adder_category || adder.category)}</p>
+                          <p className="text-sm text-gray-700">{simple ? priceListCategoryLabel(adder.adder_category || adder.category) : (adder.adder_category || adder.category)}</p>
                           {needsQuantityInput(adder.unit) && !isPercent && (
                             <span className="px-2 py-0.5 bg-amber-100 text-amber-700 text-xs font-medium rounded-full">
                               Qty required
@@ -2359,14 +2361,11 @@ export default function ProposalBuilderPage() {
                   <input type="checkbox" className="h-5 w-5" checked={typedLine.taxable} onChange={(e) => setTypedLine((t) => ({ ...t, taxable: e.target.checked }))} />
                   <span>Taxable</span>
                 </label>
-                {(() => {
-                  const typedLineIncomplete = !typedLine.name.trim() || !(Number(typedLine.qty) > 0) || !(Number(typedLine.price) >= 0) || typedLine.price === ''
-                  return typedLineIncomplete ? <p className="mt-2 text-sm text-[#2c2c2a]" data-testid="typed-line-hint">Enter a name and price</p> : null
-                })()}
+                {typedLineIncomplete && <p className="mt-2 text-sm text-[#2c2c2a]" data-testid="typed-line-hint">Enter a name, quantity and price</p>}
                 <button
                   type="button"
                   className="mt-2 min-h-[44px] w-full rounded-lg bg-[#1f2937] px-4 text-base font-semibold text-white disabled:border disabled:border-gray-400 disabled:bg-gray-200 disabled:text-gray-800 sm:w-auto"
-                  disabled={!typedLine.name.trim() || !(Number(typedLine.qty) > 0) || !(Number(typedLine.price) >= 0) || typedLine.price === ''}
+                  disabled={typedLineIncomplete}
                   onClick={() => {
                     const qty = Number(typedLine.qty)
                     const price = Number(typedLine.price)
@@ -2962,7 +2961,7 @@ export default function ProposalBuilderPage() {
                   <div className="flex items-center justify-between mb-4 p-4 bg-gray-50 rounded-xl">
                     <div>
                       <p className="font-medium text-gray-900">{quantityModalItem.name}</p>
-                      <p className="text-sm text-gray-700">{simple ? categoryLabel(quantityModalItem.category) : quantityModalItem.category}</p>
+                      <p className="text-sm text-gray-700">{simple ? priceListCategoryLabel(quantityModalItem.category) : quantityModalItem.category}</p>
                     </div>
                     <div className="text-right">
                       <p className="font-bold text-brand-700">{modalOptions.length > 0 && !quantityModalOption ? 'Pick a size' : `$${modalPrice.toLocaleString()}`}</p>
