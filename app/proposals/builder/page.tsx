@@ -188,6 +188,15 @@ const defaultForm: ProposalForm = {
 const RIDGE_CAP_LF_PER_BUNDLE = CAP_LF_PER_BUNDLE
 const HIP_CAP_LF_PER_BUNDLE = CAP_LF_PER_BUNDLE
 
+/** Human label for a price-list category slug ("addons" -> "Add-ons"); never shows a raw slug. */
+function categoryLabel(raw: string | null | undefined): string {
+  const t = String(raw ?? '').trim()
+  if (!t) return ''
+  if (t.toLowerCase().replace(/[^a-z]/g, '') === 'addons') return 'Add-ons'
+  const spaced = t.replace(/[_-]+/g, ' ')
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
+}
+
 export default function ProposalBuilderPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -1657,7 +1666,7 @@ export default function ProposalBuilderPage() {
             <div className="mt-8 flex justify-between">
               <button
                 onClick={() => setStep(1)}
-                className="px-6 py-3 border border-gray-300 rounded-xl font-medium hover:bg-gray-50"
+                className="px-6 py-3 border border-gray-300 rounded-xl bg-white text-gray-900 font-medium hover:bg-gray-50"
               >
                 Back
               </button>
@@ -1880,7 +1889,7 @@ export default function ProposalBuilderPage() {
             <div className="flex justify-between">
               <button
                 onClick={() => setStep(squaresOn ? 2 : 1)}
-                className="px-6 py-3 border border-gray-300 rounded-xl font-medium hover:bg-gray-50"
+                className="px-6 py-3 border border-gray-300 rounded-xl bg-white text-gray-900 font-medium hover:bg-gray-50"
               >
                 Back
               </button>
@@ -2047,7 +2056,7 @@ export default function ProposalBuilderPage() {
             <div className="flex justify-between">
               <button
                 onClick={() => setStep(3)}
-                className="px-6 py-3 border border-gray-300 rounded-xl font-medium hover:bg-gray-50"
+                className="px-6 py-3 border border-gray-300 rounded-xl bg-white text-gray-900 font-medium hover:bg-gray-50"
               >
                 Back
               </button>
@@ -2092,7 +2101,7 @@ export default function ProposalBuilderPage() {
                       selectedAdderCategory === cat ? 'bg-brand-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                     }`}
                   >
-                    {cat}
+                    {simple ? categoryLabel(cat) : cat}
                   </button>
                 ))}
               </div>
@@ -2284,7 +2293,7 @@ export default function ProposalBuilderPage() {
                         <div className="min-w-0">
                         <p className="font-medium text-gray-900">{adder.name}</p>
                         <div className="flex items-center gap-2">
-                          <p className="text-sm text-gray-700">{adder.adder_category || adder.category}</p>
+                          <p className="text-sm text-gray-700">{simple ? categoryLabel(adder.adder_category || adder.category) : (adder.adder_category || adder.category)}</p>
                           {needsQuantityInput(adder.unit) && !isPercent && (
                             <span className="px-2 py-0.5 bg-amber-100 text-amber-700 text-xs font-medium rounded-full">
                               Qty required
@@ -2330,8 +2339,8 @@ export default function ProposalBuilderPage() {
 
 
             {simple && (
-              <fieldset className="mb-6 rounded-xl border border-gray-200 bg-white p-4" data-testid="typed-line">
-                <legend className="px-1 text-base font-semibold text-[#2c2c2a]">Type a line</legend>
+              <section className="mb-6 rounded-xl border border-gray-200 bg-white p-4" data-testid="typed-line">
+                <h3 className="mb-3 text-lg font-semibold text-[#2c2c2a]">Type a line</h3>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                   <label className="col-span-2 block text-sm text-[#2c2c2a]">Name
                     <input aria-label="Line name" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={typedLine.name} onChange={(e) => setTypedLine((t) => ({ ...t, name: e.target.value }))} />
@@ -2350,9 +2359,13 @@ export default function ProposalBuilderPage() {
                   <input type="checkbox" className="h-5 w-5" checked={typedLine.taxable} onChange={(e) => setTypedLine((t) => ({ ...t, taxable: e.target.checked }))} />
                   <span>Taxable</span>
                 </label>
+                {(() => {
+                  const typedLineIncomplete = !typedLine.name.trim() || !(Number(typedLine.qty) > 0) || !(Number(typedLine.price) >= 0) || typedLine.price === ''
+                  return typedLineIncomplete ? <p className="mt-2 text-sm text-[#2c2c2a]" data-testid="typed-line-hint">Enter a name and price</p> : null
+                })()}
                 <button
                   type="button"
-                  className="mt-2 min-h-[44px] w-full rounded-lg bg-[#1f2937] px-4 text-base font-semibold text-white disabled:opacity-50 sm:w-auto"
+                  className="mt-2 min-h-[44px] w-full rounded-lg bg-[#1f2937] px-4 text-base font-semibold text-white disabled:border disabled:border-gray-400 disabled:bg-gray-200 disabled:text-gray-800 sm:w-auto"
                   disabled={!typedLine.name.trim() || !(Number(typedLine.qty) > 0) || !(Number(typedLine.price) >= 0) || typedLine.price === ''}
                   onClick={() => {
                     const qty = Number(typedLine.qty)
@@ -2362,13 +2375,13 @@ export default function ProposalBuilderPage() {
                     toast('Line added')
                   }}
                 >Add line</button>
-              </fieldset>
+              </section>
             )}
 
             <div className="flex justify-between">
               <button
                 onClick={() => setStep(simple ? 1 : 4)}
-                className="px-6 py-3 border border-gray-300 rounded-xl font-medium hover:bg-gray-50"
+                className="px-6 py-3 border border-gray-300 rounded-xl bg-white text-gray-900 font-medium hover:bg-gray-50"
               >
                 Back
               </button>
@@ -2842,7 +2855,7 @@ export default function ProposalBuilderPage() {
             <div className="flex flex-wrap justify-between gap-3">
               <button
                 onClick={() => setStep(5)}
-                className="px-6 py-3 border border-gray-300 rounded-xl font-medium hover:bg-gray-50"
+                className="px-6 py-3 border border-gray-300 rounded-xl bg-white text-gray-900 font-medium hover:bg-gray-50"
               >
                 Back
               </button>
@@ -2949,7 +2962,7 @@ export default function ProposalBuilderPage() {
                   <div className="flex items-center justify-between mb-4 p-4 bg-gray-50 rounded-xl">
                     <div>
                       <p className="font-medium text-gray-900">{quantityModalItem.name}</p>
-                      <p className="text-sm text-gray-700">{quantityModalItem.category}</p>
+                      <p className="text-sm text-gray-700">{simple ? categoryLabel(quantityModalItem.category) : quantityModalItem.category}</p>
                     </div>
                     <div className="text-right">
                       <p className="font-bold text-brand-700">{modalOptions.length > 0 && !quantityModalOption ? 'Pick a size' : `$${modalPrice.toLocaleString()}`}</p>
@@ -3139,7 +3152,7 @@ export default function ProposalBuilderPage() {
               <div className="p-6 border-t flex justify-end gap-3">
                 <button
                   onClick={() => { setQuantityModalItem(null); setQuantityModalOption(null); setQuantityModalNumber(1); }}
-                  className="px-4 py-2 border border-gray-300 rounded-xl hover:bg-gray-50"
+                  className="px-4 py-2 border border-gray-300 rounded-xl bg-white text-gray-900 font-medium hover:bg-gray-50"
                 >
                   Cancel
                 </button>
