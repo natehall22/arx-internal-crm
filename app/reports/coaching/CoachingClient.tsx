@@ -186,11 +186,14 @@ export default function CoachingClient({
   currentUserName,
   currentUserRole,
   isManager,
+  tabs = null,
 }: {
   currentUserId: string
   currentUserName: string
   currentUserRole: string
   isManager: boolean
+  /** The Reports tab strip, shown under the header exactly as on /reports. */
+  tabs?: React.ReactNode
 }) {
   const [lookback, setLookback] = useState<Lookback>('3mo')
   const [members, setMembers] = useState<MemberTrend[]>([])
@@ -416,6 +419,8 @@ export default function CoachingClient({
           ))}
         </select>
       </div>
+
+      {tabs}
 
       {/* Team overview: org (admin: + region cards) or region drill-down */}
       {!selectedMember && isManager && !selectedRegionId && (

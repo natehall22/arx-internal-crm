@@ -18,6 +18,7 @@ export function ReportsTabs({ active, overview = true, forecast = false, coachin
         <Link
           key={t}
           href={REPORTS_TAB_HREF[t]}
+          scroll={false}
           aria-current={active === t ? 'page' : undefined}
           className={`inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap px-4 py-3 font-medium text-sm border-b-2 -mb-px ${active === t ? 'border-brand-700 text-brand-800' : 'border-transparent text-gray-700 hover:text-gray-900'}`}
         >

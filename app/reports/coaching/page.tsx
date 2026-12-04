@@ -8,6 +8,7 @@ import { ReportsTabs } from '@/components/reports/ReportsTabs'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canAccessReportsFromPermissionNames } from '@/lib/permissions'
 import { hasFinancials } from '@/lib/financials-access'
+import { categoryScopeOf } from '@/lib/category-scope'
 import { COACHING_ROLES } from '@/lib/reports-tabs'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -22,21 +23,27 @@ export default async function CoachingPage() {
 
   const isManager = ['admin', 'sales_manager', 'setter_manager', 'regional_manager'].includes(profile.role)
 
-  // The other tabs follow the Reports page's own gates (it answers 403 without a reports view permission; Forecast needs financials).
-  const perms = await resolveEffectivePermissionNames(createServiceClient(), profile.id, profile)
-  const reportsAccess = canAccessReportsFromPermissionNames(perms)
+  // The other tabs follow the Reports page's own gates (403 without a reports view permission; Forecast needs financials and
+  // answers 404 to a category-limited person). A failed permission read leaves only the coaching tab (no strip).
+  let overview = false
+  let forecast = false
+  try {
+    const perms = await resolveEffectivePermissionNames(createServiceClient(), profile.id, profile)
+    overview = canAccessReportsFromPermissionNames(perms)
+    forecast = overview && hasFinancials(perms) && !categoryScopeOf(profile).limited
+  } catch {
+    overview = false
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
-        <ReportsTabs active="coaching" overview={reportsAccess} forecast={reportsAccess && hasFinancials(perms)} coaching />
-      </div>
       <CoachingClient
         currentUserId={profile.id}
         currentUserName={profile.full_name || 'You'}
         currentUserRole={profile.role}
         isManager={isManager}
+        tabs={<ReportsTabs active="coaching" overview={overview} forecast={forecast} coaching />}
       />
     </div>
   )
