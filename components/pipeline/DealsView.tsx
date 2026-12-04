@@ -3,7 +3,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
-import { dealTickerTiles, dealTileLabel, isDealTile, type PipelineStats } from '@/lib/pipeline-tiles'
+import { customersWonPath, dealTickerTiles, dealTileLabel, isDealTile, type PipelineStats } from '@/lib/pipeline-tiles'
 import { matchesInOtherTabs } from '@/lib/pipeline-stage'
 import { customerViewPath } from '@/lib/customer-tiles'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
@@ -422,6 +422,20 @@ export default function DealsView() {
     return counts
   }, [insideSalesItems])
 
+  // Empty list while the tiles count deals that live elsewhere (a signed deal is a customer): say so, with the link, instead of "no match".
+  const wonThisWeek = stats?.won_week ?? 0
+  const emptyOpportunities =
+    wonToCustomers && !tileActive && !loading && stageOpportunities.length === 0 && !hasActiveFilters && wonThisWeek > 0
+      ? {
+          title: 'No open opportunities',
+          body: `${wonThisWeek} won this week. Won deals move to Customers.`,
+          action: (
+            <Link href={customersWonPath('won_week')} className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-900">
+              See them in Customers
+            </Link>
+          ),
+        }
+      : undefined
   const dealTiles: StatTile[] = dealTickerTiles(stats, t(orgWords, 'proposal'), { wonToCustomers })
 
   return (
@@ -823,6 +837,7 @@ export default function DealsView() {
                 outcomeRows={inspectionOutcomeRows}
                 outcomeLookup={outcomeLookup}
                 initial={filters}
+                empty={emptyOpportunities}
               />
             </div>
           )}

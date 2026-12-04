@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import Nav from '@/components/Nav'
 import Link from 'next/link'
+import { tradeColor, NO_TRADE_COLOR } from '@/lib/schedule-filters'
 
 export interface ProductionCalendarJob {
   id: string
@@ -46,12 +47,14 @@ const MONTHS = [
 type Props = {
   jobs: ProductionCalendarJob[]
   crews: ProductionCalendarCrew[]
+  /** The company's trades (slug + label): a job's chip takes its trade's color, the same palette as the Visits / All work badges. */
+  trades?: Array<{ slug: string; label: string }>
   canJobBoard: boolean
   /** Inside Jobs → Schedule: no Nav (the page provides it). */
   embedded?: boolean
 }
 
-export default function ProductionCalendarClient({ jobs, crews, canJobBoard, embedded = false }: Props) {
+export default function ProductionCalendarClient({ jobs, crews, trades = [], canJobBoard, embedded = false }: Props) {
   const router = useRouter()
   const [currentDate, setCurrentDate] = useState(new Date())
   const [viewMode, setViewMode] = useState<'month' | 'week'>('week')
@@ -141,23 +144,30 @@ export default function ProductionCalendarClient({ jobs, crews, canJobBoard, emb
     return `${MONTHS[currentDate.getMonth()]} ${currentDate.getFullYear()}`
   }
 
+  /** Trade color first (the shared palette); a job with no known trade keeps its crew color, else neutral. */
+  const colorOf = (job: ProductionCalendarJob) => {
+    const c = tradeColor(job.job_type, trades)
+    return c !== NO_TRADE_COLOR ? c : job.assigned_crew?.color || NO_TRADE_COLOR
+  }
+  const tradeNameOf = (job: ProductionCalendarJob) => trades.find((t) => t.slug === job.job_type)?.label ?? ''
+
   const JobCard = ({ job }: { job: ProductionCalendarJob }) => {
-    const bgColor = job.assigned_crew?.color || '#6B7280'
+    const bgColor = colorOf(job)
 
     return (
       <div
         onClick={() => canJobBoard && router.push(`/ops/jobs/${job.id}`)}
-        className={`px-2 py-1.5 rounded text-xs transition mb-1 ${canJobBoard ? 'cursor-pointer hover:opacity-90' : 'cursor-default'}`}
+        className={`px-2 py-1.5 rounded text-sm transition mb-1 ${canJobBoard ? 'cursor-pointer hover:opacity-90' : 'cursor-default'}`}
         style={{
-          backgroundColor: `${bgColor}15`,
-          borderLeft: `3px solid ${bgColor}`,
+          backgroundColor: `${bgColor}26`,
+          borderLeft: `4px solid ${bgColor}`,
         }}
       >
-        <div className="font-medium text-gray-900 truncate">
+        <div className="font-semibold text-gray-900 truncate">
           {job.customer?.name || job.address_text.split(',')[0]}
         </div>
-        <div className="text-gray-500 truncate">
-          {job.assigned_crew?.name || job.assigned_sub?.company_name || 'Unassigned'}
+        <div className="text-gray-800 truncate">
+          {[tradeNameOf(job), job.assigned_crew?.name || job.assigned_sub?.company_name || 'Unassigned'].filter(Boolean).join(' · ')}
         </div>
       </div>
     )
@@ -189,9 +199,10 @@ export default function ProductionCalendarClient({ jobs, crews, canJobBoard, emb
               <button
                 type="button"
                 onClick={() => (viewMode === 'week' ? navigateWeek(-1) : navigateMonth(-1))}
-                className="p-2 hover:bg-gray-100 rounded-lg"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-gray-100 rounded-lg"
+                aria-label="Previous"
               >
-                <svg className="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-5 h-5 text-gray-800" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                 </svg>
               </button>
@@ -201,16 +212,17 @@ export default function ProductionCalendarClient({ jobs, crews, canJobBoard, emb
               <button
                 type="button"
                 onClick={() => (viewMode === 'week' ? navigateWeek(1) : navigateMonth(1))}
-                className="p-2 hover:bg-gray-100 rounded-lg"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center hover:bg-gray-100 rounded-lg"
+                aria-label="Next"
               >
-                <svg className="w-5 h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-5 h-5 text-gray-800" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                 </svg>
               </button>
               <button
                 type="button"
                 onClick={goToToday}
-                className="px-3 py-1.5 text-sm border border-gray-300 rounded-lg hover:bg-gray-50"
+                className="min-h-[44px] px-4 text-sm font-semibold text-gray-900 bg-white border border-gray-400 rounded-lg hover:bg-gray-100"
               >
                 Today
               </button>
@@ -249,6 +261,20 @@ export default function ProductionCalendarClient({ jobs, crews, canJobBoard, emb
           </div>
         </div>
 
+        {trades.length > 0 && (
+          <div className="bg-white rounded-lg border p-4 mb-6">
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="text-sm font-medium text-gray-800">Trades:</span>
+              {trades.map((t) => (
+                <div key={t.slug} className="flex items-center gap-2">
+                  <div className="w-3 h-3 rounded-full" style={{ backgroundColor: tradeColor(t.slug, trades) }} />
+                  <span className="text-sm text-gray-800">{t.label}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {crews.length > 0 && (
           <div className="bg-white rounded-lg border p-4 mb-6">
             <div className="flex flex-wrap items-center gap-4">
@@ -256,7 +282,7 @@ export default function ProductionCalendarClient({ jobs, crews, canJobBoard, emb
               {crews.map((crew) => (
                 <div key={crew.id} className="flex items-center gap-2">
                   <div className="w-3 h-3 rounded-full" style={{ backgroundColor: crew.color }} />
-                  <span className="text-sm text-gray-600">{crew.name}</span>
+                  <span className="text-sm text-gray-800">{crew.name}</span>
                 </div>
               ))}
             </div>
@@ -288,7 +314,7 @@ export default function ProductionCalendarClient({ jobs, crews, canJobBoard, emb
                     className={`p-2 border-r last:border-r-0 ${isToday(date) ? 'bg-brand-50/30' : ''}`}
                   >
                     {dayJobs.length === 0 ? (
-                      <div className="text-center text-gray-600 text-xs py-4">
+                      <div className="text-center text-gray-700 text-sm py-4">
                         No jobs
                       </div>
                     ) : (
@@ -333,8 +359,9 @@ export default function ProductionCalendarClient({ jobs, crews, canJobBoard, emb
                           onClick={() => canJobBoard && router.push(`/ops/jobs/${job.id}`)}
                           className={`px-1.5 py-0.5 rounded text-xs truncate ${canJobBoard ? 'cursor-pointer' : 'cursor-default'}`}
                           style={{
-                            backgroundColor: `${job.assigned_crew?.color || '#6B7280'}20`,
-                            color: job.assigned_crew?.color || '#6B7280',
+                            backgroundColor: `${colorOf(job)}26`,
+                            borderLeft: `4px solid ${colorOf(job)}`,
+                            color: '#2c2c2a',
                           }}
                         >
                           {job.customer?.name || job.job_number}

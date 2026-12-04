@@ -15,6 +15,7 @@ import VisitsBoard from '@/components/service-plans/VisitsBoard'
 import AllWorkCalendar from '@/components/schedule/AllWorkCalendar'
 import { scheduleViewFor } from '@/lib/schedule-view'
 import { visitFocusFromParam } from '@/lib/visit-tiles'
+import { loadOrgTrades } from '@/lib/org-trades'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 
 function transformCalendarJobs(rows: unknown[]): ProductionCalendarJob[] {
@@ -50,6 +51,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
   const all = view === 'all'
   let calendarJobs: ProductionCalendarJob[] = []
   let crews: ProductionCalendarCrew[] = []
+  let calendarTrades: Array<{ slug: string; label: string }> = []
   if (calendar) {
     const supabase = createClient()
     const [jobsRes, crewsRes] = await Promise.all([
@@ -72,6 +74,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
     const calendarRows = await filterJobsToScope(createServiceClient(), profile.org_id, categoryScopeOf(profile), (jobsRes.data ?? []) as unknown as Array<{ id: string; customer_id?: string | null }>)
     calendarJobs = transformCalendarJobs(calendarRows as unknown[])
     crews = (crewsRes.data ?? []) as ProductionCalendarCrew[]
+    calendarTrades = (await loadOrgTrades(createServiceClient(), profile.org_id)).map((t) => ({ slug: t.slug, label: t.label }))
   }
 
   const tab = (active: boolean) => `inline-flex min-h-tap items-center rounded-ui px-4 text-ui-sm font-semibold ${active ? 'bg-brand-700 text-white' : 'border border-surface-line bg-surface text-ink'}`
@@ -88,7 +91,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
         <Link href={visitsOn ? '/ops/schedule?view=board' : '/ops/schedule'} className={tab(!calendar && !visits && !all)} aria-current={!calendar && !visits && !all ? 'page' : undefined}>Board</Link>
         <Link href="/ops/schedule?view=calendar" className={tab(calendar)} aria-current={calendar ? 'page' : undefined}>Calendar</Link>
       </nav>
-      {all ? <AllWorkCalendar /> : visits ? <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={/^\d{4}-\d{2}-\d{2}$/.test(searchParams?.from ?? '') ? (searchParams?.from as string) : null} initialFocus={visitFocusFromParam(searchParams?.focus)} /> : calendar ? <ProductionCalendarClient jobs={calendarJobs} crews={crews} canJobBoard={canJobBoard} embedded /> : <InstallScheduleClient embedded />}
+      {all ? <AllWorkCalendar /> : visits ? <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={/^\d{4}-\d{2}-\d{2}$/.test(searchParams?.from ?? '') ? (searchParams?.from as string) : null} initialFocus={visitFocusFromParam(searchParams?.focus)} /> : calendar ? <ProductionCalendarClient jobs={calendarJobs} crews={crews} trades={calendarTrades} canJobBoard={canJobBoard} embedded /> : <InstallScheduleClient embedded />}
     </div>
   )
 }

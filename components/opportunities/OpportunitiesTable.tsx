@@ -35,6 +35,7 @@ export default function OpportunitiesTable({
   initial,
   tab = null,
   onFilterState,
+  empty,
 }: {
   opportunities: OpportunityListRow[]
   loading: boolean
@@ -45,6 +46,8 @@ export default function OpportunitiesTable({
   tab?: 'opportunity' | null
   /** The filters and search ON SCREEN (the table's own state, which the URL does not hold), so the page can act on them. */
   onFilterState?: (f: OpportunityListFilters) => void
+  /** Replaces the default empty message (the page knows when deals the tiles count live in another list). */
+  empty?: { title: string; body?: string; action?: React.ReactNode }
 }) {
   const orgProfile = useOrgProfile()
   const [ctx, setCtx] = useState<ViewState>({ sorting: [], search: initial.q, filters: {} })
@@ -113,7 +116,7 @@ export default function OpportunitiesTable({
       initialSearch={initial.q}
       initialFilters={{ status: initial.status, outcome: initial.inspection_outcome, type: initial.project_type }}
       onStateChange={setCtx}
-      empty={{ title: 'No opportunities match', body: 'Try another view or clear a filter.' }}
+      empty={empty ?? { title: 'No opportunities match', body: 'Try another view or clear a filter.' }}
     />
   )
 }

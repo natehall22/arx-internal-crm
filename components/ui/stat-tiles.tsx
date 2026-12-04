@@ -29,17 +29,17 @@ const VALUE_TONE: Record<StatTone, string> = { neutral: 'text-ink', good: 'text-
  * Every tile is a real number from an existing loader; give it an `href` and it is a tap target to the list behind it.
  * (Promoted from Today's KpiTiles; the old per-screen Tile/Kpi/Stat copies move onto this as their screens are restyled.)
  */
-export function StatTiles({ tiles, className }: { tiles: StatTile[]; className?: string }) {
+export function StatTiles({ tiles, className, compact = false }: { tiles: StatTile[]; className?: string; /** One short row: label + number only (no change line or hint). */ compact?: boolean }) {
   return (
-    <div className={cn('grid grid-cols-2 gap-3 sm:grid-cols-4', className)}>
+    <div className={cn(compact ? 'grid grid-cols-2 gap-2 sm:grid-cols-4' : 'grid grid-cols-2 gap-3 sm:grid-cols-4', className)}>
       {tiles.map((t, i) => {
         const key = t.key ?? `${i}-${t.label}`
         // A number that could not load shows no change line either (an arrow beside "—" would be a made-up claim).
-        const change = t.compare && t.value !== null ? computeStatChange(t.compare.current, t.compare.previous, { vs: t.compare.vs, lowerIsBetter: t.compare.lowerIsBetter }) : null
+        const change = !compact && t.compare && t.value !== null ? computeStatChange(t.compare.current, t.compare.previous, { vs: t.compare.vs, lowerIsBetter: t.compare.lowerIsBetter }) : null
         const body = (
-          <div className={cn('h-full rounded-ui border border-surface-line bg-surface p-3', t.href && 'hover:bg-surface-subtle')} title={t.value === null ? 'Couldn’t load' : undefined}>
+          <div className={cn(compact ? 'h-full rounded-ui border border-surface-line bg-surface px-3 py-2' : 'h-full rounded-ui border border-surface-line bg-surface p-3', t.href && 'hover:bg-surface-subtle')} title={t.value === null ? 'Couldn’t load' : undefined}>
             <p className="text-ui-sm text-ink-muted">{t.label}</p>
-            <p className={cn('break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'])}>{t.value === null ? '—' : t.value}</p>
+            <p className={cn(compact ? 'break-words text-ui-lg font-bold tabular-nums' : 'break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'])}>{t.value === null ? '—' : t.value}</p>
             {change ? (
               <p data-testid="ticker-change" className={cn('text-ui-sm font-semibold', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
                 {ARROW[change.dir]}{change.dir === 'flat' ? '' : ' '}{change.text}
@@ -47,7 +47,7 @@ export function StatTiles({ tiles, className }: { tiles: StatTile[]; className?:
               </p>
             ) : null}
             {t.trend ? <p className="text-ui-sm font-semibold text-ink">{t.trend.dir === 'up' ? '▲' : '▼'} {t.trend.text}</p> : null}
-            {t.hint ? <p className="text-ui-sm text-ink-muted">{t.hint}</p> : null}
+            {t.hint && !compact ? <p className="text-ui-sm text-ink-muted">{t.hint}</p> : null}
           </div>
         )
         return t.href ? (
