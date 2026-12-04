@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 
+import EmailLink from '@/components/EmailLink'
+import PhoneLink from '@/components/PhoneLink'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui'
 import { logFileEvent } from '@/lib/customer-file/events'
@@ -10,9 +12,9 @@ import { logFileEvent } from '@/lib/customer-file/events'
 type Field = 'phone' | 'email'
 
 /**
- * Phone and email on the file, editable in place: tap the value, type, Save. It writes through the one customer writer
+ * Phone and email on the file: the value is a selectable tel:/mailto: link (PhoneLink / EmailLink); the pencil button beside it opens the editor, type, Save. It writes through the one customer writer
  * (PATCH /api/customers/<id>, partial body) so the same permission, category-scope and QuickBooks rules apply. Without
- * `canEdit` it is plain text (the server refuses the write anyway).
+ * `canEdit` there is no pencil (the server refuses the write anyway).
  */
 export default function ContactLine({ customerId, phone, email, canEdit }: { customerId: string; phone: string | null; email: string | null; canEdit: boolean }) {
   const router = useRouter()
@@ -67,14 +69,23 @@ export default function ContactLine({ customerId, phone, email, canEdit }: { cus
       )
     }
     const text = current[f]
-    return canEdit ? (
-      <button type="button" onClick={() => start(f)} aria-label={`Edit ${label.toLowerCase()}`} className="inline-flex min-h-tap items-center gap-2 text-ui-base text-ink">
-        <span className="text-ink-muted">{label}</span>
-        <span className="font-medium underline decoration-dotted">{text || `Add ${label.toLowerCase()}`}</span>
-      </button>
-    ) : text ? (
-      <span className="inline-flex min-h-tap items-center gap-2 text-ui-base text-ink"><span className="text-ink-muted">{label}</span><span className="font-medium">{text}</span></span>
+    const shown = text ? (
+      f === 'phone' ? <PhoneLink value={text} className="inline-flex min-h-tap items-center font-medium text-brand-800 underline-offset-2 hover:underline" /> : <EmailLink value={text} className="inline-flex min-h-tap items-center break-all font-medium text-brand-800 underline-offset-2 hover:underline" />
+    ) : canEdit ? (
+      <span className="font-medium text-ink-muted">{`Add ${label.toLowerCase()}`}</span>
     ) : null
+    if (!shown) return null
+    return (
+      <span className="inline-flex flex-wrap items-center gap-x-2 text-ui-base text-ink">
+        <span className="text-ink-muted">{label}</span>
+        {shown}
+        {canEdit ? (
+          <button type="button" onClick={() => start(f)} aria-label={`Edit ${label.toLowerCase()}`} className="inline-flex min-h-tap min-w-tap items-center justify-center rounded-ui text-ink hover:bg-surface-subtle">
+            <span aria-hidden="true">✎</span>
+          </button>
+        ) : null}
+      </span>
+    )
   }
 
   return (
