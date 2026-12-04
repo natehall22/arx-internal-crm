@@ -600,9 +600,6 @@
     "shadow": 1,
     "solid": 1
   },
-  "components/CopyableContact.tsx": {
-    "radius": 1
-  },
   "components/DeleteLeadButton.tsx": {
     "radius": 1
   },

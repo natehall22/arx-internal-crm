@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 
 import { formatDateTime } from '@/lib/format'
+import PhoneLink from '@/components/PhoneLink'
 import { Button, Card, CardContent, Input, confirmDialog, toast } from '@/components/ui'
 
 type Totals = { texts: number; segments: number; costMicros: number }
@@ -170,9 +171,7 @@ export default function TextingSettings() {
               {view.inbox.map((m) => (
                 <li key={m.id} className="flex flex-col gap-1 py-3 text-ui-base text-ink">
                   <span className="font-semibold">
-                    <a className="underline" href={`tel:${m.from}`}>
-                      {m.from}
-                    </a>{' '}
+                    <PhoneLink value={m.from} className="underline" />{' '}
                     · {when(m.at)}
                     {m.kind === 'optout_phrase' || m.kind === 'wrong_number' ? ' · treated as “stop”' : ''}
                   </span>

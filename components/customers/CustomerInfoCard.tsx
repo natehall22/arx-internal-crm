@@ -2,6 +2,7 @@
 
 import EditCustomerButton from '@/components/customers/EditCustomerSheet'
 import PhoneLink from '@/components/PhoneLink'
+import EmailLink from '@/components/EmailLink'
 
 interface Customer {
   id: string
@@ -34,9 +35,7 @@ export default function CustomerInfoCard({ customer, canEdit = true, actions }: 
         <div>
           <span className="font-medium">Email:</span>{' '}
           {customer.email && customer.email !== 'none@none.com' ? (
-            <a href={`mailto:${customer.email}`} className="inline-flex min-h-tap items-center text-brand-700 hover:text-brand-900">
-              {customer.email}
-            </a>
+            <EmailLink value={customer.email} className="inline-flex min-h-tap items-center break-all text-brand-700 hover:text-brand-900" />
           ) : (
             <span className="text-gray-600">No email</span>
           )}

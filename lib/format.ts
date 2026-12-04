@@ -94,6 +94,13 @@ export function telHref(v: Maybe<string>): string | null {
   return null
 }
 
+/** "mailto:name@example.com" for a plausible address (one @, a dot in the domain, no spaces); null otherwise (also the "none@none.com" placeholder). */
+export function mailtoHref(v: Maybe<string>): string | null {
+  const e = v?.trim()
+  if (!e || e.toLowerCase() === 'none@none.com' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return null
+  return `mailto:${e}`
+}
+
 /** Rewrites any US phone number inside a sentence as "(704) 903-8092" (search subtitles built in SQL carry the raw digits). */
 export function formatPhonesInText(text: string): string {
   return text.replace(/(^|\D)(?:\+?1[\s.-]?)?\(?(\d{3})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})(?!\d)/g, '$1($2) $3-$4')

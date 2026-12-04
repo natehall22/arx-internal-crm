@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import CloseScheduleModal, { type CloseScheduleConfirm } from '@/components/appointments/CloseScheduleModal'
 import { formatPhone } from '@/lib/format'
+import PhoneLink from '@/components/PhoneLink'
 
 type ActivityRow = {
   id: string
@@ -112,7 +113,6 @@ export default function InsideSalesFollowUpDrawer({
         ? 'Example: Customer is ready for the next visit. Review prior notes before arriving and confirm the right decision-maker will be there.'
         : 'Example: Customer available after 6 PM. Wife needs Spanish support. Confirm husband is home before driving out.'
 
-  const phoneDigits = customerPhone ? customerPhone.replace(/\D/g, '') : ''
 
   if (!visible) return null
 
@@ -262,13 +262,7 @@ export default function InsideSalesFollowUpDrawer({
               <span className="text-sm font-semibold text-gray-900">{headline}</span>
             </div>
             <p className="mt-2 text-sm text-gray-700">
-              {customerPhone && phoneDigits ? (
-                <a href={`tel:${phoneDigits}`} className="font-medium text-brand-800 hover:underline">
-                  {formatPhone(customerPhone)}
-                </a>
-              ) : (
-                <span>No phone on file</span>
-              )}
+              <PhoneLink value={customerPhone} empty="No phone on file" className="font-medium text-brand-800 hover:underline" />
               <span className="text-gray-700">
                 {assignedToName ? ` · Assigned: ${assignedToName}` : ' · Unassigned'}
               </span>
@@ -318,13 +312,7 @@ export default function InsideSalesFollowUpDrawer({
                 <p className="text-xs font-medium uppercase tracking-wide text-amber-700">{drawerEyebrow}</p>
                 <h2 className="mt-1 text-xl font-bold text-gray-900">{customerName}</h2>
                 <p className="mt-1 text-sm text-gray-600">
-                  {customerPhone && phoneDigits ? (
-                    <a href={`tel:${phoneDigits}`} className="font-medium text-brand-800 hover:underline">
-                      {formatPhone(customerPhone)}
-                    </a>
-                  ) : (
-                    'No phone on file'
-                  )}
+                  <PhoneLink value={customerPhone} empty="No phone on file" className="font-medium text-brand-800 hover:underline" />
                 </p>
               </div>
               <button

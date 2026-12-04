@@ -24,6 +24,7 @@ import { resolveContractTotalSquares } from '@/lib/sold-roof-squares'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import PhoneLink from '@/components/PhoneLink'
+import EmailLink from '@/components/EmailLink'
 import { filesObjectHref, filesObjectHrefOrExternal } from '@/lib/files/files-object'
 import { shrinkFileForUpload } from '@/lib/photo-shrink'
 
@@ -724,7 +725,7 @@ export default function ProposalDetailPage() {
                 <p className="font-medium text-gray-900">{proposal.customer_name}</p>
                 <p className="text-gray-900">{proposal.customer_address}</p>
                 {proposal.customer_phone && <p className="text-gray-900"><PhoneLink value={proposal.customer_phone} /></p>}
-                {proposal.customer_email && <p className="text-gray-900">{proposal.customer_email}</p>}
+                {proposal.customer_email && <p className="text-gray-900"><EmailLink value={proposal.customer_email} /></p>}
               </div>
               <div className="text-right">
                 <h3 className="text-sm font-medium text-gray-700 uppercase tracking-wider mb-2">Project Total</h3>
