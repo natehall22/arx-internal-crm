@@ -12,6 +12,8 @@ import { BILLING_BASIS_LABELS, EMPTY_PRICING, billingBasisChoices, type BillingB
 
 type Option = { id: string; name: string }
 const ADD_TYPE = '__add_service_type__'
+type TradeRow = { slug: string; label: string; active?: boolean }
+const squeeze = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase()
 
 type Load = { ready: boolean; canEdit: boolean; templates: ServicePlanTemplate[]; starters: StarterTemplate[]; trades: Array<{ slug: string; label: string }>; crews: Option[]; people: Option[] }
 type Draft = { id: string | null; updated_at: string | null; name: string; trade: string; description: string; service_lines: string; seasons: Season[]; billing_basis: BillingBasis; taxable: boolean; pricing: PlanPricing; steps: PlanStep[]; active: boolean }
@@ -51,6 +53,7 @@ export default function ServicePlanTemplatesCard() {
   const [busy, setBusy] = React.useState(false)
   // "+ Add a service type…": an owner adds a trade through the same route Settings → Job setup uses.
   const [newType, setNewType] = React.useState<string | null>(null)
+  const [turnOn, setTurnOn] = React.useState<TradeRow | null>(null)
   const [newTypeError, setNewTypeError] = React.useState<string | null>(null)
   // "New prices start on": plans keep today's price for visits before this day (empty = from each plan's next visit).
   const [startsOn, setStartsOn] = React.useState('')
@@ -103,15 +106,43 @@ export default function ServicePlanTemplatesCard() {
     if (!label) return setNewTypeError('Enter a name')
     setBusy(true)
     setNewTypeError(null)
+    setTurnOn(null)
+    const known = new Set(data?.trades.map((t) => t.slug) ?? [])
     const res = await fetch('/api/admin/job-setup/trades', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'add', label }) }).catch(() => null)
-    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; trades?: Array<{ slug: string; label: string; active?: boolean }> }
+    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; trades?: TradeRow[] }
+    if (!res || !res.ok) {
+      if (res && res.status === 409) {
+        // Already on the list: if it is turned off, offer to turn it back on.
+        const all = await fetch('/api/admin/job-setup/trades', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { trades?: TradeRow[] } | null
+        const off = (all?.trades ?? []).find((t) => t.active === false && squeeze(t.label) === squeeze(label))
+        if (off) setTurnOn(off)
+      }
+      setBusy(false)
+      return setNewTypeError(out.error || 'Could not add the service type')
+    }
     setBusy(false)
-    if (!res || !res.ok) return setNewTypeError(out.error || 'Could not add the service type')
-    const added = (out.trades ?? []).find((t) => t.label.toLowerCase() === label.toLowerCase())
+    // The new trade is the active one that was not in the list before (the server tidies spaces in the name).
+    const fresh = (out.trades ?? []).filter((t) => t.active !== false && !known.has(t.slug))
+    const added = fresh.length === 1 ? fresh[0] : fresh.find((t) => squeeze(t.label) === squeeze(label))
     if (!added) return setNewTypeError('Added, but it did not come back — refresh and pick it from the list')
-    setData((cur) => (cur && !cur.trades.some((t) => t.slug === added.slug) ? { ...cur, trades: [...cur.trades, { slug: added.slug, label: added.label }] } : cur))
-    setDraft({ ...draft, trade: added.slug })
+    selectTrade(added)
+  }
+
+  function selectTrade(t: TradeRow) {
+    setData((cur) => (cur && !cur.trades.some((x) => x.slug === t.slug) ? { ...cur, trades: [...cur.trades, { slug: t.slug, label: t.label }] } : cur))
+    setDraft((cur) => (cur ? { ...cur, trade: t.slug } : cur))
     setNewType(null)
+    setTurnOn(null)
+  }
+
+  async function turnTradeBackOn() {
+    if (!turnOn) return
+    setBusy(true)
+    const res = await fetch('/api/admin/job-setup/trades', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'setActive', slug: turnOn.slug, active: true }) }).catch(() => null)
+    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string }
+    setBusy(false)
+    if (!res || !res.ok) return setNewTypeError(out.error || 'Could not turn it back on')
+    selectTrade(turnOn)
   }
 
   async function previewPush(id: string) {
@@ -227,6 +258,7 @@ export default function ServicePlanTemplatesCard() {
                     )}
                   </Field>
                   {newTypeError ? <p role="alert" className="text-sm font-medium text-red-700">{newTypeError}</p> : null}
+                  {turnOn ? <Button type="button" size="sm" variant="secondary" loading={busy} onClick={() => void turnTradeBackOn()}>Turn it back on</Button> : null}
                   <div className="flex gap-2">
                     <Button type="button" size="sm" loading={busy} disabled={!newType.trim()} onClick={() => void addServiceType()}>Add service type</Button>
                     <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => setNewType(null)}>Cancel</Button>
@@ -257,7 +289,7 @@ export default function ServicePlanTemplatesCard() {
               </label>
               <DialogFooter className="sticky bottom-0 bg-surface pt-2">
                 <Button type="button" variant="secondary" disabled={busy} onClick={() => setDraft(null)}>Cancel</Button>
-                <Button type="submit" loading={busy} disabled={!draft.name.trim() || !draft.trade}>Save template</Button>
+                <Button type="submit" loading={busy} disabled={!draft.name.trim() || !draft.trade || newType !== null}>Save template</Button>
               </DialogFooter>
             </form>
           </DialogContent>

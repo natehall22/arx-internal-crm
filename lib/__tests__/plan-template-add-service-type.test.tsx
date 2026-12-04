@@ -60,4 +60,26 @@ describe('New plan template: + Add a service type', () => {
     expect(screen.queryByRole('button', { name: /new plan template/i })).toBeNull()
     expect(screen.queryByText('+ Add a service type…')).toBeNull()
   })
+
+  it('409 for a turned-off trade offers "Turn it back on" and selects it', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init })
+      if (url === '/api/admin/job-setup/trades') {
+        if (!init?.method) return { ok: true, status: 200, json: async () => ({ trades: [{ slug: 'lawn_care', label: 'Lawn care', active: true }, { slug: 'pool_care', label: 'Pool care', active: false }] }) }
+        const b = JSON.parse(String(init.body))
+        if (b.action === 'add') return { ok: false, status: 409, json: async () => ({ error: 'Pool care is already on the list' }) }
+        return { ok: true, status: 200, json: async () => ({ trades: [] }) }
+      }
+      return { ok: true, status: 200, json: async () => load(true) }
+    }) as unknown as typeof fetch
+    render(<ServicePlanTemplatesCard />)
+    fireEvent.click(await screen.findByRole('button', { name: /new plan template|new template|add/i }))
+    fireEvent.change(await screen.findByLabelText(/Service type/), { target: { value: '__add_service_type__' } })
+    fireEvent.change(await screen.findByLabelText('New service type name'), { target: { value: 'Pool  care' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add service type' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn it back on' }))
+    await waitFor(() => expect((screen.getByLabelText(/Service type/) as HTMLSelectElement).value).toBe('pool_care'))
+    expect(calls.some((c) => c.init?.body && JSON.parse(String(c.init.body)).action === 'setActive')).toBe(true)
+  })
 })
