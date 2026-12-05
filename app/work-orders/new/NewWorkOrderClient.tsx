@@ -385,7 +385,7 @@ export default function NewWorkOrderClient({
                 <AddressAutocomplete
                   value={formData.address}
                   onChange={(v) => setFormData(prev => ({ ...prev, address: v }))}
-                  onPick={(p) => setFormData(prev => ({ ...prev, address: [p.line, p.unit].filter(Boolean).join(' '), city: p.city, state: p.state, zip: p.zip }))}
+                  onPick={(p) => setFormData(prev => ({ ...prev, address: [p.line, p.unit].filter(Boolean).join(' '), city: p.city || prev.city, state: p.state || prev.state, zip: p.zip || prev.zip }))}
                   autoComplete="address-line1"
                   className="w-full px-4 py-2 border border-gray-300 rounded-lg text-base"
                   placeholder="Street address"

@@ -1,4 +1,4 @@
-import { parsePlaceAddress, singleLine, stripCountry, unitLabel } from '@/lib/places-address'
+import { keepTyped, parsePlaceAddress, singleLine, splitTypedUnit, stripCountry, unitLabel } from '@/lib/places-address'
 
 const c = (type: string, long: string, short = long) => ({ types: [type], longText: long, shortText: short })
 
@@ -71,5 +71,35 @@ describe('singleLine / stripCountry', () => {
   it('builds a line from the parts when Google gave no text', () => {
     const p = parsePlaceAddress([c('street_number', '5'), c('route', 'Elm St'), c('subpremise', '4'), c('locality', 'Concord'), c('administrative_area_level_1', 'North Carolina', 'NC'), c('postal_code', '28025')])
     expect(singleLine(p)).toBe('5 Elm St Unit 4, Concord, NC 28025')
+  })
+})
+
+describe('keepTyped: a pick never shortens what was typed', () => {
+  const road = parsePlaceAddress([c('route', 'Brigstock Ln'), c('locality', 'Concord')])
+  const full = parsePlaceAddress([c('street_number', '77'), c('route', 'Brigstock Ln'), c('postal_code', '28025')])
+
+  it('keeps a typed house number when the pick is the road alone', () => {
+    expect(keepTyped('77 Brigs', road).street).toBe('77 Brigstock Ln')
+    expect(keepTyped('77A Brigs', road).street).toBe('77A Brigstock Ln')
+  })
+  it('uses the pick when it has a number', () => {
+    expect(keepTyped('7 Brig', full).street).toBe('77 Brigstock Ln')
+  })
+  it('keeps the typed text when the pick has no street at all', () => {
+    expect(keepTyped('Lot 14 Oak Ridge', parsePlaceAddress([])).street).toBe('Lot 14 Oak Ridge')
+  })
+  it('keeps a typed unit when the pick has none, and takes the pick unit when it has one', () => {
+    expect(keepTyped('77 Brigstock Ln Apt 4', full)).toMatchObject({ street: '77 Brigstock Ln', unit: 'Apt 4' })
+    expect(keepTyped('77 Brigstock Ln #B', full).unit).toBe('#B')
+    const withUnit = parsePlaceAddress([c('street_number', '77'), c('route', 'Brigstock Ln'), c('subpremise', '9')])
+    expect(keepTyped('77 Brigstock Ln Apt 4', withUnit).unit).toBe('Unit 9')
+  })
+  it('keeps a typed ZIP the pick lacks', () => {
+    expect(keepTyped('77 Brigstock Ln, Concord NC 28027', road).zip).toBe('28027')
+    expect(keepTyped('77 Brigstock Ln', full).zip).toBe('28025')
+  })
+  it('splitTypedUnit leaves a plain street alone', () => {
+    expect(splitTypedUnit('12 Oak Ln')).toEqual({ street: '12 Oak Ln', unit: '' })
+    expect(splitTypedUnit('12 Oak Ln, Suite 200')).toEqual({ street: '12 Oak Ln', unit: 'Suite 200' })
   })
 })

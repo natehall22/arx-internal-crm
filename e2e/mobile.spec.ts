@@ -2109,7 +2109,7 @@ test('add property / Google absent, the address box is plain and the form still 
   await dialog.getByRole('button', { name: 'Add property', exact: true }).click()
   await expect.poll(() => posted.length).toBe(1)
   expect(posted[0]).toMatchObject({ address_line1: '77 Brigstock Ln', city: 'Concord', state: 'NC', zip: '28025' })
-  expect(posted[0]).not.toHaveProperty('lat')
+  expect(posted[0]).toMatchObject({ lat: null, lng: null })
 })
 
 // Reports home for a service company: billed and collected as two labelled numbers; no roofing KPIs.

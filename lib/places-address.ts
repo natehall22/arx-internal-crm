@@ -84,3 +84,26 @@ export function singleLine(p: PlaceAddress): string {
   const tail = [p.state, p.zip].filter(Boolean).join(' ')
   return [line1, p.city, tail].filter(Boolean).join(', ')
 }
+
+const UNIT_TAIL = /[\s,]+((?:apt|apartment|unit|suite|ste|bldg|building|fl|floor|rm|room)\.?\s*[\w-]+|#\s*[\w-]+)\s*$/i
+
+/** A unit the person typed at the end of the street text ("12 Oak Ln Apt 4", "12 Oak Ln #B"), with the street left without it. */
+export function splitTypedUnit(typed: string): { street: string; unit: string } {
+  const m = typed.match(UNIT_TAIL)
+  if (!m || m.index === undefined) return { street: typed.trim(), unit: '' }
+  return { street: typed.slice(0, m.index).trim(), unit: m[1].trim() }
+}
+
+/**
+ * What a pick may put in the street box without losing what was typed: the pick's street, but a house number the person typed
+ * stays when Google's suggestion is the road alone (new lots), and a typed unit stays when the pick has none. Pure.
+ */
+export function keepTyped(typed: string, p: PlaceAddress): { street: string; unit: string; zip: string } {
+  const t = splitTypedUnit(typed)
+  let street = p.street
+  const num = t.street.match(/^(\d+[A-Za-z]?(?:-\d+)?)\s+\S/)
+  if (num && street && !/^\d/.test(street)) street = `${num[1]} ${street}`
+  if (!street) street = t.street
+  const typedZip = typed.match(/\b(\d{5})(?:-\d{4})?\s*$/)
+  return { street, unit: p.unit || t.unit, zip: p.zip || (typedZip ? typedZip[1] : '') }
+}
