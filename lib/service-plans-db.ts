@@ -64,6 +64,7 @@ import {
   type VisitEffect,
 } from '@/lib/service-plans'
 import type { Development } from '@/lib/developments-db'
+import { loadPhotoUrls } from '@/lib/entity-photo'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadWorkOrderRollCounts, recordWorkOrderMoves } from '@/lib/work-order-moves-db'
 import { loadEquipmentNames, loadPlanEquipment, machinesRefusal, savePlanEquipment } from '@/lib/truck-sheet-db'
@@ -523,7 +524,15 @@ export async function loadTemplates(
   }
   const templates = ((data ?? []) as Record<string, unknown>[]).map(templateFromRow)
   await attachTemplateExtras(admin, orgId, templates)
+  await attachTemplateImages(admin, orgId, templates)
   return { ready: true, templates }
+}
+
+/** Each template's photo, read apart (migration 202612050030). Decoration: a missing column or a failed read means no photo, never an error. */
+async function attachTemplateImages(admin: SupabaseClient, orgId: string, templates: ServicePlanTemplate[]): Promise<void> {
+  if (templates.length === 0) return
+  const photos = await loadPhotoUrls(admin, orgId, 'service_plan_templates', templates.map((t) => t.id))
+  for (const t of templates) t.image_url = photos.get(t.id) ?? null
 }
 
 /** Package fields of templates, read apart from TEMPLATE_COLUMNS (tolerant before migration 202612050010). */
@@ -550,6 +559,7 @@ export async function loadTemplate(admin: SupabaseClient, orgId: string, id: str
   if (!data) return null
   const t = templateFromRow(data as Record<string, unknown>)
   await attachTemplateExtras(admin, orgId, [t])
+  await attachTemplateImages(admin, orgId, [t])
   return t
 }
 

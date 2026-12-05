@@ -4,6 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 
 import { BottomBar } from '@/components/ui/bottom-bar'
+import { PhotoField } from '@/components/ui/photo-field'
 import { PageHeader } from '@/components/ui/page-header'
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea, toast } from '@/components/ui'
 import {
@@ -174,6 +175,20 @@ export default function PackageEditor({ id }: { id: string | null }) {
             <input type="checkbox" className="h-6 w-6" checked={draft.active} onChange={(e) => set({ active: e.target.checked })} />
             Offered (can be sold)
           </label>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Photo</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {template ? (
+            // A photo is not part of the package's saved fields: it saves on its own, and the template reloads for its new save version.
+            <PhotoField endpoint={`/api/admin/service-plan-templates/${template.id}/image`} name={template.name} imageUrl={template.image_url ?? null} canEdit={d.canEdit} onChange={() => void load()} />
+          ) : (
+            <p className="text-ui-base text-ink">Save the package first, then add its photo.</p>
+          )}
         </CardContent>
       </Card>
 

@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { CardControls, MessageBox, PayButton, TextsToggle } from '@/components/portal/PortalActions'
 import { dayLabel, money, monthDay, shortDate } from '@/components/portal/format'
 import JobProgressCard from '@/components/portal/JobProgressCard'
+import { PhotoBanner } from '@/components/ui/photo-banner'
 import PortalShell, { Panel, type PortalCompany } from '@/components/portal/PortalShell'
 import type { PortalHome } from '@/lib/portal/data'
 
@@ -140,6 +141,7 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
           <ul className="divide-y divide-[#e5e3dc]">
             {home.plans.map((p) => (
               <li key={p.id} className="py-3">
+                {p.imageUrl ? <PhotoBanner src={p.imageUrl} alt={p.name} className="mb-2 rounded-ui" /> : null}
                 <p className="text-lg font-bold">{p.name}{p.status === 'paused' ? ' (paused)' : ''}</p>
                 {p.address ? <p className="text-base">{p.address}</p> : null}
                 {p.schedule ? <p className="text-base">{p.schedule}</p> : null}

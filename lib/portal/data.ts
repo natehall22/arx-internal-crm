@@ -24,6 +24,7 @@ import { resolveJobOpportunityId, resolveJobProposalId } from '@/lib/job-sold-sc
 import { isQuietJobStatus } from '@/lib/portal/job-stages'
 import { loadPortalSettings } from '@/lib/portal/settings'
 import { loadPortalThread } from '@/lib/threads/portal-thread'
+import { loadPhotoUrls } from '@/lib/entity-photo'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { PortalSession } from '@/lib/portal/server'
 
@@ -36,7 +37,7 @@ export type PortalDocument = { id: string; title: string; kind: 'document' | 'ph
 /** A signed change order or a shared inspection report: opens through its own existing link. */
 export type PortalPaperwork = { id: string; title: string; href: string; date: string }
 export type { PortalCheckup, PortalJob }
-export type PortalPlan = { id: string; name: string; address: string | null; status: 'active' | 'paused'; schedule: string; price: string | null; nextVisit: string | null }
+export type PortalPlan = { id: string; name: string; address: string | null; status: 'active' | 'paused'; schedule: string; price: string | null; nextVisit: string | null; imageUrl: string | null }
 export type PortalMessage = { id: string; fromCustomer: boolean; body: string; date: string }
 export type PortalCard = { available: boolean; label: string | null; autopay: boolean; expired: boolean }
 
@@ -75,8 +76,8 @@ async function soft<T>(label: string, fn: () => PromiseLike<{ data: unknown; err
   return (data ?? []) as Rows<T>
 }
 
-type PlanRow = { id: string; name: string; status: string; property_id: string | null; seasons: unknown; price: number | null; billing_basis: string; steps: unknown; one_off: boolean | null }
-const PLAN_COLS = 'id, name, status, property_id, seasons, price, billing_basis, steps, one_off'
+type PlanRow = { id: string; name: string; status: string; property_id: string | null; seasons: unknown; price: number | null; billing_basis: string; steps: unknown; one_off: boolean | null; template_id: string | null }
+const PLAN_COLS = 'id, name, status, property_id, seasons, price, billing_basis, steps, one_off, template_id'
 
 /** The customer's own ids that other lookups hang from. */
 async function ownIds(admin: SupabaseClient, orgId: string, customerId: string) {
@@ -204,6 +205,8 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
     const cur = nextByPlan.get(v.service_plan_id)
     if (!cur || v.scheduled_date < cur) nextByPlan.set(v.service_plan_id, v.scheduled_date)
   }
+  // The plan type's photo (its template's), only for this customer's own plans' templates; no photo or a failed read = none.
+  const planPhotos = await loadPhotoUrls(admin, orgId, 'service_plan_templates', ids.plans.map((p) => p.template_id))
   const plans: PortalPlan[] = ids.plans.filter((p) => p.one_off !== true && (p.status === 'active' || p.status === 'paused')).map((p) => ({
     id: p.id,
     name: p.name,
@@ -212,6 +215,7 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
     schedule: Array.isArray(p.seasons) ? scheduleSummary(p.seasons as Season[]) : '',
     price: p.price == null ? null : `${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(p.price))} ${BILLING_BASIS_LABELS[p.billing_basis as BillingBasis] ?? ''}`.trim(),
     nextVisit: nextByPlan.get(p.id) ?? null,
+    imageUrl: (p.template_id && planPhotos.get(p.template_id)) || null,
   }))
 
   // ---- saved card / autopay ----

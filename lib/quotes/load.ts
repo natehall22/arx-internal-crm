@@ -11,6 +11,7 @@ import { loadCustomerTaxExemption, loadOrgSalesTax } from '@/lib/sales-tax-serve
 import { taxRatesByIds } from '@/lib/sales-tax'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isMissingColumn } from '@/lib/supabase/errors'
+import { loadPhotoUrls } from '@/lib/entity-photo'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadTemplates } from '@/lib/service-plans-db'
@@ -261,10 +262,10 @@ export type QuoteView = {
   number: string
   scope: string
   /** Every required line, by name: a customer must see what they are approving. (`show_to_customer` is the roofing proposal PDF's own flag and is not read here; price-book add-ons default it to false.) */
-  required: Array<{ id: string; name: string; description: string; cents: number; quantity?: number | null; unit?: string }>
-  options: Array<{ id: string; name: string; description: string; cents: number; defaultOn: boolean; quantity?: number | null; unit?: string }>
+  required: Array<{ id: string; name: string; description: string; cents: number; quantity?: number | null; unit?: string; imageUrl?: string }>
+  options: Array<{ id: string; name: string; description: string; cents: number; defaultOn: boolean; quantity?: number | null; unit?: string; imageUrl?: string }>
   /** Recurring service lines (a service plan is made on approval); shown apart from the one-time lines and total. */
-  recurring: Array<{ id: string; name: string; description: string; detail: string; optional: boolean; defaultOn: boolean }>
+  recurring: Array<{ id: string; name: string; description: string; detail: string; optional: boolean; defaultOn: boolean; imageUrl?: string }>
   /** The short terms line(s) for the recurring part, one per billing basis in use. */
   recurringTerms: string[]
   /** False for a recurring-only quote: no one-time total, no deposit. */
@@ -302,8 +303,11 @@ export function buildQuoteView(args: {
   state: QuoteViewState
   company: QuoteView['company']
   approval: QuoteView['approval']
+  /** Photo URL by line id (`loadQuotePhotos`): only lines of THIS quote can appear, and a line without an entry shows no photo. */
+  photos?: Record<string, string>
 }): QuoteView {
   const { ctx } = args
+  const photoOf = (id: string) => (args.photos?.[id] ? { imageUrl: args.photos[id] } : {})
   const all = priceForSelection(ctx, ctx.lines.filter(isOptionalLine).map((l) => l.id))
   const required: QuoteView['required'] = []
   const options: QuoteView['options'] = []
@@ -314,14 +318,14 @@ export function buildQuoteView(args: {
       const info = ctx.recurring[l.id]
       // A line that cannot be sold is hidden when optional (it can't be ticked); a required one makes the quote unavailable (below).
       if (info && recurringLineSellable(ctx, l)) {
-        recurring.push({ id: l.id, name: l.name, description: l.description ?? '', detail: info.facts.detail, optional: isOptionalLine(l), defaultOn: l.optional_default_on === true })
+        recurring.push({ id: l.id, name: l.name, description: l.description ?? '', detail: info.facts.detail, optional: isOptionalLine(l), defaultOn: l.optional_default_on === true, ...photoOf(l.id) })
         if (!terms.includes(info.facts.termsLine)) terms.push(info.facts.termsLine)
       }
       continue
     }
     const cents = all.lineCents[l.id] ?? 0
-    if (isOptionalLine(l)) options.push({ id: l.id, name: l.name, description: l.description ?? '', cents, defaultOn: l.optional_default_on === true, quantity: l.quantity ?? null, unit: l.unit ?? '' })
-    else required.push({ id: l.id, name: l.name, description: l.description ?? '', cents, quantity: l.quantity ?? null, unit: l.unit ?? '' })
+    if (isOptionalLine(l)) options.push({ id: l.id, name: l.name, description: l.description ?? '', cents, defaultOn: l.optional_default_on === true, quantity: l.quantity ?? null, unit: l.unit ?? '', ...photoOf(l.id) })
+    else required.push({ id: l.id, name: l.name, description: l.description ?? '', cents, quantity: l.quantity ?? null, unit: l.unit ?? '', ...photoOf(l.id) })
   }
   const p = ctx.proposal
   const d = effectiveDeposit(p, ctx.settings)
@@ -352,6 +356,26 @@ export function buildQuoteView(args: {
     fingerprint: fingerprintOf(ctx),
     approval: args.approval,
   }
+}
+
+/**
+ * The photos a customer's quote page may show, by LINE id: a one-time line's price-book item photo, a recurring line's plan
+ * template photo. Ids come only from this quote's own lines (`ctx.lines`) and are read in this company, so no other quote's,
+ * customer's or company's picture can appear. Display data: any failure = no photos. Only the page calls this (not approval).
+ */
+export async function loadQuotePhotos(admin: SupabaseClient, orgId: string, ctx: QuoteContext): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  try {
+    const items = await loadPhotoUrls(admin, orgId, 'pricebook_items', ctx.lines.filter((l) => !isRecurringLine(l)).map((l) => l.pricebook_item_id))
+    const plans = await loadPhotoUrls(admin, orgId, 'service_plan_templates', ctx.lines.filter(isRecurringLine).map((l) => l.service_plan_template_id))
+    for (const l of ctx.lines) {
+      const url = isRecurringLine(l) ? (l.service_plan_template_id ? plans.get(l.service_plan_template_id) : undefined) : l.pricebook_item_id ? items.get(l.pricebook_item_id) : undefined
+      if (url) out[l.id] = url
+    }
+  } catch (e) {
+    console.error('[quote] photos unavailable', e)
+  }
+  return out
 }
 
 export async function companyForQuote(admin: SupabaseClient, orgId: string): Promise<QuoteView['company']> {

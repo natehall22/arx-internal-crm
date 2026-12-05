@@ -1136,9 +1136,6 @@
     "h1": 2,
     "radius": 4
   },
-  "components/pricebook/PricebookItemPhotoCell.tsx": {
-    "radius": 1
-  },
   "components/project-tools/BudgetCard.tsx": {
     "radius": 6
   },

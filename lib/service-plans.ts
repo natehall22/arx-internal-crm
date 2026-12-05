@@ -1031,6 +1031,8 @@ export type ServicePlanTemplate = {
   /** Annual package (migration 202612050010; loaded apart from TEMPLATE_COLUMNS): what is included, and the term. */
   included_services: IncludedService[]
   term_months: number | null
+  /** The one optional photo (migration 202612050030; read apart from TEMPLATE_COLUMNS by `attachTemplateImages`, so a company without the column sees none). */
+  image_url?: string | null
   active: boolean
   version: number
   updated_at: string
