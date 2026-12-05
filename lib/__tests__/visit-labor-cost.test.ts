@@ -322,7 +322,7 @@ describe('the payroll hours lease (time_feed_try_lock): only `true` is held', ()
     const { db, calls } = feedDb([])
     await expect(sync(db)).rejects.toThrow('Payroll hours are being updated for this person — try again')
     t.mockRestore()
-    expect(calls).toHaveLength(20)
+    expect(calls).toHaveLength(40) // 40 × 300 ms = 12 s, longer than the 10 s lease: a dead holder can't cause this
     expect(saveHoursEntries).not.toHaveBeenCalled()
   })
 
@@ -336,6 +336,16 @@ describe('the payroll hours lease (time_feed_try_lock): only `true` is held', ()
     const other = feedDb([], { code: 'PGRST202', message: 'Could not find the function public.time_feed_try_lock_v2 in the schema cache' })
     await expect(sync(other.db)).rejects.toMatchObject({ code: 'PGRST202' })
     expect(saveHoursEntries).not.toHaveBeenCalled()
+  })
+})
+
+describe('one person’s held lease never drops the rest of the crew', () => {
+  it('U1 stays locked: U2’s hours are still saved, U1 is noted in skipped, and the error is raised at the end', async () => {
+    const t = jest.spyOn(global, 'setTimeout').mockImplementation(((fn: () => void) => { fn(); return 0 as never }) as never)
+    const db = createFakeDb(seed().tables as never, { rpc: { time_feed_try_lock: (a) => (a.p_user === U1 ? false : true), time_feed_unlock: () => null } })
+    await expect(syncTimeFeeds(db.client, 'org1', { userIds: [U1, U2], instants: [T('07:00').toISOString()], jobIds: [], workOrderIds: [], actorUserId: null })).rejects.toThrow(/try again/)
+    t.mockRestore()
+    expect(saveHoursEntries.mock.calls.map((c) => (c[1] as { entries: Array<{ user_id: string }> }).entries[0].user_id)).toEqual([U2])
   })
 })
 

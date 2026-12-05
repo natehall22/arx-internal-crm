@@ -19,6 +19,8 @@ import { loadCronOrgs, type CronOrg } from '@/lib/cron-orgs'
 import { sendScheduledReports } from '@/lib/reporting/scheduled'
 
 export const dynamic = 'force-dynamic'
+// Runs every company's morning work, incl. the forgotten-clock check that re-syncs payroll hours (lease waits up to ~12 s).
+export const maxDuration = 300
 
 type SupabaseAdmin = ReturnType<typeof createServiceClient>
 
