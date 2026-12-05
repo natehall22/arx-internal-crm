@@ -8,7 +8,7 @@ import ScrollToSection from '@/components/customer-file/ScrollToSection'
 import SectionToggle from '@/components/customer-file/SectionToggle'
 import TabBody from '@/components/customer-file/TabBody'
 import QuickActionBox from '@/components/customer-file/QuickActionBox'
-import { builderLeadsFile } from '@/lib/builder-customer'
+import { builderLeads } from '@/lib/customer-file/bar'
 import { loadBuilderState } from '@/lib/customer-file/builder-state'
 import { quoteHrefFor } from '@/lib/customer-file/quote-href'
 import { loadFileAbilities } from '@/lib/customer-file/abilities'
@@ -61,7 +61,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   const { canSendForm, canEditCustomer } = await loadFileAbilities(ctx)
   const builder = await loadBuilderState(ctx.viewer, customerId, ctx.category).catch(() => null)
   // A builder's deal with no pipeline yet: its quote is a one-off job and lives under the header's More, not in the quick actions.
-  const leads = !!builder && builderLeadsFile(ctx)
+  const leads = builderLeads(ctx, builder)
   const quoteHref = leads ? null : quoteHrefFor(ctx)
   const allowed = sectionTabs(ctx.tabs)
   const open = resolveOpen({ allowed, urlOpen: parseOpenParam(openParam), saved: savedSections(ctx.profile.ui_prefs), focus: focus as FileTab | null, current: currentStageSection(ctx.stages, ctx.landing) })

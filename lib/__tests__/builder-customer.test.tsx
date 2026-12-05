@@ -4,7 +4,7 @@ import FileHeader from '@/components/customer-file/FileHeader'
 import { HARNESS_FILE_CTX } from '@/e2e/fixtures'
 import { builderLeadsFile, builderProgressLine, builderStateFrom, developmentsNeedingAgreement, developmentsOf, isBuilderCustomer, lotCountOf, NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
 import { developmentAgreementHref } from '@/lib/development-agreements'
-import { builderBarOpts, fileBar } from '@/lib/customer-file/bar'
+import { builderBarOpts, builderLeads, fileBar } from '@/lib/customer-file/bar'
 import type { CustomerExtras } from '@/lib/customer-file/customer-extras'
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn(), refresh: jest.fn() }), useParams: () => ({ tab: 'overview' }), usePathname: () => '/c/c1/d/d2/overview', useSearchParams: () => new URLSearchParams() }))
@@ -55,6 +55,7 @@ describe('builderStateFrom', () => {
     expect(s?.progressLine).toBe('Add this builder’s lots to get started.')
   })
   it('a customer with a lot but no new-build category is not a builder', () => expect(builderStateFrom({ customerId: 'c1', category: null, projectTools: true, extras: extras([{ community: 'Oak Ridge' }]) })).toBeNull())
+  it('the customer records could not be read: nothing, not "No lots yet."', () => expect(builderStateFrom({ customerId: 'c1', category: 'new_build', projectTools: true, extras: null })).toBeNull())
   it('no project tools: null even in the new-build category', () => expect(builderStateFrom({ customerId: 'c1', category: 'new_build', projectTools: false, extras: extras([]) })).toBeNull())
   it('a read-only viewer is still a builder (line and chip) but gets no tools', () => {
     const s = builderStateFrom({ customerId: 'c1', category: 'new_build', projectTools: true, extras: extras([{ community: 'Oak Ridge' }], null) })
@@ -81,6 +82,18 @@ describe('bottom bar', () => {
   it('without the options nothing changes', () => expect(fileBar(c)).toMatchObject({ next: { label: 'Do the estimate visit' }, show: true }))
   it('a read-only builder has no Add lots, so no bar of its own', () => {
     expect(fileBar({ tabs: ['overview'], next: null } as never, builderBarOpts({ proposalCount: 0, signedContract: false, job: null }, state({ lotCount: 0, canAct: false })))).toMatchObject({ show: false })
+  })
+  it('a booked or completed appointment also means the deal has its own pipeline', () => {
+    expect(builderLeadsFile({ proposalCount: 0, signedContract: false, job: null, hasAppointment: true })).toBe(false)
+    expect(builderLeadsFile({ proposalCount: 0, signedContract: false, job: null, hasAppointment: false })).toBe(true)
+  })
+  it('only a builder who has Add lots leads with the lots path (read-only and field viewers keep the normal next step)', () => {
+    const bare = { proposalCount: 0, signedContract: false, job: null }
+    expect(builderLeads(bare, state({ lotCount: 0 }))).toBe(true)
+    expect(builderLeads(bare, state({ lotCount: 0, canAct: false }))).toBe(false)
+    expect(builderLeads(bare, null)).toBe(false)
+    const readOnly = builderBarOpts(bare, state({ lotCount: 0, canAct: false }))
+    expect(fileBar(c, readOnly)).toMatchObject({ next: { label: 'Do the estimate visit' } })
   })
   it('a deal has its own pipeline once it has a quote, a signed contract or a job', () => {
     expect(builderLeadsFile({ proposalCount: 0, signedContract: false, job: null })).toBe(true)
@@ -130,12 +143,18 @@ describe('Customer File header', () => {
     expect(container.querySelector('[data-testid=builder-progress]')).toBeNull()
     expect(getByTestId('category-chip')).toBeTruthy()
   })
-  it('a read-only viewer sees the builder line and chip, no buttons, and not the homeowner stepper', async () => {
-    const { container } = await draw({ ...bare, category: 'new_build', next: null }, state({ lotCount: 2, canAct: false }))
-    expect(container.textContent).toContain('2 lots in 1 development')
+  it('a read-only viewer sees the chip but no buttons, and keeps the deal’s normal stepper and next step', async () => {
+    const { container } = await draw({ ...bare, category: 'new_build' }, state({ lotCount: 2, canAct: false }))
     expect(container.querySelector('[data-testid=category-chip]')).toBeTruthy()
     expect(container.querySelector('[data-testid=builder-add-lots]')).toBeNull()
-    expect(container.querySelector('ol[aria-label="Progress"]')).toBeNull()
+    expect(container.textContent).toContain('Do the estimate visit ▸')
+    expect(stepsOf(container)).toHaveLength(7)
+  })
+  it('a pre-quote builder deal with a booked appointment keeps "Do the estimate visit ▸" and its stepper, with Add lots beside it', async () => {
+    const { container, getByTestId } = await draw({ ...bare, category: 'new_build', hasAppointment: true }, state({ lotCount: 2 }))
+    expect(container.textContent).toContain('Do the estimate visit ▸')
+    expect(stepsOf(container)).toHaveLength(7)
+    expect(getByTestId('builder-add-lots')).toBeTruthy()
   })
   it('a renamed category shows its own label on the chip', async () => {
     const categories = [{ slug: 'new_build', label: 'Builder', sort: 30, active: true }]

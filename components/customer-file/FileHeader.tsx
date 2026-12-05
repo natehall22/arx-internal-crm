@@ -6,7 +6,7 @@ import Stepper from '@/components/customer-file/Stepper'
 import BuilderActions from '@/components/customer-file/BuilderActions'
 import BuilderProgress from '@/components/customer-file/BuilderProgress'
 import { categoryLabel } from '@/lib/categories'
-import { builderLeadsFile, type BuilderState } from '@/lib/builder-customer'
+import type { BuilderState } from '@/lib/builder-customer'
 import { quoteHrefFor } from '@/lib/customer-file/quote-href'
 import NotesSheetButton from '@/components/customer-file/NotesSheetButton'
 import { BottomBar } from '@/components/ui/bottom-bar'
@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { describeLastContact, type LastContact } from '@/lib/customer-last-contact'
 import type { FileContext } from '@/lib/customer-file/load'
 import { currentStageSection, surfaceOfSection } from '@/lib/customer-file/sections'
-import { builderBarOpts, fileBar } from '@/lib/customer-file/bar'
+import { builderBarOpts, builderLeads, fileBar } from '@/lib/customer-file/bar'
 import { TAB_LABELS } from '@/lib/customer-file/access'
 
 /** Sticky identity block: who, where, how to reach them, which deal, where the deal stands, what's next, pinned alerts. */
@@ -23,7 +23,7 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
   const { customer, deal, deals, job, stages, pinned } = ctx
   const bar = fileBar(ctx, builderBarOpts(ctx, builder))
   // A builder's deal with no pipeline of its own: the lots path replaces the homeowner stepper and next step (its quote is a one-off, under More). A deal that has its own pipeline keeps all of it.
-  const leads = !!builder && builderLeadsFile(ctx)
+  const leads = builderLeads(ctx, builder)
   const quoteHref = leads ? quoteHrefFor(ctx) : null
   const base = `/c/${customer.id}/d/${deal.id}`
   const maps = deal.address_text || customer.address_text

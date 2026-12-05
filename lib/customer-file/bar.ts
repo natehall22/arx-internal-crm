@@ -15,6 +15,11 @@ export function fileBar(ctx: Pick<FileContext, 'tabs' | 'next'>, opts: { builder
 }
 
 /** The bar options for a builder file: the header and the layout padding ask the same question. Null builder = the homeowner bar. */
-export function builderBarOpts(ctx: Pick<FileContext, 'proposalCount' | 'signedContract' | 'job'>, builder: BuilderState | null) {
-  return { builderActions: !!builder?.lots, builderLeads: !!builder && builderLeadsFile(ctx) }
+export function builderBarOpts(ctx: Pick<FileContext, 'proposalCount' | 'signedContract' | 'job'> & { hasAppointment?: boolean }, builder: BuilderState | null) {
+  return { builderActions: !!builder?.lots, builderLeads: builderLeads(ctx, builder) }
+}
+
+/** The lots path replaces the deal's own steps only for a builder who HAS Add lots (read-only and field viewers keep the normal next step) and whose deal has no pipeline yet. */
+export function builderLeads(ctx: Pick<FileContext, 'proposalCount' | 'signedContract' | 'job'> & { hasAppointment?: boolean }, builder: BuilderState | null): boolean {
+  return !!builder?.lots && builderLeadsFile(ctx)
 }
