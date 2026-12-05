@@ -1,10 +1,11 @@
 'use client'
 
+import { useRouter } from 'next/navigation'
 import * as React from 'react'
 
 import { CustomFieldInputs, draftFrom, patchFrom, saveCustomFieldValues, type DraftValues } from '@/components/custom-fields/CustomFieldsCard'
 import AgreementBit from '@/components/ops/AgreementBit'
-import { AGREEMENT_NEEDED } from '@/lib/development-agreements'
+import { AGREEMENT_NEEDED, developmentAgreementHref } from '@/lib/development-agreements'
 import AddLotsSheet from '@/components/customer-file/AddLotsSheet'
 import { useLotsChanged } from '@/lib/customer-file/quick-events'
 import DevelopmentPicker from '@/components/customer-file/DevelopmentPicker'
@@ -72,6 +73,7 @@ export default function PropertiesCard({
   /** A builder customer (lib/builder-customer.ts): always the full card, titled Developments & lots, Add lots a real button in its header. */
   builder?: boolean
 }) {
+  const router = useRouter()
   const [properties, setProperties] = React.useState(initial)
   const [editing, setEditing] = React.useState<{ id: string | null; form: Form; fields: DraftValues } | null>(null)
   const [saving, setSaving] = React.useState(false)
@@ -85,7 +87,7 @@ export default function PropertiesCard({
   const lotsDirty = React.useRef(false)
 
   // The header's Add lots saved lots: reload the list (a hook, so it sits above the early return below).
-  useLotsChanged(() => { void reloadAfterLots() })
+  useLotsChanged(() => { void reloadAfterLots(false) }) // the header's sheet refreshes the page itself
 
   const activeFields = propertyFields.filter((d) => d.active)
   const mode = propertiesDisplayMode({ ready, properties, hasPropertyFields: activeFields.length > 0, canEdit })
@@ -162,13 +164,14 @@ export default function PropertiesCard({
     }
   }
 
-  async function reloadAfterLots() {
+  async function reloadAfterLots(refresh = true) {
     const res = await fetch(`/api/customers/${customerId}/properties?all=1`, { cache: 'no-store' }).catch(() => null)
     const data = (res ? await res.json().catch(() => ({})) : {}) as { properties?: Property[] }
     if (data.properties) {
       setProperties(data.properties)
       setDevNames(Array.from(new Map(data.properties.filter((p) => p.community).map((p) => [developmentKey(p.community), p.community as string])).values()).sort())
       setExpanded(true)
+      if (refresh) router.refresh() // the header (lot count, Send agreement) and the other cards read the same lots
     }
   }
 
@@ -325,7 +328,7 @@ export default function PropertiesCard({
       </CardHeader>
       <CardContent>
         {visible.length === 0 ? (
-          <p className="text-ui-base text-ink">{builder ? 'No lots yet. Tap Add lots to start.' : 'No properties yet.'}</p>
+          <p className="text-ui-base text-ink">{builder ? (lots ? 'No lots yet. Tap Add lots to start.' : 'No lots yet.') : 'No properties yet.'}</p>
         ) : (
           <>
             {plain.length > 0 ? <ul className="divide-y divide-surface-line">{plain.map(renderRow)}</ul> : null}
@@ -339,7 +342,7 @@ export default function PropertiesCard({
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {lots ? (
-                        <AgreementBit status={lots.agreements?.[g.key] ?? AGREEMENT_NEEDED} sendHref={lots.canSendAgreement ? `/signing/new?customerId=${customerId}&development=${encodeURIComponent(g.name)}` : null} />
+                        <AgreementBit status={lots.agreements?.[g.key] ?? AGREEMENT_NEEDED} sendHref={lots.canSendAgreement ? developmentAgreementHref(customerId, g.name) : null} />
                       ) : null}
                       {lots ? (
                         <a href={`/ops/developments?customer=${customerId}&development=${encodeURIComponent(g.name)}`} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline">

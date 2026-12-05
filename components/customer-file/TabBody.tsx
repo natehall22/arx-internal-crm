@@ -20,7 +20,7 @@ import { formatDate } from '@/lib/format'
 import { isFileTab, type FileTab } from '@/lib/customer-file/access'
 import { proposalCountLabel } from '@/lib/customer-file/stage'
 import { loadFile } from '@/lib/customer-file/load'
-import { builderStateFrom } from '@/lib/customer-file/builder-state'
+import { loadBuilderState } from '@/lib/customer-file/builder-state'
 import { loadCustomerExtrasOnce } from '@/lib/customer-file/customer-extras'
 import { requireAuth } from '@/lib/auth'
 import { maySendForms } from '@/lib/signing/access'
@@ -81,7 +81,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
   const bookingCtx = checkups && checkups.some((c) => c.kind === 'inspection' && (c.status === 'due' || c.status === 'booked')) ? await loadCheckupBookingContext(admin, ctx.viewer.orgId).catch(() => null) : null
   const access = extras?.access ?? (await resolveCustomerAccess(admin, ctx.viewer, customer.id).catch(() => null))
   // A builder (lib/builder-customer.ts): the Properties / Developments card leads the Overview.
-  const builder = !!builderStateFrom(customer.id, ctx.category, extras)
+  const builder = !!(await loadBuilderState(ctx.viewer, customer.id, ctx.category).catch(() => null))
   return (
     <div className="space-y-4">
       {builder && extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} builder />}

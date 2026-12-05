@@ -36,6 +36,9 @@ export function coveredLabel(s: AgreementStatus): string | null {
   return s.state === 'signed' ? `Covered by development agreement${s.signedYmd ? ` (signed ${dayLabel(s.signedYmd)})` : ''}` : null
 }
 
+/** The ONE "send the development agreement" link: the send-a-form screen with the builder and development prefilled. Callers decide WHO may use it (maySendForms). */
+export const developmentAgreementHref = (customerId: string, development: string): string => `/signing/new?customerId=${customerId}&development=${encodeURIComponent(development)}`
+
 /** The map key for one builder + development. */
 export const agreementKey = (customerId: string, community: string): string => `${customerId}|${developmentKey(community)}`
 

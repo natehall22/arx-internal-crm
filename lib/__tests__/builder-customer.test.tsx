@@ -2,8 +2,9 @@ import { act, render } from '@testing-library/react'
 
 import FileHeader from '@/components/customer-file/FileHeader'
 import { HARNESS_FILE_CTX } from '@/e2e/fixtures'
-import { builderProgressLine, builderStateFrom, developmentsNeedingAgreement, developmentsOf, isBuilderCustomer, lotCountOf, NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
-import { fileBar } from '@/lib/customer-file/bar'
+import { builderLeadsFile, builderProgressLine, builderStateFrom, developmentsNeedingAgreement, developmentsOf, isBuilderCustomer, lotCountOf, NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
+import { developmentAgreementHref } from '@/lib/development-agreements'
+import { builderBarOpts, fileBar } from '@/lib/customer-file/bar'
 import type { CustomerExtras } from '@/lib/customer-file/customer-extras'
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn(), refresh: jest.fn() }), useParams: () => ({ tab: 'overview' }), usePathname: () => '/c/c1/d/d2/overview', useSearchParams: () => new URLSearchParams() }))
@@ -15,16 +16,16 @@ const PRECISION_BUILDER = 'bf452cb6-3e76-4129-9434-135eba1d7916'
 const lots = { developments: ['Oak Ridge'], trades: [], canCreateJobs: true, agreements: {}, canSendAgreement: true }
 const extras = (properties: Array<{ community: string | null }>, l: CustomerExtras['lots'] = lots) => ({ properties, lots: l }) as unknown as CustomerExtras
 
-describe('isBuilderCustomer', () => {
-  it('new-build category alone is a builder', () => expect(isBuilderCustomer({ category: NEW_BUILD_CATEGORY, lotCount: 0, lotsOn: true })).toBe(true))
-  it('any lot alone is a builder', () => expect(isBuilderCustomer({ category: 'residential', lotCount: 1, lotsOn: true })).toBe(true))
-  it('no category and no lots is not', () => {
-    expect(isBuilderCustomer({ category: null, lotCount: 0, lotsOn: true })).toBe(false)
-    expect(isBuilderCustomer({ category: 'residential', lotCount: 0, lotsOn: true })).toBe(false)
+const state = (o: { lotCount: number; agreementsToSend?: string[]; canAct?: boolean }) =>
+  ({ customerId: 'c1', lots: o.canAct === false ? null : lots, lotCount: o.lotCount, developmentCount: o.lotCount ? 1 : 0, agreementsToSend: o.agreementsToSend ?? [], progressLine: builderProgressLine(o.lotCount, o.lotCount ? 1 : 0, o.canAct !== false) }) as never
+
+describe('isBuilderCustomer (category only)', () => {
+  it('the new-build category is a builder', () => expect(isBuilderCustomer({ category: NEW_BUILD_CATEGORY, projectTools: true })).toBe(true))
+  it('having lots does NOT make a builder: a homeowner who typed a subdivision keeps the homeowner layout', () => {
+    expect(isBuilderCustomer({ category: 'residential', projectTools: true })).toBe(false)
+    expect(isBuilderCustomer({ category: null, projectTools: true })).toBe(false)
   })
-  it('lots feature off: nobody is a builder (roofing / no project tools)', () => {
-    expect(isBuilderCustomer({ category: NEW_BUILD_CATEGORY, lotCount: 5, lotsOn: false })).toBe(false)
-  })
+  it('without property tools nobody is a builder (roofing)', () => expect(isBuilderCustomer({ category: NEW_BUILD_CATEGORY, projectTools: false })).toBe(false))
   it('counts only properties with a development', () => {
     expect(lotCountOf([{ community: 'Oak Ridge' }, { community: '  ' }, { community: null }, {}])).toBe(1)
   })
@@ -39,37 +40,54 @@ describe('isBuilderCustomer', () => {
   })
   it('progress line', () => {
     expect(builderProgressLine(0, 0)).toBe('Add this builder’s lots to get started.')
+    expect(builderProgressLine(0, 0, false)).toBe('No lots yet.')
     expect(builderProgressLine(1, 1)).toBe('1 lot in 1 development')
     expect(builderProgressLine(12, 2)).toBe('12 lots in 2 developments')
   })
+  it('one agreement link for every place that sends it', () => expect(developmentAgreementHref('c1', 'Oak Ridge')).toBe('/signing/new?customerId=c1&development=Oak%20Ridge'))
 })
 
 describe('builderStateFrom', () => {
   it(`the Precision test builder (${PRECISION_BUILDER}: new_build, no lots yet) gets the builder layout straight away`, () => {
-    const s = builderStateFrom(PRECISION_BUILDER, 'new_build', extras([]))
+    const s = builderStateFrom({ customerId: PRECISION_BUILDER, category: 'new_build', projectTools: true, extras: extras([]) })
     expect(s).not.toBeNull()
     expect(s?.lotCount).toBe(0)
     expect(s?.progressLine).toBe('Add this builder’s lots to get started.')
   })
-  it('a homeowner with no lots is null', () => expect(builderStateFrom('c1', 'residential', extras([]))).toBeNull())
-  it('a customer with a lot is a builder whatever the category', () => expect(builderStateFrom('c1', null, extras([{ community: 'Oak Ridge' }]))?.lotCount).toBe(1))
-  it('viewers without edit / companies without project tools (lots null) are never builders', () => {
-    expect(builderStateFrom('c1', 'new_build', extras([{ community: 'Oak Ridge' }], null))).toBeNull()
-    expect(builderStateFrom('c1', 'new_build', null)).toBeNull()
+  it('a customer with a lot but no new-build category is not a builder', () => expect(builderStateFrom({ customerId: 'c1', category: null, projectTools: true, extras: extras([{ community: 'Oak Ridge' }]) })).toBeNull())
+  it('no project tools: null even in the new-build category', () => expect(builderStateFrom({ customerId: 'c1', category: 'new_build', projectTools: false, extras: extras([]) })).toBeNull())
+  it('a read-only viewer is still a builder (line and chip) but gets no tools', () => {
+    const s = builderStateFrom({ customerId: 'c1', category: 'new_build', projectTools: true, extras: extras([{ community: 'Oak Ridge' }], null) })
+    expect(s?.lots).toBeNull()
+    expect(s?.progressLine).toBe('1 lot in 1 development')
+    expect(s?.agreementsToSend).toEqual([])
   })
   it('offers Send agreement only when the viewer may send', () => {
     const props = [{ community: 'Oak Ridge' }]
-    expect(builderStateFrom('c1', null, extras(props))?.agreementsToSend).toEqual(['Oak Ridge'])
-    expect(builderStateFrom('c1', null, extras(props, { ...lots, canSendAgreement: false }))?.agreementsToSend).toEqual([])
+    expect(builderStateFrom({ customerId: 'c1', category: 'new_build', projectTools: true, extras: extras(props) })?.agreementsToSend).toEqual(['Oak Ridge'])
+    expect(builderStateFrom({ customerId: 'c1', category: 'new_build', projectTools: true, extras: extras(props, { ...lots, canSendAgreement: false }) })?.agreementsToSend).toEqual([])
   })
 })
 
 describe('bottom bar', () => {
   const c = { tabs: ['overview', 'sales'], next: { label: 'Do the estimate visit', tab: 'sales' } } as never
-  it('a builder drops the homeowner next step but always has the bar', () => {
-    expect(fileBar(c, { builder: true })).toMatchObject({ next: null, show: true })
+  it('a builder whose deal has no pipeline drops the homeowner next step but always has the bar', () => {
+    expect(fileBar({ tabs: ['overview'], next: null } as never, { builderActions: true, builderLeads: true })).toMatchObject({ next: null, show: true })
+    expect(fileBar(c, { builderActions: true, builderLeads: true })).toMatchObject({ next: null, show: true })
   })
-  it('without the option nothing changes', () => expect(fileBar(c)).toMatchObject({ next: { label: 'Do the estimate visit' }, show: true }))
+  it('a builder whose deal has its own pipeline keeps the next step', () => {
+    expect(fileBar(c, { builderActions: true, builderLeads: false })).toMatchObject({ next: { label: 'Do the estimate visit' }, show: true })
+  })
+  it('without the options nothing changes', () => expect(fileBar(c)).toMatchObject({ next: { label: 'Do the estimate visit' }, show: true }))
+  it('a read-only builder has no Add lots, so no bar of its own', () => {
+    expect(fileBar({ tabs: ['overview'], next: null } as never, builderBarOpts({ proposalCount: 0, signedContract: false, job: null }, state({ lotCount: 0, canAct: false })))).toMatchObject({ show: false })
+  })
+  it('a deal has its own pipeline once it has a quote, a signed contract or a job', () => {
+    expect(builderLeadsFile({ proposalCount: 0, signedContract: false, job: null })).toBe(true)
+    expect(builderLeadsFile({ proposalCount: 1, signedContract: false, job: null })).toBe(false)
+    expect(builderLeadsFile({ proposalCount: 0, signedContract: true, job: null })).toBe(false)
+    expect(builderLeadsFile({ proposalCount: 0, signedContract: false, job: {} })).toBe(false)
+  })
 })
 
 describe('Customer File header', () => {
@@ -77,15 +95,18 @@ describe('Customer File header', () => {
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as never
     global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ role: 'owner', fullAccess: true, permissions: [] }) })) as never
   })
-  const draw = async (builder: Parameters<typeof FileHeader>[0]['builder']) => {
-    const r = render(<FileHeader ctx={{ ...HARNESS_FILE_CTX, viewer: { pricingBarred: false, setterLike: false }, proposalWord: 'Quote', category: builder ? 'new_build' : null } as never} canSendForSignature canEditCustomer builder={builder} />)
+  const base = { ...HARNESS_FILE_CTX, viewer: { pricingBarred: false, setterLike: false }, proposalWord: 'Quote' }
+  // A deal with nothing of its own yet (no quote, contract or job).
+  const bare = { ...base, job: null, proposalCount: 0, signedContract: false, next: { label: 'Do the estimate visit', tab: 'sales' } }
+  const draw = async (ctx: object, builder: Parameters<typeof FileHeader>[0]['builder']) => {
+    const r = render(<FileHeader ctx={ctx as never} canSendForSignature canEditCustomer builder={builder} />)
     await act(async () => { await Promise.resolve() })
     return r
   }
-  const state = (lotCount: number, agreementsToSend: string[]) => ({ customerId: 'c1', lots, lotCount, developmentCount: lotCount ? 1 : 0, agreementsToSend, progressLine: builderProgressLine(lotCount, lotCount ? 1 : 0) }) as never
+  const stepsOf = (c: HTMLElement) => Array.from(c.querySelectorAll('ol[aria-label="Progress"] li')).map((li) => li.textContent?.replace('✓ ', ''))
 
-  it('a builder sees Add lots, Send agreement, the lot steps and a category chip, not the homeowner stepper or next step', async () => {
-    const { container, getByTestId } = await draw(state(3, ['Oak Ridge']))
+  it('a builder with no pipeline yet sees Add lots, Send agreement, the lot steps and a chip, not the stepper or next step', async () => {
+    const { container, getByTestId } = await draw({ ...bare, category: 'new_build' }, state({ lotCount: 3, agreementsToSend: ['Oak Ridge'] }))
     const text = container.textContent ?? ''
     expect(getByTestId('builder-add-lots').textContent).toBe('Add lots')
     expect(getByTestId('builder-send-agreement').getAttribute('href')).toBe('/signing/new?customerId=c1&development=Oak%20Ridge')
@@ -93,17 +114,37 @@ describe('Customer File header', () => {
     expect(text).toContain('3 lots in 1 development')
     expect(text).toContain('Scheduled → Done → Invoiced → Paid')
     expect(container.querySelector('ol[aria-label="Progress"]')).toBeNull()
-    expect(text).not.toContain('Mark installed')
+    expect(text).not.toContain('Do the estimate visit')
   })
   it('a builder with no lots sees the short empty line', async () => {
-    const { container } = await draw(state(0, []))
+    const { container } = await draw({ ...bare, category: 'new_build' }, state({ lotCount: 0 }))
     expect(container.textContent).toContain('Add this builder’s lots to get started.')
     expect(container.querySelector('[data-testid=builder-send-agreement]')).toBeNull()
   })
+  it('a builder with a Signed deal still shows that deal’s stepper and "Schedule it ▸", with Add lots beside it', async () => {
+    const ctx = { ...base, category: 'new_build', signedContract: true, proposalCount: 1, next: { label: 'Schedule it', tab: 'job' } }
+    const { container, getByTestId } = await draw(ctx, state({ lotCount: 3, agreementsToSend: ['Oak Ridge'] }))
+    expect(container.textContent).toContain('Schedule it ▸')
+    expect(stepsOf(container)).toEqual(['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled', 'Installed', 'Paid'])
+    expect(getByTestId('builder-add-lots')).toBeTruthy()
+    expect(container.querySelector('[data-testid=builder-progress]')).toBeNull()
+    expect(getByTestId('category-chip')).toBeTruthy()
+  })
+  it('a read-only viewer sees the builder line and chip, no buttons, and not the homeowner stepper', async () => {
+    const { container } = await draw({ ...bare, category: 'new_build', next: null }, state({ lotCount: 2, canAct: false }))
+    expect(container.textContent).toContain('2 lots in 1 development')
+    expect(container.querySelector('[data-testid=category-chip]')).toBeTruthy()
+    expect(container.querySelector('[data-testid=builder-add-lots]')).toBeNull()
+    expect(container.querySelector('ol[aria-label="Progress"]')).toBeNull()
+  })
+  it('a renamed category shows its own label on the chip', async () => {
+    const categories = [{ slug: 'new_build', label: 'Builder', sort: 30, active: true }]
+    const { getByTestId } = await draw({ ...bare, category: 'new_build', categories }, state({ lotCount: 1 }))
+    expect(getByTestId('category-chip').textContent).toBe('Builder')
+  })
   it('a homeowner keeps the stepper and the next step, with no Add lots', async () => {
-    const { container } = await draw(null)
-    const steps = Array.from(container.querySelectorAll('ol[aria-label="Progress"] li')).map((li) => li.textContent?.replace('✓ ', ''))
-    expect(steps).toEqual(['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled', 'Installed', 'Paid'])
+    const { container } = await draw({ ...base, category: null }, null)
+    expect(stepsOf(container)).toEqual(['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled', 'Installed', 'Paid'])
     expect(container.textContent).toContain('Mark installed')
     expect(container.querySelector('[data-testid=builder-add-lots]')).toBeNull()
     expect(container.querySelector('[data-testid=category-chip]')).toBeNull()

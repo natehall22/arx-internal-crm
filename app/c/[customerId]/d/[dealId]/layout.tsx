@@ -4,7 +4,7 @@ import DesktopOnly from '@/components/customer-file/DesktopOnly'
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import { requireAuth } from '@/lib/auth'
 import { loadBuilderState } from '@/lib/customer-file/builder-state'
-import { fileBar } from '@/lib/customer-file/bar'
+import { builderBarOpts, fileBar } from '@/lib/customer-file/bar'
 import { loadFileAbilities } from '@/lib/customer-file/abilities'
 import { currentStageSection, surfaceOfSection } from '@/lib/customer-file/sections'
 import { loadFile } from '@/lib/customer-file/load'
@@ -22,13 +22,13 @@ export default async function CustomerFileLayout({ children, params }: { childre
   // Service and builder companies: "Last contact: Nov 12 · call by Jake" under the name (roofing shows nothing new).
   const orgProfile = await loadOrgProfile(admin, ctx.viewer.orgId)
   const lastContact = orgProfile.features.servicePlans || orgProfile.features.projectTools ? ((await loadLastContacts(admin, ctx.viewer.orgId, authUser.id, [params.customerId])).get(params.customerId) ?? null) : undefined
-  // A builder (new-build category or any lot; property tools on, viewer may edit) gets the lots path up front. Anyone else: null, as before.
+  // A builder (new-build category, property tools on) gets the lots path up front. Anyone else: null, with no extra read.
   const builder = await loadBuilderState(ctx.viewer, params.customerId, ctx.category).catch(() => null)
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <FileHeader ctx={ctx} canSendForSignature={canSendForSignature} canEditCustomer={canEditCustomer} lastContact={lastContact} builder={builder} />
-      <div className={`mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_24rem] ${fileBar(ctx, { builder: !!builder }).show ? 'pb-28 lg:pb-4' : ''}`}>
+      <div className={`mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_24rem] ${fileBar(ctx, builderBarOpts(ctx, builder)).show ? 'pb-28 lg:pb-4' : ''}`}>
         <main className="min-w-0">{children}</main>
         <aside className="hidden lg:block">
           <div className="sticky top-16">
