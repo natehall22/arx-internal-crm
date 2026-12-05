@@ -52,7 +52,7 @@ export async function approvePayWeek(
   // refreshed, nothing is paid. Time clock off (the original company today) or no clock people: nothing happens here.
   const clock = await resyncPayWeekClockHours(admin, orgId, { periodId, cutoffAt: period.cutoffAt, actorUserId: input.actorUserId })
   if (!clock.ok) {
-    return { ok: false, status: 409, body: { error: `Hours are out of date for ${clock.people.join(', ')} — the time clock is still updating them. Nothing was paid; try Approve again in a minute.`, code: 'clock_hours_stale' } }
+    return { ok: false, status: 409, body: { error: `Couldn't refresh hours for ${clock.people.join(', ')}. Nothing was paid — try Approve again.`, code: 'clock_hours_stale' } }
   }
 
   const lock = await lockPayrollPeriod(admin, { orgId, periodId, actorUserId: input.actorUserId, status: 'open', expectedTotal: input.expectedTotal, now })

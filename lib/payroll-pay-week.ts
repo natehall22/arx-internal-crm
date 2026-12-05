@@ -126,7 +126,8 @@ export type PayWeekAdvance = {
   limited: boolean
 }
 
-export type PayWeekWarning = { code: string; text: string }
+/** `href`: where to fix it (shown as a link). */
+export type PayWeekWarning = { code: string; text: string; href?: string }
 
 export type PayWeek = {
   period: PayWeekPeriod
@@ -684,6 +685,13 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
     // An advance still owed by someone who is no longer active: nothing will come out of their check any more.
     const gone = advances.filter((a) => advanceOutstanding(a) > 0 && !weekPeople.some((p) => p.id === a.userId && p.active))
     for (const a of gone) warnings.push({ code: 'advance_left', text: `${names.get(a.userId)?.name ?? (await loadNames(admin, orgId, [a.userId])).get(a.userId)?.name ?? 'Someone'} is no longer active and still owes ${fmtMoney(advanceOutstanding(a))} of an advance. Stop it from the Advances list if it will not be repaid.` })
+    // Time clock: people with clocked hours this week but no pay rate. Their hours are not paid or costed; approval still goes
+    // through (Nathan, 2026-12-05), but nobody is missed. Read-only; no pay math here.
+    const noRate = await (await import('@/lib/time-tracking-db')).loadClockedWithoutRate(admin, orgId, { fromIso: period.windowStartIso, toIso: new Date(period.cutoffAt).toISOString(), cutoffAt: period.cutoffAt }).catch((e) => {
+      console.error('pay-week: clocked-without-rate check failed', e)
+      return []
+    })
+    for (const p of noRate) warnings.push({ code: 'clock_no_rate', text: `${p.name} — ${p.hours} h clocked, no pay rate set. These hours aren't paid or costed.`, href: '/admin/comp-plans' })
     // Late money still counts until the window closes: approving earlier leaves those jobs for next week.
     if (period.lateFundingUntil && now.getTime() < new Date(period.lateFundingUntil).getTime() && schedule.lateFunding) {
       warnings.push({ code: 'late_money_open', text: `Money that clears by ${WEEKDAY_NAMES[schedule.lateFunding.weekday]} ${clockWords(schedule.lateFunding.time)} still pays on this check. Approving before then leaves those jobs for next week.` })
