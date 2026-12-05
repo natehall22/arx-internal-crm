@@ -8,8 +8,8 @@ import { timeZoneLabel } from '@/lib/timezone'
 import { CLAIM_INVOICE_INFO, CLAIM_INVOICE_KINDS, MORTGAGE_CHECK_LABELS, MORTGAGE_CHECK_STATUSES, suggestedInvoiceKinds, type ClaimInvoiceKind } from '@/lib/insurance-claims/rules'
 
 const field = 'min-h-[44px] rounded-lg border border-gray-300 px-3 text-base text-gray-900 bg-white'
-const btn = 'min-h-[44px] rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50'
-const btnPrimary = 'min-h-[44px] rounded-lg bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800 disabled:opacity-50'
+const btn = 'min-h-[44px] rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-80'
+const btnPrimary = 'min-h-[44px] rounded-lg bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300'
 
 const usd = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 const dollars = (cents: number | null | undefined) => (cents == null ? '' : (cents / 100).toFixed(2))

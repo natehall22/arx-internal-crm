@@ -128,8 +128,8 @@ export default function SupplierOrdersCard({ jobId, onChanged, onState }: { jobI
   if (setupMissing) return <p className="text-[#2c2c2a]">{setupMissing}</p>
   if (!view) return error ? <p className="text-[#a32d2d]">{error}</p> : null
 
-  const btn = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#5f5e5a] bg-white px-4 py-2 text-sm font-semibold text-[#2c2c2a] disabled:opacity-50'
-  const primary = 'inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-[#2b0a3d] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 sm:w-auto'
+  const btn = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#5f5e5a] bg-white px-4 py-2 text-sm font-semibold text-[#2c2c2a] disabled:opacity-80'
+  const primary = 'inline-flex min-h-[44px] w-full items-center justify-center rounded-lg bg-[#2b0a3d] px-4 py-2 text-sm font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 sm:w-auto'
   const field = 'block w-full min-h-[44px] rounded-lg border border-[#8a877d] bg-white px-3 py-2 text-base text-[#2c2c2a]'
   const when = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   const pdfUrl = (vendorId: string) => `/api/ops/jobs/${jobId}/supplier-orders/preview?vendorId=${vendorId}&kind=order&deliveryDate=${deliveryDate}&format=pdf`
@@ -217,7 +217,7 @@ export default function SupplierOrdersCard({ jobId, onChanged, onState }: { jobI
                 {c.supplierPick && view.canSend ? (
                   <select
                     aria-label="Supplier"
-                    className="min-h-[44px] max-w-full rounded-lg border border-[#8a877d] bg-white px-3 py-2 text-base font-semibold text-[#2c2c2a] disabled:opacity-50"
+                    className="min-h-[44px] max-w-full rounded-lg border border-[#8a877d] bg-white px-3 py-2 text-base font-semibold text-[#2c2c2a] disabled:opacity-80"
                     value={c.vendorId}
                     disabled={switching !== null || busy}
                     onChange={(e) => void switchSupplier(c, e.target.value)}
@@ -339,7 +339,7 @@ export default function SupplierOrdersCard({ jobId, onChanged, onState }: { jobI
               <button type="button" className={btn} onClick={() => { setOpen(null); setPreview(null); setConfirm(null) }}>Close</button>
               <button
                 type="button"
-                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center rounded-lg bg-[#2b0a3d] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center rounded-lg bg-[#2b0a3d] px-4 py-2 text-sm font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 disabled={busy || !preview || preview.blockers.length > 0}
                 onClick={() => send(!!confirm)}
               >

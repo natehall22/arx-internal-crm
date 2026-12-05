@@ -475,7 +475,7 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent }:
         </ul>
       )}
       {err && <p role="alert" className="mt-1 text-ui-sm text-danger">{err}</p>}
-      <button type="button" onClick={send} disabled={busy || !body.trim() || (sendingText && !textReady) || (sendingText && body.length > STAFF_TEXT_MAX)} className="mt-2 min-h-tap w-full rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white disabled:opacity-50">
+      <button type="button" onClick={send} disabled={busy || !body.trim() || (sendingText && !textReady) || (sendingText && body.length > STAFF_TEXT_MAX)} className="mt-2 min-h-tap w-full rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
         {busy ? 'Sending…' : sendingText ? 'Send text' : 'Send'}
       </button>
     </div>

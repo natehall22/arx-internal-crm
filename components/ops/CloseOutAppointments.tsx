@@ -61,7 +61,7 @@ export default function CloseOutAppointments({ hidden }: { hidden: number }) {
             This marks <b>{preview.count}</b> appointment{preview.count === 1 ? '' : 's'} (from {preview.oldest?.slice(0, 10)} to {preview.newest?.slice(0, 10)}) as <b>&ldquo;outcome not recorded&rdquo;</b>. They stay in the history, stop counting in sit/close rates, and you can undo it.
           </p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={busy || preview.count === 0} onClick={() => post({ confirm: preview.count })} className="inline-flex min-h-[44px] items-center rounded-lg bg-[#2b0a3d] px-4 text-sm font-semibold text-white disabled:opacity-50">
+            <button type="button" disabled={busy || preview.count === 0} onClick={() => post({ confirm: preview.count })} className="inline-flex min-h-[44px] items-center rounded-lg bg-[#2b0a3d] px-4 text-sm font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
               Close out {preview.count}
             </button>
             <button type="button" onClick={() => setPreview(null)} className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 px-4 text-sm font-semibold">Cancel</button>

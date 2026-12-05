@@ -656,14 +656,14 @@ export default function InspectionStatusCard({
             type="button"
             onClick={handleFillLater}
             disabled={saving || snoozing || completed || !onFillLater || isEscalated}
-            className="w-full mb-2 py-3 border border-gray-300 text-gray-700 font-medium rounded-xl hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full mb-2 py-3 border border-gray-300 text-gray-700 font-medium rounded-xl hover:bg-gray-100 disabled:opacity-80 disabled:cursor-not-allowed"
           >
             {isEscalated ? 'Feedback required' : snoozing ? 'Snoozing...' : 'Fill Later'}
           </button>
           <button
             onClick={handleSubmit}
             disabled={!selectedOutcome || saving || snoozing || completed}
-            className="w-full py-4 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed text-lg"
+            className="w-full py-4 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed text-lg"
           >
             {saving
               ? 'Saving...'

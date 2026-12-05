@@ -314,7 +314,7 @@ function BonusLineCard({
               type="button"
               onClick={() => onApprove(note)}
               disabled={actionState === 'confirming'}
-              className="min-h-[44px] rounded-xl bg-emerald-700 px-5 py-2 text-sm font-bold text-white transition hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-60"
+              className="min-h-[44px] rounded-xl bg-emerald-700 px-5 py-2 text-sm font-bold text-white transition hover:bg-emerald-600 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
             >
               Approve
             </button>
@@ -322,7 +322,7 @@ function BonusLineCard({
               type="button"
               onClick={() => onReject(note)}
               disabled={actionState === 'confirming'}
-              className="min-h-[44px] rounded-xl border border-red-300 bg-red-50 px-5 py-2 text-sm font-bold text-red-900 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
+              className="min-h-[44px] rounded-xl border border-red-300 bg-red-50 px-5 py-2 text-sm font-bold text-red-900 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-80"
             >
               Reject
             </button>
@@ -336,7 +336,7 @@ function BonusLineCard({
             type="button"
             onClick={onMarkPaid}
             disabled={actionState === 'confirming'}
-            className="min-h-[44px] rounded-xl border border-brand-200 bg-brand-50 px-5 py-2 text-sm font-bold text-brand-900 transition hover:bg-brand-100 disabled:cursor-not-allowed disabled:opacity-60"
+            className="min-h-[44px] rounded-xl border border-brand-200 bg-brand-50 px-5 py-2 text-sm font-bold text-brand-900 transition hover:bg-brand-100 disabled:cursor-not-allowed disabled:opacity-80"
           >
             Mark Paid
           </button>

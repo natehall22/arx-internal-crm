@@ -317,7 +317,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
           <button
             onClick={() => setShowAddModal(true)}
             disabled={availableUsers.length === 0}
-            className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed"
           >
             + Add Closer
           </button>
@@ -529,7 +529,7 @@ export default function CloserQueuePage({ params }: { params: { id: string } }) 
                   <button
                     onClick={handleAddCloser}
                     disabled={saving || !selectedUserId}
-                    className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:opacity-50"
+                    className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                   >
                     {saving ? 'Adding...' : 'Add to Queue'}
                   </button>

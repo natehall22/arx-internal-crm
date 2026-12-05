@@ -129,7 +129,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
             <>
               <p className="mt-1 text-base text-[#2c2c2a]">A deposit of {money(a.depositCents)} is due.</p>
               {a.canPayOnline ? (
-                <button type="button" onClick={() => void payDeposit()} disabled={busy !== null} className="mt-3 min-h-[52px] w-full rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:opacity-60">
+                <button type="button" onClick={() => void payDeposit()} disabled={busy !== null} className="mt-3 min-h-[52px] w-full rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
                   {busy === 'deposit' ? 'Opening…' : `Pay ${money(a.depositCents)} deposit`}
                 </button>
               ) : (
@@ -266,7 +266,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
                   <textarea value={askText} onChange={(e) => setAskText(e.target.value)} rows={4} maxLength={1500} className="mt-1 w-full rounded-lg border border-[#a8a69f] p-3 text-base text-[#2c2c2a]" />
                 </label>
                 <div className="mt-2 flex gap-3">
-                  <button type="button" onClick={() => void sendChanges()} disabled={askState === 'sending'} className="min-h-[48px] flex-1 rounded-xl border-2 border-[#1f2937] px-4 text-base font-bold text-[#1f2937] disabled:opacity-60">{askState === 'sending' ? 'Sending…' : 'Send to us'}</button>
+                  <button type="button" onClick={() => void sendChanges()} disabled={askState === 'sending'} className="min-h-[48px] flex-1 rounded-xl border-2 border-[#1f2937] px-4 text-base font-bold text-[#1f2937] disabled:opacity-80">{askState === 'sending' ? 'Sending…' : 'Send to us'}</button>
                   <button type="button" onClick={() => setAskOpen(false)} className="min-h-[48px] px-4 text-base font-semibold text-[#2c2c2a] underline">Cancel</button>
                 </div>
               </div>
@@ -294,7 +294,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
         <div className="fixed inset-x-0 bottom-0 z-10 border-t border-[#d6d3c9] bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className="mx-auto flex max-w-xl items-center gap-3">
             <div className="min-w-0 flex-1 text-[#2c2c2a]">{view.hasOneTime ? <><div className="text-sm font-semibold">Total</div><div className="text-xl font-bold tabular-nums">{money(price.totalCents)}</div></> : <div className="text-base font-semibold">Nothing due today</div>}</div>
-            <button type="button" onClick={() => void approve()} disabled={busy !== null || done} className="min-h-[52px] flex-1 rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:opacity-60">
+            <button type="button" onClick={() => void approve()} disabled={busy !== null || done} className="min-h-[52px] flex-1 rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
               {busy === 'approve' ? 'Approving…' : 'Approve'}
             </button>
           </div>

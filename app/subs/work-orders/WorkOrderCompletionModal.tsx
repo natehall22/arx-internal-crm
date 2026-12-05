@@ -296,7 +296,7 @@ export default function WorkOrderCompletionModal({
           <button
             onClick={handleSubmit}
             disabled={submitting}
-            className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 disabled:opacity-50 min-h-[44px]"
+            className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 min-h-[44px]"
           >
             {submitting ? t('submitting') : t('submitCompletion')}
           </button>

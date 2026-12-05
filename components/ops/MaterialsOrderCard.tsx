@@ -345,7 +345,7 @@ function OrderRow({
               type="button"
               disabled={saving}
               onClick={() => commit()}
-              className="rounded bg-brand-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-brand-800 disabled:opacity-50"
+              className="rounded bg-brand-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
             >
               {saving ? 'Saving…' : 'Save'}
             </button>
@@ -371,7 +371,7 @@ function OrderRow({
                 type="button"
                 disabled={saving}
                 onClick={() => onSave(item.key, { excluded: !item.isExcluded })}
-                className="rounded border border-gray-300 px-2.5 py-1 text-xs font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:opacity-50"
+                className="rounded border border-gray-300 px-2.5 py-1 text-xs font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:opacity-80"
               >
                 {item.isExcluded ? 'Include' : 'Exclude'}
               </button>

@@ -105,7 +105,7 @@ export default function DefaultPlansCard() {
             {planOptions.map((p) => <option key={p.id} value={p.id}>{p.name}{p.base_percentage != null ? ` (${Number(p.base_percentage)}%)` : ''}{p.is_active ? '' : ' — inactive'}</option>)}
           </select>
         </label>
-        <button type="button" onClick={save} disabled={busy || !role || !planId} className="min-h-[44px] self-end rounded-lg bg-[#2b0a3d] px-4 text-sm font-semibold text-white hover:bg-[#3d1257] disabled:opacity-50">
+        <button type="button" onClick={save} disabled={busy || !role || !planId} className="min-h-[44px] self-end rounded-lg bg-[#2b0a3d] px-4 text-sm font-semibold text-white hover:bg-[#3d1257] disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
           {busy ? 'Saving…' : 'Set default'}
         </button>
       </div>

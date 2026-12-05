@@ -41,7 +41,7 @@ export default function SettledExternallyCard({ jobId, settledAt, reason, canUns
             </label>
             {error ? <p role="alert" className="text-sm text-red-800">{error}</p> : null}
             <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy || !why.trim()} onClick={submit} className="inline-flex min-h-[44px] items-center rounded-lg bg-red-700 px-4 text-sm font-semibold text-white disabled:opacity-50">Unsettle this job</button>
+              <button type="button" disabled={busy || !why.trim()} onClick={submit} className="inline-flex min-h-[44px] items-center rounded-lg bg-red-700 px-4 text-sm font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">Unsettle this job</button>
               <button type="button" onClick={() => setOpen(false)} className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold">Cancel</button>
             </div>
           </div>

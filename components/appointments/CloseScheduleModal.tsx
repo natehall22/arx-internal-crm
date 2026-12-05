@@ -305,7 +305,7 @@ export default function CloseScheduleModal({
                               ? 'bg-brand-700 text-white'
                               : slot.available
                                 ? 'bg-white border border-gray-200 text-gray-900 hover:border-brand-200'
-                                : 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                                : 'bg-gray-100 text-gray-600 cursor-not-allowed'
                           }`}
                         >
                           <span className="flex flex-col items-center gap-0.5">
@@ -354,7 +354,7 @@ export default function CloseScheduleModal({
             type="button"
             disabled={!selectedTime || !selectedCloser}
             onClick={handleConfirm}
-            className="flex-1 py-3 rounded-xl font-semibold bg-brand-700 text-white disabled:opacity-50 disabled:cursor-not-allowed hover:bg-brand-800"
+            className="flex-1 py-3 rounded-xl font-semibold bg-brand-700 text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed hover:bg-brand-800"
           >
             Use this slot
           </button>

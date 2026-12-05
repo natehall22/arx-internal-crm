@@ -305,7 +305,7 @@ export default function FinalPhotosCard({ jobId, trades, claimEvidence = false }
                 <li key={photo.id}>
                   <label className="flex min-h-[44px] items-center gap-3 text-base text-[#2c2c2a]">
                     <input type="checkbox" className="h-5 w-5 shrink-0" checked={photo.shared_with_customer === true} onChange={(e) => void togglePhoto(photo.id, e.target.checked)} />
-                    <span className="min-w-0 truncate">Show to customer: {lightboxEntries[i]?.caption || photo.filename}</span>
+                    <span className="min-w-0 truncate text-ink">Show to customer: {lightboxEntries[i]?.caption || photo.filename}</span>
                   </label>
                 </li>
               ))}

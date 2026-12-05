@@ -607,7 +607,7 @@ export default function ProposalDetailPage() {
                 type="button"
                 onClick={handleDeleteProposal}
                 disabled={deletingProposal}
-                className="px-4 py-2 border border-red-200 text-red-700 rounded-lg font-medium hover:bg-red-50 flex items-center gap-2 disabled:opacity-50"
+                className="px-4 py-2 border border-red-200 text-red-700 rounded-lg font-medium hover:bg-red-50 flex items-center gap-2 disabled:opacity-80"
               >
                 {deletingProposal ? (
                   <span className="inline-block w-4 h-4 border-2 border-red-200 border-t-red-600 rounded-full animate-spin" />
@@ -675,7 +675,7 @@ export default function ProposalDetailPage() {
                       generatePDF()
                     }}
                     disabled={generating}
-                    className="w-full px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:opacity-60 disabled:text-white disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                    className="w-full px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:bg-gray-100 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:text-white disabled:cursor-not-allowed flex items-center justify-center gap-2"
                   >
                     {generating ? (
                       <>
@@ -698,7 +698,7 @@ export default function ProposalDetailPage() {
               <button
                 onClick={sendProposal}
                 disabled={sending}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:opacity-50"
+                className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
               >
                 {sending ? 'Sending...' : 'Send to Customer'}
               </button>
@@ -781,7 +781,7 @@ export default function ProposalDetailPage() {
                       <button
                         onClick={handleRemoveImage}
                         disabled={uploadingImage}
-                        className="px-4 py-2 bg-red-600 text-white rounded-lg font-medium hover:bg-red-700 disabled:opacity-50"
+                        className="px-4 py-2 bg-red-600 text-white rounded-lg font-medium hover:bg-red-700 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                       >
                         Remove
                       </button>
@@ -951,7 +951,7 @@ export default function ProposalDetailPage() {
                       }
                     }}
                     disabled={!newInspectionNote.trim()}
-                    className="px-4 py-2 bg-amber-500 text-white rounded-lg font-medium hover:bg-amber-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="px-4 py-2 bg-amber-500 text-white rounded-lg font-medium hover:bg-amber-600 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed"
                   >
                     Add
                   </button>
@@ -1398,7 +1398,7 @@ export default function ProposalDetailPage() {
                       <button
                         onClick={handleImageUrlSave}
                         disabled={!imageUrlInput.trim() || uploadingImage}
-                        className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed"
                       >
                         Save
                       </button>

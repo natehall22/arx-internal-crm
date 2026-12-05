@@ -146,7 +146,7 @@ export default function CustomersPageClient({ customers, categories = [], query,
               <button
                 onClick={handleBackfill}
                 disabled={isBackfilling}
-                className="bg-gray-600 text-white px-4 py-2 rounded-md hover:bg-gray-700 disabled:opacity-50 text-sm"
+                className="bg-gray-600 text-white px-4 py-2 rounded-md hover:bg-gray-700 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 text-sm"
               >
                 {isBackfilling ? 'Running...' : 'Backfill Missing Links'}
               </button>

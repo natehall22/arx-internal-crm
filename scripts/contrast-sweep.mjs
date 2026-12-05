@@ -12,6 +12,12 @@
 //   text-{...}-500                                    ->  -700        (4.8:1 -> 10.3:1)
 //   placeholder-{...}-N and placeholder:text-{...}-N  ->  at least -500
 //   text-[#9ca3af] style arbitrary light hex, and `color: '#9ca3af'` in style objects (same two steps)
+// Disabled states (2026-12-04, Nathan: an unreadable disabled Save Draft button):
+//   disabled:text-{gray...}-300/400/500, and a `disabled ? 'text-gray-400' : ...` branch, are fixed like any other text.
+//   disabled:opacity-40/50/60 (a faded button is what made disabled text vanish) is rewritten:
+//     solid dark fill + white text  ->  disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300   (6.9:1)
+//     anything else                 ->  disabled:opacity-80   (gray-600 text stays above 4.5:1)
+//   The shared components/ui/button.tsx carries the same look, so a plain <Button disabled> needs nothing from this script.
 // Variants (md:, hover:, ...) and /opacity suffixes are handled; an opacity suffix is dropped (it would lower contrast again).
 //
 // What it never touches (each is counted and, for files, listed):
@@ -19,7 +25,7 @@
 //                    stop / bg-ink), or light text (text-white, text-gray-50..200) with no light bg; whole files that are mostly dark
 //   uncertain      - a match with no background anywhere above it in a file that does contain dark surfaces (render helpers, shared
 //                    pieces used inside a dark parent from another file). Left alone; listed for a human.
-//   disabled       - disabled: / aria-disabled / cursor-not-allowed / a `disabled ? ... : ...` branch
+//   (disabled states are NOT skipped any more: text must be readable when inactive too, 2026-12-04)
 //   icons          - <svg>, lucide/heroicons components (color of an icon, not text)
 //   excluded paths - PDF generators, the canvass app + canvass map overlays, the Nav shell
 //   anything on a line (or the line below) marked `contrast-ok` - use it, with a reason, for text that sits on a photo/map.
@@ -297,29 +303,54 @@ function analyseFile(file, src) {
     const rec = { pos: idx, len: tok.length, line: lineOf(idx) + 1, from: tok, to: [...variants, bang + newBase].join(':'), reason: 'fix' }
     // ---- reasons to leave it alone ----
     if (marked(idx)) return { ...rec, reason: 'marked' }
-    if (variants.some((v) => /disabled/.test(v)) || variants.includes('dark')) return { ...rec, reason: 'disabled' }
+    if (variants.includes('dark')) return { ...rec, reason: 'dark-context' }
+    const isDisabledVariant = variants.some((v) => v === 'disabled')
     if (variants.some((v) => v.startsWith('['))) return { ...rec, reason: 'icon' } // [&>svg]:text-gray-400 targets an icon child
-    // the string itself, or a conditional on `disabled`
-    const fragText = sf.text.slice(node.getStart(sf), node.end)
-    if (/cursor-not-allowed|pointer-events-none|aria-disabled/.test(fragText)) return { ...rec, reason: 'disabled' }
-    for (let n = node; n.parent && !ts.isJsxElement(n) && !ts.isBlock(n); n = n.parent) {
-      if (ts.isConditionalExpression(n.parent) && n.parent.condition.getText(sf).match(/disabled/i) && (n.parent.whenTrue === n || n.parent.whenFalse === n)) return { ...rec, reason: 'disabled' }
-    }
     // same-fragment surface
     const own = elementOf(node)
     if (own?.el) {
       const t = tagName(own.el)
       if (t === 'svg' || t === 'path' || t === 'circle' || iconNames.has(t)) return { ...rec, reason: 'icon' }
-      if (own.el.attributes?.properties?.some((a) => ts.isJsxAttribute(a) && /^aria-disabled$/.test(a.name.getText(sf)))) return { ...rec, reason: 'disabled' }
     }
     // dark in the same literal (e.g. 'bg-gray-900 text-gray-400' in a constant)
     const sameFrag = decideFragments([node], null)
-    if (sameFrag === 'dark') return { ...rec, reason: 'dark-context' }
+    // `disabled:text-gray-400` on a dark button that turns light when disabled (disabled:bg-gray-200): the text sits on the light fill.
+    const lightWhenDisabled = isDisabledVariant && fragTokens(node, sf).some(({ tok: t2 }) => { const v = splitToken(t2); return v.variants.includes('disabled') && bgKind(v.base) === 'light' })
+    if (sameFrag === 'dark' && !lightWhenDisabled) return { ...rec, reason: 'dark-context' }
     const surf = surfaceOf(node)
-    if (surf === 'dark') return { ...rec, reason: 'dark-context' }
+    if (surf === 'dark' && !lightWhenDisabled) return { ...rec, reason: 'dark-context' }
+    if (lightWhenDisabled) return rec
     if (surf === 'light' || sameFrag === 'light') return rec
     // no surface anywhere above/beside it
     if (hasDarkLater()) return { ...rec, reason: 'uncertain' }
+    return rec
+  }
+
+  // disabled:opacity-40/50/60 -> readable disabled look (see header). Judged on the element's whole class attribute.
+  const DIS_OPACITY = /^disabled:opacity-(40|50|60)$/
+  const DIS_LOOK = [['bg', 'disabled:bg-gray-100'], ['text', 'disabled:text-gray-600'], ['ring', 'disabled:ring-1 disabled:ring-inset disabled:ring-gray-300']]
+  function decideOpacity(node, tokInfo) {
+    const { tok, idx } = tokInfo
+    const rec = { pos: idx, len: tok.length, line: lineOf(idx) + 1, from: tok, to: 'disabled:opacity-80', reason: 'fix' }
+    if (marked(idx)) return { ...rec, reason: 'marked' }
+    const own = elementOf(node)
+    if (own?.el) {
+      const t = tagName(own.el)
+      if (t === 'svg' || t === 'path' || t === 'circle' || iconNames.has(t)) return { ...rec, reason: 'icon' }
+    }
+    const frags = own?.el ? classAttrs(own.el).flatMap(attrFragments) : [node]
+    const mb = branchPath(node)
+    const toks = frags.filter((f) => !exclusive(branchPath(f), mb)).flatMap((f) => fragTokens(f, sf)).map(({ tok: t2 }) => splitToken(t2))
+    const own0 = toks.filter((v) => onlyResponsive(v.variants))
+    const solid = own0.some((v) => /^!?bg-/.test(v.base) && bgKind(v.base) === 'dark') || own0.some((v) => /^from-/.test(v.base) && bgKind(v.base) === 'dark')
+    const white = own0.some((v) => /^!?text-white$/.test(v.base))
+    if (solid && white) {
+      const has = (kind) => toks.some((v) => v.variants.includes('disabled') && new RegExp(`^${kind}-`).test(v.base))
+      const add = DIS_LOOK.filter(([k]) => !has(k)).map(([, c]) => c)
+      if (own0.some((v) => /^bg-gradient|^bg-\[(linear|radial)/.test(v.base))) add.unshift('disabled:bg-none')
+      rec.to = add.join(' ')
+      if (!rec.to) { rec.to = 'disabled:opacity-100' }
+    }
     return rec
   }
 
@@ -334,6 +365,9 @@ function analyseFile(file, src) {
           if (d) decisions.push(d)
         }
       }
+    }
+    if (isStringish(node) && /disabled:opacity-(40|50|60)(?![\d])/.test(node.getText(sf))) {
+      for (const ti of fragTokens(node, sf)) if (DIS_OPACITY.test(ti.tok)) decisions.push(decideOpacity(node, ti))
     }
     // style={{ color: '#9ca3af' }} and any `color: '#hex'` object property
     if (ts.isPropertyAssignment(node) && node.name.getText(sf) === 'color' && ts.isStringLiteral(node.initializer)) {
@@ -383,7 +417,7 @@ function listFiles() {
   const out = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   return [...new Set(out.split('\0'))].filter((f) => f && ROOTS.test(f) && EXT.test(f))
 }
-const CANDIDATE = /(text|placeholder)-(gray|slate|zinc|neutral|stone)-[345]00|text-\[#|color:\s*['"]#/
+const CANDIDATE = /(text|placeholder)-(gray|slate|zinc|neutral|stone)-[345]00|text-\[#|color:\s*['"]#|disabled:opacity-(40|50|60)/
 
 const tally = { fix: 0, 'dark-file': 0, 'dark-context': 0, uncertain: 0, disabled: 0, icon: 0, marked: 0, 'excluded-path': 0 }
 const skippedFiles = { path: [], dark: [] }
@@ -483,15 +517,36 @@ for (const file of listFiles()) {
     else if (BRAND_TEXT_200.test(line)) brandViolations.push(`${file}:${i + 1} text-brand-200 is 4.34:1 on brand-700 (use brand-100)`)
   })
 }
+// ---------- inherited text colour (2026-12-04) ----------
+// Text with NO colour class inherits body colour. app/globals.css once flipped that to #ededed under a dark OS, so every bare value
+// (Send Agreement review, checkbox labels) went near-white on white cards, and the class sweep above could not see it (nothing to match).
+//   - globals.css must not carry a prefers-color-scheme: dark block (the app is light only)
+//   - the <span> label of a checkbox / radio must name a text colour
+try {
+  if (/prefers-color-scheme:\s*dark/.test(readFileSync('app/globals.css', 'utf8'))) brandViolations.push('app/globals.css: prefers-color-scheme: dark makes inherited text near-white on light cards (app is light only)')
+} catch { /* no globals.css */ }
+const CHOICE_SPAN = /<label[^>]*>\s*<input\s[^>]*?type=["'](?:checkbox|radio)["'](?:[^>]|=>)*?\/>\s*<span className="([^"]*)"/gs
+for (const file of listFiles()) {
+  if (BRAND_DARK_FILES.some((re) => re.test(file)) || EXCLUDED_PATH.some(([re]) => re.test(file))) continue
+  let src
+  try { src = readFileSync(file, 'utf8') } catch { continue }
+  if (!/type=["'](checkbox|radio)["']/.test(src)) continue
+  for (const m of src.matchAll(CHOICE_SPAN)) {
+    if (/text-(?!sm\b|xs\b|base\b|lg\b|xl\b)/.test(m[1])) continue
+    const line = src.slice(0, m.index).split('\n').length
+    if (/contrast-ok/.test(src.split('\n')[line - 1] ?? '')) continue
+    brandViolations.push(`${file}:${line} checkbox/radio label text has no colour class (inherits body colour; add text-ink)`)
+  }
+}
 if (CHECK && brandViolations.length) {
-  console.error(`contrast-sweep: ${brandViolations.length} brand colour pair(s) below AA:`)
+  console.error(`contrast-sweep: ${brandViolations.length} contrast problem(s) (brand pairs below AA, inherited text colour):`)
   for (const v of brandViolations.slice(0, 40)) console.error(`  ${v}`)
   process.exit(1)
 }
 
 if (CHECK) {
   if (changed.length) {
-    console.error(`contrast-sweep: ${tally.fix} light-gray text class(es) left on light surfaces in ${changed.length} file(s):`)
+    console.error(`contrast-sweep: ${tally.fix} light-gray text or faded disabled class(es) left on light surfaces in ${changed.length} file(s):`)
     for (const [f, n] of changed) console.error(`  ${f} (${n})`)
     console.error('Fix: node scripts/contrast-sweep.mjs   (use /* contrast-ok: reason */ for text on a photo or map)')
     process.exit(1)

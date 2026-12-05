@@ -116,7 +116,7 @@ export default function CompleteJobModal({
           <button
             onClick={onClose}
             disabled={saving}
-            className="flex-1 min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg font-medium hover:bg-gray-50 disabled:opacity-50"
+            className="flex-1 min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg font-medium hover:bg-gray-50 disabled:opacity-80"
           >
             {blocked ? 'Close' : 'Cancel'}
           </button>
@@ -124,7 +124,7 @@ export default function CompleteJobModal({
           <button
             onClick={handleConfirm}
             disabled={saving || (isCollect && !reason.trim())}
-            className="flex-1 min-h-[44px] px-4 py-2 bg-amber-600 text-white rounded-lg font-medium hover:bg-amber-700 disabled:opacity-50"
+            className="flex-1 min-h-[44px] px-4 py-2 bg-amber-600 text-white rounded-lg font-medium hover:bg-amber-700 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
           >
             {saving
               ? variant === 'collect'

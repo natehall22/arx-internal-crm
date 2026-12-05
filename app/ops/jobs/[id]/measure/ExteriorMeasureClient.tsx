@@ -444,7 +444,7 @@ export default function ExteriorMeasureClient({
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <button
             type="button" onClick={() => void saveMeasure()} disabled={saving || loading}
-            className="min-h-[44px] rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-800 disabled:opacity-50"
+            className="min-h-[44px] rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
           >{saving ? 'Saving…' : 'Save'}</button>
           {roofMeasureHref && (
             <Link
@@ -556,7 +556,7 @@ export default function ExteriorMeasureClient({
                         type="button"
                         disabled={uploading}
                         onClick={() => openCamera(activeSide.id || 'general')}
-                        className="mt-5 inline-flex items-center gap-2 rounded-lg bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-gray-700 disabled:opacity-50"
+                        className="mt-5 inline-flex items-center gap-2 rounded-lg bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-gray-700 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                       >
                         {uploading && pendingElevId.current === (activeSide.id || 'general')
                           ? 'Uploading…'
@@ -585,7 +585,7 @@ export default function ExteriorMeasureClient({
                           <button
                             type="button" disabled={uploading}
                             onClick={() => openCamera(activeSide.id || 'general')}
-                            className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                            className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-80"
                           >
                             {uploading && pendingElevId.current === (activeSide.id || 'general') ? 'Uploading…' : '+ Add photo'}
                           </button>
@@ -615,7 +615,7 @@ export default function ExteriorMeasureClient({
                             <button
                               type="button" disabled={scanningId !== null}
                               onClick={() => void scanSide(activeSide.id!, activeSideIdx)}
-                              className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-lg bg-brand-700 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
+                              className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-lg bg-brand-700 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                             >
                               Go →
                             </button>
@@ -687,7 +687,7 @@ export default function ExteriorMeasureClient({
                               <button
                                 type="button" disabled={scanningId !== null}
                                 onClick={() => void scanSide(activeSide.id!, activeSideIdx)}
-                                className="shrink-0 text-xs text-emerald-600 underline underline-offset-2 hover:text-emerald-800 disabled:opacity-50"
+                                className="shrink-0 text-xs text-emerald-600 underline underline-offset-2 hover:text-emerald-800 disabled:opacity-80"
                               >Re-measure</button>
                             </div>
                           )}
@@ -971,7 +971,7 @@ export default function ExteriorMeasureClient({
                 type="button"
                 onClick={() => void saveMeasure('reviewed')}
                 disabled={saving}
-                className="mt-4 min-h-[44px] w-full rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                className="mt-4 min-h-[44px] w-full rounded-lg bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
               >All done — save it ✓</button>
             </div>
           </aside>

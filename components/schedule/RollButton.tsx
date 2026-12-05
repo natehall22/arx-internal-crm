@@ -4,7 +4,7 @@ import { useState } from 'react'
 
 import { ROLL_REASONS, ROLL_REASON_LABELS, rolledLabel, type RollReason } from '@/lib/work-order-rolls'
 
-const chipCls = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#c9c7c0] bg-white px-3 text-base font-semibold text-[#2c2c2a] hover:bg-[#f2f1ee] disabled:opacity-50'
+const chipCls = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#c9c7c0] bg-white px-3 text-base font-semibold text-[#2c2c2a] hover:bg-[#f2f1ee] disabled:opacity-80'
 
 /** The four reason chips plus "Just roll" (one tap each). Used by RollButton and by screens that open their own sheet. */
 export function RollChips({ onPick, busy = false }: { onPick: (reason: RollReason | null) => void; busy?: boolean }) {
@@ -66,7 +66,7 @@ export default function RollButton({
           aria-expanded={open}
           disabled={busy}
           onClick={() => setOpen((o) => !o)}
-          className={`inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#9a3412] bg-white px-3 font-semibold text-[#9a3412] hover:bg-[#fff7ed] disabled:opacity-50 ${compact ? 'text-sm' : 'text-base'}`}
+          className={`inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#9a3412] bg-white px-3 font-semibold text-[#9a3412] hover:bg-[#fff7ed] disabled:opacity-80 ${compact ? 'text-sm' : 'text-base'}`}
         >
           {label}
         </button>

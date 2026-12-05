@@ -122,7 +122,7 @@ export default function SetterFeedbackPrompt() {
                 <button
                   onClick={() => acknowledgeResult(result.id)}
                   disabled={acknowledging === result.id}
-                  className="w-full py-3 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800 disabled:opacity-50 transition-colors"
+                  className="w-full py-3 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 transition-colors"
                 >
                   {acknowledging === result.id ? 'Acknowledging...' : 'Accept'}
                 </button>

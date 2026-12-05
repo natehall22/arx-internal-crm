@@ -79,10 +79,10 @@ export default function AuthorizeConsent({ ticket, companyName, appLabel, claime
         </p>
       ) : null}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row-reverse">
-        <button type="button" disabled={busy !== null} onClick={() => answer('allow')} className="min-h-[48px] rounded-lg bg-black px-5 text-base font-semibold text-white disabled:opacity-60">
+        <button type="button" disabled={busy !== null} onClick={() => answer('allow')} className="min-h-[48px] rounded-lg bg-black px-5 text-base font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
           {busy === 'allow' ? 'Connecting…' : 'Allow'}
         </button>
-        <button type="button" disabled={busy !== null} onClick={() => answer('deny')} className="min-h-[48px] rounded-lg border border-black px-5 text-base font-semibold text-black disabled:opacity-60">
+        <button type="button" disabled={busy !== null} onClick={() => answer('deny')} className="min-h-[48px] rounded-lg border border-black px-5 text-base font-semibold text-black disabled:opacity-80">
           Cancel
         </button>
       </div>

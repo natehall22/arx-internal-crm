@@ -41,7 +41,7 @@ export default function CategoryPicker({
             aria-checked={on}
             disabled={disabled}
             onClick={() => !on && onChange(c.slug)}
-            className={`inline-flex min-h-tap items-center rounded-full border px-4 text-ui-base text-ink disabled:opacity-60 ${on ? 'border-brand-700 bg-brand-100 font-semibold' : 'border-surface-line bg-surface'}`}
+            className={`inline-flex min-h-tap items-center rounded-full border px-4 text-ui-base text-ink disabled:opacity-80 ${on ? 'border-brand-700 bg-brand-100 font-semibold' : 'border-surface-line bg-surface'}`}
           >
             {on ? '✓ ' : ''}
             {c.label}

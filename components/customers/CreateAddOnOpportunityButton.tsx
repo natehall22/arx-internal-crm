@@ -74,7 +74,7 @@ export default function CreateAddOnOpportunityButton({ customerId }: Props) {
         type="button"
         onClick={() => void start()}
         disabled={creating}
-        className="inline-flex min-h-tap items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-medium"
+        className="inline-flex min-h-tap items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed text-sm font-medium"
       >
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -90,7 +90,7 @@ export default function CreateAddOnOpportunityButton({ customerId }: Props) {
               {choices.map((p) => (
                 <label key={p.id} className="flex min-h-tap cursor-pointer items-center gap-3 rounded-ui border border-surface-line px-3 py-2 text-ui-base text-ink has-[:checked]:border-brand-700">
                   <input type="radio" name="addon-property" value={p.id} checked={picked === p.id} onChange={() => setPicked(p.id)} className="h-5 w-5 shrink-0" />
-                  <span className="break-words">{propertyDisplayName(p)}</span>
+                  <span className="break-words text-ink">{propertyDisplayName(p)}</span>
                 </label>
               ))}
             </fieldset>

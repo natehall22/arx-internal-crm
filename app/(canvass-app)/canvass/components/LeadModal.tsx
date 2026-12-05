@@ -564,7 +564,7 @@ export default function LeadModal({
                                 ? 'bg-indigo-600 text-white'
                                 : slot.available
                                 ? 'bg-white border border-gray-200 text-gray-900 hover:border-indigo-300'
-                                : 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                                : 'bg-gray-100 text-gray-600 cursor-not-allowed'
                             }`}
                           >
                             {slot.display}
@@ -678,7 +678,7 @@ export default function LeadModal({
               disabled={!canSubmit || isSaving}
               className={`w-full py-4 rounded-xl font-semibold text-lg ${
                 !canSubmit || isSaving
-                  ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                  ? 'bg-gray-300 text-gray-700 cursor-not-allowed'
                   : showScheduling && selectedTime && selectedCloser
                   ? 'bg-green-600 text-white active:bg-green-700'
                   : 'bg-indigo-600 text-white active:bg-indigo-700'
@@ -727,7 +727,7 @@ export default function LeadModal({
                     type="button"
                     onClick={handleDelete}
                     disabled={isDeleting}
-                    className="flex-1 py-2 rounded-lg font-medium text-white bg-red-600 active:bg-red-700 disabled:bg-red-400"
+                    className="flex-1 py-2 rounded-lg font-medium text-white bg-red-600 active:bg-red-700 disabled:bg-gray-100 disabled:text-gray-600"
                   >
                     {isDeleting ? 'Deleting...' : 'Delete'}
                   </button>

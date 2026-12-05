@@ -196,7 +196,7 @@ export default function InspectionFeedbackAdmin() {
               <button
                 onClick={resendAll}
                 disabled={sending === 'all'}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50 min-h-[44px]"
+                className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 min-h-[44px]"
               >
                 {sending === 'all' ? 'Sending...' : `Resend All (${sortedPending.length})`}
               </button>
@@ -337,14 +337,14 @@ export default function InspectionFeedbackAdmin() {
                             </span>
                           </div>
                           {locked ? (
-                            <span className="inline-block px-3 py-1.5 rounded-lg text-sm font-medium min-h-[36px] bg-gray-100 text-gray-400 cursor-not-allowed">
+                            <span className="inline-block px-3 py-1.5 rounded-lg text-sm font-medium min-h-[36px] bg-gray-100 text-gray-600 cursor-not-allowed">
                               Resend
                             </span>
                           ) : (
                             <button
                               onClick={() => resendPrompt(item.id)}
                               disabled={sending === item.id}
-                              className={`px-3 py-1.5 rounded-lg text-sm font-medium min-h-[36px] disabled:opacity-50 ${
+                              className={`px-3 py-1.5 rounded-lg text-sm font-medium min-h-[36px] disabled:opacity-80 ${
                                 overdue
                                   ? 'bg-red-100 text-red-700 hover:bg-red-200'
                                   : 'bg-amber-100 text-amber-700 hover:bg-amber-200'

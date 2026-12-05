@@ -68,7 +68,7 @@ function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove }: 
             type="button"
             onClick={() => inputRef.current?.click()}
             disabled={busy}
-            className="min-h-[44px] rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-800 disabled:opacity-50"
+            className="min-h-[44px] rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
           >
             {busy ? 'Uploading...' : url ? 'Change Logo' : 'Upload Logo'}
           </button>
@@ -77,7 +77,7 @@ function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove }: 
               type="button"
               onClick={onRemove}
               disabled={busy}
-              className="min-h-[44px] rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+              className="min-h-[44px] rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-80"
             >
               Remove
             </button>

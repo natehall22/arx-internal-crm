@@ -63,7 +63,7 @@ export function FileDropZone({
         className={cn(
           'flex w-full flex-col items-center justify-center gap-1 rounded-ui border-2 border-dashed text-center text-ui-base font-semibold text-ink',
           compact ? 'min-h-[2.75rem] px-3 py-2' : 'min-h-[5.5rem] px-4 py-4',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:opacity-50',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:opacity-80',
           over ? 'border-brand-700 bg-brand-50' : 'border-surface-line bg-surface'
         )}
       >

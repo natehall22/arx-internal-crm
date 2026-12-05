@@ -203,7 +203,7 @@ export default function InspectionCommissionRateCard({ canvassing = true }: { ca
               type="button"
               onClick={save}
               disabled={saving || !dirty}
-              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50 text-sm font-medium"
+              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 text-sm font-medium"
             >
               {saving ? 'Saving…' : 'Save rate'}
             </button>

@@ -612,7 +612,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
                     type="button"
                     onClick={() => resumeConversation(item.id)}
                     disabled={historyLoading}
-                    className="flex-1 min-w-0 text-left disabled:opacity-50"
+                    className="flex-1 min-w-0 text-left disabled:opacity-80"
                   >
                     <p className="text-sm text-[#2c2c2a] truncate">{item.preview}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -628,7 +628,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
                     type="button"
                     onClick={() => deleteConversation(item.id)}
                     disabled={historyLoading}
-                    className="p-1.5 text-[#6b6b68] hover:text-red-700 hover:bg-red-50 rounded-md transition-colors disabled:opacity-50"
+                    className="p-1.5 text-[#6b6b68] hover:text-red-700 hover:bg-red-50 rounded-md transition-colors disabled:opacity-80"
                     title="Delete conversation"
                   >
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -666,7 +666,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
                     key={index}
                     onClick={() => sendMessage(suggestion)}
                     disabled={loading || isEnabled !== true}
-                    className="block w-full text-left px-4 py-2 bg-gray-50 hover:bg-brand-50 rounded-lg text-sm text-[#2c2c2a] hover:text-brand-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-gray-50 disabled:hover:text-[#2c2c2a]"
+                    className="block w-full text-left px-4 py-2 bg-gray-50 hover:bg-brand-50 rounded-lg text-sm text-[#2c2c2a] hover:text-brand-800 transition-colors disabled:opacity-80 disabled:cursor-not-allowed disabled:hover:bg-gray-50 disabled:hover:text-[#2c2c2a]"
                   >
                     {suggestion}
                   </button>
@@ -710,7 +710,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
                         disabled={Boolean(feedbackPending[index])}
                         aria-label="Helpful answer"
                         title="Helpful"
-                        className={`p-1 rounded-md transition-colors disabled:opacity-50 ${
+                        className={`p-1 rounded-md transition-colors disabled:opacity-80 ${
                           feedbackRatings[index] === 'up'
                             ? 'text-brand-800 bg-brand-100'
                             : 'text-[#2c2c2a] hover:text-brand-800 hover:bg-brand-50'
@@ -726,7 +726,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
                         disabled={Boolean(feedbackPending[index])}
                         aria-label="Not helpful answer"
                         title="Not helpful"
-                        className={`p-1 rounded-md transition-colors disabled:opacity-50 ${
+                        className={`p-1 rounded-md transition-colors disabled:opacity-80 ${
                           feedbackRatings[index] === 'down'
                             ? 'text-brand-800 bg-brand-100'
                             : 'text-[#2c2c2a] hover:text-brand-800 hover:bg-brand-50'
@@ -789,7 +789,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
             <button
               onClick={() => sendMessage()}
               disabled={loading || !input.trim()}
-              className="w-10 h-10 bg-brand-700 text-white rounded-full flex items-center justify-center hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="w-10 h-10 bg-brand-700 text-white rounded-full flex items-center justify-center hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed transition-colors"
             >
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />

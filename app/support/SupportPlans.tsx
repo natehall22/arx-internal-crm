@@ -75,7 +75,7 @@ export default function SupportPlans({ companies }: { companies: PlanCompanyRow[
                     aria-pressed={on}
                     aria-label={`${on ? 'Remove' : 'Add'} ${ORG_FEATURE_DEFS[key].label} ${on ? 'from' : 'to'} ${company.name}`}
                     onClick={() => void toggle(key)}
-                    className={`min-h-[44px] min-w-[7rem] rounded-lg px-4 text-[16px] font-semibold disabled:opacity-60 ${on ? 'border border-brand-800 text-brand-900' : 'bg-brand-800 text-white'}`}
+                    className={`min-h-[44px] min-w-[7rem] rounded-lg px-4 text-[16px] font-semibold disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 ${on ? 'border border-brand-800 text-brand-900' : 'bg-brand-800 text-white'}`}
                   >
                     {busy === key ? 'Saving…' : on ? 'Remove' : 'Add'}
                   </button>

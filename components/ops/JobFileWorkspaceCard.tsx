@@ -960,7 +960,7 @@ export default function JobFileWorkspaceCard({
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
                 disabled={uploadingPhoto || tableUnavailable}
-                className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:opacity-50"
+                className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:opacity-80"
               >
                 {uploadingPhoto ? 'Uploading…' : compact ? 'Add photos' : 'Upload Photos'}
               </button>
@@ -1090,7 +1090,7 @@ export default function JobFileWorkspaceCard({
               type="button"
               onClick={() => documentInputRef.current?.click()}
               disabled={uploadingDocument || tableUnavailable}
-              className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:opacity-50"
+              className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:opacity-80"
             >
               Upload files
             </button>
@@ -1168,7 +1168,7 @@ export default function JobFileWorkspaceCard({
                   type="button"
                   onClick={handleDocumentUpload}
                   disabled={uploadingDocument || tableUnavailable}
-                  className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:opacity-50"
+                  className="text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:opacity-80"
                 >
                   {uploadingDocument ? 'Uploading...' : pendingDocumentFiles.length > 1 ? 'Save documents' : 'Save document'}
                 </button>
@@ -1176,7 +1176,7 @@ export default function JobFileWorkspaceCard({
                   type="button"
                   onClick={() => setPendingDocumentFiles([])}
                   disabled={uploadingDocument}
-                  className="text-sm px-3 py-2 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-100 disabled:opacity-50"
+                  className="text-sm px-3 py-2 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-100 disabled:opacity-80"
                 >
                   Clear
                 </button>
@@ -1210,7 +1210,7 @@ export default function JobFileWorkspaceCard({
                     onChange={(e) => setCertWorkDescription(e.target.value)}
                     disabled={!certMetaLoaded}
                     placeholder={certJobTypePlaceholder ? `Default: ${certJobTypePlaceholder}` : rw('e.g. Roofing and Interior Work', 'e.g. Exterior and Interior Work')}
-                    className="mt-1 min-h-[34px] w-full sm:w-72 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-sm text-gray-900 disabled:opacity-60"
+                    className="mt-1 min-h-[34px] w-full sm:w-72 rounded-lg border border-emerald-200 bg-white px-2 py-1 text-sm text-gray-900 disabled:opacity-80"
                   />
                 </div>
               </div>
@@ -1219,7 +1219,7 @@ export default function JobFileWorkspaceCard({
                   type="button"
                   onClick={() => handleGenerateCompletionCertificate(Boolean(completionCertificate))}
                   disabled={certificateBusy || tableUnavailable}
-                  className="min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2 rounded-lg border border-emerald-700 bg-white text-sm font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                  className="min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2 rounded-lg border border-emerald-700 bg-white text-sm font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-80"
                 >
                   {certificateBusy ? 'Working...' : completionCertificate ? 'Regenerate' : 'Generate'}
                 </button>
@@ -1259,7 +1259,7 @@ export default function JobFileWorkspaceCard({
                         ? 'Add a customer email on the customer record first.'
                         : 'Send certificate PDF to the customer'
                   }
-                  className="min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2 rounded-lg bg-emerald-700 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                  className="min-h-[44px] shrink-0 whitespace-nowrap px-4 py-2 rounded-lg bg-emerald-700 text-sm font-medium text-white hover:bg-emerald-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   Email certificate
                 </button>
@@ -1418,7 +1418,7 @@ export default function JobFileWorkspaceCard({
                   type="button"
                   onClick={() => setShowAddCostForm(true)}
                   disabled={tableUnavailable}
-                  className="min-h-[44px] text-sm px-3 py-2 rounded-lg bg-brand-700 text-white hover:bg-brand-800 disabled:opacity-50"
+                  className="min-h-[44px] text-sm px-3 py-2 rounded-lg bg-brand-700 text-white hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   + Add a cost
                 </button>
@@ -1441,7 +1441,7 @@ export default function JobFileWorkspaceCard({
                     type="button"
                     onClick={() => costAttachmentInputRef.current?.click()}
                     disabled={uploadingCostAttachment || !selectedCostLineId || tableUnavailable}
-                    className="min-h-[44px] text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:opacity-50"
+                    className="min-h-[44px] text-sm px-3 py-2 rounded-lg border border-brand-700 text-brand-800 hover:bg-brand-50 disabled:opacity-80"
                   >
                     {uploadingCostAttachment ? 'Uploading...' : 'Attach receipts / invoices'}
                   </button>
@@ -1511,7 +1511,7 @@ export default function JobFileWorkspaceCard({
                           type="button"
                           onClick={() => handleSetCostLineApproved(line.id, true)}
                           disabled={approvingLineId === line.id}
-                          className="min-h-[44px] rounded-full bg-amber-100 px-3 text-sm font-medium text-amber-900 disabled:opacity-50"
+                          className="min-h-[44px] rounded-full bg-amber-100 px-3 text-sm font-medium text-amber-900 disabled:opacity-80"
                         >
                           {approvingLineId === line.id ? 'Approving…' : 'Pending — Approve'}
                         </button>
@@ -1564,7 +1564,7 @@ export default function JobFileWorkspaceCard({
                               type="button"
                               onClick={() => handleSetCostLineApproved(line.id, true)}
                               disabled={approvingLineId === line.id}
-                              className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 hover:bg-amber-200 disabled:opacity-50"
+                              className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 hover:bg-amber-200 disabled:opacity-80"
                             >
                               {approvingLineId === line.id ? 'Approving…' : 'Pending — Approve'}
                             </button>
@@ -1589,7 +1589,7 @@ export default function JobFileWorkspaceCard({
                   type="button"
                   onClick={() => setShowAddCostForm(true)}
                   disabled={tableUnavailable}
-                  className="w-full min-h-[44px] rounded-lg border-2 border-dashed border-gray-200 p-4 text-left text-sm text-gray-600 transition-colors hover:border-brand-600 hover:bg-brand-50/50 focus:outline-none focus:ring-2 focus:ring-brand-600 focus:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none"
+                  className="w-full min-h-[44px] rounded-lg border-2 border-dashed border-gray-200 p-4 text-left text-sm text-gray-600 transition-colors hover:border-brand-600 hover:bg-brand-50/50 focus:outline-none focus:ring-2 focus:ring-brand-600 focus:ring-offset-2 disabled:opacity-80 disabled:pointer-events-none"
                 >
                   <p className="mb-1">
                     {costLines.length === 0

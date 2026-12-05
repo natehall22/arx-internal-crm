@@ -655,7 +655,7 @@ export default function ReferralsSection({
               <button
                 onClick={saveReferral}
                 disabled={saving || !form.referred_name.trim()}
-                className="min-h-tap px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
+                className="min-h-tap px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
               >
                 {saving ? 'Saving...' : editingReferral ? 'Update' : 'Add Referral'}
               </button>
@@ -817,7 +817,7 @@ function ReferralCard({
               <button
                 onClick={() => onUnlink(referral)}
                 disabled={linkBusy}
-                className="inline-flex min-h-tap items-center text-gray-700 hover:text-red-700 disabled:opacity-50"
+                className="inline-flex min-h-tap items-center text-gray-700 hover:text-red-700 disabled:opacity-80"
               >
                 {linkBusy ? 'Working…' : 'Unlink'}
               </button>
@@ -832,7 +832,7 @@ function ReferralCard({
               <button
                 onClick={() => onCreateLead(referral)}
                 disabled={convertBusy}
-                className="inline-flex min-h-tap items-center text-xs font-medium px-2 py-1 rounded bg-brand-100 text-brand-900 hover:bg-brand-200 disabled:opacity-50"
+                className="inline-flex min-h-tap items-center text-xs font-medium px-2 py-1 rounded bg-brand-100 text-brand-900 hover:bg-brand-200 disabled:opacity-80"
               >
                 {convertBusy ? 'Creating…' : 'Create lead'}
               </button>

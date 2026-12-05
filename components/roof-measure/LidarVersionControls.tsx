@@ -53,7 +53,7 @@ export function LidarLoadBanner({ info, additionNote, busy, onUseOld }: { info: 
           type="button"
           onClick={onUseOld}
           disabled={busy}
-          className="w-full min-h-[44px] rounded-ui border border-gray-500 bg-gray-800 px-3 py-2 text-sm font-medium text-gray-100 hover:bg-gray-700 disabled:opacity-50"
+          className="w-full min-h-[44px] rounded-ui border border-gray-500 bg-gray-800 px-3 py-2 text-sm font-medium text-gray-100 hover:bg-gray-700 disabled:opacity-80"
         >
           {/* roofing-ok: roof measure tool only (roofMeasure switch) */}
           Not right? Use old Load roof
@@ -115,7 +115,7 @@ function OwnerCard() {
           type="button"
           onClick={() => void choose(!state.lidarV2)}
           disabled={busy}
-          className="min-h-[44px] flex-1 rounded-ui bg-sky-700 px-2 text-sm font-semibold text-white hover:bg-sky-600 disabled:opacity-50"
+          className="min-h-[44px] flex-1 rounded-ui bg-sky-700 px-2 text-sm font-semibold text-white hover:bg-sky-600 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
         >
           {busy ? 'Saving…' : state.lidarV2 ? 'Go back to the old version' : 'Use the new version'}
         </button>

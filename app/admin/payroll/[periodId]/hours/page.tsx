@@ -136,7 +136,7 @@ export default function PayrollPeriodHoursPage() {
                 type="button"
                 disabled={saving || loading}
                 onClick={saveAll}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg text-sm font-medium hover:bg-brand-800 disabled:opacity-50"
+                className="px-4 py-2 bg-brand-700 text-white rounded-lg text-sm font-medium hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
               >
                 {saving ? 'Saving…' : 'Save All'}
               </button>

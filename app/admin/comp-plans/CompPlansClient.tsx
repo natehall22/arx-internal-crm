@@ -2043,7 +2043,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                           }}
                           className="mt-0.5 w-4 h-4 rounded border-gray-300 text-purple-600 focus:ring-purple-500"
                         />
-                        <span className="text-sm leading-snug" style={{ color: INK }}>
+                        <span className="text-sm leading-snug text-ink" style={{ color: INK }}>
                           {label}
                           {original && (
                             <>
@@ -2507,7 +2507,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                 <button
                   onClick={saveAssignment}
                   disabled={!assignForm.user_id || !assignForm.comp_plan_id || !assignForm.change_reason.trim() || !assignForm.effective_from}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   Assign
                 </button>
@@ -2674,7 +2674,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                 <button
                   onClick={saveManagementOverlay}
                   disabled={!overlayForm.user_id || !overlayForm.comp_plan_id || !overlayForm.change_reason.trim()}
-                  className="px-4 py-2 bg-purple-700 text-white rounded-lg hover:bg-purple-800 disabled:opacity-50"
+                  className="px-4 py-2 bg-purple-700 text-white rounded-lg hover:bg-purple-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   Schedule Overlay
                 </button>

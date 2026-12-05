@@ -102,7 +102,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
         <button
           onClick={() => setShowModal(true)}
           disabled={!summary?.payment_options}
-          className="min-h-[44px] text-sm px-3 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
+          className="min-h-[44px] text-sm px-3 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
         >
           + Add Payment
         </button>
@@ -285,7 +285,7 @@ export default function JobPaymentsCard({ jobId, saleAmount, onPaymentChange }: 
               <button
                 onClick={submitUndo}
                 disabled={undoBusy || !reason.trim()}
-                className="min-h-[44px] rounded-lg bg-red-700 px-4 font-medium text-white disabled:opacity-50"
+                className="min-h-[44px] rounded-lg bg-red-700 px-4 font-medium text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
               >
                 {undoBusy ? 'Undoing…' : 'Undo payment'}
               </button>

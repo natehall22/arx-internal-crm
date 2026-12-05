@@ -286,7 +286,7 @@ function AddPartnerForm({
       <button
         type="submit"
         disabled={saving}
-        className="w-full rounded-lg bg-brand-800 px-4 py-3 text-base font-semibold text-white hover:bg-brand-900 disabled:opacity-50"
+        className="w-full rounded-lg bg-brand-800 px-4 py-3 text-base font-semibold text-white hover:bg-brand-900 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
       >
         {saving ? 'Saving…' : 'Save — Assigned To me'}
       </button>

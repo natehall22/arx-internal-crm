@@ -825,7 +825,7 @@ export function CanvassTerritoriesEditor({
                           checked={formUserIds.includes(u.id)}
                           onChange={() => toggleUser(u.id)}
                         />
-                        <span className="truncate">{u.full_name || u.email || u.id}</span>
+                        <span className="truncate text-ink">{u.full_name || u.email || u.id}</span>
                       </label>
                     ))}
                   </div>
@@ -843,7 +843,7 @@ export function CanvassTerritoriesEditor({
                             checked={formTeamIds.includes(team.id)}
                             onChange={() => toggleTeam(team.id)}
                           />
-                          <span className="truncate">{team.name || team.id}</span>
+                          <span className="truncate text-ink">{team.name || team.id}</span>
                         </label>
                       ))
                     )}
@@ -857,7 +857,7 @@ export function CanvassTerritoriesEditor({
                     type="button"
                     disabled={saving}
                     onClick={saveTerritory}
-                    className="px-4 py-2 bg-indigo-600 text-white rounded text-sm font-medium disabled:opacity-50"
+                    className="px-4 py-2 bg-indigo-600 text-white rounded text-sm font-medium disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                   >
                     {saving ? 'Saving…' : selectedId ? 'Save changes' : 'Create area'}
                   </button>
@@ -904,7 +904,7 @@ export function CanvassTerritoriesEditor({
                   <button
                     type="submit"
                     disabled={searching || !searchText.trim()}
-                    className="min-h-[40px] rounded-lg bg-indigo-600 px-4 text-sm font-semibold text-white disabled:opacity-50"
+                    className="min-h-[40px] rounded-lg bg-indigo-600 px-4 text-sm font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                   >
                     {searching ? '…' : 'Go'}
                   </button>

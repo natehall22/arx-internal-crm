@@ -57,10 +57,10 @@ export function TextBlockedNotice({ status, onRecord }: { status: Extract<TextSt
         <>
           <p className="mt-1 text-ui-sm">Did {status.name ? status.name.split(/\s+/)[0] : 'the customer'} say it’s OK to text{status.masked ? ` ${status.masked}` : ''}? Tap how, and we’ll keep a record of who asked and when.</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" disabled={busy} onClick={() => void go('phone')} className="min-h-tap rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white disabled:opacity-60">
+            <button type="button" disabled={busy} onClick={() => void go('phone')} className="min-h-tap rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
               They said OK by phone
             </button>
-            <button type="button" disabled={busy} onClick={() => void go('in_person')} className="min-h-tap rounded-ui border border-surface-line bg-white px-4 text-ui-sm font-semibold text-ink disabled:opacity-60">
+            <button type="button" disabled={busy} onClick={() => void go('in_person')} className="min-h-tap rounded-ui border border-surface-line bg-white px-4 text-ui-sm font-semibold text-ink disabled:opacity-80">
               They said OK in person
             </button>
           </div>
@@ -129,7 +129,7 @@ export function TextCustomerDialog({ dealId, open, onClose, onSent }: { dealId: 
             </label>
             <p className="text-sm text-[#2c2c2a]">{body.length}/{STAFF_TEXT_MAX}. The first text a number gets from you also says how to opt out.</p>
             {err ? <p role="alert" className="text-sm font-semibold text-red-700">{err}</p> : null}
-            <button type="button" onClick={() => void send()} disabled={busy || !body.trim()} className="inline-flex h-12 items-center justify-center rounded-lg bg-[#2c2c2a] px-4 text-base font-semibold text-white disabled:opacity-60">
+            <button type="button" onClick={() => void send()} disabled={busy || !body.trim()} className="inline-flex h-12 items-center justify-center rounded-lg bg-[#2c2c2a] px-4 text-base font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
               {busy ? 'Sending…' : 'Send text'}
             </button>
           </>

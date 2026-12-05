@@ -428,7 +428,7 @@ function GoalsTab({
             type="button"
             onClick={() => void copyPrevious()}
             disabled={actionsDisabled}
-            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-80"
           >
             {copying ? 'Copying…' : 'Copy from previous month'}
           </button>
@@ -483,7 +483,7 @@ function GoalsTab({
           type="button"
           onClick={() => void save()}
           disabled={actionsDisabled}
-          className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
         >
           {saving ? 'Saving…' : 'Save goals'}
         </button>

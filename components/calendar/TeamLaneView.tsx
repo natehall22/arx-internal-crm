@@ -587,7 +587,7 @@ export default function TeamLaneView({
                     type="button"
                     onClick={handleReassign}
                     disabled={!reassignCloserId || reassigning}
-                    className="px-3 py-1.5 text-sm rounded-md bg-brand-700 text-white hover:bg-brand-800 disabled:opacity-50"
+                    className="px-3 py-1.5 text-sm rounded-md bg-brand-700 text-white hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                   >
                     {reassigning ? 'Reassigning...' : 'Reassign'}
                   </button>

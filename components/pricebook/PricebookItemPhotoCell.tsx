@@ -79,7 +79,7 @@ export default function PricebookItemPhotoCell({ itemId, itemName, initialImageU
         type="button"
         onClick={() => fileInputRef.current?.click()}
         disabled={busy}
-        className="disabled:opacity-50"
+        className="disabled:opacity-80"
         title="Click to change photo"
       >
         {thumbnail}
@@ -96,7 +96,7 @@ export default function PricebookItemPhotoCell({ itemId, itemName, initialImageU
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={busy}
-          className="text-brand-700 hover:text-brand-900 text-left disabled:opacity-50"
+          className="text-brand-700 hover:text-brand-900 text-left disabled:opacity-80"
         >
           {busy ? 'Uploading…' : imageUrl ? 'Change' : 'Add photo'}
         </button>
@@ -105,7 +105,7 @@ export default function PricebookItemPhotoCell({ itemId, itemName, initialImageU
             type="button"
             onClick={handleRemove}
             disabled={busy}
-            className="text-red-500 hover:text-red-700 text-left disabled:opacity-50"
+            className="text-red-500 hover:text-red-700 text-left disabled:opacity-80"
           >
             Remove
           </button>

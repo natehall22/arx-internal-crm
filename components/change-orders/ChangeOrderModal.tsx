@@ -527,7 +527,7 @@ export default function ChangeOrderModal({
                   <button
                     onClick={() => handleSubmit(signingMode)}
                     disabled={isSubmitting}
-                    className="w-full py-4 bg-brand-700 text-white font-semibold rounded-lg hover:bg-brand-800 disabled:opacity-60 disabled:cursor-not-allowed min-h-[52px] text-base"
+                    className="w-full py-4 bg-brand-700 text-white font-semibold rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed min-h-[52px] text-base"
                   >
                     {isSubmitting ? (
                       <span className="flex items-center justify-center gap-2">

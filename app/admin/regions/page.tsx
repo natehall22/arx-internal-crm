@@ -285,7 +285,7 @@ export default function RegionsPage() {
                 <button
                   onClick={editingRegion ? handleUpdate : handleCreate}
                   disabled={saving}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {saving ? 'Saving...' : editingRegion ? 'Update' : 'Create'}
                 </button>

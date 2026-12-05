@@ -35,7 +35,7 @@ export default function MachinePicker({
               checked={value.includes(o.id)}
               onChange={(e) => onChange(e.target.checked ? [...value, o.id] : value.filter((x) => x !== o.id))}
             />
-            <span className="min-w-0 break-words">{o.name}</span>
+            <span className="min-w-0 break-words text-ink">{o.name}</span>
           </label>
         </li>
       ))}

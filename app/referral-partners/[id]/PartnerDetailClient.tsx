@@ -286,7 +286,7 @@ function EditSection({
               setBusy(false)
             }
           }}
-          className="rounded-lg bg-gray-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          className="rounded-lg bg-gray-800 px-4 py-2 text-sm font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
         >
           Save
         </button>
@@ -344,7 +344,7 @@ function ManageSection({
           type="button"
           disabled={busy || !userId || !reason.trim()}
           onClick={() => run({ action: 'reassign', user_id: userId })}
-          className="rounded-lg bg-gray-800 px-3 py-2 text-sm font-semibold text-white disabled:opacity-40"
+          className="rounded-lg bg-gray-800 px-3 py-2 text-sm font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
         >
           Reassign
         </button>
@@ -353,7 +353,7 @@ function ManageSection({
             type="button"
             disabled={busy || !reason.trim()}
             onClick={() => run({ action: 'company_relationship' })}
-            className="rounded-lg border border-gray-400 px-3 py-2 text-sm font-semibold text-[#2c2c2a] disabled:opacity-40"
+            className="rounded-lg border border-gray-400 px-3 py-2 text-sm font-semibold text-[#2c2c2a] disabled:opacity-80"
           >
             Mark Company Relationship
           </button>
@@ -363,7 +363,7 @@ function ManageSection({
             type="button"
             disabled={busy || !reason.trim()}
             onClick={() => run({ action: 'open' })}
-            className="rounded-lg border border-gray-400 px-3 py-2 text-sm font-semibold text-[#2c2c2a] disabled:opacity-40"
+            className="rounded-lg border border-gray-400 px-3 py-2 text-sm font-semibold text-[#2c2c2a] disabled:opacity-80"
           >
             Make open
           </button>
