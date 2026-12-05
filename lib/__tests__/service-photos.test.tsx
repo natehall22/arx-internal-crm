@@ -226,13 +226,13 @@ describe('plan photo: save, replace, remove', () => {
   })
   it('another company’s template id finds nothing: 404, nothing uploaded', async () => {
     db['service_plan_templates'] = [tpl({ org_id: 'o2' })]
-    const r = await savePhoto(fakeAdmin, 'o1', PLAN_TEMPLATE_PHOTO, 't1', jpg())
+    const r = await savePhoto(fakeAdmin, 'o1', PLAN_TEMPLATE_PHOTO, 't1', jpg(), { expectedUpdatedAt: 'v1' })
     expect(r).toMatchObject({ ok: false, status: 404 })
     expect(uploads).toEqual([])
   })
   it('before the database update, saving a photo says so (503) and uploads nothing', async () => {
     errors['service_plan_templates:select'] = { code: '42703', message: 'column service_plan_templates.image_url does not exist' }
-    expect(await savePhoto(fakeAdmin, 'o1', PLAN_TEMPLATE_PHOTO, 't1', jpg())).toMatchObject({ ok: false, status: 503 })
+    expect(await savePhoto(fakeAdmin, 'o1', PLAN_TEMPLATE_PHOTO, 't1', jpg(), { expectedUpdatedAt: 'v1' })).toMatchObject({ ok: false, status: 503 })
     expect(uploads).toEqual([])
   })
   it('removePhoto updates the row FIRST, then deletes the file (only its own)', async () => {
@@ -246,10 +246,20 @@ describe('plan photo: save, replace, remove', () => {
   })
   it('never deletes an object that is not under this row’s own name', async () => {
     db['service_plan_templates'] = [tpl({ image_url: 'https://x.supabase.co/storage/v1/object/public/pricebook-item-images/o2/plan-t1.jpg' })]
-    await removePhoto(fakeAdmin, 'o1', PLAN_TEMPLATE_PHOTO, 't1')
+    await removePhoto(fakeAdmin, 'o1', PLAN_TEMPLATE_PHOTO, 't1', { expectedUpdatedAt: 'v1' })
     expect(events.filter((e) => e.startsWith('file-removed'))).toEqual([])
     expect(ownObjectPath('o1', PLAN_TEMPLATE_PHOTO, 't1', 'https://x/storage/v1/object/public/pricebook-item-images/o1/plan-t10.jpg')).toBeNull()
     expect(ownObjectPath('o1', PLAN_TEMPLATE_PHOTO, 't1', 'https://x/storage/v1/object/public/pricebook-item-images/o1/plan-t1-123abc.png?v=2')).toBe('o1/plan-t1-123abc.png')
+  })
+})
+
+describe('a template photo change must name the version it holds', () => {
+  it('no expectedUpdatedAt: 400 for save and remove, nothing uploaded or written', async () => {
+    db['service_plan_templates'] = [tpl({ image_url: OLD })]
+    expect(await savePhoto(fakeAdmin, 'o1', PLAN_TEMPLATE_PHOTO, 't1', jpg())).toMatchObject({ ok: false, status: 400 })
+    expect(await removePhoto(fakeAdmin, 'o1', PLAN_TEMPLATE_PHOTO, 't1')).toMatchObject({ ok: false, status: 400 })
+    expect(uploads).toEqual([])
+    expect(calls.some((c) => c.op === 'update')).toBe(false)
   })
 })
 
@@ -261,7 +271,7 @@ describe('M2: a lost race never damages either picture', () => {
     beforeUpdate = () => {
       db['service_plan_templates'][0].image_url = 'https://x.supabase.co/storage/v1/object/public/pricebook-item-images/o1/plan-t1-other.jpg'
     }
-    const r = await savePhoto(fakeAdmin, 'o1', PLAN_TEMPLATE_PHOTO, 't1', jpg())
+    const r = await savePhoto(fakeAdmin, 'o1', PLAN_TEMPLATE_PHOTO, 't1', jpg(), { expectedUpdatedAt: 'v1' })
     expect(r).toMatchObject({ ok: false, status: 409 })
     expect(uploads).toHaveLength(1)
     expect(objects.has(uploads[0])).toBe(false) // ours is gone
@@ -272,7 +282,7 @@ describe('M2: a lost race never damages either picture', () => {
     db['service_plan_templates'] = [tpl({ image_url: OLD })]
     objects.add('o1/plan-t1.jpg')
     errors['service_plan_templates:update'] = { code: 'XX000', message: 'boom' }
-    expect(await savePhoto(fakeAdmin, 'o1', PLAN_TEMPLATE_PHOTO, 't1', jpg())).toMatchObject({ ok: false, status: 500 })
+    expect(await savePhoto(fakeAdmin, 'o1', PLAN_TEMPLATE_PHOTO, 't1', jpg(), { expectedUpdatedAt: 'v1' })).toMatchObject({ ok: false, status: 500 })
     expect(objects.has('o1/plan-t1.jpg')).toBe(true)
     expect(objects.size).toBe(1)
   })

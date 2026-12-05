@@ -5,7 +5,8 @@ import Link from 'next/link'
 
 import { PhotoBanner } from '@/components/ui/photo-banner'
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@/components/ui'
-import { packagePrice } from '@/lib/service-packages'
+import { useOrgFeatures } from '@/hooks/useOrgFeatures'
+import { includedSummary, packagePrice } from '@/lib/service-packages'
 import type { ServicePlanTemplate } from '@/lib/service-plans'
 
 type Load = { ready: boolean; canEdit: boolean; templates: ServicePlanTemplate[] }
@@ -16,6 +17,7 @@ type Load = { ready: boolean; canEdit: boolean; templates: ServicePlanTemplate[]
  * /api/admin/service-plan-templates every template uses; nothing here is a second store.
  */
 export default function PackagesCard() {
+  const quoteOn = useOrgFeatures().quoteApproval
   const [data, setData] = React.useState<Load | null>(null)
   const [failed, setFailed] = React.useState(false)
   React.useEffect(() => {
@@ -44,22 +46,32 @@ export default function PackagesCard() {
         {packages.length === 0 ? (
           <p className="text-ui-base text-ink">No packages yet.</p>
         ) : (
-          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          // One column on a phone, 2-3 across on a desktop; every card the same height (the buttons sit at the bottom).
+          <ul className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {packages.map((t) => {
               const price = packagePrice(t)
+              const included = includedSummary(t.included_services)
               return (
                 <li key={t.id} className="flex flex-col overflow-hidden rounded-ui border border-surface-line bg-surface">
                   {t.image_url ? <PhotoBanner src={t.image_url} alt={t.name} /> : null}
-                  <div className="flex flex-col gap-1 p-3">
-                  <p className="break-words text-ui-base font-semibold text-ink">
-                    {t.name} {!t.active ? <Badge>Not offered</Badge> : null}
-                  </p>
-                  <p className="text-2xl font-bold text-ink">{price != null ? `$${price.toLocaleString('en-US')}` : 'No price'}<span className="text-ui-base font-normal"> /mo</span></p>
-                  <p className="text-ui-sm text-ink">{t.term_months ?? 12} month term · {t.included_services.length} service{t.included_services.length === 1 ? '' : 's'}</p>
-                  {t.description ? <p className="break-words text-ui-base text-ink">{t.description}</p> : null}
-                  <Link href={`/admin/packages/${t.id}`} className="mt-1 self-start">
-                    <Button size="sm" variant="secondary">Edit</Button>
-                  </Link>
+                  <div className="flex flex-1 flex-col gap-1 p-4">
+                    <p className="break-words text-ui-lg font-semibold text-ink">
+                      {t.name} {!t.active ? <Badge>Not offered</Badge> : null}
+                    </p>
+                    <p className="text-3xl font-bold text-ink">{price != null ? `$${price.toLocaleString('en-US')}` : 'No price'}<span className="text-ui-base font-normal"> /mo</span></p>
+                    <p className="text-ui-sm text-ink">{t.term_months ?? 12} month term</p>
+                    {t.description ? <p className="break-words text-ui-base text-ink">{t.description}</p> : null}
+                    {included ? <p className="break-words text-ui-sm font-semibold text-ink">{included}</p> : null}
+                    <div className="mt-auto flex flex-wrap gap-2 pt-3">
+                      {quoteOn && t.active ? (
+                        <Button asChild className="flex-1">
+                          <Link href={`/proposals/builder?plan_template=${t.id}`}>Quote</Link>
+                        </Button>
+                      ) : null}
+                      <Button asChild variant="secondary" className="flex-1">
+                        <Link href={`/admin/packages/${t.id}`}>Edit</Link>
+                      </Button>
+                    </div>
                   </div>
                 </li>
               )

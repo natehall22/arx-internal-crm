@@ -43,6 +43,8 @@ export const PLAN_TEMPLATE_PHOTO: PhotoTarget = { table: 'service_plan_templates
 export type PhotoOptions = { /** The save version (`updated_at`) the caller holds; a row that has moved on since answers 409. Templates only. */ expectedUpdatedAt?: string | null }
 export type PhotoResult = { ok: true; image_url: string | null; updated_at?: string } | { ok: false; status: number; error: string }
 
+/** A template photo change always names the save version the caller holds, so no caller can move an editor's version without having seen it. */
+const NEEDS_VERSION: PhotoResult = { ok: false, status: 400, error: 'expectedUpdatedAt required' }
 const CHANGED = 'Someone just changed this — refresh and try again'
 
 type Found = { id: string; image_url: string | null; updated_at?: string }
@@ -101,7 +103,8 @@ export async function savePhoto(admin: SupabaseClient, orgId: string, target: Ph
   if (file.size > PHOTO_MAX_BYTES) return { ok: false, status: 400, error: 'File must be under 5 MB' }
   const mimeSubtype = file.type.split('/')[1]
   if (!mimeSubtype) return { ok: false, status: 400, error: 'Invalid MIME type' }
-  if (target.returnsUpdatedAt && opts.expectedUpdatedAt && row.updated_at !== opts.expectedUpdatedAt) return { ok: false, status: 409, error: CHANGED }
+  if (target.returnsUpdatedAt && !opts.expectedUpdatedAt) return NEEDS_VERSION
+  if (target.returnsUpdatedAt && row.updated_at !== opts.expectedUpdatedAt) return { ok: false, status: 409, error: CHANGED }
   const ext = mimeSubtype.replace('jpeg', 'jpg')
   const path = `${orgId}/${target.filePrefix}${row.id}-${Date.now()}${Math.random().toString(36).slice(2, 6)}.${ext}`
   const buffer = Buffer.from(await file.arrayBuffer())
@@ -128,7 +131,8 @@ export async function removePhoto(admin: SupabaseClient, orgId: string, target: 
   const found = await findRow(admin, orgId, target, id)
   if (!found.row) return found.error
   const row = found.row
-  if (target.returnsUpdatedAt && opts.expectedUpdatedAt && row.updated_at !== opts.expectedUpdatedAt) return { ok: false, status: 409, error: CHANGED }
+  if (target.returnsUpdatedAt && !opts.expectedUpdatedAt) return NEEDS_VERSION
+  if (target.returnsUpdatedAt && row.updated_at !== opts.expectedUpdatedAt) return { ok: false, status: 409, error: CHANGED }
   if (row.image_url === null) return { ok: true, image_url: null, ...(row.updated_at ? { updated_at: row.updated_at } : {}) }
   const sw = await switchPhoto(admin, orgId, target, row, null, opts)
   if (!sw.changed) return sw.error ?? { ok: false, status: 409, error: CHANGED }

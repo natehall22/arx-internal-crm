@@ -303,3 +303,10 @@ export function memberMonths(p: { start_date: string; end_date: string | null; s
   }
   return out
 }
+
+/** "Mowing · Leaf removal · Bed maintenance +2 more": a package card's one-line "what's included" (the first `max` service names, then a count). */
+export function includedSummary(services: ReadonlyArray<{ name: string }>, max = 3): string {
+  const names = services.map((s) => s.name.trim()).filter(Boolean)
+  const shown = names.slice(0, max).join(' · ')
+  return names.length > max ? `${shown} +${names.length - max} more` : shown
+}

@@ -388,6 +388,10 @@ export default function ProposalBuilderPage() {
       setAdders(data.adders || [])
       setPriceLists(data.priceLists || [])
       setPlanTemplates(data.servicePlanTemplates || [])
+      // "Quote" on a package card (Settings → Packages) opens a NEW quote with that plan/package preselected in the recurring-service picker.
+      const wantedPlan = proposalIdParam ? null : searchParams.get('plan_template')
+      const wanted = wantedPlan ? (data.servicePlanTemplates || []).find((t: PlanTemplateOption) => t.id === wantedPlan) : null
+      if (wanted) setNewPlan((p) => ({ ...p, templateId: wanted.id, price: wanted.defaultPrice != null ? String(wanted.defaultPrice) : p.price }))
       setPriceListId(data.priceListId ?? null)
       setTemplates(data.templates || [])
       setRoofingTypes(data.roofingTypes || [])

@@ -227,7 +227,15 @@ export default function PackageEditor({ id }: { id: string | null }) {
               ))}
             </ul>
           )}
-          {draft.services.length ? (
+        </CardContent>
+      </Card>
+
+      {draft.services.length ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Schedule</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
             <>
               <h3 className="text-ui-base font-semibold text-ink">Visits by month ({sold} services a year)</h3>
               <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
@@ -241,9 +249,9 @@ export default function PackageEditor({ id }: { id: string | null }) {
               </ul>
               <p className="text-ui-sm text-ink">Visits land on the member’s visit weekday. When two services fall on the same day they are one stop with both on the checklist.</p>
             </>
-          ) : null}
-        </CardContent>
-      </Card>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {template ? (
         <Card>
