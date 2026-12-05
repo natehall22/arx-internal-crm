@@ -54,7 +54,7 @@ export function NumberChips({
           <li key={n} className={`flex min-h-tap items-center gap-1 rounded-full border border-surface-line bg-surface pl-4 text-ui-base font-semibold ${readOnly ? 'pr-4' : 'pr-1'}`}>
             {unitLabel(n, rules.unit)}
             {!readOnly && (
-              <button type="button" aria-label={`Remove ${unitLabel(n, rules.unit)}`} disabled={disabled || values.length <= minCount} onClick={() => onChange(removeChipNumber(values, n))} className="flex h-11 w-11 items-center justify-center rounded-full text-xl disabled:text-gray-600">
+              <button type="button" aria-label={`Remove ${unitLabel(n, rules.unit)}`} disabled={disabled || values.length <= minCount} onClick={() => onChange(removeChipNumber(values, n))} className="flex h-11 w-11 items-center justify-center rounded-full text-xl disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through">
                 ×
               </button>
             )}

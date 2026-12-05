@@ -58,13 +58,18 @@ export default function PricebookItemPhotoCell({ itemId, itemName, initialImageU
   }
 
   const thumbnail = (
-    <div className="w-10 h-10 rounded-md border border-gray-200 bg-gray-50 overflow-hidden flex items-center justify-center flex-shrink-0">
+    <div className="relative w-10 h-10 rounded-md border border-gray-200 bg-gray-50 overflow-hidden flex items-center justify-center flex-shrink-0">
       {imageUrl ? (
         <img src={imageUrl} alt={itemName} className="w-full h-full object-cover" />
       ) : (
         <svg className="w-5 h-5 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14M4 8h16M4 4h16v16H4V4z" />
         </svg>
+      )}
+      {busy && (
+        <div role="status" aria-label="Uploading" className="absolute inset-0 flex items-center justify-center bg-white/80">
+          <div className="h-4 w-4 animate-spin rounded-full border-2 border-gray-600 border-t-transparent" />
+        </div>
       )}
     </div>
   )
@@ -79,7 +84,7 @@ export default function PricebookItemPhotoCell({ itemId, itemName, initialImageU
         type="button"
         onClick={() => fileInputRef.current?.click()}
         disabled={busy}
-        className="disabled:text-gray-600"
+        className="disabled:cursor-wait"
         title="Click to change photo"
       >
         {thumbnail}

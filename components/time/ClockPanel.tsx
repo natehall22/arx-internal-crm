@@ -4,7 +4,7 @@ import { useState } from 'react'
 
 import { clockTime, type Clock, type ClockPerson } from './useClock'
 
-const btn = 'inline-flex min-h-[48px] items-center justify-center rounded-lg px-4 text-base font-semibold disabled:text-gray-600'
+const btn = 'inline-flex min-h-[48px] items-center justify-center rounded-lg px-4 text-base font-semibold disabled:cursor-not-allowed disabled:border-gray-300 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300'
 const primary = `${btn} bg-[#2c2c2a] text-white`
 const outline = `${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]`
 

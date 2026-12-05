@@ -134,7 +134,7 @@ export default function LinkProjectToCustomerButton({ customerId, customerName }
                 type="button"
                 onClick={() => setOpen(false)}
                 disabled={submitting}
-                className="text-gray-600 hover:text-gray-900 disabled:text-gray-600"
+                className="text-gray-600 hover:text-gray-900 disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through"
                 aria-label="Close"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -202,7 +202,7 @@ export default function LinkProjectToCustomerButton({ customerId, customerName }
                 type="button"
                 onClick={() => setOpen(false)}
                 disabled={submitting}
-                className="min-h-tap px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded-lg disabled:text-gray-600"
+                className="min-h-tap px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded-lg disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through"
               >
                 Cancel
               </button>

@@ -121,3 +121,44 @@ describe('inherited text colour (CHOICE_SPAN, globals.css)', () => {
     expect(r.stderr).toContain('prefers-color-scheme')
   })
 })
+
+describe('shared constants, inline styles, dark-base text (fixtures)', () => {
+  it('a class constant combined elsewhere is not edited and fails --check', () => {
+    const src = "const btn = 'rounded px-4 disabled:opacity-50'\nexport const A = () => <button className={`${btn} bg-green-800 text-white`}>x</button>\n"
+    const { run, read } = sweep({ 'app/a.tsx': src })
+    expect(read('app/a.tsx')).toBe(src)
+    const r = run(['--check'])
+    expect(r.status).toBe(1)
+    expect(r.stderr).toContain('const btn is combined elsewhere')
+  })
+  it('a standalone constant that is not combined is rewritten', () => {
+    const { read } = sweep({ 'app/a.tsx': "const solo = 'rounded bg-brand-700 text-white disabled:opacity-50'\nexport const A = () => <button className={solo}>x</button>\n" })
+    expect(read('app/a.tsx')).toContain('disabled:bg-gray-100')
+  })
+  it('an inline background on a disabled control fails --check; a conditional style or contrast-ok passes', () => {
+    const bad = `export const A = ({ d }: { d: boolean }) => <button disabled={d} className="rounded px-3" style={{ background: '#c9a227', color: '#2c2c2a' }}>x</button>\n`
+    const ok1 = `export const A = ({ d }: { d: boolean }) => <button disabled={d} className="rounded px-3" style={d ? undefined : { background: '#c9a227' }}>x</button>\n`
+    const ok2 = `export const A = ({ d }: { d: boolean }) => <button disabled={d} className="rounded px-3"\n /* contrast-ok: thumbnail */\n style={{ background: '#eee' }}>x</button>\n`
+    expect(sweep({ 'app/a.tsx': bad }, ['--check']).run(['--check']).status).toBe(1)
+    expect(sweep({ 'app/a.tsx': ok1 }, ['--check']).run(['--check']).status).toBe(0)
+    expect(sweep({ 'app/a.tsx': ok2 }, ['--check']).run(['--check']).status).toBe(0)
+  })
+  it('an unboxed control whose text is already dark gets a non-colour cue, not a colour swap', () => {
+    const { read, run } = sweep({ 'app/a.tsx': tsx('text-[#57574f] underline disabled:opacity-60') })
+    const out = read('app/a.tsx')
+    expect(out).toContain('disabled:cursor-not-allowed disabled:line-through')
+    expect(out).not.toContain('disabled:text-gray-600')
+    const again = read('app/a.tsx')
+    run([])
+    expect(read('app/a.tsx')).toBe(again)
+  })
+  it('an unboxed coloured link gets gray text; the retrofit adds the cue to an existing text-only rule once', () => {
+    expect(sweep({ 'app/a.tsx': tsx('text-orange-700 disabled:opacity-60') }).read('app/a.tsx')).toContain('disabled:text-gray-600')
+    const { read, run } = sweep({ 'app/a.tsx': tsx('text-gray-700 disabled:text-gray-600') })
+    expect(read('app/a.tsx')).toContain('disabled:line-through')
+    const once = read('app/a.tsx')
+    run([])
+    expect(read('app/a.tsx')).toBe(once)
+  })
+})
+

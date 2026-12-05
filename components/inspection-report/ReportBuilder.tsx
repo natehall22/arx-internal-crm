@@ -1449,10 +1449,10 @@ function SectionCard(props: {
             placeholder="Page header"
           />
           <div className="flex gap-2">
-            <button onClick={() => props.onNudgeSection(-1)} disabled={props.index === 0} className="rounded-md px-3 py-1.5 text-sm disabled:text-gray-600" style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}>
+            <button onClick={() => props.onNudgeSection(-1)} disabled={props.index === 0} className="rounded-md px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:border disabled:border-gray-300 disabled:bg-gray-100 disabled:text-gray-600" style={props.index === 0 ? undefined : { border: `1px solid ${LINE}`, color: DARKTEXT }}>
               ↑ Move up
             </button>
-            <button onClick={() => props.onNudgeSection(1)} disabled={props.index === props.count - 1} className="rounded-md px-3 py-1.5 text-sm disabled:text-gray-600" style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}>
+            <button onClick={() => props.onNudgeSection(1)} disabled={props.index === props.count - 1} className="rounded-md px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:border disabled:border-gray-300 disabled:bg-gray-100 disabled:text-gray-600" style={props.index === props.count - 1 ? undefined : { border: `1px solid ${LINE}`, color: DARKTEXT }}>
               ↓ Move down
             </button>
             <button onClick={props.onDeleteSection} className="ml-auto rounded-md px-3 py-1.5 text-sm font-semibold" style={{ border: '1px solid #e3c7c2', color: '#b3402f' }}>
@@ -1563,6 +1563,7 @@ function PhotoCard(props: {
           title={photo.url ? 'View larger' : undefined}
           aria-label="View photo larger"
           className="relative h-24 w-24 flex-none overflow-hidden rounded-md"
+          /* contrast-ok: photo thumbnail placeholder, no text */
           style={{ background: '#eee' }}
         >
           {photo.url ? (
@@ -1742,16 +1743,16 @@ function SendModal(props: {
           <button
             onClick={props.onClose}
             disabled={sending}
-            className="flex-1 rounded-lg py-3 text-sm font-semibold"
-            style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}
+            className="flex-1 rounded-lg py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:border disabled:border-gray-300 disabled:bg-gray-100 disabled:text-gray-600"
+            style={sending ? undefined : { border: `1px solid ${LINE}`, color: DARKTEXT }}
           >
             Cancel
           </button>
           <button
             onClick={() => void send()}
             disabled={sending || !to.includes('@')}
-            className="flex-1 rounded-lg py-3 text-sm font-bold disabled:text-gray-600"
-            style={{ background: GOLD, color: CHARCOAL }}
+            className="flex-1 rounded-lg py-3 text-sm font-bold disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+            style={sending || !to.includes('@') ? undefined : { background: GOLD, color: CHARCOAL }}
           >
             {sending ? 'Sending…' : 'Send'}
           </button>

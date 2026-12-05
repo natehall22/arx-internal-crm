@@ -369,7 +369,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         type="button"
                         disabled={busy}
                         onClick={() => void unschedule(t)}
-                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:text-gray-600"
+                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through"
                       >
                         Unschedule
                       </button>
@@ -379,7 +379,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         type="button"
                         disabled={busy}
                         onClick={() => void remove(t)}
-                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:text-gray-600"
+                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through"
                       >
                         Remove
                       </button>

@@ -329,6 +329,34 @@ function analyseFile(file, src) {
     return rec
   }
 
+  // A class constant (`const btn = '... disabled:...'`) that is later combined (`${btn} bg-x text-white`, cn(btn, ...)) cannot be judged
+  // on its own: the fill comes from the caller. Never edit it; list it for a person (--check fails until it is resolved or marked).
+  function sharedConstName(node) {
+    let n = node
+    while (n.parent && (ts.isTemplateExpression(n.parent) || ts.isTemplateSpan(n.parent) || ts.isParenthesizedExpression(n.parent) || ts.isAsExpression(n.parent))) n = n.parent
+    const d = n.parent
+    if (!d || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || d.initializer !== n) return null
+    const name = d.name.text
+    const re = new RegExp(`\\$\\{\\s*${name}\\b|\\b${name}\\s*\\+|\\bcn\\([^)]*\\b${name}\\b|\\[\\s*${name}\\s*,[^\\]]*\\]\\.join`)
+    return re.test(src.replace(sf.text.slice(d.getStart(sf), d.end), '')) ? name : null
+  }
+  // true when the element's resting text is already gray-600 or darker (or inherits), so gray-600 would not look "off".
+  const GRAY_STEP = /^!?text-(?:gray|slate|zinc|neutral|stone)-(\d{2,3})$/
+  function baseTextDark(own0) {
+    const colors = own0.filter((v) => /^!?text-/.test(v.base) && (GRAY_STEP.test(v.base) || /^!?text-(?:white|black|ink|ink-muted|\[#|(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|brand)-\d)/.test(v.base)))
+    if (!colors.length) return true // inherits the dark body colour
+    return colors.every((v) => {
+      const g = GRAY_STEP.exec(v.base)
+      if (g) return Number(g[1]) >= 600
+      if (/^!?text-(?:black|ink|ink-muted)$/.test(v.base)) return true
+      const h = /^!?text-\[(#[0-9a-fA-F]{3,8})\]$/.exec(v.base)
+      if (h) return (hexLum(h[1]) ?? 1) <= 0.2
+      return false // a coloured / white text: turning it gray-600 is a visible change
+    })
+  }
+  const boxedOf = (own0, tag) => /^(input|select|textarea)$/.test(tag) || own0.some((v) => /^border(-(?!0\b)[a-z0-9\[#\]/-]+)?$/.test(v.base) && !/^border-(x|y|t|b|l|r|s|e)\b/.test(v.base)) || own0.some((v) => /^!?bg-/.test(v.base) && bgKind(v.base) === 'light')
+  const CUE = ['disabled:cursor-not-allowed', 'disabled:line-through']
+
   // disabled:opacity-40/50/60 -> readable disabled look (see header). Judged on the element's whole class attribute.
   const DIS_OPACITY = /^disabled:opacity-(40|50|60|80)$/
   const DIS_LOOK = [['bg', 'disabled:bg-gray-100'], ['text', 'disabled:text-gray-600'], ['ring', 'disabled:ring-1 disabled:ring-inset disabled:ring-gray-300']]
@@ -341,6 +369,8 @@ function analyseFile(file, src) {
       const t = tagName(own.el)
       if (t === 'svg' || t === 'path' || t === 'circle' || iconNames.has(t)) return { ...rec, reason: 'icon' }
     }
+    const shared = own?.el ? null : sharedConstName(node)
+    if (shared) return { ...rec, reason: 'shared', note: `const ${shared} is combined elsewhere` }
     const frags = own?.el ? classAttrs(own.el).flatMap(attrFragments) : [node]
     const mb = branchPath(node)
     const toks = frags.filter((f) => !exclusive(branchPath(f), mb)).flatMap((f) => fragTokens(f, sf)).map(({ tok: t2 }) => splitToken(t2))
@@ -359,7 +389,7 @@ function analyseFile(file, src) {
     } else if (boxed) {
       add = [['bg', 'disabled:bg-gray-100'], ['text', 'disabled:text-gray-600'], ...(hasBorder ? [['border', 'disabled:border-gray-300']] : [])].filter(([k]) => !has(k)).map(([, c]) => c)
     } else {
-      add = has('text') ? [] : ['disabled:text-gray-600']
+      add = baseTextDark(own0) ? CUE.filter((c) => !toks.some((v) => v.variants.includes('disabled') && `disabled:${v.base}` === c)) : has('text') ? [] : ['disabled:text-gray-600']
     }
     rec.to = add.join(' ') || 'disabled:opacity-100'
     return rec
@@ -388,8 +418,35 @@ function analyseFile(file, src) {
         decisions.push(marked(ti.idx) ? { ...rec, reason: 'marked' } : darkWhenDisabled ? { ...rec, reason: 'dark-context' } : rec)
       }
     }
+    // Retrofit: an unboxed control whose text is already dark and whose only disabled change is text-gray-600 shows no change at all.
+    if (isStringish(node) && /disabled:text-gray-600(?![\w-])/.test(node.getText(sf))) {
+      for (const ti of fragTokens(node, sf)) {
+        if (ti.tok !== 'disabled:text-gray-600') continue
+        const own = elementOf(node)
+        if (!own?.el) continue
+        const t = tagName(own.el)
+        if (t === 'svg' || iconNames.has(t)) continue
+        const toks = classAttrs(own.el).flatMap(attrFragments).flatMap((f) => fragTokens(f, sf)).map(({ tok: t2 }) => splitToken(t2))
+        const own0 = toks.filter((v) => onlyResponsive(v.variants))
+        const dis = (re) => toks.some((v) => v.variants.includes('disabled') && re.test(v.base))
+        if (dis(/^bg-/) || dis(/^line-through$/) || boxedOf(own0, t) || !baseTextDark(own0)) continue
+        if (own.el.attributes?.properties?.some((a) => ts.isJsxAttribute(a) && a.name.getText(sf) === 'style')) continue
+        const rec = { pos: ti.idx, len: ti.tok.length, line: lineOf(ti.idx) + 1, from: ti.tok, to: `disabled:text-gray-600 ${CUE.filter((c) => !dis(new RegExp(`^${c.slice(9)}$`))).join(' ')}`.trim(), reason: 'fix' }
+        decisions.push(marked(ti.idx) ? { ...rec, reason: 'marked' } : rec)
+      }
+    }
     if (isStringish(node) && /disabled:opacity-(40|50|60|80)(?![\d])/.test(node.getText(sf))) {
       for (const ti of fragTokens(node, sf)) if (DIS_OPACITY.test(ti.tok)) decisions.push(decideOpacity(node, ti))
+    }
+    // A disabled control with an inline colour / background: inline style beats every disabled: class, so it looks live. Drop the style while disabled.
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const props = node.attributes?.properties ?? []
+      const hasDisabled = props.some((a) => ts.isJsxAttribute(a) && a.name.getText(sf) === 'disabled' && a.initializer && !(ts.isStringLiteral(a.initializer)))
+      const style = props.find((a) => ts.isJsxAttribute(a) && a.name.getText(sf) === 'style')
+      if (hasDisabled && style?.initializer && ts.isJsxExpression(style.initializer) && style.initializer.expression && !ts.isConditionalExpression(style.initializer.expression) && (/(^|[\s{,])(background|backgroundColor)\s*:/.test(style.initializer.getText(sf)) || (/(^|[\s{,])(color|border|borderColor)\s*:/.test(style.initializer.getText(sf)) && !/disabled:bg-/.test(node.getText(sf)))) && !/disabled/.test(style.initializer.getText(sf))) {
+        const pos = style.getStart(sf)
+        decisions.push(marked(pos) ? { pos, len: 0, line: lineOf(pos) + 1, from: 'style', to: 'style', reason: 'marked' } : { pos, len: 0, line: lineOf(pos) + 1, from: 'style', to: 'style', reason: 'inline-style', note: 'disabled control with an inline background (or colour with no disabled:bg-): inline beats disabled: classes, so it looks live; use style={disabled ? undefined : {...}}' })
+      }
     }
     // style={{ color: '#9ca3af' }} and any `color: '#hex'` object property
     if (ts.isPropertyAssignment(node) && node.name.getText(sf) === 'color' && ts.isStringLiteral(node.initializer)) {
@@ -439,14 +496,15 @@ function listFiles() {
   const out = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   return [...new Set(out.split('\0'))].filter((f) => f && ROOTS.test(f) && EXT.test(f))
 }
-const CANDIDATE = /(text|placeholder)-(gray|slate|zinc|neutral|stone)-[345]00|text-\[#|color:\s*['"]#|disabled:opacity-(40|50|60|80)|disabled:text-(white|gray-(50|100|200))/
+const CANDIDATE = /(text|placeholder)-(gray|slate|zinc|neutral|stone)-[345]00|text-\[#|color:\s*['"]#|disabled:opacity-(40|50|60|80)|disabled:text-(white|gray-(50|100|200|600))/
 
-const tally = { fix: 0, 'dark-file': 0, 'dark-context': 0, uncertain: 0, disabled: 0, icon: 0, marked: 0, 'excluded-path': 0 }
+const tally = { shared: 0, 'inline-style': 0, fix: 0, 'dark-file': 0, 'dark-context': 0, uncertain: 0, disabled: 0, icon: 0, marked: 0, 'excluded-path': 0 }
 const skippedFiles = { path: [], dark: [] }
 const uncertainFiles = new Map()
 const rawCounts = { 'text gray/slate/zinc/neutral/stone 300/400/500': 0, 'placeholder light grays': 0, 'light hex (#9ca3af #6b7280 #a1a1aa …)': 0, 'muted-foreground var refs': 0 }
 const byClass = {}
 const changed = []
+const human = [] // needs a person: shared class constants, inline-styled disabled controls
 const verbose = []
 
 for (const file of listFiles()) {
@@ -475,6 +533,7 @@ for (const file of listFiles()) {
   const edits = []
   for (const d of decisions) {
     tally[d.reason]++
+    if (d.reason === 'shared' || d.reason === 'inline-style') human.push(`${file}:${d.line} ${d.note}`)
     if (d.reason === 'uncertain') uncertainFiles.set(file, (uncertainFiles.get(file) ?? 0) + 1)
     if (VERBOSE && d.reason !== 'fix') verbose.push(`${file}:${d.line} ${d.reason} ${d.from}`)
     if (d.reason === 'uncertain' && FIX_UNCERTAIN && /^(text|placeholder)-/.test(d.from.split(':').pop())) d.reason = 'fix' // class tokens only, never hex data colors
@@ -583,6 +642,12 @@ if (CHECK && brandViolations.length) {
   process.exit(1)
 }
 
+if (human.length) {
+  console.error(`contrast-sweep: ${human.length} disabled control(s) a person must fix (the sweep will not guess):`)
+  for (const h of human) console.error(`  ${h}`)
+  console.error('  Fix by hand, or add `contrast-ok: reason` on the line.')
+  if (CHECK) process.exit(1)
+}
 if (CHECK) {
   if (changed.length) {
     console.error(`contrast-sweep: ${tally.fix} light-gray text or faded disabled class(es) left on light surfaces in ${changed.length} file(s):`)

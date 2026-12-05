@@ -819,7 +819,7 @@ function ReferralCard({
               <button
                 onClick={() => onUnlink(referral)}
                 disabled={linkBusy}
-                className="inline-flex min-h-tap items-center text-gray-700 hover:text-red-700 disabled:text-gray-600"
+                className="inline-flex min-h-tap items-center text-gray-700 hover:text-red-700 disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through"
               >
                 {linkBusy ? 'Working…' : 'Unlink'}
               </button>

@@ -25,7 +25,7 @@ function OpenQuote({ id }: { id: string }) {
   }
   return (
     <>
-      <button type="button" onClick={() => void open()} disabled={busy} className={`${link} disabled:text-gray-600`}>{busy ? 'Opening…' : 'Review and approve'}</button>
+      <button type="button" onClick={() => void open()} disabled={busy} className={`${link} disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through`}>{busy ? 'Opening…' : 'Review and approve'}</button>
       {err ? <p role="alert" className="text-base font-semibold text-[#9b1c1c]">{err}</p> : null}
     </>
   )

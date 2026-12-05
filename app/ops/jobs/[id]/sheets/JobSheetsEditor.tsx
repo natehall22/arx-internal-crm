@@ -222,7 +222,7 @@ export default function JobSheetsEditor({ initialSheet, canEdit, scope, coverage
                           type="button"
                           onClick={() => handleReset(key)}
                           disabled={saving}
-                          className="ml-auto inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-xs font-medium text-[#57574f] underline underline-offset-2 hover:text-[#2c2c2a] disabled:text-gray-600"
+                          className="ml-auto inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-xs font-medium text-[#57574f] underline underline-offset-2 hover:text-[#2c2c2a] disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through"
                         >
                           Reset
                         </button>

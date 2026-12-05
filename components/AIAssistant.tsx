@@ -612,7 +612,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
                     type="button"
                     onClick={() => resumeConversation(item.id)}
                     disabled={historyLoading}
-                    className="flex-1 min-w-0 text-left disabled:text-gray-600"
+                    className="flex-1 min-w-0 text-left disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through"
                   >
                     <p className="text-sm text-[#2c2c2a] truncate">{item.preview}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -628,7 +628,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
                     type="button"
                     onClick={() => deleteConversation(item.id)}
                     disabled={historyLoading}
-                    className="p-1.5 text-[#6b6b68] hover:text-red-700 hover:bg-red-50 rounded-md transition-colors disabled:text-gray-600"
+                    className="p-1.5 text-[#6b6b68] hover:text-red-700 hover:bg-red-50 rounded-md transition-colors disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through"
                     title="Delete conversation"
                   >
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
