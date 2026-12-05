@@ -86,3 +86,8 @@ Migrations `202611300190` (search), `…191` (reminders), `…192` (last contact
 - **Wording:** property off/on = "No longer serviced" / "Serviced again" (button, toast, tag, "Show properties no longer serviced (N)"). A lot with only the made-up address ("Lot 1, Cherry Oaks") shows its label once (`propertyRowLines`).
 
 - No migration. Tests: `lib/__tests__/properties.test.ts`, `e2e/mobile.spec.ts` (customer-page-with-deal / -no-deal `header-add-property`, `lots-link` `add-lots-closes`).
+
+## Builder customers get the lots path up front (2026-12-04, Nathan)
+- ONE rule, `isBuilderCustomer` (`lib/builder-customer.ts`): category `new_build` only (the slug; a renamed label still counts) and only while property tools are on. Having a lot never flips the layout. The category is the only store: no builder flag. `loadBuilderState` checks the category BEFORE any read, so non-builders (and roofing) pay nothing.
+- Builder file: Add lots (`BuilderActions`, the existing `AddLotsSheet`), Send agreement for developments with no agreement (`developmentAgreementHref`, the ONE link; same `maySendForms` gate via `lots.canSendAgreement`), a lot-steps line, the Developments & lots card first on Overview, and a category chip. Read-only viewers get the line and chip, no buttons.
+- A builder's deal that has its own pipeline (a quote, a signed contract or a job) keeps its stepper, next step and "Now:" line; Add lots is the second button. Only a deal with none of those shows the lots path, with Start quote under More.
