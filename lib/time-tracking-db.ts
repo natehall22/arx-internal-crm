@@ -1878,34 +1878,92 @@ export async function syncTimeFeeds(
   return out
 }
 
+/**
+ * People with clocked (paid-rule) time in a pay week but NO hourly pay rate: their clock hours never reach payroll (no rate →
+ * saveHoursEntries refuses) and cost $0. Read-only, for the "Pay this week" warning and the Approve confirmation; pay math
+ * is not touched. Hours = the payroll rule (paidTime, clipped to the week), the rate = the same lookup the feed uses.
+ */
+export async function loadClockedWithoutRate(admin: SupabaseClient, orgId: string, week: { fromIso: string; toIso: string; cutoffAt: string }): Promise<Array<{ userId: string; name: string; hours: number }>> {
+  // Only for companies with the time clock on (a company without it reads no clock data at all).
+  const stored = await readOrgFeatureSettings(admin, orgId)
+  if (!resolveOrgFeatures(stored, stored.entitlements).timeTracking) return []
+  const from = Date.parse(week.fromIso)
+  const to = Date.parse(week.toIso)
+  const db = orgDb(admin, orgId)
+  const rows: Array<Record<string, unknown>> = []
+  for (let f = 0; ; f += 1000) {
+    const { data, error } = await db.from('time_entries').select(TIME_ENTRY_COLUMNS).not('user_id', 'is', null).is('removed_at', null)
+      .gte('started_at', new Date(from - 86_400_000).toISOString()).lte('started_at', new Date(to).toISOString()).order('id').range(f, f + 999)
+    if (error) {
+      if (isTimeTrackingNotReadyError(error)) return []
+      throw error
+    }
+    rows.push(...((data ?? []) as Array<Record<string, unknown>>))
+    if ((data ?? []).length < 1000) break
+  }
+  if (rows.length === 0) return []
+  const config = await loadClockConfig(admin, orgId)
+  const byUser = new Map<string, TimeEntry[]>()
+  for (const e of rows.map(entryFromRow).filter((x) => x.kind !== 'equipment' && x.userId)) byUser.set(e.userId!, [...(byUser.get(e.userId!) ?? []), e])
+  const out: Array<{ userId: string; hours: number }> = []
+  for (const [userId, entries] of Array.from(byUser.entries())) {
+    const seconds = totalSeconds(clipIntervals(paidTime(entries, { timeZone: config.timeZone, dayFirst: config.settings.dayFirst }).paid, from, to))
+    if (seconds <= 0) continue
+    const a = await loadPlanForWeek(admin, userId, orgId, week.cutoffAt, { leftOrSaved: true, clock: { timeZone: config.payWeek.timeZone } })
+    if (resolveHourlyRate({ hourlyRateOverride: a?.hourly_rate_override, compPlan: a?.comp_plans as never }) != null) continue
+    out.push({ userId, hours: Math.round((seconds / 3600) * 100) / 100 })
+  }
+  if (out.length === 0) return []
+  const names = await loadAnyNames(admin, orgId, out.map((o) => o.userId))
+  return out.map((o) => ({ ...o, name: names.get(o.userId) ?? 'Someone' })).sort((a, b) => a.name.localeCompare(b.name))
+}
+
 export type ClockHoursResync = { ok: true; people: number } | { ok: false; people: string[]; error: string }
 
 /**
  * Before a pay week is approved: bring the clock people's payroll hours up to date for that week (the hours step of
  * syncTimeFeeds, no labor cost). Every tap / edit already does this, but a recompute that failed there (a held lease, a
  * timeout) is only logged by its caller, so without this an approval could pay a week short with nobody knowing.
- * People = anyone with time entries in the week (removed ones too: a removal lowers hours) or with clock-fed hours on it.
- * Companies with the time clock off and weeks with no clock people: nothing is read beyond that, nothing written.
+ * People = anyone with clock-fed hours on the week (whatever the switch says now) and, with the clock on, anyone with time
+ * entries in the week (removed ones too: a removal lowers hours). Both reads are paged. Clock off and no clock-fed hours:
+ * time_entries is never read and nothing is written.
  */
 export async function resyncPayWeekClockHours(admin: SupabaseClient, orgId: string, week: { periodId: string; cutoffAt: string; actorUserId: string }): Promise<ClockHoursResync> {
   // Strict read: a failed settings read throws (approval stops), never "clock off" by default (that would skip this guard).
   const stored = await readOrgFeatureSettings(admin, orgId)
-  if (!resolveOrgFeatures(stored, stored.entitlements).timeTracking) return { ok: true, people: 0 }
-  const config = await loadClockConfig(admin, orgId)
-  const cutoff = new Date(week.cutoffAt)
-  const prev = await clockWeekPrevCutoff(admin, orgId, cutoff, config.payWeek)
+  const clockOn = resolveOrgFeatures(stored, stored.entitlements).timeTracking
   const db = orgDb(admin, orgId)
-  const [entries, hours] = await Promise.all([
-    db.from('time_entries').select('user_id').not('user_id', 'is', null).gte('started_at', new Date(prev.getTime() - 86_400_000).toISOString()).lte('started_at', cutoff.toISOString()),
-    db.from('payroll_rep_hours').select('user_id').eq('payroll_period_id', week.periodId).eq('hours_source', 'clock'),
-  ])
-  if (entries.error) {
-    if (isTimeTrackingNotReadyError(entries.error)) return { ok: true, people: 0 }
-    throw entries.error
+  /** Every row of a read, page by page (PostgREST stops at 1,000 rows per request without saying so). */
+  const allUserIds = async (page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>) => {
+    const ids = new Set<string>()
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await page(from, from + 999)
+      if (error) return { ids, error }
+      const rows = (data ?? []) as Array<{ user_id: string | null }>
+      for (const r of rows) if (r.user_id) ids.add(r.user_id)
+      if (rows.length < 1000) return { ids, error: null }
+    }
   }
-  if (hours.error && !isMissingColumn(hours.error, 'hours_source')) throw hours.error
-  const userIds = Array.from(new Set([...((entries.data ?? []) as Array<{ user_id: string | null }>), ...((hours.data ?? []) as Array<{ user_id: string | null }>)].map((r) => r.user_id).filter((x): x is string => !!x)))
+  // People whose hours the clock already fed into this week: re-synced even if the switch was turned off since (their hours
+  // came from the clock; a removal or a late tap still has to reach them).
+  const fed = await allUserIds((f, t) => db.from('payroll_rep_hours').select('user_id').eq('payroll_period_id', week.periodId).eq('hours_source', 'clock').order('user_id').range(f, t))
+  if (fed.error && !isMissingColumn(fed.error, 'hours_source')) throw fed.error
+  const people = new Set(fed.ids)
+  if (clockOn) {
+    // With the clock on, also everyone with time entries in the week (removed ones too: a removal lowers hours).
+    const config = await loadClockConfig(admin, orgId)
+    const cutoff = new Date(week.cutoffAt)
+    const prev = await clockWeekPrevCutoff(admin, orgId, cutoff, config.payWeek)
+    const clocked = await allUserIds((f, t) =>
+      db.from('time_entries').select('user_id').not('user_id', 'is', null).gte('started_at', new Date(prev.getTime() - 86_400_000).toISOString()).lte('started_at', cutoff.toISOString()).order('id').range(f, t)
+    )
+    if (clocked.error) {
+      if (!isTimeTrackingNotReadyError(clocked.error)) throw clocked.error
+    } else for (const id of Array.from(clocked.ids)) people.add(id)
+  }
+  const userIds = Array.from(people)
   if (userIds.length === 0) return { ok: true, people: 0 }
+  const cutoff = new Date(week.cutoffAt)
   let res: FeedResult | null = null
   let failed: unknown = null
   try {
@@ -1985,13 +2043,14 @@ async function loadApprovedRun(admin: SupabaseClient, orgId: string, cutoff: Dat
  * another recompute; a lease expires on its own (30 s) if a worker dies. Without the function (migration not applied),
  * runs unlocked.
  */
-const FEED_LEASE_SECONDS = 10
-const FEED_LOCK_TRIES = 40
+const FEED_LEASE_SECONDS = 20
+const FEED_LOCK_TRIES = 74
 
 async function withFeedLock<T>(admin: SupabaseClient, orgId: string, userId: string, fn: () => Promise<T>): Promise<T> {
   const token = newLockToken()
   let held = false
-  // The wait (40 × 300 ms = 12 s) outlasts the lease (10 s): a holder that died can never make a recompute give up.
+  // The wait (74 × 300 ms ≈ 22 s) outlasts the lease (20 s): a holder that died can never make a recompute give up. A live
+  // holder needs ~10 short queries (normally well under a second); see time-clock.md for the worst case.
   for (let i = 0; i < FEED_LOCK_TRIES; i++) {
     const { data, error } = await admin.rpc('time_feed_try_lock', { p_org: orgId, p_user: userId, p_token: token, p_seconds: FEED_LEASE_SECONDS })
     if (error) {

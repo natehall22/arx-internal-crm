@@ -322,7 +322,7 @@ describe('the payroll hours lease (time_feed_try_lock): only `true` is held', ()
     const { db, calls } = feedDb([])
     await expect(sync(db)).rejects.toThrow('Payroll hours are being updated for this person — try again')
     t.mockRestore()
-    expect(calls).toHaveLength(40) // 40 × 300 ms = 12 s, longer than the 10 s lease: a dead holder can't cause this
+    expect(calls).toHaveLength(74) // 74 × 300 ms ≈ 22 s, longer than the 20 s lease: a dead holder can't cause this
     expect(saveHoursEntries).not.toHaveBeenCalled()
   })
 
