@@ -2,18 +2,18 @@
 
 import { useMemo, useRef, useState } from 'react'
 
-import SignaturePad from '@/components/contracts/SignaturePad'
+import { AdoptSignatureSheet, type AdoptedMark } from '@/components/contracts/AdoptSignature'
 import ConsentBlock from '@/components/signing/ConsentBlock'
 import DeclineBox from '@/components/signing/DeclineBox'
 import PdfPages from '@/components/signing/PdfPages'
 import { useSigningBeacon } from '@/components/signing/useSigningBeacon'
 import type { ConsentDisclosure } from '@/lib/signing/consent'
+import { initialsFromName } from '@/lib/typed-signature'
 import { byReadingOrder, FIELD_LABELS, missingFields, type FieldKind, type FieldValue, type PlacedField } from '@/lib/signing/requests/types'
 
 export type SignerField = PlacedField & { mine: boolean; roleLabel: string }
 type Sheet = null | { kind: 'signature' | 'initials' } | { kind: 'text'; id: string } | { kind: 'finish' }
 
-const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).map((p) => p[0]).join('').slice(0, 4).toUpperCase()
 const input = 'w-full min-h-[48px] rounded-lg border-2 border-gray-400 bg-white px-3 text-base text-black'
 const big = 'min-h-[52px] w-full rounded-lg bg-gray-900 px-4 text-lg font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300'
 const ghost = 'min-h-[48px] rounded-lg border-2 border-gray-500 bg-white px-4 text-base font-semibold text-[#2c2c2a]'
@@ -162,8 +162,8 @@ export default function SignerFlow({
         </div>
       </div>
 
-      {sheet?.kind === 'signature' && <MarkSheet title="Your signature" typedLabel="Type your name" defaultText={printName} onCancel={() => setSheet(null)} onUse={(v) => { setSignature(v); setSheet(null) }} />}
-      {sheet?.kind === 'initials' && <MarkSheet title="Your initials" typedLabel="Type your initials" defaultText={initialsOf(printName)} onCancel={() => setSheet(null)} onUse={(v) => { setInitials(v); setSheet(null) }} small />}
+      <AdoptSignatureSheet open={sheet?.kind === 'signature'} kind="signature" typedAs="text" defaultText={printName} onClose={() => setSheet(null)} onAdopt={(m) => { setSignature(markValue(m)); setSheet(null) }} />
+      <AdoptSignatureSheet open={sheet?.kind === 'initials'} kind="initials" typedAs="text" defaultText={initialsFromName(printName)} onClose={() => setSheet(null)} onAdopt={(m) => { setInitials(markValue(m)); setSheet(null) }} />
       {sheet?.kind === 'text' && <TextSheet field={fields.find((f) => f.id === (sheet as { id: string }).id) as SignerField} value={String(values[(sheet as { id: string }).id] ?? '')} onCancel={() => setSheet(null)} onSave={(v) => { setValues((x) => ({ ...x, [(sheet as { id: string }).id]: v })); setSheet(null) }} />}
       {sheet?.kind === 'finish' && (
         <BottomSheet title="Finish signing" onClose={() => setSheet(null)}>
@@ -210,30 +210,8 @@ function BottomSheet({ title, children, onClose }: { title: string; children: Re
   )
 }
 
-/** Type or draw, once. Typing is the default (fastest on a phone); the result is reused on every field of this kind. */
-function MarkSheet({ title, typedLabel, defaultText, onCancel, onUse, small }: { title: string; typedLabel: string; defaultText: string; onCancel: () => void; onUse: (v: string) => void; small?: boolean }) {
-  const [tab, setTab] = useState<'type' | 'draw'>('type')
-  const [text, setText] = useState(defaultText)
-  const [drawn, setDrawn] = useState<string | null>(null)
-  return (
-    <BottomSheet title={title} onClose={onCancel}>
-      <div className="mb-3 flex gap-2" role="tablist">
-        {(['type', 'draw'] as const).map((t) => <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => setTab(t)} className={`min-h-[48px] flex-1 rounded-lg border-2 text-base font-semibold ${tab === t ? 'border-black bg-gray-900 text-white' : 'border-gray-400 bg-white'}`}>{t === 'type' ? 'Type' : 'Draw'}</button>)}
-      </div>
-      {tab === 'type' ? (
-        <>
-          <label htmlFor="mk" className="block text-base font-semibold">{typedLabel}</label>
-          <input id="mk" className={input} value={text} maxLength={small ? 8 : 120} onChange={(e) => setText(e.target.value)} />
-          <p className="mt-2 rounded-lg border-2 border-gray-300 p-3 text-center italic" style={{ fontFamily: 'Georgia, "Times New Roman", serif', fontSize: 28 }}>{text || ' '}</p>
-        </>
-      ) : (
-        <SignaturePad onChange={setDrawn} value={drawn} width={340} height={small ? 110 : 150} />
-      )}
-      <p className="mt-2 text-base">I understand this counts as my legal {small ? 'initials' : 'signature'} on this document.</p>
-      <button type="button" className={`${big} mt-3`} disabled={tab === 'type' ? !text.trim() : !drawn} onClick={() => onUse(tab === 'type' ? `typed:${text.trim()}` : (drawn as string))}>Use this</button>
-    </BottomSheet>
-  )
-}
+/** This page's stored form of a mark: a typed one as `typed:<text>` (stamped as text by lib/signing/requests/pdf.ts), a drawn one as its PNG. */
+const markValue = (m: AdoptedMark): string | null => (m.method === 'typed' ? (m.text ? `typed:${m.text}` : null) : m.image)
 
 function TextSheet({ field, value, onCancel, onSave }: { field: SignerField; value: string; onCancel: () => void; onSave: (v: string) => void }) {
   const [v, setV] = useState(value)

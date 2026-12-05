@@ -11,6 +11,7 @@ let uploadFails = false
 let downloadFails = false
 /** Make the next write(s) to a table fail: { table, op, when(patch/row), times }. */
 let colorColumnMissing = false
+let methodColumnMissing = false
 let failRules: Array<{ table: string; op: 'update' | 'insert'; when?: (v: any) => boolean; times: number }> = []
 function failing(err: { message: string; code?: string } = { message: 'injected failure' }): any {
   const p: any = new Proxy(function () {}, {
@@ -24,6 +25,9 @@ function withFailures(t: string, b: any) {
       const v = target[k]
       if (k !== 'update' && k !== 'insert') return typeof v === 'function' ? v.bind(target) : v
       return (arg: any) => {
+        if (methodColumnMissing && t === 'order_form_contracts' && k === 'update' && arg && 'customer_signature_method' in arg) {
+          return failing({ code: 'PGRST204', message: "Could not find the 'customer_signature_method' column of 'order_form_contracts' in the schema cache" })
+        }
         if (colorColumnMissing && t === 'order_form_contracts' && k === 'update' && arg && 'customer_initials_color' in arg) {
           return failing({ code: '42703', message: 'column "customer_initials_color" of relation "order_form_contracts" does not exist' })
         }
@@ -101,6 +105,7 @@ const claims = () => db.writes.filter((w) => w.table === 'order_form_contracts' 
 
 beforeEach(() => {
   colorColumnMissing = false
+  methodColumnMissing = false
   failRules = []
   uploads.length = 0
   uploadFails = false
@@ -174,6 +179,31 @@ describe('server-side checks', () => {
     expect(warn).toHaveBeenCalled()
     expect(db.tables.order_form_contracts[0].status).toBe('completed')
     warn.mockRestore()
+  })
+
+  it('records how the signature was made (typed or drawn) as evidence; anything else is simply not recorded', async () => {
+    expect((await post(good({ signatureMethod: 'typed' }))).status).toBe(200)
+    expect(db.tables.order_form_contracts[0].customer_signature_method).toBe('typed')
+    seed()
+    expect((await post(good({ signatureMethod: 'scribbled' }))).status).toBe(200)
+    expect(db.tables.order_form_contracts[0].customer_signature_method).toBeUndefined()
+  })
+
+  it('a missing customer_signature_method column (migration 202612050070 not applied) retries without it and still signs', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    methodColumnMissing = true
+    const res = await post(good({ signatureMethod: 'drawn' }))
+    expect(res.status).toBe(200)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('customer_signature_method'))
+    expect(db.tables.order_form_contracts[0].status).toBe('completed')
+    expect(db.tables.order_form_contracts[0].customer_signature_method).toBeUndefined()
+    warn.mockRestore()
+  })
+
+  it('a typed signature still needs the PNG: no signature, or typed text on a customer agreement, is refused as before', async () => {
+    expect((await post(good({ signature: null, signatureMethod: 'typed' }))).status).toBe(400)
+    expect((await post(good({ signature: 'typed:Pat Homeowner', signatureMethod: 'typed' }))).status).toBe(400)
+    expect(db.tables.order_form_contracts[0].status).toBe('pending_customer')
   })
 
   it('refuses expired and voided links', async () => {

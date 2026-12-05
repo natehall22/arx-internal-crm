@@ -9,6 +9,7 @@ import { recordSigningEvent } from '@/lib/signing/events'
 import { getSigningProvider, nativeProvider, PROVIDER_ELIGIBLE_KINDS } from '@/lib/signing/provider'
 import { deriveEnvelope } from '@/lib/signing/envelope'
 import { sha256Hex } from '@/lib/signing/hash'
+import { completeEnvelope } from '@/lib/signing/complete'
 
 const sendMail = jest.fn(async () => ({}))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
@@ -197,5 +198,54 @@ describe('legacy documents', () => {
     const e = deriveEnvelope('change-order', { id: 'x', org_id: ORG, status: 'completed', customer_signed_at: '2026-10-01T00:00:00Z', customer_name: 'Pat', created_at: '2026-09-30T00:00:00Z' } as any)
     expect(e.status).toBe('completed')
     expect(e.signers.find((s) => s.role === 'customer')?.status).toBe('signed')
+  })
+})
+
+describe('signature method evidence (typed vs drawn)', () => {
+  const withStorage = () => ({
+    from: (t: string) => (db.client as any).from(t),
+    rpc: (n: string, a: Record<string, unknown>) => (db.client as any).rpc(n, a),
+    storage: { from: () => ({ download: async () => ({ data: new Blob(['%PDF-fake']), error: null }), upload: async () => ({ error: null }) }) },
+  })
+  const seedContract = (extra: Record<string, unknown>) => {
+    db = createFakeDb({
+      orgs: [{ id: ORG, settings: {} }],
+      order_form_contracts: [{ id: 'k1', org_id: ORG, agreement_type: 'installation', status: 'completed', customer_name: 'Pat', customer_print_name: 'Pat Homeowner', customer_signed_at: '2026-12-04T15:00:00.000Z', pdf_url: 'org/org-a/contracts/k1.pdf', rep_name: 'Nathan Hall', rep_signed_at: '2026-12-03T15:00:00.000Z', created_at: '2026-12-03T15:00:00.000Z', ...extra }],
+      signing_envelopes: [],
+      signing_events: [],
+      activities: [],
+    })
+  }
+  const signedMeta = () => db.tables.signing_events.find((e) => e.event === 'signed')?.meta
+
+  it('the signed event says typed when the row says so', async () => {
+    seedContract({ customer_signature_method: 'typed', rep_signature_method: 'drawn' })
+    expect((await completeEnvelope(withStorage() as never, { kind: 'contract', docId: 'k1', orgId: ORG })).ok).toBe(true)
+    expect(signedMeta()).toEqual({ signatureMethod: 'typed' })
+  })
+
+  it('falls back to what the signing request reported when the column is not there yet', async () => {
+    seedContract({})
+    await completeEnvelope(withStorage() as never, { kind: 'contract', docId: 'k1', orgId: ORG, signatureMethod: 'drawn' })
+    expect(signedMeta()).toEqual({ signatureMethod: 'drawn' })
+  })
+
+  it('records nothing extra for an older signature with no method', async () => {
+    seedContract({})
+    await completeEnvelope(withStorage() as never, { kind: 'contract', docId: 'k1', orgId: ORG })
+    expect(signedMeta()).toEqual({})
+  })
+
+  it('the certificate prints how each signature was made', () => {
+    const pdf = buildCertificatePdf({
+      brand: { name: 'Acme Roofing', legalName: 'Acme LLC', addressLine: '1 Main', phone: '1', email: 'a@acme.test' },
+      certificateId: 'env-1', documentTitle: 'Installation Agreement', documentSha256: sha256Hex(Buffer.from('x')), hashedAt: '2026-11-10T12:00:00.000Z',
+      provider: 'native', sentAt: '2026-11-09T12:00:00.000Z',
+      signers: [{ role: 'customer', name: 'Pat', email: null, order: 1, status: 'signed', signedAt: '2026-11-10T12:00:00.000Z' }],
+      evidence: { customer: { ip: '203.0.113.9', userAgent: 'UA', signatureMethod: 'typed' } },
+      events: [],
+      generatedAt: '2026-11-10T12:01:00.000Z',
+    })
+    expect(pdf.toString('latin1')).toContain('typed name adopted as the signature')
   })
 })

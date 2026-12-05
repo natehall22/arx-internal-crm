@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { toast } from '@/components/ui/toast'
 import { SELECTION_STATE_LABELS, SELECTION_STATE_TONE } from '@/lib/selections'
 import type { SelectionView } from '@/lib/project-tools/selections-db'
-import { typedSignatureDataUrl } from '@/lib/typed-signature'
+import { renderTypedSignature } from '@/components/contracts/signature-font'
 import { api, btnGhost, btnPrimary, Card, inputCls, money, Pill } from './ui'
 
 type Payload = { selections: SelectionView[]; ready: boolean; canEdit: boolean; repName: string }
@@ -52,7 +52,7 @@ export default function SelectionsCard({ jobId }: { jobId: string }) {
     void load()
   }
 
-  const sig = () => typedSignatureDataUrl(p.repName || 'Office')
+  const sig = () => renderTypedSignature(p.repName || 'Office')
 
   async function copy(link: string) {
     try {
@@ -103,14 +103,14 @@ export default function SelectionsCard({ jobId }: { jobId: string }) {
               <div className="mt-2 rounded-lg bg-[#fef3c7] p-3">
                 <p className="text-base text-[#78350f]">{s.change_order_number ? 'The change order link ran out before it was signed.' : 'The change order was not made.'}</p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <button type="button" className={btnPrimary} disabled={busy === s.id} onClick={() => { const rep = sig(); if (!rep) return toast.error('Could not prepare your signature'); void act(s.id, { action: 'resend_change_order', repSignature: rep }, () => toast.success('A new change order was sent to the customer')) }}>Send change order again</button>
+                  <button type="button" className={btnPrimary} disabled={busy === s.id} onClick={async () => { const rep = await sig(); if (!rep) return toast.error('Could not prepare your signature'); void act(s.id, { action: 'resend_change_order', repSignature: rep }, () => toast.success('A new change order was sent to the customer')) }}>Send change order again</button>
                   <button type="button" className={btnGhost} disabled={busy === s.id} onClick={() => void act(s.id, { action: 'cancel_chosen' }, () => toast.success('Cancelled'))}>Cancel this pick</button>
                 </div>
               </div>
             ) : null}
             {p.canEdit && s.status !== 'chosen' ? (
               <div className="mt-2 flex flex-wrap gap-2">
-                <button type="button" className={btnPrimary} disabled={busy === s.id} onClick={() => { const rep = sig(); if (!rep) return toast.error('Could not prepare your signature'); void act(s.id, { action: 'send', repSignature: rep, email: true }, (d) => toast.success(d.emailed ? 'Sent to the customer by email' : 'Link ready. Copy it to send.')) }}>
+                <button type="button" className={btnPrimary} disabled={busy === s.id} onClick={async () => { const rep = await sig(); if (!rep) return toast.error('Could not prepare your signature'); void act(s.id, { action: 'send', repSignature: rep, email: true }, (d) => toast.success(d.emailed ? 'Sent to the customer by email' : 'Link ready. Copy it to send.')) }}>
                   {s.status === 'sent' ? 'Send again' : 'Send to customer'}
                 </button>
                 {maxOver(s) > 0 ? <p className="w-full text-sm text-[#2c2c2a]">Sending puts your name on a change order of up to {money(maxOver(s))} if the customer picks the priciest option.</p> : null}
@@ -122,7 +122,7 @@ export default function SelectionsCard({ jobId }: { jobId: string }) {
             {openId === s.id ? (
               <div className="mt-2 space-y-2 rounded-lg bg-[#f1efe8] p-3" role="group" aria-label="Choose an option">
                 {s.options.map((o) => (
-                  <button key={o.id} type="button" className={`${btnGhost} w-full justify-between`} disabled={busy === s.id} onClick={() => { const rep = sig(); if (!rep) return toast.error('Could not prepare your signature'); void act(s.id, { action: 'choose', optionId: o.id, repSignature: rep }, (d) => { setOpenId(null); toast.success(d.state === 'needs_signature' ? 'Chosen. A change order is ready for the customer to sign.' : 'Chosen') }) }}>
+                  <button key={o.id} type="button" className={`${btnGhost} w-full justify-between`} disabled={busy === s.id} onClick={async () => { const rep = await sig(); if (!rep) return toast.error('Could not prepare your signature'); void act(s.id, { action: 'choose', optionId: o.id, repSignature: rep }, (d) => { setOpenId(null); toast.success(d.state === 'needs_signature' ? 'Chosen. A change order is ready for the customer to sign.' : 'Chosen') }) }}>
                     <span>{o.label}</span><span className="tabular-nums">{money(o.price)}</span>
                   </button>
                 ))}

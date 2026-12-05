@@ -50,6 +50,7 @@ async function mockApi(page: Page) {
     if (/\/api\/threads\/[^/]+\/mentionable$/.test(p)) return route.fulfill(json({ users: [{ id: 'u3', full_name: 'Riley Ops' }, { id: 'u1', full_name: 'Jordan Setter' }] }))
     if (/\/api\/threads\/[^/]+\/read$/.test(p)) return route.fulfill(json({ ok: true }))
     if (p === '/api/file-prefs') return route.fulfill(json({ ok: true }))
+    if (p === '/api/me/signature') return route.fulfill(json(m === 'PUT' ? { ok: true } : { name: 'Nathan Hall', title: 'Project Consultant', method: 'typed', image: null }))
     if (p.endsWith('/sale-credit')) return route.fulfill(json(SALE_CREDIT))
     if (p === '/api/referral-partners/summary') return route.fulfill(json({ assigned_count: 9, opening_soon: [{ id: 'rp1', name: 'Concord Realty Group', days_until_open: 3 }], opening_soon_count: 1, jobs_this_month: 2, jobs_prev_month_to_date: 1, open_count: 4 }))
     if (p === '/api/admin/comp-plans/defaults') return route.fulfill(json(DEFAULT_PLANS))
@@ -209,6 +210,23 @@ const SCREENS: Screen[] = [
         await p.waitForTimeout(250)
       }
       await p.waitForSelector('text=Sale credit')
+    } }, { name: 'rep-signature-prefilled', run: async (p) => {
+      const color = p.getByPlaceholder(/Granite Black/)
+      if (await color.isVisible().catch(() => false)) await color.fill('IKO Dynasty — Granite Black')
+      for (let i = 0; i < 3; i++) {
+        if (await p.getByText('Sale credit', { exact: true }).first().isVisible().catch(() => false)) break
+        await p.getByRole('button', { name: 'Next' }).click()
+        await p.waitForTimeout(250)
+      }
+      // Saved signature: name, title and the typed signature are already there, with Change.
+      const img = p.locator('[data-testid="signature-field"] img')
+      await img.waitFor()
+      const src = (await img.getAttribute('src')) ?? ''
+      if (!src.startsWith('data:image/png;base64,') || src.length > 400_000) throw new Error(`rep signature should be a PNG under the limit (${src.length})`)
+      const values = await p.locator('input').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))
+      if (!values.includes('Nathan Hall') || !values.includes('Project Consultant')) throw new Error('rep name and title should be prefilled')
+      await p.getByRole('button', { name: 'Change' }).click()
+      await p.waitForSelector('text=Adopt your signature')
     } }] },
   { name: 'finish-setup', path: '/dev-harness/finish-setup', ready: 'text=Finish setup' },
   { name: 'needs-you', path: '/dev-harness/needs-you', ready: 'text=Needs you' },
@@ -340,6 +358,22 @@ const SCREENS: Screen[] = [
     states: [{ name: 'notice-of-cancellation-open', run: async (p) => {
       await p.getByRole('button', { name: 'Notice of Cancellation' }).click()
       await p.waitForSelector('text=I HEREBY CANCEL THIS TRANSACTION.')
+    } }, { name: 'adopt-signature', run: async (p) => {
+      await p.getByRole('button', { name: 'Tap to sign' }).click()
+      await p.waitForSelector('text=Adopt your signature')
+      if ((await p.locator('#adopt-mark-text').inputValue()) !== 'Pat Customer') throw new Error('the customer name should be prefilled')
+      await p.getByRole('button', { name: 'Adopt and sign' }).click()
+      const img = p.locator('[data-testid="signature-field"] img')
+      await img.waitFor()
+      const src = (await img.getAttribute('src')) ?? ''
+      if (!src.startsWith('data:image/png;base64,iVBORw0KGgo') || src.length > 400_000) throw new Error(`typed signature should be a PNG under the limit (${src.length})`)
+    } }, { name: 'tap-to-initial', run: async (p) => {
+      await p.getByRole('button', { name: /^Initial / }).first().click()
+      await p.waitForSelector('text=Adopt your initials')
+      if ((await p.locator('#adopt-mark-text').inputValue()) !== 'PC') throw new Error('initials should be prefilled from the name')
+      await p.getByRole('button', { name: 'Adopt initials' }).click()
+      await p.getByRole('button', { name: /^Initial / }).first().click()
+      if ((await p.getByRole('button', { name: /^Initialed .*: PC\./ }).count()) < 2) throw new Error('the second box should fill with one tap')
     } }] },
   { name: 'change-order-signing', path: '/dev-harness/change-order-signing', ready: 'text=CO-1' },
   { name: 'change-order-signing-consent', path: '/dev-harness/change-order-signing-consent', ready: 'text=CO-1',
@@ -350,7 +384,7 @@ const SCREENS: Screen[] = [
   { name: 'signer-flow', path: '/dev-harness/signer-flow', ready: 'text=Lease agreement',
     mock: async (p) => { await p.route('**/api/signing/requests/file**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', body: Buffer.from('%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\ntrailer<</Root 1 0 R/Size 4>>\n%%EOF') })) },
     states: [
-      { name: 'signature-sheet', run: async (p) => { await p.getByRole('button', { name: 'Start' }).click(); await p.waitForSelector('text=Your signature') } },
+      { name: 'signature-sheet', run: async (p) => { await p.getByRole('button', { name: 'Start' }).click(); await p.waitForSelector('text=Adopt your signature') } },
     ] },
   { name: 'signing-status', path: '/dev-harness/signing-status', ready: 'text=Not opened yet',
     mock: async (p) => { await p.route('**/api/signing/change-order/co-1', (route) => route.fulfill(json({

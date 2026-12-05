@@ -18,6 +18,7 @@ import { renderCustomerEmail, type EmailCompany } from '@/lib/customer-email-lay
 import { newDocumentInsert } from '@/lib/files/documents'
 import { getDocumentBrand, type DocumentBrand } from '@/lib/org-brand'
 import { buildCertificatePdf } from '@/lib/signing/certificate'
+import { cleanSignatureMethod } from '@/lib/signing-input'
 import { ensureEnvelope, documentTitle, loadDocRow, patchEnvelope } from '@/lib/signing/envelope'
 import { listSigningEvents, recordSigningEvent } from '@/lib/signing/events'
 import { sha256Hex } from '@/lib/signing/hash'
@@ -47,7 +48,11 @@ async function download(admin: SupabaseClient, path: string): Promise<Buffer | n
 
 export async function completeEnvelope(
   admin: SupabaseClient,
-  args: { kind: SigningKind; docId: string; orgId: string; /** Signed on the rep's own device (change order made in person). */ inPerson?: boolean }
+  args: {
+    kind: SigningKind; docId: string; orgId: string; /** Signed on the rep's own device (change order made in person). */ inPerson?: boolean
+    /** How the customer's signature was made, when the signing request knows it and the row cannot hold it yet. */
+    signatureMethod?: 'typed' | 'drawn' | null
+  }
 ): Promise<CompleteResult> {
   try {
     const row = await loadDocRow(admin, args.kind, args.orgId, args.docId)
@@ -69,6 +74,9 @@ export async function completeEnvelope(
     //    still leaves a complete record).
     const base = { org_id: env.org_id, envelope_id: env.id, doc_kind: args.kind, doc_id: env.doc_id }
     const signerName = String(row.customer_print_name || row.customer_name || '')
+    // Typed (adopted name, stored as a PNG) or drawn: the row's own record wins, else what the signing request reported.
+    const signatureMethod = cleanSignatureMethod(row.customer_signature_method) ?? cleanSignatureMethod(args.signatureMethod)
+    const repSignatureMethod = cleanSignatureMethod(row.rep_signature_method)
     if (row.consent_version) {
       await recordSigningEvent(admin, { ...base, event: 'consent_given', signer_key: 'customer', actor_type: 'signer', actor_name: signerName, ip: row.customer_ip ?? null, user_agent: row.customer_user_agent ?? null, consent_version: row.consent_version, created_at: row.consent_at ?? row.customer_signed_at })
     }
@@ -83,7 +91,7 @@ export async function completeEnvelope(
       user_agent: row.customer_user_agent ?? null,
       consent_version: row.consent_version ?? null,
       created_at: row.customer_signed_at,
-      meta: args.inPerson ? { inPerson: true } : {},
+      meta: { ...(args.inPerson ? { inPerson: true } : {}), ...(signatureMethod ? { signatureMethod } : {}) },
     })
     await recordSigningEvent(admin, { ...base, event: 'completed', actor_type: 'system', created_at: row.customer_signed_at })
     if (env.status !== 'completed') {
@@ -128,8 +136,8 @@ export async function completeEnvelope(
         sentAt: env.sent_at,
         signers: env.signers.map((s) => (s.role === 'customer' ? { ...s, status: 'signed', signedAt: row.customer_signed_at, name: signerName || s.name } : s)),
         evidence: {
-          customer: { ip: row.customer_ip ?? null, userAgent: row.customer_user_agent ?? null, consentVersion: row.consent_version ?? null, consentAt: row.consent_at ?? null },
-          ...(companySigner ? { company: { ip: row.rep_ip ?? null } } : {}),
+          customer: { ip: row.customer_ip ?? null, userAgent: row.customer_user_agent ?? null, consentVersion: row.consent_version ?? null, consentAt: row.consent_at ?? null, signatureMethod },
+          ...(companySigner ? { company: { ip: row.rep_ip ?? null, signatureMethod: repSignatureMethod } } : {}),
         },
         events: events.map((e) => ({ event: e.event, actor_type: e.actor_type, actor_name: e.actor_name, ip: e.ip, created_at: e.created_at, meta: e.meta })),
         generatedAt: new Date().toISOString(),

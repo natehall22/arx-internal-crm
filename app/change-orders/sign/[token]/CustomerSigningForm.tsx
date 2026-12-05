@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import SignaturePad from '@/components/contracts/SignaturePad'
+import { SignatureField } from '@/components/contracts/AdoptSignature'
 import ConsentBlock from '@/components/signing/ConsentBlock'
 import DeclineBox from '@/components/signing/DeclineBox'
 import { useSigningBeacon } from '@/components/signing/useSigningBeacon'
@@ -29,6 +29,7 @@ export default function CustomerSigningForm({ changeOrder, token, consent = null
   const [declined, setDeclined] = useState(false)
   const [printName, setPrintName] = useState(changeOrder.customer_print_name || '')
   const [signature, setSignature] = useState<string | null>(null)
+  const [typedSignature, setTypedSignature] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [success, setSuccess] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -138,15 +139,20 @@ export default function CustomerSigningForm({ changeOrder, token, consent = null
           <label className="block text-sm font-medium text-gray-700 mb-1">Print Name</label>
           <input
             value={printName}
-            onChange={(e) => setPrintName(e.target.value)}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-black bg-white"
+            onChange={(e) => {
+              setPrintName(e.target.value)
+              // A typed signature is the printed name: a corrected name needs the signature adopted again.
+              if (typedSignature) { setSignature(null); setTypedSignature(false) }
+            }}
+            autoComplete="name"
+            className="w-full min-h-[44px] px-3 py-2 border border-gray-400 rounded-lg text-base text-black bg-white"
             placeholder="Your full name"
           />
         </div>
 
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Signature</label>
-          <SignaturePad onChange={setSignature} value={signature} width={500} height={150} />
+          <SignatureField value={signature} defaultName={printName} onChange={(m) => { setSignature(m?.image ?? null); setTypedSignature(m?.method === 'typed') }} />
         </div>
 
         {consent && <ConsentBlock disclosure={consent} checked={consentAccepted} onChange={setConsentAccepted} />}
