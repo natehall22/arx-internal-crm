@@ -4,6 +4,7 @@ import { formatDate } from '@/lib/format'
 import { useMemo, useState } from 'react'
 
 import { quantityWithUnit } from '@/lib/price-list'
+import { PhotoBanner } from '@/components/ui/photo-banner'
 import { priceQuote } from '@/lib/quotes/pricing'
 import { depositCents } from '@/lib/quotes/settings'
 import { legacyTaxLabel, taxLineLabel } from '@/lib/sales-tax'
@@ -148,7 +149,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
           <ul className="mt-2 divide-y divide-[#e5e3dc] rounded-xl border border-[#d6d3c9]">
             {view.required.map((l) => (
               <li key={l.id} className="flex items-start justify-between gap-3 p-3">
-                <span className="text-base text-[#2c2c2a]"><span className="font-semibold">{l.name}</span>{qtyLabel(l.quantity, l.unit) ? <span data-testid="line-qty" className="block text-sm">Quantity: {qtyLabel(l.quantity, l.unit)}</span> : null}{l.description ? <span className="block text-sm">{l.description}</span> : null}</span>
+                <LineWithPhoto src={l.imageUrl} alt={l.name}><span className="text-base text-[#2c2c2a]"><span className="font-semibold">{l.name}</span>{qtyLabel(l.quantity, l.unit) ? <span data-testid="line-qty" className="block text-sm">Quantity: {qtyLabel(l.quantity, l.unit)}</span> : null}{l.description ? <span className="block text-sm">{l.description}</span> : null}</span></LineWithPhoto>
                 <span className="shrink-0 text-base font-semibold tabular-nums text-[#2c2c2a]">{money(l.cents)}</span>
               </li>
             ))}
@@ -179,7 +180,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
                         })
                       }
                     />
-                    <span className="flex-1 text-base text-[#2c2c2a]"><span className="font-semibold">{o.name}</span>{qtyLabel(o.quantity, o.unit) ? <span data-testid="line-qty" className="block text-sm">Quantity: {qtyLabel(o.quantity, o.unit)}</span> : null}{o.description ? <span className="block text-sm">{o.description}</span> : null}</span>
+                    <LineWithPhoto src={o.imageUrl} alt={o.name} grow><span className="text-base text-[#2c2c2a]"><span className="font-semibold">{o.name}</span>{qtyLabel(o.quantity, o.unit) ? <span data-testid="line-qty" className="block text-sm">Quantity: {qtyLabel(o.quantity, o.unit)}</span> : null}{o.description ? <span className="block text-sm">{o.description}</span> : null}</span></LineWithPhoto>
                     <span className="shrink-0 text-base font-semibold tabular-nums text-[#2c2c2a]">{money(o.cents)}</span>
                   </label>
                 </li>
@@ -215,7 +216,8 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
               const on = !r.optional || (a ? a.chosenNames.includes(r.name) : picked.has(r.id))
               return (
                 <li key={r.id}>
-                  <label className={`flex min-h-[56px] items-start gap-3 rounded-xl border p-3 ${on ? 'border-[#1f2937] bg-[#f1efe8]' : 'border-[#d6d3c9]'} ${r.optional && !a ? 'cursor-pointer' : ''}`}>
+                  {r.imageUrl ? <PhotoBanner src={r.imageUrl} alt={r.name} className={`rounded-t-ui border border-b-0 ${on ? 'border-[#1f2937]' : 'border-[#d6d3c9]'}`} /> : null}
+                  <label className={`flex min-h-[56px] items-start gap-3 rounded-xl border p-3 ${r.imageUrl ? 'rounded-t-none' : ''} ${on ? 'border-[#1f2937] bg-[#f1efe8]' : 'border-[#d6d3c9]'} ${r.optional && !a ? 'cursor-pointer' : ''}`}>
                     {r.optional ? (
                       <input
                         type="checkbox"
@@ -301,6 +303,17 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
         </div>
       ) : null}
     </Shell>
+  )
+}
+
+/** A one-time line's text, with its price-book photo (a fixed 64px square, so the page does not jump) when it has one. No photo = the text exactly as before. */
+function LineWithPhoto({ src, alt, grow, children }: { src?: string; alt: string; grow?: boolean; children: React.ReactNode }) {
+  if (!src) return grow ? <span className="flex-1">{children}</span> : <>{children}</>
+  return (
+    <span className="flex min-w-0 flex-1 items-start gap-3">
+      <img src={src} alt={alt} width={64} height={64} loading="lazy" decoding="async" className="h-16 w-16 shrink-0 rounded-ui bg-[#f1efe8] object-cover" />
+      <span className="min-w-0 flex-1">{children}</span>
+    </span>
   )
 }
 

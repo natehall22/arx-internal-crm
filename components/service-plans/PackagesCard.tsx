@@ -3,6 +3,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 
+import { PhotoBanner } from '@/components/ui/photo-banner'
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@/components/ui'
 import { packagePrice } from '@/lib/service-packages'
 import type { ServicePlanTemplate } from '@/lib/service-plans'
@@ -47,7 +48,9 @@ export default function PackagesCard() {
             {packages.map((t) => {
               const price = packagePrice(t)
               return (
-                <li key={t.id} className="flex flex-col gap-1 rounded-ui border border-surface-line bg-surface p-3">
+                <li key={t.id} className="flex flex-col overflow-hidden rounded-ui border border-surface-line bg-surface">
+                  {t.image_url ? <PhotoBanner src={t.image_url} alt={t.name} /> : null}
+                  <div className="flex flex-col gap-1 p-3">
                   <p className="break-words text-ui-base font-semibold text-ink">
                     {t.name} {!t.active ? <Badge>Not offered</Badge> : null}
                   </p>
@@ -57,6 +60,7 @@ export default function PackagesCard() {
                   <Link href={`/admin/packages/${t.id}`} className="mt-1 self-start">
                     <Button size="sm" variant="secondary">Edit</Button>
                   </Link>
+                  </div>
                 </li>
               )
             })}

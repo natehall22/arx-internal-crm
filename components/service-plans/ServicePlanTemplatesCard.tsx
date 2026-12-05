@@ -5,6 +5,8 @@ import * as React from 'react'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea, toast } from '@/components/ui'
+import { PhotoBanner } from '@/components/ui/photo-banner'
+import { PhotoField } from '@/components/ui/photo-field'
 import { PricingEditor, SeasonsEditor, StepsEditor } from '@/components/service-plans/PlanSpecEditors'
 import { formatDateTime } from '@/lib/format'
 import type { StarterTemplate } from '@/lib/service-plan-starters'
@@ -183,7 +185,8 @@ export default function ServicePlanTemplatesCard() {
           <ul className="divide-y divide-surface-line">
             {d.templates.filter((t) => !(t.included_services?.length)).map((t) => (
               <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <div className="min-w-0">
+                {t.image_url ? <PhotoBanner src={t.image_url} alt={t.name} className="basis-full rounded-ui sm:basis-40" /> : null}
+                <div className="min-w-0 flex-1">
                   <p className="break-words text-ui-base font-semibold text-ink">
                     {t.name} {!t.active ? <Badge>Not offered</Badge> : null}
                   </p>
@@ -214,6 +217,22 @@ export default function ServicePlanTemplatesCard() {
               }}
             >
               <Field label="Name *">{(a) => <Input {...a} className="text-base" maxLength={120} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />}</Field>
+              {draft.id ? (
+                <div className="flex flex-col gap-1">
+                  <span className="text-ui-base font-semibold text-ink">Photo</span>
+                  {/* Saves on its own (not with Save template); keep the editor's save version current so the next save is not refused. */}
+                  <PhotoField
+                    endpoint={`/api/admin/service-plan-templates/${draft.id}/image`}
+                    name={draft.name || 'Plan'}
+                    imageUrl={d.templates.find((x) => x.id === draft.id)?.image_url ?? null}
+                    canEdit={d.canEdit}
+                    onChange={(c) => {
+                      if (c.updated_at) setDraft((cur) => (cur ? { ...cur, updated_at: c.updated_at as string } : cur))
+                      void load()
+                    }}
+                  />
+                </div>
+              ) : null}
               <Field label="Service type *">
                 {(a) => (
                   <Select

@@ -8,7 +8,7 @@ import { depositStateFor, finalizeApproval, loadApproval } from '@/lib/quotes/ap
 import { resolvePublicQuoteLink, touchQuoteLink } from '@/lib/quotes/links'
 import { approvalOneTimeCents } from '@/lib/quotes/recurring'
 import { approvalPdfPath } from '@/lib/quotes/approval-pdf-path'
-import { buildQuoteView, companyForQuote, loadQuoteContext, type QuoteView } from '@/lib/quotes/load'
+import { buildQuoteView, companyForQuote, loadQuoteContext, loadQuotePhotos, type QuoteView } from '@/lib/quotes/load'
 import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
 import QuoteClient from '@/components/quotes/QuoteClient'
@@ -68,5 +68,5 @@ export default async function QuotePage({ params }: { params: { token: string } 
     }
   } else if (p.expires_at && Date.parse(p.expires_at) < Date.now()) state = 'expired'
   else if (!['draft', 'sent', 'viewed'].includes(String(p.status))) state = 'unavailable'
-  return <QuoteClient token={params.token} view={buildQuoteView({ ctx, state, company, approval: approvalView })} />
+  return <QuoteClient token={params.token} view={buildQuoteView({ ctx, state, company, approval: approvalView, photos: await loadQuotePhotos(admin, orgId, ctx) })} />
 }
