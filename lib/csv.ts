@@ -40,6 +40,15 @@ export function parseCsv(text: string): string[][] {
 }
 
 /**
+ * Rows → CSV text that `parseCsv` reads back to the same rows (RFC-4180 quoting only, values unchanged). For a round trip
+ * inside the app (Move from Jobber scrubs card numbers in the browser, then uploads), not for files people open in Excel
+ * (those need formula guarding — lib/founder-contacts.ts csvCell).
+ */
+export function writeCsv(rows: string[][]): string {
+  return rows.map((r) => r.map((v) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)).join(',')).join('\n') + '\n'
+}
+
+/**
  * Bytes of a CSV → text. UTF-8 first (Jobber's own exports, with or without a BOM); a file Excel re-saved on Windows is
  * Windows-1252 (é, ’, – as single bytes, invalid as UTF-8) and is decoded as that instead of turning into "�".
  */

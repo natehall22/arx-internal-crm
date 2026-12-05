@@ -78,8 +78,15 @@ export function frequencyFromColumn(raw: string | null | undefined): { frequency
   if (!t) return null
   const days = WEEKDAYS.filter(([re]) => re.test(t)).map(([, d]) => d)
   if (days.length > 1) return null // several days a week is not one plan frequency
-  if (/\b(daily|every day|twice|2x|semi-?monthly|custom)\b/.test(t)) return null
+  // Several visits a week or a month is not one plan frequency ("every weekday" also contains "every week": refuse it first).
+  if (/\b(daily|every day|each day|weekdays?|every weekday|business days?|twice|2x|3x|semi-?monthly|custom)\b/.test(t)) return null
   const weekday = days[0] ?? null
+  const dayCount = /\bevery (\d+) days?\b/.exec(t)
+  if (dayCount) {
+    const n = Number(dayCount[1])
+    const f: ServiceFrequency | null = n === 7 ? 'weekly' : n === 14 ? 'every_2_weeks' : n === 28 ? 'every_4_weeks' : null
+    return f ? { frequency: f, weekday } : null
+  }
   const weeks = /\bevery (\d+) weeks?\b/.exec(t)
   if (weeks) {
     const n = Number(weeks[1])

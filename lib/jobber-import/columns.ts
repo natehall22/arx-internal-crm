@@ -9,6 +9,8 @@
  * screen with a choice (a custom field, a note, or not used) instead of being dropped silently.
  */
 
+import { looksLikeCardNumber } from './values'
+
 export const JOBBER_FILE_KINDS = ['clients', 'quotes', 'recurring_jobs', 'one_off_jobs', 'visits', 'invoices', 'products'] as const
 export type JobberFileKind = (typeof JOBBER_FILE_KINDS)[number]
 
@@ -247,6 +249,29 @@ const KNOWN_UNUSED: string[] = [
 const SENSITIVE_HEADER = /\b(card|cc|credit|debit)\s*(number|no|num|#)|\bcvv|\bcvc|\bcard\s*(security|verification)|\b(bank|routing|account)\s*(number|no|num|#)|\biban\b|\bssn\b|social security/i
 export function isSensitiveHeader(header: string): boolean {
   return SENSITIVE_HEADER.test(header)
+}
+
+export type CardScrub = { total: number; byColumn: Record<string, number> }
+
+/**
+ * Card / bank numbers never leave the browser and never reach the database: a column named like one is emptied, and any
+ * cell that reads as a payment card number (values.ts `looksLikeCardNumber`) is emptied too. Runs in the browser before the
+ * upload (MoveFromJobber) AND again on the server (db.ts addFile) for any other caller. Mutates `body`; returns what it cleared.
+ */
+export function scrubCardData(headers: string[], body: string[][]): CardScrub {
+  const sensitive = headers.map((h) => isSensitiveHeader(h))
+  const out: CardScrub = { total: 0, byColumn: {} }
+  for (const row of body)
+    for (let i = 0; i < row.length; i++) {
+      if (!row[i]) continue
+      if (sensitive[i] || looksLikeCardNumber(row[i])) {
+        row[i] = ''
+        out.total += 1
+        const h = (headers[i] ?? '').trim() || `Column ${i + 1}`
+        out.byColumn[h] = (out.byColumn[h] ?? 0) + 1
+      }
+    }
+  return out
 }
 
 /** "Main Phone #s" → "main phone number s"; "Total ($)" → "total". Case, spaces and punctuation never matter. */

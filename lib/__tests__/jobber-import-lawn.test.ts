@@ -4,9 +4,9 @@
  * price basis from billing type + billing frequency, visit history kept as the last-visit date, client notes, the pilot,
  * the file-side reconciliation totals, autopay flags and card numbers never imported.
  */
-import { parseCsv } from '@/lib/csv'
-import { defaultMapping, detectFileKind, fieldForHeader, resolveMapping } from '@/lib/jobber-import/columns'
-import { addressesOf, buildPlan, PILOT_CLIENTS, readJobberFiles, type ExistingSnapshot, type ImportOptions, type RunFile } from '@/lib/jobber-import/plan'
+import { parseCsv, writeCsv } from '@/lib/csv'
+import { defaultMapping, detectFileKind, fieldForHeader, resolveMapping, scrubCardData } from '@/lib/jobber-import/columns'
+import { addressesOf, buildPlan, fixedPricePeriod, PILOT_CLIENTS, readJobberFiles, type ExistingSnapshot, type ImportOptions, type RunFile } from '@/lib/jobber-import/plan'
 import { frequencyFromColumn, inferSchedule } from '@/lib/jobber-import/schedule'
 import { autopayFlag, looksLikeCardNumber } from '@/lib/jobber-import/values'
 
@@ -70,28 +70,47 @@ describe('columns: Jobber spellings for the new fields', () => {
     expect(autopayFlag('Yes')).toBe(true)
     expect(autopayFlag('Visa ending 4242')).toBe(true)
     expect(autopayFlag('None')).toBe(false)
+    expect(autopayFlag('Not on file')).toBe(false)
+    expect(autopayFlag('No payment method')).toBe(false)
+    expect(autopayFlag('Card on file')).toBe(true)
     expect(autopayFlag('')).toBeNull()
   })
   it('card numbers are recognised; phones and gate codes are not', () => {
     expect(looksLikeCardNumber('4242 4242 4242 4242')).toBe(true)
     expect(looksLikeCardNumber('card 4111-1111-1111-1111 exp 12/27')).toBe(true)
+    expect(looksLikeCardNumber('3782 822463 10005')).toBe(true) // Amex 4-6-5
+    expect(looksLikeCardNumber('5555555555554444')).toBe(true)
     expect(looksLikeCardNumber('8505550101 8505550199')).toBe(false)
     expect(looksLikeCardNumber('Gate 4421, call 8505550101')).toBe(false)
+  })
+  it('two phones side by side are never a card, whatever the area code (review L1)', () => {
+    // Area codes starting 3/4/5/6 begin like card networks; phone grouping (3-3-4) and length keep them out.
+    for (const a of ['404', '512', '615', '347', '470', '601'])
+      for (const b of ['404', '512', '615', '347'])
+        for (const n of Array.from({ length: 30 }, (_, i) => String(1000 + i * 271).slice(-4))) {
+          const pairs = [`${a}${'555'}${n} ${b}555${n}`, `${a} 555 ${n} ${b} 555 ${n}`, `${a}-555-${n} ${b}-555-${n}`, `(${a}) 555-${n} / (${b}) 555-${n}`, `${a}555${n}${b}555${n}`]
+          for (const p of pairs) expect([p, looksLikeCardNumber(p)]).toEqual([p, false])
+        }
+  })
+  it('a Luhn-valid number that starts like no card network is kept', () => {
+    expect(looksLikeCardNumber('1234567812345670')).toBe(false)
   })
 })
 
 describe('card data never stored', () => {
-  it('upload empties card / bank columns and card-looking cells before the file is saved', () => {
-    const { scrubCardData } = jest.requireActual('@/lib/jobber-import/db') as typeof import('@/lib/jobber-import/db')
-    const body = [
-      ['Ann', '4242424242424242', 'Gate 12'],
+  it('the browser empties card / bank columns and card-looking cells before upload, counted per column; the text round-trips', () => {
+    const rows = [
+      ['Display Name', 'Credit card number', 'Notes'],
+      ['Ann', '4242424242424242', 'Gate 12, "side" door'],
       ['Bob', '', 'card 4111 1111 1111 1111'],
     ]
-    expect(scrubCardData(['Display Name', 'Credit card number', 'Notes'], body)).toBe(2)
-    expect(body).toEqual([
-      ['Ann', '', 'Gate 12'],
+    expect(scrubCardData(rows[0], rows.slice(1))).toEqual({ total: 2, byColumn: { 'Credit card number': 1, Notes: 1 } })
+    expect(rows.slice(1)).toEqual([
+      ['Ann', '', 'Gate 12, "side" door'],
       ['Bob', '', ''],
     ])
+    expect(parseCsv(writeCsv(rows))).toEqual(rows)
+    expect(writeCsv(rows)).not.toMatch(/4242|4111/)
   })
 })
 
@@ -108,7 +127,14 @@ describe('visit frequency column', () => {
   ])('%s', (text, frequency, weekday) => {
     expect(frequencyFromColumn(text)).toEqual({ frequency, weekday })
   })
-  it.each(['Every 3 weeks', 'Weekly on Mondays and Thursdays', 'Twice a month', 'Daily', 'Custom schedule', ''])('not a plan setting: %s', (t) => {
+  it.each([
+    ['Every 7 days', 'weekly'],
+    ['Every 14 days', 'every_2_weeks'],
+    ['Every 28 days', 'every_4_weeks'],
+  ])('%s → %s', (t, f) => {
+    expect(frequencyFromColumn(t)).toEqual({ frequency: f, weekday: null })
+  })
+  it.each(['Every 3 weeks', 'Weekly on Mondays and Thursdays', 'Twice a month', 'Daily', 'Custom schedule', '', 'Every weekday', 'Weekdays', 'Every day', 'Every 10 days', 'Every 30 days'])('not a plan setting: %s', (t) => {
     expect(frequencyFromColumn(t)).toBeNull()
   })
   it('the column wins over visits; the months still come from the visits', () => {
@@ -125,6 +151,54 @@ describe('visit frequency column', () => {
     const s = inferSchedule({ visitDates: [], words: 'Bi-weekly mowing', startDate: null, column: 'Every 3 weeks' })
     expect(s.source).toBe('words')
     expect(s.notes[0]).toMatch(/Every 3 weeks/)
+  })
+})
+
+describe('fixed price: exact once-a-month / once-a-year wording only (review M2)', () => {
+  it.each([
+    ['Monthly', 'per_month'],
+    ['Monthly on the last day of the month', 'per_month'],
+    ['monthly on the 1st', 'per_month'],
+    ['Every month', 'per_month'],
+    ['Once a month', 'per_month'],
+    ['Every 1 month', 'per_month'],
+    ['Yearly', 'per_year'],
+    ['Annually', 'per_year'],
+    ['Every year', 'per_year'],
+    ['Every 12 months', 'per_year'],
+  ])('%s → %s', (t, basis) => {
+    expect(fixedPricePeriod(t)).toBe(basis)
+  })
+  it.each(['Every 2 months', 'Every 3 months', 'Every other month', 'Twice a month', 'Semi-monthly', 'Semimonthly', 'Bi-monthly', 'Bimonthly', 'Quarterly', 'Every quarter', 'After each visit', 'When the job is closed', 'Custom schedule', 'Bi-annually', 'Every 2 years', '2x a month', ''])(
+    'blank price: %s',
+    (t) => {
+      expect(fixedPricePeriod(t)).toBeNull()
+    }
+  )
+})
+
+describe('crew from the Visits report is a guess (review M3)', () => {
+  const head = 'Job #,Date,Visit title,Client name,Visit completed,Assigned to\n'
+  const recur = (n: number) => `${n},Mowing,Client ${n - 30},c${n - 30}@x.com,${n - 30} Elm St,Panacea,Per visit,,,"Mow (1, $45.00)",$45.00,04/01/2025,,Weekly\n`
+  const visits = (job: number, crewA: number, other: number) =>
+    Array.from({ length: crewA }, (_, i) => `${job},04/${String(i + 1).padStart(2, '0')}/2025,Mowing,x,Yes,Crew A\n`).join('') +
+    Array.from({ length: other }, (_, i) => `${job},05/${String(i + 1).padStart(2, '0')}/2025,Mowing,x,Yes,Sam Temp\n`).join('')
+  const files = [
+    csv('clients', CLIENTS + client(1) + client(2)),
+    csv('recurring', RECUR + recur(31) + recur(32), 'recurring_jobs'),
+    csv('visits', head + visits(31, 8, 2) + visits(32, 7, 3), 'visits'),
+  ]
+  const { items, summary } = plan(files)
+  const p = (n: number) => items.find((i) => i.source_id === `job:${n}`)!.payload as Record<string, any>
+  it('≥ 80% of assigned visits name one crew → set, said on the plan, counted apart', () => {
+    expect(p(31)).toMatchObject({ default_sub_id: 'crew-a', crew_guessed: true })
+    expect(p(31).review.join(' ')).toMatch(/Crew taken from Jobber’s visit history \(8 of 10 visits\) — check it/)
+    expect(summary.plans.crewFromHistory).toBe(1)
+    expect(summary.plans.crewMatched).toBe(0)
+  })
+  it('under 80% → no crew, listed', () => {
+    expect(p(32)).toMatchObject({ default_sub_id: null, crew_guessed: false })
+    expect(summary.plans.crewUnmatched!.map((c) => c.label)).toEqual(['Job #32 · Mowing'])
   })
 })
 
@@ -231,6 +305,6 @@ describe('pilot', () => {
   })
   it('file totals count the whole files either way (reconciliation)', () => {
     const { summary } = plan(files, EMPTY, { ...OPTS, pilot: true })
-    expect(summary.fileTotals).toEqual({ clients: n, properties: n, plans: 0, invoices: n + 1, openInvoices: n + 1, openBalanceCents: n * 10000 + 5000 })
+    expect(summary.fileTotals).toEqual({ clients: n, properties: n, plans: 0, invoices: n + 1, openInvoices: n + 1, openBalanceCents: n * 10000 + 5000, archivedLeftOut: 0 })
   })
 })

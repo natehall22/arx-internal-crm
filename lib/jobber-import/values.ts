@@ -167,7 +167,7 @@ export function autopayFlag(raw: string | null | undefined): boolean | null {
   if (yn !== null) return yn
   const s = (raw ?? '').trim().toLowerCase()
   if (!s) return null
-  if (/\b(none|no card|not set|not enabled|off|disabled|n\/a)\b/.test(s)) return false
+  if (/\b(none|no card|no cards|not set|not enabled|not on file|no payment method|no payment methods|no method|not saved|not added|not active|inactive|removed|off|disabled|n\/a|na)\b|^-+$/.test(s)) return false
   if (/\b(card|visa|mastercard|master card|amex|american express|discover|bank|ach|on file|enabled|on|auto)\b/.test(s)) return true
   return null
 }
@@ -187,20 +187,44 @@ function luhn(d: string): boolean {
 }
 
 /**
- * A payment card number somewhere in the text: 13–19 digits written together or in groups ("4242 4242 4242 4242",
- * "4242-4242-…") that pass the Luhn check. Such values are never imported (left out with a note).
+ * Card networks by leading digits (IIN) and allowed lengths. A number must start like a real card AND pass Luhn, so a
+ * phone, ZIP or invoice number almost never qualifies.
+ */
+function cardBrandLengths(d: string): number[] {
+  const n2 = Number(d.slice(0, 2))
+  const n3 = Number(d.slice(0, 3))
+  const n4 = Number(d.slice(0, 4))
+  if (d[0] === '4') return [13, 16, 19] // Visa
+  if ((n2 >= 51 && n2 <= 55) || (n4 >= 2221 && n4 <= 2720)) return [16] // Mastercard
+  if (n2 === 34 || n2 === 37) return [15] // American Express
+  if (n4 === 6011 || n2 === 65 || (n3 >= 644 && n3 <= 649)) return [16, 17, 18, 19] // Discover
+  if ((n3 >= 300 && n3 <= 305) || n2 === 36 || n2 === 38) return [14] // Diners
+  if (n4 >= 3528 && n4 <= 3589) return [16, 17, 18, 19] // JCB
+  return []
+}
+
+/** The ways cards are written: one unbroken run, 4-4-4-4(-3), 4-6-5 (Amex), 4-6-4 (Diners). Phones are 3-3-4. */
+function cardLayout(groups: string[]): boolean {
+  if (groups.length === 1) return true
+  const sizes = groups.map((g) => g.length)
+  const fours = sizes.slice(0, -1).every((x) => x === 4) && sizes[sizes.length - 1] >= 1 && sizes[sizes.length - 1] <= 4
+  return (fours && groups.length >= 4) || sizes.join('-') === '4-6-5' || sizes.join('-') === '4-6-4'
+}
+
+/**
+ * A payment card number somewhere in the text: 13–19 digits written as one run or in card groups ("4242 4242 4242 4242",
+ * "3782-822463-10005") that start like a real card network and pass the Luhn check. Two phone numbers side by side,
+ * a phone + gate code, ZIPs and invoice numbers don't. Such values are never imported.
  */
 export function looksLikeCardNumber(raw: string | null | undefined): boolean {
-  const groups = (raw ?? '').split(/[^\d -]+/)
-  for (const run of groups) {
+  for (const run of (raw ?? '').split(/[^\d -]+/)) {
     const parts = run.split(/[ -]+/).filter(Boolean)
     for (let i = 0; i < parts.length; i++) {
-      let d = ''
-      for (let j = i; j < parts.length && d.length < 19; j++) {
-        // Grouped like a card (3+ groups of 3–6 digits) or one unbroken run; a phone and a gate code side by side are not.
-        if (j > i && (parts[j].length > 6 || parts[j].length < 3 || parts[i].length > 6 || parts[i].length < 3)) break
-        d += parts[j]
-        if (d.length >= 13 && d.length <= 19 && (j === i || j - i >= 2) && luhn(d)) return true
+      for (let j = i; j < parts.length; j++) {
+        const d = parts.slice(i, j + 1).join('')
+        if (d.length > 19) break
+        if (d.length < 13 || !cardLayout(parts.slice(i, j + 1))) continue
+        if (cardBrandLengths(d).includes(d.length) && luhn(d)) return true
       }
     }
   }
