@@ -44,7 +44,7 @@ export type PhotoOptions = { /** The save version (`updated_at`) the caller hold
 export type PhotoResult = { ok: true; image_url: string | null; updated_at?: string } | { ok: false; status: number; error: string }
 
 /** A template photo change always names the save version the caller holds, so no caller can move an editor's version without having seen it. */
-const NEEDS_VERSION: PhotoResult = { ok: false, status: 400, error: 'expectedUpdatedAt required' }
+const NEEDS_VERSION: PhotoResult = { ok: false, status: 400, error: 'This page is out of date. Reload the page and try again.' }
 const CHANGED = 'Someone just changed this — refresh and try again'
 
 type Found = { id: string; image_url: string | null; updated_at?: string }

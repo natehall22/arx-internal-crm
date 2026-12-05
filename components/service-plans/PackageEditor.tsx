@@ -236,19 +236,17 @@ export default function PackageEditor({ id }: { id: string | null }) {
             <CardTitle>Schedule</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
-            <>
-              <h3 className="text-ui-base font-semibold text-ink">Visits by month ({sold} services a year)</h3>
-              <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
-                {preview.map((m) => (
-                  <li key={m.month} className="rounded-ui border border-surface-line bg-surface p-2">
-                    <p className="text-ui-sm font-semibold text-ink">{m.label}</p>
-                    <p className="text-xl font-bold text-ink">{m.visits}</p>
-                    <p className="text-ui-sm text-ink">{m.visits === 1 ? 'visit' : 'visits'}</p>
-                  </li>
-                ))}
-              </ul>
-              <p className="text-ui-sm text-ink">Visits land on the member’s visit weekday. When two services fall on the same day they are one stop with both on the checklist.</p>
-            </>
+            <h3 className="text-ui-base font-semibold text-ink">Visits by month ({sold} services a year)</h3>
+            <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
+              {preview.map((m) => (
+                <li key={m.month} className="rounded-ui border border-surface-line bg-surface p-2">
+                  <p className="text-ui-sm font-semibold text-ink">{m.label}</p>
+                  <p className="text-xl font-bold text-ink">{m.visits}</p>
+                  <p className="text-ui-sm text-ink">{m.visits === 1 ? 'visit' : 'visits'}</p>
+                </li>
+              ))}
+            </ul>
+            <p className="text-ui-sm text-ink">Visits land on the member’s visit weekday. When two services fall on the same day they are one stop with both on the checklist.</p>
           </CardContent>
         </Card>
       ) : null}

@@ -11,7 +11,7 @@ import { itemsForList, readFrozenSmallOrderRules } from '@/lib/price-list'
 import { ownListIdOrNull, PRICE_BOOK_READ_MESSAGE, PriceBookReadError, priceQuoteLines, resolveQuotePriceList } from '@/lib/price-list-server'
 import { canSeeFinancials } from '@/lib/financials-access'
 import { roundMoney } from '@/lib/money'
-import { builderPlanTemplates, cleanRecurringLines } from '@/lib/quotes/recurring-lines'
+import { builderPlanTemplates, cleanRecurringLines, planStartDefault } from '@/lib/quotes/recurring-lines'
 import { isRecurringLine } from '@/lib/quotes/recurring'
 import { readSalesTaxSettings } from '@/lib/sales-tax'
 import { assessQuote, chargeEditsOf, type QuoteAssessment } from '@/lib/quote-pricing'
@@ -322,11 +322,14 @@ export async function GET(request: NextRequest) {
       .order('sort_order')
       .order('lender_name')
 
+    const planTemplateOptions = await builderPlanTemplates(adminClient, profile.org_id)
     return NextResponse.json({
       pricebookItems,
       // Price lists: shown as a dropdown only when the company keeps more than one.
       // Recurring service (service plan templates) for the quote builder; empty unless Service plans + Online quote approval are on.
-      servicePlanTemplates: await builderPlanTemplates(adminClient, profile.org_id),
+      servicePlanTemplates: planTemplateOptions,
+      // Where a new recurring line starts until the rep picks a date (only needed, and only worked out, when plans can be quoted).
+      planStartDefault: (planTemplateOptions.length > 0 ? await planStartDefault(adminClient, profile.org_id) : null),
       priceLists: priceList.lists,
       priceListId: priceList.id,
       adders: visibleItems.filter((i: any) => i.is_adder),

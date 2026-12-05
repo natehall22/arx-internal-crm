@@ -7,10 +7,11 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { roundMoney } from '@/lib/money'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { isRecurringLine, templateOfferedOnQuote } from '@/lib/quotes/recurring'
-import { BILLING_BASIS_LABELS, isYmd, scheduleSummary, type BillingBasis } from '@/lib/service-plans'
+import { BILLING_BASIS_LABELS, addDaysYmd, isYmd, ymdInZone, scheduleSummary, type BillingBasis } from '@/lib/service-plans'
 import { loadTemplate, loadTemplates } from '@/lib/service-plans-db'
 
 export type BuilderPlanTemplate = { id: string; name: string; billing_basis: BillingBasis; basisLabel: string; schedule: string; defaultPrice: number | null }
@@ -28,6 +29,15 @@ export async function builderPlanTemplates(admin: SupabaseClient, orgId: string)
   return templates
     .filter((t) => templateOfferedOnQuote({ active: t.active, billing_basis: t.billing_basis, allowCustom: t.pricing.allowCustom }))
     .map((t) => ({ id: t.id, name: t.name, billing_basis: t.billing_basis, basisLabel: BILLING_BASIS_LABELS[t.billing_basis], schedule: scheduleSummary(t.seasons), defaultPrice: t.pricing.tiers[0]?.price ?? null }))
+}
+
+/** The start date a new recurring line gets before the rep changes it: a week from today in the COMPANY's time zone. Null when it cannot be worked out. */
+export async function planStartDefault(admin: SupabaseClient, orgId: string): Promise<string | null> {
+  try {
+    return addDaysYmd(ymdInZone(new Date(), await loadOrgTimeZone(admin, orgId)), 7)
+  } catch {
+    return null
+  }
 }
 
 const UNIT: Record<BillingBasis, string> = { per_visit: 'visit', per_month: 'month', per_year: 'year', per_hour: 'hour' }

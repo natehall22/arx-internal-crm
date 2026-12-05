@@ -5,7 +5,9 @@ import Link from 'next/link'
 
 import { PhotoBanner } from '@/components/ui/photo-banner'
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@/components/ui'
+import NewCustomerPlan from '@/components/service-plans/NewCustomerPlan'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
+import { packageQuotable } from '@/lib/quotes/package-quote'
 import { includedSummary, packagePrice } from '@/lib/service-packages'
 import type { ServicePlanTemplate } from '@/lib/service-plans'
 
@@ -17,7 +19,13 @@ type Load = { ready: boolean; canEdit: boolean; templates: ServicePlanTemplate[]
  * /api/admin/service-plan-templates every template uses; nothing here is a second store.
  */
 export default function PackagesCard() {
-  const quoteOn = useOrgFeatures().quoteApproval
+  const features = useOrgFeatures()
+  // Quote = the existing "New customer" sheet (who and where, then lead -> deal -> quote builder), with this package carried through to the builder.
+  const startRef = React.useRef<(() => void) | null>(null)
+  const [quoteFor, setQuoteFor] = React.useState<{ id: string } | null>(null)
+  React.useEffect(() => {
+    if (quoteFor) startRef.current?.()
+  }, [quoteFor])
   const [data, setData] = React.useState<Load | null>(null)
   const [failed, setFailed] = React.useState(false)
   React.useEffect(() => {
@@ -32,6 +40,7 @@ export default function PackagesCard() {
   const packages = data.templates.filter((t) => (t.included_services?.length ?? 0) > 0)
   return (
     <Card>
+      <NewCustomerPlan hideTrigger startRef={startRef} planTemplate={quoteFor?.id ?? null} />
       <CardHeader>
         <CardTitle>Membership packages</CardTitle>
         {data.ready && data.canEdit ? (
@@ -63,10 +72,8 @@ export default function PackagesCard() {
                     {t.description ? <p className="break-words text-ui-base text-ink">{t.description}</p> : null}
                     {included ? <p className="break-words text-ui-sm font-semibold text-ink">{included}</p> : null}
                     <div className="mt-auto flex flex-wrap gap-2 pt-3">
-                      {quoteOn && t.active ? (
-                        <Button asChild className="flex-1">
-                          <Link href={`/proposals/builder?plan_template=${t.id}`}>Quote</Link>
-                        </Button>
+                      {packageQuotable(t, features) ? (
+                        <Button className="flex-1" onClick={() => setQuoteFor({ id: t.id })}>Quote</Button>
                       ) : null}
                       <Button asChild variant="secondary" className="flex-1">
                         <Link href={`/admin/packages/${t.id}`}>Edit</Link>

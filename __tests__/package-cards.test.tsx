@@ -4,12 +4,13 @@ import PackagesCard from '@/components/service-plans/PackagesCard'
 import { includedSummary } from '@/lib/service-packages'
 
 let mockQuoteOn = true
-jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgFeatures: () => ({ quoteApproval: mockQuoteOn }) }))
+jest.mock('@/hooks/useOrgFeatures', () => ({ useOrgFeatures: () => ({ quoteApproval: mockQuoteOn, servicePlans: true, squaresPricing: false }), useOrgProfile: () => ({ hiddenLeadSources: [] }) }))
+jest.mock('@/components/service-plans/NewCustomerPlan', () => ({ __esModule: true, default: () => null }))
 jest.mock('next/link', () => ({ __esModule: true, default: ({ href, children, ...r }: { href: string; children: React.ReactNode }) => <a href={href} {...r}>{children}</a> }))
 
 const svc = (name: string) => ({ key: name, name, item_id: null, per_year: 12, months: [1] })
 const pkg = (over: Record<string, unknown> = {}) => ({
-  id: 'p1', name: 'Gold', description: 'Everything', active: true, term_months: 12, image_url: 'https://x/a.jpg',
+  id: 'p1', name: 'Gold', description: 'Everything', active: true, billing_basis: 'per_month', term_months: 12, image_url: 'https://x/a.jpg',
   included_services: [svc('Mowing'), svc('Leaf removal'), svc('Bed maintenance'), svc('Pruning'), svc('Mulch')],
   pricing: { fields: [], tiers: [{ key: 'monthly', label: 'Monthly', price: 169, billingBasis: 'per_month', conditions: [] }], allowCustom: true },
   ...over,
@@ -36,7 +37,7 @@ describe('Packages cards', () => {
     expect(screen.getByText('12 month term')).toBeInTheDocument()
     expect(screen.getByText('Mowing · Leaf removal · Bed maintenance +2 more')).toBeInTheDocument()
     expect(container.querySelector('img')?.getAttribute('alt')).toBe('Gold')
-    expect(screen.getByRole('link', { name: 'Quote' })).toHaveAttribute('href', '/proposals/builder?plan_template=p1')
+    expect(screen.getByRole('button', { name: 'Quote' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/admin/packages/p1')
     expect(screen.queryByText('Remove')).toBeNull()
   })
@@ -46,12 +47,23 @@ describe('Packages cards', () => {
     const { container, unmount } = render(<PackagesCard />)
     await screen.findByText('Gold')
     expect(container.querySelector('img')).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Quote' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Quote' })).toBeNull()
     unmount()
     mockQuoteOn = true
     load([pkg({ active: false })])
     render(<PackagesCard />)
     await waitFor(() => expect(screen.getByText('Not offered')).toBeInTheDocument())
-    expect(screen.queryByRole('link', { name: 'Quote' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Quote' })).toBeNull()
+  })
+})
+
+describe('Quote button opens the existing New customer sheet, not a deal-less builder', () => {
+  it('is a button (no link to the builder) and only for a quotable package', async () => {
+    mockQuoteOn = true
+    load([pkg(), pkg({ id: 'p2', name: 'Free', pricing: { fields: [], tiers: [{ key: 'monthly', label: 'M', price: null, billingBasis: 'per_month', conditions: [] }], allowCustom: true } })])
+    render(<PackagesCard />)
+    await screen.findByText('Gold')
+    expect(screen.getAllByRole('button', { name: 'Quote' })).toHaveLength(1)
+    expect(document.querySelector('a[href^="/proposals/builder"]')).toBeNull()
   })
 })

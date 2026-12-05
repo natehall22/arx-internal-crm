@@ -4,6 +4,8 @@ import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { categoryLabel } from '@/lib/categories'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { formatDate } from '@/lib/format'
+import { packageQuoteLine, startingPlan, withStartingLine } from '@/lib/quotes/package-quote'
 import Nav from '@/components/Nav'
 import { ridgeHipCapOrderSummary } from '@/lib/hip-ridge-cap-squares'
 import { BUNDLES_PER_SQUARE, CAP_LF_PER_BUNDLE } from '@/lib/roof-shingle-constants'
@@ -388,10 +390,12 @@ export default function ProposalBuilderPage() {
       setAdders(data.adders || [])
       setPriceLists(data.priceLists || [])
       setPlanTemplates(data.servicePlanTemplates || [])
-      // "Quote" on a package card (Settings → Packages) opens a NEW quote with that plan/package preselected in the recurring-service picker.
-      const wantedPlan = proposalIdParam ? null : searchParams.get('plan_template')
-      const wanted = wantedPlan ? (data.servicePlanTemplates || []).find((t: PlanTemplateOption) => t.id === wantedPlan) : null
-      if (wanted) setNewPlan((p) => ({ ...p, templateId: wanted.id, price: wanted.defaultPrice != null ? String(wanted.defaultPrice) : p.price }))
+      // "Quote" on a package card (Settings → Packages) arrives with ?plan_template=<id>: a NEW quote starts with that plan / package already ON it
+      // as a recurring line (shown from step 1), starting on the server's default date (the rep can change it). Only a plan the builder itself
+      // offers counts (a junk or another company's id is simply not in `servicePlanTemplates`); a plan with no price or start date is left to the picker below.
+      const start = startingPlan({ wanted: searchParams.get('plan_template'), proposalId: proposalIdParam, offered: data.servicePlanTemplates || [], startDefault: data.planStartDefault })
+      if (start?.kind === 'line') setRecurringLines((prev) => withStartingLine(prev, start, crypto.randomUUID()) as LineItem[])
+      else if (start) setNewPlan((p) => ({ ...p, templateId: start.templateId, price: start.price || p.price }))
       setPriceListId(data.priceListId ?? null)
       setTemplates(data.templates || [])
       setRoofingTypes(data.roofingTypes || [])
@@ -1424,6 +1428,16 @@ export default function ProposalBuilderPage() {
             </div>
           </div>
         )}
+
+        {/* The plan / package this quote starts with, visible on every step (it is a line of the quote, editable under Recurring service). */}
+        {recurringLines.length > 0 && step < 6 ? (
+          <div data-testid="recurring-strip" className="mb-4 rounded-ui border border-amber-300 bg-amber-50 p-3 text-base font-semibold text-[#2c2c2a]">
+            {recurringLines.map((l) => {
+              const tpl = planTemplates.find((t) => t.id === l.service_plan_template_id)
+              return <p key={l.id}>{l.name} · ${l.unit_price}{tpl ? ` ${tpl.basisLabel}` : ''} · starts {l.plan_start_date ? formatDate(l.plan_start_date) : 'on a date you choose'}</p>
+            })}
+          </div>
+        ) : null}
 
         {/* Step 1: Customer Info */}
         {step === 1 && (
@@ -2586,7 +2600,7 @@ export default function ProposalBuilderPage() {
                             onClick={() => {
                               const t = planTemplates.find((x) => x.id === newPlan.templateId)
                               if (!t) return
-                              setRecurringLines((prev) => [...prev, { id: crypto.randomUUID(), pricebook_item_id: null, category: 'Recurring service', name: t.name, description: '', unit: 'each', quantity: 1, unit_price: Number(newPlan.price), line_total: 0, is_adder: false, show_to_customer: true, service_plan_template_id: t.id, plan_start_date: newPlan.start, plan_weekday: null }])
+                              setRecurringLines((prev) => [...prev, packageQuoteLine(t, Number(newPlan.price), newPlan.start, crypto.randomUUID())])
                               setNewPlan({ templateId: '', price: '', start: '', weekday: '' })
                             }}
                           >Add recurring service</button>

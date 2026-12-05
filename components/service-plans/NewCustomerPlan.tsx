@@ -8,6 +8,7 @@ import CategoryPicker from '@/components/categories/CategoryPicker'
 import { useOrgCategories } from '@/hooks/useOrgCategories'
 import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea, toast } from '@/components/ui'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
+import { quoteBuilderHref } from '@/lib/quotes/package-quote'
 import { manualLeadSourcesFor } from '@/lib/lead-sources'
 import { PlanFields, bodyFrom, formFromTemplate, planFormReady, type PlanEditorOptions, type PlanFormValues } from '@/components/service-plans/PlanForm'
 
@@ -24,7 +25,7 @@ const EMPTY: Who = { name: '', phone: '', email: '', address_line1: '', city: ''
  * sheet: who, where, which plan. Uses the same plan form as the Customer File (PlanForm). Shows nothing when the company
  * doesn't use service plans or this person can't start one (GET /api/service-plans answers 403 / 404).
  */
-export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = false, startRef, onAvailable }: { onCreated?: (customerId: string) => void; size?: 'sm' | 'md'; /** A menu owns the button: render only the sheet and hand it `start` through startRef. */ hideTrigger?: boolean; startRef?: React.MutableRefObject<(() => void) | null>; /** Tells a menu whether the start is offered (and its label) once the plan options are known: null = not offered. */ onAvailable?: (label: string | null) => void }) {
+export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = false, startRef, onAvailable, planTemplate }: { onCreated?: (customerId: string) => void; /** A plan / package to start with: the quote opens with it on, the plan form opens on it. */ planTemplate?: string | null; size?: 'sm' | 'md'; /** A menu owns the button: render only the sheet and hand it `start` through startRef. */ hideTrigger?: boolean; startRef?: React.MutableRefObject<(() => void) | null>; /** Tells a menu whether the start is offered (and its label) once the plan options are known: null = not offered. */ onAvailable?: (label: string | null) => void }) {
   const router = useRouter()
   const done = (id: string) => (onCreated ? onCreated(id) : router.push(`/c/${id}`))
   const [options, setOptions] = React.useState<PlanEditorOptions | null>(null)
@@ -65,7 +66,7 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
     setCategory(null)
     setSource('')
     setPhase('who')
-    setForm(d ? formFromTemplate(d.templates[0] ?? null, d) : null)
+    setForm(d ? formFromTemplate(d.templates.find((t) => t.id === planTemplate) ?? d.templates[0] ?? null, d) : null)
     setOpen(true)
   }
 
@@ -109,7 +110,7 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
       router.push(`/leads/${lead.id}`)
       return
     }
-    router.push(`/proposals/builder?opportunity_id=${out.opportunity_id}&customer_name=${encodeURIComponent(who.name.trim())}&customer_address=${encodeURIComponent(lead.address)}`)
+    router.push(quoteBuilderHref({ opportunityId: out.opportunity_id, customerName: who.name.trim(), customerAddress: lead.address, planTemplate }))
   }
   const set = (patch: Partial<PlanFormValues>) => setForm((f) => (f ? { ...f, ...patch } : f))
   const w = (patch: Partial<Who>) => setWho((x) => ({ ...x, ...patch }))
