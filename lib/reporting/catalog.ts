@@ -14,6 +14,8 @@ export type DatasetColumn = {
   sensitive?: boolean
   /** A sale PRICE on the viewer's own deals: visible without reports:financials when the viewer's scope is 'own'. */
   own?: boolean
+  /** Added to the view by a later migration (its file name): until it is applied the runner reads the rest and this column is blank. */
+  pendingMigration?: string
 }
 
 export type DatasetRatio = { key: string; label: string; numerator: string; denominator: string }
@@ -127,13 +129,13 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
   },
   division_pnl: {
     idColumn: 'pnl_id', key: 'division_pnl', label: 'Profit by division',
-    description: 'Revenue (billed, issued invoices and contracts, sales tax left out) and cost (live job cost lines by cost code, plus clocked crew time on visits with no job) for each division, which is the trade of the job or visit. Anything not tied to a trade is under No division. Clocked hours of people with no pay rate cost nothing and are counted in Hours with no pay rate. Crew time not on work (No division) is the hourly pay the time clock sent to payroll less the crew time costed to jobs and visits, dated the pay week\'s last day. Revenue is booked on the sale or invoice date and cost on the day it is spent.',
+    description: 'Revenue (billed, issued invoices and contracts, sales tax left out) and cost (live job cost lines by cost code, plus clocked crew time on visits with no job) for each division, which is the trade of the job or visit. Anything not tied to a trade is under No division. Clocked hours of people with no pay rate cost nothing and are counted in Hours with no pay rate. Crew time not on work (No division) is the hourly pay the time clock sent to payroll less the crew time costed to jobs and visits, dated the pay week\'s last day, so a pay week that crosses a quarter end puts it in the next quarter. Revenue is booked on the sale or invoice date and cost on the day it is spent.',
     view: 'rpt_division_pnl', dateColumn: 'entry_date', dateColumnIsDay: true, ownerColumn: null, financeOnly: true, groupSortColumn: 'sort_key',
     columns: [
       c('entry_date', 'Date', 'date'), c('division', 'Division'), c('line', 'Line (Revenue or cost code)'), c('division_line', 'Division and line'), c('sort_key', 'Sort order'),
       c('revenue', 'Revenue', 'money'), c('cost', 'Cost', 'money'), c('profit', 'Profit', 'money'),
-      // Needs migration 202612050111 (the column is new; apply it before this code).
-      c('uncosted_hours', 'Hours with no pay rate', 'number'),
+      // Added by migration 202612050111: until it is applied the report runs without it (blank = 0 hours).
+      { ...c('uncosted_hours', 'Hours with no pay rate', 'number'), pendingMigration: '202612050111_rpt_division_pnl_crew_labor' },
     ],
     ratios: [{ key: 'margin', label: 'Margin %', numerator: 'profit', denominator: 'revenue' }],
   },

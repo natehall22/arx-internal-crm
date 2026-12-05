@@ -16,6 +16,7 @@ import { canExportReportsFromPermissionNames, getReportScopeFromPermissionNames 
 import { DATASETS, columnOf, type Dataset, type DatasetColumn } from '@/lib/reporting/catalog'
 import { MAX_ROWS_RETURNED, MAX_ROWS_SCANNED, dateBounds, type ReportSpec } from '@/lib/reporting/report-spec'
 import { hasFinancials } from '@/lib/financials-access'
+import { isMissingColumn } from '@/lib/supabase/errors'
 import { reportDatasetHidden, type OrgFeatures } from '@/lib/org-features'
 import { loadOrgProfile } from '@/lib/org-profile'
 
@@ -187,32 +188,44 @@ export async function runReport(admin: SupabaseClient, ctx: ReportContext, spec:
   const groupSort = spec.mode === 'summary' && spec.sortBy === '@group' ? ds.groupSortColumn ?? null : null
   if (groupSort) wanted.add(groupSort)
   if (ctx.categoryScope?.limited) wanted.add('category')
-  const select = Array.from(wanted).join(',')
+  // A column a newer migration adds (`pendingMigration`) may not be in the view yet: on that "missing column" error the page is
+  // read again without it, and every row reads it as blank (sums count 0). Filters on it are not dropped (they fail as before).
+  let select = Array.from(wanted).join(',')
+  const pendingCols = ds.columns.filter((c) => c.pendingMigration && wanted.has(c.key) && !spec.filters.some((f) => f.column === c.key)).map((c) => c.key)
 
   const { start, end } = opts.bounds ?? dateBounds(spec.date)
   const all: Record<string, unknown>[] = []
   let truncated = false
   const PAGE = 1000
-  for (let from = 0; from < MAX_ROWS_SCANNED; from += PAGE) {
-    let q = admin.from(ds.view).select(select).eq('org_id', ctx.orgId)
-    if (ctx.scopedUserIds && ds.ownerColumn) q = q.in(ds.ownerColumn, ctx.scopedUserIds)
-    if (start) q = q.gte(ds.dateColumn, start)
-    if (end) q = q.lte(ds.dateColumn, end)
-    for (const f of spec.filters) {
-      const col = columnOf(ds, f.column)!
-      const v = f.value ?? ''
-      if (f.op === 'eq') q = col.type === 'bool' ? q.eq(f.column, String(v) === 'true') : q.eq(f.column, v)
-      else if (f.op === 'neq') q = q.neq(f.column, v)
-      else if (f.op === 'gt') q = q.gt(f.column, v)
-      else if (f.op === 'gte') q = q.gte(f.column, v)
-      else if (f.op === 'lte') q = q.lte(f.column, v)
-      else if (f.op === 'contains') q = q.ilike(f.column, `%${String(v).replace(/[%_]/g, '')}%`)
-      else if (f.op === 'is_true') q = q.eq(f.column, true)
-      else if (f.op === 'is_false') q = q.eq(f.column, false)
+  const readPage = async (from: number): Promise<Record<string, unknown>[]> => {
+    for (let attempt = 0; ; attempt++) {
+      let q = admin.from(ds.view).select(select).eq('org_id', ctx.orgId)
+      if (ctx.scopedUserIds && ds.ownerColumn) q = q.in(ds.ownerColumn, ctx.scopedUserIds)
+      if (start) q = q.gte(ds.dateColumn, start)
+      if (end) q = q.lte(ds.dateColumn, end)
+      for (const f of spec.filters) {
+        const col = columnOf(ds, f.column)!
+        const v = f.value ?? ''
+        if (f.op === 'eq') q = col.type === 'bool' ? q.eq(f.column, String(v) === 'true') : q.eq(f.column, v)
+        else if (f.op === 'neq') q = q.neq(f.column, v)
+        else if (f.op === 'gt') q = q.gt(f.column, v)
+        else if (f.op === 'gte') q = q.gte(f.column, v)
+        else if (f.op === 'lte') q = q.lte(f.column, v)
+        else if (f.op === 'contains') q = q.ilike(f.column, `%${String(v).replace(/[%_]/g, '')}%`)
+        else if (f.op === 'is_true') q = q.eq(f.column, true)
+        else if (f.op === 'is_false') q = q.eq(f.column, false)
+      }
+      const { data, error } = await q.order(ds.dateColumn, { ascending: false, nullsFirst: false }).order(ds.idColumn).range(from, from + PAGE - 1)
+      if (error && attempt === 0 && pendingCols.some((c) => isMissingColumn(error, c))) {
+        select = Array.from(wanted).filter((k) => !pendingCols.includes(k)).join(',')
+        continue
+      }
+      if (error) throw new Error(`Report query failed: ${error.message}`)
+      return (data ?? []) as unknown as Record<string, unknown>[]
     }
-    const { data, error } = await q.order(ds.dateColumn, { ascending: false, nullsFirst: false }).order(ds.idColumn).range(from, from + PAGE - 1)
-    if (error) throw new Error(`Report query failed: ${error.message}`)
-    const page = (data ?? []) as unknown as Record<string, unknown>[]
+  }
+  for (let from = 0; from < MAX_ROWS_SCANNED; from += PAGE) {
+    const page = await readPage(from)
     all.push(...page)
     if (page.length < PAGE) break
     if (from + PAGE >= MAX_ROWS_SCANNED) truncated = true

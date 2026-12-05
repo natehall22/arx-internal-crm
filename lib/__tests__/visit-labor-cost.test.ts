@@ -218,6 +218,71 @@ describe('dated by work day (company time zone)', () => {
   })
 })
 
+describe('a 20:00–02:00 day clock with stops only before midnight', () => {
+  it('the after-midnight part is shared to those stops and dated the next day; the whole shift is costed once', async () => {
+    const db = seed()
+    await applyClockTap(db.client, crew, tap('day_start', T('20:00', '2026-06-08'), { userIds: [U1] }), T('20:00', '2026-06-08'))
+    await applyClockTap(db.client, crew, tap('clock_in', T('20:30', '2026-06-08'), { workOrderId: VISIT, userIds: [U1] }), T('20:30', '2026-06-08'))
+    await applyClockTap(db.client, crew, tap('clock_out', T('22:00', '2026-06-08'), { userIds: [U1] }), T('22:00', '2026-06-08'))
+    await applyClockTap(db.client, crew, tap('day_end', T('02:00', '2026-06-09'), { userIds: [U1] }), T('02:00', '2026-06-09'))
+    // Mon: 1.5 h measured + 2.5 h of the shift before midnight; Tue: the 2 h after midnight, all allocated.
+    expect(visits(db).map((v) => [v.day, Number(v.seconds) / 3600, Number(v.allocated) / 3600, v.amount]).sort()).toEqual([['2026-06-08', 4, 2.5, 80], ['2026-06-09', 2, 2, 40]])
+    expect(visits(db).reduce((a, v) => a + Number(v.amount), 0)).toBe(6 * 20)
+  })
+})
+
+describe('the cost lease (one recompute per job / visit and pay week)', () => {
+  it('waits while another sync holds the key, then recomputes and writes; every lease taken is given back', async () => {
+    const calls: string[] = []
+    let busy = 2
+    const db = createFakeDb(seed().tables as never, {
+      rpc: {
+        time_cost_try_lock: (a) => { calls.push(`lock ${a.p_key}`); return busy-- > 0 ? false : true },
+        time_cost_unlock: (a) => { calls.push(`unlock ${a.p_key}`); return null },
+      },
+    })
+    expect(await work(db, U1, { workOrderId: VISIT }, T('07:00'), T('09:00'))).toMatchObject({ ok: true })
+    expect(db.tables.visit_labor_costs).toEqual([expect.objectContaining({ amount: 40 })])
+    const key = `visit:${VISIT}:2026-06-10`
+    expect(calls.filter((c) => c === `lock ${key}`).length).toBe(3) // two refusals, then held
+    expect(calls).toContain(`unlock ${key}`)
+    expect(calls.filter((c) => c.startsWith('lock')).length - 2).toBe(calls.filter((c) => c.startsWith('unlock')).length)
+  })
+
+  it('reads the people’s entries again under the lease (a cache filled earlier in the same sync is never used for the write)', async () => {
+    const db = seed()
+    await work(db, U1, { workOrderId: VISIT }, T('07:00'), T('09:00'))
+    let breakAdded = false
+    const real = (db.client as unknown as { rpc: (n: string, a: Record<string, unknown>) => unknown }).rpc.bind(db.client)
+    ;(db.client as unknown as { rpc: (n: string, a: Record<string, unknown>) => unknown }).rpc = (name: string, args: Record<string, unknown>) => {
+      // Another request records a break while this sync waits for the visit's lease.
+      if (name === 'time_cost_try_lock' && String(args.p_key).startsWith('visit:') && !breakAdded) {
+        breakAdded = true
+        db.tables.time_entries.push({ id: 'brk', org_id: 'org1', user_id: U1, kind: 'break', started_at: T('08:00').toISOString(), ended_at: T('08:30').toISOString(), source: 'typed' })
+      }
+      return real(name, args)
+    }
+    await syncTimeFeeds(db.client, 'org1', { userIds: [U1], instants: [T('07:00').toISOString()], jobIds: [], workOrderIds: [VISIT], actorUserId: null })
+    expect(visits(db)).toEqual([expect.objectContaining({ amount: 30, seconds: 5400 })])
+  })
+})
+
+describe('the daily-rows probe never stands in front of payroll hours', () => {
+  it('a failing probe still lets the hours reach payroll (the cost part fails and is logged)', async () => {
+    const db = seed()
+    const real = (db.client as unknown as { from: (t: string) => unknown }).from.bind(db.client)
+    const failing: Record<string, unknown> = {}
+    for (const m of ['select', 'eq', 'in', 'is', 'limit']) failing[m] = () => failing
+    failing.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }).then(res)
+    ;(db.client as unknown as { from: (t: string) => unknown }).from = (t: string) => (t === 'visit_labor_costs' ? failing : real(t))
+    await work(db, U1, { workOrderId: VISIT }, T('07:00'), T('09:00'))
+    expect(saveHoursEntries).toHaveBeenCalled()
+    expect((saveHoursEntries.mock.calls.at(-1)![1] as { entries: Array<{ regular_hours: number }> }).entries[0].regular_hours).toBe(2)
+    expect(errors).toHaveBeenCalledWith('[time-clock] feed sync failed', expect.anything())
+    errors.mockClear()
+  })
+})
+
 describe('re-sync is idempotent', () => {
   it('running the feed again, or replaying the same taps, never doubles a row or changes a number', async () => {
     const db = seed()
@@ -261,6 +326,33 @@ describe('lines written before the daily change', () => {
     expect(saveHoursEntries).not.toHaveBeenCalled() // payroll hours are not touched by the data fix
   })
 
+  it('the week line is taken off BEFORE any day line is written: a failure part-way never leaves both live', async () => {
+    const db = seed({ job_cost_lines: [{ ...weekly }] })
+    db.tables.time_entries.push(
+      { id: 'e1', org_id: 'org1', user_id: U1, kind: 'work', production_job_id: JOB1, started_at: T('07:00', '2026-06-08').toISOString(), ended_at: T('09:00', '2026-06-08').toISOString(), source: 'typed' },
+      { id: 'e2', org_id: 'org1', user_id: U1, kind: 'work', production_job_id: JOB1, started_at: T('07:00', '2026-06-09').toISOString(), ended_at: T('08:00', '2026-06-09').toISOString(), source: 'typed' }
+    )
+    // The second day line's insert fails.
+    const real = (db.client as unknown as { from: (t: string) => unknown }).from.bind(db.client)
+    let inserts = 0
+    ;(db.client as unknown as { from: (t: string) => unknown }).from = (t: string) => {
+      const b = real(t) as Record<string, (...a: unknown[]) => unknown>
+      if (t !== 'job_cost_lines') return b
+      const insert = b.insert.bind(b)
+      b.insert = (row: unknown) => (++inserts === 2 ? { then: (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '08006', message: 'connection lost' } }).then(res) } : insert(row))
+      return b
+    }
+    await expect(resyncPreDailyClockLines(db.client, 'org1', { apply: true })).rejects.toMatchObject({ code: '08006' })
+    const live = liveJobLines(db)
+    expect(live.some((l) => String(l.description).startsWith('Crew time — week ending'))).toBe(false)
+    expect(live.reduce((a, l) => a + Number(l.amount), 0)).toBeLessThanOrEqual(60) // short until the next sync, never doubled
+    // the next sync completes it
+    ;(db.client as unknown as { from: (t: string) => unknown }).from = real
+    await resyncPreDailyClockLines(db.client, 'org1', { apply: false })
+    await syncTimeFeeds(db.client, 'org1', { userIds: [], instants: [T('07:00', '2026-06-08').toISOString()], jobIds: [JOB1], actorUserId: null })
+    expect(liveJobLines(db).map((l) => [l.incurred_on, l.amount]).sort()).toEqual([['2026-06-08', 40], ['2026-06-09', 20]])
+  })
+
   it('a week line whose own day has work becomes that day’s line (approval cleared when the amount moves)', async () => {
     const db = seed({ job_cost_lines: [{ ...weekly }] })
     await work(db, U1, { jobId: JOB1 }, T('07:00'), T('08:00')) // Wed 10 June = the week-ending day
@@ -281,7 +373,7 @@ describe('typed labor line on the same job and pay week', () => {
 describe('before migration 202612050110 (no visit_labor_costs table): the old weekly shape, exactly', () => {
   function legacy() {
     const db = seed()
-    const real = db.client.from.bind(db.client)
+    const real = (db.client as unknown as { from: (t: string) => unknown }).from.bind(db.client)
     const missing = { data: null, error: { code: '42P01', message: 'relation "visit_labor_costs" does not exist' } }
     const stub: Record<string, unknown> = {}
     for (const m of ['select', 'eq', 'in', 'is', 'limit', 'upsert', 'delete']) stub[m] = () => stub

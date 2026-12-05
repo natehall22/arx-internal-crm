@@ -108,9 +108,32 @@ describe('Profit by division', () => {
       expect(text).not.toMatch(/isn't a cost here yet/)
       expect(text).toMatch(/Crew time not on work/)
       expect(text).toMatch(/pay week's last day/)
+      expect(text).toMatch(/a pay week that crosses a quarter end puts it in the next quarter/)
       expect(text).toMatch(/no pay rate/i)
       expect(text).toMatch(/Revenue is booked on the sale or invoice date and cost on the day it is spent/)
     }
+  })
+
+  it('before migration 202612050111 the report still runs: the new column is read again without it (blank = 0 hours)', async () => {
+    const selects: string[] = []
+    const q: Record<string, any> = {}
+    for (const m of ['eq', 'in', 'gte', 'lte', 'gt', 'neq', 'ilike', 'order']) q[m] = () => q
+    q.select = (cols: string) => { selects.push(cols); return q }
+    q.range = async () => selects.at(-1)!.includes('uncosted_hours')
+      ? { data: null, error: { code: '42703', message: 'column rpt_division_pnl.uncosted_hours does not exist' } }
+      : { data: [row('Lawn care', 'Revenue', 100, 0), row('Lawn care', 'Labor', 0, 30)], error: null }
+    const res = await runReport({ from: () => q } as any, ctx(), byDivision.spec)
+    expect(selects).toHaveLength(2)
+    expect(selects[1]).not.toContain('uncosted_hours')
+    expect(res.rows[0]).toMatchObject({ group: 'Lawn care', value: 100, sum_cost: 30, sum_uncosted_hours: 0 })
+  })
+
+  it('any OTHER missing column still fails the report (the fallback covers only the pending column)', async () => {
+    const q: Record<string, any> = {}
+    for (const m of ['select', 'eq', 'in', 'gte', 'lte', 'gt', 'neq', 'ilike', 'order']) q[m] = () => q
+    q.range = async () => ({ data: null, error: { code: '42703', message: 'column rpt_division_pnl.cost does not exist' } })
+    await expect(runReport({ from: () => q } as any, ctx(), byDivision.spec)).rejects.toThrow(/Report query failed/)
+    expect(DATASETS.division_pnl.columns.filter((c) => c.pendingMigration).map((c) => c.key)).toEqual(['uncosted_hours'])
   })
 
   it('no-pay-rate hours are summed beside cost on both templates (never a silent $0)', async () => {
@@ -178,6 +201,9 @@ describe('rpt_division_pnl migration', () => {
     expect(sql).toMatch(/l\.source = 'time_entries' and l\.status = 'active' and l\.deleted_at is null and l\.time_week_ending is not null/)
     expect(sql).toMatch(/select v\.org_id, v\.week_ending, v\.amount from public\.visit_labor_costs v/)
     expect(sql).toMatch(/'@none', 'No division', '@not_on_work', 'Crew time not on work'/)
+    // full outer join: a week with only pay or only cost still gets its line (the sum identity holds)
+    expect(sql).toMatch(/from pay_weeks pw\s+full outer join costed_weeks cw on cw\.org_id = pw\.org_id and cw\.week_ending = pw\.week_ending/)
+    expect(sql).toMatch(/coalesce\(pw\.paid, 0\) - coalesce\(cw\.costed, 0\)/)
     // no other pay source (commission, units, minimum, bonus, adjustment) is read
     for (const src of PAY_LINE_SOURCES.filter((x) => x.kind !== 'Hourly')) expect(sql).not.toContain(src.table)
   })
