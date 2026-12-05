@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf'
 
 import type { DocumentBrand } from '@/lib/org-brand'
 import {
+  contractShingleFieldLabel,
   contractShingleLabel,
   CONTINGENCY_TERMS,
   formatContractDate as formatDate,
@@ -465,7 +466,7 @@ export async function generateContractPdf(contract: ContractData, brand: Documen
   }
   const shingle = contractShingleLabel(contract)
   if (shingle) {
-    doc.text(`Shingle & color: ${shingle}`, margin, y)
+    doc.text(`${contractShingleFieldLabel(contract)}: ${shingle}`, margin, y)
     y += 16
   }
   doc.text(`Total Squares: ${contract.total_squares || ''}`, margin, y)

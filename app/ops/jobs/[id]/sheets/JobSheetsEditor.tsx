@@ -480,7 +480,7 @@ function SignedContractPanel({ contracts }: { contracts: JobSignedContract[] }) 
             )}
           </div>
           <dl className="space-y-2">
-            <ContractLine label="Material & color" value={c.shingle} />
+            <ContractLine label={c.shingleLabel} value={c.shingle} />
             <ContractLine label="Other scope" value={c.scopeOther} />
             <ContractLine label="Additional products" value={c.additionalProducts} />
             <ContractLine label="Exclusions" value={c.exclusions} />

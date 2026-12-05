@@ -16,6 +16,7 @@ import {
   NOTICE_OF_CANCELLATION_CANCEL_LINE,
   NOTICE_OF_CANCELLATION_TITLE,
   cleanRoofColor,
+  contractShingleFieldLabel,
   contractShingleLabel,
   REPAIR_TERMS,
   type CancellationNotice,
@@ -315,7 +316,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                 </div>
                 {!isContingency && !isRepair && shingleLabel && (
                   <div>
-                    <span className="text-gray-700">Shingle &amp; color:</span>
+                    <span className="text-gray-700">{contractShingleFieldLabel(contract)}:</span>
                     <span className="ml-2 font-medium text-black">{shingleLabel}</span>
                   </div>
                 )}

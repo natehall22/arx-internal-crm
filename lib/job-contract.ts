@@ -15,7 +15,7 @@
  * `findJobSaleContracts` below — the same rule. Do not add another job → contract lookup; extend this one.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { contractShingleLabel } from '@/lib/contracts/terms'
+import { contractShingleFieldLabel, contractShingleLabel } from '@/lib/contracts/terms'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 
 export type JobSignedContract = {
@@ -25,6 +25,8 @@ export type JobSignedContract = {
   pdfUrl: string | null
   /** The one "Shingle & color" value (`contractShingleLabel`): the color field, else the legacy product text. */
   shingle: string | null
+  /** "Shingle & color" when a roof is in the scope, else "Product & color" (`contractShingleFieldLabel`). */
+  shingleLabel: string
   scopeOther: string | null
   additionalProducts: string | null
   exclusions: string | null
@@ -33,7 +35,7 @@ export type JobSignedContract = {
 }
 
 const CONTRACT_COLUMN_LIST = [
-  'id', 'customer_signed_at', 'created_at', 'agreement_type', 'pdf_url', 'roofing_material', 'scope_other', 'additional_products', 'exclusions', 'notes',
+  'id', 'customer_signed_at', 'created_at', 'agreement_type', 'pdf_url', 'roofing_material', 'scope_roof_replacement', 'scope_roof_repair', 'scope_other', 'additional_products', 'exclusions', 'notes',
 ]
 
 function clean(value: unknown): string | null {
@@ -68,6 +70,7 @@ function toContract(row: Record<string, any>): JobSignedContract {
     agreementType: clean(row.agreement_type),
     pdfUrl: clean(row.pdf_url),
     shingle: meaningful(contractShingleLabel(row)),
+    shingleLabel: contractShingleFieldLabel(row),
     scopeOther: meaningful(row.scope_other),
     additionalProducts: meaningful(row.additional_products),
     exclusions: meaningful(row.exclusions),

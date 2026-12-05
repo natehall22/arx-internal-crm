@@ -188,7 +188,8 @@ export interface InstallationAcknowledgement {
  * neither: it is initialed on the two lines it has.
  */
 export const COLOR_ACKNOWLEDGEMENT_LABEL = 'Color'
-export const colorAcknowledgementText = (color: string) => `I confirm the color I selected is ${color}.`
+export const colorAcknowledgementText = (color: string, productScope = false) =>
+  `I confirm the ${productScope ? 'product and color' : 'color'} I selected is ${color}.`
 
 export function cleanRoofColor(value: unknown): string | null {
   if (typeof value !== 'string') return null
@@ -211,7 +212,21 @@ export function contractShingleLabel(row: { roof_color?: unknown; roofing_materi
   return legacy.length > 0 ? legacy : null
 }
 
-export function installationAcknowledgements(contract: {
+type ScopeFlags = { scope_roof_replacement?: boolean | null; scope_roof_repair?: boolean | null }
+
+/**
+ * The label of the one shingle field. Reps also put gutters / siding products in it (prod: "Musket Brown Aluminum
+ * Gutters" on a gutters-only agreement), so it says "Shingle" only when a roof is in the scope. One helper for the
+ * modal, PDF, signing screen, job sheet and the color-initials sentence.
+ */
+export function contractShingleFieldLabel(scope: ScopeFlags | null | undefined): 'Shingle & color' | 'Product & color' {
+  return scope?.scope_roof_replacement || scope?.scope_roof_repair ? 'Shingle & color' : 'Product & color'
+}
+
+/** Sentence form of the label for messages ("shingle and color"). */
+export const shingleFieldLabelInSentence = (label: string) => label.replace(' & ', ' and ').toLowerCase()
+
+export function installationAcknowledgements(contract: ScopeFlags & {
   roof_color?: string | null
   customer_initials_landscaping?: string | null
 }): InstallationAcknowledgement[] {
@@ -221,7 +236,7 @@ export function installationAcknowledgements(contract: {
   ]
   const color = cleanRoofColor(contract.roof_color)
   if (color) {
-    list.push({ key: 'color', label: COLOR_ACKNOWLEDGEMENT_LABEL, text: colorAcknowledgementText(color) })
+    list.push({ key: 'color', label: COLOR_ACKNOWLEDGEMENT_LABEL, text: colorAcknowledgementText(color, contractShingleFieldLabel(contract) === 'Product & color') })
   } else if (contract.customer_initials_landscaping) {
     list.push({ key: 'landscaping', label: 'Landscaping/Cosmetic Impacts', text: 'I understand incidental cosmetic impacts may occur as described in Section 8.' })
   }
