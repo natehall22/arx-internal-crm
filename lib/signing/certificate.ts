@@ -119,7 +119,7 @@ export function buildCertificatePdf(input: CertificateInput): Buffer {
     text(`Status: ${s.status === 'signed' ? 'Signed' : s.status === 'declined' ? 'Declined' : 'Not signed'}${s.signedAt ? ` on ${utcStamp(s.signedAt)}` : ''}`, { size: 9.5, indent: 10 })
     if (ev.ip) text(`From IP address: ${ev.ip}`, { size: 9.5, indent: 10 })
     if (ev.ip || ev.userAgent) text(`Device / browser: ${device(ev.userAgent)}`, { size: 9.5, indent: 10 })
-    if (ev.signatureMethod) text(`Signature: ${ev.signatureMethod === 'typed' ? 'typed name adopted as the signature' : 'drawn by hand'}`, { size: 9.5, indent: 10 })
+    if (ev.signatureMethod) text(`Signature method (reported by the signing page): ${ev.signatureMethod === 'typed' ? 'typed' : 'drawn'}`, { size: 9.5, indent: 10 })
     if (ev.consentVersion) text(`Agreed to sign electronically (notice ${ev.consentVersion})${ev.consentAt ? ` on ${utcStamp(ev.consentAt)}` : ''}`, { size: 9.5, indent: 10 })
     y += 4
   }

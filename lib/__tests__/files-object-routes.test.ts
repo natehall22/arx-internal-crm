@@ -147,6 +147,20 @@ describe('GET /api/files/object', () => {
     }
   })
 
+  it('a saved signature (org/<org>/users/<id>/…) opens only for that person: not an owner, not another rep, not a sub', async () => {
+    const mine = `org/${ORG}/users/u-rep/signature.png`
+    as('u-rep', 'rep')
+    expect((await open(mine)).status).toBe(302)
+    for (const [id, role] of [['u-admin', 'owner'], ['u-admin', 'admin'], ['u-other', 'rep'], ['u-sub', 'sub']] as const) {
+      as(id, role)
+      expect((await open(mine)).status).toBe(404)
+    }
+    as('u-rep', 'rep')
+    expect((await open(`org/${ORG}/users/signature.png`)).status).toBe(404)
+    expect((await open(`org/${OTHER}/users/u-rep/signature.png`)).status).toBe(404)
+    expect(signed).toEqual([`files:${mine}:600`])
+  })
+
   it('lets subs read only their jobs’ shared files and packet', async () => {
     as('u-sub', 'sub')
     expect((await open(`org/${ORG}/projects/p1/shared.pdf`)).status).toBe(302)

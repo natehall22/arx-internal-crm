@@ -7,6 +7,8 @@ import { renderTypedSignature, signatureFont } from '@/components/contracts/sign
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { TYPED_SIZE, type MarkKind, type SignatureMethod } from '@/lib/typed-signature'
 
+export const SIGNATURE_STYLE_FAILED = 'Couldn\u2019t load the signature style \u2014 tap Draw instead.'
+
 /** What a person adopted. `image` is the PNG every contract / change order stores (null only when the caller asked for text only). */
 export type AdoptedMark = { method: SignatureMethod; text: string | null; image: string | null }
 
@@ -65,7 +67,7 @@ export function AdoptSignatureSheet({
       if (!image) throw new Error('render')
       onAdopt({ method: 'typed', text: typed, image })
     } catch {
-      setError('Could not prepare the signature. Try Draw instead.')
+      setError(SIGNATURE_STYLE_FAILED)
     } finally {
       setBusy(false)
     }
@@ -119,14 +121,15 @@ export function AdoptSignatureSheet({
 
 /**
  * A signature line on a form: the adopted signature (with "Change"), or one big "Tap to sign" button that opens the sheet.
- * Hands out the PNG and how it was made.
+ * Hands out the PNG, how it was made and (typed) the name it shows.
  */
 export function SignatureField({
   value, defaultName, onChange, label = 'Signature', disabled = false,
 }: {
   value: string | null
   defaultName: string
-  onChange: (mark: { image: string; method: SignatureMethod } | null) => void
+  /** `text` is the typed name for a typed signature (the caller writes it back as the printed name, so the two always match). */
+  onChange: (mark: { image: string; method: SignatureMethod; text: string | null } | null) => void
   label?: string
   disabled?: boolean
 }) {
@@ -158,7 +161,7 @@ export function SignatureField({
         onClose={() => setOpen(false)}
         kind="signature"
         defaultText={defaultName}
-        onAdopt={(m) => { setOpen(false); if (m.image) onChange({ image: m.image, method: m.method }) }}
+        onAdopt={(m) => { setOpen(false); if (m.image) onChange({ image: m.image, method: m.method, text: m.text }) }}
       />
     </div>
   )

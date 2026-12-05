@@ -162,13 +162,13 @@ export default function SignerFlow({
         </div>
       </div>
 
-      <AdoptSignatureSheet open={sheet?.kind === 'signature'} kind="signature" typedAs="text" defaultText={printName} onClose={() => setSheet(null)} onAdopt={(m) => { setSignature(markValue(m)); setSheet(null) }} />
+      <AdoptSignatureSheet open={sheet?.kind === 'signature'} kind="signature" typedAs="text" defaultText={printName} onClose={() => setSheet(null)} onAdopt={(m) => { setSignature(markValue(m)); if (m.method === 'typed' && m.text) setPrintName(m.text); setSheet(null) }} />
       <AdoptSignatureSheet open={sheet?.kind === 'initials'} kind="initials" typedAs="text" defaultText={initialsFromName(printName)} onClose={() => setSheet(null)} onAdopt={(m) => { setInitials(markValue(m)); setSheet(null) }} />
       {sheet?.kind === 'text' && <TextSheet field={fields.find((f) => f.id === (sheet as { id: string }).id) as SignerField} value={String(values[(sheet as { id: string }).id] ?? '')} onCancel={() => setSheet(null)} onSave={(v) => { setValues((x) => ({ ...x, [(sheet as { id: string }).id]: v })); setSheet(null) }} />}
       {sheet?.kind === 'finish' && (
         <BottomSheet title="Finish signing" onClose={() => setSheet(null)}>
           <label htmlFor="pn" className="block text-base font-semibold">Your full name</label>
-          <input id="pn" className={input} value={printName} autoComplete="name" maxLength={120} onChange={(e) => setPrintName(e.target.value)} />
+          <input id="pn" className={input} value={printName} autoComplete="name" maxLength={120} onChange={(e) => { const v = e.target.value; setPrintName(v); /* a typed signature is the printed name: keep them equal */ if (signature?.startsWith('typed:') && v.trim()) setSignature(`typed:${v.trim().slice(0, 120)}`) }} />
           {consent && <div className="mt-3"><ConsentBlock disclosure={consent} checked={agreed} onChange={setAgreed} /></div>}
           {missing.length > 0 && <p className="mt-2 text-base text-red-800">Some required fields are still empty.</p>}
           {error && <p role="alert" className="mt-2 text-base font-medium text-red-800">{error}</p>}

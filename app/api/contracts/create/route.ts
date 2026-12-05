@@ -25,7 +25,7 @@ import { buildContractReadyEmail } from '@/lib/contracts/customer-emails'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { newSigningTokenColumns } from '@/lib/signing-tokens'
 import { writeWithoutMissingColumns } from '@/lib/missing-column'
-import { cleanSignatureMethod } from '@/lib/signing-input'
+import { cleanSignatureImage, cleanSignatureMethod } from '@/lib/signing-input'
 import { getSigningProvider } from '@/lib/signing/provider'
 
 export async function POST(request: NextRequest) {
@@ -137,7 +137,8 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    if (!repName || !repSignature) {
+    // The rep's signature is a PNG like every signature (same check as the customer's: shape and size).
+    if (!repName || !cleanSignatureImage(repSignature)) {
       return NextResponse.json(
         { error: 'Representative name and signature are required' },
         { status: 400 }

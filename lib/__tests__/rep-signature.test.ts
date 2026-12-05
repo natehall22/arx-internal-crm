@@ -10,6 +10,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 let db: ReturnType<typeof createFakeDb>
 const stored = new Map<string, Buffer>()
 let me = { id: 'u1', org_id: ORG, full_name: 'Nathan Hall', ui_prefs: null as Record<string, unknown> | null }
+let supportMarker: unknown = undefined
 
 function seed() {
   db = createFakeDb(
@@ -38,12 +39,13 @@ const admin = () => ({
   },
 })
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => admin() }))
-jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ profile: me }) }))
+jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ profile: me, support: supportMarker }) }))
 
 import { cleanRepSignatureInput, loadRepSignature, parseSavedRepSignature, repSignaturePath, saveRepSignature } from '@/lib/rep-signature'
 import { GET, PUT } from '@/app/api/me/signature/route'
 
 beforeEach(() => {
+  supportMarker = undefined
   stored.clear()
   seed()
   me = { id: 'u1', org_id: ORG, full_name: 'Nathan Hall', ui_prefs: null }
@@ -100,6 +102,14 @@ describe('/api/me/signature', () => {
     const cross = await PUT(new Request('https://acme.example.test/api/me/signature', { method: 'PUT', headers: { 'content-type': 'application/json', 'sec-fetch-site': 'cross-site', origin: 'https://evil.test' }, body: JSON.stringify({ name: 'N', method: 'typed' }) }))
     expect(cross.status).toBe(403)
     expect((await put({ name: '', method: 'typed' })).status).toBe(400)
+    expect(userRow('u1').ui_prefs).toBeNull()
+  })
+
+  it('PUT is refused inside a support session, before anything is uploaded', async () => {
+    supportMarker = { staffId: 's1', level: 'full' }
+    const res = await put({ name: 'Nathan Hall', method: 'drawn', image: PNG })
+    expect(res.status).toBe(403)
+    expect(stored.size).toBe(0)
     expect(userRow('u1').ui_prefs).toBeNull()
   })
 
