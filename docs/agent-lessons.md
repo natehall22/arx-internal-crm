@@ -67,3 +67,6 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-05 · When a new line kind changes what an estimate means (term total vs first season), grep every place that prints or labels it (PDF, staff card, report catalog) in the same change.
 - 2026-12-05 · A double-tap ref must be armed at the first await of the tap path, not inside a later helper.
 - 2026-12-05 · A data-fix SQL file that uses a temp table must DROP IF EXISTS first so preview and apply can run in one session.
+- 2026-12-05 · When one gate gets a new deny, grep every OTHER link to the same screen (SalesTab's own builderUrl) and the route behind it; hiding two links while a third and the API stay open is half a fix.
+- 2026-12-05 · A view migration's "checked against live pg_get_viewdef" claim needs the live text attached to the commit or review, since a reviewer may not be able to read prod.
+- 2026-12-05 · A data-fix undo that cancels generated rows must use the app's own "future and unstarted" window (after today, the right type/step), not just "after the restored end".

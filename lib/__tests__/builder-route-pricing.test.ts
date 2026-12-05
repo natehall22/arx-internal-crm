@@ -8,6 +8,8 @@ jest.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth: { getUs
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockDb.current }))
 jest.mock('@/lib/category-scope', () => ({ dealHiddenFrom: async () => false, proposalHiddenFrom: async () => false, limitCol: async () => '' }))
 jest.mock('@/lib/sales-doc-access', () => ({ resolveSalesDocAccessBarred: async () => false }))
+// The builder gate (mayQuote) reads the one viewer resolver: this suite is about pricing, so the caller is a plain salesperson.
+jest.mock('@/lib/threads/viewer', () => ({ resolveThreadViewer: async (_a: unknown, p: { id: string; org_id: string }) => ({ userId: p.id, orgId: p.org_id, ownerLike: false, jobBoard: false, jobEdit: false, jobFinancials: false, managerLike: false, closerLike: true, setterLike: false, pricingBarred: false, insideSales: false, fieldRoleLike: false }) }))
 jest.mock('@/lib/quotes/recurring-lines', () => ({ builderPlanTemplates: async () => [], fillRecurringListPrices: async (_a: unknown, _o: unknown, lines: unknown[]) => lines, cleanRecurringLines: async (_a: unknown, _o: unknown, lines: unknown[]) => ({ ok: true, lines }) }))
 jest.mock('@/lib/sales-tax-server', () => {
   const actual = jest.requireActual('@/lib/sales-tax-server')

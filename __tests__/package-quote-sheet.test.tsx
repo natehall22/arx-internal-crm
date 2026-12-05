@@ -138,3 +138,24 @@ describe('add-on deal: a double tap makes one deal', () => {
     expect((container.firstChild as HTMLElement).firstElementChild?.tagName).toBe('BUTTON')
   })
 })
+
+describe('add-on deal: the guard is released if navigation does not leave the page', () => {
+  it('after the grace period a new tap works again (one deal per deliberate tap)', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+    try {
+      render(<CreateAddOnOpportunityButton customerId="c1" />)
+      await screen.findByRole('button', { name: 'Quote a package' })
+      const b = screen.getByRole('button', { name: /New Add-On Opportunity/ })
+      fireEvent.click(b)
+      await waitFor(() => expect(push).toHaveBeenCalledTimes(1))
+      fireEvent.click(b) // inside the grace: refused
+      await Promise.resolve()
+      expect((global.fetch as jest.Mock).mock.calls.filter((c) => c[0] === '/api/customers/c1/add-on-opportunity')).toHaveLength(1)
+      jest.advanceTimersByTime(5000)
+      fireEvent.click(b) // the page never left: a new tap goes through
+      await waitFor(() => expect(push).toHaveBeenCalledTimes(2))
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+})

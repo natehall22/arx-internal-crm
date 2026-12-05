@@ -1,4 +1,6 @@
 import Link from 'next/link'
+import { mayQuote } from '@/lib/customer-file/quote-href'
+import { quoteBuilderHref } from '@/lib/quotes/package-quote'
 import { revalidatePath } from 'next/cache'
 
 import ContractListItem from '@/components/contracts/ContractListItem'
@@ -73,7 +75,8 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
   const open = opp.status !== 'lost' && opp.status !== 'won'
   const list = proposals ?? []
   const base = `/c/${customerId}/d/${dealId}`
-  const builderUrl = `/proposals/builder?opportunity_id=${dealId}&customer_name=${encodeURIComponent(ctx.customer.name || '')}&customer_address=${encodeURIComponent(opp.address_text || '')}`
+  // The quote builder link only for people who may quote (`mayQuote`: field roles refused first), through the one URL helper.
+  const builderUrl = mayQuote(ctx.tabs, ctx.viewer) ? quoteBuilderHref({ opportunityId: dealId, customerName: ctx.customer.name, customerAddress: opp.address_text }) : null
   // Same answer as the progress stepper (visitDone): a deal with a quote, a signed contract or a job is past the visit.
   const visited = visitDone({ outcome: opp.inspection_outcome, hasProposal: list.length > 0, signed: (contracts ?? []).some((c) => c.status === 'completed'), hasJob: !!ctx.job, appointmentCompleted: await loadInspectionCompleted(admin, orgId, dealId) })
   const [{ data: activeInspections }, { data: orgTz }, canSchedule] = await Promise.all([
@@ -104,7 +107,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
     body: `Do the ${lower(inspWord)} and log what you found.`,
     actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule={canSchedule} blockedReason={blockedReason} submitHref={visitUrl} submitLabel={`Log the ${lower(inspWord)}`} rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} />,
   }
-  else if (list.length === 0) step = { title: `Build the ${lower(propWord)}`, body: opp.inspection_outcome ? `The ${lower(inspWord)} is done.` : 'Build it and send it to the customer.', href: builderUrl, label: `Build the ${lower(propWord)}`, ...(!visited && !visitUrl && canSchedule ? { actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule blockedReason={blockedReason} submitHref={null} submitLabel="" rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} /> } : {}) }
+  else if (list.length === 0) step = { title: `Build the ${lower(propWord)}`, body: opp.inspection_outcome ? `The ${lower(inspWord)} is done.` : 'Build it and send it to the customer.', ...(builderUrl ? { href: builderUrl, label: `Build the ${lower(propWord)}` } : {}), ...(!visited && !visitUrl && canSchedule ? { actions: <DealInspectionActions dealId={dealId} stepWord={lower(inspWord)} bookedLabel={bookedSlot ? `${formatDateTimeInTimezone(bookedSlot.slot.scheduled_for, zone)} ${timeZoneLabel(zone)}` : null} overdue={bookedSlot?.overdue} canSchedule blockedReason={blockedReason} submitHref={null} submitLabel="" rescheduleHref={bookedSlot ? `/appointments?reschedule=${bookedSlot.slot.id}` : null} /> } : {}) }
   else if (!list.some((p) => p.status === 'accepted')) step = { title: `Send the ${lower(propWord)} for approval`, body: features.quoteApproval ? 'Open it to send the customer their approval link.' : 'Open it to send it to the customer.', href: `/proposals/${list[0].id}`, label: `Open the ${lower(propWord)}` }
   else step = work.kind === 'cancelled' ? { title: 'Job cancelled', body: 'This job was cancelled, so there is nothing to schedule.' } : { title: `${propWord} approved`, body: 'Schedule the work.', href: work.href, label: work.label }
 
@@ -162,7 +165,7 @@ export default async function SalesTab({ customerId, dealId }: { customerId: str
       <Card>
         <CardHeader>
           <CardTitle>{`${propWord}s`}</CardTitle>
-          <Link href={builderUrl} className="inline-flex min-h-tap items-center rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white">{`Build the ${lower(propWord)}`}</Link>
+          {builderUrl ? <Link href={builderUrl} className="inline-flex min-h-tap items-center rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white">{`Build the ${lower(propWord)}`}</Link> : null}
         </CardHeader>
         <CardContent>
           {list.length === 0 ? (

@@ -10,6 +10,9 @@ import { useQuotePackages } from '@/hooks/useQuotePackages'
 import { quoteBuilderHref } from '@/lib/quotes/package-quote'
 import { propertyDisplayName, type Property } from '@/lib/properties'
 
+/** How long a successful tap keeps the guard armed while the page navigates away. */
+const NAV_GRACE_MS = 5000
+
 interface Props {
   customerId: string
   /** For the quote builder's customer line when a package is quoted. */
@@ -103,7 +106,10 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create add-on opportunity')
     } finally {
+      // After a successful save the page normally leaves; if it has not left after a short grace (navigation blocked or failed),
+      // release the guard so the person is not stuck with a dead button. A tap inside the grace still cannot make a second deal.
       if (!navigated) inFlight.current = false
+      else window.setTimeout(() => { inFlight.current = false }, NAV_GRACE_MS)
       setCreating(false)
     }
   }

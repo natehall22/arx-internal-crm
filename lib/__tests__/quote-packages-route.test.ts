@@ -75,3 +75,27 @@ describe('Customer File quote link (quoteHrefFor): the same rule, field roles re
     expect(mayQuote(['overview', 'sales'], { pricingBarred: false, setterLike: false, fieldRoleLike: false })).toBe(true)
   })
 })
+
+describe('Customer File Sales tab: the builder link goes through the same rule', () => {
+  const { readFileSync } = jest.requireActual('fs') as typeof import('fs')
+  const sales = readFileSync(require('path').join(process.cwd(), 'components/customer-file/SalesTab.tsx'), 'utf8')
+  it('no hand-built builder URL; the link exists only when mayQuote says so (field roles get none)', () => {
+    expect(sales).not.toContain('/proposals/builder?')
+    expect(sales).toMatch(/const builderUrl = mayQuote\(ctx\.tabs, ctx\.viewer\) \? quoteBuilderHref\(/)
+    // Every builder link is conditional on builderUrl (the step card and the header button).
+    expect(sales).toContain('...(builderUrl ? { href: builderUrl')
+    expect(sales).toContain('{builderUrl ? <Link href={builderUrl}')
+  })
+  it('the rule it calls refuses each field role and keeps owner / admin / sales', async () => {
+    const { resolveThreadViewer } = await import('@/lib/threads/viewer')
+    const { tabsFor } = await import('@/lib/customer-file/access')
+    const { mayQuote } = await import('@/lib/customer-file/quote-href')
+    const may = async (role: string, extra: Record<string, unknown> = {}) => {
+      const v = await resolveThreadViewer(db.client as never, { id: `u-${role}`, org_id: ORG, role, custom_role_id: null, is_super_admin: false, active: true, ...extra } as never)
+      return mayQuote(tabsFor(v, { hasJob: false }), v)
+    }
+    for (const r of ['field_tech', 'setter', 'canvasser']) expect(await may(r)).toBe(false)
+    expect(await may('sales_rep', { custom_role_id: 'cr-crew' })).toBe(false)
+    for (const r of ['owner', 'admin', 'sales_rep', 'manager']) expect(await may(r)).toBe(true)
+  })
+})

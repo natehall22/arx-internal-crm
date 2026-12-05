@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { dealHiddenFrom, proposalHiddenFrom, limitCol } from '@/lib/category-scope'
 import { createClient } from '@supabase/supabase-js'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
-import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
+import { tabsFor } from '@/lib/customer-file/access'
+import { mayQuote } from '@/lib/customer-file/quote-href'
+import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { loadBuilderMeasurement, loadQuoteMeasurements } from '@/lib/proposal-builder-measurement'
 import { createServiceClient } from '@/lib/supabase/service'
 import { isMissingColumn } from '@/lib/supabase/errors'
@@ -74,6 +76,16 @@ function getAuthClient(req: NextRequest) {
   }
 }
 
+/**
+ * The builder (GET and every write) is for people who may quote: THE rule `mayQuote` (field roles refused first, by role slug or
+ * custom-role name, then the Sales tab, not pricing-barred / sales-document barred, not setter-like). Same answer as the Customer
+ * File's quote links, so a link a person cannot see is also a door they cannot open.
+ */
+async function builderRefused(admin: ReturnType<typeof createServiceClient>, userId: string, profile: { org_id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null }): Promise<boolean> {
+  const viewer = await resolveThreadViewer(admin, { id: userId, org_id: profile.org_id, role: profile.role, custom_role_id: profile.custom_role_id ?? null, is_super_admin: profile.is_super_admin ?? null })
+  return !mayQuote(tabsFor(viewer, { hasJob: false }), viewer)
+}
+
 // GET - Load builder data (pricebook items, templates, opportunity, measurement)
 export async function GET(request: NextRequest) {
   try {
@@ -101,7 +113,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'User profile not found' }, { status: 404 })
     }
 
-    if (await resolveSalesDocAccessBarred(adminClient, user.id, profile)) {
+    if (await builderRefused(adminClient, user.id, profile)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
@@ -391,7 +403,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'User profile not found' }, { status: 404 })
     }
 
-    if (await resolveSalesDocAccessBarred(adminClient, user.id, profile)) {
+    if (await builderRefused(adminClient, user.id, profile)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
@@ -437,7 +449,7 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'User profile not found' }, { status: 404 })
     }
 
-    if (await resolveSalesDocAccessBarred(adminClient, user.id, profile)) {
+    if (await builderRefused(adminClient, user.id, profile)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
