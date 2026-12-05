@@ -4,7 +4,7 @@ import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { categoryLabel } from '@/lib/categories'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { formatDate } from '@/lib/format'
+import { formatDate, formatMoney } from '@/lib/format'
 import { packageQuoteLine, startingPlan, withStartingLine } from '@/lib/quotes/package-quote'
 import Nav from '@/components/Nav'
 import { ridgeHipCapOrderSummary } from '@/lib/hip-ridge-cap-squares'
@@ -356,6 +356,8 @@ export default function ProposalBuilderPage() {
       if (opportunityId) params.set('opportunity_id', opportunityId)
       if (measurementId) params.set('measurement_id', measurementId)
       if (proposalIdParam) params.set('proposal_id', proposalIdParam)
+      // Only a package-card start asks the server for a default plan start date (it reads the company time zone for that).
+      if (!proposalIdParam && searchParams.get('plan_template')) params.set('plan_template', searchParams.get('plan_template') as string)
 
       const response = await fetch(`/api/proposals/builder?${params.toString()}`)
       
@@ -1430,11 +1432,11 @@ export default function ProposalBuilderPage() {
         )}
 
         {/* The plan / package this quote starts with, visible on every step (it is a line of the quote, editable under Recurring service). */}
-        {recurringLines.length > 0 && step < 6 ? (
+        {recurringLines.length > 0 && step < 6 && !proposalIdParam && !editingProposalId ? (
           <div data-testid="recurring-strip" className="mb-4 rounded-ui border border-amber-300 bg-amber-50 p-3 text-base font-semibold text-[#2c2c2a]">
             {recurringLines.map((l) => {
               const tpl = planTemplates.find((t) => t.id === l.service_plan_template_id)
-              return <p key={l.id}>{l.name} · ${l.unit_price}{tpl ? ` ${tpl.basisLabel}` : ''} · starts {l.plan_start_date ? formatDate(l.plan_start_date) : 'on a date you choose'}</p>
+              return <p key={l.id}>{l.name} · {formatMoney(l.unit_price)}{tpl ? ` ${tpl.basisLabel}` : ''} · starts {l.plan_start_date ? formatDate(l.plan_start_date) : 'on a date you choose'}</p>
             })}
           </div>
         ) : null}

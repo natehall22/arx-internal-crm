@@ -329,7 +329,7 @@ export async function GET(request: NextRequest) {
       // Recurring service (service plan templates) for the quote builder; empty unless Service plans + Online quote approval are on.
       servicePlanTemplates: planTemplateOptions,
       // Where a new recurring line starts until the rep picks a date (only needed, and only worked out, when plans can be quoted).
-      planStartDefault: (planTemplateOptions.length > 0 ? await planStartDefault(adminClient, profile.org_id) : null),
+      planStartDefault: (planTemplateOptions.length > 0 && searchParams.get('plan_template') ? await planStartDefault(adminClient, profile.org_id) : null),
       priceLists: priceList.lists,
       priceListId: priceList.id,
       adders: visibleItems.filter((i: any) => i.is_adder),
