@@ -1,0 +1,154 @@
+import * as React from 'react'
+import { fireEvent, render, screen, waitFor, act } from '@testing-library/react'
+
+import AddressAutocomplete, { type AddressPick } from '@/components/AddressAutocomplete'
+
+const mockKey = jest.fn<string | undefined, []>()
+const mockLoad = jest.fn<Promise<void>, []>()
+const mockFetch = jest.fn()
+const mockResolve = jest.fn()
+
+jest.mock('@/lib/google-maps-client', () => ({
+  googleMapsKey: () => mockKey(),
+  loadPlacesLibrary: () => mockLoad(),
+}))
+jest.mock('@/lib/places-client', () => ({
+  newSessionToken: () => 'tok',
+  fetchSuggestions: (...a: unknown[]) => mockFetch(...a),
+  resolveSuggestion: (...a: unknown[]) => mockResolve(...a),
+}))
+
+function Harness({ onPick, onSubmit, mode }: { onPick?: (p: AddressPick) => void; onSubmit?: () => void; mode?: 'street' | 'full' }) {
+  const [v, setV] = React.useState('')
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        onSubmit?.()
+      }}
+    >
+      <label htmlFor="a">Street</label>
+      <AddressAutocomplete id="a" value={v} onChange={setV} onPick={onPick} mode={mode} />
+      <button type="submit">Save</button>
+    </form>
+  )
+}
+
+const flush = async () => {
+  await act(async () => {
+    jest.advanceTimersByTime(300)
+  })
+}
+
+beforeEach(() => {
+  jest.useFakeTimers()
+  mockKey.mockReturnValue('key')
+  mockLoad.mockResolvedValue(undefined)
+  mockFetch.mockReset()
+  mockResolve.mockReset()
+})
+afterEach(() => jest.useRealTimers())
+
+const SUG = [{ id: 'p1', main: '123 Main St', secondary: 'Concord, NC', text: '123 Main St, Concord, NC, USA', _raw: {} }]
+const PICK = { street: '123 Main St', unit: '', city: 'Concord', state: 'NC', zip: '28025', zip4: '', formatted: '123 Main St, Concord, NC 28025', lat: 35.4, lng: -80.6 }
+
+describe('AddressAutocomplete', () => {
+  it('fills the form from a tapped suggestion', async () => {
+    mockFetch.mockResolvedValue(SUG)
+    mockResolve.mockResolvedValue(PICK)
+    const onPick = jest.fn()
+    render(<Harness onPick={onPick} />)
+    const input = screen.getByLabelText('Street')
+    fireEvent.change(input, { target: { value: '123 Main' } })
+    await flush()
+    const opt = await screen.findByRole('option', { name: /123 Main St/ })
+    expect(opt.className).toContain('min-h-tap')
+    fireEvent.click(opt)
+    await waitFor(() => expect(onPick).toHaveBeenCalled())
+    expect(onPick.mock.calls[0][0]).toMatchObject({ line: '123 Main St', city: 'Concord', state: 'NC', zip: '28025', lat: 35.4 })
+    expect((input as HTMLInputElement).value).toBe('123 Main St')
+  })
+
+  it('arrow keys + Enter pick; Enter with nothing highlighted still submits the form', async () => {
+    mockFetch.mockResolvedValue(SUG)
+    mockResolve.mockResolvedValue(PICK)
+    const onPick = jest.fn()
+    const onSubmit = jest.fn()
+    render(<Harness onPick={onPick} onSubmit={onSubmit} />)
+    const input = screen.getByLabelText('Street')
+    fireEvent.change(input, { target: { value: '123 Main' } })
+    await flush()
+    await screen.findByRole('listbox')
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onPick).not.toHaveBeenCalled()
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    expect(input.getAttribute('aria-activedescendant')).toBeTruthy()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(onPick).toHaveBeenCalled())
+    fireEvent.submit(input.closest('form') as HTMLFormElement)
+    expect(onSubmit).toHaveBeenCalled()
+  })
+
+  it('full mode puts Google’s one-line address in the box', async () => {
+    mockFetch.mockResolvedValue(SUG)
+    mockResolve.mockResolvedValue(PICK)
+    render(<Harness mode="full" />)
+    const input = screen.getByLabelText('Street') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '123 Main' } })
+    await flush()
+    fireEvent.click(await screen.findByRole('option'))
+    await waitFor(() => expect(input.value).toBe('123 Main St, Concord, NC 28025'))
+  })
+
+  it('is a plain input with no map key: types, never asks Google, submits', async () => {
+    mockKey.mockReturnValue(undefined)
+    const onSubmit = jest.fn()
+    render(<Harness onSubmit={onSubmit} />)
+    const input = screen.getByLabelText('Street') as HTMLInputElement
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: 'Lot 14 Brigstock' } })
+    await flush()
+    expect(input.value).toBe('Lot 14 Brigstock')
+    expect(mockLoad).not.toHaveBeenCalled()
+    expect(mockFetch).not.toHaveBeenCalled()
+    expect(screen.queryByRole('listbox')).toBeNull()
+    fireEvent.submit(input.closest('form') as HTMLFormElement)
+    expect(onSubmit).toHaveBeenCalled()
+  })
+
+  it('stays a working plain input when Google fails to load or answer', async () => {
+    mockLoad.mockRejectedValue(new Error('Failed to load Google Maps'))
+    mockFetch.mockRejectedValue(new Error('not available'))
+    const onSubmit = jest.fn()
+    render(<Harness onSubmit={onSubmit} />)
+    const input = screen.getByLabelText('Street') as HTMLInputElement
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '55 New Construction Rd' } })
+    await flush()
+    expect(input.value).toBe('55 New Construction Rd')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    fireEvent.change(input, { target: { value: '55 New Construction Rd, Lot 3' } })
+    await flush()
+    expect(input.value).toBe('55 New Construction Rd, Lot 3')
+    fireEvent.submit(input.closest('form') as HTMLFormElement)
+    expect(onSubmit).toHaveBeenCalled()
+  })
+
+  it('keeps what was typed when the detail lookup fails', async () => {
+    mockFetch.mockResolvedValue(SUG)
+    mockResolve.mockRejectedValue(new Error('x'))
+    render(<Harness />)
+    const input = screen.getByLabelText('Street') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '123 Main' } })
+    await flush()
+    fireEvent.click(await screen.findByRole('option'))
+    await waitFor(() => expect(input.value).toBe('123 Main St'))
+  })
+
+  it('does not search for fewer than four characters', async () => {
+    render(<Harness />)
+    fireEvent.change(screen.getByLabelText('Street'), { target: { value: '12' } })
+    await flush()
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+})

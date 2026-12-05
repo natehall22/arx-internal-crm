@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
+import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { formatPhone } from '@/lib/format'
 import PhoneLink from '@/components/PhoneLink'
 
@@ -537,11 +538,12 @@ export default function LinkCreateCustomerModal({
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">Address</label>
-                      <input
-                        type="text"
+                      <AddressAutocomplete
+                        mode="full"
+                        autoComplete="street-address"
                         value={manualAddress}
-                        onChange={(e) => setManualAddress(e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                        onChange={setManualAddress}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md text-base focus:ring-blue-500 focus:border-blue-500"
                       />
                     </div>
                   </div>

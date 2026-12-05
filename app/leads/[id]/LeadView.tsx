@@ -1,4 +1,5 @@
 import { requireAuth } from '@/lib/auth'
+import { AddressAutocompleteInForm } from '@/components/AddressAutocomplete'
 import BackLink from '@/components/BackLink'
 import { visibleActivities } from '@/lib/threads/legacy-feed'
 import { saleCreditLockBlock } from '@/lib/deal-sale-credit'
@@ -779,12 +780,13 @@ export default async function LeadView({
               </div>
               <div>
                 <label className="text-sm font-medium text-gray-700">Address</label>
-                <input
+                <AddressAutocompleteInForm
                   type="text"
                   name="address_text"
+                  autoComplete="street-address"
                   defaultValue={lead.address_text || ''}
                   placeholder="Enter address"
-                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-brand-600 focus:ring-1 focus:ring-brand-600"
+                  className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-base focus:border-brand-600 focus:ring-1 focus:ring-brand-600"
                 />
               </div>
               <div className="md:col-span-2">

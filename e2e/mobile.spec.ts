@@ -2052,6 +2052,34 @@ test('new customer (lawn) / one sheet, three end buttons', async ({ page }) => {
   await expectNoSidewaysScroll(page)
 })
 
+// Address typing is Google-assisted, but a form must save with Google absent (no key / blocked / new-construction lot nobody knows).
+test('add property / Google absent, the address box is plain and the form still saves', async ({ page }) => {
+  await mockApi(page)
+  await page.route('**/maps.googleapis.com/**', (route) => route.abort())
+  const posted: Record<string, unknown>[] = []
+  await page.route(/\/api\/customers\/cust-1\/properties$/, (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    posted.push(route.request().postDataJSON())
+    return route.fulfill(json({ property: { ...HARNESS_PROPERTIES[0], id: 'new-prop', address_line1: '77 Brigstock Ln' } }, 201))
+  })
+  await page.goto('/dev-harness/customer-page-no-deal')
+  await page.getByRole('button', { name: '+ Add property' }).first().click()
+  const dialog = page.getByRole('dialog')
+  const street = dialog.getByLabel('Street address *')
+  await street.focus()
+  await street.fill('77 Brigstock Ln')
+  await page.waitForTimeout(500)
+  await expect(dialog.getByRole('listbox')).toHaveCount(0)
+  expect(await street.evaluate((el) => parseFloat(getComputedStyle(el).fontSize)), 'street input >= 16px').toBeGreaterThanOrEqual(16)
+  await dialog.getByLabel('City').fill('Concord')
+  await dialog.getByLabel('State').fill('NC')
+  await dialog.getByLabel('ZIP').fill('28025')
+  await dialog.getByRole('button', { name: 'Add property', exact: true }).click()
+  await expect.poll(() => posted.length).toBe(1)
+  expect(posted[0]).toMatchObject({ address_line1: '77 Brigstock Ln', city: 'Concord', state: 'NC', zip: '28025' })
+  expect(posted[0]).not.toHaveProperty('lat')
+})
+
 // Reports home for a service company: billed and collected as two labelled numbers; no roofing KPIs.
 test('reports home (lawn) / billed and collected, no roofing numbers', async ({ page }) => {
   await mockApi(page)

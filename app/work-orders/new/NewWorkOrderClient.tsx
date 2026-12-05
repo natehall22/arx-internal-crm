@@ -1,5 +1,6 @@
 'use client'
 
+import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { useSubWords } from '@/hooks/useSubWords'
 import BackLink from '@/components/BackLink'
 import { useState } from 'react'
@@ -381,11 +382,12 @@ export default function NewWorkOrderClient({
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-2">Address</label>
-                <input
-                  type="text"
+                <AddressAutocomplete
                   value={formData.address}
-                  onChange={(e) => setFormData(prev => ({ ...prev, address: e.target.value }))}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg"
+                  onChange={(v) => setFormData(prev => ({ ...prev, address: v }))}
+                  onPick={(p) => setFormData(prev => ({ ...prev, address: [p.line, p.unit].filter(Boolean).join(' '), city: p.city, state: p.state, zip: p.zip }))}
+                  autoComplete="address-line1"
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg text-base"
                   placeholder="Street address"
                 />
               </div>

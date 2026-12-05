@@ -1,4 +1,5 @@
 'use client'
+import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { clientLinkBase } from '@/lib/app-url'
 import { toast as notify } from '@/components/ui/toast'
 
@@ -956,9 +957,11 @@ export default function ReportBuilder(props: Props) {
                 />
               </Field>
               <Field label="Property address (page headers)">
-                <input
+                <AddressAutocomplete
+                  mode="full"
+                  autoComplete="street-address"
                   value={doc.propertyAddressHeader}
-                  onChange={(e) => updateDoc((d) => ({ ...d, propertyAddressHeader: e.target.value }))}
+                  onChange={(v) => updateDoc((d) => ({ ...d, propertyAddressHeader: v }))}
                   className="w-full rounded-md border p-2"
                   style={{ ...input16, borderColor: LINE, color: DARKTEXT }}
                 />
