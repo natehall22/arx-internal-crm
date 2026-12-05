@@ -1,6 +1,6 @@
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { postMessage } from '@/lib/threads/post-message'
-import { composerReplyStart, customerNotice, customerReplyLine, customerReplyStart, defaultAudience, INTERNAL_NOTICE, isCustomerThreadMessage, writableAudiences, type ThreadViewer } from '@/lib/threads/visibility'
+import { audienceAfterCustomerSend, composerReplyStart, customerNotice, customerReplyLine, customerReplyStart, defaultAudience, INTERNAL_NOTICE, isCustomerThreadMessage, writableAudiences, type ThreadViewer } from '@/lib/threads/visibility'
 
 const ORG = 'org1'
 const mk = (o: Partial<ThreadViewer> & { userId: string }): ThreadViewer => ({
@@ -121,6 +121,20 @@ describe('review fixes', () => {
     expect(customerReplyLine(false, { portal: true, email: true })).toMatch(/won't see/)
     expect(customerNotice({ portal: false, email: false })).not.toMatch(/get an email|by email\./)
     expect(customerNotice({ portal: false, email: false })).toMatch(/nothing is emailed/)
+  })
+})
+
+describe('N1: back to the starting audience', () => {
+  it('customer, however chosen, resets to the start; other audiences are left alone', () => {
+    expect(audienceAfterCustomerSend('customer', 'team', ['team', 'customer'])).toBe('team')
+    expect(audienceAfterCustomerSend('customer', 'production', ['team', 'production', 'customer'])).toBe('production')
+    expect(audienceAfterCustomerSend('customer', 'production', ['team', 'customer'])).toBe('team')
+    expect(audienceAfterCustomerSend('sales', 'team', ['team', 'sales', 'customer'])).toBe('sales')
+  })
+  it('the reply line drops "pick Text" once Text is ticked', () => {
+    expect(customerReplyLine(true, { portal: false, email: false })).toMatch(/pick Text/)
+    expect(customerReplyLine(true, { portal: false, email: false, byText: true })).not.toMatch(/pick Text/)
+    expect(customerReplyLine(true, { portal: false, email: false, byText: true })).toMatch(/by text/)
   })
 })
 

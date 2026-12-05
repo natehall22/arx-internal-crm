@@ -169,6 +169,12 @@ export function customerReplyStart(parent: { audience?: Audience | null; via?: '
   return hasCustomer && writable.includes('customer') ? 'customer' : 'team'
 }
 
+/** When a reply ends or a message to the customer is sent, the composer goes back to its starting audience — however "To customer" was chosen. Other audiences are left alone. */
+export function audienceAfterCustomerSend(current: Audience, start: Audience, writable: readonly Audience[]): Audience {
+  if (current !== 'customer') return current
+  return writable.includes(start) && start !== 'customer' ? start : 'team'
+}
+
 /** The composer only auto-starts "To customer" for a reply when it is untouched and empty: a typed draft or a picked audience is never flipped. */
 export function composerReplyStart(parent: Parameters<typeof customerReplyStart>[0], writable: readonly Audience[], hasCustomer: boolean, untouchedAndEmpty: boolean): 'customer' | null {
   return untouchedAndEmpty && customerReplyStart(parent, writable, hasCustomer) === 'customer' ? 'customer' : null
@@ -187,8 +193,9 @@ export function customerNotice(o: { portal: boolean; email: boolean }): string {
 }
 
 /** The composer's "Replying to…" line when the reply target is a conversation with the customer. */
-export function customerReplyLine(toCustomer: boolean, o: { portal: boolean; email: boolean }): string {
+export function customerReplyLine(toCustomer: boolean, o: { portal: boolean; email: boolean; byText?: boolean }): string {
   if (!toCustomer) return "Internal reply — the customer won't see this"
+  if (o.byText) return "Replying to the customer — they'll get this by text"
   if (o.portal) return "Replying to the customer — they'll see this in their portal"
   if (o.email) return "Replying to the customer — they'll get this by email"
   return 'Replying to the customer — saved on the thread; pick Text to send it'
