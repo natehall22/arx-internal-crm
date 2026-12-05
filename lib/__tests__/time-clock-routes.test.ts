@@ -37,7 +37,8 @@ jest.mock('@/lib/time-tracking-db', () => ({
   loadClockConfig: async () => ({ settings: { autoCloseHours: 12 }, timeZone: 'UTC' }),
   loadSelfClockRoleChoices: async () => ['operations'],
 }))
-jest.mock('@/lib/org-settings', () => ({ mergeOrgSettings: async () => ({ error: null }) }))
+const merged: unknown[][] = []
+jest.mock('@/lib/org-settings', () => ({ mergeOrgSettings: async (...args: unknown[]) => { merged.push(args.slice(1)); return { error: null } } }))
 
 import * as crewClock from '@/app/api/crew/day/[token]/clock/route'
 import * as myClock from '@/app/api/time/clock/route'
@@ -52,6 +53,7 @@ beforeEach(() => {
   crew = { orgId: 'org1', subId: 's1' }
   profile = { id: 'u1', org_id: 'org1', role: 'admin', is_super_admin: false, active: true }
   applied.length = 0
+  merged.length = 0
 })
 
 describe('crew phone link clock', () => {
@@ -102,5 +104,28 @@ describe('office + settings', () => {
     expect((await settings.GET()).status).toBe(200)
     const bad = await settings.PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify({ timeTracking: { autoCloseHours: 100 } }) }))
     expect(bad.status).toBe(400)
+  })
+  it('labor burden %: owners only, 0 to 100, saved under the owner\'s own company and the timeTracking key', async () => {
+    const patch = (v: unknown) => settings.PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify({ timeTracking: { laborBurdenPercent: v } }) }))
+    // a plain admin (not an owner) and a payroll office role are refused
+    expect((await patch(18)).status).toBe(403)
+    profile = { id: 'u3', org_id: 'org1', role: 'operations', is_super_admin: false, active: true }
+    expect((await patch(18)).status).toBe(403)
+    expect(merged).toHaveLength(0)
+    profile = { id: 'u1', org_id: 'org1', role: 'admin', is_super_admin: true, active: true }
+    for (const bad of [-1, 100.01, 'abc', null, true]) expect((await patch(bad)).status).toBe(400)
+    expect(merged).toHaveLength(0)
+    expect((await patch(18.456)).status).toBe(200)
+    expect((await patch(0)).status).toBe(200)
+    expect((await patch(100)).status).toBe(200)
+    expect(merged).toEqual([
+      ['org1', { laborBurdenPercent: 18.46 }, { path: ['timeTracking'] }],
+      ['org1', { laborBurdenPercent: 0 }, { path: ['timeTracking'] }],
+      ['org1', { laborBurdenPercent: 100 }, { path: ['timeTracking'] }],
+    ])
+    // another company's owner writes only their own company (the org comes from the session, never the body)
+    profile = { id: 'u9', org_id: 'org2', role: 'admin', is_super_admin: true, active: true }
+    await settings.PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify({ orgId: 'org1', timeTracking: { laborBurdenPercent: 12 } }) }))
+    expect(merged.at(-1)).toEqual(['org2', { laborBurdenPercent: 12 }, { path: ['timeTracking'] }])
   })
 })

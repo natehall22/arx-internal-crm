@@ -14,7 +14,7 @@ export async function GET() {
   return NextResponse.json({ settings: (await loadClockConfig(a.admin, a.profile.org_id)).settings, roles: await loadSelfClockRoleChoices(a.admin, a.profile.org_id) })
 }
 
-/** PATCH { timeTracking: { autoCloseHours?, captureLocation?, overtimeAfterHours?, breakWarningAfterHours? } } — owners only. */
+/** PATCH { timeTracking: { autoCloseHours?, captureLocation?, overtimeAfterHours?, breakWarningAfterHours?, dayFirst?, selfClockRoles?, laborBurdenPercent? (0–100) } } — owners only. */
 export async function PATCH(request: Request) {
   const a = await requireTimeOfficeApi({ owner: true })
   if (a.error) return a.error

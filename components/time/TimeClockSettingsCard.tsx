@@ -38,6 +38,7 @@ export default function TimeClockSettingsCard({ canvassing = true }: { canvassin
       {num('autoCloseHours', 'Stop a forgotten clock after (hours)', 'Stopped at the last tap and flagged; the crew lead is asked the real finish time.')}
       {num('overtimeAfterHours', 'Overtime after (hours a week)', '0 = never split into overtime.')}
       {num('breakWarningAfterHours', 'Warn about no lunch after (hours)', 'A warning only — no time is ever taken off.')}
+      {num('laborBurdenPercent', 'Labor burden %', 'Payroll taxes and workers comp on top of wages (often 10–25). Added to clocked crew pay in Reports → Profit by division only. Never changes anyone’s pay. 0 = none.')}
       <label className="flex min-h-[48px] items-center gap-3 text-base">
         <input type="checkbox" className="h-6 w-6" checked={s.dayFirst} onChange={(e) => setS({ ...s, dayFirst: e.target.checked })} />
         <span>

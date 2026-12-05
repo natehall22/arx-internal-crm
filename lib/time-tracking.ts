@@ -92,6 +92,13 @@ export type TimeTrackingSettings = {
    * union of day clock, stop taps and tapped travel, and day time no stop covers is shared over that day's stops for costing.
    */
   dayFirst: boolean
+  /**
+   * Labor burden % (payroll taxes + workers comp on top of wages), 0–100, default 0 = no burden. Used ONLY by Reports →
+   * Profit by division (SQL view rpt_division_pnl reads orgs.settings.timeTracking.laborBurdenPercent and adds a
+   * "Labor burden (N%)" cost line on every clock wage line, at report time). Never applied to payroll pay or to the stored
+   * clock labor cost; typed labor lines and subcontractors are never burdened.
+   */
+  laborBurdenPercent: number
 }
 
 export const DEFAULT_TIME_TRACKING_SETTINGS: Readonly<TimeTrackingSettings> = Object.freeze({
@@ -101,12 +108,14 @@ export const DEFAULT_TIME_TRACKING_SETTINGS: Readonly<TimeTrackingSettings> = Ob
   breakWarningAfterHours: 6,
   selfClockRoles: [],
   dayFirst: false,
+  laborBurdenPercent: 0,
 }) as Readonly<TimeTrackingSettings>
 
 const LIMITS = {
   autoCloseHours: [2, 24],
   overtimeAfterHours: [0, 80],
   breakWarningAfterHours: [0, 16],
+  laborBurdenPercent: [0, 100],
 } as const
 
 function numberIn(v: unknown, [lo, hi]: readonly [number, number]): number | null {
@@ -125,6 +134,7 @@ export function readTimeTrackingSettings(stored: unknown): TimeTrackingSettings 
     breakWarningAfterHours: numberIn(t.breakWarningAfterHours, LIMITS.breakWarningAfterHours) ?? DEFAULT_TIME_TRACKING_SETTINGS.breakWarningAfterHours,
     selfClockRoles: cleanRoles(t.selfClockRoles) ?? [],
     dayFirst: t.dayFirst === true,
+    laborBurdenPercent: numberIn(t.laborBurdenPercent, LIMITS.laborBurdenPercent) ?? DEFAULT_TIME_TRACKING_SETTINGS.laborBurdenPercent,
   }
 }
 
@@ -154,7 +164,8 @@ export function parseTimeTrackingSettingsPatch(body: unknown): { set: Partial<Ti
       const key = k as keyof typeof LIMITS
       const n = numberIn(v, LIMITS[key])
       if (n === null) return { error: `${SETTING_LABELS[key]} must be between ${LIMITS[key][0]} and ${LIMITS[key][1]}` }
-      set[key] = n
+      // The burden % keeps at most two decimals (17.25%); the report prints it as stored.
+      set[key] = key === 'laborBurdenPercent' ? Math.round(n * 100) / 100 : n
     } else {
       return { error: `Unknown setting: ${k}` }
     }
@@ -167,6 +178,7 @@ const SETTING_LABELS: Record<keyof typeof LIMITS, string> = {
   autoCloseHours: 'Stop a forgotten clock after (hours)',
   overtimeAfterHours: 'Overtime after (hours a week)',
   breakWarningAfterHours: 'Warn about no break after (hours)',
+  laborBurdenPercent: 'Labor burden %',
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

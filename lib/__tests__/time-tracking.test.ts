@@ -211,6 +211,18 @@ describe('office edits + settings', () => {
     expect(parseTimeTrackingSettingsPatch({ timeTracking: { overtimeAfterHours: 44 } })).toEqual({ set: { overtimeAfterHours: 44 } })
     expect(parseTimeTrackingSettingsPatch({ timeTracking: { bogus: 1 } })).toEqual({ error: 'Unknown setting: bogus' })
   })
+
+  it('labor burden %: default 0 (no change for anyone), 0..100, two decimals, bad stored values read as 0', () => {
+    expect(DEFAULT_TIME_TRACKING_SETTINGS.laborBurdenPercent).toBe(0)
+    expect(readTimeTrackingSettings({}).laborBurdenPercent).toBe(0)
+    expect(readTimeTrackingSettings({ timeTracking: { laborBurdenPercent: 18.5 } }).laborBurdenPercent).toBe(18.5)
+    for (const bad of [-1, 101, 'abc', null, true]) expect(readTimeTrackingSettings({ timeTracking: { laborBurdenPercent: bad } }).laborBurdenPercent).toBe(0)
+    expect(parseTimeTrackingSettingsPatch({ timeTracking: { laborBurdenPercent: 17.256 } })).toEqual({ set: { laborBurdenPercent: 17.26 } })
+    expect(parseTimeTrackingSettingsPatch({ timeTracking: { laborBurdenPercent: 0 } })).toEqual({ set: { laborBurdenPercent: 0 } })
+    expect(parseTimeTrackingSettingsPatch({ timeTracking: { laborBurdenPercent: 100 } })).toEqual({ set: { laborBurdenPercent: 100 } })
+    expect(parseTimeTrackingSettingsPatch({ timeTracking: { laborBurdenPercent: 100.5 } })).toEqual({ error: 'Labor burden % must be between 0 and 100' })
+    expect(parseTimeTrackingSettingsPatch({ timeTracking: { laborBurdenPercent: -0.5 } })).toHaveProperty('error')
+  })
 })
 
 describe('time clock weeks follow the company pay-week schedule (payroll-solid)', () => {

@@ -9,9 +9,13 @@ import { offeredDatasets, offeredTemplates } from '@/lib/reporting/offered'
 import { parseSpec } from '@/lib/reporting/report-spec'
 import { ReportAccessError, runReport, type ReportContext } from '@/lib/reporting/run'
 import { REPORT_TEMPLATES, specTouchesFinancials, templateByKey } from '@/lib/reporting/templates'
+import { DEFAULT_TIME_TRACKING_SETTINGS, TIME_TRACKING_SETTINGS_KEY, parseTimeTrackingSettingsPatch } from '@/lib/time-tracking'
 
 // The NEWEST migration that defines the view (lesson: parity tests read the latest definition).
-const sql = readFileSync(join(process.cwd(), 'supabase/migrations/202612050111_rpt_division_pnl_crew_labor.sql'), 'utf8').replace(/^--.*$/gm, '')
+const sql = readFileSync(join(process.cwd(), 'supabase/migrations/202612050150_rpt_division_pnl_labor_burden.sql'), 'utf8').replace(/^--.*$/gm, '')
+// The Time page's bounds for the burden %, read back from the parser so the SQL can't drift from it.
+const boundsMsg = (parseTimeTrackingSettingsPatch({ timeTracking: { laborBurdenPercent: -1 } }) as { error: string }).error
+const [LIMIT_LO, LIMIT_HI] = boundsMsg.match(/between (\d+) and (\d+)/)!.slice(1)
 const revenueSql = readFileSync(join(process.cwd(), 'supabase/migrations/202611230010_rpt_revenue.sql'), 'utf8')
 const latestRevenueSql = readFileSync(join(process.cwd(), 'supabase/migrations/202612010080_lot_work_reports.sql'), 'utf8')
 const ctx = (over: Partial<ReportContext> = {}): ReportContext => ({ orgId: 'org-1', userId: 'u1', scope: 'all', finance: true, canExport: true, scopedUserIds: null, ...over })
@@ -103,12 +107,16 @@ describe('Profit by division', () => {
     expect(res.rows.map((r) => r.group)).toEqual(['A · Revenue', 'A · Labor', 'A · Materials', 'A · Sub', 'B · Labor', 'No division · Labor'])
   })
 
-  it('the blurbs and the dataset explain crew time, crew time not on work (pay-week dated), no-pay-rate hours, and when revenue and cost are booked', () => {
+  it('the blurbs and the dataset explain crew time, overtime premium + paid time not on work (pay-week dated), labor burden, no-pay-rate hours, and when revenue and cost are booked', () => {
     for (const text of [byDivision.blurb, byCode.blurb, DATASETS.division_pnl.description]) {
       expect(text).not.toMatch(/isn't a cost here yet/)
-      expect(text).toMatch(/Crew time not on work/)
+      expect(text).not.toMatch(/Crew time not on work/)
+      expect(text).toMatch(/Overtime premium/)
+      expect(text).toMatch(/Paid time not on a job or visit/)
+      expect(text).toMatch(/Labor burden/)
+      expect(text).toMatch(/Time page/)
       expect(text).toMatch(/pay week's last day/)
-      expect(text).toMatch(/a pay week that crosses a quarter end puts it in the next quarter/)
+      expect(text).toMatch(/a pay week that crosses a quarter end puts (it|them) in the next quarter/)
       expect(text).toMatch(/no pay rate/i)
       expect(text).toMatch(/Revenue is booked on the sale or invoice date and cost on the day it is spent/)
     }
@@ -137,7 +145,7 @@ describe('Profit by division', () => {
   })
 
   it('the dataset says what a week with labor costed but no clock pay shows', () => {
-    expect(DATASETS.division_pnl.description).toMatch(/A week with crew labor costed but no clock pay yet shows a negative Crew time not on work/)
+    expect(DATASETS.division_pnl.description).toMatch(/A week with crew labor costed but no clock pay yet shows a negative Paid time not on a job or visit/)
   })
 
   it('no-pay-rate hours are summed beside cost on both templates (never a silent $0)', async () => {
@@ -145,7 +153,7 @@ describe('Profit by division', () => {
     const { admin } = fakeAdmin([
       row('Lawn care', 'Revenue', 1000, 0), row('Lawn care', 'Labor', 0, 300),
       { ...row('Lawn care', 'Crew hours not costed — no pay rate', 0, 0), uncosted_hours: 6.5 },
-      row('No division', 'Crew time not on work', 0, 120),
+      row('No division', 'Paid time not on a job or visit', 0, 120),
     ])
     const res = await runReport(admin, ctx(), byDivision.spec)
     const by = Object.fromEntries(res.rows.map((r) => [r.group as string, r]))
@@ -204,10 +212,11 @@ describe('rpt_division_pnl migration', () => {
     expect(sql).toMatch(/arx_private\.org_date\(h\.org_id, p\.cutoff_at\) as week_ending/)
     expect(sql).toMatch(/l\.source = 'time_entries' and l\.status = 'active' and l\.deleted_at is null and l\.time_week_ending is not null/)
     expect(sql).toMatch(/select v\.org_id, v\.week_ending, v\.amount from public\.visit_labor_costs v/)
-    expect(sql).toMatch(/'@none', 'No division', '@not_on_work', 'Crew time not on work'/)
+    expect(sql).toMatch(/'@none', 'No division', '@not_on_work', 'Paid time not on a job or visit'/)
+    expect(sql).toMatch(/'@none', 'No division', '@ot_premium', 'Overtime premium'/)
     // full outer join: a week with only pay or only cost still gets its line (the sum identity holds)
     expect(sql).toMatch(/from pay_weeks pw\s+full outer join costed_weeks cw on cw\.org_id = pw\.org_id and cw\.week_ending = pw\.week_ending/)
-    expect(sql).toMatch(/coalesce\(pw\.paid, 0\) - coalesce\(cw\.costed, 0\)/)
+    expect(sql).toMatch(/coalesce\(pw\.paid, 0\) - coalesce\(pw\.ot_premium, 0\) - coalesce\(cw\.costed, 0\)/)
     // no other pay source (commission, units, minimum, bonus, adjustment) is read
     for (const src of PAY_LINE_SOURCES.filter((x) => x.kind !== 'Hourly')) expect(sql).not.toContain(src.table)
   })
@@ -253,6 +262,32 @@ describe('rpt_division_pnl migration', () => {
   it('anything without a division is "No division", not dropped', () => {
     expect(sql).toMatch(/when t\.slug is null then 'No division'/)
     expect(sql).toMatch(/when tr\.slug is null then 'No division'/)
+  })
+})
+
+describe('overtime premium and labor burden (202612050150)', () => {
+  const flat = sql.replace(/\s+/g, ' ')
+
+  it('overtime premium = stored pay above the stored straight-time rate x every stored hour; no multiplier re-derived', () => {
+    expect(flat).toContain("when coalesce(h.overtime_hours, 0) > 0 and h.hourly_rate_snapshot is not null then round(h.hourly_earnings, 2) - round(h.hourly_rate_snapshot * (coalesce(h.regular_hours, 0) + h.overtime_hours), 2) else 0 end) as ot_premium")
+    expect(sql).not.toMatch(/1\.5/)
+  })
+
+  it('the burden % is read from the same settings key the Time page saves, with the same 0..100 bounds (bad = 0)', () => {
+    const field: keyof typeof DEFAULT_TIME_TRACKING_SETTINGS = 'laborBurdenPercent'
+    expect(flat).toContain(`o.settings -> '${TIME_TRACKING_SETTINGS_KEY}' -> '${field}'`)
+    expect(flat).toContain(`when r.raw between ${LIMIT_LO} and ${LIMIT_HI} then r.raw else 0 end`)
+    expect(DEFAULT_TIME_TRACKING_SETTINGS.laborBurdenPercent).toBe(0)
+    expect(flat).toContain('where b.pct > 0')
+  })
+
+  it('only clock wage lines are burdened: job lines from the clock, visit labor, and the two No division wage lines', () => {
+    expect(flat).toContain("(l.source = 'time_entries') as is_clock")
+    expect(flat).toContain("'lender_fee', j.dealer_fee_amount, false")
+    expect(flat).toContain("'labor', v.amount, true")
+    expect(flat).toContain('from cost where is_clock')
+    expect(flat).toContain("select org_id, week_ending, '@none', 'No division', amount + ot_premium from not_on_work")
+    expect(flat).toMatch(/'@burden', 'Labor burden \(' \|\| trim_scale\(bp\.pct\)::text \|\| '%\)'/)
   })
 })
 

@@ -972,7 +972,7 @@ const SCREENS: Screen[] = [
     states: [{ name: 'clocked-in', run: async (p) => { await p.getByRole('button', { name: 'Clock in', exact: true }).click(); await p.waitForSelector('text=Clocked in here') } }] },
   { name: 'time-week', path: '/dev-harness/time-week', ready: 'text=Dee Crew',
     mock: async (p) => {
-      await p.route('**/api/admin/time/settings', (route) => route.fulfill(json({ settings: { autoCloseHours: 12, captureLocation: false, overtimeAfterHours: 40, breakWarningAfterHours: 6 } })))
+      await p.route('**/api/admin/time/settings', (route) => route.fulfill(json({ settings: { autoCloseHours: 12, captureLocation: false, overtimeAfterHours: 40, breakWarningAfterHours: 6, laborBurdenPercent: 0 } })))
       await p.route(/\/api\/admin\/time\/[0-9a-f-]{36}$/, (route) => route.fulfill(json({ history: [{ action: 'auto_closed', by: 'System', at: '2026-11-10T10:30:00.000Z', reason: null, changes: [{ field: 'ended_at', label: 'End', old: null, new: '2026-11-09T17:30:00.000Z' }] }] })))
     },
     states: [
