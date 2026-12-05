@@ -54,7 +54,7 @@ function Row(props: {
           type="button"
           onClick={props.onDisconnect}
           disabled={props.busy}
-          className="min-h-[44px] rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
+          className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border border-red-200 px-4 sm:w-44 sm:shrink-0 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
         >
           Disconnect
         </button>
@@ -63,7 +63,7 @@ function Row(props: {
           type="button"
           onClick={props.onConnect}
           disabled={props.busy}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-gray-300 sm:w-44 sm:shrink-0 bg-white px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
         >
           {props.logo}
           {props.connectLabel}

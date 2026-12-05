@@ -344,7 +344,7 @@ export default function PresetsPage() {
                     <div className="flex items-center justify-between">
                       <h3 className={`font-semibold ${colorClasses.text}`}>{preset.name}</h3>
                       {preset.is_system && (
-                        <span className="px-2 py-0.5 bg-white/50 text-xs rounded font-medium">System</span>
+                        <span className="px-2 py-0.5 bg-white border border-gray-300 text-gray-800 text-sm rounded font-medium">System</span>
                       )}
                     </div>
                   </div>
@@ -379,7 +379,7 @@ export default function PresetsPage() {
                         {visibleTags.map((pp) => (
                           <span
                             key={pp.permission_id}
-                            className="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs rounded"
+                            className="px-2 py-0.5 bg-gray-100 text-gray-700 text-xs rounded"
                           >
                             {pp.permissions?.display_name}
                           </span>
@@ -555,7 +555,7 @@ export default function PresetsPage() {
                           >
                             <div className="flex items-center gap-3">
                               <svg
-                                className={`w-4 h-4 text-gray-400 transition-transform ${isExpanded ? 'rotate-90' : ''}`}
+                                className={`w-4 h-4 text-gray-600 transition-transform ${isExpanded ? 'rotate-90' : ''}`}
                                 fill="none"
                                 stroke="currentColor"
                                 viewBox="0 0 24 24"
