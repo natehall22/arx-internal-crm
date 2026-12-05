@@ -1,6 +1,6 @@
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { postMessage } from '@/lib/threads/post-message'
-import { customerNotice, customerReplyStart, defaultAudience, INTERNAL_NOTICE, isCustomerThreadMessage, writableAudiences, type ThreadViewer } from '@/lib/threads/visibility'
+import { composerReplyStart, customerNotice, customerReplyLine, customerReplyStart, defaultAudience, INTERNAL_NOTICE, isCustomerThreadMessage, writableAudiences, type ThreadViewer } from '@/lib/threads/visibility'
 
 const ORG = 'org1'
 const mk = (o: Partial<ThreadViewer> & { userId: string }): ThreadViewer => ({
@@ -91,6 +91,36 @@ describe('reply audience: the customer wrote through the portal', () => {
     if (!r.ok) throw new Error('x')
     const row = db.tables.activities.find((a) => a.id === r.message.id)
     expect(row).toMatchObject({ audience: 'customer', origin: 'human' })
+  })
+})
+
+describe('review fixes', () => {
+  it('M1: a portal / sms message re-filed to production, sales or crew is NOT a customer thread; the reply inherits and the draft cannot widen it', async () => {
+    for (const aud of ['production', 'sales', 'crew']) {
+      expect(isCustomerThreadMessage({ audience: aud as never, via: 'portal' })).toBe(false)
+      expect(customerReplyStart({ audience: aud as never, via: 'sms' }, ['team', 'customer'])).toBeNull()
+    }
+    const db = db0(portalOn)
+    addParent(db, { audience: 'production' })
+    const r = await post(db, 'owner', { replyToId: 'p1', audience: 'customer' })
+    expect(r.ok && r.message.audience).toBe('production')
+    const d = await post(db, 'owner', { replyToId: 'p1' })
+    expect(d.ok && d.message.audience).toBe('production')
+  })
+  it('M2: tapping Reply never flips a typed draft or a picked audience; an empty untouched composer starts as customer', () => {
+    const parent = { audience: 'team' as const, via: 'portal' as const }
+    expect(composerReplyStart(parent, ['team', 'customer'], true, true)).toBe('customer')
+    expect(composerReplyStart(parent, ['team', 'customer'], true, false)).toBeNull()
+    expect(composerReplyStart(parent, ['team'], true, true)).toBeNull()
+    expect(composerReplyStart(parent, ['team', 'customer'], false, true)).toBeNull()
+  })
+  it('M3: the wording never promises what will not happen', () => {
+    expect(customerReplyLine(true, { portal: false, email: true })).not.toMatch(/portal/)
+    expect(customerReplyLine(true, { portal: false, email: false })).not.toMatch(/portal|email/i)
+    expect(customerReplyLine(true, { portal: true, email: false })).toMatch(/portal/)
+    expect(customerReplyLine(false, { portal: true, email: true })).toMatch(/won't see/)
+    expect(customerNotice({ portal: false, email: false })).not.toMatch(/get an email|by email\./)
+    expect(customerNotice({ portal: false, email: false })).toMatch(/nothing is emailed/)
   })
 })
 

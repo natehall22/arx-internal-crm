@@ -17,10 +17,23 @@ import { loadMessage, postMessage } from '@/lib/threads/post-message'
 import { resolveByReply } from '@/lib/threads/waiting'
 import { AUDIENCES, canReadMessage, defaultAudience, writableAudiences, type Audience } from '@/lib/threads/visibility'
 import { getOrgBrand } from '@/lib/org-brand'
+import { anyMessageOn } from '@/lib/customer-messages'
+import { messageSettingsOf } from '@/lib/customer-messages-db'
 
 async function customerChannelOn(orgId: string): Promise<boolean> {
   const f = await loadOrgFeatures(createServiceClient(), orgId)
   return f.customerPortal || f.customerMessages || f.texting
+}
+
+/** Same test `sendCustomerReply` starts with (`loadSendContext`): the switch is on AND at least one automatic email type is on. Fails to false. */
+async function customerEmailWillGo(admin: ThreadCtx['admin'], orgId: string, switchOn: boolean): Promise<boolean> {
+  if (!switchOn) return false
+  try {
+    const { data } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+    return anyMessageOn(messageSettingsOf((data as { settings: Record<string, unknown> | null } | null)?.settings), 'email')
+  } catch {
+    return false
+  }
 }
 
 async function handleGET(request: Request, { params }: { params: { dealId: string } }) {
@@ -68,7 +81,8 @@ async function handleGET(request: Request, { params }: { params: { dealId: strin
     ...(features.texting ? { texting: true, textDeliveries } : {}),
     // What "To customer" really does here: shown in the portal (portal on) and emailed (automatic customer emails on). The composer words itself from these.
     customerPortal: features.customerPortal,
-    customerEmail: features.customerMessages,
+    customerEmail: await customerEmailWillGo(ctx.admin, ctx.viewer.orgId, features.customerMessages),
+    hasCustomer: !!deal.customer_id,
     writable: writableAudiences(ctx.viewer, dealRef, await customerChannelOn(ctx.viewer.orgId)),
     defaultAudience: defaultAudience(ctx.viewer, { surface }, dealRef),
     // The same default for each place the person can be working, so the browser can follow the section they are in without re-reading.

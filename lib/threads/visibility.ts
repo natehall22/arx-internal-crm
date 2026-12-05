@@ -148,9 +148,15 @@ export function writableAudiences(v: ThreadViewer, deal: DealRef, customerChanne
 
 export type Surface = 'sales' | 'job' | 'overview' | 'other'
 
-/** A message the customer wrote (portal or text, `via`) or one already said TO the customer: replying to it is a conversation with them. */
+/**
+ * A message the customer wrote (portal or text, `via`) or one already said TO the customer: replying to it is a conversation with them.
+ * Only while it is still audience team (where a customer's own message lands) or customer: a message re-filed to sales / production / crew
+ * is internal again and keeps the normal inherit + lock rule.
+ */
 export function isCustomerThreadMessage(m: { audience?: Audience | null; via?: 'sms' | 'portal' | null } | null | undefined): boolean {
-  return !!m && (m.audience === 'customer' || m.via === 'portal' || m.via === 'sms')
+  if (!m) return false
+  if (m.audience === 'customer') return true
+  return (m.via === 'portal' || m.via === 'sms') && (!m.audience || m.audience === 'team')
 }
 
 /**
@@ -163,11 +169,29 @@ export function customerReplyStart(parent: { audience?: Audience | null; via?: '
   return hasCustomer && writable.includes('customer') ? 'customer' : 'team'
 }
 
-/** What the composer tells the person about a "To customer" message, from what really happens (portal on = shown there; automatic emails on = may be emailed). */
+/** The composer only auto-starts "To customer" for a reply when it is untouched and empty: a typed draft or a picked audience is never flipped. */
+export function composerReplyStart(parent: Parameters<typeof customerReplyStart>[0], writable: readonly Audience[], hasCustomer: boolean, untouchedAndEmpty: boolean): 'customer' | null {
+  return untouchedAndEmpty && customerReplyStart(parent, writable, hasCustomer) === 'customer' ? 'customer' : null
+}
+
+/**
+ * What the composer tells the person about a "To customer" message, from what really happens: shown in the portal (portal on), emailed
+ * (customer emails on AND an automatic email type on, the same rule as `sendCustomerReply`), or neither (texting-only company: saved on
+ * the thread, goes out only if Text is picked).
+ */
 export function customerNotice(o: { portal: boolean; email: boolean }): string {
   if (o.portal && o.email) return "To customer — they'll see this in their portal and get an email. Nothing internal, please."
   if (o.portal) return "To customer — they'll see this in their portal. No email goes out. Nothing internal, please."
-  return 'To customer — they get this by email. Nothing internal, please.'
+  if (o.email) return 'To customer — they get this by email. Nothing internal, please.'
+  return 'To customer — saved on the thread; nothing is emailed. Pick Text to send it by text. Nothing internal, please.'
+}
+
+/** The composer's "Replying to…" line when the reply target is a conversation with the customer. */
+export function customerReplyLine(toCustomer: boolean, o: { portal: boolean; email: boolean }): string {
+  if (!toCustomer) return "Internal reply — the customer won't see this"
+  if (o.portal) return "Replying to the customer — they'll see this in their portal"
+  if (o.email) return "Replying to the customer — they'll get this by email"
+  return 'Replying to the customer — saved on the thread; pick Text to send it'
 }
 
 export const INTERNAL_NOTICE = "Internal note — the customer won't see this"
