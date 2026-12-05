@@ -369,9 +369,9 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         type="button"
                         disabled={busy}
                         onClick={() => void unschedule(t)}
-                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through"
+                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:bg-gray-100 disabled:text-gray-600 disabled:cursor-not-allowed"
                       >
-                        Unschedule
+                        {busy ? 'Unscheduling…' : 'Unschedule'}
                       </button>
                     )}
                     {!done && !t.scheduled_date && (
@@ -379,9 +379,9 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         type="button"
                         disabled={busy}
                         onClick={() => void remove(t)}
-                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through"
+                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:bg-gray-100 disabled:text-gray-600 disabled:cursor-not-allowed"
                       >
-                        Remove
+                        {busy ? 'Removing…' : 'Remove'}
                       </button>
                     )}
                   </div>

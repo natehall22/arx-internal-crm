@@ -355,7 +355,9 @@ function analyseFile(file, src) {
     })
   }
   const boxedOf = (own0, tag) => /^(input|select|textarea)$/.test(tag) || own0.some((v) => /^border(-(?!0\b)[a-z0-9\[#\]/-]+)?$/.test(v.base) && !/^border-(x|y|t|b|l|r|s|e)\b/.test(v.base)) || own0.some((v) => /^!?bg-/.test(v.base) && bgKind(v.base) === 'light')
-  const CUE = ['disabled:cursor-not-allowed', 'disabled:line-through']
+  // Cue for an unboxed control whose text is already dark: never a strikethrough (it reads as "removed/done"). An underlined inline link
+  // loses its underline; anything else gets the gray fill. A disabled-while-busy button should also show the busy word (by hand).
+  const cueFor = (own0) => (own0.some((v) => v.base === 'underline') ? ['disabled:no-underline', 'disabled:text-gray-600', 'disabled:cursor-not-allowed'] : ['disabled:bg-gray-100', 'disabled:text-gray-600', 'disabled:cursor-not-allowed'])
 
   // disabled:opacity-40/50/60 -> readable disabled look (see header). Judged on the element's whole class attribute.
   const DIS_OPACITY = /^disabled:opacity-(40|50|60|80)$/
@@ -389,7 +391,7 @@ function analyseFile(file, src) {
     } else if (boxed) {
       add = [['bg', 'disabled:bg-gray-100'], ['text', 'disabled:text-gray-600'], ...(hasBorder ? [['border', 'disabled:border-gray-300']] : [])].filter(([k]) => !has(k)).map(([, c]) => c)
     } else {
-      add = baseTextDark(own0) ? CUE.filter((c) => !toks.some((v) => v.variants.includes('disabled') && `disabled:${v.base}` === c)) : has('text') ? [] : ['disabled:text-gray-600']
+      add = baseTextDark(own0) ? cueFor(own0).filter((c) => !toks.some((v) => v.variants.includes('disabled') && `disabled:${v.base}` === c)) : has('text') ? [] : ['disabled:text-gray-600']
     }
     rec.to = add.join(' ') || 'disabled:opacity-100'
     return rec
@@ -429,9 +431,9 @@ function analyseFile(file, src) {
         const toks = classAttrs(own.el).flatMap(attrFragments).flatMap((f) => fragTokens(f, sf)).map(({ tok: t2 }) => splitToken(t2))
         const own0 = toks.filter((v) => onlyResponsive(v.variants))
         const dis = (re) => toks.some((v) => v.variants.includes('disabled') && re.test(v.base))
-        if (dis(/^bg-/) || dis(/^line-through$/) || boxedOf(own0, t) || !baseTextDark(own0)) continue
+        if (dis(/^bg-/) || dis(/^no-underline$/) || boxedOf(own0, t) || !baseTextDark(own0)) continue
         if (own.el.attributes?.properties?.some((a) => ts.isJsxAttribute(a) && a.name.getText(sf) === 'style')) continue
-        const rec = { pos: ti.idx, len: ti.tok.length, line: lineOf(ti.idx) + 1, from: ti.tok, to: `disabled:text-gray-600 ${CUE.filter((c) => !dis(new RegExp(`^${c.slice(9)}$`))).join(' ')}`.trim(), reason: 'fix' }
+        const rec = { pos: ti.idx, len: ti.tok.length, line: lineOf(ti.idx) + 1, from: ti.tok, to: cueFor(own0).filter((c) => !dis(new RegExp(`^${c.slice(9)}$`)) || c === 'disabled:text-gray-600').join(' '), reason: 'fix' }
         decisions.push(marked(ti.idx) ? { ...rec, reason: 'marked' } : rec)
       }
     }
@@ -623,6 +625,14 @@ for (const file of listFiles()) {
   }
 }
 // A light disabled:text next to a light disabled:bg is invisible (white on gray-100 shipped once on Generate PDF).
+// disabled:line-through reads as "removed / done" (and the clock crew toggles use line-through for "not selected"): never use it as the disabled cue.
+for (const file of listFiles()) {
+  if (EXCLUDED_PATH.some(([re]) => re.test(file))) continue
+  let src
+  try { src = readFileSync(file, 'utf8') } catch { continue }
+  if (!src.includes('disabled:line-through')) continue
+  src.split('\n').forEach((line, i) => { if (/(?<![\w-])disabled:line-through(?![\w-])/.test(line) && !/contrast-ok/.test(line)) brandViolations.push(`${file}:${i + 1} disabled:line-through reads as removed/done (use the gray fill, or drop the underline on a link, and show the busy word)`) })
+}
 const LIGHT_DIS_TEXT = /(?<![\w-])disabled:text-(?:white|gray-(?:50|100|200|300|400))(?![\w-])/
 const LIGHT_DIS_BG = /(?<![\w-])disabled:bg-(?:white|gray-(?:50|100|200|300)|slate-(?:50|100|200)|brand-(?:50|100))(?![\w-])/
 for (const file of listFiles()) {

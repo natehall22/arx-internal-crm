@@ -70,6 +70,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
   const [showHistory, setShowHistory] = useState(false)
   const [historyItems, setHistoryItems] = useState<ConversationSummary[]>([])
   const [historyLoading, setHistoryLoading] = useState(false)
+  const [openingId, setOpeningId] = useState<string | null>(null) // the history row being opened (the others stay readable)
   const [historyError, setHistoryError] = useState<string | null>(null)
   const [feedbackPending, setFeedbackPending] = useState<Record<number, boolean>>({})
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -409,6 +410,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
 
   const resumeConversation = async (id: string) => {
     setHistoryLoading(true)
+    setOpeningId(id)
     setHistoryError(null)
     try {
       const response = await fetch(`/api/ai/chat/conversations?id=${encodeURIComponent(id)}`)
@@ -437,6 +439,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
       setHistoryError('Failed to load conversation')
     } finally {
       setHistoryLoading(false)
+      setOpeningId(null)
     }
   }
 
@@ -612,9 +615,9 @@ export default function AIAssistant({ context }: AIAssistantProps) {
                     type="button"
                     onClick={() => resumeConversation(item.id)}
                     disabled={historyLoading}
-                    className="flex-1 min-w-0 text-left disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through"
+                    className="flex-1 min-w-0 text-left disabled:bg-gray-100 disabled:text-gray-600 disabled:cursor-not-allowed"
                   >
-                    <p className="text-sm text-[#2c2c2a] truncate">{item.preview}</p>
+                    <p className="text-sm text-[#2c2c2a] truncate">{openingId === item.id ? 'Opening…' : item.preview}</p>
                     <div className="mt-1 flex flex-wrap items-center gap-2">
                       <span className="text-xs text-[#6b6b68]">{formatRelativeTime(item.updatedAt)}</span>
                       {item.contextType !== 'general' && (
@@ -628,7 +631,7 @@ export default function AIAssistant({ context }: AIAssistantProps) {
                     type="button"
                     onClick={() => deleteConversation(item.id)}
                     disabled={historyLoading}
-                    className="p-1.5 text-[#6b6b68] hover:text-red-700 hover:bg-red-50 rounded-md transition-colors disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through"
+                    className="p-1.5 text-[#6b6b68] hover:text-red-700 hover:bg-red-50 rounded-md transition-colors disabled:bg-gray-100 disabled:text-gray-600 disabled:cursor-not-allowed"
                     title="Delete conversation"
                   >
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

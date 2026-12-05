@@ -54,7 +54,7 @@ export function NumberChips({
           <li key={n} className={`flex min-h-tap items-center gap-1 rounded-full border border-surface-line bg-surface pl-4 text-ui-base font-semibold ${readOnly ? 'pr-4' : 'pr-1'}`}>
             {unitLabel(n, rules.unit)}
             {!readOnly && (
-              <button type="button" aria-label={`Remove ${unitLabel(n, rules.unit)}`} disabled={disabled || values.length <= minCount} onClick={() => onChange(removeChipNumber(values, n))} className="flex h-11 w-11 items-center justify-center rounded-full text-xl disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through">
+              <button type="button" aria-label={`Remove ${unitLabel(n, rules.unit)}`} disabled={disabled || values.length <= minCount} onClick={() => onChange(removeChipNumber(values, n))} className="flex h-11 w-11 items-center justify-center rounded-full text-xl disabled:bg-gray-100 disabled:text-gray-600 disabled:cursor-not-allowed">
                 ×
               </button>
             )}
@@ -68,6 +68,7 @@ export function NumberChips({
           </li>
         )}
       </ul>
+      {!readOnly && !disabled && minCount > 0 && values.length <= minCount && <p className="text-ui-sm text-ink-muted">At least {minCount} required</p>}
       {picking && !readOnly && !full && (
         <div className="flex flex-col gap-2 rounded-ui border border-surface-line bg-surface p-3">
           <p className="text-ui-sm font-semibold">{pickTitle}</p>

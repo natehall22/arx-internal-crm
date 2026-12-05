@@ -2116,8 +2116,8 @@ export default function JobDetailClient({
                         </button>
                       )}
                       {job.status !== 'cancelled' && job.materials_status === 'ordered' && (
-                        <button type="button" disabled={saving} onClick={() => void setMaterialsOrdered(false)} className="inline-flex min-h-[44px] items-center px-2 text-sm font-semibold text-[#2c2c2a] underline underline-offset-2 disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through">
-                          Undo
+                        <button type="button" disabled={saving} onClick={() => void setMaterialsOrdered(false)} className="inline-flex min-h-[44px] items-center px-2 text-sm font-semibold text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-gray-600 disabled:cursor-not-allowed">
+                          {saving ? 'Saving…' : 'Undo'}
                         </button>
                       )}
                     </div>
@@ -2555,9 +2555,9 @@ export default function JobDetailClient({
                       type="button"
                       onClick={() => void updatePermit('not_needed')}
                       disabled={saving}
-                      className="min-h-[44px] px-4 py-2 text-sm font-medium text-[#2c2c2a] underline underline-offset-2 disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through"
+                      className="min-h-[44px] px-4 py-2 text-sm font-medium text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-gray-600 disabled:cursor-not-allowed"
                     >
-                      No permit needed
+                      {saving ? 'Saving…' : 'No permit needed'}
                     </button>
                   )}
                 </div>

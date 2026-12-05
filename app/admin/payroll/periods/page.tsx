@@ -156,9 +156,9 @@ export default function PayrollPeriodsPage() {
             type="button"
             disabled={actionLoading === `${p.id}-cancel`}
             onClick={() => runAction(p.id, 'cancel')}
-            className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-sm sm:text-xs text-gray-700 hover:text-gray-900 disabled:text-gray-600 disabled:cursor-not-allowed disabled:line-through"
+            className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-sm sm:text-xs text-gray-700 hover:text-gray-900 disabled:bg-gray-100 disabled:text-gray-600 disabled:cursor-not-allowed"
           >
-            Cancel
+            {actionLoading === `${p.id}-cancel` ? 'Cancelling…' : 'Cancel'}
           </button>
         )}
     </>
