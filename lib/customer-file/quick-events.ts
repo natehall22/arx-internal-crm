@@ -25,3 +25,15 @@ export function useQuickAction(action: QuickAction, handler: () => void): void {
     return () => window.removeEventListener(EVENT, on)
   }, [action, handler])
 }
+
+/** Lots were saved from the header's Add lots: the Properties card (if on screen) reloads its list. Not a counted quick action. */
+const LOTS_EVENT = 'file:lots-changed'
+export function fireLotsChanged(): void {
+  window.dispatchEvent(new Event(LOTS_EVENT))
+}
+export function useLotsChanged(handler: () => void): void {
+  useEffect(() => {
+    window.addEventListener(LOTS_EVENT, handler)
+    return () => window.removeEventListener(LOTS_EVENT, handler)
+  }, [handler])
+}

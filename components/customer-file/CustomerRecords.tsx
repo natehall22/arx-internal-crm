@@ -13,19 +13,24 @@ import { createServiceClient } from '@/lib/supabase/service'
  * A customer's own records on the Customer File (server components; data from lib/customer-file/customer-extras.ts).
  * Every card renders nothing — or one small "add" link for people who may edit — when the company doesn't use it.
  */
-export function CustomerRecords({ customerId, extras, opportunityId }: { customerId: string; extras: CustomerExtras; opportunityId?: string | null}) {
+export function CustomerRecords({ customerId, extras, opportunityId, builder = false }: { customerId: string; extras: CustomerExtras; opportunityId?: string | null; /** A builder customer: the Properties / Developments card comes first (with Add lots as a button in its header). */ builder?: boolean }) {
+  const properties = (
+    <PropertiesCard
+      customerId={customerId}
+      initial={extras.properties}
+      ready={extras.propertiesReady}
+      canEdit={extras.access.edit}
+      accessNotes={extras.access.accessNotes}
+      propertyFields={extras.propertyFields}
+      lots={extras.lots}
+      builder={builder}
+    />
+  )
   return (
     <>
+      {builder ? properties : null}
       <CustomFieldsCard entity="customer" recordId={customerId} definitions={extras.customerFields} initialValues={extras.customerValues} canEdit={extras.access.edit} title="Customer details" />
-      <PropertiesCard
-        customerId={customerId}
-        initial={extras.properties}
-        ready={extras.propertiesReady}
-        canEdit={extras.access.edit}
-        accessNotes={extras.access.accessNotes}
-        propertyFields={extras.propertyFields}
-        lots={extras.lots}
-      />
+      {builder ? null : properties}
       {extras.areaMeasure ? (
         <YardMeasureCard customerId={customerId} opportunityId={opportunityId} rows={extras.areaMeasure.rows} properties={extras.propertyOptions} canMeasure={extras.areaMeasure.canMeasure} />
       ) : null}

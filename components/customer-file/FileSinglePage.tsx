@@ -8,6 +8,8 @@ import ScrollToSection from '@/components/customer-file/ScrollToSection'
 import SectionToggle from '@/components/customer-file/SectionToggle'
 import TabBody from '@/components/customer-file/TabBody'
 import QuickActionBox from '@/components/customer-file/QuickActionBox'
+import { loadBuilderState } from '@/lib/customer-file/builder-state'
+import { quoteHrefFor } from '@/lib/customer-file/quote-href'
 import { loadFileAbilities } from '@/lib/customer-file/abilities'
 import { isFileTab, type FileTab } from '@/lib/customer-file/access'
 import type { FileContext } from '@/lib/customer-file/load'
@@ -56,8 +58,9 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   if (focus != null && !ctx.tabs.includes(focus as FileTab)) notFound()
   const base = `/c/${customerId}/d/${dealId}`
   const { canSendForm, canEditCustomer } = await loadFileAbilities(ctx)
-  const canQuote = ctx.tabs.includes('sales') && !ctx.viewer.pricingBarred && !ctx.viewer.setterLike
-  const quoteHref = canQuote ? `/proposals/builder?opportunity_id=${dealId}&customer_name=${encodeURIComponent(ctx.customer.name || '')}&customer_address=${encodeURIComponent(ctx.deal.address_text || '')}` : null
+  const builder = await loadBuilderState(ctx.viewer, customerId, ctx.category).catch(() => null)
+  // A builder's quote is a one-off job: it lives under the header's More, not in the quick actions.
+  const quoteHref = builder ? null : quoteHrefFor(ctx)
   const allowed = sectionTabs(ctx.tabs)
   const open = resolveOpen({ allowed, urlOpen: parseOpenParam(openParam), saved: savedSections(ctx.profile.ui_prefs), focus: focus as FileTab | null, current: currentStageSection(ctx.stages, ctx.landing) })
   return (
@@ -66,7 +69,8 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
       <div className="space-y-4 py-4">
         <ActiveSectionWatcher />
         {focus ? <ScrollToSection id={`sec-${focus}`} /> : null}
-        <p data-testid="snapshot-line" className="text-ui-base font-semibold text-ink">{snapshotLine(ctx)}</p>
+        {/* A builder's progress line is in the header; "Now: Lead" is the homeowner path. */}
+        {builder ? null : <p data-testid="snapshot-line" className="text-ui-base font-semibold text-ink">{snapshotLine(ctx)}</p>}
         <ContactLine customerId={ctx.customer.id} phone={ctx.customer.phone} email={ctx.customer.email} canEdit={canEditCustomer} />
         <NeedsDoingStrip ctx={ctx} />
         <QuickActionBox remindTarget={ctx.job ? { jobId: ctx.job.id, customerId: ctx.customer.id } : { customerId: ctx.customer.id }} quoteHref={quoteHref} quoteLabel={`Send ${ctx.proposalWord.toLowerCase()}`} canSendForm={canSendForm} canNote={ctx.tabs.includes('notes')} />

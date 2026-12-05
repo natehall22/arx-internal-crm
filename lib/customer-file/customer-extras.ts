@@ -6,6 +6,7 @@ import { loadAgreementStatuses } from '@/lib/development-agreements-db'
 import { maySendForms } from '@/lib/signing/access'
 import type { AgreementStatus } from '@/lib/development-agreements'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import * as React from 'react'
 
 import { resolveCustomerAccess, type CustomerAccess } from '@/lib/customer-file/customer-access'
 import { loadCustomFieldDefinitions, loadCustomFieldValues } from '@/lib/custom-fields-db'
@@ -88,4 +89,24 @@ export async function loadCustomerExtras(admin: SupabaseClient, viewer: ThreadVi
     areaMeasure: area && area.ready ? { rows: area.rows, canMeasure: access.edit } : null,
     lots,
   }
+}
+
+/** React's per-request memo where it exists (the Next server runtime); a plain call elsewhere (jest). */
+const perRequest: <F extends (...args: never[]) => unknown>(fn: F) => F =
+  typeof (React as { cache?: unknown }).cache === 'function' ? (React as unknown as { cache: <F>(fn: F) => F }).cache : (fn) => fn
+const renderCache = perRequest(() => new Map<string, Promise<CustomerExtras | null>>())
+
+/**
+ * {@link loadCustomerExtras} once per server render: the file header (a builder's Add lots) and the Overview share one read. The key
+ * carries the viewer, so two people never share an answer. A rejected read is dropped from the memo so a retry can try again.
+ */
+export function loadCustomerExtrasOnce(admin: SupabaseClient, viewer: ThreadViewer, customerId: string): Promise<CustomerExtras | null> {
+  const cache = renderCache()
+  const key = `${viewer.orgId}|${viewer.userId}|${customerId}`
+  const hit = cache.get(key)
+  if (hit) return hit
+  const read = loadCustomerExtras(admin, viewer, customerId)
+  cache.set(key, read)
+  read.catch(() => cache.delete(key))
+  return read
 }

@@ -6,6 +6,7 @@ import { CustomFieldInputs, draftFrom, patchFrom, saveCustomFieldValues, type Dr
 import AgreementBit from '@/components/ops/AgreementBit'
 import { AGREEMENT_NEEDED } from '@/lib/development-agreements'
 import AddLotsSheet from '@/components/customer-file/AddLotsSheet'
+import { useLotsChanged } from '@/lib/customer-file/quick-events'
 import DevelopmentPicker from '@/components/customer-file/DevelopmentPicker'
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Dialog, DialogContent, DialogFooter, Field, Input, Textarea, toast } from '@/components/ui'
 import { displayFieldValue, fieldsToShow, type CustomFieldDefinition } from '@/lib/custom-fields'
@@ -58,6 +59,7 @@ export default function PropertiesCard({
   accessNotes,
   propertyFields,
   lots = null,
+  builder = false,
 }: {
   customerId: string
   initial: Property[]
@@ -67,6 +69,8 @@ export default function PropertiesCard({
   propertyFields: CustomFieldDefinition[]
   /** Developments + lots tools (property tools on): the development pick-list, trades, and whether the viewer may make jobs. Null = off. */
   lots?: CustomerExtras['lots']
+  /** A builder customer (lib/builder-customer.ts): always the full card, titled Developments & lots, Add lots a real button in its header. */
+  builder?: boolean
 }) {
   const [properties, setProperties] = React.useState(initial)
   const [editing, setEditing] = React.useState<{ id: string | null; form: Form; fields: DraftValues } | null>(null)
@@ -79,6 +83,9 @@ export default function PropertiesCard({
   const [devNames, setDevNames] = React.useState(lots?.developments ?? [])
   // Lots were saved while the sheet stays open on its result: refresh the list only when it closes (switching the card's layout earlier would remount the sheet and reset it).
   const lotsDirty = React.useRef(false)
+
+  // The header's Add lots saved lots: reload the list (a hook, so it sits above the early return below).
+  useLotsChanged(() => { void reloadAfterLots() })
 
   const activeFields = propertyFields.filter((d) => d.active)
   const mode = propertiesDisplayMode({ ready, properties, hasPropertyFields: activeFields.length > 0, canEdit })
@@ -276,7 +283,7 @@ export default function PropertiesCard({
               )
 }
 
-  if (mode === 'link' && !expanded) {
+  if (mode === 'link' && !expanded && !builder) {
     return (
       <div>
         {canEdit || lots ? (
@@ -287,7 +294,7 @@ export default function PropertiesCard({
               </Button>
             ) : null}
             {lots ? (
-              <Button type="button" variant="ghost" className="px-0 text-brand-800 underline" onClick={() => setAddingLots(true)}>
+              <Button type="button" variant="secondary" onClick={() => setAddingLots(true)}>
                 Add lots
               </Button>
             ) : null}
@@ -302,15 +309,15 @@ export default function PropertiesCard({
   return (
     <Card id="properties" className="scroll-mt-24">
       <CardHeader>
-        <CardTitle>Properties</CardTitle>
+        <CardTitle>{builder ? 'Developments & lots' : 'Properties'}</CardTitle>
         {canEdit ? (
           <div className="flex flex-wrap gap-2">
             {lots ? (
-              <Button size="sm" variant="secondary" onClick={() => setAddingLots(true)}>
+              <Button size="sm" variant={builder ? 'primary' : 'secondary'} onClick={() => setAddingLots(true)}>
                 Add lots
               </Button>
             ) : null}
-            <Button size="sm" onClick={openNew}>
+            <Button size="sm" variant={builder ? 'secondary' : 'primary'} onClick={openNew}>
               + Add property
             </Button>
           </div>
@@ -318,7 +325,7 @@ export default function PropertiesCard({
       </CardHeader>
       <CardContent>
         {visible.length === 0 ? (
-          <p className="text-ui-base text-ink">No properties yet.</p>
+          <p className="text-ui-base text-ink">{builder ? 'No lots yet. Tap Add lots to start.' : 'No properties yet.'}</p>
         ) : (
           <>
             {plain.length > 0 ? <ul className="divide-y divide-surface-line">{plain.map(renderRow)}</ul> : null}

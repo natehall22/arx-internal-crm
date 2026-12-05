@@ -1,8 +1,14 @@
 import Link from 'next/link'
 
 import FileActions from '@/components/customer-file/FileActions'
-import { StatusPill } from '@/components/ui'
+import { Badge, StatusPill } from '@/components/ui'
 import Stepper from '@/components/customer-file/Stepper'
+import BuilderActions from '@/components/customer-file/BuilderActions'
+import BuilderProgress from '@/components/customer-file/BuilderProgress'
+import { NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
+import { categoryLabel } from '@/lib/categories'
+import type { BuilderState } from '@/lib/builder-customer'
+import { quoteHrefFor } from '@/lib/customer-file/quote-href'
 import NotesSheetButton from '@/components/customer-file/NotesSheetButton'
 import { BottomBar } from '@/components/ui/bottom-bar'
 import { Button } from '@/components/ui/button'
@@ -14,9 +20,10 @@ import { TAB_LABELS } from '@/lib/customer-file/access'
 
 /** Sticky identity block: who, where, how to reach them, which deal, where the deal stands, what's next, pinned alerts. */
 /** `lastContact`: undefined = don't show the line (roofing); null = show "No contact logged". */
-export default function FileHeader({ ctx, canSendForSignature = false, canEditCustomer = false, lastContact }: { ctx: FileContext; canSendForSignature?: boolean; canEditCustomer?: boolean; lastContact?: LastContact | null }) {
+export default function FileHeader({ ctx, canSendForSignature = false, canEditCustomer = false, lastContact, builder = null }: { ctx: FileContext; canSendForSignature?: boolean; canEditCustomer?: boolean; lastContact?: LastContact | null; /** A builder customer (lib/customer-file/builder-state.ts): lots first. Null = the homeowner header, unchanged. */ builder?: BuilderState | null }) {
   const { customer, deal, deals, job, stages, pinned } = ctx
-  const bar = fileBar(ctx)
+  const bar = fileBar(ctx, { builder: !!builder })
+  const quoteHref = builder ? quoteHrefFor(ctx) : null
   const base = `/c/${customer.id}/d/${deal.id}`
   const maps = deal.address_text || customer.address_text
   return (
@@ -25,6 +32,7 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <h1 className="break-words text-ui-xl font-bold text-ink">{customer.name || 'Customer'}</h1>
+            {builder && ctx.category === NEW_BUILD_CATEGORY ? <Badge tone="info" data-testid="category-chip" className="mt-1">{categoryLabel(ctx.category, ctx.categories)}</Badge> : null}
             {lastContact !== undefined && <p className="text-ui-sm font-semibold text-ink">Last contact: {describeLastContact(lastContact)}</p>}
             {maps && (
               <a href={`https://maps.google.com/?q=${encodeURIComponent(maps)}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-tap items-center break-words text-ui-base text-brand-800 underline">
@@ -38,6 +46,7 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
             surface={job ? 'job' : 'overview'}
             canEditCustomer={canEditCustomer}
             canSendForm={canSendForSignature}
+            extraItems={quoteHref ? [{ key: 'start-quote', label: `Start ${ctx.proposalWord.toLowerCase()}`, href: quoteHref }] : []}
           />
         </div>
 
@@ -59,13 +68,15 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
           )}
         </div>
 
-        <Stepper ctx={ctx} base={base} />
+        {builder ? <BuilderProgress line={builder.progressLine} hasLots={builder.lotCount > 0} /> : <Stepper ctx={ctx} base={base} />}
         {/* Phone: the ONE bottom bar holds Notes (full-height sheet) and the ONE next step; from lg up Notes is the side rail and the
             next step sits inline here. No next step on desktop = nothing to show. */}
         {bar.show && (
-          <BottomBar nav inlineAt="lg" className={`lg:pt-2 ${bar.next ? '' : 'lg:hidden'}`}>
+          <BottomBar nav inlineAt="lg" className={`lg:pt-2 ${bar.next || builder ? '' : 'lg:hidden'}`}>
             {bar.notes && <NotesSheetButton customerId={customer.id} dealId={deal.id} canSeeMoney={ctx.canViewJobBilling} surface={surfaceOfSection(currentStageSection(stages, ctx.landing))} />}
-            {bar.next && (
+            {builder ? (
+              <BuilderActions customerId={builder.customerId} lots={builder.lots} agreementsToSend={builder.agreementsToSend} />
+            ) : bar.next && (
               <Button asChild className="flex-1 lg:flex-none">
                 <Link href={`${base}/${bar.next.tab}`}>{bar.next.label} ▸</Link>
               </Button>

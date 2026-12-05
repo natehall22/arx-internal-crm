@@ -20,7 +20,8 @@ import { formatDate } from '@/lib/format'
 import { isFileTab, type FileTab } from '@/lib/customer-file/access'
 import { proposalCountLabel } from '@/lib/customer-file/stage'
 import { loadFile } from '@/lib/customer-file/load'
-import { loadCustomerExtras } from '@/lib/customer-file/customer-extras'
+import { builderStateFrom } from '@/lib/customer-file/builder-state'
+import { loadCustomerExtrasOnce } from '@/lib/customer-file/customer-extras'
 import { requireAuth } from '@/lib/auth'
 import { maySendForms } from '@/lib/signing/access'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -75,12 +76,15 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
       ? loadCheckups(admin, ctx.viewer.orgId, { customerId: customer.id }).catch(() => null)
       : Promise.resolve(null),
     // The customer's own records: properties and the company's custom fields (lib/customer-file/customer-extras.ts).
-    loadCustomerExtras(admin, ctx.viewer, customer.id).catch(() => null),
+    loadCustomerExtrasOnce(admin, ctx.viewer, customer.id).catch(() => null),
   ])
   const bookingCtx = checkups && checkups.some((c) => c.kind === 'inspection' && (c.status === 'due' || c.status === 'booked')) ? await loadCheckupBookingContext(admin, ctx.viewer.orgId).catch(() => null) : null
   const access = extras?.access ?? (await resolveCustomerAccess(admin, ctx.viewer, customer.id).catch(() => null))
+  // A builder (lib/builder-customer.ts): the Properties / Developments card leads the Overview.
+  const builder = !!builderStateFrom(customer.id, ctx.category, extras)
   return (
     <div className="space-y-4">
+      {builder && extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} builder />}
       <Card>
         <CardHeader><CardTitle>This deal</CardTitle><StatusPill domain="opportunity" value={deal.status} /></CardHeader>
         <CardContent>
@@ -124,7 +128,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
         />
       )}
 
-      {extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} />}
+      {extras && !builder && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} />}
 
       {checkups && checkups.length > 0 && (
         <Card>
@@ -184,7 +188,7 @@ async function Files({ customerId, dealId }: { customerId: string; dealId: strin
     .eq('opportunity_id', dealId)
     .eq('org_id', ctx.viewer.orgId)
     .order('created_at', { ascending: false })
-  const extras = await loadCustomerExtras(admin, ctx.viewer, customerId).catch(() => null)
+  const extras = await loadCustomerExtrasOnce(admin, ctx.viewer, customerId).catch(() => null)
   return (
     <div className="space-y-4">
       <Card>
