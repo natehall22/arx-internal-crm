@@ -148,15 +148,42 @@ export function writableAudiences(v: ThreadViewer, deal: DealRef, customerChanne
 
 export type Surface = 'sales' | 'job' | 'overview' | 'other'
 
+/** A message the customer wrote (portal or text, `via`) or one already said TO the customer: replying to it is a conversation with them. */
+export function isCustomerThreadMessage(m: { audience?: Audience | null; via?: 'sms' | 'portal' | null } | null | undefined): boolean {
+  return !!m && (m.audience === 'customer' || m.via === 'portal' || m.via === 'sms')
+}
+
+/**
+ * The audience a reply to `parent` starts as, or null when the parent does not decide it (the normal rules apply).
+ * A reply to a customer's message or to a "To customer" message starts as 'customer' — but only when the person may write it
+ * (`writable` has it: company switch on, not a field role) and there is a customer to send to. Otherwise it stays internal.
+ */
+export function customerReplyStart(parent: { audience?: Audience | null; via?: 'sms' | 'portal' | null } | null | undefined, writable: readonly Audience[], hasCustomer = true): Audience | null {
+  if (!isCustomerThreadMessage(parent)) return null
+  return hasCustomer && writable.includes('customer') ? 'customer' : 'team'
+}
+
+/** What the composer tells the person about a "To customer" message, from what really happens (portal on = shown there; automatic emails on = may be emailed). */
+export function customerNotice(o: { portal: boolean; email: boolean }): string {
+  if (o.portal && o.email) return "To customer — they'll see this in their portal and get an email. Nothing internal, please."
+  if (o.portal) return "To customer — they'll see this in their portal. No email goes out. Nothing internal, please."
+  return 'To customer — they get this by email. Nothing internal, please.'
+}
+
+export const INTERNAL_NOTICE = "Internal note — the customer won't see this"
+
 /** First match wins (notes-messaging spec §7.2). Crew is never chosen automatically. */
 export function defaultAudience(
   v: ThreadViewer,
-  input: { surface: Surface; replyTo?: { audience: Audience | null } | null; dealSold?: boolean; lastUsed?: Audience | null },
+  input: { surface: Surface; replyTo?: { audience: Audience | null; via?: 'sms' | 'portal' | null } | null; dealSold?: boolean; lastUsed?: Audience | null; customerChannel?: boolean; hasCustomer?: boolean },
   deal: DealRef
 ): Audience {
-  const allowed = writableAudiences(v, deal)
+  const allowed = writableAudiences(v, deal, input.customerChannel ?? false)
   const pick = (a: Audience): Audience => (allowed.includes(a) ? a : 'team')
-  // A reply inherits the thread's audience EXCEPT 'customer': going out to the customer is always picked on purpose, never inherited.
+  // A reply to the customer's own message (or to one sent to them) starts as "To customer" when this person may write it.
+  const toCustomer = customerReplyStart(input.replyTo, allowed, input.hasCustomer ?? true)
+  if (toCustomer) return toCustomer
+  // Any other reply inherits the thread's audience.
   if (input.replyTo?.audience && input.replyTo.audience !== 'customer' && allowed.includes(input.replyTo.audience)) return input.replyTo.audience
   if (v.setterLike) return 'team'
   if (input.surface === 'job') return pick('production')

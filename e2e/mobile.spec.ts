@@ -2462,3 +2462,19 @@ test('customer file quick actions / 44px buttons, edit phone in place, Notes she
   expect(patched[0]).toEqual({ phone: '(704) 555-0199' })
   await expectNoSidewaysScroll(page)
 })
+
+// Replying to the customer's portal message: the composer must switch to "To customer" and say so (it used to stay on Team while the
+// line read "Replying to Customer"). Written, not run in the build session (browsers not installed).
+test('thread composer / reply to a portal message starts as To customer and says so', async ({ page }) => {
+  await mockApi(page)
+  const portalMsg = { ...HARNESS_THREAD.messages[4], id: 'cp1', user_id: null, author_name: 'Customer', body: 'Help', audience: 'team', via: 'portal', created_at: '2026-10-22T14:00:00Z' }
+  const thread = { ...HARNESS_THREAD, messages: [portalMsg, ...HARNESS_THREAD.messages], writable: ['team', 'sales', 'production', 'crew', 'customer'], customerPortal: true, customerEmail: false }
+  await page.route(/\/api\/threads\/[^/]+\/messages$/, (route) => route.request().method() === 'GET' ? route.fulfill(json(thread)) : route.fulfill(json({ message: portalMsg })))
+  await page.goto('/dev-harness/customer-file')
+  await expect(page.getByText('From customer portal')).toBeVisible()
+  await page.getByRole('button', { name: 'Reply to customer' }).first().click()
+  await expect(page.getByTestId('replying-to')).toContainText("they'll see this in their portal")
+  await expect(page.getByLabel('Audience')).toHaveValue('customer')
+  await expect(page.getByTestId('audience-notice')).toContainText('No email goes out')
+  await expectNoSidewaysScroll(page)
+})

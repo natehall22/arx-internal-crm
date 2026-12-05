@@ -13,12 +13,15 @@ import type { TextDelivery } from '@/lib/sms/delivery'
 import { noteMentionHighlightRegex } from '@/lib/note-mentions'
 import { useActiveSection } from '@/lib/customer-file/active-section'
 import { surfaceOfSection } from '@/lib/customer-file/sections'
-import { looksLikePricing, type Audience } from '@/lib/threads/visibility'
+import { customerNotice, customerReplyStart, INTERNAL_NOTICE, isCustomerThreadMessage, looksLikePricing, type Audience } from '@/lib/threads/visibility'
 import type { ThreadMessage } from '@/lib/threads/get-thread'
 
 type Payload = {
   /** Texting is on for this company: "To customer" can be sent by text, and sent texts show delivery. */
   texting?: boolean
+  /** What "To customer" does for this company: shown in the portal / emailed. */
+  customerPortal?: boolean
+  customerEmail?: boolean
   textDeliveries?: Record<string, TextDelivery>
   messages: ThreadMessage[]
   pinned: ThreadMessage[]
@@ -44,7 +47,7 @@ const AUDIENCE_HINT: Record<Audience, string> = {
   sales: 'The sales side. Ops can look it up.',
   production: 'Operations and owners.',
   crew: 'Crew will see this on their link',
-  customer: 'Sent to the customer (email or text) and shown in their account',
+  customer: 'The customer sees this',
   private: 'Only you, owners and the people you pick below',
 }
 const AUDIENCE_TONE: Record<Audience, 'neutral' | 'info' | 'warning' | 'accent'> = { team: 'neutral', sales: 'accent', production: 'info', crew: 'warning', customer: 'warning', private: 'neutral' }
@@ -288,6 +291,7 @@ function MessageBubble({ m, data, highlighted, onAct, onReply, parent }: { m: Th
             {privateLabel(m, data)}
           </Badge>
         ) : m.audience && m.audience !== 'team' && <Badge tone={AUDIENCE_TONE[m.audience]}>{AUDIENCE_LABEL[m.audience]}</Badge>}
+        {m.via === 'portal' && <Badge tone="accent">From customer portal</Badge>}
         {m.via === 'sms' && <Badge tone="info">By text</Badge>}
         {data.textDeliveries?.[m.id] && (
           <span className={data.textDeliveries[m.id].state === 'failed' || data.textDeliveries[m.id].state === 'not_sent' ? 'font-semibold text-danger' : 'font-semibold text-ink'} title={data.textDeliveries[m.id].detail ?? undefined}>
@@ -313,7 +317,7 @@ function MessageBubble({ m, data, highlighted, onAct, onReply, parent }: { m: Th
       )}
       {!m.synthetic && (<>
       <div className="mt-1 flex flex-wrap gap-1 text-ui-sm">
-        {!(m.audience === 'private' && !data.writable.includes('private')) && <button type="button" onClick={onReply} className="min-h-tap px-2 font-semibold text-brand-800">Reply</button>}
+        {!(m.audience === 'private' && !data.writable.includes('private')) && <button type="button" onClick={onReply} className="min-h-tap px-2 font-semibold text-brand-800">{isCustomerThreadMessage(m) && data.writable.includes('customer') ? 'Reply to customer' : 'Reply'}</button>}
         <button type="button" onClick={() => setMenu(!menu)} aria-expanded={menu} className="min-h-tap px-2 text-ink-muted">More</button>
       </div>
       {menu && (
@@ -328,6 +332,12 @@ function MessageBubble({ m, data, highlighted, onAct, onReply, parent }: { m: Th
       </>)}
     </li>
   )
+}
+
+/** After a "To customer" message: why the email did not go (the portal still shows it when their portal is on). */
+function emailNotSentNote(state: string, portal: boolean): string {
+  const why = state === 'off' ? 'automatic customer emails are off' : state === 'skipped' ? 'their address is opted out or blocked' : state === 'queued' ? 'it is waiting to send' : "it couldn't be sent"
+  return portal ? `Saved in their portal, but no email went out: ${why}.` : `Saved in the thread, but no email went out: ${why}.`
 }
 
 function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent }: { dealId: string; data: Payload; startSurface: ThreadSurface; replyTo: ThreadMessage | null; onClearReply: () => void; onSent: () => void }) {
@@ -350,8 +360,15 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent }:
   const [byText, setByText] = useState(false)
 
   useEffect(() => { if (!touched.current && !body && data.writable.includes(startAudience)) setAudience(startAudience) }, [startAudience]) // eslint-disable-line react-hooks/exhaustive-deps -- only the starting default of an untouched, empty composer; never on a poll, a keystroke or a scroll
-  useEffect(() => { if (replyTo?.audience === 'customer') setAudience('team') }, [replyTo?.id]) // eslint-disable-line react-hooks/exhaustive-deps -- replying to a customer message starts as Team; "To customer" is picked on purpose
-  const locked = !!replyTo?.audience && replyTo.audience !== 'customer' // a reply keeps its thread's audience, except customer: that is picked on purpose
+  // Replying to the customer's own message (or to one sent to them) starts as "To customer" when this person may write it; any other reply
+  // starts as before. When that reply ends (sent or cancelled) the composer goes back to its starting audience, never staying on "To customer".
+  const replyStarted = useRef(false)
+  useEffect(() => {
+    const start = customerReplyStart(replyTo, data.writable)
+    if (start) { setAudience(start); replyStarted.current = true; return }
+    if (replyStarted.current) { replyStarted.current = false; setAudience(data.writable.includes(startAudience) ? startAudience : 'team') }
+  }, [replyTo?.id]) // eslint-disable-line react-hooks/exhaustive-deps -- only when the reply target changes
+  const locked = !!replyTo?.audience && replyTo.audience !== 'customer' && !isCustomerThreadMessage(replyTo) // a reply keeps its thread's audience, except a conversation with the customer: that offers customer or team
   const effective = locked && replyTo?.audience && data.writable.includes(replyTo.audience) ? replyTo.audience : audience
   useEffect(() => {
     fetch(`/api/threads/${dealId}/mentionable?audience=${effective}${effective === 'private' ? `&visible=${(replyTo?.audience === 'private' ? replyTo.visible_user_ids : readers).join(',')}` : ''}`).then((r) => (r.ok ? r.json() : { users: [] })).then((j) => setPeople(j.users ?? [])).catch(() => setPeople([]))
@@ -364,6 +381,10 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent }:
   }, [dealId, choosingReaders, everyone.length])
 
   const toCustomer = effective === 'customer'
+  // The customer has written through their portal / by text on this deal (or you are answering them): make the audience impossible to miss.
+  const customerWrote = isCustomerThreadMessage(replyTo) || [...data.messages, ...data.pinned].some((m) => m.via === 'portal' || m.via === 'sms')
+  const canToCustomer = data.writable.includes('customer')
+  const [sentNote, setSentNote] = useState<string | null>(null)
   const { data: textData, record: recordTextConsent } = useTextStatus(dealId, !!data.texting && toCustomer)
   const textReady = textData?.status?.state === 'ready'
   const sendingText = toCustomer && byText && !!data.texting
@@ -382,7 +403,10 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent }:
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ body, audience: effective, ...(choosingReaders ? { visibleUserIds: readers } : {}), ...(sendingText ? { channel: 'sms' } : {}), replyToId: replyTo?.id ?? null, selectedMentionIds: picked, priority: priority === 'fyi' ? null : priority, allowSetters, clientId: clientId.current, surface: 'other' }),
       })
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Not sent — tap to retry')
+      const out = await res.json().catch(() => ({})) as { error?: string; emailed?: string }
+      if (!res.ok) throw new Error(out.error || 'Not sent — tap to retry')
+      // "To customer" by email: say plainly when the email did not go (the message itself is saved either way).
+      setSentNote(effective === 'customer' && !sendingText && out.emailed && out.emailed !== 'sent' ? emailNotSentNote(out.emailed, !!data.customerPortal) : null)
       touched.current = false
       setBody(''); setPicked([]); setReaders([]); setPriority('fyi'); setAllowSetters(false); onClearReply()
       clientId.current = crypto.randomUUID()
@@ -396,11 +420,11 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent }:
 
   return (
     <div className="shrink-0 border-t border-surface-line p-3">
-      {replyTo && <p className="mb-1 text-ui-sm text-ink-muted">Replying to {replyTo.author_name} <button type="button" onClick={onClearReply} className="min-h-tap px-2 underline">Cancel</button></p>}
+      {replyTo && <p className="mb-1 text-ui-sm text-ink-muted" data-testid="replying-to">{isCustomerThreadMessage(replyTo) ? (effective === 'customer' ? "Replying to the customer — they'll see this in their portal" : 'Internal reply — the customer won\'t see this') : <>Replying to {replyTo.author_name}</>} <button type="button" onClick={onClearReply} className="min-h-tap px-2 underline">Cancel</button></p>}
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <label className="sr-only" htmlFor="aud">Audience</label>
         <select id="aud" value={effective} disabled={locked} onChange={(e) => { touched.current = true; setAudience(e.target.value as Audience) }} className="min-h-tap rounded-ui border border-surface-line bg-surface px-2 text-ui-base text-ink">
-          {data.writable.map((a) => <option key={a} value={a}>{AUDIENCE_LABEL[a]}</option>)}
+          {data.writable.map((a) => <option key={a} value={a}>{a === 'customer' ? 'To customer (they will see it)' : a === 'team' && canToCustomer ? 'Team (internal, not the customer)' : AUDIENCE_LABEL[a]}</option>)}
         </select>
         <select aria-label="Priority" value={priority} onChange={(e) => setPriority(e.target.value as typeof priority)} className="min-h-tap rounded-ui border border-surface-line bg-surface px-2 text-ui-base text-ink">
           <option value="fyi">FYI</option>
@@ -427,7 +451,14 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent }:
         </div>
       )}
       {sendingText && textData?.status?.state === 'blocked' && <div className="mb-2"><TextBlockedNotice status={textData.status} onRecord={recordTextConsent} /></div>}
-      {toCustomer && !sendingText && <p className="mb-2 rounded-ui bg-amber-50 p-2 text-ui-sm font-semibold text-ink">The customer gets this by email and can read it in their account. Nothing internal, please.</p>}
+      {toCustomer && !sendingText && <p className="mb-2 rounded-ui bg-amber-50 p-2 text-ui-sm font-semibold text-ink" data-testid="audience-notice">{customerNotice({ portal: !!data.customerPortal, email: !!data.customerEmail })}</p>}
+      {!toCustomer && customerWrote && effective !== 'private' && (
+        <p className="mb-2 rounded-ui border border-surface-line bg-surface p-2 text-ui-sm font-semibold text-ink" data-testid="audience-notice">
+          {INTERNAL_NOTICE}{' '}
+          {canToCustomer && <button type="button" className="min-h-tap px-2 font-semibold text-brand-800 underline" onClick={() => { touched.current = true; setAudience('customer') }}>Send to the customer instead</button>}
+        </p>
+      )}
+      {sentNote && <p role="status" className="mb-2 rounded-ui bg-amber-50 p-2 text-ui-sm font-semibold text-ink">{sentNote}</p>}
       {sendingText && textReady && <p className="mb-2 rounded-ui bg-amber-50 p-2 text-ui-sm font-semibold text-ink">Texts {textData?.status?.state === 'ready' ? textData.status.masked : 'the customer'} from your company number ({body.length}/{STAFF_TEXT_MAX}). They can read it in their account too. Nothing internal, please.</p>}
       {choosingReaders && (
         <fieldset className="mb-2 rounded-ui border border-surface-line p-2">

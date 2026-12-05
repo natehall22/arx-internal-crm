@@ -12,6 +12,7 @@ import { resolveThreadViewer } from '@/lib/threads/viewer'
 import {
   canReadMessage,
   defaultAudience,
+  isCustomerThreadMessage,
   looksLikePricing,
   writableAudiences,
   type Audience,
@@ -135,14 +136,17 @@ export async function postMessage(
   if (parent?.audience === 'private' && !allowed.includes('private')) return { ok: false, status: 403, error: 'Only owners can reply to a private note' }
 
   let audience: Audience
-  // A reply inherits the parent's audience, never 'customer' (that one is always chosen on purpose).
-  if (parent?.audience && parent.audience !== 'customer' && allowed.includes(parent.audience)) {
+  const customerChannel = features.customerPortal || features.customerMessages || features.texting
+  // A reply to the customer's own message (or to one sent to them) is a conversation with them: it starts as "To customer" when this
+  // person may write it, and an explicit pick (customer or team) wins. Any other reply inherits the parent's audience.
+  const customerThread = isCustomerThreadMessage(parent)
+  if (!customerThread && parent?.audience && parent.audience !== 'customer' && allowed.includes(parent.audience)) {
     audience = parent.audience
   } else if (draft.audience) {
     if (!allowed.includes(draft.audience)) return { ok: false, status: 403, error: `You cannot write ${draft.audience} messages` }
     audience = draft.audience
   } else {
-    audience = defaultAudience(viewer, { surface: draft.surface ?? 'other', replyTo: parent }, dealRef)
+    audience = defaultAudience(viewer, { surface: draft.surface ?? 'other', replyTo: parent, customerChannel, hasCustomer: !!deal.customer_id }, dealRef)
   }
   // "To customer" needs a customer to send it to (it is emailed and shown in their portal).
   if (audience === 'customer' && !deal.customer_id) return { ok: false, status: 409, error: 'This deal has no customer on file yet, so there is nobody to send it to.' }

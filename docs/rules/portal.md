@@ -41,7 +41,7 @@ system — a portal session is a row (`portal_sessions`) tied to ONE customer of
 - **Messages are the thread, not a second store.** The customer's message = `postCustomerMessage` (`lib/threads/post-message.ts`): an
   `activities` row, `origin 'customer_portal'`, audience `team`, type `text` (job catch-up reads it as the customer's contact). Staff reply
   with the new audience **`customer`** ("To customer" on the thread composer; non-field roles only; reads like `team` for staff in
-  `visibility.ts` and SQL `message_visible_to`); the thread route then emails it via `sendCustomerReply` (company From; skipped for
+  `visibility.ts` and SQL `message_visible_to`); a reply to a customer's portal / text message or to a "To customer" message STARTS as "To customer" (`customerReplyStart`, one rule for composer and `postMessage`; only where `writableAudiences` offers it, so never field roles or a company with portal, customer emails and texting all off; staff can switch to Team; the composer says plainly who sees it and portal messages carry a "From customer portal" tag); the thread route then emails it via `sendCustomerReply` (only with `customerMessages` ON and at least one automatic email type on; otherwise portal only) (company From; skipped for
   opted-out / suppressed addresses; the portal shows it either way). The portal reads ONLY its own customer's rows with audience `customer` or
   origin `customer_portal`, through the allow-list reader `lib/threads/portal-thread.ts` — never the staff visibility rules. The company is
   also emailed on a new customer message.
