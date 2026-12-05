@@ -24,6 +24,7 @@ export function PhotoField({
   imageUrl,
   canEdit,
   layout = 'card',
+  expectedUpdatedAt,
   onChange,
 }: {
   endpoint: string
@@ -31,11 +32,14 @@ export function PhotoField({
   imageUrl: string | null
   canEdit: boolean
   layout?: 'thumb' | 'card'
+  /** The row's save version the screen holds (plan templates): sent with the change; a row that moved on answers 409. */
+  expectedUpdatedAt?: string | null
   onChange?: (c: PhotoChange) => void
 }) {
   const [url, setUrl] = React.useState(imageUrl)
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
+  const [note, setNote] = React.useState<string | null>(null)
   const [over, setOver] = React.useState(false)
   const inputRef = React.useRef<HTMLInputElement>(null)
   const busyRef = React.useRef(false)
@@ -44,19 +48,23 @@ export function PhotoField({
   async function upload(files: File[]) {
     const file = files[0]
     if (!file || busyRef.current) return
-    if (!TYPES.includes(file.type)) return setError('Use a JPEG, PNG, WebP or GIF picture')
     busyRef.current = true
     setBusy(true)
     setError(null)
+    setNote(null)
     try {
+      // The type is checked AFTER shrinking: a phone photo (HEIC) that the browser can convert becomes a JPEG first.
+      const shrunk = await shrinkFileForUpload(file)
+      if (!TYPES.includes(shrunk.type)) throw new Error('Use a JPEG, PNG, WebP or GIF picture')
       const form = new FormData()
-      form.append('file', await shrinkFileForUpload(file))
+      form.append('file', shrunk)
+      if (expectedUpdatedAt) form.append('expectedUpdatedAt', expectedUpdatedAt)
       const res = await fetch(endpoint, { method: 'POST', body: form })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Upload failed')
       setUrl(data.image_url)
       onChange?.({ image_url: data.image_url, updated_at: data.updated_at })
-      if (files.length > 1) setError('Only one photo is kept, so the first one was used')
+      if (files.length > 1) setNote('Only one photo is kept, so the first one was used')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed')
     } finally {
@@ -71,8 +79,9 @@ export function PhotoField({
     busyRef.current = true
     setBusy(true)
     setError(null)
+    setNote(null)
     try {
-      const res = await fetch(endpoint, { method: 'DELETE' })
+      const res = await fetch(expectedUpdatedAt ? `${endpoint}?expectedUpdatedAt=${encodeURIComponent(expectedUpdatedAt)}` : endpoint, { method: 'DELETE' })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Remove failed')
       setUrl(null)
@@ -120,6 +129,7 @@ export function PhotoField({
           </button>
         ) : null}
         {error ? <p role="alert" className="text-ui-sm font-medium text-red-700">{error}</p> : null}
+        {note ? <p role="status" className="text-ui-sm text-ink">{note}</p> : null}
       </div>
     )
   }
@@ -169,16 +179,17 @@ export function PhotoField({
           void upload(f)
         }}
       />
-      <div className="flex flex-col text-xs">
-        <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="text-left text-brand-700 hover:text-brand-900 disabled:text-gray-600">
+      <div className="flex flex-col text-sm">
+        <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="min-h-tap text-left text-brand-700 hover:text-brand-900 disabled:text-gray-600">
           {busy ? 'Uploading…' : url ? 'Change' : 'Add photo'}
         </button>
         {url ? (
-          <button type="button" onClick={() => void remove()} disabled={busy} className="text-left text-red-700 hover:text-red-900 disabled:text-gray-600">
+          <button type="button" onClick={() => void remove()} disabled={busy} className="min-h-tap text-left text-red-700 hover:text-red-900 disabled:text-gray-600">
             Remove
           </button>
         ) : null}
-        {error ? <span className="text-red-700">{error}</span> : null}
+        {error ? <span role="alert" className="text-red-700">{error}</span> : null}
+        {note ? <span role="status" className="text-ink">{note}</span> : null}
       </div>
     </div>
   )

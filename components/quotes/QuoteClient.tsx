@@ -216,28 +216,31 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
               const on = !r.optional || (a ? a.chosenNames.includes(r.name) : picked.has(r.id))
               return (
                 <li key={r.id}>
-                  {r.imageUrl ? <PhotoBanner src={r.imageUrl} alt={r.name} className={`rounded-t-ui border border-b-0 ${on ? 'border-[#1f2937]' : 'border-[#d6d3c9]'}`} /> : null}
-                  <label className={`flex min-h-[56px] items-start gap-3 rounded-xl border p-3 ${r.imageUrl ? 'rounded-t-none' : ''} ${on ? 'border-[#1f2937] bg-[#f1efe8]' : 'border-[#d6d3c9]'} ${r.optional && !a ? 'cursor-pointer' : ''}`}>
-                    {r.optional ? (
-                      <input
-                        type="checkbox"
-                        className="mt-1 h-6 w-6 shrink-0"
-                        checked={on}
-                        disabled={!!a}
-                        onChange={(e) =>
-                          setPicked((prev) => {
-                            const next = new Set(prev)
-                            if (e.target.checked) next.add(r.id)
-                            else next.delete(r.id)
-                            return next
-                          })
-                        }
-                      />
-                    ) : null}
-                    <span className="flex-1 text-base text-[#2c2c2a]">
-                      <span className="font-semibold">{r.name}</span>
-                      <span data-testid="recurring-detail" className="block text-base">{r.detail}</span>
-                      {r.description ? <span className="block text-sm">{r.description}</span> : null}
+                  {/* With a photo the banner sits INSIDE the label (tapping it ticks an optional plan) and the label clips it to the same corners. */}
+                  <label className={`${r.imageUrl ? 'block overflow-hidden' : 'flex min-h-[56px] items-start gap-3 p-3'} rounded-xl border ${on ? 'border-[#1f2937] bg-[#f1efe8]' : 'border-[#d6d3c9]'} ${r.optional && !a ? 'cursor-pointer' : ''}`}>
+                    {r.imageUrl ? <PhotoBanner src={r.imageUrl} alt={r.name} /> : null}
+                    <span className={r.imageUrl ? 'flex min-h-[56px] items-start gap-3 p-3' : 'contents'}>
+                      {r.optional ? (
+                        <input
+                          type="checkbox"
+                          className="mt-1 h-6 w-6 shrink-0"
+                          checked={on}
+                          disabled={!!a}
+                          onChange={(e) =>
+                            setPicked((prev) => {
+                              const next = new Set(prev)
+                              if (e.target.checked) next.add(r.id)
+                              else next.delete(r.id)
+                              return next
+                            })
+                          }
+                        />
+                      ) : null}
+                      <span className="flex-1 text-base text-[#2c2c2a]">
+                        <span className="font-semibold">{r.name}</span>
+                        <span data-testid="recurring-detail" className="block text-base">{r.detail}</span>
+                        {r.description ? <span className="block text-sm">{r.description}</span> : null}
+                      </span>
                     </span>
                   </label>
                 </li>

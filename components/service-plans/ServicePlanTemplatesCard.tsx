@@ -17,7 +17,7 @@ const ADD_TYPE = '__add_service_type__'
 type TradeRow = { slug: string; label: string; active?: boolean }
 const squeeze = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase()
 
-type Load = { ready: boolean; canEdit: boolean; templates: ServicePlanTemplate[]; starters: StarterTemplate[]; trades: Array<{ slug: string; label: string }>; crews: Option[]; people: Option[] }
+type Load = { ready: boolean; canEdit: boolean; photos?: boolean; templates: ServicePlanTemplate[]; starters: StarterTemplate[]; trades: Array<{ slug: string; label: string }>; crews: Option[]; people: Option[] }
 type Draft = { id: string | null; updated_at: string | null; name: string; trade: string; description: string; service_lines: string; seasons: Season[]; billing_basis: BillingBasis; taxable: boolean; pricing: PlanPricing; steps: PlanStep[]; active: boolean }
 type Detail = { template: ServicePlanTemplate; plans: number; behind: number; history: Array<{ id: string; action: string; at: string; by: string | null; lines: string[] }> }
 
@@ -217,18 +217,19 @@ export default function ServicePlanTemplatesCard() {
               }}
             >
               <Field label="Name *">{(a) => <Input {...a} className="text-base" maxLength={120} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />}</Field>
-              {draft.id ? (
+              {draft.id && d.photos !== false ? (
                 <div className="flex flex-col gap-1">
                   <span className="text-ui-base font-semibold text-ink">Photo</span>
-                  {/* Saves on its own (not with Save template); keep the editor's save version current so the next save is not refused. */}
+                  {/* Saves on its own (not with Save template), against the version this editor holds (a changed template answers 409); only then does the editor take the new version. */}
                   <PhotoField
                     endpoint={`/api/admin/service-plan-templates/${draft.id}/image`}
                     name={draft.name || 'Plan'}
                     imageUrl={d.templates.find((x) => x.id === draft.id)?.image_url ?? null}
+                    expectedUpdatedAt={draft.updated_at}
                     canEdit={d.canEdit}
                     onChange={(c) => {
                       if (c.updated_at) setDraft((cur) => (cur ? { ...cur, updated_at: c.updated_at as string } : cur))
-                      void load()
+                      setData((cur) => (cur ? { ...cur, templates: cur.templates.map((x) => (x.id === draft.id ? { ...x, image_url: c.image_url, updated_at: c.updated_at ?? x.updated_at } : x)) } : cur))
                     }}
                   />
                 </div>

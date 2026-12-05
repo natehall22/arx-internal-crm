@@ -4,6 +4,7 @@ import { activeTrades, loadOrgTrades } from '@/lib/org-trades'
 import { STARTER_TEMPLATES } from '@/lib/service-plan-starters'
 import { servicePlanRouteAuth } from '@/lib/service-plans-access'
 import { SERVICE_PLANS_NOT_READY, loadTemplates, saveTemplate } from '@/lib/service-plans-db'
+import { planPhotosReady } from '@/lib/entity-photo'
 import { orgDb } from '@/lib/supabase/org-db'
 
 export const dynamic = 'force-dynamic'
@@ -30,6 +31,8 @@ export async function GET() {
   return NextResponse.json({
     ready,
     canEdit: ctx.templates,
+    // False only when the photo column is not there yet (the editors then hide the photo control).
+    photos: ctx.templates ? await planPhotosReady(ctx.admin, ctx.orgId) : true,
     templates: hidePrices ? templates.map((t) => ({ ...t, pricing: { ...t.pricing, tiers: t.pricing.tiers.map((x) => ({ ...x, price: null })) } })) : templates,
     starters: ctx.templates ? STARTER_TEMPLATES : [],
     trades: activeTrades(trades).map((t) => ({ slug: t.slug, label: t.label })),

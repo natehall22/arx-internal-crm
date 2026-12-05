@@ -18,9 +18,10 @@ import {
   packagePrice,
   type IncludedService,
 } from '@/lib/service-packages'
+import { PHOTOS_NOT_READY } from '@/lib/photos-copy'
 import type { ServicePlanTemplate } from '@/lib/service-plans'
 
-type Load = { ready: boolean; canEdit: boolean; templates: ServicePlanTemplate[]; trades: Array<{ slug: string; label: string }>; items: Array<{ id: string; name: string }> }
+type Load = { ready: boolean; canEdit: boolean; photos?: boolean; templates: ServicePlanTemplate[]; trades: Array<{ slug: string; label: string }>; items: Array<{ id: string; name: string }> }
 
 type Draft = { name: string; price: string; term: string; description: string; trade: string; taxable: boolean; active: boolean; services: IncludedService[] }
 
@@ -183,9 +184,19 @@ export default function PackageEditor({ id }: { id: string | null }) {
           <CardTitle>Photo</CardTitle>
         </CardHeader>
         <CardContent>
-          {template ? (
-            // A photo is not part of the package's saved fields: it saves on its own, and the template reloads for its new save version.
-            <PhotoField endpoint={`/api/admin/service-plan-templates/${template.id}/image`} name={template.name} imageUrl={template.image_url ?? null} canEdit={d.canEdit} onChange={() => void load()} />
+          {template && d.photos === false ? (
+            <p className="text-ui-base text-ink">{PHOTOS_NOT_READY}</p>
+          ) : template ? (
+            // A photo is not part of the package's saved fields: it saves on its own against the version this page holds (a changed
+            // package answers 409), and only then does the page take the new version. No reload: that would pair a new version with a stale draft.
+            <PhotoField
+              endpoint={`/api/admin/service-plan-templates/${template.id}/image`}
+              name={template.name}
+              imageUrl={template.image_url ?? null}
+              expectedUpdatedAt={template.updated_at}
+              canEdit={d.canEdit}
+              onChange={(c) => setTemplate((cur) => (cur ? { ...cur, image_url: c.image_url, updated_at: c.updated_at ?? cur.updated_at } : cur))}
+            />
           ) : (
             <p className="text-ui-base text-ink">Save the package first, then add its photo.</p>
           )}
