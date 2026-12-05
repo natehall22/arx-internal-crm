@@ -10,8 +10,8 @@ Migration `supabase/migrations/202611120040_jobber_import.sql` (NOT applied; DB 
 
 | Export | Where in Jobber | Notes |
 |---|---|---|
-| Clients & properties | Clients → More Actions → Export Clients → CSV | Emailed. Over ~1,500 clients come as **several files** — add them all ([Export client information](https://help.getjobber.com/en/articles/export-client-information/)). One row per client **property**; `J-ID` = `<client id>_<property id>`. Includes tags, property addresses, contact info and custom fields. |
-| Recurring jobs | Insights → Reports → Recurring jobs → Export to CSV → all columns | Columns ([Recurring jobs report](https://help.getjobber.com/es/articles/recurring-jobs-report/)): Job #, Job title, Client name/email/phone, service + billing address, Billing type, Automatic invoicing, Visits assigned to, Line items, Total ($), Completed visits, Number of invoices, Schedule start/end date, custom fields. **No frequency column.** |
+| Clients & properties | Clients → More Actions → Export Clients (filter: all, archived if wanted) → CSV | Emailed. Over ~1,500 clients come as **several files** — add them all ([Export client information](https://help.getjobber.com/en/articles/export-client-information/)). One row per client **property**; `J-ID` = `<client id>_<property id>`. Includes tags, property addresses, contact info and custom fields. |
+| Recurring jobs | Insights → Reports → Recurring jobs → date range all time → Export → All Columns | Columns ([Recurring jobs report](https://help.getjobber.com/es/articles/recurring-jobs-report/)): Job #, Job title, Client name/email/phone, service + billing address, Billing type, billing frequency, Automatic invoicing, Visits assigned to, visit frequency ("How often visits are scheduled", optional), Line items, Total ($), Completed visits, Number of invoices, Schedule start/end date, closed date, custom fields. Exact header text not published — aliases in `columns.ts`. |
 | Visits | Insights → Reports → Visits → Export to CSV | Job #, Date, Visit title, client, service address, Visit completed, Assigned to, Line items, One-off job ($), Visit based ($), Job type ([Visits report](https://help.getjobber.com/en/articles/visits-report/)). Used to work out how often a recurring job runs. |
 | Invoices | Insights → Reports → Invoices → Export to CSV | Invoice #, Client name/email, addresses, Subject, Created/Issued/Due date, Marked paid date, Job #s, Status, Line items "(qty, $total)", Total ($), Tip ($), Balance ($), Tax (%), Deposit ($), Discount ($), Tax amount ($) ([Invoices report](https://help.getjobber.com/en/articles/invoices-report/)). |
 | Quotes | Insights → Reports → Quotes → Export to CSV | Quote #, client, service address, Salesperson, Title, Status, Line items, Subtotal/Total/Discount, deposits, Job #s, Drafted/Sent/Approved/Converted/Archived date ([Quotes report](https://help.getjobber.com/es/articles/quotes-report/)). |
@@ -56,10 +56,14 @@ added; not built.
 | Client (all rows with the same J-ID client part) | `customers` (+ `import_source='jobber'`, `import_source_id` = Jobber client id) | Name = Display Name / company / first+last; first valid email and phone; billing address → `address_text`. Matched to an existing customer by THE identity rule (`matchExistingCustomer` = `findExistingCustomer`: email, phone, exact name+address) → **linked**: only blank details filled. |
 | Each service address row | `properties` (`source 'import'`, id = full J-ID) | Same-address rule is SQL `property_address_key` (asked for the whole list at once, `property_address_keys`). A client with no service address gets one from the billing address. |
 | `CFx[Label]` columns, Tags, Lead source, extra phones/emails, Archived, unknown columns, "Keep as a note" | Custom fields (text) on the customer / property | Matched to your fields by name; new ones made via `saveDefinitionChange`; values checked by `cleanFieldValue`; ≤ 50 per record type. |
-| Recurring job | `service_plans`, **paused, no resume date ("needs review")**, or **ended** if it ended in Jobber | Schedule: from the Visits report (gaps per month → seasons, usual weekday), else words in the title ("bi-weekly"), else weekly all year — each says so. Price = sum of the job's per-visit line items; fixed-price jobs get no price. Tax off. Trade = the service type picked on Check. No visits are made until someone taps Resume. |
+| Recurring job | `service_plans`, **paused, no resume date ("needs review")**, or **ended** if it ended in Jobber | Schedule: Jobber's visit-frequency column when it reads as a plan frequency ("Weekly", "Every 2 weeks", "Monthly on the 1st", "Every week on Monday"; months from the Visits report when present), else the Visits report (gaps per month → seasons, usual weekday), else words in the title, else weekly all year — Check lists which plans used the column and which were guessed. Crew (`default_sub_id`): "Visits assigned to" (else the most common Visits-report assignee) when it names exactly ONE active crew (case/space-insensitive); otherwise none, and the names are listed on Check and "Plans to check". Price: "Per visit" → sum of per-visit line items (`per_visit`); "Fixed price" invoiced monthly / yearly → the line items as a set price `per_month` / `per_year` (Jobber: "a set price per invoicing period"); anything else blank, listed FIRST on "Plans to check". Tax off. Trade = the service type picked on Check. No visits are made until someone taps Resume. |
 | Invoice | `job_invoices` without a job (kind `service`), Jobber's number (`J-<n>` if yours already has it), Jobber's status/totals/tax snapshot, `paid_outside_cents` | Bad debt → void ("Bad debt in Jobber"). Lines = Jobber's "(qty, $total)" items + one line for discount / tip / rounding so they add up; unreadable line items → one line. |
 | Product / service | `pricebook_items` (add-on, unit each, category = Jobber category) | Same name already in your price book → yours kept. |
 | Quote, one-off job | Kept on the import as **history**: Customer page → "From Jobber" (open quotes marked) | No deal, job or proposal is made (roofing-shaped objects; Tesla step 1). |
+| Completed visits (Visits report) | A `history` item per recurring job (`visits:<job #>`: count, first and last visit day) + "Last visit in Jobber" on the plan's review line | **Never made as visits.** A completed service visit is what invoicing reads (`loadCompletedServiceVisits`, paused and ended plans included), so history rows would show as ready to bill. Undo removes the history item with the run. |
+| Client notes ("Notes" column, or any column set to "Keep as a note") | Customer field "Notes from Jobber" | Not a thread note: the thread write path (`postMessage`) is deal-only and imported customers have no deal (and the deal-less customer page has no thread). Undo removes it with the customer. |
+| Autopay / card on file column (clients or recurring) | Only a yes/no on the import item | Results screen: "Paid automatically in Jobber" list, each with "Send card link" (the existing `POST /api/customers/[id]/card`, billing staff, Stripe save-card page). Online payments off → "Turn on online payments to collect cards". |
+| Card / bank number columns or card-looking cells | Nothing | Emptied before the file is stored (`scrubCardData`, `isSensitiveHeader`, `looksLikeCardNumber`); the column can't be mapped. |
 | Client in a report but not in the clients file | A customer made from the report row (listed) | |
 
 ## Re-running, resuming, undo
@@ -88,11 +92,24 @@ added; not built.
   signed links with `Content-Disposition: attachment`.
 - Signed out → 401, not an owner → 403; every action is in the cross-company break-in suite.
 
+## Pilot, reconciliation (2026-12-04)
+
+- **Pilot** (Check: "Import the first 20 clients only"): the first 20 importable clients in file order, with their properties,
+  plans, invoices and history; everything else is skipped quietly (no problem line per row; the summary says how many).
+  Report rows for clients not in the clients file wait for the full run. Results screen → **Run all clients now** copies the
+  pilot's files and column choices into a new draft (`startFullAfterPilot`, pilot off) and checks it; rows the pilot made keep
+  their Jobber id, so the full run updates them (no duplicates; tested pilot → full in `jobber-import-db.test.ts`).
+- **Reconciliation** after Import: clients, properties, plans, invoices, open invoices, total owed — "In Jobber's files"
+  (Check's `fileTotals`, every row before anything is left out) vs "Brought over" (done items; open/owed from the invoice
+  payloads written). The screen tells the owner to compare total owed with Jobber's Client balance summary report.
+- **Leaving Jobber:** cancel the subscription, don't close the account (closing deletes everything); keep it 2–4 weeks.
+
 ## Not built / open
 
 - The Jobber history card is on the customer page without deals (`/c/[customerId]`), not yet on the deal Overview.
-- Visits history (past visit rows) is used only to infer schedules; past visits are not created as work orders.
-- Fixed-price / monthly recurring jobs need their price and billing set by hand (listed on "Plans to check").
+- Past visits are not created as work orders (they would be billed); only the last visit day / count is kept. A history row
+  that invoicing ignores would need a "history" flag on work orders read by every billing / payroll / crew reader.
+- Fixed-price jobs invoiced on any schedule other than monthly / yearly need their price set by hand (listed first).
 - Report header spellings are from Jobber's docs, not a real report export — first real Precision export: check the mapping
   screen and add any new spelling to `JOBBER_FIELDS` (lib/jobber-import/columns.ts).
 - Running it for a client "on their behalf": log in as an owner of that company (owners only by design).

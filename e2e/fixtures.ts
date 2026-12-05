@@ -1007,7 +1007,23 @@ export const HARNESS_JOBBER_RUN = {
     },
     newFields: [{ entity: 'customer', label: 'Gate code' }, { entity: 'customer', label: 'Tags' }, { entity: 'customer', label: 'Lead source' }, { entity: 'property', label: 'Mowing height' }],
     invoices: { open: 41, openBalanceCents: 1284500, paid: 1236, draft: 9, void: 4 },
-    plans: { total: 211, fromVisits: 198, ended: 13 },
+    plans: {
+      total: 211,
+      fromVisits: 9,
+      ended: 13,
+      bySource: { column: 198, visits: 9, words: 2, default: 2 },
+      guessed: [
+        { label: 'Job #41 · Spring cleanup', how: 'visits' },
+        { label: 'Job #77 · Mowing', how: 'default' },
+      ],
+      crewMatched: 190,
+      crewUnmatched: [{ label: 'Job #12 · Mowing', names: ['Bob Smith'] }],
+      priceBlank: 6,
+      visitHistory: { jobs: 180, visits: 5210 },
+    },
+    fileTotals: { clients: 412, properties: 431, plans: 211, invoices: 1290, openInvoices: 41, openBalanceCents: 1284500 },
+    autopay: 37,
+    pilot: null,
     duplicates: [{ reason: 'Already in your customers (same phone) — linked, only blank details filled', names: ['Jane Smith', 'J. Smith'] }],
     problems: [
       { severity: 'error', file: 'invoices.csv', row: 88, message: 'No total — left out' },
@@ -1033,7 +1049,36 @@ export const HARNESS_JOBBER_DONE = {
   run: { ...HARNESS_JOBBER_RUN, status: 'done', finished_at: '2026-11-11T15:10:00Z' },
   progress: { total: 2444, pending: 0, done: 2440, failed: 4, skipped: 0, undone: 0, kept: 0 },
   needsALook: [{ id: 'i1', kind: 'invoice', label: 'Invoice #1088', status: 'failed', problems: [], error: 'Its customer wasn’t brought over', undo_note: null }],
-  reviewPlans: [{ planId: 'p1', customerId: 'c1', name: 'Weekly lawn maintenance', review: ['How often was worked out from 31 visits in Jobber — check it.', 'Tax is off — turn it on if this service is taxable.'] }],
+  reviewPlans: [
+    { planId: 'p2', customerId: 'c2', name: 'HOA grounds', priceBlank: true, crewUnmatched: [], review: ['No price: Jobber billed it “Fixed price” — set the price and how it’s billed.', 'Tax is off — turn it on if this service is taxable.'] },
+    { planId: 'p1', customerId: 'c1', name: 'Weekly lawn maintenance', priceBlank: false, crewUnmatched: [], review: ['How often was worked out from 31 visits in Jobber — check it.', 'Tax is off — turn it on if this service is taxable.'] },
+  ],
+  reconciliation: {
+    rows: [
+      { key: 'clients', label: 'Clients', files: 412, imported: 408 },
+      { key: 'properties', label: 'Properties', files: 431, imported: 431 },
+      { key: 'plans', label: 'Recurring jobs → plans', files: 211, imported: 211 },
+      { key: 'invoices', label: 'Invoices', files: 1290, imported: 1286 },
+      { key: 'openInvoices', label: 'Open invoices', files: 41, imported: 41 },
+      { key: 'owed', label: 'Total owed', files: 1284500, imported: 1284500, money: true },
+    ],
+    fromReports: 3,
+    pilot: false,
+  },
+  autopay: {
+    available: false,
+    featureOn: false,
+    customers: [
+      { customerId: 'c1', name: 'Jane Smith', email: 'jane@example.com' },
+      { customerId: 'c3', name: 'A very long customer name for a narrow phone screen LLC', email: null },
+    ],
+  },
+}
+export const HARNESS_JOBBER_DONE_CARDS = {
+  ...HARNESS_JOBBER_DONE,
+  run: { ...HARNESS_JOBBER_DONE.run, options: { ...HARNESS_JOBBER_RUN.options, pilot: true } },
+  reconciliation: { ...HARNESS_JOBBER_DONE.reconciliation, pilot: true },
+  autopay: { ...HARNESS_JOBBER_DONE.autopay, available: true, featureOn: true },
 }
 
 // Move signed documents (components/signed-import/MoveSignedDocuments.tsx): files added and read, one matched, one to pick, one not finished.

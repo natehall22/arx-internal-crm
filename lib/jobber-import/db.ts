@@ -23,10 +23,12 @@ import { insertImportedProperty } from '@/lib/properties-db'
 import { cleanImportedPlanPatch, createImportedServicePlan } from '@/lib/service-plans-db'
 import { ymdInZone } from '@/lib/service-plans'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { loadOnlinePayments } from '@/lib/online-payments/accounts'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
 
-import { detectFileKind, isColumnTarget, JOBBER_FILE_KINDS, type JobberFileKind } from './columns'
+import { detectFileKind, isColumnTarget, isSensitiveHeader, JOBBER_FILE_KINDS, type JobberFileKind } from './columns'
+import { looksLikeCardNumber } from './values'
 import { addressesOf, buildPlan, decideDateOrder, fileDateEvidence, mergeReads, readOneFile, ITEM_RANK, type DateEvidence, type ReadPart, type CustomerRef, type ExistingSnapshot, type ImportOptions, type PlanSummary, type PropertyRef, type RunFile } from './plan'
 
 export const IMPORT_NOT_READY = 'Move from Jobber turns on once the database update for it is applied (migration 202611120040).'
@@ -37,7 +39,7 @@ export const MAX_FILES = 30
 const BATCH = 40
 
 export type RunStatus = 'draft' | 'importing' | 'done' | 'undoing' | 'undone' | 'discarded'
-export type RunOptions = { dateOrder: 'mdy' | 'dmy' | null; trade: string | null; skipArchived: boolean }
+export type RunOptions = { dateOrder: 'mdy' | 'dmy' | null; trade: string | null; skipArchived: boolean; /** Bring over the first PILOT_CLIENTS clients only. */ pilot: boolean }
 export type RunRow = {
   id: string
   status: RunStatus
@@ -73,6 +75,7 @@ function runFromRow(r: Record<string, unknown>): RunRow {
       dateOrder: o.dateOrder === 'mdy' || o.dateOrder === 'dmy' ? o.dateOrder : null,
       trade: typeof o.trade === 'string' && o.trade ? o.trade : null,
       skipArchived: o.skipArchived === true,
+      pilot: o.pilot === true,
     },
     summary: (r.summary ?? null) as PlanSummary | null,
   }
@@ -129,13 +132,32 @@ async function clearCheck(admin: SupabaseClient, orgId: string, runId: string) {
   await db.from('import_runs').update({ summary: null, checked_at: null, updated_at: new Date().toISOString() }).eq('id', runId).eq('status', 'draft')
 }
 
-export async function addFile(admin: SupabaseClient, orgId: string, run: RunRow, name: string, text: string): Promise<{ ok: true; file: RunFileInfo; detected: boolean } | Fail> {
+/**
+ * Card / bank numbers never reach the database: a column named like one (columns.ts `isSensitiveHeader`) is emptied, and
+ * any cell that reads as a payment card number is emptied too, before the file is stored. Returns how many cells were cleared.
+ */
+export function scrubCardData(headers: string[], body: string[][]): number {
+  const sensitive = headers.map((h) => isSensitiveHeader(h))
+  let cleared = 0
+  for (const row of body)
+    for (let i = 0; i < row.length; i++) {
+      if (!row[i]) continue
+      if (sensitive[i] || looksLikeCardNumber(row[i])) {
+        row[i] = ''
+        cleared += 1
+      }
+    }
+  return cleared
+}
+
+export async function addFile(admin: SupabaseClient, orgId: string, run: RunRow, name: string, text: string): Promise<{ ok: true; file: RunFileInfo; detected: boolean; cardCellsCleared: number } | Fail> {
   if (run.status !== 'draft') return fail(409, 'This import has already started')
   if (Buffer.byteLength(text, 'utf8') > MAX_FILE_BYTES) return fail(413, 'That file is over 4 MB — export fewer columns, or split it')
   const rows = parseCsv(text)
   if (rows.length < 2) return fail(400, `${name} has no rows`)
   const headers = rows[0].map((h) => h.trim())
   const body = rows.slice(1)
+  const cardCellsCleared = scrubCardData(headers, body)
   if (body.length > MAX_FILE_ROWS) return fail(413, `${name} has more than ${MAX_FILE_ROWS.toLocaleString()} rows — split it`)
   const kind = detectFileKind(headers)
   const files = await loadRunFiles(admin, orgId, run.id)
@@ -149,7 +171,7 @@ export async function addFile(admin: SupabaseClient, orgId: string, run: RunRow,
   if (error?.code === '23505') return fail(409, `${name} is already added`)
   if (error || !data) return fail(500, 'Could not save the file')
   await clearCheck(admin, orgId, run.id)
-  return { ok: true, file: data as RunFileInfo, detected: !!kind }
+  return { ok: true, file: data as RunFileInfo, detected: !!kind, cardCellsCleared }
 }
 
 export async function removeFile(admin: SupabaseClient, orgId: string, run: RunRow, fileId: string): Promise<{ ok: true } | Fail> {
@@ -195,6 +217,7 @@ export async function updateDraft(
       next.trade = (o.trade as string | null) || null
     }
     if ('skipArchived' in o) next.skipArchived = o.skipArchived === true
+    if ('pilot' in o) next.pilot = o.pilot === true
     await db.from('import_runs').update({ options: next }).eq('id', run.id)
   }
   await clearCheck(admin, orgId, run.id)
@@ -222,7 +245,7 @@ async function loadSnapshot(admin: SupabaseClient, orgId: string): Promise<Exist
       if (extra) q = extra(q)
       return q.order('id').range(from, to)
     })
-  const [customers, properties, defs, priceItems, plans, invoices, trades] = await Promise.all([
+  const [customers, properties, defs, priceItems, plans, invoices, trades, crews] = await Promise.all([
     all<ExistingSnapshot['customers'][number]>('customers', 'id, name, email_lower, phone_normalized, address_text, created_at, import_source_id'),
     all<ExistingSnapshot['properties'][number]>('properties', 'id, customer_id, address_key, import_source_id'),
     all<Record<string, unknown>>('custom_field_definitions', `${CUSTOM_FIELD_DEFINITION_COLUMNS}, import_source_id`),
@@ -230,6 +253,7 @@ async function loadSnapshot(admin: SupabaseClient, orgId: string): Promise<Exist
     all<ExistingSnapshot['plans'][number]>('service_plans', 'id, import_source_id', (q) => q.not('import_source_id', 'is', null)),
     all<ExistingSnapshot['invoices'][number]>('job_invoices', 'id, invoice_number, import_source_id'),
     loadOrgTrades(admin, orgId),
+    all<{ id: string; company_name: string | null }>('sub_contractors', 'id, company_name', (q) => q.eq('active', true)),
   ])
   return {
     customers,
@@ -239,6 +263,7 @@ async function loadSnapshot(admin: SupabaseClient, orgId: string): Promise<Exist
     plans,
     invoices,
     trades: trades.filter((t) => t.active).map((t) => ({ slug: t.slug, label: t.label })),
+    crews: crews.filter((c) => c.company_name).map((c) => ({ id: c.id, name: String(c.company_name) })),
   }
 }
 
@@ -466,7 +491,7 @@ async function guardedUpdate(
 const CUSTOMER_COLS = 'id, name, email, phone, address_text, custom_fields, import_source, import_source_id'
 const PROPERTY_COLS = 'id, label, address_line1, address_line2, city, state, zip, address_text, custom_fields, import_source, import_source_id'
 const PRICE_COLS = 'id, name, unit_price, cost_price, is_taxable, active, adder_category, import_source, import_source_id'
-const PLAN_COLS = 'id, status, name, description, price, billing_basis, taxable, seasons, preferred_weekday, start_date, end_date, trade, property_id, import_source, import_source_id'
+const PLAN_COLS = 'id, status, name, description, price, billing_basis, taxable, seasons, preferred_weekday, default_sub_id, start_date, end_date, trade, property_id, import_source, import_source_id'
 
 const defaultPricebook = new Map<string, string>()
 
@@ -586,6 +611,8 @@ async function doItem(ctx: Ctx, item: Item): Promise<Outcome> {
         taxable: p.taxable === true,
         seasons: p.seasons,
         preferred_weekday: p.preferred_weekday,
+        // Matched from Jobber's "Visits assigned to" (exactly one of your crews), else none.
+        default_sub_id: typeof p.default_sub_id === 'string' && p.default_sub_id ? p.default_sub_id : null,
         start_date: p.start_date,
         end_date: p.end_date,
       }
@@ -598,7 +625,7 @@ async function doItem(ctx: Ctx, item: Item): Promise<Outcome> {
       const r = await createImportedServicePlan(ctx.admin, ctx.orgId, ctx.userId, customerId, body, { importSource: 'jobber', importSourceId: source.import_source_id, ended: p.ended === true })
       if (!r.ok) return r.status === 409 ? adoptBySource(ctx, 'service_plans', item) : { status: 'failed', error: r.error }
       const row = r.plan as unknown as Record<string, unknown>
-      return { status: 'done', target_table: 'service_plans', target_id: r.plan.id, applied: pick(row, ['status', 'name', 'price', 'seasons', 'start_date', 'end_date', 'property_id']) }
+      return { status: 'done', target_table: 'service_plans', target_id: r.plan.id, applied: pick(row, ['status', 'name', 'price', 'billing_basis', 'seasons', 'default_sub_id', 'start_date', 'end_date', 'property_id']) }
     }
     case 'invoice': {
       const customerId = customerIdOf(ctx, p.customer)
@@ -835,8 +862,10 @@ export async function itemsNeedingALook(admin: SupabaseClient, orgId: string, ru
   return ((data ?? []) as ItemView[]).filter((i) => i.status !== 'skipped' || i.error || (Array.isArray(i.problems) && i.problems.length))
 }
 
-/** Plans this run brought in that still wait for review (paused, no resume date). */
-export async function plansToReview(admin: SupabaseClient, orgId: string, runId: string): Promise<Array<{ planId: string; customerId: string; name: string; review: string[] }>> {
+export type ReviewPlan = { planId: string; customerId: string; name: string; review: string[]; priceBlank: boolean; crewUnmatched: string[] }
+
+/** Plans this run brought in that still wait for review (paused, no resume date). Plans with no price first, then no crew. */
+export async function plansToReview(admin: SupabaseClient, orgId: string, runId: string): Promise<ReviewPlan[]> {
   const { data } = await orgDb(admin, orgId).from('import_run_items').select('target_id, payload').eq('run_id', runId).eq('kind', 'plan').eq('status', 'done').limit(1000)
   const items = (data ?? []) as Array<{ target_id: string; payload: Record<string, any> }>
   if (!items.length) return []
@@ -846,8 +875,132 @@ export async function plansToReview(admin: SupabaseClient, orgId: string, runId:
     const { data: rows } = await orgDb(admin, orgId).from('service_plans').select('id, customer_id, name, status, paused_until').in('id', ids.slice(i, i + 200))
     plans.push(...((rows ?? []) as typeof plans))
   }
-  const review = new Map(items.map((i) => [i.target_id, (i.payload.review as string[]) ?? []]))
-  return plans.filter((p) => p.status === 'paused' && !p.paused_until).map((p) => ({ planId: p.id, customerId: p.customer_id, name: p.name, review: review.get(p.id) ?? [] }))
+  const payloads = new Map(items.map((i) => [i.target_id, i.payload]))
+  const rank = (r: ReviewPlan) => (r.priceBlank ? 0 : r.crewUnmatched.length ? 1 : 2)
+  return plans
+    .filter((p) => p.status === 'paused' && !p.paused_until)
+    .map((p) => {
+      const pl = payloads.get(p.id) ?? {}
+      return {
+        planId: p.id,
+        customerId: p.customer_id,
+        name: p.name,
+        review: (pl.review as string[]) ?? [],
+        priceBlank: pl.price === null || pl.price === undefined,
+        crewUnmatched: Array.isArray(pl.crew_unmatched) ? (pl.crew_unmatched as string[]) : [],
+      }
+    })
+    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
+}
+
+export type Reconciliation = {
+  rows: Array<{ key: 'clients' | 'properties' | 'plans' | 'invoices' | 'openInvoices' | 'owed'; label: string; files: number | null; imported: number; money?: boolean }>
+  /** Customers made from report rows (a name in a report but not in the clients file) — counted apart from clients. */
+  fromReports: number
+  pilot: boolean
+}
+
+/**
+ * After Import: what is in the CRM from this run beside what Jobber's files held (Check's `fileTotals`). "Imported" counts
+ * items done (made, updated, matched or already there from an earlier import of the same rows); open invoices and the total
+ * owed come from the invoices this run brought over, by the same status / paid-before-import values it wrote.
+ */
+export async function reconcileRun(admin: SupabaseClient, orgId: string, run: RunRow): Promise<Reconciliation> {
+  const rows = await fetchSupabaseAllPages<{ kind: string; source_id: string; payload: Record<string, unknown> | null }>((from, to) =>
+    orgDb(admin, orgId).from('import_run_items').select('kind, source_id, payload').eq('run_id', run.id).eq('status', 'done').in('kind', ['customer', 'property', 'plan', 'invoice']).order('id').range(from, to)
+  )
+  let clients = 0
+  let fromReports = 0
+  let properties = 0
+  let plans = 0
+  let invoices = 0
+  let open = 0
+  let owed = 0
+  for (const r of rows) {
+    if (r.kind === 'customer') {
+      if (r.source_id.startsWith('report:')) fromReports += 1
+      else clients += 1
+    } else if (r.kind === 'property') properties += 1
+    else if (r.kind === 'plan') plans += 1
+    else if (r.kind === 'invoice') {
+      invoices += 1
+      const p = r.payload ?? {}
+      if (p.status === 'sent' || p.status === 'partially_paid') {
+        open += 1
+        owed += Number(p.total_cents ?? 0) - Number(p.paid_outside_cents ?? 0)
+      }
+    }
+  }
+  const f = run.summary?.fileTotals ?? null
+  return {
+    rows: [
+      { key: 'clients', label: 'Clients', files: f?.clients ?? null, imported: clients },
+      { key: 'properties', label: 'Properties', files: f?.properties ?? null, imported: properties },
+      { key: 'plans', label: 'Recurring jobs → plans', files: f?.plans ?? null, imported: plans },
+      { key: 'invoices', label: 'Invoices', files: f?.invoices ?? null, imported: invoices },
+      { key: 'openInvoices', label: 'Open invoices', files: f?.openInvoices ?? null, imported: open },
+      { key: 'owed', label: 'Total owed', files: f?.openBalanceCents ?? null, imported: owed, money: true },
+    ],
+    fromReports,
+    pilot: run.options.pilot,
+  }
+}
+
+export type AutopayList = {
+  /** Save-card links can be sent (online payments on, Stripe connected, automatic payments allowed). */
+  available: boolean
+  featureOn: boolean
+  customers: Array<{ customerId: string; name: string; email: string | null }>
+}
+
+/**
+ * Customers Jobber marked as paying automatically / card on file. Cards never move between processors: each one gets the
+ * EXISTING save-card link (POST /api/customers/[id]/card, lib/online-payments) and enters the card on Stripe's page.
+ */
+export async function autopayCustomers(admin: SupabaseClient, orgId: string, runId: string): Promise<AutopayList> {
+  const items = await fetchSupabaseAllPages<{ target_id: string | null; payload: Record<string, unknown> | null }>((from, to) =>
+    orgDb(admin, orgId).from('import_run_items').select('target_id, payload').eq('run_id', runId).eq('kind', 'customer').eq('status', 'done').order('id').range(from, to)
+  )
+  const ids = Array.from(new Set(items.filter((i) => i.target_id && i.payload?.autopay === true).map((i) => i.target_id as string)))
+  const op = await loadOnlinePayments(admin, orgId)
+  const customers: AutopayList['customers'] = []
+  for (let i = 0; i < ids.length && customers.length < 500; i += 200) {
+    const { data } = await orgDb(admin, orgId).from('customers').select('id, name, email').in('id', ids.slice(i, i + 200))
+    for (const c of (data ?? []) as Array<{ id: string; name: string | null; email: string | null }>) customers.push({ customerId: c.id, name: c.name || 'Customer', email: c.email })
+  }
+  customers.sort((a, b) => a.name.localeCompare(b.name))
+  return { available: op.featureOn && op.ready && op.settings.autopay, featureOn: op.featureOn, customers: customers.slice(0, 500) }
+}
+
+/**
+ * After a pilot: a new draft with the same files and column choices and the pilot turned off, so "run all" needs no
+ * re-upload. Rows the pilot made keep their Jobber id, so the full run updates them instead of adding them twice.
+ */
+export async function startFullAfterPilot(admin: SupabaseClient, orgId: string, userId: string, pilot: RunRow): Promise<{ ok: true; run: RunRow } | Fail> {
+  if (!pilot.options.pilot || (pilot.status !== 'done' && pilot.status !== 'undone')) return fail(409, 'Only a finished pilot can be run for everyone')
+  const opened = await openRun(admin, orgId, userId)
+  if (!opened.ok) return opened
+  const run = opened.run
+  if (run.status !== 'draft') return fail(409, 'Another import is running — finish it first')
+  const db = orgDb(admin, orgId)
+  const have = await loadRunFiles(admin, orgId, run.id)
+  if (have.length) return fail(409, 'An import with its own files is already open — add files there or start over')
+  const files = await loadRunFiles(admin, orgId, pilot.id, true)
+  const mapping: Record<string, Record<string, string>> = {}
+  for (const f of files) {
+    const { data: sha } = await db.from('import_run_files').select('sha256').eq('id', f.id).eq('run_id', pilot.id).maybeSingle()
+    const { data, error } = await db
+      .from('import_run_files')
+      .insert({ run_id: run.id, name: f.name, kind: f.kind, headers: f.headers, rows: f.rows ?? [], row_count: f.row_count, sha256: (sha as { sha256: string } | null)?.sha256 ?? createHash('sha256').update(JSON.stringify(f.rows ?? [])).digest('hex') })
+      .select('id')
+      .single()
+    if (error || !data) return fail(500, 'Could not copy the files')
+    if (pilot.mapping[f.id]) mapping[(data as { id: string }).id] = pilot.mapping[f.id]
+  }
+  const options: RunOptions = { ...pilot.options, pilot: false }
+  await db.from('import_runs').update({ mapping, options, updated_at: new Date().toISOString() }).eq('id', run.id).eq('status', 'draft')
+  const fresh = await loadRun(admin, orgId, run.id)
+  return fresh ? { ok: true, run: fresh } : fail(500, 'Could not start the import')
 }
 
 /** "From Jobber" on the Customer File: this customer's quotes and one-off jobs as Jobber had them (read-only). */

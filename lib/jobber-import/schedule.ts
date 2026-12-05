@@ -1,12 +1,14 @@
 /**
  * Move from Jobber — a recurring job's schedule as a service plan's seasons. Pure and client-safe.
  *
- * Jobber's Recurring jobs report has NO frequency column (help.getjobber.com "Recurring jobs report": start/end date,
- * visits assigned, completed visits — no repeat rule), so the schedule is worked out:
- *   1. from the Visits report, when it was uploaded: the gaps between the job's visit dates, month by month (weekly in
- *      summer and every 2 weeks in the shoulder months become two seasons), the usual weekday, the months with visits;
- *   2. else from words in the job title / line items ("weekly", "bi-weekly", "monthly");
- *   3. else weekly, all year — and the plan says so ("check how often").
+ * Jobber's Recurring jobs report can carry a visit-frequency column ("How often visits are scheduled", optional, header
+ * text not published — aliases in columns.ts). The schedule comes from, in order:
+ *   1. that column, when it reads as a plan frequency ("Weekly", "Every 2 weeks", "Monthly on the 1st", "Every week on
+ *      Monday"); the months still come from the Visits report when it was uploaded (a mowing job that only runs in summer);
+ *   2. the Visits report: the gaps between the job's visit dates, month by month (weekly in summer and every 2 weeks in
+ *      the shoulder months become two seasons), the usual weekday, the months with visits;
+ *   3. words in the job title / line items ("weekly", "bi-weekly", "monthly");
+ *   4. weekly, all year — and the plan says so ("check how often").
  * Every imported plan arrives PAUSED ("needs review"), so a wrong guess never puts a visit on anyone's calendar.
  */
 import type { Season, ServiceFrequency } from '@/lib/service-plans'
@@ -14,7 +16,7 @@ import type { Season, ServiceFrequency } from '@/lib/service-plans'
 export type InferredSchedule = {
   seasons: Season[]
   weekday: number | null
-  source: 'visits' | 'words' | 'default'
+  source: 'column' | 'visits' | 'words' | 'default'
   /** Plain sentences for the "needs review" list. */
   notes: string[]
 }
@@ -55,6 +57,63 @@ export function frequencyFromWords(text: string): ServiceFrequency | null {
   if (/\bmonthly|every month|once a month/.test(t)) return 'monthly'
   if (/\bweekly|every week|once a week/.test(t)) return 'weekly'
   return null
+}
+
+const WEEKDAYS: Array<[RegExp, number]> = [
+  [/\bsun(day)?s?\b/, 0],
+  [/\bmon(day)?s?\b/, 1],
+  [/\btue(s|sday)?s?\b/, 2],
+  [/\bwed(nesday)?s?\b/, 3],
+  [/\bthu(r|rs|rsday)?s?\b/, 4],
+  [/\bfri(day)?s?\b/, 5],
+  [/\bsat(urday)?s?\b/, 6],
+]
+
+/**
+ * Jobber's visit-frequency cell → a plan frequency (+ weekday when it names one day). null = not something a plan can
+ * hold ("Every 3 weeks", "Twice a week on Mon and Thu", "Daily", "Custom"): the caller falls back to the guess and says so.
+ */
+export function frequencyFromColumn(raw: string | null | undefined): { frequency: ServiceFrequency; weekday: number | null } | null {
+  const t = (raw ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
+  if (!t) return null
+  const days = WEEKDAYS.filter(([re]) => re.test(t)).map(([, d]) => d)
+  if (days.length > 1) return null // several days a week is not one plan frequency
+  if (/\b(daily|every day|twice|2x|semi-?monthly|custom)\b/.test(t)) return null
+  const weekday = days[0] ?? null
+  const weeks = /\bevery (\d+) weeks?\b/.exec(t)
+  if (weeks) {
+    const n = Number(weeks[1])
+    const f: ServiceFrequency | null = n === 1 ? 'weekly' : n === 2 ? 'every_2_weeks' : n === 4 ? 'every_4_weeks' : null
+    return f ? { frequency: f, weekday } : null
+  }
+  const months = /\bevery (\d+) months?\b/.exec(t)
+  if (months) {
+    const n = Number(months[1])
+    const f: ServiceFrequency | null = n === 1 ? 'monthly' : n === 3 ? 'quarterly' : n === 12 ? 'yearly' : null
+    return f ? { frequency: f, weekday: null } : null
+  }
+  if (/\bevery (3|three|6|six) weeks?\b|\bevery (2|two|6|six) months?\b/.test(t)) return null
+  const f = frequencyFromWords(t)
+  if (!f) return null
+  return { frequency: f, weekday: f === 'weekly' || f === 'every_2_weeks' || f === 'every_4_weeks' ? weekday : null }
+}
+
+/** Every season set to one frequency; seasons that now touch (Apr–May weekly, Jun–Sep weekly) become one. */
+function withFrequency(seasons: Season[], frequency: ServiceFrequency): Season[] {
+  const out: Season[] = []
+  for (const s of seasons) {
+    const last = out[out.length - 1]
+    const nextMonth = last ? (+last.to.slice(0, 2) % 12) + 1 : 0
+    if (last && s.from === `${pad(nextMonth)}-01`) last.to = s.to
+    else out.push({ ...s, frequency })
+  }
+  // Twelve months back to back → all year.
+  const months = new Set<number>()
+  for (const s of out) for (let m = +s.from.slice(0, 2), i = 0; i < 12; i++, m = (m % 12) + 1) {
+    months.add(m)
+    if (m === +s.to.slice(0, 2)) break
+  }
+  return months.size === 12 ? [{ from: '01-01', to: '12-31', frequency }] : out
 }
 
 /**
@@ -119,16 +178,34 @@ export function seasonsFromVisits(dates: string[]): { seasons: Season[]; weekday
   return { seasons, weekday: counts.indexOf(top) }
 }
 
-/** The plan schedule for one recurring job. `startDate` (YYYY-MM-DD) gives the weekday when visits don't. */
-export function inferSchedule(input: { visitDates: string[]; words: string; startDate: string | null }): InferredSchedule {
+/**
+ * The plan schedule for one recurring job. `column` = Jobber's visit-frequency cell (wins when it reads as a plan
+ * frequency); `startDate` (YYYY-MM-DD) gives the weekday when nothing else does.
+ */
+export function inferSchedule(input: { visitDates: string[]; words: string; startDate: string | null; column?: string | null }): InferredSchedule {
   const fromVisits = seasonsFromVisits(input.visitDates)
   const startWeekday = input.startDate ? new Date(toMs(input.startDate)).getUTCDay() : null
+  const columnText = (input.column ?? '').trim()
+  const col = frequencyFromColumn(columnText)
+  if (col) {
+    return {
+      seasons: fromVisits ? withFrequency(fromVisits.seasons, col.frequency) : [{ from: '01-01', to: '12-31', frequency: col.frequency }],
+      weekday: col.weekday ?? fromVisits?.weekday ?? startWeekday,
+      source: 'column',
+      notes: [
+        fromVisits
+          ? `How often is Jobber’s “${columnText.slice(0, 60)}”; the months come from its visits — check them.`
+          : `How often is Jobber’s “${columnText.slice(0, 60)}”, all year — set the months if it is seasonal.`,
+      ],
+    }
+  }
+  const unread = columnText ? [`Jobber says “${columnText.slice(0, 60)}” — that isn’t a plan setting here, so how often was guessed.`] : []
   if (fromVisits) {
     return {
       seasons: fromVisits.seasons,
       weekday: fromVisits.weekday ?? startWeekday,
       source: 'visits',
-      notes: [`How often was worked out from ${new Set(input.visitDates).size} visits in Jobber — check it.`],
+      notes: [...unread, `How often was worked out from ${new Set(input.visitDates).size} visits in Jobber — check it.`],
     }
   }
   const word = frequencyFromWords(input.words)
@@ -137,7 +214,7 @@ export function inferSchedule(input: { visitDates: string[]; words: string; star
       seasons: [{ from: '01-01', to: '12-31', frequency: word }],
       weekday: startWeekday,
       source: 'words',
-      notes: ['How often was read from the job’s name. Jobber’s export has no season — set the months if it isn’t all year.'],
+      notes: [...unread, 'How often was read from the job’s name. Jobber’s export has no season — set the months if it isn’t all year.'],
     }
   }
   return {

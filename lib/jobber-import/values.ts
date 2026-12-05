@@ -157,3 +157,52 @@ export function splitJid(raw: string | null | undefined): { client: string | nul
 export function nameKey(s: string | null | undefined): string {
   return (s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
 }
+
+/**
+ * A "pays automatically" cell → yes / no / unknown. Only this flag is kept, never the text (a "Payment method on file"
+ * cell can read "Visa ending 4242"). Customers re-enter cards on Stripe's page; nothing card-like is ever imported.
+ */
+export function autopayFlag(raw: string | null | undefined): boolean | null {
+  const yn = yesNo(raw)
+  if (yn !== null) return yn
+  const s = (raw ?? '').trim().toLowerCase()
+  if (!s) return null
+  if (/\b(none|no card|not set|not enabled|off|disabled|n\/a)\b/.test(s)) return false
+  if (/\b(card|visa|mastercard|master card|amex|american express|discover|bank|ach|on file|enabled|on|auto)\b/.test(s)) return true
+  return null
+}
+
+/** Luhn check on a digit string. */
+function luhn(d: string): boolean {
+  let sum = 0
+  for (let i = 0; i < d.length; i++) {
+    let n = Number(d[d.length - 1 - i])
+    if (i % 2 === 1) {
+      n *= 2
+      if (n > 9) n -= 9
+    }
+    sum += n
+  }
+  return sum % 10 === 0
+}
+
+/**
+ * A payment card number somewhere in the text: 13–19 digits written together or in groups ("4242 4242 4242 4242",
+ * "4242-4242-…") that pass the Luhn check. Such values are never imported (left out with a note).
+ */
+export function looksLikeCardNumber(raw: string | null | undefined): boolean {
+  const groups = (raw ?? '').split(/[^\d -]+/)
+  for (const run of groups) {
+    const parts = run.split(/[ -]+/).filter(Boolean)
+    for (let i = 0; i < parts.length; i++) {
+      let d = ''
+      for (let j = i; j < parts.length && d.length < 19; j++) {
+        // Grouped like a card (3+ groups of 3–6 digits) or one unbroken run; a phone and a gate code side by side are not.
+        if (j > i && (parts[j].length > 6 || parts[j].length < 3 || parts[i].length > 6 || parts[i].length < 3)) break
+        d += parts[j]
+        if (d.length >= 13 && d.length <= 19 && (j === i || j - i >= 2) && luhn(d)) return true
+      }
+    }
+  }
+  return false
+}

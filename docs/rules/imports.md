@@ -49,3 +49,10 @@ citations: `docs/jobber-import.md`. Migration `202611120040_jobber_import.sql` (
 - **Undo** = SQL `import_undo_row` / `import_revert_row` (row still holds what was written, and no foreign key points at it —
   read from the catalog); newest import only. Quotes / one-off jobs are history on the run (`kind 'history'`), shown on the
   customer page "From Jobber" card (owners / managers / ops, never pricing-barred or field roles).
+
+- **Lawn additions (2026-12-04):** visit-frequency column before the guess; crew = exactly one active crew name; price
+  basis from billing type + billing frequency (unclear → blank, listed first); completed visits are NEVER made as visits
+  (invoicing bills every completed service visit) — the last visit day is a `history` item; client notes stay a customer
+  field (threads are deal-only); pilot of 20 clients + "Run all clients now" (same files, no duplicates); reconciliation
+  table after Import; autopay customers get the existing save-card link. Card / bank numbers are emptied at upload
+  (`scrubCardData`) and never mapped. Detail: `docs/jobber-import.md`.

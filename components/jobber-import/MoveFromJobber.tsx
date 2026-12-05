@@ -13,7 +13,7 @@ import { decodeCsvBytes } from '@/lib/csv'
 import { CUSTOMER_DOCUMENT_ACCEPT, isAllowedCustomerDocumentName } from '@/lib/customer-document-categories'
 import { uploadCustomerDocument } from '@/lib/customer-document-upload'
 import { formatDate, formatMoney } from '@/lib/format'
-import { JOBBER_FILE_KIND_LABELS, JOBBER_FILE_KINDS, resolveMapping, targetChoices, type JobberFileKind } from '@/lib/jobber-import/columns'
+import { JOBBER_FILE_KIND_LABELS, JOBBER_FILE_KINDS, PILOT_CLIENTS, resolveMapping, targetChoices, type JobberFileKind } from '@/lib/jobber-import/columns'
 import type { FileMatch } from '@/lib/jobber-import/files-match'
 import type { PlanSummary, Problem } from '@/lib/jobber-import/plan'
 
@@ -21,7 +21,7 @@ type Run = {
   id: string
   status: 'draft' | 'importing' | 'done' | 'undoing' | 'undone' | 'discarded'
   mapping: Record<string, Record<string, string>>
-  options: { dateOrder: 'mdy' | 'dmy' | null; trade: string | null; skipArchived: boolean }
+  options: { dateOrder: 'mdy' | 'dmy' | null; trade: string | null; skipArchived: boolean; pilot?: boolean }
   summary: PlanSummary | null
   checked_at: string | null
   created_at: string
@@ -36,7 +36,13 @@ type State = {
   progress: Progress
   trades: Array<{ slug: string; label: string }>
   needsALook: LookItem[]
-  reviewPlans: Array<{ planId: string; customerId: string; name: string; review: string[] }>
+  reviewPlans: Array<{ planId: string; customerId: string; name: string; review: string[]; priceBlank?: boolean; crewUnmatched?: string[] }>
+  reconciliation?: {
+    rows: Array<{ key: string; label: string; files: number | null; imported: number; money?: boolean }>
+    fromReports: number
+    pilot: boolean
+  } | null
+  autopay?: { available: boolean; featureOn: boolean; customers: Array<{ customerId: string; name: string; email: string | null }> } | null
 }
 
 const MAX_BYTES = 4 * 1024 * 1024
@@ -124,8 +130,9 @@ export default function MoveFromJobber() {
       try {
         const { text, encoding } = decodeCsvBytes(await f.arrayBuffer())
         if (encoding !== 'utf-8') toast(`${f.name} was saved by Excel — read as Windows text so accents and dashes come through`)
-        const res = await api<{ detected: boolean }>(`${BASE}/${runId}`, { action: 'addFile', name: f.name, text })
+        const res = await api<{ detected: boolean; cardCellsCleared?: number }>(`${BASE}/${runId}`, { action: 'addFile', name: f.name, text })
         if (!res.detected) toast.error(`${f.name}: we couldn’t tell which Jobber export this is — pick it below`)
+        if (res.cardCellsCleared) toast(`${f.name}: ${res.cardCellsCleared} card or bank number${res.cardCellsCleared === 1 ? '' : 's'} removed — those never come over`)
       } catch (e) {
         toast.error(`${f.name}: ${(e as Error).message}`)
       }
@@ -148,11 +155,12 @@ export default function MoveFromJobber() {
     }
   }
 
-  async function check(next?: Partial<Run['options']>) {
-    if (!state) return
-    if (next) await post({ action: 'update', options: next })
+  /** `forRunId`: a run just made (Run everyone after a pilot) that this render's `state` doesn't hold yet. */
+  async function check(next?: Partial<Run['options']>, forRunId?: string) {
+    if (!state && !forRunId) return
+    if (next && state) await post({ action: 'update', options: next })
     // One file per request (big uploads never hit a time limit); the screen shows where it is.
-    const runId = state.run.id
+    const runId = forRunId ?? state!.run.id
     setBusy('Checking every row…')
     try {
       for (let guard = 0; guard < 200; guard++) {
@@ -277,7 +285,28 @@ export default function MoveFromJobber() {
 
       {step === 2 && run?.summary && state ? <CheckView state={state} busy={!!busy} onCheck={check} /> : null}
 
-      {step === 3 && state ? <ImportView state={state} busy={!!busy} onContinue={loop} onReload={() => load(state.run.id)} /> : null}
+      {step === 3 && state ? (
+        <ImportView
+          state={state}
+          busy={!!busy}
+          onContinue={loop}
+          onReload={() => load(state.run.id)}
+          onRunAll={async () => {
+            if (busy) return
+            setBusy('Getting the files ready for everyone…')
+            try {
+              const r = await api<{ run: Run }>(`${BASE}/${state.run.id}`, { action: 'runAll' })
+              await load(r.run.id)
+              await check(undefined, r.run.id)
+            } catch (e) {
+              toast.error((e as Error).message)
+            } finally {
+              setBusy(null)
+              api<{ runs: Run[] }>(BASE).then((x) => setRuns(x.runs)).catch(() => null)
+            }
+          }}
+        />
+      ) : null}
 
       {run && (run.status === 'done' || run.status === 'undone') ? (
         <Button
@@ -316,11 +345,21 @@ export default function MoveFromJobber() {
                   className="flex-1"
                   disabled={!!busy || !run.summary || run.summary.nothingToImport}
                   onClick={async () => {
-                    if (!(await confirmDialog({ title: 'Bring it over now?', description: 'You can undo the whole import afterwards. Plans come in paused until you check them.', confirmLabel: 'Import' }))) return
+                    const pilot = run.options.pilot === true
+                    if (
+                      !(await confirmDialog({
+                        title: pilot ? `Bring over the first ${PILOT_CLIENTS} clients?` : 'Bring it over now?',
+                        description: pilot
+                          ? 'A test run: check them, undo if anything is off, then run everyone from the results screen. Plans come in paused.'
+                          : 'You can undo the whole import afterwards. Plans come in paused until you check them.',
+                        confirmLabel: pilot ? 'Import pilot' : 'Import',
+                      }))
+                    )
+                      return
                     await loop('import')
                   }}
                 >
-                  Import
+                  {run.options.pilot ? `Import ${PILOT_CLIENTS} clients` : 'Import'}
                 </Button>
               </>
             )}
@@ -347,17 +386,23 @@ function HowToExport() {
   return (
     <details className="rounded-ui border border-surface-line p-3 text-ui-base text-ink">
       <summary className="min-h-tap cursor-pointer font-semibold">How to get these files out of Jobber</summary>
-      <ul className="mt-2 list-disc space-y-1 pl-5">
+      <ul className="mt-2 list-disc space-y-2 pl-5">
         <li>
-          <b>Clients:</b> Clients → More Actions → Export Clients → CSV. Jobber emails it; over ~1,500 clients come as several files — add them all.
+          <b>Clients:</b> Clients → More Actions → Export Clients. Set the filter to all clients (tick archived ones too if you want them), then export as CSV.
+          Jobber emails it, 1,500 clients per file — add every file.
         </li>
         <li>
-          <b>Recurring jobs, One-off jobs, Visits, Invoices, Quotes:</b> Insights → Reports → open the report → set the date range to all time → Export to CSV → “All columns”. Each is emailed to you.
+          <b>Recurring jobs, Visits, Invoices, Quotes, One-off jobs:</b> Insights → Reports → open each report → set the date range to all time → Export →
+          All Columns. Each one is emailed to you.
         </li>
         <li>
-          <b>Products & services:</b> Settings (gear) → Products & Services → Export to CSV at the bottom.
+          <b>Products & services:</b> Settings → Products & Services → Export.
         </li>
-        <li>Payments don’t come over: invoices arrive with Jobber’s status and balance, and what was already paid is noted on each one.</li>
+        <li>Payments and saved cards don’t come over: invoices arrive with Jobber’s status and balance, and customers who paid automatically get a link to save their card again.</li>
+        <li>
+          <b>When you’re done:</b> cancel your Jobber subscription — don’t close the account (closing deletes everything). Keep it for 2–4 weeks so you can look
+          things up while you settle in.
+        </li>
       </ul>
     </details>
   )
@@ -368,7 +413,8 @@ function MappingSheet({ file, choices, onClose, onSave }: { file: RunFile; choic
   const [showAll, setShowAll] = React.useState(false)
   const [picked, setPicked] = React.useState<Record<string, string>>(choices)
   const mapping = resolveMapping(kind, file.headers, picked)
-  const rows = mapping.map((m, i) => ({ ...m, sample: file.first_row?.[i] ?? '' })).filter((m) => showAll || !m.known)
+  // A card / bank number column is never brought over: no sample is shown and its choice is locked.
+  const rows = mapping.map((m, i) => ({ ...m, sample: m.sensitive ? '' : file.first_row?.[i] ?? '' })).filter((m) => showAll || !m.known)
   const options = targetChoices(kind)
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -381,13 +427,17 @@ function MappingSheet({ file, choices, onClose, onSave }: { file: RunFile; choic
                 {m.header}
                 {m.sample ? <span className="block text-ui-sm font-normal text-ink">e.g. {m.sample.slice(0, 60)}</span> : null}
               </label>
-              <Select id={`col-${m.header}`} value={m.target} onChange={(e) => setPicked((p) => ({ ...p, [m.header]: e.target.value }))}>
-                {options.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </Select>
+              {m.sensitive ? (
+                <p className="text-ui-sm text-ink">Card or bank numbers — never brought over.</p>
+              ) : (
+                <Select id={`col-${m.header}`} value={m.target} onChange={(e) => setPicked((p) => ({ ...p, [m.header]: e.target.value }))}>
+                  {options.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </Select>
+              )}
             </li>
           ))}
         </ul>
@@ -469,7 +519,18 @@ function CheckView({ state, busy, onCheck }: { state: State; busy: boolean; onCh
             <input type="checkbox" className="h-5 w-5" checked={state.run.options.skipArchived} disabled={busy} onChange={(e) => onCheck({ skipArchived: e.target.checked })} />
             Leave out clients archived in Jobber
           </label>
+          <label className="flex min-h-tap items-center gap-2 text-ui-base text-ink">
+            <input type="checkbox" className="h-5 w-5" checked={state.run.options.pilot === true} disabled={busy} onChange={(e) => onCheck({ pilot: e.target.checked })} />
+            Import the first {PILOT_CLIENTS} clients only (with their plans and invoices)
+          </label>
+          {s.pilot ? (
+            <p className="text-ui-sm text-ink">
+              Test run: {s.pilot.clients} client{s.pilot.clients === 1 ? '' : 's'} now, {s.pilot.leftOut.toLocaleString()} left for the full run. Check them, undo if anything is off, then run everyone — nothing is brought over twice.
+            </p>
+          ) : null}
         </div>
+
+        <PlanNotes s={s} />
 
         {s.duplicates.length ? (
           <details className="rounded-ui border border-surface-line p-3" open={s.duplicates.length <= 5}>
@@ -510,7 +571,74 @@ function CheckView({ state, busy, onCheck }: { state: State; busy: boolean; onCh
   )
 }
 
-function ImportView({ state, busy, onContinue, onReload }: { state: State; busy: boolean; onContinue: (a: 'import' | 'undo') => void; onReload: () => void }) {
+const HOW_WORDS: Record<string, string> = { visits: 'worked out from visits', words: 'read from the job name', default: 'not known — set to weekly' }
+
+/** What Check found about the plans: how often (Jobber's column or a guess), crews, prices, visit history, autopay. */
+function PlanNotes({ s }: { s: PlanSummary }) {
+  const p = s.plans
+  if (!p.bySource && !s.autopay) return null
+  const guessed = p.guessed ?? []
+  const crews = p.crewUnmatched ?? []
+  return (
+    <div className="space-y-2 rounded-ui border border-surface-line p-3 text-ui-base text-ink">
+      {p.bySource && p.total > 0 ? (
+        <>
+          <p>
+            <b>How often:</b> {p.bySource.column.toLocaleString()} plan{p.bySource.column === 1 ? '' : 's'} from Jobber’s frequency column
+            {guessed.length ? `, ${(p.bySource.visits + p.bySource.words + p.bySource.default).toLocaleString()} guessed` : ''}.
+          </p>
+          {guessed.length ? (
+            <details>
+              <summary className="min-h-tap cursor-pointer font-semibold">Plans with a guessed schedule ({guessed.length})</summary>
+              <ul className="mt-1 space-y-1">
+                {guessed.map((g, i) => (
+                  <li key={i}>
+                    {g.label} — {HOW_WORDS[g.how] ?? g.how}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </>
+      ) : null}
+      {p.crewMatched || crews.length ? (
+        <p>
+          <b>Crews:</b> {(p.crewMatched ?? 0).toLocaleString()} matched to your crews{crews.length ? `, ${crews.length} not matched` : ''}.
+        </p>
+      ) : null}
+      {crews.length ? (
+        <details>
+          <summary className="min-h-tap cursor-pointer font-semibold">Jobber names that aren’t one of your crews ({crews.length})</summary>
+          <ul className="mt-1 space-y-1">
+            {crews.map((c, i) => (
+              <li key={i}>
+                {c.label} — {c.names.join(', ')}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      {p.priceBlank ? (
+        <p>
+          <b>Prices:</b> {p.priceBlank} plan{p.priceBlank === 1 ? '' : 's'} come in with no price (Jobber’s billing wasn’t clear) — listed first under “Plans to check”.
+        </p>
+      ) : null}
+      {p.visitHistory?.visits ? (
+        <p>
+          <b>Past visits:</b> {p.visitHistory.visits.toLocaleString()} done visits on {p.visitHistory.jobs} job{p.visitHistory.jobs === 1 ? '' : 's'}. They aren’t made as visits here (they would show as ready to bill); each
+          customer’s “From Jobber” card shows the last visit date.
+        </p>
+      ) : null}
+      {s.autopay ? (
+        <p>
+          <b>Paid automatically in Jobber:</b> {s.autopay} customer{s.autopay === 1 ? '' : 's'}. Cards don’t move over — after the import you can send each one a link to save their card.
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+function ImportView({ state, busy, onContinue, onReload, onRunAll }: { state: State; busy: boolean; onContinue: (a: 'import' | 'undo') => void; onReload: () => void; onRunAll: () => void }) {
   const { run, progress } = state
   const working = run.status === 'importing' || run.status === 'undoing'
   const pct = progress.total ? Math.round(((progress.total - progress.pending) / progress.total) * 100) : 0
@@ -537,6 +665,20 @@ function ImportView({ state, busy, onContinue, onReload }: { state: State; busy:
             </p>
           )}
 
+          {run.status === 'done' && run.options.pilot ? (
+            <div className="space-y-2 rounded-ui border border-brand-700 bg-brand-50 p-3">
+              <p className="text-ui-base font-semibold text-ink">This was a test run of the first {PILOT_CLIENTS} clients.</p>
+              <p className="text-ui-base text-ink">Open a few of them and check. If anything is off, undo this import and fix the columns. When it looks right, run everyone — the same files are used and nothing is brought over twice.</p>
+              <Button className="w-full sm:w-auto" disabled={busy} onClick={onRunAll}>
+                Run all clients now
+              </Button>
+            </div>
+          ) : null}
+
+          {state.reconciliation ? <Reconciliation r={state.reconciliation} /> : null}
+
+          {state.autopay && state.autopay.customers.length ? <AutopayList list={state.autopay} /> : null}
+
           {state.reviewPlans.length ? (
             <details className="rounded-ui border border-surface-line p-3" open>
               <summary className="min-h-tap cursor-pointer text-ui-base font-semibold text-ink">Plans to check before they start ({state.reviewPlans.length})</summary>
@@ -547,6 +689,7 @@ function ImportView({ state, busy, onContinue, onReload }: { state: State; busy:
                     <Link className="inline-flex min-h-tap items-center font-semibold text-brand-700 underline" href={`/c/${p.customerId}`}>
                       {p.name}
                     </Link>
+                    {p.priceBlank ? <Badge tone="warning">No price</Badge> : null} {p.crewUnmatched?.length ? <Badge tone="warning">No crew</Badge> : null}
                     {p.review.length ? <span className="block text-ui-sm">{p.review.join(' ')}</span> : null}
                   </li>
                 ))}
@@ -591,6 +734,111 @@ function ImportView({ state, busy, onContinue, onReload }: { state: State; busy:
       </Card>
       {run.status === 'done' ? <FilesStep runId={run.id} onDone={onReload} /> : null}
     </>
+  )
+}
+
+function Reconciliation({ r }: { r: NonNullable<State['reconciliation']> }) {
+  const show = (row: { files: number | null; imported: number; money?: boolean }, v: number | null) => (v === null ? '—' : row.money ? formatMoney(v / 100) : v.toLocaleString())
+  return (
+    <section aria-label="Check the numbers" className="space-y-2 rounded-ui border border-surface-line p-3">
+      <h3 className="text-ui-base font-semibold text-ink">Check the numbers</h3>
+      <table className="w-full text-left text-ui-sm text-ink">
+        <thead>
+          <tr className="border-b border-surface-line">
+            <th scope="col" className="py-1 pr-2 font-semibold">
+              &nbsp;
+            </th>
+            <th scope="col" className="py-1 pr-2 text-right font-semibold">
+              In Jobber’s files
+            </th>
+            <th scope="col" className="py-1 text-right font-semibold">
+              Brought over
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {r.rows.map((row) => {
+            const differs = row.files !== null && row.files !== row.imported
+            return (
+              <tr key={row.key} className="border-b border-surface-line last:border-0">
+                <th scope="row" className="py-2 pr-2 font-semibold">
+                  {row.label}
+                </th>
+                <td className="py-2 pr-2 text-right tabular-nums">{show(row, row.files)}</td>
+                <td className={`py-2 text-right tabular-nums ${differs ? 'font-bold' : ''}`}>
+                  {show(row, row.imported)}
+                  {differs ? <span className="sr-only"> (differs)</span> : null}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {r.fromReports ? <p className="text-ui-sm text-ink">Also {r.fromReports} customer{r.fromReports === 1 ? '' : 's'} made from report rows (not in the clients file).</p> : null}
+      {r.pilot ? <p className="text-ui-sm text-ink">A test run brings over only the first clients, so these won’t match until you run everyone.</p> : null}
+      <p className="text-ui-sm text-ink">
+        A difference is explained under “Needs a look” (left out, archived, already here). In Jobber, open Reports → Client balance summary and compare its total with “Total owed” above.
+      </p>
+    </section>
+  )
+}
+
+/** Customers who paid automatically in Jobber: each gets the normal save-card link (they enter the card on Stripe's page). */
+function AutopayList({ list }: { list: NonNullable<State['autopay']> }) {
+  const [sent, setSent] = React.useState<Record<string, string>>({})
+  const [busyId, setBusyId] = React.useState<string | null>(null)
+  const busyRef = React.useRef(false)
+  async function send(customerId: string) {
+    if (busyRef.current) return
+    busyRef.current = true
+    setBusyId(customerId)
+    try {
+      const res = await fetch(`/api/customers/${customerId}/card`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: true }) })
+      const data = (await res.json().catch(() => ({}))) as { error?: string; emailedTo?: string }
+      if (!res.ok) throw new Error(data.error || 'Could not send the link')
+      setSent((s) => ({ ...s, [customerId]: data.emailedTo ?? 'sent' }))
+      toast.success(`Link emailed to ${data.emailedTo}`)
+    } catch (e) {
+      toast.error((e as Error).message)
+    } finally {
+      busyRef.current = false
+      setBusyId(null)
+    }
+  }
+  return (
+    <details className="rounded-ui border border-surface-line p-3" open>
+      <summary className="min-h-tap cursor-pointer text-ui-base font-semibold text-ink">Paid automatically in Jobber ({list.customers.length})</summary>
+      <p className="mt-1 text-ui-sm text-ink">Saved cards never move between systems. Send each customer a link to save their card here — they enter it on Stripe’s secure page.</p>
+      {!list.available ? (
+        <p className="mt-2 text-ui-base font-semibold text-ink">
+          {list.featureOn ? 'Turn on automatic payments in ' : 'Turn on online payments to collect cards: '}
+          <Link className="inline-flex min-h-tap items-center text-brand-700 underline" href="/admin/s/payments#online-payments">
+            Settings → Payments → Online payments
+          </Link>
+        </p>
+      ) : null}
+      <ul className="mt-2 divide-y divide-surface-line">
+        {list.customers.map((c) => (
+          <li key={c.customerId} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <span className="min-w-0 break-words text-ui-base text-ink">
+              <Link className="inline-flex min-h-tap items-center font-semibold text-brand-700 underline" href={`/c/${c.customerId}`}>
+                {c.name}
+              </Link>
+              {c.email ? null : <span className="block text-ui-sm">No email on file</span>}
+            </span>
+            {list.available ? (
+              sent[c.customerId] ? (
+                <span className="text-ui-sm font-semibold text-ink">Link sent</span>
+              ) : (
+                <Button size="sm" variant="secondary" loading={busyId === c.customerId} disabled={!c.email || (busyId !== null && busyId !== c.customerId)} onClick={() => void send(c.customerId)}>
+                  Send card link
+                </Button>
+              )
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
 

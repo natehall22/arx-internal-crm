@@ -5,7 +5,10 @@
  * supabase/tests/jobber_import.test.sql.
  */
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
-import { addFile, checkRun, importBatch, loadRun, openRun, startImport, startUndo, undoBatch } from '@/lib/jobber-import/db'
+import { addFile, autopayCustomers, checkRun, importBatch, loadJobberHistory, loadRun, openRun, reconcileRun, startFullAfterPilot, startImport, startUndo, undoBatch, updateDraft } from '@/lib/jobber-import/db'
+import { loadOnlinePayments } from '@/lib/online-payments/accounts'
+
+jest.mock('@/lib/online-payments/accounts', () => ({ loadOnlinePayments: jest.fn() }))
 
 type Row = Record<string, unknown>
 const ORG = '00000000-0000-0000-0000-0000000000a1'
@@ -153,5 +156,140 @@ describe('Move from Jobber — import, re-run, undo', () => {
     expect(db.tables.customers).toHaveLength(0)
     expect(db.tables.job_invoices).toHaveLength(0)
     expect(db.tables.pricebook_items).toHaveLength(0)
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Lawn additions (2026-12-04): pilot then full, visit history + notes undone with the import, reconciliation, autopay list.
+// ---------------------------------------------------------------------------------------------------------------------
+
+const LAWN_CLIENTS =
+  'J-ID,Display Name,E-mails,Service Street 1,Service City,Service State,Service Zip code,Notes,Automatic payments\n' +
+  Array.from({ length: 22 }, (_, i) => `${i + 1}_1,Client ${i + 1},c${i + 1}@x.com,${i + 1} Elm St,Panacea,FL,32346,Gate ${i + 1},${i === 0 ? 'Yes' : 'No'}\n`).join('')
+const LAWN_RECUR =
+  'Job #,Job title,Client name,Client email,Service street,Service city,Billing type,Visits assigned to,Line items,Total ($),Schedule start date,Visit frequency\n' +
+  '11,Mowing,Client 1,c1@x.com,1 Elm St,Panacea,Per visit,Crew A,"Mow (1, $45.00)",$45.00,04/01/2025,Weekly\n' +
+  '22,Mowing,Client 22,c22@x.com,22 Elm St,Panacea,Per visit,Crew A,"Mow (1, $45.00)",$45.00,04/01/2025,Weekly\n'
+const LAWN_VISITS = 'Job #,Date,Visit title,Client name,Visit completed,Assigned to\n11,04/01/2025,Mowing,Client 1,Yes,Crew A\n11,04/08/2025,Mowing,Client 1,Yes,Crew A\n'
+const LAWN_INV =
+  'Invoice #,Client name,Client email,Status,Total ($),Balance ($)\n' +
+  Array.from({ length: 22 }, (_, i) => `${500 + i},Client ${i + 1},c${i + 1}@x.com,${i % 2 ? 'Paid' : 'Awaiting Payment'},$100.00,${i % 2 ? '$0.00' : '$60.00'}\n`).join('')
+
+function lawnWorld() {
+  return world({
+    org_trades: [{ id: 't1', org_id: ORG, slug: 'lawn', label: 'Lawn care', active: true, sort: 1 }],
+    sub_contractors: [{ id: '00000000-0000-0000-0000-0000000000c1', org_id: ORG, company_name: 'Crew A', active: true }],
+    properties: [],
+    service_plans: [],
+    custom_field_definitions: [],
+  })
+}
+
+async function lawnImport(db: ReturnType<typeof world>, opts: { pilot?: boolean; from?: Awaited<ReturnType<typeof loadRun>> } = {}) {
+  const admin = db.client as never
+  let run
+  if (opts.from) {
+    const r = await startFullAfterPilot(admin, ORG, USER, opts.from)
+    if (!r.ok) throw new Error(r.error)
+    run = r.run
+  } else {
+    const opened = await openRun(admin, ORG, USER)
+    if (!opened.ok) throw new Error(opened.error)
+    run = opened.run
+    for (const [name, text] of [['clients.csv', LAWN_CLIENTS], ['recurring.csv', LAWN_RECUR], ['visits.csv', LAWN_VISITS], ['invoices.csv', LAWN_INV]]) {
+      const a = await addFile(admin, ORG, run, name, text)
+      if (!a.ok) throw new Error(a.error)
+    }
+    const u = await updateDraft(admin, ORG, run, { options: { trade: 'lawn', pilot: opts.pilot === true } })
+    if (!u.ok) throw new Error(u.error)
+  }
+  for (let i = 0; i < 30; i++) {
+    run = (await loadRun(admin, ORG, run.id))!
+    const c = await checkRun(admin, ORG, run)
+    if (!c.ok) throw new Error(c.error)
+    if (c.done) break
+  }
+  run = (await loadRun(admin, ORG, run.id))!
+  const s = await startImport(admin, ORG, run)
+  if (!s.ok) throw new Error(s.error)
+  for (let i = 0; i < 40; i++) {
+    run = (await loadRun(admin, ORG, run.id))!
+    const b = await importBatch(admin, ORG, USER, run)
+    if (!b.ok) throw new Error(b.error)
+    if (b.finished) break
+  }
+  return (await loadRun(admin, ORG, run.id))!
+}
+
+async function undoAll(db: ReturnType<typeof world>, run: Awaited<ReturnType<typeof loadRun>>) {
+  const admin = db.client as never
+  const u = await startUndo(admin, ORG, run!)
+  if (!u.ok) throw new Error(u.error)
+  for (let i = 0; i < 30; i++) {
+    const r = (await loadRun(admin, ORG, run!.id))!
+    const b = await undoBatch(admin, ORG, r)
+    if (!b.ok) throw new Error(b.error)
+    if (b.finished) break
+  }
+}
+
+describe('Move from Jobber — lawn additions end to end', () => {
+  beforeEach(() => (loadOnlinePayments as jest.Mock).mockResolvedValue({ featureOn: false, ready: false, settings: { autopay: false } }))
+
+  it('pilot brings over 20 clients; running everyone after it adds the rest and never duplicates', async () => {
+    const db = lawnWorld()
+    const pilot = await lawnImport(db, { pilot: true })
+    expect(pilot.status).toBe('done')
+    expect(db.tables.customers).toHaveLength(20)
+    expect(db.tables.job_invoices).toHaveLength(20)
+    expect(db.tables.service_plans).toHaveLength(1)
+    const full = await lawnImport(db, { from: pilot })
+    expect(full.options.pilot).toBe(false)
+    expect(db.tables.customers).toHaveLength(22)
+    expect(new Set(db.tables.customers.map((c) => c.import_source_id)).size).toBe(22)
+    expect(db.tables.job_invoices).toHaveLength(22)
+    expect(db.tables.service_plans).toHaveLength(2)
+  })
+
+  it('plan gets the matched crew; visit history is kept on the customer (no visits made); undo removes it all with the notes field', async () => {
+    const db = lawnWorld()
+    const run = await lawnImport(db)
+    const plan = db.tables.service_plans.find((p) => p.import_source_id === 'job:11')!
+    expect(plan).toMatchObject({ default_sub_id: '00000000-0000-0000-0000-0000000000c1', status: 'paused', price: 45 })
+    expect(db.tables.work_orders ?? []).toHaveLength(0)
+    const custId = db.tables.customers.find((c) => c.import_source_id === '1')!.id as string
+    const history = await loadJobberHistory(db.client as never, ORG, custId)
+    expect(history.find((h) => h.type === 'visits')).toMatchObject({ dates: { last_visit: '2025-04-08', first_visit: '2025-04-01' } })
+    const notesField = db.tables.custom_field_definitions.find((d) => d.label === 'Notes from Jobber')!
+    expect((db.tables.customers.find((c) => c.id === custId)!.custom_fields as Record<string, unknown>)[notesField.id as string]).toBe('Notes: Gate 1')
+    await undoAll(db, run)
+    expect(db.tables.customers).toHaveLength(0)
+    expect(db.tables.service_plans).toHaveLength(0)
+    expect(await loadJobberHistory(db.client as never, ORG, custId)).toEqual([])
+  })
+
+  it('reconciliation: files vs brought over, open invoices and total owed', async () => {
+    const db = lawnWorld()
+    const run = await lawnImport(db)
+    const r = await reconcileRun(db.client as never, ORG, run)
+    const row = (k: string) => r.rows.find((x) => x.key === k)!
+    expect(row('clients')).toMatchObject({ files: 22, imported: 22 })
+    expect(row('plans')).toMatchObject({ files: 2, imported: 2 })
+    expect(row('invoices')).toMatchObject({ files: 22, imported: 22 })
+    expect(row('openInvoices')).toMatchObject({ files: 11, imported: 11 })
+    expect(row('owed')).toMatchObject({ files: 11 * 6000, imported: 11 * 6000, money: true })
+    expect(r.pilot).toBe(false)
+  })
+
+  it('autopay list: listed, and "send card link" offered only when online payments + automatic payments are on', async () => {
+    const db = lawnWorld()
+    const run = await lawnImport(db)
+    const off = await autopayCustomers(db.client as never, ORG, run.id)
+    expect(off).toMatchObject({ available: false, featureOn: false })
+    expect(off.customers.map((c) => c.name)).toEqual(['Client 1'])
+    ;(loadOnlinePayments as jest.Mock).mockResolvedValue({ featureOn: true, ready: true, settings: { autopay: true } })
+    expect((await autopayCustomers(db.client as never, ORG, run.id)).available).toBe(true)
+    ;(loadOnlinePayments as jest.Mock).mockResolvedValue({ featureOn: true, ready: true, settings: { autopay: false } })
+    expect(await autopayCustomers(db.client as never, ORG, run.id)).toMatchObject({ available: false, featureOn: true })
   })
 })
