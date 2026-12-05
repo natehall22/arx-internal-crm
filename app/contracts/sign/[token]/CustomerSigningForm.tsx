@@ -1,13 +1,15 @@
 'use client'
 
 import { useState } from 'react'
-import SignaturePad from '@/components/contracts/SignaturePad'
+import { AdoptSignatureSheet, SignatureField } from '@/components/contracts/AdoptSignature'
+import { signatureFont } from '@/components/contracts/signature-font'
 import PhoneLink from '@/components/PhoneLink'
 import ConsentBlock from '@/components/signing/ConsentBlock'
 import DeclineBox from '@/components/signing/DeclineBox'
 import { useSigningBeacon } from '@/components/signing/useSigningBeacon'
 import type { ConsentDisclosure } from '@/lib/signing/consent'
 import type { DocumentBrand } from '@/lib/org-brand'
+import { initialsFromName, type SignatureMethod } from '@/lib/typed-signature'
 import {
   CONTINGENCY_TERMS,
   INSTALLATION_SIGNING_STATEMENT,
@@ -74,8 +76,13 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
       ? 'Repair Agreement'
       : 'Installation Agreement'
   const [preferredContact, setPreferredContact] = useState<'phone' | 'email'>('phone')
-  const [printName, setPrintName] = useState('')
+  // The name is already there (the contract's customer name); the customer can correct it.
+  const [printName, setPrintName] = useState(contract.customer_name || '')
   const [signature, setSignature] = useState<string | null>(null)
+  const [signatureMethod, setSignatureMethod] = useState<SignatureMethod | null>(null)
+  // Initials are adopted once (prefilled from the name) and then each acknowledgement is one tap.
+  const [adoptedInitials, setAdoptedInitials] = useState<string | null>(null)
+  const [initialsSheet, setInitialsSheet] = useState<null | { fill: (v: string) => void }>(null)
   const [showTerms, setShowTerms] = useState(false)
   const [showCancellation, setShowCancellation] = useState(false)
   
@@ -89,12 +96,40 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
   const [success, setSuccess] = useState(false)
   const [pdfUrl, setPdfUrl] = useState<string | null>(null)
   const colorToConfirm = cleanRoofColor(contract.roof_color)
+  const insuranceAckLabel = isContingency ? 'Insurance Contingency' : 'Insurance Funds'
   // A pending contract never carries the legacy landscaping initials; the filter keeps the map below total.
   const acknowledgements = installationAcknowledgements(contract).filter((a) => a.key !== 'landscaping')
   const ackInitials: Record<string, [string, (v: string) => void]> = {
     changeOrders: [initialsChangeOrders, setInitialsChangeOrders],
     propertyCondition: [initialsPropertyCondition, setInitialsPropertyCondition],
     color: [initialsColor, setInitialsColor],
+  }
+  const allInitialSetters: Array<[string, (v: string) => void]> = [
+    [initialsChangeOrders, setInitialsChangeOrders],
+    [initialsPropertyCondition, setInitialsPropertyCondition],
+    [initialsColor, setInitialsColor],
+    [initialsInsurance, setInitialsInsurance],
+  ]
+  /** One tap on an acknowledgement: fill it with the adopted initials (adopting them first), or empty it again. */
+  const tapInitials = (value: string, set: (v: string) => void) => {
+    if (value) return set('')
+    if (adoptedInitials) return set(adoptedInitials)
+    setInitialsSheet({ fill: set })
+  }
+  const adoptInitials = (v: string) => {
+    setAdoptedInitials(v)
+    // A change replaces the initials already placed, so the page never shows two different sets.
+    for (const [current, set] of allInitialSetters) if (current) set(v)
+    initialsSheet?.fill(v)
+    setInitialsSheet(null)
+  }
+  const changePrintName = (v: string) => {
+    setPrintName(v)
+    // A typed signature is the printed name: a corrected name needs the signature adopted again.
+    if (signatureMethod === 'typed') {
+      setSignature(null)
+      setSignatureMethod(null)
+    }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -148,6 +183,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
           preferredContact,
           printName,
           signature,
+          signatureMethod,
           initialsChangeOrders: isContingency ? null : initialsChangeOrders,
           initialsPropertyCondition: isContingency || isRepair ? null : initialsPropertyCondition,
           initialsColor: isContingency || isRepair || !colorToConfirm ? null : initialsColor,
@@ -470,20 +506,18 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                 {isRepair
                   ? 'Add your initials below. If paying with insurance, initial that line too.'
                   : 'Please initial each acknowledgement below:'}
+                {' '}Tap a box to initial it.
               </p>
+              {adoptedInitials && (
+                <button type="button" className="mb-3 min-h-[44px] text-base font-medium text-[#2c2c2a] underline" onClick={() => setInitialsSheet({ fill: () => {} })}>
+                  Change my initials ({adoptedInitials})
+                </button>
+              )}
               
               <div className="space-y-4">
                 {isRepair && (
                   <div className="flex items-start gap-4 p-3 bg-slate-50 rounded-lg border border-slate-200">
-                    <input
-                      type="text"
-                      placeholder="Initials"
-                      value={initialsChangeOrders}
-                      onChange={e => setInitialsChangeOrders(e.target.value.toUpperCase())}
-                      className="w-20 px-2 py-1 border border-gray-300 rounded text-center font-medium uppercase text-black bg-white"
-                      style={{ color: '#000000' }}
-                      maxLength={4}
-                    />
+                    <InitialsBox label="Scope" value={initialsChangeOrders} onTap={() => tapInitials(initialsChangeOrders, setInitialsChangeOrders)} />
                     <p className="text-sm text-black">
                       <strong>Scope:</strong> Only the work listed above—not extra work unless it is written in a change order.
                     </p>
@@ -496,16 +530,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                   const [value, setValue] = ackInitials[ack.key]
                   return (
                     <div key={ack.key} className="flex items-start gap-4 p-3 bg-gray-50 rounded-lg">
-                      <input
-                        type="text"
-                        placeholder="Initials"
-                        aria-label={`Initials for ${ack.label}`}
-                        value={value}
-                        onChange={e => setValue(e.target.value.toUpperCase())}
-                        className="w-20 px-2 py-1 border border-gray-300 rounded text-center font-medium uppercase text-black bg-white"
-                        style={{ color: '#000000' }}
-                        maxLength={4}
-                      />
+                      <InitialsBox label={ack.label} value={value} onTap={() => tapInitials(value, setValue)} />
                       <p className="text-sm text-black">
                         <strong>{ack.label}:</strong> {ack.text}
                       </p>
@@ -518,17 +543,9 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
 
                 {(isContingency || contract.payment_method === 'insurance') && (
                   <div className="flex items-start gap-4 p-3 bg-amber-50 rounded-lg">
-                    <input
-                      type="text"
-                      placeholder="Initials"
-                      value={initialsInsurance}
-                      onChange={e => setInitialsInsurance(e.target.value.toUpperCase())}
-                      className="w-20 px-2 py-1 border border-gray-300 rounded text-center font-medium uppercase text-black bg-white"
-                      style={{ color: '#000000' }}
-                      maxLength={4}
-                    />
+                    <InitialsBox label={insuranceAckLabel} value={initialsInsurance} onTap={() => tapInitials(initialsInsurance, setInitialsInsurance)} />
                     <p className="text-sm text-black">
-                      <strong>{isContingency ? 'Insurance Contingency:' : 'Insurance Funds:'}</strong> I agree to the insurance terms for this agreement.
+                      <strong>{insuranceAckLabel}:</strong> I agree to the insurance terms for this agreement.
                     </p>
                   </div>
                 )}
@@ -556,17 +573,19 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                       <input
                         type="text"
                         value={printName}
-                        onChange={e => setPrintName(e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-black bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                        onChange={e => changePrintName(e.target.value)}
+                        autoComplete="name"
+                        className="w-full min-h-[44px] px-3 py-2 border border-gray-400 rounded-lg text-base text-black bg-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                         style={{ color: '#000000' }}
                         required
                       />
                     </div>
                     <div>
                       <label className="block text-sm text-gray-600 mb-1">Signature *</label>
-                      <SignaturePad
+                      <SignatureField
                         value={signature}
-                        onChange={setSignature}
+                        defaultName={printName}
+                        onChange={(m) => { setSignature(m?.image ?? null); setSignatureMethod(m?.method ?? null) }}
                       />
                     </div>
                     <div>
@@ -662,6 +681,16 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
           </form>
         </div>
 
+        <AdoptSignatureSheet
+          open={!!initialsSheet}
+          kind="initials"
+          typedAs="text"
+          allowDraw={false}
+          defaultText={adoptedInitials ?? initialsFromName(printName)}
+          onClose={() => setInitialsSheet(null)}
+          onAdopt={(m) => { if (m.text) adoptInitials(m.text.slice(0, 4)) }}
+        />
+
         {declineEnabled && <DeclineBox kind="contract" token={token} companyName={brand.name} onDeclined={() => setDeclined(true)} />}
 
         <p className="text-center text-sm text-gray-700 mt-6">
@@ -669,5 +698,20 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
         </p>
       </div>
     </div>
+  )
+}
+
+/** One acknowledgement's initials: a 44px box; empty says "Initial", filled shows the adopted initials. Tap again to empty it. */
+function InitialsBox({ label, value, onTap }: { label: string; value: string; onTap: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={value ? `Initialed ${label}: ${value}. Tap to remove.` : `Initial ${label}`}
+      aria-pressed={!!value}
+      onClick={onTap}
+      className={`min-h-[44px] w-24 shrink-0 rounded-lg border-2 px-2 text-center ${value ? `${signatureFont.className} border-gray-700 bg-white text-2xl text-black` : 'border-dashed border-gray-500 bg-white text-base font-semibold text-[#2c2c2a]'}`}
+    >
+      {value || 'Initial'}
+    </button>
   )
 }

@@ -26,7 +26,7 @@ export type CertificateInput = {
   sentAt: string | null
   signers: EnvelopeSigner[]
   /** Per signer: where it was signed from. Keyed by role. */
-  evidence: Record<string, { ip?: string | null; userAgent?: string | null; consentVersion?: string | null; consentAt?: string | null }>
+  evidence: Record<string, { ip?: string | null; userAgent?: string | null; consentVersion?: string | null; consentAt?: string | null; signatureMethod?: 'typed' | 'drawn' | null }>
   events: Array<Pick<SigningEventRow, 'event' | 'actor_type' | 'actor_name' | 'ip' | 'created_at'> & { meta?: Record<string, unknown> }>
   generatedAt: string
 }
@@ -119,6 +119,7 @@ export function buildCertificatePdf(input: CertificateInput): Buffer {
     text(`Status: ${s.status === 'signed' ? 'Signed' : s.status === 'declined' ? 'Declined' : 'Not signed'}${s.signedAt ? ` on ${utcStamp(s.signedAt)}` : ''}`, { size: 9.5, indent: 10 })
     if (ev.ip) text(`From IP address: ${ev.ip}`, { size: 9.5, indent: 10 })
     if (ev.ip || ev.userAgent) text(`Device / browser: ${device(ev.userAgent)}`, { size: 9.5, indent: 10 })
+    if (ev.signatureMethod) text(`Signature: ${ev.signatureMethod === 'typed' ? 'typed name adopted as the signature' : 'drawn by hand'}`, { size: 9.5, indent: 10 })
     if (ev.consentVersion) text(`Agreed to sign electronically (notice ${ev.consentVersion})${ev.consentAt ? ` on ${utcStamp(ev.consentAt)}` : ''}`, { size: 9.5, indent: 10 })
     y += 4
   }

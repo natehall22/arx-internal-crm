@@ -8,7 +8,9 @@ import {
   setSelfGenerated,
   type CreditPerson,
 } from '@/lib/sale-credit-form'
-import SignaturePad from './SignaturePad'
+import { SignatureField } from './AdoptSignature'
+import { renderTypedSignature } from './signature-font'
+import type { SignatureMethod } from '@/lib/typed-signature'
 import { parseDraftFloat, previewNumber } from '@/lib/numeric-input-draft'
 import { formatPhone } from '@/lib/format'
 import { useIsRoofingProfile, useOrgBrandNames, useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
@@ -58,6 +60,7 @@ interface ContractFormData {
   repName: string
   repTitle: string
   repSignature: string | null
+  repSignatureMethod: SignatureMethod | null
 }
 
 export default function ContractModal({
@@ -126,7 +129,36 @@ export default function ContractModal({
     repName: '',
     repTitle: 'Sales Representative',
     repSignature: null,
+    repSignatureMethod: null,
   })
+  // The rep's saved signature (GET /api/me/signature): step 3 comes prefilled; a changed one is saved again after Send.
+  const [savedRep, setSavedRep] = useState<{ name: string; title: string | null; method: SignatureMethod | null; image: string | null } | null>(null)
+
+  useEffect(() => {
+    if (!isOpen) return
+    let cancelled = false
+    fetch('/api/me/signature')
+      .then((r) => (r.ok ? r.json() : null))
+      .then(async (saved) => {
+        if (cancelled || !saved) return
+        const name = typeof saved.name === 'string' ? saved.name : ''
+        const method: SignatureMethod | null = saved.method === 'typed' || saved.method === 'drawn' ? saved.method : null
+        // A typed signature is drawn again from the name (nothing stored); a drawn one comes back as its PNG.
+        const image = method === 'typed' && name ? await renderTypedSignature(name) : method === 'drawn' ? saved.image ?? null : null
+        if (cancelled) return
+        setSavedRep({ name, title: saved.title ?? null, method: image ? method : null, image })
+        setFormData((prev) => ({
+          ...prev,
+          repName: prev.repName || name,
+          repTitle: saved.title || prev.repTitle,
+          ...(prev.repSignature || !image || (prev.repName && prev.repName !== name)
+            ? {}
+            : { repSignature: image, repSignatureMethod: method }),
+        }))
+      })
+      .catch(() => { /* step 3 just starts empty */ })
+    return () => { cancelled = true }
+  }, [isOpen])
 
   useEffect(() => {
     if (isOpen) {
@@ -185,7 +217,26 @@ export default function ContractModal({
   const creditUserName = (id: string) => creditPersonLabel(creditUsers, id, creditPeople)
 
   const handleInputChange = (field: keyof ContractFormData, value: any) => {
-    setFormData(prev => ({ ...prev, [field]: value }))
+    setFormData(prev => ({
+      ...prev,
+      [field]: value,
+      // A typed signature IS the printed name: a corrected name needs the signature adopted again.
+      ...(field === 'repName' && prev.repSignatureMethod === 'typed' && value !== prev.repName ? { repSignature: null, repSignatureMethod: null } : {}),
+    }))
+  }
+
+  /** After a successful Send: remember this signature for next time, only when it changed (best effort, never blocks). */
+  const rememberRepSignature = () => {
+    const { repName, repTitle, repSignature, repSignatureMethod } = formData
+    if (!repSignature || !repSignatureMethod) return
+    const same = savedRep && savedRep.name === repName.trim() && (savedRep.title ?? '') === repTitle.trim() && savedRep.method === repSignatureMethod &&
+      (repSignatureMethod === 'typed' || savedRep.image === repSignature)
+    if (same) return
+    void fetch('/api/me/signature', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: repName, title: repTitle, method: repSignatureMethod, ...(repSignatureMethod === 'drawn' ? { image: repSignature } : {}) }),
+    }).catch(() => {})
   }
 
   const validateStep = (currentStep: number): boolean => {
@@ -285,6 +336,7 @@ export default function ContractModal({
       }
 
       setSuccess(true)
+      rememberRepSignature()
       setTimeout(() => {
         onClose()
         window.location.reload()
@@ -872,7 +924,8 @@ export default function ContractModal({
                       type="text"
                       value={formData.repName}
                       onChange={e => handleInputChange('repName', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
+                      autoComplete="name"
+                      className="w-full min-h-[44px] px-3 py-2 border border-gray-400 rounded-lg text-base text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                       required
                     />
                   </div>
@@ -884,7 +937,7 @@ export default function ContractModal({
                       type="text"
                       value={formData.repTitle}
                       onChange={e => handleInputChange('repTitle', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
+                      className="w-full min-h-[44px] px-3 py-2 border border-gray-400 rounded-lg text-base text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                     />
                   </div>
                 </div>
@@ -893,9 +946,10 @@ export default function ContractModal({
                   <label className="block text-sm font-medium text-gray-700 mb-2">
                     Signature *
                   </label>
-                  <SignaturePad
+                  <SignatureField
                     value={formData.repSignature}
-                    onChange={sig => handleInputChange('repSignature', sig)}
+                    defaultName={formData.repName}
+                    onChange={(m) => setFormData((prev) => ({ ...prev, repSignature: m?.image ?? null, repSignatureMethod: m?.method ?? null }))}
                   />
                 </div>
               </div>

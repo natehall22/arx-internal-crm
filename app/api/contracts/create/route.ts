@@ -24,7 +24,8 @@ import { cleanRoofColor } from '@/lib/contracts/terms'
 import { buildContractReadyEmail } from '@/lib/contracts/customer-emails'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { newSigningTokenColumns } from '@/lib/signing-tokens'
-import { isMissingColumnError } from '@/lib/missing-column'
+import { writeWithoutMissingColumns } from '@/lib/missing-column'
+import { cleanSignatureMethod } from '@/lib/signing-input'
 import { getSigningProvider } from '@/lib/signing/provider'
 
 export async function POST(request: NextRequest) {
@@ -80,6 +81,7 @@ export async function POST(request: NextRequest) {
       repName,
       repTitle,
       repSignature,
+      repSignatureMethod,
       saleCredit,
     } = body
 
@@ -291,15 +293,17 @@ export async function POST(request: NextRequest) {
         // Only an installation agreement carries a color, and only then is the key sent: a deploy that lands before
         // migration 202611230060 must not break every other contract.
         ...(safeRoofColor ? { roof_color: safeRoofColor } : {}),
+        // Evidence: the rep's signature typed (adopted name) or drawn; written once migration 202612050070 is applied.
+        ...(cleanSignatureMethod(repSignatureMethod) ? { rep_signature_method: cleanSignatureMethod(repSignatureMethod) } : {}),
     }
     const insertContract = (row: Record<string, unknown>) =>
       supabase.from('order_form_contracts').insert(row).select('*').single()
-    let { data: contract, error: insertError } = await insertContract(contractRow)
-    if (insertError && isMissingColumnError(insertError, 'roof_color')) {
-      console.warn('[contracts/create] order_form_contracts.roof_color is missing (migration 202611230060 not applied); retrying without it')
-      const { roof_color: _skipped, ...withoutColor } = contractRow
-      ;({ data: contract, error: insertError } = await insertContract(withoutColor))
-    }
+    const { data: contract, error: insertError } = await writeWithoutMissingColumns(
+      contractRow,
+      ['roof_color', 'rep_signature_method'],
+      insertContract,
+      (column) => console.warn(`[contracts/create] order_form_contracts.${column} is missing (migration not applied); retrying without it`)
+    )
 
     if (insertError || !contract) {
       console.error('Error creating contract:', insertError)

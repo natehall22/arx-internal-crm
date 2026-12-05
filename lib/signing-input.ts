@@ -73,3 +73,11 @@ export function signingEvidence(headers: { get(name: string): string | null }): 
   const ua = headers.get('user-agent')?.trim()
   return { ip, userAgent: ua ? ua.slice(0, 500) : null }
 }
+
+/**
+ * How the signer made the signature, as their page reports it: 'typed' (the name adopted in the script face, rendered to the
+ * same PNG) or 'drawn'. Evidence only; anything else is null (not recorded), never a refusal, so an older page still signs.
+ */
+export function cleanSignatureMethod(value: unknown): 'typed' | 'drawn' | null {
+  return value === 'typed' || value === 'drawn' ? value : null
+}

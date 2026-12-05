@@ -17,13 +17,14 @@ import { consentCheck } from '@/lib/signing/consent'
 import { sendSigningEmail } from '@/lib/signing/mail'
 import { loadSigningSettings } from '@/lib/signing/settings-server'
 import { findBySigningToken } from '@/lib/signing-tokens'
-import { isMissingColumnError } from '@/lib/missing-column'
+import { writeWithoutMissingColumns } from '@/lib/missing-column'
 import { findBySigningTokenOnThisHost } from '@/lib/signing-fence'
 import {
   cleanInitials,
   cleanPreferredContact,
   cleanPrintName,
   cleanSignatureImage,
+  cleanSignatureMethod,
   contractInitialsProblem,
   signingEvidence,
 } from '@/lib/signing-input'
@@ -125,7 +126,9 @@ async function getProposalSoldRoofSquares(
 /** The steps that follow a saved signature, each recorded in `signing_steps` when done so a retry runs only what is missing. */
 async function finishSignedContract(
   supabase: AdminSupabaseClient,
-  token: string
+  token: string,
+  /** What this request knows that the row may not hold yet (a column whose migration is not applied). */
+  known: { signatureMethod?: 'typed' | 'drawn' | null } = {}
 ): Promise<{ pdfUrl: string | null; projectId: string | null; emailSent: boolean; pdfGenerationError: string | null; projectCreateError: string | null }> {
   // Always the row as it is NOW (the saved signature, the steps already done) — never a copy from before the claim.
   const contract = await findBySigningToken(supabase, 'contract', token)
@@ -316,7 +319,7 @@ async function finishSignedContract(
     if (isQuoteApproval) {
       await mark('engine')
     } else if (!(await isDone('engine')) && done('pdf')) {
-      const engine = await completeEnvelope(supabase, { kind: 'contract', docId: contract.id, orgId: contract.org_id })
+      const engine = await completeEnvelope(supabase, { kind: 'contract', docId: contract.id, orgId: contract.org_id, signatureMethod: known.signatureMethod ?? null })
       if (engine.ok) await mark('engine')
       else console.error('[Contract Sign] signing engine completion not finished (retried on the next call):', engine.reason, engine.ok ? '' : engine.error ?? '')
     }
@@ -977,6 +980,7 @@ export async function POST(request: NextRequest) {
       initialsPropertyCondition: initialsPropertyConditionInput,
       initialsColor: initialsColorInput,
       initialsInsurance: initialsInsuranceInput,
+      signatureMethod: signatureMethodInput,
     } = body ?? {}
 
     if (typeof token !== 'string' || !token || !printNameInput || !signatureInput) {
@@ -1059,6 +1063,8 @@ export async function POST(request: NextRequest) {
     }
 
     const { ip: clientIp, userAgent: clientUserAgent } = signingEvidence(request.headers)
+    // A quote approval's typed:<name> is its own path (left as it is); every PNG signature may say how it was made.
+    const signatureMethod = typedSignature ? null : cleanSignatureMethod(signatureMethodInput)
 
     const customerSignedAt = new Date().toISOString()
 
@@ -1081,6 +1087,9 @@ export async function POST(request: NextRequest) {
         // Color gets its own key, sent only when there is one (a deploy before migration 202611230060 must not break
         // signing); the legacy landscaping column is no longer written (signed old contracts keep theirs).
         ...(initialsColor ? { customer_initials_color: initialsColor } : {}),
+        // Evidence: typed (adopted name) or drawn, as the page reports it. Its own key, sent only when known, written only once
+        // migration 202612050070 is applied (until then the claim retries without it and the event still gets it below).
+        ...(signatureMethod ? { customer_signature_method: signatureMethod } : {}),
     }
     const claimContract = (patch: Record<string, unknown>) =>
       supabase
@@ -1090,12 +1099,12 @@ export async function POST(request: NextRequest) {
         .eq('status', 'pending_customer')
         .gt('token_expires_at', customerSignedAt)
         .select('id')
-    let { data: claimed, error: updateError } = await claimContract(claimPatch)
-    if (updateError && isMissingColumnError(updateError, 'customer_initials_color')) {
-      console.warn('[contracts/sign] order_form_contracts.customer_initials_color is missing (migration 202611230060 not applied); retrying without it')
-      const { customer_initials_color: _skipped, ...withoutColor } = claimPatch
-      ;({ data: claimed, error: updateError } = await claimContract(withoutColor))
-    }
+    const { data: claimed, error: updateError } = await writeWithoutMissingColumns(
+      claimPatch,
+      ['customer_initials_color', 'customer_signature_method'],
+      claimContract,
+      (column) => console.warn(`[contracts/sign] order_form_contracts.${column} is missing (migration not applied); retrying without it`)
+    )
 
 
     if (updateError) {
@@ -1121,7 +1130,7 @@ export async function POST(request: NextRequest) {
 
     // Everything after the saved signature. If this request dies from here on, the next call on the link finishes
     // whatever is missing (alreadySignedResponse → finishSignedContract); a completed contract is never reopened.
-    const result = await finishSignedContract(supabase, token)
+    const result = await finishSignedContract(supabase, token, { signatureMethod })
 
     console.log('[Contract Sign] Complete. PDF URL:', result.pdfUrl, 'Email sent:', result.emailSent, 'Project ID:', result.projectId)
 
