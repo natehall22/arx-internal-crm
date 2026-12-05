@@ -85,6 +85,9 @@ export function singleLine(p: PlaceAddress): string {
   return [line1, p.city, tail].filter(Boolean).join(', ')
 }
 
+const STATE_CODE = 'a[lkzr]|c[aot]|d[ce]|f[l]|g[a]|h[i]|i[adln]|k[sy]|l[a]|m[adeinost]|n[cdehjmvy]|o[hkr]|p[a]|r[i]|s[cd]|t[nx]|u[t]|v[ait]|w[aivy]'
+const ZIP_AFTER = new RegExp(`(?:,\\s*|\\b(?:${STATE_CODE})\\s+)(\\d{5})(?:-\\d{4})?\\s*$`, 'i')
+
 const UNIT_TAIL = /[\s,]+((?:apt|apartment|unit|suite|ste|bldg|building|fl|floor|rm|room)\.?\s*[\w-]+|#\s*[\w-]+)\s*$/i
 
 /** A unit the person typed at the end of the street text ("12 Oak Ln Apt 4", "12 Oak Ln #B"), with the street left without it. */
@@ -105,6 +108,6 @@ export function keepTyped(typed: string, p: PlaceAddress): { street: string; uni
   if (num && street && !/^\d/.test(street)) street = `${num[1]} ${street}`
   if (!street) street = t.street
   // A ZIP only after a comma or a two-letter state, so a lone 5-digit house number is never taken for one.
-  const typedZip = typed.match(/(?:,\s*|\b[A-Z]{2}\s+)(\d{5})(?:-\d{4})?\s*$/)
+  const typedZip = typed.match(ZIP_AFTER)
   return { street, unit: p.unit || t.unit, zip: p.zip || (typedZip ? typedZip[1] : '') }
 }

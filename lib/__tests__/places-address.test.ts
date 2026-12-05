@@ -103,6 +103,7 @@ describe('keepTyped: a pick never shortens what was typed', () => {
     expect(keepTyped('12345 Oak', road).zip).toBe('')
     expect(keepTyped('Main St 12345', road).zip).toBe('')
     expect(keepTyped('12 Oak Ln, 28027', road).zip).toBe('28027')
+    expect(keepTyped('12 Oak Ln, Concord nc 28027', road).zip).toBe('28027')
   })
   it('splitTypedUnit leaves a plain street alone', () => {
     expect(splitTypedUnit('12 Oak Ln')).toEqual({ street: '12 Oak Ln', unit: '' })
