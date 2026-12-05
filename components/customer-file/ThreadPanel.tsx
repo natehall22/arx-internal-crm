@@ -13,7 +13,7 @@ import type { TextDelivery } from '@/lib/sms/delivery'
 import { noteMentionHighlightRegex } from '@/lib/note-mentions'
 import { useActiveSection } from '@/lib/customer-file/active-section'
 import { surfaceOfSection } from '@/lib/customer-file/sections'
-import { customerNotice, customerReplyStart, INTERNAL_NOTICE, isCustomerThreadMessage, looksLikePricing, type Audience } from '@/lib/threads/visibility'
+import { composerReplyStart, customerNotice, customerReplyLine, INTERNAL_NOTICE, isCustomerThreadMessage, looksLikePricing, type Audience } from '@/lib/threads/visibility'
 import type { ThreadMessage } from '@/lib/threads/get-thread'
 
 type Payload = {
@@ -22,6 +22,8 @@ type Payload = {
   /** What "To customer" does for this company: shown in the portal / emailed. */
   customerPortal?: boolean
   customerEmail?: boolean
+  /** The deal has a customer to send to (false: "To customer" is never the starting audience). */
+  hasCustomer?: boolean
   textDeliveries?: Record<string, TextDelivery>
   messages: ThreadMessage[]
   pinned: ThreadMessage[]
@@ -359,14 +361,20 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent }:
   // "To customer" can go by email (default) or by text — picked on purpose, never inferred. Never chosen for the sender: Text is only ever an explicit pick.
   const [byText, setByText] = useState(false)
 
-  useEffect(() => { if (!touched.current && !body && data.writable.includes(startAudience)) setAudience(startAudience) }, [startAudience]) // eslint-disable-line react-hooks/exhaustive-deps -- only the starting default of an untouched, empty composer; never on a poll, a keystroke or a scroll
-  // Replying to the customer's own message (or to one sent to them) starts as "To customer" when this person may write it; any other reply
-  // starts as before. When that reply ends (sent or cancelled) the composer goes back to its starting audience, never staying on "To customer".
-  const replyStarted = useRef(false)
+  const replyStarted = useRef(false) // the composer auto-started as "To customer" for a reply: the section-follow default must not undo it
+  const textAuto = useRef(false) // Text was pre-selected for a reply to an inbound text
+  useEffect(() => { if (!touched.current && !body && !replyStarted.current && data.writable.includes(startAudience)) setAudience(startAudience) }, [startAudience]) // eslint-disable-line react-hooks/exhaustive-deps -- only the starting default of an untouched, empty composer; never on a poll, a keystroke or a scroll
+  // Replying to the customer's own message (or to one sent to them) starts as "To customer" when this person may write it AND the composer is
+  // untouched and empty (a draft already typed, or an audience already picked, is never flipped). The reply ending (sent or cancelled)
+  // puts the composer back on its starting audience, never staying on "To customer".
   useEffect(() => {
-    const start = customerReplyStart(replyTo, data.writable)
-    if (start) { setAudience(start); replyStarted.current = true; return }
-    if (replyStarted.current) { replyStarted.current = false; setAudience(data.writable.includes(startAudience) ? startAudience : 'team') }
+    const start = composerReplyStart(replyTo, data.writable, data.hasCustomer !== false, !touched.current && !body)
+    if (start === 'customer') { setAudience('customer'); replyStarted.current = true; return }
+    if (!replyTo && replyStarted.current) {
+      replyStarted.current = false
+      setAudience(data.writable.includes(startAudience) ? startAudience : 'team')
+      if (textAuto.current) { textAuto.current = false; setByText(false) }
+    }
   }, [replyTo?.id]) // eslint-disable-line react-hooks/exhaustive-deps -- only when the reply target changes
   const locked = !!replyTo?.audience && replyTo.audience !== 'customer' && !isCustomerThreadMessage(replyTo) // a reply keeps its thread's audience, except a conversation with the customer: that offers customer or team
   const effective = locked && replyTo?.audience && data.writable.includes(replyTo.audience) ? replyTo.audience : audience
@@ -388,6 +396,10 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent }:
   const { data: textData, record: recordTextConsent } = useTextStatus(dealId, !!data.texting && toCustomer)
   const textReady = textData?.status?.state === 'ready'
   const sendingText = toCustomer && byText && !!data.texting
+  // A reply to an inbound text goes back by text when texting is ready for this customer; otherwise it stays on Email and the notice says what happens.
+  useEffect(() => {
+    if (replyTo?.via === 'sms' && replyStarted.current && toCustomer && textReady && !byText && !textAuto.current) { textAuto.current = true; setByText(true) }
+  }, [replyTo?.id, replyTo?.via, toCustomer, textReady]) // eslint-disable-line react-hooks/exhaustive-deps -- once per reply, when the text status is known
   const atMatch = AT_TAIL.exec(body)
   const suggestions = atMatch ? people.filter((p) => p.full_name.toLowerCase().includes(atMatch[1].trim().toLowerCase())).slice(0, 5) : []
   const pricing = looksLikePricing(body) && data.canAllowSetters
@@ -420,7 +432,7 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent }:
 
   return (
     <div className="shrink-0 border-t border-surface-line p-3">
-      {replyTo && <p className="mb-1 text-ui-sm text-ink-muted" data-testid="replying-to">{isCustomerThreadMessage(replyTo) ? (effective === 'customer' ? "Replying to the customer — they'll see this in their portal" : 'Internal reply — the customer won\'t see this') : <>Replying to {replyTo.author_name}</>} <button type="button" onClick={onClearReply} className="min-h-tap px-2 underline">Cancel</button></p>}
+      {replyTo && <p className="mb-1 text-ui-sm text-ink" data-testid="replying-to">{isCustomerThreadMessage(replyTo) ? customerReplyLine(effective === 'customer', { portal: !!data.customerPortal, email: !!data.customerEmail }) : <>Replying to {replyTo.author_name}</>} <button type="button" onClick={() => { setSentNote(null); onClearReply() }} className="min-h-tap px-2 underline">Cancel</button></p>}
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <label className="sr-only" htmlFor="aud">Audience</label>
         <select id="aud" value={effective} disabled={locked} onChange={(e) => { touched.current = true; setAudience(e.target.value as Audience) }} className="min-h-tap rounded-ui border border-surface-line bg-surface px-2 text-ui-base text-ink">
@@ -487,7 +499,7 @@ function Composer({ dealId, data, startSurface, replyTo, onClearReply, onSent }:
       )}
       <textarea
         value={body}
-        onChange={(e) => { if (e.target.value) touched.current = true; setBody(e.target.value) }}
+        onChange={(e) => { if (e.target.value) touched.current = true; setSentNote(null); setBody(e.target.value) }}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send() }}
         rows={3}
         placeholder="Write a note. @ to mention someone."
