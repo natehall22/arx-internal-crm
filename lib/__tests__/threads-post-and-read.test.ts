@@ -282,16 +282,16 @@ describe('"To customer" through postMessage', () => {
     const s = await post(db, 'setter', { body: 'hi', audience: 'customer' })
     expect(s.ok).toBe(false)
   })
-  it('a reply to a customer-audience message is Team unless "To customer" is picked again', async () => {
+  it('a reply to a customer-audience message starts as "To customer"; Team can still be picked', async () => {
     const db = withOrg(on)
     const parent = await post(db, 'owner', { body: 'See you Tuesday', audience: 'customer' })
     if (!parent.ok) throw new Error('x')
-    const internal = await post(db, 'ops', { body: 'internal thought', replyToId: parent.message.id })
-    expect(internal.ok && internal.message.audience).not.toBe('customer')
+    const dflt = await post(db, 'ops', { body: 'one more thing', replyToId: parent.message.id })
+    expect(dflt.ok && dflt.message.audience).toBe('customer')
+    const internal = await post(db, 'ops', { body: 'internal thought', audience: 'team', replyToId: parent.message.id })
+    expect(internal.ok && internal.message.audience).toBe('team')
     const stillInternal = await post(db, 'ops', { body: 'internal thought', audience: 'production', replyToId: parent.message.id })
     expect(stillInternal.ok && stillInternal.message.audience).toBe('production')
-    const again = await post(db, 'owner', { body: 'one more thing', audience: 'customer', replyToId: parent.message.id })
-    expect(again.ok && again.message.audience).toBe('customer')
   })
   it('a retried post (same clientId) is flagged as a replay so nothing is emailed twice', async () => {
     const db = withOrg(on)

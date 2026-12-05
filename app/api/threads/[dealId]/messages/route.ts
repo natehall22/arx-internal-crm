@@ -66,6 +66,9 @@ async function handleGET(request: Request, { params }: { params: { dealId: strin
     ...timeline,
     ...(privateIds.length ? { privateNames } : {}),
     ...(features.texting ? { texting: true, textDeliveries } : {}),
+    // What "To customer" really does here: shown in the portal (portal on) and emailed (automatic customer emails on). The composer words itself from these.
+    customerPortal: features.customerPortal,
+    customerEmail: features.customerMessages,
     writable: writableAudiences(ctx.viewer, dealRef, await customerChannelOn(ctx.viewer.orgId)),
     defaultAudience: defaultAudience(ctx.viewer, { surface }, dealRef),
     // The same default for each place the person can be working, so the browser can follow the section they are in without re-reading.

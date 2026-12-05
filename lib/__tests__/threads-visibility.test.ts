@@ -124,8 +124,9 @@ describe('the customer audience ("To customer")', () => {
     }
     expect(canReclassify(viewers.owner, 'production', 'team')).toBe(true) // the rest is unchanged
   })
-  it('a reply to a customer-audience message starts as Team — never inherited', () => {
+  it('a reply to a customer-audience message starts as Team when the customer channel is off, as customer when it is on', () => {
     expect(defaultAudience(viewers.owner, { surface: 'other', replyTo: { audience: 'customer' } }, deal)).toBe('team')
+    expect(defaultAudience(viewers.owner, { surface: 'other', replyTo: { audience: 'customer' }, customerChannel: true }, deal)).toBe('customer')
     expect(defaultAudience(viewers.owner, { surface: 'other', replyTo: { audience: 'production' } }, deal)).toBe('production')
   })
   it('the database rule names the same audience set as the app (migration 202612010010, which re-creates 202611120060\'s)', () => {
