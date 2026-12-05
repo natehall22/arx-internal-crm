@@ -5,6 +5,8 @@ import { requireTimeOfficeApi } from '@/lib/time-tracking-access'
 import { addTimeEntry, loadTimeWeek } from '@/lib/time-tracking-db'
 
 export const dynamic = 'force-dynamic'
+// A tap re-syncs payroll hours (per-person lease, up to ~6 s each) and labor cost (per job / visit lease, up to ~4 s each).
+export const maxDuration = 60
 
 /** GET ?day=YYYY-MM-DD — the pay week holding that day (default: this week): everyone's time, totals, warnings. */
 export async function GET(request: Request) {
