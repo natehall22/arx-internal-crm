@@ -585,7 +585,12 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                       <SignatureField
                         value={signature}
                         defaultName={printName}
-                        onChange={(m) => { setSignature(m?.image ?? null); setSignatureMethod(m?.method ?? null) }}
+                        onChange={(m) => {
+                          setSignature(m?.image ?? null)
+                          setSignatureMethod(m?.method ?? null)
+                          // A typed signature shows the name typed in the sheet: that name is the printed name.
+                          if (m?.method === 'typed' && m.text) setPrintName(m.text)
+                        }}
                       />
                     </div>
                     <div>

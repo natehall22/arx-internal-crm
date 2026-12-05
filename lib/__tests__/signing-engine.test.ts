@@ -246,6 +246,6 @@ describe('signature method evidence (typed vs drawn)', () => {
       events: [],
       generatedAt: '2026-11-10T12:01:00.000Z',
     })
-    expect(pdf.toString('latin1')).toContain('typed name adopted as the signature')
+    expect(pdf.toString('latin1').replace(/\\/g, '')).toMatch(/Signature method \(reported by the signing page\): typed/)
   })
 })

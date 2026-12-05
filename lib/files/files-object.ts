@@ -150,6 +150,15 @@ export function classifyFilesPath(path: string): FilesPathClass {
 }
 
 /**
+ * org/<org>/users/<userId>/… is one person's own area (a rep's saved signature, lib/rep-signature.ts): the user id it belongs
+ * to, or null when the path is not in that area. Only that person may read it; a malformed users path belongs to nobody ('').
+ */
+export function personalFilesOwner(c: FilesPathClass): string | null {
+  if (c.kind !== 'org' || c.area !== 'users') return null
+  return c.segments.length >= 5 && c.segments[3] ? c.segments[3] : ''
+}
+
+/**
  * Field roles (setters, canvassers, inside sales / call center) never see production or money (CLAUDE.md, 2026-10-24) and are
  * barred from contracts, proposals and design PDFs. Under org/<org>/ they may read only opportunity attachments that are not
  * contracts or design PDFs, and the org logo. Proposal images are photos of the house, not pricing. Everything else is denied.

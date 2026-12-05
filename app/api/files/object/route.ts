@@ -7,6 +7,7 @@ import {
   classifyFilesPath,
   fieldRoleMayReadFilesPath,
   filesPathFromStoredUrl,
+  personalFilesOwner,
   signFilesObject,
   type FilesPathClass,
 } from '@/lib/files/files-object'
@@ -67,6 +68,9 @@ async function staffMayRead(admin: SupabaseClient, profile: User, path: string, 
     if (inOrg && fileJob && (await jobHiddenFrom(admin, profile, fileJob))) return false
   }
   if (!inOrg) return false
+  // A person's own area (a saved signature): that person only, whatever their role or permissions.
+  const owner = personalFilesOwner(c)
+  if (owner !== null) return owner === profile.id
   if (c.kind === 'job_packet' && (await jobHiddenFrom(admin, profile, c.jobId))) return false
 
   if (fieldRoleMayReadFilesPath(c)) return true
@@ -138,6 +142,9 @@ export async function GET(request: Request) {
     const admin = createServiceClient()
     const c = classifyFilesPath(path)
     const isSubRole = String(profile.role ?? '').toLowerCase().trim() === 'sub'
+    // org/<org>/users/<id>/…: nobody but that person, on any path below (subs included).
+    const owner = personalFilesOwner(c)
+    if (owner !== null && owner !== profile.id) return notFound()
 
     const allowed = isSubRole
       ? await subMayRead(admin, profile, path, c)

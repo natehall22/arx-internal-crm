@@ -949,8 +949,15 @@ export default function ContractModal({
                   <SignatureField
                     value={formData.repSignature}
                     defaultName={formData.repName}
-                    onChange={(m) => setFormData((prev) => ({ ...prev, repSignature: m?.image ?? null, repSignatureMethod: m?.method ?? null }))}
+                    onChange={(m) => setFormData((prev) => ({
+                      ...prev,
+                      repSignature: m?.image ?? null,
+                      repSignatureMethod: m?.method ?? null,
+                      // A typed signature shows the name typed in the sheet: that name is the printed name.
+                      ...(m?.method === 'typed' && m.text ? { repName: m.text } : {}),
+                    }))}
                   />
+                  <p className="mt-2 text-sm text-[#2c2c2a]">Your signature is saved for your next agreements. Change it anytime.</p>
                 </div>
               </div>
             )}

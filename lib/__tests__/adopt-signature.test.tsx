@@ -8,7 +8,8 @@ import path from 'path'
 import zlib from 'zlib'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
-import { AdoptSignatureSheet, SignatureField } from '@/components/contracts/AdoptSignature'
+import { AdoptSignatureSheet, SignatureField, SIGNATURE_STYLE_FAILED } from '@/components/contracts/AdoptSignature'
+import { primaryFamily, renderTypedSignature } from '@/components/contracts/signature-font'
 import { initialsFromName, TYPED_SIZE, typedSignatureDataUrl } from '@/lib/typed-signature'
 import { cleanSignatureImage, MAX_SIGNATURE_CHARS } from '@/lib/signing-input'
 
@@ -17,8 +18,16 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 let fonts: string[]
 let texts: string[]
 let sizes: Array<[number, number]>
+let fontLoaded: boolean
+let checked: string[]
 
 beforeEach(() => {
+  fontLoaded = true
+  checked = []
+  Object.defineProperty(document, 'fonts', {
+    configurable: true,
+    value: { load: async () => [], check: (f: string) => { checked.push(f); return fontLoaded } },
+  })
   fonts = []
   texts = []
   sizes = []
@@ -86,6 +95,29 @@ describe('typed signature renderer (lib/typed-signature.ts)', () => {
   })
 })
 
+describe('bundled face (components/contracts/signature-font.ts)', () => {
+  it('draws only once the real face is loaded, checking the face itself (not a stand-in)', async () => {
+    expect(await renderTypedSignature('Pat Customer')).toBe(PNG)
+    expect(checked).toEqual(['64px fontFamily'])
+    expect(primaryFamily("'__Sig_abc', cursive")).toBe("'__Sig_abc'")
+  })
+  it('never bakes a fallback face into a signature: a face that did not load gives nothing', async () => {
+    fontLoaded = false
+    expect(await renderTypedSignature('Pat Customer')).toBeNull()
+    expect(texts).toEqual([])
+    Object.defineProperty(document, 'fonts', { configurable: true, value: undefined })
+    expect(await renderTypedSignature('Pat Customer')).toBeNull()
+  })
+  it('the sheet then says to tap Draw instead and adopts nothing', async () => {
+    fontLoaded = false
+    const onAdopt = jest.fn()
+    render(<AdoptSignatureSheet open onClose={() => {}} onAdopt={onAdopt} kind="signature" defaultText="Pat Customer" />)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Adopt and sign' })) })
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(SIGNATURE_STYLE_FAILED))
+    expect(onAdopt).not.toHaveBeenCalled()
+  })
+})
+
 describe('AdoptSignatureSheet', () => {
   it('opens on Type with the name already there; one tap adopts a typed PNG', async () => {
     const onAdopt = jest.fn()
@@ -122,7 +154,7 @@ describe('SignatureField', () => {
     const { rerender } = render(<SignatureField value={null} defaultName="Nathan Hall" onChange={onChange} />)
     fireEvent.click(screen.getByRole('button', { name: 'Tap to sign' }))
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Adopt and sign' })) })
-    await waitFor(() => expect(onChange).toHaveBeenCalledWith({ image: PNG, method: 'typed' }))
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith({ image: PNG, method: 'typed', text: 'Nathan Hall' }))
     rerender(<SignatureField value={PNG} defaultName="Nathan Hall" onChange={onChange} />)
     expect(screen.getByRole('img').getAttribute('src')).toBe(PNG)
     expect(screen.getByRole('button', { name: 'Change' })).toBeTruthy()

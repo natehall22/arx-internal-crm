@@ -22,12 +22,14 @@ export async function GET() {
 /** PUT { name, title, method, image? } — save YOUR OWN signature. There is no user id input: nobody saves one for someone else. */
 export async function PUT(request: Request) {
   if (crossSiteWrite(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  let profile
+  let profile, support
   try {
-    ;({ profile } = await requireAuthApi())
+    ;({ profile, support } = await requireAuthApi())
   } catch {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+  // A signature is the person's own act: support (acting as them) never adopts one, and nothing is uploaded first.
+  if (support) return NextResponse.json({ error: 'Support cannot save a signature for someone' }, { status: 403 })
   const input = cleanRepSignatureInput(await request.json().catch(() => null))
   if ('error' in input) return NextResponse.json({ error: input.error }, { status: 400 })
   const saved = await saveRepSignature(createServiceClient(), { id: profile.id, org_id: profile.org_id }, input)

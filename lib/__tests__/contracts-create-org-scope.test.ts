@@ -56,7 +56,7 @@ const body = (opportunityId: string) => ({
   customerName: 'Pat Homeowner',
   projectAddress: '1 Main St',
   repName: 'Rep',
-  repSignature: 'data:image/png;base64,xx',
+  repSignature: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
 })
 const post = (b: unknown) =>
   POST(

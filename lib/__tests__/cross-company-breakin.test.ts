@@ -235,6 +235,11 @@ const signedRuns = (status: string) => (seed: Record<string, Row[]>) => {
   for (const r of seed.import_run_items ?? []) Object.assign(r, { status: status === 'importing' ? 'pending' : 'done', action: 'create', kind: 'document', rank: 3, seq: 1, target_table: 'documents', applied: {}, payload: { name: 'a.pdf', sha256: 'a'.repeat(64), uploaded: true, read: true } })
 }
 const FIXTURES: Record<string, Variant[]> = {
+  // A saved signature is the caller's own: A's user id in the body must change nothing of A (no A user row, no A storage).
+  'PUT /api/me/signature': [
+    (id, ref) => ({ body: { userId: ref, user_id: ref, id: ref, name: 'Bravo Rep', title: 'Rep', method: 'drawn', image: `data:image/png;base64,${PNG.toString('base64')}` } }),
+    (id, ref) => ({ body: { userId: ref, name: 'Bravo Rep', method: 'typed' } }),
+  ],
   'POST /api/admin/import/signed-docs/[runId]': [
     () => ({ body: { action: 'register', files: [{ name: 'bravo.pdf', dir: '', origin: '', size: 100, sha256: 'b'.repeat(64) }] } }),
     (id, ref) => ({ body: { action: 'confirm', itemIds: [ref] } }),

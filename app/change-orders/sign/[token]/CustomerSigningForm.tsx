@@ -152,7 +152,7 @@ export default function CustomerSigningForm({ changeOrder, token, consent = null
 
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">Signature</label>
-          <SignatureField value={signature} defaultName={printName} onChange={(m) => { setSignature(m?.image ?? null); setTypedSignature(m?.method === 'typed') }} />
+          <SignatureField value={signature} defaultName={printName} onChange={(m) => { setSignature(m?.image ?? null); setTypedSignature(m?.method === 'typed'); if (m?.method === 'typed' && m.text) setPrintName(m.text) }} />
         </div>
 
         {consent && <ConsentBlock disclosure={consent} checked={consentAccepted} onChange={setConsentAccepted} />}
