@@ -13,7 +13,11 @@
 --     every row so the owner can drop any before apply;
 --   * term_end_date is still empty.
 -- WHAT IT CHANGES: term_end_date := end_date, end_date := NULL. Visits for the months after the old end are made by the nightly
--- generator from then on; billing (memberMonths) bills those months once each (nothing is back-billed).
+-- generator from then on; billing (memberMonths) bills those months once each (nothing is back-billed). A history row
+-- (service_plan_changes, action 'updated', same shape as the app's writer) is written per plan on apply and on undo.
+-- UNDO also undoes what the generator made in between: this plan's UNSTARTED service visits (status 'scheduled', not completed)
+-- planned after the restored end date are set to 'cancelled' (kept, never deleted) and their ids saved in the backup row. A later
+-- re-apply of the same plan puts exactly those visits (still 'cancelled') back to 'scheduled', so apply / undo / apply is exact.
 --
 -- HOW THIS FILE RUNS (running it as-is writes nothing to existing tables; apply 202612050040 first):
 --   1. Running the file (re)creates a backup table + functions in the private schema `release_backups`.
@@ -42,6 +46,9 @@ CREATE TABLE IF NOT EXISTS release_backups.package_plans_continue (
   undone_at              timestamptz NULL,
   PRIMARY KEY (run_id, plan_id)
 );
+ALTER TABLE release_backups.package_plans_continue
+  ADD COLUMN IF NOT EXISTS cancelled_visit_ids uuid[] NULL,   -- set by undo: the visits it cancelled
+  ADD COLUMN IF NOT EXISTS restored_visit_ids  uuid[] NULL;   -- set by apply: visits an earlier undo cancelled, put back
 
 CREATE OR REPLACE FUNCTION release_backups.package_plans_continue(p_org uuid, p_mode text DEFAULT 'preview')
 RETURNS jsonb LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
@@ -51,6 +58,7 @@ DECLARE
   v_rows jsonb;
   v_done int := 0;
   r record;
+  v_restore uuid[];
 BEGIN
   IF p_org IS NULL THEN RAISE EXCEPTION 'one company per run: pass the org id'; END IF;
   IF p_mode NOT IN ('preview', 'apply') THEN RAISE EXCEPTION 'mode must be preview or apply'; END IF;
@@ -60,6 +68,7 @@ BEGIN
   SELECT (now() AT TIME ZONE COALESCE(NULLIF(o.timezone, ''), 'UTC'))::date INTO v_today FROM orgs o WHERE o.id = p_org;
   IF v_today IS NULL THEN RAISE EXCEPTION 'company not found'; END IF;
 
+  DROP TABLE IF EXISTS _ppc; -- preview and apply may run in one session
   CREATE TEMP TABLE _ppc ON COMMIT DROP AS
   SELECT p.id, p.name, p.status, p.start_date, p.end_date,
          (date_trunc('month', p.start_date) + make_interval(months => COALESCE(t.term_months, 12)) - interval '1 day')::date AS rule_end
@@ -81,8 +90,21 @@ BEGIN
     UPDATE service_plans SET term_end_date = r.end_date, end_date = NULL, updated_at = now()
      WHERE id = r.id AND org_id = p_org AND end_date = r.end_date AND term_end_date IS NULL AND status IN ('active', 'paused');
     IF FOUND THEN
-      INSERT INTO release_backups.package_plans_continue (run_id, plan_id, org_id, prev_end_date, prev_term_end_date, applied_end_date, applied_term_end_date)
-      VALUES (v_run, r.id, p_org, r.end_date, NULL, NULL, r.end_date);
+      -- A re-apply after an undo: put back exactly the visits that undo cancelled (only those still cancelled and unstarted).
+      SELECT COALESCE(array_agg(w.id), '{}') INTO v_restore
+        FROM work_orders w
+       WHERE w.org_id = p_org AND w.service_plan_id = r.id AND w.status = 'cancelled' AND w.completed_at IS NULL
+         AND w.id = ANY (COALESCE((SELECT b.cancelled_visit_ids FROM release_backups.package_plans_continue b
+                                    WHERE b.plan_id = r.id AND b.org_id = p_org AND b.undone_at IS NOT NULL
+                                    ORDER BY b.undone_at DESC LIMIT 1), '{}'));
+      UPDATE work_orders SET status = 'scheduled' WHERE id = ANY (v_restore) AND org_id = p_org AND service_plan_id = r.id AND status = 'cancelled';
+      INSERT INTO release_backups.package_plans_continue (run_id, plan_id, org_id, prev_end_date, prev_term_end_date, applied_end_date, applied_term_end_date, restored_visit_ids)
+      VALUES (v_run, r.id, p_org, r.end_date, NULL, NULL, r.end_date, v_restore);
+      INSERT INTO service_plan_changes (org_id, plan_id, template_id, action, changed_by, changes, visit_effect)
+      VALUES (p_org, r.id, NULL, 'updated', NULL,
+              jsonb_build_array(jsonb_build_object('field', 'end_date', 'label', 'End date', 'old', r.end_date, 'new', NULL),
+                                jsonb_build_object('field', 'membership', 'label', 'Membership', 'old', 'Ends at term', 'new', 'Continues month to month after ' || r.end_date)),
+              jsonb_build_object('removed', 0, 'added', COALESCE(array_length(v_restore, 1), 0), 'updated', 0));
       v_done := v_done + 1;
     END IF;
   END LOOP;
@@ -95,6 +117,7 @@ DECLARE
   r record;
   v_done int := 0;
   v_kept jsonb := '[]'::jsonb;
+  v_cancel uuid[];
 BEGIN
   IF p_org IS NULL AND p_run IS NULL THEN RAISE EXCEPTION 'pass the org id or a run id'; END IF;
   FOR r IN
@@ -104,7 +127,20 @@ BEGIN
     UPDATE service_plans SET end_date = r.prev_end_date, term_end_date = r.prev_term_end_date, updated_at = now()
      WHERE id = r.plan_id AND org_id = r.org_id AND end_date IS NULL AND term_end_date = r.applied_term_end_date;
     IF FOUND THEN
-      UPDATE release_backups.package_plans_continue SET undone_at = now() WHERE run_id = r.run_id AND plan_id = r.plan_id;
+      -- What the generator made while the plan ran on: this plan's unstarted service visits after the restored end -> cancelled (kept).
+      WITH c AS (
+        UPDATE work_orders w SET status = 'cancelled'
+         WHERE w.org_id = r.org_id AND w.service_plan_id = r.plan_id AND w.status = 'scheduled' AND w.completed_at IS NULL
+           AND w.service_planned_date > r.prev_end_date
+        RETURNING w.id
+      )
+      SELECT COALESCE(array_agg(id), '{}') INTO v_cancel FROM c;
+      UPDATE release_backups.package_plans_continue SET undone_at = now(), cancelled_visit_ids = v_cancel WHERE run_id = r.run_id AND plan_id = r.plan_id;
+      INSERT INTO service_plan_changes (org_id, plan_id, template_id, action, changed_by, changes, visit_effect)
+      VALUES (r.org_id, r.plan_id, NULL, 'updated', NULL,
+              jsonb_build_array(jsonb_build_object('field', 'end_date', 'label', 'End date', 'old', NULL, 'new', r.prev_end_date),
+                                jsonb_build_object('field', 'membership', 'label', 'Membership', 'old', 'Continues month to month', 'new', 'Ends ' || r.prev_end_date)),
+              jsonb_build_object('removed', COALESCE(array_length(v_cancel, 1), 0), 'added', 0, 'updated', 0));
       v_done := v_done + 1;
     ELSE
       v_kept := v_kept || jsonb_build_object('plan', r.plan_id, 'why', 'changed since the fix');

@@ -10,6 +10,7 @@ import { Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer'
 
 import { formatCents, formatDateTime } from '@/lib/format'
 import { quantityWithUnit } from '@/lib/price-list'
+import { recurringValueLines } from '@/lib/quotes/recurring'
 
 export type QuoteApprovalPdfData = {
   company: { name: string; phone?: string; email?: string; address?: string }
@@ -26,7 +27,7 @@ export type QuoteApprovalPdfData = {
   deposit: { cents: number; label: string }
   terms: string
   /** Recurring service lines (service plans) shown and approved; absent on a quote with none, so every other PDF is unchanged. */
-  recurring?: Array<{ name: string; description: string; detail: string; termsLine: string; optional: boolean; chosen: boolean; firstSeasonCents: number }>
+  recurring?: Array<{ name: string; description: string; detail: string; termsLine: string; optional: boolean; chosen: boolean; firstSeasonCents: number; priceCents?: number; package?: { termMonths: number; months: number; taxable: boolean } }>
   approval: { typedName: string; approvedAt: string; ip: string | null }
 }
 
@@ -103,7 +104,8 @@ export function QuoteApprovalPDF({ data }: { data: QuoteApprovalPdfData }) {
               </View>
             ))}
             {Array.from(new Set(data.recurring.filter((r) => r.chosen).map((r) => r.termsLine))).map((t, i) => <Text key={i} style={{ marginTop: 3 }}>{t}</Text>)}
-            <Text style={[styles.small, { marginTop: 3 }]}>Estimated first-season value of the recurring service (counted in the sale, billed as it is performed): {formatCents(data.recurring.filter((r) => r.chosen).reduce((n, r) => n + r.firstSeasonCents, 0))}</Text>
+            {/* A package prints its term total; ordinary plans keep the first-season estimate (recurringValueLines, one wording rule). */}
+            {recurringValueLines(data.recurring).map((t, i) => <Text key={`v${i}`} style={[styles.small, { marginTop: 3 }]}>{t}</Text>)}
             {data.recurring.some((r) => !r.chosen) ? <Text style={styles.small}>Not selected: {data.recurring.filter((r) => !r.chosen).map((r) => r.name).join(', ')}</Text> : null}
           </View>
         ) : null}

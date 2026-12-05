@@ -12,6 +12,7 @@
  * A membership PACKAGE (per-month template with included services) is the term instead: member months x the monthly price
  * (`packageFacts`, the billing rule `memberMonths`), its detail lists what is included with counts and the term months.
  */
+import { formatCents } from '@/lib/format'
 import {
   BILLING_BASIS_LABELS,
   addDaysYmd,
@@ -94,8 +95,10 @@ export type RecurringFacts = {
   months: number
   firstVisit: string | null
   firstSeasonEnd: string | null
-  /** What this line adds to the sale amount. */
+  /** What this line adds to the sale amount (a package: the term total). */
   firstSeasonCents: number
+  /** A membership package line: its term and tax flag (the value is then a TERM total, never a first season). */
+  package?: { termMonths: number; taxable: boolean }
   termsLine: string
   /** "$45 per visit · Apr 1–Oct 31 · about 15 visits" (the line's name is shown by the caller). */
   detail: string
@@ -122,7 +125,7 @@ function packageFacts(t: Pick<RecurringTemplateFacts, 'seasons' | 'included_serv
   const price = `${money(priceCents)} ${BILLING_BASIS_LABELS.per_month}${t.taxable ? ' + tax' : ''}`
   const term = t.term_months && t.term_months > 0 ? t.term_months : DEFAULT_TERM_MONTHS
   const termsLine = packageTermsLine(term)
-  const base = { priceCents, basis: 'per_month' as const, basisLabel: BILLING_BASIS_LABELS.per_month, termsLine }
+  const base = { priceCents, basis: 'per_month' as const, basisLabel: BILLING_BASIS_LABELS.per_month, termsLine, package: { termMonths: term, taxable: t.taxable === true } }
   if (!start) return { ...base, seasonLabel: '', visits: 0, months: 0, firstVisit: null, firstSeasonEnd: null, firstSeasonCents: 0, detail: [price, includedSummary(pkg, pkg.length)].filter(Boolean).join(' · ') }
   const end = termEndDate(start, term)
   const months = memberMonths({ start_date: start, end_date: end, status: 'active', included_services: pkg }, start.slice(0, 7), end.slice(0, 7))
@@ -183,6 +186,28 @@ export function recurringFacts(t: Pick<RecurringTemplateFacts, 'billing_basis' |
 /** A short key of everything about a recurring line the customer relied on (goes into the quote fingerprint). */
 export function recurringKey(t: Pick<RecurringTemplateFacts, 'id' | 'version'>, line: RecurringLineInput): string {
   return [t.id, t.version, line.plan_start_date ?? '', line.plan_weekday ?? ''].join(':')
+}
+
+type ValueLine = { chosen: boolean; firstSeasonCents: number; priceCents?: number; package?: { termMonths: number; months: number; taxable: boolean } | null }
+
+/**
+ * The value lines printed under the approved recurring service (approval PDF): a package prints its TERM total
+ * ("12-month membership: 12 × $169/mo = $2,028 + tax"), ordinary plans keep the first-season estimate sentence.
+ */
+export function recurringValueLines(rec: readonly ValueLine[]): string[] {
+  const chosen = rec.filter((r) => r.chosen)
+  const out = chosen.filter((r) => r.package).map((r) => {
+    const p = r.package as NonNullable<ValueLine['package']>
+    return `${p.termMonths}-month membership: ${p.months} × ${money(r.priceCents ?? 0)}/mo = ${money(r.firstSeasonCents)}${p.taxable ? ' + tax' : ''}`
+  })
+  const plain = chosen.filter((r) => !r.package)
+  if (plain.length) out.push(`Estimated first-season value of the recurring service (counted in the sale, billed as it is performed): ${formatCents(plain.reduce((n, r) => n + r.firstSeasonCents, 0))}`)
+  return out
+}
+
+/** Does an approval's recurring estimate include a membership package (a term total rather than a first season)? */
+export function approvalHasPackage(a: { snapshot: { recurring?: Array<{ chosen: boolean; package?: unknown }> } }): boolean {
+  return (a.snapshot.recurring ?? []).some((r) => r.chosen && !!r.package)
 }
 
 /** The approved recurring lines' first-season estimate (cents), from the approval's snapshot. 0 when there are none. */

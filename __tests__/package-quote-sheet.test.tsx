@@ -12,6 +12,7 @@ jest.mock('@/hooks/useOrgFeatures', () => ({
   useOrgFeatures: () => ({ quoteApproval: true, servicePlans: true, squaresPricing: false }),
   useOrgProfile: () => ({ hiddenLeadSources: [] }),
 }))
+jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: async () => true }))
 jest.mock('@/hooks/useOrgCategories', () => ({ useOrgCategories: () => null }))
 jest.mock('@/components/AddressAutocomplete', () => ({ __esModule: true, default: ({ value, onChange, ...r }: { value: string; onChange: (v: string) => void }) => <input aria-label="Street address *" id={(r as { id?: string }).id} value={value} onChange={(e) => onChange(e.target.value)} /> }))
 
@@ -105,5 +106,27 @@ describe('Customer File: Quote a package (existing customer, no deal needed)', (
     await waitFor(() => expect(f.mock.calls.some((c) => c[0] === '/api/quote-packages')).toBe(true))
     expect(screen.queryByRole('button', { name: 'Quote a package' })).toBeNull()
     expect(screen.getByRole('button', { name: /New Add-On Opportunity/ })).toBeInTheDocument()
+  })
+})
+
+describe('add-on deal: a double tap makes one deal', () => {
+  it('two fast taps on New Add-On Opportunity post once (the guard is armed before the first await)', async () => {
+    render(<CreateAddOnOpportunityButton customerId="c1" customerName="Pat Lee" />)
+    await screen.findByRole('button', { name: 'Quote a package' }) // packages loaded: the row is final
+    const b = screen.getByRole('button', { name: /New Add-On Opportunity/ })
+    fireEvent.click(b)
+    fireEvent.click(b)
+    await waitFor(() => expect(push).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 0))
+    expect((global.fetch as jest.Mock).mock.calls.filter((c) => c[0] === '/api/customers/c1/add-on-opportunity')).toHaveLength(1)
+    expect((global.fetch as jest.Mock).mock.calls.filter((c) => c[0] === '/api/customers/c1/properties')).toHaveLength(1)
+  })
+  it('with no packages the button is rendered alone (the old markup, no wrapper row)', async () => {
+    const f = global.fetch as jest.Mock
+    const base = f.getMockImplementation()!
+    f.mockImplementation(async (url: string, init?: object) => (url === '/api/quote-packages' ? { ok: true, json: async () => ({ packages: [] }) } : base(url, init)))
+    const { container } = render(<CreateAddOnOpportunityButton customerId="c1" />)
+    await waitFor(() => expect(f.mock.calls.some((c) => c[0] === '/api/quote-packages')).toBe(true))
+    expect((container.firstChild as HTMLElement).firstElementChild?.tagName).toBe('BUTTON')
   })
 })

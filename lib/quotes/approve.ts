@@ -115,8 +115,10 @@ export type ApprovalSnapshot = {
     optional: boolean
     chosen: boolean
     estimatedVisits: number
-    /** The first-season estimate of this line (summed into `recurring_estimate_cents`; never part of the one-time money). */
+    /** The first-season estimate of this line (summed into `recurring_estimate_cents`; never part of the one-time money). A package: its term total. */
     firstSeasonCents: number
+    /** A membership package line: term months, the member months counted and the tax flag (absent on ordinary plans and older snapshots). */
+    package?: { termMonths: number; months: number; taxable: boolean }
   }>
 }
 
@@ -233,6 +235,7 @@ export async function approveQuote(
       chosen: !isOptionalLine(l) || picked.has(l.id),
       estimatedVisits: info.facts.visits,
       firstSeasonCents: info.facts.firstSeasonCents,
+      ...(info.facts.package ? { package: { termMonths: info.facts.package.termMonths, months: info.facts.months, taxable: info.facts.package.taxable } } : {}),
     }
   })
   const snapshot: ApprovalSnapshot = {

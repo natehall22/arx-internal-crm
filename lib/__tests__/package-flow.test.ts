@@ -217,6 +217,7 @@ describe('package-only quote: load -> approve -> plan', () => {
     const a = db.tables.quote_approvals[0] as { recurring_estimate_cents: number; snapshot: { recurring: Array<Record<string, unknown>> } }
     expect(a.recurring_estimate_cents).toBe(12 * 16900)
     // The approval PDF and confirmation email read the snapshot: the same detail, description and terms line.
+    expect(a.snapshot.recurring[0].package).toEqual({ termMonths: 12, months: 12, taxable: false }) // the PDF / staff card print a term total
     expect(a.snapshot.recurring[0]).toMatchObject({ description: 'Full property care', detail: '$169 per month · Mowing 28× · Aeration 1× · 12 months, Jan 2027 – Dec 2027', termsLine: TERMS, chosen: true })
     const plans = db.tables.service_plans as Array<Record<string, unknown>>
     expect(plans).toHaveLength(1)

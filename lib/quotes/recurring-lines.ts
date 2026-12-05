@@ -49,11 +49,17 @@ export async function builderPlanTemplates(admin: SupabaseClient, orgId: string)
  * a membership package the 1st of the first month at least 7 days out (`packageStartDefault`). Null when it cannot be worked out.
  */
 export async function planStartDefault(admin: SupabaseClient, orgId: string, kind: 'plan' | 'package' = 'plan'): Promise<string | null> {
+  const d = await planStartDefaults(admin, orgId)
+  return kind === 'package' ? d.packageStartDefault : d.planStartDefault
+}
+
+/** Both start defaults from ONE time-zone read (the builder needs both). Nulls when the zone cannot be read. */
+export async function planStartDefaults(admin: SupabaseClient, orgId: string): Promise<{ planStartDefault: string | null; packageStartDefault: string | null }> {
   try {
     const today = ymdInZone(new Date(), await loadOrgTimeZone(admin, orgId))
-    return kind === 'package' ? packageStartDefault(today) : addDaysYmd(today, 7)
+    return { planStartDefault: addDaysYmd(today, 7), packageStartDefault: packageStartDefault(today) }
   } catch {
-    return null
+    return { planStartDefault: null, packageStartDefault: null }
   }
 }
 

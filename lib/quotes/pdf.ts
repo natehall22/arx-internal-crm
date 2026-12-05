@@ -37,7 +37,7 @@ export function approvalPdfData(
     deposit: { cents: approval.deposit_cents, label: s.deposit.mode === 'percent' ? `Deposit (${s.deposit.percent}%)` : 'Deposit' },
     terms: s.terms,
     ...(s.recurring && s.recurring.length > 0
-      ? { recurring: s.recurring.map((r) => ({ name: r.name, description: r.description ?? '', detail: r.detail, termsLine: r.termsLine, optional: r.optional, chosen: r.chosen, firstSeasonCents: r.firstSeasonCents })) }
+      ? { recurring: s.recurring.map((r) => ({ name: r.name, description: r.description ?? '', detail: r.detail, termsLine: r.termsLine, optional: r.optional, chosen: r.chosen, firstSeasonCents: r.firstSeasonCents, priceCents: r.priceCents, ...(r.package ? { package: r.package } : {}) })) }
       : {}),
     approval: { typedName: approval.typed_name, approvedAt: approval.approved_at, ip: approval.approved_ip },
   }

@@ -36,7 +36,11 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
   const [choices, setChoices] = useState<Property[] | null>(null)
   const [picked, setPicked] = useState<string>('')
 
+  // The tap path arms the guard BEFORE its first await; it is released only when the person still has to decide (property picker,
+  // confirm) or the save failed. After a successful save the page navigates away, so it stays armed.
   const start = async (pkg: string | null = null) => {
+    if (inFlight.current) return
+    inFlight.current = true
     setError(null)
     setQuotePackage(pkg)
     const res = await fetch(`/api/customers/${customerId}/properties`, { cache: 'no-store' }).catch(() => null)
@@ -45,21 +49,30 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
     if (active.length >= 2) {
       setPicked(active[0].id)
       setChoices(active)
+      inFlight.current = false
       return
     }
     // A package was just picked: that tap is the confirmation.
-    if (pkg) return void (await createAddOnOpportunity(null, pkg))
+    if (pkg) return void (await saveDeal(null, pkg))
     const ok = await confirmDialog({
       title: 'New add-on opportunity?',
       description: 'This keeps the original completed project separate.',
       confirmLabel: 'Create opportunity',
     })
-    if (ok) await createAddOnOpportunity(null)
+    if (ok) await saveDeal(null, null)
+    else inFlight.current = false
   }
 
-  const createAddOnOpportunity = async (propertyId: string | null, pkg: string | null = quotePackage) => {
+  /** The property picker's button: its own tap, guarded the same way. */
+  const createAddOnOpportunity = async (propertyId: string | null) => {
     if (inFlight.current) return
     inFlight.current = true
+    await saveDeal(propertyId, quotePackage)
+  }
+
+  /** Called with the guard already armed. */
+  const saveDeal = async (propertyId: string | null, pkg: string | null) => {
+    let navigated = false
     setCreating(true)
     setError(null)
 
@@ -76,10 +89,12 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
       }
 
       if (data.opportunity_id && pkg) {
+        navigated = true
         router.push(quoteBuilderHref({ opportunityId: data.opportunity_id, customerName, customerAddress: typeof data.address_text === 'string' ? data.address_text : '', planTemplate: pkg }))
         return
       }
       if (data.opportunity_id) {
+        navigated = true
         router.push(`/opportunities/${data.opportunity_id}`)
         return
       }
@@ -88,19 +103,12 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create add-on opportunity')
     } finally {
-      inFlight.current = false
+      if (!navigated) inFlight.current = false
       setCreating(false)
     }
   }
 
-  return (
-    <div className="flex flex-col items-end gap-2">
-      <div className="flex flex-wrap justify-end gap-2">
-      {packages.length > 0 ? (
-        <Button type="button" variant="secondary" className="min-h-tap" disabled={creating} onClick={() => setPickPackage(true)}>
-          Quote a package
-        </Button>
-      ) : null}
+  const addOnButton = (
       <button
         type="button"
         onClick={() => void start(null)}
@@ -112,7 +120,21 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
         </svg>
         {creating ? 'Creating...' : 'New Add-On Opportunity'}
       </button>
-      </div>
+  )
+
+  return (
+    <div className="flex flex-col items-end gap-2">
+      {/* No packages (roofing, or a person who may not quote): exactly the old markup, the button alone. */}
+      {packages.length > 0 ? (
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="secondary" className="min-h-tap" disabled={creating} onClick={() => setPickPackage(true)}>
+            Quote a package
+          </Button>
+          {addOnButton}
+        </div>
+      ) : (
+        addOnButton
+      )}
       {pickPackage ? (
         <Dialog open onOpenChange={(open) => !open && setPickPackage(false)}>
           <DialogContent title="Quote a package" description="Starts a new deal for this customer and opens the quote with the package on it.">

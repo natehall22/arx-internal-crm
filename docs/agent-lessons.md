@@ -62,3 +62,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-02 · A test that compares a constant to the wall clock breaks the shared suite for everyone on a date. Keep clock-based release checks out of jest: put them in the release step and test only what the commit fixes.
 - 2026-12-02 · A phone-supplied timestamp that changes credit or pay must be clamped server-side (now ± N days); outside the window, treat it as the untrusted path.
 - 2026-12-02 · A SQL function whose body has a sub-select is never inlined: as a PostgREST computed-column filter it runs once per row (lead_in_pipeline: ~25 µs x 18k rows = ~450 ms per scan). Measure with EXPLAIN ANALYZE in a rolled-back transaction; for list scans use the same rule as an inline view (hashed sub-plans) with a parity test, and run independent reads with Promise.all instead of one after another.
+- 2026-12-05 · A data fix that changes when a plan ends must undo the side effects the generator made in between (visits past the restored end), not just the row; record created ids in the backup or list them.
+- 2026-12-05 · A route "gated by X's rule" must copy all of X (the sales tab and the field-role deny), not the two flags that were handy; field techs are neither setterLike nor pricingBarred.
+- 2026-12-05 · When a new line kind changes what an estimate means (term total vs first season), grep every place that prints or labels it (PDF, staff card, report catalog) in the same change.
+- 2026-12-05 · A double-tap ref must be armed at the first await of the tap path, not inside a later helper.
+- 2026-12-05 · A data-fix SQL file that uses a temp table must DROP IF EXISTS first so preview and apply can run in one session.
