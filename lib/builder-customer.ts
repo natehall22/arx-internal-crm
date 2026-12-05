@@ -27,11 +27,11 @@ export function isBuilderCustomer(a: { category: string | null | undefined; proj
 }
 
 /**
- * A builder's own one-off deal (a quote, a signed contract or a job) keeps its own pipeline: stepper, next step and "Now:" line stay,
+ * A builder's own one-off deal (a booked or completed appointment, a quote, a signed contract or a job) keeps its own pipeline: stepper, next step and "Now:" line stay,
  * and Add lots sits beside them. Only a deal with none of those is replaced by the lots path.
  */
-export function builderLeadsFile(ctx: { proposalCount: number; signedContract: boolean; job: unknown | null }): boolean {
-  return !(ctx.proposalCount > 0 || ctx.signedContract || ctx.job)
+export function builderLeadsFile(ctx: { proposalCount: number; signedContract: boolean; job: unknown | null; hasAppointment?: boolean }): boolean {
+  return !(ctx.proposalCount > 0 || ctx.signedContract || ctx.job || ctx.hasAppointment)
 }
 
 /** The customer's distinct developments (first spelling kept), in the order they first appear. */
@@ -71,8 +71,10 @@ export type BuilderState = {
 /** Pure part (tested): category + property tools + extras -> the builder state, or null when the customer is not a builder. */
 export function builderStateFrom(a: { customerId: string; category: string | null; projectTools: boolean; extras: CustomerExtras | null }): BuilderState | null {
   if (!isBuilderCustomer({ category: a.category, projectTools: a.projectTools })) return null
-  const lots = a.extras?.lots ?? null
-  const properties = a.extras?.properties ?? []
+  // The customer's records could not be read (a failed read, or no access): show nothing rather than a wrong "No lots yet." - the normal header stays.
+  if (!a.extras) return null
+  const lots = a.extras.lots ?? null
+  const properties = a.extras.properties
   const lotCount = lotCountOf(properties)
   const devs = developmentsOf(properties)
   return {
