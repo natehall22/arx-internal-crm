@@ -87,7 +87,7 @@ export default function SolarVerifySheet({ candidate, onAnswered, onClose }: Pro
               type="button"
               onClick={() => answer(true)}
               disabled={saving !== null}
-              className="rounded-xl bg-[#2c2c2a] py-4 text-base font-bold text-white shadow-sm active:scale-[0.99] disabled:opacity-60"
+              className="rounded-xl bg-[#2c2c2a] py-4 text-base font-bold text-white shadow-sm active:scale-[0.99] disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
             >
               {saving === true ? 'Saving…' : 'Yes'}
             </button>
@@ -95,7 +95,7 @@ export default function SolarVerifySheet({ candidate, onAnswered, onClose }: Pro
               type="button"
               onClick={() => answer(false)}
               disabled={saving !== null}
-              className="rounded-xl border-2 border-[#2c2c2a] bg-white py-4 text-base font-bold text-[#2c2c2a] active:scale-[0.99] disabled:opacity-60"
+              className="rounded-xl border-2 border-[#2c2c2a] bg-white py-4 text-base font-bold text-[#2c2c2a] active:scale-[0.99] disabled:opacity-80"
             >
               {saving === false ? 'Saving…' : 'No'}
             </button>

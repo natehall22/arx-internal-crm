@@ -192,7 +192,7 @@ export default function ProjectReviewButton({ projectId, jobId, initialReview }:
                 type="button"
                 onClick={submit}
                 disabled={saving}
-                className="px-4 py-2 text-sm font-medium text-white bg-brand-700 hover:bg-brand-800 rounded-lg disabled:opacity-50"
+                className="px-4 py-2 text-sm font-medium text-white bg-brand-700 hover:bg-brand-800 rounded-lg disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
               >
                 {saving ? 'Saving…' : 'Save & hand off'}
               </button>

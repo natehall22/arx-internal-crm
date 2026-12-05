@@ -625,7 +625,7 @@ export default function CrewDayList({
                           <button type="button" className={`${btn} border-2 border-[#2c2c2a] bg-white`} onClick={() => setPanel(null)}>
                             Cancel
                           </button>
-                          <button type="submit" className={`${btn} bg-green-800 text-white disabled:opacity-50`} disabled={busy === v.id || !panel.amount.trim()}>
+                          <button type="submit" className={`${btn} bg-green-800 text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300`} disabled={busy === v.id || !panel.amount.trim()}>
                             Save
                           </button>
                         </div>
@@ -771,7 +771,7 @@ export default function CrewDayList({
                         Cancel
                       </button>
                       {skipping.reason === 'other' ? (
-                        <button type="submit" className={`${btn} bg-[#2c2c2a] text-white disabled:opacity-50`} disabled={!skipping.notes.trim()}>
+                        <button type="submit" className={`${btn} bg-[#2c2c2a] text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300`} disabled={!skipping.notes.trim()}>
                           Skip visit
                         </button>
                       ) : null}

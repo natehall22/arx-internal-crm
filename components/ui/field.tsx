@@ -3,7 +3,7 @@ import * as React from 'react'
 import { cn } from '@/lib/cn'
 
 const control =
-  'min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:opacity-50 aria-[invalid=true]:border-danger'
+  'min-h-tap w-full rounded-ui border border-surface-line bg-surface px-3 py-2 text-ui-base text-ink placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 disabled:opacity-80 aria-[invalid=true]:border-danger'
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(({ className, ...p }, ref) => (
   <input ref={ref} className={cn(control, className)} {...p} />

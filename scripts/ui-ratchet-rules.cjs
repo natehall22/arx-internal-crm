@@ -47,7 +47,7 @@ const GROUPS = {
 const LINE_RULES = {
   // A resting solid fill (a `hover:`/`disabled:` variant alone does not count) with white text on the same line.
   solid: (line) => (/(?<![\w:-])bg-(?:indigo|blue|green|gray|slate|emerald)-(?:600|700|800|900)(?![\d])/.test(line) && /text-white/.test(line) ? 1 : 0),
-  pill: (line) => (/rounded-full/.test(line) && /bg-[a-z]+-(?:50|100|200)(?![\d])/.test(line) ? 1 : 0),
+  pill: (line) => (/rounded-full/.test(line) && /(?<![\w:-])bg-[a-z]+-(?:50|100|200)(?![\d])/.test(line) ? 1 : 0),
   card: (line) => (/<div/.test(line) && /bg-white/.test(line) && /rounded-/.test(line) && /(?<![\w-])border(?![\w-])/.test(line) ? 1 : 0),
 }
 

@@ -982,7 +982,7 @@ export default async function LeadView({
                     name="owner_user_id"
                     defaultValue={lead.owner_user_id || ''}
                     disabled={!canEditLeadAttribution}
-                    className="mt-2 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:bg-gray-100 disabled:text-gray-500"
+                    className="mt-2 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:bg-gray-100 disabled:text-gray-700"
                   >
                     <option value="">Unassigned</option>
                     {(closers || []).map((u: any) => (
@@ -1009,7 +1009,7 @@ export default async function LeadView({
                     name="closer_user_id"
                     defaultValue={lead.closer_user_id || ''}
                     disabled={!canEditLeadAttribution}
-                    className="mt-2 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:bg-gray-100 disabled:text-gray-500"
+                    className="mt-2 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:bg-gray-100 disabled:text-gray-700"
                   >
                     <option value="">Unassigned</option>
                     {(closers || []).map((closer: any) => (
@@ -1029,7 +1029,7 @@ export default async function LeadView({
                     type="datetime-local"
                     defaultValue={toEasternDatetimeLocal(lead.inspection_scheduled_for)}
                     disabled={!canEditLeadAttribution}
-                    className="mt-2 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:bg-gray-100 disabled:text-gray-500"
+                    className="mt-2 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm disabled:bg-gray-100 disabled:text-gray-700"
                   />
                   {!canEditLeadAttribution && (
                     <p className="mt-1 text-xs text-gray-700">

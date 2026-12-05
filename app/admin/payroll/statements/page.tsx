@@ -198,7 +198,7 @@ export default function AdminPayrollStatementsPage() {
                   type="button"
                   disabled={lockLoading}
                   onClick={lockPeriod}
-                  className="px-4 py-2 bg-amber-600 text-white rounded-lg text-sm font-medium hover:bg-amber-700 disabled:opacity-50"
+                  className="px-4 py-2 bg-amber-600 text-white rounded-lg text-sm font-medium hover:bg-amber-700 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {lockLoading ? 'Locking…' : 'Lock period'}
                 </button>
@@ -218,7 +218,7 @@ export default function AdminPayrollStatementsPage() {
                   type="button"
                   disabled={emailLoading || loading || lockLoading || !statement || !periodId || !userId}
                   onClick={emailStatement}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg text-sm font-medium hover:bg-brand-800 disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg text-sm font-medium hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {emailLoading ? 'Sending…' : 'Email statement'}
                 </button>

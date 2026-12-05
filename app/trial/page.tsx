@@ -275,7 +275,7 @@ export default function TrialSignupPage() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full rounded-lg bg-indigo-600 px-6 py-3 text-base font-semibold text-white hover:bg-indigo-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed mt-6" // ui-ok: public sign-up page, not the in-app brand
+                className="w-full rounded-lg bg-indigo-600 px-6 py-3 text-base font-semibold text-white hover:bg-indigo-700 transition-colors disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed mt-6" // ui-ok: public sign-up page, not the in-app brand
               >
                 {submitting ? (
                   <span className="flex items-center justify-center gap-2">

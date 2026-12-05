@@ -540,15 +540,15 @@ export default function AdminProposalsPage() {
             {priceLists.length > 1 && canEditPriceLists(myRole) && selectedList && !selectedList.is_default && (
               <>
                 {selectedList.retired_at ? (
-                  <button type="button" disabled={saving} onClick={() => void retireSelectedList(false)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50">
+                  <button type="button" disabled={saving} onClick={() => void retireSelectedList(false)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-80">
                     Restore
                   </button>
                 ) : (
-                  <button type="button" disabled={saving} onClick={() => void retireSelectedList(true)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50">
+                  <button type="button" disabled={saving} onClick={() => void retireSelectedList(true)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-80">
                     Retire
                   </button>
                 )}
-                <button type="button" disabled={saving} onClick={() => void deleteSelectedList()} className="min-h-[44px] px-4 border border-red-200 rounded-lg text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50">
+                <button type="button" disabled={saving} onClick={() => void deleteSelectedList()} className="min-h-[44px] px-4 border border-red-200 rounded-lg text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-80">
                   Delete
                 </button>
               </>
@@ -566,7 +566,7 @@ export default function AdminProposalsPage() {
                   <label htmlFor="new-price-list" className="block text-sm font-medium text-gray-900 mb-1">Name (e.g. Builder)</label>
                   <input id="new-price-list" autoFocus value={newListName} onChange={(e) => setNewListName(e.target.value)} maxLength={PRICE_LIST_NAME_MAX} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-base" />
                 </div>
-                <button type="button" disabled={saving || !newListName.trim()} onClick={() => void addPriceList()} className="min-h-[44px] px-4 bg-brand-700 text-white rounded-lg text-sm font-medium disabled:opacity-50">Add</button>
+                <button type="button" disabled={saving || !newListName.trim()} onClick={() => void addPriceList()} className="min-h-[44px] px-4 bg-brand-700 text-white rounded-lg text-sm font-medium disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">Add</button>
                 <button type="button" onClick={() => setNewListName(null)} className="min-h-[44px] px-4 text-sm text-gray-900">Cancel</button>
               </div>
             )}
@@ -1459,7 +1459,7 @@ export default function AdminProposalsPage() {
                 <button
                   onClick={saveAdder}
                   disabled={saving || !adderForm.name}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {saving ? 'Saving...' : (editingAdder ? 'Save Changes' : `Add ${addOn}`)}
                 </button>
@@ -1554,7 +1554,7 @@ export default function AdminProposalsPage() {
                 <button
                   onClick={saveTemplate}
                   disabled={saving || !templateForm.name}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {saving ? 'Saving...' : editingTemplate ? 'Update' : 'Create'}
                 </button>

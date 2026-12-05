@@ -11,7 +11,7 @@ import {
 } from '@/lib/sale-credit-form'
 import SignaturePad from './SignaturePad'
 import { parseDraftFloat, previewNumber } from '@/lib/numeric-input-draft'
-import { formatPhone } from '@/lib/format'
+import { formatDate, formatPhone } from '@/lib/format'
 import { useIsRoofingProfile, useOrgBrandNames, useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
 import { creditLaneWords } from '@/lib/sale-credit-words'
 import type { OrgFeatures } from '@/lib/org-features'
@@ -468,7 +468,7 @@ export default function ContractModal({
                         onChange={e => handleInputChange('scopeRoofReplacement', e.target.checked)}
                         className="rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
-                      <span className="text-sm">Roof Replacement</span>
+                      <span className="text-sm text-ink">Roof Replacement</span>
                     </label>
                     <label className="flex items-center gap-2">
                       <input
@@ -477,7 +477,7 @@ export default function ContractModal({
                         onChange={e => handleInputChange('scopeRoofRepair', e.target.checked)}
                         className="rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
-                      <span className="text-sm">Roof Repair</span>
+                      <span className="text-sm text-ink">Roof Repair</span>
                     </label>
                     <label className="flex items-center gap-2">
                       <input
@@ -486,7 +486,7 @@ export default function ContractModal({
                         onChange={e => handleInputChange('scopeGutters', e.target.checked)}
                         className="rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
-                      <span className="text-sm">Gutters</span>
+                      <span className="text-sm text-ink">Gutters</span>
                     </label>
                     <label className="flex items-center gap-2">
                       <input
@@ -495,7 +495,7 @@ export default function ContractModal({
                         onChange={e => handleInputChange('scopeSiding', e.target.checked)}
                         className="rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
-                      <span className="text-sm">Siding</span>
+                      <span className="text-sm text-ink">Siding</span>
                     </label>
                     </>
                     )}
@@ -682,7 +682,7 @@ export default function ContractModal({
                         onChange={() => handleInputChange('paymentMethod', 'finance')}
                         className="border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
-                      <span className="text-sm">Finance Co</span>
+                      <span className="text-sm text-ink">Finance Co</span>
                     </label>
                     {formData.paymentMethod === 'finance' && (
                       <input
@@ -702,7 +702,7 @@ export default function ContractModal({
                         onChange={() => handleInputChange('paymentMethod', 'cash')}
                         className="border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
-                      <span className="text-sm">Cash</span>
+                      <span className="text-sm text-ink">Cash</span>
                     </label>
                     {insuranceOn && (
                     <label className="flex items-center gap-2">
@@ -714,7 +714,7 @@ export default function ContractModal({
                         onChange={() => handleInputChange('paymentMethod', 'insurance')}
                         className="border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
-                      <span className="text-sm">Insurance Claim</span>
+                      <span className="text-sm text-ink">Insurance Claim</span>
                     </label>
                     )}
                     <label className="flex items-center gap-2">
@@ -726,7 +726,7 @@ export default function ContractModal({
                         onChange={() => handleInputChange('paymentMethod', 'other')}
                         className="border-gray-300 text-brand-700 focus:ring-brand-600"
                       />
-                      <span className="text-sm">Other</span>
+                      <span className="text-sm text-ink">Other</span>
                     </label>
                   </div>
                 </div>
@@ -899,7 +899,7 @@ export default function ContractModal({
                   </p>
                 </div>
 
-                <div className="border rounded-lg divide-y">
+                <div className="border rounded-lg divide-y text-ink">
                   <div className="p-4">
                     <h4 className="font-medium text-gray-900 mb-2">Customer & Project</h4>
                     <div className="grid grid-cols-2 gap-2 text-sm">
@@ -947,7 +947,7 @@ export default function ContractModal({
                         <div><span className="text-gray-700">Deposit:</span> ${previewNumber(formData.depositAmount).toLocaleString()}</div>
                         <div><span className="text-gray-700">Method:</span> {formData.paymentMethod}{formData.paymentMethod === 'finance' && formData.financeCompany && ` (${formData.financeCompany})`}</div>
                         {formData.estCompletionDate && (
-                          <div><span className="text-gray-700">Est. Completion:</span> {formData.estCompletionDate}</div>
+                          <div><span className="text-gray-700">Est. Completion:</span> {formatDate(formData.estCompletionDate)}</div>
                         )}
                       </div>
                       {formData.agreementType === 'repair' && formData.exclusions && (
@@ -1010,7 +1010,7 @@ export default function ContractModal({
                 type="button"
                 onClick={handleSubmit}
                 disabled={submitting || success}
-                className="min-h-[44px] flex-1 sm:flex-none justify-center px-6 py-2 text-sm font-medium text-white bg-green-700 rounded-lg hover:bg-green-800 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                className="min-h-[44px] flex-1 sm:flex-none justify-center px-6 py-2 text-sm font-medium text-white bg-green-700 rounded-lg hover:bg-green-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed flex items-center gap-2"
               >
                 {submitting ? (
                   <>

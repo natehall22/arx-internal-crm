@@ -670,7 +670,7 @@ export default function CoachingClient({
                         readOnly={!!commissionRate}
                         onChange={e => !commissionRate && setGoals(g => ({ ...g, commission_rate_override: e.target.value ? Number(e.target.value) : null }))}
                         placeholder="e.g. 8"
-                        className={`w-full px-3 py-2 border border-gray-300 rounded-lg text-sm ${commissionRate ? 'bg-gray-50 text-gray-500 cursor-not-allowed' : ''}`}
+                        className={`w-full px-3 py-2 border border-gray-300 rounded-lg text-sm ${commissionRate ? 'bg-gray-50 text-gray-700 cursor-not-allowed' : ''}`}
                       />
                       {(commissionRate || goals.commission_rate_override) && goals.avg_deal_value && (
                         <p className="text-xs text-gray-600 mt-1">
@@ -732,7 +732,7 @@ export default function CoachingClient({
                     <button
                       onClick={saveGoals}
                       disabled={savingGoals}
-                      className="w-full py-2 bg-brand-700 text-white rounded-lg text-sm font-medium hover:bg-brand-800 disabled:opacity-50"
+                      className="w-full py-2 bg-brand-700 text-white rounded-lg text-sm font-medium hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                     >
                       {goalsSaved ? 'Saved!' : savingGoals ? 'Saving…' : 'Save Goals'}
                     </button>

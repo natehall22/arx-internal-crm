@@ -175,7 +175,7 @@ export default function PayrollAttributionEditor({
             type="button"
             disabled={saving}
             onClick={save}
-            className="min-h-[44px] w-full sm:w-auto px-4 py-2 bg-brand-800 text-white rounded-lg hover:bg-brand-900 text-sm font-medium disabled:opacity-50"
+            className="min-h-[44px] w-full sm:w-auto px-4 py-2 bg-brand-800 text-white rounded-lg hover:bg-brand-900 text-sm font-medium disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
           >
             {saving ? 'Saving…' : 'Save attribution'}
           </button>

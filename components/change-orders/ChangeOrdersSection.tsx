@@ -196,7 +196,7 @@ export default function ChangeOrdersSection({
                     type="button"
                     onClick={() => regeneratePdf(co.id)}
                     disabled={pdfBusyId === co.id}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-brand-700 text-white text-sm font-medium rounded-lg hover:bg-brand-800 min-h-[44px] disabled:opacity-60"
+                    className="inline-flex items-center gap-2 px-4 py-2 bg-brand-700 text-white text-sm font-medium rounded-lg hover:bg-brand-800 min-h-[44px] disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                   >
                     {pdfBusyId === co.id ? (
                       <>

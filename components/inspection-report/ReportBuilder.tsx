@@ -1449,10 +1449,10 @@ function SectionCard(props: {
             placeholder="Page header"
           />
           <div className="flex gap-2">
-            <button onClick={() => props.onNudgeSection(-1)} disabled={props.index === 0} className="rounded-md px-3 py-1.5 text-sm disabled:opacity-40" style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}>
+            <button onClick={() => props.onNudgeSection(-1)} disabled={props.index === 0} className="rounded-md px-3 py-1.5 text-sm disabled:opacity-80" style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}>
               ↑ Move up
             </button>
-            <button onClick={() => props.onNudgeSection(1)} disabled={props.index === props.count - 1} className="rounded-md px-3 py-1.5 text-sm disabled:opacity-40" style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}>
+            <button onClick={() => props.onNudgeSection(1)} disabled={props.index === props.count - 1} className="rounded-md px-3 py-1.5 text-sm disabled:opacity-80" style={{ border: `1px solid ${LINE}`, color: DARKTEXT }}>
               ↓ Move down
             </button>
             <button onClick={props.onDeleteSection} className="ml-auto rounded-md px-3 py-1.5 text-sm font-semibold" style={{ border: '1px solid #e3c7c2', color: '#b3402f' }}>
@@ -1750,7 +1750,7 @@ function SendModal(props: {
           <button
             onClick={() => void send()}
             disabled={sending || !to.includes('@')}
-            className="flex-1 rounded-lg py-3 text-sm font-bold disabled:opacity-50"
+            className="flex-1 rounded-lg py-3 text-sm font-bold disabled:opacity-80"
             style={{ background: GOLD, color: CHARCOAL }}
           >
             {sending ? 'Sending…' : 'Send'}

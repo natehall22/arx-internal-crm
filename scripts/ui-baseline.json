@@ -568,7 +568,7 @@
   },
   "components/AIAssistant.tsx": {
     "card": 1,
-    "pill": 3,
+    "pill": 1,
     "radius": 9,
     "shadow": 1
   },
@@ -1007,7 +1007,6 @@
   },
   "components/ops/InvoiceDetailModal.tsx": {
     "card": 1,
-    "pill": 1,
     "radius": 25,
     "shadow": 1
   },

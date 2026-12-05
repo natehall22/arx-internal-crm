@@ -187,7 +187,7 @@ export default function EmailBlastsPage() {
             <button
               onClick={saveSettings}
               disabled={loading || saving || !settings}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-brand-700 px-4 py-2 text-white hover:bg-brand-800 disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-brand-700 px-4 py-2 text-white hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
             >
               {saving ? 'Saving...' : 'Save changes'}
             </button>
@@ -254,7 +254,7 @@ export default function EmailBlastsPage() {
                             type="button"
                             onClick={() => sendMorningUpdateTest()}
                             disabled={loading || sendingTest}
-                            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-brand-200 bg-brand-50 px-4 py-2 text-sm font-medium text-brand-800 hover:bg-brand-100 disabled:opacity-50"
+                            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-brand-200 bg-brand-50 px-4 py-2 text-sm font-medium text-brand-800 hover:bg-brand-100 disabled:opacity-80"
                           >
                             {sendingTest ? 'Sending test…' : 'Send test to my email'}
                           </button>
@@ -262,7 +262,7 @@ export default function EmailBlastsPage() {
                             type="button"
                             onClick={() => sendMorningUpdateTest('crews')}
                             disabled={loading || sendingTest}
-                            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-50"
+                            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-80"
                           >
                             Test the crews-only version
                           </button>
@@ -308,7 +308,7 @@ export default function EmailBlastsPage() {
                                   onChange={() => toggleUser(definition.id, user.id)}
                                   className="mt-0.5 h-4 w-4 rounded border-gray-300 text-brand-700 focus:ring-brand-600"
                                 />
-                                <span className="min-w-0 flex-1">
+                                <span className="min-w-0 flex-1 text-ink">
                                   <span className="block font-medium text-gray-900">{user.full_name || user.email}</span>
                                   <span className="block text-xs text-gray-700">
                                     {user.email} {user.role ? `• ${roleOptions.find((option) => option.role === user.role)?.label || user.role}` : ''}

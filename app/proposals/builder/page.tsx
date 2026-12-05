@@ -1305,7 +1305,7 @@ export default function ProposalBuilderPage() {
                 <button
                   key={s.num}
                   onClick={() => setStep(s.num)}
-                  className={`flex items-center gap-2 flex-shrink-0 ${step === s.num ? 'text-brand-700' : 'text-gray-600'}`}
+                  className={`flex items-center gap-2 flex-shrink-0 ${step === s.num ? 'text-brand-700' : 'text-ink'}`}
                 >
                   <div className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center text-sm font-bold flex-shrink-0 ${
                     step === s.num ? 'bg-brand-700 text-white' : step > s.num ? 'bg-green-500 text-white' : 'bg-gray-200'
@@ -1511,7 +1511,7 @@ export default function ProposalBuilderPage() {
               <button
                 onClick={() => setStep(simple ? 5 : squaresOn ? 2 : 3)}
                 disabled={!form.customer_name?.trim() || !form.customer_address?.trim() || !form.customer_phone?.trim() || (!simple && !form.customer_email?.trim())}
-                className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed"
               >
                 Continue
               </button>
@@ -1923,7 +1923,7 @@ export default function ProposalBuilderPage() {
                   setStep(4)
                 }}
                 disabled={roofingTypes.length > 0 && !selectedRoofingType}
-                className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed"
               >
                 Continue to Pricing
               </button>
@@ -2414,14 +2414,14 @@ export default function ProposalBuilderPage() {
               <div className="p-8">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
                   <div>
-                    <h3 className="text-sm font-medium text-gray-700 uppercase tracking-wider mb-2">Customer</h3>
+                    <h3 className="text-sm font-medium text-ink uppercase tracking-wider mb-2">Customer</h3>
                     <p className="font-medium text-gray-900">{form.customer_name}</p>
-                    <p className="text-gray-600">{form.customer_address}</p>
-                    {form.customer_phone && <p className="text-gray-600">{formatPhone(form.customer_phone)}</p>}
-                    {form.customer_email && <p className="text-gray-600">{form.customer_email}</p>}
+                    <p className="text-ink">{form.customer_address}</p>
+                    {form.customer_phone && <p className="text-ink">{formatPhone(form.customer_phone)}</p>}
+                    {form.customer_email && <p className="text-ink">{form.customer_email}</p>}
                   </div>
                   <div className="text-right">
-                    <h3 className="text-sm font-medium text-gray-700 uppercase tracking-wider mb-2">Project Total</h3>
+                    <h3 className="text-sm font-medium text-ink uppercase tracking-wider mb-2">Project Total</h3>
                     <p className="text-4xl font-bold" style={{ color: form.accent_color }}>
                       $
                       {primaryDisplayTotal.toLocaleString(undefined, {
@@ -2430,7 +2430,7 @@ export default function ProposalBuilderPage() {
                       })}
                     </p>
                     {form.financing_available && (
-                      <p className="text-gray-700 mt-1">
+                      <p className="text-ink mt-1">
                         or ${displayMonthlyPayment.toFixed(2)}/mo for {form.financing_term_months} months
                       </p>
                     )}
@@ -2441,7 +2441,7 @@ export default function ProposalBuilderPage() {
                 {form.scope_of_work && (
                   <div className="mb-8">
                     <h3 className="text-lg font-semibold text-gray-900 mb-3">Scope of Work</h3>
-                    <p className="text-gray-600 whitespace-pre-wrap">{form.scope_of_work}</p>
+                    <p className="text-ink whitespace-pre-wrap">{form.scope_of_work}</p>
                   </div>
                 )}
 
@@ -2452,7 +2452,7 @@ export default function ProposalBuilderPage() {
                     <span className="px-2 py-1 bg-blue-100 text-blue-700 text-xs font-medium rounded">Customer View</span>
                   </div>
                   <div className="space-y-2">
-                    <div className="flex justify-between text-gray-600">
+                    <div className="flex justify-between text-ink">
                       <span>Subtotal</span>
                       <span>${(totals.subtotal || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
                     </div>
@@ -2463,7 +2463,7 @@ export default function ProposalBuilderPage() {
                       </div>
                     )}
                     {totals.taxRows.map((row, i) => (
-                      <div key={`${i}-${row.label}`} className="flex justify-between text-gray-600">
+                      <div key={`${i}-${row.label}`} className="flex justify-between text-ink">
                         <span>{row.label}</span>
                         <span>${(row.amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
                       </div>
@@ -2479,7 +2479,7 @@ export default function ProposalBuilderPage() {
                       </span>
                     </div>
                   </div>
-                  {!simple && <p className="text-xs text-gray-700 mt-4 pt-3 border-t">
+                  {!simple && <p className="text-xs text-ink mt-4 pt-3 border-t">
                     Note: Customer will only see the total investment amount. Line items and adders are not shown on the customer proposal.
                   </p>}
                 </div>
@@ -2577,7 +2577,7 @@ export default function ProposalBuilderPage() {
                         <div className="flex items-end">
                           <button
                             type="button"
-                            className="min-h-[44px] w-full rounded-lg bg-[#1f2937] px-4 text-base font-semibold text-white disabled:opacity-50"
+                            className="min-h-[44px] w-full rounded-lg bg-[#1f2937] px-4 text-base font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                             disabled={!newPlan.templateId || !(Number(newPlan.price) > 0) || !newPlan.start}
                             onClick={() => {
                               const t = planTemplates.find((x) => x.id === newPlan.templateId)
@@ -2700,7 +2700,7 @@ export default function ProposalBuilderPage() {
               
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Discount</label>
+                  <label className="block text-sm font-medium text-ink mb-2">Discount</label>
                   <div className="flex gap-2">
                     <input
                       type="number"
@@ -2709,7 +2709,7 @@ export default function ProposalBuilderPage() {
                       className="flex-1 px-4 py-2 border border-gray-300 rounded-lg"
                       placeholder="$ Amount"
                     />
-                    <span className="flex items-center text-gray-600">or</span>
+                    <span className="flex items-center text-ink">or</span>
                     <input
                       type="number"
                       value={form.discount_percent}
@@ -2722,7 +2722,7 @@ export default function ProposalBuilderPage() {
 
                 {taxRateIds === null ? (
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">Tax Rate (%)</label>
+                    <label className="block text-sm font-medium text-ink mb-2">Tax Rate (%)</label>
                     <input
                       type="number"
                       step="0.01"
@@ -2762,7 +2762,7 @@ export default function ProposalBuilderPage() {
                   <>
                     {financingProgramsList.length > 0 && (
                       <div className="md:col-span-2">
-                        <label className="block text-sm font-medium text-gray-700 mb-2">Financing program</label>
+                        <label className="block text-sm font-medium text-ink mb-2">Financing program</label>
                         <select
                           value={form.financing_program_id || ''}
                           onChange={(e) => {
@@ -2792,7 +2792,7 @@ export default function ProposalBuilderPage() {
                       </div>
                     )}
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">Term (months)</label>
+                      <label className="block text-sm font-medium text-ink mb-2">Term (months)</label>
                       <select
                         value={form.financing_term_months}
                         onChange={(e) => setForm(prev => ({ ...prev, financing_term_months: parseInt(e.target.value) }))}
@@ -2813,7 +2813,7 @@ export default function ProposalBuilderPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">APR (%)</label>
+                      <label className="block text-sm font-medium text-ink mb-2">APR (%)</label>
                       <input
                         type="number"
                         step="0.01"
@@ -2826,7 +2826,7 @@ export default function ProposalBuilderPage() {
                 )}
 
                 <div className="md:col-span-2">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Scope of Work</label>
+                  <label className="block text-sm font-medium text-ink mb-2">Scope of Work</label>
                   <textarea
                     value={form.scope_of_work}
                     onChange={(e) => setForm(prev => ({ ...prev, scope_of_work: e.target.value }))}
@@ -2837,7 +2837,7 @@ export default function ProposalBuilderPage() {
                 </div>
 
                 <div className="md:col-span-2">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Accent Color</label>
+                  <label className="block text-sm font-medium text-ink mb-2">Accent Color</label>
                   <div className="flex gap-3">
                     {['#4f46e5', '#059669', '#dc2626', '#7c3aed', '#0891b2', '#ea580c'].map((color) => (
                       <button
@@ -2860,18 +2860,19 @@ export default function ProposalBuilderPage() {
               >
                 Back
               </button>
-              <div className="flex flex-wrap gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                {saving && <p className="text-sm font-medium text-ink" role="status">Saving, one moment. Buttons turn back on when it finishes.</p>}
                 <button
                   onClick={() => saveProposal(true)}
                   disabled={saving}
-                  className="px-6 py-3 border border-gray-300 rounded-xl font-medium hover:bg-gray-50 disabled:opacity-50"
+                  className="px-6 py-3 border border-gray-300 rounded-xl font-medium text-ink hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600"
                 >
                   {saving ? 'Saving...' : 'Save Draft'}
                 </button>
                 <button
                   onClick={() => saveProposal(false)}
                   disabled={saving}
-                  className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:opacity-50"
+                  className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {saving ? 'Saving...' : `Create ${pw}`}
                 </button>
@@ -3105,7 +3106,7 @@ export default function ProposalBuilderPage() {
                     <div className="flex flex-wrap gap-2">
                       <button type="button" onClick={() => setQuantityModalSqftOpen(true)} className="min-h-[44px] px-4 rounded-ui border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50">Type sq ft</button>
                       {orgFeatures.areaMeasure && (
-                        <button type="button" disabled={quantityModalYard.state === 'loading'} onClick={() => void applyMeasuredYard()} className="min-h-[44px] px-4 rounded-ui border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-60">
+                        <button type="button" disabled={quantityModalYard.state === 'loading'} onClick={() => void applyMeasuredYard()} className="min-h-[44px] px-4 rounded-ui border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-80">
                           {quantityModalYard.state === 'loading' ? 'Looking…' : 'Measure yard'}
                         </button>
                       )}

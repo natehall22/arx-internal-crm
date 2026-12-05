@@ -16,7 +16,7 @@ export default function ConsentBlock({ disclosure, checked, onChange }: { disclo
       </details>
       <label className="mt-2 flex min-h-[44px] cursor-pointer items-start gap-3 py-2">
         <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-1 h-6 w-6 shrink-0" />
-        <span className="text-base font-medium">{disclosure.checkboxLabel}</span>
+        <span className="text-base font-medium text-ink">{disclosure.checkboxLabel}</span>
       </label>
     </section>
   )

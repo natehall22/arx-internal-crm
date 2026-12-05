@@ -43,7 +43,7 @@ export default function PortalSignIn({ company, problem }: { company: PortalComp
             </label>
             <input id="portal-id" name="identifier" autoComplete="email" inputMode="email" value={value} onChange={(e) => setValue(e.target.value)} className="mt-1 min-h-[52px] w-full rounded-lg border border-[#a8a69f] px-3 text-base text-[#2c2c2a]" />
             {error ? <p role="alert" className="mt-2 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
-            <button type="submit" disabled={busy} className="mt-4 min-h-[52px] w-full rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:opacity-60">
+            <button type="submit" disabled={busy} className="mt-4 min-h-[52px] w-full rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
               {busy ? 'Sending…' : 'Email me a link'}
             </button>
           </form>

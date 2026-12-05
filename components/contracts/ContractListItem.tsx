@@ -125,7 +125,7 @@ export default function ContractListItem({ contract }: ContractListItemProps) {
               type="button"
               onClick={handleGeneratePdf}
               disabled={pdfBusy}
-              className="inline-flex min-h-[44px] items-center gap-2 px-3 py-1.5 bg-brand-700 text-white text-sm font-medium rounded-lg hover:bg-brand-800 disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center gap-2 px-3 py-1.5 bg-brand-700 text-white text-sm font-medium rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
             >
               {pdfBusy ? 'Generating…' : 'Generate PDF'}
             </button>

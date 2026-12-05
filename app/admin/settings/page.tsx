@@ -745,7 +745,7 @@ export default function AdminSettingsPage() {
                   <button
                     onClick={saveReportSettings}
                     disabled={saving}
-                    className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
+                    className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                   >
                     {saving ? 'Saving...' : 'Save Changes'}
                   </button>
@@ -831,7 +831,7 @@ export default function AdminSettingsPage() {
                     }
                   }}
                   disabled={saving}
-                  className="px-4 py-2 bg-gray-900 text-white rounded-lg hover:bg-gray-800 disabled:opacity-50 text-sm font-medium"
+                  className="px-4 py-2 bg-gray-900 text-white rounded-lg hover:bg-gray-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 text-sm font-medium"
                 >
                   {saving ? 'Saving...' : 'Save scheduling defaults'}
                 </button>
@@ -1054,7 +1054,7 @@ export default function AdminSettingsPage() {
                     }
                   }}
                   disabled={saving}
-                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
+                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {saving ? 'Saving...' : 'Save Settings'}
                 </button>
@@ -1197,7 +1197,7 @@ export default function AdminSettingsPage() {
                     }
                   }}
                   disabled={saving}
-                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
+                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {saving ? 'Saving...' : 'Save Dispositions'}
                 </button>
@@ -1509,7 +1509,7 @@ export default function AdminSettingsPage() {
                     }
                   }}
                   disabled={saving}
-                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
+                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {saving ? 'Saving...' : `Save ${visitWord} Outcomes`}
                 </button>
@@ -1914,7 +1914,7 @@ export default function AdminSettingsPage() {
                     }
                   }}
                   disabled={saving}
-                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
+                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {saving ? 'Saving...' : 'Save close outcomes'}
                 </button>
@@ -2380,7 +2380,7 @@ export default function AdminSettingsPage() {
                     }
                   }}
                   disabled={saving}
-                  className="px-6 py-2.5 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50 font-medium"
+                  className="px-6 py-2.5 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 font-medium"
                 >
                   {saving ? 'Saving...' : 'Save All Settings'}
                 </button>
@@ -2665,7 +2665,7 @@ export default function AdminSettingsPage() {
                       }
                     }}
                     disabled={saving}
-                    className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
+                    className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                   >
                     {saving ? 'Saving...' : 'Save Commission Settings'}
                   </button>

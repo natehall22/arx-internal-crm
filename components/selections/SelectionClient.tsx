@@ -106,7 +106,7 @@ export default function SelectionClient({ token, view }: { token: string; view: 
             <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" className="mt-1 min-h-[48px] w-full rounded-lg border border-[#a8a69f] px-3 text-base text-[#2c2c2a]" />
           </label>
           {error ? <p role="alert" className="mt-3 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
-          <button type="button" onClick={() => void approve()} disabled={busy || !picked} className="mt-5 min-h-[52px] w-full rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:opacity-60">
+          <button type="button" onClick={() => void approve()} disabled={busy || !picked} className="mt-5 min-h-[52px] w-full rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
             {busy ? 'Saving…' : picked ? `Approve ${picked.label}` : 'Pick an option'}
           </button>
         </>

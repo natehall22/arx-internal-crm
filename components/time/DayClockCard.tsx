@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { ClockNotices } from './ClockPanel'
 import { clockTime, type Clock, type ClockPerson } from './useClock'
 
-const btn = 'inline-flex min-h-[48px] items-center justify-center rounded-lg px-4 text-base font-semibold disabled:opacity-50'
+const btn = 'inline-flex min-h-[48px] items-center justify-center rounded-lg px-4 text-base font-semibold disabled:opacity-80'
 const primary = `${btn} bg-[#2c2c2a] text-white`
 const outline = `${btn} border-2 border-[#2c2c2a] bg-white text-[#2c2c2a]`
 
@@ -152,7 +152,7 @@ export function DayClockCard({
           <button
             type="button"
             aria-label={startIds.length ? `Start day${multi ? ` (${startIds.length})` : ''}` : 'Start day — tick who is working first'}
-            className="flex h-44 w-44 flex-col items-center justify-center gap-1 rounded-full bg-green-800 text-white shadow-lg active:bg-green-900 disabled:opacity-50"
+            className="flex h-44 w-44 flex-col items-center justify-center gap-1 rounded-full bg-green-800 text-white shadow-lg active:bg-green-900 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
             disabled={startIds.length === 0}
             onClick={() => void tap('day_start', { userIds: startIds })}
           >

@@ -154,7 +154,7 @@ export default function CustomerSigningForm({ changeOrder, token, consent = null
         <button
           type="submit"
           disabled={submitting}
-          className="w-full min-h-[48px] py-3 bg-indigo-700 text-white font-semibold rounded-lg hover:bg-indigo-800 disabled:opacity-60"
+          className="w-full min-h-[48px] py-3 bg-indigo-700 text-white font-semibold rounded-lg hover:bg-indigo-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
         >
           {submitting ? 'Submitting...' : 'Sign Change Order'}
         </button>

@@ -22,7 +22,7 @@ type Loaded = {
   canEdit: boolean
 }
 
-const BTN = 'inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-3 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-900 disabled:opacity-40'
+const BTN = 'inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-3 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-900 disabled:opacity-80'
 
 export default function DashboardCardsEditor({ onMode }: { onMode?: (mode: DashboardMode) => void }) {
   const [data, setData] = useState<Loaded | null>(null)
@@ -179,7 +179,7 @@ export default function DashboardCardsEditor({ onMode }: { onMode?: (mode: Dashb
       {data.canEdit ? (
         <div className="sticky bottom-0 -mx-4 sm:mx-0 flex flex-wrap items-center justify-end gap-2 border-t border-gray-200 bg-white px-4 py-3 sm:border-0 sm:px-0">
           <button type="button" className={BTN} onClick={() => void reset()} disabled={busy}>Reset to starting set</button>
-          <button type="button" onClick={() => void save()} disabled={busy || list.length === 0} className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-lg bg-brand-700 text-white text-sm font-semibold disabled:opacity-50">
+          <button type="button" onClick={() => void save()} disabled={busy || list.length === 0} className="inline-flex items-center justify-center min-h-[44px] px-5 rounded-lg bg-brand-700 text-white text-sm font-semibold disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
             {busy ? 'Saving…' : 'Save cards'}
           </button>
         </div>

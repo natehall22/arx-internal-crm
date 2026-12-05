@@ -72,7 +72,7 @@ export default function PayClient({ token, view, returned }: { token: string; vi
             {view.cardOnFile ? <p className="mt-3 text-base text-[#2c2c2a]">On file now: {view.cardOnFile}. A new card replaces it.</p> : null}
             <p className="mt-4 rounded-lg bg-[#f1efe8] p-3 text-sm text-[#2c2c2a]">{view.consentText}</p>
             {error ? <p role="alert" className="mt-3 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
-            <button type="button" onClick={() => void go()} disabled={busy} className="mt-5 min-h-[52px] w-full rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:opacity-60">
+            <button type="button" onClick={() => void go()} disabled={busy} className="mt-5 min-h-[52px] w-full rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
               {busy ? 'Opening…' : 'Agree and add card'}
             </button>
             <p className="mt-3 text-center text-sm text-[#2c2c2a]">Your card is entered on Stripe’s secure page — we never see the number.</p>
@@ -124,7 +124,7 @@ export default function PayClient({ token, view, returned }: { token: string; vi
           ) : null}
 
           {error ? <p role="alert" className="mt-3 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
-          <button type="button" onClick={() => void go()} disabled={busy} className="mt-5 min-h-[52px] w-full rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:opacity-60">
+          <button type="button" onClick={() => void go()} disabled={busy} className="mt-5 min-h-[52px] w-full rounded-xl bg-[#1f2937] px-4 text-lg font-bold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
             {busy ? 'Opening…' : `Pay ${partOpen && amount ? `$${amount.replace(/^\$/, '')}` : money(invoice.payableCents)}`}
           </button>
           <p className="mt-3 text-center text-sm text-[#2c2c2a]">

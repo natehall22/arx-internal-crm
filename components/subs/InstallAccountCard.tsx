@@ -124,7 +124,7 @@ export default function InstallAccountCard({ onChanged }: { onChanged?: () => vo
               type="button"
               onClick={save}
               disabled={!changed || saving || reasonMissing}
-              className="min-h-[44px] rounded-lg bg-brand-700 px-4 text-sm font-medium text-white disabled:opacity-50"
+              className="min-h-[44px] rounded-lg bg-brand-700 px-4 text-sm font-medium text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
             >
               {saving ? 'Saving…' : overriding ? 'Change anyway' : 'Save'}
             </button>

@@ -11,12 +11,7 @@
   --safe-area-inset-right: env(safe-area-inset-right, 0px);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+/* Light only (2026-12-04): a dark OS made inherited text #ededed on white cards (values with no colour class vanished). */
 
 body {
   color: var(--foreground);

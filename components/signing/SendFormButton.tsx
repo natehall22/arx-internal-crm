@@ -67,7 +67,7 @@ export default function SendFormButton({ customerId, opportunityId, name, email 
   const f = useSendForm({ customerId, opportunityId, name, email })
   return (
     <>
-      <button type="button" disabled={f.busy} onClick={() => void f.start()} className="inline-flex h-11 min-w-[44px] items-center justify-center rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:opacity-60">
+      <button type="button" disabled={f.busy} onClick={() => void f.start()} className="inline-flex h-11 min-w-[44px] items-center justify-center rounded-lg border border-gray-300 bg-white px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:opacity-80">
         {f.busy ? 'Opening…' : 'Send a form'}
       </button>
       {f.dialog}

@@ -49,7 +49,7 @@ export default function CreateOpportunityFromLeadButton({
         type="button"
         onClick={handleClick}
         disabled={hasOpportunity || loading}
-        className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-800 shadow-sm hover:bg-gray-50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400 disabled:opacity-80"
+        className="rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-800 shadow-sm hover:bg-gray-50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600 disabled:opacity-80"
       >
         {loading ? 'Creating…' : 'Create opportunity from lead'}
       </button>

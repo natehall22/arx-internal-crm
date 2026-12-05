@@ -115,7 +115,7 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
           <input className={field} value={po} maxLength={60} onChange={(e) => setPo(e.target.value)} disabled={!canEdit} />
         </label>
         {canEdit ? (
-          <button type="button" className="min-h-[44px] rounded-lg bg-gray-900 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || po.trim() === savedPo.trim()} onClick={() => void savePo()}>
+          <button type="button" className="min-h-[44px] rounded-lg bg-gray-900 px-4 text-sm font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300" disabled={busy || po.trim() === savedPo.trim()} onClick={() => void savePo()}>
             Save PO
           </button>
         ) : null}
@@ -154,7 +154,7 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
                           <input className={field} maxLength={300} value={chargeEdit.reason} onChange={(e) => setChargeEdit({ ...chargeEdit, reason: e.target.value })} />
                         </label>
                         <div className="flex gap-2">
-                          <button type="button" className="min-h-[44px] rounded-ui bg-brand-700 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || chargeEdit.price.trim() === '' || !Number.isFinite(Number(chargeEdit.price))} onClick={async () => { if (await call(`/api/ops/jobs/${jobId}/lot-work/${l.id}`, 'PATCH', { priceCents: Math.round(Number(chargeEdit.price) * 100), reason: chargeEdit.reason })) { setChargeEdit(null); await load() } }}>
+                          <button type="button" className="min-h-[44px] rounded-ui bg-brand-700 px-4 text-sm font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300" disabled={busy || chargeEdit.price.trim() === '' || !Number.isFinite(Number(chargeEdit.price))} onClick={async () => { if (await call(`/api/ops/jobs/${jobId}/lot-work/${l.id}`, 'PATCH', { priceCents: Math.round(Number(chargeEdit.price) * 100), reason: chargeEdit.reason })) { setChargeEdit(null); await load() } }}>
                             Save amount
                           </button>
                           <button type="button" className="min-h-[44px] rounded-ui border border-gray-300 px-4 text-sm font-semibold text-gray-900" onClick={() => setChargeEdit(null)}>Cancel</button>
@@ -245,7 +245,7 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
                 </div>
               ) : null}
               <div className="flex gap-2">
-                <button type="button" className="min-h-[44px] rounded-lg bg-gray-900 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || !form.itemId} onClick={() => void addLine()}>
+                <button type="button" className="min-h-[44px] rounded-lg bg-gray-900 px-4 text-sm font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300" disabled={busy || !form.itemId} onClick={() => void addLine()}>
                   Add work
                 </button>
                 <button type="button" className="min-h-[44px] rounded-lg border border-gray-300 px-4 text-sm font-semibold text-gray-900" onClick={() => setAdding(false)}>
@@ -262,7 +262,7 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
 
         {data?.workToBillCents != null && data.workToBillCents > 0 ? (
           <div className="mt-3">
-            <button type="button" className="min-h-[44px] rounded-lg bg-brand-800 px-4 text-sm font-semibold text-white disabled:opacity-50" disabled={busy || needPo} onClick={() => void billIt()} data-testid="lot-bill">
+            <button type="button" className="min-h-[44px] rounded-lg bg-brand-800 px-4 text-sm font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300" disabled={busy || needPo} onClick={() => void billIt()} data-testid="lot-bill">
               Bill this work
             </button>
             {needPo ? <p className="mt-1 text-sm text-gray-900">Add the builder’s PO # first.</p> : null}

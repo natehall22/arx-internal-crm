@@ -122,7 +122,7 @@ export default function BillFinishedJobsSheet({ customerId: fixedCustomerId, onC
                 <li key={j.jobId}>
                   <label className="flex min-h-tap items-start gap-3 px-3 py-2 text-ui-base text-ink">
                     <input type="checkbox" className="mt-1 h-5 w-5" checked={picked.has(j.jobId)} onChange={() => toggle(j.jobId)} />
-                    <span className="min-w-0 flex-1">
+                    <span className="min-w-0 flex-1 text-ink">
                       <span className="block font-semibold">Job {j.jobNumber}{j.customerPo ? ` · PO ${j.customerPo}` : ''}</span>
                       <span className="block break-words text-ui-sm">{batchLineWhere(j, !development) || '—'}</span>
                       {j.draftInvoiceId && j.draftCents !== j.amountCents ? <span className="block text-ui-sm font-semibold">Draft invoice says {formatCurrency(j.draftCents ?? 0)}</span> : null}

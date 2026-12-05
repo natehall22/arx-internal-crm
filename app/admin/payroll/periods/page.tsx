@@ -136,7 +136,7 @@ export default function PayrollPeriodsPage() {
             type="button"
             disabled={actionLoading === `${p.id}-lock`}
             onClick={() => runAction(p.id, 'lock')}
-            className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-sm sm:text-xs font-medium text-amber-800 hover:text-amber-900 disabled:opacity-50"
+            className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-sm sm:text-xs font-medium text-amber-800 hover:text-amber-900 disabled:opacity-80"
           >
             Lock
           </button>
@@ -146,7 +146,7 @@ export default function PayrollPeriodsPage() {
             type="button"
             disabled={actionLoading === `${p.id}-mark_paid`}
             onClick={() => runAction(p.id, 'mark_paid')}
-            className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-sm sm:text-xs font-medium text-brand-800 disabled:opacity-50"
+            className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-sm sm:text-xs font-medium text-brand-800 disabled:opacity-80"
           >
             Mark paid
           </button>
@@ -156,7 +156,7 @@ export default function PayrollPeriodsPage() {
             type="button"
             disabled={actionLoading === `${p.id}-cancel`}
             onClick={() => runAction(p.id, 'cancel')}
-            className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-sm sm:text-xs text-gray-700 hover:text-gray-900 disabled:opacity-50"
+            className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-sm sm:text-xs text-gray-700 hover:text-gray-900 disabled:opacity-80"
           >
             Cancel
           </button>
@@ -224,7 +224,7 @@ export default function PayrollPeriodsPage() {
               <button
                 type="submit"
                 disabled={creating}
-                className="min-h-[44px] w-full sm:w-auto px-4 py-2 bg-brand-800 text-white rounded-lg text-sm font-medium hover:bg-brand-900 disabled:opacity-50"
+                className="min-h-[44px] w-full sm:w-auto px-4 py-2 bg-brand-800 text-white rounded-lg text-sm font-medium hover:bg-brand-900 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
               >
                 {creating ? 'Creating…' : 'Create period'}
               </button>

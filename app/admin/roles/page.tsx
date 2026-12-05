@@ -823,7 +823,7 @@ export default function RolesPage() {
                 <button
                   onClick={editingRole ? handleUpdate : handleCreate}
                   disabled={saving}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {saving ? 'Saving...' : editingRole ? 'Update Role' : 'Create Role'}
                 </button>
@@ -1014,7 +1014,7 @@ export default function RolesPage() {
                 <button
                   onClick={saveUserPermissions}
                   disabled={saving}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 font-medium disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {saving ? 'Saving...' : 'Save Permissions'}
                 </button>

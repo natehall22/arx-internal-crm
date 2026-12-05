@@ -212,7 +212,7 @@ export default function ScheduleView() {
                       ? 'bg-brand-700 text-white'
                       : slot.available
                       ? 'bg-gray-50 hover:bg-gray-100 text-gray-900'
-                      : 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                      : 'bg-gray-100 text-gray-600 cursor-not-allowed'
                   }`}
                 >
                   <p className="text-sm font-medium">{displayTime}</p>
@@ -261,7 +261,7 @@ export default function ScheduleView() {
           <button
             onClick={handleReschedule}
             disabled={saving || !selectedDate || !selectedTime}
-            className="flex-1 py-3 bg-brand-700 text-white font-semibold rounded-lg hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex-1 py-3 bg-brand-700 text-white font-semibold rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed"
           >
             {saving ? 'Saving...' : rescheduleId ? 'Reschedule' : 'Schedule'}
           </button>

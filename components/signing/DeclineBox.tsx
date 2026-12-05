@@ -39,7 +39,7 @@ export default function DeclineBox({ kind, token, companyName, onDeclined }: { k
               setBusy(false)
             }
           }}
-          className="min-h-[48px] flex-1 rounded-lg bg-gray-800 px-4 text-base font-semibold text-white disabled:opacity-60"
+          className="min-h-[48px] flex-1 rounded-lg bg-gray-800 px-4 text-base font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
         >
           {busy ? 'Sending…' : 'Send'}
         </button>

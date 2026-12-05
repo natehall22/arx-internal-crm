@@ -142,7 +142,7 @@ export default function ProfileSwitch({ orgId, companyName, currentId, onApplied
               ))}
             </ul>
           ) : null}
-          <button type="button" disabled={applying || loading || plan.noChange} onClick={() => void apply()} className="min-h-[44px] w-full rounded-lg bg-brand-800 px-4 text-[16px] font-semibold text-white disabled:opacity-60 sm:w-auto">
+          <button type="button" disabled={applying || loading || plan.noChange} onClick={() => void apply()} className="min-h-[44px] w-full rounded-lg bg-brand-800 px-4 text-[16px] font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 sm:w-auto">
             {applying ? 'Switching…' : `Switch ${companyName} to ${plan.to.label}`}
           </button>
         </div>

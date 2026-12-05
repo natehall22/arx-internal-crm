@@ -26,7 +26,7 @@ export function PayButton({ invoiceId, label }: { invoiceId: string; label: stri
   }
   return (
     <div>
-      <button type="button" onClick={() => void go()} disabled={busy} className="min-h-[48px] rounded-xl bg-[#1f2937] px-5 text-base font-bold text-white disabled:opacity-60">
+      <button type="button" onClick={() => void go()} disabled={busy} className="min-h-[48px] rounded-xl bg-[#1f2937] px-5 text-base font-bold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
         {busy ? 'Opening…' : label}
       </button>
       {error ? <p role="alert" className="mt-1 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
@@ -51,7 +51,7 @@ export function CardControls({ card }: { card: { available: boolean; label: stri
     setBusy(false)
     setState((s) => (action === 'remove' ? { ...s, label: null, autopay: false } : { ...s, autopay: false }))
   }
-  const btn = 'min-h-[48px] rounded-xl border border-[#a8a69f] bg-white px-4 text-base font-bold text-[#2c2c2a] disabled:opacity-60'
+  const btn = 'min-h-[48px] rounded-xl border border-[#a8a69f] bg-white px-4 text-base font-bold text-[#2c2c2a] disabled:opacity-80'
   return (
     <div>
       {state.label ? (
@@ -98,7 +98,7 @@ export function MessageBox({ onSent }: { onSent: (body: string) => void }) {
       <label htmlFor="portal-msg" className="block text-base font-semibold">Write to us</label>
       <textarea id="portal-msg" value={text} onChange={(e) => setText(e.target.value)} rows={4} maxLength={2000} className="mt-1 w-full rounded-lg border border-[#a8a69f] p-3 text-base text-[#2c2c2a]" />
       {error ? <p role="alert" className="mt-1 text-base font-semibold text-[#9b1c1c]">{error}</p> : null}
-      <button type="submit" disabled={busy} className="mt-2 min-h-[48px] w-full rounded-xl bg-[#1f2937] px-4 text-base font-bold text-white disabled:opacity-60">
+      <button type="submit" disabled={busy} className="mt-2 min-h-[48px] w-full rounded-xl bg-[#1f2937] px-4 text-base font-bold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
         {busy ? 'Sending…' : 'Send message'}
       </button>
     </form>

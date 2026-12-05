@@ -34,8 +34,8 @@ export function Card({ title, subtitle, action, children, testId }: { title: str
   )
 }
 
-export const btnPrimary = 'inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#1f2937] px-4 text-base font-semibold text-white disabled:opacity-60'
-export const btnGhost = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#a8a69f] bg-white px-4 text-base font-semibold text-[#2c2c2a] disabled:opacity-60'
+export const btnPrimary = 'inline-flex min-h-[44px] items-center justify-center rounded-lg bg-[#1f2937] px-4 text-base font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300'
+export const btnGhost = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#a8a69f] bg-white px-4 text-base font-semibold text-[#2c2c2a] disabled:opacity-80'
 export const inputCls = 'min-h-[44px] w-full rounded-lg border border-[#a8a69f] bg-white px-3 text-base text-[#2c2c2a]'
 
 export async function api<T = Record<string, unknown>>(url: string, init?: RequestInit): Promise<{ ok: boolean; status: number; data: T & { error?: string } }> {

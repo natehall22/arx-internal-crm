@@ -76,7 +76,7 @@ export default function AINoteSummary({ jobId, noteCount }: AINoteSummaryProps) 
           type="button"
           onClick={handleSummarize}
           disabled={loading}
-          className="text-sm text-brand-700 hover:text-brand-900 disabled:opacity-50"
+          className="text-sm text-brand-700 hover:text-brand-900 disabled:opacity-80"
         >
           {loading ? 'Summarizing...' : '✨ Summarize notes'}
         </button>

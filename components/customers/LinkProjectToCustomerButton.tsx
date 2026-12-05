@@ -134,7 +134,7 @@ export default function LinkProjectToCustomerButton({ customerId, customerName }
                 type="button"
                 onClick={() => setOpen(false)}
                 disabled={submitting}
-                className="text-gray-600 hover:text-gray-900 disabled:opacity-50"
+                className="text-gray-600 hover:text-gray-900 disabled:opacity-80"
                 aria-label="Close"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -202,7 +202,7 @@ export default function LinkProjectToCustomerButton({ customerId, customerName }
                 type="button"
                 onClick={() => setOpen(false)}
                 disabled={submitting}
-                className="min-h-tap px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded-lg disabled:opacity-50"
+                className="min-h-tap px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded-lg disabled:opacity-80"
               >
                 Cancel
               </button>
@@ -210,7 +210,7 @@ export default function LinkProjectToCustomerButton({ customerId, customerName }
                 type="button"
                 onClick={() => void doLink()}
                 disabled={!selected || submitting}
-                className="min-h-tap px-4 py-2 text-sm font-medium text-white bg-brand-700 rounded-lg hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="min-h-tap px-4 py-2 text-sm font-medium text-white bg-brand-700 rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed"
               >
                 {submitting ? 'Linking…' : 'Link project'}
               </button>

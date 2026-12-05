@@ -59,7 +59,7 @@ export default function PoConfirmClient({ token, view }: { token: string; view: 
             <>
               {error && <p role="alert" className="mb-2 mt-0 text-sm font-semibold text-[#a32d2d]">{error}</p>}
               <input className="mb-2 block min-h-[44px] w-full rounded-lg border border-[#8a877d] bg-white px-3 py-2 text-base" placeholder="Anything we should know? (optional)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
-              <button type="button" disabled={busy} onClick={confirm} className="inline-flex min-h-[48px] w-full items-center justify-center rounded-lg bg-[#2b0a3d] px-4 py-2 text-base font-semibold text-white disabled:opacity-50">
+              <button type="button" disabled={busy} onClick={confirm} className="inline-flex min-h-[48px] w-full items-center justify-center rounded-lg bg-[#2b0a3d] px-4 py-2 text-base font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
                 {busy ? 'Confirming…' : 'I have this order'}
               </button>
             </>

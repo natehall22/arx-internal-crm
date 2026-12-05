@@ -133,7 +133,7 @@ export default function AIJobPacketModal({ isOpen, onClose, jobId }: AIJobPacket
           <button
             onClick={handleCopy}
             disabled={loading || !summary?.bullets?.length}
-            className="px-3 py-2 text-sm border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50"
+            className="px-3 py-2 text-sm border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-80"
           >
             Copy to Clipboard
           </button>

@@ -266,7 +266,7 @@ export default function AdminFinancingProgramsPage() {
                 type="button"
                 disabled={saving || !form.lender_name.trim()}
                 onClick={save}
-                className="px-4 py-2 bg-brand-700 text-white rounded-lg disabled:opacity-50"
+                className="px-4 py-2 bg-brand-700 text-white rounded-lg disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
               >
                 {saving ? 'Saving…' : 'Save'}
               </button>

@@ -14,7 +14,7 @@ type Detail = { id: string; title: string; status: string; statusLabel: string; 
 
 const CHIP: Record<string, string> = { pending: 'bg-amber-100 text-amber-900', sent: 'bg-amber-100 text-amber-900', viewed: 'bg-blue-100 text-blue-900', completed: 'bg-green-100 text-green-900', declined: 'bg-red-100 text-red-900', voided: 'bg-gray-200 text-gray-900', expired: 'bg-gray-200 text-gray-900' }
 const LABEL: Record<string, string> = { pending: 'Waiting', sent: 'Sent', viewed: 'Opened', completed: 'Signed', declined: 'Declined', voided: 'Voided', expired: 'Expired', signed: 'Signed' }
-const btn = 'min-h-[44px] rounded-lg border-2 border-gray-500 bg-white px-3 text-base font-semibold text-[#2c2c2a] disabled:opacity-60'
+const btn = 'min-h-[44px] rounded-lg border-2 border-gray-500 bg-white px-3 text-base font-semibold text-[#2c2c2a] disabled:opacity-80'
 const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString() : '')
 
 const SHOW_LABEL: Record<SigningShow, string> = { waiting: 'Waiting for a signature', sent_week: 'Sent this week', signed_week: 'Signed this week', stuck: 'Declined or expired' }
@@ -170,7 +170,7 @@ function BulkDialog({ template, onClose, onDone }: { template: Template; onClose
             <p className="mt-1 text-base">One person per line: name, email. Each gets their own link.</p>
             <textarea aria-label="Recipients" rows={8} className="mt-2 w-full rounded-lg border-2 border-gray-400 p-2 text-base text-black" placeholder={'Pat Smith, pat@example.com\nLee Jones, lee@example.com'} value={text} onChange={(e) => setText(e.target.value)} />
             <p className="text-base">{parse().length} people</p>
-            <div className="mt-3 flex gap-2"><button type="button" className="min-h-[52px] flex-1 rounded-lg bg-gray-900 text-lg font-semibold text-white disabled:opacity-50" disabled={busy || parse().length === 0} onClick={send}>{busy ? 'Sending…' : 'Send'}</button><button type="button" className={btn} onClick={onClose}>Cancel</button></div>
+            <div className="mt-3 flex gap-2"><button type="button" className="min-h-[52px] flex-1 rounded-lg bg-gray-900 text-lg font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300" disabled={busy || parse().length === 0} onClick={send}>{busy ? 'Sending…' : 'Send'}</button><button type="button" className={btn} onClick={onClose}>Cancel</button></div>
           </>
         ) : (
           <>

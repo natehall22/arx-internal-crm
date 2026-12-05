@@ -114,7 +114,7 @@ export function JobOwnerPicker({ jobId, currentOwnerId, onSaved, onCancel, tone 
           type="button"
           disabled={saving || !candidates || choice === (currentOwnerId ?? '')}
           onClick={() => void save()}
-          className={`min-h-[44px] flex-1 rounded-md px-4 text-base font-semibold disabled:opacity-60 ${tone === 'alert' ? 'bg-white text-red-900' : 'bg-[#2c2c2a] text-white'}`}
+          className={`min-h-[44px] flex-1 rounded-md px-4 text-base font-semibold disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 ${tone === 'alert' ? 'bg-white text-red-900' : 'bg-[#2c2c2a] text-white'}`}
         >
           {saving ? 'Saving…' : 'Save'}
         </button>

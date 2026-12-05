@@ -225,7 +225,7 @@ const ContactActions = forwardRef<ContactActionsHandle, ContactActionsProps>(fun
                   type="button"
                   disabled={saving}
                   onClick={() => save(o)}
-                  className="inline-flex h-12 items-center justify-center rounded-lg bg-[#2c2c2a] px-4 text-base font-semibold text-white disabled:opacity-60"
+                  className="inline-flex h-12 items-center justify-center rounded-lg bg-[#2c2c2a] px-4 text-base font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {CONTACT_OUTCOME_LABELS[o]}
                 </button>

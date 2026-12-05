@@ -511,7 +511,7 @@ export default function CloseVisitDebriefWizard({
               type="button"
               disabled={!inspectionAppointmentId}
               onClick={() => setShowModal(true)}
-              className="w-full py-3 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full py-3 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed"
             >
               Schedule close appointment
             </button>
@@ -567,7 +567,7 @@ export default function CloseVisitDebriefWizard({
                   type="button"
                   disabled={saving}
                   onClick={() => saveAndAdvance(true)}
-                  className="w-full py-3 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800 disabled:opacity-50"
+                  className="w-full py-3 bg-brand-700 text-white text-sm font-semibold rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {saving ? 'Submitting…' : 'Submit & send briefing email'}
                 </button>
@@ -576,7 +576,7 @@ export default function CloseVisitDebriefWizard({
                 type="button"
                 disabled={saving}
                 onClick={() => saveAndAdvance(false)}
-                className={`w-full py-3 border text-sm font-semibold rounded-lg disabled:opacity-50 ${
+                className={`w-full py-3 border text-sm font-semibold rounded-lg disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 ${
                   isSelfClose
                     ? 'bg-brand-700 border-brand-700 text-white hover:bg-brand-800'
                     : 'border-gray-300 text-gray-600 hover:bg-gray-50'

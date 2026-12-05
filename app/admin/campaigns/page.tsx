@@ -850,7 +850,7 @@ export default function CampaignsPage() {
                 <button
                   onClick={saveCampaign}
                   disabled={saving}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {saving ? 'Saving...' : editingCampaign ? 'Update' : 'Create'}
                 </button>
@@ -965,7 +965,7 @@ export default function CampaignsPage() {
                 <button
                   onClick={saveSource}
                   disabled={saving}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {saving ? 'Saving...' : editingSource ? 'Update' : 'Create'}
                 </button>

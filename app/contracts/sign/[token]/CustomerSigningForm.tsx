@@ -633,7 +633,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full min-h-[48px] py-3 px-4 bg-green-700 text-white font-semibold rounded-lg hover:bg-green-800 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="w-full min-h-[48px] py-3 px-4 bg-green-700 text-white font-semibold rounded-lg hover:bg-green-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
                 {submitting ? (
                   <>

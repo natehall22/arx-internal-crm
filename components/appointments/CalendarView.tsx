@@ -1245,7 +1245,7 @@ export default function CalendarView() {
                         handleReassign(selectedAppointment.id, reassignCloserId)
                       }
                       disabled={!reassignCloserId || reassigning}
-                      className="px-4 py-2 bg-brand-700 text-white text-sm rounded-lg disabled:opacity-50 hover:bg-brand-800"
+                      className="px-4 py-2 bg-brand-700 text-white text-sm rounded-lg disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 hover:bg-brand-800"
                     >
                       {reassigning ? '…' : 'Reassign'}
                     </button>
@@ -1264,7 +1264,7 @@ export default function CalendarView() {
                   <button
                     onClick={() => handleCancel(selectedAppointment.id)}
                     disabled={cancelling}
-                    className="w-full py-2 bg-red-600 text-white text-sm font-medium rounded-lg disabled:opacity-50 hover:bg-red-700"
+                    className="w-full py-2 bg-red-600 text-white text-sm font-medium rounded-lg disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 hover:bg-red-700"
                   >
                     {cancelling ? 'Cancelling…' : 'Cancel Appointment'}
                   </button>

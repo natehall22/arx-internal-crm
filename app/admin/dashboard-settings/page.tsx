@@ -443,7 +443,7 @@ export default function DashboardSettingsPage() {
           <button
             onClick={handleSave}
             disabled={saving || (selectedScope === 'region' && !selectedRegionId) || (selectedScope === 'team' && !selectedTeamId)}
-            className="px-6 py-3 bg-brand-700 text-white font-semibold rounded-lg hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+            className="px-6 py-3 bg-brand-700 text-white font-semibold rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed flex items-center gap-2"
           >
             {saving ? (
               <>

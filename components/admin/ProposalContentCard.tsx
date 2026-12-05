@@ -10,7 +10,7 @@ type Payload = { content: ProposalPdfContent; defaults: ProposalPdfContent; comp
 type Form = Pick<ProposalPdfContent, 'coverSubtitle' | 'processTitle' | 'processSubtitle' | 'processSteps' | 'whyUsTitle' | 'whyUsItems'> & { showLinePrices: boolean }
 
 const field = 'min-h-tap w-full rounded-ui border border-surface-line bg-white px-3 text-base text-ink'
-const small = 'min-h-tap rounded-ui border border-surface-line bg-white px-3 text-ui-base font-semibold text-ink disabled:opacity-40'
+const small = 'min-h-tap rounded-ui border border-surface-line bg-white px-3 text-ui-base font-semibold text-ink disabled:opacity-80'
 
 function toForm(c: ProposalPdfContent): Form {
   return { coverSubtitle: c.coverSubtitle, processTitle: c.processTitle, processSubtitle: c.processSubtitle, processSteps: c.processSteps.map((i) => ({ ...i })), whyUsTitle: c.whyUsTitle, whyUsItems: c.whyUsItems.map((i) => ({ ...i })), showLinePrices: c.linePrices !== false }
@@ -113,7 +113,7 @@ export default function ProposalContentCard({ proposalWord = 'Proposal' }: { pro
 
             <label className="flex items-start gap-3 rounded-ui border border-surface-line p-3">
               <input type="checkbox" checked={form.showLinePrices} onChange={(e) => setForm({ ...form, showLinePrices: e.target.checked })} className="mt-1 h-5 w-5" />
-              <span className="flex flex-col gap-1">
+              <span className="flex flex-col gap-1 text-ink">
                 <span className="text-ui-base font-semibold text-ink">Show line prices on {proposalWord.toLowerCase()}s</span>
                 <span className="text-ui-sm text-ink">Off: the &ldquo;Project Includes&rdquo; list shows each item and quantity without its price (a discount still shows its amount). The total investment always shows.</span>
               </span>
