@@ -104,6 +104,7 @@ export function keepTyped(typed: string, p: PlaceAddress): { street: string; uni
   const num = t.street.match(/^(\d+[A-Za-z]?(?:-\d+)?)\s+\S/)
   if (num && street && !/^\d/.test(street)) street = `${num[1]} ${street}`
   if (!street) street = t.street
-  const typedZip = typed.match(/\b(\d{5})(?:-\d{4})?\s*$/)
+  // A ZIP only after a comma or a two-letter state, so a lone 5-digit house number is never taken for one.
+  const typedZip = typed.match(/(?:,\s*|\b[A-Z]{2}\s+)(\d{5})(?:-\d{4})?\s*$/)
   return { street, unit: p.unit || t.unit, zip: p.zip || (typedZip ? typedZip[1] : '') }
 }

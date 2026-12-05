@@ -36,6 +36,7 @@ let lastPicked: LatLng | null = null
 
 const MIN_CHARS = 4
 const DEBOUNCE_MS = 250
+const PICK_TIMEOUT_MS = 4500
 
 export default function AddressAutocomplete({ value, onChange, onPick, mode = 'street', bias, containerClassName, className, onFocus, onBlur, onKeyDown, id, ...rest }: Props) {
   const reactId = React.useId()
@@ -49,6 +50,8 @@ export default function AddressAutocomplete({ value, onChange, onPick, mode = 's
   const blurTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const dead = React.useRef(false)
   const picking = React.useRef(false)
+  const pickId = React.useRef(0)
+  const [reading, setReading] = React.useState(false)
   const inputRef = React.useRef<HTMLInputElement | null>(null)
   const valueRef = React.useRef(value)
   valueRef.current = value
@@ -114,15 +117,35 @@ export default function AddressAutocomplete({ value, onChange, onPick, mode = 's
   const pick = (s: Suggestion) => {
     if (picking.current) return
     picking.current = true
+    setReading(true)
+    const mine = ++pickId.current
     const t = token.current
     token.current = null
     const typed = valueRef.current
     close()
+    const finish = () => {
+      if (pickId.current === mine) {
+        picking.current = false
+        setReading(false)
+      }
+    }
+    // Google never answering must not hold the form: after a few seconds the typed text stands and a late answer is ignored.
+    const giveUp = setTimeout(() => {
+      pickId.current++
+      picking.current = false
+      setReading(false)
+    }, PICK_TIMEOUT_MS)
     // Never blank or shorten what was typed: only non-empty parts replace it, a typed house number / unit survives a road-only pick.
     resolveSuggestion(s, t)
       .then((p) => {
+        if (pickId.current !== mine) return // timed out
         if (valueRef.current !== typed) return // the person kept typing while Google answered: their text wins
         if (p.lat !== null && p.lng !== null) lastPicked = { lat: p.lat, lng: p.lng }
+        if (!p.street && mode === 'full') {
+          // No street from Google: the typed line already says it; adding city / state / ZIP would repeat them.
+          onPick?.({ ...p, line: typed })
+          return
+        }
         const k = keepTyped(typed, p)
         const merged: PlaceAddress = { ...p, street: k.street, unit: k.unit, zip: k.zip }
         const same = k.street === p.street && k.unit === p.unit && k.zip === p.zip
@@ -134,7 +157,8 @@ export default function AddressAutocomplete({ value, onChange, onPick, mode = 's
         // Detail lookup failed: keep exactly what was typed.
       })
       .finally(() => {
-        picking.current = false
+        clearTimeout(giveUp)
+        finish()
       })
   }
 
@@ -175,6 +199,8 @@ export default function AddressAutocomplete({ value, onChange, onPick, mode = 's
         role="combobox"
         aria-autocomplete="list"
         aria-expanded={open}
+        data-suggest-open={open && items.length > 0 ? 'true' : undefined}
+        aria-busy={reading || undefined}
         aria-controls={listId}
         aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
         onChange={(e) => {
@@ -193,6 +219,7 @@ export default function AddressAutocomplete({ value, onChange, onPick, mode = 's
         }}
         onKeyDown={handleKey}
       />
+      {reading ? <p role="status" className="mt-1 text-ui-sm text-ink">Reading address…</p> : null}
       {open && items.length > 0 ? (
         // In the page flow (not a floating layer) so it never hides behind, or gets clipped by, a bottom sheet or dialog.
         <ul id={listId} role="listbox" aria-label="Address suggestions" className="mt-1 overflow-hidden rounded-ui border border-surface-line bg-surface">
