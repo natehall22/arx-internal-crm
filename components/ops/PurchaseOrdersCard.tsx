@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { FileDropZone } from '@/components/ui/file-drop-zone'
 import { JOB_COST_TYPE_LABELS, JOB_COST_TYPES } from '@/lib/job-cost-ledger'
 import { PO_STATUS_LABELS, formatMoney, formatQuantity, poTotalCents, type PoStatus } from '@/lib/purchase-orders'
@@ -418,9 +419,10 @@ export default function PurchaseOrdersCard({ jobId, workOrderId, onChanged }: { 
                       <option value="start">Start date</option>
                     </select>
                   </label>
-                  <label className="mt-2 block text-sm font-medium">Address
-                    <input className={ctl} value={draft.address} onChange={(e) => setDraft({ ...draft, address: e.target.value })} />
-                  </label>
+                  <div className="mt-2 block text-sm font-medium">
+                    <label htmlFor="po-delivery-address">Address</label>
+                    <AddressAutocomplete id="po-delivery-address" mode="full" autoComplete="street-address" className={ctl} value={draft.address} onChange={(v) => setDraft((d) => (d ? { ...d, address: v } : d))} />
+                  </div>
                   <label className="mt-2 block text-sm font-medium">Note to the vendor
                     <textarea className={ctl} rows={3} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
                   </label>

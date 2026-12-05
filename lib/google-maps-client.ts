@@ -86,3 +86,22 @@ export function measureLineMeters(path: Array<{ lat: number; lng: number }>): nu
   const g = (window as unknown as MapsWindow).google!.maps
   return g.geometry.spherical.computeLength(path.map((p) => new g.LatLng(p.lat, p.lng)))
 }
+
+/**
+ * The Places library on the ONE loader (address typing in forms). Resolves when `google.maps.places` is usable; rejects when
+ * there is no key, the script fails, or the library cannot be requested — callers treat any rejection as "plain input".
+ */
+let placesLoading: Promise<void> | null = null
+export function loadPlacesLibrary(opts: { apiKey?: string } = {}): Promise<void> {
+  if (placesLoading) return placesLoading
+  const p = loadGoogleMaps(opts).then(async () => {
+    const maps = (window as unknown as MapsWindow).google?.maps
+    if (maps && typeof maps.importLibrary === 'function') await maps.importLibrary('places')
+    if (!maps?.places) throw new Error('Google Places did not load')
+  })
+  placesLoading = p
+  p.catch(() => {
+    if (placesLoading === p) placesLoading = null
+  })
+  return p
+}

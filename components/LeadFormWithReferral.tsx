@@ -1,5 +1,6 @@
 'use client'
 
+import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { useState, useEffect, useRef } from 'react'
 
 import CategoryPicker from '@/components/categories/CategoryPicker'
@@ -423,11 +424,13 @@ export default function LeadFormWithReferral({
         </div>
         <div>
           <label className="text-sm font-medium text-[#2c2c2a]">Address</label>
-          <input
+          <AddressAutocomplete
+            mode="full"
             value={form.address_text}
-            onChange={(e) => setForm(prev => ({ ...prev, address_text: e.target.value }))}
+            onChange={(v) => setForm(prev => ({ ...prev, address_text: v }))}
+            autoComplete="street-address"
             className="mt-2 w-full min-h-[44px] rounded-md border border-gray-300 px-3 py-2 text-base text-[#2c2c2a]"
-            placeholder="123 Main St, Dallas TX"
+            placeholder="Start typing the address"
           />
         </div>
         <div>

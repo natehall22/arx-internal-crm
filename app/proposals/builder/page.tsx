@@ -1,5 +1,6 @@
 'use client'
 
+import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { categoryLabel } from '@/lib/categories'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -1466,12 +1467,13 @@ export default function ProposalBuilderPage() {
               
               <div className="md:col-span-2">
                 <label className="block text-sm font-medium text-gray-700 mb-2">Property Address <span className="text-red-500">*</span></label>
-                <input
-                  type="text"
+                <AddressAutocomplete
+                  mode="full"
+                  autoComplete="street-address"
                   value={form.customer_address}
-                  onChange={(e) => setForm(prev => ({ ...prev, customer_address: e.target.value }))}
-                  className={`w-full px-4 py-3 border rounded-xl ${!form.customer_address?.trim() ? 'border-red-300' : 'border-gray-300'}`}
-                  placeholder="123 Main St, City, State 12345"
+                  onChange={(v) => setForm(prev => ({ ...prev, customer_address: v }))}
+                  className={`w-full px-4 py-3 border rounded-xl text-base ${!form.customer_address?.trim() ? 'border-red-300' : 'border-gray-300'}`}
+                  placeholder="Start typing the address"
                   required
                 />
               </div>

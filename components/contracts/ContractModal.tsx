@@ -1,5 +1,6 @@
 'use client'
 
+import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { useState, useEffect } from 'react'
 import {
   creditPersonLabel,
@@ -420,11 +421,12 @@ export default function ContractModal({
                     <label className="block text-sm font-medium text-gray-700 mb-1">
                       Project Address *
                     </label>
-                    <input
-                      type="text"
+                    <AddressAutocomplete
+                      mode="full"
+                      autoComplete="street-address"
                       value={formData.projectAddress}
-                      onChange={e => handleInputChange('projectAddress', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
+                      onChange={v => handleInputChange('projectAddress', v)}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-base text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                       required
                     />
                   </div>

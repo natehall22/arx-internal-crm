@@ -6,6 +6,7 @@ import * as React from 'react'
 import { CustomFieldInputs, draftFrom, patchFrom, saveCustomFieldValues, type DraftValues } from '@/components/custom-fields/CustomFieldsCard'
 import AgreementBit from '@/components/ops/AgreementBit'
 import { AGREEMENT_NEEDED, developmentAgreementHref } from '@/lib/development-agreements'
+import AddressAutocomplete from '@/components/AddressAutocomplete'
 import AddLotsSheet from '@/components/customer-file/AddLotsSheet'
 import { useLotsChanged } from '@/lib/customer-file/quick-events'
 import DevelopmentPicker from '@/components/customer-file/DevelopmentPicker'
@@ -25,9 +26,15 @@ type Form = {
   zip: string
   notes: string
   access_notes: string
+  /** Google's pin for the street / city / ZIP last picked from the suggestions; sent only while those three still match (`pin`). */
+  lat: number | null
+  lng: number | null
+  pin: string
 }
 
-const EMPTY: Form = { label: '', community: '', lot: '', address_line1: '', address_line2: '', city: '', state: '', zip: '', notes: '', access_notes: '' }
+const pinKey = (f: Pick<Form, 'address_line1' | 'city' | 'zip'>) => [f.address_line1, f.city, f.zip].join('|')
+
+const EMPTY: Form = { label: '', community: '', lot: '', address_line1: '', address_line2: '', city: '', state: '', zip: '', notes: '', access_notes: '', lat: null, lng: null, pin: '' }
 
 function formFrom(p: Property): Form {
   // A backfilled property has only the one-line address: it starts in line 1 so the edit keeps it whole.
@@ -43,6 +50,9 @@ function formFrom(p: Property): Form {
     zip: hasParts ? p.zip ?? '' : '',
     notes: p.notes ?? '',
     access_notes: p.access_notes ?? '',
+    lat: null,
+    lng: null,
+    pin: '',
   }
 }
 
@@ -121,6 +131,10 @@ export default function PropertiesCard({
     const body: Record<string, unknown> = {
       label: f.label, ...(lots ? { community: f.community, lot: f.lot } : {}), address_line1: f.address_line1, address_line2: f.address_line2, city: f.city, state: f.state, zip: f.zip, notes: f.notes,
     }
+    if (f.lat !== null && f.lng !== null && f.pin === pinKey(f)) {
+      body.lat = f.lat
+      body.lng = f.lng
+    }
     if (accessNotes) body.access_notes = f.access_notes
     setSaving(true)
     let saved = editing.id
@@ -194,7 +208,25 @@ export default function PropertiesCard({
             </div>
           ) : null}
           <TextField label="Name (optional)" hint="Main office, Lot 14, Rental on Oak…" value={editing.form.label} max={PROPERTY_LIMITS.label} onChange={(v) => setEditing({ ...editing, form: { ...editing.form, label: v } })} />
-          <TextField label="Street address *" value={editing.form.address_line1} max={PROPERTY_LIMITS.line} autoComplete="address-line1" onChange={(v) => setEditing({ ...editing, form: { ...editing.form, address_line1: v } })} />
+          <Field label="Street address *">
+            {(p) => (
+              <AddressAutocomplete
+                {...p}
+                value={editing.form.address_line1}
+                maxLength={PROPERTY_LIMITS.line}
+                autoComplete="address-line1"
+                className="text-base"
+                onChange={(v) => setEditing((e) => (e ? { ...e, form: { ...e.form, address_line1: v } } : e))}
+                onPick={(a) =>
+                  setEditing((e) => {
+                    if (!e) return e
+                    const next = { ...e.form, address_line1: a.line, address_line2: a.unit || e.form.address_line2, city: a.city, state: a.state, zip: a.zip }
+                    return { ...e, form: { ...next, lat: a.lat, lng: a.lng, pin: pinKey(next) } }
+                  })
+                }
+              />
+            )}
+          </Field>
           <TextField label="Address line 2" value={editing.form.address_line2} max={PROPERTY_LIMITS.line} autoComplete="address-line2" onChange={(v) => setEditing({ ...editing, form: { ...editing.form, address_line2: v } })} />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_6rem_8rem]">
             <TextField label="City" value={editing.form.city} max={PROPERTY_LIMITS.city} autoComplete="address-level2" onChange={(v) => setEditing({ ...editing, form: { ...editing.form, city: v } })} />

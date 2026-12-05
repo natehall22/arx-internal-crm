@@ -3,6 +3,7 @@
 import { forwardRef, useImperativeHandle, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
+import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { textKey as norm } from '@/lib/text-key'
 import { Button, Dialog, DialogContent, DialogFooter, toast } from '@/components/ui'
 
@@ -77,7 +78,10 @@ const EditCustomerButton = forwardRef<EditCustomerHandle, { customer: EditableCu
             <label className="block text-sm font-medium text-[#2c2c2a]">Name<input className={INPUT} value={form.name} onChange={set('name')} autoComplete="off" maxLength={200} /></label>
             <label className="block text-sm font-medium text-[#2c2c2a]">Phone<input className={INPUT} type="tel" inputMode="tel" value={form.phone} onChange={set('phone')} maxLength={40} /></label>
             <label className="block text-sm font-medium text-[#2c2c2a]">Email<input className={INPUT} type="email" inputMode="email" value={form.email} onChange={set('email')} maxLength={200} /></label>
-            <label className="block text-sm font-medium text-[#2c2c2a]">Address<input className={INPUT} value={form.address_text} onChange={set('address_text')} maxLength={300} /></label>
+            <div className="block text-sm font-medium text-[#2c2c2a]">
+              <label htmlFor="edit-customer-address">Address</label>
+              <AddressAutocomplete id="edit-customer-address" mode="full" autoComplete="street-address" className={INPUT} value={form.address_text} onChange={(v) => setForm((f) => ({ ...f, address_text: v }))} maxLength={300} />
+            </div>
             {offerDeal && (
               <label className="flex min-h-tap items-center gap-3 text-base text-[#2c2c2a]">
                 <input type="checkbox" className="h-5 w-5 shrink-0" checked={alsoDeal} onChange={(e) => setAlsoDeal(e.target.checked)} />

@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 
+import AddressAutocomplete from '@/components/AddressAutocomplete'
 import CategoryPicker from '@/components/categories/CategoryPicker'
 import { useOrgCategories } from '@/hooks/useOrgCategories'
 import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea, toast } from '@/components/ui'
@@ -158,7 +159,7 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
               <Field label="Customer name *">{(a) => <Input {...a} className="text-base" autoComplete="name" maxLength={120} value={who.name} onChange={(e) => w({ name: e.target.value })} />}</Field>
               <Field label="Phone">{(a) => <Input {...a} type="tel" inputMode="tel" autoComplete="tel" className="text-base" maxLength={40} value={who.phone} onChange={(e) => w({ phone: e.target.value })} />}</Field>
               {startAll ? <Field label="Email (optional)">{(a) => <Input {...a} type="email" inputMode="email" autoComplete="email" className="text-base" maxLength={200} value={who.email} onChange={(e) => w({ email: e.target.value })} />}</Field> : null}
-              <Field label="Street address *">{(a) => <Input {...a} autoComplete="address-line1" className="text-base" maxLength={200} value={who.address_line1} onChange={(e) => w({ address_line1: e.target.value })} />}</Field>
+              <Field label="Street address *">{(a) => <AddressAutocomplete {...a} autoComplete="address-line1" className="text-base" maxLength={200} value={who.address_line1} onChange={(v) => w({ address_line1: v })} onPick={(p) => w({ address_line1: [p.line, p.unit].filter(Boolean).join(' '), city: p.city, state: p.state, zip: p.zip })} />}</Field>
               <div className="grid grid-cols-[1fr_5rem_6rem] gap-2">
                 <Field label="City">{(a) => <Input {...a} autoComplete="address-level2" className="text-base" value={who.city} onChange={(e) => w({ city: e.target.value })} />}</Field>
                 <Field label="State">{(a) => <Input {...a} autoComplete="address-level1" className="text-base" maxLength={20} value={who.state} onChange={(e) => w({ state: e.target.value })} />}</Field>

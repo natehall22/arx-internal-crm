@@ -1,5 +1,6 @@
 'use client'
 
+import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import type { ReferralLinkTarget, ReferralLinkTargetType } from '@/lib/referral-links'
@@ -521,12 +522,13 @@ export default function ReferralsSection({
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Address</label>
-                <input
-                  type="text"
+                <AddressAutocomplete
+                  mode="full"
+                  autoComplete="street-address"
                   value={form.referred_address}
-                  onChange={(e) => setForm(prev => ({ ...prev, referred_address: e.target.value }))}
-                  className="w-full px-4 py-2 border border-gray-300 rounded-lg"
-                  placeholder="123 Main St, City, State"
+                  onChange={(v) => setForm(prev => ({ ...prev, referred_address: v }))}
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg text-base"
+                  placeholder="Start typing the address"
                 />
               </div>
 

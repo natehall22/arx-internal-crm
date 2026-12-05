@@ -1,5 +1,6 @@
 'use client'
 
+import AddressAutocomplete from '@/components/AddressAutocomplete'
 import { useState, useTransition, useEffect } from 'react'
 
 interface ProjectAddressEditProps {
@@ -39,13 +40,15 @@ export default function ProjectAddressEdit({
           })
         }}
       >
-        <textarea
+        <AddressAutocomplete
+          mode="full"
           name="address"
+          autoComplete="street-address"
           value={value}
-          onChange={(e) => setValue(e.target.value)}
-          rows={2}
+          onChange={setValue}
           disabled={isPending}
-          className="flex-1 text-sm rounded-md border border-gray-300 px-3 py-2 w-full min-w-0"
+          containerClassName="min-w-0 flex-1"
+          className="w-full min-w-0 rounded-md border border-gray-300 px-3 py-2 text-base"
           placeholder="Street, city, state, ZIP"
         />
         <button
