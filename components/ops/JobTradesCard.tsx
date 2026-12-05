@@ -239,7 +239,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
   return (
     <div id="job-trades" className="bg-white rounded-xl shadow-sm border p-4 sm:p-6 scroll-mt-20">
       <div className="flex items-start justify-between gap-3 mb-4">
-        <h2 className="text-base sm:text-lg font-semibold text-[#2c2c2a]">Schedule &amp; Crews</h2>
+        <h2 className="text-base sm:text-lg font-semibold text-[#2c2c2a]">Crews</h2>
         {trades.length > 1 && (
           <span className="shrink-0 rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-[#2c2c2a]">
             {doneCount}/{trades.length} done

@@ -402,7 +402,7 @@ const SCREENS: Screen[] = [
   { name: 'job-page', path: '/dev-harness/job-page', ready: 'text=26-0042', mock: mockJob0037,
     states: [
       // One scroll: every section is on the page; a section that needs nobody is closed until its header is tapped.
-      { name: 'trades-card-contained', run: async (p: Page) => { await expectTradesCardContained(p, async () => { await openJobSection(p, 'When & who') }) } },
+      { name: 'trades-card-contained', run: async (p: Page) => { await expectTradesCardContained(p, async () => { await openJobSection(p, 'Schedule & crews') }) } },
       ...([['materials', 'What’s needed'], ['money', 'Money'], ['files', 'Files']] as const).map(([name, title]) => ({
         name: `section-${name}`,
         run: async (p: Page) => { await openJobSection(p, title); await p.waitForTimeout(300) },
@@ -1204,8 +1204,8 @@ const SCREENS: Screen[] = [
       { name: 'materials', run: async (p) => { await openJobSection(p, 'What’s needed'); await p.waitForSelector('#materials-section') } },
       { name: 'money', run: async (p) => { await openJobSection(p, 'Money'); await p.waitForSelector('[data-testid=money-head]') } },
       { name: 'files', run: async (p) => { await openJobSection(p, 'Files'); await p.waitForSelector('#job-files-section') } },
-      { name: 'trades-card-contained', run: async (p) => { await expectTradesCardContained(p, async () => { await openJobSection(p, 'When & who') }) } },
-      { name: 'run-sheet-email', run: async (p) => { await openJobSection(p, 'When & who'); await p.getByRole('button', { name: 'Email' }).click(); await p.waitForSelector('text=Send the run sheet to') } },
+      { name: 'trades-card-contained', run: async (p) => { await expectTradesCardContained(p, async () => { await openJobSection(p, 'Schedule & crews') }) } },
+      { name: 'run-sheet-email', run: async (p) => { await openJobSection(p, 'Schedule & crews'); await p.getByRole('button', { name: 'Email' }).click(); await p.waitForSelector('text=Send the run sheet to') } },
     ],
   })),
   { name: 'catch-up-board', path: '/dev-harness/catch-up-board', ready: "text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true",
