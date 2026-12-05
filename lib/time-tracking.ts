@@ -118,8 +118,12 @@ const LIMITS = {
   laborBurdenPercent: [0, 100],
 } as const
 
+// A stored string counts only when it is plain digits (spaces around allowed): the SQL reader of laborBurdenPercent
+// (rpt_division_pnl) uses the same rule, so '1e1' or '0x10' read as the default in both places.
+const PLAIN_NUMBER = /^ *-?[0-9]+(\.[0-9]+)? *$/
+
 function numberIn(v: unknown, [lo, hi]: readonly [number, number]): number | null {
-  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN
+  const n = typeof v === 'number' ? v : typeof v === 'string' && PLAIN_NUMBER.test(v) ? Number(v) : NaN
   return Number.isFinite(n) && n >= lo && n <= hi ? n : null
 }
 

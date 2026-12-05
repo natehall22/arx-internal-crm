@@ -210,13 +210,18 @@ describe('rpt_division_pnl migration', () => {
     expect(sql).toMatch(/h\.hours_source = 'clock'/)
     expect(sql).toMatch(/p\.status <> 'cancelled'/)
     expect(sql).toMatch(/arx_private\.org_date\(h\.org_id, p\.cutoff_at\) as week_ending/)
-    expect(sql).toMatch(/l\.source = 'time_entries' and l\.status = 'active' and l\.deleted_at is null and l\.time_week_ending is not null/)
-    expect(sql).toMatch(/select v\.org_id, v\.week_ending, v\.amount from public\.visit_labor_costs v/)
+    // the week's clock labor = the clock lines the report shows as Labor (cost where is_clock): job clock lines filed under a
+    // pay week, and visit labor
+    expect(sql).toMatch(/\(l\.source = 'time_entries' and l\.time_week_ending is not null\) as is_clock,\s+l\.time_week_ending as week_ending/)
+    expect(sql).toMatch(/'labor', v\.amount, true, v\.week_ending/)
+    expect(sql).toMatch(/clock_costed as \(\s+select org_id, week_ending, amount from cost where is_clock/)
     expect(sql).toMatch(/'@none', 'No division', '@not_on_work', 'Paid time not on a job or visit'/)
     expect(sql).toMatch(/'@none', 'No division', '@ot_premium', 'Overtime premium'/)
-    // full outer join: a week with only pay or only cost still gets its line (the sum identity holds)
-    expect(sql).toMatch(/from pay_weeks pw\s+full outer join costed_weeks cw on cw\.org_id = pw\.org_id and cw\.week_ending = pw\.week_ending/)
-    expect(sql).toMatch(/coalesce\(pw\.paid, 0\) - coalesce\(pw\.ot_premium, 0\) - coalesce\(cw\.costed, 0\)/)
+    // both sides side by side, grouped by company and week: a week with only pay or only cost still gets its line (the sum
+    // identity holds), and grouping by org_id lets a report's org filter reach both sides (no FULL OUTER JOIN on a coalesce)
+    expect(sql).not.toMatch(/full outer join/i)
+    expect(sql).toMatch(/from \(select org_id, week_ending, paid, ot_premium, 0::numeric as costed from pay_weeks\s+union all\s+select org_id, week_ending, 0::numeric, 0::numeric, amount from clock_costed\) x\s+group by x\.org_id, x\.week_ending/)
+    expect(sql).toMatch(/sum\(x\.paid\) - sum\(x\.ot_premium\) - sum\(x\.costed\) as amount/)
     // no other pay source (commission, units, minimum, bonus, adjustment) is read
     for (const src of PAY_LINE_SOURCES.filter((x) => x.kind !== 'Hourly')) expect(sql).not.toContain(src.table)
   })
@@ -268,6 +273,17 @@ describe('rpt_division_pnl migration', () => {
 describe('overtime premium and labor burden (202612050150)', () => {
   const flat = sql.replace(/\s+/g, ' ')
 
+  it('CTEs read more than once are NOT MATERIALIZED, so a report\'s org filter reaches the base scans (plan checked in the DB test E1)', () => {
+    expect(sql).toMatch(/^cost as not materialized \(/m)
+    expect(sql).toMatch(/^not_on_work as not materialized \(/m)
+    // every other CTE is read once (inlined by default); a second reader needs the same keyword
+    const names = Array.from(sql.matchAll(/^(\w+) as (?:not materialized )?\(/gm)).map((m) => m[1])
+    for (const name of names) {
+      const readers = (sql.match(new RegExp(`\\b(from|join) ${name}\\b`, 'g')) ?? []).length
+      if (readers > 1) expect(sql).toMatch(new RegExp(`^${name} as not materialized \\(`, 'm'))
+    }
+  })
+
   it('overtime premium = stored pay above the stored straight-time rate x every stored hour; no multiplier re-derived', () => {
     expect(flat).toContain("when coalesce(h.overtime_hours, 0) > 0 and h.hourly_rate_snapshot is not null then round(h.hourly_earnings, 2) - round(h.hourly_rate_snapshot * (coalesce(h.regular_hours, 0) + h.overtime_hours), 2) else 0 end) as ot_premium")
     expect(sql).not.toMatch(/1\.5/)
@@ -282,9 +298,9 @@ describe('overtime premium and labor burden (202612050150)', () => {
   })
 
   it('only clock wage lines are burdened: job lines from the clock, visit labor, and the two No division wage lines', () => {
-    expect(flat).toContain("(l.source = 'time_entries') as is_clock")
-    expect(flat).toContain("'lender_fee', j.dealer_fee_amount, false")
-    expect(flat).toContain("'labor', v.amount, true")
+    expect(flat).toContain("(l.source = 'time_entries' and l.time_week_ending is not null) as is_clock")
+    expect(flat).toContain("'lender_fee', j.dealer_fee_amount, false, null::date")
+    expect(flat).toContain("'labor', v.amount, true, v.week_ending")
     expect(flat).toContain('from cost where is_clock')
     expect(flat).toContain("select org_id, week_ending, '@none', 'No division', amount + ot_premium from not_on_work")
     expect(flat).toMatch(/'@burden', 'Labor burden \(' \|\| trim_scale\(bp\.pct\)::text \|\| '%\)'/)

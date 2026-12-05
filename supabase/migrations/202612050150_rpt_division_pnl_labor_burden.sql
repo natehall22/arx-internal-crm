@@ -7,6 +7,11 @@
 -- RELEASE ORDER: 202612050110 -> 202612050111 (both applied) -> this file -> code. The code does not read anything new from the
 -- view (only new row labels), so applying this before or after the deploy is safe; the setting just has no effect until it is.
 --
+-- Plan safety (review fix): cost and not_on_work are read more than once, so they are NOT MATERIALIZED (a materialized CTE
+-- stops the report's org_id filter at the CTE and every read would scan every company); the pay/cost week pairing is a
+-- UNION ALL grouped by org_id instead of 0111's FULL OUTER JOIN, so the filter reaches payroll_rep_hours and the clock lines
+-- too. supabase/tests/division_pnl_labor_burden.test.sql E1 checks the plan.
+--
 -- Changes:
 --   * "Crew time not on work" becomes two lines under No division, dated the pay week's end:
 --       'Overtime premium'                 = per pay week, the clock-fed Hourly pay above straight time: for each clock row with
@@ -14,9 +19,16 @@
 --                                            (regular_hours + overtime_hours), 2). All four are what payroll stored
 --                                            (rate snapshot is numeric(10,2), the cent-rounded rate computeHourlyEarnings used),
 --                                            so nothing about pay is re-derived and any OT multiplier is honored.
+--                                            Cents drift: the clock feed computes hourly_earnings from the EXACT clock hours
+--                                            but stores the hours to 2 dp, so stored rate x stored hours can differ from the
+--                                            pay by a few cents (at most rate x 0.01 h). That drift lands in Overtime premium
+--                                            (only on rows with overtime) and the opposite amount in Paid time not on a job or
+--                                            visit; their sum, and the identity below, are exact. Payroll does not store the
+--                                            regular and overtime parts of the pay separately, so there is nothing exact to
+--                                            read instead.
 --       'Paid time not on a job or visit'  = the rest: clock-fed Hourly pay - Overtime premium - clock labor of the pay week.
 --     Sum identity (per company, any set of whole weeks): Overtime premium + Paid time not on a job or visit + clock labor
---     = clock-fed Hourly pay (FULL OUTER join kept). Line key @not_on_work is kept for the second line.
+--     = clock-fed Hourly pay (one-sided weeks kept: pay and cost weeks side by side, grouped by company and week). Line key @not_on_work is kept for the second line.
 --   * 'Labor burden (N%)' line (key @burden): the company's orgs.settings.timeTracking.laborBurdenPercent (default 0 = no rows)
 --     x every clock wage line: clock labor on jobs/visits on their own division and day, and the two lines above under
 --     No division on the pay week end. Applied at report time, so wages stay what was paid and a changed % applies to every
@@ -42,7 +54,10 @@ with rev as (
     and r.service is distinct from 'Sales tax'
     and r.billed <> 0
 ),
-cost as (
+-- NOT MATERIALIZED: cost is read three times (lines, clock_costed, burden_base). A CTE read more than once is materialized by
+-- default, and then a report's org_id filter no longer reaches the job_cost_lines / visit scans: every read would scan every
+-- company. Inlined, the filter is pushed into each copy (DB test E1 checks the plan).
+cost as not materialized (
   select l.org_id,
          coalesce(l.incurred_on, arx_private.org_date(l.org_id, l.created_at))::date as entry_date,
          coalesce(tr.slug, '@none') as division_key,
@@ -51,7 +66,10 @@ cost as (
                   case l.cost_type when 'material' then 'materials' when 'labor' then 'labor' when 'subcontractor' then 'sub'
                                    when 'permit' then 'permit' else 'other' end) as code,
          l.amount,
-         (l.source = 'time_entries') as is_clock
+         -- A clock wage line: written by the time clock feed and filed under a pay week. The ONE clock-line set: clock_costed
+         -- (Paid time not on a job or visit) and burden_base both read cost where is_clock, so they can't disagree.
+         (l.source = 'time_entries' and l.time_week_ending is not null) as is_clock,
+         l.time_week_ending as week_ending
   from public.job_cost_lines l
   join public.production_jobs j on j.id = l.job_id and j.org_id = l.org_id
   left join public.org_trades tr on tr.org_id = j.org_id and tr.slug = j.job_type
@@ -65,7 +83,8 @@ cost as (
          case when tr.slug is null then 'No division' when tr.label = 'No division' then 'No division (trade)' else tr.label end,
          'lender_fee',
          j.dealer_fee_amount,
-         false
+         false,
+         null::date
   from public.production_jobs j
   left join public.org_trades tr on tr.org_id = j.org_id and tr.slug = j.job_type
   where j.status <> 'cancelled' and coalesce(j.dealer_fee_amount, 0) <> 0
@@ -76,7 +95,7 @@ cost as (
   -- label -> division step as rev above, so the visit's revenue and its labor land on the same division line.
   select v.org_id, v.work_date, coalesce(t.slug, '@none'),
          case when t.slug is null then 'No division' when t.label = 'No division' then 'No division (trade)' else t.label end,
-         'labor', v.amount, true
+         'labor', v.amount, true, v.week_ending
   from public.visit_labor_costs v
   join public.work_orders w on w.id = v.work_order_id and w.org_id = v.org_id
   left join public.service_plans sp on sp.id = w.service_plan_id and sp.org_id = w.org_id
@@ -125,25 +144,27 @@ pay_weeks as (
   where h.hours_source = 'clock' and COALESCE(h.hourly_earnings, 0) > 0 and p.status <> 'cancelled'
   group by 1, 2
 ),
+-- The clock labor of each pay week: exactly the clock lines the report shows as Labor (job clock lines on a live job of the
+-- same company, visit labor), from cost. 0111 read job_cost_lines / visit_labor_costs here directly with no job / work-order
+-- join; the rows are the same (job_id and work_order_id are foreign keys and visit rows are fenced to their visit's company).
 clock_costed as (
-  select l.org_id, l.time_week_ending as week_ending, l.amount
-  from public.job_cost_lines l
-  where l.source = 'time_entries' and l.status = 'active' and l.deleted_at is null and l.time_week_ending is not null
-  union all
-  select v.org_id, v.week_ending, v.amount from public.visit_labor_costs v
+  select org_id, week_ending, amount from cost where is_clock
 ),
-costed_weeks as (
-  select org_id, week_ending, sum(amount) as costed from clock_costed group by 1, 2
-),
--- Full outer join: a week with pay and no costed labor, or costed labor and no clock pay yet (a week approved before its late
--- time was costed, or hours still typed), still gets its line, so per company
---   sum(Crew time not on work) + sum(clock labor on jobs and visits) = sum(clock-fed Hourly pay) always holds.
-not_on_work as (
-  select coalesce(pw.org_id, cw.org_id) as org_id, coalesce(pw.week_ending, cw.week_ending) as week_ending,
-         coalesce(pw.paid, 0) - coalesce(pw.ot_premium, 0) - coalesce(cw.costed, 0) as amount,
-         coalesce(pw.ot_premium, 0) as ot_premium
-  from pay_weeks pw
-  full outer join costed_weeks cw on cw.org_id = pw.org_id and cw.week_ending = pw.week_ending
+-- Pay weeks and costed weeks side by side (UNION ALL, then grouped by company and week): a week with pay and no costed labor,
+-- or costed labor and no clock pay yet (a week approved before its late time was costed, or hours still typed), still gets its
+-- line, so per company
+--   Overtime premium + Paid time not on a job or visit + clock labor on jobs and visits = clock-fed Hourly pay, always.
+-- 0111 did this with a FULL OUTER JOIN on coalesce(org_id): same rows, but a report's org filter could not pass through it, so
+-- every read scanned every company's pay and clock lines. Grouped by org_id, the filter is pushed into both sides (test E1).
+-- NOT MATERIALIZED: read four times (two lines and burden_base); see cost above.
+not_on_work as not materialized (
+  select x.org_id, x.week_ending,
+         sum(x.paid) - sum(x.ot_premium) - sum(x.costed) as amount,
+         sum(x.ot_premium) as ot_premium
+  from (select org_id, week_ending, paid, ot_premium, 0::numeric as costed from pay_weeks
+        union all
+        select org_id, week_ending, 0::numeric, 0::numeric, amount from clock_costed) x
+  group by x.org_id, x.week_ending
 ),
 -- Labor burden: the company's own % (orgs.settings.timeTracking.laborBurdenPercent, owners set it on the Time page) for payroll
 -- taxes and workers comp on top of wages. Read the way readTimeTrackingSettings (lib/time-tracking.ts) reads it: a number (or a

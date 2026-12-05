@@ -103,7 +103,13 @@ BEGIN
   ASSERT (SELECT split_part(pnl_id, '|', 3) FROM rpt_division_pnl WHERE org_id = o4 AND division = 'Soft wash' AND line LIKE 'Labor burden%') = '@burden', 'U2 key';
   -- the two No-division wage lines are burdened too, on the pay week end: (50 + 755.50) x 18.5% = 149.0175 -> 149.02
   ASSERT (SELECT cost FROM rpt_division_pnl WHERE org_id = o4 AND division = 'No division' AND line = 'Labor burden (18.5%)' AND entry_date = '2026-06-07') = 149.02, 'U2 no-division burden';
-  -- total burden = % x clock-fed Hourly pay, to a cent per row
+  -- a clock line with no pay week (not a clock wage line: never written by today's feed) is neither burdened nor in the
+  -- week's clock labor: burden_base and Paid time not on a job or visit read the SAME clock-line set (cost where is_clock)
+  INSERT INTO job_cost_lines (job_id, org_id, amount, status, description, cost_type, source, time_week_ending, incurred_on)
+    VALUES (j4, o4, 1000, 'active', 'Odd clock line, no week', 'labor', 'time_entries', NULL, '2026-06-04');
+  ASSERT NOT EXISTS (SELECT 1 FROM rpt_division_pnl WHERE org_id = o4 AND line LIKE 'Labor burden%' AND entry_date = '2026-06-04'), 'U2 no-week line not burdened';
+  ASSERT (SELECT cost FROM rpt_division_pnl WHERE org_id = o4 AND line = 'Paid time not on a job or visit' AND entry_date = '2026-06-07') = 755.50, 'U2 no-week line not in the week';
+  -- total burden = % x clock-fed Hourly pay, to a cent per row (the guard that the two sets agree)
   ASSERT abs((SELECT sum(cost) FROM rpt_division_pnl WHERE org_id = o4 AND line LIKE 'Labor burden%') - 1105.50 * 0.185)
        <= 0.005 * (SELECT count(*) FROM rpt_division_pnl WHERE org_id = o4 AND line LIKE 'Labor burden%'), 'U2 total = % x clock pay';
   -- unique row ids, profit still adds up
@@ -118,6 +124,19 @@ BEGIN
   ASSERT (SELECT amount FROM visit_labor_costs WHERE work_order_id = v4) = 200, 'U4 wages stored as paid';
   -- U5 other companies unchanged by o4's setting (o3 has no burden)
   ASSERT NOT EXISTS (SELECT 1 FROM rpt_division_pnl WHERE org_id <> o4 AND line LIKE 'Labor burden%'), 'U5 only o4 burdened';
+
+  -- E1 plan: a report read for one company filters every scan of the cost, visit, pay and pay-week tables by that company
+  -- (cost and not_on_work are NOT MATERIALIZED and the week pairing is grouped by org_id, so the filter is pushed down).
+  DECLARE plan jsonb; scans int := 0; node jsonb;
+  BEGIN
+    EXECUTE format('EXPLAIN (FORMAT JSON) SELECT * FROM rpt_division_pnl WHERE org_id = %L', o4) INTO plan;
+    FOR node IN SELECT x FROM jsonb_path_query(plan, 'strict $.**') x
+                WHERE jsonb_typeof(x) = 'object' AND x->>'Relation Name' IN ('job_cost_lines', 'visit_labor_costs', 'payroll_rep_hours', 'payroll_periods') LOOP
+      scans := scans + 1;
+      ASSERT position(o4::text IN node::text) > 0, format('E1 %s is scanned without the company filter', node->>'Relation Name');
+    END LOOP;
+    ASSERT scans >= 6, format('E1 expected the cost, visit and pay scans in the plan, saw %s', scans);
+  END;
 
   RAISE NOTICE 'DIVISION PNL LABOR BURDEN: all assertions passed';
 END
