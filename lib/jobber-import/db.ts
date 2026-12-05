@@ -27,8 +27,9 @@ import { loadOnlinePayments } from '@/lib/online-payments/accounts'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { orgDb } from '@/lib/supabase/org-db'
 
-import { detectFileKind, isColumnTarget, isSensitiveHeader, JOBBER_FILE_KINDS, type JobberFileKind } from './columns'
-import { looksLikeCardNumber } from './values'
+import { detectFileKind, isColumnTarget, JOBBER_FILE_KINDS, scrubCardData, type CardScrub, type JobberFileKind } from './columns'
+
+export { scrubCardData }
 import { addressesOf, buildPlan, decideDateOrder, fileDateEvidence, mergeReads, readOneFile, ITEM_RANK, type DateEvidence, type ReadPart, type CustomerRef, type ExistingSnapshot, type ImportOptions, type PlanSummary, type PropertyRef, type RunFile } from './plan'
 
 export const IMPORT_NOT_READY = 'Move from Jobber turns on once the database update for it is applied (migration 202611120040).'
@@ -133,36 +134,29 @@ async function clearCheck(admin: SupabaseClient, orgId: string, runId: string) {
 }
 
 /**
- * Card / bank numbers never reach the database: a column named like one (columns.ts `isSensitiveHeader`) is emptied, and
- * any cell that reads as a payment card number is emptied too, before the file is stored. Returns how many cells were cleared.
+ * Store one Jobber export on the draft. The screen already removed card / bank data before the upload; it is scrubbed
+ * again here for any other caller, and the stored hash is taken of the SCRUBBED rows, so nothing derived from a card
+ * number is kept.
  */
-export function scrubCardData(headers: string[], body: string[][]): number {
-  const sensitive = headers.map((h) => isSensitiveHeader(h))
-  let cleared = 0
-  for (const row of body)
-    for (let i = 0; i < row.length; i++) {
-      if (!row[i]) continue
-      if (sensitive[i] || looksLikeCardNumber(row[i])) {
-        row[i] = ''
-        cleared += 1
-      }
-    }
-  return cleared
-}
-
-export async function addFile(admin: SupabaseClient, orgId: string, run: RunRow, name: string, text: string): Promise<{ ok: true; file: RunFileInfo; detected: boolean; cardCellsCleared: number } | Fail> {
+export async function addFile(
+  admin: SupabaseClient,
+  orgId: string,
+  run: RunRow,
+  name: string,
+  text: string
+): Promise<{ ok: true; file: RunFileInfo; detected: boolean; cardCellsCleared: number; cardColumns: CardScrub['byColumn'] } | Fail> {
   if (run.status !== 'draft') return fail(409, 'This import has already started')
   if (Buffer.byteLength(text, 'utf8') > MAX_FILE_BYTES) return fail(413, 'That file is over 4 MB — export fewer columns, or split it')
   const rows = parseCsv(text)
   if (rows.length < 2) return fail(400, `${name} has no rows`)
   const headers = rows[0].map((h) => h.trim())
   const body = rows.slice(1)
-  const cardCellsCleared = scrubCardData(headers, body)
   if (body.length > MAX_FILE_ROWS) return fail(413, `${name} has more than ${MAX_FILE_ROWS.toLocaleString()} rows — split it`)
+  const scrub = scrubCardData(headers, body)
   const kind = detectFileKind(headers)
   const files = await loadRunFiles(admin, orgId, run.id)
   if (files.length >= MAX_FILES) return fail(400, `Up to ${MAX_FILES} files per import`)
-  const sha256 = createHash('sha256').update(text).digest('hex')
+  const sha256 = createHash('sha256').update(JSON.stringify([headers, body])).digest('hex')
   const { data, error } = await orgDb(admin, orgId)
     .from('import_run_files')
     .insert({ run_id: run.id, name: name.slice(0, 255) || 'file.csv', kind: kind ?? 'unknown', headers, rows: body, row_count: body.length, sha256 })
@@ -171,7 +165,7 @@ export async function addFile(admin: SupabaseClient, orgId: string, run: RunRow,
   if (error?.code === '23505') return fail(409, `${name} is already added`)
   if (error || !data) return fail(500, 'Could not save the file')
   await clearCheck(admin, orgId, run.id)
-  return { ok: true, file: data as RunFileInfo, detected: !!kind, cardCellsCleared }
+  return { ok: true, file: data as RunFileInfo, detected: !!kind, cardCellsCleared: scrub.total, cardColumns: scrub.byColumn }
 }
 
 export async function removeFile(admin: SupabaseClient, orgId: string, run: RunRow, fileId: string): Promise<{ ok: true } | Fail> {
@@ -396,7 +390,7 @@ type Ctx = {
   orgId: string
   userId: string
   runId: string
-  /** customer / property / custom field item source id → row id (done items of this run) */
+  /** customer / property / custom field item source id → row id (done items of this run, and rows kept as they are) */
   refs: Map<string, string>
 }
 
@@ -404,7 +398,7 @@ const RESOLVE_KINDS = ['custom_field', 'customer', 'property']
 
 async function loadRefs(ctx: Ctx): Promise<void> {
   const rows = await fetchSupabaseAllPages<{ kind: string; source_id: string; target_id: string | null }>((from, to) =>
-    orgDb(ctx.admin, ctx.orgId).from('import_run_items').select('kind, source_id, target_id').eq('run_id', ctx.runId).in('kind', RESOLVE_KINDS).in('status', ['done']).order('id').range(from, to)
+    orgDb(ctx.admin, ctx.orgId).from('import_run_items').select('kind, source_id, target_id').eq('run_id', ctx.runId).in('kind', RESOLVE_KINDS).in('status', ['done', 'skipped']).order('id').range(from, to)
   )
   ctx.refs.clear()
   for (const r of rows) if (r.target_id) ctx.refs.set(`${r.kind}:${r.source_id}`, r.target_id)
@@ -441,28 +435,36 @@ function same(a: unknown, b: unknown): boolean {
 }
 const pick = (row: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.map((k) => [k, row[k] ?? null]))
 
-/** The values a previous import last wrote on this row (its newest done item), or null. */
-async function lastApplied(ctx: Ctx, kind: string, sourceId: string, targetId: string): Promise<{ applied: Record<string, unknown>; action: string } | null> {
-  const { data } = await orgDb(ctx.admin, ctx.orgId)
-    .from('import_run_items')
-    .select('applied, action')
-    .eq('kind', kind)
-    .eq('source_id', sourceId)
-    .eq('target_id', targetId)
-    .eq('status', 'done')
-    .neq('run_id', ctx.runId)
-    .order('done_at', { ascending: false })
-    .limit(1)
-    .maybeSingle()
-  const row = data as { applied?: Record<string, unknown> | null; action?: string } | null
-  return row?.applied ? { applied: row.applied, action: String(row.action ?? '') } : null
+/**
+ * What the imports have last left on this row, column by column: every earlier run's `applied` (create snapshot, update
+ * or "unchanged" snapshot) merged oldest → newest. A run that changed nothing still records a full snapshot, so a later
+ * run can never mistake "no change last time" for "nothing to protect" (review M4, 2026-12-05).
+ */
+async function importedValues(ctx: Ctx, kind: string, sourceId: string, targetId: string): Promise<Record<string, unknown> | null> {
+  const rows = await fetchSupabaseAllPages<{ applied: Record<string, unknown> | null }>((from, to) =>
+    orgDb(ctx.admin, ctx.orgId)
+      .from('import_run_items')
+      .select('applied, done_at')
+      .eq('kind', kind)
+      .eq('source_id', sourceId)
+      .eq('target_id', targetId)
+      .in('status', ['done', 'kept'])
+      .neq('run_id', ctx.runId)
+      .order('done_at', { ascending: true })
+      .range(from, to)
+  )
+  let merged: Record<string, unknown> | null = null
+  for (const r of rows) if (r.applied && typeof r.applied === 'object') merged = { ...(merged ?? {}), ...r.applied }
+  return merged
 }
 
 type Outcome = { status: 'done' | 'failed' | 'skipped'; target_table?: string; target_id?: string | null; applied?: Record<string, unknown> | null; before?: Record<string, unknown> | null; error?: string }
 
 /**
- * A re-run's update of a row an earlier import made: only if the row still holds what that import wrote (nobody changed it
- * here since). Otherwise it is kept as it is and the item says so.
+ * A re-run's update of a row an earlier import made. Every column any import wrote must still hold what the imports left
+ * (nobody changed it here since) — else the row is kept as it is and the item says so. A column no import has recorded yet
+ * (added to the import later) is only filled when blank, never overwritten. The outcome records a FULL snapshot of the
+ * import-owned columns (even when nothing changed) for the next run's guard; undo only acts on rows with a target_table.
  */
 async function guardedUpdate(
   ctx: Ctx,
@@ -474,18 +476,22 @@ async function guardedUpdate(
   const db = orgDb(ctx.admin, ctx.orgId)
   const { data: row } = await db.from(table).select(cols).eq('id', item.target_id).maybeSingle()
   if (!row) return { status: 'failed', error: 'The row this import made earlier is gone' }
-  const last = await lastApplied(ctx, item.kind, item.source_id, String(item.target_id))
-  const prev = last?.applied ?? null
+  const prev = await importedValues(ctx, item.kind, item.source_id, String(item.target_id))
   const current = row as Record<string, unknown>
-  if (prev && Object.keys(prev).some((k) => !same(current[k], prev[k])))
+  if (prev && Object.keys(prev).some((k) => k in current && !same(current[k], prev[k])))
     return { status: 'skipped', target_table: table, target_id: item.target_id, error: 'Changed here since the last import — kept as it is' }
   const values = typeof valuesFor === 'function' ? valuesFor(current) : valuesFor
-  const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => !same(current[k], v)))
-  // Nothing to change: this run wrote nothing, so its undo must never touch the row (the run that made it owns that).
-  if (Object.keys(changed).length === 0) return { status: 'done', target_id: item.target_id, error: 'Unchanged since the last import' }
+  const blank = (v: unknown) => v === null || v === undefined || v === ''
+  const changed = Object.fromEntries(
+    // Only the columns this table's import reads back (cols): anything else in a cleaned patch is a creation default.
+    Object.entries(values).filter(([k, v]) => k in current && !same(current[k], v) && (!prev || k in prev || blank(current[k])))
+  )
+  const owned = Array.from(new Set([...Object.keys(prev ?? {}), ...Object.keys(values)])).filter((k) => k in current)
+  // Nothing to change: no target_table, so this run's undo never touches the row (the run that made it owns that).
+  if (Object.keys(changed).length === 0) return { status: 'done', target_id: item.target_id, applied: pick(current, owned), error: 'Unchanged since the last import' }
   const { data: after, error } = await db.from(table).update(changed).eq('id', item.target_id).select(cols).single()
   if (error || !after) return { status: 'failed', error: error?.message ?? 'Could not update' }
-  return { status: 'done', target_table: table, target_id: item.target_id, applied: pick(after as Record<string, unknown>, Object.keys(changed)), before: pick(current, Object.keys(changed)) }
+  return { status: 'done', target_table: table, target_id: item.target_id, applied: pick(after as Record<string, unknown>, owned), before: pick(current, Object.keys(changed)) }
 }
 
 const CUSTOMER_COLS = 'id, name, email, phone, address_text, custom_fields, import_source, import_source_id'
@@ -712,7 +718,8 @@ export async function importBatch(admin: SupabaseClient, orgId: string, userId: 
     } catch (e) {
       out = { status: 'failed', error: e instanceof Error ? e.message : String(e) }
     }
-    if (out.status === 'done' && out.target_id && RESOLVE_KINDS.includes(item.kind)) ctx.refs.set(`${item.kind}:${item.source_id}`, out.target_id)
+    // A row kept as it is (changed here since the last import) still exists: its properties, plans and invoices use it.
+    if ((out.status === 'done' || out.status === 'skipped') && out.target_id && RESOLVE_KINDS.includes(item.kind)) ctx.refs.set(`${item.kind}:${item.source_id}`, out.target_id)
     await db
       .from('import_run_items')
       .update({
@@ -862,7 +869,7 @@ export async function itemsNeedingALook(admin: SupabaseClient, orgId: string, ru
   return ((data ?? []) as ItemView[]).filter((i) => i.status !== 'skipped' || i.error || (Array.isArray(i.problems) && i.problems.length))
 }
 
-export type ReviewPlan = { planId: string; customerId: string; name: string; review: string[]; priceBlank: boolean; crewUnmatched: string[] }
+export type ReviewPlan = { planId: string; customerId: string; name: string; review: string[]; priceBlank: boolean; crewUnmatched: string[]; crewGuessed: boolean }
 
 /** Plans this run brought in that still wait for review (paused, no resume date). Plans with no price first, then no crew. */
 export async function plansToReview(admin: SupabaseClient, orgId: string, runId: string): Promise<ReviewPlan[]> {
@@ -876,7 +883,7 @@ export async function plansToReview(admin: SupabaseClient, orgId: string, runId:
     plans.push(...((rows ?? []) as typeof plans))
   }
   const payloads = new Map(items.map((i) => [i.target_id, i.payload]))
-  const rank = (r: ReviewPlan) => (r.priceBlank ? 0 : r.crewUnmatched.length ? 1 : 2)
+  const rank = (r: ReviewPlan) => (r.priceBlank ? 0 : r.crewUnmatched.length ? 1 : r.crewGuessed ? 2 : 3)
   return plans
     .filter((p) => p.status === 'paused' && !p.paused_until)
     .map((p) => {
@@ -888,6 +895,7 @@ export async function plansToReview(admin: SupabaseClient, orgId: string, runId:
         review: (pl.review as string[]) ?? [],
         priceBlank: pl.price === null || pl.price === undefined,
         crewUnmatched: Array.isArray(pl.crew_unmatched) ? (pl.crew_unmatched as string[]) : [],
+        crewGuessed: pl.crew_guessed === true,
       }
     })
     .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
@@ -898,6 +906,8 @@ export type Reconciliation = {
   /** Customers made from report rows (a name in a report but not in the clients file) — counted apart from clients. */
   fromReports: number
   pilot: boolean
+  /** Archived clients in the files that you chose to leave out (counted on the files side). */
+  archivedLeftOut: number
 }
 
 /**
@@ -943,6 +953,7 @@ export async function reconcileRun(admin: SupabaseClient, orgId: string, run: Ru
     ],
     fromReports,
     pilot: run.options.pilot,
+    archivedLeftOut: f?.archivedLeftOut ?? 0,
   }
 }
 
@@ -951,7 +962,10 @@ export type AutopayList = {
   available: boolean
   featureOn: boolean
   customers: Array<{ customerId: string; name: string; email: string | null }>
+  /** All of them; `customers` holds at most AUTOPAY_LIST_CAP (the screen says when it is cut). */
+  total: number
 }
+export const AUTOPAY_LIST_CAP = 500
 
 /**
  * Customers Jobber marked as paying automatically / card on file. Cards never move between processors: each one gets the
@@ -964,12 +978,12 @@ export async function autopayCustomers(admin: SupabaseClient, orgId: string, run
   const ids = Array.from(new Set(items.filter((i) => i.target_id && i.payload?.autopay === true).map((i) => i.target_id as string)))
   const op = await loadOnlinePayments(admin, orgId)
   const customers: AutopayList['customers'] = []
-  for (let i = 0; i < ids.length && customers.length < 500; i += 200) {
+  for (let i = 0; i < ids.length && customers.length < AUTOPAY_LIST_CAP; i += 200) {
     const { data } = await orgDb(admin, orgId).from('customers').select('id, name, email').in('id', ids.slice(i, i + 200))
     for (const c of (data ?? []) as Array<{ id: string; name: string | null; email: string | null }>) customers.push({ customerId: c.id, name: c.name || 'Customer', email: c.email })
   }
   customers.sort((a, b) => a.name.localeCompare(b.name))
-  return { available: op.featureOn && op.ready && op.settings.autopay, featureOn: op.featureOn, customers: customers.slice(0, 500) }
+  return { available: op.featureOn && op.ready && op.settings.autopay, featureOn: op.featureOn, customers: customers.slice(0, AUTOPAY_LIST_CAP), total: ids.length }
 }
 
 /**
@@ -987,18 +1001,29 @@ export async function startFullAfterPilot(admin: SupabaseClient, orgId: string, 
   if (have.length) return fail(409, 'An import with its own files is already open — add files there or start over')
   const files = await loadRunFiles(admin, orgId, pilot.id, true)
   const mapping: Record<string, Record<string, string>> = {}
+  // All or nothing: a copy that stops part way removes what it copied, so pressing the button again starts clean.
+  const cleanUp = async () => {
+    await db.from('import_run_files').delete().eq('run_id', run.id)
+  }
   for (const f of files) {
     const { data: sha } = await db.from('import_run_files').select('sha256').eq('id', f.id).eq('run_id', pilot.id).maybeSingle()
     const { data, error } = await db
       .from('import_run_files')
-      .insert({ run_id: run.id, name: f.name, kind: f.kind, headers: f.headers, rows: f.rows ?? [], row_count: f.row_count, sha256: (sha as { sha256: string } | null)?.sha256 ?? createHash('sha256').update(JSON.stringify(f.rows ?? [])).digest('hex') })
+      .insert({ run_id: run.id, name: f.name, kind: f.kind, headers: f.headers, rows: f.rows ?? [], row_count: f.row_count, sha256: (sha as { sha256: string } | null)?.sha256 ?? createHash('sha256').update(JSON.stringify([f.headers, f.rows ?? []])).digest('hex') })
       .select('id')
       .single()
-    if (error || !data) return fail(500, 'Could not copy the files')
+    if (error || !data) {
+      await cleanUp()
+      return fail(500, 'Could not copy the files — try again')
+    }
     if (pilot.mapping[f.id]) mapping[(data as { id: string }).id] = pilot.mapping[f.id]
   }
   const options: RunOptions = { ...pilot.options, pilot: false }
-  await db.from('import_runs').update({ mapping, options, updated_at: new Date().toISOString() }).eq('id', run.id).eq('status', 'draft')
+  const { error: upErr } = await db.from('import_runs').update({ mapping, options, updated_at: new Date().toISOString() }).eq('id', run.id).eq('status', 'draft')
+  if (upErr) {
+    await cleanUp()
+    return fail(500, 'Could not copy the column choices — try again')
+  }
   const fresh = await loadRun(admin, orgId, run.id)
   return fresh ? { ok: true, run: fresh } : fail(500, 'Could not start the import')
 }

@@ -1016,7 +1016,8 @@ export const HARNESS_JOBBER_RUN = {
         { label: 'Job #41 · Spring cleanup', how: 'visits' },
         { label: 'Job #77 · Mowing', how: 'default' },
       ],
-      crewMatched: 190,
+      crewMatched: 182,
+      crewFromHistory: 8,
       crewUnmatched: [{ label: 'Job #12 · Mowing', names: ['Bob Smith'] }],
       priceBlank: 6,
       visitHistory: { jobs: 180, visits: 5210 },
@@ -1051,7 +1052,7 @@ export const HARNESS_JOBBER_DONE = {
   needsALook: [{ id: 'i1', kind: 'invoice', label: 'Invoice #1088', status: 'failed', problems: [], error: 'Its customer wasn’t brought over', undo_note: null }],
   reviewPlans: [
     { planId: 'p2', customerId: 'c2', name: 'HOA grounds', priceBlank: true, crewUnmatched: [], review: ['No price: Jobber billed it “Fixed price” — set the price and how it’s billed.', 'Tax is off — turn it on if this service is taxable.'] },
-    { planId: 'p1', customerId: 'c1', name: 'Weekly lawn maintenance', priceBlank: false, crewUnmatched: [], review: ['How often was worked out from 31 visits in Jobber — check it.', 'Tax is off — turn it on if this service is taxable.'] },
+    { planId: 'p1', customerId: 'c1', name: 'Weekly lawn maintenance', priceBlank: false, crewUnmatched: [], crewGuessed: true, review: ['How often was worked out from 31 visits in Jobber — check it.', 'Tax is off — turn it on if this service is taxable.'] },
   ],
   reconciliation: {
     rows: [
@@ -1064,6 +1065,7 @@ export const HARNESS_JOBBER_DONE = {
     ],
     fromReports: 3,
     pilot: false,
+    archivedLeftOut: 4,
   },
   autopay: {
     available: false,
@@ -1072,6 +1074,7 @@ export const HARNESS_JOBBER_DONE = {
       { customerId: 'c1', name: 'Jane Smith', email: 'jane@example.com' },
       { customerId: 'c3', name: 'A very long customer name for a narrow phone screen LLC', email: null },
     ],
+    total: 2,
   },
 }
 export const HARNESS_JOBBER_DONE_CARDS = {

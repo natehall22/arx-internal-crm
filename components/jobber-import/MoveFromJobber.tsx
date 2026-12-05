@@ -9,11 +9,11 @@ import * as React from 'react'
 import Link from 'next/link'
 
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, confirmDialog, Dialog, DialogContent, DialogFooter, FileDropZone, Select, toast } from '@/components/ui'
-import { decodeCsvBytes } from '@/lib/csv'
+import { decodeCsvBytes, parseCsv, writeCsv } from '@/lib/csv'
 import { CUSTOMER_DOCUMENT_ACCEPT, isAllowedCustomerDocumentName } from '@/lib/customer-document-categories'
 import { uploadCustomerDocument } from '@/lib/customer-document-upload'
 import { formatDate, formatMoney } from '@/lib/format'
-import { JOBBER_FILE_KIND_LABELS, JOBBER_FILE_KINDS, PILOT_CLIENTS, resolveMapping, targetChoices, type JobberFileKind } from '@/lib/jobber-import/columns'
+import { JOBBER_FILE_KIND_LABELS, JOBBER_FILE_KINDS, PILOT_CLIENTS, resolveMapping, scrubCardData, targetChoices, type JobberFileKind } from '@/lib/jobber-import/columns'
 import type { FileMatch } from '@/lib/jobber-import/files-match'
 import type { PlanSummary, Problem } from '@/lib/jobber-import/plan'
 
@@ -36,13 +36,14 @@ type State = {
   progress: Progress
   trades: Array<{ slug: string; label: string }>
   needsALook: LookItem[]
-  reviewPlans: Array<{ planId: string; customerId: string; name: string; review: string[]; priceBlank?: boolean; crewUnmatched?: string[] }>
+  reviewPlans: Array<{ planId: string; customerId: string; name: string; review: string[]; priceBlank?: boolean; crewUnmatched?: string[]; crewGuessed?: boolean }>
   reconciliation?: {
     rows: Array<{ key: string; label: string; files: number | null; imported: number; money?: boolean }>
     fromReports: number
     pilot: boolean
+    archivedLeftOut?: number
   } | null
-  autopay?: { available: boolean; featureOn: boolean; customers: Array<{ customerId: string; name: string; email: string | null }> } | null
+  autopay?: { available: boolean; featureOn: boolean; customers: Array<{ customerId: string; name: string; email: string | null }>; total?: number } | null
 }
 
 const MAX_BYTES = 4 * 1024 * 1024
@@ -82,6 +83,8 @@ export default function MoveFromJobber() {
   const [state, setState] = React.useState<State | null>(null)
   const [busy, setBusy] = React.useState<string | null>(null)
   const [mappingFor, setMappingFor] = React.useState<RunFile | null>(null)
+  // A tap on "Run all clients now" while one is on its way does nothing (state arrives too late to stop a double tap).
+  const runAllRef = React.useRef(false)
 
   const load = React.useCallback(async (runId: string) => {
     const s = await api<State>(`${BASE}/${runId}`)
@@ -130,9 +133,17 @@ export default function MoveFromJobber() {
       try {
         const { text, encoding } = decodeCsvBytes(await f.arrayBuffer())
         if (encoding !== 'utf-8') toast(`${f.name} was saved by Excel — read as Windows text so accents and dashes come through`)
-        const res = await api<{ detected: boolean; cardCellsCleared?: number }>(`${BASE}/${runId}`, { action: 'addFile', name: f.name, text })
+        // Card / bank numbers are removed HERE, before anything leaves the browser (the server scrubs again).
+        const rows = parseCsv(text)
+        const scrub = scrubCardData(rows[0] ?? [], rows.slice(1))
+        const res = await api<{ detected: boolean }>(`${BASE}/${runId}`, { action: 'addFile', name: f.name, text: scrub.total ? writeCsv(rows) : text })
         if (!res.detected) toast.error(`${f.name}: we couldn’t tell which Jobber export this is — pick it below`)
-        if (res.cardCellsCleared) toast(`${f.name}: ${res.cardCellsCleared} card or bank number${res.cardCellsCleared === 1 ? '' : 's'} removed — those never come over`)
+        if (scrub.total)
+          toast(
+            `${f.name}: removed ${scrub.total} card or bank number${scrub.total === 1 ? '' : 's'} before upload — ${Object.entries(scrub.byColumn)
+              .map(([h, n]) => `${h} (${n})`)
+              .join(', ')}`
+          )
       } catch (e) {
         toast.error(`${f.name}: ${(e as Error).message}`)
       }
@@ -291,8 +302,11 @@ export default function MoveFromJobber() {
           busy={!!busy}
           onContinue={loop}
           onReload={() => load(state.run.id)}
+          pilotToUndo={state.run.status === 'undone' && !state.run.options.pilot ? runs.find((r) => r.status === 'done' && r.options.pilot && r.id !== state.run.id) ?? null : null}
+          onOpenRun={(id) => void load(id).catch((e: Error) => toast.error(e.message))}
           onRunAll={async () => {
-            if (busy) return
+            if (busy || runAllRef.current) return
+            runAllRef.current = true
             setBusy('Getting the files ready for everyone…')
             try {
               const r = await api<{ run: Run }>(`${BASE}/${state.run.id}`, { action: 'runAll' })
@@ -301,6 +315,7 @@ export default function MoveFromJobber() {
             } catch (e) {
               toast.error((e as Error).message)
             } finally {
+              runAllRef.current = false
               setBusy(null)
               api<{ runs: Run[] }>(BASE).then((x) => setRuns(x.runs)).catch(() => null)
             }
@@ -601,9 +616,11 @@ function PlanNotes({ s }: { s: PlanSummary }) {
           ) : null}
         </>
       ) : null}
-      {p.crewMatched || crews.length ? (
+      {p.crewMatched || p.crewFromHistory || crews.length ? (
         <p>
-          <b>Crews:</b> {(p.crewMatched ?? 0).toLocaleString()} matched to your crews{crews.length ? `, ${crews.length} not matched` : ''}.
+          <b>Crews:</b> {(p.crewMatched ?? 0).toLocaleString()} matched to your crews
+          {p.crewFromHistory ? `, ${p.crewFromHistory} taken from Jobber’s visit history (check them)` : ''}
+          {crews.length ? `, ${crews.length} not matched` : ''}.
         </p>
       ) : null}
       {crews.length ? (
@@ -638,7 +655,24 @@ function PlanNotes({ s }: { s: PlanSummary }) {
   )
 }
 
-function ImportView({ state, busy, onContinue, onReload, onRunAll }: { state: State; busy: boolean; onContinue: (a: 'import' | 'undo') => void; onReload: () => void; onRunAll: () => void }) {
+function ImportView({
+  state,
+  busy,
+  onContinue,
+  onReload,
+  onRunAll,
+  pilotToUndo,
+  onOpenRun,
+}: {
+  state: State
+  busy: boolean
+  onContinue: (a: 'import' | 'undo') => void
+  onReload: () => void
+  onRunAll: () => void
+  /** After undoing a full run that followed a pilot: the pilot, still in place (its clients stay until it is undone too). */
+  pilotToUndo: Run | null
+  onOpenRun: (runId: string) => void
+}) {
   const { run, progress } = state
   const working = run.status === 'importing' || run.status === 'undoing'
   const pct = progress.total ? Math.round(((progress.total - progress.pending) / progress.total) * 100) : 0
@@ -675,6 +709,15 @@ function ImportView({ state, busy, onContinue, onReload, onRunAll }: { state: St
             </div>
           ) : null}
 
+          {pilotToUndo ? (
+            <div className="space-y-2 rounded-ui border border-surface-line p-3">
+              <p className="text-ui-base text-ink">The test run’s first {PILOT_CLIENTS} clients are still here — undoing this import doesn’t remove what the test run brought over.</p>
+              <Button variant="secondary" disabled={busy} onClick={() => onOpenRun(pilotToUndo.id)}>
+                Undo the test run too
+              </Button>
+            </div>
+          ) : null}
+
           {state.reconciliation ? <Reconciliation r={state.reconciliation} /> : null}
 
           {state.autopay && state.autopay.customers.length ? <AutopayList list={state.autopay} /> : null}
@@ -689,7 +732,7 @@ function ImportView({ state, busy, onContinue, onReload, onRunAll }: { state: St
                     <Link className="inline-flex min-h-tap items-center font-semibold text-brand-700 underline" href={`/c/${p.customerId}`}>
                       {p.name}
                     </Link>
-                    {p.priceBlank ? <Badge tone="warning">No price</Badge> : null} {p.crewUnmatched?.length ? <Badge tone="warning">No crew</Badge> : null}
+                    {p.priceBlank ? <Badge tone="warning">No price</Badge> : null} {p.crewUnmatched?.length ? <Badge tone="warning">No crew</Badge> : null} {p.crewGuessed ? <Badge tone="warning">Crew guessed</Badge> : null}
                     {p.review.length ? <span className="block text-ui-sm">{p.review.join(' ')}</span> : null}
                   </li>
                 ))}
@@ -718,7 +761,9 @@ function ImportView({ state, busy, onContinue, onReload, onRunAll }: { state: St
                 if (
                   !(await confirmDialog({
                     title: 'Undo this whole import?',
-                    description: 'Everything it added is removed, and anything it filled in is put back — except what someone has changed or used since, which is kept and listed.',
+                    description: run.options.pilot
+                      ? 'Everything it added is removed, and anything it filled in is put back — except what someone has changed or used since, which is kept and listed.'
+                      : 'Everything it added is removed, and anything it filled in is put back — except what someone has changed or used since, which is kept and listed. If a test run of the first clients came before this, those clients stay until you undo the test run too.',
                     confirmLabel: 'Undo import',
                     destructive: true,
                   }))
@@ -774,6 +819,7 @@ function Reconciliation({ r }: { r: NonNullable<State['reconciliation']> }) {
           })}
         </tbody>
       </table>
+      {r.archivedLeftOut ? <p className="text-ui-sm text-ink">The files’ clients include {r.archivedLeftOut} archived client{r.archivedLeftOut === 1 ? '' : 's'} you chose to leave out.</p> : null}
       {r.fromReports ? <p className="text-ui-sm text-ink">Also {r.fromReports} customer{r.fromReports === 1 ? '' : 's'} made from report rows (not in the clients file).</p> : null}
       {r.pilot ? <p className="text-ui-sm text-ink">A test run brings over only the first clients, so these won’t match until you run everyone.</p> : null}
       <p className="text-ui-sm text-ink">
@@ -807,7 +853,12 @@ function AutopayList({ list }: { list: NonNullable<State['autopay']> }) {
   }
   return (
     <details className="rounded-ui border border-surface-line p-3" open>
-      <summary className="min-h-tap cursor-pointer text-ui-base font-semibold text-ink">Paid automatically in Jobber ({list.customers.length})</summary>
+      <summary className="min-h-tap cursor-pointer text-ui-base font-semibold text-ink">Paid automatically in Jobber ({(list.total ?? list.customers.length).toLocaleString()})</summary>
+      {list.total && list.total > list.customers.length ? (
+        <p className="mt-1 text-ui-sm font-semibold text-ink">
+          Showing the first {list.customers.length.toLocaleString()} of {list.total.toLocaleString()} (A–Z). For the rest, open the customer → Invoices → card on file.
+        </p>
+      ) : null}
       <p className="mt-1 text-ui-sm text-ink">Saved cards never move between systems. Send each customer a link to save their card here — they enter it on Stripe’s secure page.</p>
       {!list.available ? (
         <p className="mt-2 text-ui-base font-semibold text-ink">

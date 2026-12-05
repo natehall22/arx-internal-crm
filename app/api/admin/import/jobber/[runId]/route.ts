@@ -83,6 +83,7 @@ export async function POST(request: Request, { params }: { params: { runId: stri
   switch (action) {
     case 'addFile': {
       const name = typeof body?.name === 'string' ? body.name : ''
+      // The screen sends the file already card-scrubbed (MoveFromJobber); addFile scrubs again for any other caller.
       const text = typeof body?.text === 'string' ? body.text : ''
       if (!name || !text) return NextResponse.json({ error: 'name and text are required' }, { status: 400 })
       return answer(await addFile(admin, owner.org_id, run, name, text))

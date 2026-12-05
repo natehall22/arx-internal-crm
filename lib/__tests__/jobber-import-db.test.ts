@@ -178,14 +178,17 @@ const LAWN_INV =
 function lawnWorld() {
   return world({
     org_trades: [{ id: 't1', org_id: ORG, slug: 'lawn', label: 'Lawn care', active: true, sort: 1 }],
-    sub_contractors: [{ id: '00000000-0000-0000-0000-0000000000c1', org_id: ORG, company_name: 'Crew A', active: true }],
+    sub_contractors: [
+      { id: '00000000-0000-0000-0000-0000000000c1', org_id: ORG, company_name: 'Crew A', active: true },
+      { id: '00000000-0000-0000-0000-0000000000c2', org_id: ORG, company_name: 'Crew B', active: true },
+    ],
     properties: [],
     service_plans: [],
     custom_field_definitions: [],
   })
 }
 
-async function lawnImport(db: ReturnType<typeof world>, opts: { pilot?: boolean; from?: Awaited<ReturnType<typeof loadRun>> } = {}) {
+async function lawnImport(db: ReturnType<typeof world>, opts: { pilot?: boolean; from?: Awaited<ReturnType<typeof loadRun>>; extra?: Array<[string, string]> } = {}) {
   const admin = db.client as never
   let run
   if (opts.from) {
@@ -196,7 +199,7 @@ async function lawnImport(db: ReturnType<typeof world>, opts: { pilot?: boolean;
     const opened = await openRun(admin, ORG, USER)
     if (!opened.ok) throw new Error(opened.error)
     run = opened.run
-    for (const [name, text] of [['clients.csv', LAWN_CLIENTS], ['recurring.csv', LAWN_RECUR], ['visits.csv', LAWN_VISITS], ['invoices.csv', LAWN_INV]]) {
+    for (const [name, text] of [['clients.csv', LAWN_CLIENTS], ['recurring.csv', LAWN_RECUR], ['visits.csv', LAWN_VISITS], ['invoices.csv', LAWN_INV], ...(opts.extra ?? [])]) {
       const a = await addFile(admin, ORG, run, name, text)
       if (!a.ok) throw new Error(a.error)
     }
@@ -249,6 +252,28 @@ describe('Move from Jobber — lawn additions end to end', () => {
     expect(new Set(db.tables.customers.map((c) => c.import_source_id)).size).toBe(22)
     expect(db.tables.job_invoices).toHaveLength(22)
     expect(db.tables.service_plans).toHaveLength(2)
+  })
+
+  it('pilot → full run → owner edits crew and price → re-run with an extra file: the edits survive (review M4)', async () => {
+    const db = lawnWorld()
+    const pilot = await lawnImport(db, { pilot: true })
+    await lawnImport(db, { from: pilot })
+    const plan = () => db.tables.service_plans.find((p) => p.import_source_id === 'job:11')!
+    const customer = () => db.tables.customers.find((c) => c.import_source_id === '1')!
+    // The owner reviews the plan: other crew, new price; and renames the customer.
+    Object.assign(plan(), { default_sub_id: '00000000-0000-0000-0000-0000000000c2', price: 55 })
+    Object.assign(customer(), { name: 'Client One (Mrs)' })
+    const third = await lawnImport(db, { extra: [['products.csv', PRODUCTS]] })
+    expect(third.status).toBe('done')
+    expect(plan()).toMatchObject({ default_sub_id: '00000000-0000-0000-0000-0000000000c2', price: 55 })
+    expect(customer().name).toBe('Client One (Mrs)')
+    expect(db.tables.service_plans).toHaveLength(2)
+    expect(db.tables.customers).toHaveLength(22)
+    expect(db.tables.pricebook_items).toHaveLength(1)
+    const kept = db.tables.import_run_items.filter((i) => i.run_id === third.id && i.status === 'skipped' && /Changed here/.test(String(i.error)))
+    expect(kept.map((i) => i.source_id).sort()).toEqual(['1', 'job:11'])
+    // A customer kept as it is still carries its invoices and plans on the re-run (nothing fails for it).
+    expect(db.tables.import_run_items.filter((i) => i.run_id === third.id && i.status === 'failed')).toEqual([])
   })
 
   it('plan gets the matched crew; visit history is kept on the customer (no visits made); undo removes it all with the notes field', async () => {

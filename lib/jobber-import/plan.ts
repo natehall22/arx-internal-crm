@@ -155,7 +155,7 @@ export type RecurringRecord = {
   frequencyText: string | null
   notes: string[]
 }
-/** Per Jobber job number, from the Visits report: completed visit days and who each visit was assigned to (name → count). */
+/** Per Jobber job number, from the Visits report: completed visit days and who each visit was assigned to ("Assigned to" cell → visits). */
 export type VisitHistory = { done: string[]; assignees: Record<string, number> }
 export type OneOffRecord = { where: Where; number: string; who: ReportContact; title: string | null; lines: string | null; totalCents: number | null; dates: Record<string, string | null>; notes: string[] }
 export type InvoiceRecord = {
@@ -417,7 +417,9 @@ export function readOneFile(file: RunFile, choices: Record<string, unknown> | un
             const h = visitHistory.get(f.job_number) ?? { done: [], assignees: {} }
             const done = yesNo(f.completed) ?? (/^complete/i.test(f.completed ?? '') ? true : null)
             if (done) h.done.push(d)
-            for (const name of splitMulti(f.assigned)) h.assignees[name] = (h.assignees[name] ?? 0) + 1
+            // One count per visit for the whole "Assigned to" cell (a crew guess needs visits, not names).
+            const cell = (f.assigned ?? '').trim()
+            if (cell) h.assignees[cell] = (h.assignees[cell] ?? 0) + 1
             visitHistory.set(f.job_number, h)
           }
           break
@@ -556,7 +558,7 @@ export function addressesOf(read: ReadResult): string[] {
 export type Duplicate = { reason: string; names: string[] }
 export type ScheduleSource = 'column' | 'visits' | 'words' | 'default'
 /** What the files hold, before anything is left out — the "In Jobber's files" side of the reconciliation after Import. */
-export type FileTotals = { clients: number; properties: number; plans: number; invoices: number; openInvoices: number; openBalanceCents: number }
+export type FileTotals = { clients: number; properties: number; plans: number; invoices: number; openInvoices: number; openBalanceCents: number; /** Of `clients`: archived ones left out by the owner's choice. */ archivedLeftOut?: number }
 export type PlanSummary = {
   files: ReadResult['files']
   dateOrder: ReadResult['dateOrder']
@@ -574,6 +576,8 @@ export type PlanSummary = {
     /** Plans whose Jobber assignee didn't match exactly one of your crews (≤ 300). */
     crewUnmatched?: Array<{ label: string; names: string[] }>
     crewMatched?: number
+    /** Crews set from the Visits report (≥ 80% of the job's assigned visits) — a guess the plan's review line says. */
+    crewFromHistory?: number
     /** Plans that come in with no price (billing unclear in Jobber). */
     priceBlank?: number
     /** Completed visits in the Visits report on these plans' jobs (kept as the last-visit date, never made as visits). */
@@ -614,6 +618,20 @@ export function invoiceStatus(jobberStatus: string | null, totalCents: number, b
   if (/paid/.test(s) && !/awaiting|past due|unpaid|partial/.test(s) && balanceCents <= 0) return { status: 'paid', voidReason: null }
   if (balanceCents < totalCents) return { status: 'partially_paid', voidReason: null }
   return { status: 'sent', voidReason: null }
+}
+
+/**
+ * A fixed-price job's invoicing words → the plan basis, only for EXACT once-a-month / once-a-year wording ("Monthly",
+ * "Monthly on the last day of the month", "Every month", "Yearly", "Annually"). Every 2 / 3 months, twice a month,
+ * semi-monthly, quarterly, after each visit … → null: the price stays blank for a person (a per-month price on a
+ * quarterly bill would charge three times).
+ */
+export function fixedPricePeriod(raw: string | null | undefined): 'per_month' | 'per_year' | null {
+  const t = (raw ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
+  if (!t || /\b(twice|semi|bi-?(weekly|monthly|annual|annually|yearly)|quarter|every (other|second|[2-9]|\d{2,}) |\d+ ?x\b|\d+ times)/.test(t.replace(/every 1 (month|year)/, '').replace(/every 12 months/, 'every year'))) return null
+  if (/^(monthly|every month|once a month|every 1 month)\b/.test(t)) return 'per_month'
+  if (/^(yearly|annually|annual|every year|once a year|every 1 year|every 12 months)\b/.test(t)) return 'per_year'
+  return null
 }
 
 export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressKeys: Map<string, string>, options: ImportOptions): { items: PlanItem[]; summary: PlanSummary } {
@@ -757,6 +775,7 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
   // full run, quietly (no problem line per row — the summary says how many).
   const pilotOut = new Set<string>()
   let pilotIn = 0
+  let archivedLeftOut = 0
   for (const c of read.clients) {
     const problems = [...c.problems]
     const label = c.name || `Row ${c.where.row}`
@@ -772,6 +791,7 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
       continue
     }
     if (options.skipArchived && c.archived && !neededClients.has(c.sourceId)) {
+      archivedLeftOut += 1
       customerItem.set(c.sourceId, pushItem(b, { kind: 'customer', source_id: c.sourceId, label, action: 'skip', target_id: null, payload: {}, problems: [{ severity: 'warning', file: c.where.file, row: c.where.row, message: 'Archived in Jobber — left out (you chose to skip archived clients)' }] }))
       continue
     }
@@ -893,12 +913,28 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
   const guessed: NonNullable<PlanSummary['plans']['guessed']> = []
   const crewUnmatched: NonNullable<PlanSummary['plans']['crewUnmatched']> = []
   let crewMatched = 0
+  let crewFromHistory = 0
   let priceBlank = 0
   const visitHistoryTotals = { jobs: 0, visits: 0 }
   const crewByName = new Map<string, Set<string>>()
   for (const c of existing.crews ?? []) {
     const k = nameKey(c.name)
     if (k) crewByName.set(k, new Set([...Array.from(crewByName.get(k) ?? []), c.id]))
+  }
+  /** One Jobber assignee cell → the one crew it names (whole cell, else every name in it), or the names that aren't one. */
+  const crewOf = (text: string): { crewId: string | null; unmatched: string[] } => {
+    const whole = crewByName.get(nameKey(text))
+    if (whole && whole.size === 1) return { crewId: Array.from(whole)[0], unmatched: [] }
+    const names = splitMulti(text)
+    const hits = new Set<string>()
+    const unmatched: string[] = []
+    for (const n of names) {
+      const ids = crewByName.get(nameKey(n))
+      if (ids && ids.size === 1) hits.add(Array.from(ids)[0])
+      else unmatched.push(n)
+    }
+    if (hits.size === 1 && unmatched.length === 0) return { crewId: Array.from(hits)[0], unmatched: [] }
+    return { crewId: null, unmatched: unmatched.length ? unmatched : names } // two of your crews named: a person picks
   }
   for (const r of read.recurring) {
     const problems: Problem[] = []
@@ -922,31 +958,37 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
     if (sched.source === 'visits') fromVisits += 1
     const review: string[] = [...sched.notes]
 
-    // Crew: Jobber's "Visits assigned to" (else whoever the Visits report shows most) → the plan's default crew, only when
-    // it names exactly one of your crews and nothing else.
+    // Crew: Jobber's "Visits assigned to" sets the plan's default crew only when it names exactly one of your crews and
+    // nothing else. With no such column, the Visits report is a GUESS: used only when at least 80% of the job's assigned
+    // visits name that one crew, and the plan says so.
     const history = read.visitHistoryByJob.get(r.number)
-    const topAssignee = history ? Object.entries(history.assignees).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0]?.[0] ?? null : null
-    const assignedText = (r.assigned ?? '').trim() || topAssignee
+    const assignedText = (r.assigned ?? '').trim()
     let defaultSubId: string | null = null
     let unmatchedNames: string[] = []
     if (assignedText) {
-      const whole = crewByName.get(nameKey(assignedText))
-      if (whole && whole.size === 1) defaultSubId = Array.from(whole)[0]
-      else {
-        const names = splitMulti(assignedText)
-        const hits = new Set<string>()
-        for (const n of names) {
-          const ids = crewByName.get(nameKey(n))
-          if (ids && ids.size === 1) hits.add(Array.from(ids)[0])
-          else unmatchedNames.push(n)
-        }
-        if (hits.size === 1 && unmatchedNames.length === 0) defaultSubId = Array.from(hits)[0]
-        else if (unmatchedNames.length === 0) unmatchedNames = names // two of your crews named: a person picks
-      }
+      const hit = crewOf(assignedText)
+      defaultSubId = hit.crewId
+      unmatchedNames = hit.unmatched
       if (defaultSubId) crewMatched += 1
-      else {
-        // (Every review line also becomes a Check warning below.)
-        review.push(`Jobber had “${assignedText.slice(0, 80)}” on these visits — that doesn’t name exactly one of your crews, so no crew is set. Pick the crew.`)
+      else review.push(`Jobber had “${assignedText.slice(0, 80)}” on these visits — that doesn’t name exactly one of your crews, so no crew is set. Pick the crew.`)
+    } else if (history && Object.keys(history.assignees).length) {
+      const perCrew = new Map<string, number>()
+      let assignedVisits = 0
+      const names = new Set<string>()
+      for (const [cell, n] of Object.entries(history.assignees)) {
+        assignedVisits += n
+        const hit = crewOf(cell)
+        if (hit.crewId) perCrew.set(hit.crewId, (perCrew.get(hit.crewId) ?? 0) + n)
+        else for (const x of hit.unmatched) names.add(x)
+      }
+      const top = Array.from(perCrew.entries()).sort((x, y) => y[1] - x[1])[0]
+      if (top && top[1] / assignedVisits >= 0.8) {
+        defaultSubId = top[0]
+        crewFromHistory += 1
+        review.push(`Crew taken from Jobber’s visit history (${top[1]} of ${assignedVisits} visits) — check it.`)
+      } else {
+        unmatchedNames = Array.from(names).slice(0, 10)
+        review.push('Jobber’s visits for this job don’t point to one of your crews — pick the crew.')
       }
     }
 
@@ -957,13 +999,11 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
     const linesCents = r.lines && r.lines.length ? r.lines.reduce((sum, l) => sum + l.totalCents, 0) : null
     let price: number | null = null
     let billing: BillingBasis = 'per_visit'
+    const period = fixedPricePeriod(bf)
     if (/visit/.test(bt) && !/fixed/.test(bt) && linesCents !== null && linesCents > 0) price = linesCents / 100
-    else if (/fixed|flat/.test(bt) && linesCents !== null && linesCents > 0 && /month/.test(bf) && !/year|annual/.test(bf)) {
+    else if (/fixed|flat/.test(bt) && linesCents !== null && linesCents > 0 && period) {
       price = linesCents / 100
-      billing = 'per_month'
-    } else if (/fixed|flat/.test(bt) && linesCents !== null && linesCents > 0 && /year|annual/.test(bf) && !/month/.test(bf)) {
-      price = linesCents / 100
-      billing = 'per_year'
+      billing = period
     }
     if (price === null) {
       priceBlank += 1
@@ -988,10 +1028,11 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
     if (!blocked) {
       bySource[sched.source] += 1
       if (sched.source !== 'column' && guessed.length < 300) guessed.push({ label, how: sched.source })
-      if (!defaultSubId && assignedText && crewUnmatched.length < 300) crewUnmatched.push({ label, names: unmatchedNames })
+      if (!defaultSubId && (assignedText || unmatchedNames.length) && crewUnmatched.length < 300) crewUnmatched.push({ label, names: unmatchedNames })
     } else {
       if (price === null) priceBlank -= 1
-      if (defaultSubId) crewMatched -= 1
+      if (defaultSubId && assignedText) crewMatched -= 1
+      else if (defaultSubId) crewFromHistory -= 1
     }
     if (!blocked && lastVisit && cust) {
       visitHistoryTotals.jobs += 1
@@ -1033,6 +1074,7 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
             schedule_source: sched.source,
             last_visit: lastVisit,
             crew_unmatched: defaultSubId ? [] : unmatchedNames,
+            crew_guessed: !!defaultSubId && !assignedText,
             review,
           },
       problems,
@@ -1198,7 +1240,7 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
       counts,
       newFields,
       invoices: invTotals,
-      plans: { total: counts.plan.create + counts.plan.update, fromVisits, ended: endedPlans, bySource, guessed, crewUnmatched, crewMatched, priceBlank, visitHistory: visitHistoryTotals },
+      plans: { total: counts.plan.create + counts.plan.update, fromVisits, ended: endedPlans, bySource, guessed, crewUnmatched, crewMatched, crewFromHistory, priceBlank, visitHistory: visitHistoryTotals },
       fileTotals: {
         clients: read.clients.length,
         properties: read.clients.reduce((n, c) => n + (c.properties.length || (c.billing.line1 ? 1 : 0)), 0),
@@ -1206,6 +1248,7 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
         invoices: read.invoices.length,
         openInvoices: fileOpen.count,
         openBalanceCents: fileOpen.balanceCents,
+        archivedLeftOut,
       },
       autopay: b.items.filter((i) => i.kind === 'customer' && i.action !== 'skip' && i.payload.autopay === true).length,
       pilot: options.pilot ? { clients: pilotIn, leftOut: pilotOut.size } : null,
