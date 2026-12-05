@@ -282,3 +282,24 @@ describe('AddressAutocomplete', () => {
     expect(input.value).toBe('Lot 14, Concord NC 28027')
   })
 })
+
+describe('AddressAutocomplete inside a real dialog', () => {
+  it('Escape closes the suggestion list and leaves the dialog open', async () => {
+    const { Dialog, DialogContent } = await import('@/components/ui')
+    mockFetch.mockResolvedValue(SUG)
+    render(
+      <Dialog open>
+        <DialogContent title="Add property">
+          <Harness />
+        </DialogContent>
+      </Dialog>
+    )
+    const input = screen.getByLabelText('Street')
+    fireEvent.change(input, { target: { value: '123 Main' } })
+    await flush()
+    await screen.findByRole('listbox')
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(screen.queryByRole('dialog')).not.toBeNull()
+  })
+})

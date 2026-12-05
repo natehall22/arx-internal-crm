@@ -164,6 +164,11 @@ export default function AddressAutocomplete({ value, onChange, onPick, mode = 's
 
   const handleKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     onKeyDown?.(e)
+    // Escape first: inside a dialog the event arrives already prevented (the dialog yields to an open list), and the list must still close.
+    if (e.key === 'Escape' && open && items.length > 0) {
+      close()
+      return
+    }
     if (e.defaultPrevented) return
     if (picking.current && e.key === 'Enter') {
       e.preventDefault()
@@ -180,8 +185,6 @@ export default function AddressAutocomplete({ value, onChange, onPick, mode = 's
         // Enter picks only a suggestion the person arrowed to; otherwise it submits the form as it always did.
         e.preventDefault()
         pick(items[active])
-      } else if (e.key === 'Escape') {
-        close()
       }
     } else if (e.key === 'ArrowDown' && items.length > 0) {
       setOpen(true)
