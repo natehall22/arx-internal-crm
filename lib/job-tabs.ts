@@ -96,7 +96,7 @@ export const JOB_SECTION_BASE: Record<JobTab, number> = { crews: 100, materials:
 
 /** Section titles on the one-scroll job page (the words the owner chose; the tab names above stay for deep links). */
 export const JOB_SECTION_TITLES: Record<Exclude<JobTab, 'notes'>, string> = {
-  crews: 'When & who',
+  crews: 'Schedule & crews',
   materials: 'What’s needed',
   money: 'Money',
   files: 'Files',
