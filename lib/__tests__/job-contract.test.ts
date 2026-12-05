@@ -12,6 +12,7 @@ const contract = (patch: Partial<JobSignedContract>): JobSignedContract => ({
   agreementType: 'installation',
   pdfUrl: null,
   shingle: null,
+  shingleLabel: 'Shingle & color',
   scopeOther: null,
   additionalProducts: null,
   exclusions: null,

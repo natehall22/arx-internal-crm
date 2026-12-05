@@ -14,6 +14,7 @@ import { formatPhone } from '@/lib/format'
 import { useIsRoofingProfile, useOrgBrandNames, useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
 import { creditLaneWords } from '@/lib/sale-credit-words'
 import type { OrgFeatures } from '@/lib/org-features'
+import { contractShingleFieldLabel, shingleFieldLabelInSentence } from '@/lib/contracts/terms'
 
 interface ContractModalProps {
   isOpen: boolean
@@ -125,6 +126,7 @@ export default function ContractModal({
     repTitle: 'Sales Representative',
     repSignature: null,
   })
+  const shingleFieldLabel = contractShingleFieldLabel({ scope_roof_replacement: formData.scopeRoofReplacement, scope_roof_repair: formData.scopeRoofRepair })
 
   useEffect(() => {
     if (isOpen) {
@@ -194,7 +196,7 @@ export default function ContractModal({
           return false
         }
         if (isRoofing && formData.agreementType === 'installation' && !formData.roofColor.trim()) {
-          setError('Enter the color the customer chose')
+          setError(`Enter the ${shingleFieldLabelInSentence(shingleFieldLabel)} the customer chose`)
           return false
         }
         if (formData.agreementType === 'installation' || formData.agreementType === 'repair') {
@@ -513,7 +515,7 @@ export default function ContractModal({
                       {isRoofing && (
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">
-                          Shingle &amp; color *
+                          {shingleFieldLabel} *
                         </label>
                         <input
                           type="text"
@@ -931,7 +933,7 @@ export default function ContractModal({
                       {formData.scopeOther && <span className="px-2 py-1 bg-gray-100 rounded">{formData.scopeOther}</span>}
                     </div>
                     {formData.agreementType === 'installation' && formData.roofColor && (
-                      <p className="text-sm mt-2"><span className="text-gray-700">Shingle &amp; color:</span> {formData.roofColor}{/* roofing-ok: roofColor is only filled for roofing companies */}</p>
+                      <p className="text-sm mt-2"><span className="text-gray-700">{shingleFieldLabel}:</span> {formData.roofColor}</p>
                     )}
                   </div>
 

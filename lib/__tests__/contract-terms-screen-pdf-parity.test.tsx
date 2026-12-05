@@ -22,6 +22,7 @@ import ChangeOrderSigningForm from '@/app/change-orders/sign/[token]/CustomerSig
 import { generateContractPdf } from '@/lib/contracts/generatePdf'
 import { generateChangeOrderPdf } from '@/lib/contracts/generateChangeOrderPdf'
 import {
+  contractShingleFieldLabel,
   contractShingleLabel,
   installationAcknowledgements,
   INSTALLATION_SIGNING_STATEMENT,
@@ -187,7 +188,7 @@ describe('installation acknowledgements: color replaces landscaping (Nathan, 202
   })
 
   it('the exact color line', () => {
-    expect(installationAcknowledgements({ roof_color: '  IKO Dynasty — Granite Black ' }).at(-1)).toEqual({
+    expect(installationAcknowledgements({ scope_roof_replacement: true, roof_color: '  IKO Dynasty — Granite Black ' }).at(-1)).toEqual({
       key: 'color',
       label: 'Color',
       text: 'I confirm the color I selected is IKO Dynasty — Granite Black.',
@@ -245,10 +246,33 @@ describe('one "Shingle & color" value (Nathan, 2026-12-04)', () => {
     expect(container.textContent).not.toMatch(/I confirm the color/)
   })
 
-  it('no shingle at all (repair / contingency rows): no empty line on the PDF', async () => {
-    const row = { ...(contract('repair') as object), roofing_material: null, roof_color: null } as never
+  it('no shingle at all (installation row, both fields null): no empty line on the PDF', async () => {
+    const row = { ...(contract('installation') as object), roofing_material: null, roof_color: null, customer_initials_color: null } as never
     const text = pdfTextRuns(await generateContractPdf(row, DOC)).join('\n')
-    expect(text).not.toMatch(/Shingle & color|Primary Roofing System/)
+    expect(text).not.toMatch(/Shingle & color|Product & color|Primary Roofing System/)
+    const { container } = render(<ContractSigningForm contract={row} token="tok" brand={DOC} cancellationNotice={notice} />)
+    expect(container.textContent).not.toMatch(/Shingle & color|Product & color/)
+  })
+
+  it('label follows the scope: shingle with a roof, product otherwise (gutters-only on screen, PDF and initials)', async () => {
+    expect(contractShingleFieldLabel({ scope_roof_replacement: true })).toBe('Shingle & color')
+    expect(contractShingleFieldLabel({ scope_roof_repair: true })).toBe('Shingle & color')
+    expect(contractShingleFieldLabel({ scope_gutters: true } as never)).toBe('Product & color')
+    expect(contractShingleFieldLabel({})).toBe('Product & color')
+    const row = {
+      ...(contract('installation') as object),
+      scope_roof_replacement: false, scope_roof_repair: false, scope_gutters: true, scope_other: null,
+      roofing_material: null, roof_color: 'Musket Brown Aluminum Gutters',
+    } as never
+    const text = pdfTextRuns(await generateContractPdf(row, DOC)).join('\n')
+    expect(text).toContain('Product & color: Musket Brown Aluminum Gutters')
+    expect(text).not.toMatch(/Shingle & color/)
+    expect(text).toContain('I confirm the product and color I selected is Musket Brown Aluminum Gutters.')
+    const { container } = render(<ContractSigningForm contract={row} token="tok" brand={DOC} cancellationNotice={notice} />)
+    const screenText = norm(container.textContent ?? '')
+    expect(screenText).toContain('Product & color:Musket Brown Aluminum Gutters')
+    expect(screenText).not.toMatch(/Shingle & color/)
+    expect(screenText).toContain('I confirm the product and color I selected is Musket Brown Aluminum Gutters.')
   })
 })
 
