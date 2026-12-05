@@ -1977,7 +1977,7 @@ test('simple quote (lawn) / quantity sheet: breaks, small order and coverage chi
   await page.waitForSelector('text=Customer Information')
   await page.getByPlaceholder('John Smith').fill('Pat Lee')
   await page.getByPlaceholder('(555) 123-4567').fill('7045550101')
-  await page.getByPlaceholder('123 Main St, City, State 12345').fill('12 Oak Ln, Concord NC')
+  await page.getByPlaceholder('Start typing the address').fill('12 Oak Ln, Concord NC')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.waitForSelector('text=Pick from your price list')
   await page.getByText('Sod pallet').first().click()
@@ -2011,7 +2011,7 @@ test('simple quote (lawn) / three steps, email optional, price list first', asyn
   await expect(page.getByText('(optional — needed only to email the quote)')).toBeVisible()
   await page.getByPlaceholder('John Smith').fill('Pat Lee')
   await page.getByPlaceholder('(555) 123-4567').fill('7045550101')
-  await page.getByPlaceholder('123 Main St, City, State 12345').fill('12 Oak Ln, Concord NC')
+  await page.getByPlaceholder('Start typing the address').fill('12 Oak Ln, Concord NC')
   const cont = page.getByRole('button', { name: 'Continue', exact: true })
   await expect(cont).toBeEnabled() // no email typed
   expect((await cont.boundingBox())!.height).toBeGreaterThanOrEqual(43.5)
@@ -2043,7 +2043,7 @@ test('simple quote / roofing keeps its six steps and required email', async ({ p
   await expect(page.getByText('Proposal Title')).toBeVisible()
   await page.getByPlaceholder('John Smith').fill('Pat Lee')
   await page.getByPlaceholder('(555) 123-4567').fill('7045550101')
-  await page.getByPlaceholder('123 Main St, City, State 12345').fill('12 Oak Ln, Concord NC')
+  await page.getByPlaceholder('Start typing the address').fill('12 Oak Ln, Concord NC')
   await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled() // email still required
 })
 
@@ -2529,7 +2529,7 @@ test('thread composer / reply to a portal message starts as To customer and says
   await mockApi(page)
   const portalMsg = { ...HARNESS_THREAD.messages[4], id: 'cp1', user_id: null, author_name: 'Customer', body: 'Help', audience: 'team', via: 'portal', created_at: '2026-10-22T14:00:00Z' }
   const thread = { ...HARNESS_THREAD, messages: [portalMsg, ...HARNESS_THREAD.messages], writable: ['team', 'sales', 'production', 'crew', 'customer'], customerPortal: true, customerEmail: false }
-  await page.route(/\/api\/threads\/[^/]+\/messages$/, (route) => route.request().method() === 'GET' ? route.fulfill(json(thread)) : route.fulfill(json({ message: portalMsg })))
+  await page.route((url) => /\/api\/threads\/[^/]+\/messages$/.test(url.pathname), (route) => route.request().method() === 'GET' ? route.fulfill(json(thread)) : route.fulfill(json({ message: portalMsg })))
   await page.goto('/dev-harness/customer-file')
   await expect(page.getByText('From customer portal')).toBeVisible()
   await page.getByRole('button', { name: 'Reply to customer' }).first().click()
