@@ -34,6 +34,7 @@ import {
   clipIntervals,
   entryFromRow,
   formatDuration,
+  localDayWindows,
   localYmd,
   localTimeToInstant,
   paidTime,
@@ -52,7 +53,7 @@ import {
   type TimeTrackingSettings,
   type TimeWarning,
 } from '@/lib/time-tracking'
-import { addDaysYmd, addWeeks, cutoffYmd, daysBetweenYmd, localInstant, nextWeekCutoff, readPayWeekSchedule, sameWeekEnding, weekCutoffContaining, type PayWeekSchedule } from '@/lib/payroll-week-schedule'
+import { addDaysYmd, addWeeks, cutoffInstantForYmd, cutoffYmd, daysBetweenYmd, localInstant, nextWeekCutoff, readPayWeekSchedule, sameWeekEnding, weekCutoffContaining, type PayWeekSchedule } from '@/lib/payroll-week-schedule'
 import { loadPrevCutoff } from '@/lib/payroll-week-schedule-server'
 
 type Fail = { ok: false; status: number; error: string }
@@ -513,7 +514,7 @@ type TapCtx = {
   flag: string | null
   skewSeconds: number
   loc: { lat: number | null; lng: number | null }
-  touched: { users: Set<string>; instants: Set<string>; jobs: Set<string> }
+  touched: { users: Set<string>; instants: Set<string>; jobs: Set<string>; visits: Set<string> }
 }
 
 async function closeEntry(ctx: TapCtx, e: TimeEntry, opts: { forTravel?: boolean } = {}): Promise<void> {
@@ -536,6 +537,7 @@ async function closeEntry(ctx: TapCtx, e: TimeEntry, opts: { forTravel?: boolean
   if (e.userId) ctx.touched.users.add(e.userId)
   ctx.touched.instants.add(e.startedAt).add(endedAt)
   if (e.jobId) ctx.touched.jobs.add(e.jobId)
+  else if (e.workOrderId) ctx.touched.visits.add(e.workOrderId)
 }
 
 /** Insert one entry; a resend of the same tap (or a race for the same person) is not an error. */
@@ -560,6 +562,7 @@ async function insertEntry(ctx: TapCtx, row: Record<string, unknown>, tapId: str
   if (typeof row.user_id === 'string') ctx.touched.users.add(row.user_id)
   ctx.touched.instants.add(ctx.at)
   if (typeof row.production_job_id === 'string') ctx.touched.jobs.add(row.production_job_id)
+  else if (typeof row.work_order_id === 'string') ctx.touched.visits.add(row.work_order_id)
   return 'inserted'
 }
 
@@ -656,7 +659,7 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
     flag,
     skewSeconds: time.skewSeconds,
     loc: config.settings.captureLocation ? { lat: tap.lat, lng: tap.lng } : { lat: null, lng: null },
-    touched: { users: new Set(), instants: new Set(), jobs: new Set() },
+    touched: { users: new Set(), instants: new Set(), jobs: new Set(), visits: new Set() },
   }
   const allIds = Array.from(people.keys())
   // Always by name: an empty or foreign-only list never means "everyone".
@@ -818,6 +821,7 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
         ctx.touched.users.add(r.userId)
         ctx.touched.instants.add(r.startedAt).add(r.endedAt)
         if (r.jobId) ctx.touched.jobs.add(r.jobId)
+        else if (r.workOrderId) ctx.touched.visits.add(r.workOrderId)
         done++
         break
       }
@@ -828,7 +832,7 @@ export async function applyClockTap(admin: SupabaseClient, actor: ClockActor, ta
     if (isDayClockNotReadyError(err)) return { ok: false, status: 503, error: DAY_CLOCK_NOT_READY }
     throw e
   }
-  await syncTimeFeeds(admin, actor.orgId, { userIds: Array.from(ctx.touched.users), instants: Array.from(ctx.touched.instants), jobIds: Array.from(ctx.touched.jobs), actorUserId: tappedBy }).catch((e) =>
+  await syncTimeFeeds(admin, actor.orgId, { userIds: Array.from(ctx.touched.users), instants: Array.from(ctx.touched.instants), jobIds: Array.from(ctx.touched.jobs), workOrderIds: Array.from(ctx.touched.visits), actorUserId: tappedBy }).catch((e) =>
     console.error('[time-clock] feed sync failed', e)
   )
   return { ok: true, done }
@@ -885,7 +889,7 @@ export async function autoCloseForgotten(admin: SupabaseClient, orgId: string, o
  */
 async function closeAsForgotten(admin: SupabaseClient, orgId: string, stale: TimeEntry[], now: Date, timeZone: string): Promise<number> {
   const db = orgDb(admin, orgId)
-  const touched = { users: new Set<string>(), instants: new Set<string>(), jobs: new Set<string>() }
+  const touched = { users: new Set<string>(), instants: new Set<string>(), jobs: new Set<string>(), visits: new Set<string>() }
   let closed = 0
   for (const e of stale) {
     // Never past the moment being judged (a queued tap's time), never past the end of the company-time day the entry started
@@ -909,8 +913,9 @@ async function closeAsForgotten(admin: SupabaseClient, orgId: string, stale: Tim
     if (e.userId) touched.users.add(e.userId)
     touched.instants.add(e.startedAt).add(lastTap)
     if (e.jobId) touched.jobs.add(e.jobId)
+    else if (e.workOrderId) touched.visits.add(e.workOrderId)
   }
-  await syncTimeFeeds(admin, orgId, { userIds: Array.from(touched.users), instants: Array.from(touched.instants), jobIds: Array.from(touched.jobs), actorUserId: null }).catch((err) =>
+  await syncTimeFeeds(admin, orgId, { userIds: Array.from(touched.users), instants: Array.from(touched.instants), jobIds: Array.from(touched.jobs), workOrderIds: Array.from(touched.visits), actorUserId: null }).catch((err) =>
     console.error('[time-clock] feed sync after auto-close failed', err)
   )
   return closed
@@ -964,7 +969,7 @@ async function answerFinishTime(
   admin: SupabaseClient,
   orgId: string,
   input: { entryId: string; finishTime: string; allowed: Map<string, unknown>; answeredBy: string | null; config: ClockConfig; now: Date }
-): Promise<({ ok: true; userId: string; jobId: string | null; startedAt: string; endedAt: string }) | Fail> {
+): Promise<({ ok: true; userId: string; jobId: string | null; workOrderId: string | null; startedAt: string; endedAt: string }) | Fail> {
   const db = orgDb(admin, orgId)
   const { data } = await db.from('time_entries').select(TIME_ENTRY_COLUMNS).eq('id', input.entryId).is('removed_at', null).maybeSingle()
   const e = data ? entryFromRow(data as Record<string, unknown>) : null
@@ -1039,7 +1044,7 @@ async function answerFinishTime(
       .select('id')
     for (const r of (covered ?? []) as Array<{ id: string }>) await logChange(admin, orgId, r.id, 'finish_answered', input.answeredBy, 'Day clock finish time given', [])
   }
-  return { ok: true, userId: e.userId, jobId: e.jobId, startedAt: e.startedAt, endedAt }
+  return { ok: true, userId: e.userId, jobId: e.jobId, workOrderId: e.workOrderId, startedAt: e.startedAt, endedAt }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1499,7 +1504,7 @@ export async function addTimeEntry(admin: SupabaseClient, orgId: string, actorUs
   }
   const id = (data as { id: string }).id
   await logChange(admin, orgId, id, 'added', actorUserId, reason, diffFields({}, row, LABELS_BY_COLUMN))
-  await syncTimeFeeds(admin, orgId, { userIds: [edit.userId!], instants: [edit.startedAt!, edit.endedAt!], jobIds: where?.jobId ? [where.jobId] : [], actorUserId }).catch((e) => console.error('[time-clock] feed sync failed', e))
+  await syncTimeFeeds(admin, orgId, { userIds: [edit.userId!], instants: [edit.startedAt!, edit.endedAt!], jobIds: where?.jobId ? [where.jobId] : [], workOrderIds: where?.workOrderId && !where.jobId ? [where.workOrderId] : [], actorUserId }).catch((e) => console.error('[time-clock] feed sync failed', e))
   return { ok: true, id }
 }
 
@@ -1556,7 +1561,8 @@ export async function editTimeEntry(admin: SupabaseClient, orgId: string, actorU
   }
   await logChange(admin, orgId, entryId, 'updated', actorUserId, reason, changes)
   const jobIds = [e.jobId, where?.jobId].filter(Boolean) as string[]
-  await syncTimeFeeds(admin, orgId, { userIds: e.userId ? [e.userId] : [], instants: [e.startedAt, e.endedAt, startedAt, endedAt].filter(Boolean) as string[], jobIds, actorUserId }).catch((err) =>
+  const workOrderIds = [e.jobId ? null : e.workOrderId, where?.jobId ? null : where?.workOrderId].filter(Boolean) as string[]
+  await syncTimeFeeds(admin, orgId, { userIds: e.userId ? [e.userId] : [], instants: [e.startedAt, e.endedAt, startedAt, endedAt].filter(Boolean) as string[], jobIds, workOrderIds, actorUserId }).catch((err) =>
     console.error('[time-clock] feed sync failed', err)
   )
   return { ok: true }
@@ -1574,7 +1580,7 @@ export async function removeTimeEntry(admin: SupabaseClient, orgId: string, acto
   const { error } = await db.from('time_entries').update({ removed_at: new Date().toISOString(), removed_by: actorUserId }).eq('id', entryId)
   if (error) throw error
   await logChange(admin, orgId, entryId, 'removed', actorUserId, reason, [])
-  await syncTimeFeeds(admin, orgId, { userIds: e.userId ? [e.userId] : [], instants: [e.startedAt, e.endedAt].filter(Boolean) as string[], jobIds: e.jobId ? [e.jobId] : [], actorUserId }).catch((err) =>
+  await syncTimeFeeds(admin, orgId, { userIds: e.userId ? [e.userId] : [], instants: [e.startedAt, e.endedAt].filter(Boolean) as string[], jobIds: e.jobId ? [e.jobId] : [], workOrderIds: !e.jobId && e.workOrderId ? [e.workOrderId] : [], actorUserId }).catch((err) =>
     console.error('[time-clock] feed sync failed', err)
   )
   return { ok: true }
@@ -1592,18 +1598,21 @@ export type FeedResult = { weeks: number; hoursSaved: number; skipped: Array<{ u
  *    regular up to the company's overtime line, the rest overtime) → `saveHoursEntries` (its audit row is the trail).
  *    A week that is approved (or being approved) is never touched. The clock is the source of these people's hours
  *    while the switch is on: fixes go in the time list, not the hours box.
- *  - Jobs: one labor line per job per pay week = Σ work time on that job (breaks out, drive time out) × the person's
- *    hourly rate (straight time; the overtime premium is not spread onto jobs). People with no rate are left out and
- *    named in the description. Visits with no job are skipped (invoicing branch: the visit charge path).
+ *  - Labor cost: one job_cost_lines row per job per WORK DAY (company time zone, dated that day, `time_week_ending` = its
+ *    pay week) and one visit_labor_costs row per visit-with-no-job per work day = Σ work time on it (breaks out, drive
+ *    time out) + its share of day-clock time no stop covers, × the person's hourly rate (straight time; the overtime
+ *    premium is not spread). Time of people with no rate is costed $0 and counted as unpriced seconds (never silent).
+ *    Before migration 202612050110: one job line per pay week dated the week ending, visits skipped (as before).
  */
 export async function syncTimeFeeds(
   admin: SupabaseClient,
   orgId: string,
-  input: { userIds: string[]; instants: string[]; jobIds: string[]; actorUserId: string | null }
+  input: { userIds: string[]; instants: string[]; jobIds: string[]; workOrderIds?: string[]; actorUserId: string | null }
 ): Promise<FeedResult> {
   const out: FeedResult = { weeks: 0, hoursSaved: 0, skipped: [], costLines: 0 }
   if (!input.instants.some((iso) => Number.isFinite(Date.parse(iso)))) return out
   const config = await loadClockConfig(admin, orgId)
+  const daily = await laborByDayReady(admin, orgId)
   // Weeks on the company's own pay-week schedule (lib/payroll-week-schedule.ts), the same rule payroll uses.
   const cutoffs = new Map<string, Date>()
   for (const iso of input.instants) {
@@ -1699,16 +1708,22 @@ export async function syncTimeFeeds(
       out.skipped.push({ reason: 'week approved' })
     }
 
-    // ---- job labor cost
-    // Day-clock time no stop tap covers is shared over that day's stops (allocateShiftTime): per person, cached for the
-    // week, with each stop's job expected hours as the weights when every stop has them.
+    // ---- labor cost: jobs (job_cost_lines) and visits with no job (visit_labor_costs), one row per work day
+    // Day-clock time no stop tap covers is shared over that day's stops (allocateShiftTime): per person and local day, cached
+    // for the week, with each stop's job expected hours as the weights when every stop has them. A stop on a job costs to the
+    // job only; a stop on a visit with no job costs to the visit (never both).
+    const weekEnding = cutoffYmd(cutoff, config.payWeek)
+    const dayWins = localDayWindows(from, to, config.timeZone)
+    // Before migration 202612050110 a job keeps ONE line per pay week dated the week ending (the old unique key allows no more).
+    const keyOf = (day: string) => (daily ? day : weekEnding)
     const entriesCache = new Map<string, TimeEntry[]>()
     const personEntries = async (userId: string) => {
       if (!entriesCache.has(userId)) entriesCache.set(userId, await loadPersonEntries(admin, orgId, userId, from - 86_400_000, to + 86_400_000))
       return entriesCache.get(userId)!
     }
-    const allocCache = new Map<string, Map<string, number>>()
-    const allocationFor = async (userId: string): Promise<Map<string, number>> => {
+    /** Per person: stop key (`job:<id>` / `wo:<id>`) → day → allocated seconds. */
+    const allocCache = new Map<string, Map<string, Map<string, number>>>()
+    const allocationFor = async (userId: string): Promise<Map<string, Map<string, number>>> => {
       const hit = allocCache.get(userId)
       if (hit) return hit
       const entries = await personEntries(userId)
@@ -1718,29 +1733,78 @@ export async function syncTimeFeeds(
         const { data: jobs } = await orgDb(admin, orgId).from('production_jobs').select('id, estimated_duration_hours').in('id', jobIdsOf)
         for (const j of (jobs ?? []) as Array<{ id: string; estimated_duration_hours: number | null }>) if (Number(j.estimated_duration_hours) > 0) expected.set(j.id, Number(j.estimated_duration_hours))
       }
-      const { stops } = allocateShiftTime(entries, { from, to, dayFirst: config.settings.dayFirst, expectedHours: (st) => (st.jobId ? expected.get(st.jobId) ?? null : null) })
-      const byJob = new Map<string, number>()
-      for (const st of stops) if (st.jobId) byJob.set(st.jobId, (byJob.get(st.jobId) ?? 0) + st.allocatedSeconds)
-      allocCache.set(userId, byJob)
-      return byJob
+      const byStop = new Map<string, Map<string, number>>()
+      if (entries.some((e) => e.kind === 'shift')) {
+        for (const win of dayWins) {
+          const { stops } = allocateShiftTime(entries, { from: win.start, to: win.end, dayFirst: config.settings.dayFirst, expectedHours: (st) => (st.jobId ? expected.get(st.jobId) ?? null : null) })
+          for (const st of stops) {
+            const key = st.jobId ? `job:${st.jobId}` : st.workOrderId ? `wo:${st.workOrderId}` : null
+            if (!key || st.allocatedSeconds <= 0) continue
+            const days = byStop.get(key) ?? new Map<string, number>()
+            days.set(win.day, (days.get(win.day) ?? 0) + st.allocatedSeconds)
+            byStop.set(key, days)
+          }
+        }
+      }
+      allocCache.set(userId, byStop)
+      return byStop
     }
-    // A shift ended (or edited) touches the jobs of the stops inside it, even when no stop was tapped just now.
+    // A shift ended (or edited) touches the jobs / visits of the stops inside it, even when no stop was tapped just now.
     const weekJobIds = new Set(input.jobIds)
+    const weekVisitIds = new Set(daily ? input.workOrderIds ?? [] : [])
     for (const userId of input.userIds) {
-      for (const jobId of Array.from((await allocationFor(userId)).keys())) weekJobIds.add(jobId)
-      // ...and so does REMOVING or editing one: every job this person has stop time on this week is re-costed, including a
-      // job whose share just went to zero (its old allocated line must drop, not stay).
+      for (const key of Array.from((await allocationFor(userId)).keys())) {
+        if (key.startsWith('job:')) weekJobIds.add(key.slice(4))
+        else if (daily) weekVisitIds.add(key.slice(3))
+      }
+      // ...and so does REMOVING or editing one: every job / visit this person has stop time on this week is re-costed,
+      // including one whose share just went to zero (its old allocated cost must drop, not stay).
       // A stop counts when it overlaps the week OR sits inside a day-clock shift that does (a shift across the cutoff re-costs
       // the stops on both sides of it).
       const mine = await personEntries(userId)
       const overlaps = (e: TimeEntry) => Date.parse(e.startedAt) <= to && (e.endedAt ? Date.parse(e.endedAt) : Date.parse(e.startedAt)) >= from
       const shifts = mine.filter((e) => e.kind === 'shift' && overlaps(e))
       for (const e of mine) {
-        if (e.kind !== 'work' || !e.jobId) continue
+        if (e.kind !== 'work' || (!e.jobId && !e.workOrderId)) continue
         const st = Date.parse(e.startedAt)
-        if (overlaps(e) || shifts.some((sh) => st >= Date.parse(sh.startedAt) && st <= (sh.endedAt ? Date.parse(sh.endedAt) : Number.MAX_SAFE_INTEGER))) weekJobIds.add(e.jobId)
+        if (!(overlaps(e) || shifts.some((sh) => st >= Date.parse(sh.startedAt) && st <= (sh.endedAt ? Date.parse(sh.endedAt) : Number.MAX_SAFE_INTEGER)))) continue
+        if (e.jobId) weekJobIds.add(e.jobId)
+        else if (daily && e.workOrderId) weekVisitIds.add(e.workOrderId)
       }
     }
+
+    /** Σ over the people on a stop of (measured work time − breaks + allocated shift share) × rate, per day key. */
+    const costStop = async (stopKey: string, work: TimeEntry[]): Promise<Map<string, DayCost>> => {
+      const byDay = new Map<string, DayCost>()
+      const users = Array.from(new Set(work.map((e) => e.userId!)))
+      for (const userId of users) {
+        const breaks = (await personEntries(userId)).filter((e) => e.kind === 'break' && e.endedAt)
+        let mine: Interval[] = mergeIntervals(work.filter((e) => e.userId === userId).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })))
+        // Day first: stop time outside the day clock on a day that has one is not paid, so it is not costed either.
+        if (config.settings.dayFirst) mine = workInsideDays(mine, (await personEntries(userId)).filter((e) => e.kind === 'shift' && e.endedAt).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })), config.timeZone)
+        const net = subtractIntervals(mine, breaks.map((b) => ({ start: Date.parse(b.startedAt), end: Date.parse(b.endedAt!) })))
+        const shared = (await allocationFor(userId)).get(stopKey)
+        let rate: number | null | undefined
+        for (const win of dayWins) {
+          const measured = totalSeconds(clipIntervals(net, win.start, win.end))
+          const allocated = Math.round(shared?.get(win.day) ?? 0)
+          const s = measured + allocated
+          if (s === 0) continue
+          if (rate === undefined) rate = await rateFor(userId)
+          const acc = byDay.get(keyOf(win.day)) ?? { amount: 0, seconds: 0, allocatedSeconds: 0, unpricedSeconds: 0 }
+          if (rate == null) acc.unpricedSeconds += s
+          else {
+            acc.seconds += s
+            acc.allocatedSeconds += allocated
+            acc.amount += (s / 3600) * rate
+          }
+          byDay.set(keyOf(win.day), acc)
+        }
+      }
+      return byDay
+    }
+    const closedWork = (rows: unknown) => ((rows ?? []) as Array<Record<string, unknown>>).map(entryFromRow).filter((e) => e.endedAt && e.userId)
+
     for (const jobId of Array.from(weekJobIds)) {
       const { data: rows, error } = await orgDb(admin, orgId)
         .from('time_entries')
@@ -1751,41 +1815,35 @@ export async function syncTimeFeeds(
         .lte('started_at', new Date(to).toISOString())
         .gte('started_at', new Date(from - 86_400_000).toISOString())
       if (error) throw error
-      const work = ((rows ?? []) as Array<Record<string, unknown>>).map(entryFromRow).filter((e) => e.endedAt && e.userId)
-      const users = Array.from(new Set(work.map((e) => e.userId!)))
-      let amount = 0
-      let seconds = 0
-      let allocatedSeconds = 0
-      let unpricedSeconds = 0
-      for (const userId of users) {
-        const breaks = (await personEntries(userId)).filter((e) => e.kind === 'break' && e.endedAt)
-        let mine: Interval[] = mergeIntervals(work.filter((e) => e.userId === userId).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })))
-        // Day first: job time outside the day clock on a day that has one is not paid, so it is not costed either.
-        if (config.settings.dayFirst) mine = workInsideDays(mine, (await personEntries(userId)).filter((e) => e.kind === 'shift' && e.endedAt).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })), config.timeZone)
-        const net = clipIntervals(subtractIntervals(mine, breaks.map((b) => ({ start: Date.parse(b.startedAt), end: Date.parse(b.endedAt!) }))), from, to)
-        const measured = totalSeconds(net)
-        const shared = Math.round((await allocationFor(userId)).get(jobId) ?? 0)
-        const s = measured + shared
-        if (s === 0) continue
-        const rate = await rateFor(userId)
-        if (rate == null) {
-          unpricedSeconds += s
-          continue
+      const byDay = await costStop(`job:${jobId}`, closedWork(rows))
+      out.costLines += await writeJobLaborDays(admin, orgId, { jobId, weekEnding, daily, byDay, actorUserId: input.actorUserId })
+    }
+
+    if (daily && weekVisitIds.size) {
+      // A visit that belongs to a job costs to the job only (the job's line reads its entries by production_job_id).
+      const ids = Array.from(weekVisitIds)
+      const { data: wos, error: woErr } = await orgDb(admin, orgId).from('work_orders').select('id, job_id').in('id', ids)
+      if (woErr) throw woErr
+      const onJob = new Set(((wos ?? []) as Array<{ id: string; job_id: string | null }>).filter((w) => w.job_id).map((w) => w.id))
+      const known = new Set(((wos ?? []) as Array<{ id: string }>).map((w) => w.id))
+      for (const workOrderId of ids) {
+        if (!known.has(workOrderId)) continue
+        let byDay = new Map<string, DayCost>()
+        if (!onJob.has(workOrderId)) {
+          const { data: rows, error } = await orgDb(admin, orgId)
+            .from('time_entries')
+            .select(TIME_ENTRY_COLUMNS)
+            .eq('work_order_id', workOrderId)
+            .is('production_job_id', null)
+            .eq('kind', 'work')
+            .is('removed_at', null)
+            .lte('started_at', new Date(to).toISOString())
+            .gte('started_at', new Date(from - 86_400_000).toISOString())
+          if (error) throw error
+          byDay = await costStop(`wo:${workOrderId}`, closedWork(rows))
         }
-        seconds += s
-        allocatedSeconds += shared
-        amount += (s / 3600) * rate
+        out.costLines += await writeVisitLaborDays(admin, orgId, { workOrderId, weekEnding, byDay })
       }
-      const written = await upsertJobLaborLine(admin, orgId, {
-        jobId,
-        weekEnding: cutoffYmd(cutoff, config.payWeek),
-        amount: Math.round(amount * 100) / 100,
-        seconds,
-        allocatedSeconds,
-        unpricedSeconds,
-        actorUserId: input.actorUserId,
-      })
-      if (written) out.costLines++
     }
   }
   return out
@@ -1899,21 +1957,45 @@ async function loadPersonEntries(admin: SupabaseClient, orgId: string, userId: s
   return ((data ?? []) as Array<Record<string, unknown>>).map(entryFromRow).filter((e) => e.kind !== 'equipment')
 }
 
-/** The ONE time-clock line per job per pay week: update it, (re)create it, or take it off when it is 0. */
-async function upsertJobLaborLine(
+/** One work day's labor on a job or visit (amount unrounded until written). */
+type DayCost = { amount: number; seconds: number; allocatedSeconds: number; unpricedSeconds: number }
+
+/**
+ * Daily labor rows need migration 202612050110 (visit_labor_costs + the job line key with the day). Without it the feed keeps
+ * the old shape exactly: one job line per pay week, visits skipped. Probed on every sync (one tiny read), never cached.
+ */
+async function laborByDayReady(admin: SupabaseClient, orgId: string): Promise<boolean> {
+  const { error } = await orgDb(admin, orgId).from('visit_labor_costs').select('id').limit(1)
+  if (!error) return true
+  if (isMissingTable(error) || /visit_labor_costs/.test(String(error.message ?? '')) && /does not exist|could not find/i.test(String(error.message ?? ''))) return false
+  throw error
+}
+
+/**
+ * The time-clock lines of one job for one pay week: one per work day (dated that day), or ONE dated the week ending before the
+ * migration. Updated, (re)created, or taken off when the day has no time left; a line from before the daily change (dated the
+ * week ending, covering the whole week) is replaced by the day lines on the first re-sync of its week. Returns lines changed.
+ */
+async function writeJobLaborDays(
   admin: SupabaseClient,
   orgId: string,
-  l: { jobId: string; weekEnding: string; amount: number; seconds: number; allocatedSeconds?: number; unpricedSeconds: number; actorUserId: string | null }
-): Promise<boolean> {
+  l: { jobId: string; weekEnding: string; daily: boolean; byDay: Map<string, DayCost>; actorUserId: string | null }
+): Promise<number> {
   const db = orgDb(admin, orgId)
   const { data: job } = await db.from('production_jobs').select('id').eq('id', l.jobId).maybeSingle()
-  if (!job) return false
-  const { data: existing, error: readErr } = await db.from('job_cost_lines').select('id, amount, deleted_at, description, approved').eq('job_id', l.jobId).eq('time_week_ending', l.weekEnding).maybeSingle()
-  if (readErr) {
-    if (isTimeTrackingNotReadyError(readErr)) return false
-    throw readErr
+  if (!job) return 0
+  type LineRow = { id: string; amount: number; deleted_at: string | null; description: string; approved: boolean | null; incurred_on: string | null }
+  const readLines = async (): Promise<LineRow[] | null> => {
+    const { data, error } = await db.from('job_cost_lines').select('id, amount, deleted_at, description, approved, incurred_on').eq('job_id', l.jobId).eq('time_week_ending', l.weekEnding)
+    if (error) {
+      if (isTimeTrackingNotReadyError(error)) return null
+      throw error
+    }
+    return (data ?? []) as LineRow[]
   }
-  // A labor line typed by hand for the same job and week is very likely the same work twice: say so on the line.
+  const lines = await readLines()
+  if (!lines) return 0
+  // A labor line typed by hand for the same job and pay week is very likely the same work twice: say so on the line.
   const weekStart = addDaysYmd(l.weekEnding, -6)
   const { data: typed } = await db
     .from('job_cost_lines')
@@ -1926,42 +2008,140 @@ async function upsertJobLaborLine(
     .gte('incurred_on', weekStart)
     .lte('incurred_on', l.weekEnding)
   const typedTwice = ((typed ?? []) as Array<{ source: string | null }>).some((r) => r.source !== 'dealer_fee_sync')
-  // Measured = this job's own stop taps; allocated = its share of day-clock time no stop covers (drive, load, fuel, dump).
-  const split = l.allocatedSeconds && l.allocatedSeconds > 0 ? `${formatDuration(l.seconds)}: ${formatDuration(l.seconds - l.allocatedSeconds)} measured + ${formatDuration(l.allocatedSeconds)} allocated from the day clock` : formatDuration(l.seconds)
-  const description = `Crew time — week ending ${l.weekEnding} (${split})${l.unpricedSeconds ? `; ${formatDuration(l.unpricedSeconds)} not counted: no pay rate` : ''}${typedTwice ? `; CHECK: a typed labor line is also on this week — remove it if it is the same work` : ''}`
-  const live = l.amount > 0 || l.seconds > 0
-  const row = existing as { id: string; amount: number; deleted_at: string | null; description: string; approved: boolean | null } | null
-  if (row) {
-    const patch: Record<string, unknown> = live
-      ? { amount: l.amount, description, deleted_at: null, deleted_by: null, status: 'active', updated_at: new Date().toISOString() }
-      : { deleted_at: row.deleted_at ?? new Date().toISOString(), deleted_by: l.actorUserId, status: 'archived', updated_at: new Date().toISOString() }
-    // An approval refers to the number on screen (same rule as the cost-lines PATCH): a new amount goes back for review.
-    if (row.approved && Number(row.amount) !== l.amount) Object.assign(patch, { approved: false, approved_by: null, approved_at: null })
-    if (live && Number(row.amount) === l.amount && row.description === description && !row.deleted_at) return false
-    if (!live && row.deleted_at) return false
-    const { error } = await db.from('job_cost_lines').update(patch).eq('id', row.id)
-    if (error) throw error
-    return true
+  const now = () => new Date().toISOString()
+  let changed = 0
+  // Before the migration the week has ONE line whatever its date; after it, a line is the day it is dated.
+  const lineFor = (day: string) => (l.daily ? lines.find((r) => r.incurred_on === day) : lines[0]) ?? null
+  const kept = new Set<string>()
+  for (const [day, c] of Array.from(l.byDay.entries()).sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const amount = Math.round(c.amount * 100) / 100
+    // Measured = this job's own stop taps; allocated = its share of day-clock time no stop covers (drive, load, fuel, dump).
+    const split = c.allocatedSeconds > 0 ? `${formatDuration(c.seconds)}: ${formatDuration(c.seconds - c.allocatedSeconds)} measured + ${formatDuration(c.allocatedSeconds)} allocated from the day clock` : formatDuration(c.seconds)
+    const description = l.daily
+      ? `Crew time — ${day} (${split})${c.unpricedSeconds ? `; ${formatDuration(c.unpricedSeconds)} not costed: no pay rate` : ''}${typedTwice ? `; CHECK: a typed labor line is also on this pay week — remove it if it is the same work` : ''}`
+      : `${PRE_DAILY_CLOCK_LINE_PREFIX}${l.weekEnding} (${split})${c.unpricedSeconds ? `; ${formatDuration(c.unpricedSeconds)} not counted: no pay rate` : ''}${typedTwice ? `; CHECK: a typed labor line is also on this week — remove it if it is the same work` : ''}`
+    // A day with only no-rate time stays as a $0 line so the hours are never silently dropped (daily only: the column is new).
+    const live = amount > 0 || c.seconds > 0 || (l.daily && c.unpricedSeconds > 0)
+    if (!live) continue
+    const row = lineFor(day)
+    const extra = l.daily ? { time_unpriced_seconds: c.unpricedSeconds, incurred_on: day } : {}
+    if (row) {
+      kept.add(row.id)
+      if (Number(row.amount) === amount && row.description === description && !row.deleted_at && (!l.daily || row.incurred_on === day)) continue
+      const patch: Record<string, unknown> = { amount, description, deleted_at: null, deleted_by: null, status: 'active', updated_at: now(), ...extra }
+      // An approval refers to the number on screen (same rule as the cost-lines PATCH): a new amount goes back for review.
+      if (row.approved && Number(row.amount) !== amount) Object.assign(patch, { approved: false, approved_by: null, approved_at: null })
+      const { error } = await db.from('job_cost_lines').update(patch).eq('id', row.id)
+      if (error) throw error
+      changed++
+      continue
+    }
+    const { error } = await db.from('job_cost_lines').insert({
+      job_id: l.jobId,
+      description,
+      amount,
+      cost_type: 'labor',
+      source: 'time_entries',
+      time_week_ending: l.weekEnding,
+      incurred_on: l.daily ? day : l.weekEnding,
+      status: 'active',
+      created_by: l.actorUserId,
+      ...(l.daily ? { time_unpriced_seconds: c.unpricedSeconds } : {}),
+      ...NEW_COST_LINE_PAYROLL_FLAGS,
+    })
+    if (error) {
+      if (isTimeTrackingNotReadyError(error) || error.code === '22P02') return changed // enum value / column not there yet
+      if (error.code !== '23505') throw error
+      // Raced another writer for the same job and day: update theirs (one retry, never a loop).
+      const again = (await readLines()) ?? []
+      const theirs = l.daily ? again.find((r) => r.incurred_on === day) : again[0]
+      if (!theirs) throw error
+      kept.add(theirs.id)
+      const { error: upErr } = await db.from('job_cost_lines').update({ amount, description, deleted_at: null, deleted_by: null, status: 'active', updated_at: now(), ...extra }).eq('id', theirs.id)
+      if (upErr) throw upErr
+    }
+    changed++
   }
-  if (!live) return false
-  const { error } = await db.from('job_cost_lines').insert({
-    job_id: l.jobId,
-    description,
-    amount: l.amount,
-    cost_type: 'labor',
-    source: 'time_entries',
-    time_week_ending: l.weekEnding,
-    incurred_on: l.weekEnding,
-    status: 'active',
-    created_by: l.actorUserId,
-    ...NEW_COST_LINE_PAYROLL_FLAGS,
-  })
+  // Days of this week that no longer have time (and a pre-daily week line not reused as a day): take them off.
+  for (const row of lines) {
+    if (kept.has(row.id) || row.deleted_at) continue
+    const { error } = await db.from('job_cost_lines').update({ deleted_at: now(), deleted_by: l.actorUserId, status: 'archived', updated_at: now() }).eq('id', row.id)
+    if (error) throw error
+    changed++
+  }
+  return changed
+}
+
+/**
+ * The time-clock cost of one visit with no job for one pay week: one visit_labor_costs row per work day (service role only;
+ * read by Reports → Profit by division). Idempotent: rows are keyed (org, visit, pay week, day) and rewritten from the clock;
+ * a day with no time left is removed. Returns rows changed.
+ */
+async function writeVisitLaborDays(admin: SupabaseClient, orgId: string, v: { workOrderId: string; weekEnding: string; byDay: Map<string, DayCost> }): Promise<number> {
+  const db = orgDb(admin, orgId)
+  const { data, error } = await db.from('visit_labor_costs').select('id, work_date, amount, seconds, allocated_seconds, unpriced_seconds').eq('work_order_id', v.workOrderId).eq('week_ending', v.weekEnding)
   if (error) {
-    if (error.code === '23505') return upsertJobLaborLine(admin, orgId, l) // raced another writer: update theirs
-    if (isTimeTrackingNotReadyError(error) || error.code === '22P02') return false // enum value / column not there yet
+    if (isMissingTable(error)) return 0
     throw error
   }
-  return true
+  const existing = (data ?? []) as Array<{ id: string; work_date: string; amount: number; seconds: number; allocated_seconds: number; unpriced_seconds: number }>
+  let changed = 0
+  for (const [day, c] of Array.from(v.byDay.entries())) {
+    const amount = Math.round(c.amount * 100) / 100
+    if (!(amount > 0 || c.seconds > 0 || c.unpricedSeconds > 0)) continue
+    const row = existing.find((r) => r.work_date === day)
+    if (row && Number(row.amount) === amount && Number(row.seconds) === c.seconds && Number(row.allocated_seconds) === c.allocatedSeconds && Number(row.unpriced_seconds) === c.unpricedSeconds) continue
+    const { error: upErr } = await db.from('visit_labor_costs').upsert(
+      { work_order_id: v.workOrderId, week_ending: v.weekEnding, work_date: day, amount, seconds: c.seconds, allocated_seconds: c.allocatedSeconds, unpriced_seconds: c.unpricedSeconds, updated_at: new Date().toISOString() },
+      { onConflict: 'org_id,work_order_id,week_ending,work_date' }
+    )
+    if (upErr) throw upErr
+    changed++
+  }
+  for (const row of existing) {
+    const c = v.byDay.get(row.work_date)
+    if (c && (c.amount > 0 || c.seconds > 0 || c.unpricedSeconds > 0)) continue
+    const { error: delErr } = await db.from('visit_labor_costs').delete().eq('id', row.id)
+    if (delErr) throw delErr
+    changed++
+  }
+  return changed
+}
+
+/** Description prefix of a clock line written before the daily change (one line per job and pay week). */
+export const PRE_DAILY_CLOCK_LINE_PREFIX = 'Crew time — week ending '
+
+/**
+ * Data fix (scripts/clock-labor-daily-resync.ts, with release_backups.clock_labor_daily for the before / after values and the
+ * undo): the clock lines still in the old weekly shape, by pay week. With `apply`, each week is re-costed by the ONE writer
+ * (syncTimeFeeds with no people: payroll hours are not touched), which replaces the weekly line with day lines. Refuses to
+ * apply before migration 202612050110 (the old key allows only one line per week).
+ */
+export async function resyncPreDailyClockLines(admin: SupabaseClient, orgId: string, opts: { apply: boolean }): Promise<{ weeks: Array<{ weekEnding: string; jobIds: string[] }>; costLines: number }> {
+  const { data, error } = await orgDb(admin, orgId)
+    .from('job_cost_lines')
+    .select('job_id, time_week_ending')
+    .eq('source', 'time_entries')
+    .is('deleted_at', null)
+    .like('description', `${PRE_DAILY_CLOCK_LINE_PREFIX}%`)
+  if (error) throw error
+  const byWeek = new Map<string, Set<string>>()
+  for (const r of (data ?? []) as Array<{ job_id: string; time_week_ending: string | null }>) {
+    if (!r.time_week_ending) continue
+    byWeek.set(r.time_week_ending, (byWeek.get(r.time_week_ending) ?? new Set()).add(r.job_id))
+  }
+  const weeks = Array.from(byWeek.entries()).sort(([a], [b]) => (a < b ? -1 : 1)).map(([weekEnding, ids]) => ({ weekEnding, jobIds: Array.from(ids) }))
+  let costLines = 0
+  if (!opts.apply || weeks.length === 0) return { weeks, costLines }
+  if (!(await laborByDayReady(admin, orgId))) throw new Error('Apply migration 202612050110 first: before it a job keeps one clock line per week.')
+  const { payWeek } = await loadClockConfig(admin, orgId)
+  for (const w of weeks) {
+    // An instant one minute before the week's own cutoff: always inside that pay week.
+    const inside = new Date(cutoffInstantForYmd(w.weekEnding, payWeek).getTime() - 60_000)
+    const res = await syncTimeFeeds(admin, orgId, { userIds: [], instants: [inside.toISOString()], jobIds: w.jobIds, actorUserId: null })
+    costLines += res.costLines
+  }
+  return { weeks, costLines }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
