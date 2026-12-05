@@ -11,7 +11,7 @@ import { matchExistingCustomer, type CustomerIdentityRow } from '@/lib/customers
 import { formatPropertyAddress } from '@/lib/properties'
 import type { BillingBasis, Season } from '@/lib/service-plans'
 
-import { JOBBER_FILE_KIND_LABELS, mapRow, resolveMapping, type JobberFileKind } from './columns'
+import { JOBBER_FILE_KIND_LABELS, mapRow, PILOT_CLIENTS, resolveMapping, type JobberFileKind } from './columns'
 import { inferSchedule } from './schedule'
 import {
   detectDateOrder,
@@ -25,6 +25,8 @@ import {
   splitJid,
   splitMulti,
   stateCode,
+  autopayFlag,
+  looksLikeCardNumber,
   yesNo,
   type DateOrder,
   type LineItem,
@@ -45,7 +47,11 @@ export type ImportOptions = {
   skipArchived: boolean
   /** Company "today" (YYYY-MM-DD) — plans that ended in Jobber come in ended. */
   today: string
+  /** Pilot: only the first PILOT_CLIENTS clients (with their plans, invoices and history) are brought over. */
+  pilot?: boolean
 }
+
+export { PILOT_CLIENTS }
 
 export type Problem = { severity: 'error' | 'warning'; file: string; row: number | null; message: string }
 
@@ -90,6 +96,8 @@ export type ExistingSnapshot = {
   invoices: Array<{ id: string; invoice_number: string; import_source_id: string | null }>
   /** Active trades (slug + label) for the plan service-type check. */
   trades: Array<{ slug: string; label: string }>
+  /** Active crews (sub_contractors) a Jobber assignee name can be matched to. */
+  crews?: Array<{ id: string; name: string }>
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -119,6 +127,8 @@ export type ClientRecord = {
   extraPhones: string[]
   billing: Address
   archived: boolean
+  /** Jobber says this client pays automatically / has a card on file (only the yes/no, never the cell text). */
+  autopay: boolean
   custom: CustomValue[]
   properties: Array<{ sourceId: string; where: Where; label: string | null; address: Address; custom: CustomValue[] }>
   problems: Problem[]
@@ -127,7 +137,26 @@ export type ClientRecord = {
 type ReportContact = { name: string | null; email: string | null; phone: string | null; service: Address }
 
 export type QuoteRecord = { where: Where; number: string; who: ReportContact; title: string | null; status: string | null; lines: string | null; totalCents: number | null; dates: Record<string, string | null>; notes: string[] }
-export type RecurringRecord = { where: Where; number: string; who: ReportContact; title: string | null; billingType: string | null; lines: LineItem[] | null; linesText: string | null; totalCents: number | null; start: string | null; end: string | null; frequencyText: string | null; notes: string[] }
+export type RecurringRecord = {
+  where: Where
+  number: string
+  who: ReportContact
+  title: string | null
+  billingType: string | null
+  billingFrequency: string | null
+  /** "Visits assigned to" as Jobber wrote it. */
+  assigned: string | null
+  autopay: boolean | null
+  lines: LineItem[] | null
+  linesText: string | null
+  totalCents: number | null
+  start: string | null
+  end: string | null
+  frequencyText: string | null
+  notes: string[]
+}
+/** Per Jobber job number, from the Visits report: completed visit days and who each visit was assigned to (name → count). */
+export type VisitHistory = { done: string[]; assignees: Record<string, number> }
 export type OneOffRecord = { where: Where; number: string; who: ReportContact; title: string | null; lines: string | null; totalCents: number | null; dates: Record<string, string | null>; notes: string[] }
 export type InvoiceRecord = {
   where: Where
@@ -158,6 +187,7 @@ export type ReadResult = {
   invoices: InvoiceRecord[]
   products: ProductRecord[]
   visitDatesByJob: Map<string, string[]>
+  visitHistoryByJob: Map<string, VisitHistory>
   problems: Problem[]
   dateOrder: { order: DateOrder; ambiguous: boolean; conflicting: boolean; chosen: boolean }
   files: Array<{ id: string; name: string; kind: JobberFileKind; rows: number }>
@@ -191,7 +221,7 @@ export function decideDateOrder(evidence: DateEvidence[], chosen: DateOrder | nu
 }
 
 /** A file read on its own (the Check reads one file per request); JSON-safe, so it can be stored between requests. */
-export type ReadPart = Omit<ReadResult, 'visitDatesByJob' | 'dateOrder'> & { visitDatesByJob: Record<string, string[]> }
+export type ReadPart = Omit<ReadResult, 'visitDatesByJob' | 'visitHistoryByJob' | 'dateOrder'> & { visitDatesByJob: Record<string, string[]>; visitHistoryByJob?: Record<string, VisitHistory> }
 
 /** Excel re-saves turn long numbers into "8.50555E+09" and drop a ZIP's leading zero ("2108" for 02108). */
 const EXCEL_NUMBER = /^\d(\.\d+)?E\+\d+$/i
@@ -204,7 +234,18 @@ function excelDamage(where: Where, label: string, raw: string | undefined, kind:
 export function readOneFile(file: RunFile, choices: Record<string, unknown> | undefined, order: DateOrder): ReadPart {
   const problems: Problem[] = []
   const mapping = resolveMapping(file.kind, file.headers, choices ?? {})
-  const mapped = [{ file, rows: file.rows.map((r, i) => ({ row: i + 2, m: mapRow(mapping, r) })) }]
+  // A value that looks like a payment card number is never brought over, whatever column it sits in.
+  const dropCards = (row: number, m: ReturnType<typeof mapRow>) => {
+    const flag = (label: string) => problems.push({ severity: 'warning', file: file.name, row, message: `${label} looked like a card number — left out (cards are never imported)` })
+    m.custom = m.custom.filter((c) => (looksLikeCardNumber(c.value) ? (flag(c.label), false) : true))
+    m.notes = m.notes.filter((n) => (looksLikeCardNumber(n) ? (flag(n.slice(0, n.indexOf(':')) || 'A note'), false) : true))
+    for (const k of ['note', 'title', 'subject', 'line_items', 'description']) if (m.fields[k] && looksLikeCardNumber(m.fields[k])) {
+      flag(k === 'line_items' ? 'Line items' : k[0].toUpperCase() + k.slice(1))
+      delete m.fields[k]
+    }
+    return m
+  }
+  const mapped = [{ file, rows: file.rows.map((r, i) => ({ row: i + 2, m: dropCards(i + 2, mapRow(mapping, r)) })) }]
   const dateOf = (where: Where, label: string, raw: string | undefined): string | null => {
     if (!raw) return null
     const d = parseDate(raw, order)
@@ -222,6 +263,7 @@ export function readOneFile(file: RunFile, choices: Record<string, unknown> | un
 
   const clientsById = new Map<string, ClientRecord>()
   const visitDates = new Map<string, string[]>()
+  const visitHistory = new Map<string, VisitHistory>()
   const out = {
     clients: [] as ClientRecord[],
     quotes: [] as QuoteRecord[],
@@ -263,6 +305,7 @@ export function readOneFile(file: RunFile, choices: Record<string, unknown> | un
               extraPhones: uniquePhones.slice(1),
               billing: addr(f, 'billing'),
               archived: yesNo(f.archived) === true,
+              autopay: autopayFlag(f.autopay) === true,
               custom: [],
               properties: [],
               problems: [],
@@ -281,6 +324,9 @@ export function readOneFile(file: RunFile, choices: Record<string, unknown> | un
             add('Other emails', c.extraEmails.join(', '))
             if (c.archived) add('Archived in Jobber', 'Yes')
             for (const cv of m.custom.filter((x) => x.entity === 'customer')) add(cv.label, cv.value)
+            // Jobber's own client notes + any column the owner chose "Keep as a note" for. A customer imported from Jobber has no
+            // deal, and the thread (lib/threads/post-message.ts) is deal-only, so the note is a customer field.
+            // (A "Notes" column maps to the 'note' target, so it arrives here as "Notes: …".)
             if (notes.length) add('Notes from Jobber', notes.join('\n'))
             clientsById.set(clientId, c)
             out.clients.push(c)
@@ -288,6 +334,7 @@ export function readOneFile(file: RunFile, choices: Record<string, unknown> | un
             // A second row of the same client = another property. Customer-level columns repeat; values it adds are kept.
             for (const cv of m.custom.filter((x) => x.entity === 'customer'))
               if (!c.custom.some((x) => x.label.toLowerCase() === cv.label.toLowerCase())) c.custom.push(cv)
+            if (autopayFlag(f.autopay) === true) c.autopay = true
           }
           for (const k of ['main_phone', 'mobile_phone', 'home_phone', 'work_phone', 'other_phone', 'sms_phone']) excelDamage(where, 'Phone', f[k], 'phone', problems)
           excelDamage(where, 'Service ZIP', f.service_zip, 'zip', problems)
@@ -335,6 +382,9 @@ export function readOneFile(file: RunFile, choices: Record<string, unknown> | un
             who: contact(f),
             title: f.title ?? null,
             billingType: f.billing_type ?? null,
+            billingFrequency: f.billing_frequency ?? null,
+            assigned: f.assigned ?? null,
+            autopay: autopayFlag(f.autopay),
             lines: parseLineItems(f.line_items),
             linesText: f.line_items ?? null,
             totalCents: moneyOf(where, 'Total', f.total),
@@ -363,6 +413,13 @@ export function readOneFile(file: RunFile, choices: Record<string, unknown> | un
         case 'visits': {
           const d = dateOf(where, 'Date', f.date)
           if (f.job_number && d) visitDates.set(f.job_number, [...(visitDates.get(f.job_number) ?? []), d])
+          if (f.job_number && d) {
+            const h = visitHistory.get(f.job_number) ?? { done: [], assignees: {} }
+            const done = yesNo(f.completed) ?? (/^complete/i.test(f.completed ?? '') ? true : null)
+            if (done) h.done.push(d)
+            for (const name of splitMulti(f.assigned)) h.assignees[name] = (h.assignees[name] ?? 0) + 1
+            visitHistory.set(f.job_number, h)
+          }
           break
         }
         case 'invoices':
@@ -414,7 +471,7 @@ export function readOneFile(file: RunFile, choices: Record<string, unknown> | un
       }
     }
   }
-  return { ...out, visitDatesByJob: Object.fromEntries(visitDates) }
+  return { ...out, visitDatesByJob: Object.fromEntries(visitDates), visitHistoryByJob: Object.fromEntries(visitHistory) }
 }
 
 /**
@@ -432,6 +489,7 @@ export function mergeReads(parts: ReadPart[], dateOrder: ReadResult['dateOrder']
     }
     for (const p of c.properties) if (!had.properties.some((x) => x.sourceId === p.sourceId)) had.properties.push(p)
     for (const v of c.custom) if (!had.custom.some((x) => x.label.toLowerCase() === v.label.toLowerCase())) had.custom.push(v)
+    if (c.autopay) had.autopay = true
   }
   const once = <T extends { number: string; where: Where }>(list: T[], what: string): T[] => {
     const seen = new Map<string, T>()
@@ -444,6 +502,14 @@ export function mergeReads(parts: ReadPart[], dateOrder: ReadResult['dateOrder']
   }
   const visitDatesByJob = new Map<string, string[]>()
   for (const p of parts) for (const [job, dates] of Object.entries(p.visitDatesByJob)) visitDatesByJob.set(job, Array.from(new Set([...(visitDatesByJob.get(job) ?? []), ...dates])))
+  // Two Visits exports that overlap: a visit day is counted once per job (assignee counts only from the first file that has the job).
+  const visitHistoryByJob = new Map<string, VisitHistory>()
+  for (const p of parts)
+    for (const [job, h] of Object.entries(p.visitHistoryByJob ?? {})) {
+      const had = visitHistoryByJob.get(job)
+      if (!had) visitHistoryByJob.set(job, { done: Array.from(new Set(h.done)), assignees: { ...h.assignees } })
+      else had.done = Array.from(new Set([...had.done, ...h.done]))
+    }
   if (dateOrder.conflicting && !dateOrder.chosen)
     problems.push({ severity: 'warning', file: 'All files', row: null, message: 'Some dates read day/month and others month/day — pick the order under “Dates” and check again' })
   return {
@@ -454,6 +520,7 @@ export function mergeReads(parts: ReadPart[], dateOrder: ReadResult['dateOrder']
     invoices: once(parts.flatMap((p) => p.invoices), 'Invoice'),
     products: parts.flatMap((p) => p.products),
     visitDatesByJob,
+    visitHistoryByJob,
     problems,
     dateOrder,
     files: parts.flatMap((p) => p.files),
@@ -487,13 +554,36 @@ export function addressesOf(read: ReadResult): string[] {
 // ---------------------------------------------------------------------------------------------------------------------
 
 export type Duplicate = { reason: string; names: string[] }
+export type ScheduleSource = 'column' | 'visits' | 'words' | 'default'
+/** What the files hold, before anything is left out — the "In Jobber's files" side of the reconciliation after Import. */
+export type FileTotals = { clients: number; properties: number; plans: number; invoices: number; openInvoices: number; openBalanceCents: number }
 export type PlanSummary = {
   files: ReadResult['files']
   dateOrder: ReadResult['dateOrder']
   counts: Record<ItemKind, Record<ItemAction, number>>
   newFields: Array<{ entity: CustomFieldEntity; label: string }>
   invoices: { open: number; openBalanceCents: number; paid: number; draft: number; void: number }
-  plans: { total: number; fromVisits: number; ended: number }
+  plans: {
+    total: number
+    fromVisits: number
+    ended: number
+    /** How each plan's "how often" was decided (optional: summaries saved before 2026-12-04 lack these). */
+    bySource?: Record<ScheduleSource, number>
+    /** Plans whose "how often" was NOT read from Jobber's frequency column (≤ 300). */
+    guessed?: Array<{ label: string; how: Exclude<ScheduleSource, 'column'> }>
+    /** Plans whose Jobber assignee didn't match exactly one of your crews (≤ 300). */
+    crewUnmatched?: Array<{ label: string; names: string[] }>
+    crewMatched?: number
+    /** Plans that come in with no price (billing unclear in Jobber). */
+    priceBlank?: number
+    /** Completed visits in the Visits report on these plans' jobs (kept as the last-visit date, never made as visits). */
+    visitHistory?: { jobs: number; visits: number }
+  }
+  fileTotals?: FileTotals
+  /** Customers Jobber marks as paying automatically / card on file. */
+  autopay?: number
+  /** Pilot run: clients brought over / clients left for the full run. */
+  pilot?: { clients: number; leftOut: number } | null
   duplicates: Duplicate[]
   problems: Problem[]
   problemCount: { errors: number; warnings: number }
@@ -663,9 +753,20 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
     custom_fields: custom,
   })
 
+  // Pilot: the first PILOT_CLIENTS clients that can come over; every other client (and anything of theirs) is left for the
+  // full run, quietly (no problem line per row — the summary says how many).
+  const pilotOut = new Set<string>()
+  let pilotIn = 0
   for (const c of read.clients) {
     const problems = [...c.problems]
     const label = c.name || `Row ${c.where.row}`
+    const importable = !problems.some((p) => p.severity === 'error') && !(options.skipArchived && c.archived && !neededClients.has(c.sourceId))
+    if (options.pilot && importable && pilotIn >= PILOT_CLIENTS) {
+      pilotOut.add(c.sourceId)
+      customerItem.set(c.sourceId, pushItem(b, { kind: 'customer', source_id: c.sourceId, label, action: 'skip', target_id: null, payload: {}, problems: [] }))
+      continue
+    }
+    if (options.pilot && importable) pilotIn += 1
     if (problems.some((p) => p.severity === 'error')) {
       customerItem.set(c.sourceId, pushItem(b, { kind: 'customer', source_id: c.sourceId, label, action: 'skip', target_id: null, payload: {}, problems }))
       continue
@@ -676,7 +777,8 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
     }
     const address_text = addressText(c.billing) || (c.properties[0] ? addressText(c.properties[0].address) : '') || null
     const custom = fieldValues('customer', c.custom, c.where, problems)
-    const payload = custPayload({ name: c.name, email: c.email, phone: c.phone, address_text }, custom)
+    const payload: Record<string, unknown> = custPayload({ name: c.name, email: c.email, phone: c.phone, address_text }, custom)
+    if (c.autopay) payload.autopay = true
     const prior = custBySource.get(c.sourceId)
     if (prior) {
       customerItem.set(c.sourceId, pushItem(b, { kind: 'customer', source_id: c.sourceId, label, action: 'update', target_id: prior.id, payload, problems }))
@@ -698,8 +800,11 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
 
   /** The customer a report row belongs to; makes one from the row when Jobber's client list didn't have it. */
   const stubItems = new Map<string, PlanItem>()
-  const customerFor = (who: ReportContact, where: Where, problems: Problem[]): { ref: CustomerRef; customerId: string | null; client: ClientRecord | null } | null => {
+  const customerFor = (who: ReportContact, where: Where, problems: Problem[]): { ref: CustomerRef; customerId: string | null; client: ClientRecord | null } | null | 'pilot' => {
     const c = matchClient(who)
+    if (c && pilotOut.has(c.sourceId)) return 'pilot'
+    // A pilot brings over the first clients of the clients file only: report rows for anyone else wait for the full run.
+    if (!c && options.pilot) return 'pilot'
     if (c) {
       const it = customerItem.get(c.sourceId)!
       if (it.action === 'skip') {
@@ -784,30 +889,123 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
   const tradeOk = options.trade && existing.trades.some((t) => t.slug === options.trade)
   let fromVisits = 0
   let endedPlans = 0
+  const bySource: Record<ScheduleSource, number> = { column: 0, visits: 0, words: 0, default: 0 }
+  const guessed: NonNullable<PlanSummary['plans']['guessed']> = []
+  const crewUnmatched: NonNullable<PlanSummary['plans']['crewUnmatched']> = []
+  let crewMatched = 0
+  let priceBlank = 0
+  const visitHistoryTotals = { jobs: 0, visits: 0 }
+  const crewByName = new Map<string, Set<string>>()
+  for (const c of existing.crews ?? []) {
+    const k = nameKey(c.name)
+    if (k) crewByName.set(k, new Set([...Array.from(crewByName.get(k) ?? []), c.id]))
+  }
   for (const r of read.recurring) {
     const problems: Problem[] = []
     const source = `job:${r.number}`
     const label = `Job #${r.number}${r.title ? ` · ${r.title}` : ''}`
-    const cust = customerFor(r.who, r.where, problems)
+    const found = customerFor(r.who, r.where, problems)
+    if (found === 'pilot') {
+      pushItem(b, { kind: 'plan', source_id: source, label, action: 'skip', target_id: null, payload: {}, problems: [] })
+      continue
+    }
+    const cust = found
+    if (cust && r.autopay === true) {
+      const sid = 'source_id' in cust.ref ? cust.ref.source_id : null
+      const ci = sid ? customerItem.get(sid) ?? stubItems.get(sid) : null
+      if (ci && ci.action !== 'skip') ci.payload.autopay = true
+    }
     const prop = cust ? propertyFor(cust, r.who, r.where, 'jobprop') : null
     if (cust && !prop) problems.push({ severity: 'error', file: r.where.file, row: r.where.row, message: 'No service address for this job — a plan needs a property. Left out.' })
     if (!tradeOk) problems.push({ severity: 'error', file: r.where.file, row: r.where.row, message: 'Pick the service type for imported plans (above) and check again' })
-    const sched = inferSchedule({ visitDates: read.visitDatesByJob.get(r.number) ?? [], words: [r.frequencyText, r.title, r.linesText].filter(Boolean).join(' '), startDate: r.start })
+    const sched = inferSchedule({ visitDates: read.visitDatesByJob.get(r.number) ?? [], words: [r.title, r.linesText].filter(Boolean).join(' '), startDate: r.start, column: r.frequencyText })
     if (sched.source === 'visits') fromVisits += 1
     const review: string[] = [...sched.notes]
-    const perVisit = !/fixed|job/i.test(r.billingType ?? '') // Jobber: "Per visit" vs a fixed price for the whole job
+
+    // Crew: Jobber's "Visits assigned to" (else whoever the Visits report shows most) → the plan's default crew, only when
+    // it names exactly one of your crews and nothing else.
+    const history = read.visitHistoryByJob.get(r.number)
+    const topAssignee = history ? Object.entries(history.assignees).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0]?.[0] ?? null : null
+    const assignedText = (r.assigned ?? '').trim() || topAssignee
+    let defaultSubId: string | null = null
+    let unmatchedNames: string[] = []
+    if (assignedText) {
+      const whole = crewByName.get(nameKey(assignedText))
+      if (whole && whole.size === 1) defaultSubId = Array.from(whole)[0]
+      else {
+        const names = splitMulti(assignedText)
+        const hits = new Set<string>()
+        for (const n of names) {
+          const ids = crewByName.get(nameKey(n))
+          if (ids && ids.size === 1) hits.add(Array.from(ids)[0])
+          else unmatchedNames.push(n)
+        }
+        if (hits.size === 1 && unmatchedNames.length === 0) defaultSubId = Array.from(hits)[0]
+        else if (unmatchedNames.length === 0) unmatchedNames = names // two of your crews named: a person picks
+      }
+      if (defaultSubId) crewMatched += 1
+      else {
+        // (Every review line also becomes a Check warning below.)
+        review.push(`Jobber had “${assignedText.slice(0, 80)}” on these visits — that doesn’t name exactly one of your crews, so no crew is set. Pick the crew.`)
+      }
+    }
+
+    // Price: per visit = the job's per-visit line items; fixed price billed monthly / yearly = that set price per month /
+    // year (Jobber: "a set price per invoicing period"); anything else stays blank for a person to set.
+    const bt = (r.billingType ?? '').toLowerCase()
+    const bf = (r.billingFrequency ?? '').toLowerCase()
+    const linesCents = r.lines && r.lines.length ? r.lines.reduce((sum, l) => sum + l.totalCents, 0) : null
     let price: number | null = null
-    const billing: BillingBasis = 'per_visit'
-    if (perVisit && r.lines && r.lines.length) price = r.lines.reduce((s, l) => s + l.totalCents, 0) / 100
-    else if (perVisit) review.push('No per-visit price in Jobber’s line items — add the price.')
-    else review.push(`Billed as “${r.billingType}” in Jobber (${r.totalCents !== null ? `$${(r.totalCents / 100).toFixed(2)} for the whole job` : 'no total'}) — set the price and how it’s billed.`)
+    let billing: BillingBasis = 'per_visit'
+    if (/visit/.test(bt) && !/fixed/.test(bt) && linesCents !== null && linesCents > 0) price = linesCents / 100
+    else if (/fixed|flat/.test(bt) && linesCents !== null && linesCents > 0 && /month/.test(bf) && !/year|annual/.test(bf)) {
+      price = linesCents / 100
+      billing = 'per_month'
+    } else if (/fixed|flat/.test(bt) && linesCents !== null && linesCents > 0 && /year|annual/.test(bf) && !/month/.test(bf)) {
+      price = linesCents / 100
+      billing = 'per_year'
+    }
+    if (price === null) {
+      priceBlank += 1
+      review.unshift(
+        `No price: Jobber billed it “${r.billingType ?? 'not said'}”${r.billingFrequency ? `, invoiced “${r.billingFrequency}”` : ''}${r.totalCents !== null ? ` (job total $${(r.totalCents / 100).toFixed(2)})` : ''} — set the price and how it’s billed.`
+      )
+    } else if (billing !== 'per_visit') review.push(`Price is Jobber’s fixed $${price.toFixed(2)} ${billing === 'per_month' ? 'per month' : 'per year'} — check it.`)
     review.push('Tax is off — turn it on if this service is taxable.')
+
+    // Past visits: never made as visits here — a completed visit is what invoicing bills (loadCompletedServiceVisits reads
+    // every completed service visit, paused and ended plans included), so history rows would show up as ready to bill.
+    // The last visit day is kept instead: on this plan's review line and on the customer's "From Jobber" card.
+    const done = history ? Array.from(new Set(history.done)).sort() : []
+    const lastVisit = done.length ? done[done.length - 1] : null
+    if (lastVisit) review.push(`Last visit in Jobber: ${lastVisit} (${done.length} done). Past visits aren’t copied as visits.`)
     const start = r.start ?? options.today
     const end = r.end && r.end >= start ? r.end : null
     const ended = !!(end && end < options.today)
     if (ended) endedPlans += 1
     for (const n of review) problems.push({ severity: 'warning', file: r.where.file, row: r.where.row, message: n })
     const blocked = problems.some((p) => p.severity === 'error')
+    if (!blocked) {
+      bySource[sched.source] += 1
+      if (sched.source !== 'column' && guessed.length < 300) guessed.push({ label, how: sched.source })
+      if (!defaultSubId && assignedText && crewUnmatched.length < 300) crewUnmatched.push({ label, names: unmatchedNames })
+    } else {
+      if (price === null) priceBlank -= 1
+      if (defaultSubId) crewMatched -= 1
+    }
+    if (!blocked && lastVisit && cust) {
+      visitHistoryTotals.jobs += 1
+      visitHistoryTotals.visits += done.length
+      pushItem(b, {
+        kind: 'history',
+        source_id: `visits:${r.number}`,
+        label: `Job #${r.number}${r.title ? ` · ${r.title}` : ''} — visits`,
+        action: 'create',
+        target_id: null,
+        payload: { customer: cust.ref, type: 'visits', number: r.number, title: r.title, status: `${done.length} visit${done.length === 1 ? '' : 's'} done in Jobber`, open: false, total_cents: null, lines: null, dates: { last_visit: lastVisit, first_visit: done[0] }, notes: [] },
+        problems: [],
+      })
+    }
     const prior = planBySource.get(source)
     pushItem(b, {
       kind: 'plan',
@@ -828,9 +1026,13 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
             taxable: false,
             seasons: sched.seasons as Season[],
             preferred_weekday: sched.weekday,
+            default_sub_id: defaultSubId,
             start_date: start,
             end_date: end,
             ended,
+            schedule_source: sched.source,
+            last_visit: lastVisit,
+            crew_unmatched: defaultSubId ? [] : unmatchedNames,
             review,
           },
       problems,
@@ -841,6 +1043,7 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
   const invBySource = new Map(existing.invoices.filter((i) => i.import_source_id).map((i) => [i.import_source_id!, i]))
   const usedNumbers = new Set(existing.invoices.filter((i) => !i.import_source_id).map((i) => i.invoice_number.toLowerCase()))
   const invTotals = { open: 0, openBalanceCents: 0, paid: 0, draft: 0, void: 0 }
+  const fileOpen = { count: 0, balanceCents: 0 }
   const seenInvoices = new Set<string>()
   for (const inv of read.invoices) {
     const problems: Problem[] = []
@@ -851,7 +1054,22 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
     }
     seenInvoices.add(source)
     const label = `Invoice #${inv.number}`
-    const cust = customerFor(inv.who, inv.where, problems)
+    {
+      // What the file says is still owed, before anything is left out (reconciliation after Import).
+      const t = inv.totalCents ?? 0
+      const bal = inv.balanceCents ?? (/paid/i.test(inv.status ?? '') && !/awaiting|past due|unpaid|partial/i.test(inv.status ?? '') ? 0 : t)
+      const st0 = invoiceStatus(inv.status, t, Math.min(bal, t))
+      if (inv.totalCents !== null && t >= 0 && (st0.status === 'sent' || st0.status === 'partially_paid')) {
+        fileOpen.count += 1
+        fileOpen.balanceCents += Math.min(Math.max(bal, 0), t)
+      }
+    }
+    const found = customerFor(inv.who, inv.where, problems)
+    if (found === 'pilot') {
+      pushItem(b, { kind: 'invoice', source_id: source, label, action: 'skip', target_id: null, payload: {}, problems: [] })
+      continue
+    }
+    const cust = found
     const prop = cust ? propertyFor(cust, inv.who, inv.where, 'invprop') : null
     if (inv.totalCents === null) problems.push({ severity: 'error', file: inv.where.file, row: inv.where.row, message: 'No total — left out' })
     const total = inv.totalCents ?? 0
@@ -936,7 +1154,9 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
   // ---- history (quotes, one-off jobs): kept on the customer as "From Jobber", no deals or jobs made ------------------
   for (const q of read.quotes) {
     const problems: Problem[] = []
-    const cust = customerFor(q.who, q.where, problems)
+    const found = customerFor(q.who, q.where, problems)
+    if (found === 'pilot') continue
+    const cust = found
     const open = /awaiting|draft|changes requested|sent/i.test(q.status ?? '') && !/approved|converted|archived/i.test(q.status ?? '')
     pushItem(b, {
       kind: 'history',
@@ -950,7 +1170,9 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
   }
   for (const j of read.oneOff) {
     const problems: Problem[] = []
-    const cust = customerFor(j.who, j.where, problems)
+    const found = customerFor(j.who, j.where, problems)
+    if (found === 'pilot') continue
+    const cust = found
     pushItem(b, {
       kind: 'history',
       source_id: `job:${j.number}`,
@@ -976,7 +1198,17 @@ export function buildPlan(read: ReadResult, existing: ExistingSnapshot, addressK
       counts,
       newFields,
       invoices: invTotals,
-      plans: { total: counts.plan.create + counts.plan.update, fromVisits, ended: endedPlans },
+      plans: { total: counts.plan.create + counts.plan.update, fromVisits, ended: endedPlans, bySource, guessed, crewUnmatched, crewMatched, priceBlank, visitHistory: visitHistoryTotals },
+      fileTotals: {
+        clients: read.clients.length,
+        properties: read.clients.reduce((n, c) => n + (c.properties.length || (c.billing.line1 ? 1 : 0)), 0),
+        plans: read.recurring.length,
+        invoices: read.invoices.length,
+        openInvoices: fileOpen.count,
+        openBalanceCents: fileOpen.balanceCents,
+      },
+      autopay: b.items.filter((i) => i.kind === 'customer' && i.action !== 'skip' && i.payload.autopay === true).length,
+      pilot: options.pilot ? { clients: pilotIn, leftOut: pilotOut.size } : null,
       duplicates,
       problems: [...allProblems.filter((p) => p.severity === 'error'), ...allProblems.filter((p) => p.severity === 'warning')].slice(0, PROBLEM_LIST_LIMIT),
       problemCount: { errors, warnings: allProblems.length - errors },

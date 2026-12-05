@@ -12,6 +12,9 @@
 export const JOBBER_FILE_KINDS = ['clients', 'quotes', 'recurring_jobs', 'one_off_jobs', 'visits', 'invoices', 'products'] as const
 export type JobberFileKind = (typeof JOBBER_FILE_KINDS)[number]
 
+/** How many clients a pilot import brings over (here, not in plan.ts: the screen imports it and plan.ts is server-heavy). */
+export const PILOT_CLIENTS = 20
+
 /** Plain words for the upload list. */
 export const JOBBER_FILE_KIND_LABELS: Record<JobberFileKind, string> = {
   clients: 'Clients & properties',
@@ -27,6 +30,12 @@ export const JOBBER_FILE_KIND_LABELS: Record<JobberFileKind, string> = {
 export type ColumnTarget = string | 'custom:customer' | 'custom:property' | 'note' | 'ignore'
 
 type FieldDef = { key: string; label: string; aliases: string[] }
+
+/**
+ * "Pays automatically" columns (clients or recurring export). Only a yes/no is ever kept (lib/jobber-import/values.ts
+ * `autopayFlag`): the cell text — which can name a card — is never stored.
+ */
+const AUTOPAY_ALIASES = ['Automatic payments', 'Automatic payments enabled', 'Autopay', 'Auto pay', 'Auto-pay', 'Card on file', 'Payment method on file', 'Saved payment method', 'Automatic payment']
 
 const SERVICE_ADDRESS: FieldDef[] = [
   { key: 'service_street1', label: 'Service street', aliases: ['Service Street 1', 'Service street', 'Service Street', 'Street', 'Address', 'Address 1', 'Property street'] },
@@ -74,7 +83,8 @@ export const JOBBER_FIELDS: Record<JobberFileKind, FieldDef[]> = {
     { key: 'lead_source', label: 'Lead source', aliases: ['Lead Source'] },
     { key: 'archived', label: 'Archived', aliases: ['Archived'] },
     { key: 'property_name', label: 'Property name', aliases: ['Service Property Name', 'Property Name'] },
-    { key: 'note', label: 'Note', aliases: ['Note', 'Notes'] },
+    { key: 'note', label: 'Note', aliases: ['Note', 'Notes', 'Client notes', 'Client note'] },
+    { key: 'autopay', label: 'Pays automatically (yes/no)', aliases: AUTOPAY_ALIASES },
     ...BILLING_ADDRESS,
     ...SERVICE_ADDRESS,
   ],
@@ -104,16 +114,23 @@ export const JOBBER_FIELDS: Record<JobberFileKind, FieldDef[]> = {
     ...CLIENT_CONTACT,
     ...SERVICE_ADDRESS,
     ...BILLING_ADDRESS,
-    { key: 'billing_type', label: 'Billing type', aliases: ['Billing type'] },
+    { key: 'billing_type', label: 'Billing type', aliases: ['Billing type', 'Billing method', 'Billing'] },
+    { key: 'billing_frequency', label: 'How often it’s billed', aliases: ['Billing frequency', 'Invoicing frequency', 'Invoice frequency', 'Invoicing schedule', 'Invoice schedule', 'Billing schedule', 'Invoice reminders'] },
     { key: 'auto_invoice', label: 'Automatic invoicing', aliases: ['Automatic invoicing'] },
-    { key: 'assigned', label: 'Visits assigned to', aliases: ['Visits assigned to'] },
+    { key: 'autopay', label: 'Pays automatically (yes/no)', aliases: AUTOPAY_ALIASES },
+    { key: 'assigned', label: 'Visits assigned to', aliases: ['Visits assigned to', 'Assigned to', 'Team', 'Assigned team', 'Crew'] },
     { key: 'line_items', label: 'Line items', aliases: ['Line items'] },
     { key: 'total', label: 'Total', aliases: ['Total ($)', 'Total'] },
     { key: 'completed_visits', label: 'Completed visits', aliases: ['Completed visits'] },
     { key: 'invoice_count', label: 'Number of invoices', aliases: ['Number of invoices'] },
     { key: 'start', label: 'Schedule start date', aliases: ['Schedule start date', 'Start date'] },
     { key: 'end', label: 'Schedule end date', aliases: ['Schedule end date', 'End date'] },
-    { key: 'frequency', label: 'How often', aliases: ['Visit frequency', 'Frequency', 'Recurrence', 'Repeats'] },
+    // "How often visits are scheduled" (Jobber help, Recurring jobs report) — exact header text not published, so several spellings.
+    {
+      key: 'frequency',
+      label: 'How often',
+      aliases: ['Visit frequency', 'Frequency', 'Recurrence', 'Repeats', 'Repeat', 'Visit schedule', 'Visit recurrence', 'Recurring schedule', 'How often', 'How often visits are scheduled', 'Visit repeat', 'Schedule'],
+    },
   ],
   one_off_jobs: [
     { key: 'job_number', label: 'Job #', aliases: ['Job #', 'Job number'] },
@@ -138,7 +155,7 @@ export const JOBBER_FIELDS: Record<JobberFileKind, FieldDef[]> = {
     ...CLIENT_CONTACT,
     ...SERVICE_ADDRESS,
     { key: 'completed', label: 'Visit completed', aliases: ['Visit completed', 'Completed'] },
-    { key: 'assigned', label: 'Assigned to', aliases: ['Assigned to'] },
+    { key: 'assigned', label: 'Assigned to', aliases: ['Assigned to', 'Visits assigned to', 'Team', 'Crew'] },
     { key: 'line_items', label: 'Line items', aliases: ['Line items'] },
     { key: 'one_off_amount', label: 'One-off job ($)', aliases: ['One-off job ($)'] },
     { key: 'visit_amount', label: 'Visit based ($)', aliases: ['Visit based ($)'] },
@@ -195,7 +212,6 @@ const KNOWN_UNUSED: string[] = [
   'Sent invoices',
   'Sent invoices ($)',
   'Conversion rate',
-  'Payment method on file',
   'Sent by user',
   'Viewed in client hub',
   'Sent to',
@@ -223,6 +239,15 @@ const KNOWN_UNUSED: string[] = [
   'UTM campaign',
   'UTM content',
 ]
+
+/**
+ * Columns that can hold card or bank numbers. They are never brought over and can't be mapped to anything (no custom
+ * field, no note): customers re-enter cards on Stripe's page (Send card link), never from a CSV.
+ */
+const SENSITIVE_HEADER = /\b(card|cc|credit|debit)\s*(number|no|num|#)|\bcvv|\bcvc|\bcard\s*(security|verification)|\b(bank|routing|account)\s*(number|no|num|#)|\biban\b|\bssn\b|social security/i
+export function isSensitiveHeader(header: string): boolean {
+  return SENSITIVE_HEADER.test(header)
+}
 
 /** "Main Phone #s" → "main phone number s"; "Total ($)" → "total". Case, spaces and punctuation never matter. */
 export function headerKey(h: string): string {
@@ -252,7 +277,7 @@ export function fieldForHeader(kind: JobberFileKind, header: string): string | n
   return null
 }
 
-export type HeaderMapping = { header: string; target: ColumnTarget; known: boolean; customLabel?: string }
+export type HeaderMapping = { header: string; target: ColumnTarget; known: boolean; customLabel?: string; /** Card / bank number column: never brought over, whatever is picked. */ sensitive?: boolean }
 
 /**
  * The starting mapping for a file: every header → field / custom field / ignore. `known: false` = we did not recognise it
@@ -263,6 +288,7 @@ export type HeaderMapping = { header: string; target: ColumnTarget; known: boole
 export function defaultMapping(kind: JobberFileKind, headers: string[]): HeaderMapping[] {
   const used = new Set<string>()
   return headers.map((header) => {
+    if (isSensitiveHeader(header)) return { header, target: 'ignore', known: true, sensitive: true }
     const cf = customFieldLabel(header)
     if (cf) return { header, target: kind === 'clients' ? 'custom:customer' : 'ignore', known: true, customLabel: cf }
     const field = fieldForHeader(kind, header)
@@ -284,7 +310,7 @@ export function detectFileKind(headers: string[]): JobberFileKind | null {
   if (has('Invoice #') && has('Balance ($)', 'Balance', 'Total ($)', 'Status')) return 'invoices'
   if (has('Quote #') && has('Status', 'Total ($)', 'Line items', 'Approved date', 'Drafted date') && !has('Closed date')) return 'quotes'
   if (has('Job #') && has('Visit title', 'Visit completed', 'Visit based ($)', 'One-off job ($)')) return 'visits'
-  if (has('Job #') && has('Schedule end date', 'Billing type', 'Completed visits', 'Automatic invoicing', 'Number of invoices')) return 'recurring_jobs'
+  if (has('Job #') && has('Schedule end date', 'Billing type', 'Completed visits', 'Automatic invoicing', 'Number of invoices', 'Visit frequency', 'Billing frequency')) return 'recurring_jobs'
   if (has('Job #') && has('Closed date', 'Total revenue ($)', 'Invoice #s', 'Created date', 'Schedule start date')) return 'one_off_jobs'
   if (has('J-ID', 'Display Name', 'Billing Street 1', 'E-mails', 'Main Phone #s', 'Is Company?', 'First Name')) return 'clients'
   if (has('Unit Price', 'Unit price') && has('Name')) return 'products'
@@ -315,6 +341,7 @@ export function resolveMapping(kind: JobberFileKind, headers: string[], choices:
   const base = defaultMapping(kind, headers)
   const seen = new Set<string>()
   return base.map((m) => {
+    if (m.sensitive) return m
     const chosen = choices?.[m.header]
     let target: ColumnTarget = isColumnTarget(kind, chosen) ? chosen : m.target
     const isField = !['ignore', 'note', 'custom:customer', 'custom:property'].includes(target)
