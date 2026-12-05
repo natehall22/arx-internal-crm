@@ -15,7 +15,7 @@ export type AdoptedMark = { method: SignatureMethod; text: string | null; image:
 // Neutral black, not the brand color: these sheets sit on customer pages that carry the company's own look (as SignerFlow).
 const tabCls = (on: boolean) => `min-h-[48px] flex-1 rounded-ui border-2 text-base font-semibold ${on ? 'border-black bg-gray-900 text-white' : 'border-gray-400 bg-white text-[#2c2c2a]'}` // ui-ok: neutral selected tab on customer signing pages
 const inputCls = 'w-full min-h-[48px] rounded-ui border-2 border-gray-400 bg-white px-3 text-base text-black'
-const primaryCls = 'min-h-[52px] w-full rounded-ui bg-gray-900 px-4 text-lg font-semibold text-white disabled:opacity-50' // ui-ok: neutral primary on customer signing pages (same as SignerFlow)
+const primaryCls = 'min-h-[52px] w-full rounded-ui bg-gray-900 px-4 text-lg font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300' // ui-ok: neutral primary on customer signing pages (same as SignerFlow)
 
 /**
  * THE "Adopt your signature" sheet (bottom sheet on a phone): used by the rep (agreement step 3), the customer's agreement page
@@ -150,7 +150,7 @@ export function SignatureField({
         <button
           type="button"
           disabled={disabled}
-          className="flex min-h-[64px] w-full items-center justify-center rounded-ui border-2 border-dashed border-gray-500 bg-white px-4 text-lg font-semibold text-[#2c2c2a] disabled:opacity-50"
+          className="flex min-h-[64px] w-full items-center justify-center rounded-ui border-2 border-dashed border-gray-500 bg-white px-4 text-lg font-semibold text-[#2c2c2a] disabled:bg-gray-100 disabled:text-gray-600"
           onClick={() => setOpen(true)}
         >
           Tap to sign
