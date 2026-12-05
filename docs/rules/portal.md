@@ -63,3 +63,4 @@ system — a portal session is a row (`portal_sessions`) tied to ONE customer of
 
 - **Pre-launch (not blocking the prototype):** SMS sign-in (email only now), a staff view of `portal_login_events`, change-order signing
   inside the portal.
+- **Membership packages (2026-12-05):** the "Your service plan" line for a package is its included services (`planScheduleText` with `loadPlanIncluded`; an unreadable list shows no line, never a wrong one), and once the company day is past the plan's `term_end_date`, "Membership · month to month since <date>" (`monthToMonthSince`). Detail: service-plans-and-visits.md, "Package renewal".

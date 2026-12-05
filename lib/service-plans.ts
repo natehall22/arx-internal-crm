@@ -8,7 +8,7 @@
  * UTC-noon dates and daylight saving can never move a visit. The only clock input is "today", which the caller works out
  * in the company's own time zone (`ymdInZone`).
  */
-import { cleanIncludedServices, cleanTermMonths, servicesDueOn, PACKAGE_PLACEHOLDER_SEASONS, type IncludedService } from '@/lib/service-packages'
+import { cleanIncludedServices, cleanTermMonths, includedInForce, includedSummary, servicesDueOn, PACKAGE_PLACEHOLDER_SEASONS, type IncludedService } from '@/lib/service-packages'
 import { HEALTH_RESULTS, HEALTH_RESULT_STYLE } from '@/lib/health-result'
 import { cleanServiceLines } from '@/lib/visit-checklist'
 import { cleanEquipmentIds } from '@/lib/truck-sheet'
@@ -238,6 +238,16 @@ export function scheduleSummary(seasons: Season[]): string {
       return `${freq} ${span}`
     })
   return parts.length ? parts.join(', ') : 'No visits scheduled'
+}
+
+/**
+ * The one-line "what you get" for a plan or template: a package's included services (those in force on `today` for a sold plan)
+ * through `includedSummary`, else the season schedule. A package's seasons are a placeholder, so `scheduleSummary` alone would say
+ * "No visits scheduled". Used by the builder's plan list and the portal.
+ */
+export function planScheduleText(seasons: Season[], included?: readonly IncludedService[] | null, today?: string): string {
+  const live = included && included.length ? (today ? includedInForce(included, today) : [...included]) : []
+  return live.length ? includedSummary(live) : scheduleSummary(seasons)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

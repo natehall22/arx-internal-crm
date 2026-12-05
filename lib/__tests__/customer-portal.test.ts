@@ -542,3 +542,17 @@ describe('a changed email or a staff sign-out ends portal access', () => {
     expect(await getPortalSession(admin())).not.toBeNull()
   })
 })
+
+describe('membership package on the portal', () => {
+  test('shows what is included (not "No visits scheduled") and "month to month since" once the term has passed', async () => {
+    const s = await sessionFor(A, 'a2')
+    const plan = (db.tables.service_plans as Array<Record<string, unknown>>).find((p) => p.id === 'plan-a2')!
+    Object.assign(plan, { seasons: [{ from: '01-01', to: '12-31', frequency: 'none' }], included_services: [{ key: 'mow', name: 'Mowing', item_id: null, per_year: 28, months: [3, 4, 5, 6, 7, 8, 9, 10, 11] }, { key: 'aer', name: 'Aeration', item_id: null, per_year: 1, months: [9] }], term_end_date: '2020-12-31' })
+    const p = (await loadPortalHome(admin(), s))!.plans.find((x) => x.id === 'plan-a2')!
+    expect(p.schedule).toBe('Mowing · Aeration')
+    expect(p.monthToMonthSince).toBe('2021-01-01')
+    // Still inside the term: no month-to-month line.
+    plan.term_end_date = day(40)
+    expect((await loadPortalHome(admin(), s))!.plans.find((x) => x.id === 'plan-a2')!.monthToMonthSince).toBeNull()
+  })
+})

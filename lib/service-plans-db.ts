@@ -73,7 +73,7 @@ import type { MoveKind, RollReason } from '@/lib/work-order-rolls'
 import { upsertCustomer } from '@/lib/customers'
 import { createProperty, loadCustomerProperties } from '@/lib/properties-db'
 import { cleanPropertyInput } from '@/lib/properties'
-import { pausePeriodsFromChanges, readIncludedServices, refreshCurrentIncluded, servicesDueOn, termEndDate, type IncludedService, type PausePeriod } from '@/lib/service-packages'
+import { DEFAULT_TERM_MONTHS, pausePeriodsFromChanges, readIncludedServices, refreshCurrentIncluded, servicesDueOn, termEndDate, type IncludedService, type PausePeriod } from '@/lib/service-packages'
 import { readChecklist, readServiceLines, visitChecklist, type ChecklistItem } from '@/lib/visit-checklist'
 import { filterByCustomerScope, type CategoryScope } from '@/lib/category-scope'
 
@@ -142,6 +142,21 @@ async function attachIncluded(admin: SupabaseClient, orgId: string, plans: Servi
     // Could not read (or stored invalid): the plan is flagged, never treated as an ordinary plan (the generator skips it, edits and "done" refuse).
     if (!got || got.bad.has(p.id)) p.included_unreadable = true
   }
+}
+
+/**
+ * Where each package plan's term ends (`service_plans.term_end_date`, migration 202612050040), read apart from the plan columns.
+ * Display only (the portal's "month to month since"): a missing column or a failed read = none known, never an error. Billing and
+ * visits never read it (a package continues after its term).
+ */
+export async function loadPlanTermEnds(admin: SupabaseClient, orgId: string, ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  for (let i = 0; i < ids.length; i += ID_CHUNK) {
+    const { data, error } = await orgDb(admin, orgId).from('service_plans').select('id, term_end_date').in('id', ids.slice(i, i + ID_CHUNK))
+    if (error) return new Map()
+    for (const r of (data ?? []) as Array<{ id: string; term_end_date: string | null }>) if (typeof r.term_end_date === 'string' && isYmd(r.term_end_date)) out.set(r.id, r.term_end_date)
+  }
+  return out
 }
 
 export const INCLUDED_UNREADABLE = 'Could not read this plan’s included services — try again in a moment.'
@@ -702,7 +717,7 @@ async function prepareNewPlan(
   orgId: string,
   customerId: string | null,
   body: unknown
-): Promise<{ ok: true; base: Record<string, unknown>; v: ServicePlanInput } | Fail> {
+): Promise<{ ok: true; base: Record<string, unknown>; v: ServicePlanInput; termEnd: string | null } | Fail> {
   const b = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {}
   let base: Record<string, unknown> = {}
   let termMonths: number | null = null
@@ -715,14 +730,17 @@ async function prepareNewPlan(
         error: 'That plan template is not offered',
       }
     base = templatePlanValues(t, true)
-    if (t.included_services.length) termMonths = t.term_months
+    if (t.included_services.length) termMonths = t.term_months ?? DEFAULT_TERM_MONTHS
   }
   const merged: Record<string, unknown> = {
     ...base,
     ...Object.fromEntries(Object.entries(b).filter(([, v]) => v !== undefined)),
   }
-  // A package's term: unless the form names an end date, the plan ends when the term does (the office can change or extend it).
-  if (termMonths && !merged.end_date && typeof merged.start_date === 'string' && isYmd(merged.start_date)) merged.end_date = termEndDate(merged.start_date, termMonths)
+  // A package's term (Nathan, 2026-12-05: renewal): the plan does NOT end with the term. It records the term's last day
+  // (`service_plans.term_end_date`, migration 202612050040) and continues month to month at the same price until cancelled, so
+  // billing (`memberMonths`) and visits (`planVisitDates`) simply carry on — no renewal row, no second plan. An end date the form
+  // names (the office's choice) still ends it. No template term = the default 12 months, the same term the quote shows.
+  const termEnd = termMonths && typeof merged.start_date === 'string' && isYmd(merged.start_date) ? termEndDate(merged.start_date, termMonths) : null
   const clean = cleanPlanInput(merged)
   if (!clean.ok) return { ok: false, status: 400, error: clean.error }
   if ((clean.value.included_services?.length ?? 0) > 0 && !(await packagesReady(admin, orgId))) return { ok: false, status: 503, error: PACKAGES_NOT_READY }
@@ -736,7 +754,7 @@ async function prepareNewPlan(
     const bad = await machinesRefusal(admin, orgId, clean.value.equipment_item_ids)
     if (bad) return bad
   }
-  return { ok: true, base, v: p.value as ServicePlanInput }
+  return { ok: true, base, v: p.value as ServicePlanInput, termEnd: (clean.value.included_services?.length ?? 0) > 0 ? termEnd : null }
 }
 
 export async function createServicePlan(
@@ -753,7 +771,9 @@ export async function createServicePlan(
   const { base, v: prepared } = prep
   // Machines are saved after the insert (tolerant before migration 202612010060), never through the insert spread.
   const { equipment_item_ids: machines, included_services: pkg, ...v } = prepared
-  const { data, error } = await orgDb(admin, orgId)
+  // The term end (migration 202612050040) is a record only: before that column exists the plan is sold without it (it still
+  // continues after its term; only the portal's "month to month since" line is missing). Nothing is written by a failed insert.
+  const insertPlan = (withTermEnd: boolean) => orgDb(admin, orgId)
     .from('service_plans')
     .insert({
       ...v,
@@ -762,7 +782,7 @@ export async function createServicePlan(
       template_version: (base.template_version as number | undefined) ?? null,
       customer_id: customerId,
       status: 'active',
-      ...(pkg && pkg.length ? { included_services: pkg } : {}),
+      ...(pkg && pkg.length ? { included_services: pkg, ...(withTermEnd && prep.termEnd ? { term_end_date: prep.termEnd } : {}) } : {}),
       ...(opts.oneOff ? { one_off: true, ...(opts.oneOffKey ? { one_off_key: opts.oneOffKey } : {}) } : {}),
       created_by: userId,
       updated_by: userId,
@@ -774,6 +794,8 @@ export async function createServicePlan(
     })
     .select(SERVICE_PLAN_COLUMNS)
     .single()
+  let { data, error } = await insertPlan(true)
+  if (error && prep.termEnd && (error.code === '42703' || error.code === 'PGRST204') && /term_end_date/.test(String(error.message ?? ''))) ({ data, error } = await insertPlan(false))
   if (error || !data) {
     if (isServicePlansNotReadyError(error)) return { ok: false, status: 503, error: SERVICE_PLANS_NOT_READY }
     console.error('[service-plans] create failed', error)

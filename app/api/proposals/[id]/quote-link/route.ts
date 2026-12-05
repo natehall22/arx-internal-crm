@@ -64,7 +64,10 @@ async function status(admin: ReturnType<typeof createServiceClient>, orgId: stri
     if (!p.opportunity_id) problems.push('Start the quote from the customer’s deal first.')
     if (!(p.customer_name ?? '').trim() || !(p.customer_address ?? '').trim()) problems.push('Add the customer name and address.')
     const rec = recurringForSelection(ctx, defaultSelectedIds(ctx.lines))
+    // The same $0 rule the customer's approval applies (approve.ts): with no one-time total, the recurring estimate must be above $0.
+    const recCents = rec.chosen.reduce((n, c) => n + c.info.facts.firstSeasonCents, 0)
     if (ctx.lines.length === 0 || (price.totalCents <= 0 && rec.chosen.length === 0)) problems.push('Add at least one item with a price.')
+    else if (price.totalCents <= 0 && recCents <= 0) problems.push('The recurring service on this quote has nothing to bill from its start date (no visits or months). Check its price and start date.')
     // A recurring start date already past would start the plan late: the sender updates it first.
     const past = ctx.lines.filter((l) => isRecurringLine(l) && l.plan_start_date && l.plan_start_date < ctx.today)
     if (past.length > 0) problems.push(`The start date for ${past.map((l) => l.name).join(', ')} has passed. Update it before sending.`)

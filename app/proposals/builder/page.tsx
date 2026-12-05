@@ -5,7 +5,9 @@ import { categoryLabel } from '@/lib/categories'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { formatDate, formatMoney } from '@/lib/format'
-import { packageQuoteLine, startingPlan, withStartingLine } from '@/lib/quotes/package-quote'
+import { packageQuoteLine, startDefaultFor, startingPlan, withStartingLine, type PackageTileData } from '@/lib/quotes/package-quote'
+import PackageTile, { packageMoney } from '@/components/service-plans/PackageTile'
+import { monthYearLabel } from '@/lib/service-packages'
 import Nav from '@/components/Nav'
 import { ridgeHipCapOrderSummary } from '@/lib/hip-ridge-cap-squares'
 import { BUNDLES_PER_SQUARE, CAP_LF_PER_BUNDLE } from '@/lib/roof-shingle-constants'
@@ -126,9 +128,14 @@ interface LineItem {
 interface PlanTemplateOption {
   id: string
   name: string
+  /** A package's card text (copied onto its quote line); '' for an ordinary plan. */
+  description?: string
   basisLabel: string
   schedule: string
   defaultPrice: number | null
+  taxable?: boolean
+  /** A membership package: its card (`packageTileOf`). Null / missing = an ordinary plan. */
+  package?: PackageTileData | null
 }
 
 interface ProposalForm {
@@ -247,6 +254,8 @@ export default function ProposalBuilderPage() {
   const [planTemplates, setPlanTemplates] = useState<PlanTemplateOption[]>([])
   const [typedLine, setTypedLine] = useState({ name: '', qty: '1', unit: 'each', price: '', taxable: true })
   const [newPlan, setNewPlan] = useState({ templateId: '', price: '', start: '', weekday: '' })
+  /** The server's start dates for a new recurring line (company day): a plan a week out, a package the 1st of a month 7+ days out. */
+  const [planStartDefaults, setPlanStartDefaults] = useState<{ startDefault: string | null; packageStartDefault: string | null }>({ startDefault: null, packageStartDefault: null })
   /**
    * Sales tax (lib/sales-tax.ts). `taxRateIds === null` = legacy: one rate typed on this quote, every line taxed
    * (company not set up, or an older quote being edited). Otherwise the chosen company rates on the taxable lines.
@@ -395,9 +404,10 @@ export default function ProposalBuilderPage() {
       // "Quote" on a package card (Settings → Packages) arrives with ?plan_template=<id>: a NEW quote starts with that plan / package already ON it
       // as a recurring line (shown from step 1), starting on the server's default date (the rep can change it). Only a plan the builder itself
       // offers counts (a junk or another company's id is simply not in `servicePlanTemplates`); a plan with no price or start date is left to the picker below.
-      const start = startingPlan({ wanted: searchParams.get('plan_template'), proposalId: proposalIdParam, offered: data.servicePlanTemplates || [], startDefault: data.planStartDefault })
+      setPlanStartDefaults({ startDefault: data.planStartDefault ?? null, packageStartDefault: data.packageStartDefault ?? null })
+      const start = startingPlan({ wanted: searchParams.get('plan_template'), proposalId: proposalIdParam, offered: data.servicePlanTemplates || [], startDefault: data.planStartDefault, packageStartDefault: data.packageStartDefault })
       if (start?.kind === 'line') setRecurringLines((prev) => withStartingLine(prev, start, crypto.randomUUID()) as LineItem[])
-      else if (start) setNewPlan((p) => ({ ...p, templateId: start.templateId, price: start.price || p.price }))
+      else if (start) setNewPlan((p) => ({ ...p, templateId: start.templateId, price: start.price || p.price, start: p.start || start.start }))
       setPriceListId(data.priceListId ?? null)
       setTemplates(data.templates || [])
       setRoofingTypes(data.roofingTypes || [])
@@ -1436,7 +1446,14 @@ export default function ProposalBuilderPage() {
           <div data-testid="recurring-strip" className="mb-4 rounded-ui border border-amber-300 bg-amber-50 p-3 text-base font-semibold text-[#2c2c2a]">
             {recurringLines.map((l) => {
               const tpl = planTemplates.find((t) => t.id === l.service_plan_template_id)
-              return <p key={l.id}>{l.name} · {formatMoney(l.unit_price)}{tpl ? ` ${tpl.basisLabel}` : ''} · starts {l.plan_start_date ? formatDate(l.plan_start_date) : 'on a date you choose'}</p>
+              const pkg = tpl?.package
+              return (
+                <p key={l.id}>
+                  {l.name} · {formatMoney(l.unit_price)}{tpl ? ` ${tpl.basisLabel}` : ''}{pkg?.taxable ? ' + tax' : ''} · starts {l.plan_start_date ? formatDate(l.plan_start_date) : 'on a date you choose'}
+                  {/* A package bills its start month in full (memberMonths), so the first payment is the start month. */}
+                  {pkg && l.plan_start_date ? ` · first payment: ${monthYearLabel(l.plan_start_date)}` : ''}
+                </p>
+              )
             })}
           </div>
         ) : null}
@@ -2442,6 +2459,16 @@ export default function ProposalBuilderPage() {
                   </div>
                   <div className="text-right">
                     <h3 className="text-sm font-medium text-ink uppercase tracking-wider mb-2">Project Total</h3>
+                    {/* A plan / package-only quote has no one-time total: show what the customer pays a month (or visit / year) instead of $0. */}
+                    {lineItems.length === 0 && recurringLines.length > 0 ? (
+                      <p data-testid="preview-recurring-total" className="text-4xl font-bold" style={{ color: form.accent_color }}>
+                        {recurringLines.map((l) => {
+                          const tpl = planTemplates.find((t) => t.id === l.service_plan_template_id)
+                          const unit = tpl?.package ? '/mo' : tpl ? ` ${tpl.basisLabel}` : ''
+                          return `${packageMoney(Number(l.unit_price) || 0)}${unit}${tpl?.package?.taxable ? ' + tax' : ''}`
+                        }).join(' + ')}
+                      </p>
+                    ) : (
                     <p className="text-4xl font-bold" style={{ color: form.accent_color }}>
                       $
                       {primaryDisplayTotal.toLocaleString(undefined, {
@@ -2449,6 +2476,7 @@ export default function ProposalBuilderPage() {
                         maximumFractionDigits: 2,
                       })}
                     </p>
+                    )}
                     {form.financing_available && (
                       <p className="text-ink mt-1">
                         or ${displayMonthlyPayment.toFixed(2)}/mo for {form.financing_term_months} months
@@ -2580,12 +2608,36 @@ export default function ProposalBuilderPage() {
                         </div>
                       )
                     })}
-                    {planTemplates.length > 0 ? (
+                    {/* Packages as cards (the ONE PackageTile): Add puts it on the quote at its price, starting on the package default date. */}
+                    {planTemplates.some((t) => t.package) ? (
+                      <ul className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="builder-packages">
+                        {planTemplates.filter((t) => t.package).map((t) => {
+                          const onQuote = recurringLines.some((l) => l.service_plan_template_id === t.id)
+                          return (
+                            <li key={t.id} className="flex flex-col">
+                              <PackageTile pkg={t.package as PackageTileData} selected={onQuote}>
+                                <button
+                                  type="button"
+                                  className="min-h-[44px] flex-1 rounded-ui bg-[#1f2937] px-4 text-base font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                                  disabled={onQuote || !(t.defaultPrice != null && t.defaultPrice > 0)}
+                                  onClick={() => {
+                                    if (t.defaultPrice == null || !(t.defaultPrice > 0)) return
+                                    const start = startDefaultFor(t, planStartDefaults)
+                                    setRecurringLines((prev) => (prev.some((l) => l.service_plan_template_id === t.id) ? prev : [...prev, packageQuoteLine(t, t.defaultPrice as number, start, crypto.randomUUID())]))
+                                  }}
+                                >{onQuote ? 'On this quote' : 'Add to quote'}</button>
+                              </PackageTile>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    ) : null}
+                    {planTemplates.some((t) => !t.package) || newPlan.templateId ? (
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-4" data-testid="add-recurring">
                         <label className="block text-sm">Plan
-                          <select aria-label="Plan template" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={newPlan.templateId} onChange={(e) => { const t = planTemplates.find((x) => x.id === e.target.value); setNewPlan((p) => ({ ...p, templateId: e.target.value, price: t?.defaultPrice != null ? String(t.defaultPrice) : p.price })) }}>
+                          <select aria-label="Plan template" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={newPlan.templateId} onChange={(e) => { const t = planTemplates.find((x) => x.id === e.target.value); setNewPlan((p) => ({ ...p, templateId: e.target.value, price: t?.defaultPrice != null ? String(t.defaultPrice) : p.price, start: p.start || (t ? startDefaultFor(t, planStartDefaults) : '') })) }}>
                             <option value="">Choose a plan…</option>
-                            {planTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                            {planTemplates.filter((t) => !t.package || t.id === newPlan.templateId).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                           </select>
                         </label>
                         <label className="block text-sm">Price

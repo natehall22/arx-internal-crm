@@ -1,18 +1,33 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import { Button, Dialog, DialogContent, DialogFooter } from '@/components/ui'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
+import PackageTile from '@/components/service-plans/PackageTile'
+import { useQuotePackages } from '@/hooks/useQuotePackages'
+import { quoteBuilderHref } from '@/lib/quotes/package-quote'
 import { propertyDisplayName, type Property } from '@/lib/properties'
 
 interface Props {
   customerId: string
+  /** For the quote builder's customer line when a package is quoted. */
+  customerName?: string | null
 }
 
-export default function CreateAddOnOpportunityButton({ customerId }: Props) {
+/**
+ * New deal for an existing customer (POST /api/customers/[id]/add-on-opportunity; works for a customer with no deal yet, e.g. a
+ * Jobber import). "Quote a package" is the same deal + the quote builder opened with that package on it (`quoteBuilderHref`);
+ * offered only when GET /api/quote-packages lists packages this person may quote (never for a roofing company).
+ */
+export default function CreateAddOnOpportunityButton({ customerId, customerName = null }: Props) {
   const router = useRouter()
+  const packages = useQuotePackages()
+  const [pickPackage, setPickPackage] = useState(false)
+  const [quotePackage, setQuotePackage] = useState<string | null>(null)
+  // A second tap while a deal is being made must not make a second deal (state arrives too late; a ref is set on the tap).
+  const inFlight = useRef(false)
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -21,8 +36,9 @@ export default function CreateAddOnOpportunityButton({ customerId }: Props) {
   const [choices, setChoices] = useState<Property[] | null>(null)
   const [picked, setPicked] = useState<string>('')
 
-  const start = async () => {
+  const start = async (pkg: string | null = null) => {
     setError(null)
+    setQuotePackage(pkg)
     const res = await fetch(`/api/customers/${customerId}/properties`, { cache: 'no-store' }).catch(() => null)
     const data = (res && res.ok ? await res.json().catch(() => ({})) : {}) as { ready?: boolean; properties?: Property[] }
     const active = data.ready && Array.isArray(data.properties) ? data.properties.filter((p) => p.active) : []
@@ -31,6 +47,8 @@ export default function CreateAddOnOpportunityButton({ customerId }: Props) {
       setChoices(active)
       return
     }
+    // A package was just picked: that tap is the confirmation.
+    if (pkg) return void (await createAddOnOpportunity(null, pkg))
     const ok = await confirmDialog({
       title: 'New add-on opportunity?',
       description: 'This keeps the original completed project separate.',
@@ -39,7 +57,9 @@ export default function CreateAddOnOpportunityButton({ customerId }: Props) {
     if (ok) await createAddOnOpportunity(null)
   }
 
-  const createAddOnOpportunity = async (propertyId: string | null) => {
+  const createAddOnOpportunity = async (propertyId: string | null, pkg: string | null = quotePackage) => {
+    if (inFlight.current) return
+    inFlight.current = true
     setCreating(true)
     setError(null)
 
@@ -55,6 +75,10 @@ export default function CreateAddOnOpportunityButton({ customerId }: Props) {
         throw new Error(data.error || 'Failed to create add-on opportunity')
       }
 
+      if (data.opportunity_id && pkg) {
+        router.push(quoteBuilderHref({ opportunityId: data.opportunity_id, customerName, customerAddress: typeof data.address_text === 'string' ? data.address_text : '', planTemplate: pkg }))
+        return
+      }
       if (data.opportunity_id) {
         router.push(`/opportunities/${data.opportunity_id}`)
         return
@@ -64,15 +88,22 @@ export default function CreateAddOnOpportunityButton({ customerId }: Props) {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create add-on opportunity')
     } finally {
+      inFlight.current = false
       setCreating(false)
     }
   }
 
   return (
     <div className="flex flex-col items-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2">
+      {packages.length > 0 ? (
+        <Button type="button" variant="secondary" className="min-h-tap" disabled={creating} onClick={() => setPickPackage(true)}>
+          Quote a package
+        </Button>
+      ) : null}
       <button
         type="button"
-        onClick={() => void start()}
+        onClick={() => void start(null)}
         disabled={creating}
         className="inline-flex min-h-tap items-center gap-2 px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed text-sm font-medium"
       >
@@ -81,9 +112,40 @@ export default function CreateAddOnOpportunityButton({ customerId }: Props) {
         </svg>
         {creating ? 'Creating...' : 'New Add-On Opportunity'}
       </button>
+      </div>
+      {pickPackage ? (
+        <Dialog open onOpenChange={(open) => !open && setPickPackage(false)}>
+          <DialogContent title="Quote a package" description="Starts a new deal for this customer and opens the quote with the package on it.">
+            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="addon-packages">
+              {packages.map((p) => (
+                <li key={p.id} className="flex flex-col">
+                  <PackageTile pkg={p}>
+                    <Button
+                      type="button"
+                      className="min-h-tap flex-1"
+                      loading={creating}
+                      onClick={() => {
+                        setPickPackage(false)
+                        void start(p.id)
+                      }}
+                    >
+                      Quote {p.name}
+                    </Button>
+                  </PackageTile>
+                </li>
+              ))}
+            </ul>
+            <DialogFooter>
+              <Button type="button" variant="secondary" onClick={() => setPickPackage(false)}>
+                Cancel
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
       {error && <p className="max-w-xs text-right text-sm text-danger">{error}</p>}
       {choices ? (
-        <Dialog open onOpenChange={(open) => !open && !creating && setChoices(null)}>
+        <Dialog open onOpenChange={(open) => { if (!open && !creating) { setChoices(null); setQuotePackage(null) } }}>
           <DialogContent title="Which property?" description="The new opportunity uses this property's address. The original project stays separate.">
             <fieldset className="flex flex-col gap-2">
               <legend className="sr-only">Property</legend>
@@ -96,11 +158,11 @@ export default function CreateAddOnOpportunityButton({ customerId }: Props) {
             </fieldset>
             {error ? <p role="alert" className="text-ui-base text-danger">{error}</p> : null}
             <DialogFooter>
-              <Button type="button" variant="secondary" disabled={creating} onClick={() => setChoices(null)}>
+              <Button type="button" variant="secondary" disabled={creating} onClick={() => { setChoices(null); setQuotePackage(null) }}>
                 Cancel
               </Button>
               <Button type="button" loading={creating} disabled={!picked} onClick={() => void createAddOnOpportunity(picked)}>
-                Create opportunity
+                {quotePackage ? 'Start the quote' : 'Create opportunity'}
               </Button>
             </DialogFooter>
           </DialogContent>

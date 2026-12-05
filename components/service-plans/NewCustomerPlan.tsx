@@ -8,6 +8,8 @@ import CategoryPicker from '@/components/categories/CategoryPicker'
 import { useOrgCategories } from '@/hooks/useOrgCategories'
 import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea, toast } from '@/components/ui'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
+import { useQuotePackages } from '@/hooks/useQuotePackages'
+import PackageTile, { packageTitle } from '@/components/service-plans/PackageTile'
 import { quoteBuilderHref } from '@/lib/quotes/package-quote'
 import { manualLeadSourcesFor } from '@/lib/lead-sources'
 import { PlanFields, bodyFrom, formFromTemplate, planFormReady, type PlanEditorOptions, type PlanFormValues } from '@/components/service-plans/PlanForm'
@@ -40,6 +42,11 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
   const [phase, setPhase] = React.useState<'who' | 'plan'>('who')
   const [source, setSource] = React.useState('')
   const [busy, setBusy] = React.useState<'lead' | 'quote' | null>(null)
+  // A package to quote: the caller's (a package card's Quote) or one the person taps here. Set = quote mode (Start a quote is THE button).
+  const packages = useQuotePackages(startAll)
+  const [chosen, setChosen] = React.useState<string | null>(null)
+  const quoteTemplate = planTemplate ?? chosen
+  const quotePkg = quoteTemplate ? packages.find((x) => x.id === quoteTemplate) ?? null : null
 
   React.useEffect(() => {
     let live = true
@@ -66,6 +73,7 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
     setCategory(null)
     setSource('')
     setPhase('who')
+    setChosen(null)
     setForm(d ? formFromTemplate(d.templates.find((t) => t.id === planTemplate) ?? d.templates[0] ?? null, d) : null)
     setOpen(true)
   }
@@ -110,7 +118,7 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
       router.push(`/leads/${lead.id}`)
       return
     }
-    router.push(quoteBuilderHref({ opportunityId: out.opportunity_id, customerName: who.name.trim(), customerAddress: lead.address, planTemplate }))
+    router.push(quoteBuilderHref({ opportunityId: out.opportunity_id, customerName: who.name.trim(), customerAddress: lead.address, planTemplate: quoteTemplate }))
   }
   const set = (patch: Partial<PlanFormValues>) => setForm((f) => (f ? { ...f, ...patch } : f))
   const w = (patch: Partial<Who>) => setWho((x) => ({ ...x, ...patch }))
@@ -147,7 +155,11 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
       )}
       {open && (form || startAll) ? (
         <Dialog open onOpenChange={(o) => !o && !saving && setOpen(false)}>
-          <DialogContent className="scroll-pb-40" title={startAll ? 'New customer' : 'New customer + plan'} description={startAll ? 'Who and where. Then save a lead, start a quote or start a plan.' : 'Who, where, and which plan. Visits go on the calendar right away.'}>
+          <DialogContent
+            className="scroll-pb-40"
+            title={startAll && quotePkg ? `Quote: ${packageTitle(quotePkg)}` : startAll ? 'New customer' : 'New customer + plan'}
+            description={startAll && quoteTemplate ? 'Who and where. Then start the quote with this package on it.' : startAll ? 'Who and where. Then save a lead, start a quote or start a plan.' : 'Who, where, and which plan. Visits go on the calendar right away.'}
+          >
             <form
               className="flex flex-col gap-3 pb-2"
               onSubmit={(e) => {
@@ -185,6 +197,22 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
                 </Field>
               ) : null}
               {!startAll || phase === 'plan' ? <Field label="Gate code / access (optional)">{(a) => <Textarea {...a} className="text-base" rows={2} maxLength={1000} value={who.access_notes} onChange={(e) => w({ access_notes: e.target.value })} />}</Field> : null}
+              {startAll && phase === 'who' && !planTemplate && packages.length > 0 ? (
+                <fieldset className="flex flex-col gap-2" data-testid="sheet-packages">
+                  <legend className="text-ui-sm font-semibold text-ink">Quote a package (optional)</legend>
+                  <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {packages.map((p) => (
+                      <li key={p.id} className="flex flex-col">
+                        <PackageTile pkg={p} selected={chosen === p.id}>
+                          <Button type="button" variant={chosen === p.id ? 'primary' : 'secondary'} className="min-h-tap flex-1" aria-pressed={chosen === p.id} onClick={() => setChosen((c) => (c === p.id ? null : p.id))}>
+                            {chosen === p.id ? 'Chosen — tap to clear' : 'Choose'}
+                          </Button>
+                        </PackageTile>
+                      </li>
+                    ))}
+                  </ul>
+                </fieldset>
+              ) : null}
               {startAll && phase === 'who' ? (
                 <DialogFooter className="sticky bottom-0 flex-col bg-surface pt-2 sm:flex-row">
                   <Button type="button" variant="secondary" className="min-h-tap" disabled={busy !== null} onClick={() => setOpen(false)}>
@@ -193,10 +221,11 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
                   <Button type="button" variant="secondary" className="min-h-tap" loading={busy === 'lead'} disabled={busy !== null || !who.name.trim()} onClick={() => void saveAsLead()}>
                     Save as lead
                   </Button>
-                  <Button type="button" variant="secondary" className="min-h-tap" loading={busy === 'quote'} disabled={busy !== null || !who.name.trim() || !who.address_line1.trim()} onClick={() => void startQuote()}>
+                  <Button type="button" variant={quoteTemplate ? 'primary' : 'secondary'} className="min-h-tap" loading={busy === 'quote'} disabled={busy !== null || !who.name.trim() || !who.address_line1.trim()} onClick={() => void startQuote()}>
                     Start a quote
                   </Button>
-                  {d && form ? (
+                  {/* Quoting a package: the plan path is hidden (a package is sold by its quote). */}
+                  {d && form && !quoteTemplate ? (
                     <Button type="button" className="min-h-tap" disabled={busy !== null || !who.name.trim() || !who.address_line1.trim()} onClick={() => setPhase('plan')}>
                       Start a plan
                     </Button>

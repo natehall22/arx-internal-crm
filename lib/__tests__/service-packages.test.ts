@@ -192,13 +192,15 @@ describe('package template round trip, sale, visits', () => {
     expect((await loadTemplate(db.client, ORG, t.template.id))?.included_services).toHaveLength(1)
   })
 
-  it('selling it copies the list, ends the plan at the term, makes labelled visits, and never doubles on re-run', async () => {
+  it('selling it copies the list, records the term end (no end date), makes labelled visits, and never doubles on re-run', async () => {
     const db = seed()
     const t = await saveTemplate(db.client, ORG, 'u1', null, bronzeBody)
     if (!t.ok) throw new Error(t.error)
     const sold = await createServicePlan(db.client, ORG, 'u1', 'c1', { template_id: t.template.id, property_id: 'p1', start_date: '2027-03-01', preferred_weekday: 2, tier_key: 'monthly' }, NOW)
     if (!sold.ok) throw new Error(sold.error)
-    expect(sold.plan).toMatchObject({ billing_basis: 'per_month', price: 169, end_date: '2028-02-29' })
+    // Renewal (2026-12-05): the plan does not end with the term; it records the term's last day and continues month to month.
+    expect(sold.plan).toMatchObject({ billing_basis: 'per_month', price: 169, end_date: null })
+    expect((db.tables.service_plans as Array<{ id: string; term_end_date?: string }>).find((r) => r.id === sold.plan.id)?.term_end_date).toBe('2028-02-29')
     expect(sold.plan.included_services.map((s) => s.key)).toEqual(['mow', 'leaf', 'beds'])
     const first = visitsOf(db, sold.plan.id)
     expect(first.length).toBeGreaterThan(0)
@@ -407,7 +409,8 @@ describe('change package: upgrade mid-term', () => {
     const b = await saveTemplate(db.client, ORG, 'u1', null, bronzeBody)
     const g = await saveTemplate(db.client, ORG, 'u1', null, goldBody)
     if (!b.ok || !g.ok) throw new Error('template')
-    const p = await createServicePlan(db.client, ORG, 'u1', 'c1', { template_id: b.template.id, property_id: 'p1', start_date: '2027-03-01', preferred_weekday: 2, tier_key: 'monthly' }, NOW)
+    // An office-named end date (the old behaviour, still reachable per plan): change package must keep it.
+    const p = await createServicePlan(db.client, ORG, 'u1', 'c1', { template_id: b.template.id, property_id: 'p1', start_date: '2027-03-01', end_date: '2028-02-29', preferred_weekday: 2, tier_key: 'monthly' }, NOW)
     if (!p.ok) throw new Error(p.error)
     return { db, bronze: b.template, gold: g.template, plan: p.plan }
   }

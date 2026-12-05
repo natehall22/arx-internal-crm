@@ -143,6 +143,7 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
               <li key={p.id} className="py-3">
                 {p.imageUrl ? <PhotoBanner src={p.imageUrl} alt={p.name} className="mb-2 rounded-ui" /> : null}
                 <p className="text-lg font-bold">{p.name}{p.status === 'paused' ? ' (paused)' : ''}</p>
+                {p.monthToMonthSince ? <p className="text-base">Membership · month to month since {shortDate(p.monthToMonthSince)}</p> : null}
                 {p.address ? <p className="text-base">{p.address}</p> : null}
                 {p.schedule ? <p className="text-base">{p.schedule}</p> : null}
                 {p.price ? <p className="text-base">{p.price}</p> : null}

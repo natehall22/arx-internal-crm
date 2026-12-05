@@ -40,6 +40,17 @@ describe('planStartDefault', () => {
     expect(await run()).toBe('2026-12-11')
     zone = 'America/New_York'
   })
+  it('a package starts on the 1st of the first month at least 7 days out, from the company day (late evening, DST nights)', async () => {
+    const pkg = () => planStartDefault({} as never, 'o1', 'package')
+    at('2026-12-05T04:30:00Z') // Fri Dec 4 23:30 ET -> Dec 11 -> Jan 1
+    expect(await pkg()).toBe('2027-01-01')
+    at('2026-12-26T04:30:00Z') // Fri Dec 25 23:30 ET -> exactly 7 days -> Jan 1 (in UTC it is already Dec 26 -> would be Feb 1)
+    expect(await pkg()).toBe('2027-01-01')
+    at('2027-03-14T03:00:00Z') // spring-forward night, Sat Mar 13 22:00 EST -> Apr 1
+    expect(await pkg()).toBe('2027-04-01')
+    at('2027-10-25T03:30:00Z') // Sun Oct 24 23:30 EDT -> Oct 31 -> Nov 1 (crosses fall-back week)
+    expect(await pkg()).toBe('2027-11-01')
+  })
   it('a time zone read that fails gives no date (the builder then falls back to the picker)', async () => {
     jest.resetModules()
     jest.doMock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => { throw new Error('x') } }))

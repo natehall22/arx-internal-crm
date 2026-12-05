@@ -310,3 +310,48 @@ export function includedSummary(services: ReadonlyArray<{ name: string }>, max =
   const shown = names.slice(0, max).join(' · ')
   return names.length > max ? `${shown} +${names.length - max} more` : shown
 }
+
+/** "Jan 2027" from YYYY-MM (or a YYYY-MM-DD day). */
+export function monthYearLabel(ym: string): string {
+  return `${MONTH_NAMES[Number(ym.slice(5, 7)) - 1] ?? ''} ${ym.slice(0, 4)}`
+}
+
+/** "12 months, Jan 2027 – Dec 2027": a package's term from its start day (the start month is the first paid month, `memberMonths`). */
+export function termLabel(start: string, months: number): string {
+  return `${months} month${months === 1 ? '' : 's'}, ${monthYearLabel(start)} – ${monthYearLabel(termEndDate(start, months))}`
+}
+
+/**
+ * The package terms line on the quote, approval PDF and confirmation email (Nathan, 2026-12-05: a package continues month to month
+ * after its term). Says nothing about cancelling early either way: that policy is the owner's to decide (TODO in the rules file).
+ */
+export function packageTermsLine(months: number): string {
+  return `${months}-month membership, billed monthly. Continues month to month after that until cancelled.`
+}
+
+/** "Mowing 28× · Aeration 1×": what is included with how many of each (zero counts left out), through the one summary line. */
+export function includedCountsLine(services: ReadonlyArray<Pick<IncludedService, 'key' | 'name'>>, counts: ReadonlyMap<string, number>): string {
+  const shown = services.filter((s) => (counts.get(s.key) ?? 0) > 0).map((s) => ({ name: `${s.name.trim()} ${counts.get(s.key)}×` }))
+  return includedSummary(shown, shown.length)
+}
+
+/**
+ * A package's default start: the 1st of the first month that is at least 7 days after `today` (the company's day, YYYY-MM-DD).
+ * Dec 4 -> Jan 1; Dec 25 -> Jan 1 (exactly 7 days); Dec 26 -> Feb 1. Pure calendar maths on the day's own numbers (no time zone, no DST).
+ */
+export function packageStartDefault(today: string): string {
+  const d = new Date(utc(today) + 7 * DAY_MS)
+  const y = d.getUTCFullYear()
+  const m = d.getUTCMonth() + 1
+  if (d.getUTCDate() === 1) return `${y}-${String(m).padStart(2, '0')}-01`
+  return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`
+}
+
+/**
+ * After its term a package continues month to month (Nathan, 2026-12-05). The first day past the term (`termEnd` is the last day
+ * of a month, `termEndDate`) once `today` (the company's day) is past it; null while the term runs or when no term is recorded.
+ */
+export function monthToMonthSince(termEnd: string | null | undefined, today: string): string | null {
+  if (!termEnd || !/^\d{4}-\d{2}-\d{2}$/.test(termEnd) || today <= termEnd) return null
+  return `${monthAfter(termEnd.slice(0, 7))}-01`
+}

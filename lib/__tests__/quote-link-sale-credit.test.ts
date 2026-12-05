@@ -83,3 +83,27 @@ describe('quote link: recurring start date', () => {
     }
   })
 })
+
+describe('quote link: package-only quote ($0 one-time total)', () => {
+  const credit = { closerUserId: 'closer-1', setterUserId: null, isSelfGenerated: false }
+  const withLines = async (firstSeasonCents: number) => {
+    const c = ctx as unknown as { lines: unknown[]; today?: string; recurring?: object }
+    const saved = { lines: c.lines, today: c.today, recurring: c.recurring }
+    c.lines = [{ id: 'r1', name: 'Gold', line_total: 0, unit_price: 169, unit: 'each', service_plan_template_id: 't1', plan_start_date: '2027-01-01' }]
+    c.today = '2026-12-10'
+    c.recurring = { r1: { template: { id: 't1', version: 1, name: 'Gold', billing_basis: 'per_month', seasons: [], allowCustom: true, active: true, included_services: [{ key: 'mow' }] }, facts: { firstSeasonCents, termsLine: 'x' } } }
+    try {
+      return await call({ action: 'link', saleCredit: credit })
+    } finally {
+      Object.assign(c, saved)
+    }
+  }
+  it('sends when the package has months to bill (the same rule approval uses)', async () => {
+    expect((await withLines(12 * 16900)).status).toBe(200)
+  })
+  it('refuses when the recurring estimate is $0 (approval would refuse it too)', async () => {
+    const res = await withLines(0)
+    expect(res.status).toBe(409)
+    expect((await res.json()).error).toMatch(/nothing to bill/)
+  })
+})

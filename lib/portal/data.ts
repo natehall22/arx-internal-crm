@@ -15,7 +15,9 @@ import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
 import { loadOnlinePayments } from '@/lib/online-payments/accounts'
 import { cardExpired, cardLabel, loadCardOnFile } from '@/lib/online-payments/cards'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
-import { BILLING_BASIS_LABELS, scheduleSummary, ymdInZone, type BillingBasis, type Season } from '@/lib/service-plans'
+import { BILLING_BASIS_LABELS, planScheduleText, ymdInZone, type BillingBasis, type Season } from '@/lib/service-plans'
+import { loadPlanIncluded, loadPlanTermEnds } from '@/lib/service-plans-db'
+import { monthToMonthSince } from '@/lib/service-packages'
 import { customerVisitIds, loadCustomerJobPhotos, loadCustomerVisitPhotos } from '@/lib/customer-visit-photos'
 import { customerSignedDocPath } from '@/lib/files/files-object'
 import { loadOrgProfile, profileHasRoofMaterials } from '@/lib/org-profile'
@@ -37,7 +39,7 @@ export type PortalDocument = { id: string; title: string; kind: 'document' | 'ph
 /** A signed change order or a shared inspection report: opens through its own existing link. */
 export type PortalPaperwork = { id: string; title: string; href: string; date: string }
 export type { PortalCheckup, PortalJob }
-export type PortalPlan = { id: string; name: string; address: string | null; status: 'active' | 'paused'; schedule: string; price: string | null; nextVisit: string | null; imageUrl: string | null }
+export type PortalPlan = { id: string; name: string; address: string | null; status: 'active' | 'paused'; schedule: string; price: string | null; nextVisit: string | null; imageUrl: string | null; /** A package past its term: the day it went month to month (YYYY-MM-DD). */ monthToMonthSince: string | null }
 export type PortalMessage = { id: string; fromCustomer: boolean; body: string; date: string }
 export type PortalCard = { available: boolean; label: string | null; autopay: boolean; expired: boolean }
 
@@ -207,15 +209,20 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
   }
   // The plan type's photo (its template's), only for this customer's own plans' templates; no photo or a failed read = none.
   const planPhotos = await loadPhotoUrls(admin, orgId, 'service_plan_templates', ids.plans.map((p) => p.template_id))
+  // A package's line is what is included (its seasons are a placeholder that would read "No visits scheduled"). Display data: a
+  // failed read (null) or an unreadable list shows no schedule line rather than a wrong one.
+  const included = await loadPlanIncluded(admin, orgId, ids.plans.map((p) => p.id)).catch(() => null)
+  const termEnds = await loadPlanTermEnds(admin, orgId, ids.plans.map((p) => p.id)).catch(() => new Map<string, string>())
   const plans: PortalPlan[] = ids.plans.filter((p) => p.one_off !== true && (p.status === 'active' || p.status === 'paused')).map((p) => ({
     id: p.id,
     name: p.name,
     address: p.property_id ? addressOf.get(p.property_id) ?? null : null,
     status: p.status === 'paused' ? 'paused' : 'active',
-    schedule: Array.isArray(p.seasons) ? scheduleSummary(p.seasons as Season[]) : '',
+    schedule: !included || included.bad.has(p.id) ? '' : planScheduleText(Array.isArray(p.seasons) ? (p.seasons as Season[]) : [], included.lists.get(p.id), today),
     price: p.price == null ? null : `${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(Number(p.price))} ${BILLING_BASIS_LABELS[p.billing_basis as BillingBasis] ?? ''}`.trim(),
     nextVisit: nextByPlan.get(p.id) ?? null,
     imageUrl: (p.template_id && planPhotos.get(p.template_id)) || null,
+    monthToMonthSince: monthToMonthSince(termEnds.get(p.id), today),
   }))
 
   // ---- saved card / autopay ----

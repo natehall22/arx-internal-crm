@@ -20,7 +20,7 @@ export default function AccountCard({ customerId, customerName, leads, projects,
       <CardHeader><CardTitle>Account</CardTitle></CardHeader>
       <CardContent>
         <div className="flex flex-wrap items-center gap-2">
-          <CreateAddOnOpportunityButton customerId={customerId} />
+          <CreateAddOnOpportunityButton customerId={customerId} customerName={customerName} />
           <LinkProjectToCustomerButton customerId={customerId} customerName={customerName} />
           <Link href={`/work-orders/new?customer=${customerId}`} className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-4 text-ui-sm font-semibold text-ink">New work order</Link>
         </div>

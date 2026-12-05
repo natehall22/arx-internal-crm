@@ -67,3 +67,14 @@ describe('Quote button opens the existing New customer sheet, not a deal-less bu
     expect(document.querySelector('a[href^="/proposals/builder"]')).toBeNull()
   })
 })
+
+describe('PackageTile (the one package card)', () => {
+  it('formats the price with formatMoney (cents only when there are any) and shows "+ tax" for a taxable package', async () => {
+    const { default: PackageTile } = await import('@/components/service-plans/PackageTile')
+    const { packageTileOf } = await import('@/lib/quotes/package-quote')
+    const t = pkg({ taxable: true, pricing: { fields: [], tiers: [{ key: 'monthly', label: 'Monthly', price: 169.5, billingBasis: 'per_month', conditions: [] }], allowCustom: true } })
+    render(<PackageTile pkg={packageTileOf(t as never)} />)
+    expect(screen.getByText('$169.50')).toBeInTheDocument()
+    expect(screen.getByText(/\/mo \+ tax/)).toBeInTheDocument()
+  })
+})

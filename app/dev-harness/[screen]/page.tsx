@@ -272,7 +272,7 @@ const HARNESS_PORTAL_HOME = {
   paperwork: [] as Array<{ id: string; title: string; href: string; date: string }>,
   jobs: [] as PortalHomeJobs,
   checkups: [] as Array<{ id: string; title: string; when: string; booked: boolean }>,
-  plans: [{ id: 'p1', name: 'Weekly lawn care', address: '2410 Crawfordville Hwy', status: 'active' as const, schedule: 'Weekly Apr 1 – Oct 31', price: '$95.00 per visit', nextVisit: '2026-11-17', imageUrl: null }],
+  plans: [{ id: 'p1', name: 'Weekly lawn care', address: '2410 Crawfordville Hwy', status: 'active' as const, schedule: 'Weekly Apr 1 – Oct 31', price: '$95.00 per visit', nextVisit: '2026-11-17', imageUrl: null, monthToMonthSince: null }],
   card: { available: true, label: 'Visa •••• 4242', autopay: true, expired: false },
   messages: [{ id: 'm1', fromCustomer: false, body: 'See you Tuesday!', date: '2026-11-09T12:00:00Z' }],
 }

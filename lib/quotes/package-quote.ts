@@ -4,6 +4,40 @@
  * sheet (its Start a quote) and the builder itself, so they can never disagree.
  */
 import { templateOfferedOnQuote } from '@/lib/quotes/recurring'
+import { DEFAULT_TERM_MONTHS, includedSummary, packagePrice, type IncludedService } from '@/lib/service-packages'
+
+/**
+ * What a package card shows (`components/service-plans/PackageTile.tsx`, the ONE card): Settings → Packages, the builder's
+ * Recurring service picker, the New customer sheet and the Customer File's "Quote a package". Built only by `packageTileOf`.
+ */
+export type PackageTileData = {
+  id: string
+  name: string
+  imageUrl: string | null
+  /** The monthly price (the package's one price tier), or null when it has none. */
+  price: number | null
+  termMonths: number
+  description: string
+  /** "Mowing · Leaf removal · Bed maintenance +2 more" */
+  included: string
+  /** Sales tax is added on top (the template's `taxable`). */
+  taxable: boolean
+  active: boolean
+}
+
+export function packageTileOf(t: { id: string; name: string; image_url?: string | null; description?: string | null; term_months?: number | null; taxable?: boolean; active: boolean; included_services?: readonly IncludedService[] | null; pricing: { tiers: Array<{ price: number }> } }): PackageTileData {
+  return {
+    id: t.id,
+    name: t.name,
+    imageUrl: t.image_url ?? null,
+    price: packagePrice(t),
+    termMonths: t.term_months && t.term_months > 0 ? t.term_months : DEFAULT_TERM_MONTHS,
+    description: (t.description ?? '').trim(),
+    included: includedSummary(t.included_services ?? []),
+    taxable: t.taxable === true,
+    active: t.active,
+  }
+}
 
 /**
  * The quote builder address. A quote needs a deal (the send link and approval refuse one without), so every start goes
@@ -31,12 +65,12 @@ export function packageQuotable(
   return features.servicePlans && features.quoteApproval && !features.squaresPricing && templateOfferedOnQuote({ active: t.active, billing_basis: t.billing_basis, allowCustom: t.pricing.allowCustom }) && typeof price === 'number' && price > 0
 }
 
-/** The recurring quote line a package starts a quote with (price = the package's price, start = a date the rep can change). */
-export function packageQuoteLine(t: { id: string; name: string }, price: number, startDate: string, id: string) {
-  return { id, pricebook_item_id: null, category: 'Recurring service', name: t.name, description: '', unit: 'each', quantity: 1, unit_price: price, line_total: 0, is_adder: false, show_to_customer: true, service_plan_template_id: t.id, plan_start_date: startDate, plan_weekday: null as number | null }
+/** The recurring quote line a package starts a quote with (price = the package's price, start = a date the rep can change; the template's description rides along to the customer). */
+export function packageQuoteLine(t: { id: string; name: string; description?: string | null }, price: number, startDate: string, id: string) {
+  return { id, pricebook_item_id: null, category: 'Recurring service', name: t.name, description: (t.description ?? '').trim(), unit: 'each', quantity: 1, unit_price: price, line_total: 0, is_adder: false, show_to_customer: true, service_plan_template_id: t.id, plan_start_date: startDate, plan_weekday: null as number | null }
 }
 
-export type StartingPlan = { kind: 'line'; template: { id: string; name: string }; price: number; start: string } | { kind: 'picker'; templateId: string; price: string }
+export type StartingPlan = { kind: 'line'; template: { id: string; name: string; description?: string | null }; price: number; start: string } | { kind: 'picker'; templateId: string; price: string; start: string }
 
 /**
  * What a builder opened with `?plan_template=` does with it. Nothing unless it is a NEW quote (no `proposal_id`) and the id is one of
@@ -44,12 +78,19 @@ export type StartingPlan = { kind: 'line'; template: { id: string; name: string 
  * company's id is simply not found). A plan with a price and a start date goes on the quote as a line at once; otherwise the
  * "Add recurring service" picker is preselected for the rep to finish.
  */
-export function startingPlan(a: { wanted: string | null; proposalId: string | null; offered: Array<{ id: string; name: string; defaultPrice: number | null }>; startDefault: unknown }): StartingPlan | null {
+export function startingPlan(a: { wanted: string | null; proposalId: string | null; offered: Array<{ id: string; name: string; description?: string | null; defaultPrice: number | null; package?: unknown }>; startDefault: unknown; packageStartDefault?: unknown }): StartingPlan | null {
   if (!a.wanted || a.proposalId) return null
   const t = a.offered.find((x) => x.id === a.wanted)
   if (!t) return null
-  if (t.defaultPrice != null && t.defaultPrice > 0 && typeof a.startDefault === 'string' && a.startDefault) return { kind: 'line', template: { id: t.id, name: t.name }, price: t.defaultPrice, start: a.startDefault }
-  return { kind: 'picker', templateId: t.id, price: t.defaultPrice != null ? String(t.defaultPrice) : '' }
+  const start = startDefaultFor(t, a)
+  if (t.defaultPrice != null && t.defaultPrice > 0 && start) return { kind: 'line', template: { id: t.id, name: t.name, description: t.description ?? '' }, price: t.defaultPrice, start }
+  return { kind: 'picker', templateId: t.id, price: t.defaultPrice != null ? String(t.defaultPrice) : '', start }
+}
+
+/** The start a new recurring line gets: a package starts on the 1st of a month (`packageStartDefault`), any other plan a week out. '' = none. */
+export function startDefaultFor(t: { package?: unknown }, d: { startDefault?: unknown; packageStartDefault?: unknown }): string {
+  const v = t.package ? d.packageStartDefault : d.startDefault
+  return typeof v === 'string' ? v : ''
 }
 
 /** Add the starting plan's line unless that plan is already on the quote (a second run, a strict-mode double effect: exactly one line). */

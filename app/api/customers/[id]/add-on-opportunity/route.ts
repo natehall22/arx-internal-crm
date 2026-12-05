@@ -151,6 +151,8 @@ export async function POST(
     return NextResponse.json({
       success: true,
       opportunity_id: opportunity.id,
+      // The deal's address, so "Quote a package" can open the quote builder for it (quoteBuilderHref).
+      address_text: opportunityAddress,
     })
   } catch (error) {
     console.error('POST /api/customers/[id]/add-on-opportunity', error)

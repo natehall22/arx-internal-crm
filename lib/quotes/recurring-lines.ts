@@ -10,11 +10,13 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { roundMoney } from '@/lib/money'
 import { loadOrgFeatures } from '@/lib/org-features'
-import { isRecurringLine, templateOfferedOnQuote } from '@/lib/quotes/recurring'
-import { BILLING_BASIS_LABELS, addDaysYmd, isYmd, ymdInZone, scheduleSummary, type BillingBasis } from '@/lib/service-plans'
+import { packageTileOf, type PackageTileData } from '@/lib/quotes/package-quote'
+import { isPackageTemplate, isRecurringLine, templateOfferedOnQuote } from '@/lib/quotes/recurring'
+import { packageStartDefault } from '@/lib/service-packages'
+import { BILLING_BASIS_LABELS, addDaysYmd, isYmd, ymdInZone, planScheduleText, type BillingBasis } from '@/lib/service-plans'
 import { loadTemplate, loadTemplates } from '@/lib/service-plans-db'
 
-export type BuilderPlanTemplate = { id: string; name: string; billing_basis: BillingBasis; basisLabel: string; schedule: string; defaultPrice: number | null }
+export type BuilderPlanTemplate = { id: string; name: string; description: string; billing_basis: BillingBasis; basisLabel: string; schedule: string; defaultPrice: number | null; taxable: boolean; /** A membership package: its card. Null = an ordinary plan. */ package: PackageTileData | null }
 
 /** Both company switches on? */
 export async function recurringQuoteLinesOn(admin: SupabaseClient, orgId: string): Promise<boolean> {
@@ -28,13 +30,28 @@ export async function builderPlanTemplates(admin: SupabaseClient, orgId: string)
   const { templates } = await loadTemplates(admin, orgId, { activeOnly: true })
   return templates
     .filter((t) => templateOfferedOnQuote({ active: t.active, billing_basis: t.billing_basis, allowCustom: t.pricing.allowCustom }))
-    .map((t) => ({ id: t.id, name: t.name, billing_basis: t.billing_basis, basisLabel: BILLING_BASIS_LABELS[t.billing_basis], schedule: scheduleSummary(t.seasons), defaultPrice: t.pricing.tiers[0]?.price ?? null }))
+    .map((t) => ({
+      id: t.id,
+      name: t.name,
+      // Only a package's description goes on the quote (its customer-facing card text); an ordinary template's may be office notes.
+      description: isPackageTemplate(t) ? (t.description ?? '').trim() : '',
+      billing_basis: t.billing_basis,
+      basisLabel: BILLING_BASIS_LABELS[t.billing_basis],
+      schedule: planScheduleText(t.seasons, t.included_services),
+      defaultPrice: t.pricing.tiers[0]?.price ?? null,
+      taxable: t.taxable === true,
+      package: isPackageTemplate(t) ? packageTileOf(t) : null,
+    }))
 }
 
-/** The start date a new recurring line gets before the rep changes it: a week from today in the COMPANY's time zone. Null when it cannot be worked out. */
-export async function planStartDefault(admin: SupabaseClient, orgId: string): Promise<string | null> {
+/**
+ * The start date a new recurring line gets before the rep changes it, from today in the COMPANY's time zone: a plan a week out,
+ * a membership package the 1st of the first month at least 7 days out (`packageStartDefault`). Null when it cannot be worked out.
+ */
+export async function planStartDefault(admin: SupabaseClient, orgId: string, kind: 'plan' | 'package' = 'plan'): Promise<string | null> {
   try {
-    return addDaysYmd(ymdInZone(new Date(), await loadOrgTimeZone(admin, orgId)), 7)
+    const today = ymdInZone(new Date(), await loadOrgTimeZone(admin, orgId))
+    return kind === 'package' ? packageStartDefault(today) : addDaysYmd(today, 7)
   } catch {
     return null
   }

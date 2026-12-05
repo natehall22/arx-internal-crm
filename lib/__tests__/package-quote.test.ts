@@ -33,10 +33,10 @@ describe('startingPlan (?plan_template=)', () => {
     expect(run({ wanted: '../../etc' })).toBeNull()
   })
   it('an existing quote (proposal_id) together with plan_template: nothing', () => expect(run({ proposalId: 'p1' })).toBeNull())
-  it('an offered priced plan becomes a line at once with the default start date', () => expect(run()).toEqual({ kind: 'line', template: { id: 'gold', name: 'Gold' }, price: 169, start: '2026-12-11' }))
+  it('an offered priced plan becomes a line at once with the default start date', () => expect(run()).toEqual({ kind: 'line', template: { id: 'gold', name: 'Gold', description: '' }, price: 169, start: '2026-12-11' }))
   it('no price or no start date: the picker is preselected instead', () => {
-    expect(run({ wanted: 'noprice' })).toEqual({ kind: 'picker', templateId: 'noprice', price: '' })
-    expect(run({ startDefault: null })).toEqual({ kind: 'picker', templateId: 'gold', price: '169' })
+    expect(run({ wanted: 'noprice' })).toEqual({ kind: 'picker', templateId: 'noprice', price: '', start: '2026-12-11' })
+    expect(run({ startDefault: null })).toEqual({ kind: 'picker', templateId: 'gold', price: '169', start: '' })
   })
   it('the line is added exactly once, however many times the load runs', () => {
     const plan = run() as Extract<ReturnType<typeof startingPlan>, { kind: 'line' }>

@@ -3,12 +3,11 @@
 import * as React from 'react'
 import Link from 'next/link'
 
-import { PhotoBanner } from '@/components/ui/photo-banner'
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from '@/components/ui'
+import { Button, Card, CardContent, CardHeader, CardTitle } from '@/components/ui'
 import NewCustomerPlan from '@/components/service-plans/NewCustomerPlan'
+import PackageTile from '@/components/service-plans/PackageTile'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
-import { packageQuotable } from '@/lib/quotes/package-quote'
-import { includedSummary, packagePrice } from '@/lib/service-packages'
+import { packageQuotable, packageTileOf } from '@/lib/quotes/package-quote'
 import type { ServicePlanTemplate } from '@/lib/service-plans'
 
 type Load = { ready: boolean; canEdit: boolean; templates: ServicePlanTemplate[] }
@@ -57,32 +56,18 @@ export default function PackagesCard() {
         ) : (
           // One column on a phone, 2-3 across on a desktop; every card the same height (the buttons sit at the bottom).
           <ul className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {packages.map((t) => {
-              const price = packagePrice(t)
-              const included = includedSummary(t.included_services)
-              return (
-                <li key={t.id} className="flex flex-col overflow-hidden rounded-ui border border-surface-line bg-surface">
-                  {t.image_url ? <PhotoBanner src={t.image_url} alt={t.name} /> : null}
-                  <div className="flex flex-1 flex-col gap-1 p-4">
-                    <p className="break-words text-ui-lg font-semibold text-ink">
-                      {t.name} {!t.active ? <Badge>Not offered</Badge> : null}
-                    </p>
-                    <p className="text-3xl font-bold text-ink">{price != null ? `$${price.toLocaleString('en-US')}` : 'No price'}<span className="text-ui-base font-normal"> /mo</span></p>
-                    <p className="text-ui-sm text-ink">{t.term_months ?? 12} month term</p>
-                    {t.description ? <p className="break-words text-ui-base text-ink">{t.description}</p> : null}
-                    {included ? <p className="break-words text-ui-sm font-semibold text-ink">{included}</p> : null}
-                    <div className="mt-auto flex flex-wrap gap-2 pt-3">
-                      {packageQuotable(t, features) ? (
-                        <Button className="flex-1" onClick={() => setQuoteFor({ id: t.id })}>Quote</Button>
-                      ) : null}
-                      <Button asChild variant="secondary" className="flex-1">
-                        <Link href={`/admin/packages/${t.id}`}>Edit</Link>
-                      </Button>
-                    </div>
-                  </div>
-                </li>
-              )
-            })}
+            {packages.map((t) => (
+              <li key={t.id} className="flex flex-col">
+                <PackageTile pkg={packageTileOf(t)}>
+                  {packageQuotable(t, features) ? (
+                    <Button className="flex-1" onClick={() => setQuoteFor({ id: t.id })}>Quote</Button>
+                  ) : null}
+                  <Button asChild variant="secondary" className="flex-1">
+                    <Link href={`/admin/packages/${t.id}`}>Edit</Link>
+                  </Button>
+                </PackageTile>
+              </li>
+            ))}
           </ul>
         )}
       </CardContent>
