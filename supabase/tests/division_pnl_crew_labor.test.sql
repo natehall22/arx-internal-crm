@@ -6,7 +6,8 @@
 -- The real columns the views / functions read that the revenue harness's minimal copies lack.
 ALTER TABLE job_cost_lines ADD COLUMN IF NOT EXISTS org_id uuid, ADD COLUMN IF NOT EXISTS incurred_on date, ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now(),
   ADD COLUMN IF NOT EXISTS cost_code text, ADD COLUMN IF NOT EXISTS cost_type text, ADD COLUMN IF NOT EXISTS source text, ADD COLUMN IF NOT EXISTS time_week_ending date,
-  ADD COLUMN IF NOT EXISTS approved boolean, ADD COLUMN IF NOT EXISTS updated_at timestamptz;
+  ADD COLUMN IF NOT EXISTS approved boolean, ADD COLUMN IF NOT EXISTS updated_at timestamptz,
+  ADD COLUMN IF NOT EXISTS approved_by uuid, ADD COLUMN IF NOT EXISTS approved_at timestamptz, ADD COLUMN IF NOT EXISTS deleted_by uuid;
 CREATE UNIQUE INDEX IF NOT EXISTS job_cost_lines_time_week_once ON job_cost_lines (job_id, time_week_ending) WHERE time_week_ending IS NOT NULL; -- 202611110070
 CREATE TABLE IF NOT EXISTS org_cost_codes (org_id uuid, code text, label text);
 CREATE TABLE IF NOT EXISTS payroll_periods (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, cutoff_at timestamptz, status text DEFAULT 'open');
@@ -23,8 +24,8 @@ CREATE TEMP TABLE pnl_cols_before AS SELECT attnum, attname FROM pg_attribute WH
 DO $t$
 DECLARE
   o3 uuid := 'cccccccc-0000-4000-8000-000000000003'; u3 uuid := 'cccccccc-0000-4000-8000-0000000000a3';
-  c3 uuid := 'cccccccc-0000-4000-8000-0000000000c3'; p3 uuid; tpl uuid; plan_id uuid; v_lawn uuid; v_wash uuid; v_job uuid; j uuid; j2 uuid;
-  per uuid; r jsonb; run uuid; other_before numeric; n int;
+  c3 uuid := 'cccccccc-0000-4000-8000-0000000000c3'; p3 uuid; tpl uuid; plan_id uuid; v_lawn uuid; v_wash uuid; v_job uuid; j uuid; j2 uuid; j3 uuid; u record;
+  per uuid; per2 uuid; r jsonb; run uuid; other_before numeric; n int;
 BEGIN
   -- old columns unchanged, in the same order; one column appended
   ASSERT (SELECT array_agg(attname ORDER BY attnum) FROM pg_attribute WHERE attrelid = 'rpt_division_pnl'::regclass AND attnum > 0 AND NOT attisdropped)
@@ -67,7 +68,8 @@ BEGIN
   ASSERT (SELECT sum(cost) FROM rpt_division_pnl WHERE org_id = o3 AND line = 'Crew hours not costed — no pay rate') = 0, 'P2 no cost on those rows';
 
   -- P3 crew time not on work = clock-fed hourly pay of the week - clock cost of the week, dated the week ending
-  ASSERT NOT EXISTS (SELECT 1 FROM rpt_division_pnl WHERE org_id = o3 AND line = 'Crew time not on work'), 'P3 nothing before any clock pay';
+  -- costed labor with no clock pay yet: the week shows the labor as negative (the sum identity, full outer join)
+  ASSERT (SELECT cost FROM rpt_division_pnl WHERE org_id = o3 AND line = 'Crew time not on work') = -115, 'P3 before any clock pay';
   INSERT INTO payroll_periods (org_id, cutoff_at, status) VALUES (o3, '2026-06-08 03:59:59.999+00', 'open') RETURNING id INTO per; -- Sun 7 Jun 23:59:59 local
   INSERT INTO payroll_rep_hours (org_id, payroll_period_id, user_id, hourly_earnings, hours_source) VALUES
     (o3, per, u3, 150.004, 'clock'),   -- rounds to 150.00 like the Hourly pay line
@@ -81,10 +83,25 @@ BEGIN
   ASSERT (SELECT cost FROM rpt_division_pnl WHERE org_id = o3 AND line = 'Crew time not on work') = 85, 'P3 archived line out';
   UPDATE job_cost_lines SET deleted_at = NULL, status = 'active' WHERE job_id = j;
   UPDATE payroll_periods SET status = 'cancelled' WHERE id = per;
-  ASSERT NOT EXISTS (SELECT 1 FROM rpt_division_pnl WHERE org_id = o3 AND line = 'Crew time not on work'), 'P3 cancelled week out';
+  ASSERT (SELECT cost FROM rpt_division_pnl WHERE org_id = o3 AND line = 'Crew time not on work') = -115, 'P3 cancelled week pays nothing';
   UPDATE payroll_periods SET status = 'open' WHERE id = per;
   -- profit adds up per division (revenue - every cost row)
   ASSERT (SELECT sum(profit) FROM rpt_division_pnl WHERE org_id = o3) = (SELECT sum(revenue) - sum(cost) FROM rpt_division_pnl WHERE org_id = o3), 'P4 profit adds up';
+  -- P4b the sum identity holds with a week that has costed labor and NO clock pay (full outer join), and a pay-only week
+  INSERT INTO visit_labor_costs (org_id, work_order_id, week_ending, work_date, amount, seconds) VALUES (o3, v_wash, '2026-06-14', '2026-06-12', 33, 3600);
+  INSERT INTO payroll_periods (org_id, cutoff_at, status) VALUES (o3, '2026-06-22 03:59:59.999+00', 'open') RETURNING id INTO per2;
+  INSERT INTO payroll_rep_hours (org_id, payroll_period_id, user_id, hourly_earnings, hours_source) VALUES (o3, per2, u3, 12, 'clock');
+  ASSERT (SELECT cost FROM rpt_division_pnl WHERE org_id = o3 AND line = 'Crew time not on work' AND entry_date = '2026-06-14') = -33, 'P4b cost-only week';
+  ASSERT (SELECT cost FROM rpt_division_pnl WHERE org_id = o3 AND line = 'Crew time not on work' AND entry_date = '2026-06-21') = 12, 'P4b pay-only week';
+  ASSERT (SELECT sum(cost) FROM rpt_division_pnl WHERE org_id = o3 AND (line = 'Crew time not on work' OR (line = 'Labor' AND pnl_id NOT LIKE '%|lender_fee')))
+       = (SELECT sum(round(h.hourly_earnings, 2)) FROM payroll_rep_hours h WHERE h.org_id = o3 AND h.hours_source = 'clock' AND h.hourly_earnings > 0),
+         'P4b not on work + clock labor = clock pay';
+  -- P4c the cost lease answers false (never NULL) while held, and frees on unlock
+  ASSERT public.time_cost_try_lock(o3, 'visit:x:w', '00000000-0000-4000-8000-000000000001', 15) IS TRUE, 'P4c first holder';
+  ASSERT public.time_cost_try_lock(o3, 'visit:x:w', '00000000-0000-4000-8000-000000000002', 15) IS FALSE, 'P4c second waits (false, not NULL)';
+  PERFORM public.time_cost_unlock(o3, 'visit:x:w', '00000000-0000-4000-8000-000000000001');
+  ASSERT public.time_cost_try_lock(o3, 'visit:x:w', '00000000-0000-4000-8000-000000000002', 15) IS TRUE, 'P4c free after unlock';
+  ASSERT NOT has_function_privilege('authenticated', 'public.time_cost_try_lock(uuid, text, uuid, integer)', 'execute'), 'P4c not for the browser';
   -- P5 nothing leaks into other companies
   ASSERT (SELECT coalesce(sum(cost), 0) FROM rpt_division_pnl WHERE org_id <> o3) = other_before, 'P5 other companies unchanged';
 
@@ -112,29 +129,46 @@ BEGIN
   EXCEPTION WHEN unique_violation THEN NULL;
   END;
 
-  -- D1 data fix: a pre-daily weekly line is listed, snapshotted, recomputed (simulated: the app's writer), recorded, undone
+  -- D1 data fix: pre-daily weekly lines are listed, snapshotted, recomputed (simulated: the app's writer), recorded, undone.
+  -- Two job-weeks: G-2 (untouched after the record step) and G-3 (one of its day lines edited later).
   INSERT INTO production_jobs (org_id, job_number, sale_date, sale_amount, job_type) VALUES (o3, 'G-2', '2026-06-01', 900, 'lawn') RETURNING id INTO j2;
-  INSERT INTO job_cost_lines (job_id, org_id, amount, status, description, cost_type, source, time_week_ending, incurred_on)
-    VALUES (j2, o3, 160, 'active', 'Crew time — week ending 2026-06-07 (8 h)', 'labor', 'time_entries', '2026-06-07', '2026-06-07');
-  ASSERT (SELECT count(*) FROM release_backups.clock_labor_daily(o3, 'preview')) = 1, 'D1 preview lists the one weekly line';
+  INSERT INTO production_jobs (org_id, job_number, sale_date, sale_amount, job_type) VALUES (o3, 'G-3', '2026-06-01', 900, 'lawn') RETURNING id INTO j3;
+  INSERT INTO job_cost_lines (job_id, org_id, amount, status, description, cost_type, source, time_week_ending, incurred_on, approved, approved_by, approved_at)
+    VALUES (j2, o3, 160, 'active', 'Crew time — week ending 2026-06-07 (8 h)', 'labor', 'time_entries', '2026-06-07', '2026-06-07', true, u3, '2026-06-08 12:00+00'),
+           (j3, o3, 100, 'active', 'Crew time — week ending 2026-06-07 (5 h)', 'labor', 'time_entries', '2026-06-07', '2026-06-07', NULL, NULL, NULL);
+  ASSERT (SELECT count(*) FROM release_backups.clock_labor_daily(o3, 'preview')) = 2, 'D1 preview lists the two weekly lines';
   ASSERT (SELECT count(*) FROM release_backups.clock_labor_daily(o3, 'preview') x WHERE x.job_id = j) = 0, 'D1 day lines are not listed';
   SELECT x.run_id INTO run FROM release_backups.clock_labor_daily(o3, 'snapshot') x LIMIT 1;
-  -- what syncTimeFeeds does: the week line becomes Sunday's day line (no Sunday work → archived) and day lines appear
-  UPDATE job_cost_lines SET deleted_at = now(), status = 'archived' WHERE job_id = j2;
-  INSERT INTO job_cost_lines (job_id, org_id, amount, status, description, cost_type, source, time_week_ending, incurred_on)
-    VALUES (j2, o3, 80, 'active', 'Crew time — 2026-06-03 (4 h)', 'labor', 'time_entries', '2026-06-07', '2026-06-03'),
-           (j2, o3, 80, 'active', 'Crew time — 2026-06-04 (4 h)', 'labor', 'time_entries', '2026-06-07', '2026-06-04');
+  -- what syncTimeFeeds does: the week line is archived first (no Sunday work), day lines appear, approval cleared
+  UPDATE job_cost_lines SET deleted_at = now(), status = 'archived', approved = false, approved_by = NULL, approved_at = NULL WHERE job_id IN (j2, j3);
+  INSERT INTO job_cost_lines (job_id, org_id, amount, status, description, cost_type, source, time_week_ending, incurred_on, time_unpriced_seconds)
+    VALUES (j2, o3, 80, 'active', 'Crew time — 2026-06-03 (4 h)', 'labor', 'time_entries', '2026-06-07', '2026-06-03', 0),
+           (j2, o3, 80, 'active', 'Crew time — 2026-06-04 (4 h)', 'labor', 'time_entries', '2026-06-07', '2026-06-04', 0),
+           (j3, o3, 60, 'active', 'Crew time — 2026-06-03 (3 h)', 'labor', 'time_entries', '2026-06-07', '2026-06-03', 0),
+           (j3, o3, 40, 'active', 'Crew time — 2026-06-04 (2 h)', 'labor', 'time_entries', '2026-06-07', '2026-06-04', 3600);
   PERFORM release_backups.clock_labor_daily(o3, 'record', run);
   ASSERT (SELECT count(*) FROM release_backups.clock_labor_daily(o3, 'preview')) = 0, 'D1 nothing weekly left';
-  ASSERT (SELECT sum(cost) FROM rpt_division_pnl WHERE org_id = o3 AND division = 'Lawn care' AND line = 'Labor' AND entry_date IN ('2026-06-03', '2026-06-04')) = 40 + 160, 'D1 the job cost now sits on its days';
-  -- someone's later clock edit changed one day line: undo leaves it alone
-  UPDATE job_cost_lines SET amount = 90 WHERE job_id = j2 AND incurred_on = '2026-06-04';
-  SELECT restored + archived INTO n FROM release_backups.undo_clock_labor_daily(run);
-  ASSERT n = 2, 'D1 undo: weekly line back + the untouched new day line archived';
-  ASSERT (SELECT amount FROM job_cost_lines WHERE job_id = j2 AND incurred_on = '2026-06-07' AND deleted_at IS NULL) = 160, 'D1 weekly line restored';
-  ASSERT (SELECT deleted_at IS NOT NULL FROM job_cost_lines WHERE job_id = j2 AND incurred_on = '2026-06-03'), 'D1 created day line archived';
-  ASSERT (SELECT amount FROM job_cost_lines WHERE job_id = j2 AND incurred_on = '2026-06-04' AND deleted_at IS NULL) = 90, 'D1 the edited line is left alone';
-  ASSERT (SELECT left_alone FROM release_backups.undo_clock_labor_daily(run)) = 0, 'D1 a second undo does nothing';
+  ASSERT (SELECT sum(cost) FROM rpt_division_pnl WHERE org_id = o3 AND division = 'Lawn care' AND line = 'Labor' AND entry_date IN ('2026-06-03', '2026-06-04')) = 40 + 160 + 100, 'D1 the job cost now sits on its days';
+  -- a later clock edit changes one of G-3's day lines: G-3 is left alone WHOLE (all or nothing), G-2 is undone
+  UPDATE job_cost_lines SET amount = 50 WHERE job_id = j3 AND incurred_on = '2026-06-04';
+  SELECT * INTO u FROM release_backups.undo_clock_labor_daily(run);
+  ASSERT u.restored = 1 AND u.archived = 2 AND u.groups_left_alone = 1, format('D1 undo counts %s', u);
+  ASSERT (SELECT row(amount, deleted_at IS NULL, status, approved, approved_by, approved_at) FROM job_cost_lines WHERE job_id = j2 AND incurred_on = '2026-06-07')
+       = row(160::numeric, true, 'active'::text, true, u3, '2026-06-08 12:00+00'::timestamptz), 'D1 G-2 week line restored, approval included';
+  ASSERT NOT EXISTS (SELECT 1 FROM job_cost_lines WHERE job_id = j2 AND incurred_on <> '2026-06-07' AND deleted_at IS NULL), 'D1 G-2 day lines archived';
+  ASSERT (SELECT sum(amount) FROM job_cost_lines WHERE job_id = j3 AND deleted_at IS NULL) = 60 + 50, 'D1 G-3 untouched: day lines live, week line still archived';
+  ASSERT EXISTS (SELECT 1 FROM job_cost_lines WHERE job_id = j3 AND incurred_on = '2026-06-07' AND deleted_at IS NOT NULL), 'D1 G-3 week line not revived';
+  -- a second undo puts back nothing new and still reports G-3
+  SELECT * INTO u FROM release_backups.undo_clock_labor_daily(run);
+  ASSERT u.restored = 0 AND u.archived = 0 AND u.groups_left_alone = 1, format('D1 second undo %s', u);
+  -- a clock line ADDED to a group after the record step also keeps the group whole
+  SELECT x.run_id INTO run FROM release_backups.clock_labor_daily(o3, 'snapshot') x LIMIT 1; -- G-2 is weekly again
+  UPDATE job_cost_lines SET amount = 120, description = 'Crew time — 2026-06-07 (6 h)' WHERE job_id = j2 AND incurred_on = '2026-06-07';
+  PERFORM release_backups.clock_labor_daily(o3, 'record', run);
+  INSERT INTO job_cost_lines (job_id, org_id, amount, status, description, cost_type, source, time_week_ending, incurred_on)
+    VALUES (j2, o3, 40, 'active', 'Crew time — 2026-06-05 (2 h)', 'labor', 'time_entries', '2026-06-07', '2026-06-05');
+  SELECT * INTO u FROM release_backups.undo_clock_labor_daily(run);
+  ASSERT u.restored = 0 AND u.groups_left_alone = 1, format('D1 added line keeps the group %s', u);
 
   RAISE NOTICE 'DIVISION PNL CREW LABOR: all assertions passed';
 END

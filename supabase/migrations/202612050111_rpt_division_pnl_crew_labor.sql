@@ -1,7 +1,11 @@
 -- Reports: Profit by division now carries crew labor on visits with no job, clocked hours with no pay rate, and the crew pay
 -- the clock fed to payroll that no job or visit carries. Replaces rpt_division_pnl (202611300150; the live definition was
 -- compared with pg_get_viewdef on 2026-12-04 and matches that file). Same columns in the same order, plus ONE new column at the
--- end (uncosted_hours), which CREATE OR REPLACE VIEW allows. Needs 202612050110 (visit_labor_costs, time_unpriced_seconds).
+-- end (uncosted_hours), which CREATE OR REPLACE VIEW allows.
+--
+-- RELEASE ORDER (the one order): 202612050110_visit_labor_costs -> 202612050111 (this file) -> deploy the code.
+--   This view reads 0110's visit_labor_costs and time_unpriced_seconds, so it fails without 0110. The code's report reads this
+--   file's uncosted_hours (the runner reads without it until this is applied: a safety net, not a second order).
 --
 -- New lines:
 --   * 'Labor' on a visit's division: visit_labor_costs.amount on its work day (the feed costs a visit only when it has no job,
@@ -12,7 +16,9 @@
 --   * 'Crew time not on work' under No division, dated the PAY WEEK's end (pay is per pay week, not per day): the hourly pay
 --     the clock fed to payroll (Hourly pay-line source, clock rows only) minus the labor the clock costed to jobs and visits
 --     in that pay week. Includes paid shop / drive time and the overtime premium. Can be negative for a week whose late time
---     was paid in the next open week (the cost stays on the week it was worked).
+--     was paid in the next open week (the cost stays on the week it was worked). Pay and cost weeks are FULL OUTER joined, so
+--     sum(Crew time not on work) + clock labor = clock-fed Hourly pay for any set of whole weeks. A pay week that crosses a
+--     quarter end puts all of its Crew time not on work in the quarter of its last day.
 -- Companies with no clock time (ARX) get no new rows.
 --
 -- Rollback: re-apply 202611300150_rpt_division_pnl.sql after DROP VIEW public.rpt_division_pnl (a column cannot be removed by
@@ -118,10 +124,17 @@ clock_costed as (
   union all
   select v.org_id, v.week_ending, v.amount from public.visit_labor_costs v
 ),
+costed_weeks as (
+  select org_id, week_ending, sum(amount) as costed from clock_costed group by 1, 2
+),
+-- Full outer join: a week with pay and no costed labor, or costed labor and no clock pay yet (a week approved before its late
+-- time was costed, or hours still typed), still gets its line, so per company
+--   sum(Crew time not on work) + sum(clock labor on jobs and visits) = sum(clock-fed Hourly pay) always holds.
 not_on_work as (
-  select pw.org_id, pw.week_ending, pw.paid - coalesce((select sum(c.amount) from clock_costed c
-                                                         where c.org_id = pw.org_id and c.week_ending = pw.week_ending), 0) as amount
+  select coalesce(pw.org_id, cw.org_id) as org_id, coalesce(pw.week_ending, cw.week_ending) as week_ending,
+         coalesce(pw.paid, 0) - coalesce(cw.costed, 0) as amount
   from pay_weeks pw
+  full outer join costed_weeks cw on cw.org_id = pw.org_id and cw.week_ending = pw.week_ending
 ),
 lines as (
   select org_id, entry_date, division_key, division, '@revenue'::text as line_key, 'Revenue'::text as line, sum(amount) as revenue, 0::numeric as cost,
