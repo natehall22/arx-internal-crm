@@ -136,6 +136,10 @@ describe('Profit by division', () => {
     expect(DATASETS.division_pnl.columns.filter((c) => c.pendingMigration).map((c) => c.key)).toEqual(['uncosted_hours'])
   })
 
+  it('the dataset says what a week with labor costed but no clock pay shows', () => {
+    expect(DATASETS.division_pnl.description).toMatch(/A week with crew labor costed but no clock pay yet shows a negative Crew time not on work/)
+  })
+
   it('no-pay-rate hours are summed beside cost on both templates (never a silent $0)', async () => {
     for (const t of [byDivision, byCode]) expect(t.spec.alsoSum).toContain('uncosted_hours')
     const { admin } = fakeAdmin([

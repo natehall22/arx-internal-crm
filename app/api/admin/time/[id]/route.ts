@@ -5,6 +5,8 @@ import { requireTimeOfficeApi } from '@/lib/time-tracking-access'
 import { editTimeEntry, loadEntryHistory, removeTimeEntry } from '@/lib/time-tracking-db'
 
 export const dynamic = 'force-dynamic'
+// A tap re-syncs payroll hours (per-person lease, up to ~6 s each) and labor cost (per job / visit lease, up to ~4 s each).
+export const maxDuration = 60
 
 /** GET — who changed this entry, when, why. */
 export async function GET(_request: Request, { params }: { params: { id: string } }) {

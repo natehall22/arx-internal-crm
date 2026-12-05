@@ -16,3 +16,13 @@ export function isMissingColumn(error: { code?: string; message?: string } | nul
 export function isMissingTable(error: { code?: string } | null | undefined): boolean {
   return !!error && (error.code === '42P01' || error.code === 'PGRST205')
 }
+
+/**
+ * A database function that isn't there yet (migration not applied): PostgREST "function not in the schema cache" (PGRST202) or
+ * Postgres "undefined function" (42883) AND the message names that exact function. Never the name alone: a permission error
+ * (42501) mentioning the function is a real error, not "not applied" (a lock that falls back to unlocked on it is silent).
+ */
+export function isMissingFunctionNamed(error: { code?: string; message?: string } | null | undefined, fn: string): boolean {
+  if (!error || (error.code !== 'PGRST202' && error.code !== '42883')) return false
+  return new RegExp(`(^|[^A-Za-z0-9_])${fn.replace(/[^A-Za-z0-9_]/g, '')}([^A-Za-z0-9_]|$)`).test(String(error.message ?? ''))
+}

@@ -22,7 +22,7 @@ import { loadPlanForWeek, saveHoursEntries } from '@/lib/payroll-hours'
 import { resolveHourlyRate } from '@/lib/payroll-hourly-rate'
 import { findOrCreateWeek, findWeekNear, PERIOD_COLS, periodIsEditable } from '@/lib/payroll-periods'
 import { isCrewFieldRole, isFieldRoleLike } from '@/lib/permissions'
-import { isMissingColumn, isMissingTable } from '@/lib/supabase/errors'
+import { isMissingColumn, isMissingFunctionNamed, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isMachineItem } from '@/lib/truck-sheet'
 import {
@@ -1614,6 +1614,7 @@ export async function syncTimeFeeds(
   const config = await loadClockConfig(admin, orgId)
   // Probed right before the labor cost below (never ahead of the payroll hours, which must not depend on it); once per call.
   let daily: boolean | undefined
+  let costError: unknown = null
   // Weeks on the company's own pay-week schedule (lib/payroll-week-schedule.ts), the same rule payroll uses.
   const cutoffs = new Map<string, Date>()
   for (const iso of input.instants) {
@@ -1709,150 +1710,157 @@ export async function syncTimeFeeds(
       out.skipped.push({ reason: 'week approved' })
     }
 
-    // ---- labor cost: jobs (job_cost_lines) and visits with no job (visit_labor_costs), one row per work day
-    // Day-clock time no stop tap covers is shared over that day's stops (allocateShiftTime): per person and local day, cached
-    // for the week, with each stop's job expected hours as the weights when every stop has them. A stop on a job costs to the
-    // job only; a stop on a visit with no job costs to the visit (never both).
-    if (daily === undefined) daily = await laborByDayReady(admin, orgId)
-    const dailyRows = daily
-    const weekEnding = cutoffYmd(cutoff, config.payWeek)
-    const dayWins = localDayWindows(from, to, config.timeZone)
-    // Before migration 202612050110 a job keeps ONE line per pay week dated the week ending (the old unique key allows no more).
-    const keyOf = (day: string) => (dailyRows ? day : weekEnding)
-    const entriesCache = new Map<string, TimeEntry[]>()
-    const personEntries = async (userId: string) => {
-      if (!entriesCache.has(userId)) entriesCache.set(userId, await loadPersonEntries(admin, orgId, userId, from - 86_400_000, to + 86_400_000))
-      return entriesCache.get(userId)!
-    }
-    /** Per person: stop key (`job:<id>` / `wo:<id>`) → day → allocated seconds. */
-    const allocCache = new Map<string, Map<string, Map<string, number>>>()
-    const allocationFor = async (userId: string): Promise<Map<string, Map<string, number>>> => {
-      const hit = allocCache.get(userId)
-      if (hit) return hit
-      const entries = await personEntries(userId)
-      const jobIdsOf = Array.from(new Set(entries.filter((e) => e.kind === 'work' && e.jobId).map((e) => e.jobId!)))
-      const expected = new Map<string, number>()
-      if (jobIdsOf.length && entries.some((e) => e.kind === 'shift')) {
-        const { data: jobs } = await orgDb(admin, orgId).from('production_jobs').select('id, estimated_duration_hours').in('id', jobIdsOf)
-        for (const j of (jobs ?? []) as Array<{ id: string; estimated_duration_hours: number | null }>) if (Number(j.estimated_duration_hours) > 0) expected.set(j.id, Number(j.estimated_duration_hours))
+    // A failure here (the daily-rows probe, a cost write) must not stop the NEXT week's payroll hours: remember it, finish
+    // every week's hours, then rethrow (the caller logs it; the cost re-syncs on the next touch).
+    try {
+      // ---- labor cost: jobs (job_cost_lines) and visits with no job (visit_labor_costs), one row per work day
+      // Day-clock time no stop tap covers is shared over that day's stops (allocateShiftTime): per person and local day, cached
+      // for the week, with each stop's job expected hours as the weights when every stop has them. A stop on a job costs to the
+      // job only; a stop on a visit with no job costs to the visit (never both).
+      if (daily === undefined) daily = await laborByDayReady(admin, orgId)
+      const dailyRows = daily
+      const weekEnding = cutoffYmd(cutoff, config.payWeek)
+      const dayWins = localDayWindows(from, to, config.timeZone)
+      // Before migration 202612050110 a job keeps ONE line per pay week dated the week ending (the old unique key allows no more).
+      const keyOf = (day: string) => (dailyRows ? day : weekEnding)
+      const entriesCache = new Map<string, TimeEntry[]>()
+      const personEntries = async (userId: string) => {
+        if (!entriesCache.has(userId)) entriesCache.set(userId, await loadPersonEntries(admin, orgId, userId, from - 86_400_000, to + 86_400_000))
+        return entriesCache.get(userId)!
       }
-      const byStop = new Map<string, Map<string, number>>()
-      if (entries.some((e) => e.kind === 'shift')) {
-        for (const win of dayWins) {
-          const { stops } = allocateShiftTime(entries, { from: win.start, to: win.end, dayFirst: config.settings.dayFirst, expectedHours: (st) => (st.jobId ? expected.get(st.jobId) ?? null : null) })
-          for (const st of stops) {
-            const key = st.jobId ? `job:${st.jobId}` : st.workOrderId ? `wo:${st.workOrderId}` : null
-            if (!key || st.allocatedSeconds <= 0) continue
-            const days = byStop.get(key) ?? new Map<string, number>()
-            days.set(win.day, (days.get(win.day) ?? 0) + st.allocatedSeconds)
-            byStop.set(key, days)
+      /** Per person: stop key (`job:<id>` / `wo:<id>`) → day → allocated seconds. */
+      const allocCache = new Map<string, Map<string, Map<string, number>>>()
+      const allocationFor = async (userId: string): Promise<Map<string, Map<string, number>>> => {
+        const hit = allocCache.get(userId)
+        if (hit) return hit
+        const entries = await personEntries(userId)
+        const jobIdsOf = Array.from(new Set(entries.filter((e) => e.kind === 'work' && e.jobId).map((e) => e.jobId!)))
+        const expected = new Map<string, number>()
+        if (jobIdsOf.length && entries.some((e) => e.kind === 'shift')) {
+          const { data: jobs } = await orgDb(admin, orgId).from('production_jobs').select('id, estimated_duration_hours').in('id', jobIdsOf)
+          for (const j of (jobs ?? []) as Array<{ id: string; estimated_duration_hours: number | null }>) if (Number(j.estimated_duration_hours) > 0) expected.set(j.id, Number(j.estimated_duration_hours))
+        }
+        const byStop = new Map<string, Map<string, number>>()
+        if (entries.some((e) => e.kind === 'shift')) {
+          for (const win of dayWins) {
+            const { stops } = allocateShiftTime(entries, { from: win.start, to: win.end, dayFirst: config.settings.dayFirst, expectedHours: (st) => (st.jobId ? expected.get(st.jobId) ?? null : null) })
+            for (const st of stops) {
+              const key = st.jobId ? `job:${st.jobId}` : st.workOrderId ? `wo:${st.workOrderId}` : null
+              if (!key || st.allocatedSeconds <= 0) continue
+              const days = byStop.get(key) ?? new Map<string, number>()
+              days.set(win.day, (days.get(win.day) ?? 0) + st.allocatedSeconds)
+              byStop.set(key, days)
+            }
           }
         }
+        allocCache.set(userId, byStop)
+        return byStop
       }
-      allocCache.set(userId, byStop)
-      return byStop
-    }
-    // A shift ended (or edited) touches the jobs / visits of the stops inside it, even when no stop was tapped just now.
-    const weekJobIds = new Set(input.jobIds)
-    const weekVisitIds = new Set(dailyRows ? input.workOrderIds ?? [] : [])
-    for (const userId of input.userIds) {
-      for (const key of Array.from((await allocationFor(userId)).keys())) {
-        if (key.startsWith('job:')) weekJobIds.add(key.slice(4))
-        else if (dailyRows) weekVisitIds.add(key.slice(3))
-      }
-      // ...and so does REMOVING or editing one: every job / visit this person has stop time on this week is re-costed,
-      // including one whose share just went to zero (its old allocated cost must drop, not stay).
-      // A stop counts when it overlaps the week OR sits inside a day-clock shift that does (a shift across the cutoff re-costs
-      // the stops on both sides of it).
-      const mine = await personEntries(userId)
-      const overlaps = (e: TimeEntry) => Date.parse(e.startedAt) <= to && (e.endedAt ? Date.parse(e.endedAt) : Date.parse(e.startedAt)) >= from
-      const shifts = mine.filter((e) => e.kind === 'shift' && overlaps(e))
-      for (const e of mine) {
-        if (e.kind !== 'work' || (!e.jobId && !e.workOrderId)) continue
-        const st = Date.parse(e.startedAt)
-        if (!(overlaps(e) || shifts.some((sh) => st >= Date.parse(sh.startedAt) && st <= (sh.endedAt ? Date.parse(sh.endedAt) : Number.MAX_SAFE_INTEGER)))) continue
-        if (e.jobId) weekJobIds.add(e.jobId)
-        else if (dailyRows && e.workOrderId) weekVisitIds.add(e.workOrderId)
-      }
-    }
-
-    /** Σ over the people on a stop of (measured work time − breaks + allocated shift share) × rate, per day key. */
-    const costStop = async (stopKey: string, work: TimeEntry[]): Promise<Map<string, DayCost>> => {
-      const byDay = new Map<string, DayCost>()
-      const users = Array.from(new Set(work.map((e) => e.userId!)))
-      for (const userId of users) {
-        const breaks = (await personEntries(userId)).filter((e) => e.kind === 'break' && e.endedAt)
-        let mine: Interval[] = mergeIntervals(work.filter((e) => e.userId === userId).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })))
-        // Day first: stop time outside the day clock on a day that has one is not paid, so it is not costed either.
-        if (config.settings.dayFirst) mine = workInsideDays(mine, (await personEntries(userId)).filter((e) => e.kind === 'shift' && e.endedAt).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })), config.timeZone)
-        const net = subtractIntervals(mine, breaks.map((b) => ({ start: Date.parse(b.startedAt), end: Date.parse(b.endedAt!) })))
-        const shared = (await allocationFor(userId)).get(stopKey)
-        let rate: number | null | undefined
-        for (const win of dayWins) {
-          const measured = totalSeconds(clipIntervals(net, win.start, win.end))
-          const allocated = Math.round(shared?.get(win.day) ?? 0)
-          const s = measured + allocated
-          if (s === 0) continue
-          if (rate === undefined) rate = await rateFor(userId)
-          const acc = byDay.get(keyOf(win.day)) ?? { amount: 0, seconds: 0, allocatedSeconds: 0, unpricedSeconds: 0 }
-          if (rate == null) acc.unpricedSeconds += s
-          else {
-            acc.seconds += s
-            acc.allocatedSeconds += allocated
-            acc.amount += (s / 3600) * rate
-          }
-          byDay.set(keyOf(win.day), acc)
+      // A shift ended (or edited) touches the jobs / visits of the stops inside it, even when no stop was tapped just now.
+      const weekJobIds = new Set(input.jobIds)
+      const weekVisitIds = new Set(dailyRows ? input.workOrderIds ?? [] : [])
+      for (const userId of input.userIds) {
+        for (const key of Array.from((await allocationFor(userId)).keys())) {
+          if (key.startsWith('job:')) weekJobIds.add(key.slice(4))
+          else if (dailyRows) weekVisitIds.add(key.slice(3))
+        }
+        // ...and so does REMOVING or editing one: every job / visit this person has stop time on this week is re-costed,
+        // including one whose share just went to zero (its old allocated cost must drop, not stay).
+        // A stop counts when it overlaps the week OR sits inside a day-clock shift that does (a shift across the cutoff re-costs
+        // the stops on both sides of it).
+        const mine = await personEntries(userId)
+        const overlaps = (e: TimeEntry) => Date.parse(e.startedAt) <= to && (e.endedAt ? Date.parse(e.endedAt) : Date.parse(e.startedAt)) >= from
+        const shifts = mine.filter((e) => e.kind === 'shift' && overlaps(e))
+        for (const e of mine) {
+          if (e.kind !== 'work' || (!e.jobId && !e.workOrderId)) continue
+          const st = Date.parse(e.startedAt)
+          if (!(overlaps(e) || shifts.some((sh) => st >= Date.parse(sh.startedAt) && st <= (sh.endedAt ? Date.parse(sh.endedAt) : Number.MAX_SAFE_INTEGER)))) continue
+          if (e.jobId) weekJobIds.add(e.jobId)
+          else if (dailyRows && e.workOrderId) weekVisitIds.add(e.workOrderId)
         }
       }
-      return byDay
-    }
-    const closedWork = (rows: unknown) => ((rows ?? []) as Array<Record<string, unknown>>).map(entryFromRow).filter((e) => e.endedAt && e.userId)
 
-    /**
-     * Read a stop's work entries and cost them INSIDE the stop's lease (lesson: a unique key alone doesn't make read-then-write
-     * sync correct). Everything the cost depends on is read fresh under the lease — the stop's entries and the people's own
-     * entries (breaks, day clock, other stops) — so a slower sync that read earlier can never write over a newer one.
-     */
-    const freshStopCost = async (stopKey: string, filter: { column: 'production_job_id' | 'work_order_id'; id: string }) => {
-      let q = orgDb(admin, orgId).from('time_entries').select(TIME_ENTRY_COLUMNS).eq(filter.column, filter.id)
-      if (filter.column === 'work_order_id') q = q.is('production_job_id', null)
-      const { data: rows, error } = await q
-        .eq('kind', 'work')
-        .is('removed_at', null)
-        .lte('started_at', new Date(to).toISOString())
-        .gte('started_at', new Date(from - 86_400_000).toISOString())
-      if (error) throw error
-      const work = closedWork(rows)
-      for (const u of Array.from(new Set(work.map((e) => e.userId!)))) {
-        entriesCache.delete(u)
-        allocCache.delete(u)
+      /** Σ over the people on a stop of (measured work time − breaks + allocated shift share) × rate, per day key. */
+      const costStop = async (stopKey: string, work: TimeEntry[]): Promise<Map<string, DayCost>> => {
+        const byDay = new Map<string, DayCost>()
+        const users = Array.from(new Set(work.map((e) => e.userId!)))
+        for (const userId of users) {
+          const breaks = (await personEntries(userId)).filter((e) => e.kind === 'break' && e.endedAt)
+          let mine: Interval[] = mergeIntervals(work.filter((e) => e.userId === userId).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })))
+          // Day first: stop time outside the day clock on a day that has one is not paid, so it is not costed either.
+          if (config.settings.dayFirst) mine = workInsideDays(mine, (await personEntries(userId)).filter((e) => e.kind === 'shift' && e.endedAt).map((e) => ({ start: Date.parse(e.startedAt), end: Date.parse(e.endedAt!) })), config.timeZone)
+          const net = subtractIntervals(mine, breaks.map((b) => ({ start: Date.parse(b.startedAt), end: Date.parse(b.endedAt!) })))
+          const shared = (await allocationFor(userId)).get(stopKey)
+          let rate: number | null | undefined
+          for (const win of dayWins) {
+            const measured = totalSeconds(clipIntervals(net, win.start, win.end))
+            const allocated = Math.round(shared?.get(win.day) ?? 0)
+            const s = measured + allocated
+            if (s === 0) continue
+            if (rate === undefined) rate = await rateFor(userId)
+            const acc = byDay.get(keyOf(win.day)) ?? { amount: 0, seconds: 0, allocatedSeconds: 0, unpricedSeconds: 0 }
+            if (rate == null) acc.unpricedSeconds += s
+            else {
+              acc.seconds += s
+              acc.allocatedSeconds += allocated
+              acc.amount += (s / 3600) * rate
+            }
+            byDay.set(keyOf(win.day), acc)
+          }
+        }
+        return byDay
       }
-      return costStop(stopKey, work)
-    }
+      const closedWork = (rows: unknown) => ((rows ?? []) as Array<Record<string, unknown>>).map(entryFromRow).filter((e) => e.endedAt && e.userId)
 
-    for (const jobId of Array.from(weekJobIds)) {
-      out.costLines += await withCostLock(admin, orgId, `job:${jobId}:${weekEnding}`, async () => {
-        const byDay = await freshStopCost(`job:${jobId}`, { column: 'production_job_id', id: jobId })
-        return writeJobLaborDays(admin, orgId, { jobId, weekEnding, daily: dailyRows, byDay, actorUserId: input.actorUserId })
-      })
-    }
+      /**
+       * Read a stop's work entries and cost them INSIDE the stop's lease (lesson: a unique key alone doesn't make read-then-write
+       * sync correct). Everything the cost depends on is read fresh under the lease — the stop's entries and the people's own
+       * entries (breaks, day clock, other stops) — so a slower sync that read earlier can never write over a newer one.
+       */
+      const freshStopCost = async (stopKey: string, filter: { column: 'production_job_id' | 'work_order_id'; id: string }) => {
+        let q = orgDb(admin, orgId).from('time_entries').select(TIME_ENTRY_COLUMNS).eq(filter.column, filter.id)
+        if (filter.column === 'work_order_id') q = q.is('production_job_id', null)
+        const { data: rows, error } = await q
+          .eq('kind', 'work')
+          .is('removed_at', null)
+          .lte('started_at', new Date(to).toISOString())
+          .gte('started_at', new Date(from - 86_400_000).toISOString())
+        if (error) throw error
+        const work = closedWork(rows)
+        for (const u of Array.from(new Set(work.map((e) => e.userId!)))) {
+          entriesCache.delete(u)
+          allocCache.delete(u)
+        }
+        return costStop(stopKey, work)
+      }
 
-    if (dailyRows && weekVisitIds.size) {
-      // A visit that belongs to a job costs to the job only (the job's line reads its entries by production_job_id).
-      const ids = Array.from(weekVisitIds)
-      const { data: wos, error: woErr } = await orgDb(admin, orgId).from('work_orders').select('id, job_id').in('id', ids)
-      if (woErr) throw woErr
-      const onJob = new Set(((wos ?? []) as Array<{ id: string; job_id: string | null }>).filter((w) => w.job_id).map((w) => w.id))
-      const known = new Set(((wos ?? []) as Array<{ id: string }>).map((w) => w.id))
-      for (const workOrderId of ids) {
-        if (!known.has(workOrderId)) continue
-        out.costLines += await withCostLock(admin, orgId, `visit:${workOrderId}:${weekEnding}`, async () => {
-          const byDay = onJob.has(workOrderId) ? new Map<string, DayCost>() : await freshStopCost(`wo:${workOrderId}`, { column: 'work_order_id', id: workOrderId })
-          return writeVisitLaborDays(admin, orgId, { workOrderId, weekEnding, byDay })
+      for (const jobId of Array.from(weekJobIds)) {
+        out.costLines += await withCostLock(admin, orgId, `job:${jobId}:${weekEnding}`, async () => {
+          const byDay = await freshStopCost(`job:${jobId}`, { column: 'production_job_id', id: jobId })
+          return writeJobLaborDays(admin, orgId, { jobId, weekEnding, daily: dailyRows, byDay, actorUserId: input.actorUserId })
         })
       }
+
+      if (dailyRows && weekVisitIds.size) {
+        // A visit that belongs to a job costs to the job only (the job's line reads its entries by production_job_id).
+        const ids = Array.from(weekVisitIds)
+        const { data: wos, error: woErr } = await orgDb(admin, orgId).from('work_orders').select('id, job_id').in('id', ids)
+        if (woErr) throw woErr
+        const onJob = new Set(((wos ?? []) as Array<{ id: string; job_id: string | null }>).filter((w) => w.job_id).map((w) => w.id))
+        const known = new Set(((wos ?? []) as Array<{ id: string }>).map((w) => w.id))
+        for (const workOrderId of ids) {
+          if (!known.has(workOrderId)) continue
+          out.costLines += await withCostLock(admin, orgId, `visit:${workOrderId}:${weekEnding}`, async () => {
+            const byDay = onJob.has(workOrderId) ? new Map<string, DayCost>() : await freshStopCost(`wo:${workOrderId}`, { column: 'work_order_id', id: workOrderId })
+            return writeVisitLaborDays(admin, orgId, { workOrderId, weekEnding, byDay })
+          })
+        }
+      }
+    } catch (e) {
+      costError ??= e
     }
   }
+  if (costError) throw costError
   return out
 }
 
@@ -1924,15 +1932,17 @@ async function withFeedLock<T>(admin: SupabaseClient, orgId: string, userId: str
   for (let i = 0; i < 20; i++) {
     const { data, error } = await admin.rpc('time_feed_try_lock', { p_org: orgId, p_user: userId, p_token: token, p_seconds: 30 })
     if (error) {
-      if (/time_feed_try_lock|PGRST202|42883/.test(`${error.code ?? ''} ${error.message ?? ''}`)) break // not applied yet
+      if (isMissingFunctionNamed(error, 'time_feed_try_lock')) break // not applied yet
       throw error
     }
-    if (data !== false) {
-      held = data === true
+    // Only `true` is held. The SQL answers NULL (not false) while someone else holds it (ON CONFLICT … WHERE skips the row,
+    // RETURNING INTO leaves NULL), so false and null both mean: wait and try again.
+    if (data === true) {
+      held = true
       break
     }
-    await new Promise((r) => setTimeout(r, 300))
     if (i === 19) throw new Error('Payroll hours are being updated for this person — try again')
+    await new Promise((r) => setTimeout(r, 300))
   }
   try {
     return await fn()
@@ -1943,24 +1953,25 @@ async function withFeedLock<T>(admin: SupabaseClient, orgId: string, userId: str
 
 /**
  * Run `fn` holding the cost lease of one job or visit and pay week (SQL `time_cost_try_lock`, migration 202612050110): the
- * cost is recomputed and written by one sync at a time. Waits for another holder up to the lease (15 s; a dead worker's lease
- * expires on its own), then goes ahead rather than skip the recompute. Without the function (migration not applied): unlocked.
- * The SQL returns false (never NULL) while someone else holds it.
+ * cost is recomputed and written by one sync at a time. Waits for another holder ~4 s, then goes ahead rather than skip the
+ * recompute (it reads everything fresh; a dead worker's 15 s lease expires on its own). Without the function (migration not
+ * applied): unlocked. The SQL returns false (never NULL) while someone else holds it.
  */
 async function withCostLock<T>(admin: SupabaseClient, orgId: string, key: string, fn: () => Promise<T>): Promise<T> {
   const token = newLockToken()
   let held = false
-  for (let i = 0; i < 64; i++) {
+  // Up to ~4 s: a holder recomputes one stop in well under a second, and a clock tap must never run into its time limit.
+  for (let i = 0; i < COST_LOCK_TRIES; i++) {
     const { data, error } = await admin.rpc('time_cost_try_lock', { p_org: orgId, p_key: key, p_token: token, p_seconds: 15 })
     if (error) {
-      if (/time_cost_try_lock|PGRST202|42883/.test(`${error.code ?? ''} ${error.message ?? ''}`)) break // not applied yet
+      if (isMissingFunctionNamed(error, 'time_cost_try_lock')) break // not applied yet
       throw error
     }
+    // Only `true` is held; false (or a NULL from any older copy of the function) = someone else has it.
     if (data === true) {
       held = true
       break
     }
-    if (data !== false) break // no answer at all: nothing to wait for
     await new Promise((r) => setTimeout(r, 250))
   }
   try {
@@ -1969,6 +1980,7 @@ async function withCostLock<T>(admin: SupabaseClient, orgId: string, key: string
     if (held) await admin.rpc('time_cost_unlock', { p_org: orgId, p_key: key, p_token: token })
   }
 }
+const COST_LOCK_TRIES = 16
 
 function newLockToken(): string {
   const c = globalThis.crypto as Crypto | undefined

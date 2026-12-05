@@ -7,6 +7,8 @@ import { parseClockTap } from '@/lib/time-tracking'
 import { applyClockTap, loadClockState } from '@/lib/time-tracking-db'
 
 export const dynamic = 'force-dynamic'
+// A tap re-syncs payroll hours (per-person lease, up to ~6 s each) and labor cost (per job / visit lease, up to ~4 s each).
+export const maxDuration = 60
 
 const noStore = { 'Cache-Control': 'no-store, private' }
 

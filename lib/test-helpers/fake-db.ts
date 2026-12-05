@@ -14,6 +14,18 @@ function jsonEq(cell: unknown, text: string): boolean {
   }
 }
 
+/**
+ * The time clock's leases (payroll hours per person, labor cost per job / visit and week) answer "free" unless a test stubs
+ * them: the writers treat anything but `true` as "someone else holds it" and wait, so the generic null answer would make
+ * every suite that reaches the time feed wait ~6 s and fail. Tests about the waiting stub these names themselves.
+ */
+const FREE_LEASES: Record<string, () => unknown> = {
+  time_feed_try_lock: () => true,
+  time_feed_unlock: () => null,
+  time_cost_try_lock: () => true,
+  time_cost_unlock: () => null,
+}
+
 export function createFakeDb(
   seed: Record<string, Row[]>,
   opts: {
@@ -206,7 +218,7 @@ export function createFakeDb(
 
   const callRpc = async (name: string, args: Record<string, unknown>) => {
     opts.onRpc?.(name, args ?? {})
-    const fn = opts.rpc?.[name]
+    const fn = opts.rpc?.[name] ?? FREE_LEASES[name]
     if (!fn) return { data: null, error: null }
     // A handler that throws is a Postgres exception: everything it wrote is rolled back (one transaction).
     const before = JSON.parse(JSON.stringify(tables)) as Record<string, Row[]>

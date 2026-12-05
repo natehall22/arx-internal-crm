@@ -283,6 +283,79 @@ describe('the daily-rows probe never stands in front of payroll hours', () => {
   })
 })
 
+describe('the payroll hours lease (time_feed_try_lock): only `true` is held', () => {
+  const immediate = () => jest.spyOn(global, 'setTimeout').mockImplementation(((fn: () => void) => { fn(); return 0 as never }) as never)
+  const feedDb = (answers: unknown[], errorFor?: { code: string; message: string }) => {
+    const calls: unknown[] = []
+    const db = createFakeDb(seed().tables as never, {
+      rpc: {
+        time_feed_try_lock: () => {
+          if (errorFor) throw Object.assign(new Error(errorFor.message), { code: errorFor.code })
+          const a = answers.length ? answers.shift() : null
+          calls.push(a)
+          return a
+        },
+      },
+    })
+    return { db, calls }
+  }
+  const sync = (db: Db) => syncTimeFeeds(db.client, 'org1', { userIds: [U1], instants: [T('07:00').toISOString()], jobIds: [], workOrderIds: [], actorUserId: null })
+
+  it('a NULL answer (someone else holds it — the SQL returns NULL, not false) waits, then proceeds once it is true', async () => {
+    const t = immediate()
+    const { db, calls } = feedDb([null, false, null, true])
+    await sync(db)
+    t.mockRestore()
+    expect(calls).toEqual([null, false, null, true])
+    expect(saveHoursEntries).toHaveBeenCalledTimes(1)
+  })
+
+  it('true proceeds at once', async () => {
+    const { db, calls } = feedDb([true])
+    await sync(db)
+    expect(calls).toEqual([true])
+    expect(saveHoursEntries).toHaveBeenCalledTimes(1)
+  })
+
+  it('still held after every retry: the "try again" error, and no hours written', async () => {
+    const t = immediate()
+    const { db, calls } = feedDb([])
+    await expect(sync(db)).rejects.toThrow('Payroll hours are being updated for this person — try again')
+    t.mockRestore()
+    expect(calls).toHaveLength(20)
+    expect(saveHoursEntries).not.toHaveBeenCalled()
+  })
+
+  it('missing function (code + its exact name) runs unlocked; a permission error naming it is a real error', async () => {
+    const missing = feedDb([], { code: 'PGRST202', message: 'Could not find the function public.time_feed_try_lock(p_org, p_seconds, p_token, p_user) in the schema cache' })
+    await sync(missing.db)
+    expect(saveHoursEntries).toHaveBeenCalledTimes(1)
+    saveHoursEntries.mockClear()
+    const denied = feedDb([], { code: '42501', message: 'permission denied for function time_feed_try_lock' })
+    await expect(sync(denied.db)).rejects.toMatchObject({ code: '42501' })
+    const other = feedDb([], { code: 'PGRST202', message: 'Could not find the function public.time_feed_try_lock_v2 in the schema cache' })
+    await expect(sync(other.db)).rejects.toMatchObject({ code: 'PGRST202' })
+    expect(saveHoursEntries).not.toHaveBeenCalled()
+  })
+})
+
+describe('a cost failure never stops another week’s payroll hours', () => {
+  it('the daily-rows probe failing in a two-week sync: both weeks’ hours are written, then the error is raised', async () => {
+    const db = seed()
+    await work(db, U1, { workOrderId: VISIT }, T('07:00', '2026-06-10'), T('09:00', '2026-06-10')) // week ending Wed 10 June
+    await work(db, U1, { workOrderId: VISIT }, T('07:00', '2026-06-11'), T('10:00', '2026-06-11')) // week ending Wed 17 June
+    saveHoursEntries.mockClear()
+    const real = (db.client as unknown as { from: (t: string) => unknown }).from.bind(db.client)
+    const failing: Record<string, unknown> = {}
+    for (const m of ['select', 'eq', 'in', 'is', 'limit']) failing[m] = () => failing
+    failing.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }).then(res)
+    ;(db.client as unknown as { from: (t: string) => unknown }).from = (t: string) => (t === 'visit_labor_costs' ? failing : real(t))
+    await expect(syncTimeFeeds(db.client, 'org1', { userIds: [U1], instants: [T('08:00', '2026-06-10').toISOString(), T('08:00', '2026-06-11').toISOString()], jobIds: [], workOrderIds: [VISIT], actorUserId: null })).rejects.toMatchObject({ code: '57014' })
+    const hours = saveHoursEntries.mock.calls.map((c) => (c[1] as { entries: Array<{ regular_hours: number }> }).entries[0].regular_hours)
+    expect(hours.sort()).toEqual([2, 3])
+  })
+})
+
 describe('re-sync is idempotent', () => {
   it('running the feed again, or replaying the same taps, never doubles a row or changes a number', async () => {
     const db = seed()
