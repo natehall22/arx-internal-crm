@@ -69,7 +69,7 @@ export default function SigningStatus({ kind, id, refreshKey = 0 }: { kind: 'con
 
   if (!s?.ready || !s.status) return null
   const open = s.status === 'sent' || s.status === 'viewed' || s.status === 'expired'
-  const btn = 'min-h-[44px] rounded-lg border border-gray-400 bg-white px-3 text-sm font-medium text-[#2c2c2a] disabled:opacity-80'
+  const btn = 'min-h-[44px] rounded-lg border border-gray-400 bg-white px-3 text-sm font-medium text-[#2c2c2a] disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300'
   return (
     <div className="mt-3 border-t border-gray-200 pt-3 text-sm text-[#2c2c2a]" data-testid="signing-status">
       <div className="flex flex-wrap items-center gap-2">

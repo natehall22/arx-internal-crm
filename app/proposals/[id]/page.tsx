@@ -607,7 +607,7 @@ export default function ProposalDetailPage() {
                 type="button"
                 onClick={handleDeleteProposal}
                 disabled={deletingProposal}
-                className="px-4 py-2 border border-red-200 text-red-700 rounded-lg font-medium hover:bg-red-50 flex items-center gap-2 disabled:opacity-80"
+                className="px-4 py-2 border border-red-200 text-red-700 rounded-lg font-medium hover:bg-red-50 flex items-center gap-2 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
               >
                 {deletingProposal ? (
                   <span className="inline-block w-4 h-4 border-2 border-red-200 border-t-red-600 rounded-full animate-spin" />
@@ -675,11 +675,11 @@ export default function ProposalDetailPage() {
                       generatePDF()
                     }}
                     disabled={generating}
-                    className="w-full px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:bg-gray-100 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:text-white disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                    className="w-full px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:bg-gray-100 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:text-gray-600 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                   >
                     {generating ? (
                       <>
-                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" />
+                        <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current" />
                         Generating...
                       </>
                     ) : (

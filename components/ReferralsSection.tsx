@@ -819,7 +819,7 @@ function ReferralCard({
               <button
                 onClick={() => onUnlink(referral)}
                 disabled={linkBusy}
-                className="inline-flex min-h-tap items-center text-gray-700 hover:text-red-700 disabled:opacity-80"
+                className="inline-flex min-h-tap items-center text-gray-700 hover:text-red-700 disabled:text-gray-600"
               >
                 {linkBusy ? 'Working…' : 'Unlink'}
               </button>
@@ -834,7 +834,7 @@ function ReferralCard({
               <button
                 onClick={() => onCreateLead(referral)}
                 disabled={convertBusy}
-                className="inline-flex min-h-tap items-center text-xs font-medium px-2 py-1 rounded bg-brand-100 text-brand-900 hover:bg-brand-200 disabled:opacity-80"
+                className="inline-flex min-h-tap items-center text-xs font-medium px-2 py-1 rounded bg-brand-100 text-brand-900 hover:bg-brand-200 disabled:bg-gray-100 disabled:text-gray-600"
               >
                 {convertBusy ? 'Creating…' : 'Create lead'}
               </button>

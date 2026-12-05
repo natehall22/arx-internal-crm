@@ -344,7 +344,7 @@ export default function InspectionFeedbackAdmin() {
                             <button
                               onClick={() => resendPrompt(item.id)}
                               disabled={sending === item.id}
-                              className={`px-3 py-1.5 rounded-lg text-sm font-medium min-h-[36px] disabled:opacity-80 ${
+                              className={`px-3 py-1.5 rounded-lg text-sm font-medium min-h-[36px] disabled:bg-gray-100 disabled:text-gray-600 ${
                                 overdue
                                   ? 'bg-red-100 text-red-700 hover:bg-red-200'
                                   : 'bg-amber-100 text-amber-700 hover:bg-amber-200'

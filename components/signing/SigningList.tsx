@@ -14,7 +14,7 @@ type Detail = { id: string; title: string; status: string; statusLabel: string; 
 
 const CHIP: Record<string, string> = { pending: 'bg-amber-100 text-amber-900', sent: 'bg-amber-100 text-amber-900', viewed: 'bg-blue-100 text-blue-900', completed: 'bg-green-100 text-green-900', declined: 'bg-red-100 text-red-900', voided: 'bg-gray-200 text-gray-900', expired: 'bg-gray-200 text-gray-900' }
 const LABEL: Record<string, string> = { pending: 'Waiting', sent: 'Sent', viewed: 'Opened', completed: 'Signed', declined: 'Declined', voided: 'Voided', expired: 'Expired', signed: 'Signed' }
-const btn = 'min-h-[44px] rounded-lg border-2 border-gray-500 bg-white px-3 text-base font-semibold text-[#2c2c2a] disabled:opacity-80'
+const btn = 'min-h-[44px] rounded-lg border-2 border-gray-500 bg-white px-3 text-base font-semibold text-[#2c2c2a] disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300'
 const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString() : '')
 
 const SHOW_LABEL: Record<SigningShow, string> = { waiting: 'Waiting for a signature', sent_week: 'Sent this week', signed_week: 'Signed this week', stuck: 'Declined or expired' }

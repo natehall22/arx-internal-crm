@@ -51,7 +51,7 @@ export function CardControls({ card }: { card: { available: boolean; label: stri
     setBusy(false)
     setState((s) => (action === 'remove' ? { ...s, label: null, autopay: false } : { ...s, autopay: false }))
   }
-  const btn = 'min-h-[48px] rounded-xl border border-[#a8a69f] bg-white px-4 text-base font-bold text-[#2c2c2a] disabled:opacity-80'
+  const btn = 'min-h-[48px] rounded-xl border border-[#a8a69f] bg-white px-4 text-base font-bold text-[#2c2c2a] disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300'
   return (
     <div>
       {state.label ? (

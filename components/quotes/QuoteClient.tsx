@@ -266,7 +266,7 @@ export default function QuoteClient({ token, view }: { token: string; view: Quot
                   <textarea value={askText} onChange={(e) => setAskText(e.target.value)} rows={4} maxLength={1500} className="mt-1 w-full rounded-lg border border-[#a8a69f] p-3 text-base text-[#2c2c2a]" />
                 </label>
                 <div className="mt-2 flex gap-3">
-                  <button type="button" onClick={() => void sendChanges()} disabled={askState === 'sending'} className="min-h-[48px] flex-1 rounded-xl border-2 border-[#1f2937] px-4 text-base font-bold text-[#1f2937] disabled:opacity-80">{askState === 'sending' ? 'Sending…' : 'Send to us'}</button>
+                  <button type="button" onClick={() => void sendChanges()} disabled={askState === 'sending'} className="min-h-[48px] flex-1 rounded-xl border-2 border-[#1f2937] px-4 text-base font-bold text-[#1f2937] disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300">{askState === 'sending' ? 'Sending…' : 'Send to us'}</button>
                   <button type="button" onClick={() => setAskOpen(false)} className="min-h-[48px] px-4 text-base font-semibold text-[#2c2c2a] underline">Cancel</button>
                 </div>
               </div>

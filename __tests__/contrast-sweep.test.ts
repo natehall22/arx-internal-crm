@@ -1,9 +1,11 @@
 /** @jest-environment node */
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
+import fs from 'node:fs'
+import os from 'node:os'
 
 // Light-gray text on light surfaces comes back every time a builder copies an old class list. This fails with the file list;
-// fix with `node scripts/contrast-sweep.mjs` (it is idempotent and skips dark surfaces, disabled states, icons and PDFs).
+// fix with `node scripts/contrast-sweep.mjs` (it is idempotent and skips dark surfaces, icons and PDFs; disabled states are fixed too).
 test('no light-gray text classes left on light surfaces', () => {
   const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'contrast-sweep.mjs'), '--check'], { encoding: 'utf8' })
   if (r.status !== 0) throw new Error(`${r.stderr}${r.stdout}`)
@@ -32,5 +34,90 @@ describe('brand tones (olive)', () => {
   it('light text on a brand-700 fill: brand-100 passes, brand-200 does not', () => {
     expect(ratio(brand['100'], brand['700'])).toBeGreaterThanOrEqual(4.5)
     expect(ratio(brand['200'], brand['700'])).toBeLessThan(4.5)
+  })
+})
+
+
+// Fixture tests: run the real script against a throwaway git repo so each rule is pinned (fix, keep, idempotent, check).
+const SCRIPT = path.join(__dirname, '..', 'scripts', 'contrast-sweep.mjs')
+function sweep(files: Record<string, string>, args: string[] = []) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-'))
+  spawnSync('git', ['init', '-q'], { cwd: dir })
+  fs.writeFileSync(path.join(dir, '.eslintrc.json'), '{"files": ["scripts/contrast-sweep.mjs"]}')
+  for (const [f, c] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true })
+    fs.writeFileSync(path.join(dir, f), c)
+  }
+  const run = (a: string[]) => spawnSync(process.execPath, [SCRIPT, ...a], { cwd: dir, encoding: 'utf8' })
+  const first = run(args)
+  const read = (f: string) => fs.readFileSync(path.join(dir, f), 'utf8')
+  return { dir, first, run, read }
+}
+const tsx = (cls: string, tag = 'button') => `export const X = () => <${tag} className="${cls}">x</${tag}>\n`
+
+describe('disabled rules (fixtures)', () => {
+  it('solid dark fill + white text: opacity becomes the gray look, once', () => {
+    const { run, read } = sweep({ 'app/a.tsx': tsx('bg-brand-700 text-white disabled:opacity-50') })
+    expect(read('app/a.tsx')).toContain('disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300')
+    expect(read('app/a.tsx')).not.toContain('opacity')
+    const before = read('app/a.tsx')
+    run([])
+    expect(read('app/a.tsx')).toBe(before) // idempotent
+    expect(run(['--check']).status).toBe(0)
+  })
+  it('--check fails on a faded disabled button and names the file', () => {
+    const { run } = sweep({ 'app/a.tsx': tsx('bg-brand-700 text-white disabled:opacity-50') }, ['--check'])
+    const r = run(['--check'])
+    expect(r.status).toBe(1)
+    expect(r.stderr).toContain('app/a.tsx')
+  })
+  it('keeps an existing disabled:bg (no doubling) and replaces an existing light disabled:text-white', () => {
+    const { read } = sweep({ 'app/a.tsx': tsx('bg-brand-700 text-white disabled:opacity-60 disabled:bg-gray-300 disabled:text-white') })
+    const out = read('app/a.tsx')
+    expect(out.match(/disabled:bg-/g)).toHaveLength(1)
+    expect(out).toContain('disabled:bg-gray-300')
+    expect(out).toContain('disabled:text-gray-600')
+    expect(out).not.toContain('disabled:text-white')
+  })
+  it('gradient fill gets disabled:bg-none so the gray fill can show', () => {
+    const { read } = sweep({ 'app/a.tsx': tsx('bg-gradient-to-r from-brand-700 to-brand-800 text-white disabled:opacity-50') })
+    expect(read('app/a.tsx')).toContain('disabled:bg-none')
+  })
+  it('boxed control (border) gets bg + text + border; plain text button gets text only', () => {
+    const { read } = sweep({ 'app/a.tsx': tsx('rounded border border-gray-300 bg-white text-ink disabled:opacity-50'), 'app/b.tsx': tsx('text-orange-700 disabled:opacity-60') })
+    expect(read('app/a.tsx')).toContain('disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300')
+    expect(read('app/b.tsx')).toContain('disabled:text-gray-600')
+    expect(read('app/b.tsx')).not.toContain('disabled:bg-')
+  })
+  it('light disabled text next to a light disabled fill fails --check', () => {
+    const { run } = sweep({ 'app/a.tsx': tsx('bg-brand-700 text-white disabled:bg-gray-100 disabled:text-white') }, ['--check'])
+    const r = run(['--check'])
+    expect(r.status).toBe(1)
+    expect(r.stderr).toContain('light disabled:text')
+  })
+  it('a marked line (contrast-ok) and an svg icon are left alone', () => {
+    const { read } = sweep({ 'app/a.tsx': '// contrast-ok: on a photo\n' + tsx('bg-brand-700 text-white disabled:opacity-50'), 'app/b.tsx': tsx('h-4 w-4 disabled:opacity-50', 'svg') })
+    expect(read('app/a.tsx')).toContain('disabled:opacity-50')
+    expect(read('app/b.tsx')).toContain('disabled:opacity-50')
+  })
+})
+
+describe('inherited text colour (CHOICE_SPAN, globals.css)', () => {
+  const box = (cls: string) => `export const X = () => <label className="flex"><input type="checkbox" /><span className="${cls}">Gutters</span></label>\n`
+  it.each(['text-sm', 'text-ui-sm', 'text-2xl text-left', 'font-medium'])('a checkbox label span with only "%s" has no colour and fails', (cls) => {
+    const { run } = sweep({ 'app/a.tsx': box(cls) })
+    const r = run(['--check'])
+    expect(r.status).toBe(1)
+    expect(r.stderr).toContain('no colour class')
+  })
+  it.each(['text-sm text-ink', 'text-gray-800', 'text-[#2c2c2a]', 'text-brand-800 font-medium', 'md:text-white'])('"%s" counts as a colour', (cls) => {
+    const { run } = sweep({ 'app/a.tsx': box(cls) })
+    expect(run(['--check']).status).toBe(0)
+  })
+  it('a prefers-color-scheme: dark block in globals.css fails', () => {
+    const { run } = sweep({ 'app/globals.css': '@media (prefers-color-scheme: dark) { :root { --foreground: #ededed } }', 'app/a.tsx': tsx('text-ink') }, ['--check'])
+    const r = run(['--check'])
+    expect(r.status).toBe(1)
+    expect(r.stderr).toContain('prefers-color-scheme')
   })
 })

@@ -254,7 +254,7 @@ export default function EmailBlastsPage() {
                             type="button"
                             onClick={() => sendMorningUpdateTest()}
                             disabled={loading || sendingTest}
-                            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-brand-200 bg-brand-50 px-4 py-2 text-sm font-medium text-brand-800 hover:bg-brand-100 disabled:opacity-80"
+                            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-brand-200 bg-brand-50 px-4 py-2 text-sm font-medium text-brand-800 hover:bg-brand-100 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
                           >
                             {sendingTest ? 'Sending test…' : 'Send test to my email'}
                           </button>
@@ -262,7 +262,7 @@ export default function EmailBlastsPage() {
                             type="button"
                             onClick={() => sendMorningUpdateTest('crews')}
                             disabled={loading || sendingTest}
-                            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-80"
+                            className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
                           >
                             Test the crews-only version
                           </button>

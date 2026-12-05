@@ -353,7 +353,7 @@ function ManageSection({
             type="button"
             disabled={busy || !reason.trim()}
             onClick={() => run({ action: 'company_relationship' })}
-            className="rounded-lg border border-gray-400 px-3 py-2 text-sm font-semibold text-[#2c2c2a] disabled:opacity-80"
+            className="rounded-lg border border-gray-400 px-3 py-2 text-sm font-semibold text-[#2c2c2a] disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
           >
             Mark Company Relationship
           </button>
@@ -363,7 +363,7 @@ function ManageSection({
             type="button"
             disabled={busy || !reason.trim()}
             onClick={() => run({ action: 'open' })}
-            className="rounded-lg border border-gray-400 px-3 py-2 text-sm font-semibold text-[#2c2c2a] disabled:opacity-80"
+            className="rounded-lg border border-gray-400 px-3 py-2 text-sm font-semibold text-[#2c2c2a] disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
           >
             Make open
           </button>

@@ -371,7 +371,7 @@ function OrderRow({
                 type="button"
                 disabled={saving}
                 onClick={() => onSave(item.key, { excluded: !item.isExcluded })}
-                className="rounded border border-gray-300 px-2.5 py-1 text-xs font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:opacity-80"
+                className="rounded border border-gray-300 px-2.5 py-1 text-xs font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
               >
                 {item.isExcluded ? 'Include' : 'Exclude'}
               </button>

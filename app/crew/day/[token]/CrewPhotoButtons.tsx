@@ -31,7 +31,7 @@ export function CrewPhotoButtons({
         type="button"
         disabled={disabled}
         onClick={() => cameraRef.current?.click()}
-        className="flex min-h-[2.75rem] w-full items-center justify-center rounded-lg border-2 border-[#2c2c2a] bg-white px-3 py-2 text-base font-semibold text-[#2c2c2a] disabled:opacity-80"
+        className="flex min-h-[2.75rem] w-full items-center justify-center rounded-lg border-2 border-[#2c2c2a] bg-white px-3 py-2 text-base font-semibold text-[#2c2c2a] disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
       >
         {busy ? busyLabel : `Take photo${saved}`}
       </button>

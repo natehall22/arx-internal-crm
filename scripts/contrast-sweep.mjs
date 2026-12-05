@@ -16,7 +16,10 @@
 //   disabled:text-{gray...}-300/400/500, and a `disabled ? 'text-gray-400' : ...` branch, are fixed like any other text.
 //   disabled:opacity-40/50/60 (a faded button is what made disabled text vanish) is rewritten:
 //     solid dark fill + white text  ->  disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300   (6.9:1)
-//     anything else                 ->  disabled:opacity-80   (gray-600 text stays above 4.5:1)
+//     a boxed control (input/select/textarea, or has a border / light fill) -> disabled:bg-gray-100 disabled:text-gray-600 (+ disabled:border-gray-300 if it has a border)
+//     plain text / icon button (no box)  ->  disabled:text-gray-600
+//   A light disabled:text-white / gray-50..200 is rewritten to disabled:text-gray-600 (white-on-gray-100 vanished). Existing
+//   disabled:bg-* / disabled:text-* / disabled:border-* are kept, never doubled.
 //   The shared components/ui/button.tsx carries the same look, so a plain <Button disabled> needs nothing from this script.
 // Variants (md:, hover:, ...) and /opacity suffixes are handled; an opacity suffix is dropped (it would lower contrast again).
 //
@@ -327,7 +330,7 @@ function analyseFile(file, src) {
   }
 
   // disabled:opacity-40/50/60 -> readable disabled look (see header). Judged on the element's whole class attribute.
-  const DIS_OPACITY = /^disabled:opacity-(40|50|60)$/
+  const DIS_OPACITY = /^disabled:opacity-(40|50|60|80)$/
   const DIS_LOOK = [['bg', 'disabled:bg-gray-100'], ['text', 'disabled:text-gray-600'], ['ring', 'disabled:ring-1 disabled:ring-inset disabled:ring-gray-300']]
   function decideOpacity(node, tokInfo) {
     const { tok, idx } = tokInfo
@@ -344,13 +347,21 @@ function analyseFile(file, src) {
     const own0 = toks.filter((v) => onlyResponsive(v.variants))
     const solid = own0.some((v) => /^!?bg-/.test(v.base) && bgKind(v.base) === 'dark') || own0.some((v) => /^from-/.test(v.base) && bgKind(v.base) === 'dark')
     const white = own0.some((v) => /^!?text-white$/.test(v.base))
+    const has = (kind) => toks.some((v) => v.variants.includes('disabled') && new RegExp(`^${kind}-`).test(v.base))
+    const tag = own?.el ? tagName(own.el) : ''
+    const hasBorder = own0.some((v) => /^border(-(?!0\b)[a-z0-9\[#\]/-]+)?$/.test(v.base) && !/^border-(x|y|t|b|l|r|s|e)\b/.test(v.base))
+    const hasFill = own0.some((v) => /^!?bg-/.test(v.base) && bgKind(v.base) === 'light')
+    const boxed = /^(input|select|textarea)$/.test(tag) || hasBorder || hasFill
+    let add
     if (solid && white) {
-      const has = (kind) => toks.some((v) => v.variants.includes('disabled') && new RegExp(`^${kind}-`).test(v.base))
-      const add = DIS_LOOK.filter(([k]) => !has(k)).map(([, c]) => c)
+      add = DIS_LOOK.filter(([k]) => !has(k)).map(([, c]) => c)
       if (own0.some((v) => /^bg-gradient|^bg-\[(linear|radial)/.test(v.base))) add.unshift('disabled:bg-none')
-      rec.to = add.join(' ')
-      if (!rec.to) { rec.to = 'disabled:opacity-100' }
+    } else if (boxed) {
+      add = [['bg', 'disabled:bg-gray-100'], ['text', 'disabled:text-gray-600'], ...(hasBorder ? [['border', 'disabled:border-gray-300']] : [])].filter(([k]) => !has(k)).map(([, c]) => c)
+    } else {
+      add = has('text') ? [] : ['disabled:text-gray-600']
     }
+    rec.to = add.join(' ') || 'disabled:opacity-100'
     return rec
   }
 
@@ -366,7 +377,18 @@ function analyseFile(file, src) {
         }
       }
     }
-    if (isStringish(node) && /disabled:opacity-(40|50|60)(?![\d])/.test(node.getText(sf))) {
+    if (isStringish(node) && /disabled:text-(white|gray-(50|100|200))(?![\d\w-])/.test(node.getText(sf))) {
+      for (const ti of fragTokens(node, sf)) {
+        const m = /^disabled:text-(white|gray-(50|100|200))$/.exec(ti.tok)
+        if (!m) continue
+        const own = elementOf(node)
+        const toks = (own?.el ? classAttrs(own.el).flatMap(attrFragments) : [node]).flatMap((f) => fragTokens(f, sf)).map(({ tok: t2 }) => splitToken(t2))
+        const darkWhenDisabled = toks.some((v) => v.variants.includes('disabled') && bgKind(v.base) === 'dark')
+        const rec = { pos: ti.idx, len: ti.tok.length, line: lineOf(ti.idx) + 1, from: ti.tok, to: 'disabled:text-gray-600', reason: 'fix' }
+        decisions.push(marked(ti.idx) ? { ...rec, reason: 'marked' } : darkWhenDisabled ? { ...rec, reason: 'dark-context' } : rec)
+      }
+    }
+    if (isStringish(node) && /disabled:opacity-(40|50|60|80)(?![\d])/.test(node.getText(sf))) {
       for (const ti of fragTokens(node, sf)) if (DIS_OPACITY.test(ti.tok)) decisions.push(decideOpacity(node, ti))
     }
     // style={{ color: '#9ca3af' }} and any `color: '#hex'` object property
@@ -417,7 +439,7 @@ function listFiles() {
   const out = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   return [...new Set(out.split('\0'))].filter((f) => f && ROOTS.test(f) && EXT.test(f))
 }
-const CANDIDATE = /(text|placeholder)-(gray|slate|zinc|neutral|stone)-[345]00|text-\[#|color:\s*['"]#|disabled:opacity-(40|50|60)/
+const CANDIDATE = /(text|placeholder)-(gray|slate|zinc|neutral|stone)-[345]00|text-\[#|color:\s*['"]#|disabled:opacity-(40|50|60|80)|disabled:text-(white|gray-(50|100|200))/
 
 const tally = { fix: 0, 'dark-file': 0, 'dark-context': 0, uncertain: 0, disabled: 0, icon: 0, marked: 0, 'excluded-path': 0 }
 const skippedFiles = { path: [], dark: [] }
@@ -447,7 +469,7 @@ for (const file of listFiles()) {
   }
   if (darkFile) {
     tally['dark-file'] += decisions.length
-    skippedFiles.dark.push([file, `${darkCount} dark vs ${lightCount} light container surfaces`, decisions.length])
+    skippedFiles.dark.push([file, `${darkCount} dark vs ${lightCount} light container surfaces`, decisions.length, decisions.filter((d) => !/^disabled:opacity/.test(d.from)).length])
     continue
   }
   const edits = []
@@ -525,6 +547,9 @@ for (const file of listFiles()) {
 try {
   if (/prefers-color-scheme:\s*dark/.test(readFileSync('app/globals.css', 'utf8'))) brandViolations.push('app/globals.css: prefers-color-scheme: dark makes inherited text near-white on light cards (app is light only)')
 } catch { /* no globals.css */ }
+// A real colour class: text-white/black/ink, a palette or brand step (text-gray-700, text-brand-800), an arbitrary hex/var, inherit/current.
+// text-sm / text-ui-sm / text-2xl / text-left are sizes and alignment, not colours.
+const HAS_TEXT_COLOR = new RegExp(`(?:^|\\s)(?:[a-z0-9-]+:)*!?text-(?:white|black|ink|ink-muted|danger|inherit|current|(?:${COLORS}|brand|surface)-\\d{2,3}|\\[(?:#|rgb|hsl|var)[^\\]]*\\])(?![\\w-])`)
 const CHOICE_SPAN = /<label[^>]*>\s*<input\s[^>]*?type=["'](?:checkbox|radio)["'](?:[^>]|=>)*?\/>\s*<span className="([^"]*)"/gs
 for (const file of listFiles()) {
   if (BRAND_DARK_FILES.some((re) => re.test(file)) || EXCLUDED_PATH.some(([re]) => re.test(file))) continue
@@ -532,11 +557,25 @@ for (const file of listFiles()) {
   try { src = readFileSync(file, 'utf8') } catch { continue }
   if (!/type=["'](checkbox|radio)["']/.test(src)) continue
   for (const m of src.matchAll(CHOICE_SPAN)) {
-    if (/text-(?!sm\b|xs\b|base\b|lg\b|xl\b)/.test(m[1])) continue
+    if (HAS_TEXT_COLOR.test(m[1])) continue
     const line = src.slice(0, m.index).split('\n').length
     if (/contrast-ok/.test(src.split('\n')[line - 1] ?? '')) continue
     brandViolations.push(`${file}:${line} checkbox/radio label text has no colour class (inherits body colour; add text-ink)`)
   }
+}
+// A light disabled:text next to a light disabled:bg is invisible (white on gray-100 shipped once on Generate PDF).
+const LIGHT_DIS_TEXT = /(?<![\w-])disabled:text-(?:white|gray-(?:50|100|200|300|400))(?![\w-])/
+const LIGHT_DIS_BG = /(?<![\w-])disabled:bg-(?:white|gray-(?:50|100|200|300)|slate-(?:50|100|200)|brand-(?:50|100))(?![\w-])/
+for (const file of listFiles()) {
+  if (EXCLUDED_PATH.some(([re]) => re.test(file))) continue
+  let src
+  try { src = readFileSync(file, 'utf8') } catch { continue }
+  if (!src.includes('disabled:text-')) continue
+  const lines = src.split('\n')
+  lines.forEach((line, i) => {
+    if (/contrast-ok/.test(line) || (i > 0 && /contrast-ok/.test(lines[i - 1]))) return
+    if (LIGHT_DIS_TEXT.test(line) && LIGHT_DIS_BG.test(line)) brandViolations.push(`${file}:${i + 1} light disabled:text on a light disabled:bg (use disabled:text-gray-600)`)
+  })
 }
 if (CHECK && brandViolations.length) {
   console.error(`contrast-sweep: ${brandViolations.length} contrast problem(s) (brand pairs below AA, inherited text colour):`)
@@ -557,7 +596,8 @@ if (CHECK) {
   // Keep the lint guard's exemption list (dark-themed files) in step with what this run found.
   const rc = '.eslintrc.json'
   const txt = readFileSync(rc, 'utf8')
-  const list = ['scripts/contrast-sweep.mjs', ...skippedFiles.dark.map(([f]) => f), ...skippedFiles.path.filter(([f]) => f === 'components/Nav.tsx').map(([f]) => f)]
+  const list = ['scripts/contrast-sweep.mjs', ...skippedFiles.dark.filter(([, , , textN]) => textN > 0).map(([f]) => f), // only files with light TEXT matches: the lint warning is about text, not disabled opacity
+    ...skippedFiles.path.filter(([f]) => f === 'components/Nav.tsx').map(([f]) => f)]
   const next = txt.replace(/("files": \[)"scripts\/contrast-sweep\.mjs"[^\]]*(\])/, `$1${list.map((f) => JSON.stringify(f)).join(', ')}$2`)
   if (next !== txt) { writeFileSync(rc, next); console.log(`contrast-sweep: updated the dark-file exemptions in ${rc} (${list.length - 1} files)`) }
 }

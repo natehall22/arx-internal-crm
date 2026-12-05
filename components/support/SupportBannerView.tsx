@@ -30,11 +30,11 @@ export default function SupportBannerView({ company, user, level }: { company: s
         {error ? <span className="ml-2 underline">{error}</span> : null}
       </span>
       {level === 'view' ? (
-        <button type="button" disabled={busy !== null} onClick={() => void call('/api/support/upgrade')} className="min-h-[44px] rounded-lg border border-white px-4 text-[14px] font-semibold text-white disabled:opacity-80">
+        <button type="button" disabled={busy !== null} onClick={() => void call('/api/support/upgrade')} className="min-h-[44px] rounded-lg border border-white px-4 text-[14px] font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300">
           Switch to full
         </button>
       ) : null}
-      <button type="button" disabled={busy !== null} onClick={() => void call('/api/support/exit')} className="min-h-[44px] rounded-lg bg-white px-4 text-[14px] font-semibold text-red-800 disabled:opacity-80">
+      <button type="button" disabled={busy !== null} onClick={() => void call('/api/support/exit')} className="min-h-[44px] rounded-lg bg-white px-4 text-[14px] font-semibold text-red-800 disabled:bg-gray-100 disabled:text-gray-600">
         Exit
       </button>
     </div>

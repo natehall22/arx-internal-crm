@@ -92,7 +92,7 @@ export default function DeleteOpportunityButton({ opportunityId, customerName }:
               <button
                 onClick={() => setShowConfirm(false)}
                 disabled={deleting}
-                className="px-4 py-2 border border-gray-300 rounded-lg font-medium hover:bg-gray-50 disabled:opacity-80"
+                className="px-4 py-2 border border-gray-300 rounded-lg font-medium hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
               >
                 Cancel
               </button>
@@ -103,7 +103,7 @@ export default function DeleteOpportunityButton({ opportunityId, customerName }:
               >
                 {deleting ? (
                   <>
-                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" />
+                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current" />
                     Deleting...
                   </>
                 ) : (
