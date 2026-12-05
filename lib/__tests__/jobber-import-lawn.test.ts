@@ -80,17 +80,37 @@ describe('columns: Jobber spellings for the new fields', () => {
     expect(looksLikeCardNumber('card 4111-1111-1111-1111 exp 12/27')).toBe(true)
     expect(looksLikeCardNumber('3782 822463 10005')).toBe(true) // Amex 4-6-5
     expect(looksLikeCardNumber('5555555555554444')).toBe(true)
+    expect(looksLikeCardNumber('6200000000000005')).toBe(true) // UnionPay
+    expect(looksLikeCardNumber('6759 6498 2643 8453')).toBe(true) // Maestro
+    expect(looksLikeCardNumber('cc: 4242.4242 42424242')).toBe(true) // any mix of separators / group sizes
+    expect(looksLikeCardNumber('42424 24242 424242')).toBe(true)
+    expect(looksLikeCardNumber('6200-0000-0000-0005 exp 12 27')).toBe(true)
     expect(looksLikeCardNumber('8505550101 8505550199')).toBe(false)
     expect(looksLikeCardNumber('Gate 4421, call 8505550101')).toBe(false)
   })
   it('two phones side by side are never a card, whatever the area code (review L1)', () => {
     // Area codes starting 3/4/5/6 begin like card networks; phone grouping (3-3-4) and length keep them out.
-    for (const a of ['404', '512', '615', '347', '470', '601'])
-      for (const b of ['404', '512', '615', '347'])
+    let checked = 0
+    for (const a of ['404', '512', '615', '347', '470', '601', '626', '620', '650', '630', '501', '503', '504', '505'])
+      for (const b of ['404', '512', '615', '347', '626', '620', '650'])
         for (const n of Array.from({ length: 30 }, (_, i) => String(1000 + i * 271).slice(-4))) {
-          const pairs = [`${a}${'555'}${n} ${b}555${n}`, `${a} 555 ${n} ${b} 555 ${n}`, `${a}-555-${n} ${b}-555-${n}`, `(${a}) 555-${n} / (${b}) 555-${n}`, `${a}555${n}${b}555${n}`]
-          for (const p of pairs) expect([p, looksLikeCardNumber(p)]).toEqual([p, false])
+          const pairs = [
+            `${a}555${n} ${b}555${n}`,
+            `${a} 555 ${n} ${b} 555 ${n}`,
+            `${a}-555-${n} ${b}-555-${n}`,
+            `${a}.555.${n} ${b}.555.${n}`,
+            `(${a}) 555-${n} / (${b}) 555-${n}`,
+            `${a}555${n}${b}555${n}`,
+            `1 ${a} 555 ${n} 1 ${b} 555 ${n}`,
+            `${a}-555-${n} gate ${n}`,
+            `${a}-555-${n} ${n}`,
+          ]
+          for (const p of pairs) {
+            checked += 1
+            expect([p, looksLikeCardNumber(p)]).toEqual([p, false])
+          }
         }
+    expect(checked).toBeGreaterThan(25000)
   })
   it('a Luhn-valid number that starts like no card network is kept', () => {
     expect(looksLikeCardNumber('1234567812345670')).toBe(false)

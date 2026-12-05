@@ -276,6 +276,22 @@ describe('Move from Jobber — lawn additions end to end', () => {
     expect(db.tables.import_run_items.filter((i) => i.run_id === third.id && i.status === 'failed')).toEqual([])
   })
 
+  it('pilot → owner edits columns the create never recorded (taxable, weekday) → full run → re-run: both edits survive (review M4b)', async () => {
+    const db = lawnWorld()
+    const pilot = await lawnImport(db, { pilot: true })
+    const plan = () => db.tables.service_plans.find((p) => p.import_source_id === 'job:11')!
+    expect(plan()).toMatchObject({ taxable: false, preferred_weekday: 2 })
+    Object.assign(plan(), { taxable: true, preferred_weekday: 4 })
+    const full = await lawnImport(db, { from: pilot })
+    expect(plan()).toMatchObject({ taxable: true, preferred_weekday: 4 })
+    // The full run's snapshot does not claim the person's values.
+    const snap = db.tables.import_run_items.find((i) => i.run_id === full.id && i.source_id === 'job:11')!.applied as Record<string, unknown>
+    expect(snap).not.toHaveProperty('taxable')
+    expect(snap).not.toHaveProperty('preferred_weekday')
+    await lawnImport(db, { extra: [['products.csv', PRODUCTS]] })
+    expect(plan()).toMatchObject({ taxable: true, preferred_weekday: 4 })
+  })
+
   it('plan gets the matched crew; visit history is kept on the customer (no visits made); undo removes it all with the notes field', async () => {
     const db = lawnWorld()
     const run = await lawnImport(db)

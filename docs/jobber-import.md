@@ -63,7 +63,7 @@ added; not built.
 | Completed visits (Visits report) | A `history` item per recurring job (`visits:<job #>`: count, first and last visit day) + "Last visit in Jobber" on the plan's review line | **Never made as visits.** A completed service visit is what invoicing reads (`loadCompletedServiceVisits`, paused and ended plans included), so history rows would show as ready to bill. Undo removes the history item with the run. |
 | Client notes ("Notes" column, or any column set to "Keep as a note") | Customer field "Notes from Jobber" | Not a thread note: the thread write path (`postMessage`) is deal-only and imported customers have no deal (and the deal-less customer page has no thread). Undo removes it with the customer. |
 | Autopay / card on file column (clients or recurring) | Only a yes/no on the import item | Results screen: "Paid automatically in Jobber" list, each with "Send card link" (the existing `POST /api/customers/[id]/card`, billing staff, Stripe save-card page). Online payments off → "Turn on online payments to collect cards". |
-| Card / bank number columns or card-looking cells | Nothing | Emptied IN THE BROWSER before upload (`scrubCardData` in columns.ts, count per column shown) and again on the server; the stored hash is of the scrubbed rows; the column can't be mapped. A card = known network prefix (IIN) + length + card grouping + Luhn, so phones side by side never match. |
+| Card / bank number columns or card-looking cells | Nothing | Emptied IN THE BROWSER before upload (`scrubCardData` in columns.ts, count per column shown) and again on the server; the stored hash is of the scrubbed rows; the column can't be mapped. A card = known network prefix (Visa, Mastercard, Amex, Discover, UnionPay, Maestro, Diners, JCB) + length + Luhn, written as one run of digit groups (any spaces / dots / dashes) or card-style groups inside longer text; a run led by a phone never matches (0 hits on ~26k side-by-side phone strings in the test). A scrubbed file over 4 MB gets a clear message instead of a 413. |
 | Client in a report but not in the clients file | A customer made from the report row (listed) | |
 
 ## Re-running, resuming, undo
@@ -71,7 +71,8 @@ added; not built.
 - **Idempotent:** every row keeps Jobber's id (`import_source_id`, unique per company). A second import plans **update**
   for rows a previous import made — and updates only if every column any import wrote still holds what the imports left
   (every earlier run's `applied` merged oldest → newest; a run that changed nothing records a full snapshot, review M4
-  2026-12-05); a column no import recorded yet is only filled when blank. Otherwise the row is kept and listed — and its
+  2026-12-05); a column no import recorded yet is only filled when blank, and a value a person set there is never
+  recorded as the import's (M4b), so later runs keep it. Otherwise the row is kept and listed — and its
   properties, plans and invoices still attach to it. A linked customer of yours keeps its own details on re-runs.
 - **Batches:** `import_run_claim` hands out ≤ 40 items in dependency order (fields → price book → customers → properties →
   plans → invoices → history), `SKIP LOCKED`, a stuck item is reclaimed after 10 minutes. The screen loops; closing the tab

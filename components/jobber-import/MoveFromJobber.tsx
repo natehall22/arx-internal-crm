@@ -136,7 +136,12 @@ export default function MoveFromJobber() {
         // Card / bank numbers are removed HERE, before anything leaves the browser (the server scrubs again).
         const rows = parseCsv(text)
         const scrub = scrubCardData(rows[0] ?? [], rows.slice(1))
-        const res = await api<{ detected: boolean }>(`${BASE}/${runId}`, { action: 'addFile', name: f.name, text: scrub.total ? writeCsv(rows) : text })
+        const upload = scrub.total ? writeCsv(rows) : text
+        if (new Blob([upload]).size > MAX_BYTES) {
+          toast.error(`${f.name} is over 4 MB once read — export it in parts (fewer columns or a shorter date range) and add each part`)
+          continue
+        }
+        const res = await api<{ detected: boolean }>(`${BASE}/${runId}`, { action: 'addFile', name: f.name, text: upload })
         if (!res.detected) toast.error(`${f.name}: we couldn’t tell which Jobber export this is — pick it below`)
         if (scrub.total)
           toast(
