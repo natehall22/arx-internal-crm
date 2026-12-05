@@ -9,6 +9,7 @@ import { sendPayrollStatementEmail } from '@/lib/payroll-statement-email'
 import { loadPayDocumentLook } from '@/lib/payroll-pay-look'
 import { getOrgBrand } from '@/lib/org-brand'
 import { isSuperAdmin } from '@/lib/super-admin'
+import { resyncPayWeekClockHours } from '@/lib/time-tracking-db'
 import { pickValidEmail } from '@/lib/setter-email'
 import { isUserActiveForTransactionalEmail } from '@/lib/user-email-eligibility'
 
@@ -43,6 +44,15 @@ export async function approvePayWeek(
   // A week can only be approved once it has ended (its cutoff has passed): never the upcoming week.
   if (new Date(period.cutoffAt).getTime() > now.getTime()) {
     return { ok: false, status: 409, body: { error: `This week hasn't ended yet. Approve it after ${WEEKDAY_NAMES[weekdayOfYmd(period.weekEnding)]} night.`, code: 'not_ended' } }
+  }
+
+  // Time clock: bring every clock person's hours for this week up to date FIRST. A recompute that failed at a tap is only logged
+  // there, so this is the guarantee that a week is never approved short. If it changes anyone's hours, the total below no longer
+  // equals the one shown and nothing is paid ("changed": the screen reloads with the new numbers). If someone's hours can't be
+  // refreshed, nothing is paid. Time clock off (the original company today) or no clock people: nothing happens here.
+  const clock = await resyncPayWeekClockHours(admin, orgId, { periodId, cutoffAt: period.cutoffAt, actorUserId: input.actorUserId })
+  if (!clock.ok) {
+    return { ok: false, status: 409, body: { error: `Hours are out of date for ${clock.people.join(', ')} — the time clock is still updating them. Nothing was paid; try Approve again in a minute.`, code: 'clock_hours_stale' } }
   }
 
   const lock = await lockPayrollPeriod(admin, { orgId, periodId, actorUserId: input.actorUserId, status: 'open', expectedTotal: input.expectedTotal, now })

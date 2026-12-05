@@ -24,6 +24,7 @@ import { findOrCreateWeek, findWeekNear, PERIOD_COLS, periodIsEditable } from '@
 import { isCrewFieldRole, isFieldRoleLike } from '@/lib/permissions'
 import { isMissingColumn, isMissingFunctionNamed, isMissingTable } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
+import { readOrgFeatureSettings, resolveOrgFeatures } from '@/lib/org-features'
 import { isMachineItem } from '@/lib/truck-sheet'
 import {
   ENTRY_FIELD_LABELS,
@@ -1590,7 +1591,7 @@ export async function removeTimeEntry(admin: SupabaseClient, orgId: string, acto
 // Feeds: payroll hours + job labor cost
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type FeedResult = { weeks: number; hoursSaved: number; skipped: Array<{ userId?: string; jobId?: string; reason: string }>; costLines: number }
+export type FeedResult = { weeks: number; hoursSaved: number; skipped: Array<{ userId?: string; jobId?: string; reason: string; status?: number }>; costLines: number }
 
 /**
  * Refresh what payroll and the job ledger get from the clock, for the people / jobs / weeks a change touched.
@@ -1607,7 +1608,7 @@ export type FeedResult = { weeks: number; hoursSaved: number; skipped: Array<{ u
 export async function syncTimeFeeds(
   admin: SupabaseClient,
   orgId: string,
-  input: { userIds: string[]; instants: string[]; jobIds: string[]; workOrderIds?: string[]; actorUserId: string | null }
+  input: { userIds: string[]; instants: string[]; jobIds: string[]; workOrderIds?: string[]; actorUserId: string | null; hoursOnly?: boolean }
 ): Promise<FeedResult> {
   const out: FeedResult = { weeks: 0, hoursSaved: 0, skipped: [], costLines: 0 }
   if (!input.instants.some((iso) => Number.isFinite(Date.parse(iso)))) return out
@@ -1615,6 +1616,7 @@ export async function syncTimeFeeds(
   // Probed right before the labor cost below (never ahead of the payroll hours, which must not depend on it); once per call.
   let daily: boolean | undefined
   let costError: unknown = null
+  let hoursError: unknown = null
   // Weeks on the company's own pay-week schedule (lib/payroll-week-schedule.ts), the same rule payroll uses.
   const cutoffs = new Map<string, Date>()
   for (const iso of input.instants) {
@@ -1665,51 +1667,62 @@ export async function syncTimeFeeds(
       const earliestFrom = approvedBefore.length ? approvedBefore[approvedBefore.length - 1].from : from
       for (const userId of input.userIds) {
         // One recompute per person at a time: two taps landing together can't write an older total over a newer one.
-        const res = await withFeedLock(admin, orgId, userId, async () => {
-          const entries = await loadPersonEntries(admin, orgId, userId, earliestFrom - 86_400_000, to + 86_400_000)
-          const t = paidTime(entries, { timeZone: config.timeZone, dayFirst: config.settings.dayFirst })
-          let paid = totalSeconds(clipIntervals(t.paid, from, to))
-          let carried = 0
-          // "Already paid" is measured per approved week of the run, newest first: an end recorded before an approval was paid by the
-          // first open week after the approval that was live then (an open week between two approvals carried it, and that week's own
-          // approval paid it), so only ends recorded after it are carried here, once, never again by the next week. Weeks can be
-          // approved out of order, so the newest week is not necessarily the last one approved: week w was paid by the LATEST approval
-          // among w and every newer week of the run (a late end lands here only if no week from w up to this one was open when it
-          // was recorded). In order, that is the newest week's approval for every week, as before.
-          // Known gap (accepted): an end recorded just before an approval whose sync runs after the approval started is paid by no
-          // week (the approval's own recompute never saw it); the office adds that time in an open week.
-          let paidBy = 0
-          const paidByWeek = approvedBefore.map((w) => (paidBy = Math.max(paidBy, w.at)))
-          for (let i = 0; i < approvedBefore.length; i++) {
-            const w = approvedBefore[i]
-            const wPaidBy = paidByWeek[i]
-            const knownThen = entries.filter((e) => e.endedAt && !(e.endedRecordedAt && Date.parse(e.endedRecordedAt) > wPaidBy))
-            // Split at the cutoff: what the approved week should have paid (union over ALL its entries) minus what was paid by
-            // then (a day still open then paid nothing for itself). A day clock that ends after approval carries only the
-            // time no stop already paid, never the whole day twice.
-            const owed = clipIntervals(t.paid, w.from, w.to)
-            const paidThen = clipIntervals(paidTime(knownThen, { timeZone: config.timeZone, dayFirst: config.settings.dayFirst }).paid, w.from, w.to)
-            carried += totalSeconds(subtractIntervals(owed, paidThen))
-          }
-          paid += carried
-          const split = splitOvertime(paid, config.settings.overtimeAfterHours)
-          return saveHoursEntries(admin, {
-            orgId,
-            periodId: period.id,
-            cutoffAt: period.cutoff_at,
-            clock: { timeZone: config.payWeek.timeZone },
-            actorUserId: input.actorUserId ?? userId,
-            source: 'clock',
-            entries: [{ user_id: userId, regular_hours: split.regularHours, overtime_hours: split.overtimeHours, reason: carried ? `Time clock (incl. ${formatDuration(carried)} from the approved week before)` : 'Time clock' }],
+        // One person's failure (a held lease, a read error) never drops the rest of the crew or the later weeks: it is noted
+        // in `skipped` and the first one is raised after every person and week was tried (approval re-syncs before paying).
+        let res: Awaited<ReturnType<typeof saveHoursEntries>>
+        try {
+          res = await withFeedLock(admin, orgId, userId, async () => {
+            const entries = await loadPersonEntries(admin, orgId, userId, earliestFrom - 86_400_000, to + 86_400_000)
+            const t = paidTime(entries, { timeZone: config.timeZone, dayFirst: config.settings.dayFirst })
+            let paid = totalSeconds(clipIntervals(t.paid, from, to))
+            let carried = 0
+            // "Already paid" is measured per approved week of the run, newest first: an end recorded before an approval was paid by the
+            // first open week after the approval that was live then (an open week between two approvals carried it, and that week's own
+            // approval paid it), so only ends recorded after it are carried here, once, never again by the next week. Weeks can be
+            // approved out of order, so the newest week is not necessarily the last one approved: week w was paid by the LATEST approval
+            // among w and every newer week of the run (a late end lands here only if no week from w up to this one was open when it
+            // was recorded). In order, that is the newest week's approval for every week, as before.
+            // Known gap (accepted): an end recorded just before an approval whose sync runs after the approval started is paid by no
+            // week (the approval's own recompute never saw it); the office adds that time in an open week.
+            let paidBy = 0
+            const paidByWeek = approvedBefore.map((w) => (paidBy = Math.max(paidBy, w.at)))
+            for (let i = 0; i < approvedBefore.length; i++) {
+              const w = approvedBefore[i]
+              const wPaidBy = paidByWeek[i]
+              const knownThen = entries.filter((e) => e.endedAt && !(e.endedRecordedAt && Date.parse(e.endedRecordedAt) > wPaidBy))
+              // Split at the cutoff: what the approved week should have paid (union over ALL its entries) minus what was paid by
+              // then (a day still open then paid nothing for itself). A day clock that ends after approval carries only the
+              // time no stop already paid, never the whole day twice.
+              const owed = clipIntervals(t.paid, w.from, w.to)
+              const paidThen = clipIntervals(paidTime(knownThen, { timeZone: config.timeZone, dayFirst: config.settings.dayFirst }).paid, w.from, w.to)
+              carried += totalSeconds(subtractIntervals(owed, paidThen))
+            }
+            paid += carried
+            const split = splitOvertime(paid, config.settings.overtimeAfterHours)
+            return saveHoursEntries(admin, {
+              orgId,
+              periodId: period.id,
+              cutoffAt: period.cutoff_at,
+              clock: { timeZone: config.payWeek.timeZone },
+              actorUserId: input.actorUserId ?? userId,
+              source: 'clock',
+              entries: [{ user_id: userId, regular_hours: split.regularHours, overtime_hours: split.overtimeHours, reason: carried ? `Time clock (incl. ${formatDuration(carried)} from the approved week before)` : 'Time clock' }],
+            })
           })
-        })
+        } catch (e) {
+          out.skipped.push({ userId, reason: e instanceof Error ? e.message : String(e) })
+          hoursError ??= e
+          continue
+        }
         if (res.ok) out.hoursSaved++
-        else out.skipped.push({ userId, reason: res.error })
+        else out.skipped.push({ userId, reason: res.error, status: res.status })
       }
     } else if (input.userIds.length) {
       out.skipped.push({ reason: 'week approved' })
     }
 
+    // The approval re-sync needs the payroll hours only (labor cost is not pay).
+    if (input.hoursOnly) continue
     // A failure here (the daily-rows probe, a cost write) must not stop the NEXT week's payroll hours: remember it, finish
     // every week's hours, then rethrow (the caller logs it; the cost re-syncs on the next touch).
     try {
@@ -1860,8 +1873,54 @@ export async function syncTimeFeeds(
       costError ??= e
     }
   }
+  if (hoursError) throw hoursError
   if (costError) throw costError
   return out
+}
+
+export type ClockHoursResync = { ok: true; people: number } | { ok: false; people: string[]; error: string }
+
+/**
+ * Before a pay week is approved: bring the clock people's payroll hours up to date for that week (the hours step of
+ * syncTimeFeeds, no labor cost). Every tap / edit already does this, but a recompute that failed there (a held lease, a
+ * timeout) is only logged by its caller, so without this an approval could pay a week short with nobody knowing.
+ * People = anyone with time entries in the week (removed ones too: a removal lowers hours) or with clock-fed hours on it.
+ * Companies with the time clock off and weeks with no clock people: nothing is read beyond that, nothing written.
+ */
+export async function resyncPayWeekClockHours(admin: SupabaseClient, orgId: string, week: { periodId: string; cutoffAt: string; actorUserId: string }): Promise<ClockHoursResync> {
+  // Strict read: a failed settings read throws (approval stops), never "clock off" by default (that would skip this guard).
+  const stored = await readOrgFeatureSettings(admin, orgId)
+  if (!resolveOrgFeatures(stored, stored.entitlements).timeTracking) return { ok: true, people: 0 }
+  const config = await loadClockConfig(admin, orgId)
+  const cutoff = new Date(week.cutoffAt)
+  const prev = await clockWeekPrevCutoff(admin, orgId, cutoff, config.payWeek)
+  const db = orgDb(admin, orgId)
+  const [entries, hours] = await Promise.all([
+    db.from('time_entries').select('user_id').not('user_id', 'is', null).gte('started_at', new Date(prev.getTime() - 86_400_000).toISOString()).lte('started_at', cutoff.toISOString()),
+    db.from('payroll_rep_hours').select('user_id').eq('payroll_period_id', week.periodId).eq('hours_source', 'clock'),
+  ])
+  if (entries.error) {
+    if (isTimeTrackingNotReadyError(entries.error)) return { ok: true, people: 0 }
+    throw entries.error
+  }
+  if (hours.error && !isMissingColumn(hours.error, 'hours_source')) throw hours.error
+  const userIds = Array.from(new Set([...((entries.data ?? []) as Array<{ user_id: string | null }>), ...((hours.data ?? []) as Array<{ user_id: string | null }>)].map((r) => r.user_id).filter((x): x is string => !!x)))
+  if (userIds.length === 0) return { ok: true, people: 0 }
+  let res: FeedResult | null = null
+  let failed: unknown = null
+  try {
+    res = await syncTimeFeeds(admin, orgId, { userIds, instants: [new Date(cutoff.getTime() - 60_000).toISOString()], jobIds: [], workOrderIds: [], actorUserId: week.actorUserId, hoursOnly: true })
+  } catch (e) {
+    failed = e
+  }
+  // A person with clocked hours and NO pay rate (saveHoursEntries 400) is not "out of date": re-syncing can't change that, and
+  // payroll already pays them nothing for those hours (unchanged rule; see the report's no-pay-rate hours).
+  const skippedIds = new Set(((res?.skipped ?? []) as FeedResult['skipped']).filter((s) => s.status !== 400).map((s) => s.userId).filter((x): x is string => !!x))
+  if (!failed && skippedIds.size === 0) return { ok: true, people: userIds.length }
+  // Name who could not be brought up to date (the sync notes each failed person; a failure before any person = everyone).
+  const ids = skippedIds.size ? Array.from(skippedIds) : userIds
+  const names = await loadAnyNames(admin, orgId, ids)
+  return { ok: false, people: ids.map((id) => names.get(id) ?? 'someone'), error: failed instanceof Error ? failed.message : failed ? String(failed) : 'hours not saved' }
 }
 
 /** Longest run of approved weeks in a row the feed looks across (a late end older than that is the office's to fix). */
@@ -1926,11 +1985,15 @@ async function loadApprovedRun(admin: SupabaseClient, orgId: string, cutoff: Dat
  * another recompute; a lease expires on its own (30 s) if a worker dies. Without the function (migration not applied),
  * runs unlocked.
  */
+const FEED_LEASE_SECONDS = 10
+const FEED_LOCK_TRIES = 40
+
 async function withFeedLock<T>(admin: SupabaseClient, orgId: string, userId: string, fn: () => Promise<T>): Promise<T> {
   const token = newLockToken()
   let held = false
-  for (let i = 0; i < 20; i++) {
-    const { data, error } = await admin.rpc('time_feed_try_lock', { p_org: orgId, p_user: userId, p_token: token, p_seconds: 30 })
+  // The wait (40 × 300 ms = 12 s) outlasts the lease (10 s): a holder that died can never make a recompute give up.
+  for (let i = 0; i < FEED_LOCK_TRIES; i++) {
+    const { data, error } = await admin.rpc('time_feed_try_lock', { p_org: orgId, p_user: userId, p_token: token, p_seconds: FEED_LEASE_SECONDS })
     if (error) {
       if (isMissingFunctionNamed(error, 'time_feed_try_lock')) break // not applied yet
       throw error
@@ -1941,7 +2004,7 @@ async function withFeedLock<T>(admin: SupabaseClient, orgId: string, userId: str
       held = true
       break
     }
-    if (i === 19) throw new Error('Payroll hours are being updated for this person — try again')
+    if (i === FEED_LOCK_TRIES - 1) throw new Error('Payroll hours are being updated for this person — try again')
     await new Promise((r) => setTimeout(r, 300))
   }
   try {
