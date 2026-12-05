@@ -244,6 +244,22 @@ const SCREENS: Screen[] = [
         if ((await p.locator('[role=dialog]').count()) !== 0) throw new Error('the Add lots sheet is still open')
       } },
     ] },
+  { name: 'customer-file-builder', path: '/dev-harness/customer-file-builder', ready: 'text=Add this builder’s lots to get started.',
+    states: [
+      // The header's main button is Add lots (no homeowner next step); it opens the sheet.
+      { name: 'header-add-lots', run: async (p) => {
+        if ((await p.getByText('Mark done').count()) !== 0) throw new Error('a builder must not see the homeowner next step')
+        if ((await p.locator('ol[aria-label=Progress]').count()) !== 0) throw new Error('a builder must not see the homeowner stepper')
+        await p.getByTestId('builder-add-lots').click()
+        await p.waitForSelector('[role=dialog] >> text=A builder’s lots in one development')
+      } },
+      // The Developments card has Add lots as a real 44px button, not a text link.
+      { name: 'card-add-lots-button', run: async (p) => {
+        const b = p.locator('#properties').getByRole('button', { name: 'Add lots' })
+        const box = await b.boundingBox()
+        if (!box || box.height < 44) throw new Error('Add lots in the card must be a 44px button')
+      } },
+    ] },
   { name: 'development-board', path: '/dev-harness/development-board', ready: 'text=Maple Homes',
     states: [{ name: 'cards', run: async (p) => { await p.waitForSelector('[data-testid=development-card]'); await p.waitForSelector('text=0 / 2 lots done'); await p.waitForSelector('[data-testid=chip-po]') } },
       { name: 'needs-next-filter', run: async (p) => { await p.getByLabel('Needs next').selectOption('sod'); await p.waitForSelector('text=Oak Ridge'); if ((await p.locator('[data-testid=development-card]').count()) !== 1) throw new Error('needs-next should leave one development') } }] },

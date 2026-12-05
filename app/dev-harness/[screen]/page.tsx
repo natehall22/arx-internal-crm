@@ -871,6 +871,16 @@ export default function Harness({ params }: { params: { screen: string } }) {
           </div>
         </div>
       )
+    case 'customer-file-builder':
+      // A builder customer (new-build category, no lots yet): Add lots leads the header and the Developments card heads the Overview.
+      return (
+        <div className="min-h-screen bg-surface-subtle">
+          <FileHeader ctx={{ ...HARNESS_FILE_CTX_LAWN, viewer: { pricingBarred: false, setterLike: false }, proposalWord: 'Quote', category: 'new_build' } as never} canSendForSignature canEditCustomer builder={{ customerId: 'cust-3', lots: { developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: true }, lotCount: 0, developmentCount: 0, agreementsToSend: [], progressLine: 'Add this builder’s lots to get started.' }} />
+          <main className="mx-auto max-w-7xl space-y-4 p-4">
+            <PropertiesCard customerId="cust-3" initial={[]} ready canEdit accessNotes propertyFields={[]} builder lots={{ developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: true }} />
+          </main>
+        </div>
+      )
     case 'customer-file-lawn':
       return (
         <div className="min-h-screen bg-surface-subtle">

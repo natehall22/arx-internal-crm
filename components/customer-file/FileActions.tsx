@@ -19,12 +19,15 @@ export default function FileActions({
   surface,
   canEditCustomer,
   canSendForm,
+  extraItems = [],
 }: {
   customer: { id: string; name: string | null; phone: string | null; email: string | null; address_text: string | null }
   deal: { id: string; address_text: string | null; lead_id: string | null }
   surface: 'job' | 'overview'
   canEditCustomer: boolean
   canSendForm: boolean
+  /** More-menu entries a caller adds (a builder's Start quote). */
+  extraItems?: MoreMenuItem[]
 }) {
   const contact = useRef<ContactActionsHandle>(null)
   const edit = useRef<EditCustomerHandle>(null)
@@ -34,7 +37,7 @@ export default function FileActions({
   const startForm = form.start
   useQuickAction('send_form', useCallback(() => { if (canSendForm) void startForm() }, [canSendForm, startForm]))
 
-  const items: MoreMenuItem[] = [...(canEditCustomer ? [{ key: 'edit-customer', label: 'Edit customer', onSelect: () => edit.current?.open() }] : [])]
+  const items: MoreMenuItem[] = [...(canEditCustomer ? [{ key: 'edit-customer', label: 'Edit customer', onSelect: () => edit.current?.open() }] : []), ...extraItems]
 
   return (
     <div className="flex flex-wrap items-center gap-2">
