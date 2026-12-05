@@ -1,7 +1,7 @@
 /** What the job page needs to know about a builder's lot job (server only): its agreement, PO, and where it stands (Scheduled → Done → Invoiced → Paid). */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { AGREEMENT_NEEDED, lotPipelineIndex, type AgreementStatus } from '@/lib/development-agreements'
+import { AGREEMENT_NEEDED, developmentAgreementHref, lotPipelineIndex, type AgreementStatus } from '@/lib/development-agreements'
 import { agreementStatusFor } from '@/lib/development-agreements-db'
 import { maySendForms } from '@/lib/signing/access'
 import { jobCollections } from '@/lib/job-collection-db'
@@ -44,7 +44,7 @@ export async function loadLotJobInfo(admin: SupabaseClient, orgId: string, user:
     community: lot.community,
     customerId: lot.customerId,
     agreement,
-    sendHref: canSend && lot.customerId ? `/signing/new?customerId=${lot.customerId}&development=${encodeURIComponent(lot.community)}` : null,
+    sendHref: canSend && lot.customerId ? developmentAgreementHref(lot.customerId, lot.community) : null,
     po: lot.po,
     stageIndex: lotStageIndex(job, (data ?? []) as Array<{ status: string }>, (await jobCollections(admin, orgId, [job.id]).catch(() => new Map())).get(job.id)?.paidInFull === true),
   }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 
 import { logFileEvent, type FileEventKey } from '@/lib/customer-file/events'
 
@@ -32,8 +32,12 @@ export function fireLotsChanged(): void {
   window.dispatchEvent(new Event(LOTS_EVENT))
 }
 export function useLotsChanged(handler: () => void): void {
+  // Held in a ref: the caller may pass a fresh function every render without re-subscribing.
+  const ref = useRef(handler)
+  ref.current = handler
   useEffect(() => {
-    window.addEventListener(LOTS_EVENT, handler)
-    return () => window.removeEventListener(LOTS_EVENT, handler)
-  }, [handler])
+    const on = () => ref.current()
+    window.addEventListener(LOTS_EVENT, on)
+    return () => window.removeEventListener(LOTS_EVENT, on)
+  }, [])
 }

@@ -2,15 +2,16 @@
  * Who is a "builder" customer (the lots path up front on their Customer File): the ONE rule.
  *
  * A builder is a customer whose work category is the company's new-build category (customers.category, slug `new_build`, the
- * default list's slug; slugs never change), OR who already has a lot (a property with a development / community). It only
- * applies while the lots feature is on for this viewer (`CustomerExtras.lots` non-null: projectTools on and the viewer may edit);
- * with it off nobody is a builder and every screen stays as it was. The category is the one store: there is no builder flag.
+ * default list's slug; slugs never change, so a renamed label still counts). CATEGORY ONLY: a homeowner who typed a subdivision, or
+ * a customer who happens to have a lot, does not flip layouts. It applies only while the company has property tools on; without
+ * them nobody is a builder and every screen stays as it was. The category is the one store: there is no builder flag.
+ * Everyone, builder or not, can still use the plain "Add lots" button in the Properties card.
  *
  * Pure and client-safe.
  */
 import type { CustomerExtras } from '@/lib/customer-file/customer-extras'
-import { developmentKey } from '@/lib/properties'
 import { LOT_STAGES, type AgreementStatus } from '@/lib/development-agreements'
+import { developmentKey } from '@/lib/properties'
 
 export const NEW_BUILD_CATEGORY = 'new_build'
 
@@ -21,9 +22,16 @@ export function lotCountOf(properties: ReadonlyArray<WithCommunity>): number {
   return properties.filter((p) => developmentKey(p.community) !== '').length
 }
 
-export function isBuilderCustomer(a: { category: string | null | undefined; lotCount: number; lotsOn: boolean }): boolean {
-  if (!a.lotsOn) return false
-  return String(a.category ?? '').trim() === NEW_BUILD_CATEGORY || a.lotCount > 0
+export function isBuilderCustomer(a: { category: string | null | undefined; projectTools: boolean }): boolean {
+  return a.projectTools && String(a.category ?? '').trim() === NEW_BUILD_CATEGORY
+}
+
+/**
+ * A builder's own one-off deal (a quote, a signed contract or a job) keeps its own pipeline: stepper, next step and "Now:" line stay,
+ * and Add lots sits beside them. Only a deal with none of those is replaced by the lots path.
+ */
+export function builderLeadsFile(ctx: { proposalCount: number; signedContract: boolean; job: unknown | null }): boolean {
+  return !(ctx.proposalCount > 0 || ctx.signedContract || ctx.job)
 }
 
 /** The customer's distinct developments (first spelling kept), in the order they first appear. */
@@ -41,9 +49,9 @@ export function developmentsNeedingAgreement(developments: readonly string[], ag
   return developments.filter((d) => (agreements?.[developmentKey(d)]?.state ?? 'needed') === 'needed')
 }
 
-/** The header's one progress line for a builder (replaces the homeowner stepper). */
-export function builderProgressLine(lotCount: number, developmentCount: number): string {
-  if (lotCount <= 0) return 'Add this builder’s lots to get started.'
+/** The header's one progress line for a builder (replaces the homeowner stepper). `canAdd` = the viewer may add lots. */
+export function builderProgressLine(lotCount: number, developmentCount: number, canAdd = true): string {
+  if (lotCount <= 0) return canAdd ? 'Add this builder’s lots to get started.' : 'No lots yet.'
   return `${lotCount} lot${lotCount === 1 ? '' : 's'} in ${developmentCount} development${developmentCount === 1 ? '' : 's'}`
 }
 
@@ -51,7 +59,8 @@ export const BUILDER_LOT_STEPS = LOT_STAGES
 
 export type BuilderState = {
   customerId: string
-  lots: NonNullable<CustomerExtras['lots']>
+  /** The Add lots / Send agreement tools. Null = the viewer may not edit (read-only): the line and chip show, the buttons do not. */
+  lots: NonNullable<CustomerExtras['lots']> | null
   lotCount: number
   developmentCount: number
   /** Developments with no agreement yet, when the viewer may send one (else empty: nothing to offer). */
@@ -59,19 +68,19 @@ export type BuilderState = {
   progressLine: string
 }
 
-/** Pure part (tested): extras -> the builder state, or null when the customer is not a builder. */
-export function builderStateFrom(customerId: string, category: string | null, extras: CustomerExtras | null): BuilderState | null {
-  const lots = extras?.lots ?? null
-  if (!extras || !lots) return null
-  const lotCount = lotCountOf(extras.properties)
-  if (!isBuilderCustomer({ category, lotCount, lotsOn: true })) return null
-  const devs = developmentsOf(extras.properties)
+/** Pure part (tested): category + property tools + extras -> the builder state, or null when the customer is not a builder. */
+export function builderStateFrom(a: { customerId: string; category: string | null; projectTools: boolean; extras: CustomerExtras | null }): BuilderState | null {
+  if (!isBuilderCustomer({ category: a.category, projectTools: a.projectTools })) return null
+  const lots = a.extras?.lots ?? null
+  const properties = a.extras?.properties ?? []
+  const lotCount = lotCountOf(properties)
+  const devs = developmentsOf(properties)
   return {
-    customerId,
+    customerId: a.customerId,
     lots,
     lotCount,
     developmentCount: devs.length,
-    agreementsToSend: lots.canSendAgreement ? developmentsNeedingAgreement(devs, lots.agreements) : [],
-    progressLine: builderProgressLine(lotCount, devs.length),
+    agreementsToSend: lots?.canSendAgreement ? developmentsNeedingAgreement(devs, lots.agreements) : [],
+    progressLine: builderProgressLine(lotCount, devs.length, !!lots),
   }
 }

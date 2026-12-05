@@ -8,6 +8,7 @@ import ScrollToSection from '@/components/customer-file/ScrollToSection'
 import SectionToggle from '@/components/customer-file/SectionToggle'
 import TabBody from '@/components/customer-file/TabBody'
 import QuickActionBox from '@/components/customer-file/QuickActionBox'
+import { builderLeadsFile } from '@/lib/builder-customer'
 import { loadBuilderState } from '@/lib/customer-file/builder-state'
 import { quoteHrefFor } from '@/lib/customer-file/quote-href'
 import { loadFileAbilities } from '@/lib/customer-file/abilities'
@@ -59,8 +60,9 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
   const base = `/c/${customerId}/d/${dealId}`
   const { canSendForm, canEditCustomer } = await loadFileAbilities(ctx)
   const builder = await loadBuilderState(ctx.viewer, customerId, ctx.category).catch(() => null)
-  // A builder's quote is a one-off job: it lives under the header's More, not in the quick actions.
-  const quoteHref = builder ? null : quoteHrefFor(ctx)
+  // A builder's deal with no pipeline yet: its quote is a one-off job and lives under the header's More, not in the quick actions.
+  const leads = !!builder && builderLeadsFile(ctx)
+  const quoteHref = leads ? null : quoteHrefFor(ctx)
   const allowed = sectionTabs(ctx.tabs)
   const open = resolveOpen({ allowed, urlOpen: parseOpenParam(openParam), saved: savedSections(ctx.profile.ui_prefs), focus: focus as FileTab | null, current: currentStageSection(ctx.stages, ctx.landing) })
   return (
@@ -69,8 +71,8 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
       <div className="space-y-4 py-4">
         <ActiveSectionWatcher />
         {focus ? <ScrollToSection id={`sec-${focus}`} /> : null}
-        {/* A builder's progress line is in the header; "Now: Lead" is the homeowner path. */}
-        {builder ? null : <p data-testid="snapshot-line" className="text-ui-base font-semibold text-ink">{snapshotLine(ctx)}</p>}
+        {/* A builder's progress line is in the header; "Now: Lead" is the homeowner path (a builder's deal with its own pipeline keeps it). */}
+        {leads ? null : <p data-testid="snapshot-line" className="text-ui-base font-semibold text-ink">{snapshotLine(ctx)}</p>}
         <ContactLine customerId={ctx.customer.id} phone={ctx.customer.phone} email={ctx.customer.email} canEdit={canEditCustomer} />
         <NeedsDoingStrip ctx={ctx} />
         <QuickActionBox remindTarget={ctx.job ? { jobId: ctx.job.id, customerId: ctx.customer.id } : { customerId: ctx.customer.id }} quoteHref={quoteHref} quoteLabel={`Send ${ctx.proposalWord.toLowerCase()}`} canSendForm={canSendForm} canNote={ctx.tabs.includes('notes')} />

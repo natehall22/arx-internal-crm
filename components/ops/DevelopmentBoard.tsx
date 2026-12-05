@@ -6,7 +6,7 @@ import * as React from 'react'
 
 import BackLink from '@/components/BackLink'
 import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select } from '@/components/ui'
-import { AGREEMENT_NEEDED, agreementKey, agreementLabel, type AgreementStatus } from '@/lib/development-agreements'
+import { AGREEMENT_NEEDED, agreementKey, developmentAgreementHref, agreementLabel, type AgreementStatus } from '@/lib/development-agreements'
 import { shortYmd } from '@/lib/before-you'
 import {
   NO_FILTERS,
@@ -230,7 +230,7 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
   const used = React.useMemo(() => tradesUsed(g.lots, board.trades), [g.lots, board.trades])
   const rows = React.useMemo(() => filterLots(g.lots.filter((l) => lotMatchesSearch(l, q)), f), [g.lots, q, f])
   const agreement = agreementOf(board, g)
-  const sendHref = board.canSendAgreement ? `/signing/new?customerId=${g.customerId}&development=${encodeURIComponent(g.development)}` : null
+  const sendHref = board.canSendAgreement ? developmentAgreementHref(g.customerId, g.development) : null
   const showMoney = board.withMoney && g.workCents != null && g.workCents > 0
 
   return (

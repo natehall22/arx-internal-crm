@@ -260,6 +260,22 @@ const SCREENS: Screen[] = [
         if (!box || box.height < 44) throw new Error('Add lots in the card must be a 44px button')
       } },
     ] },
+  { name: 'customer-file-builder-phone', path: '/dev-harness/customer-file-builder-phone', ready: 'text=3 lots in 1 development',
+    states: [
+      // Notes + Add lots + Send agreement share ONE row of the bottom bar (no wrapping, no sideways scroll) at the smallest phone width.
+      { name: 'bar-one-row-no-overflow', run: async (p) => {
+        const bar = p.getByTestId('page-bottom-bar')
+        const boxes = await Promise.all([bar.getByRole('button', { name: 'Notes' }), bar.getByTestId('builder-add-lots'), bar.getByTestId('builder-send-agreement')].map((l) => l.boundingBox()))
+        if (boxes.some((b) => !b)) throw new Error('Notes, Add lots and Send agreement must all be in the bar')
+        const [n, a, s2] = boxes as Array<{ x: number; y: number; width: number; height: number }>
+        if (Math.abs(n.y - a.y) > 4 || Math.abs(a.y - s2.y) > 4) throw new Error('the three bar buttons wrapped onto more than one row')
+        if (n.height > 56 || a.height > 56 || s2.height > 56) throw new Error('a bar button wrapped its label')
+        const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+        if (over > 0) throw new Error(`the page scrolls sideways by ${over}px`)
+        const vw = await p.evaluate(() => window.innerWidth)
+        if (s2.x + s2.width > vw) throw new Error('Send agreement runs off the screen')
+      } },
+    ] },
   { name: 'development-board', path: '/dev-harness/development-board', ready: 'text=Maple Homes',
     states: [{ name: 'cards', run: async (p) => { await p.waitForSelector('[data-testid=development-card]'); await p.waitForSelector('text=0 / 2 lots done'); await p.waitForSelector('[data-testid=chip-po]') } },
       { name: 'needs-next-filter', run: async (p) => { await p.getByLabel('Needs next').selectOption('sod'); await p.waitForSelector('text=Oak Ridge'); if ((await p.locator('[data-testid=development-card]').count()) !== 1) throw new Error('needs-next should leave one development') } }] },

@@ -11,11 +11,10 @@ import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canEditCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { requireAuth } from '@/lib/auth'
-import { NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
 import { categoryLabel } from '@/lib/categories'
 import BuilderActions from '@/components/customer-file/BuilderActions'
-import { builderStateFrom } from '@/lib/customer-file/builder-state'
-import { loadCustomerExtras } from '@/lib/customer-file/customer-extras'
+import { loadBuilderState } from '@/lib/customer-file/builder-state'
+import { loadCustomerExtrasOnce } from '@/lib/customer-file/customer-extras'
 import { pickDefaultDeal } from '@/lib/customer-file/load'
 import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -35,7 +34,7 @@ export default async function CustomerFileIndex({ params }: { params: { customer
   const { profile } = await requireAuth()
   const admin = createServiceClient()
   const viewer = await resolveThreadViewer(admin, profile)
-  const extras = await loadCustomerExtras(admin, viewer, params.customerId).catch(() => null)
+  const extras = await loadCustomerExtrasOnce(admin, viewer, params.customerId).catch(() => null)
   const { data: customer } = extras
     ? await orgDb(admin, viewer.orgId).from('customers').select('id, name, phone, email, address_text').eq('id', params.customerId).maybeSingle()
     : { data: null }
@@ -64,16 +63,16 @@ export default async function CustomerFileIndex({ params }: { params: { customer
   const jobberHistory = seesHistory ? await loadJobberHistory(admin, viewer.orgId, c.id) : []
   const category = await loadCategoryState(viewer.orgId, c.id, extras.access.edit && canEditRecords && !isRepLikeCustomerRecordRole(profile.role))
   // A builder gets the lots path up front: Add lots / Send agreement first, the Properties card leading.
-  const builder = builderStateFrom(c.id, category.value, extras)
+  const builder = await loadBuilderState(viewer, c.id, category.value).catch(() => null)
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <main className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-4 sm:px-6">
         {builder ? (
           <section aria-label="Builder" className="flex flex-wrap items-center gap-2 rounded-ui border border-surface-line bg-surface p-3">
-            {category.value === NEW_BUILD_CATEGORY ? <Badge tone="info" data-testid="category-chip">{categoryLabel(category.value, category.list)}</Badge> : null}
+            <Badge tone="info" data-testid="category-chip">{categoryLabel(category.value, category.list)}</Badge>
             <p className="mr-auto text-ui-sm font-semibold text-ink">{builder.progressLine}</p>
-            <BuilderActions customerId={c.id} lots={builder.lots} agreementsToSend={builder.agreementsToSend} className="flex-none" />
+            {builder.lots ? <BuilderActions customerId={c.id} lots={builder.lots} agreementsToSend={builder.agreementsToSend} grow={false} /> : null}
           </section>
         ) : null}
         {builder ? <CustomerRecords customerId={c.id} extras={extras} builder /> : null}

@@ -872,15 +872,20 @@ export default function Harness({ params }: { params: { screen: string } }) {
         </div>
       )
     case 'customer-file-builder':
-      // A builder customer (new-build category, no lots yet): Add lots leads the header and the Developments card heads the Overview.
+    case 'customer-file-builder-phone': {
+      // A builder (new-build category) whose deal has no pipeline yet: Add lots leads the header and the Developments card heads the Overview.
+      // The -phone screen has one development that needs an agreement and notes on: the bar holds Notes + Add lots + Send agreement.
+      const phone = params.screen === 'customer-file-builder-phone'
+      const lotsTools = { developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: true }
       return (
         <div className="min-h-screen bg-surface-subtle">
-          <FileHeader ctx={{ ...HARNESS_FILE_CTX_LAWN, viewer: { pricingBarred: false, setterLike: false }, proposalWord: 'Quote', category: 'new_build' } as never} canSendForSignature canEditCustomer builder={{ customerId: 'cust-3', lots: { developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: true }, lotCount: 0, developmentCount: 0, agreementsToSend: [], progressLine: 'Add this builder’s lots to get started.' }} />
+          <FileHeader ctx={{ ...HARNESS_FILE_CTX_LAWN, viewer: { pricingBarred: false, setterLike: false }, proposalWord: 'Quote', category: 'new_build', job: null, proposalCount: 0, signedContract: false, next: null } as never} canSendForSignature canEditCustomer builder={{ customerId: 'cust-3', lots: lotsTools, lotCount: phone ? 3 : 0, developmentCount: phone ? 1 : 0, agreementsToSend: phone ? ['Oak Ridge'] : [], progressLine: phone ? '3 lots in 1 development' : 'Add this builder’s lots to get started.' }} />
           <main className="mx-auto max-w-7xl space-y-4 p-4">
-            <PropertiesCard customerId="cust-3" initial={[]} ready canEdit accessNotes propertyFields={[]} builder lots={{ developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: true }} />
+            <PropertiesCard customerId="cust-3" initial={phone ? ([1, 2, 3].map((n) => ({ ...(HARNESS_PROPERTIES[0] as Property), id: `lot-${n}`, label: null, community: 'Oak Ridge', lot: String(n), address_text: `Lot ${n}, Oak Ridge`, address_line1: `Lot ${n}, Oak Ridge`, notes: null, access_notes: null })) as Property[]) : []} ready canEdit accessNotes propertyFields={[]} builder lots={lotsTools} />
           </main>
         </div>
       )
+    }
     case 'customer-file-lawn':
       return (
         <div className="min-h-screen bg-surface-subtle">
