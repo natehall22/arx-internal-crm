@@ -214,12 +214,14 @@ function cardLayout(groups: string[]): boolean {
   return (fours && groups.length >= 4) || sizes.join('-') === '4-6-5' || sizes.join('-') === '4-6-4'
 }
 
-/** A phone number leads this run of digit groups (3-3-4, 1-3-3-4, or 10–11 digits written together) — never a card. */
+/** A phone number sits anywhere in this run of digit groups (3-3-4, 1-3-3-4, or 10–11 digits written together) — the run is no card. */
 function phoneShaped(groups: string[]): boolean {
   const sizes = groups.map((g) => g.length)
-  if (sizes[0] === 3 && sizes[1] === 3 && sizes[2] === 4) return true
-  if (sizes[0] === 1 && sizes[1] === 3 && sizes[2] === 3 && sizes[3] === 4) return true
-  return (sizes[0] === 10 || sizes[0] === 11) && groups.length > 1
+  for (let i = 0; i < sizes.length; i++) {
+    if (sizes[i] === 10 || sizes[i] === 11) return groups.length > 1
+    if (sizes[i] === 3 && sizes[i + 1] === 3 && sizes[i + 2] === 4) return true
+  }
+  return false
 }
 
 const isCard = (d: string) => d.length >= 13 && d.length <= 19 && cardBrandLengths(d).includes(d.length) && luhn(d)
@@ -234,7 +236,7 @@ export function looksLikeCardNumber(raw: string | null | undefined): boolean {
   for (const run of (raw ?? '').split(/[^\d .-]+/)) {
     const parts = run.split(/[ .-]+/).filter(Boolean)
     if (!parts.length) continue
-    // The whole run, however it is grouped ("4242.4242 42424242", "6759-6498-2643-8453"), unless a phone leads it.
+    // The whole run, however it is grouped ("4242.4242 42424242", "6759-6498-2643-8453"), unless a phone sits anywhere in it.
     if (!phoneShaped(parts) && isCard(parts.join(''))) return true
     // Inside a longer run (a card followed by its expiry digits): only card-style groupings.
     for (let i = 0; i < parts.length; i++) {

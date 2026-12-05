@@ -104,13 +104,20 @@ describe('columns: Jobber spellings for the new fields', () => {
             `1 ${a} 555 ${n} 1 ${b} 555 ${n}`,
             `${a}-555-${n} gate ${n}`,
             `${a}-555-${n} ${n}`,
+            `gate ${n} ${a} 555 ${n}`,
+            `${n} ${a} 555 ${n}`,
+            `${n} 12 ${a} 555 ${n}`,
+            `${n} ${a}-555-${n}`,
+            `${n} 12 ${a}5550101`,
           ]
           for (const p of pairs) {
             checked += 1
             expect([p, looksLikeCardNumber(p)]).toEqual([p, false])
           }
         }
-    expect(checked).toBeGreaterThan(25000)
+    expect(checked).toBeGreaterThan(40000)
+    expect(looksLikeCardNumber('gate 1234 704 555 1234')).toBe(false)
+    expect(looksLikeCardNumber('1234 12 704 555 1234')).toBe(false)
   })
   it('a Luhn-valid number that starts like no card network is kept', () => {
     expect(looksLikeCardNumber('1234567812345670')).toBe(false)
