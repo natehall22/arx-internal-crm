@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf'
 
 import type { DocumentBrand } from '@/lib/org-brand'
 import {
-  cleanRoofColor,
+  contractShingleLabel,
   CONTINGENCY_TERMS,
   formatContractDate as formatDate,
   INSTALLATION_SIGNING_STATEMENT,
@@ -463,11 +463,9 @@ export async function generateContractPdf(contract: ContractData, brand: Documen
     doc.text(`Other: ${contract.scope_other}`, margin, y)
     y += 16
   }
-  doc.text(`Primary Roofing System / Material: ${contract.roofing_material || ''}`, margin, y)
-  y += 16
-  const roofColor = cleanRoofColor(contract.roof_color)
-  if (roofColor) {
-    doc.text(`Color: ${roofColor}`, margin, y)
+  const shingle = contractShingleLabel(contract)
+  if (shingle) {
+    doc.text(`Shingle & color: ${shingle}`, margin, y)
     y += 16
   }
   doc.text(`Total Squares: ${contract.total_squares || ''}`, margin, y)

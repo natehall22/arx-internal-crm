@@ -11,8 +11,7 @@ const contract = (patch: Partial<JobSignedContract>): JobSignedContract => ({
   signedAt: null,
   agreementType: 'installation',
   pdfUrl: null,
-  roofingMaterial: null,
-  roofColor: null,
+  shingle: null,
   scopeOther: null,
   additionalProducts: null,
   exclusions: null,
@@ -22,14 +21,14 @@ const contract = (patch: Partial<JobSignedContract>): JobSignedContract => ({
 
 describe('contract → sheet fields', () => {
   it('uses the signed product line (26-0046: only the contract had it)', () => {
-    expect(contractProductText([contract({ roofingMaterial: 'IKO Harvard Slate' })])).toBe('IKO Harvard Slate')
+    expect(contractProductText([contract({ shingle: 'IKO Harvard Slate' })])).toBe('IKO Harvard Slate')
   })
 
   it('joins distinct products when a split deal has two contracts', () => {
     const text = contractProductText([
-      contract({ roofingMaterial: 'IKO Dual Black' }),
-      contract({ id: 'c2', roofingMaterial: 'iko dual black' }),
-      contract({ id: 'c3', roofingMaterial: 'Black 6" gutters' }),
+      contract({ shingle: 'IKO Dual Black' }),
+      contract({ id: 'c2', shingle: 'iko dual black' }),
+      contract({ id: 'c3', shingle: 'Black 6" gutters' }),
     ])
     expect(text).toBe('IKO Dual Black\nBlack 6" gutters')
   })
@@ -70,5 +69,13 @@ describe('formatAddOns', () => {
       [contract({ additionalProducts: 'Remove/Re-Install 46 Solar Panels' })]
     )
     expect(text).toBe('4 x 8 OSB — 8 ea\nRemove/Re-Install 46 Solar Panels')
+  })
+})
+
+describe('sale description uses the one shingle value', () => {
+  const { buildOrderFormContractSaleDescription } = jest.requireActual('@/lib/admin-sale-email')
+  it('color wins over the legacy product; legacy is the fallback', () => {
+    expect(buildOrderFormContractSaleDescription({ roof_color: 'IKO Dynasty — Blackstone', roofing_material: 'Shingles', scope_roof_replacement: true })).toBe('IKO Dynasty — Blackstone — Roof replacement')
+    expect(buildOrderFormContractSaleDescription({ roofing_material: 'IKO Cambridge', scope_roof_replacement: true })).toBe('IKO Cambridge — Roof replacement')
   })
 })

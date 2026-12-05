@@ -41,7 +41,6 @@ interface ContractFormData {
   projectAddress: string
   projectCost: string
   totalSquares: number | null
-  roofingMaterial: string
   roofColor: string
   scopeRoofReplacement: boolean
   scopeRoofRepair: boolean
@@ -109,7 +108,6 @@ export default function ContractModal({
     projectAddress: projectAddress || '',
     projectCost: projectCost ? String(projectCost) : '',
     totalSquares: totalSquares || null,
-    roofingMaterial: '',
     roofColor: '',
     scopeRoofReplacement: true,
     scopeRoofRepair: false,
@@ -515,21 +513,7 @@ export default function ContractModal({
                       {isRoofing && (
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">
-                          Primary Roofing System
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g., Architectural Shingles"
-                          value={formData.roofingMaterial}
-                          onChange={e => handleInputChange('roofingMaterial', e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
-                        />
-                      </div>
-                      )}
-                      {isRoofing && (
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">
-                          Color *
+                          Shingle &amp; color *
                         </label>
                         <input
                           type="text"
@@ -539,7 +523,7 @@ export default function ContractModal({
                           onChange={e => handleInputChange('roofColor', e.target.value)}
                           className="w-full px-3 py-2 border border-gray-300 rounded-lg text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                         />
-                        <p className="mt-1 text-sm text-gray-700">The customer initials a line confirming this color.</p>
+                        <p className="mt-1 text-sm text-gray-700">The customer initials a line confirming this.</p>
                       </div>
                       )}
                       {isRoofing && (
@@ -946,11 +930,8 @@ export default function ContractModal({
                       {formData.scopeSiding && <span className="px-2 py-1 bg-gray-100 rounded">Siding</span>}
                       {formData.scopeOther && <span className="px-2 py-1 bg-gray-100 rounded">{formData.scopeOther}</span>}
                     </div>
-                    {formData.agreementType === 'installation' && formData.roofingMaterial && (
-                      <p className="text-sm mt-2"><span className="text-gray-700">Material:</span> {formData.roofingMaterial}</p>
-                    )}
                     {formData.agreementType === 'installation' && formData.roofColor && (
-                      <p className="text-sm mt-2"><span className="text-gray-700">Color:</span> {formData.roofColor}</p>
+                      <p className="text-sm mt-2"><span className="text-gray-700">Shingle &amp; color:</span> {formData.roofColor}{/* roofing-ok: roofColor is only filled for roofing companies */}</p>
                     )}
                   </div>
 

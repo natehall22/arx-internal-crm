@@ -129,6 +129,16 @@ describe('roof color on the installation agreement (2026-11-12)', () => {
     expect(written()?.rows[0]).toMatchObject({ roof_color: 'IKO Dynasty — Granite Black' })
   })
 
+  test('an installation agreement is created with no roofingMaterial, and the legacy column is no longer written', async () => {
+    const res = await post(install({ roofColor: 'IKO Dynasty — Blackstone' }))
+    expect(res.status).toBe(200)
+    expect(written()?.rows[0]).not.toHaveProperty('roofing_material')
+    // an old client that still sends it changes nothing
+    db.writes.length = 0
+    expect((await post(install({ roofColor: 'IKO Dynasty — Blackstone', roofingMaterial: 'Architectural Shingles' }))).status).toBe(200)
+    expect(written()?.rows[0]).not.toHaveProperty('roofing_material')
+  })
+
   test('repair and contingency agreements take no color (stored null even if sent)', async () => {
     expect((await post({ ...body('opp-a'), roofColor: 'Black' })).status).toBe(200)
     expect(written()?.rows[0]).not.toHaveProperty('roof_color')

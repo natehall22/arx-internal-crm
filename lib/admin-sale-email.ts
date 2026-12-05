@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { contractShingleLabel } from '@/lib/contracts/terms'
 import { PRODUCT_NAME } from '@/lib/product'
 import { getOrgEmailBlastSettings, resolveEmailBlastRecipients } from '@/lib/admin-email-blasts'
 import { getCrmEmailFrom, getMailTransport } from '@/lib/setter-email'
@@ -14,6 +15,7 @@ function escapeHtml(s: string): string {
 /** Build “what was sold” from order form contract scope fields. */
 export function buildOrderFormContractSaleDescription(contract: {
   roofing_material?: string | null
+  roof_color?: string | null
   scope_roof_replacement?: boolean | null
   scope_roof_repair?: boolean | null
   scope_gutters?: boolean | null
@@ -22,7 +24,8 @@ export function buildOrderFormContractSaleDescription(contract: {
   additional_products?: string | null
 }): string {
   const parts: string[] = []
-  if (contract.roofing_material?.trim()) parts.push(contract.roofing_material.trim())
+  const shingle = contractShingleLabel(contract)
+  if (shingle) parts.push(shingle)
   const scopes: string[] = []
   if (contract.scope_roof_replacement) scopes.push('Roof replacement')
   if (contract.scope_roof_repair) scopes.push('Roof repair')

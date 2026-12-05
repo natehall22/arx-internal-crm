@@ -16,6 +16,7 @@ import {
   NOTICE_OF_CANCELLATION_CANCEL_LINE,
   NOTICE_OF_CANCELLATION_TITLE,
   cleanRoofColor,
+  contractShingleLabel,
   REPAIR_TERMS,
   type CancellationNotice,
 } from '@/lib/contracts/terms'
@@ -89,6 +90,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
   const [success, setSuccess] = useState(false)
   const [pdfUrl, setPdfUrl] = useState<string | null>(null)
   const colorToConfirm = cleanRoofColor(contract.roof_color)
+  const shingleLabel = contractShingleLabel(contract)
   // A pending contract never carries the legacy landscaping initials; the filter keeps the map below total.
   const acknowledgements = installationAcknowledgements(contract).filter((a) => a.key !== 'landscaping')
   const ackInitials: Record<string, [string, (v: string) => void]> = {
@@ -311,16 +313,10 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                     {contract.scope_other && <span className="px-2 py-1 bg-indigo-100 text-black font-medium rounded">{contract.scope_other}</span>}
                   </div>
                 </div>
-                {!isContingency && !isRepair && contract.roofing_material && (
+                {!isContingency && !isRepair && shingleLabel && (
                   <div>
-                    <span className="text-gray-700">Primary Roofing System:</span>
-                    <span className="ml-2 font-medium text-black">{contract.roofing_material}</span>
-                  </div>
-                )}
-                {!isContingency && !isRepair && colorToConfirm && (
-                  <div>
-                    <span className="text-gray-700">Color:</span>
-                    <span className="ml-2 font-medium text-black">{colorToConfirm}</span>
+                    <span className="text-gray-700">Shingle &amp; color:</span>
+                    <span className="ml-2 font-medium text-black">{shingleLabel}</span>
                   </div>
                 )}
                 {!isContingency && !isRepair && contract.total_squares && (
