@@ -194,16 +194,19 @@ function cardBrandLengths(d: string): number[] {
   const n2 = Number(d.slice(0, 2))
   const n3 = Number(d.slice(0, 3))
   const n4 = Number(d.slice(0, 4))
+  const all = [13, 14, 15, 16, 17, 18, 19]
+  if ([5018, 5020, 5038, 5893, 6304, 6759, 6761, 6762, 6763].includes(n4)) return all // Maestro
   if (d[0] === '4') return [13, 16, 19] // Visa
   if ((n2 >= 51 && n2 <= 55) || (n4 >= 2221 && n4 <= 2720)) return [16] // Mastercard
   if (n2 === 34 || n2 === 37) return [15] // American Express
   if (n4 === 6011 || n2 === 65 || (n3 >= 644 && n3 <= 649)) return [16, 17, 18, 19] // Discover
+  if (n2 === 62) return [16, 17, 18, 19] // UnionPay
   if ((n3 >= 300 && n3 <= 305) || n2 === 36 || n2 === 38) return [14] // Diners
   if (n4 >= 3528 && n4 <= 3589) return [16, 17, 18, 19] // JCB
   return []
 }
 
-/** The ways cards are written: one unbroken run, 4-4-4-4(-3), 4-6-5 (Amex), 4-6-4 (Diners). Phones are 3-3-4. */
+/** The ways cards are written inside longer text: 4-4-4-4(-3), 4-6-5 (Amex), 4-6-4 (Diners), or one unbroken run. */
 function cardLayout(groups: string[]): boolean {
   if (groups.length === 1) return true
   const sizes = groups.map((g) => g.length)
@@ -211,20 +214,34 @@ function cardLayout(groups: string[]): boolean {
   return (fours && groups.length >= 4) || sizes.join('-') === '4-6-5' || sizes.join('-') === '4-6-4'
 }
 
+/** A phone number leads this run of digit groups (3-3-4, 1-3-3-4, or 10–11 digits written together) — never a card. */
+function phoneShaped(groups: string[]): boolean {
+  const sizes = groups.map((g) => g.length)
+  if (sizes[0] === 3 && sizes[1] === 3 && sizes[2] === 4) return true
+  if (sizes[0] === 1 && sizes[1] === 3 && sizes[2] === 3 && sizes[3] === 4) return true
+  return (sizes[0] === 10 || sizes[0] === 11) && groups.length > 1
+}
+
+const isCard = (d: string) => d.length >= 13 && d.length <= 19 && cardBrandLengths(d).includes(d.length) && luhn(d)
+
 /**
  * A payment card number somewhere in the text: 13–19 digits written as one run or in card groups ("4242 4242 4242 4242",
  * "3782-822463-10005") that start like a real card network and pass the Luhn check. Two phone numbers side by side,
  * a phone + gate code, ZIPs and invoice numbers don't. Such values are never imported.
  */
 export function looksLikeCardNumber(raw: string | null | undefined): boolean {
-  for (const run of (raw ?? '').split(/[^\d -]+/)) {
-    const parts = run.split(/[ -]+/).filter(Boolean)
+  // A run = digit groups joined by spaces, dots or dashes; anything else (letters, "/", ",", "(") ends it.
+  for (const run of (raw ?? '').split(/[^\d .-]+/)) {
+    const parts = run.split(/[ .-]+/).filter(Boolean)
+    if (!parts.length) continue
+    // The whole run, however it is grouped ("4242.4242 42424242", "6759-6498-2643-8453"), unless a phone leads it.
+    if (!phoneShaped(parts) && isCard(parts.join(''))) return true
+    // Inside a longer run (a card followed by its expiry digits): only card-style groupings.
     for (let i = 0; i < parts.length; i++) {
       for (let j = i; j < parts.length; j++) {
         const d = parts.slice(i, j + 1).join('')
         if (d.length > 19) break
-        if (d.length < 13 || !cardLayout(parts.slice(i, j + 1))) continue
-        if (cardBrandLengths(d).includes(d.length) && luhn(d)) return true
+        if (d.length >= 13 && cardLayout(parts.slice(i, j + 1)) && isCard(d)) return true
       }
     }
   }

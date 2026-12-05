@@ -463,8 +463,9 @@ type Outcome = { status: 'done' | 'failed' | 'skipped'; target_table?: string; t
 /**
  * A re-run's update of a row an earlier import made. Every column any import wrote must still hold what the imports left
  * (nobody changed it here since) — else the row is kept as it is and the item says so. A column no import has recorded yet
- * (added to the import later) is only filled when blank, never overwritten. The outcome records a FULL snapshot of the
- * import-owned columns (even when nothing changed) for the next run's guard; undo only acts on rows with a target_table.
+ * (added to the import later) is only filled when blank, never overwritten. The outcome records a snapshot of the columns
+ * the import owns (even when nothing changed) for the next run's guard — never a value a person set on a column no import
+ * wrote; undo only acts on rows with a target_table.
  */
 async function guardedUpdate(
   ctx: Ctx,
@@ -486,7 +487,12 @@ async function guardedUpdate(
     // Only the columns this table's import reads back (cols): anything else in a cleaned patch is a creation default.
     Object.entries(values).filter(([k, v]) => k in current && !same(current[k], v) && (!prev || k in prev || blank(current[k])))
   )
-  const owned = Array.from(new Set([...Object.keys(prev ?? {}), ...Object.keys(values)])).filter((k) => k in current)
+  // What the imports own after this run: keys an earlier snapshot held, keys this run writes, and keys where the row already
+  // holds exactly what the import would write. A key a PERSON set (differs, never recorded) is left out, so the next run
+  // still sees it as theirs and never overwrites it (review M4b).
+  const owned = Array.from(
+    new Set([...Object.keys(prev ?? {}), ...Object.keys(changed), ...Object.entries(values).filter(([k, v]) => k in current && same(current[k], v)).map(([k]) => k)])
+  ).filter((k) => k in current)
   // Nothing to change: no target_table, so this run's undo never touches the row (the run that made it owns that).
   if (Object.keys(changed).length === 0) return { status: 'done', target_id: item.target_id, applied: pick(current, owned), error: 'Unchanged since the last import' }
   const { data: after, error } = await db.from(table).update(changed).eq('id', item.target_id).select(cols).single()
