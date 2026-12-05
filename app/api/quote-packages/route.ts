@@ -3,7 +3,6 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { tabsFor } from '@/lib/customer-file/access'
 import { mayQuote } from '@/lib/customer-file/quote-href'
-import { resolveIsFieldRole } from '@/lib/effective-permissions'
 import { loadOrgFeatures } from '@/lib/org-features'
 import { packageQuotable, packageTileOf, type PackageTileData } from '@/lib/quotes/package-quote'
 import { isPackageTemplate } from '@/lib/quotes/recurring'
@@ -15,9 +14,8 @@ export const dynamic = 'force-dynamic'
 
 /**
  * GET — the membership packages THIS person may start a quote with, as cards (`PackageTileData`), for the New customer sheet and
- * the Customer File's "Quote a package". A reader only: the list is the builder's own offer filtered by `packageQuotable`. Who: a
- * field role (setter, canvasser, inside sales, call center, field tech — `resolveIsFieldRole`) is refused first, then ALL of
- * `quoteHrefFor`'s rule (`mayQuote`: the Sales tab, not pricing-barred, not setter-like). Anyone else, and
+ * the Customer File's "Quote a package". A reader only: the list is the builder's own offer filtered by `packageQuotable`. Who:
+ * exactly `quoteHrefFor`'s rule, `mayQuote` (field roles refused first, then the Sales tab, not pricing-barred, not setter-like). Anyone else, and
  * any company without plans + online quote approval (or priced from a roof), gets an empty list, never an error.
  */
 export async function GET() {
@@ -31,8 +29,7 @@ export async function GET() {
   const admin = createServiceClient()
   const features = await loadOrgFeatures(admin, profile.org_id)
   if (!features.servicePlans || !features.quoteApproval || features.squaresPricing) return none
-  // Field roles never see money (prices): deny before anything else, by role slug or custom-role name.
-  if (await resolveIsFieldRole(admin, profile)) return none
+  // `mayQuote` refuses field roles first (viewer.fieldRoleLike, role slug or custom-role name), then the rest of quoteHrefFor's rule.
   const viewer = await resolveThreadViewer(admin, profile)
   if (!mayQuote(tabsFor(viewer, { hasJob: false }), viewer)) return none
   try {

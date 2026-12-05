@@ -1,8 +1,13 @@
 import type { FileContext } from '@/lib/customer-file/load'
 import { quoteBuilderHref } from '@/lib/quotes/package-quote'
 
-/** May this viewer start a quote? THE rule (Customer File links and GET /api/quote-packages): the Sales tab, not pricing-barred, not setter-like. */
-export function mayQuote(tabs: readonly string[], viewer: { pricingBarred: boolean; setterLike: boolean }): boolean {
+/**
+ * May this viewer start a quote (prices = money)? THE rule (Customer File links and GET /api/quote-packages). Field roles are refused
+ * FIRST (CLAUDE.md: field roles never see production or money; the deny runs before any grant), then: the Sales tab, not
+ * pricing-barred, not setter-like.
+ */
+export function mayQuote(tabs: readonly string[], viewer: { pricingBarred: boolean; setterLike: boolean; fieldRoleLike?: boolean }): boolean {
+  if (viewer.fieldRoleLike) return false
   return tabs.includes('sales') && !viewer.pricingBarred && !viewer.setterLike
 }
 

@@ -49,3 +49,29 @@ describe('GET /api/quote-packages: who sees package prices', () => {
     expect(await as(role.split(' ')[0], extra)).toEqual([])
   })
 })
+
+describe('Customer File quote link (quoteHrefFor): the same rule, field roles refused first', () => {
+  const ctxFor = async (role: string, extra: Record<string, unknown> = {}) => {
+    const { resolveThreadViewer } = await import('@/lib/threads/viewer')
+    const { tabsFor } = await import('@/lib/customer-file/access')
+    const { quoteHrefFor } = await import('@/lib/customer-file/quote-href')
+    const viewer = await resolveThreadViewer(db.client as never, { id: `u-${role}`, org_id: ORG, role, custom_role_id: null, is_super_admin: false, active: true, ...extra } as never)
+    return quoteHrefFor({ tabs: tabsFor(viewer, { hasJob: false }), viewer, deal: { id: 'd1', address_text: '1 Oak' }, customer: { name: 'Pat' } } as never)
+  }
+  it.each([['owner'], ['admin'], ['sales_rep']])('%s: unchanged, gets the quote link', async (role) => {
+    expect(await ctxFor(role)).toContain('/proposals/builder?opportunity_id=d1')
+  })
+  it.each([
+    ['field_tech', {}],
+    ['setter', {}],
+    ['canvasser', {}],
+    ['crew (custom role named Field Tech)', { role: 'sales_rep', custom_role_id: 'cr-crew' }],
+  ])('%s: no quote link', async (role, extra) => {
+    expect(await ctxFor(role.split(' ')[0], extra)).toBeNull()
+  })
+  it('mayQuote denies a field role before any grant, even with the Sales tab and no other bar', async () => {
+    const { mayQuote } = await import('@/lib/customer-file/quote-href')
+    expect(mayQuote(['overview', 'sales'], { pricingBarred: false, setterLike: false, fieldRoleLike: true })).toBe(false)
+    expect(mayQuote(['overview', 'sales'], { pricingBarred: false, setterLike: false, fieldRoleLike: false })).toBe(true)
+  })
+})

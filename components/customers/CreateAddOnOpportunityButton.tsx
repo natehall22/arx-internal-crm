@@ -124,17 +124,14 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
 
   return (
     <div className="flex flex-col items-end gap-2">
-      {/* No packages (roofing, or a person who may not quote): exactly the old markup, the button alone. */}
+      {/* The add-on button is always the first child, exactly the old markup, so it never moves when packages finish loading.
+          No packages (roofing, or a person who may not quote) = nothing else; otherwise "Quote a package" appears BELOW it. */}
+      {addOnButton}
       {packages.length > 0 ? (
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="secondary" className="min-h-tap" disabled={creating} onClick={() => setPickPackage(true)}>
-            Quote a package
-          </Button>
-          {addOnButton}
-        </div>
-      ) : (
-        addOnButton
-      )}
+        <Button type="button" variant="secondary" className="min-h-tap" disabled={creating} onClick={() => setPickPackage(true)}>
+          Quote a package
+        </Button>
+      ) : null}
       {pickPackage ? (
         <Dialog open onOpenChange={(open) => !open && setPickPackage(false)}>
           <DialogContent title="Quote a package" description="Starts a new deal for this customer and opens the quote with the package on it.">

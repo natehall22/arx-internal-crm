@@ -46,6 +46,11 @@ export type ThreadViewer = {
   pricingBarred: boolean
   /** Inside-sales / call-center worker: works the whole queue, never production or pricing. */
   insideSales?: boolean
+  /**
+   * THE field-role classification (`isFieldRoleLike`: setter, canvasser, inside sales, call center, field tech, by role slug or
+   * custom-role name; no owner carve-out, same as SQL). Set by `resolveThreadViewer`; gates that must deny field roles first read it.
+   */
+  fieldRoleLike?: boolean
   /** Work categories this person may see (lib/category-scope.ts). Absent / not limited = everything. */
   categoryScope?: CategoryScope
 }

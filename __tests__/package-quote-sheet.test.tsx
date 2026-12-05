@@ -121,6 +121,14 @@ describe('add-on deal: a double tap makes one deal', () => {
     expect((global.fetch as jest.Mock).mock.calls.filter((c) => c[0] === '/api/customers/c1/add-on-opportunity')).toHaveLength(1)
     expect((global.fetch as jest.Mock).mock.calls.filter((c) => c[0] === '/api/customers/c1/properties')).toHaveLength(1)
   })
+  it('the add-on button does not move when packages finish loading (same element, still the first child)', async () => {
+    const { container } = render(<CreateAddOnOpportunityButton customerId="c1" />)
+    const before = screen.getByRole('button', { name: /New Add-On Opportunity/ })
+    expect((container.firstChild as HTMLElement).firstElementChild).toBe(before)
+    await screen.findByRole('button', { name: 'Quote a package' })
+    expect(screen.getByRole('button', { name: /New Add-On Opportunity/ })).toBe(before)
+    expect((container.firstChild as HTMLElement).firstElementChild).toBe(before)
+  })
   it('with no packages the button is rendered alone (the old markup, no wrapper row)', async () => {
     const f = global.fetch as jest.Mock
     const base = f.getMockImplementation()!
