@@ -231,4 +231,54 @@ describe('AddressAutocomplete', () => {
     await flush()
     expect(mockFetch).not.toHaveBeenCalled()
   })
+
+  it('marks the input while the list is open (the dialog reads this for Escape)', async () => {
+    mockFetch.mockResolvedValue(SUG)
+    render(<Harness />)
+    const input = screen.getByLabelText('Street')
+    expect(input.hasAttribute('data-suggest-open')).toBe(false)
+    fireEvent.change(input, { target: { value: '123 Main' } })
+    await flush()
+    await screen.findByRole('listbox')
+    expect(input.getAttribute('data-suggest-open')).toBe('true')
+  })
+
+  it('a pick Google never answers stops holding the form after a few seconds and keeps the typed text', async () => {
+    let late: (v: unknown) => void = () => {}
+    mockFetch.mockResolvedValue(SUG)
+    mockResolve.mockReturnValue(new Promise((r) => (late = r)))
+    const onPick = jest.fn()
+    const onSubmit = jest.fn()
+    render(<Harness onPick={onPick} onSubmit={onSubmit} />)
+    const input = screen.getByLabelText('Street') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '123 Main' } })
+    await flush()
+    fireEvent.click(await screen.findByRole('option'))
+    expect(screen.getByRole('status').textContent).toContain('Reading address')
+    fireEvent.submit(input.closest('form') as HTMLFormElement)
+    expect(onSubmit).not.toHaveBeenCalled()
+    await act(async () => {
+      jest.advanceTimersByTime(4600)
+    })
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.submit(input.closest('form') as HTMLFormElement)
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      late(PICK)
+    })
+    expect(onPick).not.toHaveBeenCalled()
+    expect(input.value).toBe('123 Main')
+  })
+
+  it('full mode with a street-less pick keeps the typed line and repeats no city / state / ZIP', async () => {
+    mockFetch.mockResolvedValue(SUG)
+    mockResolve.mockResolvedValue({ ...PICK, street: '' })
+    render(<Harness mode="full" />)
+    const input = screen.getByLabelText('Street') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'Lot 14, Concord NC 28027' } })
+    await flush()
+    fireEvent.click(await screen.findByRole('option'))
+    await act(async () => {})
+    expect(input.value).toBe('Lot 14, Concord NC 28027')
+  })
 })

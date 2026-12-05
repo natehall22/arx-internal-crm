@@ -29,9 +29,9 @@ export const DialogContent = React.forwardRef<
       )}
       onEscapeKeyDown={(e) => {
         onEscapeKeyDown?.(e)
-        // Escape closes an open suggestion list (address box) first, not the whole dialog.
+        // Escape closes an open address suggestion list (AddressAutocomplete marks its input) first, not the whole dialog.
         const t = e.target as HTMLElement | null
-        if (t?.getAttribute?.('role') === 'combobox' && t.getAttribute('aria-expanded') === 'true') e.preventDefault()
+        if (t?.hasAttribute?.('data-suggest-open')) e.preventDefault()
       }}
       {...props}
     >

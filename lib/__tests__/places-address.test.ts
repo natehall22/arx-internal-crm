@@ -98,6 +98,12 @@ describe('keepTyped: a pick never shortens what was typed', () => {
     expect(keepTyped('77 Brigstock Ln, Concord NC 28027', road).zip).toBe('28027')
     expect(keepTyped('77 Brigstock Ln', full).zip).toBe('28025')
   })
+  it('does not take a lone 5-digit house number for a ZIP', () => {
+    expect(keepTyped('12345', road).zip).toBe('')
+    expect(keepTyped('12345 Oak', road).zip).toBe('')
+    expect(keepTyped('Main St 12345', road).zip).toBe('')
+    expect(keepTyped('12 Oak Ln, 28027', road).zip).toBe('28027')
+  })
   it('splitTypedUnit leaves a plain street alone', () => {
     expect(splitTypedUnit('12 Oak Ln')).toEqual({ street: '12 Oak Ln', unit: '' })
     expect(splitTypedUnit('12 Oak Ln, Suite 200')).toEqual({ street: '12 Oak Ln', unit: 'Suite 200' })
