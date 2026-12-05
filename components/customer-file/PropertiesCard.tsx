@@ -13,7 +13,7 @@ import { displayFieldValue, fieldsToShow, type CustomFieldDefinition } from '@/l
 import type { CustomerExtras } from '@/lib/customer-file/customer-extras'
 import { PROPERTY_LIMITS, developmentKey, propertiesDisplayMode, propertyMapHref, propertyRowLines, type Property } from '@/lib/properties'
 
-type Form = {
+export type Form = {
   label: string
   community: string
   lot: string
@@ -24,15 +24,15 @@ type Form = {
   zip: string
   notes: string
   access_notes: string
-  /** Google's pin for the street / city / ZIP last picked from the suggestions; sent only while those three still match (`pin`). */
+  /** Google's pin for the street / city / ZIP last picked from the suggestions; sent only while the address still matches it (`pin`); once it differs the old pin is cleared (null). */
   lat: number | null
   lng: number | null
   pin: string
 }
 
-const pinKey = (f: Pick<Form, 'address_line1' | 'city' | 'zip'>) => [f.address_line1, f.city, f.zip].join('|')
+const pinKey = (f: Pick<Form, 'address_line1' | 'address_line2' | 'city' | 'state' | 'zip'>) => [f.address_line1, f.address_line2, f.city, f.state, f.zip].join('|')
 
-const EMPTY: Form = { label: '', community: '', lot: '', address_line1: '', address_line2: '', city: '', state: '', zip: '', notes: '', access_notes: '', lat: null, lng: null, pin: '' }
+const EMPTY: Form = { label: '', community: '', lot: '', address_line1: '', address_line2: '', city: '', state: '', zip: '', notes: '', access_notes: '', lat: null, lng: null, pin: pinKey({ address_line1: '', address_line2: '', city: '', state: '', zip: '' }) }
 
 function formFrom(p: Property): Form {
   // A backfilled property has only the one-line address: it starts in line 1 so the edit keeps it whole.
@@ -52,6 +52,19 @@ function formFrom(p: Property): Form {
     lng: null,
     pin: '',
   }
+}
+
+/** The pin to send with a save: nothing while the address is as loaded; the picked pin while it still matches the pick; null (clears the old pin) once the address differs. */
+export function pinPatch(f: Form): { lat?: number | null; lng?: number | null } {
+  if (f.pin !== pinKey(f)) return { lat: null, lng: null }
+  if (f.lat !== null && f.lng !== null) return { lat: f.lat, lng: f.lng }
+  return {}
+}
+
+/** formFrom + the pin key of the loaded address, so an unchanged address sends no pin and a changed one clears it. */
+export function loadedForm(p: Property): Form {
+  const f = formFrom(p)
+  return { ...f, pin: pinKey(f) }
 }
 
 /**
@@ -103,7 +116,7 @@ export default function PropertiesCard({
   }
   function openEdit(p: Property) {
     setErrorField(null)
-    setEditing({ id: p.id, form: formFrom(p), fields: draftFrom(fieldsToShow(propertyFields, 'property', p.custom_fields), p.custom_fields) })
+    setEditing({ id: p.id, form: loadedForm(p), fields: draftFrom(fieldsToShow(propertyFields, 'property', p.custom_fields), p.custom_fields) })
   }
 
   async function send(url: string, method: string, body: unknown): Promise<Property | null> {
@@ -122,10 +135,7 @@ export default function PropertiesCard({
     const body: Record<string, unknown> = {
       label: f.label, ...(lots ? { community: f.community, lot: f.lot } : {}), address_line1: f.address_line1, address_line2: f.address_line2, city: f.city, state: f.state, zip: f.zip, notes: f.notes,
     }
-    if (f.lat !== null && f.lng !== null && f.pin === pinKey(f)) {
-      body.lat = f.lat
-      body.lng = f.lng
-    }
+    Object.assign(body, pinPatch(f))
     if (accessNotes) body.access_notes = f.access_notes
     setSaving(true)
     let saved = editing.id
@@ -210,8 +220,8 @@ export default function PropertiesCard({
                 onPick={(a) =>
                   setEditing((e) => {
                     if (!e) return e
-                    const next = { ...e.form, address_line1: a.line, address_line2: a.unit || e.form.address_line2, city: a.city, state: a.state, zip: a.zip }
-                    return { ...e, form: { ...next, lat: a.lat, lng: a.lng, pin: pinKey(next) } }
+                    const next = { ...e.form, address_line1: a.line, address_line2: a.unit || e.form.address_line2, city: a.city || e.form.city, state: a.state || e.form.state, zip: a.zip || e.form.zip }
+                    return { ...e, form: { ...next, lat: a.lat, lng: a.lng, pin: a.lat !== null && a.lng !== null ? pinKey(next) : '' } }
                   })
                 }
               />

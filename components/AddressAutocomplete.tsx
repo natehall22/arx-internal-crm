@@ -4,7 +4,7 @@ import * as React from 'react'
 
 import { Input } from '@/components/ui'
 import { googleMapsKey, loadPlacesLibrary } from '@/lib/google-maps-client'
-import { singleLine, type PlaceAddress } from '@/lib/places-address'
+import { keepTyped, singleLine, type PlaceAddress } from '@/lib/places-address'
 import { fetchSuggestions, newSessionToken, resolveSuggestion, type LatLng, type Suggestion } from '@/lib/places-client'
 
 /**
@@ -49,6 +49,23 @@ export default function AddressAutocomplete({ value, onChange, onPick, mode = 's
   const blurTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const dead = React.useRef(false)
   const picking = React.useRef(false)
+  const inputRef = React.useRef<HTMLInputElement | null>(null)
+  const valueRef = React.useRef(value)
+  valueRef.current = value
+
+  // While a pick is still being read from Google, a submit (Enter or the Save button) waits: the form would otherwise save the half-typed text.
+  React.useEffect(() => {
+    const form = inputRef.current?.form
+    if (!form) return
+    const hold = (e: Event) => {
+      if (picking.current) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    }
+    form.addEventListener('submit', hold, true)
+    return () => form.removeEventListener('submit', hold, true)
+  }, [])
 
   React.useEffect(
     () => () => {
@@ -60,6 +77,7 @@ export default function AddressAutocomplete({ value, onChange, onPick, mode = 's
   )
 
   const close = () => {
+    if (timer.current) clearTimeout(timer.current)
     seq.current++
     setOpen(false)
     setActive(-1)
@@ -98,17 +116,22 @@ export default function AddressAutocomplete({ value, onChange, onPick, mode = 's
     picking.current = true
     const t = token.current
     token.current = null
+    const typed = valueRef.current
     close()
-    // If the detail call fails the form still works: the box takes Google's text and the other fields stay as typed.
+    // Never blank or shorten what was typed: only non-empty parts replace it, a typed house number / unit survives a road-only pick.
     resolveSuggestion(s, t)
       .then((p) => {
+        if (valueRef.current !== typed) return // the person kept typing while Google answered: their text wins
         if (p.lat !== null && p.lng !== null) lastPicked = { lat: p.lat, lng: p.lng }
-        const line = mode === 'full' ? singleLine(p) : p.street || p.formatted.split(',')[0] || s.main
+        const k = keepTyped(typed, p)
+        const merged: PlaceAddress = { ...p, street: k.street, unit: k.unit, zip: k.zip }
+        const same = k.street === p.street && k.unit === p.unit && k.zip === p.zip
+        const line = mode === 'full' ? singleLine(same ? merged : { ...merged, formatted: '' }) : k.street || s.main
         onChange(line)
-        onPick?.({ ...p, line })
+        onPick?.({ ...merged, line })
       })
       .catch(() => {
-        onChange(mode === 'full' ? s.text.replace(/,\s*USA$/i, '') : s.main)
+        // Detail lookup failed: keep exactly what was typed.
       })
       .finally(() => {
         picking.current = false
@@ -118,6 +141,10 @@ export default function AddressAutocomplete({ value, onChange, onPick, mode = 's
   const handleKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     onKeyDown?.(e)
     if (e.defaultPrevented) return
+    if (picking.current && e.key === 'Enter') {
+      e.preventDefault()
+      return
+    }
     if (open && items.length > 0) {
       if (e.key === 'ArrowDown') {
         e.preventDefault()
@@ -141,6 +168,7 @@ export default function AddressAutocomplete({ value, onChange, onPick, mode = 's
     <div className={containerClassName ? `relative ${containerClassName}` : 'relative'}>
       <Input
         {...rest}
+        ref={inputRef}
         id={id}
         value={value}
         className={className}

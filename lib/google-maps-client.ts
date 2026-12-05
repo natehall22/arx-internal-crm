@@ -1,6 +1,6 @@
 /**
- * Browser-side Google Maps loader for the Measure yard tool: loads the script once, with the `geometry` library
- * (`computeArea` / `computeLength`), and reads the key from the same env var every other map screen uses
+ * Browser-side Google Maps loader for the Measure yard tool: loads the script once, with the `drawing`, `geometry` and `places` libraries
+ * (`computeArea` / `computeLength`, address boxes), and reads the key from the same env var every other map screen uses
  * (NEXT_PUBLIC_GOOGLE_MAPS_API_KEY).
  *
  * Why this file exists: the app has NO shared loader today. Four screens each inject their own <script> tag
@@ -37,6 +37,17 @@ async function ensureGeometry(): Promise<void> {
   if (!hasGeometry()) throw new Error('Google Maps measuring library did not load')
 }
 
+/**
+ * ONE script for every screen that can load first. The roof measure page and the canvass territories editor each expect the
+ * `drawing` library on the pinned build (v=3.64), so whichever screen focuses a box first must request all of it: drawing for
+ * those editors, geometry for the yard tool, places for address boxes.
+ */
+export const MAPS_LIBRARIES = 'drawing,geometry,places'
+export const MAPS_VERSION = '3.64'
+export function mapsScriptUrl(key: string): string {
+  return `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&libraries=${MAPS_LIBRARIES}&v=${MAPS_VERSION}`
+}
+
 /** The key the app's other map screens use. A caller (the dev harness) may pass its own. */
 export function googleMapsKey(override?: string): string | undefined {
   return override || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY || undefined
@@ -67,7 +78,7 @@ export function loadGoogleMaps(opts: { apiKey?: string } = {}): Promise<void> {
     }
     const s = document.createElement('script')
     s.setAttribute(SCRIPT_MARK, '1')
-    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&libraries=geometry&v=weekly`
+    s.src = mapsScriptUrl(key)
     s.async = true
     s.onload = finish
     s.onerror = () => fail('Failed to load Google Maps')

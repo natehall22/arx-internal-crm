@@ -16,7 +16,7 @@ export const DialogClose = DialogPrimitive.Close
 export const DialogContent = React.forwardRef<
   HTMLDivElement,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { title: string; description?: string }
->(({ className, children, title, description, ...props }, ref) => (
+>(({ className, children, title, description, onEscapeKeyDown, ...props }, ref) => (
   <DialogPrimitive.Portal>
     <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50" />
     <DialogPrimitive.Content
@@ -27,6 +27,12 @@ export const DialogContent = React.forwardRef<
         'sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-ui sm:pb-5',
         className
       )}
+      onEscapeKeyDown={(e) => {
+        onEscapeKeyDown?.(e)
+        // Escape closes an open suggestion list (address box) first, not the whole dialog.
+        const t = e.target as HTMLElement | null
+        if (t?.getAttribute?.('role') === 'combobox' && t.getAttribute('aria-expanded') === 'true') e.preventDefault()
+      }}
       {...props}
     >
       <DialogPrimitive.Title className="text-ui-lg font-semibold">{title}</DialogPrimitive.Title>
