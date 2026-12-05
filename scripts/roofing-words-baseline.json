@@ -63,7 +63,7 @@
     "components/change-orders/ChangeOrderModal.tsx": 1,
     "components/CommissionWidget.tsx": 4,
     "components/contracts/ContractListItem.tsx": 1,
-    "components/contracts/ContractModal.tsx": 22,
+    "components/contracts/ContractModal.tsx": 21,
     "components/customer-file/PropertiesCard.tsx": 1,
     "components/employee-agreements/AgreementDocument.tsx": 1,
     "components/employee-agreements/EmployeeAgreementPanel.tsx": 2,

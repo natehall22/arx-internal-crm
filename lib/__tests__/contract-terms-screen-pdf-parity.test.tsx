@@ -22,6 +22,7 @@ import ChangeOrderSigningForm from '@/app/change-orders/sign/[token]/CustomerSig
 import { generateContractPdf } from '@/lib/contracts/generatePdf'
 import { generateChangeOrderPdf } from '@/lib/contracts/generateChangeOrderPdf'
 import {
+  contractShingleLabel,
   installationAcknowledgements,
   INSTALLATION_SIGNING_STATEMENT,
   CHANGE_ORDER_AGREEMENT,
@@ -175,7 +176,9 @@ describe('installation acknowledgements: color replaces landscaping (Nathan, 202
   it('the PDF no longer asks for landscaping initials on a new contract, and prints the color in Project Details', async () => {
     const text = pdfTextRuns(await generateContractPdf(contract('installation'), DOC)).join('\n')
     expect(text).not.toMatch(/Landscaping\/Cosmetic/)
-    expect(text).toContain('Color: Granite Black')
+    expect(text).toContain('Shingle & color: Granite Black')
+    expect(text).not.toMatch(/Primary Roofing System/)
+    expect(text).not.toMatch(/\nColor: /)
   })
 
   it('Section 8 (cosmetic impacts) is untouched', () => {
@@ -210,6 +213,42 @@ describe('installation acknowledgements: color replaces landscaping (Nathan, 202
       expect(screen.queryByText(/I confirm the color/)).toBeNull()
       unmount()
     }
+  })
+})
+
+describe('one "Shingle & color" value (Nathan, 2026-12-04)', () => {
+  it('contractShingleLabel: color wins, legacy product is the fallback, both blank is null', () => {
+    expect(contractShingleLabel({ roof_color: ' IKO Dynasty — Blackstone ', roofing_material: 'Architectural Shingles' })).toBe('IKO Dynasty — Blackstone')
+    expect(contractShingleLabel({ roof_color: null, roofing_material: '  IKO Cambridge ' })).toBe('IKO Cambridge')
+    expect(contractShingleLabel({ roof_color: '', roofing_material: '' })).toBeNull()
+    expect(contractShingleLabel({ roof_color: '   ', roofing_material: '   ' })).toBeNull()
+    expect(contractShingleLabel({})).toBeNull()
+    expect(contractShingleLabel(null)).toBeNull()
+  })
+
+  it('the screen and the PDF both say the same single line, and neither prints the old labels', async () => {
+    const row = { ...(contract('installation') as object), roofing_material: 'Architectural Shingles', roof_color: 'IKO Dynasty — Blackstone' } as never
+    const text = pdfTextRuns(await generateContractPdf(row, DOC)).join('\n')
+    expect(text).toContain('Shingle & color: IKO Dynasty — Blackstone')
+    expect(text).not.toMatch(/Architectural Shingles|Primary Roofing System|Material:/)
+    const { container } = render(<ContractSigningForm contract={row} token="tok" brand={DOC} cancellationNotice={notice} />)
+    expect(norm(container.textContent ?? '')).toContain('Shingle & color:IKO Dynasty — Blackstone')
+    expect(container.textContent).not.toMatch(/Primary Roofing System|Architectural Shingles/)
+  })
+
+  it('a legacy row (product only, no color) shows the product on both and asks for no color initials', async () => {
+    const row = { ...(contract('installation') as object), roofing_material: 'IKO Cambridge Dual Black', roof_color: null, customer_initials_color: null } as never
+    const text = pdfTextRuns(await generateContractPdf(row, DOC)).join('\n')
+    expect(text).toContain('Shingle & color: IKO Cambridge Dual Black')
+    const { container } = render(<ContractSigningForm contract={row} token="tok" brand={DOC} cancellationNotice={notice} />)
+    expect(norm(container.textContent ?? '')).toContain('Shingle & color:IKO Cambridge Dual Black')
+    expect(container.textContent).not.toMatch(/I confirm the color/)
+  })
+
+  it('no shingle at all (repair / contingency rows): no empty line on the PDF', async () => {
+    const row = { ...(contract('repair') as object), roofing_material: null, roof_color: null } as never
+    const text = pdfTextRuns(await generateContractPdf(row, DOC)).join('\n')
+    expect(text).not.toMatch(/Shingle & color|Primary Roofing System/)
   })
 })
 

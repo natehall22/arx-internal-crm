@@ -196,6 +196,21 @@ export function cleanRoofColor(value: unknown): string | null {
   return v.length > 0 && v.length <= 120 ? v : null
 }
 
+/**
+ * The ONE "Shingle & color" value of an installation agreement (brand + line + color, e.g. "IKO Dynasty — Blackstone").
+ * `roof_color` is the field reps fill; `roofing_material` is legacy (the old "Primary Roofing System" input, no longer
+ * written) and is read only when no color is stored. Every reader (PDF, signing screen, sale email, crew / supplier
+ * sheets) goes through this.
+ */
+export function contractShingleLabel(row: { roof_color?: unknown; roofing_material?: unknown } | null | undefined): string | null {
+  if (!row) return null
+  const color = cleanRoofColor(row.roof_color)
+  if (color) return color
+  if (typeof row.roofing_material !== 'string') return null
+  const legacy = row.roofing_material.replace(/\s+/g, ' ').trim()
+  return legacy.length > 0 ? legacy : null
+}
+
 export function installationAcknowledgements(contract: {
   roof_color?: string | null
   customer_initials_landscaping?: string | null

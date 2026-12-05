@@ -15,6 +15,7 @@
  * `findJobSaleContracts` below — the same rule. Do not add another job → contract lookup; extend this one.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { contractShingleLabel } from '@/lib/contracts/terms'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
 
 export type JobSignedContract = {
@@ -22,9 +23,8 @@ export type JobSignedContract = {
   signedAt: string | null
   agreementType: string | null
   pdfUrl: string | null
-  roofingMaterial: string | null
-  /** The color the customer confirmed (initialed) on the installation agreement. */
-  roofColor: string | null
+  /** The one "Shingle & color" value (`contractShingleLabel`): the color field, else the legacy product text. */
+  shingle: string | null
   scopeOther: string | null
   additionalProducts: string | null
   exclusions: string | null
@@ -67,8 +67,7 @@ function toContract(row: Record<string, any>): JobSignedContract {
     signedAt: row.customer_signed_at ?? row.created_at ?? null,
     agreementType: clean(row.agreement_type),
     pdfUrl: clean(row.pdf_url),
-    roofingMaterial: meaningful(row.roofing_material),
-    roofColor: meaningful(row.roof_color),
+    shingle: meaningful(contractShingleLabel(row)),
     scopeOther: meaningful(row.scope_other),
     additionalProducts: meaningful(row.additional_products),
     exclusions: meaningful(row.exclusions),
@@ -215,7 +214,7 @@ function distinct(values: (string | null)[]): string[] {
 
 /** The product line as the customer signed for it. Joined when a split deal has two contracts. */
 export function contractProductText(contracts: JobSignedContract[]): string | null {
-  const parts = distinct(contracts.map((c) => c.roofingMaterial))
+  const parts = distinct(contracts.map((c) => c.shingle))
   return parts.length > 0 ? parts.join('\n') : null
 }
 

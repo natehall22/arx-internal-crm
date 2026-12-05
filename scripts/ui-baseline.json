@@ -786,7 +786,7 @@
   },
   "components/contracts/ContractModal.tsx": {
     "card": 1,
-    "radius": 47,
+    "radius": 46,
     "shadow": 1,
     "solid": 1
   },

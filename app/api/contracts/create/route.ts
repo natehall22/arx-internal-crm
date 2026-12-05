@@ -63,7 +63,6 @@ export async function POST(request: NextRequest) {
       projectAddress,
       projectCost,
       totalSquares,
-      roofingMaterial,
       roofColor,
       scopeRoofReplacement,
       scopeRoofRepair,
@@ -101,10 +100,6 @@ export async function POST(request: NextRequest) {
       safeAgreementType === 'contingency' || safeAgreementType === 'repair'
         ? null
         : (totalSquares || null)
-    const safeRoofingMaterial =
-      safeAgreementType === 'contingency' || safeAgreementType === 'repair'
-        ? null
-        : (roofingMaterial || null)
     // The color the customer picked, typed by the rep; the customer initials a line confirming it. Installation only —
     // repair and contingency agreements have no color acknowledgement.
     const safeRoofColor = safeAgreementType === 'installation' ? cleanRoofColor(roofColor) : null
@@ -263,7 +258,6 @@ export async function POST(request: NextRequest) {
         project_address: projectAddress,
         project_cost: safeProjectCost,
         total_squares: safeTotalSquares,
-        roofing_material: safeRoofingMaterial,
         scope_roof_replacement: scopeRoofReplacement || false,
         scope_roof_repair: scopeRoofRepair || false,
         scope_gutters: scopeGutters || false,
