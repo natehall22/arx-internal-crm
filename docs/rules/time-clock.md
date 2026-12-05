@@ -36,10 +36,10 @@ Switch `timeTracking` (`ORG_FEATURE_DEFS`, **default OFF**; ARX unchanged). Migr
 - **Feeds** (`syncTimeFeeds`, after every write): payroll hours per person per pay week through `saveHoursEntries`
   (exact seconds/3600 — the column stores 2 dp; regular up to `overtimeAfterHours` (40), rest overtime; reason
   'Time clock'). **While the switch is on, a person with clock time that week gets their hours from the clock** — fixes
-  go in the time list, not the hours box. Job labor: ONE `job_cost_lines` row per job per pay week (`source
-  'time_entries'`, `time_week_ending`), straight-time rate × work time (breaks and drive time out); people without a rate
-  are named in the line; the cost-lines PATCH/DELETE refuse that line (409). Visits without a job are skipped
-  (service visit billing comes with the invoicing branch). **The pay week is the company's own** (`orgs.settings.payWeek`,
+  go in the time list, not the hours box. Labor cost (2026-12-04, see "Labor cost by work day" below): one `job_cost_lines` row per job per WORK DAY (`source
+  'time_entries'`, `time_week_ending` = its pay week, `incurred_on` = the day), and one `visit_labor_costs` row per visit
+  with no job per work day; straight-time rate × work time (breaks and drive time out) + allocated day-clock share; the
+  cost-lines PATCH/DELETE refuse a clock line (409). **The pay week is the company's own** (`orgs.settings.payWeek`,
   lib/payroll-week-schedule.ts, read in `loadClockConfig` as `payWeek`): an instant goes to `clockWeekCutoff` = the
   schedule's cutoff (`weekCutoffContaining`) unless a week already stored closes between the instant and it (an old-weekday
   week right after the owner changed the pay week), and a week starts after `clockWeekPrevCutoff` (the stored week before
@@ -86,3 +86,15 @@ Builds on the existing day clock (kind `'shift'`, `DayClockCard`, `startDays`; o
 - **Round 2 (2026-11-30):** "done for the day" is decided by the SERVER: the tap carries `endOfDay` and, under day first, `clock_out` ends the day too (not when `forTravel`); the phone's `optimistic()` follows the same rule (`ClockState.dayFirst`: a queued job tap shows the day started). "End the day for the crew" confirms with the names of everyone on the clock, other stops included. The cut-over exception (a read-only member ending their own clock) ends only rows with source `self_tap` (`loadEnding`), never a lead's day or lunch; a lead-started lunch could stay open in that corner. Settings help: don't list the role your crew members have in self-clock roles.
 
 - Not run here: the mobile case `my-day-member-readonly` (no Playwright browsers on this box).
+
+## Labor cost by work day + visits with no job (2026-12-04, owner approved)
+
+Owners read Reports → Profit by division by quarter: crew time must land on the day it was worked and on lawn / cleaning visits too. Migration `202612050110_visit_labor_costs.sql` (NOT applied; safe before or after the code). Writer: `syncTimeFeeds` only (`writeJobLaborDays`, `writeVisitLaborDays`, lib/time-tracking-db.ts) — no second system.
+
+- **Days:** company time zone (`orgs.timezone`), split at local midnight (`localDayWindows`, lib/time-tracking.ts: 23 h / 25 h on clock-change days, March + November tests). A day can belong to two pay weeks when the cutoff is mid-day: rows are keyed by (pay week, day). Job line key: unique `(job_id, time_week_ending, incurred_on)` (`job_cost_lines_time_day_once`; replaces `job_cost_lines_time_week_once`).
+- **Visits:** work time on a visit whose entry has no job (`production_job_id` null) AND whose work order has no job → `visit_labor_costs` (org, visit, pay week, day, amount, seconds, allocated, unpriced; RLS on, no policies: service role only, read through the report runner's `reports:financials` gate; a trigger refuses a row whose visit is in another company). A visit that belongs to a job costs to the job only (the job line reads entries by `production_job_id`), never both. Day-clock time no stop covers is shared over that day's stops, visits included (`allocateShiftTime` per day). Rows are rewritten from the clock (upsert on the key), and a day with no time left is removed: two taps or a retry never double.
+- **No pay rate is never a silent $0:** the seconds are kept (`visit_labor_costs.unpriced_seconds`, `job_cost_lines.time_unpriced_seconds`); a job day worked only by people with no rate keeps a $0 line that says "N h not costed: no pay rate".
+- **Before the migration** the feed keeps the old shape exactly (one job line per pay week dated the week ending, visits skipped): `laborByDayReady` probes `visit_labor_costs` on every sync, never cached.
+- **Lines written before the change** (one per week, description `Crew time — week ending …`) are replaced by day lines on the next re-sync of their week (the week line is reused for its own day or archived). Left-over ones: `release_backups.clock_labor_daily` (preview / snapshot / record) + `scripts/clock-labor-daily-resync.ts` (re-costs with the one writer; payroll hours untouched) + `release_backups.undo_clock_labor_daily` (reverts only lines still equal to the recorded values). Live 2026-12-04: one line (a demo company); ARX none.
+- **Known gap:** a visit attached to a job AFTER its time was clocked (entries carry no job id) is costed nowhere: the visit side skips it (it has a job) and the job line reads entries by `production_job_id`. Office fix: edit the entries onto the job.
+- The typed-labor CHECK on the clock line now looks at the same job and PAY WEEK (`; CHECK: a typed labor line is also on this pay week`); the cost-lines POST warning is unchanged (it reads `time_week_ending`).

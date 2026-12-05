@@ -2,6 +2,7 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 
 import { codeForLine } from '@/lib/cost-codes'
+import { PAY_LINE_SOURCES } from '@/lib/payroll-week-total'
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { DATASETS } from '@/lib/reporting/catalog'
 import { offeredDatasets, offeredTemplates } from '@/lib/reporting/offered'
@@ -9,8 +10,10 @@ import { parseSpec } from '@/lib/reporting/report-spec'
 import { ReportAccessError, runReport, type ReportContext } from '@/lib/reporting/run'
 import { REPORT_TEMPLATES, specTouchesFinancials, templateByKey } from '@/lib/reporting/templates'
 
-const sql = readFileSync(join(process.cwd(), 'supabase/migrations/202611300150_rpt_division_pnl.sql'), 'utf8').replace(/^--.*$/gm, '')
+// The NEWEST migration that defines the view (lesson: parity tests read the latest definition).
+const sql = readFileSync(join(process.cwd(), 'supabase/migrations/202612050111_rpt_division_pnl_crew_labor.sql'), 'utf8').replace(/^--.*$/gm, '')
 const revenueSql = readFileSync(join(process.cwd(), 'supabase/migrations/202611230010_rpt_revenue.sql'), 'utf8')
+const latestRevenueSql = readFileSync(join(process.cwd(), 'supabase/migrations/202612010080_lot_work_reports.sql'), 'utf8')
 const ctx = (over: Partial<ReportContext> = {}): ReportContext => ({ orgId: 'org-1', userId: 'u1', scope: 'all', finance: true, canExport: true, scopedUserIds: null, ...over })
 
 function fakeAdmin(rows: Record<string, unknown>[]) {
@@ -87,7 +90,7 @@ describe('Profit by division', () => {
     expect(by['Lawn care']).toMatchObject({ value: 1000, sum_cost: 500, sum_profit: 500, ratio_margin: 50 })
     expect(by['No division']).toMatchObject({ value: 0, sum_cost: 50, sum_profit: -50, ratio_margin: null })
     expect(by['Soft wash'].ratio_margin).toBe(100)
-    expect(res.columns.map((c) => c.label)).toEqual(['Division', 'Total Revenue', 'Total Cost', 'Total Profit', 'Margin %', 'Rows'])
+    expect(res.columns.map((c) => c.label)).toEqual(['Division', 'Total Revenue', 'Total Cost', 'Total Profit', 'Total Hours with no pay rate', 'Margin %', 'Rows'])
     expect(res.columns.find((c) => c.key === 'ratio_margin')!.type).toBe('percent')
     expect(res.rows.map((r) => r.group)).toEqual(['Lawn care', 'Soft wash', 'No division'])
   })
@@ -100,11 +103,27 @@ describe('Profit by division', () => {
     expect(res.rows.map((r) => r.group)).toEqual(['A · Revenue', 'A · Labor', 'A · Materials', 'A · Sub', 'B · Labor', 'No division · Labor'])
   })
 
-  it('the blurbs and the dataset say crew time on service visits is not a cost yet, and when revenue and cost are booked', () => {
+  it('the blurbs and the dataset explain crew time, crew time not on work (pay-week dated), no-pay-rate hours, and when revenue and cost are booked', () => {
     for (const text of [byDivision.blurb, byCode.blurb, DATASETS.division_pnl.description]) {
-      expect(text).toContain("Crew time on service visits isn't a cost here yet — it needs pay rates.")
+      expect(text).not.toMatch(/isn't a cost here yet/)
+      expect(text).toMatch(/Crew time not on work/)
+      expect(text).toMatch(/pay week's last day/)
+      expect(text).toMatch(/no pay rate/i)
       expect(text).toMatch(/Revenue is booked on the sale or invoice date and cost on the day it is spent/)
     }
+  })
+
+  it('no-pay-rate hours are summed beside cost on both templates (never a silent $0)', async () => {
+    for (const t of [byDivision, byCode]) expect(t.spec.alsoSum).toContain('uncosted_hours')
+    const { admin } = fakeAdmin([
+      row('Lawn care', 'Revenue', 1000, 0), row('Lawn care', 'Labor', 0, 300),
+      { ...row('Lawn care', 'Crew hours not costed — no pay rate', 0, 0), uncosted_hours: 6.5 },
+      row('No division', 'Crew time not on work', 0, 120),
+    ])
+    const res = await runReport(admin, ctx(), byDivision.spec)
+    const by = Object.fromEntries(res.rows.map((r) => [r.group as string, r]))
+    expect(by['Lawn care']).toMatchObject({ value: 1000, sum_cost: 300, sum_uncosted_hours: 6.5 })
+    expect(by['No division']).toMatchObject({ sum_cost: 120, sum_profit: -120 })
   })
 
   it('a ratio on a non-finance viewer is still refused (numerator and denominator are money)', async () => {
@@ -132,7 +151,47 @@ describe('rpt_division_pnl migration', () => {
     expect(sql).toMatch(/l\.status = 'active' and l\.deleted_at is null/)
     expect(sql).toMatch(/'Lender \/ dealer fee'/)
     expect(sql).toMatch(/'lender_fee'/)
-    expect(sql).not.toMatch(/time_entries/)
+    // The clock's labor arrives as ledger lines and visit_labor_costs rows; the time_entries table itself is never read.
+    expect(sql).not.toMatch(/(from|join)\s+public\.time_entries/)
+  })
+
+  it('visit labor: division = coalesce(plan trade, visit trade), the revenue side\'s exact rule, then the same label → division step', () => {
+    expect(latestRevenueSql).toMatch(/tr\.slug = coalesce\(sp\.trade, w\.trade\)/)
+    expect(sql).toMatch(/from public\.visit_labor_costs v\s+join public\.work_orders w on w\.id = v\.work_order_id and w\.org_id = v\.org_id/)
+    expect(sql).toMatch(/sp\.id = w\.service_plan_id and sp\.org_id = w\.org_id/)
+    expect(sql).toMatch(/tr\.org_id = w\.org_id and tr\.slug = coalesce\(sp\.trade, w\.trade\)/)
+    // revenue maps a trade LABEL to the lowest slug with that label; visit cost does the same, so the two share a key
+    expect(sql).toMatch(/t0\.label = r\.trade order by t0\.slug limit 1/)
+    expect(sql).toMatch(/t0\.label = tr\.label order by t0\.slug limit 1/)
+    expect(sql).toMatch(/'labor', v\.amount/)
+  })
+
+  it('crew time not on work: clock-fed Hourly pay, counted exactly like the Hourly pay-line source, minus clock-costed labor per pay week', () => {
+    const hourly = PAY_LINE_SOURCES.find((x) => x.kind === 'Hourly')!
+    expect(hourly.table).toBe('payroll_rep_hours')
+    expect(sql.replace(/\s+/g, ' ')).toContain(hourly.sqlFilter!.replace(/\s+/g, ' '))
+    expect(sql).toMatch(/round\(h\.(\w+), 2\)/)
+    expect(sql.match(/round\(h\.(\w+), 2\)/)![1]).toBe(hourly.amount)
+    expect(sql).toMatch(/h\.hours_source = 'clock'/)
+    expect(sql).toMatch(/p\.status <> 'cancelled'/)
+    expect(sql).toMatch(/arx_private\.org_date\(h\.org_id, p\.cutoff_at\) as week_ending/)
+    expect(sql).toMatch(/l\.source = 'time_entries' and l\.status = 'active' and l\.deleted_at is null and l\.time_week_ending is not null/)
+    expect(sql).toMatch(/select v\.org_id, v\.week_ending, v\.amount from public\.visit_labor_costs v/)
+    expect(sql).toMatch(/'@none', 'No division', '@not_on_work', 'Crew time not on work'/)
+    // no other pay source (commission, units, minimum, bonus, adjustment) is read
+    for (const src of PAY_LINE_SOURCES.filter((x) => x.kind !== 'Hourly')) expect(sql).not.toContain(src.table)
+  })
+
+  it('no-pay-rate hours: a 0-cost row with the hours, from job lines and visits', () => {
+    expect(sql).toMatch(/'@uncosted', 'Crew hours not costed — no pay rate', 0::numeric, 0::numeric, round\(sum\(u\.hours\), 2\)/)
+    expect(sql).toMatch(/l\.time_unpriced_seconds \/ 3600\.0/)
+    expect(sql).toMatch(/v\.unpriced_seconds \/ 3600\.0/)
+  })
+
+  it('keeps the old columns in the old order and only appends uncosted_hours', () => {
+    const tail = sql.slice(sql.lastIndexOf('select org_id,') + 'select'.length)
+    const cols = tail.slice(0, tail.indexOf('from lines')).split(/,\s*\n/).map((item) => item.trim().split(/\s+/).pop()!)
+    expect(cols).toEqual(['org_id', 'pnl_id', 'sort_key', 'entry_date', 'division', 'line', 'division_line', 'revenue', 'cost', 'profit', 'uncosted_hours'])
   })
 
   it('every table read is joined or filtered by org (no cross-company join)', () => {

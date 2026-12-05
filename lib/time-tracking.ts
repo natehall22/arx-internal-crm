@@ -203,6 +203,29 @@ export function localTimeToInstant(ymd: string, hm: string, timeZone: string): D
   return d
 }
 
+/**
+ * The company's calendar days covering [from, to] (instants, ms), each as the part of that local day inside the range:
+ * consecutive, no gap, no overlap. Day edges come from the time zone database (local midnight), so a spring-forward day is
+ * 23 h and a fall-back day 25 h. Labor cost is dated by these days (job lines and visit costs, one per day).
+ */
+export function localDayWindows(from: number, to: number, timeZone: string): Array<{ day: string; start: number; end: number }> {
+  const out: Array<{ day: string; start: number; end: number }> = []
+  if (!(to > from)) return out
+  let day = localYmd(from, timeZone)
+  let start = from
+  for (let i = 0; i < 400 && start < to; i++) {
+    const next = new Date(`${day}T12:00:00Z`)
+    next.setUTCDate(next.getUTCDate() + 1)
+    const nextDay = next.toISOString().slice(0, 10)
+    const midnight = localTimeToInstant(nextDay, '00:00', timeZone)?.getTime() ?? start + 86_400_000
+    const end = Math.min(to, midnight)
+    out.push({ day, start, end })
+    start = end
+    day = nextDay
+  }
+  return out
+}
+
 /** Sorted, merged (overlaps and touching joined). */
 export function mergeIntervals(list: Interval[]): Interval[] {
   const sorted = list.filter((i) => i.end > i.start).sort((a, b) => a.start - b.start)

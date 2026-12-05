@@ -372,7 +372,7 @@ describe('office', () => {
     ])
     expect(week.people[0].warnings.map((w) => w.code)).toEqual(['no_break'])
     expect(week.people[0].entries[0].where).toBe('Grading')
-    expect(db.tables.job_cost_lines[0].description).toMatch(/8 h not counted: no pay rate/)
+    expect(db.tables.job_cost_lines[0].description).toMatch(/8 h not costed: no pay rate/)
     expect(db.tables.job_cost_lines[0].amount).toBe(320)
   })
 })

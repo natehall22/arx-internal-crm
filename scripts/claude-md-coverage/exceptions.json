@@ -39,5 +39,41 @@
   {
     "old": "- **Call center:** 1 Philippine rep on Enzo Dialer ($230/mo)",
     "reason": "Owner decision 2026-12-03: the call-center rep is gone; company context now says the call center is not currently staffed."
+  },
+  {
+    "old": "Job labor:",
+    "reason": "Replaced 2026-12-04 (owner-approved visit labor cost): clock labor is one job line per WORK DAY plus visit_labor_costs for visits with no job (docs/rules/time-clock.md 'Labor cost by work day')."
+  },
+  {
+    "old": "ONE `job_cost_lines` row per job per pay week (`source'time_entries'`, `time_week_ending`), straight-time rate × work time (breaks and drive time out);",
+    "reason": "Replaced 2026-12-04 (owner-approved visit labor cost): clock labor is one job line per WORK DAY plus visit_labor_costs for visits with no job (docs/rules/time-clock.md 'Labor cost by work day')."
+  },
+  {
+    "old": "people without a rate are named in the line;",
+    "reason": "Replaced 2026-12-04 (owner-approved visit labor cost): clock labor is one job line per WORK DAY plus visit_labor_costs for visits with no job (docs/rules/time-clock.md 'Labor cost by work day'). No-rate seconds are now stored (time_unpriced_seconds / unpriced_seconds) and named on the line."
+  },
+  {
+    "old": "the cost-lines PATCH/DELETE refuse that line.",
+    "reason": "Replaced 2026-12-04 (owner-approved visit labor cost): clock labor is one job line per WORK DAY plus visit_labor_costs for visits with no job (docs/rules/time-clock.md 'Labor cost by work day'). The refusal is kept: 'the cost-lines PATCH/DELETE refuse a clock line (409)'."
+  },
+  {
+    "old": "Visits without a job are skipped (service visit billing comes with the invoicing branch).",
+    "reason": "Replaced 2026-12-04 (owner-approved visit labor cost): clock labor is one job line per WORK DAY plus visit_labor_costs for visits with no job (docs/rules/time-clock.md 'Labor cost by work day')."
+  },
+  {
+    "old": "Time-clock labor is already ledger lines (`time_entries` is never read).",
+    "reason": "Replaced 2026-12-04: crew time on visits with no job is now a cost (visit_labor_costs written by syncTimeFeeds; docs/rules/reporting-and-dashboards.md 'Crew labor')."
+  },
+  {
+    "old": "**Crew time on service visits with no job is NOT a cost yet:** the ledger needs a job, and the hourly rate is resolved per person and pay week in TS (`resolveHourlyRate` + `loadPlanForWeek`);",
+    "reason": "Replaced 2026-12-04: crew time on visits with no job is now a cost (visit_labor_costs written by syncTimeFeeds; docs/rules/reporting-and-dashboards.md 'Crew labor')."
+  },
+  {
+    "old": "a SQL copy would be a second resolver.",
+    "reason": "Replaced 2026-12-04: crew time on visits with no job is now a cost (visit_labor_costs written by syncTimeFeeds; docs/rules/reporting-and-dashboards.md 'Crew labor'). The rate still never moves to SQL: the feed writes the dollars."
+  },
+  {
+    "old": "Done properly it is a visit-level cost written by `syncTimeFeeds` (today it skips jobless visits).",
+    "reason": "Replaced 2026-12-04: crew time on visits with no job is now a cost (visit_labor_costs written by syncTimeFeeds; docs/rules/reporting-and-dashboards.md 'Crew labor')."
   }
 ]

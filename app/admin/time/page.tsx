@@ -27,7 +27,7 @@ export default async function TimePage({ searchParams }: { searchParams?: { show
       <Nav />
       <main className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-4 sm:px-6">
         <SettingsBackLink />
-        <PageHeader title="Time" subtitle="Crew time for the pay week. Hours go to payroll and labor cost to each job on their own." />
+        <PageHeader title="Time" subtitle="Crew time for the pay week. Hours go to payroll and labor cost to each job and visit on their own." />
         <TimeWeekClient key={searchParams?.show ?? ''} show={timeShowFromParam(searchParams?.show)} />
         {isSuperAdmin(profile) ? <TimeClockSettingsCard canvassing={(await getOrgFeatures(profile.org_id)).canvassing} /> : null}
       </main>
