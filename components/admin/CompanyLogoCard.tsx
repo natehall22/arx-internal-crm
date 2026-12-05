@@ -77,7 +77,7 @@ function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove }: 
               type="button"
               onClick={onRemove}
               disabled={busy}
-              className="min-h-[44px] rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-80"
+              className="min-h-[44px] rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
             >
               Remove
             </button>

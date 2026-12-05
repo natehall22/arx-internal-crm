@@ -53,7 +53,7 @@ export function LidarLoadBanner({ info, additionNote, busy, onUseOld }: { info: 
           type="button"
           onClick={onUseOld}
           disabled={busy}
-          className="w-full min-h-[44px] rounded-ui border border-gray-500 bg-gray-800 px-3 py-2 text-sm font-medium text-gray-100 hover:bg-gray-700 disabled:opacity-80"
+          className="w-full min-h-[44px] rounded-ui border border-gray-500 bg-gray-800 px-3 py-2 text-sm font-medium text-gray-100 hover:bg-gray-700 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
         >
           {/* roofing-ok: roof measure tool only (roofMeasure switch) */}
           Not right? Use old Load roof

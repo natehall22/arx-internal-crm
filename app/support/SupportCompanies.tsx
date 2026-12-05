@@ -45,7 +45,7 @@ export default function SupportCompanies({ companies }: { companies: Company[] }
                 </option>
               ))}
             </select>
-            <button type="button" disabled={busy !== null || !picked[c.orgId]} onClick={() => void enter(c.orgId, picked[c.orgId])} className="min-h-[44px] rounded-lg border border-brand-800 px-4 text-[16px] font-semibold text-brand-900 disabled:opacity-80">
+            <button type="button" disabled={busy !== null || !picked[c.orgId]} onClick={() => void enter(c.orgId, picked[c.orgId])} className="min-h-[44px] rounded-lg border border-brand-800 px-4 text-[16px] font-semibold text-brand-900 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300">
               Enter as user
             </button>
           </div>

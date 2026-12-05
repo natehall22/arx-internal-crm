@@ -540,15 +540,15 @@ export default function AdminProposalsPage() {
             {priceLists.length > 1 && canEditPriceLists(myRole) && selectedList && !selectedList.is_default && (
               <>
                 {selectedList.retired_at ? (
-                  <button type="button" disabled={saving} onClick={() => void retireSelectedList(false)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-80">
+                  <button type="button" disabled={saving} onClick={() => void retireSelectedList(false)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300">
                     Restore
                   </button>
                 ) : (
-                  <button type="button" disabled={saving} onClick={() => void retireSelectedList(true)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-80">
+                  <button type="button" disabled={saving} onClick={() => void retireSelectedList(true)} className="min-h-[44px] px-4 border border-gray-300 rounded-lg text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300">
                     Retire
                   </button>
                 )}
-                <button type="button" disabled={saving} onClick={() => void deleteSelectedList()} className="min-h-[44px] px-4 border border-red-200 rounded-lg text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-80">
+                <button type="button" disabled={saving} onClick={() => void deleteSelectedList()} className="min-h-[44px] px-4 border border-red-200 rounded-lg text-sm font-medium text-red-700 hover:bg-red-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300">
                   Delete
                 </button>
               </>

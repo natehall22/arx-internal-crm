@@ -60,7 +60,7 @@ export function TextBlockedNotice({ status, onRecord }: { status: Extract<TextSt
             <button type="button" disabled={busy} onClick={() => void go('phone')} className="min-h-tap rounded-ui bg-brand-700 px-4 text-ui-sm font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
               They said OK by phone
             </button>
-            <button type="button" disabled={busy} onClick={() => void go('in_person')} className="min-h-tap rounded-ui border border-surface-line bg-white px-4 text-ui-sm font-semibold text-ink disabled:opacity-80">
+            <button type="button" disabled={busy} onClick={() => void go('in_person')} className="min-h-tap rounded-ui border border-surface-line bg-white px-4 text-ui-sm font-semibold text-ink disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300">
               They said OK in person
             </button>
           </div>

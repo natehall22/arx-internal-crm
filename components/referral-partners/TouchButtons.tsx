@@ -48,7 +48,7 @@ export default function TouchButtons({
             type="button"
             disabled={busy !== null}
             onClick={() => log(b.type, b.label)}
-            className={`rounded-lg border border-gray-300 bg-white font-semibold text-[#2c2c2a] hover:bg-gray-50 active:bg-gray-100 disabled:opacity-80 ${
+            className={`rounded-lg border border-gray-300 bg-white font-semibold text-[#2c2c2a] hover:bg-gray-50 active:bg-gray-100 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300 ${
               compact ? 'min-h-[44px] px-1 py-2 text-xs' : 'min-h-[44px] px-2 py-3 text-sm'
             }`}
           >

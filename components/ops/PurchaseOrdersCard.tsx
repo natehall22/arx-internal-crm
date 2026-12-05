@@ -15,7 +15,7 @@ type SuggestedLine = { description: string; quantity: number; unit: string | nul
 type Loaded = { orders: PurchaseOrder[]; vendors: DirectoryVendor[]; suggestedLines?: SuggestedLine[]; canEdit: boolean; canBill: boolean; showMoney: boolean; target: { reference: string; address: string | null; scheduledDate: string | null; cancelled: boolean; jobId: string | null; workOrderId: string | null } }
 
 const ctl = 'block w-full min-h-[44px] rounded-lg border border-[#8a877d] bg-white px-3 py-2 text-base text-[#2c2c2a]'
-const btn = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#5f5e5a] bg-white px-4 py-2 text-sm font-semibold text-[#2c2c2a] disabled:opacity-80'
+const btn = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-[#5f5e5a] bg-white px-4 py-2 text-sm font-semibold text-[#2c2c2a] disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300'
 const primary = 'inline-flex min-h-[48px] items-center justify-center rounded-lg bg-[#2b0a3d] px-4 py-2 text-base font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300'
 const sheet = 'fixed inset-0 z-[100] flex items-end bg-black/50 sm:items-center sm:justify-center sm:p-4'
 const panel = 'flex max-h-[92dvh] w-full flex-col rounded-t-2xl bg-white sm:max-w-lg sm:rounded-xl'

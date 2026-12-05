@@ -7,7 +7,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 export type MoreMenuItem = { key: string; label: string; href?: string; onSelect?: () => void; disabled?: boolean }
 
 const PANEL_WIDTH = 224 // px, min-w-[14rem]
-const rowCls = 'flex min-h-[44px] w-full items-center px-3 text-left text-base font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:opacity-80'
+const rowCls = 'flex min-h-[44px] w-full items-center px-3 text-left text-base font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:text-gray-600'
 
 /** True on a phone-width screen. Server render and first paint say false (the dropdown); the effect corrects it. */
 function usePhone(): boolean {

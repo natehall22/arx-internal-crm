@@ -585,7 +585,7 @@ export default function ExteriorMeasureClient({
                           <button
                             type="button" disabled={uploading}
                             onClick={() => openCamera(activeSide.id || 'general')}
-                            className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-80"
+                            className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
                           >
                             {uploading && pendingElevId.current === (activeSide.id || 'general') ? 'Uploading…' : '+ Add photo'}
                           </button>
@@ -687,7 +687,7 @@ export default function ExteriorMeasureClient({
                               <button
                                 type="button" disabled={scanningId !== null}
                                 onClick={() => void scanSide(activeSide.id!, activeSideIdx)}
-                                className="shrink-0 text-xs text-emerald-600 underline underline-offset-2 hover:text-emerald-800 disabled:opacity-80"
+                                className="shrink-0 text-xs text-emerald-600 underline underline-offset-2 hover:text-emerald-800 disabled:text-gray-600"
                               >Re-measure</button>
                             </div>
                           )}

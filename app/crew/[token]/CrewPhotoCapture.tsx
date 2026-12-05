@@ -229,7 +229,7 @@ export default function CrewPhotoCapture({ token, lot = null, tradeLabel, addres
               type="button"
               disabled={busy}
               onClick={() => moreInputRef.current?.click()}
-              className="mt-3 min-h-[56px] w-full rounded-xl border-2 border-[#2c2c2a] bg-white px-4 text-lg font-bold disabled:opacity-80"
+              className="mt-3 min-h-[56px] w-full rounded-xl border-2 border-[#2c2c2a] bg-white px-4 text-lg font-bold disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
             >
               Add more photos{extraCount > 0 ? ` (${extraCount} added)` : ''}
             </button>

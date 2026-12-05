@@ -148,7 +148,7 @@ export default function CreateInvoiceModal({
             <button
               onClick={() => handleCreate('deposit')}
               disabled={creating}
-              className="w-full p-4 border-2 border-green-500 rounded-lg hover:bg-green-50 text-left transition disabled:opacity-80"
+              className="w-full p-4 border-2 border-green-500 rounded-lg hover:bg-green-50 text-left transition disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
             >
               <div className="flex items-center justify-between">
                 <div>
@@ -169,7 +169,7 @@ export default function CreateInvoiceModal({
             <button
               onClick={() => handleCreate('final')}
               disabled={creating}
-              className="w-full p-4 border-2 border-blue-500 rounded-lg hover:bg-blue-50 text-left transition disabled:opacity-80"
+              className="w-full p-4 border-2 border-blue-500 rounded-lg hover:bg-blue-50 text-left transition disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
             >
               <div className="flex items-center justify-between">
                 <div>
@@ -241,7 +241,7 @@ export default function CreateInvoiceModal({
           <button
             onClick={() => handleCreate('standard')}
             disabled={creating}
-            className={`w-full p-4 rounded-lg text-left transition disabled:opacity-80 ${
+            className={`w-full p-4 rounded-lg text-left transition disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300 ${
               isInsuranceJob
                 ? 'border-2 border-violet-500 hover:bg-violet-50'
                 : 'border border-gray-300 hover:bg-gray-50'

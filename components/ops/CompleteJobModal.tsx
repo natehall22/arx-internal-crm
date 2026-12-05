@@ -116,7 +116,7 @@ export default function CompleteJobModal({
           <button
             onClick={onClose}
             disabled={saving}
-            className="flex-1 min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg font-medium hover:bg-gray-50 disabled:opacity-80"
+            className="flex-1 min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg font-medium hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
           >
             {blocked ? 'Close' : 'Cancel'}
           </button>

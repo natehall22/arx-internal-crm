@@ -582,7 +582,7 @@ export default function InsideSalesPage() {
               type="button"
               onClick={() => handleRetryCalendarSync(item.id)}
               disabled={isPending}
-              className="mt-2 rounded-md border border-amber-700 bg-white px-3 py-1.5 text-sm font-semibold hover:bg-amber-100 disabled:opacity-80"
+              className="mt-2 rounded-md border border-amber-700 bg-white px-3 py-1.5 text-sm font-semibold hover:bg-amber-100 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
               style={{ color: '#2c2c2a' }}
             >
               {isPending ? 'Retrying…' : 'Retry calendar sync'}
@@ -644,7 +644,7 @@ export default function InsideSalesPage() {
           type="button"
           onClick={() => handleQuickAction(item, 'mark_unresponsive')}
           disabled={isPending}
-          className="inline-flex min-h-tap items-center rounded-lg bg-slate-100 px-3 text-sm font-medium text-slate-800 hover:bg-slate-200 disabled:opacity-80"
+          className="inline-flex min-h-tap items-center rounded-lg bg-slate-100 px-3 text-sm font-medium text-slate-800 hover:bg-slate-200 disabled:bg-gray-100 disabled:text-gray-600"
         >
           Unresponsive
         </button>
@@ -652,7 +652,7 @@ export default function InsideSalesPage() {
           type="button"
           onClick={() => handleQuickAction(item, 'mark_lost')}
           disabled={isPending}
-          className="inline-flex min-h-tap items-center rounded-lg bg-red-100 px-3 text-sm font-medium text-red-900 hover:bg-red-200 disabled:opacity-80"
+          className="inline-flex min-h-tap items-center rounded-lg bg-red-100 px-3 text-sm font-medium text-red-900 hover:bg-red-200 disabled:bg-gray-100 disabled:text-gray-600"
         >
           Lost
         </button>

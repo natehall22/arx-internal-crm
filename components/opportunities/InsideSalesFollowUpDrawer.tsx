@@ -382,7 +382,7 @@ export default function InsideSalesFollowUpDrawer({
                         type="button"
                         onClick={handleClaimSelf}
                         disabled={isPending}
-                        className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-80"
+                        className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
                       >
                         Assign to me
                       </button>

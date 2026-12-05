@@ -54,7 +54,7 @@ export function NumberChips({
           <li key={n} className={`flex min-h-tap items-center gap-1 rounded-full border border-surface-line bg-surface pl-4 text-ui-base font-semibold ${readOnly ? 'pr-4' : 'pr-1'}`}>
             {unitLabel(n, rules.unit)}
             {!readOnly && (
-              <button type="button" aria-label={`Remove ${unitLabel(n, rules.unit)}`} disabled={disabled || values.length <= minCount} onClick={() => onChange(removeChipNumber(values, n))} className="flex h-11 w-11 items-center justify-center rounded-full text-xl disabled:opacity-80">
+              <button type="button" aria-label={`Remove ${unitLabel(n, rules.unit)}`} disabled={disabled || values.length <= minCount} onClick={() => onChange(removeChipNumber(values, n))} className="flex h-11 w-11 items-center justify-center rounded-full text-xl disabled:text-gray-600">
                 ×
               </button>
             )}
@@ -73,8 +73,8 @@ export function NumberChips({
           <p className="text-ui-sm font-semibold">{pickTitle}</p>
           <div className="flex flex-wrap gap-2">
             {presets.map((n) => (
-              <button key={n} type="button" disabled={values.includes(n)} onClick={() => add(n)} className="min-h-tap min-w-[5.5rem] rounded-ui border border-surface-line px-3 text-ui-base font-semibold disabled:opacity-80">
-                {unitLabel(n, rules.unit)}
+              <button key={n} type="button" disabled={values.includes(n)} onClick={() => add(n)} className="min-h-tap min-w-[5.5rem] rounded-ui border border-surface-line px-3 text-ui-base font-semibold disabled:border-brand-700 disabled:bg-brand-50 disabled:text-ink">
+                {values.includes(n) ? '✓ ' : ''}{unitLabel(n, rules.unit)}
               </button>
             ))}
           </div>

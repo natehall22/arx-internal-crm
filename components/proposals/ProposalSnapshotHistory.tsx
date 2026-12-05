@@ -72,7 +72,7 @@ export default function ProposalSnapshotHistory({ proposalId, refreshKey = 0 }: 
               type="button"
               onClick={() => view(s.id)}
               disabled={busy !== null}
-              className="min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-4 text-base font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:opacity-80 sm:w-auto"
+              className="min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-4 text-base font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300 sm:w-auto"
             >
               {busy === s.id ? 'Building…' : 'View PDF'}
             </button>

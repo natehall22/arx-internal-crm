@@ -359,7 +359,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         type="button"
                         disabled={busy}
                         onClick={() => void act(t, 'reopen')}
-                        className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:opacity-80"
+                        className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
                       >
                         Reopen
                       </button>
@@ -369,7 +369,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         type="button"
                         disabled={busy}
                         onClick={() => void unschedule(t)}
-                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:opacity-80"
+                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:text-gray-600"
                       >
                         Unschedule
                       </button>
@@ -379,7 +379,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         type="button"
                         disabled={busy}
                         onClick={() => void remove(t)}
-                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:opacity-80"
+                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:text-gray-600"
                       >
                         Remove
                       </button>
@@ -416,7 +416,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
             type="button"
             disabled={!addTrade || busyId === 'add'}
             onClick={() => void submitAddTrade()}
-            className="min-h-[44px] w-full shrink-0 rounded-lg border border-brand-600 px-4 text-sm font-medium text-brand-900 hover:bg-brand-50 disabled:opacity-80 sm:w-auto"
+            className="min-h-[44px] w-full shrink-0 rounded-lg border border-brand-600 px-4 text-sm font-medium text-brand-900 hover:bg-brand-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300 sm:w-auto"
           >
             + Add
           </button>

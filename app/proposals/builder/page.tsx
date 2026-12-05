@@ -2858,8 +2858,7 @@ export default function ProposalBuilderPage() {
               >
                 Back
               </button>
-              <div className="flex flex-wrap items-center gap-3">
-                {saving && <p className="text-sm font-medium text-ink" role="status">Saving, one moment. Buttons turn back on when it finishes.</p>}
+              <div className="flex flex-wrap gap-3">
                 <button
                   onClick={() => saveProposal(true)}
                   disabled={saving}
@@ -2876,6 +2875,7 @@ export default function ProposalBuilderPage() {
                 </button>
               </div>
             </div>
+            {saving && <p className="text-right text-sm font-medium text-ink" role="status">Saving, one moment…</p>}
           </div>
         )}
 
@@ -3104,7 +3104,7 @@ export default function ProposalBuilderPage() {
                     <div className="flex flex-wrap gap-2">
                       <button type="button" onClick={() => setQuantityModalSqftOpen(true)} className="min-h-[44px] px-4 rounded-ui border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50">Type sq ft</button>
                       {orgFeatures.areaMeasure && (
-                        <button type="button" disabled={quantityModalYard.state === 'loading'} onClick={() => void applyMeasuredYard()} className="min-h-[44px] px-4 rounded-ui border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:opacity-80">
+                        <button type="button" disabled={quantityModalYard.state === 'loading'} onClick={() => void applyMeasuredYard()} className="min-h-[44px] px-4 rounded-ui border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300">
                           {quantityModalYard.state === 'loading' ? 'Looking…' : 'Measure yard'}
                         </button>
                       )}

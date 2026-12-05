@@ -10,7 +10,7 @@ type Payload = { content: ProposalPdfContent; defaults: ProposalPdfContent; comp
 type Form = Pick<ProposalPdfContent, 'coverSubtitle' | 'processTitle' | 'processSubtitle' | 'processSteps' | 'whyUsTitle' | 'whyUsItems'> & { showLinePrices: boolean }
 
 const field = 'min-h-tap w-full rounded-ui border border-surface-line bg-white px-3 text-base text-ink'
-const small = 'min-h-tap rounded-ui border border-surface-line bg-white px-3 text-ui-base font-semibold text-ink disabled:opacity-80'
+const small = 'min-h-tap rounded-ui border border-surface-line bg-white px-3 text-ui-base font-semibold text-ink disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300'
 
 function toForm(c: ProposalPdfContent): Form {
   return { coverSubtitle: c.coverSubtitle, processTitle: c.processTitle, processSubtitle: c.processSubtitle, processSteps: c.processSteps.map((i) => ({ ...i })), whyUsTitle: c.whyUsTitle, whyUsItems: c.whyUsItems.map((i) => ({ ...i })), showLinePrices: c.linePrices !== false }

@@ -270,7 +270,7 @@ export default function PayrollStatementView({
                               type="button"
                               disabled={savingOverrideKey === key}
                               onClick={() => onSaveOverride(d.jobId, d.role)}
-                              className="text-xs text-brand-700 hover:text-brand-900 disabled:opacity-80"
+                              className="text-xs text-brand-700 hover:text-brand-900 disabled:text-gray-600"
                             >
                               Save
                             </button>
