@@ -5,6 +5,8 @@ import { loadOrgProfile } from '@/lib/org-profile'
 import { kitLogoHref } from '@/lib/files/files-object'
 import { loadBrandKit } from '@/lib/org-brand-kit'
 import { printKitBrand } from '@/lib/print-kit'
+import Nav from '@/components/Nav'
+import { Card, CardContent } from '@/components/ui/card'
 import AppointmentCardsClient from './AppointmentCardsClient'
 
 export const dynamic = 'force-dynamic'
@@ -28,10 +30,23 @@ export default async function AppointmentCardsPage() {
   const admin = createServiceClient()
   const orgProfile = await loadOrgProfile(admin, profile.org_id)
   // The company's own name, document logo and card words (orgs row + its brand kit, lib/print-kit.ts).
-  const [{ data: org }, { kit }] = await Promise.all([
+  const [{ data: org }, { kit, ok: kitOk }] = await Promise.all([
     admin.from('orgs').select('name, email, logo_url, settings').eq('id', profile.org_id).maybeSingle(),
     loadBrandKit(admin, profile.org_id),
   ])
+  // Cards are printed from this screen: never print them without the company's own card words and logo.
+  if (!kitOk) {
+    return (
+      <div className="min-h-screen bg-white">
+        <Nav />
+        <main className="mx-auto max-w-xl p-6">
+          <Card role="alert">
+            <CardContent className="p-4 text-base text-gray-900">Couldn&apos;t load your company&apos;s card settings. Try again.</CardContent>
+          </Card>
+        </main>
+      </div>
+    )
+  }
   const brand = printKitBrand(orgProfile, { name: org?.name ?? '', logoHref: kitLogoHref(profile.org_id, org, kit.documentLogo, 'document'), printCard: kit.printCard })
 
   return <AppointmentCardsClient brand={brand} />

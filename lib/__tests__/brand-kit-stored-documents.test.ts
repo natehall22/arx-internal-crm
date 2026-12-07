@@ -89,4 +89,11 @@ describe('other stored / sent documents refuse on an unreadable kit (source guar
     expect(read('components/inspection-report/ReportBuilder.tsx')).toMatch(/if \(props\.logoUnavailable\) throw/)
     expect(read('components/inspection-report/ReportBuilder.tsx')).toMatch(/if \(props\.logoRequired && !logoPng\) throw/)
   })
+  it('appointment cards (printed from the screen): an unreadable kit shows a plain message and no printable cards', () => {
+    const src = read('app/admin/print-kit/appointment-cards/page.tsx')
+    const refusal = src.slice(src.indexOf('if (!kitOk) {'), src.indexOf('const brand = printKitBrand('))
+    expect(refusal).toContain("Couldn&apos;t load your company&apos;s card settings. Try again.")
+    expect(refusal).not.toContain('AppointmentCardsClient')
+    expect(src.indexOf('if (!kitOk) {')).toBeLessThan(src.indexOf('<AppointmentCardsClient'))
+  })
 })

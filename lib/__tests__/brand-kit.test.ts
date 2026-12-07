@@ -147,20 +147,39 @@ describe('loadBrandKitSummary (per-page light read)', () => {
   })
   afterEach(() => jest.restoreAllMocks())
 
-  it('selects only the version, a one-title terms probe and the logo paths — never the terms', async () => {
-    const c = client([{ data: { kit_version: 1, kit_terms_probe: 'Section 1', kit_document_logo: `org/${OTHER}/logo-document.png`, kit_report_logo: null, original_brand: false }, error: null }])
-    const r = await loadBrandKitSummary(c as never, OTHER)
-    expect(r).toEqual({ ok: true, legacy: false, hasContractTerms: true, documentLogo: { storagePath: `org/${OTHER}/logo-document.png` }, reportLogo: null })
-    expect(c.selects[0]).not.toMatch(/brand_kit(,|$)|contractTerms(,|$)|brand_kit->contractTerms,/)
-    expect(c.selects[0]).toContain('brand_kit->contractTerms->installation->0->>title')
+  const TERMS = { installation: [{ title: 'S1', content: ['a'] }], contingency: ['c'], repair: ['r'] }
+
+  it('the logo route reads only the version and logo paths; effective-permissions adds contractTerms alone', async () => {
+    const row = { kit_version: 1, kit_contract_terms: TERMS, kit_document_logo: `org/${OTHER}/logo-document.png`, kit_report_logo: null, original_brand: false }
+    const light = client([{ data: row, error: null }])
+    expect(await loadBrandKitSummary(light as never, OTHER)).toEqual({ ok: true, legacy: false, hasContractTerms: false, documentLogo: { storagePath: `org/${OTHER}/logo-document.png` }, reportLogo: null })
+    expect(light.selects[0]).not.toContain('contractTerms')
+    expect(light.selects[0]).not.toMatch(/(^|, )brand_kit(,|$)/)
+    const withTerms = client([{ data: row, error: null }])
+    expect((await loadBrandKitSummary(withTerms as never, OTHER, { withContractTerms: true })).hasContractTerms).toBe(true)
+    expect(withTerms.selects[0]).toContain('kit_contract_terms:brand_kit->contractTerms')
+    expect(withTerms.selects[0]).not.toContain('proposalCopy')
   })
 
-  it('agrees with the full reader: no version = not stored (original company → fallback); others nothing; unreadable = ok false', async () => {
-    const arx = await loadBrandKitSummary(client([{ data: { kit_version: null, kit_terms_probe: null, original_brand: true }, error: null }]) as never, ARX)
+  it.each([
+    ['all three valid', TERMS],
+    ['repair missing', { installation: TERMS.installation, contingency: ['c'] }],
+    ['installation section with no content', { ...TERMS, installation: [{ title: 'S1', content: [] }] }],
+    ['an entry too long', { ...TERMS, contingency: ['x'.repeat(4001)] }],
+    ['an empty object', {}],
+    ['none', undefined],
+  ])('half-filled kits: the light and full readers agree (%s)', async (_label, contractTerms) => {
+    const kit = { version: 1, contractTerms }
+    const full = await loadBrandKit(client([{ data: { brand_kit: kit, original_brand: true }, error: null }]) as never, ARX)
+    const light = await loadBrandKitSummary(client([{ data: { kit_version: 1, kit_contract_terms: contractTerms, original_brand: true }, error: null }]) as never, ARX, { withContractTerms: true })
+    expect(light.hasContractTerms).toBe(full.kit.contractTerms !== null)
+    expect(light.legacy).toBe(full.legacy)
+  })
+
+  it('no version = not stored (original company → fallback); others nothing; unreadable = ok false; foreign logo = none', async () => {
+    const arx = await loadBrandKitSummary(client([{ data: { kit_version: null, original_brand: true }, error: null }]) as never, ARX, { withContractTerms: true })
     expect(arx).toMatchObject({ ok: true, legacy: true, hasContractTerms: true, documentLogo: { bundledFile: '/brand/arx-shield.png' } })
-    const noTerms = await loadBrandKitSummary(client([{ data: { kit_version: 1, kit_terms_probe: null, original_brand: true }, error: null }]) as never, ARX)
-    expect(noTerms).toMatchObject({ ok: true, legacy: false, hasContractTerms: false })
-    expect(await loadBrandKitSummary(client([{ data: { kit_version: null, original_brand: false }, error: null }]) as never, OTHER)).toMatchObject({ ok: true, hasContractTerms: false, documentLogo: null })
+    expect(await loadBrandKitSummary(client([{ data: { kit_version: null, original_brand: false }, error: null }]) as never, OTHER, { withContractTerms: true })).toMatchObject({ ok: true, hasContractTerms: false, documentLogo: null })
     const down = { data: null, error: { code: '500', message: 'down' } }
     expect((await loadBrandKitSummary(client([down, down]) as never, OTHER)).ok).toBe(false)
     const foreign = await loadBrandKitSummary(client([{ data: { kit_version: 1, kit_document_logo: `org/${ARX}/logo-document.png`, original_brand: false }, error: null }]) as never, OTHER)

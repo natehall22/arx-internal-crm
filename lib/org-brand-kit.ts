@@ -271,40 +271,49 @@ export async function loadBrandKit(client: SupabaseClient, orgId: string | null 
 export interface BrandKitSummary {
   ok: boolean
   legacy: boolean
-  /** The kit holds contract terms (built-in contracts offered). The full read (loadBrandKit) still validates them before use. */
+  /**
+   * The kit holds valid contract terms — the SAME parser as loadBrandKit (all three agreements, every entry valid), so the two
+   * readers always agree. Read only when asked (`withContractTerms`); otherwise false.
+   */
   hasContractTerms: boolean
   documentLogo: KitLogo | null
   reportLogo: KitLogo | null
 }
 
 /**
- * The light read for per-page callers (effective-permissions, the logo route): only whether contract terms are set and the logo
- * paths — never the ~16 KB of terms. Same stored-kit rule and fallback as `loadBrandKit`.
+ * The light read for per-page callers: the kit version and the logo paths, plus — only with `withContractTerms`
+ * (effective-permissions, once per page load) — `brand_kit->contractTerms` alone, run through the full parser. The logo route
+ * never reads the terms. Same stored-kit rule and fallback as `loadBrandKit`.
  */
-export async function loadBrandKitSummary(client: SupabaseClient, orgId: string | null | undefined): Promise<BrandKitSummary> {
+export async function loadBrandKitSummary(
+  client: SupabaseClient,
+  orgId: string | null | undefined,
+  opts: { withContractTerms?: boolean } = {}
+): Promise<BrandKitSummary> {
   const none: BrandKitSummary = { ok: false, legacy: false, hasContractTerms: false, documentLogo: null, reportLogo: null }
   if (!orgId) return none
   const row = await readWithRetry(
     client,
     orgId,
-    'kit_version:brand_kit->version, kit_terms_probe:brand_kit->contractTerms->installation->0->>title, kit_document_logo:brand_kit->documentLogo, kit_report_logo:brand_kit->reportLogo',
+    `kit_version:brand_kit->version, kit_document_logo:brand_kit->documentLogo, kit_report_logo:brand_kit->reportLogo${opts.withContractTerms ? ', kit_contract_terms:brand_kit->contractTerms' : ''}`,
     'loadBrandKitSummary'
   )
   if (row === null) return none // unreadable
   if (row === undefined) return { ...none, ok: true } // no such company: nothing (the logo route then answers 404)
   if (typeof row.kit_version === 'number') {
+    const parsed = parseBrandKit({ contractTerms: row.kit_contract_terms, documentLogo: row.kit_document_logo, reportLogo: row.kit_report_logo }, orgId)
     return {
       ok: true,
       legacy: false,
-      hasContractTerms: typeof row.kit_terms_probe === 'string' && row.kit_terms_probe.trim() !== '',
-      documentLogo: parseBrandKit({ documentLogo: row.kit_document_logo }, orgId).documentLogo,
-      reportLogo: parseBrandKit({ reportLogo: row.kit_report_logo }, orgId).reportLogo,
+      hasContractTerms: opts.withContractTerms === true && parsed.contractTerms !== null,
+      documentLogo: parsed.documentLogo,
+      reportLogo: parsed.reportLogo,
     }
   }
   if (row.original_brand === true) {
     logLegacyOnce()
     const legacy = legacyOriginalBrandKit()
-    return { ok: true, legacy: true, hasContractTerms: true, documentLogo: legacy.documentLogo, reportLogo: legacy.reportLogo }
+    return { ok: true, legacy: true, hasContractTerms: opts.withContractTerms === true, documentLogo: legacy.documentLogo, reportLogo: legacy.reportLogo }
   }
   return { ...none, ok: true }
 }

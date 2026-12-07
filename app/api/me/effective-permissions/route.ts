@@ -46,7 +46,7 @@ export async function GET() {
       }),
       loadOrgProfile(admin, profile.org_id),
       getOrgBrand(admin, profile.org_id),
-      loadBrandKitSummary(admin, profile.org_id),
+      loadBrandKitSummary(admin, profile.org_id, { withContractTerms: true }),
     ])
 
     const documentBrand = brandDocument(orgBrand)
