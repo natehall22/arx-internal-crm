@@ -283,6 +283,7 @@ export const HARNESS_COMP_PLANS = {
   userAssignments: [
     { id: 'a1', user_id: 'u-nathan', comp_plan_id: 'p-mgr', effective_from: '2026-08-20', effective_to: null, override_percentage: null },
     { id: 'a2', user_id: 'u-cam', comp_plan_id: 'p-crew', effective_from: '2026-12-09', effective_to: null, override_percentage: null },
+    { id: 'a3', user_id: 'u-riley', comp_plan_id: 'p-mgr', effective_from: '2026-12-07', effective_to: null, override_percentage: 8, created_on: '2026-12-07' },
   ],
   managementOverlayAssignments: [
     { id: 'o1', user_id: 'u-nathan', comp_plan_id: 'p-mgr', lane: 'closer', effective_from: '2026-10-23', effective_to: null },
@@ -291,13 +292,18 @@ export const HARNESS_COMP_PLANS = {
   managementOverlayVersions: [
     { comp_plan_id: 'p-mgr', lane: 'closer', override_percent: 1, effective_from: '2026-10-23' },
     { comp_plan_id: 'p-team', lane: 'closer', override_percent: 1, effective_from: '2026-10-23' },
+    { id: 'v-today', comp_plan_id: 'p-team', lane: 'closer', override_percent: 1.5, effective_from: '2026-12-07', created_on: '2026-12-07' },
   ],
-  managerAssignments: [{ id: 'm1', user_id: 'u-cam', manager_user_id: 'u-nathan', effective_from: '2026-08-07', effective_to: null }],
+  managerAssignments: [
+    { id: 'm1', user_id: 'u-cam', manager_user_id: 'u-nathan', effective_from: '2026-08-07', effective_to: null },
+    { id: 'm2', user_id: 'u-jason', manager_user_id: 'u-riley', effective_from: '2026-08-07', effective_to: null },
+  ],
   users: [
     { id: 'u-nathan', full_name: 'Nathan Hall', role: 'sales_manager' },
     { id: 'u-cam', full_name: 'Cam Hill', role: 'field_tech' },
     { id: 'u-dana', full_name: 'Dana Whitfield', role: 'sales_manager' },
     { id: 'u-jason', full_name: 'Jason Wittershiem', role: 'setter' },
+    { id: 'u-riley', full_name: 'Riley Manager', role: 'sales_manager' },
   ],
   defaults: [{ role: 'setter', comp_plan_id: 'p-old', effective_from: '2026-10-23' }],
 }

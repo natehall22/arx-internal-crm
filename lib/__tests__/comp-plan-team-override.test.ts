@@ -78,9 +78,14 @@ describe('loadSalesOnDate', () => {
 })
 
 describe('compPlanWriteError', () => {
-  it('names the database update the old functions still need', () => {
+  it('names the database update the old functions still need, and nothing else', () => {
     expect(compPlanWriteError('primary comp-plan changes must start after today')).toMatchObject({ needsUpdate: true })
-    expect(compPlanWriteError('active management overlay plan not found')).toMatchObject({ needsUpdate: true })
+    expect(compPlanWriteError('active management overlay plan not found', { planPurpose: 'primary' })).toMatchObject({ needsUpdate: true })
+    expect(compPlanWriteError('active management overlay plan not found', { planPurpose: 'management_overlay' })).toMatchObject({ needsUpdate: false, message: expect.stringMatching(/turned off/) })
+    expect(compPlanWriteError('future primary comp-plan assignment not found', { undo: true })).toMatchObject({ needsUpdate: true })
+    expect(compPlanWriteError({ message: 'conflicting key value violates exclusion constraint', code: '23P01' }).message).toMatch(/Refresh and try again/)
+    expect(compPlanWriteError('management overlay assignments may only be cancelled or end-dated through audited payroll operations').message).toMatch(/already changed today/)
+    expect(compPlanWriteError('pay for today is already settled').message).toMatch(/already approved/)
     expect(compPlanWriteError('overlay recipient has no direct reports on the effective date').message).toMatch(/Nobody reports/)
     expect(compPlanWriteError('something else')).toEqual({ message: 'something else', needsUpdate: false })
   })

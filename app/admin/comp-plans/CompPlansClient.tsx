@@ -17,7 +17,7 @@ import CompanyCommissionRatesCard from '@/components/admin/CompanyCommissionRate
 import DefaultPlansCard from '@/components/admin/DefaultPlansCard'
 import PerJobOverridesCard from '@/components/admin/PerJobOverridesCard'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
-import { AddPersonSheet, EndPersonSheet, type SheetManagerLink, type SheetUser } from '@/components/admin/comp-plans/PeopleSheets'
+import { AddPersonSheet, allUndoable, EndPersonSheet, UndoRateSheet, type SheetManagerLink, type SheetUser } from '@/components/admin/comp-plans/PeopleSheets'
 import PlanEditor, { laneWords, type EditorPlan } from '@/components/admin/comp-plans/PlanEditor'
 import Nav from '@/components/Nav'
 import { Button } from '@/components/ui/button'
@@ -33,6 +33,7 @@ import {
   type CardPerson,
   type CardPrimaryAssignment,
   type PlanCard,
+  type TeamLane,
 } from '@/lib/comp-plan-cards'
 import { compPlanRoleLabelFor, compPlanRoleOptionsFor, type CompPlanRoleSetting } from '@/lib/comp-plan-roles'
 import { KNOWN_COMP_PLAN_UNIT_TYPES } from '@/lib/comp-plan-unit-types'
@@ -57,7 +58,8 @@ export default function CompPlansClient() {
   const [data, setData] = useState<Data | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [editor, setEditor] = useState<{ plan: EditorPlan | null; key: number } | null>(null)
-  const [adding, setAdding] = useState<PlanCard | null>(null)
+  const [adding, setAdding] = useState<{ card: PlanCard; person?: CardPerson } | null>(null)
+  const [undoRate, setUndoRate] = useState<{ card: PlanCard; lane: TeamLane } | null>(null)
   const [ending, setEnding] = useState<{ card: PlanCard; person: CardPerson } | null>(null)
 
   const load = useCallback(async () => {
@@ -126,6 +128,7 @@ export default function CompPlansClient() {
     setEditor(null)
     setAdding(null)
     setEnding(null)
+    setUndoRate(null)
     void load()
   }
 
@@ -160,8 +163,9 @@ export default function CompPlansClient() {
       setterLane={setterLane}
       roleLabel={roleLabel}
       onEdit={() => setEditor({ plan: planById.get(card.id) ?? null, key: Date.now() })}
-      onAdd={() => setAdding(card)}
+      onAdd={(person) => setAdding({ card, person })}
       onEnd={(person) => setEnding({ card, person })}
+      onUndoRate={(lane) => setUndoRate({ card, lane })}
     />
   )
 
@@ -175,7 +179,7 @@ export default function CompPlansClient() {
         <PageHeader title="Compensation plans" primary={<Button onClick={() => setEditor({ plan: null, key: Date.now() })}>New plan</Button>} />
 
         {defaultWarnings.length > 0 && (
-          <p className="mb-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-ui-base font-semibold text-red-900" role="alert">
+          <p className="mb-4 rounded-ui border border-red-300 bg-red-50 px-4 py-3 text-ui-base font-semibold text-red-900" role="alert">
             {defaultWarnings.map((w) => `The default plan for ${roleLabel(w.role)} is "${w.planName}", which is turned off.`).join(' ')} Pick an active default under Default plan by role.
           </p>
         )}
@@ -188,14 +192,14 @@ export default function CompPlansClient() {
         <div className="mt-8">
           {setterLane && <CompanyCommissionRatesCard />}
           <DefaultPlansCard roleOptions={roleOptions} roleLabel={roleLabel} />
-          <details className="mb-6 rounded-xl border border-gray-200 bg-white">
+          <details className="mb-6 rounded-ui border border-gray-200 bg-white">
             <summary className="flex min-h-tap cursor-pointer items-center px-4 text-ui-base font-semibold text-ink">Per-job pay changes</summary>
             <div className="px-2 pb-2">
               <PerJobOverridesCard />
             </div>
           </details>
           {cards.old.length > 0 && (
-            <details className="rounded-xl border border-gray-200 bg-white">
+            <details className="rounded-ui border border-gray-200 bg-white">
               <summary className="flex min-h-tap cursor-pointer items-center px-4 text-ui-base font-semibold text-ink">Old plans ({cards.old.length})</summary>
               <div className="grid grid-cols-1 gap-4 p-3 lg:grid-cols-2">{cards.old.map(renderCard)}</div>
             </details>
@@ -221,7 +225,8 @@ export default function CompPlansClient() {
       )}
       {adding && (
         <AddPersonSheet
-          card={adding}
+          card={adding.card}
+          person={adding.person}
           users={data.users}
           managerLinks={data.managerAssignments}
           currentPlanByUser={currentPlanByUser}
@@ -235,6 +240,9 @@ export default function CompPlansClient() {
       {ending && (
         <EndPersonSheet card={ending.card} person={ending.person} setterLane={setterLane} today={data.today} onClose={() => setEnding(null)} onSaved={done} />
       )}
+      {undoRate?.lane.change && (
+        <UndoRateSheet card={undoRate.card} change={undoRate.lane.change} lane={undoRate.lane.lane} setterLane={setterLane} today={data.today} onClose={() => setUndoRate(null)} onSaved={done} />
+      )}
     </div>
   )
 }
@@ -247,18 +255,20 @@ function PlanCardView({
   onEdit,
   onAdd,
   onEnd,
+  onUndoRate,
 }: {
   card: PlanCard
   today: string
   setterLane: boolean
   roleLabel: (role: string) => string
   onEdit: () => void
-  onAdd: () => void
+  onAdd: (person?: CardPerson) => void
   onEnd: (person: CardPerson) => void
+  onUndoRate: (lane: TeamLane) => void
 }) {
-  const team = card.team.filter((t) => t.ratePercent !== null && (t.ratePercent > 0 || t.next))
+  const team = card.team.filter((t) => t.ratePercent !== null && (t.ratePercent > 0 || t.next || t.change))
   return (
-    <article className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-4 sm:p-5" aria-label={card.name}>
+    <article className="flex flex-col gap-3 rounded-ui border border-gray-200 bg-white p-4 sm:p-5" aria-label={card.name}>
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold text-ink">{card.name}</h2>
@@ -272,7 +282,7 @@ function PlanCardView({
         <Button variant="secondary" size="sm" className="min-w-[5.5rem]" onClick={onEdit}>Edit</Button>
       </header>
 
-      <dl className="divide-y divide-gray-200 rounded-lg border border-gray-200">
+      <dl className="divide-y divide-gray-200 rounded-ui border border-gray-200">
         {card.lines.map((l, i) => (
           <div key={`${l.label}-${i}`} className="grid grid-cols-[7.5rem_1fr] gap-2 px-3 py-2 text-ui-base">
             <dt className="font-semibold text-ink">{l.label}</dt>
@@ -285,6 +295,11 @@ function PlanCardView({
             <dd className="text-ink">
               {t.ratePercent}% of {laneWords(t.lane, setterLane)}
               {t.next ? <span className="block text-ui-sm">{t.next.ratePercent}% from {shortDate(t.next.from, today)}</span> : null}
+              {t.change && card.isActive ? (
+                <Button variant="secondary" size="sm" className="mt-1 min-w-[8.5rem]" onClick={() => onUndoRate(t)}>
+                  Undo {t.change.from === today ? 'today\u2019s' : 'scheduled'} change
+                </Button>
+              ) : null}
             </dd>
           </div>
         ))}
@@ -310,17 +325,27 @@ function PlanCardView({
                 if (card.teamOnly && t.to) bits.push(`ends ${shortDate(t.to, today)}`)
               }
               const canEnd = own?.kind === 'assigned' || p.team.length > 0
-              const allScheduled = (own?.kind !== 'assigned' || own.scheduled) && p.team.every((t) => t.scheduled)
+              const undo = canEnd && allUndoable(p)
+              const startedToday = (own?.kind === 'assigned' && own.from === today) || p.team.some((t) => t.from === today)
+              const missing = card.isActive && p.missingTeam.length > 0
               return (
-                <li key={p.userId} className="flex min-h-tap items-center justify-between gap-3 py-2">
+                <li key={p.userId} className="flex flex-col gap-2 py-2">
                   <div className="min-w-0">
                     <p className="text-ui-base font-semibold text-ink">{p.name}</p>
                     <p className="text-ui-sm text-ink">{bits.join(' · ')}</p>
+                    {missing && <p className="text-ui-sm font-semibold text-ink">Team override not added</p>}
                   </div>
-                  {canEnd && (
-                    <Button variant="secondary" size="sm" className="min-w-[5.5rem]" onClick={() => onEnd(p)}>
-                      {allScheduled ? 'Cancel' : 'End'}
-                    </Button>
+                  {(canEnd || missing) && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {missing && (
+                        <Button variant="secondary" size="sm" className="w-full" onClick={() => onAdd(p)}>Add team override</Button>
+                      )}
+                      {canEnd && (
+                        <Button variant="secondary" size="sm" className={`w-full ${missing ? '' : 'col-start-2'}`} onClick={() => onEnd(p)}>
+                          {undo ? (startedToday ? 'Undo' : 'Cancel') : 'End'}
+                        </Button>
+                      )}
+                    </div>
                   )}
                 </li>
               )
@@ -328,7 +353,7 @@ function PlanCardView({
           </ul>
         )}
         {card.isActive && (
-          <Button variant="secondary" className="mt-2 w-full" onClick={onAdd}>Add person</Button>
+          <Button variant="secondary" className="mt-2 w-full" onClick={() => onAdd()}>Add person</Button>
         )}
       </div>
     </article>

@@ -1035,7 +1035,7 @@ const SCREENS: Screen[] = [
       if (xs[0] !== xs[1]) throw new Error('the first two tiles are not on the same row')
     } }] },
   { name: 'default-plans-card', path: '/dev-harness/default-plans', ready: 'text=Default pay plan by role' },
-  { name: 'comp-plans-one-section', path: '/dev-harness/comp-plans', ready: 'text=People on this plan (1)',
+  { name: 'comp-plans-one-section', path: '/dev-harness/comp-plans', ready: 'text=People on this plan (2)',
     mock: async (p) => {
       await p.route('**/api/admin/data?resource=comp_plans', (route) => route.fulfill(json(HARNESS_COMP_PLANS)))
       await p.route('**/api/admin/comp-plans/sales-on-date**', (route) => route.fulfill(json({ sales: [{ jobId: 'j1', jobNumber: '26-0042', userId: 'u-cam' }] })))
@@ -1056,6 +1056,16 @@ const SCREENS: Screen[] = [
         await p.getByText('Hourly pay').click()
         await p.getByText('Own sales %').click()
         await p.waitForSelector('text=Dollars an hour')
+      } },
+      { name: 'undo-and-missing-override', run: async (p) => {
+        const text = (await p.textContent('main')) || ''
+        for (const want of ['Team override not added', 'Undo today\u2019s change', 'their own rate 8%']) if (!text.includes(want)) throw new Error(`missing "${want}"`)
+        await p.getByRole('button', { name: 'Add team override' }).first().click()
+        await p.waitForSelector('text=Add team override for Riley Manager')
+      } },
+      { name: 'undo-today', run: async (p) => {
+        await p.getByRole('button', { name: 'Undo', exact: true }).first().click()
+        await p.waitForSelector('text=The plan they were on before today comes back exactly as it was.')
       } },
       { name: 'add-person-today', run: async (p) => {
         await p.getByRole('button', { name: 'Add person' }).nth(2).click()

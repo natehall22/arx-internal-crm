@@ -13,7 +13,7 @@ CREATE TABLE comp_plans (id uuid PRIMARY KEY, org_id uuid, plan_purpose text DEF
   applicable_roles text[], UNIQUE (org_id, id));
 CREATE TABLE user_comp_plans (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, user_id uuid, comp_plan_id uuid,
   replaced_assignment_id uuid, effective_from date, effective_to date, override_percentage numeric, created_by_user_id uuid,
-  change_reason text,
+  change_reason text, created_at timestamptz DEFAULT now(),
   CONSTRAINT user_comp_plans_no_overlap EXCLUDE USING gist (org_id WITH =, user_id WITH =, daterange(effective_from, effective_to, '[]') WITH &&));
 CREATE TABLE primary_comp_plan_assignment_cancellations (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid,
   assignment_id uuid, assignment_snapshot jsonb, cancelled_at timestamptz DEFAULT now(), cancelled_by_user_id uuid, cancellation_reason text);
@@ -33,6 +33,12 @@ INSERT INTO orgs (id, timezone, settings, original_brand) VALUES
  ('55555555-5555-4555-8555-555555555555', 'America/New_York', '{"payWeek": {"weekStartDay": 1}}', true),
  ('66666666-6666-4666-8666-666666666666', 'America/New_York', NULL, false),
  ('77777777-7777-4777-8777-777777777777', 'America/New_York', '{"compPlanRoles": {"roles": []}}', true);
+CREATE TABLE payroll_periods (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, status text, cutoff_at timestamptz);
+-- As in production (202608070001): the version table refuses update/delete through this function.
+CREATE OR REPLACE FUNCTION reject_management_overlay_version_mutation() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION 'management compensation overlay versions are immutable; insert a new effective-dated version'; END $$;
+CREATE TRIGGER trg_reject_management_overlay_version_update BEFORE UPDATE OR DELETE ON management_comp_overlay_plan_versions
+FOR EACH ROW EXECUTE FUNCTION reject_management_overlay_version_mutation();
 \i supabase/migrations/202612070040_comp_plans_one_section.sql
 -- Idempotent: applying twice is safe.
 \i supabase/migrations/202612070040_comp_plans_one_section.sql
@@ -205,6 +211,118 @@ BEGIN
   IF (SELECT cancelled_at FROM user_management_comp_overlay_assignments WHERE id = new_id) IS NULL THEN RAISE EXCEPTION 'cancel must stamp'; END IF;
   BEGIN DELETE FROM user_management_comp_overlay_assignments WHERE id = new_id; RAISE EXCEPTION 'delete must be refused';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'delete must%' THEN RAISE; END IF; END;
+END $$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- L3: the replace exception is a transaction flag from the assign function, never a reason text.
+DO $$
+DECLARE o uuid := '11111111-1111-4111-8111-111111111111'; admin uuid := '00000000-0000-4000-8000-0000000000a1';
+  mgr uuid := '00000000-0000-4000-8000-0000000000a3'; p_overlay uuid := '00000000-0000-4000-8000-0000000000b3';
+  t date := arx_private.org_today('11111111-1111-4111-8111-111111111111'); r uuid;
+BEGIN
+  INSERT INTO user_management_comp_overlay_assignments (org_id, user_id, comp_plan_id, lane, effective_from, created_by_user_id, change_reason)
+  VALUES (o, mgr, p_overlay, 'setter', t - 40, admin, 'seed L3') RETURNING id INTO r;
+  BEGIN
+    UPDATE user_management_comp_overlay_assignments SET effective_to = t - 1, ended_at = now(), ended_by_user_id = admin,
+      end_reason = 'Replaced by scheduled overlay: sneaky' WHERE id = r;
+    RAISE EXCEPTION 'magic reason must be refused';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'magic reason%' THEN RAISE; END IF; END;
+  -- A flag naming ANOTHER row does not open this one.
+  PERFORM set_config('arx.overlay_replace', gen_random_uuid()::text, true);
+  BEGIN
+    UPDATE user_management_comp_overlay_assignments SET effective_to = t - 1, ended_at = now(), ended_by_user_id = admin, end_reason = 'x' WHERE id = r;
+    RAISE EXCEPTION 'wrong flag must be refused';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'wrong flag%' THEN RAISE; END IF; END;
+  PERFORM set_config('arx.overlay_replace', '', true);
+END $$;
+
+-- M2 + L4 (primary): same-day undo restores the predecessor's EARLIER end, not open-ended; guards hold.
+DO $$
+DECLARE o uuid := '11111111-1111-4111-8111-111111111111'; admin uuid := '00000000-0000-4000-8000-0000000000a1';
+  rep uuid := '00000000-0000-4000-8000-0000000000a4'; p1 uuid := '00000000-0000-4000-8000-0000000000b1';
+  p2 uuid := '00000000-0000-4000-8000-0000000000b2';
+  t date := arx_private.org_today('11111111-1111-4111-8111-111111111111'); first_id uuid; today_id uuid; r record;
+BEGIN
+  INSERT INTO user_comp_plans (org_id, user_id, comp_plan_id, effective_from, created_by_user_id, change_reason)
+  VALUES (o, rep, p1, t - 30, admin, 'seed M2') RETURNING id INTO first_id;
+  PERFORM end_primary_comp_plan(o, first_id, t + 10, admin, 'leaving on the 10th');
+  today_id := assign_primary_comp_plan(o, rep, p2, t, NULL, admin, 'moved today');
+  IF (SELECT effective_to FROM user_comp_plans WHERE id = first_id) <> t - 1 THEN RAISE EXCEPTION 'predecessor must end yesterday'; END IF;
+  PERFORM cancel_scheduled_primary_comp_plan(o, today_id, admin, 'wrong person');
+  SELECT * INTO r FROM user_comp_plans WHERE id = first_id;
+  IF r.effective_to <> t + 10 OR r.end_reason <> 'leaving on the 10th' OR r.ended_by_user_id <> admin THEN
+    RAISE EXCEPTION 'undo must restore the earlier end record (got % / %)', r.effective_to, r.end_reason;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM primary_comp_plan_assignment_cancellations WHERE assignment_id = today_id AND cancellation_reason = 'wrong person') THEN
+    RAISE EXCEPTION 'undo must be recorded with its reason';
+  END IF;
+
+  -- A row that started today but was made earlier is not "today's change": no undo.
+  today_id := assign_primary_comp_plan(o, rep, p2, t, NULL, admin, 'again');
+  UPDATE user_comp_plans SET created_at = now() - interval '3 days' WHERE id = today_id;
+  BEGIN PERFORM cancel_scheduled_primary_comp_plan(o, today_id, admin, 'x'); RAISE EXCEPTION 'old row must not be undone';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'old row%' THEN RAISE; END IF; END;
+  UPDATE user_comp_plans SET created_at = now() WHERE id = today_id;
+  -- Settled pay on/after today blocks the undo.
+  INSERT INTO payroll_periods (org_id, status, cutoff_at) VALUES (o, 'locked', now() + interval '1 day');
+  BEGIN PERFORM cancel_scheduled_primary_comp_plan(o, today_id, admin, 'x'); RAISE EXCEPTION 'settled pay must block undo';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'settled pay must%' THEN RAISE; END IF; END;
+  DELETE FROM payroll_periods WHERE org_id = o;
+  PERFORM cancel_scheduled_primary_comp_plan(o, today_id, admin, 'fine now');
+END $$;
+
+-- M2 + L4 (team override): replace today over a row with a later end, undo the same day, the end comes back.
+DO $$
+DECLARE o uuid := '11111111-1111-4111-8111-111111111111'; admin uuid := '00000000-0000-4000-8000-0000000000a1';
+  mgr uuid := '00000000-0000-4000-8000-0000000000a3'; p_primary uuid := '00000000-0000-4000-8000-0000000000b2';
+  p_overlay uuid := '00000000-0000-4000-8000-0000000000b3';
+  t date := arx_private.org_today('11111111-1111-4111-8111-111111111111'); old_id uuid; new_id uuid; r record;
+BEGIN
+  SELECT id INTO old_id FROM user_management_comp_overlay_assignments WHERE user_id = mgr AND lane = 'setter' AND change_reason = 'seed L3';
+  PERFORM end_management_comp_overlay(o, old_id, t + 20, admin, 'ends on the 20th');
+  new_id := assign_management_comp_overlay(o, mgr, p_primary, 'setter', 2, t, admin, 'replace today');
+  SELECT * INTO r FROM user_management_comp_overlay_assignments WHERE id = old_id;
+  IF r.effective_to <> t - 1 THEN RAISE EXCEPTION 'predecessor with a later end must end yesterday'; END IF;
+  PERFORM cancel_management_comp_overlay(o, new_id, admin, 'undo today');
+  SELECT * INTO r FROM user_management_comp_overlay_assignments WHERE id = old_id;
+  IF r.effective_to <> t + 20 OR r.end_reason <> 'ends on the 20th' THEN RAISE EXCEPTION 'overlay undo must restore the later end (got %)', r.effective_to; END IF;
+  IF (SELECT cancellation_reason FROM user_management_comp_overlay_assignments WHERE id = new_id) <> 'undo today' THEN RAISE EXCEPTION 'undo reason kept'; END IF;
+  -- A hand-written cancel of a row that started today is still refused (only the function's flag opens it).
+  new_id := assign_management_comp_overlay(o, mgr, p_primary, 'setter', 2, t, admin, 'replace today again');
+  BEGIN
+    UPDATE user_management_comp_overlay_assignments SET cancelled_at = now(), cancelled_by_user_id = admin, cancellation_reason = 'x' WHERE id = new_id;
+    RAISE EXCEPTION 'direct same-day cancel must be refused';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'direct same-day%' THEN RAISE; END IF; END;
+END $$;
+
+-- M2 (team override rate): undo today's rate change; kept in the audit table; old or used changes are refused.
+DO $$
+DECLARE o uuid := '11111111-1111-4111-8111-111111111111'; admin uuid := '00000000-0000-4000-8000-0000000000a1';
+  p_overlay uuid := '00000000-0000-4000-8000-0000000000b3';
+  t date := arx_private.org_today('11111111-1111-4111-8111-111111111111'); v uuid; v_old uuid; v_used uuid;
+BEGIN
+  INSERT INTO management_comp_overlay_plan_versions (org_id, comp_plan_id, lane, override_percent, effective_from, created_by_user_id, change_reason)
+  VALUES (o, p_overlay, 'closer', 2, t, admin, 'raised') RETURNING id INTO v;
+  BEGIN DELETE FROM management_comp_overlay_plan_versions WHERE id = v; RAISE EXCEPTION 'direct delete must be refused';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'direct delete%' THEN RAISE; END IF; END;
+  PERFORM cancel_management_overlay_version(o, v, admin, 'typo');
+  IF EXISTS (SELECT 1 FROM management_comp_overlay_plan_versions WHERE id = v) THEN RAISE EXCEPTION 'version must be gone'; END IF;
+  IF (SELECT version_snapshot->>'override_percent' FROM management_overlay_version_cancellations WHERE version_id = v)::numeric <> 2 THEN
+    RAISE EXCEPTION 'full snapshot must be kept';
+  END IF;
+  -- A change that started today but was made earlier has been paying: refused.
+  INSERT INTO management_comp_overlay_plan_versions (org_id, comp_plan_id, lane, override_percent, effective_from, created_at, created_by_user_id, change_reason)
+  VALUES (o, p_overlay, 'setter', 3, t, now() - interval '2 days', admin, 'old') RETURNING id INTO v_old;
+  BEGIN PERFORM cancel_management_overlay_version(o, v_old, admin, 'x'); RAISE EXCEPTION 'old version must not be undone';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'old version%' THEN RAISE; END IF; END;
+  -- A change someone was put on the same day: undo the assignment first.
+  SELECT id INTO v_used FROM management_comp_overlay_plan_versions WHERE comp_plan_id = '00000000-0000-4000-8000-0000000000b2' AND lane = 'setter' AND effective_from = t;
+  BEGIN PERFORM cancel_management_overlay_version(o, v_used, admin, 'x'); RAISE EXCEPTION 'used version must not be undone';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'used version%' THEN RAISE; END IF; END;
+  -- Another company cannot undo it.
+  BEGIN PERFORM cancel_management_overlay_version('22222222-2222-4222-8222-222222222222', v_old, '00000000-0000-4000-8000-0000000000c1', 'x');
+    RAISE EXCEPTION 'another company must be refused';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'another company%' THEN RAISE; END IF; END;
 END $$;
 
 SELECT 'comp_plans_one_section assertions passed';

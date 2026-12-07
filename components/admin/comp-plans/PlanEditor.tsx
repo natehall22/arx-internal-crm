@@ -16,11 +16,13 @@ import { Input, Select, Textarea } from '@/components/ui/field'
 import { toast } from '@/components/ui/toast'
 import {
   EMPTY_PARTS,
-  keepStoredIfSame,
+  bonusRowsFromPlan,
+  bonusRowsToBody,
   partsProblems,
   partsToPlanBody,
   planToParts,
   teamOverrideFromParts,
+  type BonusRow,
   type CardPlan,
   type Lane,
   type PayParts,
@@ -42,9 +44,8 @@ export type EditorPlan = CardPlan & {
   recurring_commission?: { mode: 'percent' | 'flat_per_payment' | 'flat_per_sale'; amount: number; months?: number; setterAmount?: number | null } | null
 }
 
-type BonusRow = { min: string; max: string; type: 'percentage' | 'flat'; value: string; metric: 'sits' | 'closing_rate' }
 
-const box = 'rounded-xl border border-gray-300 p-3'
+const box = 'rounded-ui border border-gray-300 p-3'
 const optionRow = 'flex min-h-tap items-center gap-3 text-ui-base font-semibold text-ink'
 
 export function laneWords(lane: Lane, setterLane: boolean): string {
@@ -83,15 +84,7 @@ export default function PlanEditor({
   const [name, setName] = useState(plan?.name ?? '')
   const [roles, setRoles] = useState<string[]>(plan?.applicable_roles ?? [])
   const [readme, setReadme] = useState(plan?.readme ?? '')
-  const [bonuses, setBonuses] = useState<BonusRow[]>(
-    (plan?.volume_bonuses ?? []).map((b) => ({
-      min: String(b.min_volume ?? ''),
-      max: b.max_volume == null ? '' : String(b.max_volume),
-      type: b.bonus_type === 'percentage' ? 'percentage' : 'flat',
-      value: String(b.bonus_value ?? ''),
-      metric: b.tier_metric === 'closing_rate' ? 'closing_rate' : 'sits',
-    }))
-  )
+  const [bonuses, setBonuses] = useState<BonusRow[]>(bonusRowsFromPlan(plan))
   const [bonusOn, setBonusOn] = useState((plan?.volume_bonuses ?? []).length > 0)
   const wm = plan?.weekly_minimum
   const [minOn, setMinOn] = useState(Boolean(wm && Number(wm.amount) > 0))
@@ -119,12 +112,7 @@ export default function PlanEditor({
   const set = <K extends keyof PayParts>(key: K, value: Partial<PayParts[K]>) => setParts((p) => ({ ...p, [key]: { ...p[key], ...value } }))
 
   // ---- what would be saved ------------------------------------------------------------------------------------------
-  const bonusBody = keepStoredIfSame(
-    bonusOn && bonuses.length
-      ? bonuses.map((b) => ({ min_volume: Number(b.min) || 0, max_volume: b.max.trim() === '' ? null : Number(b.max), bonus_type: b.type, bonus_value: Number(b.value) || 0, tier_metric: b.metric }))
-      : null,
-    plan?.volume_bonuses
-  )
+  const bonusBody = bonusRowsToBody(bonusOn ? bonuses : null, plan?.volume_bonuses)
   const payBody: Record<string, unknown> = ownLocked && plan
     ? {
         plan_purpose: plan.plan_purpose,
@@ -301,7 +289,7 @@ export default function PlanEditor({
           <fieldset className="flex flex-col gap-2">
             <legend className="text-ui-sm font-semibold text-ink">What it pays (pick any)</legend>
             {ownLocked && (
-              <p className="rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-ui-sm text-ink">
+              <p className="rounded-ui border border-gray-300 bg-gray-50 px-3 py-2 text-ui-sm text-ink">
                 {teamOnly
                   ? 'This plan pays a team override only. To pay their own sales too, make a new plan.'
                   : 'This plan’s pay was set up a way this screen can’t show part by part, so its own pay stays as it is. To change it, make a new plan.'}
@@ -488,7 +476,7 @@ export default function PlanEditor({
           </fieldset>
 
           {needsDate && (
-            <div className="grid grid-cols-1 gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 rounded-ui border border-amber-300 bg-amber-50 p-3 sm:grid-cols-2">
               <label className="flex flex-col gap-1 text-ui-sm font-semibold text-ink">New pay starts
                 <Input type="date" min={today} value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
               </label>
@@ -505,7 +493,7 @@ export default function PlanEditor({
           </label>
 
           {warnings.length > 0 && (
-            <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-ui-sm font-semibold text-red-900" role="alert">
+            <p className="rounded-ui border border-red-300 bg-red-50 px-3 py-2 text-ui-sm font-semibold text-red-900" role="alert">
               Will not pay: {warnings.map((w) => w.title).join(', ')}
             </p>
           )}

@@ -13,6 +13,10 @@ import {
   EMPTY_PARTS,
   keepStoredIfSame,
   shortDate,
+  bonusRowsFromPlan,
+  bonusRowsToBody,
+  canUndo,
+  paidHourlyRate,
   type CardPlan,
   type PayParts,
 } from '@/lib/comp-plan-cards'
@@ -38,6 +42,9 @@ const PLANS: CardPlan[] = [
     ],
   }),
   plan('fm2', 'FM 2.0', { is_active: false, base_percentage: '3.00', applicable_roles: ['canvasser'] }),
+  plan('setmgr', 'Setter Manager', { base_percentage: '6.00', applicable_roles: ['setter_manager'] }),
+  plan('setmgr2', 'Setter Manager 2.0', { is_active: false, plan_purpose: 'management_overlay', base_percentage: '1.00' }),
+  plan('settingmgr', 'Setting Manager', { is_active: false, plan_type: 'hybrid', applicable_roles: ['setter_manager'], hybrid_components: [{ rate: 6, type: 'percentage', description: 'Commission' }] }),
   plan('setter', 'Setter', {
     is_active: false,
     base_percentage: '5.00',
@@ -73,21 +80,21 @@ const card = (id: string) => [...cards.active, ...cards.old].find((c) => c.id ==
 
 describe('cards on the original company’s real plans', () => {
   it('one section of active plans; turned-off plans go to Old plans', () => {
-    expect(cards.active.map((c) => c.name)).toEqual(['Call center rep', 'Closer', 'Closer Manager', 'Sales Manager', 'Senior Field Marketer'])
-    expect(cards.old.map((c) => c.name)).toEqual(['FM 2.0', 'Setter'])
+    expect(cards.active.map((c) => c.name)).toEqual(['Call center rep', 'Closer', 'Closer Manager', 'Sales Manager', 'Senior Field Marketer', 'Setter Manager'])
+    expect(cards.old.map((c) => c.name)).toEqual(['FM 2.0', 'Setter', 'Setter Manager 2.0', 'Setting Manager'])
   })
 
   it('Sales Manager: Own sales 7%, Nathan on it since Aug 20', () => {
     const c = card('salesmgr')
     expect(c.lines).toEqual([{ label: 'Own sales', value: '7% of each sale' }])
-    expect(c.people).toEqual([{ userId: 'nathan', name: 'Nathan Hall', own: expect.objectContaining({ kind: 'assigned', assignmentId: 'a2', from: '2026-08-20' }), team: [] }])
+    expect(c.people).toEqual([{ userId: 'nathan', name: 'Nathan Hall', own: expect.objectContaining({ kind: 'assigned', assignmentId: 'a2', from: '2026-08-20', undoable: false }), team: [], missingTeam: [] }])
   })
 
   it('Closer Manager: team override only, 1%, Nathan holds it', () => {
     const c = card('closermgr')
     expect(c.teamOnly).toBe(true)
     expect(c.lines).toEqual([])
-    expect(c.team).toEqual([{ lane: 'closer', ratePercent: 1, next: null }])
+    expect(c.team).toEqual([{ lane: 'closer', ratePercent: 1, next: null, change: null }])
     expect(c.people.map((p) => [p.name, p.own, p.team.map((t) => t.assignmentId)])).toEqual([['Nathan Hall', null, ['o1']]])
   })
 
@@ -119,12 +126,12 @@ describe('cards on the original company’s real plans', () => {
 
   it('a later team override change shows as "next"', () => {
     const lanes = teamLanes('closermgr', [...VERSIONS, { comp_plan_id: 'closermgr', lane: 'closer', override_percent: 1.5, effective_from: '2027-01-01' }], TODAY)
-    expect(lanes).toEqual([{ lane: 'closer', ratePercent: 1, next: { ratePercent: 1.5, from: '2027-01-01' } }])
+    expect(lanes).toEqual([{ lane: 'closer', ratePercent: 1, next: { ratePercent: 1.5, from: '2027-01-01' }, change: null }])
   })
 })
 
 describe('pay parts: opening and saving a plan unchanged never makes a new pay version', () => {
-  it.each(PLANS.map((p) => [p.name, p] as const))('%s round-trips byte-identical', (_name, p) => {
+  it.each(PLANS.map((p) => [p.name, p] as const))('%s round-trips byte-identical (pay columns and bonuses)', (_name, p) => {
     const team = teamLanes(p.id, VERSIONS, TODAY)
     const { parts, representable } = planToParts(p, team)
     expect(representable).toBe(true)
@@ -133,7 +140,61 @@ describe('pay parts: opening and saving a plan unchanged never makes a new pay v
       expect(body.plan_purpose).toBe('management_overlay')
       return
     }
-    expect(compPlanBodyChanged(p as unknown as Record<string, unknown>, { ...p, ...body })).toBe(false)
+    const bonuses = bonusRowsToBody(bonusRowsFromPlan(p).length ? bonusRowsFromPlan(p) : null, p.volume_bonuses)
+    expect(compPlanBodyChanged(p as unknown as Record<string, unknown>, { ...p, ...body, volume_bonuses: bonuses })).toBe(false)
+  })
+
+  it('a hybrid with one part left stays a hybrid (L2)', () => {
+    const p = PLANS.find((x) => x.id === 'settingmgr')!
+    expect(partsToPlanBody(planToParts(p, []).parts, p).plan_type).toBe('hybrid')
+  })
+})
+
+describe('hourly on a hybrid: the plan-level rate is what payroll pays (L1)', () => {
+  const crew = plan('crew', 'Crew', { plan_type: 'hybrid', hourly_rate: '20.00', hybrid_components: [{ rate: 18, type: 'hourly' }, { rate: 3, type: 'percentage' }] })
+  it('the form shows the rate payroll pays', () => {
+    expect(paidHourlyRate(crew)).toBe(20)
+    expect(planToParts(crew, []).parts.hourly.rate).toBe('20')
+    expect(describeOwnPay(crew)[0]).toEqual({ label: 'Hourly', value: '$20 an hour' })
+  })
+  it('unchanged = both stored fields kept; changed = both carry the new rate', () => {
+    const { parts } = planToParts(crew, [])
+    expect(compPlanBodyChanged(crew as unknown as Record<string, unknown>, { ...crew, ...partsToPlanBody(parts, crew) })).toBe(false)
+    const changed = partsToPlanBody({ ...parts, hourly: { ...parts.hourly, rate: '22' } }, crew)
+    expect(changed.hourly_rate).toBe(22)
+    expect((changed.hybrid_components as Array<{ type: string; rate: number }>).find((c) => c.type === 'hourly')?.rate).toBe(22)
+  })
+  it('a stored hybrid with no plan-level rate keeps reading its part', () => {
+    const call = PLANS.find((x) => x.id === 'call')!
+    const { parts } = planToParts(call, [])
+    const changed = partsToPlanBody({ ...parts, hourly: { ...parts.hourly, rate: '6' } }, call)
+    expect(changed.hourly_rate).toBeNull()
+    expect((changed.hybrid_components as Array<{ type: string; rate: number }>).find((c) => c.type === 'hourly')?.rate).toBe(6)
+  })
+})
+
+describe('same-day undo and the missing team override', () => {
+  it('a change that starts today and was made today can be undone; one made earlier cannot', () => {
+    expect(canUndo({ effective_from: TODAY, created_on: TODAY }, TODAY)).toBe(true)
+    expect(canUndo({ effective_from: TODAY, created_on: '2026-12-05' }, TODAY)).toBe(false)
+    expect(canUndo({ effective_from: '2026-12-09', created_on: '2026-12-01' }, TODAY)).toBe(true)
+    expect(canUndo({ effective_from: '2026-12-01', created_on: '2026-12-01' }, TODAY)).toBe(false)
+  })
+
+  const P2 = [...PLANS]
+  const prim = [...PRIMARY, { id: 'a9', user_id: 'cam', comp_plan_id: 'salesmgr', effective_from: TODAY, effective_to: null, created_on: TODAY }]
+  const vers = [...VERSIONS, { id: 'v9', comp_plan_id: 'salesmgr', lane: 'closer' as const, override_percent: 1, effective_from: TODAY, created_on: TODAY }]
+  const c = buildPlanCards({ plans: P2, primary: prim, overlays: OVERLAYS, overlayVersions: vers, users: USERS, defaults: DEFAULTS, today: TODAY })
+  const sm = c.active.find((x) => x.id === 'salesmgr')!
+
+  it('today\u2019s rate change shows as undoable on the lane', () => {
+    expect(sm.team).toEqual([{ lane: 'closer', ratePercent: 1, next: null, change: { versionId: 'v9', ratePercent: 1, from: TODAY } }])
+  })
+  it('someone put on the plan today is undoable; anyone on own pay without the plan\u2019s team override shows it missing', () => {
+    const cam = sm.people.find((p) => p.userId === 'cam')!
+    expect(cam.own).toMatchObject({ kind: 'assigned', undoable: true })
+    expect(cam.missingTeam).toEqual(['closer'])
+    expect(sm.people.find((p) => p.userId === 'nathan')!.missingTeam).toEqual(['closer'])
   })
 })
 

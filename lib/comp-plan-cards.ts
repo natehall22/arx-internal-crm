@@ -51,6 +51,8 @@ export type CardPrimaryAssignment = {
   effective_from: string
   effective_to: string | null
   override_percentage?: number | string | null
+  /** Company calendar day the row was made (server-computed); with effective_from = today it can be undone today. */
+  created_on?: string | null
 }
 
 export type CardOverlayAssignment = {
@@ -60,9 +62,10 @@ export type CardOverlayAssignment = {
   lane: Lane
   effective_from: string
   effective_to: string | null
+  created_on?: string | null
 }
 
-export type CardOverlayVersion = { comp_plan_id: string; lane: Lane; override_percent: number | string; effective_from: string }
+export type CardOverlayVersion = { id?: string; comp_plan_id: string; lane: Lane; override_percent: number | string; effective_from: string; created_on?: string | null }
 
 export type CardUser = { id: string; full_name: string | null; role: string; is_test_account?: boolean | null }
 
@@ -76,15 +79,19 @@ export type TeamLane = {
   ratePercent: number | null
   /** A different rate that starts later. */
   next: { ratePercent: number; from: string } | null
+  /** A rate change that can still be undone: today's (made today) or one scheduled later. */
+  change: { versionId: string; ratePercent: number; from: string } | null
 }
 
 export type CardPerson = {
   userId: string
   name: string
   /** On this plan's own pay (an assignment, or the role default). */
-  own: null | { kind: 'assigned'; assignmentId: string; from: string; to: string | null; scheduled: boolean; personalRate: number | null } | { kind: 'default'; role: string }
+  own: null | { kind: 'assigned'; assignmentId: string; from: string; to: string | null; scheduled: boolean; undoable: boolean; personalRate: number | null } | { kind: 'default'; role: string }
   /** Team override lanes they hold on this plan. */
-  team: Array<{ assignmentId: string; lane: Lane; from: string; to: string | null; scheduled: boolean }>
+  team: Array<{ assignmentId: string; lane: Lane; from: string; to: string | null; scheduled: boolean; undoable: boolean }>
+  /** Team lanes this plan pays that they do not have (e.g. the team-override step failed or was skipped). */
+  missingTeam: Lane[]
 }
 
 export type PlanCard = {
@@ -119,8 +126,21 @@ export function shortDate(ymd: string, today: string): string {
   return `${MONTHS[m - 1]} ${d}${ymd.slice(0, 4) === today.slice(0, 4) ? '' : `, ${y}`}`
 }
 
+/** Scheduled, or started today and made today: can still be cancelled (same-day undo, migration 202612070040). */
+export const canUndo = (row: { effective_from: string; created_on?: string | null }, today: string): boolean =>
+  row.effective_from > today || (row.effective_from === today && row.created_on === today)
+
 const isCurrentOrLater = (row: { effective_from: string; effective_to: string | null }, today: string) =>
   row.effective_to === null || row.effective_to >= today
+
+/** The hourly rate payroll pays on this plan: the plan-level rate when set, else a hybrid's hourly part (payroll-hourly-rate.ts). */
+export function paidHourlyRate(plan: CardPlan): number | null {
+  const planRate = num(plan.hourly_rate)
+  if (planRate !== null && planRate > 0) return planRate
+  if (plan.plan_type !== 'hybrid') return planRate
+  const c = (plan.hybrid_components ?? []).find((x) => x.type === 'hourly' && (num(x.rate) ?? 0) > 0)
+  return c ? num(c.rate) : null
+}
 
 /** Plain lines for what a plan pays on its own (not the team override). */
 export function describeOwnPay(plan: CardPlan): PayLine[] {
@@ -184,10 +204,12 @@ export function teamLanes(planId: string, versions: readonly CardOverlayVersion[
     if (mine.length === 0) continue
     const now = [...mine].reverse().find((v) => v.effective_from <= today) ?? null
     const later = mine.find((v) => v.effective_from > today) ?? null
+    const undoable = [...mine].reverse().find((v) => v.id && canUndo(v, today)) ?? null
     out.push({
       lane,
       ratePercent: now ? Number(now.override_percent) : null,
       next: later && (now === null || Number(later.override_percent) !== Number(now.override_percent)) ? { ratePercent: Number(later.override_percent), from: later.effective_from } : null,
+      change: undoable ? { versionId: undoable.id as string, ratePercent: Number(undoable.override_percent), from: undoable.effective_from } : null,
     })
   }
   return out
@@ -234,7 +256,7 @@ export function buildPlanCards(input: {
     const person = (userId: string): CardPerson => {
       let p = people.get(userId)
       if (!p) {
-        p = { userId, name: nameOf(userId), own: null, team: [] }
+        p = { userId, name: nameOf(userId), own: null, team: [], missingTeam: [] }
         people.set(userId, p)
       }
       return p
@@ -245,7 +267,7 @@ export function buildPlanCards(input: {
       const scheduled = a.effective_from > today
       // A current row wins over a scheduled one for the same person (the scheduled one shows on its own plan).
       if (p.own && p.own.kind === 'assigned' && !p.own.scheduled && scheduled) continue
-      p.own = { kind: 'assigned', assignmentId: a.id, from: a.effective_from, to: a.effective_to, scheduled, personalRate: num(a.override_percentage) }
+      p.own = { kind: 'assigned', assignmentId: a.id, from: a.effective_from, to: a.effective_to, scheduled, undoable: canUndo(a, today), personalRate: num(a.override_percentage) }
     }
     const defaultRoles = Array.from(defaultsNow.values()).filter((d) => d.comp_plan_id === plan.id).map((d) => d.role)
     for (const u of input.users) {
@@ -255,12 +277,16 @@ export function buildPlanCards(input: {
     }
     for (const o of input.overlays) {
       if (o.comp_plan_id !== plan.id || !usersById.has(o.user_id) || !isCurrentOrLater(o, today)) continue
-      person(o.user_id).team.push({ assignmentId: o.id, lane: o.lane, from: o.effective_from, to: o.effective_to, scheduled: o.effective_from > today })
+      person(o.user_id).team.push({ assignmentId: o.id, lane: o.lane, from: o.effective_from, to: o.effective_to, scheduled: o.effective_from > today, undoable: canUndo(o, today) })
     }
     let team = teamLanes(plan.id, input.overlayVersions, today)
     // A team-override-only plan nobody has been put on yet: its starting rate is the plan's own rate.
     if (plan.plan_purpose === 'management_overlay' && team.length === 0 && num(plan.base_percentage) !== null) {
-      team = [{ lane: 'closer', ratePercent: num(plan.base_percentage), next: null }]
+      team = [{ lane: 'closer', ratePercent: num(plan.base_percentage), next: null, change: null }]
+    }
+    const paying = team.filter((t) => (t.ratePercent ?? 0) > 0).map((t) => t.lane)
+    for (const p of Array.from(people.values())) {
+      if (p.own) p.missingTeam = paying.filter((lane) => !p.team.some((t) => t.lane === lane))
     }
     return {
       id: plan.id,
@@ -330,7 +356,7 @@ export function planToParts(plan: CardPlan, team: readonly TeamLane[]): { parts:
         seen.add(c.type)
         if (c.type === 'percentage') parts.ownPercent = { on: true, rate: s(c.rate), description: c.description ?? null }
         else if (c.type === 'flat_per_job') parts.perSale = { on: true, amount: s(c.rate), description: c.description ?? null }
-        else if (c.type === 'hourly') parts.hourly = { on: true, rate: s(c.rate), description: c.description ?? null }
+        else if (c.type === 'hourly') parts.hourly = { on: true, rate: s(paidHourlyRate(plan)), description: c.description ?? null }
         else representable = false
       }
       if (rows.length) parts.perUnit = { on: true, rows }
@@ -406,7 +432,8 @@ export function partsToPlanBody(parts: PayParts, previous?: CardPlan | null): Bo
   } else if (parts.bySize.on) {
     const tiers = parts.bySize.tiers.map((x) => ({ min: Number(x.min) || 0, max: x.max.trim() === '' ? null : Number(x.max), rate: Number(x.rate) || 0 }))
     body = { plan_type: 'tiered', tiers: keepStoredIfSame(tiers, previous?.tiers) }
-  } else if (own === 1 && ownUnitRows.length <= 1) {
+  } else if (own === 1 && ownUnitRows.length <= 1 && previous?.plan_type !== 'hybrid') {
+    // (A stored hybrid stays a hybrid even with one part left, so an untouched save is never a new pay version.)
     if (parts.ownPercent.on) body = { plan_type: 'percentage', base_percentage: n(parts.ownPercent.rate) }
     else if (parts.perSale.on) body = { plan_type: 'flat_rate', flat_amount: n(parts.perSale.amount) }
     else if (parts.hourly.on) body = { plan_type: 'hourly', hourly_rate: n(parts.hourly.rate) }
@@ -414,13 +441,19 @@ export function partsToPlanBody(parts: PayParts, previous?: CardPlan | null): Bo
   } else {
     const comps: Array<Record<string, unknown>> = []
     const withDesc = (c: Record<string, unknown>, d?: string | null) => (d !== undefined && d !== null ? { ...c, description: d } : c)
+    const prevHybrid = previous?.plan_type === 'hybrid'
+    // What payroll pays per hour today (plan-level rate first, lib/payroll-hourly-rate.ts); unchanged = keep both fields.
+    const hourlyUnchanged = prevHybrid && parts.hourly.on && Number(parts.hourly.rate) === paidHourlyRate(previous!)
     // Order follows the stored plan when editing so an untouched hybrid compares equal.
     const order = (previous?.hybrid_components ?? []).map((c) => c.type)
     const pushed = new Set<string>()
     const pushType = (type: string) => {
       if (pushed.has(type)) return
       pushed.add(type)
-      if (type === 'hourly' && parts.hourly.on) comps.push(withDesc({ type: 'hourly', rate: Number(parts.hourly.rate) }, parts.hourly.description))
+      if (type === 'hourly' && parts.hourly.on) {
+        const storedHourly = prevHybrid ? (previous!.hybrid_components ?? []).find((c) => c.type === 'hourly') : undefined
+        comps.push(storedHourly && hourlyUnchanged ? (storedHourly as Record<string, unknown>) : withDesc({ type: 'hourly', rate: Number(parts.hourly.rate) }, parts.hourly.description))
+      }
       if (type === 'percentage' && parts.ownPercent.on) comps.push(withDesc({ type: 'percentage', rate: Number(parts.ownPercent.rate) }, parts.ownPercent.description))
       if (type === 'flat_per_job' && parts.perSale.on) comps.push(withDesc({ type: 'flat_per_job', rate: Number(parts.perSale.amount) }, parts.perSale.description))
       if (type === 'per_unit') for (const r of ownUnitRows) comps.push(withDesc({ type: 'per_unit', rate: Number(r.rate), unit_type: r.unitType }, r.description))
@@ -431,13 +464,19 @@ export function partsToPlanBody(parts: PayParts, previous?: CardPlan | null): Bo
     const same = (a: Record<string, unknown>, b: Record<string, unknown> | undefined) =>
       Boolean(b) && a.type === b!.type && Number(a.rate) === Number(b!.rate) && (a.unit_type ?? null) === (b!.unit_type ?? null) && (a.description ?? null) === (b!.description ?? null)
     for (let i = 0; i < comps.length; i += 1) if (same(comps[i], stored[i] as Record<string, unknown> | undefined)) comps[i] = stored[i] as Record<string, unknown>
-    // payroll-hourly-rate.ts reads a plan-level hourly rate before the component: keep both in step, but leave a stored
-    // null alone (the component is then the one read).
-    const prevHourly = previous && previous.plan_type === 'hybrid' ? previous.hourly_rate : undefined
+    // payroll-hourly-rate.ts reads a plan-level hourly rate before the component. Unchanged: both stay as stored. Changed:
+    // both carry the new rate, except a stored hybrid whose plan-level rate was empty (the component is then the one read).
+    const prevPlanHourly = prevHybrid ? num(previous!.hourly_rate) : null
     body = {
       plan_type: 'hybrid',
       hybrid_components: comps,
-      hourly_rate: parts.hourly.on ? (prevHourly === null || prevHourly === undefined ? (previous ? null : n(parts.hourly.rate)) : n(parts.hourly.rate)) : null,
+      hourly_rate: !parts.hourly.on
+        ? null
+        : hourlyUnchanged
+          ? previous!.hourly_rate ?? null
+          : prevHybrid && !(prevPlanHourly && prevPlanHourly > 0)
+            ? null
+            : n(parts.hourly.rate),
     }
   }
   if (body.plan_purpose === undefined) body.plan_purpose = 'primary'
@@ -456,4 +495,26 @@ export function partsToPlanBody(parts: PayParts, previous?: CardPlan | null): Bo
 export function teamOverrideFromParts(parts: PayParts): { ratePercent: number; lanes: Lane[] } | null {
   if (!parts.team.on || parts.team.rate.trim() === '') return null
   return { ratePercent: Number(parts.team.rate), lanes: parts.team.lanes }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Monthly bonus rows (comp_plans.volume_bonuses) — the form's rows and back, stored rows kept when unchanged.
+
+export type BonusRow = { min: string; max: string; type: 'percentage' | 'flat'; value: string; metric: 'sits' | 'closing_rate' }
+
+export function bonusRowsFromPlan(plan: CardPlan | null | undefined): BonusRow[] {
+  return (plan?.volume_bonuses ?? []).map((b) => ({
+    min: String(b.min_volume ?? ''),
+    max: b.max_volume == null ? '' : String(b.max_volume),
+    type: b.bonus_type === 'percentage' ? 'percentage' : 'flat',
+    value: String(b.bonus_value ?? ''),
+    metric: b.tier_metric === 'closing_rate' ? 'closing_rate' : 'sits',
+  }))
+}
+
+export function bonusRowsToBody(rows: BonusRow[] | null, stored: unknown): CardPlan['volume_bonuses'] {
+  const next = rows && rows.length
+    ? rows.map((b) => ({ min_volume: Number(b.min) || 0, max_volume: b.max.trim() === '' ? null : Number(b.max), bonus_type: b.type, bonus_value: Number(b.value) || 0, tier_metric: b.metric }))
+    : null
+  return keepStoredIfSame(next, stored)
 }

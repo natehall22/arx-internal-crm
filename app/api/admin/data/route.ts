@@ -8,6 +8,8 @@ import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { validateWeeklyMinimumInput } from '@/lib/payroll-weekly-minimum'
 import { stampRecurringSince, validateRecurringCommissionInput } from '@/lib/payroll-recurring-commission'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { ymdInZone } from '@/lib/payroll-week-schedule'
 import { isMissingColumn, isMissingFunctionNamed } from '@/lib/supabase/errors'
 import { compPlanWriteError, isYmd } from '@/lib/comp-plan-team-override'
 import { currentDefaults } from '@/lib/comp-plan-cards'
@@ -205,14 +207,14 @@ export async function GET(request: NextRequest) {
 
       const { data: overlayAssignments, error: overlayAssignmentsError } = await adminClient
         .from('user_management_comp_overlay_assignments')
-        .select('id, user_id, comp_plan_id, lane, effective_from, effective_to, ended_at, end_reason, comp_plans(name)')
+        .select('id, user_id, comp_plan_id, lane, effective_from, effective_to, ended_at, end_reason, created_at, comp_plans(name)')
         .eq('org_id', profile.org_id)
         .is('cancelled_at', null)
         .order('effective_from', { ascending: false })
 
       const { data: overlayVersions, error: overlayVersionsError } = await adminClient
         .from('management_comp_overlay_plan_versions')
-        .select('id, comp_plan_id, lane, override_percent, effective_from')
+        .select('id, comp_plan_id, lane, override_percent, effective_from, created_at')
         .eq('org_id', profile.org_id)
         .order('effective_from', { ascending: false })
 
@@ -271,16 +273,20 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ error: loadError.message }, { status: 500 })
       }
 
+      // The company-calendar day each row was made: a row that starts today and was made today can still be undone.
+      const zone = await loadOrgTimeZone(adminClient, profile.org_id)
+      const withCreatedOn = <T extends { created_at?: string | null }>(rows: T[] | null) =>
+        (rows ?? []).map((r) => ({ ...r, created_on: r.created_at ? ymdInZone(new Date(r.created_at), zone) : null }))
       return NextResponse.json({
         compPlans: plans || [],
-        userAssignments: assignments || [],
-        managementOverlayAssignments: overlayAssignments || [],
-        managementOverlayVersions: overlayVersions || [],
+        userAssignments: withCreatedOn(assignments as Array<{ created_at?: string | null }> | null),
+        managementOverlayAssignments: withCreatedOn(overlayAssignments as Array<{ created_at?: string | null }> | null),
+        managementOverlayVersions: withCreatedOn(overlayVersions as Array<{ created_at?: string | null }> | null),
         compPlanVersions: planVersions || [],
         managerAssignments: managerAssignments || [],
         users: users || [],
         defaults: defaultRows || [],
-        today: await orgTodayYmd(adminClient, profile.org_id),
+        today: ymdInZone(new Date(), zone),
         roleSetting: await loadCompPlanRoleSetting(adminClient, profile.org_id),
       })
     }
@@ -566,7 +572,7 @@ export async function POST(request: NextRequest) {
       })
 
       if (error) {
-        const plain = compPlanWriteError(error.message)
+        const plain = compPlanWriteError(error, { planPurpose: 'primary' })
         return NextResponse.json({ error: plain.message, code: plain.needsUpdate ? 'needs_migration' : undefined }, { status: plain.needsUpdate ? 409 : 400 })
       }
       return NextResponse.json({ success: true })
@@ -1094,9 +1100,12 @@ export async function DELETE(request: NextRequest) {
       }
 
       const today = await orgTodayYmd(adminClient, profile.org_id)
-      if (assignment.effective_from > today) {
-        const body = (await request.json().catch(() => ({}))) as { change_reason?: unknown }
-        const reason = typeof body.change_reason === 'string' ? body.change_reason.trim() : ''
+      const endBody = (await request.json().catch(() => ({}))) as { change_reason?: unknown; effective_to?: unknown; undo?: unknown }
+      // Cancel = a plan that starts later, or { undo: true } on one that starts today (same-day undo; the SQL checks it
+      // was made today and pay is not settled).
+      const undoToday = endBody.undo === true && assignment.effective_from === today
+      if (assignment.effective_from > today || undoToday) {
+        const reason = typeof endBody.change_reason === 'string' ? endBody.change_reason.trim() : ''
         if (!reason) {
           return NextResponse.json({ error: 'A cancellation reason is required' }, { status: 400 })
         }
@@ -1106,12 +1115,14 @@ export async function DELETE(request: NextRequest) {
           p_created_by_user_id: auth.user.id,
           p_change_reason: reason,
         })
-        if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+        if (error) {
+          const plain = compPlanWriteError(error, { undo: undoToday })
+          return NextResponse.json({ error: plain.message, code: plain.needsUpdate ? 'needs_migration' : undefined }, { status: plain.needsUpdate ? 409 : 400 })
+        }
         return NextResponse.json({ success: true })
       }
 
       // A started plan ends on a chosen day (today or later) with who + why (end_primary_comp_plan, migration 202612070040).
-      const endBody = (await request.json().catch(() => ({}))) as { change_reason?: unknown; effective_to?: unknown }
       const endReason = typeof endBody.change_reason === 'string' ? endBody.change_reason.trim() : ''
       const requestedTo = isYmd(endBody.effective_to) ? endBody.effective_to : today
       if (!endReason) {
@@ -1126,7 +1137,7 @@ export async function DELETE(request: NextRequest) {
       })
       if (!endError) return NextResponse.json({ success: true })
       if (!isMissingFunctionNamed(endError, 'end_primary_comp_plan')) {
-        return NextResponse.json({ error: compPlanWriteError(endError.message).message }, { status: 400 })
+        return NextResponse.json({ error: compPlanWriteError(endError).message }, { status: 400 })
       }
 
       // Database not updated yet: the old way (end date only; the reason is not stored).

@@ -15,6 +15,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { orgDb } from '@/lib/supabase/org-db'
+import { isMissingFunctionNamed } from '@/lib/supabase/errors'
 
 export type { ManagementOverlayLane as OverlayLane } from '@/lib/management-comp-overlay'
 import type { ManagementOverlayLane as OverlayLane } from '@/lib/management-comp-overlay'
@@ -151,21 +152,70 @@ export async function loadSalesOnDate(admin: SupabaseClient, orgId: string, user
   return out
 }
 
-/** A database refusal in plain words. `needsUpdate` = the old functions are still in place (migration 202612070040). */
-export function compPlanWriteError(raw: string | null | undefined): { message: string; needsUpdate: boolean } {
-  const m = String(raw ?? '')
+/**
+ * A database refusal in plain words. `needsUpdate` = the old functions are still in place (migration 202612070040).
+ * `planPurpose`: which plan the write was for — "plan not found" means "needs the update" only for a primary plan's team
+ * override (the old function refused those); for any other plan it means the plan is turned off or gone.
+ */
+export function compPlanWriteError(
+  err: string | { message?: string | null; code?: string | null } | null | undefined,
+  ctx: { planPurpose?: string | null; undo?: boolean } = {}
+): { message: string; needsUpdate: boolean } {
+  const m = String(typeof err === 'string' ? err : err?.message ?? '')
+  const code = typeof err === 'string' ? '' : String(err?.code ?? '')
+  if (code === '23P01' || /exclusion constraint|_no_overlap/i.test(m)) {
+    return { message: 'Someone just changed this person\u2019s plan. Refresh and try again.', needsUpdate: false }
+  }
   if (/must start after today/i.test(m)) {
     return { message: 'Starting today needs a database update that is not in yet. Pick tomorrow for now.', needsUpdate: true }
   }
   if (/active management overlay plan not found/i.test(m)) {
-    return { message: 'Adding a team override to this plan needs a database update that is not in yet.', needsUpdate: true }
+    return ctx.planPurpose === 'primary'
+      ? { message: 'Adding a team override to this plan needs a database update that is not in yet.', needsUpdate: true }
+      : { message: 'This plan is turned off or no longer exists. Refresh the page.', needsUpdate: false }
   }
+  if (ctx.undo && /future (primary comp-plan|management overlay) assignment not found/i.test(m)) {
+    return { message: 'Undoing a change made today needs a database update that is not in yet.', needsUpdate: true }
+  }
+  if (/future (primary comp-plan|management overlay) assignment not found|team override change not found/i.test(m)) {
+    return { message: 'Only a change that has not started, or one made today that starts today, can be undone. End it instead.', needsUpdate: false }
+  }
+  if (/already settled/i.test(m)) return { message: 'Pay for that day is already approved, so this can\u2019t be undone. End it instead.', needsUpdate: false }
+  if (/undo that first/i.test(m)) return { message: 'Someone was put on this team override at this rate today. Undo that first.', needsUpdate: false }
   if (/already starts on or after this date|already scheduled on or after this date/i.test(m)) {
-    return { message: 'This person already has a change on or after that date. Cancel it first, or pick a later date.', needsUpdate: false }
+    return { message: 'This person already has a change on or after that date. Undo or cancel it first, or pick a later date.', needsUpdate: false }
+  }
+  if (/may only be cancelled or end-dated through audited payroll operations/i.test(m)) {
+    return { message: 'This person\u2019s team override already changed today. Undo that change first, or pick a later date.', needsUpdate: false }
   }
   if (/no direct reports/i.test(m)) {
     return { message: 'Nobody reports to this person on that date, so a team override cannot start. Set who reports to them on the Users page first.', needsUpdate: false }
   }
   if (/cannot start before today|cannot be in the past/i.test(m)) return { message: 'Pick today or a later date.', needsUpdate: false }
   return { message: m || 'Could not save.', needsUpdate: false }
+}
+
+/**
+ * Undo a team override rate change that has not paid anything yet (scheduled later, or starting today and made today):
+ * SQL cancel_management_overlay_version keeps the full row + who + why in management_overlay_version_cancellations.
+ */
+export async function undoTeamOverrideRate(
+  admin: SupabaseClient,
+  input: { orgId: string; versionId: unknown; byUserId: string; reason: unknown }
+): Promise<WriteResult> {
+  const versionId = typeof input.versionId === 'string' ? input.versionId : ''
+  const reason = typeof input.reason === 'string' ? input.reason.trim() : ''
+  if (!versionId) return { ok: false, status: 400, error: 'Pick the change to undo.' }
+  if (!reason) return { ok: false, status: 400, error: 'Say why (kept in payroll history).' }
+  const { error } = await admin.rpc('cancel_management_overlay_version', {
+    p_org_id: input.orgId,
+    p_version_id: versionId,
+    p_created_by_user_id: input.byUserId,
+    p_change_reason: reason,
+  })
+  if (!error) return { ok: true, changed: true }
+  if (isMissingFunctionNamed(error, 'cancel_management_overlay_version')) {
+    return { ok: false, status: 409, error: 'Undoing a team override change needs a database update that is not in yet.', code: 'needs_migration' }
+  }
+  return { ok: false, status: 400, error: compPlanWriteError(error).message }
 }

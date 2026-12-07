@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { createServiceClient } from '@/lib/supabase/service'
-import { compPlanWriteError, isYmd, resolveOverrideRate, setTeamOverrideRate, type OverlayLane } from '@/lib/comp-plan-team-override'
+import { compPlanWriteError, isYmd, resolveOverrideRate, setTeamOverrideRate, undoTeamOverrideRate, type OverlayLane } from '@/lib/comp-plan-team-override'
 
 export const dynamic = 'force-dynamic'
 
@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
     })
 
     if (error) {
-      const plain = compPlanWriteError(error.message)
+      const plain = compPlanWriteError(error, { planPurpose: plan.plan_purpose })
       return NextResponse.json({ error: plain.message, code: plain.needsUpdate ? 'needs_migration' : undefined }, { status: plain.needsUpdate ? 409 : 400 })
     }
 
@@ -150,19 +150,29 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     const body = (await request.json()) as Record<string, unknown>
+    // { version_id } = undo a team override RATE change (scheduled, or today's made today).
+    if (typeof body.version_id === 'string') {
+      const result = await undoTeamOverrideRate(createServiceClient(), { orgId: auth.profile.org_id, versionId: body.version_id, byUserId: auth.authUser.id, reason: body.change_reason })
+      if (!result.ok) return NextResponse.json({ error: result.error, code: result.code }, { status: result.status })
+      return NextResponse.json({ success: true })
+    }
     const assignmentId = typeof body.assignment_id === 'string' ? body.assignment_id : ''
     const reason = typeof body.change_reason === 'string' ? body.change_reason.trim() : ''
     if (!assignmentId || !reason) {
       return NextResponse.json({ error: 'Assignment and cancellation reason are required.' }, { status: 400 })
     }
     const supabase = createServiceClient()
+    // Cancels a scheduled override, or (migration 202612070040) one that starts today and was made today.
     const { error } = await supabase.rpc('cancel_management_comp_overlay', {
       p_org_id: auth.profile.org_id,
       p_assignment_id: assignmentId,
       p_created_by_user_id: auth.authUser.id,
       p_change_reason: reason,
     })
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+    if (error) {
+      const plain = compPlanWriteError(error, { undo: body.undo === true })
+      return NextResponse.json({ error: plain.message, code: plain.needsUpdate ? 'needs_migration' : undefined }, { status: plain.needsUpdate ? 409 : 400 })
+    }
     return NextResponse.json({ success: true })
   } catch (error) {
     console.error('management comp overlay cancellation failed', error)
