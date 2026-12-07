@@ -17,7 +17,7 @@ const typesFor = (v: Variant) => (v === 'icon' ? ICON_TYPES : ALLOWED_TYPES)
 export const ICON_HINT = "Square image, like your logo's symbol. Shown in browser tabs and on phone home screens." // roofing-ok: image shape, not roofing squares
 
 /** One picker: a drop zone (also tappable) on a white or dark swatch, the file picker, and Remove. */
-function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove, noun = 'Logo' }: {
+function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove, noun = 'Logo', previewUrl = null }: {
   variant: Variant
   label: string
   hint?: string
@@ -27,6 +27,8 @@ function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove, no
   onFile: (file: File) => void
   onRemove: () => void
   noun?: string
+  /** Icon picker only: what the tab shows when no icon is uploaded (the logo, fitted into a square). */
+  previewUrl?: string | null
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
@@ -90,13 +92,13 @@ function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove, no
           )}
         </div>
         {hint && <p className="mt-2 text-sm text-gray-700">{hint}</p>}
-        {variant === 'icon' && url && (
+        {variant === 'icon' && (url ?? previewUrl) && (
           <div className="mt-3 flex items-end gap-4" data-testid="icon-preview">
-            <span className="text-sm font-medium text-gray-900">Tab preview</span>
+            <span className="text-sm font-medium text-gray-900">{url ? 'Tab preview' : 'Tab preview (your logo, until you add an icon)'}</span>
             {[16, 32].map((px) => (
               <span key={px} className="flex flex-col items-center gap-1">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={url} alt="" width={px} height={px} style={{ width: px, height: px }} className="border border-gray-200 bg-white object-contain" />
+                <img src={(url ?? previewUrl) ?? ''} alt="" width={px} height={px} style={{ width: px, height: px, padding: Math.round(px * 0.09) }} className="border border-gray-200 bg-white object-contain" />
                 <span className="text-sm text-gray-700">{px} px</span>
               </span>
             ))}
@@ -215,8 +217,9 @@ export default function CompanyLogoCard({ initialLogoUrl, initialDarkLogoUrl, in
           variant="icon"
           noun="Icon"
           label="Browser icon (optional)"
-          hint={`${ICON_HINT} Without one, your logo is centered in a padded tile.`}
+          hint={`${ICON_HINT} Without one, your logo is centered in a padded tile. Changes can take a few minutes to show in browser tabs.`}
           url={urls.icon}
+          previewUrl={urls.main}
           busy={busy !== null}
           svg={false}
           onFile={(f) => upload('icon', f)}

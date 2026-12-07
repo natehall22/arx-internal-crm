@@ -58,7 +58,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: 'CRM',
     description: 'CRM and estimating',
-    ...(icon ? { icons: { icon: [{ url: icon }], apple: [{ url: icon }] } } : {}),
+    ...(icon ? { icons: { icon: [{ url: icon }], apple: [{ url: `${icon}?for=apple` }] } } : {}),
     appleWebApp: { capable: true, statusBarStyle: 'default', title: 'CRM' },
     formatDetection: { telephone: true },
   }

@@ -70,3 +70,6 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-05 · When one gate gets a new deny, grep every OTHER link to the same screen (SalesTab's own builderUrl) and the route behind it; hiding two links while a third and the API stay open is half a fix.
 - 2026-12-05 · A view migration's "checked against live pg_get_viewdef" claim needs the live text attached to the commit or review, since a reviewer may not be able to read prod.
 - 2026-12-05 · A data-fix undo that cancels generated rows must use the app's own "future and unstarted" window (after today, the right type/step), not just "after the restored end".
+- 2026-12-07 · An image used as an Apple home-screen icon must have a solid background; iOS turns see-through areas black. Flatten onto white (or the brand colour) for the apple icon.
+- 2026-12-07 · Every `sharp()` on an uploaded or stored image sets `limitInputPixels` and `.timeout()`. A 1 MB PNG can be 256 MP and costs about 2 s of CPU per uncached request on a public route.
+- 2026-12-07 · When one upload is processed and another is served as is (icon vs fitted logo), run both through the same resize so size, shape and file weight are guaranteed whichever path serves the request.

@@ -9,11 +9,34 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const ICON_SIZE = 256
-/** Share of the square kept empty around a fitted logo, so it never touches the edge of a tab or home-screen tile. */
-const ICON_PADDING = 24
+const APPLE_SIZE = 180
+/** Same guards as lib/solar-rgb-overlay.ts: an uploaded PNG can be hundreds of megapixels. */
+const MAX_INPUT_PIXELS = 40_000_000
+const SHARP_TIMEOUT_SECONDS = 5
+/** A raw image this small is safe to serve as is when it cannot be processed. */
+const SMALL_RAW_BYTES = 256 * 1024
 
 function notFound() {
   return NextResponse.json({ error: 'Not found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } })
+}
+
+/**
+ * ONE resize for the uploaded icon and the fitted logo alike: contain (never stretched) inside a padded square. The tab icon
+ * (256 px) stays transparent; the Apple home-screen icon (180 px) is flattened onto white, because iOS turns see-through
+ * areas black.
+ */
+async function fitToSquare(bytes: ArrayBuffer | Buffer, apple: boolean): Promise<Buffer> {
+  const size = apple ? APPLE_SIZE : ICON_SIZE
+  const pad = Math.round(size * 0.09)
+  const inner = size - pad * 2
+  // Apple: the letterbox and the padding are painted white too (sharp flattens before it extends).
+  const clear = apple ? { r: 255, g: 255, b: 255, alpha: 1 } : { r: 0, g: 0, b: 0, alpha: 0 }
+  let img = sharp(bytes instanceof ArrayBuffer ? Buffer.from(new Uint8Array(bytes)) : bytes, { limitInputPixels: MAX_INPUT_PIXELS })
+    .timeout({ seconds: SHARP_TIMEOUT_SECONDS })
+    .resize(inner, inner, { fit: 'contain', background: clear })
+    .extend({ top: pad, bottom: pad, left: pad, right: pad, background: clear })
+  if (apple) img = img.flatten({ background: '#ffffff' })
+  return img.png().toBuffer()
 }
 
 function image(bytes: ArrayBuffer | Buffer, type: string) {
@@ -26,7 +49,8 @@ function image(bytes: ArrayBuffer | Buffer, type: string) {
  * company's own square icon (Settings → Company Logo → Browser icon); without one, its logo fitted INTO a padded square
  * (contain, never stretched); if the logo cannot be processed, the logo as is. Only this company's own files are read.
  */
-export async function GET() {
+export async function GET(request: Request) {
+  const forApple = new URL(request.url).searchParams.get('for') === 'apple'
   const fence = await getRequestHostFence()
   if (fence.kind !== 'org') return notFound()
   try {
@@ -34,22 +58,18 @@ export async function GET() {
 
     const iconUrl = await signedOrgIconUrl(admin, fence.orgId)
     const icon = iconUrl ? await fetchImageBytes(iconUrl) : null
-    if (icon) return image(icon.bytes, icon.type)
-
-    const logoUrl = await signedOrgLogoUrl(admin, fence.orgId)
-    const logo = logoUrl ? await fetchImageBytes(logoUrl) : null
-    if (!logo) return notFound()
+    const source = icon ?? (await (async () => {
+      const logoUrl = await signedOrgLogoUrl(admin, fence.orgId)
+      return logoUrl ? fetchImageBytes(logoUrl) : null
+    })())
+    if (!source) return notFound()
     try {
-      const inner = ICON_SIZE - ICON_PADDING * 2
-      const png = await sharp(Buffer.from(logo.bytes))
-        .resize(inner, inner, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
-        .extend({ top: ICON_PADDING, bottom: ICON_PADDING, left: ICON_PADDING, right: ICON_PADDING, background: { r: 0, g: 0, b: 0, alpha: 0 } })
-        .png()
-        .toBuffer()
-      return image(png, 'image/png')
+      return image(await fitToSquare(source.bytes, forApple), 'image/png')
     } catch (error) {
-      console.error('[company-icon] could not fit the logo, serving it as is:', error)
-      return image(logo.bytes, logo.type)
+      console.error('[company-icon] could not fit the image:', error)
+      // Only an already-small image is served raw; a huge or hostile one is refused (404).
+      if (!forApple && source.bytes.byteLength <= SMALL_RAW_BYTES) return image(source.bytes, source.type)
+      return notFound()
     }
   } catch (error) {
     console.error('[company-icon] error:', error)

@@ -42,13 +42,11 @@ async function removeLogoObjects(admin: SupabaseClient, orgId: string, prefix = 
  * the column can never fall back to an older logo left in settings.
  */
 async function writeOrgLogo(admin: SupabaseClient, orgId: string, value: string | null): Promise<string | null> {
-  const { data: org, error: readError } = await admin.from('orgs').select('settings').eq('id', orgId).single()
-  if (readError) return readError.message
-  const settings = { ...((org?.settings as Record<string, unknown> | null) ?? {}) }
-  if (value) settings.logo_url = value
-  else delete settings.logo_url
-  const { error } = await admin.from('orgs').update({ logo_url: value, settings }).eq('id', orgId)
-  return error?.message ?? null
+  // Column first, then the one settings key (per-key merge: a logo and an icon saved at the same moment cannot drop each other).
+  const { error } = await admin.from('orgs').update({ logo_url: value }).eq('id', orgId)
+  if (error) return error.message
+  const { error: settingsError } = value ? await mergeOrgSettings(admin, orgId, { logo_url: value }) : await mergeOrgSettings(admin, orgId, {}, { remove: ['logo_url'] })
+  return settingsError
 }
 
 /** The optional dark-background logo lives only in `orgs.settings.logo_dark_url` (no column), written per key. */

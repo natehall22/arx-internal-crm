@@ -51,11 +51,23 @@ describe('metadata and card', () => {
   const rest = layout.slice(layout.indexOf('export async function generateMetadata'))
   test('company hosts use /api/company-icon for icon and apple; legacy metadata is unchanged', () => {
     expect(rest).toContain("fence.kind === 'org' ? '/api/company-icon' : null")
-    expect(rest).toContain('icons: { icon: [{ url: icon }], apple: [{ url: icon }] }')
+    expect(rest).toContain('icons: { icon: [{ url: icon }], apple: [{ url: `${icon}?for=apple` }] }')
     expect(rest).not.toContain('/api/company-logo')
     expect(legacy).toContain("url: '/icon.png'")
     expect(legacy).toContain("url: '/apple-icon.png'")
     expect(legacy).not.toContain('company-icon')
+  })
+  test('every sharp() call in the icon route sets the pixel limit and a timeout', () => {
+    const route = read('app/api/company-icon/route.ts')
+    expect(route).toContain('limitInputPixels: MAX_INPUT_PIXELS')
+    expect(route).toContain('MAX_INPUT_PIXELS = 40_000_000')
+    expect(route).toContain('.timeout({ seconds: SHARP_TIMEOUT_SECONDS })')
+    expect((route.match(/sharp\(/g) ?? []).length).toBe(1)
+  })
+  test('the logo write merges its settings key (no whole-object overwrite)', () => {
+    const src = read('app/api/admin/logo/route.ts')
+    expect(src).not.toMatch(/update\(\{ logo_url: value, settings/)
+    expect(src).toContain("mergeOrgSettings(admin, orgId, { logo_url: value })")
   })
   test('the card reuses the one logo uploader: drag and drop, hint, 16/32 px preview, 44px buttons', () => {
     const card = read('components/admin/CompanyLogoCard.tsx')
@@ -64,6 +76,8 @@ describe('metadata and card', () => {
     expect(card).toContain('onDrop')
     expect(card).toContain("Square image, like your logo's symbol. Shown in browser tabs and on phone home screens.")
     expect(card).toContain('[16, 32]')
+    expect(card).toContain('previewUrl={urls.main}')
+    expect(card).toContain('Changes can take a few minutes to show in browser tabs.')
     expect(card).not.toMatch(/text-gray-[1-5]00/)
     expect(card.match(/min-h-\[44px\]/g)?.length).toBeGreaterThanOrEqual(2)
   })
