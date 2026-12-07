@@ -54,11 +54,14 @@ const LEGACY_METADATA: Metadata = {
 export async function generateMetadata(): Promise<Metadata> {
   const fence = await getRequestHostFence()
   if (fence.kind === 'open') return LEGACY_METADATA
+  // The platform address (hq) is no company: the product name, no company icon (its icon route is not served there).
+  if (isPlatformFence(fence)) {
+    return { title: PRODUCT_NAME, description: 'CRM and estimating', appleWebApp: { capable: true, statusBarStyle: 'default', title: PRODUCT_NAME }, formatDetection: { telephone: true } }
+  }
   // Host-scoped icon route (its square icon, else its logo fitted in a square): no company id in the page.
-  // The platform address (hq) is no company: no company icon (its icon route is not served there).
-  const icon = fence.kind === 'org' && !isPlatformFence(fence) ? '/api/company-icon' : null
+  const icon = fence.kind === 'org' ? '/api/company-icon' : null
   return {
-    title: isPlatformFence(fence) ? PRODUCT_NAME : 'CRM',
+    title: 'CRM',
     description: 'CRM and estimating',
     ...(icon ? { icons: { icon: [{ url: icon }], apple: [{ url: `${icon}?for=apple` }] } } : {}),
     appleWebApp: { capable: true, statusBarStyle: 'default', title: 'CRM' },
