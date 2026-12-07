@@ -4,7 +4,7 @@ let fence: { kind: string; orgId?: string } = { kind: 'org', orgId: '9f0c1b2a-00
 jest.mock('@/lib/company-host-server', () => ({ getRequestHostFence: async () => fence }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
 jest.mock('@/lib/org-logo-serve', () => ({
-  LOGO_CACHE: 'public, max-age=300',
+  ...jest.requireActual('@/lib/org-logo-serve'),
   signedOrgLogoUrl: async (_a: unknown, orgId: string) => `https://proj.supabase.co/storage/v1/object/sign/files/org/${orgId}/logo.png?token=t`,
 }))
 

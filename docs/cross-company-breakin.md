@@ -242,6 +242,7 @@ On A's address or with A's company code, 44 handlers still answer B with **B's o
 | `/api/commissions/team-members` | GET | 200 | 401 | 401 | yes |
 | `/api/commissions/weekly` | GET | 200 | 401 | 401 | no |
 | `/api/comp-agreements/sign/[token]` | POST | 303 | 303 | 303 | no |
+| `/api/company-icon` | GET | 404 | 404 | 404 | no |
 | `/api/company-logo` | GET | 404 | 404 | 404 | no |
 | `/api/contracts/create` | POST | 404 | 401 | 401 | yes |
 | `/api/contracts/sign` | POST | 200 | 200 | 200 | yes |

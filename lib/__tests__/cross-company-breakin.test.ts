@@ -592,6 +592,7 @@ const READ_THEN_CHECK: Record<string, string> = {
   'POST /api/portal/request-link': 'portal: public sign-in on company A\'s own address; reads A\'s org row for the switch only, and mails nothing unless the address typed matches an A customer',
   'POST /api/portal/enter': 'portal: public sign-in on company A\'s own address; reads A\'s org row for the switch and logs the attempt against A. Nothing of A is returned without a valid A link',
   'GET /api/company-logo': 'company-logo: serves the logo of the company whose web address this is (A on A\'s address) — public by design',
+  'GET /api/company-icon': 'company-icon: serves the browser icon (or the fitted logo) of the company whose web address this is (A on A\'s address) — public by design',
 }
 
 /** Successful (2xx) responses may echo company A's id only where listed (the route repeats the request back). */

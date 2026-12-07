@@ -23,7 +23,7 @@ import {
 } from '@/lib/roof-shingle-constants'
 import { toast } from '@/components/ui/toast'
 import CompanyLogoCard from '@/components/admin/CompanyLogoCard'
-import { orgLogoHref, orgLogoPath } from '@/lib/files/files-object'
+import { orgIconHref, orgLogoHref, orgLogoPath } from '@/lib/files/files-object'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { resolveDashboard } from '@/lib/dashboard-cards'
@@ -162,6 +162,7 @@ export default function AdminSettingsPage() {
   // Logo state
   const [logoUrl, setLogoUrl] = useState<string | null>(null)
   const [darkLogoUrl, setDarkLogoUrl] = useState<string | null>(null)
+  const [iconUrl, setIconUrl] = useState<string | null>(null)
   const [userRole, setUserRole] = useState<string>('')
   
   // Notification Templates state
@@ -435,6 +436,7 @@ export default function AdminSettingsPage() {
         const logoSource = { logo_url: data.org.logo_url, settings: data.settings ?? data.org.settings }
         setLogoUrl(orgLogoHref(data.org.id, logoSource))
         setDarkLogoUrl(orgLogoPath(data.org.id, logoSource, { variant: 'dark' })?.includes('/logo-dark.') ? orgLogoHref(data.org.id, logoSource, { variant: 'dark' }) : null)
+        setIconUrl(orgIconHref(data.org.id, logoSource))
         setSchedulingSettings({
           inspection_feedback_buffer_minutes: data.org.inspection_feedback_buffer_minutes ?? 0,
           default_scheduling_gap_minutes: data.org.default_scheduling_gap_minutes ?? 15,
@@ -695,6 +697,7 @@ export default function AdminSettingsPage() {
                 <CompanyLogoCard
                   initialLogoUrl={logoUrl}
                   initialDarkLogoUrl={darkLogoUrl}
+                  initialIconUrl={iconUrl}
                   confirmRemove={(what) => confirmDialog({ title: `Are you sure you want to remove ${what}?`, destructive: true })}
                 />
               )}

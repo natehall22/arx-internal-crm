@@ -122,7 +122,7 @@ describe('ARX artwork is not applied through the Next file convention', () => {
     expect(legacy).toContain("url: '/apple-icon.png'")
     const rest = src.slice(src.indexOf('export async function generateMetadata'))
     expect(rest).not.toMatch(/\/(apple-)?icon\.png|icon-192/)
-    expect(rest).toContain('/api/company-logo')
+    expect(rest).toContain('/api/company-icon')
   })
 })
 

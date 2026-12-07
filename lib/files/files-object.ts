@@ -210,6 +210,19 @@ export function orgLogoPath(orgId: string | null | undefined, org: OrgLogoSource
   return ownLogoPath(orgId, storedOrgLogo(org), /^logo\.[A-Za-z0-9]+$/)
 }
 
+/** The optional square browser/home-screen icon: `orgs.settings.logo_icon_url` only (no column). */
+export function storedOrgIcon(org: OrgLogoSource): string | null {
+  if (!org) return null
+  const settings = org.settings && typeof org.settings === 'object' ? (org.settings as Record<string, unknown>) : null
+  return String(settings?.logo_icon_url ?? '').trim() || null
+}
+
+/** Storage path of the org's own `org/<orgId>/logo-icon.<ext>` object, or null (a foreign or malformed value is never returned). */
+export function orgIconPath(orgId: string | null | undefined, org: OrgLogoSource): string | null {
+  if (!orgId) return null
+  return ownLogoPath(orgId, storedOrgIcon(org), /^logo-icon\.[A-Za-z0-9]+$/)
+}
+
 /** Short stable tag of the stored value, so a new upload (new `?v=`) busts caches and an unchanged logo stays cached. */
 function logoVersion(stored: string): string {
   let h = 5381
@@ -233,6 +246,12 @@ export function orgLogoHref(
     ? `/api/org-logo/${encodeURIComponent(String(orgId))}?variant=dark&v=${logoVersion(dark)}`
     : `/api/org-logo/${encodeURIComponent(String(orgId))}?v=${logoVersion(storedOrgLogo(org) ?? '')}`
   return opts.absolute || opts.appUrl ? `${getAppUrl({ appUrl: opts.appUrl })}${rel}` : rel
+}
+
+/** Link to the org's square browser icon through `GET /api/org-logo/<orgId>?variant=icon` (settings preview), or null when it has none. */
+export function orgIconHref(orgId: string | null | undefined, org: OrgLogoSource): string | null {
+  if (!orgIconPath(orgId, org)) return null
+  return `/api/org-logo/${encodeURIComponent(String(orgId))}?variant=icon&v=${logoVersion(storedOrgIcon(org) ?? '')}`
 }
 
 /* ------------------------------------------------------------------------ *

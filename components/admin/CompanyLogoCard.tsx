@@ -9,10 +9,15 @@ const MAX_BYTES = 2 * 1024 * 1024
 
 export const SVG_LOGO_WARNING = "SVG logos won't appear on PDFs — upload a PNG for documents"
 
-type Variant = 'main' | 'dark'
+type Variant = 'main' | 'dark' | 'icon'
+
+// A browser/home-screen icon must be a raster image (SVG is not accepted for Apple touch icons).
+const ICON_TYPES = ALLOWED_TYPES.filter((t) => t !== 'image/svg+xml')
+const typesFor = (v: Variant) => (v === 'icon' ? ICON_TYPES : ALLOWED_TYPES)
+export const ICON_HINT = "Square image, like your logo's symbol. Shown in browser tabs and on phone home screens." // roofing-ok: image shape, not roofing squares
 
 /** One picker: a drop zone (also tappable) on a white or dark swatch, the file picker, and Remove. */
-function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove }: {
+function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove, noun = 'Logo' }: {
   variant: Variant
   label: string
   hint?: string
@@ -21,6 +26,7 @@ function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove }: 
   svg: boolean
   onFile: (file: File) => void
   onRemove: () => void
+  noun?: string
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
@@ -42,10 +48,10 @@ function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove }: 
         data-testid={`logo-swatch-${variant}`}
       >
         {url ? (
-          <Image src={url} alt={dark ? 'Logo for dark backgrounds' : 'Company Logo'} fill className="object-contain p-2" unoptimized />
+          <Image src={url} alt={dark ? 'Logo for dark backgrounds' : variant === 'icon' ? 'Browser icon' : 'Company Logo'} fill className="object-contain p-2" unoptimized />
         ) : (
           <div className="flex h-full items-center justify-center px-2 text-center">
-            <span className={`text-sm ${dark ? 'text-white' : 'text-gray-700'}`}>{over ? 'Drop to upload' : 'No logo. Drop a file here'}</span>
+            <span className={`text-sm ${dark ? 'text-white' : 'text-gray-700'}`}>{over ? 'Drop to upload' : `No ${noun.toLowerCase()}. Drop a file here`}</span>
           </div>
         )}
       </div>
@@ -55,7 +61,7 @@ function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove }: 
           ref={inputRef}
           id={id}
           type="file"
-          accept={ALLOWED_TYPES.join(',')}
+          accept={typesFor(variant).join(',')}
           onChange={(e) => {
             const f = e.target.files?.[0]
             if (f) onFile(f)
@@ -70,7 +76,7 @@ function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove }: 
             disabled={busy}
             className="min-h-[44px] rounded-lg bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
           >
-            {busy ? 'Uploading...' : url ? 'Change Logo' : 'Upload Logo'}
+            {busy ? 'Uploading...' : url ? `Change ${noun}` : `Upload ${noun}`}
           </button>
           {url && (
             <button
@@ -84,6 +90,18 @@ function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove }: 
           )}
         </div>
         {hint && <p className="mt-2 text-sm text-gray-700">{hint}</p>}
+        {variant === 'icon' && url && (
+          <div className="mt-3 flex items-end gap-4" data-testid="icon-preview">
+            <span className="text-sm font-medium text-gray-900">Tab preview</span>
+            {[16, 32].map((px) => (
+              <span key={px} className="flex flex-col items-center gap-1">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={url} alt="" width={px} height={px} style={{ width: px, height: px }} className="border border-gray-200 bg-white object-contain" />
+                <span className="text-sm text-gray-700">{px} px</span>
+              </span>
+            ))}
+          </div>
+        )}
         {svg && <p className="mt-2 text-sm font-medium text-amber-800" role="alert">{SVG_LOGO_WARNING}</p>}
       </div>
     </div>
@@ -94,27 +112,28 @@ function LogoPicker({ variant, label, hint, url, busy, svg, onFile, onRemove }: 
  * Settings → Company Logo. The main logo (documents, white surfaces) and the optional logo for dark backgrounds (app nav,
  * dark proposal theme), both through `/api/admin/logo` (`variant=dark` for the second).
  */
-export default function CompanyLogoCard({ initialLogoUrl, initialDarkLogoUrl, confirmRemove }: {
+export default function CompanyLogoCard({ initialLogoUrl, initialDarkLogoUrl, initialIconUrl = null, confirmRemove }: {
   initialLogoUrl: string | null
   initialDarkLogoUrl: string | null
+  initialIconUrl?: string | null
   confirmRemove: (what: string) => Promise<boolean>
 }) {
-  const [urls, setUrls] = useState<Record<Variant, string | null>>({ main: initialLogoUrl, dark: initialDarkLogoUrl })
+  const [urls, setUrls] = useState<Record<Variant, string | null>>({ main: initialLogoUrl, dark: initialDarkLogoUrl, icon: initialIconUrl })
   const [busy, setBusy] = useState<Variant | null>(null)
-  const [svg, setSvg] = useState<Record<Variant, boolean>>({ main: false, dark: false })
+  const [svg, setSvg] = useState<Record<Variant, boolean>>({ main: false, dark: false, icon: false })
 
   // Props load after the page's settings fetch; adopt them until the user has changed something here.
-  const [synced, setSynced] = useState({ main: initialLogoUrl, dark: initialDarkLogoUrl })
-  if (synced.main !== initialLogoUrl || synced.dark !== initialDarkLogoUrl) {
-    setSynced({ main: initialLogoUrl, dark: initialDarkLogoUrl })
-    setUrls({ main: initialLogoUrl, dark: initialDarkLogoUrl })
+  const [synced, setSynced] = useState({ main: initialLogoUrl, dark: initialDarkLogoUrl, icon: initialIconUrl })
+  if (synced.main !== initialLogoUrl || synced.dark !== initialDarkLogoUrl || synced.icon !== initialIconUrl) {
+    setSynced({ main: initialLogoUrl, dark: initialDarkLogoUrl, icon: initialIconUrl })
+    setUrls({ main: initialLogoUrl, dark: initialDarkLogoUrl, icon: initialIconUrl })
   }
 
-  const query = (v: Variant) => (v === 'dark' ? '?variant=dark' : '')
+  const query = (v: Variant) => (v === 'main' ? '' : `?variant=${v}`)
 
   const upload = async (variant: Variant, file: File) => {
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      toast.error('Invalid file type. Please upload a PNG, JPG, WEBP, or SVG image.')
+    if (!typesFor(variant).includes(file.type)) {
+      toast.error(variant === 'icon' ? 'Invalid file type. Please upload a PNG, JPG, or WEBP image.' : 'Invalid file type. Please upload a PNG, JPG, WEBP, or SVG image.')
       return
     }
     if (file.size > MAX_BYTES) {
@@ -125,7 +144,7 @@ export default function CompanyLogoCard({ initialLogoUrl, initialDarkLogoUrl, co
     try {
       const formData = new FormData()
       formData.append('logo', file)
-      if (variant === 'dark') formData.append('variant', 'dark')
+      if (variant !== 'main') formData.append('variant', variant)
       const response = await fetch('/api/admin/logo', { method: 'POST', body: formData })
       if (!response.ok) {
         const data = await response.json().catch(() => ({}))
@@ -135,7 +154,7 @@ export default function CompanyLogoCard({ initialLogoUrl, initialDarkLogoUrl, co
       const data = await response.json()
       setUrls((u) => ({ ...u, [variant]: data.logo_url }))
       setSvg((s) => ({ ...s, [variant]: file.type === 'image/svg+xml' }))
-      toast.success('Logo uploaded')
+      toast.success(variant === 'icon' ? 'Browser icon uploaded' : 'Logo uploaded')
     } catch (error) {
       console.error('Error uploading logo:', error)
       toast.error('Failed to upload logo')
@@ -145,7 +164,7 @@ export default function CompanyLogoCard({ initialLogoUrl, initialDarkLogoUrl, co
   }
 
   const remove = async (variant: Variant) => {
-    if (!(await confirmRemove(variant === 'dark' ? 'the logo for dark backgrounds' : 'the company logo'))) return
+    if (!(await confirmRemove(variant === 'dark' ? 'the logo for dark backgrounds' : variant === 'icon' ? 'the browser icon' : 'the company logo'))) return
     setBusy(variant)
     try {
       const response = await fetch(`/api/admin/logo${query(variant)}`, { method: 'DELETE' })
@@ -156,7 +175,7 @@ export default function CompanyLogoCard({ initialLogoUrl, initialDarkLogoUrl, co
       }
       setUrls((u) => ({ ...u, [variant]: null }))
       setSvg((s) => ({ ...s, [variant]: false }))
-      toast.success('Logo removed')
+      toast.success(variant === 'icon' ? 'Browser icon removed' : 'Logo removed')
     } catch (error) {
       console.error('Error removing logo:', error)
       toast.error('Failed to remove logo')
@@ -191,6 +210,17 @@ export default function CompanyLogoCard({ initialLogoUrl, initialDarkLogoUrl, co
           svg={svg.dark}
           onFile={(f) => upload('dark', f)}
           onRemove={() => remove('dark')}
+        />
+        <LogoPicker
+          variant="icon"
+          noun="Icon"
+          label="Browser icon (optional)"
+          hint={`${ICON_HINT} Without one, your logo is centered in a padded tile.`}
+          url={urls.icon}
+          busy={busy !== null}
+          svg={false}
+          onFile={(f) => upload('icon', f)}
+          onRemove={() => remove('icon')}
         />
       </div>
     </div>

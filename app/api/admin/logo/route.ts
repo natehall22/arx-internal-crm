@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { requireAuthApi } from '@/lib/auth'
-import { FILES_OBJECT_BUCKET, orgLogoHref } from '@/lib/files/files-object'
+import { FILES_OBJECT_BUCKET, orgIconHref, orgLogoHref } from '@/lib/files/files-object'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -57,7 +57,17 @@ async function writeDarkLogo(admin: SupabaseClient, orgId: string, value: string
   return error
 }
 
-const isDarkVariant = (v: unknown) => v === 'dark'
+/** The optional square browser icon lives only in `orgs.settings.logo_icon_url` (no column), written per key. */
+async function writeIcon(admin: SupabaseClient, orgId: string, value: string | null): Promise<string | null> {
+  const { error } = value ? await mergeOrgSettings(admin, orgId, { logo_icon_url: value }) : await mergeOrgSettings(admin, orgId, {}, { remove: ['logo_icon_url'] })
+  return error
+}
+
+type Variant = 'main' | 'dark' | 'icon'
+const variantOf = (v: unknown): Variant => (v === 'dark' ? 'dark' : v === 'icon' ? 'icon' : 'main')
+const OBJECT_NAME: Record<Variant, string> = { main: 'logo', dark: 'logo-dark', icon: 'logo-icon' }
+// A browser/home-screen icon must be a raster image (SVG is not accepted for Apple touch icons).
+const ICON_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp']
 
 // POST - Upload company logo (admin only). Stores the storage path (`org/<orgId>/logo.<ext>?v=<ts>`), never a public URL;
 // readers link to it through orgLogoHref → GET /api/org-logo/<orgId>.
@@ -70,7 +80,7 @@ export async function POST(request: NextRequest) {
 
     const formData = await request.formData()
     const file = formData.get('logo') as File
-    const dark = isDarkVariant(formData.get('variant'))
+    const variant = variantOf(formData.get('variant'))
 
     if (!file) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 })
@@ -89,11 +99,15 @@ export async function POST(request: NextRequest) {
       }, { status: 400 })
     }
 
-    const filePath = `org/${orgId}/${dark ? 'logo-dark' : 'logo'}.${fileExt}`
+    if (variant === 'icon' && !ICON_TYPES.includes(file.type)) {
+      return NextResponse.json({ error: 'Invalid file type. Allowed: PNG, JPG, WEBP' }, { status: 400 })
+    }
+
+    const filePath = `org/${orgId}/${OBJECT_NAME[variant]}.${fileExt}`
     const buffer = Buffer.from(await file.arrayBuffer())
 
     // Old logo may have a different extension.
-    await removeLogoObjects(adminClient, orgId, dark ? 'logo-dark.' : 'logo.')
+    await removeLogoObjects(adminClient, orgId, `${OBJECT_NAME[variant]}.`)
 
     const { error: uploadError } = await adminClient.storage
       .from(FILES_OBJECT_BUCKET)
@@ -109,16 +123,18 @@ export async function POST(request: NextRequest) {
 
     // `?v=` makes the stored value change on every upload, so orgLogoHref's cache tag changes too (the path does not).
     const storedValue = `${filePath}?v=${Date.now()}`
-    const updateError = dark ? await writeDarkLogo(adminClient, orgId, storedValue) : await writeOrgLogo(adminClient, orgId, storedValue)
+    const updateError = variant === 'icon' ? await writeIcon(adminClient, orgId, storedValue) : variant === 'dark' ? await writeDarkLogo(adminClient, orgId, storedValue) : await writeOrgLogo(adminClient, orgId, storedValue)
     if (updateError) {
       return NextResponse.json({ error: updateError }, { status: 500 })
     }
 
     return NextResponse.json({
       success: true,
-      logo_url: dark
-        ? orgLogoHref(orgId, { logo_url: storedValue, settings: { logo_dark_url: storedValue } }, { variant: 'dark' })
-        : orgLogoHref(orgId, { logo_url: storedValue }),
+      logo_url: variant === 'icon'
+        ? orgIconHref(orgId, { settings: { logo_icon_url: storedValue } })
+        : variant === 'dark'
+          ? orgLogoHref(orgId, { logo_url: storedValue, settings: { logo_dark_url: storedValue } }, { variant: 'dark' })
+          : orgLogoHref(orgId, { logo_url: storedValue }),
     })
   } catch (error) {
     console.error('Logo upload error:', error)
@@ -136,9 +152,9 @@ export async function DELETE(request: NextRequest) {
     const { orgId } = auth
     const adminClient = createServiceClient()
 
-    const dark = isDarkVariant(new URL(request.url).searchParams.get('variant'))
-    await removeLogoObjects(adminClient, orgId, dark ? 'logo-dark.' : 'logo.')
-    const updateError = dark ? await writeDarkLogo(adminClient, orgId, null) : await writeOrgLogo(adminClient, orgId, null)
+    const variant = variantOf(new URL(request.url).searchParams.get('variant'))
+    await removeLogoObjects(adminClient, orgId, `${OBJECT_NAME[variant]}.`)
+    const updateError = variant === 'icon' ? await writeIcon(adminClient, orgId, null) : variant === 'dark' ? await writeDarkLogo(adminClient, orgId, null) : await writeOrgLogo(adminClient, orgId, null)
     if (updateError) {
       return NextResponse.json({ error: updateError }, { status: 500 })
     }
