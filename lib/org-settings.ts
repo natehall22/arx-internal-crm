@@ -37,6 +37,9 @@ export async function mergeOrgSettings(
   const path = opts.path ?? []
   const remove = opts.remove ?? []
   if (path.length > 1) return { error: 'Settings path is deeper than one key' }
+  // How a company's mail is sent (lib/company-mail.ts readCompanyMailSetting) is set ONLY by SQL (release_backups data fix):
+  // no app path may write or remove it, at any path.
+  if (path[0] === 'mail' || (path.length === 0 && ('mail' in set || remove.includes('mail')))) return { error: 'mail is set by the server only' }
   // Brand has validated fields; it is only ever written at path ['brand'] by saveBrandSettings.
   if (path.length === 0 && ('brand' in set || remove.includes('brand'))) return { error: 'brand is saved through saveBrandSettings' }
   // Feature switches are only ever written per key at path ['features'] (owner-only save, lib/org-features.ts).

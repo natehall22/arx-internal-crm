@@ -97,3 +97,14 @@ describe('mergeOrgSettings', () => {
     expect(d.calls).toHaveLength(0)
   })
 })
+
+describe('settings.mail is server-only (lib/company-mail.ts)', () => {
+  it('no app path writes or removes it, at the top level or at [mail]', async () => {
+    const d = db({ mail: { via: 'resend', from_domain: 'o.test' } })
+    expect((await mergeOrgSettings(d.client, ORG, { mail: { via: 'resend' } })).error).toMatch(/server only/)
+    expect((await mergeOrgSettings(d.client, ORG, {}, { remove: ['mail'] })).error).toMatch(/server only/)
+    expect((await mergeOrgSettings(d.client, ORG, { from_domain: 'evil.test' }, { path: ['mail'] })).error).toMatch(/server only/)
+    expect(d.calls).toEqual([])
+    expect(d.settings()).toEqual({ mail: { via: 'resend', from_domain: 'o.test' } })
+  })
+})
