@@ -1,7 +1,7 @@
 'use client'
 
 import AddressAutocomplete from '@/components/AddressAutocomplete'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   creditPersonLabel,
   creditSelectOptions,
@@ -15,7 +15,7 @@ import { formatDate, formatPhone } from '@/lib/format'
 import { useIsRoofingProfile, useOrgBrandNames, useOrgFeatures, useRoofingWord } from '@/hooks/useOrgFeatures'
 import { creditLaneWords } from '@/lib/sale-credit-words'
 import type { OrgFeatures } from '@/lib/org-features'
-import { CONTRACT_SCOPE_OF_WORK_MAX, contractShingleFieldLabel, shingleFieldLabelInSentence } from '@/lib/contracts/terms'
+import { CONTRACT_SCOPE_OF_WORK_MAX, contractScopeAsStored, contractShingleFieldLabel, shingleFieldLabelInSentence } from '@/lib/contracts/terms'
 
 interface ContractModalProps {
   isOpen: boolean
@@ -88,6 +88,8 @@ export default function ContractModal({
   /** Roof scope checkboxes, roofing system / color / squares: roofing profile only. */
   const isRoofing = useIsRoofingProfile()
   const [submitting, setSubmitting] = useState(false)
+  /** The rep edited (or cleared) the scope in this session: reopening the modal keeps their text, never the quote's again. */
+  const scopeEdited = useRef(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
 
@@ -131,6 +133,8 @@ export default function ContractModal({
     repTitle: 'Sales Representative',
     repSignature: null,
   })
+  // Length as the server stores and caps it (cleaned, tabs expanded).
+  const scopeCount = contractScopeAsStored(formData.scopeOfWork).length
   const shingleFieldLabel = contractShingleFieldLabel({ scope_roof_replacement: formData.scopeRoofReplacement, scope_roof_repair: formData.scopeRoofRepair })
 
   useEffect(() => {
@@ -143,7 +147,7 @@ export default function ContractModal({
         projectAddress: projectAddress || prev.projectAddress,
         projectCost: projectCost ? String(projectCost) : prev.projectCost,
         totalSquares: totalSquares || prev.totalSquares,
-        scopeOfWork: scopeOfWork || prev.scopeOfWork,
+        scopeOfWork: scopeEdited.current ? prev.scopeOfWork : scopeOfWork || prev.scopeOfWork,
         financeCompany: defaultFinanceCompany?.trim() || prev.financeCompany || '',
         paymentMethod: defaultFinanceCompany?.trim() ? 'finance' : prev.paymentMethod,
         scopeRoofReplacement: isRoofing ? prev.scopeRoofReplacement : false,
@@ -205,7 +209,8 @@ export default function ContractModal({
           setError(`Enter the ${shingleFieldLabelInSentence(shingleFieldLabel)} the customer chose`)
           return false
         }
-        if (formData.agreementType !== 'contingency' && formData.scopeOfWork.length > CONTRACT_SCOPE_OF_WORK_MAX) {
+        // Counted on the same cleaned string the server stores and caps.
+        if (formData.agreementType !== 'contingency' && scopeCount > CONTRACT_SCOPE_OF_WORK_MAX) {
           setError(`The scope of work is too long. Keep it under ${CONTRACT_SCOPE_OF_WORK_MAX.toLocaleString('en-US')} characters.`)
           return false
         }
@@ -536,15 +541,17 @@ export default function ContractModal({
                       aria-describedby="contract-scope-of-work-help"
                       data-testid="contract-scope-of-work-input"
                       rows={10}
-                      maxLength={CONTRACT_SCOPE_OF_WORK_MAX}
                       value={formData.scopeOfWork}
-                      onChange={e => handleInputChange('scopeOfWork', e.target.value)}
+                      onChange={e => {
+                        scopeEdited.current = true
+                        handleInputChange('scopeOfWork', e.target.value)
+                      }}
                       className="w-full min-h-[12rem] px-3 py-2 border border-gray-300 rounded-ui text-base leading-relaxed text-gray-900 bg-white focus:ring-2 focus:ring-brand-600 focus:border-brand-600"
                       placeholder="Describe the work included..."
                     />
-                    {formData.scopeOfWork.length > CONTRACT_SCOPE_OF_WORK_MAX * 0.9 && (
+                    {scopeCount > CONTRACT_SCOPE_OF_WORK_MAX * 0.9 && (
                       <p className="mt-1 text-sm text-gray-900">
-                        {formData.scopeOfWork.length.toLocaleString('en-US')} / {CONTRACT_SCOPE_OF_WORK_MAX.toLocaleString('en-US')} characters
+                        {scopeCount.toLocaleString('en-US')} / {CONTRACT_SCOPE_OF_WORK_MAX.toLocaleString('en-US')} characters
                       </p>
                     )}
                   </div>
@@ -978,7 +985,7 @@ export default function ContractModal({
                     )}
                     {formData.agreementType !== 'contingency' && formData.scopeOfWork.trim() && (
                       <p data-testid="contract-scope-of-work-review" className="mt-2 max-h-60 overflow-y-auto rounded-ui border border-gray-300 bg-white p-3 text-sm text-gray-900 whitespace-pre-wrap break-words">
-                        {formData.scopeOfWork.trim()}
+                        {contractScopeAsStored(formData.scopeOfWork)}
                       </p>
                     )}
                   </div>

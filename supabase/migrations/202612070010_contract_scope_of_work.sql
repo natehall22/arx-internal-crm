@@ -3,8 +3,8 @@
 -- pages) and shows on the signing screen. Installation and repair agreements only; contingency agreements store null.
 --
 -- Additive and nullable. No backfill: contracts made before this keep no scope (their signed PDFs are never re-rendered).
--- NOT applied. Apply BEFORE the code (the create route retries without the column if it is missing, so a late apply
--- only drops the scope from agreements sent in between — it does not break sending).
+-- NOT applied. Apply BEFORE the code: until it is applied the create route refuses (503) an agreement that carries a
+-- scope rather than send it without one; agreements with no scope send as before.
 alter table public.order_form_contracts
   add column if not exists scope_of_work text;
 
@@ -18,7 +18,7 @@ alter table public.order_form_contracts
 -- A contract is created already sent (status pending_customer), so its scope is part of what was sent and then signed:
 -- it never changes after the insert. A different scope means voiding the agreement and sending a new one.
 create or replace function public.order_form_contracts_scope_frozen()
-returns trigger language plpgsql as $$
+returns trigger language plpgsql set search_path = public as $$
 begin
   if new.scope_of_work is distinct from old.scope_of_work then
     raise exception 'an agreement''s scope of work cannot be changed after it is sent; void it and send a new agreement'

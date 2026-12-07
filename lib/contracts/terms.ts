@@ -1,4 +1,5 @@
 import type { DocumentBrand } from '@/lib/org-brand'
+import { pdfSafe } from '@/lib/pdf/pdf-text'
 
 /**
  * Contract terms — the ONE source (Nathan, 2026-11-06: the PDF wording wins). The signing screens
@@ -240,21 +241,62 @@ export const CONTRACT_SCOPE_OF_WORK_MAX = 20000
 export const contractScopeOfWorkReference = (firstPage: number, lastPage: number) =>
   `Scope of work: see ${firstPage === lastPage ? `page ${firstPage}` : `pages ${firstPage}-${lastPage}`} (part of this Agreement).`
 
+const SCOPE_FRACTIONS: Record<string, string> = {
+  '½': '1/2', '⅓': '1/3', '⅔': '2/3', '¼': '1/4', '¾': '3/4', '⅕': '1/5', '⅖': '2/5', '⅗': '3/5', '⅘': '4/5', '⅙': '1/6',
+  '⅚': '5/6', '⅐': '1/7', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8', '⅑': '1/9', '⅒': '1/10',
+}
+// Built at run time: the `u` flag and \p{} are past the es5 target's regex checks.
+const SCOPE_EMOJI = new RegExp('\\p{Extended_Pictographic}|[\\u{1F3FB}-\\u{1F3FF}\\u{1F1E6}-\\u{1F1FF}\\uFE0E\\uFE0F\\u200D\\u20E3]', 'gu')
+const SCOPE_PRIMES: Record<string, string> = { '′': "'", '″': '"', '‴': "'''", '‵': "'", '‶': '"' }
+
 /**
- * Cleans typed scope text: CRLF → LF, tabs → 4 spaces, trailing spaces per line removed, blank lines at the ends dropped.
- * Line breaks and indentation inside are kept. Empty → null. Longer than the cap → 'too_long' (the route refuses it).
+ * Folds the scope ONCE, at save, to what the contract PDF's Helvetica (WinAnsi) can print, so the signing screen and the
+ * signed PDF show the very same text (`pdfSafe` then has nothing left to change): fractions → "5/8" (with a space after a
+ * digit: "2⅝" → "2 5/8"), primes → ' and ", a check mark → "-" as a list marker at the start of a line and "Yes"
+ * elsewhere (a cross → "x" / "No"), emoji removed, and any other character `pdfSafe` cannot print → its ASCII form when
+ * one exists (accents, arrows), else removed — never "?".
+ */
+function foldScopeText(text: string): string {
+  let s = text.normalize('NFC')
+  s = s.replace(/(\d?)([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅐⅛⅜⅝⅞⅑⅒])/g, (_m, d: string, f: string) => `${d}${d ? ' ' : ''}${SCOPE_FRACTIONS[f]}`)
+  s = s.replace(/[′″‴‵‶]/g, (c) => SCOPE_PRIMES[c])
+  s = s.replace(/(^|\n)([ \t]*)[✓✔☑✅]️?/g, '$1$2-').replace(/(^|\n)([ \t]*)[✗✘☒❌]️?/g, '$1$2x')
+  s = s.replace(/[✓✔☑✅]️?/g, 'Yes').replace(/[✗✘☒❌]️?/g, 'No')
+  // Emoji, with their joiners, variation selectors, skin tones and flag letters.
+  s = s.replace(SCOPE_EMOJI, '')
+  let out = ''
+  for (const ch of s) {
+    if (ch === '\n' || ch === '\t') {
+      out += ch
+      continue
+    }
+    const safe = pdfSafe(ch)
+    out += safe.includes('?') && ch !== '?' ? '' : safe
+  }
+  return out
+}
+
+/**
+ * Cleans typed scope text: folded for the PDF font (above), CRLF → LF, tabs → 4 spaces, runs of spaces inside a line → one
+ * (leading indentation kept — exactly how the PDF wraps it), trailing spaces per line removed, blank lines at the ends
+ * dropped; line breaks kept. Idempotent. Empty → null. Longer than the cap AFTER cleaning → 'too_long' (the Send Agreement
+ * screen counts this same cleaned string).
  */
 export function cleanContractScope(value: unknown): string | null | 'too_long' {
   if (typeof value !== 'string') return null
-  const v = value
-    .replace(/\r\n?/g, '\n')
-    .replace(/\t/g, '    ')
-    .split('\n')
-    .map((line) => line.replace(/\s+$/, ''))
-    .join('\n')
-    .replace(/^\n+|\n+$/g, '')
+  const v = contractScopeAsStored(value)
   if (!v.trim()) return null
   return v.length > CONTRACT_SCOPE_OF_WORK_MAX ? 'too_long' : v
+}
+
+/** The cleaned text with no cap applied — what is stored and counted against the cap (Send Agreement's counter uses it). */
+export function contractScopeAsStored(value: string): string {
+  return foldScopeText(value.replace(/\r\n?/g, '\n'))
+    .replace(/\t/g, '    ')
+    .split('\n')
+    .map((line) => line.replace(/\s+$/, '').replace(/(\S) {2,}(?=\S)/g, '$1 '))
+    .join('\n')
+    .replace(/^\n+|\n+$/g, '')
 }
 
 /** The scope a contract prints, or null (none stored, a contingency agreement, or blank). The ONE reader for screen and PDF. */

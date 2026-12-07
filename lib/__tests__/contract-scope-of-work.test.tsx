@@ -91,6 +91,13 @@ describe('terms helpers', () => {
     expect(cleanContractScope(null)).toBeNull()
     expect(cleanContractScope('x'.repeat(20001))).toBe('too_long')
   })
+  it('folds once at save to what the PDF font prints (never "?"), collapses inner spaces, keeps indentation; idempotent', () => {
+    const raw = '✓ Ice & water   shield\n  ✔ 2⅝" ring-shank nails, ¾ ply\nDeck 6′ x 8″ ✓ 👍🏽 done ✗\nJosé → haul away 🏠\n\t☃ snow guard'
+    const v = cleanContractScope(raw) as string
+    expect(v).toBe('- Ice & water shield\n  - 2 5/8" ring-shank nails, 3/4 ply\nDeck 6\' x 8" Yes done No\nJosé -> haul away\n     snow guard')
+    expect(v).not.toMatch(/\?/)
+    expect(cleanContractScope(v)).toBe(v)
+  })
   it('contractScopeOfWork: none for contingency or blank', () => {
     expect(contractScopeOfWork({ agreement_type: 'installation', scope_of_work: 'A' })).toBe('A')
     expect(contractScopeOfWork({ agreement_type: 'repair', scope_of_work: 'A' })).toBe('A')
@@ -186,6 +193,18 @@ describe('signing screen', () => {
     expect(norm(`${section.querySelectorAll('p')[0].textContent} ${body.textContent}`)).toBe(pdf)
   })
 
+  it('screen text equals the text the PDF draws for ⅝, 6′ x 8″, ✓ and an emoji (folded at save)', async () => {
+    const stored = cleanContractScope('Valley:   ✓ 2⅝" nails\n    Deck 6′ x 8″ 👍\n  - drip   edge') as string
+    render(<ContractSigningForm contract={row('installation', { scope_of_work: stored })} token="tok" brand={DOC} cancellationNotice={notice} />)
+    const shown = (screen.getByTestId('contract-scope-of-work').querySelector('.whitespace-pre-wrap') as HTMLElement).textContent as string
+    const runs = pdfTextRuns(await generateContractPdf(row('installation', { scope_of_work: stored }), DOC))
+    const start = runs.indexOf(CONTRACT_SCOPE_OF_WORK_NOTE) + 1
+    const drawn = runs.slice(start, runs.findIndex((r, i) => i > start && /^Page \d+ of \d+ \|/.test(r))).map((r) => r.replace(/\\"/g, '"'))
+    // line for line, spaces included: nothing for pdfSafe left to change
+    expect(drawn.join('\n')).toBe(shown)
+    expect(shown).toBe('Valley: Yes 2 5/8" nails\n    Deck 6\' x 8"\n  - drip edge')
+  })
+
   it('no scope (or contingency): no section', () => {
     const a = render(<ContractSigningForm contract={row('installation')} token="tok" brand={DOC} cancellationNotice={notice} />)
     expect(screen.queryByTestId('contract-scope-of-work')).toBeNull()
@@ -238,6 +257,32 @@ describe('Send Agreement modal', () => {
       fireEvent.click(contingency)
       expect(screen.queryByTestId('contract-scope-of-work-input')).toBeNull()
     }
+  })
+
+  it('reopening keeps the text the rep edited or cleared in this session', () => {
+    const view = (isOpen: boolean) => (
+      <ContractModal isOpen={isOpen} onClose={() => undefined} opportunityId="opp-1" customerName="Pat" customerEmail="" customerPhone="" projectAddress="1 Elm" projectCost={100} scopeOfWork={SCOPE} />
+    )
+    const r = render(view(true))
+    fireEvent.change(screen.getByTestId('contract-scope-of-work-input'), { target: { value: '' } })
+    r.rerender(view(false))
+    r.rerender(view(true))
+    expect((screen.getByTestId('contract-scope-of-work-input') as HTMLTextAreaElement).value).toBe('')
+    fireEvent.change(screen.getByTestId('contract-scope-of-work-input'), { target: { value: 'Only the valley' } })
+    r.rerender(view(false))
+    r.rerender(view(true))
+    expect((screen.getByTestId('contract-scope-of-work-input') as HTMLTextAreaElement).value).toBe('Only the valley')
+  })
+
+  it('the length check counts the cleaned text (tabs expanded), the same string the server caps', () => {
+    open()
+    const box = screen.getByTestId('contract-scope-of-work-input') as HTMLTextAreaElement
+    expect(box.getAttribute('maxlength')).toBeNull()
+    fireEvent.change(box, { target: { value: '\t'.repeat(5000) + 'b' } })
+    expect(screen.getByText(/20,001 \/ 20,000 characters/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Repair Agreement/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Next/ }))
+    expect(screen.getByText(/The scope of work is too long/)).toBeTruthy()
   })
 
   it('the trimmed scope is what is sent to the create route', async () => {
