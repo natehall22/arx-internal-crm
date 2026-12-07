@@ -18,6 +18,9 @@ import {
   cleanRoofColor,
   contractShingleFieldLabel,
   contractShingleLabel,
+  contractScopeOfWork,
+  CONTRACT_SCOPE_OF_WORK_NOTE,
+  CONTRACT_SCOPE_OF_WORK_TITLE,
   REPAIR_TERMS,
   type CancellationNotice,
 } from '@/lib/contracts/terms'
@@ -38,6 +41,8 @@ interface Contract {
   scope_gutters: boolean
   scope_siding: boolean
   scope_other: string | null
+  /** The quote's scope of work as sent (frozen on the contract); printed on the PDF too. */
+  scope_of_work?: string | null
   payment_method: string
   finance_company: string | null
   deposit_amount: number
@@ -92,6 +97,7 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
   const [pdfUrl, setPdfUrl] = useState<string | null>(null)
   const colorToConfirm = cleanRoofColor(contract.roof_color)
   const shingleLabel = contractShingleLabel(contract)
+  const scopeOfWork = contractScopeOfWork(contract)
   // A pending contract never carries the legacy landscaping initials; the filter keeps the map below total.
   const acknowledgements = installationAcknowledgements(contract).filter((a) => a.key !== 'landscaping')
   const ackInitials: Record<string, [string, (v: string) => void]> = {
@@ -352,6 +358,14 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                 )}
               </div>
             </section>
+
+            {scopeOfWork && (
+              <section data-testid="contract-scope-of-work">
+                <h2 className="text-lg font-bold text-black border-b pb-2 mb-4">{CONTRACT_SCOPE_OF_WORK_TITLE}</h2>
+                <p className="text-sm text-black mb-2">{CONTRACT_SCOPE_OF_WORK_NOTE}</p>
+                <p className="text-base leading-relaxed text-black whitespace-pre-wrap break-words">{scopeOfWork}</p>
+              </section>
+            )}
 
             {!isContingency ? (
               <section>

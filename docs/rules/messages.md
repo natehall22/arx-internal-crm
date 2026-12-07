@@ -39,6 +39,7 @@ message OFF) — ARX is unchanged unless both. Migration `202611120050_customer_
   row, never `resolveOrgBrand`'s legacy fallback; any of the three blank → nothing is sent, due rows become `blocked`
   (re-tried hourly, sent once fixed if still in their window), Settings lists the fix and owners get "Customer emails are
   stopped" on Today (`loadCustomerMessagesBlockedQueue`). The SMTP account must be allowed to send as that address.
+  On Resend the address must be at the company's verified `settings.mail.from_domain`, else the no-reply From is used.
   **Claim + daily cap are ONE SQL step** `customer_message_claim` (per (company, address) advisory lock; counts sent,
   sending and failed-with-tries-left rows by the address recorded at claim). **Timeouts / dropped connections = unknown**:
   retried only after 6 h, with the same Message-ID (`<cm-<row id>@<company host>>`) and the same links (link token =
@@ -50,7 +51,12 @@ message OFF) — ARX is unchanged unless both. Migration `202611120050_customer_
   `/api/m/<token>/unsubscribe` (public, host-fenced, hashed per-message token) → `customer_message_suppressions`
   (`suppressAddress` is the ONE writer — a provider's bounce/complaint webhook must call it) + the customer flag; turning
   back on needs "the customer asked". A 5xx on the recipient at send time suppresses as bounced. **Not visible over plain
-  SMTP:** later bounces (DSN mail) and spam complaints — needs a provider with webhooks.
+  SMTP:** later bounces (DSN mail) and spam complaints — needs a provider with webhooks. **Through Resend (2026-12-07):** the send call always accepts, so
+  bad addresses arrive later at `POST /api/webhooks/resend` (`lib/resend-webhook.ts`): Svix-signed with env
+  `RESEND_WEBHOOK_SECRET` (unset → 503, nothing read), permanent bounce → 'bounced', spam complaint → 'complained', through
+  `suppressAddress`. The company comes from the event's From (its own `settings.mail.from_domain`, or the exact
+  `"<name>" <no-reply@COMPANY_MAIL_FROM_DOMAIN>`; same-name twins narrowed to the one that emailed that address in 30 days);
+  not exactly one company or not exactly one recipient → logged, nothing suppressed. Idempotent (first row per address wins).
 
 - `/m/<token>` (public) also shows a "done" visit's photos (signed 1 h URLs) for 90 days.
 

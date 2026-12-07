@@ -19,6 +19,8 @@ jest.mock('@/lib/crm-email-from', () => ({ getCrmEmailFrom: () => 'crm@example.t
 let db: ReturnType<typeof createFakeDb>
 /** When set, an insert into order_form_contracts whose row has `roof_color` fails with this error (migration not applied). */
 let colorInsertError: { code: string; message: string } | null = null
+/** Same for `scope_of_work` (migration 202612070010 not applied). */
+let scopeInsertError: { code: string; message: string } | null = null
 jest.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
     ...(db.client as any),
@@ -28,11 +30,22 @@ jest.mock('@/lib/supabase/service', () => ({
       return new Proxy(b, {
         get: (target, k: string) => {
           const v = target[k]
+          // The route's column probe (select 'scope_of_work') fails the same way while the migration is missing.
+          if (k === 'select' && scopeInsertError) {
+            return (cols: string, ...rest: unknown[]) => {
+              if (String(cols) !== 'scope_of_work') return v.call(target, cols, ...rest)
+              const p: any = new Proxy(function () {}, {
+                get: (_t, key) => (key === 'then' ? (res: (x: unknown) => void) => res({ data: null, error: scopeInsertError, count: null }) : () => p),
+              })
+              return p
+            }
+          }
           if (k !== 'insert') return typeof v === 'function' ? v.bind(target) : v
           return (row: any) => {
-            if (colorInsertError && row && 'roof_color' in row) {
+            const fail = (colorInsertError && row && 'roof_color' in row && colorInsertError) || (scopeInsertError && row && 'scope_of_work' in row && scopeInsertError)
+            if (fail) {
               const p: any = new Proxy(function () {}, {
-                get: (_t, key) => (key === 'then' ? (res: (x: unknown) => void) => res({ data: null, error: colorInsertError, count: null }) : () => p),
+                get: (_t, key) => (key === 'then' ? (res: (x: unknown) => void) => res({ data: null, error: fail, count: null }) : () => p),
               })
               return p
             }
@@ -69,6 +82,7 @@ const post = (b: unknown) =>
 
 beforeEach(() => {
   colorInsertError = null
+  scopeInsertError = null
   authResult = admin
   db = createFakeDb({
     orgs: [{ id: 'org-a', original_brand: true }, { id: 'org-b', original_brand: true }],
@@ -166,6 +180,81 @@ describe('roof color on the installation agreement (2026-11-12)', () => {
     const err = jest.spyOn(console, 'error').mockImplementation(() => {})
     expect((await post(install({ roofColor: 'Black' }))).status).toBe(500)
     err.mockRestore()
+  })
+})
+
+describe('scope of work from the quote (2026-12-07)', () => {
+  const install = (over: Record<string, unknown> = {}) => ({ ...body('opp-a'), agreementType: 'installation', projectCost: 15000, roofColor: 'Black', ...over })
+  const written = () => db.writes.find((w) => w.table === 'order_form_contracts' && w.op === 'insert')
+
+  test('saved on create: line breaks and indentation kept, Windows line ends and blank ends cleaned', async () => {
+    const res = await post(install({ scopeOfWork: '\r\n\r\nTear-off 32.5 SQ\r\n  - Replace decking as needed   \r\n\tFraming repair\r\n\r\n' }))
+    expect(res.status).toBe(200)
+    expect(written()?.rows[0]).toMatchObject({ scope_of_work: 'Tear-off 32.5 SQ\n  - Replace decking as needed\n    Framing repair' })
+  })
+
+  test('a repair agreement carries it too', async () => {
+    expect((await post({ ...body('opp-a'), agreementType: 'repair', projectCost: 900, scopeOfWork: 'Replace 3 pipe boots' })).status).toBe(200)
+    expect(written()?.rows[0]).toMatchObject({ scope_of_work: 'Replace 3 pipe boots' })
+  })
+
+  test('a contingency agreement never stores one; blank sends no key', async () => {
+    expect((await post({ ...body('opp-a'), scopeOfWork: 'Tear-off' })).status).toBe(200)
+    expect(written()?.rows[0]).not.toHaveProperty('scope_of_work')
+    db.writes.length = 0
+    expect((await post(install({ scopeOfWork: '  \n \n' }))).status).toBe(200)
+    expect(written()?.rows[0]).not.toHaveProperty('scope_of_work')
+  })
+
+  test('over the cap: 400 and nothing written', async () => {
+    const res = await post(install({ scopeOfWork: 'x'.repeat(20001) }))
+    expect(res.status).toBe(400)
+    expect(written()).toBeUndefined()
+  })
+
+  test('missing scope_of_work column + a scope: 503, nothing written (pending agreement not voided)', async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    db.tables.order_form_contracts.push({ id: 'c-a', org_id: 'org-a', opportunity_id: 'opp-a', agreement_type: 'installation', status: 'pending_customer' })
+    scopeInsertError = { code: 'PGRST204', message: "Could not find the 'scope_of_work' column of 'order_form_contracts' in the schema cache" }
+    const res = await post(install({ scopeOfWork: 'Tear-off' }))
+    expect(res.status).toBe(503)
+    expect((await res.json()).error).toBe("Scope of work can't be saved yet. Ask an admin, or clear the scope to send without it.")
+    expect(db.writes).toEqual([])
+    expect(db.tables.order_form_contracts.find((r: any) => r.id === 'c-a')?.status).toBe('pending_customer')
+    err.mockRestore()
+  })
+
+  test('probe fails closed: a transient read error with a scope → 503 before sale credit or void', async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    db.tables.order_form_contracts.push({ id: 'c-a', org_id: 'org-a', opportunity_id: 'opp-a', agreement_type: 'installation', status: 'pending_customer' })
+    scopeInsertError = { code: '57014', message: 'canceling statement due to statement timeout' }
+    const res = await post(install({ scopeOfWork: 'Tear-off', saleCredit: { closerUserId: 'u-a', isSelfGenerated: true } }))
+    expect(res.status).toBe(503)
+    expect(db.writes).toEqual([])
+    expect(db.tables.order_form_contracts.find((r: any) => r.id === 'c-a')?.status).toBe('pending_customer')
+    err.mockRestore()
+  })
+
+  test('missing scope_of_work column + blank scope: sends as before (with the roof_color retry still working)', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    scopeInsertError = { code: '42703', message: 'column "scope_of_work" of relation "order_form_contracts" does not exist' }
+    expect((await post(install({ scopeOfWork: '  ' }))).status).toBe(200)
+    expect(written()?.rows[0]).not.toHaveProperty('scope_of_work')
+    db.writes.length = 0
+    colorInsertError = { code: '42703', message: 'column "roof_color" of relation "order_form_contracts" does not exist' }
+    expect((await post(install({ scopeOfWork: '' }))).status).toBe(200)
+    expect(written()?.rows[0]).not.toHaveProperty('roof_color')
+    warn.mockRestore()
+  })
+
+  test('the cap counts the cleaned text: leading tabs expanded past the cap (5,000 tabs = 20,001 chars) → 400', async () => {
+    const res = await post(install({ scopeOfWork: '\t'.repeat(5000) + 'b' }))
+    expect(res.status).toBe(400)
+  })
+
+  test('stored folded: fractions, primes, check marks, emoji', async () => {
+    expect((await post(install({ scopeOfWork: '✓ 2⅝" nails, 6′ x 8″ 👍' }))).status).toBe(200)
+    expect(written()?.rows[0]).toMatchObject({ scope_of_work: `- 2 5/8" nails, 6' x 8"` })
   })
 })
 

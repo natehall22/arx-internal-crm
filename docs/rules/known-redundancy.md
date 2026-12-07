@@ -39,7 +39,7 @@ Status: **open** = still to fold; **closed** = done (kept for history); **keep**
 | KR-25 | open | `mentionable` resolves a viewer per user (old 17) | Entries below |
 | KR-26 | open | Job catch-up runs the full Materials load per job (old 26) | Entries below |
 | KR-27 | open | Trade slug literals after `org_trades` (old 27) | Entries below |
-| KR-28 | open | `orgs.settings` writers not all on `mergeOrgSettings` (old 25) | `multi-company.md` |
+| KR-28 | open | `orgs.settings` writers not all on `mergeOrgSettings` (old 25). Note 2026-12-07: the read-then-write writers (`/api/admin/email-blasts`, `admin/data` `dashboard_settings`) can write back a stale `settings.mail` over a `release_backups.company_mail_setting` switch made between their read and write (ms window; re-run the switch's preview to confirm) | `multi-company.md` |
 | KR-29 | open | Pitch → area multiplier twice (old 21) | Entries below |
 | KR-30 | open | `median()` in 6 files (old 22) | Entries below |
 | KR-31 | open | Metre-distance formula copies (old 23) | Entries below |

@@ -1293,7 +1293,8 @@ function LeaderboardFilterControls({
 }) {
   // Mirrors the dashboard's picker (select + two date inputs) in the Sisu dark theme.
   const controlClass =
-    'min-h-tap rounded-lg border border-gray-700 bg-gray-900 px-3 py-1.5 text-base font-semibold text-white sm:text-xs focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500'
+    // bg-slate-950 picks up the dark-field rule in globals.css; the global `select { color: dark !important }` hid the text on bg-gray-900.
+    'min-h-tap rounded-lg border border-gray-700 bg-slate-950 px-3 py-1.5 text-base font-semibold text-white [color-scheme:dark] sm:text-xs focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500'
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -1304,7 +1305,7 @@ function LeaderboardFilterControls({
         className={controlClass}
       >
         {TIME_FRAMES.map((tf) => (
-          <option key={tf} value={tf} className="bg-gray-900 text-white">
+          <option key={tf} value={tf} className="bg-slate-950 text-white">
             {TIME_FRAME_SELECT_LABELS[tf]}
           </option>
         ))}

@@ -5,6 +5,10 @@ import {
   contractShingleFieldLabel,
   contractShingleLabel,
   CONTINGENCY_TERMS,
+  CONTRACT_SCOPE_OF_WORK_NOTE,
+  CONTRACT_SCOPE_OF_WORK_TITLE,
+  contractScopeOfWork,
+  contractScopeOfWorkReference,
   formatContractDate as formatDate,
   INSTALLATION_SIGNING_STATEMENT,
   INSTALLATION_TERMS,
@@ -14,6 +18,7 @@ import {
   noticeOfCancellation,
   REPAIR_TERMS,
 } from '@/lib/contracts/terms'
+import { pdfSafe } from '@/lib/pdf/pdf-text'
 
 export interface ContractData {
   id: string
@@ -31,6 +36,7 @@ export interface ContractData {
   scope_gutters?: boolean
   scope_siding?: boolean
   scope_other?: string
+  scope_of_work?: string | null
   payment_method?: string
   finance_company?: string
   deposit_amount?: number
@@ -62,7 +68,13 @@ function formatCurrency(amount?: number): string {
   }).format(amount)
 }
 
-function wrapText(doc: jsPDF, text: string, maxWidth: number): string[] {
+/**
+ * `preformatted` (the scope of work): each line keeps its leading indentation (wrapped continuations keep it too), runs of
+ * spaces collapse only between words, and a word wider than the line (a long part number, a URL) is broken across lines
+ * instead of running off the page. Without it the output is exactly what it always was (golden hashes).
+ */
+function wrapText(doc: jsPDF, text: string, maxWidth: number, opts?: { preformatted?: boolean }): string[] {
+  if (opts?.preformatted) return wrapPreformatted(doc, text, maxWidth)
   const lines: string[] = []
   const paragraphs = text.split('\n')
   
@@ -91,6 +103,106 @@ function wrapText(doc: jsPDF, text: string, maxWidth: number): string[] {
   }
   
   return lines
+}
+
+function wrapPreformatted(doc: jsPDF, text: string, maxWidth: number): string[] {
+  const lines: string[] = []
+  for (const raw of text.split('\n')) {
+    if (!raw.trim()) {
+      lines.push('')
+      continue
+    }
+    const indentMatch = /^ */.exec(raw)?.[0] ?? ''
+    // Never let indentation eat more than a third of the line.
+    let indent = indentMatch
+    while (indent && doc.getTextWidth(indent) > maxWidth / 3) indent = indent.slice(1)
+    const room = maxWidth - doc.getTextWidth(indent)
+    const words = raw.trim().split(/ +/)
+    let current = ''
+    const push = (line: string) => lines.push(indent + line)
+    for (let word of words) {
+      // A word too wide for a line by itself: break it by characters.
+      while (doc.getTextWidth(word) > room) {
+        if (current) {
+          push(current)
+          current = ''
+        }
+        let cut = word.length - 1
+        while (cut > 1 && doc.getTextWidth(word.slice(0, cut)) > room) cut--
+        push(word.slice(0, cut))
+        word = word.slice(cut)
+      }
+      const test = current ? `${current} ${word}` : word
+      if (current && doc.getTextWidth(test) > room) {
+        push(current)
+        current = word
+      } else {
+        current = test
+      }
+    }
+    if (current) push(current)
+  }
+  return lines
+}
+
+/** Layout of the "Scope of Work" pages: body font, line height and where body text starts on the first / later pages. */
+const SCOPE_FONT_SIZE = 10
+const SCOPE_LINE_HEIGHT = 13.5
+const SCOPE_BOTTOM_GAP = 60
+
+/**
+ * The scope of work split into page-sized line groups, measured with the body font before anything is drawn, so the
+ * page count (and every "Page N of M" footer) is known up front. Empty when the contract carries no scope.
+ */
+function layoutScopePages(doc: jsPDF, contract: ContractData, margin: number, pageHeight: number, contentWidth: number): string[][] {
+  const scope = contractScopeOfWork(contract)
+  if (!scope) return []
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(SCOPE_FONT_SIZE)
+  const lines = wrapText(doc, pdfSafe(scope), contentWidth, { preformatted: true })
+  const pages: string[][] = []
+  let page: string[] = []
+  let y = margin + 46 // first page: title + note
+  const bottom = pageHeight - SCOPE_BOTTOM_GAP
+  for (const line of lines) {
+    if (y > bottom) {
+      pages.push(page)
+      page = []
+      y = margin + 30 // later pages: "(continued)" title only
+    }
+    // A blank line never starts a page.
+    if (!line && page.length === 0 && pages.length > 0) continue
+    page.push(line)
+    y += SCOPE_LINE_HEIGHT
+  }
+  if (page.length) pages.push(page)
+  return pages
+}
+
+/** Draws the scope pages laid out above, each on a new page; `footer(i)` is called as page i (0-based) ends. */
+function drawScopePages(doc: jsPDF, pages: string[][], margin: number, pageWidth: number, footer: (i: number) => void): void {
+  pages.forEach((lines, i) => {
+    doc.addPage()
+    doc.setTextColor(0)
+    let y = margin
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(14)
+    doc.text(i === 0 ? CONTRACT_SCOPE_OF_WORK_TITLE : `${CONTRACT_SCOPE_OF_WORK_TITLE} (continued)`, pageWidth / 2, y, { align: 'center' })
+    y += 30
+    if (i === 0) {
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(9)
+      doc.text(CONTRACT_SCOPE_OF_WORK_NOTE, margin, y - 8)
+      y += 16
+    }
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(SCOPE_FONT_SIZE)
+    for (const line of lines) {
+      if (line) doc.text(line, margin, y)
+      y += SCOPE_LINE_HEIGHT
+    }
+    footer(i)
+  })
 }
 
 function generateContingencyPdf(contract: ContractData, brand: DocumentBrand): Buffer {
@@ -222,6 +334,9 @@ function generateRepairPdf(contract: ContractData, brand: DocumentBrand): Buffer
   const margin = 42
   const contentWidth = pageWidth - margin * 2
   let y = margin
+  // The quote's scope of work prints on its own page(s) after this one (empty: the one-page agreement, unchanged).
+  const scopePages = layoutScopePages(doc, contract, margin, pageHeight, contentWidth)
+  const totalPages = 1 + scopePages.length
 
   const addWrapped = (text: string, fontSize = 8.5, gap = 9) => {
     doc.setFontSize(fontSize)
@@ -275,6 +390,7 @@ function generateRepairPdf(contract: ContractData, brand: DocumentBrand): Buffer
   ].filter(Boolean).join(', ') || 'As listed above'
 
   addWrapped(`Work: ${scope}`)
+  if (scopePages.length) addWrapped(contractScopeOfWorkReference(2, totalPages))
   addWrapped(`Price: ${formatCurrency(contract.project_cost)}`)
   if (contract.payment_method) {
     addWrapped(`Payment: ${contract.payment_method}${contract.payment_method === 'finance' && contract.finance_company ? ` (${contract.finance_company})` : ''}`)
@@ -351,7 +467,14 @@ function generateRepairPdf(contract: ContractData, brand: DocumentBrand): Buffer
 
   doc.setFontSize(7)
   doc.setTextColor(100)
-  doc.text(`Page 1 of 1 | ${brand.legalName}`, pageWidth / 2, pageHeight - 24, { align: 'center' })
+  doc.text(`Page 1 of ${totalPages} | ${brand.legalName}`, pageWidth / 2, pageHeight - 24, { align: 'center' })
+
+  drawScopePages(doc, scopePages, margin, pageWidth, (i) => {
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(7)
+    doc.setTextColor(100)
+    doc.text(`Page ${i + 2} of ${totalPages} | ${brand.legalName}`, pageWidth / 2, pageHeight - 24, { align: 'center' })
+  })
 
   return Buffer.from(doc.output('arraybuffer'))
 }
@@ -376,12 +499,18 @@ export async function generateContractPdf(contract: ContractData, brand: Documen
   const margin = 50
   const contentWidth = pageWidth - (margin * 2)
   let y = margin
+  // The quote's scope of work, on its own page(s) right after the Order Form (none stored: the 7-page agreement, unchanged).
+  const scopePages = layoutScopePages(doc, contract, margin, pageHeight, contentWidth)
+
+  // 7 pages plus the scope pages. (A very long Order Form that runs onto another page is not counted: that was so before
+  // the scope existed. The footer is drawn as each page ends, so a contract without a scope prints byte for byte as before.)
+  const totalPages = 7 + scopePages.length
   let pageNum = 1
 
   const addPageNumber = () => {
     doc.setFontSize(8)
     doc.setTextColor(100)
-    doc.text(`Page ${pageNum} of 7 | ${brand.legalName}`, pageWidth / 2, pageHeight - 30, { align: 'center' })
+    doc.text(`Page ${pageNum} of ${totalPages} | ${brand.legalName}`, pageWidth / 2, pageHeight - 30, { align: 'center' })
     doc.setTextColor(0)
   }
 
@@ -474,6 +603,12 @@ export async function generateContractPdf(contract: ContractData, brand: Documen
   y += 16
   doc.text(`Est. Completion Date: ${formatDate(contract.est_completion_date)}`, margin, y)
   y += 16
+  // The line pointing at the scope pages is written once the Order Form is drawn (it may run onto another page first).
+  let scopeReference: { page: number; y: number } | null = null
+  if (scopePages.length) {
+    scopeReference = { page: doc.getNumberOfPages(), y }
+    y += 16
+  }
 
   if (contract.exclusions) {
     doc.text('Exclusions / Observations:', margin, y)
@@ -614,7 +749,23 @@ export async function generateContractPdf(contract: ContractData, brand: Documen
     doc.setTextColor(0)
   }
 
+  if (scopeReference) {
+    const first = doc.getNumberOfPages() + 1
+    const orderFormEnd = doc.getNumberOfPages()
+    doc.setPage(scopeReference.page)
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(10)
+    doc.setTextColor(0)
+    doc.text(contractScopeOfWorkReference(first, first + scopePages.length - 1), margin, scopeReference.y)
+    doc.setPage(orderFormEnd)
+  }
+
   addPageNumber()
+
+  drawScopePages(doc, scopePages, margin, pageWidth, () => {
+    pageNum++
+    addPageNumber()
+  })
 
   // PAGES 3-5: Terms and Conditions
   doc.addPage()

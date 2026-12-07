@@ -1,4 +1,5 @@
 import type { DocumentBrand } from '@/lib/org-brand'
+import { pdfSafe } from '@/lib/pdf/pdf-text'
 
 /**
  * Contract terms — the ONE source (Nathan, 2026-11-06: the PDF wording wins). The signing screens
@@ -225,6 +226,105 @@ export function contractShingleFieldLabel(scope: ScopeFlags | null | undefined):
 
 /** Sentence form of the label for messages ("shingle and color"). */
 export const shingleFieldLabelInSentence = (label: string) => label.replace(' & ', ' and ').toLowerCase()
+
+/**
+ * Scope of work (Nathan, 2026-12-07): the quote's own scope text, prefilled in Send Agreement (the rep may trim it) and
+ * stored on the contract (`order_form_contracts.scope_of_work`, frozen by a DB trigger once inserted — a contract is born
+ * sent). Installation and repair agreements only. The signing screen and the PDF both print it under this title and note.
+ * It is the company's own text: nothing here adds or assumes a company name.
+ */
+export const CONTRACT_SCOPE_OF_WORK_TITLE = 'Scope of Work'
+export const CONTRACT_SCOPE_OF_WORK_NOTE = 'This scope of work is part of this Agreement.'
+/** Same cap as the DB check (migration 202612070010). */
+export const CONTRACT_SCOPE_OF_WORK_MAX = 20000
+/** The line in the PDF's work section that points at the scope pages (both agreement types). */
+export const contractScopeOfWorkReference = (firstPage: number, lastPage: number) =>
+  `Scope of work: see ${firstPage === lastPage ? `page ${firstPage}` : `pages ${firstPage}-${lastPage}`} (part of this Agreement).`
+
+const SCOPE_FRACTIONS: Record<string, string> = {
+  '½': '1/2', '⅓': '1/3', '⅔': '2/3', '¼': '1/4', '¾': '3/4', '⅕': '1/5', '⅖': '2/5', '⅗': '3/5', '⅘': '4/5', '⅙': '1/6',
+  '⅚': '5/6', '⅐': '1/7', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8', '⅑': '1/9', '⅒': '1/10',
+}
+// Built at run time (the `u` flag is past the es5 target's regex checks). Emoji joiners, variation selectors, skin tones,
+// flag letters and keycap marks: always removed. Pictographs themselves (emoji, but also ® © ™ and arrows such as ↔) are
+// NOT matched by class: each goes through `pdfSafe`, so ® © ™ stay, ↔ becomes "<->", and an emoji (no mapping) is removed.
+const SCOPE_EMOJI_PART = new RegExp('^[\\u{1F3FB}-\\u{1F3FF}\\u{1F1E6}-\\u{1F1FF}\\uFE0E\\uFE0F\\u200D\\u20E3]$', 'u')
+const SCOPE_PRIMES: Record<string, string> = { '′': "'", '″': '"', '‴': "'''", '‵': "'", '‶': '"' }
+
+/**
+ * Folds the scope ONCE, at save, to what the contract PDF's Helvetica (WinAnsi) can print, so the signing screen and the
+ * signed PDF show the very same text (`pdfSafe` then has nothing left to change):
+ * - fraction slashes (⁄ ∕) → "/", fractions → "5/8" (a space after a digit: "2⅝" → "2 5/8"), primes → ' and ";
+ * - a check mark → "-" as a list marker at the start of a line, "Yes" elsewhere (a cross → "x" / "No");
+ * - the soft hyphen (invisible on screen, a "-" in the PDF) is dropped;
+ * - a pictograph the PDF can print or `pdfSafe` maps (® © ™, ↔ → "<->", ➡ → "->") is kept / mapped; other emoji are removed;
+ * - any other character `pdfSafe` cannot print → its ASCII form when one exists (accents), else removed — never "?".
+ * A character that would be removed between two digits becomes a space (never "1⁄2" → "12"), and the spaces after a removed
+ * symbol at the start of a line or after a space are removed too ("★ ⚠ Note" → "Note", not an indented "Note").
+ */
+function foldScopeText(text: string): string {
+  let s = text.normalize('NFC').replace(/­/g, '').replace(/[⁄∕]/g, '/')
+  s = s.replace(/(\d?)([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅐⅛⅜⅝⅞⅑⅒])/g, (_m, d: string, f: string) => `${d}${d ? ' ' : ''}${SCOPE_FRACTIONS[f]}`)
+  s = s.replace(/[′″‴‵‶]/g, (c) => SCOPE_PRIMES[c])
+  s = s.replace(/(^|\n)([ \t]*)[✓✔☑✅]️?/g, '$1$2-').replace(/(^|\n)([ \t]*)[✗✘☒❌]️?/g, '$1$2x')
+  s = s.replace(/[✓✔☑✅]️?/g, 'Yes').replace(/[✗✘☒❌]️?/g, 'No')
+  const chars = Array.from(s)
+  let out = ''
+  let skipSpaces = false
+  const atLineStart = () => /(^|\n)[ \t]*$/.test(out)
+  chars.forEach((ch, i) => {
+    if (ch === '\n' || ch === '\t') {
+      skipSpaces = false
+      out += ch
+      return
+    }
+    if (ch === ' ' && skipSpaces) return
+    const safe = SCOPE_EMOJI_PART.test(ch) ? '?' : pdfSafe(ch)
+    const printable = !(safe.includes('?') && ch !== '?')
+    if (printable) {
+      skipSpaces = false
+      out += safe
+      return
+    }
+    // Removed. Never join two numbers; never leave a symbol's space behind as indentation or a double space.
+    if (/\d$/.test(out) && /^\d/.test(chars[i + 1] ?? '')) {
+      out += ' '
+    } else if (out === '' || / $/.test(out) || atLineStart()) {
+      skipSpaces = true
+    }
+  })
+  return out
+}
+
+/**
+ * Cleans typed scope text: folded for the PDF font (above), CRLF → LF, tabs → 4 spaces, runs of spaces inside a line → one
+ * (leading indentation kept — exactly how the PDF wraps it), trailing spaces per line removed, blank lines at the ends
+ * dropped; line breaks kept. Idempotent. Empty → null. Longer than the cap AFTER cleaning → 'too_long' (the Send Agreement
+ * screen counts this same cleaned string).
+ */
+export function cleanContractScope(value: unknown): string | null | 'too_long' {
+  if (typeof value !== 'string') return null
+  const v = contractScopeAsStored(value)
+  if (!v.trim()) return null
+  return v.length > CONTRACT_SCOPE_OF_WORK_MAX ? 'too_long' : v
+}
+
+/** The cleaned text with no cap applied — what is stored and counted against the cap (Send Agreement's counter uses it). */
+export function contractScopeAsStored(value: string): string {
+  return foldScopeText(value.replace(/\r\n?/g, '\n'))
+    .replace(/\t/g, '    ')
+    .split('\n')
+    .map((line) => line.replace(/\s+$/, '').replace(/(\S) {2,}(?=\S)/g, '$1 '))
+    .join('\n')
+    .replace(/^\n+|\n+$/g, '')
+}
+
+/** The scope a contract prints, or null (none stored, a contingency agreement, or blank). The ONE reader for screen and PDF. */
+export function contractScopeOfWork(row: { agreement_type?: string | null; scope_of_work?: unknown } | null | undefined): string | null {
+  if (!row || row.agreement_type === 'contingency') return null
+  const v = cleanContractScope(row.scope_of_work)
+  return v === 'too_long' ? String(row.scope_of_work) : v
+}
 
 export function installationAcknowledgements(contract: ScopeFlags & {
   roof_color?: string | null

@@ -20,12 +20,14 @@ import {
   type SaleCreditChange,
 } from '@/lib/deal-sale-credit'
 import { isSuperAdmin } from '@/lib/super-admin'
-import { cleanRoofColor } from '@/lib/contracts/terms'
+import { cleanContractScope, cleanRoofColor, CONTRACT_SCOPE_OF_WORK_MAX } from '@/lib/contracts/terms'
 import { buildContractReadyEmail } from '@/lib/contracts/customer-emails'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { newSigningTokenColumns } from '@/lib/signing-tokens'
 import { isMissingColumnError } from '@/lib/missing-column'
 import { getSigningProvider } from '@/lib/signing/provider'
+
+const SCOPE_NOT_READY = "Scope of work can't be saved yet. Ask an admin, or clear the scope to send without it."
 
 export async function POST(request: NextRequest) {
   let auth: Awaited<ReturnType<typeof requireAuthApi>>
@@ -69,6 +71,7 @@ export async function POST(request: NextRequest) {
       scopeGutters,
       scopeSiding,
       scopeOther,
+      scopeOfWork,
       paymentMethod,
       financeCompany,
       depositAmount,
@@ -109,6 +112,27 @@ export async function POST(request: NextRequest) {
       safeAgreementType === 'contingency' || safeAgreementType === 'repair'
         ? null
         : (additionalProducts || null)
+    // The quote's scope of work as the rep left it (prefilled in Send Agreement, trimmable). Part of what the customer signs:
+    // stored once here and never changed (DB trigger). A contingency agreement has no scope.
+    const cleanedScope = safeAgreementType === 'contingency' ? null : cleanContractScope(scopeOfWork)
+    if (cleanedScope === 'too_long') {
+      return NextResponse.json(
+        { error: `The scope of work is too long (over ${CONTRACT_SCOPE_OF_WORK_MAX.toLocaleString('en-US')} characters). Shorten it and try again.` },
+        { status: 400 }
+      )
+    }
+    const safeScopeOfWork = cleanedScope
+    // Before anything is written (sale credit, voiding the pending agreement): if the column cannot be confirmed (migration
+    // 202612070010 not applied, or any read error), an agreement with a scope is refused rather than sent without it.
+    // A blank scope sends as before.
+    if (safeScopeOfWork) {
+      const { error: probeError } = await orgDb(supabase, profile.org_id).from('order_form_contracts').select('scope_of_work').limit(1)
+      // Fails closed: any error (missing column or a passing hiccup) refuses before the sale credit save and the void below.
+      if (probeError) {
+        console.error('[contracts/create] could not confirm order_form_contracts.scope_of_work (migration 202612070010?):', probeError)
+        return NextResponse.json({ error: SCOPE_NOT_READY }, { status: 503 })
+      }
+    }
     const agreementLabel =
       safeAgreementType === 'contingency'
         ? 'Insurance Contingency Agreement'
@@ -285,6 +309,8 @@ export async function POST(request: NextRequest) {
         // Only an installation agreement carries a color, and only then is the key sent: a deploy that lands before
         // migration 202611230060 must not break every other contract.
         ...(safeRoofColor ? { roof_color: safeRoofColor } : {}),
+        // Same rule for the scope: the key is sent only when there is one (migration 202612070010).
+        ...(safeScopeOfWork ? { scope_of_work: safeScopeOfWork } : {}),
     }
     const insertContract = (row: Record<string, unknown>) =>
       supabase.from('order_form_contracts').insert(row).select('*').single()
@@ -293,6 +319,12 @@ export async function POST(request: NextRequest) {
       console.warn('[contracts/create] order_form_contracts.roof_color is missing (migration 202611230060 not applied); retrying without it')
       const { roof_color: _skipped, ...withoutColor } = contractRow
       ;({ data: contract, error: insertError } = await insertContract(withoutColor))
+    }
+    // The scope is part of what the customer signs: never send the agreement without it. (Blank sends no key, so a
+    // missing column only matters when there is a scope; the check above normally refuses before anything is written.)
+    if (insertError && isMissingColumnError(insertError, 'scope_of_work')) {
+      console.error('[contracts/create] order_form_contracts.scope_of_work is missing (migration 202612070010 not applied)')
+      return NextResponse.json({ error: SCOPE_NOT_READY }, { status: 503 })
     }
 
     if (insertError || !contract) {

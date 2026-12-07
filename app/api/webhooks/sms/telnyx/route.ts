@@ -1,6 +1,7 @@
 import { waitUntil } from '@vercel/functions'
 import { NextResponse } from 'next/server'
 
+import { readCappedBody } from '@/lib/read-capped-body'
 import { processSmsEvent } from '@/lib/sms/inbound'
 import { testProvider } from '@/lib/sms/test-provider'
 import { telnyxProvider } from '@/lib/sms/telnyx'
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
   // Cap the body while it streams in (not after): a declared length over the cap, or a stream that runs past it, is refused.
   const declared = Number(request.headers.get('content-length') ?? '0')
   if (declared > MAX_BODY) return NextResponse.json({ error: 'Too large' }, { status: 413 })
-  const raw = await readCapped(request, MAX_BODY)
+  const raw = await readCappedBody(request, MAX_BODY)
   if (raw === null) return NextResponse.json({ error: 'Too large' }, { status: 413 })
   const check = provider.verifyWebhook(raw, request.headers, Date.now())
   if (!check.ok) return NextResponse.json({ error: 'Bad signature' }, { status: 400 })
@@ -35,23 +36,4 @@ export async function POST(request: Request) {
     waitUntil(work().catch((e) => console.error('[sms webhook] deferred step failed', e)))
   })
   return NextResponse.json({ ok: result.status === 200, handled: result.handled }, { status: result.status })
-}
-
-/** The request body as text, or null once it grows past `max` bytes (reading stops there). */
-async function readCapped(request: Request, max: number): Promise<string | null> {
-  if (!request.body) return ''
-  const reader = request.body.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    total += value.byteLength
-    if (total > max) {
-      await reader.cancel().catch(() => undefined)
-      return null
-    }
-    chunks.push(value)
-  }
-  return Buffer.concat(chunks).toString('utf8')
 }

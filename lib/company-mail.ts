@@ -2,9 +2,12 @@
  * Company mail door, part 2 (server only). The shared SMTP login is the original company's mailbox, so another company's mail
  * either gets its From rewritten by Gmail or fails DMARC. When RESEND_API_KEY and COMPANY_MAIL_FROM_DOMAIN are both set, mail
  * for every company that is NOT the original (`orgs.original_brand`) goes out through Resend's HTTP API from
- * `"<Company>" <no-reply@<COMPANY_MAIL_FROM_DOMAIN>>`, replies going to the company's own email. The original company, mail
- * that belongs to no company, a deployment without both env vars, and a deployment where no org is marked original yet stay on
- * SMTP exactly as before. With the env set, a company whose row can't be read is NEVER sent through the shared SMTP login: it throws.
+ * `"<Company>" <no-reply@<COMPANY_MAIL_FROM_DOMAIN>>`, replies going to the company's own email. Mail that belongs to no company,
+ * a deployment without both env vars, and a deployment where no org is marked original yet stay on SMTP exactly as before. The
+ * original company stays on SMTP until its `orgs.settings.mail.via` is 'resend' (set only by SQL, see `readCompanyMailSetting`).
+ * A company with `settings.mail.from_domain` (its own domain, verified in Resend) keeps the caller's From byte for byte when that
+ * From is at exactly that domain; any other From falls back to no-reply. With the env set, a company whose row can't be read is
+ * NEVER sent through the shared SMTP login: it throws.
  *
  * It sits INSIDE lib/demo-org-mail.ts (`createGuardedTransport`), so every `getMailTransport(...).sendMail` caller gets it with
  * no edit, and demo / support suppression still runs first.
@@ -21,7 +24,30 @@ const MAX_ATTEMPTS = 3
 const ORIGINAL_CACHE_MS = 5 * 60_000
 const EMAIL_RE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/
 
-export type CompanyMailRoute = { apiKey: string; domain: string; companyName: string; companyEmail: string | null }
+export type CompanyMailRoute = {
+  apiKey: string
+  domain: string
+  companyName: string
+  companyEmail: string | null
+  /** The company's own sending domain (verified in Resend): a caller From at exactly this domain goes out unchanged. */
+  ownDomain?: string | null
+}
+
+const DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/
+
+/**
+ * `orgs.settings.mail` — `{ via?: 'resend', from_domain?: string }`. Written ONLY by SQL (release_backups data fix; the guard
+ * trigger `guard_orgs_settings_mail` refuses app users, and `mergeOrgSettings` refuses the key). Read only here.
+ * `via: 'resend'` moves the original company onto Resend (other companies are on it already); anything else = unset.
+ * `from_domain` is honored only when it is a plain domain and not the shared product domain.
+ */
+export function readCompanyMailSetting(settings: unknown, sharedDomain: string): { viaResend: boolean; ownDomain: string | null } {
+  const mail = settings && typeof settings === 'object' ? (settings as { mail?: unknown }).mail : null
+  if (!mail || typeof mail !== 'object' || Array.isArray(mail)) return { viaResend: false, ownDomain: null }
+  const m = mail as { via?: unknown; from_domain?: unknown }
+  const d = typeof m.from_domain === 'string' ? cleanDomain(m.from_domain) : ''
+  return { viaResend: m.via === 'resend', ownDomain: d && DOMAIN_RE.test(d) && d !== sharedDomain ? d : null }
+}
 
 let warned = false
 let originalCache: { at: number; exists: boolean } | null = null
@@ -121,12 +147,14 @@ export async function resolveCompanyMailRoute(orgId: string | null | undefined):
     return null
   }
   const org = await withOneRetry(
-    () => createServiceClient().from('orgs').select('name, email, original_brand').eq('id', orgId).maybeSingle() as unknown as PromiseLike<{ data: { name?: unknown; email?: unknown; original_brand?: unknown } | null; error: unknown }>,
+    () => createServiceClient().from('orgs').select('name, email, original_brand, settings').eq('id', orgId).maybeSingle() as unknown as PromiseLike<{ data: { name?: unknown; email?: unknown; original_brand?: unknown; settings?: unknown } | null; error: unknown }>,
   )
   if (!org) throw new Error('company mail: company row not found; not sending under the shared mailbox')
-  if (org.original_brand === true) return null
-  if (org.original_brand !== false) throw new Error('company mail: company original_brand flag unreadable; not sending under the shared mailbox')
-  return { apiKey, domain, companyName: String(org.name ?? ''), companyEmail: validEmailOrNull(org.email) }
+  if (org.original_brand !== true && org.original_brand !== false) throw new Error('company mail: company original_brand flag unreadable; not sending under the shared mailbox')
+  const setting = readCompanyMailSetting(org.settings, domain)
+  // The original company stays on its SMTP login until its setting says otherwise (one SQL update back = SMTP again).
+  if (org.original_brand === true && !setting.viaResend) return null
+  return { apiKey, domain, companyName: String(org.name ?? ''), companyEmail: validEmailOrNull(org.email), ownDomain: setting.ownDomain }
 }
 
 type Parsed = { name: string; address: string }
@@ -195,10 +223,26 @@ const angled = (id: string) => {
   return t ? `<${t}>` : ''
 }
 
+/**
+ * The caller's From, unchanged, when it is ONE mailbox at exactly the company's own domain (not a subdomain) and carries no
+ * line break; otherwise null (the product no-reply From is used). A {name, address} object is formatted like the To list.
+ */
+export function ownDomainFrom(from: unknown, ownDomain: string | null | undefined): string | null {
+  if (!ownDomain) return null
+  if (typeof from === 'string' && /[\r\n]/.test(from)) return null
+  const parsed = parseAddresses(from)
+  if (parsed.length !== 1) return null
+  const at = parsed[0].address.lastIndexOf('@')
+  if (parsed[0].address.slice(at + 1).toLowerCase() !== ownDomain) return null
+  return typeof from === 'string' ? from : formatParsed(parsed[0])
+}
+
 /** The Resend request body for one nodemailer-shaped message. Pure. Throws on an attachment it cannot carry. */
 export function buildResendPayload(route: CompanyMailRoute, message: Record<string, any>): Record<string, unknown> {
+  const ownFrom = ownDomainFrom(message.from, route.ownDomain)
   const replies = parseAddresses(message.replyTo).map((p) => p.address)
-  const replyTo = replies.length ? replies : route.companyEmail ? [route.companyEmail] : []
+  // Own-domain From: exactly what SMTP sent (the caller's Reply-To or none; replies already go to that From).
+  const replyTo = replies.length ? replies : !ownFrom && route.companyEmail ? [route.companyEmail] : []
   const headers: Record<string, string> = {}
   collectHeaders(message.headers, headers)
   if (typeof message.messageId === 'string' && message.messageId.trim()) headers['Message-ID'] = angled(message.messageId)
@@ -212,7 +256,7 @@ export function buildResendPayload(route: CompanyMailRoute, message: Record<stri
   const bcc = parseAddresses(message.bcc).map(formatParsed)
   const attachments = Array.isArray(message.attachments) ? message.attachments.map(toAttachment) : []
   return {
-    from: companyFromHeader(route.companyName, route.domain),
+    from: ownFrom ?? companyFromHeader(route.companyName, route.domain),
     to,
     ...(cc.length ? { cc } : {}),
     ...(bcc.length ? { bcc } : {}),
