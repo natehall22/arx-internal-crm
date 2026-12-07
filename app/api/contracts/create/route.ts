@@ -27,7 +27,7 @@ import { newSigningTokenColumns } from '@/lib/signing-tokens'
 import { isMissingColumnError } from '@/lib/missing-column'
 import { getSigningProvider } from '@/lib/signing/provider'
 
-const SCOPE_NOT_READY = "Scope of work can't be saved yet. Try again shortly."
+const SCOPE_NOT_READY = "Scope of work can't be saved yet. Ask an admin, or clear the scope to send without it."
 
 export async function POST(request: NextRequest) {
   let auth: Awaited<ReturnType<typeof requireAuthApi>>
@@ -122,12 +122,14 @@ export async function POST(request: NextRequest) {
       )
     }
     const safeScopeOfWork = cleanedScope
-    // Before anything is written (sale credit, voiding the pending agreement): if the column is not there yet (migration
-    // 202612070010), an agreement with a scope is refused rather than sent without it. A blank scope sends as before.
+    // Before anything is written (sale credit, voiding the pending agreement): if the column cannot be confirmed (migration
+    // 202612070010 not applied, or any read error), an agreement with a scope is refused rather than sent without it.
+    // A blank scope sends as before.
     if (safeScopeOfWork) {
       const { error: probeError } = await orgDb(supabase, profile.org_id).from('order_form_contracts').select('scope_of_work').limit(1)
-      if (probeError && isMissingColumnError(probeError, 'scope_of_work')) {
-        console.error('[contracts/create] order_form_contracts.scope_of_work is missing (migration 202612070010 not applied)')
+      // Fails closed: any error (missing column or a passing hiccup) refuses before the sale credit save and the void below.
+      if (probeError) {
+        console.error('[contracts/create] could not confirm order_form_contracts.scope_of_work (migration 202612070010?):', probeError)
         return NextResponse.json({ error: SCOPE_NOT_READY }, { status: 503 })
       }
     }

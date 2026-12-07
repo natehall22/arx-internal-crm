@@ -94,9 +94,26 @@ describe('terms helpers', () => {
   it('folds once at save to what the PDF font prints (never "?"), collapses inner spaces, keeps indentation; idempotent', () => {
     const raw = '✓ Ice & water   shield\n  ✔ 2⅝" ring-shank nails, ¾ ply\nDeck 6′ x 8″ ✓ 👍🏽 done ✗\nJosé → haul away 🏠\n\t☃ snow guard'
     const v = cleanContractScope(raw) as string
-    expect(v).toBe('- Ice & water shield\n  - 2 5/8" ring-shank nails, 3/4 ply\nDeck 6\' x 8" Yes done No\nJosé -> haul away\n     snow guard')
+    expect(v).toBe('- Ice & water shield\n  - 2 5/8" ring-shank nails, 3/4 ply\nDeck 6\' x 8" Yes done No\nJosé -> haul away\n    snow guard')
     expect(v).not.toMatch(/\?/)
     expect(cleanContractScope(v)).toBe(v)
+  })
+  it('fraction slashes: 1⁄2 and 1∕2 stay 1/2, never 12', () => {
+    expect(cleanContractScope('1\u20442" drip edge, 3\u22158 gap')).toBe('1/2" drip edge, 3/8 gap')
+  })
+  it('a removed character between two digits becomes a space, never joins the numbers', () => {
+    expect(cleanContractScope('Sheets 4\u{1F44D}8')).toBe('Sheets 4 8')
+  })
+  it('® © ™ kept; arrows mapped by pdfSafe, not stripped as emoji', () => {
+    expect(cleanContractScope('IKO Dynasty® shingles™ © 2026\nRidge ↔ hip, gutter ➡ downspout, A → B')).toBe('IKO Dynasty® shingles™ © 2026\nRidge <-> hip, gutter -> downspout, A -> B')
+    expect(cleanContractScope('IKO Dynasty®\uFE0F')).toBe('IKO Dynasty®')
+  })
+  it('removed symbols leave no stray indentation or double spaces; real indentation kept', () => {
+    expect(cleanContractScope('★ ⚠ Note: watch the skylight')).toBe('Note: watch the skylight')
+    expect(cleanContractScope('Tear-off\n  ★ Note\nDeck 👍🏽 done')).toBe('Tear-off\n  Note\nDeck done')
+  })
+  it('soft hyphen dropped (invisible on screen, "-" in the PDF)', () => {
+    expect(cleanContractScope('under\u00ADlayment')).toBe('underlayment')
   })
   it('contractScopeOfWork: none for contingency or blank', () => {
     expect(contractScopeOfWork({ agreement_type: 'installation', scope_of_work: 'A' })).toBe('A')
@@ -203,6 +220,17 @@ describe('signing screen', () => {
     // line for line, spaces included: nothing for pdfSafe left to change
     expect(drawn.join('\n')).toBe(shown)
     expect(shown).toBe('Valley: Yes 2 5/8" nails\n    Deck 6\' x 8"\n  - drip edge')
+  })
+
+  it('screen equals PDF for slashes, ®, arrows, soft hyphen and removed symbols', async () => {
+    const stored = cleanContractScope('★ IKO Dynasty® under\u00ADlayment\n  1\u20442" drip ↔ edge ⚠') as string
+    render(<ContractSigningForm contract={row('repair', { scope_of_work: stored })} token="tok" brand={DOC} cancellationNotice={notice} />)
+    const shown = (screen.getByTestId('contract-scope-of-work').querySelector('.whitespace-pre-wrap') as HTMLElement).textContent as string
+    const runs = pdfTextRuns(await generateContractPdf(row('repair', { scope_of_work: stored }), DOC))
+    const start = runs.indexOf(CONTRACT_SCOPE_OF_WORK_NOTE) + 1
+    const drawn = runs.slice(start, runs.findIndex((r, i) => i > start && /^Page \d+ of \d+ \|/.test(r)))
+    expect(Buffer.from(drawn.join('\n'), 'latin1').toString('latin1')).toBe(Buffer.from(shown, 'latin1').toString('latin1'))
+    expect(shown).toBe('IKO Dynasty® underlayment\n  1/2" drip <-> edge')
   })
 
   it('no scope (or contingency): no section', () => {

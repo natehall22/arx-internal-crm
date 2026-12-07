@@ -218,7 +218,18 @@ describe('scope of work from the quote (2026-12-07)', () => {
     scopeInsertError = { code: 'PGRST204', message: "Could not find the 'scope_of_work' column of 'order_form_contracts' in the schema cache" }
     const res = await post(install({ scopeOfWork: 'Tear-off' }))
     expect(res.status).toBe(503)
-    expect((await res.json()).error).toBe("Scope of work can't be saved yet. Try again shortly.")
+    expect((await res.json()).error).toBe("Scope of work can't be saved yet. Ask an admin, or clear the scope to send without it.")
+    expect(db.writes).toEqual([])
+    expect(db.tables.order_form_contracts.find((r: any) => r.id === 'c-a')?.status).toBe('pending_customer')
+    err.mockRestore()
+  })
+
+  test('probe fails closed: a transient read error with a scope → 503 before sale credit or void', async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    db.tables.order_form_contracts.push({ id: 'c-a', org_id: 'org-a', opportunity_id: 'opp-a', agreement_type: 'installation', status: 'pending_customer' })
+    scopeInsertError = { code: '57014', message: 'canceling statement due to statement timeout' }
+    const res = await post(install({ scopeOfWork: 'Tear-off', saleCredit: { closerUserId: 'u-a', isSelfGenerated: true } }))
+    expect(res.status).toBe(503)
     expect(db.writes).toEqual([])
     expect(db.tables.order_form_contracts.find((r: any) => r.id === 'c-a')?.status).toBe('pending_customer')
     err.mockRestore()

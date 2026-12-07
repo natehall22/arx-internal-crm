@@ -245,34 +245,54 @@ const SCOPE_FRACTIONS: Record<string, string> = {
   '½': '1/2', '⅓': '1/3', '⅔': '2/3', '¼': '1/4', '¾': '3/4', '⅕': '1/5', '⅖': '2/5', '⅗': '3/5', '⅘': '4/5', '⅙': '1/6',
   '⅚': '5/6', '⅐': '1/7', '⅛': '1/8', '⅜': '3/8', '⅝': '5/8', '⅞': '7/8', '⅑': '1/9', '⅒': '1/10',
 }
-// Built at run time: the `u` flag and \p{} are past the es5 target's regex checks.
-const SCOPE_EMOJI = new RegExp('\\p{Extended_Pictographic}|[\\u{1F3FB}-\\u{1F3FF}\\u{1F1E6}-\\u{1F1FF}\\uFE0E\\uFE0F\\u200D\\u20E3]', 'gu')
+// Built at run time (the `u` flag is past the es5 target's regex checks). Emoji joiners, variation selectors, skin tones,
+// flag letters and keycap marks: always removed. Pictographs themselves (emoji, but also ® © ™ and arrows such as ↔) are
+// NOT matched by class: each goes through `pdfSafe`, so ® © ™ stay, ↔ becomes "<->", and an emoji (no mapping) is removed.
+const SCOPE_EMOJI_PART = new RegExp('^[\\u{1F3FB}-\\u{1F3FF}\\u{1F1E6}-\\u{1F1FF}\\uFE0E\\uFE0F\\u200D\\u20E3]$', 'u')
 const SCOPE_PRIMES: Record<string, string> = { '′': "'", '″': '"', '‴': "'''", '‵': "'", '‶': '"' }
 
 /**
  * Folds the scope ONCE, at save, to what the contract PDF's Helvetica (WinAnsi) can print, so the signing screen and the
- * signed PDF show the very same text (`pdfSafe` then has nothing left to change): fractions → "5/8" (with a space after a
- * digit: "2⅝" → "2 5/8"), primes → ' and ", a check mark → "-" as a list marker at the start of a line and "Yes"
- * elsewhere (a cross → "x" / "No"), emoji removed, and any other character `pdfSafe` cannot print → its ASCII form when
- * one exists (accents, arrows), else removed — never "?".
+ * signed PDF show the very same text (`pdfSafe` then has nothing left to change):
+ * - fraction slashes (⁄ ∕) → "/", fractions → "5/8" (a space after a digit: "2⅝" → "2 5/8"), primes → ' and ";
+ * - a check mark → "-" as a list marker at the start of a line, "Yes" elsewhere (a cross → "x" / "No");
+ * - the soft hyphen (invisible on screen, a "-" in the PDF) is dropped;
+ * - a pictograph the PDF can print or `pdfSafe` maps (® © ™, ↔ → "<->", ➡ → "->") is kept / mapped; other emoji are removed;
+ * - any other character `pdfSafe` cannot print → its ASCII form when one exists (accents), else removed — never "?".
+ * A character that would be removed between two digits becomes a space (never "1⁄2" → "12"), and the spaces after a removed
+ * symbol at the start of a line or after a space are removed too ("★ ⚠ Note" → "Note", not an indented "Note").
  */
 function foldScopeText(text: string): string {
-  let s = text.normalize('NFC')
+  let s = text.normalize('NFC').replace(/­/g, '').replace(/[⁄∕]/g, '/')
   s = s.replace(/(\d?)([½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅐⅛⅜⅝⅞⅑⅒])/g, (_m, d: string, f: string) => `${d}${d ? ' ' : ''}${SCOPE_FRACTIONS[f]}`)
   s = s.replace(/[′″‴‵‶]/g, (c) => SCOPE_PRIMES[c])
   s = s.replace(/(^|\n)([ \t]*)[✓✔☑✅]️?/g, '$1$2-').replace(/(^|\n)([ \t]*)[✗✘☒❌]️?/g, '$1$2x')
   s = s.replace(/[✓✔☑✅]️?/g, 'Yes').replace(/[✗✘☒❌]️?/g, 'No')
-  // Emoji, with their joiners, variation selectors, skin tones and flag letters.
-  s = s.replace(SCOPE_EMOJI, '')
+  const chars = Array.from(s)
   let out = ''
-  for (const ch of s) {
+  let skipSpaces = false
+  const atLineStart = () => /(^|\n)[ \t]*$/.test(out)
+  chars.forEach((ch, i) => {
     if (ch === '\n' || ch === '\t') {
+      skipSpaces = false
       out += ch
-      continue
+      return
     }
-    const safe = pdfSafe(ch)
-    out += safe.includes('?') && ch !== '?' ? '' : safe
-  }
+    if (ch === ' ' && skipSpaces) return
+    const safe = SCOPE_EMOJI_PART.test(ch) ? '?' : pdfSafe(ch)
+    const printable = !(safe.includes('?') && ch !== '?')
+    if (printable) {
+      skipSpaces = false
+      out += safe
+      return
+    }
+    // Removed. Never join two numbers; never leave a symbol's space behind as indentation or a double space.
+    if (/\d$/.test(out) && /^\d/.test(chars[i + 1] ?? '')) {
+      out += ' '
+    } else if (out === '' || / $/.test(out) || atLineStart()) {
+      skipSpaces = true
+    }
+  })
   return out
 }
 
