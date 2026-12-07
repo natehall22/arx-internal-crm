@@ -7,6 +7,7 @@
 import { NextRequest } from 'next/server'
 
 import { __resetCompanyHostCacheForTests } from '@/lib/company-host'
+import { SUPPORT_COOKIE, signSupportToken } from '@/lib/support/token'
 import { middleware } from '@/middleware'
 
 const ACME = 'org-acme'
@@ -62,14 +63,15 @@ afterEach(() => {
   jest.restoreAllMocks()
 })
 
-async function matrix(): Promise<string[]> {
+async function matrix(extra: { cookie?: string; headers?: Record<string, string> } = {}): Promise<string[]> {
   const out: string[] = []
   for (const host of HOSTS) {
     for (const path of PATHS) {
       for (const method of path.startsWith('/api/') ? ['GET', 'POST'] : ['GET']) {
         for (const signedIn of [false, true]) {
           __resetCompanyHostCacheForTests()
-          const res = await middleware(new NextRequest(`https://${host}${path}`, { method, headers: { host, ...(signedIn ? { cookie: SESSION } : {}) } }))
+          const cookie = [signedIn ? SESSION : null, extra.cookie ?? null].filter(Boolean).join('; ')
+          const res = await middleware(new NextRequest(`https://${host}${path}`, { method, headers: { host, ...(extra.headers ?? {}), ...(cookie ? { cookie } : {}) } }))
           const loc = res.headers.get('location')
           out.push(`${host} ${method} ${path} ${signedIn ? 'in' : 'out'} → ${res.status}${loc ? ` ${loc}` : ''}`)
         }
@@ -93,4 +95,38 @@ test('SUPPORT_HQ_ONLY alone (no PLATFORM_ORG_ID) changes nothing', async () => {
   const before = await matrix()
   process.env.SUPPORT_HQ_ONLY = '1'
   expect(await matrix()).toEqual(before)
+})
+
+/** A support cookie with a FIXED payload (same signature on every run: the key derives from the test service key). */
+async function supportCookie(l: 'view' | 'full'): Promise<string> {
+  const v = await signSupportToken({ k: 'session', s: 'staff-1', o: ACME, a: 'owner-acme', l, exp: 4102444800000 })
+  return `${SUPPORT_COOKIE}=${v}`
+}
+
+test('with a support cookie (view and full), routing on and off, platform flags unset: same answers as before', async () => {
+  const out: string[] = []
+  for (const base of [BASE, null]) {
+    if (base) process.env.APP_BASE_DOMAIN = base
+    else delete process.env.APP_BASE_DOMAIN
+    for (const l of ['view', 'full'] as const) out.push(`# base=${base ?? 'off'} support=${l}`, ...(await matrix({ cookie: await supportCookie(l) })))
+  }
+  expect(out).toMatchSnapshot()
+})
+
+test('DEPLOYMENT_ORG_ID set (routing on and off), platform flags unset: same answers as before', async () => {
+  process.env.DEPLOYMENT_ORG_ID = ACME
+  const out: string[] = []
+  for (const base of [BASE, null]) {
+    if (base) process.env.APP_BASE_DOMAIN = base
+    else delete process.env.APP_BASE_DOMAIN
+    out.push(`# base=${base ?? 'off'}`, ...(await matrix()))
+  }
+  expect(out).toMatchSnapshot()
+})
+
+test('X-Company-Code (a company, hq, unknown, malformed), platform flags unset: same answers as before', async () => {
+  process.env.APP_BASE_DOMAIN = BASE
+  const out: string[] = []
+  for (const code of ['acme', 'hq', 'nope', 'Not A Code']) out.push(`# code=${code}`, ...(await matrix({ headers: { 'x-company-code': code } })))
+  expect(out).toMatchSnapshot()
 })

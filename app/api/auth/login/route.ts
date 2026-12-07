@@ -6,6 +6,7 @@ import {
   COMPANY_CODE_HEADER,
   RESOLVED_LOOKUPS_HEADER,
   fenceAllowsOrg,
+  isPlatformFence,
   isPlatformOrgId,
   isPlatformPagePath,
   resolveCompanyFence,
@@ -52,7 +53,7 @@ export async function POST(req: NextRequest) {
   const resolved = await verifyResolvedLookups(req.headers.get(RESOLVED_LOOKUPS_HEADER), host, req.headers.get(COMPANY_CODE_HEADER))
   const fence = await resolveCompanyFence({ host, resolved: resolved ? { host: resolved.host } : null })
   // The platform address serves only /support (middleware.ts), so that is where a sign-in there lands.
-  const onPlatform = fence.kind === 'org' && fence.source === 'platform'
+  const onPlatform = isPlatformFence(fence)
   const defaultNext = onPlatform ? '/support' : '/dashboard'
   const asked = String(formData.get('next') ?? defaultNext)
   const nextPath = asked.startsWith('/') && (!onPlatform || isPlatformPagePath(asked)) ? asked : defaultNext

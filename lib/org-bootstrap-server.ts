@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers'
 import { cache } from 'react'
 
+import { isPlatformFence } from '@/lib/company-host'
 import { getRequestHostFence } from '@/lib/company-host-server'
 import { readOrgFeatureSettings } from '@/lib/org-features'
 import { clientOrgProfile, resolveOrgProfile } from '@/lib/org-profile'
@@ -17,7 +18,7 @@ import type { OrgBootstrap } from '@/lib/org-bootstrap'
 export const loadRequestOrgBootstrap = cache(async (): Promise<OrgBootstrap | null> => {
   try {
     const fence = await getRequestHostFence()
-    if (fence.kind !== 'org' || fence.source === 'platform') return null // the platform org is no company
+    if (fence.kind !== 'org' || isPlatformFence(fence)) return null // the platform org is no company
     const s = await readOrgFeatureSettings(createServiceClient(), fence.orgId)
     const p = resolveOrgProfile(s, s.entitlements)
     let signedIn = false

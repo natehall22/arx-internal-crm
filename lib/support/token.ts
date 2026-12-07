@@ -4,7 +4,7 @@
  * server's service key, so nobody can write one: they can only be issued by `POST /api/support/enter` after the platform-staff
  * and live-grant checks (lib/support/access.ts). Every use is re-checked against the database (lib/auth.ts).
  */
-import { fromB64Url, toB64Url } from '@/lib/company-host'
+import { fromB64Url, platformOrgId, toB64Url } from '@/lib/company-host'
 
 export const SUPPORT_COOKIE = 'arx_support'
 /** Never longer than a working day, and never past the grant's own expiry (lib/support/access.ts `sessionExpiry`). */
@@ -83,8 +83,10 @@ export function supportCookieFrom(cookies: { getAll: () => Array<{ name: string;
 export const SUPPORT_REQUEST_HEADER = 'x-support-request'
 /** Request methods that cannot change anything. */
 export const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS'])
-/** The POSTs a view-only session must still be able to make (the hand-off replaces the session; it checks everything itself). */
-export const SUPPORT_ALWAYS_ALLOWED_PATHS: ReadonlySet<string> = new Set(['/api/support/exit', '/api/support/upgrade', '/api/support/handoff'])
+/** The two POSTs a view-only session must still be able to make. */
+export const SUPPORT_ALWAYS_ALLOWED_PATHS: ReadonlySet<string> = new Set(['/api/support/exit', '/api/support/upgrade'])
+/** The hand-off POST from hq replaces the session (it checks everything itself); open only while the platform address is on. */
+export const SUPPORT_HANDOFF_POST_PATH = '/api/support/handoff'
 
 /**
  * Doors a support session may never use, in ANY mode and with ANY method (several of them write on a GET): connecting an outside
@@ -169,6 +171,7 @@ export function supportRequestRefusal(method: string, path: string, level: Suppo
   if (underPrefix(path, SUPPORT_NEVER_PATHS) || isSupportOwnTokenRoute(path)) return SUPPORT_NOT_AVAILABLE
   if (method && SAFE_METHODS.has(method.toUpperCase())) return null
   if (SUPPORT_ALWAYS_ALLOWED_PATHS.has(path)) return null
+  if (path === SUPPORT_HANDOFF_POST_PATH && platformOrgId()) return null
   if (level !== 'full') return 'Support view mode'
   if (underPrefix(path, SUPPORT_NO_WRITE_PATHS)) return SUPPORT_NOT_AVAILABLE
   return null

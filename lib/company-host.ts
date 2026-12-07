@@ -60,7 +60,9 @@ export function supportHqOnly(): boolean {
  * sign-out / session refresh, and static files. The company side of a support session (hand-off, exit, upgrade) lives on the
  * company's own address, so it is NOT here. Exact paths; `/support/…` sub-pages included.
  */
-const PLATFORM_PATHS: ReadonlySet<string> = new Set(['/support', '/login', '/api/auth/login', '/api/auth/logout', '/api/auth/refresh', '/api/support/enter', '/api/support/plans', '/api/support/profile'])
+/** The platform staff APIs (platform-staff door, no support grant): served on hq; with SUPPORT_HQ_ONLY only there. */
+export const STAFF_API_PATHS: readonly string[] = ['/api/support/enter', '/api/support/plans', '/api/support/profile']
+const PLATFORM_PATHS: ReadonlySet<string> = new Set(['/support', '/login', '/api/auth/login', '/api/auth/logout', '/api/auth/refresh', ...STAFF_API_PATHS])
 /** Static files the sign-in page and /support need (Next assets are outside the matcher already). */
 const isPlatformStatic = (p: string) => p.startsWith('/_next/') || p === '/favicon.ico' || p === '/manifest.json' || /^\/[\w.-]+\.(png|svg|ico|webmanifest)$/.test(p)
 export const isPlatformPath = (p: string): boolean => PLATFORM_PATHS.has(p) || p.startsWith('/support/') || isPlatformStatic(p)
@@ -68,7 +70,7 @@ export const isPlatformPath = (p: string): boolean => PLATFORM_PATHS.has(p) || p
 export const isPlatformPagePath = (p: string): boolean => p === '/support' || (p.startsWith('/support/') && !p.includes('//'))
 /** Staff-only paths: with SUPPORT_HQ_ONLY=1 they exist only on the platform address (company, legacy, apex → 404). */
 export const isPlatformOnlyPath = (p: string): boolean =>
-  p === '/support' || p.startsWith('/support/') || ['/api/support/enter', '/api/support/plans', '/api/support/profile'].some((x) => p === x || p.startsWith(`${x}/`))
+  p === '/support' || p.startsWith('/support/') || STAFF_API_PATHS.some((x) => p === x || p.startsWith(`${x}/`))
 
 /** `https://hq.<APP_BASE_DOMAIN>` while the platform address is on, else null. Built from env only, never from a request. */
 export function platformAppUrl(baseDomain: string | null = appBaseDomain()): string | null {
@@ -394,12 +396,17 @@ export async function resolveCompanyFence(input: {
   return { kind: 'org', orgId: first.orgId, source: first.source }
 }
 
+/** Is this request on the platform address (hq)? The one test; never compare `fence.source` by hand. */
+export function isPlatformFence(fence: CompanyFence | null | undefined): boolean {
+  return !!fence && fence.kind === 'org' && fence.source === 'platform'
+}
+
 /**
  * May a profile in `orgId` act on this request? The platform org is admitted ONLY on the platform address (never on an
  * open / legacy, company or company-code fence), and the platform address admits only the platform org.
  */
 export function fenceAllowsOrg(fence: CompanyFence, orgId: string | null | undefined): boolean {
-  if (isPlatformOrgId(orgId)) return fence.kind === 'org' && fence.source === 'platform' && orgId === fence.orgId
+  if (isPlatformOrgId(orgId)) return isPlatformFence(fence) && fence.kind === 'org' && orgId === fence.orgId
   if (fence.kind === 'open') return true
   if (fence.kind === 'closed') return false
   return !!orgId && orgId === fence.orgId

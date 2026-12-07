@@ -126,11 +126,22 @@ const NOT_FOUND_HTML =
   '<h1 style="font-size:22px">This address is not in use</h1>' +
   '<p style="font-size:16px">Check the web address your company gave you.</p></body></html>'
 
+/** hq's 404 page: dark text on white, with the way back to the staff screen and a sign-out (44px tap targets). */
+const PLATFORM_NOT_FOUND_HTML =
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+  '<meta name="robots" content="noindex"><title>Not found</title></head><body style="margin:0;font-family:system-ui,sans-serif;background:#fff;color:#1a1917">' +
+  '<main style="max-width:32rem;margin:0 auto;padding:48px 20px;text-align:center"><h1 style="font-size:22px;margin:0 0 12px">This page is not here</h1>' +
+  '<p style="font-size:16px;margin:0 0 24px">This address only has the Support screen.</p>' +
+  '<div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">' +
+  '<a href="/support" style="display:inline-block;min-height:44px;line-height:44px;padding:0 20px;border-radius:8px;background:#2c2c2a;color:#fff;font-size:16px;font-weight:600;text-decoration:none">Back to Support</a>' +
+  '<a href="/api/auth/logout" style="display:inline-block;min-height:44px;line-height:42px;padding:0 20px;border-radius:8px;border:1px solid #2c2c2a;background:#fff;color:#2c2c2a;font-size:16px;font-weight:600;text-decoration:none">Sign out</a>' +
+  '</div></main></body></html>'
+
 /** null = carry on; otherwise the response to send (404 unknown company, 503 lookup failure). */
-function notFound(isApi: boolean): NextResponse {
+function notFound(isApi: boolean, platform = false): NextResponse {
   return isApi
     ? NextResponse.json({ error: 'Not found' }, { status: 404, headers: { 'cache-control': 'no-store' } })
-    : new NextResponse(NOT_FOUND_HTML, { status: 404, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
+    : new NextResponse(platform ? PLATFORM_NOT_FOUND_HTML : NOT_FOUND_HTML, { status: 404, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
 }
 
 /**
@@ -174,7 +185,7 @@ async function companyHostGate(request: NextRequest): Promise<GateResult> {
       to.search = ''
       return done(NextResponse.redirect(to))
     }
-    if (!isPlatformPath(p)) return done(notFound(isApi))
+    if (!isPlatformPath(p)) return done(notFound(isApi, true))
     return { response: null, requestHeaders, platform: true }
   }
   if (supportHqOnly() && isPlatformOnlyPath(request.nextUrl.pathname)) return done(notFound(isApi))

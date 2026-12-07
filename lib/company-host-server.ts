@@ -1,4 +1,5 @@
 import { headers } from 'next/headers'
+import { cache } from 'react'
 
 import {
   COMPANY_CODE_HEADER,
@@ -25,9 +26,15 @@ export async function getRequestCompanyFence(): Promise<CompanyFence> {
   return resolveCompanyFence({ host: input.host, companyCode: input.companyCode, resolved })
 }
 
+/**
+ * Per-request memo where React provides one (Server Components: layout, metadata and page share one answer). Elsewhere
+ * (route handlers outside a render, jest's plain React) `cache` is absent or a pass-through, so every call computes afresh.
+ */
+const perRequest: <F extends (...args: never[]) => unknown>(fn: F) => F = typeof cache === 'function' ? (cache as never) : (fn) => fn
+
 /** Same fence from the host only (signed-out pages, web login): the company-code header is never consulted. */
-export async function getRequestHostFence(): Promise<CompanyFence> {
+export const getRequestHostFence = perRequest(async (): Promise<CompanyFence> => {
   const input = currentRequestCompanyInput()
   const resolved = await verifyResolvedLookups(input.resolvedHeader, input.host, input.companyCode)
   return resolveCompanyFence({ host: input.host, resolved: resolved ? { host: resolved.host } : null })
-}
+})

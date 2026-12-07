@@ -1,3 +1,4 @@
+import { isPlatformFence } from '@/lib/company-host'
 import { getRequestHostFence } from '@/lib/company-host-server'
 import { orgLogoHref } from '@/lib/files/files-object'
 import { PRODUCT_NAME } from '@/lib/product'
@@ -25,7 +26,7 @@ export async function loadLoginCompany(): Promise<LoginCompany> {
     if (fence.reason === 'lookup_error') return { state: 'unavailable' }
     return { state: 'unknown' }
   }
-  if (fence.source === 'platform') return { state: 'platform' }
+  if (isPlatformFence(fence)) return { state: 'platform' }
   const { data: row, error } = await createServiceClient()
     .from('orgs')
     .select('id, name, email, logo_url, settings')

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 
-import { fenceAllowsOrg, companyAppUrl } from '@/lib/company-host'
+import { companyAppUrl, fenceAllowsOrg, isPlatformFence } from '@/lib/company-host'
 import { getRequestHostFence } from '@/lib/company-host-server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { enterSupportSession } from '@/lib/support/access'
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
   if (!url || !token) return NextResponse.json({ error: "Open this company's own web address to enter it." }, { status: 409 })
   // From the platform address the token travels in a POST body (a form the screen submits), never in a URL: no server log,
   // browser history or Referer ever holds it. The company address checks that the post came from the platform address.
-  if (fence.kind === 'org' && fence.source === 'platform') {
+  if (isPlatformFence(fence)) {
     return NextResponse.json({ ok: true, handoff: { action: `${url.replace(/\/+$/, '')}/api/support/handoff`, token } }, { headers: { 'cache-control': 'no-store' } })
   }
   return NextResponse.json({ ok: true, redirect: `${url.replace(/\/+$/, '')}/api/support/handoff?t=${encodeURIComponent(token)}` })

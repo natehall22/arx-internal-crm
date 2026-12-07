@@ -50,6 +50,7 @@ import {
   __resetCompanyHostCacheForTests,
   classifyHost,
   fenceAllowsOrg,
+  isPlatformFence,
   isPlatformOrgId,
   isPlatformPagePath,
   normalizeSubdomain,
@@ -58,7 +59,8 @@ import {
   supportHqOnly,
 } from '@/lib/company-host'
 import { loadCronOrgs } from '@/lib/cron-orgs'
-import { getPlatformStaffContext } from '@/lib/support/staff'
+import { checkSupportSession, enterSupportSession, listSupportCompanies } from '@/lib/support/access'
+import { getPlatformStaffContext, platformOrgProblems } from '@/lib/support/staff'
 import { listPlanCompanies, setPlanEntitlement } from '@/lib/support/plans'
 import { previewCompanyProfile } from '@/lib/support/profile'
 import { SUPPORT_COOKIE, signSupportToken, verifySupportToken, type SupportSessionPayload } from '@/lib/support/token'
@@ -68,6 +70,8 @@ import { GET as handoffGet, POST as handoffPost } from '@/app/api/support/handof
 import { PATCH as plansPatch } from '@/app/api/support/plans/route'
 import { POST as profilePost } from '@/app/api/support/profile/route'
 import { middleware } from '@/middleware'
+import SupportPage from '@/app/support/page'
+import { renderToStaticMarkup } from 'react-dom/server'
 
 const ARX = 'org-arx'
 const ACME = 'org-acme'
@@ -178,6 +182,13 @@ describe('the platform address and fence (lib/company-host.ts)', () => {
     // a company code on hq disagrees with the platform org
     delete process.env.DEPLOYMENT_ORG_ID
     expect((await resolveCompanyFence({ host: HQ, companyCode: 'acme' })).kind).toBe('closed')
+  })
+
+  test('isPlatformFence is the one test for "this request is on hq"', async () => {
+    expect(isPlatformFence(await resolveCompanyFence({ host: HQ }))).toBe(true)
+    expect(isPlatformFence(await resolveCompanyFence({ host: `acme.${BASE}` }))).toBe(false)
+    expect(isPlatformFence({ kind: 'open' })).toBe(false)
+    expect(isPlatformFence(null)).toBe(false)
   })
 
   test('SUPPORT_HQ_ONLY counts only while the platform address is on', () => {
@@ -360,15 +371,27 @@ describe('entering a company from hq', () => {
     expect((await handoffPost(handoffForm(`acme.${BASE}`, token, `https://${HQ}`))).status).toBe(404)
   })
 
-  test('the platform org itself can never be entered', async () => {
+  test('the platform org itself can never be entered, even with a grant or always-on row naming it', async () => {
+    const orgs = db.tables.orgs as Row[]
+    orgs.find((o) => o.id === PLATFORM)!.support_access_always = true
+    ;(db.tables.support_access_grants as Row[]).push({ id: 'g-p', org_id: PLATFORM, granted_by: 'hq-staff', granted_at: new Date(Date.now() - HOUR).toISOString(), expires_at: new Date(Date.now() + 24 * HOUR).toISOString(), ended_at: null })
     req(HQ, { authorization: 'Bearer hq-token' })
-    expect((await enterPost(enterReq({ orgId: PLATFORM }))).status).toBe(403)
+    const res = await enterPost(enterReq({ orgId: PLATFORM }))
+    expect(res.status).toBe(404)
+    expect(res.headers.get('set-cookie')).toBeNull()
+    expect(await enterSupportSession(db.client as never, { staffUserId: 'hq-staff', orgId: PLATFORM, actingAsUserId: 'hq-staff' })).toMatchObject({ ok: false, status: 404 })
+    expect((await listSupportCompanies(db.client as never)).map((c) => c.orgId)).not.toContain(PLATFORM)
+    expect(await checkSupportSession(db.client as never, { k: 'session', s: 'hq-staff', o: PLATFORM, a: 'hq-staff', l: 'full', exp: Date.now() + HOUR })).toEqual({ status: 'denied', reason: 'no_access' })
+    expect(logRows()).toHaveLength(0)
   })
 
-  test('exit sends staff back to the platform screen (env-built), or home while the platform address is off', async () => {
+  test('exit: back to the platform screen (env-built) only once /support lives only on hq; overlap and off = home, as before', async () => {
     const post = () => new Request(`https://acme.${BASE}/api/support/exit`, { method: 'POST', headers: { host: `acme.${BASE}` } })
     cookieList = [{ name: SUPPORT_COOKIE, value: await sessionCookie() }]
     req(`acme.${BASE}`)
+    // overlap: PLATFORM_ORG_ID set, SUPPORT_HQ_ONLY unset (staff may have entered from a company address)
+    expect(await (await exitPost(post())).json()).toEqual({ ok: true, redirect: '/' })
+    process.env.SUPPORT_HQ_ONLY = '1'
     expect(await (await exitPost(post())).json()).toEqual({ ok: true, redirect: `https://${HQ}/support` })
     delete process.env.PLATFORM_ORG_ID
     expect(await (await exitPost(post())).json()).toEqual({ ok: true, redirect: '/' })
@@ -413,6 +436,57 @@ describe('CSRF: every staff write route refuses a write from another address (sa
     expect(logRows()).toHaveLength(0)
     // not vacuous: the same write from hq itself goes through
     expect((await bodies.enter({ origin: `https://${HQ}`, 'sec-fetch-site': 'same-origin' })).status).toBe(200)
+  })
+})
+
+describe('sign-out on hq', () => {
+  test("hq's 404 page is readable and offers Back to Support and Sign out (44px); company 404s unchanged", async () => {
+    const res = await mw(HQ, '/today', 'GET', { cookie: SESSION })
+    expect(res.status).toBe(404)
+    const html = await res.text()
+    expect(html).toContain('href="/api/auth/logout"')
+    expect(html).toContain('>Sign out<')
+    expect(html).toContain('href="/support"')
+    expect(html).toMatch(/background:#fff;color:#1a1917/)
+    expect((html.match(/min-height:44px/g) ?? []).length).toBe(2)
+    const company = await (await mw(`nope.${BASE}`, '/today')).text()
+    expect(company).not.toContain('Sign out')
+    expect(company).toContain('This address is not in use')
+  })
+
+  test('/support on hq shows a Sign out button; on a company address it does not', async () => {
+    req(HQ, { authorization: 'Bearer hq-token' })
+    const hq = renderToStaticMarkup(await SupportPage())
+    expect(hq).toMatch(/href="\/api\/auth\/logout"[^>]*min-h-\[44px\][^>]*text-\[#2c2c2a\][^>]*>Sign out</)
+    process.env.SUPPORT_HQ_ONLY = ''
+    req('old-app.vercel.app', { authorization: 'Bearer staff-token' })
+    const legacy = renderToStaticMarkup(await SupportPage())
+    expect(legacy).toContain('Support')
+    expect(legacy).not.toContain('Sign out')
+  })
+})
+
+describe('the platform org check (PLATFORM_ORG_ID must name a clean platform org)', () => {
+  test('clean → no problems, nothing logged; off → nothing checked', async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    expect(await platformOrgProblems(db.client as never)).toEqual([])
+    expect(err).not.toHaveBeenCalled()
+    delete process.env.PLATFORM_ORG_ID
+    expect(await platformOrgProblems(db.client as never)).toEqual([])
+  })
+
+  test('a web address, the original company, a non-staff user or a missing org are each logged loudly', async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const p = (db.tables.orgs as Row[]).find((o) => o.id === PLATFORM)!
+    p.subdomain = 'platform'
+    p.original_brand = true
+    ;(db.tables.users as Row[]).push({ id: 'intruder', org_id: PLATFORM, role: 'admin', active: true })
+    expect(await platformOrgProblems(db.client as never)).toEqual(['has_subdomain', 'original_brand', 'non_staff_users'])
+    expect(String(err.mock.calls.at(-1)?.[0])).toMatch(/PLATFORM_ORG_ID IS MISCONFIGURED/)
+    process.env.PLATFORM_ORG_ID = ARX
+    expect(await platformOrgProblems(db.client as never)).toEqual(expect.arrayContaining(['has_subdomain']))
+    process.env.PLATFORM_ORG_ID = 'no-such-org'
+    expect(await platformOrgProblems(db.client as never)).toEqual(['not_found'])
   })
 })
 

@@ -11,6 +11,7 @@ import SessionKeepalive from '@/components/SessionKeepalive'
 import SessionOnly from '@/components/SessionOnly'
 import { Toaster } from '@/components/ui/toast'
 import { ConfirmHost } from '@/components/ui/confirm-dialog'
+import { isPlatformFence } from '@/lib/company-host'
 import { getRequestHostFence } from '@/lib/company-host-server'
 import SupportBanner from '@/components/support/SupportBanner'
 import OrgBootstrapProvider from '@/components/OrgBootstrapProvider'
@@ -55,9 +56,9 @@ export async function generateMetadata(): Promise<Metadata> {
   if (fence.kind === 'open') return LEGACY_METADATA
   // Host-scoped icon route (its square icon, else its logo fitted in a square): no company id in the page.
   // The platform address (hq) is no company: no company icon (its icon route is not served there).
-  const icon = fence.kind === 'org' && fence.source !== 'platform' ? '/api/company-icon' : null
+  const icon = fence.kind === 'org' && !isPlatformFence(fence) ? '/api/company-icon' : null
   return {
-    title: fence.kind === 'org' && fence.source === 'platform' ? PRODUCT_NAME : 'CRM',
+    title: isPlatformFence(fence) ? PRODUCT_NAME : 'CRM',
     description: 'CRM and estimating',
     ...(icon ? { icons: { icon: [{ url: icon }], apple: [{ url: `${icon}?for=apple` }] } } : {}),
     appleWebApp: { capable: true, statusBarStyle: 'default', title: 'CRM' },
@@ -82,8 +83,7 @@ export default async function RootLayout({
   const orgBootstrap = await loadRequestOrgBootstrap()
   // The platform address serves only /support and sign-in (middleware.ts): no CRM widgets, no service worker there (their
   // APIs are not served on it).
-  const hostFence = await getRequestHostFence()
-  const platform = hostFence.kind === 'org' && hostFence.source === 'platform'
+  const platform = isPlatformFence(await getRequestHostFence())
   return (
     <html lang="en">
       <head>

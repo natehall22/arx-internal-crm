@@ -12,6 +12,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { isPlatformOrgId } from '@/lib/company-host'
 import type { User } from '@/lib/types/database'
 import { SUPPORT_SESSION_MAX_MS, type SupportLevel, type SupportSessionPayload } from '@/lib/support/token'
 
@@ -90,6 +91,7 @@ export type SupportSessionCheck =
 export async function checkSupportSession(admin: SupabaseClient, payload: SupportSessionPayload, now: Date = new Date()): Promise<SupportSessionCheck> {
   if (!(payload.exp > now.getTime())) return { status: 'denied', reason: 'expired' }
   if (!(await isPlatformStaff(admin, payload.s))) return { status: 'denied', reason: 'not_staff' }
+  if (isPlatformOrgId(payload.o)) return { status: 'denied', reason: 'no_access' }
   const access = await liveSupportAccess(admin, payload.o, now)
   if (!access) return { status: 'denied', reason: 'no_access' }
   const { data: acting, error } = await admin.from('users').select('*').eq('id', payload.a).eq('org_id', payload.o).maybeSingle()
@@ -127,6 +129,8 @@ export async function enterSupportSession(
   now: Date = new Date()
 ): Promise<EnterResult> {
   if (!(await isPlatformStaff(admin, input.staffUserId))) return { ok: false, status: 403, error: 'Forbidden' }
+  // The platform org is no company: never entered, whatever grant or always-on row it might carry.
+  if (isPlatformOrgId(input.orgId)) return { ok: false, status: 404, error: 'No such company' }
   const access = await liveSupportAccess(admin, input.orgId, now)
   if (!access) return { ok: false, status: 403, error: 'This company has not granted support access (or it has ended).' }
   let actingAs = input.actingAsUserId
@@ -205,10 +209,10 @@ export type SupportCompany = { orgId: string; name: string; access: LiveAccess; 
 export async function listSupportCompanies(admin: SupabaseClient, now: Date = new Date()): Promise<SupportCompany[]> {
   const found = new Map<string, LiveAccess>()
   const { data: always } = await admin.from('orgs').select('id').eq('support_access_always', true)
-  for (const o of (always as Array<{ id: string }> | null) ?? []) found.set(o.id, { kind: 'always' })
+  for (const o of (always as Array<{ id: string }> | null) ?? []) if (!isPlatformOrgId(o.id)) found.set(o.id, { kind: 'always' })
   // org-scope-ok: the staff list is cross-company on purpose (companies that currently allow support); platform staff only
   const { data: grants } = await admin.from('support_access_grants').select('org_id, expires_at').is('ended_at', null).gt('expires_at', now.toISOString()).order('expires_at', { ascending: false })
-  for (const g of (grants as Array<{ org_id: string; expires_at: string }> | null) ?? []) if (!found.has(g.org_id)) found.set(g.org_id, { kind: 'grant', expiresAt: g.expires_at })
+  for (const g of (grants as Array<{ org_id: string; expires_at: string }> | null) ?? []) if (!found.has(g.org_id) && !isPlatformOrgId(g.org_id)) found.set(g.org_id, { kind: 'grant', expiresAt: g.expires_at })
   if (!found.size) return []
   const ids = Array.from(found.keys())
   const [{ data: orgs }, { data: users }] = await Promise.all([
