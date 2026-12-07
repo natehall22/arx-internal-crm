@@ -25,10 +25,16 @@ describe('setter / canvasser contact scope (RLS + API)', () => {
     'app/api/canvass/leads/viewport/route.ts',
     'app/api/appointments/[id]/route.ts',
     'app/api/leads/[id]/route.ts',
-    'app/api/opportunities/[id]/route.ts',
     'app/leads/[id]/LeadView.tsx',
+    'lib/deal-scope.ts',
   ])('%s asks the shared contact-scope rule', (f) => {
     expect(read(f)).toContain("@/lib/contact-scope")
+  })
+  it('the single-deal route reaches the contact-scope rule through lib/deal-scope canRepAccessOpportunity', () => {
+    const route = read('app/api/opportunities/[id]/route.ts')
+    expect(route).toContain("import { canRepAccessOpportunity } from '@/lib/deal-scope'")
+    expect(route).not.toMatch(/async function canRepAccessOpportunity/)
+    expect(read('lib/deal-scope.ts')).toMatch(/export async function canRepAccessOpportunity[\s\S]*isContactScoped\(/)
   })
   it('the new-lead form no longer reads customers or leads with the browser session', () => {
     const form = read('components/LeadFormWithReferral.tsx')
