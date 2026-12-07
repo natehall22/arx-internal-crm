@@ -4,6 +4,7 @@
  * the service-role APIs ask the same question here so the app and the database cannot disagree.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { isContactScoped, myLeadIds } from '@/lib/contact-scope'
 import { chunks } from '@/lib/id-chunks'
 
 const CLOSER_ROLES = new Set(['rep', 'sales_rep', 'closer'])
@@ -176,3 +177,25 @@ export async function dealInViewerScope(
   const { data: lead } = await admin.from('leads').select('closer_user_id').eq('id', deal.lead_id).eq('org_id', viewer.org_id).maybeSingle()
   return lead?.closer_user_id === viewer.id
 }
+
+// (Lives here, not in a route file, so every route that edits a deal asks the same question.)
+// Plain reps (rep/sales_rep/closer) may only reach an opportunity they own, set, or are the
+// assigned closer on via the linked lead — same three checks the list endpoint
+// (app/api/opportunities/route.ts GET) uses to scope org-wide browsing. Everyone else
+// (managers, admins, and any other role) is unrestricted here, matching that same list
+// endpoint's `isRep` gate: only rep/sales_rep/closer get narrowed, nobody else does today.
+export async function canRepAccessOpportunity(
+  adminClient: SupabaseClient,
+  profile: { role: string; org_id: string; custom_role_id?: string | null; is_super_admin?: boolean | null },
+  userId: string,
+  opportunity: { id: string; owner_user_id: string | null; setter_user_id: string | null; lead_id: string | null }
+): Promise<boolean> {
+  // Setters / canvassers: deals they are on, or on a lead of theirs (lib/contact-scope.ts — same rule as the database).
+  if (await isContactScoped(adminClient, { id: userId, role: profile.role, custom_role_id: profile.custom_role_id ?? null, is_super_admin: profile.is_super_admin ?? null })) {
+    if ([opportunity.owner_user_id, opportunity.setter_user_id, (opportunity as { assigned_user_id?: string | null }).assigned_user_id].includes(userId)) return true
+    return !!opportunity.lead_id && (await myLeadIds(adminClient, userId, [opportunity.lead_id])).has(opportunity.lead_id)
+  }
+  // Everyone else: the ONE deal scope the lists use (lib/deal-scope.ts — reps their deals, managers their team, the rest all).
+  return dealInViewerScope(adminClient, { id: userId, org_id: profile.org_id, role: profile.role, is_super_admin: profile.is_super_admin }, opportunity)
+}
+

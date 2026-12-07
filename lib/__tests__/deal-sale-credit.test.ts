@@ -119,22 +119,33 @@ describe('loadDealSaleCredit pin-owner fallback', () => {
 
 import { saveDealSaleCredit } from '@/lib/deal-sale-credit'
 
-/** A tiny stateful fake of the tables saveDealSaleCredit touches. */
+/** A tiny stateful fake of the tables saveDealSaleCredit touches (updates honour .eq/.is guards, like the database). */
 function fakeWriterAdmin(opp: Record<string, unknown>, opts: { signed: boolean; auditFails: boolean }) {
-  const row = { ...opp }
+  const row: Record<string, unknown> = { ...opp }
   const calls = { rpc: 0, audit: 0 }
+  const activities: Array<Record<string, unknown>> = []
+  const hooks: { afterRpc?: () => void } = {}
   const q = (table: string) => {
-    const state: { op: string; patch?: Record<string, unknown> } = { op: 'select' }
+    const state: { op: string; patch?: Record<string, unknown>; guards: Array<[string, unknown]> } = { op: 'select', guards: [] }
     const chain: any = {
       select: () => chain,
-      eq: () => chain,
+      eq: (c: string, v: unknown) => { state.guards.push([c, v]); return chain },
+      is: (c: string, v: unknown) => { state.guards.push([c, v]); return chain },
       in: () => chain,
       limit: () => chain,
       update: (patch: Record<string, unknown>) => { state.op = 'update'; state.patch = patch; return chain },
-      insert: async () => { if (table === 'payroll_override_audit') { calls.audit++; return { error: opts.auditFails ? { message: 'boom' } : null } } return { error: null } },
+      insert: async (v: any) => {
+        if (table === 'payroll_override_audit') { calls.audit++; return { error: opts.auditFails ? { message: 'boom' } : null } }
+        if (table === 'activities') activities.push(v)
+        return { error: null }
+      },
       maybeSingle: async () => ({ data: table === 'opportunities' ? { ...row } : null, error: null }),
       then: (resolve: (v: unknown) => unknown) => {
-        if (state.op === 'update' && table === 'opportunities') Object.assign(row, state.patch)
+        if (state.op === 'update' && table === 'opportunities') {
+          const ok = state.guards.every(([c, v]) => c === 'id' || c === 'org_id' || row[c] === v)
+          if (ok) Object.assign(row, state.patch)
+          return resolve({ data: ok ? [{ id: 'o1' }] : [], error: null })
+        }
         if (table === 'order_form_contracts') return resolve({ data: opts.signed ? [{ id: 'c1' }] : [], error: null })
         if (table === 'users') return resolve({ data: [{ id: 'u-new', full_name: 'New' }], error: null })
         return resolve({ data: [], error: null })
@@ -145,14 +156,21 @@ function fakeWriterAdmin(opp: Record<string, unknown>, opts: { signed: boolean; 
   return {
     row,
     calls,
+    activities,
+    hooks,
     admin: {
       from: (t: string) => q(t),
-      // The real RPC stamps the flag and marks it manual.
-      rpc: async (_fn: string, a: { p_is_self_generated: boolean }) => { calls.rpc++; Object.assign(row, { is_self_generated: a.p_is_self_generated, self_generated_source: 'manual' }); return { error: null } },
+      // The real RPC stamps the flag, marks it manual and logs "confirmed" on the deal.
+      rpc: async (_fn: string, a: { p_is_self_generated: boolean }) => {
+        calls.rpc++
+        Object.assign(row, { is_self_generated: a.p_is_self_generated, self_generated_source: 'manual' })
+        activities.push({ type: 'status_change', body: 'Payroll attribution confirmed' })
+        hooks.afterRpc?.()
+        return { error: null }
+      },
     } as any,
   }
 }
-
 describe('saveDealSaleCredit: a failed audit row reverts the RAW stored columns', () => {
   const superAdmin = { id: 'sa', is_super_admin: true, full_name: 'Owner' }
   const base = { id: 'o1', owner_user_id: 'c', setter_user_id: null, lead_id: null }
@@ -190,5 +208,44 @@ describe('saveDealSaleCredit: a failed audit row reverts the RAW stored columns'
     const f = fakeWriterAdmin({ ...base, setter_user_id: 's', is_self_generated: true, self_generated_source: 'manual' }, { signed: false, auditFails: false })
     const r = await saveDealSaleCredit(f.admin, { orgId: 'org', opportunityId: 'o1', actor: superAdmin, next: { isSelfGenerated: false, setterUserId: 's' } })
     expect(r.ok).toBe(true)
+  })
+})
+
+describe('saveDealSaleCredit: the revert is narrow', () => {
+  const superAdmin = { id: 'sa', is_super_admin: true, full_name: 'Owner' }
+  const base = { id: 'o1', owner_user_id: 'c', setter_user_id: 's', lead_id: null }
+
+  it('only the columns this save changed are touched (a flag-only save leaves the setter alone)', async () => {
+    const f = fakeWriterAdmin({ ...base, is_self_generated: null, self_generated_source: null }, { signed: true, auditFails: true })
+    f.hooks.afterRpc = () => { f.row.setter_user_id = 'newer-setter' } // someone edits the setter after our write
+    await saveDealSaleCredit(f.admin, { orgId: 'org', opportunityId: 'o1', actor: superAdmin, next: { isSelfGenerated: false }, reason: 'x' })
+    expect(f.row.setter_user_id).toBe('newer-setter')
+    expect(f.row.is_self_generated).toBeNull()
+  })
+
+  it('a concurrent newer edit of a changed column is left alone', async () => {
+    const f = fakeWriterAdmin({ ...base, is_self_generated: true, self_generated_source: 'manual' }, { signed: true, auditFails: true })
+    f.hooks.afterRpc = () => { f.row.is_self_generated = true; f.row.self_generated_source = 'manual' } // another save re-set it after ours
+    const r = await saveDealSaleCredit(f.admin, { orgId: 'org', opportunityId: 'o1', actor: superAdmin, next: { isSelfGenerated: false, setterUserId: null }, reason: 'x' })
+    expect(r).toMatchObject({ ok: false })
+    // our write made the flag false/manual; the other save then made it true/manual -> the guard (value we wrote) no longer matches
+    expect(f.row.is_self_generated).toBe(true)
+    expect(f.activities.some((a) => String(a.body).includes('reversed'))).toBe(false) // nothing was reverted, so no correcting line
+  })
+
+  it('the confirmation the RPC logged gets a correcting history line when it is reverted (history is not deleted)', async () => {
+    const f = fakeWriterAdmin({ ...base, setter_user_id: null, is_self_generated: null, self_generated_source: null }, { signed: true, auditFails: true })
+    await saveDealSaleCredit(f.admin, { orgId: 'org', opportunityId: 'o1', actor: superAdmin, next: { isSelfGenerated: true }, reason: 'x' })
+    expect(f.activities.map((a) => a.body)).toEqual([
+      'Payroll attribution confirmed',
+      'Payroll attribution confirmation reversed: the change could not be logged, so it was not applied.',
+    ])
+  })
+
+  it('a setter-only change that fails to log is reverted without any self-generated line', async () => {
+    const f = fakeWriterAdmin({ ...base, is_self_generated: null, self_generated_source: null }, { signed: true, auditFails: true })
+    await saveDealSaleCredit(f.admin, { orgId: 'org', opportunityId: 'o1', actor: superAdmin, next: { setterUserId: null }, reason: 'x' })
+    expect(f.row.setter_user_id).toBe('s')
+    expect(f.activities).toEqual([])
   })
 })

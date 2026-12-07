@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { createServiceClient } from '@/lib/supabase/service'
+import { dealHiddenFrom } from '@/lib/category-scope'
+import { canRepAccessOpportunity } from '@/lib/deal-scope'
 import { saveDealSaleCredit, type SaleCreditChange } from '@/lib/deal-sale-credit'
 import { isSuperAdmin } from '@/lib/super-admin'
 
@@ -48,9 +50,23 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: 'is_self_generated must be true or false' }, { status: 400 })
   }
 
+  // The same deal gates as the home route (PATCH /api/opportunities/[id]): a deal outside the person's work categories is
+  // "not found", and so is one this role may not reach (rep access).
+  const supabase = createServiceClient()
+  const oppId = body.opportunity_id.trim()
+  if (await dealHiddenFrom(supabase, profile, oppId)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  const { data: existingOpp } = await supabase
+    .from('opportunities')
+    .select('id, setter_user_id, owner_user_id, lead_id')
+    .eq('id', oppId)
+    .eq('org_id', profile.org_id)
+    .maybeSingle()
+  if (!existingOpp || !(await canRepAccessOpportunity(supabase, profile, profile.id, existingOpp))) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
+
   // Self-generated is sale credit (the 6% line): after the contract is signed only an owner
   // may change it, with a reason — enforced in the one sale-credit writer.
-  const supabase = createServiceClient()
   const saved = await saveDealSaleCredit(supabase, {
     orgId: profile.org_id,
     opportunityId: body.opportunity_id.trim(),

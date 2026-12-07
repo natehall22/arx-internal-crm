@@ -192,6 +192,37 @@ export function checkSaleCreditChange(args: {
   return null
 }
 
+type Guardable = { eq: (c: string, v: unknown) => Guardable; is: (c: string, v: null) => Guardable }
+const guarded = <Q>(q: Q, column: string, value: unknown): Q => (value === null || value === undefined ? (q as unknown as Guardable).is(column, null) : (q as unknown as Guardable).eq(column, value)) as unknown as Q
+
+/**
+ * Undo ONE sale-credit write: for each column in `changed`, set the raw original back, but only where the column still holds
+ * the value this save applied (so a concurrent newer edit is left alone). Self-generated is two columns that move together
+ * (flag + source) and are put back together. Returns what was actually reverted.
+ */
+async function revertSaleCreditWrite(
+  admin: SupabaseClient,
+  a: { orgId: string; opportunityId: string; original: OpportunityCreditRow; applied: DealSaleCredit; changed: SaleCreditChange }
+): Promise<{ selfGen: boolean }> {
+  const run = async (patch: Record<string, unknown>, guards: Array<[string, unknown]>): Promise<boolean> => {
+    let q: any = admin.from('opportunities').update(patch).eq('id', a.opportunityId).eq('org_id', a.orgId)
+    for (const [col, val] of guards) q = guarded(q, col, val)
+    const { data, error } = await q.select('id')
+    if (error) console.error('[deal-sale-credit] revert step failed', { orgId: a.orgId, opportunityId: a.opportunityId, error })
+    return !error && (data || []).length > 0
+  }
+  if ('closerUserId' in a.changed) await run({ owner_user_id: a.original.owner_user_id }, [['owner_user_id', a.applied.closerUserId]])
+  if ('setterUserId' in a.changed) await run({ setter_user_id: a.original.setter_user_id }, [['setter_user_id', a.applied.setterUserId]])
+  let selfGen = false
+  if ('isSelfGenerated' in a.changed) {
+    selfGen = await run(
+      { is_self_generated: a.original.is_self_generated, self_generated_source: a.original.self_generated_source },
+      [['is_self_generated', a.applied.isSelfGenerated], ['self_generated_source', 'manual']]
+    )
+  }
+  return { selfGen }
+}
+
 export type SaveSaleCreditResult =
   | { ok: true; changed: SaleCreditChange; credit: DealSaleCredit; locked: boolean }
   | { ok: false; status: number; error: string }
@@ -297,20 +328,20 @@ export async function saveDealSaleCredit(
     const { error: auditError } = await admin.from('payroll_override_audit').insert(auditRows)
     if (auditError) {
       console.error('[deal-sale-credit] audit failed — reverting', auditError)
-      // Put back the RAW stored columns (what loadOpportunity read), never the payable view: an unconfirmed or
-      // guessed flag has no payable value, and re-confirming through the RPC would skip it and leave the new manual
-      // confirmation saved without an audit row.
-      const { error: revertError } = await admin
-        .from('opportunities')
-        .update({
-          owner_user_id: opp.owner_user_id,
-          setter_user_id: opp.setter_user_id,
-          is_self_generated: opp.is_self_generated,
-          self_generated_source: opp.self_generated_source,
+      // Put back the RAW stored columns (what loadOpportunity read), never the payable view: an unconfirmed or guessed flag
+      // has no payable value, and re-confirming through the RPC would skip it. ONLY the columns this save changed, and each
+      // only while it still holds the value this save wrote (a newer edit is never overwritten).
+      const reverted = await revertSaleCreditWrite(admin, { orgId, opportunityId, original: opp, applied: merged, changed })
+      if (reverted.selfGen) {
+        // The RPC logged "confirmed" on the deal; history is not deleted, it gets a correcting line.
+        await admin.from('activities').insert({
+          org_id: orgId,
+          opportunity_id: opportunityId,
+          user_id: actor.id,
+          type: 'note',
+          body: 'Payroll attribution confirmation reversed: the change could not be logged, so it was not applied.',
         })
-        .eq('id', opportunityId)
-        .eq('org_id', orgId)
-      if (revertError) console.error('[deal-sale-credit] revert after failed audit ALSO failed', { orgId, opportunityId, revertError })
+      }
       return { ok: false, status: 500, error: 'Could not record the reason. Sale credit was not changed.' }
     }
   }
