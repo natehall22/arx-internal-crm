@@ -8,8 +8,9 @@
 --
 --   1. arx_private.org_zone / org_today: the company's calendar from orgs.timezone (SQL twin of lib/timezone.ts
 --      orgTimeZone + lib/project-tools/org-today.ts); every comp-plan function below used a hardcoded Eastern date.
---      arx_private.pay_settled_since(org, day): a locked / paid / being-approved pay week whose cutoff is on or after
---      that day — an undo never rewrites pay that is settled.
+--      arx_private.pay_settled_since(org, day): a pay week whose cutoff is on or after that day and that is locked /
+--      paid / any status past open, OR is being approved right now (a live Approve claim: lock_claim_token set and
+--      lock_claimed_at within 15 minutes) — an undo never rewrites pay that is settled or being settled.
 --   2. assign_primary_comp_plan: may start TODAY; refuses when the person already has a row starting on or after the
 --      date; keeps the replaced plan's previous end record on the new row (replaced_prev_end) so a cancel restores it.
 --   3. assign_management_comp_overlay: may start today; accepts a PRIMARY plan as well as a management_overlay plan (one
@@ -70,8 +71,10 @@ AS $$
   SELECT EXISTS (
     SELECT 1 FROM payroll_periods p
     WHERE p.org_id = p_org_id
-      AND p.status NOT IN ('open', 'cancelled')
       AND p.cutoff_at >= (p_day::timestamp AT TIME ZONE arx_private.org_zone(p_org_id))
+      AND (p.status NOT IN ('open', 'cancelled')
+        -- An Approve in progress holds a live claim (lockPayrollPeriod, 15 minutes) before the status changes.
+        OR (p.lock_claim_token IS NOT NULL AND p.lock_claimed_at > now() - interval '15 minutes'))
   )
 $$;
 
@@ -267,6 +270,8 @@ AS $$
 DECLARE
   v_today DATE := arx_private.org_today(p_org_id);
   v_assignment user_comp_plans%ROWTYPE;
+  v_name TEXT;
+  v_later_from DATE;
 BEGIN
   IF length(btrim(COALESCE(p_change_reason, ''))) = 0 THEN
     RAISE EXCEPTION 'cancellation reason is required';
@@ -285,8 +290,25 @@ BEGIN
       OR (effective_from = v_today AND (created_at AT TIME ZONE arx_private.org_zone(p_org_id))::date = v_today))
   FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'future primary comp-plan assignment not found'; END IF;
-  IF v_assignment.effective_from = v_today AND arx_private.pay_settled_since(p_org_id, v_today) THEN
-    RAISE EXCEPTION 'pay for today is already settled';
+  -- A later plan would overlap the restored one: cancel that first.
+  SELECT u.full_name, later.effective_from INTO v_name, v_later_from
+  FROM user_comp_plans later JOIN users u ON u.id = later.user_id
+  WHERE later.org_id = p_org_id AND later.user_id = v_assignment.user_id AND later.id <> v_assignment.id
+    AND later.effective_from > v_assignment.effective_from
+  ORDER BY later.effective_from LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION '% has another plan starting %. Cancel that one first.', COALESCE(v_name, 'This person'), to_char(v_later_from, 'Mon FMDD');
+  END IF;
+  IF v_assignment.effective_from = v_today THEN
+    -- Undo is for a change made by mistake today, not for one already ended (End, or deactivation ending it).
+    IF v_assignment.ended_at IS NOT NULL OR v_assignment.effective_to IS NOT NULL THEN
+      RAISE EXCEPTION 'This was ended after it started. End the old plan instead.';
+    END IF;
+    PERFORM 1 FROM users WHERE id = v_assignment.user_id AND org_id = p_org_id AND active = true;
+    IF NOT FOUND THEN RAISE EXCEPTION 'This person is turned off, so today''s change cannot be undone.'; END IF;
+    IF arx_private.pay_settled_since(p_org_id, v_today) THEN
+      RAISE EXCEPTION 'pay for today is already settled';
+    END IF;
   END IF;
 
   INSERT INTO primary_comp_plan_assignment_cancellations (
@@ -603,6 +625,8 @@ AS $$
 DECLARE
   v_today DATE := arx_private.org_today(p_org_id);
   v_row user_management_comp_overlay_assignments%ROWTYPE;
+  v_name TEXT;
+  v_later_from DATE;
 BEGIN
   IF length(btrim(COALESCE(p_change_reason, ''))) = 0 THEN
     RAISE EXCEPTION 'cancellation reason is required';
@@ -623,8 +647,21 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'future management overlay assignment not found';
   END IF;
-  IF v_row.effective_from = v_today AND arx_private.pay_settled_since(p_org_id, v_today) THEN
-    RAISE EXCEPTION 'pay for today is already settled';
+  SELECT u.full_name, later.effective_from INTO v_name, v_later_from
+  FROM user_management_comp_overlay_assignments later JOIN users u ON u.id = later.user_id
+  WHERE later.org_id = p_org_id AND later.user_id = v_row.user_id AND later.lane = v_row.lane AND later.id <> v_row.id
+    AND later.cancelled_at IS NULL AND later.effective_from > v_row.effective_from
+  ORDER BY later.effective_from LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION '% has another team override starting %. Cancel that one first.', COALESCE(v_name, 'This person'), to_char(v_later_from, 'Mon FMDD');
+  END IF;
+  IF v_row.effective_from = v_today THEN
+    IF v_row.ended_at IS NOT NULL OR v_row.effective_to IS NOT NULL THEN
+      RAISE EXCEPTION 'This was ended after it started. End the old plan instead.';
+    END IF;
+    IF arx_private.pay_settled_since(p_org_id, v_today) THEN
+      RAISE EXCEPTION 'pay for today is already settled';
+    END IF;
   END IF;
 
   PERFORM set_config('arx.overlay_cancel', v_row.id::text, true);
@@ -687,6 +724,7 @@ AS $$
 DECLARE
   v_today DATE := arx_private.org_today(p_org_id);
   v_version management_comp_overlay_plan_versions%ROWTYPE;
+  v_on_from DATE;
 BEGIN
   IF length(btrim(COALESCE(p_change_reason, ''))) = 0 THEN
     RAISE EXCEPTION 'cancellation reason is required';
@@ -707,11 +745,14 @@ BEGIN
   IF arx_private.pay_settled_since(p_org_id, v_version.effective_from) THEN
     RAISE EXCEPTION 'pay for that day is already settled';
   END IF;
-  -- An overlay assignment made at this rate on the same day is undone first (its own cancel), not orphaned.
-  PERFORM 1 FROM user_management_comp_overlay_assignments
+  -- Anyone put on this plan + lane on or after the change's date is on this rate (an assign from a later date reuses it):
+  -- undo them first, never leave them on a rate that is gone.
+  SELECT min(effective_from) INTO v_on_from FROM user_management_comp_overlay_assignments
   WHERE org_id = p_org_id AND comp_plan_id = v_version.comp_plan_id AND lane = v_version.lane
-    AND effective_from = v_version.effective_from AND cancelled_at IS NULL;
-  IF FOUND THEN RAISE EXCEPTION 'someone was put on this team override at this rate the same day: undo that first'; END IF;
+    AND effective_from >= v_version.effective_from AND cancelled_at IS NULL;
+  IF v_on_from IS NOT NULL THEN
+    RAISE EXCEPTION 'Someone is on this rate from %. Undo that first.', to_char(v_on_from, 'Mon FMDD');
+  END IF;
 
   INSERT INTO management_overlay_version_cancellations (org_id, version_id, version_snapshot, cancelled_by_user_id, cancellation_reason)
   VALUES (p_org_id, v_version.id, to_jsonb(v_version), p_created_by_user_id, p_change_reason);

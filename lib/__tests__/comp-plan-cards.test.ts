@@ -184,17 +184,28 @@ describe('same-day undo and the missing team override', () => {
   const P2 = [...PLANS]
   const prim = [...PRIMARY, { id: 'a9', user_id: 'cam', comp_plan_id: 'salesmgr', effective_from: TODAY, effective_to: null, created_on: TODAY }]
   const vers = [...VERSIONS, { id: 'v9', comp_plan_id: 'salesmgr', lane: 'closer' as const, override_percent: 1, effective_from: TODAY, created_on: TODAY }]
-  const c = buildPlanCards({ plans: P2, primary: prim, overlays: OVERLAYS, overlayVersions: vers, users: USERS, defaults: DEFAULTS, today: TODAY })
+  const build = (managersToday: Set<string>, lanesInUse: Array<'closer' | 'setter'> = ['closer']) =>
+    buildPlanCards({ plans: P2, primary: prim, overlays: OVERLAYS, overlayVersions: vers, users: USERS, defaults: DEFAULTS, today: TODAY, managersToday, lanesInUse })
+  const c = build(new Set(['cam', 'nathan']))
   const sm = c.active.find((x) => x.id === 'salesmgr')!
 
   it('today\u2019s rate change shows as undoable on the lane', () => {
     expect(sm.team).toEqual([{ lane: 'closer', ratePercent: 1, next: null, change: { versionId: 'v9', ratePercent: 1, from: TODAY } }])
   })
-  it('someone put on the plan today is undoable; anyone on own pay without the plan\u2019s team override shows it missing', () => {
+  it('someone put on the plan today is undoable; an assigned person with reports and no team override shows it missing', () => {
     const cam = sm.people.find((p) => p.userId === 'cam')!
     expect(cam.own).toMatchObject({ kind: 'assigned', undoable: true })
     expect(cam.missingTeam).toEqual(['closer'])
     expect(sm.people.find((p) => p.userId === 'nathan')!.missingTeam).toEqual(['closer'])
+  })
+  it('no "not added" without a direct report today, for role-default people, or for a lane the company does not use', () => {
+    expect(build(new Set()).active.find((x) => x.id === 'salesmgr')!.people.every((p) => p.missingTeam.length === 0)).toBe(true)
+    const withDefault = buildPlanCards({ plans: [plan('closer', 'Closer', { base_percentage: 7, applicable_roles: ['sales_rep'] })], primary: [], overlays: [], users: USERS, defaults: DEFAULTS, today: TODAY, managersToday: new Set(['tim', 'travis']), lanesInUse: ['closer'],
+      overlayVersions: [{ id: 'vc', comp_plan_id: 'closer', lane: 'closer', override_percent: 1, effective_from: '2026-10-01' }] })
+    expect(withDefault.active[0].people.every((p) => p.own?.kind === 'default' && p.missingTeam.length === 0)).toBe(true)
+    const setterOnly = buildPlanCards({ plans: P2, primary: prim, overlays: OVERLAYS, users: USERS, defaults: DEFAULTS, today: TODAY, managersToday: new Set(['cam']), lanesInUse: ['closer'],
+      overlayVersions: [{ id: 'vs', comp_plan_id: 'salesmgr', lane: 'setter', override_percent: 1, effective_from: '2026-10-01' }] })
+    expect(setterOnly.active.find((x) => x.id === 'salesmgr')!.people.find((p) => p.userId === 'cam')!.missingTeam).toEqual([])
   })
 })
 

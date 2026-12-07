@@ -8,7 +8,7 @@ DO $$ BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 CREATE TABLE orgs (id uuid PRIMARY KEY, timezone text, settings jsonb, original_brand boolean DEFAULT false);
-CREATE TABLE users (id uuid PRIMARY KEY, org_id uuid, role text, active boolean DEFAULT true, UNIQUE (org_id, id));
+CREATE TABLE users (id uuid PRIMARY KEY, org_id uuid, role text, active boolean DEFAULT true, full_name text, UNIQUE (org_id, id));
 CREATE TABLE comp_plans (id uuid PRIMARY KEY, org_id uuid, plan_purpose text DEFAULT 'primary', is_active boolean DEFAULT true,
   applicable_roles text[], UNIQUE (org_id, id));
 CREATE TABLE user_comp_plans (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, user_id uuid, comp_plan_id uuid,
@@ -33,7 +33,8 @@ INSERT INTO orgs (id, timezone, settings, original_brand) VALUES
  ('55555555-5555-4555-8555-555555555555', 'America/New_York', '{"payWeek": {"weekStartDay": 1}}', true),
  ('66666666-6666-4666-8666-666666666666', 'America/New_York', NULL, false),
  ('77777777-7777-4777-8777-777777777777', 'America/New_York', '{"compPlanRoles": {"roles": []}}', true);
-CREATE TABLE payroll_periods (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, status text, cutoff_at timestamptz);
+CREATE TABLE payroll_periods (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), org_id uuid, status text, cutoff_at timestamptz,
+  lock_claimed_at timestamptz, lock_claim_token uuid);
 -- As in production (202608070001): the version table refuses update/delete through this function.
 CREATE OR REPLACE FUNCTION reject_management_overlay_version_mutation() RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN RAISE EXCEPTION 'management compensation overlay versions are immutable; insert a new effective-dated version'; END $$;
@@ -323,6 +324,92 @@ BEGIN
   BEGIN PERFORM cancel_management_overlay_version('22222222-2222-4222-8222-222222222222', v_old, '00000000-0000-4000-8000-0000000000c1', 'x');
     RAISE EXCEPTION 'another company must be refused';
   EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'another company%' THEN RAISE; END IF; END;
+END $$;
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Re-review: N1 (rate in use from a later date), N2 (ended / turned off), N3 (live Approve claim), N5 (later plan).
+INSERT INTO users (id, org_id, role, active, full_name) VALUES
+ ('00000000-0000-4000-8000-0000000000a5','11111111-1111-4111-8111-111111111111','sales_rep',true,'Pat Rep'),
+ ('00000000-0000-4000-8000-0000000000a6','11111111-1111-4111-8111-111111111111','sales_rep',true,'Quinn Rep');
+
+DO $$
+DECLARE o uuid := '11111111-1111-4111-8111-111111111111'; admin uuid := '00000000-0000-4000-8000-0000000000a1';
+  mgr uuid := '00000000-0000-4000-8000-0000000000a3'; p_overlay uuid := '00000000-0000-4000-8000-0000000000b3';
+  t date := arx_private.org_today('11111111-1111-4111-8111-111111111111'); v uuid; a uuid;
+BEGIN
+  -- N1 probe: a version scheduled for t+3, an assignment from t+5 reuses it, undoing the version is refused.
+  INSERT INTO management_comp_overlay_plan_versions (org_id, comp_plan_id, lane, override_percent, effective_from, created_by_user_id, change_reason)
+  VALUES (o, p_overlay, 'closer', 1.25, t + 3, admin, 'scheduled') RETURNING id INTO v;
+  a := assign_management_comp_overlay(o, mgr, p_overlay, 'closer', 1.25, t + 5, admin, 'reuses the scheduled rate');
+  IF (SELECT count(*) FROM management_comp_overlay_plan_versions WHERE comp_plan_id = p_overlay AND lane = 'closer' AND effective_from = t + 5) <> 0 THEN
+    RAISE EXCEPTION 'probe setup: the assign must reuse the t+3 version';
+  END IF;
+  BEGIN PERFORM cancel_management_overlay_version(o, v, admin, 'x'); RAISE EXCEPTION 'version in use must not be undone';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'Someone is on this rate from %. Undo that first.' THEN RAISE; END IF; END;
+  IF NOT EXISTS (SELECT 1 FROM management_comp_overlay_plan_versions WHERE id = v) THEN RAISE EXCEPTION 'version must still be there'; END IF;
+  -- Once the assignment is cancelled the version can go.
+  PERFORM cancel_management_comp_overlay(o, a, admin, 'not yet');
+  PERFORM cancel_management_overlay_version(o, v, admin, 'not yet either');
+END $$;
+
+DO $$
+DECLARE o uuid := '11111111-1111-4111-8111-111111111111'; admin uuid := '00000000-0000-4000-8000-0000000000a1';
+  pat uuid := '00000000-0000-4000-8000-0000000000a5'; quinn uuid := '00000000-0000-4000-8000-0000000000a6';
+  mgr uuid := '00000000-0000-4000-8000-0000000000a3';
+  p1 uuid := '00000000-0000-4000-8000-0000000000b1'; p2 uuid := '00000000-0000-4000-8000-0000000000b2';
+  t date := arx_private.org_today('11111111-1111-4111-8111-111111111111'); a uuid; b uuid;
+BEGIN
+  -- N2: end, then undo.
+  a := assign_primary_comp_plan(o, pat, p1, t, NULL, admin, 'today');
+  PERFORM end_primary_comp_plan(o, a, t, admin, 'left today');
+  BEGIN PERFORM cancel_scheduled_primary_comp_plan(o, a, admin, 'x'); RAISE EXCEPTION 'ended row must not be undone';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'This was ended after it started. End the old plan instead.' THEN RAISE; END IF; END;
+
+  -- N2: deactivated (the deactivation trigger ends the plan today), then undo.
+  a := assign_primary_comp_plan(o, quinn, p1, t, NULL, admin, 'today');
+  UPDATE users SET active = false WHERE id = quinn;
+  UPDATE user_comp_plans SET effective_to = t WHERE id = a;   -- what record_user_payroll_active_history does
+  BEGIN PERFORM cancel_scheduled_primary_comp_plan(o, a, admin, 'x'); RAISE EXCEPTION 'deactivated-and-ended row must not be undone';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'This was ended after it started. End the old plan instead.' THEN RAISE; END IF; END;
+  -- Turned off without an end on the row: still refused.
+  UPDATE user_comp_plans SET effective_to = NULL WHERE id = a;
+  BEGIN PERFORM cancel_scheduled_primary_comp_plan(o, a, admin, 'x'); RAISE EXCEPTION 'inactive person must not be undone';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'This person is turned off%' THEN RAISE; END IF; END;
+  UPDATE users SET active = true WHERE id = quinn;
+
+  -- N5: a later plan blocks the undo with a plain message naming the person.
+  b := assign_primary_comp_plan(o, quinn, p2, t + 2, NULL, admin, 'later');
+  BEGIN PERFORM cancel_scheduled_primary_comp_plan(o, a, admin, 'x'); RAISE EXCEPTION 'later plan must block the undo';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'Quinn Rep has another plan starting %. Cancel that one first.' THEN RAISE; END IF; END;
+  PERFORM cancel_scheduled_primary_comp_plan(o, b, admin, 'cancel the later one');
+
+  -- N3: a live Approve claim counts as settled.
+  INSERT INTO payroll_periods (org_id, status, cutoff_at, lock_claimed_at, lock_claim_token) VALUES (o, 'open', now() + interval '2 days', now(), gen_random_uuid());
+  BEGIN PERFORM cancel_scheduled_primary_comp_plan(o, a, admin, 'x'); RAISE EXCEPTION 'live claim must block the undo';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'pay for today is already settled' THEN RAISE; END IF; END;
+  -- A stale claim (older than 15 minutes) does not.
+  UPDATE payroll_periods SET lock_claimed_at = now() - interval '20 minutes' WHERE org_id = o;
+  PERFORM cancel_scheduled_primary_comp_plan(o, a, admin, 'undo now');
+  DELETE FROM payroll_periods WHERE org_id = o;
+
+  -- N2 (team override): end, then undo.
+  a := assign_management_comp_overlay(o, mgr, p2, 'closer', 1, t + 1, admin, 'tomorrow');
+  PERFORM cancel_management_comp_overlay(o, a, admin, 'drop tomorrow one');
+END $$;
+
+-- N2 (team override, started today): end today, then undo is refused.
+DO $$
+DECLARE o uuid := '11111111-1111-4111-8111-111111111111'; admin uuid := '00000000-0000-4000-8000-0000000000a1';
+  mgr uuid := '00000000-0000-4000-8000-0000000000a3'; p2 uuid := '00000000-0000-4000-8000-0000000000b2';
+  t date := arx_private.org_today('11111111-1111-4111-8111-111111111111'); a uuid; cur uuid;
+BEGIN
+  -- Clear today's setter-lane row from earlier blocks so a fresh one can start today.
+  SELECT id INTO cur FROM user_management_comp_overlay_assignments WHERE user_id = mgr AND lane = 'setter' AND effective_from = t AND cancelled_at IS NULL;
+  IF cur IS NOT NULL THEN PERFORM cancel_management_comp_overlay(o, cur, admin, 'clear'); END IF;
+  a := assign_management_comp_overlay(o, mgr, p2, 'setter', 2, t, admin, 'today');
+  PERFORM end_management_comp_overlay(o, a, t, admin, 'ends today');
+  BEGIN PERFORM cancel_management_comp_overlay(o, a, admin, 'x'); RAISE EXCEPTION 'ended override must not be undone';
+  EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'This was ended after it started. End the old plan instead.' THEN RAISE; END IF; END;
 END $$;
 
 SELECT 'comp_plans_one_section assertions passed';

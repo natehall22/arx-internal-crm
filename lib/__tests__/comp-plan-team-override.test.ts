@@ -86,6 +86,10 @@ describe('compPlanWriteError', () => {
     expect(compPlanWriteError({ message: 'conflicting key value violates exclusion constraint', code: '23P01' }).message).toMatch(/Refresh and try again/)
     expect(compPlanWriteError('management overlay assignments may only be cancelled or end-dated through audited payroll operations').message).toMatch(/already changed today/)
     expect(compPlanWriteError('pay for today is already settled').message).toMatch(/already approved/)
+    // The database's own plain sentences pass through untouched.
+    for (const m of ['Quinn Rep has another plan starting Dec 9. Cancel that one first.', 'This was ended after it started. End the old plan instead.', 'Someone is on this rate from Dec 12. Undo that first.']) {
+      expect(compPlanWriteError({ message: m, code: 'P0001' }).message).toBe(m)
+    }
     expect(compPlanWriteError('overlay recipient has no direct reports on the effective date').message).toMatch(/Nobody reports/)
     expect(compPlanWriteError('something else')).toEqual({ message: 'something else', needsUpdate: false })
   })

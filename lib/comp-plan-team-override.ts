@@ -181,7 +181,6 @@ export function compPlanWriteError(
     return { message: 'Only a change that has not started, or one made today that starts today, can be undone. End it instead.', needsUpdate: false }
   }
   if (/already settled/i.test(m)) return { message: 'Pay for that day is already approved, so this can\u2019t be undone. End it instead.', needsUpdate: false }
-  if (/undo that first/i.test(m)) return { message: 'Someone was put on this team override at this rate today. Undo that first.', needsUpdate: false }
   if (/already starts on or after this date|already scheduled on or after this date/i.test(m)) {
     return { message: 'This person already has a change on or after that date. Undo or cancel it first, or pick a later date.', needsUpdate: false }
   }

@@ -244,6 +244,10 @@ export function buildPlanCards(input: {
   users: readonly CardUser[]
   defaults: readonly CardDefault[]
   today: string
+  /** People with at least one active direct report today (a team override needs one). Not given = nobody. */
+  managersToday?: ReadonlySet<string>
+  /** Team override lanes this company uses (setter only with canvassing). Not given = closer only. */
+  lanesInUse?: readonly Lane[]
 }): { active: PlanCard[]; old: PlanCard[] } {
   const { today } = input
   const usersById = new Map(input.users.map((u) => [u.id, u]))
@@ -284,9 +288,12 @@ export function buildPlanCards(input: {
     if (plan.plan_purpose === 'management_overlay' && team.length === 0 && num(plan.base_percentage) !== null) {
       team = [{ lane: 'closer', ratePercent: num(plan.base_percentage), next: null, change: null }]
     }
-    const paying = team.filter((t) => (t.ratePercent ?? 0) > 0).map((t) => t.lane)
+    // "Team override not added": only for someone ASSIGNED to this plan (not on it by role default) who has someone
+    // reporting to them today, and only lanes this company uses.
+    const lanesInUse = input.lanesInUse ?? ['closer']
+    const paying = team.filter((t) => (t.ratePercent ?? 0) > 0 && lanesInUse.includes(t.lane)).map((t) => t.lane)
     for (const p of Array.from(people.values())) {
-      if (p.own) p.missingTeam = paying.filter((lane) => !p.team.some((t) => t.lane === lane))
+      if (p.own?.kind === 'assigned' && input.managersToday?.has(p.userId)) p.missingTeam = paying.filter((lane) => !p.team.some((t) => t.lane === lane))
     }
     return {
       id: plan.id,

@@ -37,6 +37,7 @@ import {
 } from '@/lib/comp-plan-cards'
 import { compPlanRoleLabelFor, compPlanRoleOptionsFor, type CompPlanRoleSetting } from '@/lib/comp-plan-roles'
 import { KNOWN_COMP_PLAN_UNIT_TYPES } from '@/lib/comp-plan-unit-types'
+import { eligibleOverrideManagerIds } from '@/lib/management-override-admin'
 import { hasFieldCrews } from '@/lib/role-presets'
 
 type Data = {
@@ -106,8 +107,10 @@ export default function CompPlansClient() {
       users: data.users,
       defaults: data.defaults,
       today: data.today,
+      managersToday: eligibleOverrideManagerIds({ managerAssignments: data.managerAssignments, activeUserIds: new Set(data.users.map((u) => u.id)), onDate: data.today }),
+      lanesInUse: setterLane ? ['closer', 'setter'] : ['closer'],
     })
-  }, [data])
+  }, [data, setterLane])
 
   const currentPlanByUser = useMemo(() => {
     const out = new Map<string, string>()
