@@ -26,6 +26,8 @@ function fakeAdmin(tables: Record<string, Row[]>, opts: { fail?: boolean } = {})
         eq: (c: string, v: unknown) => (filters.push((r) => pick(r, c) === v), q),
         gte: (c: string, v: string) => (filters.push((r) => String(r[c]) >= v), q),
         limit: () => q,
+        order: () => q,
+        range: () => q,
         then: (res: any, rej: any) => Promise.resolve(opts.fail ? { data: null, error: { message: 'down' } } : { data: (tables[table] ?? []).filter((r) => filters.every((f) => f(r))), error: null }).then(res, rej),
       }
       return q
@@ -40,6 +42,7 @@ const tables = {
     { id: 'p', name: 'Precision', settings: {} },
     { id: 'twin1', name: 'Twin Co', settings: {} },
     { id: 'twin2', name: 'Twin Co', settings: {} },
+    { id: 'odd', name: 'Smith "Lawn"  <Care>', settings: {} },
   ],
   customer_messages: [{ id: 'm1', org_id: 'twin2', channel: 'email', to_address: 'gone@x.test', created_at: now }],
 }
@@ -99,6 +102,11 @@ describe('events', () => {
   it('shared domain → the company whose no-reply From matches exactly', async () => {
     await processResendEvent(fakeAdmin(tables), ev({ type: 'email.complained', from: '"Precision" <no-reply@mail.product.test>' }))
     expect(suppressed).toEqual([{ orgId: 'p', channel: 'email', address: 'gone@x.test', reason: 'complained' }])
+  })
+
+  it('shared domain: a name the From cleaner changes still matches (compared as built, not by the stored name)', async () => {
+    await processResendEvent(fakeAdmin(tables), ev({ from: '"Smith Lawn Care" <no-reply@mail.product.test>' }))
+    expect(suppressed.map((s) => s.orgId)).toEqual(['odd'])
   })
 
   it('two companies with one name: narrowed to the one that emailed the address, else nothing', async () => {

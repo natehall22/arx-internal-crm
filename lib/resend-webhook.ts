@@ -23,6 +23,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 
 const TOLERANCE_S = 5 * 60
 const RECENT_DAYS = 30
+const ORGS_PAGE = 1000
 
 export function resendWebhookSecret(): string | null {
   const s = process.env.RESEND_WEBHOOK_SECRET?.trim() ?? ''
@@ -94,11 +95,19 @@ export async function companyForEvent(admin: SupabaseClient, e: ResendEvent, rec
   const shared = sharedDomain()
   if (shared && domain === shared) {
     if (address !== `no-reply@${shared}`) return null
-    // org-scope-ok: orgs is the company list itself (no org_id); matched by the exact From this app wrote for the company.
-    const { data, error } = await admin.from('orgs').select('id, name').eq('name', from[0].name).limit(20)
-    if (error) throw new Error(`resend webhook: company lookup failed (${error.message})`)
-    const exact = ((data ?? []) as Array<{ id: string; name: unknown }>).filter((o) => companyFromHeader(o.name, shared) === companyFromHeader(from[0].name, shared))
-    return narrow(admin, exact.map((o) => o.id), recipient)
+    // Every company's no-reply From, built the way the sender builds it (companyFromHeader), compared in JS: a name the From
+    // cleaner changes (quotes, angle brackets, extra spaces) still matches.
+    const want = companyFromHeader(from[0].name, shared)
+    const ids: string[] = []
+    for (let offset = 0; ; offset += ORGS_PAGE) {
+      // org-scope-ok: orgs is the company list itself (no org_id); matched by the exact From this app wrote for the company.
+      const { data, error } = await admin.from('orgs').select('id, name').order('id').range(offset, offset + ORGS_PAGE - 1)
+      if (error) throw new Error(`resend webhook: company lookup failed (${error.message})`)
+      const rows = (data ?? []) as Array<{ id: string; name: unknown }>
+      for (const o of rows) if (companyFromHeader(o.name, shared) === want) ids.push(o.id)
+      if (rows.length < ORGS_PAGE) break
+    }
+    return narrow(admin, ids, recipient)
   }
   // org-scope-ok: orgs is the company list itself (no org_id); a company's own domain is set only by SQL (guarded).
   const { data, error } = await admin.from('orgs').select('id').eq('settings->mail->>from_domain', domain).limit(20)

@@ -4,17 +4,21 @@
 -- login, every other company on Resend from no-reply@<COMPANY_MAIL_FROM_DOMAIN>.
 --
 -- This file:
---   1. A guard trigger: only the server (service role / SQL session) may add, change or remove settings.mail. Admins can UPDATE
---      orgs through RLS, so without it a manager could point a company at another company's verified domain.
+--   1. A guard trigger: only the server (service role / SQL session) may add, change or remove settings.mail. Defense in depth:
+--      live orgs has no UPDATE policy for app roles today, and the app gate is mergeOrgSettings (refuses the key at any path).
+--      The trigger keeps it server-only if an UPDATE policy is ever added.
 --   2. A reversible data fix (release_backups) that sets or clears it for ONE company:
 --        Look:  SELECT * FROM release_backups.company_mail_setting('<org id>', 'preview', 'resend', '<domain>');
 --        Apply: SELECT * FROM release_backups.company_mail_setting('<org id>', 'apply',   'resend', '<domain>');
---        Undo:  SELECT * FROM release_backups.undo_company_mail_setting();   -- the one-step way back to SMTP
+--        Undo:  SELECT * FROM release_backups.undo_company_mail_setting('<org id>');   -- that company's newest run: the way back
 --      For the original company (only AFTER arxroofing.com shows Verified in Resend and RESEND_API_KEY may send for it):
 --        SELECT * FROM release_backups.company_mail_setting('9089d4ad-f46c-405b-9798-6751d45a7051', 'apply', 'resend', 'arxroofing.com');
---      Undo restores the previous value only where settings.mail still equals what was applied.
+--      Undo restores the previous value only where settings.mail still equals what was applied, and only for the org named.
+--      Refused: the original company with via 'resend' and no domain (its From would become no-reply); a from_domain that
+--      another company already holds.
 --
--- DEPLOY ORDER: apply before deploying the code; the guard trigger is what stops other companies writing settings.mail.
+-- DEPLOY ORDER: apply before deploying the code; the guard trigger is what stops other companies writing settings.mail at the
+-- database (mergeOrgSettings stops it in the app).
 
 -- 1. Guard ---------------------------------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION guard_orgs_settings_mail()
@@ -80,6 +84,14 @@ BEGIN
     RAISE EXCEPTION 'from_domain is not a plain domain: %', v_domain;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.orgs o WHERE o.id = p_org) THEN RAISE EXCEPTION 'no such org'; END IF;
+  IF p_via = 'resend' AND v_domain IS NULL AND EXISTS (SELECT 1 FROM public.orgs o WHERE o.id = p_org AND o.original_brand) THEN
+    RAISE EXCEPTION 'the original company needs its own from_domain with via resend (else its From becomes no-reply)';
+  END IF;
+  IF v_domain IS NOT NULL AND EXISTS (
+    SELECT 1 FROM public.orgs o WHERE o.id <> p_org AND lower(o.settings -> 'mail' ->> 'from_domain') = v_domain
+  ) THEN
+    RAISE EXCEPTION 'from_domain % is already held by another company', v_domain;
+  END IF;
   v_new := CASE WHEN p_via IS NULL THEN NULL
                 ELSE jsonb_strip_nulls(jsonb_build_object('via', p_via, 'from_domain', v_domain)) END;
   SELECT o.settings -> 'mail' INTO v_prev FROM public.orgs o WHERE o.id = p_org;
@@ -100,17 +112,20 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION release_backups.undo_company_mail_setting(p_run uuid DEFAULT NULL)
+-- Undo ONE company's newest not-yet-undone run (or the named run of that company). Never touches another company.
+CREATE OR REPLACE FUNCTION release_backups.undo_company_mail_setting(p_org uuid, p_run uuid DEFAULT NULL)
 RETURNS TABLE (restored bigint, left_alone bigint)
 LANGUAGE plpgsql AS $$
 DECLARE v_restored bigint; v_total bigint;
 BEGIN
-  -- Newest run first per org; only an org whose settings.mail still equals what that run applied is restored.
+  IF p_org IS NULL THEN RAISE EXCEPTION 'name the company to undo'; END IF;
+  -- Only restored while settings.mail still equals what that run applied.
   WITH target AS (
-    SELECT DISTINCT ON (r.org_id) r.*
+    SELECT r.*
       FROM release_backups.company_mail_setting_rows r
-     WHERE r.undone_at IS NULL AND (p_run IS NULL OR r.run_id = p_run)
-     ORDER BY r.org_id, r.applied_at DESC
+     WHERE r.org_id = p_org AND r.undone_at IS NULL AND (p_run IS NULL OR r.run_id = p_run)
+     ORDER BY r.applied_at DESC
+     LIMIT 1
   ), upd AS (
     UPDATE public.orgs o
        SET settings = CASE WHEN t.prev_mail IS NULL THEN coalesce(o.settings, '{}'::jsonb) - 'mail'
@@ -128,4 +143,4 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION release_backups.company_mail_setting(uuid, text, text, text) FROM PUBLIC;
-REVOKE ALL ON FUNCTION release_backups.undo_company_mail_setting(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION release_backups.undo_company_mail_setting(uuid, uuid) FROM PUBLIC;

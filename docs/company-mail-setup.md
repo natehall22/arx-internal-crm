@@ -1,6 +1,6 @@
 # Company mail setup (Resend)
 
-**Deploy order:** apply `supabase/migrations/202612070030_company_mail_setting.sql` before deploying the code; the guard trigger is what stops other companies writing settings.mail.
+**Deploy order:** apply `supabase/migrations/202612070030_company_mail_setting.sql` before deploying the code; the guard trigger is what stops other companies writing settings.mail at the database (the app refuses it in `mergeOrgSettings`).
 
 Every company's email can go out through Resend. Other companies send from our product domain (`no-reply@<sending domain>`). The original company (ARX) keeps its own From (`info@arxroofing.com`) and moves to Resend only when its setting is switched on. Until the steps below are done, nothing changes (a warning is logged once).
 
@@ -46,7 +46,7 @@ Every company's email can go out through Resend. Other companies send from our p
    - Look: `SELECT * FROM release_backups.company_mail_setting('9089d4ad-f46c-405b-9798-6751d45a7051', 'preview', 'resend', 'arxroofing.com');`
    - Apply: `SELECT * FROM release_backups.company_mail_setting('9089d4ad-f46c-405b-9798-6751d45a7051', 'apply', 'resend', 'arxroofing.com');`
 8. Send one invoice and one inspection report to your own inbox. Show original: the From must match step 1 exactly, DKIM `d=arxroofing.com` PASS, DMARC PASS. The Resend dashboard lists both as Delivered.
-9. **Way back (one step):** `SELECT * FROM release_backups.undo_company_mail_setting();` — ARX is on the Gmail login again on the next email.
+9. **Way back (one step):** `SELECT * FROM release_backups.undo_company_mail_setting('9089d4ad-f46c-405b-9798-6751d45a7051');` — undoes ARX's newest switch only; ARX is on the Gmail login again on the next email.
 
 ## Notes
 - Mail with no company (trial signup, the public marketing forms) stays on the Gmail login.

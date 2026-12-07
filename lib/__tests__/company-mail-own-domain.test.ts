@@ -5,6 +5,9 @@ jest.mock('nodemailer', () => ({ __esModule: true, default: { createTransport: (
 jest.mock('@/lib/support/send-guard', () => ({ assertNoSupportSend: async () => undefined }))
 jest.mock('@/lib/demo-org', () => ({ ...jest.requireActual('@/lib/demo-org'), isDemoSenderOrg: async () => false }))
 
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { buildResendPayload, ownDomainFrom, readCompanyMailSetting, resendTuning, resetCompanyMailWarning } from '@/lib/company-mail'
 
@@ -120,5 +123,26 @@ describe('readCompanyMailSetting / ownDomainFrom', () => {
   it('payload keeps own From even with no company email', () => {
     const p = buildResendPayload({ apiKey: 'k', domain: 'd.test', companyName: 'X', companyEmail: null, ownDomain: 'o.test' }, { from: 'X <a@o.test>', to: 'c@x.test', subject: 's' })
     expect(p.from).toBe('X <a@o.test>')
+  })
+})
+
+describe('migration 202612070030 (switch + undo)', () => {
+  // Behavior checked against a real Postgres 16 when written (apply / refuse / undo per org / guard); these lock the text.
+  const sql = readFileSync(join(process.cwd(), 'supabase/migrations/202612070030_company_mail_setting.sql'), 'utf8')
+  it('undo is keyed to ONE company: org required, newest run of that org only', () => {
+    expect(sql).toMatch(/FUNCTION release_backups\.undo_company_mail_setting\(p_org uuid, p_run uuid DEFAULT NULL\)/)
+    expect(sql).toMatch(/IF p_org IS NULL THEN RAISE EXCEPTION/)
+    expect(sql).toMatch(/WHERE r\.org_id = p_org AND r\.undone_at IS NULL[\s\S]{0,120}ORDER BY r\.applied_at DESC\s+LIMIT 1/)
+    expect(sql).toMatch(/\(o\.settings -> 'mail'\) IS NOT DISTINCT FROM t\.applied_mail/)
+    expect(sql).not.toMatch(/undo_company_mail_setting\(p_run uuid/)
+  })
+  it('apply refuses the original company with no domain, and a domain another company holds', () => {
+    expect(sql).toMatch(/p_via = 'resend' AND v_domain IS NULL AND EXISTS \(SELECT 1 FROM public\.orgs o WHERE o\.id = p_org AND o\.original_brand\)/)
+    expect(sql).toMatch(/o\.id <> p_org AND lower\(o\.settings -> 'mail' ->> 'from_domain'\) = v_domain/)
+  })
+  it('guard trigger refuses non-server roles changing settings.mail', () => {
+    expect(sql).toMatch(/IF v_role IN \('service_role', ''\) THEN RETURN NEW; END IF;/)
+    expect(sql).toMatch(/\(NEW\.settings -> 'mail'\) IS DISTINCT FROM \(OLD\.settings -> 'mail'\)/)
+    expect(sql).not.toMatch(/\bdrop\b\s+(table|column|policy|constraint)/i)
   })
 })
