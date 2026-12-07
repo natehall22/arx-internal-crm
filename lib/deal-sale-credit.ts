@@ -297,19 +297,20 @@ export async function saveDealSaleCredit(
     const { error: auditError } = await admin.from('payroll_override_audit').insert(auditRows)
     if (auditError) {
       console.error('[deal-sale-credit] audit failed — reverting', auditError)
-      await admin
+      // Put back the RAW stored columns (what loadOpportunity read), never the payable view: an unconfirmed or
+      // guessed flag has no payable value, and re-confirming through the RPC would skip it and leave the new manual
+      // confirmation saved without an audit row.
+      const { error: revertError } = await admin
         .from('opportunities')
-        .update({ owner_user_id: current.closerUserId, setter_user_id: current.setterUserId })
+        .update({
+          owner_user_id: opp.owner_user_id,
+          setter_user_id: opp.setter_user_id,
+          is_self_generated: opp.is_self_generated,
+          self_generated_source: opp.self_generated_source,
+        })
         .eq('id', opportunityId)
         .eq('org_id', orgId)
-      if ('isSelfGenerated' in changed && current.isSelfGenerated != null) {
-        await admin.rpc('confirm_opportunity_self_generated', {
-          p_org_id: orgId,
-          p_opportunity_id: opportunityId,
-          p_is_self_generated: current.isSelfGenerated,
-          p_confirmed_by: actor.id,
-        })
-      }
+      if (revertError) console.error('[deal-sale-credit] revert after failed audit ALSO failed', { orgId, opportunityId, revertError })
       return { ok: false, status: 500, error: 'Could not record the reason. Sale credit was not changed.' }
     }
   }

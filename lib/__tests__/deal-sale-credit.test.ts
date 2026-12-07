@@ -116,3 +116,79 @@ describe('loadDealSaleCredit pin-owner fallback', () => {
     expect(r?.credit.setterUserId).toBeNull()
   })
 })
+
+import { saveDealSaleCredit } from '@/lib/deal-sale-credit'
+
+/** A tiny stateful fake of the tables saveDealSaleCredit touches. */
+function fakeWriterAdmin(opp: Record<string, unknown>, opts: { signed: boolean; auditFails: boolean }) {
+  const row = { ...opp }
+  const calls = { rpc: 0, audit: 0 }
+  const q = (table: string) => {
+    const state: { op: string; patch?: Record<string, unknown> } = { op: 'select' }
+    const chain: any = {
+      select: () => chain,
+      eq: () => chain,
+      in: () => chain,
+      limit: () => chain,
+      update: (patch: Record<string, unknown>) => { state.op = 'update'; state.patch = patch; return chain },
+      insert: async () => { if (table === 'payroll_override_audit') { calls.audit++; return { error: opts.auditFails ? { message: 'boom' } : null } } return { error: null } },
+      maybeSingle: async () => ({ data: table === 'opportunities' ? { ...row } : null, error: null }),
+      then: (resolve: (v: unknown) => unknown) => {
+        if (state.op === 'update' && table === 'opportunities') Object.assign(row, state.patch)
+        if (table === 'order_form_contracts') return resolve({ data: opts.signed ? [{ id: 'c1' }] : [], error: null })
+        if (table === 'users') return resolve({ data: [{ id: 'u-new', full_name: 'New' }], error: null })
+        return resolve({ data: [], error: null })
+      },
+    }
+    return chain
+  }
+  return {
+    row,
+    calls,
+    admin: {
+      from: (t: string) => q(t),
+      // The real RPC stamps the flag and marks it manual.
+      rpc: async (_fn: string, a: { p_is_self_generated: boolean }) => { calls.rpc++; Object.assign(row, { is_self_generated: a.p_is_self_generated, self_generated_source: 'manual' }); return { error: null } },
+    } as any,
+  }
+}
+
+describe('saveDealSaleCredit: a failed audit row reverts the RAW stored columns', () => {
+  const superAdmin = { id: 'sa', is_super_admin: true, full_name: 'Owner' }
+  const base = { id: 'o1', owner_user_id: 'c', setter_user_id: null, lead_id: null }
+
+  it('unconfirmed flag -> ticked after signing -> audit insert fails -> both raw columns are back', async () => {
+    const f = fakeWriterAdmin({ ...base, is_self_generated: null, self_generated_source: null }, { signed: true, auditFails: true })
+    const r = await saveDealSaleCredit(f.admin, { orgId: 'org', opportunityId: 'o1', actor: superAdmin, next: { isSelfGenerated: true }, reason: 'found it myself' })
+    expect(r).toMatchObject({ ok: false, status: 500 })
+    expect(f.calls.rpc).toBe(1) // it was written…
+    expect(f.row.is_self_generated).toBeNull() // …and is back to the raw stored value, not left manual/true
+    expect(f.row.self_generated_source).toBeNull()
+  })
+
+  it('a guessed flag (inferred) is restored as the guess, not as "confirmed"', async () => {
+    const f = fakeWriterAdmin({ ...base, is_self_generated: true, self_generated_source: 'inferred_setter_equals_owner' }, { signed: true, auditFails: true })
+    await saveDealSaleCredit(f.admin, { orgId: 'org', opportunityId: 'o1', actor: superAdmin, next: { isSelfGenerated: false }, reason: 'no' })
+    expect(f.row.is_self_generated).toBe(true)
+    expect(f.row.self_generated_source).toBe('inferred_setter_equals_owner')
+  })
+
+  it('setter, closer and flag change together and are all restored together', async () => {
+    const f = fakeWriterAdmin({ ...base, setter_user_id: 's', is_self_generated: true, self_generated_source: 'manual' }, { signed: true, auditFails: true })
+    await saveDealSaleCredit(f.admin, { orgId: 'org', opportunityId: 'o1', actor: superAdmin, next: { isSelfGenerated: false, setterUserId: null, closerUserId: 'u-new' }, reason: 'x' })
+    expect(f.row).toMatchObject({ owner_user_id: 'c', setter_user_id: 's', is_self_generated: true, self_generated_source: 'manual' })
+  })
+
+  it('with the audit written the change stands', async () => {
+    const f = fakeWriterAdmin({ ...base, is_self_generated: null, self_generated_source: null }, { signed: true, auditFails: false })
+    const r = await saveDealSaleCredit(f.admin, { orgId: 'org', opportunityId: 'o1', actor: superAdmin, next: { isSelfGenerated: true }, reason: 'found it myself' })
+    expect(r.ok).toBe(true)
+    expect(f.row).toMatchObject({ is_self_generated: true, self_generated_source: 'manual' })
+  })
+
+  it('untick self-generated AND keep the separate setter is one valid save (checked on the combined result)', async () => {
+    const f = fakeWriterAdmin({ ...base, setter_user_id: 's', is_self_generated: true, self_generated_source: 'manual' }, { signed: false, auditFails: false })
+    const r = await saveDealSaleCredit(f.admin, { orgId: 'org', opportunityId: 'o1', actor: superAdmin, next: { isSelfGenerated: false, setterUserId: 's' } })
+    expect(r.ok).toBe(true)
+  })
+})

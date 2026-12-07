@@ -37,30 +37,48 @@ describe('Self-generated toggle on the sale-credit card', () => {
     expect(screen.getByText('Self-generated').closest('div')!.textContent).toContain('Yes')
   })
 
-  it('saves through the existing self-generated route with the reason (one writer)', async () => {
+  it('ONE Save sends setter, closer, the flag and the reason together, through the sale-credit writer route', async () => {
     render(<PayrollAttributionEditor opportunityId="O1" initial={initial} canEdit />)
     const box = document.querySelector('input[type="checkbox"]') as HTMLInputElement
     expect(box.checked).toBe(true)
     fireEvent.click(box) // untick
     fireEvent.change(document.querySelector('input[type="text"]') as HTMLInputElement, { target: { value: 'Setter did the lead' } })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save self-generated' })) })
-    const put = calls.find((c) => c.url === '/api/admin/payroll/self-generated')!
-    expect(put.init?.method).toBe('PATCH')
-    expect(JSON.parse(String(put.init?.body))).toEqual({ opportunity_id: 'O1', is_self_generated: false, reason: 'Setter did the lead' })
+    expect(screen.queryByRole('button', { name: /Save self-generated/ })).toBeNull()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })) })
+    const puts = calls.filter((c) => c.url.startsWith('/api/') && c.url !== '/api/users')
+    expect(puts).toHaveLength(1)
+    expect(puts[0].url).toBe('/api/admin/payroll/self-generated')
+    expect(puts[0].init?.method).toBe('PATCH')
+    expect(JSON.parse(String(puts[0].init?.body))).toEqual({ opportunity_id: 'O1', setter_user_id: 'u2', owner_user_id: 'u1', is_self_generated: false, reason: 'Setter did the lead' })
   })
 
-  it('the writer refusing (reason needed after signing) is shown, not swallowed', async () => {
+  it('a setter-only save does not touch the flag', async () => {
+    render(<PayrollAttributionEditor opportunityId="O1" initial={{ ...initial, is_self_generated: null }} canEdit />)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })) })
+    expect(JSON.parse(String(calls.find((c) => c.url.includes('self-generated'))!.init?.body))).not.toHaveProperty('is_self_generated')
+  })
+
+  it('the writer refusing is shown, and the reason and the unsaved box are kept', async () => {
     selfGenResponse = { ok: false, error: 'Give a reason for changing sale credit after the contract was signed.' }
     render(<PayrollAttributionEditor opportunityId="O1" initial={initial} canEdit />)
-    fireEvent.click(document.querySelector('input[type="checkbox"]') as HTMLInputElement)
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save self-generated' })) })
+    const box = document.querySelector('input[type="checkbox"]') as HTMLInputElement
+    fireEvent.click(box)
+    fireEvent.change(document.querySelector('input[type="text"]') as HTMLInputElement, { target: { value: 'because' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })) })
     expect(toastError).toHaveBeenCalledWith('Give a reason for changing sale credit after the contract was signed.')
-    expect(JSON.parse(String(calls.find((c) => c.url.includes('self-generated'))!.init?.body)).reason).toBeNull()
+    expect((document.querySelector('input[type="text"]') as HTMLInputElement).value).toBe('because')
+    expect(box.checked).toBe(false)
   })
 
-  it('save is off until the box changes', () => {
-    render(<PayrollAttributionEditor opportunityId="O1" initial={initial} canEdit />)
-    expect((screen.getByRole('button', { name: 'Save self-generated' }) as HTMLButtonElement).disabled).toBe(true)
+  it('after a successful save the reason is cleared and the box shows the saved value', async () => {
+    const onSaved = jest.fn()
+    render(<PayrollAttributionEditor opportunityId="O1" initial={initial} canEdit onSaved={onSaved} />)
+    fireEvent.click(document.querySelector('input[type="checkbox"]') as HTMLInputElement)
+    fireEvent.change(document.querySelector('input[type="text"]') as HTMLInputElement, { target: { value: 'because' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })) })
+    expect((document.querySelector('input[type="text"]') as HTMLInputElement).value).toBe('')
+    expect((document.querySelector('input[type="checkbox"]') as HTMLInputElement).checked).toBe(false)
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ is_self_generated: false }))
   })
 
   it('the conflict link focuses the toggle', async () => {
