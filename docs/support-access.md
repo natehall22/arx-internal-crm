@@ -35,7 +35,7 @@ Staff are users of the operator's company until the platform address is set up; 
 
 ### HQ setup (Nathan; in this order)
 1. **Vercel → Domains**: add `hq.arxcapitol.com` (not needed if `*.arxcapitol.com` is attached). **DNS**: if the wildcard does not cover it, CNAME `hq` → `cname.vercel-dns.com`. Supabase redirect URLs and the Maps key already use `*.arxcapitol.com`.
-2. **Supabase → Authentication → Users → Add user**: email `nhall.mynative@gmail.com`, a password you choose, Auto Confirm on. Copy the new user's id. (Nobody else creates this account or sets its password.)
+2. **Supabase → Authentication → Users → Add user**: email `<PLATFORM_EMAIL>`, a password you choose, Auto Confirm on. Copy the new user's id. (Nobody else creates this account or sets its password.)
 3. **Supabase → SQL editor** (replace `<AUTH_USER_ID>`; run once):
 ```sql
 begin;
@@ -45,7 +45,7 @@ with platform as (
   returning id
 ), staff as (
   insert into public.users (id, org_id, email, full_name, role, active, is_super_admin)
-  select '<AUTH_USER_ID>'::uuid, platform.id, 'nhall.mynative@gmail.com', 'Nathan Hall (platform)', 'admin', true, false
+  select '<AUTH_USER_ID>'::uuid, platform.id, '<PLATFORM_EMAIL>', 'Nathan Hall (platform)', 'admin', true, false
   from platform
   returning id, org_id
 )
