@@ -1,5 +1,7 @@
 # Company mail setup (Resend)
 
+**Deploy order:** apply `supabase/migrations/202612070030_company_mail_setting.sql` before deploying the code; the guard trigger is what stops other companies writing settings.mail.
+
 Every company's email can go out through Resend. Other companies send from our product domain (`no-reply@<sending domain>`). The original company (ARX) keeps its own From (`info@arxroofing.com`) and moves to Resend only when its setting is switched on. Until the steps below are done, nothing changes (a warning is logged once).
 
 ## 1. Resend account and the product domain
@@ -39,7 +41,7 @@ Every company's email can go out through Resend. Other companies send from our p
 3. If arxroofing.com has no DMARC record yet, add TXT `_dmarc.arxroofing.com` = `v=DMARC1; p=none; rua=mailto:<an inbox you read>`.
 4. Click Verify; wait until it says Verified. Make sure the API key is "All domains" (step 2) and the webhook (step 3) is live.
 5. Check the Resend plan covers ARX's volume.
-6. Apply the database migration `supabase/migrations/202612070010_company_mail_setting.sql` (guard + switch functions; it changes no company by itself).
+6. Apply the database migration `supabase/migrations/202612070030_company_mail_setting.sql` (guard + switch functions; it changes no company by itself).
 7. Switch ARX on, in the Supabase SQL editor:
    - Look: `SELECT * FROM release_backups.company_mail_setting('9089d4ad-f46c-405b-9798-6751d45a7051', 'preview', 'resend', 'arxroofing.com');`
    - Apply: `SELECT * FROM release_backups.company_mail_setting('9089d4ad-f46c-405b-9798-6751d45a7051', 'apply', 'resend', 'arxroofing.com');`

@@ -14,7 +14,7 @@
 --        SELECT * FROM release_backups.company_mail_setting('9089d4ad-f46c-405b-9798-6751d45a7051', 'apply', 'resend', 'arxroofing.com');
 --      Undo restores the previous value only where settings.mail still equals what was applied.
 --
--- DEPLOY ORDER: apply this file before (or with) the code that reads settings.mail, so the guard exists before the key matters.
+-- DEPLOY ORDER: apply before deploying the code; the guard trigger is what stops other companies writing settings.mail.
 
 -- 1. Guard ---------------------------------------------------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION guard_orgs_settings_mail()
