@@ -226,6 +226,44 @@ export function contractShingleFieldLabel(scope: ScopeFlags | null | undefined):
 /** Sentence form of the label for messages ("shingle and color"). */
 export const shingleFieldLabelInSentence = (label: string) => label.replace(' & ', ' and ').toLowerCase()
 
+/**
+ * Scope of work (Nathan, 2026-12-07): the quote's own scope text, prefilled in Send Agreement (the rep may trim it) and
+ * stored on the contract (`order_form_contracts.scope_of_work`, frozen by a DB trigger once inserted — a contract is born
+ * sent). Installation and repair agreements only. The signing screen and the PDF both print it under this title and note.
+ * It is the company's own text: nothing here adds or assumes a company name.
+ */
+export const CONTRACT_SCOPE_OF_WORK_TITLE = 'Scope of Work'
+export const CONTRACT_SCOPE_OF_WORK_NOTE = 'This scope of work is part of this Agreement.'
+/** Same cap as the DB check (migration 202612070010). */
+export const CONTRACT_SCOPE_OF_WORK_MAX = 20000
+/** The line in the PDF's work section that points at the scope pages (both agreement types). */
+export const contractScopeOfWorkReference = (firstPage: number, lastPage: number) =>
+  `Scope of work: see ${firstPage === lastPage ? `page ${firstPage}` : `pages ${firstPage}-${lastPage}`} (part of this Agreement).`
+
+/**
+ * Cleans typed scope text: CRLF → LF, tabs → 4 spaces, trailing spaces per line removed, blank lines at the ends dropped.
+ * Line breaks and indentation inside are kept. Empty → null. Longer than the cap → 'too_long' (the route refuses it).
+ */
+export function cleanContractScope(value: unknown): string | null | 'too_long' {
+  if (typeof value !== 'string') return null
+  const v = value
+    .replace(/\r\n?/g, '\n')
+    .replace(/\t/g, '    ')
+    .split('\n')
+    .map((line) => line.replace(/\s+$/, ''))
+    .join('\n')
+    .replace(/^\n+|\n+$/g, '')
+  if (!v.trim()) return null
+  return v.length > CONTRACT_SCOPE_OF_WORK_MAX ? 'too_long' : v
+}
+
+/** The scope a contract prints, or null (none stored, a contingency agreement, or blank). The ONE reader for screen and PDF. */
+export function contractScopeOfWork(row: { agreement_type?: string | null; scope_of_work?: unknown } | null | undefined): string | null {
+  if (!row || row.agreement_type === 'contingency') return null
+  const v = cleanContractScope(row.scope_of_work)
+  return v === 'too_long' ? String(row.scope_of_work) : v
+}
+
 export function installationAcknowledgements(contract: ScopeFlags & {
   roof_color?: string | null
   customer_initials_landscaping?: string | null

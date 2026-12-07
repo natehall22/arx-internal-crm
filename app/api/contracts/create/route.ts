@@ -20,7 +20,7 @@ import {
   type SaleCreditChange,
 } from '@/lib/deal-sale-credit'
 import { isSuperAdmin } from '@/lib/super-admin'
-import { cleanRoofColor } from '@/lib/contracts/terms'
+import { cleanContractScope, cleanRoofColor, CONTRACT_SCOPE_OF_WORK_MAX } from '@/lib/contracts/terms'
 import { buildContractReadyEmail } from '@/lib/contracts/customer-emails'
 import { getDocumentBrand } from '@/lib/org-brand'
 import { newSigningTokenColumns } from '@/lib/signing-tokens'
@@ -69,6 +69,7 @@ export async function POST(request: NextRequest) {
       scopeGutters,
       scopeSiding,
       scopeOther,
+      scopeOfWork,
       paymentMethod,
       financeCompany,
       depositAmount,
@@ -109,6 +110,16 @@ export async function POST(request: NextRequest) {
       safeAgreementType === 'contingency' || safeAgreementType === 'repair'
         ? null
         : (additionalProducts || null)
+    // The quote's scope of work as the rep left it (prefilled in Send Agreement, trimmable). Part of what the customer signs:
+    // stored once here and never changed (DB trigger). A contingency agreement has no scope.
+    const cleanedScope = safeAgreementType === 'contingency' ? null : cleanContractScope(scopeOfWork)
+    if (cleanedScope === 'too_long') {
+      return NextResponse.json(
+        { error: `The scope of work is too long (over ${CONTRACT_SCOPE_OF_WORK_MAX.toLocaleString('en-US')} characters). Shorten it and try again.` },
+        { status: 400 }
+      )
+    }
+    const safeScopeOfWork = cleanedScope
     const agreementLabel =
       safeAgreementType === 'contingency'
         ? 'Insurance Contingency Agreement'
@@ -285,14 +296,26 @@ export async function POST(request: NextRequest) {
         // Only an installation agreement carries a color, and only then is the key sent: a deploy that lands before
         // migration 202611230060 must not break every other contract.
         ...(safeRoofColor ? { roof_color: safeRoofColor } : {}),
+        // Same rule for the scope: the key is sent only when there is one (migration 202612070010).
+        ...(safeScopeOfWork ? { scope_of_work: safeScopeOfWork } : {}),
     }
     const insertContract = (row: Record<string, unknown>) =>
       supabase.from('order_form_contracts').insert(row).select('*').single()
-    let { data: contract, error: insertError } = await insertContract(contractRow)
-    if (insertError && isMissingColumnError(insertError, 'roof_color')) {
-      console.warn('[contracts/create] order_form_contracts.roof_color is missing (migration 202611230060 not applied); retrying without it')
-      const { roof_color: _skipped, ...withoutColor } = contractRow
-      ;({ data: contract, error: insertError } = await insertContract(withoutColor))
+    // A column a deploy reaches before its migration is dropped and the insert retried (each at most once).
+    const optionalColumns: Array<[string, string]> = [
+      ['roof_color', '202611230060'],
+      ['scope_of_work', '202612070010'],
+    ]
+    let row: Record<string, unknown> = contractRow
+    let { data: contract, error: insertError } = await insertContract(row)
+    for (let tries = 0; insertError && tries < optionalColumns.length; tries++) {
+      const missing = optionalColumns.find(([column]) => column in row && isMissingColumnError(insertError, column))
+      if (!missing) break
+      const [column, migration] = missing
+      console.warn(`[contracts/create] order_form_contracts.${column} is missing (migration ${migration} not applied); retrying without it`)
+      const { [column]: _skipped, ...without } = row
+      row = without
+      ;({ data: contract, error: insertError } = await insertContract(row))
     }
 
     if (insertError || !contract) {

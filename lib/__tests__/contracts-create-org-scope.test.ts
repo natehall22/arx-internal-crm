@@ -19,6 +19,8 @@ jest.mock('@/lib/crm-email-from', () => ({ getCrmEmailFrom: () => 'crm@example.t
 let db: ReturnType<typeof createFakeDb>
 /** When set, an insert into order_form_contracts whose row has `roof_color` fails with this error (migration not applied). */
 let colorInsertError: { code: string; message: string } | null = null
+/** Same for `scope_of_work` (migration 202612070010 not applied). */
+let scopeInsertError: { code: string; message: string } | null = null
 jest.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
     ...(db.client as any),
@@ -30,9 +32,10 @@ jest.mock('@/lib/supabase/service', () => ({
           const v = target[k]
           if (k !== 'insert') return typeof v === 'function' ? v.bind(target) : v
           return (row: any) => {
-            if (colorInsertError && row && 'roof_color' in row) {
+            const fail = (colorInsertError && row && 'roof_color' in row && colorInsertError) || (scopeInsertError && row && 'scope_of_work' in row && scopeInsertError)
+            if (fail) {
               const p: any = new Proxy(function () {}, {
-                get: (_t, key) => (key === 'then' ? (res: (x: unknown) => void) => res({ data: null, error: colorInsertError, count: null }) : () => p),
+                get: (_t, key) => (key === 'then' ? (res: (x: unknown) => void) => res({ data: null, error: fail, count: null }) : () => p),
               })
               return p
             }
@@ -69,6 +72,7 @@ const post = (b: unknown) =>
 
 beforeEach(() => {
   colorInsertError = null
+  scopeInsertError = null
   authResult = admin
   db = createFakeDb({
     orgs: [{ id: 'org-a', original_brand: true }, { id: 'org-b', original_brand: true }],
@@ -166,6 +170,50 @@ describe('roof color on the installation agreement (2026-11-12)', () => {
     const err = jest.spyOn(console, 'error').mockImplementation(() => {})
     expect((await post(install({ roofColor: 'Black' }))).status).toBe(500)
     err.mockRestore()
+  })
+})
+
+describe('scope of work from the quote (2026-12-07)', () => {
+  const install = (over: Record<string, unknown> = {}) => ({ ...body('opp-a'), agreementType: 'installation', projectCost: 15000, roofColor: 'Black', ...over })
+  const written = () => db.writes.find((w) => w.table === 'order_form_contracts' && w.op === 'insert')
+
+  test('saved on create: line breaks and indentation kept, Windows line ends and blank ends cleaned', async () => {
+    const res = await post(install({ scopeOfWork: '\r\n\r\nTear-off 32.5 SQ\r\n  - Replace decking as needed   \r\n\tFraming repair\r\n\r\n' }))
+    expect(res.status).toBe(200)
+    expect(written()?.rows[0]).toMatchObject({ scope_of_work: 'Tear-off 32.5 SQ\n  - Replace decking as needed\n    Framing repair' })
+  })
+
+  test('a repair agreement carries it too', async () => {
+    expect((await post({ ...body('opp-a'), agreementType: 'repair', projectCost: 900, scopeOfWork: 'Replace 3 pipe boots' })).status).toBe(200)
+    expect(written()?.rows[0]).toMatchObject({ scope_of_work: 'Replace 3 pipe boots' })
+  })
+
+  test('a contingency agreement never stores one; blank sends no key', async () => {
+    expect((await post({ ...body('opp-a'), scopeOfWork: 'Tear-off' })).status).toBe(200)
+    expect(written()?.rows[0]).not.toHaveProperty('scope_of_work')
+    db.writes.length = 0
+    expect((await post(install({ scopeOfWork: '  \n \n' }))).status).toBe(200)
+    expect(written()?.rows[0]).not.toHaveProperty('scope_of_work')
+  })
+
+  test('over the cap: 400 and nothing written', async () => {
+    const res = await post(install({ scopeOfWork: 'x'.repeat(20001) }))
+    expect(res.status).toBe(400)
+    expect(written()).toBeUndefined()
+  })
+
+  test('a missing scope_of_work column retries without it; both new columns missing retries twice', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    scopeInsertError = { code: 'PGRST204', message: "Could not find the 'scope_of_work' column of 'order_form_contracts' in the schema cache" }
+    expect((await post(install({ scopeOfWork: 'Tear-off' }))).status).toBe(200)
+    expect(written()?.rows[0]).not.toHaveProperty('scope_of_work')
+    expect(written()?.rows[0]).toMatchObject({ roof_color: 'Black' })
+    db.writes.length = 0
+    colorInsertError = { code: '42703', message: 'column "roof_color" of relation "order_form_contracts" does not exist' }
+    expect((await post(install({ scopeOfWork: 'Tear-off' }))).status).toBe(200)
+    expect(written()?.rows[0]).not.toHaveProperty('scope_of_work')
+    expect(written()?.rows[0]).not.toHaveProperty('roof_color')
+    warn.mockRestore()
   })
 })
 
