@@ -25,6 +25,7 @@ import { effectiveOwnerId } from '@/lib/job-catch-up'
 import { WORK_BOARD_TARGET_DEFAULTS, groupWorkJobs, isRecentDone, isStuck, jobGroup, workClock, type WorkBoardTargets, type WorkGroupKey } from '@/lib/ops-groups'
 import { orderedCategories, type Category } from '@/lib/categories'
 import { FORECAST_PERIODS, forecastRowLabel, isForecastRowKey } from '@/lib/forecast-row-keys'
+import { jobFixHref } from '@/lib/fix-target'
 
 /** Board category filter: 'all', a slug, or 'none' (not set) — on the job's effective category. */
 function matchesCategoryFilter(job: OpsBoardJob, filter: string): boolean {
@@ -318,7 +319,7 @@ export default function OpsClient({
 
   const openJobCrews = useCallback(
     (job: OpsBoardJob) => {
-      router.push(`/ops/jobs/${job.id}#job-trades`)
+      router.push(jobFixHref(job.id, { anchor: 'job-trades' }))
     },
     [router]
   )

@@ -17,6 +17,7 @@ import ScheduleFilterBar from '@/components/schedule/ScheduleFilterBar'
 import { RollChips } from '@/components/schedule/RollButton'
 import { EMPTY_FILTERS, filterOptions, filterWork, tradeColor, type ScheduleFilters, type WorkStatus } from '@/lib/schedule-filters'
 import { rolledLabel, type RollReason } from '@/lib/work-order-rolls'
+import { jobFixHref } from '@/lib/fix-target'
 
 /* ------------------------------------------------------------------------ *
  * API contract (GET /api/ops/install-schedule, POST .../assign, .../unassign)
@@ -1130,7 +1131,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
                                           line — a single extra character, well inside the ~112px of
                                           room a 7-char job number leaves. */}
                                       <Link
-                                        href={`/ops/jobs/${job.job_id}#job-trades`}
+                                        href={jobFixHref(job.job_id, { anchor: 'job-trades' })}
                                         className="flex min-h-tap min-w-0 flex-1 flex-col justify-center leading-tight text-[#2c2c2a] hover:underline"
                                         title={`${labelOf(job.trade)} · ${formatInstallDays(job.install_days)} — ${job.job_number} — ${job.customer_name || job.address_text}${job.total_squares ? ` · ${job.total_squares} sq` : ''}${done ? ' · Done' : ''}${rsvpText ? ` · ${rsvpText}` : ''}`}
                                       >
@@ -1306,7 +1307,7 @@ export default function InstallScheduleClient({ embedded = false }: { /** Inside
                                             }}
                                           >
                                             <Link
-                                              href={`/ops/jobs/${job.job_id}#job-trades`}
+                                              href={jobFixHref(job.job_id, { anchor: 'job-trades' })}
                                               className="inline-flex min-h-tap items-center text-[#2c2c2a] hover:underline"
                                               onClick={(e) => e.stopPropagation()}
                                               title={rsvpText ?? undefined}

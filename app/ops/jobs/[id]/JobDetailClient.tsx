@@ -1543,7 +1543,7 @@ export default function JobDetailClient({
         {/* IDENTITY BLOCK — job #, status, customer, address, badges, pipeline, primary action.
             Above every banner: who/where and what state the job is in are needed on every visit;
             the banners below are only needed occasionally. */}
-        <div className="mb-4 sm:mb-6 bg-white rounded-xl shadow-sm border p-4 sm:p-6">
+        <div id="job-status-section" className="scroll-mt-20 mb-4 sm:mb-6 bg-white rounded-xl shadow-sm border p-4 sm:p-6">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2 mb-2">
@@ -2189,7 +2189,7 @@ export default function JobDetailClient({
               </div>
             )}
             {canViewProfitability && canViewReportFinancials && (
-              <div data-job-tab="money" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${isOpen('money') ? '' : 'hidden'}`} style={ord(5, 'money')}>
+              <div data-job-tab="money" id="job-financials-section" className={`scroll-mt-20 bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${isOpen('money') ? '' : 'hidden'}`} style={ord(5, 'money')}>
                 <div className="mb-4 flex items-start justify-between gap-3">
                   <div>
                     <h2 className="text-base sm:text-lg font-semibold text-gray-900 mb-1">Financials</h2>
@@ -2211,7 +2211,8 @@ export default function JobDetailClient({
                           return !current
                         })
                       }}
-                      className="min-h-[40px] rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                      data-fix-field="financial-source"
+                      className="min-h-[44px] rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
                     >
                       {editingFinancialSource ? 'Cancel' : 'Edit source'}
                     </button>
@@ -2513,7 +2514,7 @@ export default function JobDetailClient({
 
             {/* Permit — recorded with one tap at each real step (needs one → applied → approved).
                 Before this the status had no way to be set, so every job said "Not needed". */}
-            <div data-job-tab="crews" className={`bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${!isOpen('crews') ? 'hidden' : ''}`} style={ord(5, 'crews')}>
+            <div data-job-tab="crews" id="job-permit-section" className={`scroll-mt-20 bg-white rounded-xl shadow-sm border p-4 sm:p-6 ${!isOpen('crews') ? 'hidden' : ''}`} style={ord(5, 'crews')}>
               <h2 className="text-base sm:text-lg font-semibold text-gray-900 mb-2">Permit</h2>
               <p className="text-sm text-[#2c2c2a] mb-3">
                 {!job.permit_required

@@ -12,6 +12,7 @@ export type OpsDashboardViewProps = {
   today: Date
   canJobBoard: boolean
   canFixPayPlans: boolean
+  canFixCredit: boolean
   needsYou: DataHealthReport | null
   needsYouAudience: 'owner' | 'ops'
   pipelineStats: Record<string, number>
@@ -34,7 +35,7 @@ export type OpsDashboardViewProps = {
 
 /** The Operations Dashboard screen. Presentational only: the page loads the data, the phone check renders it with fixtures. */
 export default function OpsDashboardView({
-  today, canJobBoard, canFixPayPlans, needsYou, needsYouAudience, pipelineStats, totalActive, urgentJobs, onHoldJobs,
+  today, canJobBoard, canFixPayPlans, canFixCredit, needsYou, needsYouAudience, pipelineStats, totalActive, urgentJobs, onHoldJobs,
   todaysJobsList, upcomingJobsList, crews, materialsNeeded, recentNotes, scheduleBoardHref = '/ops/schedule', crewsManageHref = '/admin/crews', materialsStep = true,
 }: OpsDashboardViewProps) {
   return (
@@ -82,7 +83,7 @@ export default function OpsDashboardView({
           </div>
         </div>
 
-        {needsYou && <NeedsYouList report={needsYou} canFixPayPlans={canFixPayPlans} audience={needsYouAudience} />}
+        {needsYou && <NeedsYouList report={needsYou} canFixPayPlans={canFixPayPlans} canFixCredit={canFixCredit} audience={needsYouAudience} />}
 
         {/* Pipeline Overview */}
         <div className="bg-white rounded-xl shadow-sm border p-6 mb-6">

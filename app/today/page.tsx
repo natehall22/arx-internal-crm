@@ -124,7 +124,7 @@ export default async function TodayPage() {
         {finishSetup ? <FinishSetupCard items={finishSetup} /> : null}
         {myDay.length > 0 ? <CardGrid cards={myDay} /> : null}
         <WaitingOnYou items={waiting} />
-        {needsYou && needsYou.count > 0 ? <NeedsYouList report={needsYou} canFixPayPlans={isOwnerProfile(profile)} audience={needsYouAudience} /> : null}
+        {needsYou && needsYou.count > 0 ? <NeedsYouList report={needsYou} canFixPayPlans={isOwnerProfile(profile)} canFixCredit={isSuperAdmin(profile)} audience={needsYouAudience} /> : null}
         <NeedsDoingList
           needs={queuesToNeeds(queues)}
           empty={kind === 'owner' && (!needsYou || needsYou.count === 0) ? <EmptyState title="All clear" body={orgProfile.today.allClear ?? "No exceptions: every appointment has an outcome, every sold job has a date, nothing is stuck."} /> : undefined}

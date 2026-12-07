@@ -9,6 +9,7 @@ import Link from 'next/link'
 import { createClientBrowser } from '@/lib/supabase/client'
 import PhoneLink from '@/components/PhoneLink'
 import { toast } from '@/components/ui/toast'
+import { jobFixHref } from '@/lib/fix-target'
 
 interface WorkOrder {
   id: string
@@ -218,7 +219,7 @@ export default function WorkOrderDetailClient({
                    Changing its status here would skip all three. */
                 <div className="pt-4 border-t">
                   <Link
-                    href={`/ops/jobs/${workOrder.job_id}#job-trades`}
+                    href={jobFixHref(workOrder.job_id, { anchor: 'job-trades' })}
                     className="inline-flex min-h-[44px] items-center rounded-lg bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800"
                   >
                     Manage this crew on the job →

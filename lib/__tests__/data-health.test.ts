@@ -237,7 +237,7 @@ describe('appointments', () => {
 
   it('links to where the outcome is logged', () => {
     expect(appointmentOutcomeHref(appt)).toBe('/appointments/feedback?id=a1&lead_id=l1')
-    expect(appointmentOutcomeHref({ ...appt, appointment_type: 'close' })).toBe('/opportunities/o1')
+    expect(appointmentOutcomeHref({ ...appt, appointment_type: 'close' })).toBe('/opportunities/o1?at=close-section')
     expect(evaluateAppointmentHealth(appt, now)[0].fixLabel).toBe('Log outcome')
   })
 })
@@ -406,7 +406,7 @@ describe('loadDataHealth', () => {
     const html = buildNeedsYouHtml(report, 'https://crm.example')
     expect(html).toContain('Needs you (2)')
     expect(html).toContain('Job 26-0002')
-    expect(html).toContain('https://crm.example/ops/jobs/j2#payments-section')
+    expect(html).toContain('https://crm.example/ops/jobs/j2?at=payments-section')
     expect(html).toContain('1 past appointment with no outcome')
     expect(html).not.toContain('2 Main')
     expect(buildNeedsYouHtml({ generatedAt: '', jobs: [], appointments: [], count: 0 })).toContain('All clear')

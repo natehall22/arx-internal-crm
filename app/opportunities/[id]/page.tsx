@@ -6,6 +6,8 @@ import OpportunityView from './OpportunityView'
 import { requireAuth } from '@/lib/auth'
 import { dealHiddenFrom } from '@/lib/category-scope'
 import { createServiceClient } from '@/lib/supabase/service'
+import FixTargetArrival from '@/components/FixTargetArrival'
+import { parseFixTarget } from '@/lib/fix-target'
 import { redirectOpportunityToFile } from '@/lib/customer-file/redirects'
 
 export default async function OpportunityDetailPage({
@@ -19,5 +21,11 @@ export default async function OpportunityDetailPage({
   const { profile } = await requireAuth()
   if (await dealHiddenFrom(createServiceClient(), profile, params.id)) notFound()
   await redirectOpportunityToFile(params.id, searchParams)
-  return <OpportunityView params={params} searchParams={searchParams} />
+  const fix = parseFixTarget('sales', searchParams?.at, searchParams?.field)
+  return (
+    <>
+      <OpportunityView params={params} searchParams={searchParams} />
+      {fix ? <FixTargetArrival target={fix} /> : null}
+    </>
+  )
 }

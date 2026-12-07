@@ -33,6 +33,7 @@ import { calendarDaySpan, crewLastDay } from '@/lib/job-trades'
 import { loadOrgTrades, tradeLabel, type OrgTrade } from '@/lib/org-trades'
 import { REQUIRED_FINAL_PHOTO_TAGS, missingRequiredPhotoTags } from '@/lib/final-photo-tags'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
+import { jobFixHref, opportunityFixHref, type FixTarget } from '@/lib/fix-target'
 import { evaluateJobCollection, sumCollectedCents } from '@/lib/job-collection'
 import { jobHasMaterialsStep, type MaterialsNeed } from '@/lib/job-materials-state'
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
@@ -229,15 +230,44 @@ export function isSettledExternally(job: object): boolean {
   return typeof at === 'string' && at.length > 0
 }
 
-export function jobHref(jobId: string, hash?: string): string {
-  return `/ops/jobs/${jobId}${hash ? `#${hash}` : ''}`
+/** The job problems (every code but the appointment one). */
+export type JobProblemCode = Exclude<HealthProblemCode, 'appointment_no_outcome'>
+
+/**
+ * Where each job problem is fixed: the job page's section (anchor, lib/job-tabs.ts) and the control to focus, or null for
+ * the top of the job. The ONE place a Needs-you fix link is decided; `jobProblemHref` turns it into the URL (which the
+ * Customer File redirect carries through). Money rows that nobody types (sale amount, commission base) go to the
+ * Financials card, whose "Edit source" re-links the signed agreement and re-syncs both. A deal that is not linked has no
+ * section to land on (the job has no sale-credit card without a deal), so it opens the job.
+ */
+export const JOB_PROBLEM_TARGETS: Record<JobProblemCode, FixTarget | null> = {
+  no_signed_contract: { anchor: 'job-financials-section', field: 'financial-source' },
+  missing_commission_base: { anchor: 'job-financials-section', field: 'financial-source' },
+  commission_base_mismatch: { anchor: 'job-financials-section', field: 'financial-source' },
+  sale_amount_mismatch: { anchor: 'job-financials-section', field: 'financial-source' },
+  collected_but_short: { anchor: 'payments-section' },
+  paid_not_marked_collected: { anchor: 'job-status-section' },
+  completed_no_costs: { anchor: 'job-files-workspace-section' },
+  no_deal_linked: null,
+  no_closer: { anchor: 'payroll-attribution-section', field: 'closer' },
+  no_setter: { anchor: 'payroll-attribution-section', field: 'setter' },
+  self_gen_setter_conflict: { anchor: 'payroll-attribution-section', field: 'setter' },
+  materials_not_ordered: { anchor: 'materials-section' },
+  permit_pending: { anchor: 'job-permit-section' },
+  crew_past_due: { anchor: 'job-trades' },
+  trade_done_no_photos: { anchor: 'job-trades' },
+  crews_done_job_open: { anchor: 'job-status-section' },
+  not_installed: { anchor: 'job-status-section' }, // not produced by evaluateJobHealth today (payroll's own floor); mapped so the Record stays complete
+}
+
+export function jobProblemHref(jobId: string, code: JobProblemCode): string {
+  return jobFixHref(jobId, JOB_PROBLEM_TARGETS[code])
 }
 
 export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
   const { job } = input
   if (job.status === 'cancelled') return []
   const problems: HealthProblem[] = []
-  const href = jobHref(job.id)
   const installed = INSTALLED_STATUSES.has(job.status)
 
   // ── Money ──────────────────────────────────────────────────────────────
@@ -247,7 +277,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
       area: 'money',
       message: 'No signed sale agreement is linked to this job.',
       fixLabel: 'Open job',
-      fixHref: href,
+      fixHref: jobProblemHref(job.id, 'no_signed_contract'),
       blocksPay: true,
     })
   }
@@ -263,7 +293,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
           ? `Commission base is blank. It should be ${money(expectedBase)} (agreement + change orders).`
           : 'Commission base is blank.',
       fixLabel: 'Open job',
-      fixHref: href,
+      fixHref: jobProblemHref(job.id, 'missing_commission_base'),
       blocksPay: true,
     })
   } else if (expectedBase != null && Math.abs(base - expectedBase) > MONEY_TOLERANCE) {
@@ -272,7 +302,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
       area: 'money',
       message: `Commission base is ${money(base)} but the agreement + change orders come to ${money(expectedBase)}.`,
       fixLabel: 'Open job',
-      fixHref: href,
+      fixHref: jobProblemHref(job.id, 'commission_base_mismatch'),
       blocksPay: true,
     })
   }
@@ -285,7 +315,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
       area: 'money',
       message: `Sale amount is ${sale == null ? 'blank' : money(sale)} but the agreement + change orders come to ${money(owed)}.`,
       fixLabel: 'Open job',
-      fixHref: href,
+      fixHref: jobProblemHref(job.id, 'sale_amount_mismatch'),
       blocksPay: true,
     })
   }
@@ -307,7 +337,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
           ? 'Marked collected, but the job is still being billed (a draft invoice or unbilled hours).'
           : `Marked collected, but payments are ${money(collection.remainingCents / 100)} short.`,
         fixLabel: 'Record payment',
-        fixHref: jobHref(job.id, 'payments-section'),
+        fixHref: jobProblemHref(job.id, 'collected_but_short'),
         blocksPay: true,
       })
     } else if (job.status === 'complete' && collection.paidInFull) {
@@ -316,7 +346,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
         area: 'money',
         message: 'Paid in full but not marked collected.',
         fixLabel: 'Mark collected',
-        fixHref: href,
+        fixHref: jobProblemHref(job.id, 'paid_not_marked_collected'),
         blocksPay: false,
       })
     }
@@ -328,7 +358,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
       area: 'money',
       message: 'Job is done but has no costs entered (labor, materials).',
       fixLabel: 'Add costs',
-      fixHref: jobHref(job.id, 'job-files-workspace-section'),
+      fixHref: jobProblemHref(job.id, 'completed_no_costs'),
       blocksPay: true,
     })
   }
@@ -341,7 +371,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
       area: 'credit',
       message: "No deal is linked, so sale credit (setter / closer) can't be confirmed.",
       fixLabel: 'Open job',
-      fixHref: href,
+      fixHref: jobProblemHref(job.id, 'no_deal_linked'),
       blocksPay: true,
     })
   } else {
@@ -351,7 +381,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
         area: 'credit',
         message: 'No closer is credited on this sale.',
         fixLabel: 'Fix sale credit',
-        fixHref: jobHref(job.id, 'payroll-attribution-section'),
+        fixHref: jobProblemHref(job.id, 'no_closer'),
         blocksPay: true,
       })
     }
@@ -362,7 +392,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
           area: 'credit',
           message: 'Marked self-generated but also has a different setter.',
           fixLabel: 'Fix sale credit',
-          fixHref: jobHref(job.id, 'payroll-attribution-section'),
+          fixHref: jobProblemHref(job.id, 'self_gen_setter_conflict'),
           blocksPay: true,
         })
       }
@@ -372,7 +402,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
         area: 'credit',
         message: 'No setter is credited (and the deal is not marked self-generated).',
         fixLabel: 'Fix sale credit',
-        fixHref: jobHref(job.id, 'payroll-attribution-section'),
+        fixHref: jobProblemHref(job.id, 'no_setter'),
         blocksPay: true,
       })
     }
@@ -393,7 +423,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
       area: 'ops',
       message: `Crew starts ${formatYmdWeekday(scheduled)} and materials aren't marked ordered.`,
       fixLabel: 'Mark materials ordered',
-      fixHref: href,
+      fixHref: jobProblemHref(job.id, 'materials_not_ordered'),
       blocksPay: false,
     })
   }
@@ -409,7 +439,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
       area: 'ops',
       message: `Crew starts ${scheduled} and the permit isn't approved yet.`,
       fixLabel: 'Update permit',
-      fixHref: href,
+      fixHref: jobProblemHref(job.id, 'permit_pending'),
       blocksPay: false,
     })
   }
@@ -424,7 +454,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
           area: 'ops',
           message: `${tradeLabel(t.trade, input.orgTrades)} crew was due ${last} and isn't marked done.`,
           fixLabel: 'Open crews',
-          fixHref: jobHref(job.id, 'job-trades'),
+          fixHref: jobProblemHref(job.id, 'crew_past_due'),
           blocksPay: false,
         })
       }
@@ -442,7 +472,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
           area: 'ops',
           message: `${tradeLabel(t.trade, input.orgTrades)} crew is marked done with ${4 - Math.min(4, missing.length)} of 4 required photos.`,
           fixLabel: 'Add photos',
-          fixHref: jobHref(job.id, 'job-trades'),
+          fixHref: jobProblemHref(job.id, 'trade_done_no_photos'),
           blocksPay: false,
         })
       }
@@ -458,7 +488,7 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
       area: 'ops',
       message: 'Every crew is done (photos in) but the job is not marked complete.',
       fixLabel: 'Mark job complete',
-      fixHref: href,
+      fixHref: jobProblemHref(job.id, 'crews_done_job_open'),
       blocksPay: false,
     })
   }
@@ -494,7 +524,8 @@ export function appointmentOutcomeHref(appt: HealthAppointmentRow): string {
     if (appt.lead_id) params.set('lead_id', appt.lead_id)
     return `/appointments/feedback?${params.toString()}`
   }
-  if (appt.opportunity_id) return `/opportunities/${appt.opportunity_id}`
+  // A close appointment's outcome is logged in the deal's Close block (Sales section); the other types have no block of their own.
+  if (appt.opportunity_id) return opportunityFixHref(appt.opportunity_id, type === 'close' ? { anchor: 'close-section' } : null)
   if (appt.lead_id) return `/leads/${appt.lead_id}`
   return `/appointments/feedback?id=${encodeURIComponent(appt.id)}`
 }

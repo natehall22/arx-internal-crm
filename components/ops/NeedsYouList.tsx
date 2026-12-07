@@ -22,7 +22,7 @@ const LINK = 'inline-flex min-h-[44px] w-full sm:w-auto items-center justify-cen
  * top, past appointments as one card; top 10 with "Show all", filter by type. The server decides WHICH rows reach this
  * component (lib/data-health.ts needsYouAudience); this only lays them out.
  */
-export default function NeedsYouList({ report, canFixPayPlans = false, audience = 'owner' }: { report: DataHealthReport; canFixPayPlans?: boolean; audience?: 'owner' | 'ops' }) {
+export default function NeedsYouList({ report, canFixPayPlans = false, canFixCredit = false, audience = 'owner' }: { report: DataHealthReport; canFixPayPlans?: boolean; /** Sale credit can only be changed by a super admin (isSuperAdmin): everyone else sees the row without a button that leads to a read-only card. */ canFixCredit?: boolean; audience?: 'owner' | 'ops' }) {
   const [filter, setFilter] = useState<NeedsFilter>('all')
   const [showAllJobs, setShowAllJobs] = useState(false)
   const [showAllAppts, setShowAllAppts] = useState(false)
@@ -129,7 +129,11 @@ export default function NeedsYouList({ report, canFixPayPlans = false, audience 
                           {p.message}
                           {p.blocksPay && <span className="ml-1.5 rounded bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-800">Holds pay</span>}
                         </span>
-                        <Link href={p.fixHref} className={LINK}>{p.fixLabel}</Link>
+                        {p.area === 'credit' && !canFixCredit ? (
+                          <span className="text-sm font-semibold text-[#2c2c2a]" data-testid="credit-owner-only">Only an owner can change sale credit</span>
+                        ) : (
+                          <Link href={p.fixHref} className={LINK}>{p.fixLabel}</Link>
+                        )}
                       </li>
                     ))}
                   </ul>

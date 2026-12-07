@@ -496,6 +496,7 @@ export const HARNESS_OPS_DASHBOARD = {
   today: new Date('2026-10-26T14:00:00Z'),
   canJobBoard: true,
   canFixPayPlans: true,
+  canFixCredit: true,
   needsYou: HARNESS_NEEDS_YOU,
   needsYouAudience: 'owner' as const,
   pipelineStats: { sold: 7, materials: 4, scheduled: 9, in_progress: 3, complete: 12 },

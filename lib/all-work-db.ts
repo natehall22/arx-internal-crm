@@ -21,6 +21,7 @@ import { unitWaits } from '@/lib/service-billing'
 import { loadReadyToBill } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadWorkOrderRollCounts } from '@/lib/work-order-moves-db'
+import { jobFixHref } from '@/lib/fix-target'
 
 export type WorkItem = WorkFilterable & {
   key: string
@@ -125,7 +126,7 @@ export async function loadAllWork(admin: SupabaseClient, orgId: string, from: st
       key: `wo:${w.id}`, kind: 'install', type: 'job', date: w.scheduled_date, endDate: end,
       title: `${tradeLabel(w.trade, orgTrades)} · ${j.job_number ?? ''}`.trim(), subtitle: j.address_text, time: w.scheduled_time_start ? w.scheduled_time_start.slice(0, 5) : null,
       trade: w.trade, crewId: w.assigned_sub_id, crewName: w.assigned_sub_id ? (subName.get(w.assigned_sub_id) ?? null) : null, techId: null, techName: null,
-      customerId: j.customer?.id ?? null, customerName: j.customer?.name ?? null, status: w.status, href: `/ops/jobs/${w.job_id}#job-trades`, rolls: rolls.get(w.id) ?? 0,
+      customerId: j.customer?.id ?? null, customerName: j.customer?.name ?? null, status: w.status, href: jobFixHref(w.job_id, { anchor: 'job-trades' }), rolls: rolls.get(w.id) ?? 0,
       statuses: workStatuses({ status: w.status, dated: true, rolls: rolls.get(w.id) ?? 0, billed: null }),
       text: [j.job_number, j.customer?.name, j.address_text, tradeLabel(w.trade, orgTrades), w.assigned_sub_id ? subName.get(w.assigned_sub_id) : ''].filter(Boolean).join(' '),
     })

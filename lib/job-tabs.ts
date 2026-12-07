@@ -25,8 +25,8 @@ export function isJobTab(v: unknown): v is JobTab {
 }
 
 /**
- * Deep links into the job page (`/ops/jobs/<id>#<anchor>`): which tab holds each anchor. Every producer of such a link
- * (jobHref in lib/data-health.ts, the board, install schedule, work orders, all work, the certificate link) must use an
+ * Deep links into the job page (`jobFixHref(id, { anchor })`, lib/fix-target.ts): which tab holds each anchor. Every producer of such a link
+ * (JOB_PROBLEM_TARGETS in lib/data-health.ts, the board, install schedule, work orders, all work, the certificate link) must use an
  * anchor listed here — `job-tabs-anchors.test.ts` fails otherwise. An anchor not listed falls back to the tab whose block
  * contains the element (`data-job-tab` on every tab block).
  */
@@ -40,9 +40,17 @@ export const JOB_ANCHOR_TABS: Record<string, JobTab> = {
   'job-costs-ledger': 'money',
   'job-files-workspace-section': 'money', // the cost lines + receipts card (data health "Add costs")
   'job-costs-section': 'money',
+  'job-financials-section': 'money', // the Financials card: "Edit source" re-links the signed agreement and re-syncs sale amount + commission base
+  'job-permit-section': 'crews',
   'job-files-section': 'files',
   'completion-certificate-tools': 'files',
 }
+
+/**
+ * Anchors that live in the job's header block (status + workflow buttons), above the sections: no tab to open, always visible.
+ * Listed so a Needs-you link can name them (lib/fix-target.ts); `jobTabForAnchor` answers null for them.
+ */
+export const JOB_TOP_ANCHORS: ReadonlyArray<string> = ['job-status-section']
 
 /** The tab to open for a URL hash: the listed anchor, else the tab of the block that contains it (`containerTab`), else null. */
 export function jobTabForAnchor(hash: string, containerTab?: string | null): JobTab | null {

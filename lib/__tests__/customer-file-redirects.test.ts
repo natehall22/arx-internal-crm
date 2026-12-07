@@ -16,7 +16,7 @@ jest.mock('@/lib/supabase/service', () => ({
     return { from: () => q }
   },
 }))
-import { fileRedirectsEnabledFor, redirectLeadToFile } from '@/lib/customer-file/redirects'
+import { fileRedirectsEnabledFor, redirectJobToFile, redirectLeadToFile } from '@/lib/customer-file/redirects'
 
 describe('customer file redirect switch', () => {
   it('is off unless turned on', () => {
@@ -51,5 +51,20 @@ describe('redirectLeadToFile', () => {
     expect(await run()).toBe('REDIRECT:/c/C1/d/D1/sales')
     mockDeal = null
     expect(await run()).toBe('REDIRECT:/c/lead/L1')
+  })
+})
+
+describe('redirectJobToFile carries the fix target', () => {
+  const run = async (opts?: Parameters<typeof redirectJobToFile>[1]) => { try { await redirectJobToFile('J1', opts); return null } catch (e) { return (e as Error).message } }
+  beforeEach(() => { process.env.CUSTOMER_FILE_REDIRECTS = 'all'; mockProfileId.id = 'roofing'; mockDeal = { id: 'D1', customer_id: 'C1', project_id: 'P1', opportunity_id: 'D1' } as never; mockRedirect.mockClear() })
+  afterEach(() => { delete process.env.CUSTOMER_FILE_REDIRECTS })
+  it('keeps the section and field (a server redirect cannot see a #hash)', async () => {
+    expect(await run({ fix: { anchor: 'payroll-attribution-section', field: 'setter' } })).toBe('REDIRECT:/c/C1/d/D1/job?at=payroll-attribution-section&field=setter')
+  })
+  it('keeps the job part (/ops/jobs/J1/materials)', async () => {
+    expect(await run({ jobTab: 'materials' })).toBe('REDIRECT:/c/C1/d/D1/job/materials')
+  })
+  it('no target: unchanged', async () => {
+    expect(await run()).toBe('REDIRECT:/c/C1/d/D1/job')
   })
 })

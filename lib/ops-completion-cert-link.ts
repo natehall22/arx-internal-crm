@@ -1,3 +1,5 @@
+import { jobFixHref } from '@/lib/fix-target'
+
 /** Matches API + JobFileWorkspaceCard: completion cert when job is wrapped up or collected */
 export function canShowCompletionCertificateBoardLink(status: string | undefined | null): boolean {
   const n = (status ?? '').trim().toLowerCase().replace(/\s+/g, '_')
@@ -5,5 +7,5 @@ export function canShowCompletionCertificateBoardLink(status: string | undefined
 }
 
 export function opsJobCompletionCertificateHref(jobId: string): string {
-  return `/ops/jobs/${jobId}#completion-certificate-tools`
+  return jobFixHref(jobId, { anchor: 'completion-certificate-tools' })
 }

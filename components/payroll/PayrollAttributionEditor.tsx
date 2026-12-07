@@ -133,6 +133,7 @@ export default function PayrollAttributionEditor({
             <label className="block text-sm font-medium text-gray-700 mb-1">Setter</label>
             <select
               value={setterEditId}
+              data-fix-field="setter"
               onChange={(e) => setSetterEditId(e.target.value)}
               className="w-full max-w-md min-h-[44px] border border-gray-400 rounded-lg px-3 py-2 text-base sm:text-sm text-gray-900"
             >
@@ -148,6 +149,7 @@ export default function PayrollAttributionEditor({
             <label className="block text-sm font-medium text-gray-700 mb-1">Closer</label>
             <select
               value={closerEditId}
+              data-fix-field="closer"
               onChange={(e) => setCloserEditId(e.target.value)}
               className="w-full max-w-md min-h-[44px] border border-gray-400 rounded-lg px-3 py-2 text-base sm:text-sm text-gray-900"
             >

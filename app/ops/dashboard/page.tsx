@@ -14,7 +14,7 @@ import { CANCELLED_JOB_STATUS } from '@/lib/job-status'
 import { loadNeedsYouForViewer, type DataHealthReport } from '@/lib/data-health'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import OpsDashboardView from '@/components/ops/OpsDashboardView'
-import { isOwnerProfile } from '@/lib/super-admin'
+import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { loadOrgProfile, profileHasRoofMaterials } from '@/lib/org-profile'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -200,6 +200,7 @@ export default async function OpsDashboardPage() {
       today={today}
       canJobBoard={canJobBoard}
       canFixPayPlans={isOwnerProfile(profile)}
+      canFixCredit={isSuperAdmin(profile)}
       needsYou={needsYou}
       needsYouAudience={needsYouAudience}
       pipelineStats={pipelineStats}

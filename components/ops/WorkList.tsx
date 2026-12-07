@@ -14,6 +14,7 @@ import { canShowCompletionCertificateBoardLink, opsJobCompletionCertificateHref 
 import type { OpsBoardJob } from '@/lib/ops-board-types'
 import { effectiveOwnerId } from '@/lib/job-catch-up'
 import { isPaidUp, isStuck, ownerInitials, rowAging, type WorkBoardTargets, type WorkClock, type WorkGroup, type WorkGroupKey } from '@/lib/ops-groups'
+import { jobFixHref } from '@/lib/fix-target'
 
 const BUTTON = 'inline-flex min-h-[44px] w-full items-center justify-center rounded-ui border border-gray-400 bg-white px-4 text-base font-semibold text-[#2c2c2a] hover:bg-gray-50 sm:w-auto'
 
@@ -153,7 +154,7 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
         ) : needsSchedule(job, group) ? (
           <button type="button" onClick={() => ctx.onSchedule(job)} className={BUTTON}>Schedule</button>
         ) : group === 'to_collect' && !paid ? (
-          <Link href={`/ops/jobs/${job.id}#payments-section`} className={BUTTON}>Collect payment</Link>
+          <Link href={jobFixHref(job.id, { anchor: 'payments-section' })} className={BUTTON}>Collect payment</Link>
         ) : (
           <Link href={`/ops/jobs/${job.id}`} className={BUTTON}>{paid ? 'Close out' : 'Open'}</Link>
         )}

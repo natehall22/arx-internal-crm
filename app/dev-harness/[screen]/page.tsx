@@ -475,7 +475,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
         </div>
       )
     case 'needs-you':
-      return <div className="p-3"><NeedsYouList report={HARNESS_NEEDS_YOU as never} canFixPayPlans /></div>
+      return <div className="p-3"><NeedsYouList report={HARNESS_NEEDS_YOU as never} canFixPayPlans canFixCredit /></div>
     case 'materials-costs':
       return <div className="p-3"><JobMaterialsCard jobId="job-1" userRole="admin" title="Materials" /></div>
     case 'supplier-orders':

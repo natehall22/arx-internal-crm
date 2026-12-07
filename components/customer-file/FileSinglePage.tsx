@@ -4,6 +4,7 @@ import ContactLine from '@/components/customer-file/ContactLine'
 import FileTabs from '@/components/customer-file/FileTabs'
 import NeedsDoingStrip from '@/components/customer-file/NeedsDoingStrip'
 import ActiveSectionWatcher from '@/components/customer-file/ActiveSectionWatcher'
+import FixTargetArrival from '@/components/FixTargetArrival'
 import ScrollToSection from '@/components/customer-file/ScrollToSection'
 import SectionToggle from '@/components/customer-file/SectionToggle'
 import TabBody from '@/components/customer-file/TabBody'
@@ -17,6 +18,7 @@ import type { FileContext } from '@/lib/customer-file/load'
 import { loadFile } from '@/lib/customer-file/load'
 import { currentStageSection, parseOpenParam, resolveOpen, savedSections, sectionTabs, type SectionTab } from '@/lib/customer-file/sections'
 import { proposalCountLabel } from '@/lib/customer-file/stage'
+import { jobTabForTarget, type FixTarget } from '@/lib/fix-target'
 import { formatDateShort, formatMoney } from '@/lib/format'
 
 /** One line of where the deal stands, built from data. Money words only for people who see money. */
@@ -53,7 +55,7 @@ function summaryFor(ctx: FileContext, t: SectionTab): string {
  * rendered only while open), with the timeline on the side (desktop rail) or as a Notes block (phone). Old tab URLs render this
  * page and scroll to their section.
  */
-export default async function FileSinglePage({ customerId, dealId, focus = null, jobTab = null, openParam }: { customerId: string; dealId: string; focus?: string | null; jobTab?: string | null; openParam?: string | string[] }) {
+export default async function FileSinglePage({ customerId, dealId, focus = null, jobTab = null, openParam, target = null }: { customerId: string; dealId: string; focus?: string | null; jobTab?: string | null; openParam?: string | string[]; /** A fix link's block inside the focused section (lib/fix-target.ts). */ target?: FixTarget | null }) {
   if (focus != null && !isFileTab(focus)) notFound()
   const ctx = await loadFile(customerId, dealId)
   if (focus != null && !ctx.tabs.includes(focus as FileTab)) notFound()
@@ -70,7 +72,9 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
       <FileTabs base={base} tabs={ctx.tabs} open={open} labels={ctx.tabLabels} />
       <div className="space-y-4 py-4">
         <ActiveSectionWatcher />
-        {focus ? <ScrollToSection id={`sec-${focus}`} /> : null}
+        {/* A fix link scrolls to its own block (and rings it); everything else scrolls to the section. */}
+        {focus && !target ? <ScrollToSection id={`sec-${focus}`} /> : null}
+        {focus && target ? <FixTargetArrival target={target} fallbackId={`sec-${focus}`} /> : null}
         {/* A builder's progress line is in the header; "Now: Lead" is the homeowner path (a builder's deal with its own pipeline keeps it). */}
         {leads ? null : <p data-testid="snapshot-line" className="text-ui-base font-semibold text-ink">{snapshotLine(ctx)}</p>}
         <ContactLine customerId={ctx.customer.id} phone={ctx.customer.phone} email={ctx.customer.email} canEdit={canEditCustomer} />
@@ -83,7 +87,7 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
               <SectionToggle base={base} tab={t} title={ctx.tabLabels[t]} summary={summaryFor(ctx, t)} open={isOpen} openSet={open} />
               {isOpen && (
                 <div id={`sec-body-${t}`}>
-                  <TabBody customerId={customerId} dealId={dealId} tab={t} jobTab={t === focus ? jobTab : null} />
+                  <TabBody customerId={customerId} dealId={dealId} tab={t} jobTab={t === focus ? jobTab ?? (t === 'job' ? jobTabForTarget(target) : null) : null} />
                 </div>
               )}
             </section>

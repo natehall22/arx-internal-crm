@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import type { User } from '@/lib/types/database'
+import { jobFixHref } from '@/lib/fix-target'
 
 interface OpsStats {
   activeJobs: number
@@ -436,7 +437,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
                 return canJobBoard ? (
                   <Link
                     key={order.id}
-                    href={`/ops/jobs/${order.job_id}#materials-section`}
+                    href={jobFixHref(order.job_id, { anchor: 'materials-section' })}
                     className="block p-4 hover:bg-gray-50"
                   >
                     {body}
