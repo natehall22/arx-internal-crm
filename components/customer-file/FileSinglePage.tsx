@@ -72,8 +72,8 @@ export default async function FileSinglePage({ customerId, dealId, focus = null,
       <FileTabs base={base} tabs={ctx.tabs} open={open} labels={ctx.tabLabels} />
       <div className="space-y-4 py-4">
         <ActiveSectionWatcher />
-        {/* A fix link scrolls to its own block (and rings it); everything else scrolls to the section. */}
-        {focus && !target ? <ScrollToSection id={`sec-${focus}`} /> : null}
+        {/* The section first; a fix link then moves on to its own block when it appears. */}
+        {focus ? <ScrollToSection id={`sec-${focus}`} /> : null}
         {focus && target ? <FixTargetArrival target={target} fallbackId={`sec-${focus}`} /> : null}
         {/* A builder's progress line is in the header; "Now: Lead" is the homeowner path (a builder's deal with its own pipeline keeps it). */}
         {leads ? null : <p data-testid="snapshot-line" className="text-ui-base font-semibold text-ink">{snapshotLine(ctx)}</p>}

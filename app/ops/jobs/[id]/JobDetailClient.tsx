@@ -148,6 +148,7 @@ interface Job {
     closer_user_id: string | null
     setter_name: string | null
     closer_name: string | null
+    is_self_generated?: boolean | null
   } | null
   special_instructions?: string | null
   assigned_crew?: { id: string; name: string; color: string; phone: string } | null
@@ -299,6 +300,8 @@ function renderWorkflowButton(
         <button
           key={id}
           type="button"
+          data-fix-field="complete"
+          data-fix-for="job-status-section"
           onClick={handleCompleteClick}
           disabled={saving}
           className={pcGreen}
@@ -311,6 +314,8 @@ function renderWorkflowButton(
         <button
           key={id}
           type="button"
+          data-fix-field="collected"
+          data-fix-for="job-status-section"
           onClick={handleCollectedClick}
           disabled={saving || markCollectedDisabled}
           title={markCollectedTitle}
@@ -1823,7 +1828,7 @@ export default function JobDetailClient({
         </div>
 
         {/* Mobile Quick Actions — same workflow priority as desktop; kept above every banner too. */}
-        <div className="lg:hidden mb-4 bg-white rounded-xl shadow-sm border p-4">
+        <div data-fix-ring className="lg:hidden mb-4 bg-white rounded-xl shadow-sm border p-4">
           <div className="flex flex-col gap-2">
             {(() => {
               const { primary: primaryId, secondary: secondaryIds } = getWorkflowPrimaryAndSecondaryIds(job, materialsStep)

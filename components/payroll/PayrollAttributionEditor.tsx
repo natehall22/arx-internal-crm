@@ -12,6 +12,8 @@ export type PayrollAttributionData = {
   closer_user_id: string | null
   setter_name: string | null
   closer_name: string | null
+  /** The flag payroll pays on (lib/job-self-gen-attribution.ts payableSelfGenFlag): true only when a person confirmed it. */
+  is_self_generated?: boolean | null
 }
 
 type Props = {
@@ -35,6 +37,9 @@ export default function PayrollAttributionEditor({
   const [closerEditId, setCloserEditId] = useState('')
   // Once the contract is signed, a change needs a reason (logged); the server enforces it.
   const [reason, setReason] = useState('')
+  const [selfGen, setSelfGen] = useState(initial.is_self_generated === true)
+  const [savedSelfGen, setSavedSelfGen] = useState(initial.is_self_generated === true)
+  const [savingSelfGen, setSavingSelfGen] = useState(false)
   const [display, setDisplay] = useState({
     setter_name: initial.setter_name,
     closer_name: initial.closer_name,
@@ -59,6 +64,8 @@ export default function PayrollAttributionEditor({
 
   useEffect(() => {
     setSetterEditId(initial.setter_user_id || '')
+    setSelfGen(initial.is_self_generated === true)
+    setSavedSelfGen(initial.is_self_generated === true)
     setCloserEditId(initial.closer_user_id || '')
     setDisplay({
       setter_name: initial.setter_name,
@@ -68,11 +75,35 @@ export default function PayrollAttributionEditor({
     })
   }, [
     initial.opportunity_id,
+    initial.is_self_generated,
     initial.setter_user_id,
     initial.closer_user_id,
     initial.setter_name,
     initial.closer_name,
   ])
+
+  /** Self-generated: the existing route (saveDealSaleCredit, the one writer) decides; after signing it needs the reason below. */
+  const saveSelfGen = async () => {
+    setSavingSelfGen(true)
+    try {
+      const res = await fetch('/api/admin/payroll/self-generated', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ opportunity_id: opportunityId, is_self_generated: selfGen, reason: reason.trim() || null }),
+      })
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}))
+        toast.error((j as { error?: string }).error || 'Could not save self-generated')
+        return
+      }
+      setSavedSelfGen(selfGen)
+      setReason('')
+      onSaved?.({ opportunity_id: opportunityId, setter_user_id: display.setter_user_id, closer_user_id: display.closer_user_id, setter_name: display.setter_name, closer_name: display.closer_name, is_self_generated: selfGen })
+      if (!onSaved) router.refresh()
+    } finally {
+      setSavingSelfGen(false)
+    }
+  }
 
   const save = async () => {
     setSaving(true)
@@ -103,6 +134,7 @@ export default function PayrollAttributionEditor({
         closer_user_id: closerEditId || null,
         setter_name: setterName,
         closer_name: closerName,
+        is_self_generated: savedSelfGen,
       }
       setReason('')
       setDisplay({
@@ -161,6 +193,26 @@ export default function PayrollAttributionEditor({
               ))}
             </select>
           </div>
+          <div className="rounded-ui border border-gray-300 p-3">
+            <label className="flex min-h-[44px] items-center gap-3 text-sm font-medium" style={{ color: '#2c2c2a' }}>
+              <input
+                type="checkbox"
+                checked={selfGen}
+                data-fix-field="self-generated"
+                onChange={(e) => setSelfGen(e.target.checked)}
+                className="h-6 w-6 shrink-0"
+              />
+              <span>Self-generated (found by the person who sold it)</span>
+            </label>
+            <button
+              type="button"
+              disabled={savingSelfGen || selfGen === savedSelfGen}
+              onClick={saveSelfGen}
+              className="mt-2 min-h-[44px] w-full sm:w-auto px-4 py-2 bg-brand-800 text-white rounded-ui hover:bg-brand-900 text-sm font-medium disabled:bg-gray-100 disabled:text-gray-700 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+            >
+              {savingSelfGen ? 'Saving…' : 'Save self-generated'}
+            </button>
+          </div>
           <div>
             <label className="block text-sm font-medium mb-1" style={{ color: '#2c2c2a' }}>
               Reason for the change (required after the contract is signed)
@@ -191,6 +243,10 @@ export default function PayrollAttributionEditor({
           <div className="flex justify-between gap-4">
             <dt className="text-gray-600">Closer</dt>
             <dd className="font-medium text-gray-900 text-right">{display.closer_name || '—'}</dd>
+          </div>
+          <div className="flex justify-between gap-4">
+            <dt className="text-gray-600">Self-generated</dt>
+            <dd className="font-medium text-gray-900 text-right">{savedSelfGen ? 'Yes' : 'No'}</dd>
           </div>
         </dl>
       )}

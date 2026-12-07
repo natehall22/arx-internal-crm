@@ -18,6 +18,8 @@ beforeEach(() => {
   global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ users: [{ id: 'u1', full_name: 'Cal' }, { id: 'u2', full_name: 'Sam' }] }) })) as never
   Element.prototype.scrollIntoView = jest.fn()
   Element.prototype.animate = jest.fn() as never
+  // jsdom has no layout: an element is "laid out" unless it sits inside a collapsed (tailwind `hidden`) block.
+  Element.prototype.getClientRects = function (this: Element) { return (this.closest('.hidden') ? [] : [{}]) as never }
 })
 afterEach(() => jest.useRealTimers())
 
@@ -41,10 +43,44 @@ describe('FixTargetArrival', () => {
     render(<Page open field="setter" />)
     await act(async () => { jest.advanceTimersByTime(10) })
     const block = document.getElementById('payroll-attribution-section') as HTMLElement
-    expect(block.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+    const setter = document.querySelector('[data-fix-field="setter"]') as HTMLElement
+    // The CONTROL is centred (a block taller than a phone would hide it), not the block.
+    expect(setter.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+    expect((Element.prototype.scrollIntoView as jest.Mock).mock.instances).toEqual([setter]) // only the control scrolled, never the block
     expect(block.getAttribute('data-fix-arrived')).toBe('true')
     expect(block.animate).toHaveBeenCalled()
-    expect(document.activeElement).toBe(document.querySelector('[data-fix-field="setter"]'))
+    expect(document.activeElement).toBe(setter)
+  })
+
+  it('with no control to focus, the block itself scrolls to the top', async () => {
+    render(<Page open field="nothing-here" />)
+    await act(async () => { jest.advanceTimersByTime(10) })
+    // an unknown field falls back to the first fix control in the block (the setter picker); a block with none scrolls itself
+    const bare = document.createElement('div'); bare.id = 'bare'; document.body.appendChild(bare)
+    const { unmount } = render(<FixTargetArrival target={{ anchor: 'bare' }} />)
+    await act(async () => { jest.advanceTimersByTime(10) })
+    expect(bare.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' })
+    unmount(); bare.remove()
+  })
+
+  it('finds a control that lives outside the block but names it (phone quick-action buttons)', async () => {
+    render(
+      <div>
+        <div id="job-status-section"><button className="hidden" data-fix-field="collected" data-fix-for="job-status-section">Desktop</button></div>
+        <div data-fix-ring id="phone"><button data-fix-field="collected" data-fix-for="job-status-section">Phone</button></div>
+        <FixTargetArrival target={{ anchor: 'job-status-section', field: 'collected' }} />
+      </div>
+    )
+    await act(async () => { jest.advanceTimersByTime(10) })
+    expect(document.activeElement?.textContent).toBe('Phone')
+    expect(document.getElementById('phone')!.getAttribute('data-fix-arrived')).toBe('true')
+  })
+
+  it('removes ?at and ?field from the address once it has arrived (Refresh / Back do not replay it)', async () => {
+    window.history.replaceState(null, '', '/c/1/d/2/job?at=payroll-attribution-section&field=setter&open=job')
+    render(<Page open field="setter" />)
+    await act(async () => { jest.advanceTimersByTime(10) })
+    expect(window.location.search).toBe('?open=job')
   })
 
   it('focuses the closer picker when the closer is what is missing', async () => {

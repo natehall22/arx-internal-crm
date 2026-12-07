@@ -1,3 +1,4 @@
+import { payableSelfGenFlag } from '@/lib/job-self-gen-attribution'
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { sumCollectedCents } from '@/lib/job-collection'
 import { requireAuth } from '@/lib/auth'
@@ -313,12 +314,13 @@ export default async function JobView({ params, embedded = false, initialTab = n
     closer_user_id: string | null
     setter_name: string | null
     closer_name: string | null
+    is_self_generated: boolean | null
   } | null = null
 
   if (resolvedOppId) {
     const { data: opp } = await supabaseService
       .from('opportunities')
-      .select('setter_user_id, owner_user_id')
+      .select('setter_user_id, owner_user_id, is_self_generated, self_generated_source')
       .eq('id', resolvedOppId)
       .eq('org_id', profile.org_id)
       .maybeSingle()
@@ -344,6 +346,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
         closer_user_id: closerId,
         setter_name: setterId ? nameById.get(setterId) || null : null,
         closer_name: closerId ? nameById.get(closerId) || null : null,
+        is_self_generated: payableSelfGenFlag(opp.is_self_generated ?? null, opp.self_generated_source ?? null),
       }
     }
   }

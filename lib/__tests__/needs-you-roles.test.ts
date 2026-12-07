@@ -164,3 +164,12 @@ describe('GET /api/needs-you — exactly what each role gets back', () => {
     expect(await GET()).toBeInstanceOf(NextResponse)
   })
 })
+
+describe('morning email: sale-credit links', () => {
+  const rep = { generatedAt: '', count: 1, appointments: [], jobs: [{ kind: 'job', jobId: 'J1', jobNumber: '1', status: 'complete', addressText: null, problems: [p('no_setter', 'credit', 'No setter', true), p('crew_past_due', 'ops', 'Crew due')] }] } as never
+  const hrefs = (v: object) => needsYouForEmailRecipient(rep, v)!.jobs[0].problems.map((x) => x.fixHref)
+  it('a super admin keeps the field link; anyone else gets the job without the field', () => {
+    expect(hrefs({ role: 'admin', is_super_admin: true, active: true })).toEqual(['/x', '/x'])
+    expect(hrefs({ role: 'owner', is_super_admin: false, active: true })).toEqual(['/ops/jobs/J1', '/x'])
+  })
+})

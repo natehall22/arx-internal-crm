@@ -27,12 +27,13 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { addDaysToDateOnly } from '@/lib/date-only'
 import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
-import { isOwnerProfile } from '@/lib/super-admin'
+import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 import { loadEndedPlanPeople, loadPayPlanGaps, type EndedPlanPerson, type PayPlanGap } from '@/lib/comp-plan-defaults-db'
 import { calendarDaySpan, crewLastDay } from '@/lib/job-trades'
 import { loadOrgTrades, tradeLabel, type OrgTrade } from '@/lib/org-trades'
 import { REQUIRED_FINAL_PHOTO_TAGS, missingRequiredPhotoTags } from '@/lib/final-photo-tags'
 import { fetchSupabaseAllPages, selectIn } from '@/lib/supabase-fetch-all-pages'
+import { payableSelfGenFlag } from '@/lib/job-self-gen-attribution'
 import { jobFixHref, opportunityFixHref, type FixTarget } from '@/lib/fix-target'
 import { evaluateJobCollection, sumCollectedCents } from '@/lib/job-collection'
 import { jobHasMaterialsStep, type MaterialsNeed } from '@/lib/job-materials-state'
@@ -143,6 +144,7 @@ export type HealthDealRow = {
   owner_user_id?: string | null
   setter_user_id?: string | null
   is_self_generated?: boolean | null
+  self_generated_source?: string | null
 }
 
 /** One crew (trade) of a job, with the facts the ops checks need. `photoTags` is only needed for crews marked done. */
@@ -246,18 +248,18 @@ export const JOB_PROBLEM_TARGETS: Record<JobProblemCode, FixTarget | null> = {
   commission_base_mismatch: { anchor: 'job-financials-section', field: 'financial-source' },
   sale_amount_mismatch: { anchor: 'job-financials-section', field: 'financial-source' },
   collected_but_short: { anchor: 'payments-section' },
-  paid_not_marked_collected: { anchor: 'job-status-section' },
+  paid_not_marked_collected: { anchor: 'job-status-section', field: 'collected' },
   completed_no_costs: { anchor: 'job-files-workspace-section' },
   no_deal_linked: null,
   no_closer: { anchor: 'payroll-attribution-section', field: 'closer' },
   no_setter: { anchor: 'payroll-attribution-section', field: 'setter' },
-  self_gen_setter_conflict: { anchor: 'payroll-attribution-section', field: 'setter' },
+  self_gen_setter_conflict: { anchor: 'payroll-attribution-section', field: 'self-generated' }, // two valid fixes: untick self-generated, or clear the setter (also on the card)
   materials_not_ordered: { anchor: 'materials-section' },
   permit_pending: { anchor: 'job-permit-section' },
   crew_past_due: { anchor: 'job-trades' },
   trade_done_no_photos: { anchor: 'job-trades' },
-  crews_done_job_open: { anchor: 'job-status-section' },
-  not_installed: { anchor: 'job-status-section' }, // not produced by evaluateJobHealth today (payroll's own floor); mapped so the Record stays complete
+  crews_done_job_open: { anchor: 'job-status-section', field: 'complete' },
+  not_installed: { anchor: 'job-status-section', field: 'complete' }, // not produced by evaluateJobHealth today (payroll's own floor); mapped so the Record stays complete
 }
 
 export function jobProblemHref(jobId: string, code: JobProblemCode): string {
@@ -385,7 +387,8 @@ export function evaluateJobHealth(input: JobHealthInput): HealthProblem[] {
         blocksPay: true,
       })
     }
-    if (deal.is_self_generated === true) {
+    // The flag payroll pays on (an auto-guessed flag payroll ignores is not self-generated), never the raw column.
+    if (payableSelfGenFlag(deal.is_self_generated ?? null, deal.self_generated_source ?? null) === true) {
       if (deal.setter_user_id && deal.setter_user_id !== deal.owner_user_id) {
         problems.push({
           code: 'self_gen_setter_conflict',
@@ -739,7 +742,7 @@ export async function loadDataHealthWithRows(
   const deals = await selectIn<HealthDealRow & { id: string }>(opportunityIds, (chunk) =>
     admin
       .from('opportunities')
-      .select('id, owner_user_id, setter_user_id, is_self_generated')
+      .select('id, owner_user_id, setter_user_id, is_self_generated, self_generated_source')
       .eq('org_id', orgId)
       .in('id', chunk)
   )
@@ -939,7 +942,10 @@ export function needsYouForEmailRecipient(
   report: DataHealthReport,
   viewer: { role?: string | null; is_super_admin?: boolean | null; active?: boolean | null } | null | undefined
 ): DataHealthReport | null {
-  return shapeNeedsYou(report, needsYouAudience(viewer, viewer?.role === 'operations'))
+  const shaped = shapeNeedsYou(report, needsYouAudience(viewer, viewer?.role === 'operations'))
+  if (!shaped || isSuperAdmin(viewer)) return shaped
+  // Only the account owner can change sale credit: for anyone else the email links to the job, not to a card they cannot edit.
+  return { ...shaped, jobs: shaped.jobs.map((j) => ({ ...j, problems: j.problems.map((p) => (p.area === 'credit' ? { ...p, fixHref: jobFixHref(j.jobId) } : p)) })) }
 }
 
 /** Seam so the role matrix can be tested through the real API route without a database. */

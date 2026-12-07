@@ -129,8 +129,8 @@ export default function NeedsYouList({ report, canFixPayPlans = false, canFixCre
                           {p.message}
                           {p.blocksPay && <span className="ml-1.5 rounded bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-800">Holds pay</span>}
                         </span>
-                        {p.area === 'credit' && !canFixCredit ? (
-                          <span className="text-sm font-semibold text-[#2c2c2a]" data-testid="credit-owner-only">Only an owner can change sale credit</span>
+                        {p.area === 'credit' && p.code !== 'no_deal_linked' && !canFixCredit ? (
+                          <span className="text-sm font-semibold text-[#2c2c2a]" data-testid="credit-owner-only">Only the account owner can change sale credit</span>
                         ) : (
                           <Link href={p.fixHref} className={LINK}>{p.fixLabel}</Link>
                         )}

@@ -46,7 +46,7 @@ export default function JobReadyToPayBanner({
   }
 
   return (
-    <div className="rounded-lg border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 p-4 mb-6 shadow-sm">
+    <div data-fix-ring className="rounded-lg border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 p-4 mb-6 shadow-sm">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-start gap-3 min-w-0">
           <span className="text-2xl leading-none shrink-0" aria-hidden>
@@ -91,6 +91,8 @@ export default function JobReadyToPayBanner({
           {status === 'complete' && (
             <button
               type="button"
+              data-fix-field="collected"
+              data-fix-for="job-status-section"
               onClick={onMarkCollected}
               className="min-h-[44px] px-4 py-2 rounded-lg text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700"
             >
@@ -100,6 +102,8 @@ export default function JobReadyToPayBanner({
           {status !== 'complete' && status !== 'on_hold' && (
             <button
               type="button"
+              data-fix-field="complete"
+              data-fix-for="job-status-section"
               onClick={() => onMarkJobComplete?.()}
               className="min-h-[44px] px-4 py-2 rounded-lg text-sm font-medium bg-emerald-700 text-white hover:bg-emerald-800"
             >

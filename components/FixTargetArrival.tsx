@@ -8,30 +8,54 @@ const TRIES = 40 // x 100 ms: the section may still be loading (customer file se
 const RING = '0 0 0 4px #92400e' // dark amber on white: readable, not light grey
 const WASH = '#fef3c7' // light amber; text on it stays dark
 
-/** Is the element on screen (not inside a collapsed section: tailwind `hidden` / `hidden` attribute / display none)? */
-function isShown(el: HTMLElement): boolean {
-  if (el.closest('.hidden,[hidden]')) return false
-  return window.getComputedStyle(el).display !== 'none'
+/** On screen = laid out (not inside a collapsed section / display none). */
+function isShown(el: Element): boolean {
+  return el.getClientRects().length > 0
 }
 
 /**
- * Arrival from a fix link (lib/fix-target.ts): waits for the anchor to be on screen, scrolls it into view, rings it for a
- * moment and focuses the first control to fix (`[data-fix-field="<field>"]`, else the first `[data-fix-field]`). If the
- * anchor never shows (a card this person is not shown, or a section still closed) it scrolls to `fallbackId` instead, so a
- * link always lands near the thing rather than at the top. Runs once per target. Renders nothing.
+ * The control to fix: inside the block, else a control elsewhere on the page that names this block (`data-fix-for`), as the
+ * phone quick-action buttons do (they sit in their own `lg:hidden` block, not inside the header card). Only a shown one counts.
+ */
+function findControl(block: Element, anchor: string, field: string | undefined): HTMLElement | null {
+  const sel = field ? `[data-fix-field="${field}"]` : '[data-fix-field]'
+  const pool = [...Array.from(block.querySelectorAll(sel)), ...Array.from(document.querySelectorAll(`[data-fix-for="${anchor}"]${sel}`))]
+  const hit = pool.find((c) => isShown(c) && !(c as HTMLInputElement).disabled)
+  return hit instanceof HTMLElement ? hit : null
+}
+
+/** Strip ?at / ?field so Refresh and Back do not replay the scroll and focus. */
+function stripTargetFromUrl() {
+  const url = new URL(window.location.href)
+  if (!url.searchParams.has('at') && !url.searchParams.has('field')) return
+  url.searchParams.delete('at')
+  url.searchParams.delete('field')
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+}
+
+/**
+ * Arrival from a fix link (lib/fix-target.ts): waits for the anchor to be on screen, then
+ *  - scrolls the CONTROL to the middle of the screen (a block taller than a phone would hide its own control), or, with no
+ *    control, the block to the top (the blocks carry scroll-mt for the sticky bar);
+ *  - rings the block that holds the control and focuses the control (`[data-fix-field="<field>"]`);
+ *  - removes ?at / ?field from the address.
+ * If the anchor never shows (a card this person is not shown, or a section still closed) it scrolls to `fallbackId`. Once per
+ * target. Renders nothing.
  */
 export default function FixTargetArrival({ target, fallbackId }: { target: FixTarget; fallbackId?: string }) {
   const { anchor, field } = target
   useEffect(() => {
     let tries = 0
     let timer: ReturnType<typeof setTimeout> | undefined
-    const scrollTo = (el: Element) => el.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
     const attempt = () => {
-      const el = document.getElementById(anchor)
-      if (el && isShown(el)) {
-        scrollTo(el)
-        el.setAttribute('data-fix-arrived', 'true')
-        el.animate?.(
+      const block = document.getElementById(anchor)
+      if (block && isShown(block)) {
+        const control = findControl(block, anchor, field)
+        if (control) control.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+        else block.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+        const ring = (control?.closest('[data-fix-ring]') as HTMLElement | null) ?? (control && !block.contains(control) ? control : block)
+        ring.setAttribute('data-fix-arrived', 'true')
+        ring.animate?.(
           [
             { boxShadow: RING, backgroundColor: WASH },
             { boxShadow: RING, backgroundColor: WASH, offset: 0.7 },
@@ -39,16 +63,16 @@ export default function FixTargetArrival({ target, fallbackId }: { target: FixTa
           ],
           { duration: 3500, easing: 'ease-out' }
         )
-        const control = (field ? el.querySelector(`[data-fix-field="${field}"]`) : null) ?? el.querySelector('[data-fix-field]')
-        if (control instanceof HTMLElement && !(control as HTMLInputElement).disabled) control.focus({ preventScroll: true })
+        control?.focus({ preventScroll: true })
+        stripTargetFromUrl()
         return
       }
       if (++tries < TRIES) {
         timer = setTimeout(attempt, 100)
         return
       }
-      const fb = fallbackId ? document.getElementById(fallbackId) : null
-      if (fb) scrollTo(fb)
+      document.getElementById(fallbackId ?? '')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+      stripTargetFromUrl()
     }
     attempt()
     return () => {

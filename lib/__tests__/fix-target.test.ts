@@ -27,18 +27,18 @@ const EXPECTED: Record<JobProblemCode, [string | null, string | null, string | n
   commission_base_mismatch: ['job-financials-section', 'financial-source', 'money'],
   sale_amount_mismatch: ['job-financials-section', 'financial-source', 'money'],
   collected_but_short: ['payments-section', null, 'money'],
-  paid_not_marked_collected: ['job-status-section', null, null],
+  paid_not_marked_collected: ['job-status-section', 'collected', null],
   completed_no_costs: ['job-files-workspace-section', null, 'money'],
   no_deal_linked: [null, null, null],
   no_closer: ['payroll-attribution-section', 'closer', 'money'],
   no_setter: ['payroll-attribution-section', 'setter', 'money'],
-  self_gen_setter_conflict: ['payroll-attribution-section', 'setter', 'money'],
+  self_gen_setter_conflict: ['payroll-attribution-section', 'self-generated', 'money'],
   materials_not_ordered: ['materials-section', null, 'materials'],
   permit_pending: ['job-permit-section', null, 'crews'],
   crew_past_due: ['job-trades', null, 'crews'],
   trade_done_no_photos: ['job-trades', null, 'crews'],
-  crews_done_job_open: ['job-status-section', null, null],
-  not_installed: ['job-status-section', null, null],
+  crews_done_job_open: ['job-status-section', 'complete', null],
+  not_installed: ['job-status-section', 'complete', null],
 }
 
 describe('Needs-you fix links', () => {
@@ -70,9 +70,9 @@ describe('Needs-you fix links', () => {
     for (const code of Object.keys(EXPECTED) as JobProblemCode[]) expect(jobProblemHref('J1', code)).not.toContain('#')
   })
 
-  it('self-generated + different setter lands on the setter picker of the sale-credit card', () => {
+  it('self-generated + different setter lands on the self-generated toggle of the sale-credit card', () => {
     const fix = JOB_PROBLEM_TARGETS.self_gen_setter_conflict
-    expect(fix).toEqual({ anchor: 'payroll-attribution-section', field: 'setter' })
+    expect(fix).toEqual({ anchor: 'payroll-attribution-section', field: 'self-generated' })
     expect(JOB_ANCHOR_TABS['payroll-attribution-section']).toBe('money')
   })
 

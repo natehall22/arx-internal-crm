@@ -145,12 +145,18 @@ describe('evaluateJobHealth', () => {
     })
     it('no setter on a deal not marked self-generated', () => {
       expect(codes(input({ deal: { owner_user_id: 'c', setter_user_id: null, is_self_generated: false } }))).toEqual(['no_setter'])
-      expect(codes(input({ deal: { owner_user_id: 'c', setter_user_id: null, is_self_generated: true } }))).toEqual([])
+      expect(codes(input({ deal: { owner_user_id: 'c', setter_user_id: null, is_self_generated: true, self_generated_source: 'manual' } }))).toEqual([])
     })
-    it('self-generated with a different setter conflicts', () => {
-      expect(codes(input({ deal: { owner_user_id: 'c', setter_user_id: 's', is_self_generated: true } }))).toEqual([
+    it('self-generated (confirmed) with a different setter conflicts', () => {
+      expect(codes(input({ deal: { owner_user_id: 'c', setter_user_id: 's', is_self_generated: true, self_generated_source: 'manual' } }))).toEqual([
         'self_gen_setter_conflict',
       ])
+    })
+    it('a flag that was only guessed (payroll ignores it) is not self-generated: no conflict, and no setter is a plain no_setter', () => {
+      for (const source of ['inferred_setter_equals_owner', null, undefined]) {
+        expect(codes(input({ deal: { owner_user_id: 'c', setter_user_id: 's', is_self_generated: true, self_generated_source: source } }))).toEqual([])
+        expect(codes(input({ deal: { owner_user_id: 'c', setter_user_id: null, is_self_generated: true, self_generated_source: source } }))).toEqual(['no_setter'])
+      }
     })
     it('no deal linked', () => {
       expect(codes(input({ deal: null }))).toEqual(['no_deal_linked'])

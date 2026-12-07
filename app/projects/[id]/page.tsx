@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic'
 
+import { payableSelfGenFlag } from '@/lib/job-self-gen-attribution'
 import { categoryScopeOf } from '@/lib/category-scope'
 import BackLink from '@/components/BackLink'
 import { sumCollectedCents } from '@/lib/job-collection'
@@ -230,7 +231,7 @@ export default async function ProjectDetailPage({
   if (linkedOpportunityId) {
     const { data: oppRow } = await supabase
       .from('opportunities')
-      .select('setter_user_id, owner_user_id')
+      .select('setter_user_id, owner_user_id, is_self_generated, self_generated_source')
       .eq('id', linkedOpportunityId)
       .eq('org_id', profile.org_id)
       .maybeSingle()
@@ -256,6 +257,7 @@ export default async function ProjectDetailPage({
         closer_user_id: closerId,
         setter_name: setterId ? nameById.get(setterId) ?? null : null,
         closer_name: closerId ? nameById.get(closerId) ?? null : null,
+        is_self_generated: payableSelfGenFlag(oppRow.is_self_generated ?? null, oppRow.self_generated_source ?? null),
       }
     }
   }
