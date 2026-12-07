@@ -12,6 +12,8 @@ import { reinstateCancelledJob } from '@/lib/job-cancellation'
 import { applyContractSignedStatuses } from '@/lib/job-status-events'
 import { depositRequiredFraction } from '@/lib/job-pipeline'
 import { ensureContractPdf } from '@/lib/contracts/finalize-pdf'
+import { contractTermsSha256 } from '@/lib/contracts/terms-hash'
+import { loadBrandKit } from '@/lib/org-brand-kit'
 import { completeEnvelope, loadSignedAttachments } from '@/lib/signing/complete'
 import { consentCheck } from '@/lib/signing/consent'
 import { sendSigningEmail } from '@/lib/signing/mail'
@@ -1044,6 +1046,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: consent.error, code: consent.code }, { status: 400 })
     }
 
+    // The terms the customer signs are the company's own (its brand kit), the ones the signing page showed. Refuse before
+    // anything is written when they cannot be read or are not set (never sign without terms, never someone else's). Quote
+    // approvals sign the approved quote, not built-in terms: unchanged.
+    let termsSha256: string | null = null
+    if (!isQuoteApproval) {
+      const kit = await loadBrandKit(supabase, contract.org_id)
+      if (!kit.ok) {
+        return NextResponse.json({ error: "Could not load this agreement's terms. Try again in a moment." }, { status: 503 })
+      }
+      if (!kit.kit.contractTerms) {
+        console.error('[contracts/sign] the company has no contract terms set; refusing to sign', contract.id)
+        return NextResponse.json({ error: "This agreement can't be signed online right now. Please contact the company." }, { status: 409 })
+      }
+      termsSha256 = contractTermsSha256(kit.kit.contractTerms, contract.agreement_type)
+    }
+
     const initialsChangeOrders = cleanInitials(initialsChangeOrdersInput)
     const initialsPropertyCondition = cleanInitials(initialsPropertyConditionInput)
     const initialsColor = cleanInitials(initialsColorInput)
@@ -1081,6 +1099,8 @@ export async function POST(request: NextRequest) {
         // Color gets its own key, sent only when there is one (a deploy before migration 202611230060 must not break
         // signing); the legacy landscaping column is no longer written (signed old contracts keep theirs).
         ...(initialsColor ? { customer_initials_color: initialsColor } : {}),
+        // Fingerprint of the terms signed (migration 202612070060): a later PDF refuses if the company's terms changed since.
+        ...(termsSha256 ? { terms_sha256: termsSha256 } : {}),
     }
     const claimContract = (patch: Record<string, unknown>) =>
       supabase
@@ -1090,11 +1110,17 @@ export async function POST(request: NextRequest) {
         .eq('status', 'pending_customer')
         .gt('token_expires_at', customerSignedAt)
         .select('id')
-    let { data: claimed, error: updateError } = await claimContract(claimPatch)
-    if (updateError && isMissingColumnError(updateError, 'customer_initials_color')) {
-      console.warn('[contracts/sign] order_form_contracts.customer_initials_color is missing (migration 202611230060 not applied); retrying without it')
-      const { customer_initials_color: _skipped, ...withoutColor } = claimPatch
-      ;({ data: claimed, error: updateError } = await claimContract(withoutColor))
+    // Columns added by migrations that may not be applied yet: retry without each one that is missing (said loudly).
+    let patch = claimPatch
+    let { data: claimed, error: updateError } = await claimContract(patch)
+    const optionalColumns = [['customer_initials_color', '202611230060'], ['terms_sha256', '202612070060']] as const
+    for (let retry = 0; retry < optionalColumns.length && updateError; retry++) {
+      const missing = optionalColumns.find(([column]) => column in patch && isMissingColumnError(updateError, column))
+      if (!missing) break
+      ;(missing[0] === 'terms_sha256' ? console.error : console.warn)(`[contracts/sign] order_form_contracts.${missing[0]} is missing (migration ${missing[1]} not applied); retrying without it`)
+      const { [missing[0]]: _skipped, ...without } = patch
+      patch = without
+      ;({ data: claimed, error: updateError } = await claimContract(patch))
     }
 
 

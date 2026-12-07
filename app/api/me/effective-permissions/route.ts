@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { requireAuthApi } from '@/lib/auth'
 import { brandDocument, getOrgBrand } from '@/lib/org-brand'
-import { loadBrandKit } from '@/lib/org-brand-kit'
+import { loadBrandKitSummary } from '@/lib/org-brand-kit'
 import { clientBrandNames } from '@/lib/org-brand-client'
 import { clientOrgProfile, loadOrgProfile } from '@/lib/org-profile'
 import { isPayWeekEnabled } from '@/lib/payroll-flag'
@@ -46,7 +46,7 @@ export async function GET() {
       }),
       loadOrgProfile(admin, profile.org_id),
       getOrgBrand(admin, profile.org_id),
-      loadBrandKit(admin, profile.org_id),
+      loadBrandKitSummary(admin, profile.org_id),
     ])
 
     const documentBrand = brandDocument(orgBrand)
@@ -61,7 +61,7 @@ export async function GET() {
       // lib/org-features.ts — and the industry profile's words/menu/price book lists, lib/org-profile.ts — read
       // client-side through hooks/useOrgFeatures.ts). `features` is the profile-aware map (one rule, resolveOrgFeatures).
       org,
-      flags: { payWeek: isPayWeekEnabled(), features: orgProfile.features, profile: clientOrgProfile(orgProfile), brand: { ...clientBrandNames(documentBrand), contractTerms: orgKit.kit.contractTerms !== null } },
+      flags: { payWeek: isPayWeekEnabled(), features: orgProfile.features, profile: clientOrgProfile(orgProfile), brand: { ...clientBrandNames(documentBrand), contractTerms: orgKit.hasContractTerms } },
     })
   } catch (e) {
     if (e instanceof Error && (e.message === 'Unauthorized' || e.message === 'Account disabled')) {

@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-import { orgIconPath, orgLogoPath, type OrgLogoVariant, signFilesObject } from '@/lib/files/files-object'
+import { orgDarkLogoOnlyPath, orgIconPath, orgLogoPath, type OrgLogoVariant, signFilesObject } from '@/lib/files/files-object'
 import type { KitLogo } from '@/lib/org-brand-kit'
 import type { LogoImage } from '@/lib/pdf/logo-fit'
 
@@ -45,6 +45,17 @@ export const IMAGE_SERVE_HEADERS = {
   'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
 } as const
 
+/**
+ * Signed URL of the logo a document uses when its brand kit sets none: `document` → the main uploaded logo; `report` (a dark
+ * cover) → the `logo-dark` object only, never the main logo. null = none.
+ */
+export async function signedDocumentFallbackLogoUrl(admin: SupabaseClient, orgId: string, which: 'document' | 'report'): Promise<string | null> {
+  if (which === 'document') return signedOrgLogoUrl(admin, orgId, 'main')
+  const { data: org } = await admin.from('orgs').select('logo_url, settings').eq('id', orgId).maybeSingle()
+  const path = orgDarkLogoOnlyPath(orgId, org)
+  return path ? ((await signFilesObject(admin, path, LOGO_SIGNED_URL_TTL_SECONDS)) ?? null) : null
+}
+
 /** Signed URL of one of the org's brand-kit logos (`org/<orgId>/logo-document|logo-report.<ext>`, lib/org-brand-kit.ts). */
 export async function signedKitLogoUrl(admin: SupabaseClient, logo: { storagePath: string }): Promise<string | null> {
   return (await signFilesObject(admin, logo.storagePath, LOGO_SIGNED_URL_TTL_SECONDS)) ?? null
@@ -77,22 +88,40 @@ export async function fetchLogoImage(url: string, timeoutMs: number): Promise<{ 
 export const DOCUMENT_LOGO_TIMEOUT_MS = 5000
 
 /**
- * The logo a printed document draws (server side): the company's kit logo when it has one, else its uploaded logo (`fallback`
- * variant). A `bundledFile` (deploy-order fallback for the original company only) is read from /public. Never throws: any
- * failure = null (the document prints without a logo, as for a company that has none).
+ * The logo a printed document draws (server side).
+ *   - The kit sets a logo: it MUST load — a stored document never silently loses the company's own artwork. A failure is
+ *     `{ ok: false }` and the caller refuses (a `bundledFile` is the original company's deploy-order fallback, read from /public).
+ *   - No kit logo: the company's uploaded logo (`which` rule above); a failure there prints no logo, as for a company with none.
+ * Never throws.
  */
 export async function loadDocumentLogoImage(
   admin: SupabaseClient,
   orgId: string,
   kitLogo: KitLogo | null,
-  fallback: OrgLogoVariant = 'main'
-): Promise<LogoImage | null> {
+  which: 'document' | 'report' = 'document'
+): Promise<{ ok: true; logo: LogoImage | null } | { ok: false; error: string }> {
+  if (kitLogo) {
+    try {
+      const bytes =
+        'bundledFile' in kitLogo
+          ? new Uint8Array(readFileSync(join(process.cwd(), 'public', kitLogo.bundledFile)))
+          : await (async () => {
+              const url = await signedKitLogoUrl(admin, kitLogo)
+              return url ? await fetchLogoBytes(url, DOCUMENT_LOGO_TIMEOUT_MS) : null
+            })()
+      const logo = bytes ? logoImageFromBytes(bytes) : null
+      if (logo) return { ok: true, logo }
+    } catch {
+      /* reported below */
+    }
+    console.error('loadDocumentLogoImage: the company\'s brand-kit logo could not be loaded', orgId, kitLogo)
+    return { ok: false, error: "Could not load your company's logo for this document. Try again in a moment." }
+  }
   try {
-    if (kitLogo && 'bundledFile' in kitLogo) return logoImageFromBytes(new Uint8Array(readFileSync(join(process.cwd(), 'public', kitLogo.bundledFile))))
-    const url = kitLogo ? await signedKitLogoUrl(admin, kitLogo) : await signedOrgLogoUrl(admin, orgId, fallback)
+    const url = await signedDocumentFallbackLogoUrl(admin, orgId, which)
     const bytes = url ? await fetchLogoBytes(url, DOCUMENT_LOGO_TIMEOUT_MS) : null
-    return bytes ? logoImageFromBytes(bytes) : null
+    return { ok: true, logo: bytes ? logoImageFromBytes(bytes) : null }
   } catch {
-    return null
+    return { ok: true, logo: null }
   }
 }

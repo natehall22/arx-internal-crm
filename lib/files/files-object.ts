@@ -251,18 +251,25 @@ export function orgLogoHref(
 /**
  * Link to a brand-kit logo (lib/org-brand-kit.ts) for a document: the company's own `logo-document` / `logo-report` object through
  * `GET /api/org-logo/<orgId>?variant=document|report`, a bundled file as is (deploy-order fallback for the original company only),
- * or — when the kit has none — the company's uploaded logo (`fallback` variant). null when there is none at all.
+ * or — when the kit has none — the company's uploaded logo: the main one for documents; for the report's DARK cover only its
+ * `logo-dark` (never the main logo, which is drawn for light backgrounds; none = the company-name text). null = none at all.
  */
 export function kitLogoHref(
   orgId: string | null | undefined,
   org: OrgLogoSource,
   kitLogo: { storagePath: string } | { bundledFile: string } | null,
-  which: 'document' | 'report',
-  fallback: OrgLogoVariant = 'main'
+  which: 'document' | 'report'
 ): string | null {
   if (kitLogo && 'bundledFile' in kitLogo) return kitLogo.bundledFile
   if (kitLogo && orgId) return `/api/org-logo/${encodeURIComponent(String(orgId))}?variant=${which}&v=${logoVersion(kitLogo.storagePath)}`
-  return orgLogoHref(orgId, org, { variant: fallback })
+  if (which === 'report') return orgDarkLogoOnlyPath(orgId, org) ? orgLogoHref(orgId, org, { variant: 'dark' }) : null
+  return orgLogoHref(orgId, org)
+}
+
+/** The org's own `logo-dark.<ext>` object only (no fallback to the main logo), or null. */
+export function orgDarkLogoOnlyPath(orgId: string | null | undefined, org: OrgLogoSource): string | null {
+  const path = orgLogoPath(orgId, org, { variant: 'dark' })
+  return path && /\/logo-dark\.[A-Za-z0-9]+$/.test(path) ? path : null
 }
 
 /** Link to the org's square browser icon through `GET /api/org-logo/<orgId>?variant=icon` (settings preview), or null when it has none. */

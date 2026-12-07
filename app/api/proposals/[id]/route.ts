@@ -183,6 +183,10 @@ export async function GET(
     const companyBrand = company ? resolveOrgBrand(company) : null
     // The company's own promise copy (warranties, Ways to Pay, insurance line) from its brand kit; none = the PDF prints none.
     const companyKit = company ? await loadBrandKit(adminClient, profile.org_id) : null
+    // The PDF built from this answer is stored as the proposal's snapshot: an unreadable kit must not drop the company's copy.
+    if (companyKit && !companyKit.ok) {
+      return NextResponse.json({ error: "Could not load your company's proposal settings. Try again in a moment." }, { status: 503 })
+    }
 
     return NextResponse.json({
       proposal: proposalForClient,
@@ -191,7 +195,7 @@ export async function GET(
       // `settings` is read only to find an older logo value; never send it to the browser.
       // orgs has no website column: the website comes from the org brand (lib/org-brand, settings.brand → default).
       company: company
-        ? { ...omitSettings(company), website: companyBrand?.website, short_name: companyBrand?.shortName, copy: companyKit?.kit.proposalCopy ?? null, logo_url: orgLogoHref(profile.org_id, company), logo_dark_url: orgLogoHref(profile.org_id, company, { variant: 'dark' }) }
+        ? { ...omitSettings(company), website: companyBrand?.website, short_name: companyBrand?.shortName, copy: companyKit ? companyKit.kit.proposalCopy : null, logo_url: orgLogoHref(profile.org_id, company), logo_dark_url: orgLogoHref(profile.org_id, company, { variant: 'dark' }) }
         : company,
       rep: proposalForClient.users,
       measurement,

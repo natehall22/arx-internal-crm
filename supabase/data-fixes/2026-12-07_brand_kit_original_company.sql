@@ -320,4 +320,15 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON TABLE release_backups.brand_kit_original_company FROM PUBLIC;
 REVOKE ALL ON FUNCTION release_backups.brand_kit_original_company_json(uuid), release_backups.brand_kit_original_company(uuid, text), release_backups.undo_brand_kit_original_company(uuid) FROM PUBLIC;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    REVOKE ALL ON TABLE release_backups.brand_kit_original_company FROM anon;
+    REVOKE ALL ON FUNCTION release_backups.brand_kit_original_company_json(uuid), release_backups.brand_kit_original_company(uuid, text), release_backups.undo_brand_kit_original_company(uuid) FROM anon;
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    REVOKE ALL ON TABLE release_backups.brand_kit_original_company FROM authenticated;
+    REVOKE ALL ON FUNCTION release_backups.brand_kit_original_company_json(uuid), release_backups.brand_kit_original_company(uuid, text), release_backups.undo_brand_kit_original_company(uuid) FROM authenticated;
+  END IF;
+END $$;

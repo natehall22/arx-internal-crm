@@ -59,13 +59,14 @@ export default async function OpportunityReportPage({ params }: { params: { id: 
       : Promise.resolve({ data: null }),
   ])
   customerEmail = custRes.data?.email || leadRes.data?.email || null
-  const [brand, { kit }, { data: org }] = await Promise.all([
+  const [brand, { kit, ok: kitOk }, { data: org }] = await Promise.all([
     getOrgBrand(admin, profile.org_id),
     loadBrandKit(admin, profile.org_id),
     admin.from('orgs').select('logo_url, settings').eq('id', profile.org_id).maybeSingle(),
   ])
-  // The report's cover logo: the company's kit report logo, else its uploaded logo (dark variant: the cover is dark).
-  const logoHref = kitLogoHref(profile.org_id, org, kit.reportLogo, 'report', 'dark')
+  // The report's cover logo (a dark cover): the company's kit report logo, else its own logo-dark, else the company-name text.
+  // The built PDF is stored, so an unreadable kit or a kit logo that fails to load stops the build instead (logoRequired).
+  const logoHref = kitOk ? kitLogoHref(profile.org_id, org, kit.reportLogo, 'report') : null
 
   return (
     <ReportBuilder
@@ -86,6 +87,8 @@ export default async function OpportunityReportPage({ params }: { params: { id: 
       customerEmail={customerEmail}
       companyShortName={brand.shortName}
       logoHref={logoHref}
+      logoUnavailable={!kitOk}
+      logoRequired={kitOk && kit.reportLogo !== null}
     />
   )
 }

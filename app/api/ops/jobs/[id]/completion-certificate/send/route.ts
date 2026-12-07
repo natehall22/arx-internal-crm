@@ -1,4 +1,5 @@
 import { jobHiddenFrom } from '@/lib/category-scope'
+import { BrandKitUnavailableError } from '@/lib/org-brand-kit'
 import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -98,7 +99,7 @@ export async function POST(
   } catch (error: any) {
     return NextResponse.json(
       { error: error?.message || 'Failed to email completion certificate' },
-      { status: 500 }
+      { status: error instanceof BrandKitUnavailableError ? 503 : 500 }
     )
   }
 }

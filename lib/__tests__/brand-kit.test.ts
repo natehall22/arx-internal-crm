@@ -8,7 +8,7 @@ import { readFileSync } from 'fs'
 import path from 'path'
 
 import { ORIGINAL_LOGO_MD5, originalBrandKitSeed } from '@/lib/brand-kit-original'
-import { EMPTY_BRAND_KIT, legacyOriginalBrandKit, loadBrandKit, parseBrandKit, resolveBrandKit } from '@/lib/org-brand-kit'
+import { EMPTY_BRAND_KIT, legacyOriginalBrandKit, loadBrandKit, loadBrandKitSummary, parseBrandKit, resetBrandKitLogForTests, resolveBrandKit } from '@/lib/org-brand-kit'
 import { kitLogoHref } from '@/lib/files/files-object'
 import { loadDocumentLogoImage } from '@/lib/org-logo-serve'
 
@@ -63,7 +63,10 @@ describe('resolveBrandKit / parseBrandKit', () => {
   it('fallback only for the original company with no kit stored; a stored kit is always the company’s own', () => {
     expect(resolveBrandKit({ brand_kit: null, original_brand: true }, ARX)).toEqual({ kit: legacyOriginalBrandKit(), legacy: true })
     expect(resolveBrandKit({ original_brand: true }, ARX).legacy).toBe(true) // column missing (before the migration)
-    expect(resolveBrandKit({ brand_kit: {}, original_brand: true }, ARX)).toEqual({ kit: EMPTY_BRAND_KIT, legacy: false })
+    expect(resolveBrandKit({ brand_kit: { version: 1 }, original_brand: true }, ARX)).toEqual({ kit: EMPTY_BRAND_KIT, legacy: false })
+    // a stored kit always carries `version` (the rule the light reader shares); without it the value is not a stored kit
+    expect(resolveBrandKit({ brand_kit: {}, original_brand: true }, ARX).legacy).toBe(true)
+    expect(resolveBrandKit({ brand_kit: { whatsNewShots: true }, original_brand: false }, OTHER)).toEqual({ kit: EMPTY_BRAND_KIT, legacy: false })
     for (const row of [null, undefined, { brand_kit: null }, { brand_kit: null, original_brand: false }]) {
       expect(resolveBrandKit(row as never, OTHER)).toEqual({ kit: EMPTY_BRAND_KIT, legacy: false })
     }
@@ -100,7 +103,10 @@ describe('resolveBrandKit / parseBrandKit', () => {
 })
 
 describe('loadBrandKit', () => {
-  beforeEach(() => jest.spyOn(console, 'error').mockImplementation(() => {}))
+  beforeEach(() => {
+    resetBrandKitLogForTests()
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+  })
   afterEach(() => jest.restoreAllMocks())
 
   it('reads the stored kit', async () => {
@@ -119,6 +125,9 @@ describe('loadBrandKit', () => {
     expect(r).toEqual({ kit: legacyOriginalBrandKit(), ok: true, legacy: true })
     expect(arx.selects).toEqual(['brand_kit, original_brand', 'original_brand'])
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('202612070060'))
+    // said once per process, not on every page
+    await loadBrandKit(client([missing, { data: { original_brand: true }, error: null }]) as never, ARX)
+    expect((console.error as jest.Mock).mock.calls.filter((c) => String(c[0]).includes('202612070060'))).toHaveLength(1)
     const other = client([missing, { data: { original_brand: false }, error: null }])
     expect(await loadBrandKit(other as never, OTHER)).toEqual({ kit: EMPTY_BRAND_KIT, ok: true, legacy: false })
   })
@@ -131,6 +140,34 @@ describe('loadBrandKit', () => {
   })
 })
 
+describe('loadBrandKitSummary (per-page light read)', () => {
+  beforeEach(() => {
+    resetBrandKitLogForTests()
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => jest.restoreAllMocks())
+
+  it('selects only the version, a one-title terms probe and the logo paths — never the terms', async () => {
+    const c = client([{ data: { kit_version: 1, kit_terms_probe: 'Section 1', kit_document_logo: `org/${OTHER}/logo-document.png`, kit_report_logo: null, original_brand: false }, error: null }])
+    const r = await loadBrandKitSummary(c as never, OTHER)
+    expect(r).toEqual({ ok: true, legacy: false, hasContractTerms: true, documentLogo: { storagePath: `org/${OTHER}/logo-document.png` }, reportLogo: null })
+    expect(c.selects[0]).not.toMatch(/brand_kit(,|$)|contractTerms(,|$)|brand_kit->contractTerms,/)
+    expect(c.selects[0]).toContain('brand_kit->contractTerms->installation->0->>title')
+  })
+
+  it('agrees with the full reader: no version = not stored (original company → fallback); others nothing; unreadable = ok false', async () => {
+    const arx = await loadBrandKitSummary(client([{ data: { kit_version: null, kit_terms_probe: null, original_brand: true }, error: null }]) as never, ARX)
+    expect(arx).toMatchObject({ ok: true, legacy: true, hasContractTerms: true, documentLogo: { bundledFile: '/brand/arx-shield.png' } })
+    const noTerms = await loadBrandKitSummary(client([{ data: { kit_version: 1, kit_terms_probe: null, original_brand: true }, error: null }]) as never, ARX)
+    expect(noTerms).toMatchObject({ ok: true, legacy: false, hasContractTerms: false })
+    expect(await loadBrandKitSummary(client([{ data: { kit_version: null, original_brand: false }, error: null }]) as never, OTHER)).toMatchObject({ ok: true, hasContractTerms: false, documentLogo: null })
+    const down = { data: null, error: { code: '500', message: 'down' } }
+    expect((await loadBrandKitSummary(client([down, down]) as never, OTHER)).ok).toBe(false)
+    const foreign = await loadBrandKitSummary(client([{ data: { kit_version: 1, kit_document_logo: `org/${ARX}/logo-document.png`, original_brand: false }, error: null }]) as never, OTHER)
+    expect(foreign.documentLogo).toBeNull()
+  })
+})
+
 describe('kit logos', () => {
   const org = { logo_url: `org/${OTHER}/logo.png?v=1`, settings: { logo_dark_url: `org/${OTHER}/logo-dark.png?v=2` } }
 
@@ -138,16 +175,18 @@ describe('kit logos', () => {
     expect(kitLogoHref(OTHER, org, { storagePath: `org/${OTHER}/logo-document.png` }, 'document')).toMatch(new RegExp(`^/api/org-logo/${OTHER}\\?variant=document&v=`))
     expect(kitLogoHref(ARX, null, { bundledFile: '/brand/arx-shield.png' }, 'document')).toBe('/brand/arx-shield.png')
     expect(kitLogoHref(OTHER, org, null, 'document')).toMatch(new RegExp(`^/api/org-logo/${OTHER}\\?v=`))
-    expect(kitLogoHref(OTHER, org, null, 'report', 'dark')).toMatch(new RegExp(`^/api/org-logo/${OTHER}\\?variant=dark&v=`))
+    // the report cover is dark: its own logo-dark only, never the main logo (none = the company-name text)
+    expect(kitLogoHref(OTHER, org, null, 'report')).toMatch(new RegExp(`^/api/org-logo/${OTHER}\\?variant=dark&v=`))
+    expect(kitLogoHref(OTHER, { logo_url: `org/${OTHER}/logo.png?v=1`, settings: {} }, null, 'report')).toBeNull()
     expect(kitLogoHref(OTHER, null, null, 'document')).toBeNull()
   })
 
   it('bytes: the bundled fallback reads the same file, as the base64 PNG the certificate always embedded', async () => {
     const img = await loadDocumentLogoImage({} as never, ARX, { bundledFile: '/brand/arx-shield.png' })
-    expect(img).toEqual({ data: `data:image/png;base64,${readFileSync(path.join(ROOT, 'public/brand/arx-shield.png')).toString('base64')}`, format: 'PNG' })
+    expect(img).toEqual({ ok: true, logo: { data: `data:image/png;base64,${readFileSync(path.join(ROOT, 'public/brand/arx-shield.png')).toString('base64')}`, format: 'PNG' } })
   })
 
-  it('bytes: a kit object is signed and downloaded; a failure is no logo', async () => {
+  it('bytes: a kit object is signed and downloaded; a failure REFUSES (never a stored document without it)', async () => {
     const png = readFileSync(path.join(ROOT, 'public/brand/arx-shield.png'))
     const signed: string[] = []
     const admin = { storage: { from: () => ({ createSignedUrl: async (p: string) => { signed.push(p); return { data: { signedUrl: `https://x/${p}` }, error: null } } }) } }
@@ -156,9 +195,15 @@ describe('kit logos', () => {
     try {
       const img = await loadDocumentLogoImage(admin as never, ARX, { storagePath: `org/${ARX}/logo-document.png` })
       expect(signed).toEqual([`org/${ARX}/logo-document.png`])
-      expect(img).toEqual({ data: `data:image/png;base64,${png.toString('base64')}`, format: 'PNG' })
+      expect(img).toEqual({ ok: true, logo: { data: `data:image/png;base64,${png.toString('base64')}`, format: 'PNG' } })
+      jest.spyOn(console, 'error').mockImplementation(() => {})
       global.fetch = jest.fn(async () => new Response('nope', { status: 404 })) as never
-      expect(await loadDocumentLogoImage(admin as never, ARX, { storagePath: `org/${ARX}/logo-document.png` })).toBeNull()
+      expect(await loadDocumentLogoImage(admin as never, ARX, { storagePath: `org/${ARX}/logo-document.png` })).toMatchObject({ ok: false })
+      global.fetch = jest.fn(() => Promise.reject(new DOMException('aborted', 'TimeoutError'))) as never
+      expect(await loadDocumentLogoImage(admin as never, ARX, { storagePath: `org/${ARX}/logo-document.png` })).toMatchObject({ ok: false })
+      // no kit logo: the uploaded logo failing is just no logo (a company with none prints none)
+      const noOrg = { ...admin, from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }) }) }
+      expect(await loadDocumentLogoImage(noOrg as never, OTHER, null, 'document')).toEqual({ ok: true, logo: null })
     } finally {
       global.fetch = orig
     }

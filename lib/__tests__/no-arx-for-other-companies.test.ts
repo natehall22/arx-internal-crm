@@ -88,7 +88,7 @@ describe('another company never gets ARX identity', () => {
 
   it('brand kit: another company never gets the original company\'s kit, whatever its name, and a foreign logo path reads as none', () => {
     const ID = '11111111-2222-4333-8444-555555555555'
-    for (const row of [null, { brand_kit: null }, { brand_kit: null, original_brand: false }, { brand_kit: {}, original_brand: false }]) {
+    for (const row of [null, { brand_kit: null }, { brand_kit: null, original_brand: false }, { brand_kit: { version: 1 }, original_brand: false }]) {
       const { kit, legacy } = resolveBrandKit(row as never, ID)
       expect(legacy).toBe(false)
       expect(kit).toEqual(EMPTY_BRAND_KIT)
@@ -98,7 +98,7 @@ describe('another company never gets ARX identity', () => {
     expect(foreign.documentLogo).toBeNull()
     expect(foreign.reportLogo).toBeNull()
     // a stored kit is the company's own, even for the original company: no fallback mixes in
-    expect(resolveBrandKit({ brand_kit: { whatsNewShots: false }, original_brand: true }, ID).kit).toEqual(EMPTY_BRAND_KIT)
+    expect(resolveBrandKit({ brand_kit: { version: 1, whatsNewShots: false }, original_brand: true }, ID).kit).toEqual(EMPTY_BRAND_KIT)
   })
 
   it('the morning update is titled with the recipient company', () => {

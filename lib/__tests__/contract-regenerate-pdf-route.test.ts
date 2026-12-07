@@ -4,6 +4,7 @@
  */
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { TEST_BRAND_KIT } from '@/lib/test-helpers/brand-kit'
+import { contractTermsSha256 } from '@/lib/contracts/terms-hash'
 
 let authResult: unknown = null
 jest.mock('@/lib/auth', () => ({
@@ -59,6 +60,29 @@ describe('POST /api/contracts/[id]/regenerate-pdf', () => {
     const res = await run('c-nopdf')
     expect(res.status).not.toBe(200)
     expect(uploads).toHaveLength(0)
+  })
+
+  it('terms changed after signing (fingerprint differs): no PDF, said plainly and logged; same terms: made', async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const row = db.tables.order_form_contracts.find((c) => c.id === 'c-nopdf') as Record<string, unknown>
+    row.terms_sha256 = 'f'.repeat(64)
+    const res = await run('c-nopdf')
+    expect(res.status).not.toBe(200)
+    expect(JSON.stringify(await res.json())).toMatch(/terms changed after this agreement was signed/)
+    expect(uploads).toHaveLength(0)
+    expect(err).toHaveBeenCalled()
+    row.terms_sha256 = contractTermsSha256(TEST_BRAND_KIT.contractTerms as never, 'installation')
+    expect((await run('c-nopdf')).status).toBe(200)
+    expect(uploads).toHaveLength(1)
+    err.mockRestore()
+  })
+
+  it('an unreadable kit: no PDF', async () => {
+    ;(db.tables as any).orgs = []
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    expect((await run('c-nopdf')).status).not.toBe(200)
+    expect(uploads).toHaveLength(0)
+    err.mockRestore()
   })
 
   it('stores the missing PDF of a signed contract, once', async () => {

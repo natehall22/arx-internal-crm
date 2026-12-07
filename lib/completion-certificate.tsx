@@ -7,7 +7,7 @@ import { FILES_BUCKET, buildJobDocumentStoragePath } from '@/lib/files/storage'
 import { newDocumentInsert } from '@/lib/files/documents'
 import { formatPhoneDashed } from '@/lib/format'
 import { getOrgBrand, type OrgBrand } from '@/lib/org-brand'
-import { loadBrandKit } from '@/lib/org-brand-kit'
+import { BrandKitUnavailableError, loadBrandKit } from '@/lib/org-brand-kit'
 import { loadDocumentLogoImage } from '@/lib/org-logo-serve'
 
 export const COMPLETION_CERTIFICATE_CATEGORY = 'completion_certificate'
@@ -278,8 +278,12 @@ export async function generateCompletionCertificateDocument(
 
   const customer = firstJoin<JoinedCustomer>((job as any).customer)
   const generatedDate = new Date().toISOString()
-  const [brand, { kit }] = await Promise.all([getOrgBrand(supabase, args.orgId), loadBrandKit(supabase, args.orgId)])
-  const logo = await loadDocumentLogoImage(supabase, args.orgId, kit.documentLogo)
+  // The certificate is stored and sent: an unreadable kit or a kit logo that will not load stops it (never stored without them).
+  const [brand, { kit, ok: kitOk }] = await Promise.all([getOrgBrand(supabase, args.orgId), loadBrandKit(supabase, args.orgId)])
+  if (!kitOk) throw new BrandKitUnavailableError()
+  const logoResult = await loadDocumentLogoImage(supabase, args.orgId, kit.documentLogo, 'document')
+  if (!logoResult.ok) throw new BrandKitUnavailableError(logoResult.error)
+  const logo = logoResult.logo
 
   const pdfBuffer = buildCompletionCertificatePdfBuffer({
     ...completionCertificateCompany(brand),

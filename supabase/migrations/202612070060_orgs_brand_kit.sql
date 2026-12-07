@@ -13,6 +13,8 @@
 -- WHY its own column (not orgs.settings): the contract terms are ~16 KB and settings is read on nearly every request; and the kit
 -- must be server-only (a company must not give itself built-in contracts or another company's screenshots), like original_brand.
 --
+-- Also adds order_form_contracts.terms_sha256 (nullable; see the end of this file).
+--
 -- DEPLOY ORDER: the code may deploy before this migration. Until a company has a kit stored, the ORIGINAL company (original_brand)
 -- reads its bundled kit (byte-identical output, console.error logged) and every other company reads an empty kit.
 --   1. Deploy the code (any time).
@@ -55,3 +57,10 @@ DROP TRIGGER IF EXISTS trg_guard_orgs_brand_kit ON orgs;
 CREATE TRIGGER trg_guard_orgs_brand_kit
   BEFORE INSERT OR UPDATE ON orgs
   FOR EACH ROW EXECUTE FUNCTION guard_orgs_brand_kit();
+
+-- Fingerprint of the agreement terms a customer signed (lib/contracts/terms-hash.ts): sha256 of the clause list of the contract's
+-- agreement type from the company's brand kit at signing. A PDF made later refuses when the company's current terms no longer
+-- match. NULL = signed before this existed (or a quote approval): today's behaviour.
+ALTER TABLE order_form_contracts ADD COLUMN IF NOT EXISTS terms_sha256 TEXT NULL;
+COMMENT ON COLUMN order_form_contracts.terms_sha256 IS
+  'sha256 of the agreement terms signed (company brand kit at signing); a later PDF refuses if the terms changed. NULL = before 2026-12-07 or a quote approval.';

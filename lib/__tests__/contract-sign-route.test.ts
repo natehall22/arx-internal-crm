@@ -5,6 +5,7 @@
  */
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { TEST_BRAND_KIT } from '@/lib/test-helpers/brand-kit'
+import { contractTermsSha256 } from '@/lib/contracts/terms-hash'
 
 let db: ReturnType<typeof createFakeDb>
 const uploads: string[] = []
@@ -12,6 +13,7 @@ let uploadFails = false
 let downloadFails = false
 /** Make the next write(s) to a table fail: { table, op, when(patch/row), times }. */
 let colorColumnMissing = false
+let termsColumnMissing = false
 let failRules: Array<{ table: string; op: 'update' | 'insert'; when?: (v: any) => boolean; times: number }> = []
 function failing(err: { message: string; code?: string } = { message: 'injected failure' }): any {
   const p: any = new Proxy(function () {}, {
@@ -27,6 +29,9 @@ function withFailures(t: string, b: any) {
       return (arg: any) => {
         if (colorColumnMissing && t === 'order_form_contracts' && k === 'update' && arg && 'customer_initials_color' in arg) {
           return failing({ code: '42703', message: 'column "customer_initials_color" of relation "order_form_contracts" does not exist' })
+        }
+        if (termsColumnMissing && t === 'order_form_contracts' && k === 'update' && arg && 'terms_sha256' in arg) {
+          return failing({ code: '42703', message: 'column "terms_sha256" of relation "order_form_contracts" does not exist' })
         }
         const rule = failRules.find((r) => r.table === t && r.op === k && r.times > 0 && (!r.when || r.when(arg)))
         if (rule) {
@@ -102,6 +107,7 @@ const claims = () => db.writes.filter((w) => w.table === 'order_form_contracts' 
 
 beforeEach(() => {
   colorColumnMissing = false
+  termsColumnMissing = false
   failRules = []
   uploads.length = 0
   uploadFails = false
@@ -421,5 +427,52 @@ describe('signing engine on the contract route', () => {
     const res = await post(good({ consent: { accepted: true, version: 'v1-2026-11' } }))
     expect(res.status).toBe(200)
     expect(db.tables.order_form_contracts[0]).toMatchObject({ status: 'completed', consent_version: 'v1-2026-11' })
+  })
+})
+
+describe('the company\'s own terms at signing (brand kit)', () => {
+  it('stores the fingerprint of the terms signed (the agreement type\'s clauses)', async () => {
+    const res = await post(good())
+    expect(res.status).toBe(200)
+    expect(claims()[0].rows[0].terms_sha256).toBe(contractTermsSha256(TEST_BRAND_KIT.contractTerms as never, 'contingency'))
+    expect(db.tables.order_form_contracts[0].terms_sha256).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('before migration 202612070060 (no terms_sha256 column) the signing still completes, said loudly', async () => {
+    termsColumnMissing = true
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await post(good())
+    expect(res.status).toBe(200)
+    expect(db.tables.order_form_contracts[0].status).toBe('completed')
+    expect(err.mock.calls.some((c) => String(c[0]).includes('terms_sha256'))).toBe(true)
+    err.mockRestore()
+  })
+
+  it('a company with no terms set: refused before anything is written', async () => {
+    ;(db.tables as any).orgs = [{ id: ORG, brand_kit: { version: 1 }, settings: {} }]
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await post(good())
+    expect(res.status).toBe(409)
+    expect(db.writes).toEqual([])
+    expect(db.tables.order_form_contracts[0].status).toBe('pending_customer')
+    err.mockRestore()
+  })
+
+  it('an unreadable kit: 503 before anything is written', async () => {
+    ;(db.tables as any).orgs = []
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await post(good())
+    expect(res.status).toBe(503)
+    expect(db.writes).toEqual([])
+    err.mockRestore()
+  })
+
+  it('a quote approval still signs with no terms set (it signs the approved quote) and stores no fingerprint', async () => {
+    seed({ agreement_type: 'installation', quote_approval_id: 'qa1', payment_method: 'other', project_cost: 16000 })
+    ;(db.tables as any).orgs = [{ id: ORG, brand_kit: { version: 1 }, settings: {} }]
+    const res = await post(good({ signature: 'typed:Pat Homeowner', initialsInsurance: null }))
+    expect(res.status).toBe(200)
+    expect(db.tables.order_form_contracts[0].status).toBe('completed')
+    expect(claims()[0]?.rows[0] ?? {}).not.toHaveProperty('terms_sha256')
   })
 })

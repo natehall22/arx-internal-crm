@@ -173,6 +173,15 @@ export function parseBrandKit(stored: unknown, orgId: string): BrandKit {
   }
 }
 
+/** A document that would be stored or sent cannot be made right: the brand kit is unreadable or its logo failed to load. → 503. */
+export class BrandKitUnavailableError extends Error {
+  readonly status = 503
+  constructor(message = "Could not load your company's document settings. Try again in a moment.") {
+    super(message)
+    this.name = 'BrandKitUnavailableError'
+  }
+}
+
 export interface BrandKitRow {
   brand_kit?: unknown
   original_brand?: boolean | null
@@ -186,9 +195,19 @@ export interface BrandKitResult {
   legacy: boolean
 }
 
+/**
+ * A kit counts as stored when `brand_kit` is an object carrying a numeric `version` (the only writers — the seed and later a
+ * platform screen — always set it). The light reader below detects it by that one key, so both readers agree.
+ */
+function storedKit(v: unknown): Record<string, unknown> | null {
+  const o = obj(v)
+  return o && typeof o.version === 'number' ? o : null
+}
+
 /** Pure: the kit for an org row (null row → empty). The only place `original_brand` still matters for documents (deploy order). */
 export function resolveBrandKit(row: BrandKitRow | null | undefined, orgId: string): { kit: BrandKit; legacy: boolean } {
-  if (row && row.brand_kit != null) return { kit: parseBrandKit(row.brand_kit, orgId), legacy: false }
+  const stored = storedKit(row?.brand_kit)
+  if (stored) return { kit: parseBrandKit(stored, orgId), legacy: false }
   if (row?.original_brand === true) return { kit: legacyOriginalBrandKit(), legacy: true }
   return { kit: { ...EMPTY_BRAND_KIT }, legacy: false }
 }
@@ -197,38 +216,95 @@ function isMissingBrandKitColumn(error: { code?: string; message?: string } | nu
   return !!error && error.code === '42703' && /brand_kit/.test(error.message ?? '')
 }
 
-async function readBrandKitRow(client: SupabaseClient, orgId: string): Promise<BrandKitRow | null> {
-  const { data, error } = await client.from('orgs').select('brand_kit, original_brand').eq('id', orgId).maybeSingle()
-  if (!error) return (data as BrandKitRow | null) ?? null
+/** `select` + `original_brand`; before the migration (no brand_kit column) only `original_brand`. null = no such org. */
+async function readKitRow(client: SupabaseClient, orgId: string, kitSelect: string): Promise<Record<string, unknown> | null> {
+  const { data, error } = await client.from('orgs').select(`${kitSelect}, original_brand`).eq('id', orgId).maybeSingle()
+  if (!error) return (data as Record<string, unknown> | null) ?? null
   if (!isMissingBrandKitColumn(error)) throw error
   const fallback = await client.from('orgs').select('original_brand').eq('id', orgId).maybeSingle()
   if (fallback.error) throw fallback.error
-  return (fallback.data as BrandKitRow | null) ?? null
+  return (fallback.data as Record<string, unknown> | null) ?? null
 }
 
-/**
- * Load an org's brand kit. Never throws: a failed read is retried once, then the empty kit with `ok: false` (callers that gate
- * on the kit — built-in contracts — refuse on `ok: false`).
- */
-export async function loadBrandKit(client: SupabaseClient, orgId: string | null | undefined): Promise<BrandKitResult> {
-  if (!orgId) return { kit: { ...EMPTY_BRAND_KIT }, ok: false, legacy: false }
+let legacyLogged = false
+/** The deploy-order fallback is said once per process (it is read on nearly every page until the seed is applied). */
+function logLegacyOnce() {
+  if (legacyLogged) return
+  legacyLogged = true
+  console.error(
+    'loadBrandKit: the original company has no orgs.brand_kit yet — apply migration 202612070060 and the seed supabase/data-fixes/2026-12-07_brand_kit_original_company.sql. Using its bundled kit.'
+  )
+}
+/** Tests only. */
+export function resetBrandKitLogForTests() {
+  legacyLogged = false
+}
+
+/** Read with one retry; null = unreadable (logged). `undefined` = no such org. */
+async function readWithRetry(client: SupabaseClient, orgId: string, kitSelect: string, who: string): Promise<Record<string, unknown> | null | undefined> {
   let lastError: unknown = null
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const row = await readBrandKitRow(client, orgId)
-      if (!row) return { kit: { ...EMPTY_BRAND_KIT }, ok: false, legacy: false }
-      const r = resolveBrandKit(row, orgId)
-      if (r.legacy) {
-        console.error(
-          'loadBrandKit: the original company has no orgs.brand_kit yet — apply migration 202612070060 and the seed supabase/data-fixes/2026-12-07_brand_kit_original_company.sql. Using its bundled kit.'
-        )
-      }
-      return { ...r, ok: true }
+      return (await readKitRow(client, orgId, kitSelect)) ?? undefined
     } catch (e) {
       lastError = e
     }
   }
-  console.error('loadBrandKit: org row not readable after retry, using the empty kit', orgId, lastError)
-  return { kit: { ...EMPTY_BRAND_KIT }, ok: false, legacy: false }
+  console.error(`${who}: org row not readable after retry`, orgId, lastError)
+  return null
 }
 
+/**
+ * Load an org's whole brand kit. Never throws: a failed read is retried once, then the empty kit with `ok: false`. Anything that
+ * STORES or SENDS a document refuses on `ok: false` (a failed read must never print a document without the company's own words);
+ * only screens may degrade.
+ */
+export async function loadBrandKit(client: SupabaseClient, orgId: string | null | undefined): Promise<BrandKitResult> {
+  if (!orgId) return { kit: { ...EMPTY_BRAND_KIT }, ok: false, legacy: false }
+  const row = await readWithRetry(client, orgId, 'brand_kit', 'loadBrandKit')
+  if (!row) return { kit: { ...EMPTY_BRAND_KIT }, ok: false, legacy: false }
+  const r = resolveBrandKit(row as BrandKitRow, orgId)
+  if (r.legacy) logLegacyOnce()
+  return { ...r, ok: true }
+}
+
+export interface BrandKitSummary {
+  ok: boolean
+  legacy: boolean
+  /** The kit holds contract terms (built-in contracts offered). The full read (loadBrandKit) still validates them before use. */
+  hasContractTerms: boolean
+  documentLogo: KitLogo | null
+  reportLogo: KitLogo | null
+}
+
+/**
+ * The light read for per-page callers (effective-permissions, the logo route): only whether contract terms are set and the logo
+ * paths — never the ~16 KB of terms. Same stored-kit rule and fallback as `loadBrandKit`.
+ */
+export async function loadBrandKitSummary(client: SupabaseClient, orgId: string | null | undefined): Promise<BrandKitSummary> {
+  const none: BrandKitSummary = { ok: false, legacy: false, hasContractTerms: false, documentLogo: null, reportLogo: null }
+  if (!orgId) return none
+  const row = await readWithRetry(
+    client,
+    orgId,
+    'kit_version:brand_kit->version, kit_terms_probe:brand_kit->contractTerms->installation->0->>title, kit_document_logo:brand_kit->documentLogo, kit_report_logo:brand_kit->reportLogo',
+    'loadBrandKitSummary'
+  )
+  if (row === null) return none // unreadable
+  if (row === undefined) return { ...none, ok: true } // no such company: nothing (the logo route then answers 404)
+  if (typeof row.kit_version === 'number') {
+    return {
+      ok: true,
+      legacy: false,
+      hasContractTerms: typeof row.kit_terms_probe === 'string' && row.kit_terms_probe.trim() !== '',
+      documentLogo: parseBrandKit({ documentLogo: row.kit_document_logo }, orgId).documentLogo,
+      reportLogo: parseBrandKit({ reportLogo: row.kit_report_logo }, orgId).reportLogo,
+    }
+  }
+  if (row.original_brand === true) {
+    logLegacyOnce()
+    const legacy = legacyOriginalBrandKit()
+    return { ok: true, legacy: true, hasContractTerms: true, documentLogo: legacy.documentLogo, reportLogo: legacy.reportLogo }
+  }
+  return { ...none, ok: true }
+}

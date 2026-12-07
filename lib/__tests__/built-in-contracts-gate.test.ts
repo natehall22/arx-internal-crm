@@ -38,7 +38,7 @@ describe('built-in roofing agreements', () => {
 
   it('roofing with a stored kit that holds no contract terms is refused, even the original company (no fallback once a kit is stored)', async () => {
     profileSettings = { id: 'roofing' }
-    kitColumns = { brand_kit: { whatsNewShots: true } }
+    kitColumns = { brand_kit: { version: 1, whatsNewShots: true } }
     try {
       const res = await POST(req())
       expect(res.status).toBe(403)

@@ -59,8 +59,12 @@ interface Props {
   customerEmail: string | null
   /** Company short name (org brand) for the PDF's wordmark fallback and guide copy. */
   companyShortName: string
-  /** The company's report logo (brand kit, else its uploaded logo: kitLogoHref). null = the wordmark. A PNG only is embedded. */
+  /** The company's report logo (brand kit, else its own logo-dark: kitLogoHref). null = the company-name text. A PNG only is embedded. */
   logoHref?: string | null
+  /** The company's brand kit could not be read: the PDF (which is stored) is not built. */
+  logoUnavailable?: boolean
+  /** The brand kit sets the report logo: if it does not load, the PDF is not built (never stored without it). */
+  logoRequired?: boolean
 }
 
 /** One-tap captions per section flavor — typing on a roof is the enemy. */
@@ -554,12 +558,15 @@ export default function ReportBuilder(props: Props) {
     }
     try {
       setBusy('Preparing photos…')
+      const logoMissing = new Error("Your company's logo could not be loaded. Try again in a moment.")
+      if (props.logoUnavailable) throw logoMissing
       let logoPng: Uint8Array | null = null
       try {
         if (!props.logoHref) throw new Error('no logo')
         const lr = await fetch(props.logoHref)
         if (lr.ok) logoPng = new Uint8Array(await lr.arrayBuffer())
-      } catch { /* wordmark fallback */ }
+      } catch { /* the company-name text, unless the kit requires its logo (below) */ }
+      if (props.logoRequired && !logoPng) throw logoMissing
 
       const photoCount = allIds.length
       const failedPhotoIds = new Set<string>() // photos that couldn't be fetched this build

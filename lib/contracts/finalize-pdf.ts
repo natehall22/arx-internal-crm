@@ -10,6 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getDocumentBrand } from '@/lib/org-brand'
 import { loadBrandKit } from '@/lib/org-brand-kit'
+import { contractTermsSha256 } from '@/lib/contracts/terms-hash'
 
 export type FinalizeContractPdfResult = {
   /** Storage path of the contract's PDF (existing or just made); null when it could not be made. */
@@ -33,9 +34,17 @@ export async function ensureContractPdf(admin: SupabaseClient, contractId: strin
   }
 
   try {
-    const [documentBrand, { kit }] = await Promise.all([getDocumentBrand(admin, orgId), loadBrandKit(admin, orgId)])
+    const [documentBrand, { kit, ok: kitOk }] = await Promise.all([getDocumentBrand(admin, orgId), loadBrandKit(admin, orgId)])
     // The company's own terms (its brand kit) — never another company's, never none. Retried like any failed PDF.
+    if (!kitOk) return { path: null, created: false, error: "Could not load the company's contract terms. Try again in a moment." }
     if (!kit.contractTerms) return { path: null, created: false, error: 'The company has no contract terms set' }
+    // The PDF prints what was signed: if the company's terms changed since (fingerprint stored at signing), stop for a person.
+    // Contracts signed before the fingerprint existed (null) keep today's behaviour.
+    const signedSha = typeof contract.terms_sha256 === 'string' && contract.terms_sha256 ? contract.terms_sha256 : null
+    if (signedSha && signedSha !== contractTermsSha256(kit.contractTerms, contract.agreement_type)) {
+      console.error('[contracts/finalize-pdf] the company\'s contract terms changed after signing; not making the PDF', contract.id)
+      return { path: null, created: false, error: "The company's contract terms changed after this agreement was signed, so its PDF can't be made automatically. Ask an admin to review it." }
+    }
     // Dynamic import: @react-pdf/renderer must not load in the edge runtime.
     const { generateContractPdf } = await import('@/lib/contracts/generatePdf')
     const pdfBuffer = await generateContractPdf(contract as never, documentBrand, kit.contractTerms)

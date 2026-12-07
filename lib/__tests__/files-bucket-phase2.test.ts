@@ -119,6 +119,45 @@ describe('GET /api/org-logo/[orgId]', () => {
   })
 })
 
+describe('GET /api/org-logo/[orgId]?variant=document|report (brand kit)', () => {
+  const call = (orgId: string, variant: string) => getOrgLogo(new Request(`http://x/api/org-logo/${orgId}?variant=${variant}`), { params: { orgId } })
+  const setOrg = (extra: Record<string, unknown>) => {
+    db.tables.orgs[0] = { ...db.tables.orgs[0], ...extra }
+  }
+
+  it('the kit logo when set; else the main logo for documents', async () => {
+    setOrg({ brand_kit: { version: 1, documentLogo: `org/${ORG}/logo-document.png` } })
+    expect((await call(ORG, 'document')).headers.get('location')).toContain(`/files/org/${ORG}/logo-document.png`)
+    setOrg({ brand_kit: { version: 1 } })
+    expect((await call(ORG, 'document')).headers.get('location')).toContain(`/files/org/${ORG}/logo.png`)
+  })
+
+  it('report (dark cover): the kit report logo, else logo-dark only — never the main logo', async () => {
+    setOrg({ brand_kit: { version: 1 } })
+    expect((await call(ORG, 'report')).status).toBe(404)
+    setOrg({ settings: { ...db.tables.orgs[0].settings as object, logo_dark_url: `org/${ORG}/logo-dark.png?v=2` } })
+    expect((await call(ORG, 'report')).headers.get('location')).toContain(`/files/org/${ORG}/logo-dark.png`)
+    setOrg({ brand_kit: { version: 1, reportLogo: `org/${ORG}/logo-report.png` } })
+    expect((await call(ORG, 'report')).headers.get('location')).toContain(`/files/org/${ORG}/logo-report.png`)
+  })
+
+  it('an unreadable kit is a 503 that is never cached; an unknown company a 404', async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const orig = (db.client as any).from
+    ;(db.client as any).from = (t: string) =>
+      t === 'orgs' ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { code: '500', message: 'down' } }) }) }) } : orig(t)
+    try {
+      const res = await call(ORG, 'document')
+      expect(res.status).toBe(503)
+      expect(res.headers.get('cache-control')).toBe('no-store')
+    } finally {
+      ;(db.client as any).from = orig
+      err.mockRestore()
+    }
+    expect((await call('00000000-0000-4000-8000-000000000000', 'document')).status).toBe(404)
+  })
+})
+
 describe('writers store paths, not public URLs', () => {
   const admin = () => {
     authResult = { authUser: { id: 'u1', email: null }, profile: { id: 'u1', org_id: ORG, role: 'admin', custom_role_id: null } }
