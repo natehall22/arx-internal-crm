@@ -10,46 +10,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { createServiceClient } from '@/lib/supabase/service'
+import { compPlanWriteError, isYmd, resolveOverrideRate, setTeamOverrideRate, type OverlayLane } from '@/lib/comp-plan-team-override'
 
 export const dynamic = 'force-dynamic'
-
-type OverlayLane = 'setter' | 'closer'
-
-function isYmd(value: unknown): value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
-  const parsed = new Date(`${value}T00:00:00.000Z`)
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
-}
-
-/** A management override above this is a typo, not a plan. Matches MAX_RATE in /api/admin/comp-rates. */
-const MAX_OVERRIDE_RATE = 25
-
-/**
- * The percent this assignment pays. An explicit value wins; otherwise the caller
- * supplies the rate already in force (the latest plan version on the effective date,
- * or the plan's base_percentage when this is the plan's first assignment).
- */
-function resolveOverrideRate(
-  raw: unknown,
-  rateInForce: unknown
-): { rate: number } | { error: string } {
-  const provided = typeof raw === 'string' ? raw.trim() : raw
-  const useCurrent = provided === undefined || provided === null || provided === ''
-  const source = useCurrent ? rateInForce : provided
-  if (source === undefined || source === null || source === '') {
-    return { error: 'An override rate is required — the selected overlay plan has no rate yet.' }
-  }
-  const rate = Number(source)
-  if (!Number.isFinite(rate)) return { error: 'Override rate must be a number' }
-  if (rate < 0) return { error: 'Override rate cannot be negative' }
-  if (rate > MAX_OVERRIDE_RATE) {
-    return { error: `Override rate cannot exceed ${MAX_OVERRIDE_RATE}% — check for a typo` }
-  }
-  if (Math.round(rate * 100) !== rate * 100) {
-    return { error: 'Override rate supports at most 2 decimal places (e.g. 1.00)' }
-  }
-  return { rate }
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -82,14 +45,14 @@ export async function POST(request: NextRequest) {
     const supabase = createServiceClient()
     const { data: plan, error: planError } = await supabase
       .from('comp_plans')
-      .select('base_percentage')
+      .select('base_percentage, plan_purpose')
       .eq('id', compPlanId)
       .eq('org_id', auth.profile.org_id)
-      .eq('plan_purpose', 'management_overlay')
+      .in('plan_purpose', ['management_overlay', 'primary'])
       .eq('is_active', true)
       .maybeSingle()
     if (planError || !plan) {
-      return NextResponse.json({ error: planError?.message || 'Active management overlay plan not found.' }, { status: 400 })
+      return NextResponse.json({ error: planError?.message || 'Active plan not found.' }, { status: 400 })
     }
 
     // The rate may be set on the assignment itself. `assign_management_comp_overlay`
@@ -117,9 +80,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to read the current override rate.' }, { status: 500 })
     }
 
+    // A primary plan's base_percentage is its OWN sales rate, never a team override starting point.
     const rateResult = resolveOverrideRate(
       body.override_percent,
-      liveVersion?.override_percent ?? plan.base_percentage
+      liveVersion?.override_percent ?? (plan.plan_purpose === 'management_overlay' ? plan.base_percentage : null)
     )
     if ('error' in rateResult) {
       return NextResponse.json({ error: rateResult.error }, { status: 400 })
@@ -137,7 +101,8 @@ export async function POST(request: NextRequest) {
     })
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 })
+      const plain = compPlanWriteError(error.message)
+      return NextResponse.json({ error: plain.message, code: plain.needsUpdate ? 'needs_migration' : undefined }, { status: plain.needsUpdate ? 409 : 400 })
     }
 
     return NextResponse.json({ assignmentId: data }, { status: 201 })
@@ -169,7 +134,7 @@ export async function PATCH(request: NextRequest) {
       p_created_by_user_id: auth.authUser.id,
       p_change_reason: reason,
     })
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+    if (error) return NextResponse.json({ error: compPlanWriteError(error.message).message }, { status: 400 })
     return NextResponse.json({ success: true })
   } catch (error) {
     console.error('management comp overlay end failed', error)
@@ -202,5 +167,36 @@ export async function DELETE(request: NextRequest) {
   } catch (error) {
     console.error('management comp overlay cancellation failed', error)
     return NextResponse.json({ error: 'Failed to cancel management overlay.' }, { status: 500 })
+  }
+}
+
+/**
+ * Change a plan's team override % for one lane from a date, for everyone on it (lib/comp-plan-team-override.ts).
+ * Body: { comp_plan_id, lane, override_percent, effective_from, change_reason }.
+ */
+export async function PUT(request: NextRequest) {
+  try {
+    const auth = await requireAuthApi().catch(() => null)
+    if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    if (!(await payrollAdminAllowed(auth.profile))) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
+    const planId = typeof body.comp_plan_id === 'string' ? body.comp_plan_id : ''
+    if (!planId) return NextResponse.json({ error: 'Pick a plan.' }, { status: 400 })
+    const result = await setTeamOverrideRate(createServiceClient(), {
+      orgId: auth.profile.org_id,
+      planId,
+      lane: body.lane as OverlayLane,
+      rate: body.override_percent,
+      effectiveFrom: body.effective_from,
+      byUserId: auth.authUser.id,
+      reason: body.change_reason,
+    })
+    if (!result.ok) return NextResponse.json({ error: result.error, code: result.code }, { status: result.status })
+    return NextResponse.json({ success: true, changed: result.changed })
+  } catch (error) {
+    console.error('team override rate change failed', error)
+    return NextResponse.json({ error: 'Failed to change the team override.' }, { status: 500 })
   }
 }

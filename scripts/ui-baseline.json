@@ -24,11 +24,8 @@
     "shadow": 2
   },
   "app/admin/comp-plans/CompPlansClient.tsx": {
-    "card": 4,
     "h1": 1,
-    "pill": 9,
-    "radius": 89,
-    "shadow": 3
+    "radius": 5
   },
   "app/admin/crews/page.tsx": {
     "card": 5,
@@ -705,9 +702,6 @@
   "components/admin/JobProfitTable.tsx": {
     "pill": 1
   },
-  "components/admin/ManagerOverrideCard.tsx": {
-    "radius": 5
-  },
   "components/admin/PerJobOverridesCard.tsx": {
     "radius": 2
   },
@@ -721,6 +715,12 @@
     "radius": 1
   },
   "components/admin/WebsiteFormBox.tsx": {
+    "radius": 4
+  },
+  "components/admin/comp-plans/PeopleSheets.tsx": {
+    "radius": 3
+  },
+  "components/admin/comp-plans/PlanEditor.tsx": {
     "radius": 4
   },
   "components/ai-connector/ConnectAiCard.tsx": {

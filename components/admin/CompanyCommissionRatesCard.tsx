@@ -205,23 +205,12 @@ export default function CompanyCommissionRatesCard() {
   const canSave = dirty && reason.trim().length > 0 && !saving
 
   return (
-    <section className="mb-8 bg-white rounded-xl shadow-sm border p-6 sm:p-8">
+    <section className="mb-6 bg-white rounded-xl border border-gray-200 p-4 sm:p-6">
       <h2 className="text-lg font-semibold" style={{ color: INK }}>
-        Company commission rates
+        Company rates
       </h2>
-      <p className="mt-2 max-w-3xl text-sm" style={{ color: INK }}>
-        The org-wide derived pay lines added on top of the base commission: inspection and
-        self-generated. Each is a percent of a job&apos;s commissionable base and applies only
-        when no explicit per-job override exists. A rate of 0 disables that line entirely.
-        Changes are effective-dated — the resolver always uses the latest row on or before a
-        job&apos;s sale date, so a later scheduled row can shadow one you just saved (see the
-        warning below if that applies).
-      </p>
-      <p className="mt-2 max-w-3xl text-sm" style={{ color: INK }}>
-        <strong>The manager override is not set here.</strong> It is paid per manager and per
-        production lane from an effective-dated overlay assignment — set it in{' '}
-        <span className="font-semibold">Manager override</span> on the User Assignments tab
-        below.
+      <p className="mt-1 max-w-3xl text-sm" style={{ color: INK }}>
+        Inspection and self-generated pay, for everyone, on top of each person&apos;s plan. 0 turns one off. A change starts on the date you pick.
       </p>
 
       {loadState === 'loading' && (
@@ -263,10 +252,10 @@ export default function CompanyCommissionRatesCard() {
                   setNotice('')
                   setError('')
                 }}
-                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 tabular-nums"
+                className="mt-1 min-h-[44px] w-full border border-gray-300 rounded-lg px-3 py-2 text-base tabular-nums"
                 style={{ color: INK }}
               />
-              <p className="mt-1 text-xs" style={{ color: INK }}>
+              <p className="mt-1 text-sm" style={{ color: INK }}>
                 Current: {current.inspectionRate}%
               </p>
             </div>
@@ -286,10 +275,10 @@ export default function CompanyCommissionRatesCard() {
                   setNotice('')
                   setError('')
                 }}
-                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 tabular-nums"
+                className="mt-1 min-h-[44px] w-full border border-gray-300 rounded-lg px-3 py-2 text-base tabular-nums"
                 style={{ color: INK }}
               />
-              <p className="mt-1 text-xs" style={{ color: INK }}>
+              <p className="mt-1 text-sm" style={{ color: INK }}>
                 Current: {current.selfGenRate}%
               </p>
             </div>
@@ -309,7 +298,7 @@ export default function CompanyCommissionRatesCard() {
                   setNotice('')
                   setError('')
                 }}
-                className="mt-1 border border-gray-300 rounded-lg px-3 py-2"
+                className="mt-1 min-h-[44px] border border-gray-300 rounded-lg px-3 py-2 text-base"
                 style={{ color: INK }}
               />
             </div>
@@ -328,7 +317,7 @@ export default function CompanyCommissionRatesCard() {
                 setError('')
               }}
               rows={2}
-              className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+              className="mt-1 min-h-[44px] w-full border border-gray-300 rounded-lg px-3 py-2 text-base"
               style={{ color: INK }}
               placeholder="e.g. Enabling the self-generated line per the 2026 comp ladder"
             />
@@ -339,7 +328,7 @@ export default function CompanyCommissionRatesCard() {
               type="button"
               onClick={() => save()}
               disabled={!canSave}
-              className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 text-sm font-medium"
+              className="min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 text-sm font-medium"
             >
               {saving ? 'Saving…' : 'Save rates'}
             </button>

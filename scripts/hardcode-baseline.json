@@ -2,9 +2,6 @@
   "app/(canvass-app)/canvass/components/LeadModal.tsx": {
     "timezone": 2
   },
-  "app/admin/comp-plans/CompPlansClient.tsx": {
-    "timezone": 1
-  },
   "app/admin/door-drop/DoorDropClient.tsx": {
     "address": 1,
     "brand": 12
@@ -22,7 +19,7 @@
     "timezone": 13
   },
   "app/api/admin/data/route.ts": {
-    "timezone": 3
+    "timezone": 2
   },
   "app/api/admin/sisu/accountability/route.ts": {
     "timezone": 1

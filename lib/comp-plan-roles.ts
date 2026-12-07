@@ -8,9 +8,8 @@
  * can tick in the builder.
  *
  * Every value here is typed as `UserRole`, so TypeScript rejects invented role strings.
- * Labels carry the published ARX comp-ladder rung name where one exists; the raw slug is
- * always shown next to it so an admin can tell `canvasser` (the role field marketers
- * actually hold today) from `setter`.
+ * COMP_PLAN_ROLE_OPTIONS = the shared server-side labels (pay week, Needs you); what a company's own comp plans screen
+ * shows is its `orgs.settings.compPlanRoles` (readCompPlanRoleSetting below), else the plain list.
  */
 
 import type { UserRole } from '@/lib/types/database'
@@ -43,7 +42,7 @@ const COMP_PLAN_ROLE_LABELS = new Map<string, string>(
 )
 
 export function isKnownCompPlanRole(role: string): boolean {
-  return COMP_PLAN_ROLE_LABELS.has(role)
+  return COMP_PLAN_ROLE_LABELS.has(role) || PLAIN_ROLE_OPTIONS.some((o) => o.role === role)
 }
 
 export function compPlanRoleLabel(role: string): string {
@@ -51,29 +50,28 @@ export function compPlanRoleLabel(role: string): string {
 }
 
 /**
- * Roles that flip a plan to `is_manager_plan` (unlocking the personal-sales and
- * team-override options). `regional_setter_manager` is included — it was missing from the
- * builder's inline list even though it is a real role slug elsewhere in the system.
+ * A company's own names for roles on its comp plans screen: `orgs.settings.compPlanRoles` (company data, not a
+ * per-company code branch — Nathan 2026-12-07, "treat ARX like any subscriber"). `roles` = the roles offered under
+ * "Who it's for", in order, with the company's label and an optional short note; `newPlanRoles` = what a new plan starts
+ * ticked with. Not set = the plain list below (door-knocking roles only with canvassing, Field Tech with crews) and a new
+ * plan for anyone. Label only: pay comes from each person's assignment, never from these.
  */
-export const COMP_PLAN_MANAGER_ROLES: readonly UserRole[] = [
-  'sales_manager',
-  'setter_manager',
-  'regional_manager',
-  'regional_setter_manager',
-]
+export type CompPlanRoleSetting = { roles?: Array<{ role: string; label: string; note?: string | null }>; newPlanRoles?: string[] } | null | undefined
 
-const MANAGER_ROLE_SET = new Set<string>(COMP_PLAN_MANAGER_ROLES)
-
-export function isCompPlanManagerRole(role: string): boolean {
-  return MANAGER_ROLE_SET.has(role)
+/** The setting from raw `orgs.settings`, keeping only well-formed rows (a bad value is the same as none). */
+export function readCompPlanRoleSetting(settings: unknown): CompPlanRoleSetting {
+  const raw = settings && typeof settings === 'object' ? (settings as Record<string, unknown>).compPlanRoles : null
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as { roles?: unknown; newPlanRoles?: unknown }
+  const roles = Array.isArray(r.roles)
+    ? r.roles
+        .filter((x): x is { role: string; label: string; note?: string | null } => Boolean(x) && typeof (x as { role?: unknown }).role === 'string' && typeof (x as { label?: unknown }).label === 'string')
+        .map((x) => ({ role: x.role, label: x.label, note: typeof x.note === 'string' && x.note.trim() ? x.note : null }))
+    : []
+  const newPlanRoles = Array.isArray(r.newPlanRoles) ? r.newPlanRoles.filter((x): x is string => typeof x === 'string') : []
+  return { roles, newPlanRoles }
 }
 
-/**
- * The roles a company's own Comp plans screen offers under "Applies to". The original company keeps the published
- * ladder list exactly (COMP_PLAN_ROLE_OPTIONS, with its rung notes). Everyone else gets plain names for the roles they
- * can actually use (Field Tech first when the company has crews; door-knocking roles only when canvassing is on) — no
- * ladder rungs, no notes. Label only: pay comes from each person's assigned plan.
- */
 const PLAIN_ROLE_OPTIONS: CompPlanRoleOption[] = [
   { role: 'field_tech', label: 'Field Tech' },
   { role: 'owner', label: 'Owner' },
@@ -90,62 +88,20 @@ const PLAIN_ROLE_OPTIONS: CompPlanRoleOption[] = [
   { role: 'operations', label: 'Office / Operations' },
 ]
 
-export function compPlanRoleOptionsFor(ctx: { original: boolean; canvassing: boolean; fieldCrews: boolean }): CompPlanRoleOption[] {
-  if (ctx.original) return COMP_PLAN_ROLE_OPTIONS
+/** The roles a company's comp plans screen offers: its own list when it has one, else the plain list for its switches. */
+export function compPlanRoleOptionsFor(ctx: { canvassing: boolean; fieldCrews: boolean; setting?: CompPlanRoleSetting }): CompPlanRoleOption[] {
+  const own = ctx.setting?.roles ?? []
+  if (own.length > 0) return own.map((o) => ({ role: o.role as UserRole, label: o.label, ...(o.note ? { note: o.note } : {}) }))
   const f = { canvassing: ctx.canvassing, servicePlans: ctx.fieldCrews, timeTracking: false }
   return PLAIN_ROLE_OPTIONS.filter((o) => roleOffered(o.role, f))
 }
 
-/** Role name for any role slug: the original company's ladder label, else the plain name (unknown slugs read as the slug). */
-export function compPlanRoleLabelFor(role: string, original: boolean): string {
-  if (original) return compPlanRoleLabel(role)
-  return PLAIN_ROLE_OPTIONS.find((o) => o.role === role)?.label ?? compPlanRoleLabel(role)
+/** Role name for any role slug: the company's own label, else the plain name, else the shared label (unknown slugs read as the slug). */
+export function compPlanRoleLabelFor(role: string, setting?: CompPlanRoleSetting): string {
+  return setting?.roles?.find((o) => o.role === role)?.label ?? PLAIN_ROLE_OPTIONS.find((o) => o.role === role)?.label ?? compPlanRoleLabel(role)
 }
 
-/**
- * Bonus tiers sit on commission plans. Hourly plans pay no commission lines (lib/comp-plan-payability.ts), so the section
- * would sit unused there; tiers already saved on the plan always stay visible so nothing is hidden from the owner.
- * (Sit-count tiers need door knocking: the basis list handles that in the screen.)
- */
-export function showBonusTiersSection(a: { planType: string; hasTiers: boolean; original: boolean }): boolean {
-  return a.original || a.hasTiers || a.planType !== 'hourly'
+/** The "Who it's for" list a NEW plan starts with: the company's own choice, else none (= anyone). */
+export function defaultApplicableRoles(setting?: CompPlanRoleSetting): string[] {
+  return [...(setting?.newPlanRoles ?? [])]
 }
-
-/** What the save error says when the database function behind "assign plan" is the old, role-checking one (migration not applied yet). */
-export function assignPlanErrorMessage(raw: string | undefined | null): string {
-  if (raw && /not compatible with the recipient role/i.test(raw)) {
-    return 'This plan is tagged for other roles, and the database still needs its update before it can be assigned to this person. Pick a plan tagged for their role, or ask support to finish the update.'
-  }
-  return raw || 'Failed to assign comp plan'
-}
-
-/** The "Applies to" list a NEW plan starts with: the original company's historic sales role; everyone else = anyone. */
-export function defaultApplicableRoles(original: boolean): string[] {
-  return original ? ['sales_rep'] : []
-}
-
-/**
- * Plans an admin may assign: every active primary plan ("Applies to" is only a label — pay comes from the assignment).
- * Plans tagged for the person's role sort first; a plan tagged for other roles stays selectable, with a note.
- */
-export function assignablePlans<P extends { is_active: boolean; plan_purpose: string; applicable_roles: string[] | null; name: string }>(
-  plans: P[],
-  role: string | undefined,
-  /** The original company keeps its old strict list (only plans tagged with the person's role, in saved order, no notes). */
-  strict = false
-): { plan: P; note: string[] | null }[] {
-  if (strict) {
-    return plans
-      .filter((p) => p.is_active && p.plan_purpose !== 'management_overlay' && (!role || (p.applicable_roles ?? []).includes(role)))
-      .map((plan) => ({ plan, note: null }))
-  }
-  const rows = plans
-    .filter((p) => p.is_active && p.plan_purpose !== 'management_overlay')
-    .map((plan) => {
-      const roles = plan.applicable_roles ?? []
-      const fits = roles.length === 0 || !role || roles.includes(role)
-      return { plan, note: fits ? null : roles, rank: fits && roles.length > 0 && role ? 0 : fits ? 1 : 2 }
-    })
-  return rows.sort((a, b) => a.rank - b.rank || a.plan.name.localeCompare(b.plan.name)).map(({ plan, note }) => ({ plan, note }))
-}
-

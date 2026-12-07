@@ -123,13 +123,12 @@ describe('lawn: leads, dashboard, sale credit, comp plans, time clock', () => {
     expect(creditLaneWords(true)).toMatchObject({ showSetter: true, closer: 'Closer', pickCloser: 'Pick the closer' })
   })
 
-  it('comp plans: hourly form is a plain note, no weekly minimum, rate required; lanes and units follow the switches', () => {
-    const src = read('app/admin/comp-plans/CompPlansClient.tsx')
-    expect(src).toContain('Pays clock hours × this rate (overtime per your time settings). No commission on sales.')
-    expect(src).toContain("planForm.plan_type !== 'hourly' && (")
-    expect(src).toContain('Enter the hourly rate.')
-    expect(src).toContain('{setterLane && <option value="setter">Setter production</option>}')
-    expect(src).toContain('orgFeatures.squaresPricing')
+  it('comp plans: hourly needs its rate, no weekly minimum on an hourly-only plan; lanes and units follow the switches', () => {
+    const editor = read('components/admin/comp-plans/PlanEditor.tsx')
+    expect(editor).toContain("(!hourlyOnly || minOn) && (")
+    expect(editor).toContain("{setterLane && (")
+    expect(read('lib/comp-plan-cards.ts')).toContain("'Enter the hourly rate.'")
+    expect(read('app/admin/comp-plans/CompPlansClient.tsx')).toContain('features.squaresPricing')
     expect(getCompPlanPayabilityWarnings({ plan_type: 'hourly', hourly_rate: '23' })).toEqual([])
     expect(hasBlockingCompPlanWarning(getCompPlanPayabilityWarnings({ plan_type: 'hourly', hourly_rate: '' }))).toBe(true)
   })

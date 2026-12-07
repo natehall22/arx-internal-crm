@@ -1,18 +1,18 @@
 /**
  * Org default pay plan per role (used when someone has no assignment; see lib/comp-plan-defaults.ts).
  *   GET  — current defaults, usable plans, and who has no pay plan (payroll admins)
- *   POST — { role, compPlanId, reason? } set a role's default, effective TODAY (never backdated). OWNERS ONLY:
- *          it decides what people are paid.
+ *   POST — { role, compPlanId, reason? } set a role's default, effective TODAY in the company's calendar (never backdated). OWNERS ONLY:
+ *          it decides what people are paid. An inactive plan is refused.
  * A change is a new effective-dated row; nothing is edited in place.
  */
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { ymdInBusinessTz } from '@/lib/calendar-business-tz'
 import { loadPayPlanGaps } from '@/lib/comp-plan-defaults-db'
 import { compPlanRoleLabel, isKnownCompPlanRole } from '@/lib/comp-plan-roles'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { isOwnerProfile } from '@/lib/super-admin'
+import { orgTodayYmd } from '@/lib/project-tools/org-today'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -58,11 +58,13 @@ export async function POST(request: NextRequest) {
   if (!isKnownCompPlanRole(role)) return NextResponse.json({ error: 'Pick a role' }, { status: 400 })
   if (!/^[0-9a-f-]{36}$/i.test(compPlanId)) return NextResponse.json({ error: 'Pick a plan' }, { status: 400 })
 
-  const { data: plan } = await a.admin.from('comp_plans').select('id, name, plan_purpose, is_manager_plan').eq('org_id', org).eq('id', compPlanId).maybeSingle()
+  const { data: plan } = await a.admin.from('comp_plans').select('id, name, plan_purpose, is_manager_plan, is_active').eq('org_id', org).eq('id', compPlanId).maybeSingle()
   if (!plan) return NextResponse.json({ error: 'Plan not found' }, { status: 404 })
   if ((plan.plan_purpose ?? 'primary') !== 'primary') return NextResponse.json({ error: 'A management overlay can\'t be a default pay plan' }, { status: 400 })
+  // Never a default that points at a plan nobody can be put on (Nathan, 2026-12-07).
+  if (plan.is_active !== true) return NextResponse.json({ error: 'That plan is turned off. Pick an active plan as the default.' }, { status: 400 })
 
-  const today = ymdInBusinessTz(new Date())
+  const today = await orgTodayYmd(a.admin, org)
   const reason = typeof body?.reason === 'string' && body.reason.trim() ? body.reason.trim().slice(0, 300) : 'Set from Needs you / Comp Plans'
   const { error } = await a.admin
     .from('org_default_comp_plans')

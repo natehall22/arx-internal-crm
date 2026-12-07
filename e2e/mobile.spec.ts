@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { REPORT_TEMPLATES } from '../lib/reporting/templates'
-import { HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS } from './fixtures'
+import { HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, HARNESS_COMP_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS } from './fixtures'
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
@@ -1035,6 +1035,34 @@ const SCREENS: Screen[] = [
       if (xs[0] !== xs[1]) throw new Error('the first two tiles are not on the same row')
     } }] },
   { name: 'default-plans-card', path: '/dev-harness/default-plans', ready: 'text=Default pay plan by role' },
+  { name: 'comp-plans-one-section', path: '/dev-harness/comp-plans', ready: 'text=People on this plan (1)',
+    mock: async (p) => {
+      await p.route('**/api/admin/data?resource=comp_plans', (route) => route.fulfill(json(HARNESS_COMP_PLANS)))
+      await p.route('**/api/admin/comp-plans/sales-on-date**', (route) => route.fulfill(json({ sales: [{ jobId: 'j1', jobNumber: '26-0042', userId: 'u-cam' }] })))
+      await p.route('**/api/admin/comp-rates', (route) => route.fulfill(json({ today: '2026-12-07', current: { inspectionRate: 1.5, managerOverrideRate: 0, selfGenRate: 6 }, history: [] })))
+      await p.route('**/api/admin/payroll/deal-commission-roles', (route) => route.fulfill(json({ overrides: [] })))
+      await p.route('**/api/admin/comp-plans/defaults', (route) => route.fulfill(json(DEFAULT_PLANS)))
+    },
+    states: [
+      { name: 'cards', run: async (p) => {
+        const text = (await p.textContent('main')) || ''
+        for (const want of ['Own sales', '7% of each sale', 'Team override', '1% of ', 'Hourly', '$22 an hour', 'Starts Dec 9', 'Old plans (1)', 'is turned off']) {
+          if (!text.includes(want)) throw new Error(`card text is missing "${want}"`)
+        }
+        if (/No plan details|in effect since|2000-01-01/.test(text)) throw new Error('old clutter is back')
+      } },
+      { name: 'new-plan', run: async (p) => {
+        await p.getByRole('button', { name: 'New plan' }).click()
+        await p.getByText('Hourly pay').click()
+        await p.getByText('Own sales %').click()
+        await p.waitForSelector('text=Dollars an hour')
+      } },
+      { name: 'add-person-today', run: async (p) => {
+        await p.getByRole('button', { name: 'Add person' }).nth(2).click()
+        await p.getByRole('dialog').locator('select').first().selectOption('u-cam')
+        await p.waitForSelector('text=They already have a sale today (#26-0042)')
+      } },
+    ] },
   { name: 'support-access-card', path: '/dev-harness/support-access', ready: 'text=What support did in your company',
     mock: async (p) => {
       await p.route('**/api/admin/support-access', (route) => route.fulfill(json({

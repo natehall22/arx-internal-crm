@@ -75,5 +75,89 @@
   {
     "old": "Done properly it is a visit-level cost written by `syncTimeFeeds` (today it skips jobless visits).",
     "reason": "Replaced 2026-12-04: crew time on visits with no job is now a cost (visit_labor_costs written by syncTimeFeeds; docs/rules/reporting-and-dashboards.md 'Crew labor')."
+  },
+  {
+    "old": "## Comp plans screen for non-original companies (2026-11-30)",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "`app/admin/comp-plans/page.tsx` is now a server wrapper (`usesOriginalCompanyAssets(getOrgBrand)` → `original` prop) over `CompPlansClient.tsx`.",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "Original company = unchanged.",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "Everyone else:",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "\"Applies to\" = plain names from `compPlanRoleOptionsFor` (`lib/comp-plan-roles.ts`;",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "Field Tech when crews, owner/admin/sales roles always, setter/canvasser only with canvassing), no slugs or ladder text;",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "the \"Set elsewhere\" box (ARX inspection %/floor/ramp) is original-only;",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "the org Inspection/Self-gen rates card needs `canvassing`;",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "Bonus Tiers hidden only for Hourly plans of NON-original companies (unless tiers are already saved;",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "the original company still sees them on hourly), Sit basis only with canvassing;",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "Manager override shows only the sales lane (\"Sales production\") without canvassing.",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "Assign dropdown (non-original) lists every active primary plan (`assignablePlans`:",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "matching role first, others \"(usually for …)\");",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "the original company keeps its old strict role-matching list.",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "\"Applies to\" is a label, never a pay rule:",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "migration `202612010120_assign_primary_comp_plan_any_role.sql` (NOT applied;",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "apply BEFORE the code) drops the role check from SQL `assign_primary_comp_plan` (DB test `supabase/tests/run-assign-primary-comp-plan.sh`);",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "until applied, the screen shows a plain message (`assignPlanErrorMessage`).",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "New plans start with no roles ticked for non-original companies (`defaultApplicableRoles`).",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "A plan saved with no roles by a non-original company stays `[]` (= anyone).",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
+  },
+  {
+    "old": "Personal rate override % hidden (and cleared) for hourly plans (non-original).",
+    "reason": "Retired 2026-12-07 (Nathan): comp plans in one section, no original-company branch; replaced by 'Comp plans in one section' in docs/rules/payroll.md."
   }
 ]

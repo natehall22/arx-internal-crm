@@ -1,47 +1,18 @@
 /**
- * Works out which manager(s) earn the 1% override on a job, so the override can be
- * paid without an admin hand-entering a `deal_commission_roles` row for every deal.
+ * The reporting history payroll uses for the team override, and the older manager-override helpers.
  *
- * Source of truth is the effective-dated `user_manager_assignments` history seeded
- * from `users.manager_user_id` only from the migration date forward. Payroll resolves
- * the chart on the job's sale date; it never uses today's hierarchy to rewrite older
- * pay. A timeframe with no recorded assignment stays blank.
+ * WHAT PAYROLL DOES TODAY (lib/job-derived-commission-lines.ts → lib/management-comp-overlay.ts):
+ *  - `loadOrgManagerAssignments` / `loadOrgUserActiveHistory` (below) are the only parts payroll reads. The reporting
+ *    history is `user_manager_assignments`, kept in step with `users.manager_user_id` by a trigger from the migration
+ *    date forward; a sale date with no recorded link pays no override.
+ *  - The override is resolved by `resolveManagementCompOverlays`: DIRECT REPORTS ONLY (one level, no walk up the tree),
+ *    per lane (setter / closer), from the manager's overlay assignment and the plan's rate version on the sale date.
+ *    An inactive direct manager is NOT skipped past: the lane stays blank. A manager also earns it on their OWN sale
+ *    while at least one active person reports to them.
  *
- * ── Stated assumptions (a human must confirm these before the rate is switched on) ──
- *
- * 1. ONE ACTIVE RUNG. The override stops at the first ACTIVE manager above a
- *    participant. The published ladder (arx-website `src/lib/comp-plan.ts`) defines a
- *    single manager rung taking 1% of "team revenue + own revenue"; it does not
- *    describe a grandparent manager also taking 1%.
- *
- *    An inactive user is a TRANSPARENT LINK in the chain, not a terminal one: the
- *    override rolls up past them (rule set by ownership 2026-08-05). So with
- *    Archer → Corey (inactive) → Evan (active), a deal Archer set pays Evan, not
- *    Corey. If no active manager exists anywhere up the chain, NO override line is
- *    emitted — the payout is never allowed to land on a deactivated user.
- *    `MANAGER_OVERRIDE_MAX_LEVELS` counts ACTIVE levels, not raw hops.
- *
- * 2. "OWN REVENUE" = a participant who is themselves an ACTIVE manager. The published
- *    plan pays the override on the manager's own production as well as the team's, and
- *    the only signal available for "this person holds a manager seat" is that at least
- *    one other user reports to them. So an ACTIVE participant with at least one direct
- *    report earns the override on their own deal. An inactive manager producing their
- *    own deal collects nothing, and it rolls up to their first active manager by the
- *    same walk as rule 1.
- *
- *    Rules 1 and 2 compose: when Corey (an active manager) personally produces a deal,
- *    Corey takes the own-production override AND Evan — the first active rung above
- *    the PRODUCER — takes the team override. When Corey's report Archer produces and
- *    Corey is active, Corey is that rung and Evan gets nothing. Both cases pay exactly
- *    one active rung above the person who did the work.
- *
- * 3. ONE LINE PER MANAGER PER JOB. A manager who both closed a job and manages its
- *    setter earns 1%, not 2%. Recipients are deduped by user id.
- *
- * 4. `users.active` IS THE SIGNAL, and it is `boolean NOT NULL DEFAULT true` in this
- *    schema. Only a strict `false` is treated as inactive — a missing or null value is
- *    treated as active, so a column that fails to load can never silently strip
- *    somebody's override.
+ * NOT USED BY PAYROLL: `buildManagerHierarchy*`, `deriveManagerOverrideRecipients`, `withDerivedManagerOverride`
+ * describe the older org-rate override (one active rung up the `manager_user_id` chain, inactive people skipped,
+ * own production for anyone with a report). Kept until removed with their tests (docs/rules/known-redundancy.md).
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -54,7 +25,7 @@ export const MANAGER_OVERRIDE_ROLE = 'field_manager' as const
 /**
  * How many ACTIVE rungs up the `manager_user_id` chain the override is paid. 1 = only
  * the first active manager above a participant. Inactive users passed over on the way
- * there do not consume a level. See assumption 1 above.
+ * there do not consume a level. (Older, unused by payroll: see the header.)
  */
 export const MANAGER_OVERRIDE_MAX_LEVELS = 1
 
@@ -71,7 +42,7 @@ export type OrgManagerHierarchy = {
   usersWithReports: Set<string>
   /**
    * Users whose `users.active` is strictly `false`. Membership here means the override
-   * rolls PAST them to the next rung; absence means active (see assumption 4).
+   * rolls PAST them to the next rung; absence means active (only a strict `false` is inactive).
    */
   inactiveUserIds: Set<string>
 }

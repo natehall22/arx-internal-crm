@@ -1,6 +1,7 @@
+import { redirect } from 'next/navigation'
+
 import { requireAuth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/service'
-import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
+import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import CompPlansClient from './CompPlansClient'
 
 export const dynamic = 'force-dynamic'
@@ -9,7 +10,7 @@ export const fetchCache = 'force-no-store'
 
 export default async function CompPlansPage() {
   const { profile } = await requireAuth()
-  // The original company's published ladder and its programs are its own material: any other company gets plain words.
-  const original = usesOriginalCompanyAssets(await getOrgBrand(createServiceClient(), profile.org_id))
-  return <CompPlansClient original={original} />
+  // Pay plans are payroll data: the same gate as every comp-plan API (PAYROLL_ADMIN_ROLES + the money switch).
+  if (!(await payrollAdminAllowed(profile))) redirect('/dashboard')
+  return <CompPlansClient />
 }

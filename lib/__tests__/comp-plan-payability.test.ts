@@ -7,7 +7,6 @@ import {
 import { calculateCommissionFromPlanForSale } from '@/lib/calculate-commission-from-plan'
 import {
   COMP_PLAN_ROLE_OPTIONS,
-  isCompPlanManagerRole,
   compPlanRoleLabel,
   isKnownCompPlanRole,
 } from '@/lib/comp-plan-roles'
@@ -119,13 +118,6 @@ describe('comp plan role options', () => {
   it('has no duplicate role slugs', () => {
     const roles = COMP_PLAN_ROLE_OPTIONS.map((o) => o.role)
     expect(new Set(roles).size).toBe(roles.length)
-  })
-
-  it('treats all four manager slugs as manager roles', () => {
-    for (const role of ['sales_manager', 'setter_manager', 'regional_manager', 'regional_setter_manager']) {
-      expect(isCompPlanManagerRole(role)).toBe(true)
-    }
-    expect(isCompPlanManagerRole('sales_rep')).toBe(false)
   })
 
   it('falls back to the raw slug for roles saved before this list existed', () => {

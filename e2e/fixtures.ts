@@ -270,6 +270,38 @@ export const DEFAULT_PLANS = {
   gaps: [{ role: 'sales_rep', roleLabel: 'Closer', people: [{ id: 'r1', name: 'Cam Hill' }, { id: 'r2', name: 'Tim Joyce' }] }],
 }
 
+/** Comp plans in one section: an own-pay plan with a team override, a team-only plan, an hourly + commission plan, an old plan still a default. */
+export const HARNESS_COMP_PLANS = {
+  today: '2026-12-07',
+  roleSetting: null,
+  compPlans: [
+    { id: 'p-mgr', name: 'Sales Manager With A Long Plan Name', is_active: true, plan_purpose: 'primary', plan_type: 'percentage', base_percentage: 7, flat_amount: null, hourly_rate: null, unit_rate: null, unit_type: null, tiers: null, volume_bonuses: null, hybrid_components: null, applicable_roles: ['sales_manager'], weekly_minimum: { amount: 500, needsCheck: true } },
+    { id: 'p-team', name: 'Closer Manager', is_active: true, plan_purpose: 'management_overlay', plan_type: 'percentage', base_percentage: 1, flat_amount: null, hourly_rate: null, unit_rate: null, unit_type: null, tiers: null, volume_bonuses: null, hybrid_components: null, applicable_roles: [] },
+    { id: 'p-crew', name: 'Crew Lead', is_active: true, plan_purpose: 'primary', plan_type: 'hybrid', base_percentage: null, flat_amount: null, hourly_rate: null, unit_rate: null, unit_type: null, tiers: null, volume_bonuses: null, hybrid_components: [{ rate: 22, type: 'hourly' }, { rate: 3, type: 'percentage' }], applicable_roles: ['field_tech'] },
+    { id: 'p-old', name: 'Old Setter', is_active: false, plan_purpose: 'primary', plan_type: 'percentage', base_percentage: 5, flat_amount: null, hourly_rate: null, unit_rate: null, unit_type: null, tiers: null, volume_bonuses: [{ min_volume: 20, max_volume: null, bonus_type: 'flat', bonus_value: 500, tier_metric: 'sits' }], hybrid_components: null, applicable_roles: ['setter'] },
+  ],
+  userAssignments: [
+    { id: 'a1', user_id: 'u-nathan', comp_plan_id: 'p-mgr', effective_from: '2026-08-20', effective_to: null, override_percentage: null },
+    { id: 'a2', user_id: 'u-cam', comp_plan_id: 'p-crew', effective_from: '2026-12-09', effective_to: null, override_percentage: null },
+  ],
+  managementOverlayAssignments: [
+    { id: 'o1', user_id: 'u-nathan', comp_plan_id: 'p-mgr', lane: 'closer', effective_from: '2026-10-23', effective_to: null },
+    { id: 'o2', user_id: 'u-dana', comp_plan_id: 'p-team', lane: 'closer', effective_from: '2026-10-23', effective_to: null },
+  ],
+  managementOverlayVersions: [
+    { comp_plan_id: 'p-mgr', lane: 'closer', override_percent: 1, effective_from: '2026-10-23' },
+    { comp_plan_id: 'p-team', lane: 'closer', override_percent: 1, effective_from: '2026-10-23' },
+  ],
+  managerAssignments: [{ id: 'm1', user_id: 'u-cam', manager_user_id: 'u-nathan', effective_from: '2026-08-07', effective_to: null }],
+  users: [
+    { id: 'u-nathan', full_name: 'Nathan Hall', role: 'sales_manager' },
+    { id: 'u-cam', full_name: 'Cam Hill', role: 'field_tech' },
+    { id: 'u-dana', full_name: 'Dana Whitfield', role: 'sales_manager' },
+    { id: 'u-jason', full_name: 'Jason Wittershiem', role: 'setter' },
+  ],
+  defaults: [{ role: 'setter', comp_plan_id: 'p-old', effective_from: '2026-10-23' }],
+}
+
 export const HARNESS_QUEUES = [
   { id: 'today-appointments', title: "Today's appointments", count: 2, empty: 'No more appointments today.', items: [
     { id: 'a1', title: '12 Elm Street, Concord NC 28025', detail: '3:30 PM', href: '#', ref: 'Appointment', note: '3:30 PM' },

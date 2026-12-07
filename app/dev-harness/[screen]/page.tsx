@@ -97,6 +97,7 @@ import ReportsPage from '@/app/reports/page'
 import PayWeekClient from '@/components/payroll/PayWeekClient'
 import MyPayClient from '@/components/payroll/MyPayClient'
 import DefaultPlansCard from '@/components/admin/DefaultPlansCard'
+import CompPlansClient from '@/app/admin/comp-plans/CompPlansClient'
 import SupportAccessCard from '@/components/admin/SupportAccessCard'
 import SupportPlans from '@/app/support/SupportPlans'
 import { ORG_FEATURE_KEYS as PLAN_HARNESS_KEYS, resolveOrgEntitlements as planHarnessEntitlements } from '@/lib/org-features'
@@ -929,6 +930,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
       )
     case 'default-plans':
       return <div className="p-3"><DefaultPlansCard /></div>
+    case 'comp-plans':
+      return <CompPlansClient />
     case 'project-tools-money':
       return <div className="mx-auto max-w-xl p-3"><JobProjectTools part="money" jobId="job-1" canEdit isOwner /></div>
     case 'project-tools-crews':

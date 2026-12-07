@@ -3,13 +3,15 @@ import { hasUnsupportedBonusTier } from '@/lib/calculate-commission-from-plan'
 import { requireAuthApi } from '@/lib/auth'
 import { isTeamAdminRoleSlug } from '@/lib/org-role-constants'
 import { createServiceClient } from '@/lib/supabase/service'
-import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import { firstForeignRef } from '@/lib/supabase/org-db'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { validateWeeklyMinimumInput } from '@/lib/payroll-weekly-minimum'
 import { stampRecurringSince, validateRecurringCommissionInput } from '@/lib/payroll-recurring-commission'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
-import { isMissingColumn } from '@/lib/supabase/errors'
+import { isMissingColumn, isMissingFunctionNamed } from '@/lib/supabase/errors'
+import { compPlanWriteError, isYmd } from '@/lib/comp-plan-team-override'
+import { currentDefaults } from '@/lib/comp-plan-cards'
+import { defaultApplicableRoles as newPlanRolesFor, readCompPlanRoleSetting, type CompPlanRoleSetting } from '@/lib/comp-plan-roles'
 import { compPlanBodyChanged, COMP_PLAN_VERSION_FLOOR_DATE } from '@/lib/comp-plan-version'
 import { getEasternTodayIso } from '@/lib/eastern-datetime'
 
@@ -21,6 +23,26 @@ function rowFields(data: Record<string, unknown>): Record<string, unknown> {
   const { org_id: _org, id: _id, created_at: _created, ...rest } = data
   return rest
 }
+/**
+ * Roles whose CURRENT default pay plan is this plan. A plan that is some role's default may not be turned off (Nathan,
+ * 2026-12-07: never a default that points at an inactive plan). A missing defaults table = no defaults.
+ */
+async function rolesDefaultingTo(client: ReturnType<typeof createServiceClient>, orgId: string, planId: string): Promise<string[] | null> {
+  const { data, error } = await client.from('org_default_comp_plans').select('role, comp_plan_id, effective_from').eq('org_id', orgId)
+  if (error) return /does not exist|schema cache/i.test(String(error.message)) ? [] : null
+  const today = await orgTodayYmd(client, orgId)
+  return Array.from(currentDefaults((data ?? []) as Array<{ role: string; comp_plan_id: string; effective_from: string }>, today).values())
+    .filter((d) => d.comp_plan_id === planId)
+    .map((d) => d.role)
+}
+
+function planIsDefaultResponse(roles: string[]) {
+  return NextResponse.json(
+    { error: `This plan is the default for ${roles.join(', ')}. Pick another default plan for that role first.`, code: 'plan_is_default', roles },
+    { status: 409 }
+  )
+}
+
 /** A user's org links (team, region, manager, custom role) must all be this company's. */
 function foreignUserRef(client: Parameters<typeof firstForeignRef>[0], orgId: string, u: Record<string, unknown>) {
   return firstForeignRef(client, orgId, {
@@ -34,18 +56,6 @@ function foreignUserRef(client: Parameters<typeof firstForeignRef>[0], orgId: st
 
 export const dynamic = 'force-dynamic'
 
-function easternDateToday(): string {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/New_York',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date())
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((entry) => entry.type === type)?.value || ''
-  return `${part('year')}-${part('month')}-${part('day')}`
-}
-
 async function getAuthenticatedUser(_req: NextRequest) {
   try {
     const { authUser: user, profile } = await requireAuthApi()
@@ -58,9 +68,15 @@ async function getAuthenticatedUser(_req: NextRequest) {
 }
 
 // GET - Fetch admin data
-/** A plan saved with no role list: the original company's historic sales roles; any other company = for anyone (empty). */
+/** The company's comp plan role names (orgs.settings.compPlanRoles); none = the plain list. */
+async function loadCompPlanRoleSetting(admin: ReturnType<typeof createServiceClient>, orgId: string): Promise<CompPlanRoleSetting> {
+  const { data } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+  return readCompPlanRoleSetting((data as { settings?: unknown } | null)?.settings)
+}
+
+/** A plan saved with no role list: the company's own starting roles (settings), else for anyone (empty). */
 async function defaultApplicableRoles(admin: ReturnType<typeof createServiceClient>, orgId: string): Promise<string[]> {
-  return usesOriginalCompanyAssets(await getOrgBrand(admin, orgId)) ? ['sales_rep', 'canvasser'] : []
+  return newPlanRolesFor(await loadCompPlanRoleSetting(admin, orgId))
 }
 
 /**
@@ -213,12 +229,28 @@ export async function GET(request: NextRequest) {
         .eq('org_id', profile.org_id)
         .order('effective_from', { ascending: false })
 
-      const { data: users, error: usersError } = await adminClient
+      let usersRes = await adminClient
         .from('users')
-        .select('id, full_name, email, role, manager_user_id, region_id, team_id')
+        .select('id, full_name, email, role, manager_user_id, region_id, team_id, is_test_account')
         .eq('org_id', profile.org_id)
         .eq('active', true)
         .order('full_name')
+      if (usersRes.error && isMissingColumn(usersRes.error, 'is_test_account')) {
+        usersRes = (await adminClient
+          .from('users')
+          .select('id, full_name, email, role, manager_user_id, region_id, team_id')
+          .eq('org_id', profile.org_id)
+          .eq('active', true)
+          .order('full_name')) as typeof usersRes
+      }
+      const { data: users, error: usersError } = usersRes
+
+      // Role defaults: who is on a plan without an assignment of their own (lib/comp-plan-cards.ts).
+      const { data: defaultRows, error: defaultsError } = await adminClient
+        .from('org_default_comp_plans')
+        .select('role, comp_plan_id, effective_from')
+        .eq('org_id', profile.org_id)
+      const defaultsMissing = defaultsError && /does not exist|schema cache/i.test(String(defaultsError.message))
 
       const { data: managerAssignments, error: managerAssignmentsError } = await adminClient
         .from('user_manager_assignments')
@@ -233,7 +265,8 @@ export async function GET(request: NextRequest) {
         overlayVersionsError ||
         planVersionsError ||
         usersError ||
-        managerAssignmentsError
+        managerAssignmentsError ||
+        (defaultsMissing ? null : defaultsError)
       if (loadError) {
         return NextResponse.json({ error: loadError.message }, { status: 500 })
       }
@@ -245,7 +278,10 @@ export async function GET(request: NextRequest) {
         managementOverlayVersions: overlayVersions || [],
         compPlanVersions: planVersions || [],
         managerAssignments: managerAssignments || [],
-        users: users || []
+        users: users || [],
+        defaults: defaultRows || [],
+        today: await orgTodayYmd(adminClient, profile.org_id),
+        roleSetting: await loadCompPlanRoleSetting(adminClient, profile.org_id),
       })
     }
 
@@ -507,7 +543,7 @@ export async function POST(request: NextRequest) {
           .neq('name', data.name)
       }
 
-      return NextResponse.json({ success: true })
+      return NextResponse.json({ success: true, id: createdPlan?.id ?? null })
     }
 
     // Assign Comp Plan to User
@@ -530,7 +566,8 @@ export async function POST(request: NextRequest) {
       })
 
       if (error) {
-        return NextResponse.json({ error: error.message }, { status: 400 })
+        const plain = compPlanWriteError(error.message)
+        return NextResponse.json({ error: plain.message, code: plain.needsUpdate ? 'needs_migration' : undefined }, { status: plain.needsUpdate ? 409 : 400 })
       }
       return NextResponse.json({ success: true })
     }
@@ -669,6 +706,16 @@ export async function PATCH(request: NextRequest) {
       if ('recurring_commission' in data) {
         const rc = validateRecurringCommissionInput(data.recurring_commission)
         if (!rc.ok) return NextResponse.json({ error: rc.error }, { status: 400 })
+      }
+
+      if (data.is_active === false && currentPlan.is_active !== false) {
+        const defaultFor = await rolesDefaultingTo(adminClient, profile.org_id, id as string)
+        if (defaultFor === null) return NextResponse.json({ error: 'Could not check the default plans' }, { status: 500 })
+        if (defaultFor.length > 0) return planIsDefaultResponse(defaultFor)
+      }
+      // What a plan is for never flips on edit: people are on it as own pay OR as a team override.
+      if (data.plan_purpose !== undefined && (data.plan_purpose === 'management_overlay') !== (currentPlan.plan_purpose === 'management_overlay')) {
+        return NextResponse.json({ error: 'A plan cannot switch between own pay and team-override-only. Make a new plan instead.', code: 'purpose_locked' }, { status: 400 })
       }
 
       const nextBody = {
@@ -816,7 +863,7 @@ export async function PATCH(request: NextRequest) {
           is_active: data.is_active ?? true,
           is_default: data.is_default || false,
           readme: data.readme || null,
-          plan_purpose: data.plan_purpose === 'management_overlay' ? 'management_overlay' : 'primary',
+          plan_purpose: currentPlan.plan_purpose === 'management_overlay' ? 'management_overlay' : 'primary',
         })
         .eq('id', id)
         .eq('org_id', profile.org_id)
@@ -1014,6 +1061,10 @@ export async function DELETE(request: NextRequest) {
       if (!(await payrollAdminAllowed(profile))) {
         return NextResponse.json({ error: 'Payroll administrator access required' }, { status: 403 })
       }
+      // Never leave a role's default pointing at a plan nobody can be put on (Nathan, 2026-12-07).
+      const defaultFor = await rolesDefaultingTo(adminClient, profile.org_id, id as string)
+      if (defaultFor === null) return NextResponse.json({ error: 'Could not check the default plans' }, { status: 500 })
+      if (defaultFor.length > 0) return planIsDefaultResponse(defaultFor)
       const { error } = await adminClient
         .from('comp_plans')
         .update({ is_active: false, is_default: false })
@@ -1042,7 +1093,7 @@ export async function DELETE(request: NextRequest) {
         return NextResponse.json({ error: readError?.message || 'Assignment not found' }, { status: 404 })
       }
 
-      const today = easternDateToday()
+      const today = await orgTodayYmd(adminClient, profile.org_id)
       if (assignment.effective_from > today) {
         const body = (await request.json().catch(() => ({}))) as { change_reason?: unknown }
         const reason = typeof body.change_reason === 'string' ? body.change_reason.trim() : ''
@@ -1059,10 +1110,32 @@ export async function DELETE(request: NextRequest) {
         return NextResponse.json({ success: true })
       }
 
+      // A started plan ends on a chosen day (today or later) with who + why (end_primary_comp_plan, migration 202612070040).
+      const endBody = (await request.json().catch(() => ({}))) as { change_reason?: unknown; effective_to?: unknown }
+      const endReason = typeof endBody.change_reason === 'string' ? endBody.change_reason.trim() : ''
+      const requestedTo = isYmd(endBody.effective_to) ? endBody.effective_to : today
+      if (!endReason) {
+        return NextResponse.json({ error: 'Say why this plan is ending (kept in payroll history).' }, { status: 400 })
+      }
+      const { error: endError } = await adminClient.rpc('end_primary_comp_plan', {
+        p_org_id: profile.org_id,
+        p_assignment_id: id,
+        p_effective_to: requestedTo,
+        p_created_by_user_id: auth.user.id,
+        p_change_reason: endReason,
+      })
+      if (!endError) return NextResponse.json({ success: true })
+      if (!isMissingFunctionNamed(endError, 'end_primary_comp_plan')) {
+        return NextResponse.json({ error: compPlanWriteError(endError.message).message }, { status: 400 })
+      }
+
+      // Database not updated yet: the old way (end date only; the reason is not stored).
       const effectiveTo =
-        assignment.effective_to && assignment.effective_to < today
+        assignment.effective_to && assignment.effective_to < requestedTo
           ? assignment.effective_to
-          : today
+          : requestedTo < today
+            ? today
+            : requestedTo
       const { error } = await adminClient
         .from('user_comp_plans')
         .update({ effective_to: effectiveTo })
@@ -1072,7 +1145,7 @@ export async function DELETE(request: NextRequest) {
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 400 })
       }
-      return NextResponse.json({ success: true })
+      return NextResponse.json({ success: true, reasonStored: false })
     }
 
     // Delete Campaign

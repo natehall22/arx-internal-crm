@@ -1,8 +1,8 @@
 /**
  * @jest-environment node
  *
- * The manager override control surface: the pure read model behind the admin card, and
- * the assignment write path that now carries an explicit rate.
+ * The team override control surface: who may be given one on a date, and the assignment
+ * write path that carries an explicit rate.
  *
  * The behaviour under test exists because payroll stopped reading
  * `orgs.manager_override_commission_rate` when management overlays shipped — an override
@@ -27,14 +27,7 @@ jest.mock('@/lib/supabase/service', () => ({
   createServiceClient: jest.fn(),
 }))
 
-import {
-  eligibleOverrideManagerIds,
-  resolveOverlayRatePercent,
-  summarizeManagerOverrides,
-  type ManagerAssignmentInput,
-  type OverlayAssignmentInput,
-  type OverlayVersionInput,
-} from '@/lib/management-override-admin'
+import { eligibleOverrideManagerIds, type ManagerAssignmentInput } from '@/lib/management-override-admin'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { POST as overlayPOST } from '@/app/api/admin/comp-plan-overlays/route'
@@ -50,122 +43,12 @@ const users = [
   { id: 'nathan', full_name: 'Nathan Hall' },
   { id: 'archer', full_name: 'Archer' },
 ]
-const userNamesById = new Map(users.map((u) => [u.id, u.full_name]))
 const activeUserIds = new Set(users.map((u) => u.id))
 
 const managerAssignments: ManagerAssignmentInput[] = [
   { user_id: 'archer', manager_user_id: 'evan', effective_from: '2026-01-01', effective_to: null },
   { user_id: 'evan', manager_user_id: 'nathan', effective_from: '2026-01-01', effective_to: null },
 ]
-
-function assignment(overrides: Partial<OverlayAssignmentInput> = {}): OverlayAssignmentInput {
-  return {
-    id: 'assign-1',
-    user_id: 'evan',
-    comp_plan_id: PLAN,
-    lane: 'setter',
-    effective_from: '2026-08-01',
-    effective_to: null,
-    ended_at: null,
-    comp_plans: { name: 'Manager override' },
-    ...overrides,
-  }
-}
-
-const versions: OverlayVersionInput[] = [
-  { comp_plan_id: PLAN, lane: 'setter', override_percent: 1, effective_from: '2026-08-01' },
-]
-
-describe('resolveOverlayRatePercent', () => {
-  it('uses the latest version at or before the date, not the newest overall', () => {
-    const history: OverlayVersionInput[] = [
-      ...versions,
-      { comp_plan_id: PLAN, lane: 'setter', override_percent: 1.5, effective_from: '2026-09-01' },
-    ]
-    expect(resolveOverlayRatePercent(history, PLAN, 'setter', '2026-08-15')).toBe(1)
-    expect(resolveOverlayRatePercent(history, PLAN, 'setter', '2026-09-01')).toBe(1.5)
-  })
-
-  it('returns null — not 0 — when the lane has no version yet', () => {
-    expect(resolveOverlayRatePercent(versions, PLAN, 'closer', TODAY)).toBeNull()
-  })
-})
-
-describe('summarizeManagerOverrides', () => {
-  it('reports the live override with its rate and the reports that roll up', () => {
-    const rows = summarizeManagerOverrides({
-      assignments: [assignment()],
-      versions,
-      managerAssignments,
-      userNamesById,
-      activeUserIds,
-      today: TODAY,
-    })
-    expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({
-      lane: 'setter',
-      managerName: 'Evan',
-      ratePercent: 1,
-      status: 'current',
-      reportCount: 1,
-    })
-  })
-
-  it('prices a scheduled change at its own start date, not today', () => {
-    const rows = summarizeManagerOverrides({
-      assignments: [assignment({ id: 'future', effective_from: '2026-09-01' })],
-      versions: [
-        ...versions,
-        { comp_plan_id: PLAN, lane: 'setter', override_percent: 1.5, effective_from: '2026-09-01' },
-      ],
-      managerAssignments,
-      userNamesById,
-      activeUserIds,
-      today: TODAY,
-    })
-    expect(rows).toHaveLength(1)
-    expect(rows[0]).toMatchObject({ status: 'scheduled', ratePercent: 1.5 })
-  })
-
-  it('shows both the current override and a scheduled replacement', () => {
-    const rows = summarizeManagerOverrides({
-      assignments: [
-        assignment({ id: 'now', effective_to: '2026-08-31' }),
-        assignment({ id: 'next', effective_from: '2026-09-01' }),
-      ],
-      versions,
-      managerAssignments,
-      userNamesById,
-      activeUserIds,
-      today: TODAY,
-    })
-    expect(rows.map((r) => r.status)).toEqual(['current', 'scheduled'])
-  })
-
-  it('flags an assignment whose plan has no rate version, which silently pays nothing', () => {
-    const rows = summarizeManagerOverrides({
-      assignments: [assignment({ lane: 'closer', user_id: 'nathan' })],
-      versions,
-      managerAssignments,
-      userNamesById,
-      activeUserIds,
-      today: TODAY,
-    })
-    expect(rows[0]).toMatchObject({ lane: 'closer', ratePercent: null })
-  })
-
-  it('does not count a deactivated report toward the roll-up', () => {
-    const rows = summarizeManagerOverrides({
-      assignments: [assignment()],
-      versions,
-      managerAssignments,
-      userNamesById,
-      activeUserIds: new Set(['evan', 'nathan']), // archer deactivated
-      today: TODAY,
-    })
-    expect(rows[0].reportCount).toBe(0)
-  })
-})
 
 describe('eligibleOverrideManagerIds', () => {
   it('offers only managers with an active report effective that day', () => {
@@ -210,7 +93,7 @@ const payrollAdminAuth = {
 function mockSupabaseWithPlan(basePercentage: number | null, liveVersionPercent: number | null = null) {
   const rpc = jest.fn().mockResolvedValue({ data: 'assignment-id', error: null })
   const responses: Record<string, { data: unknown; error: unknown }> = {
-    comp_plans: { data: { base_percentage: basePercentage }, error: null },
+    comp_plans: { data: { base_percentage: basePercentage, plan_purpose: 'management_overlay' }, error: null },
     management_comp_overlay_plan_versions: {
       data: liveVersionPercent === null ? null : { override_percent: liveVersionPercent },
       error: null,
@@ -218,7 +101,7 @@ function mockSupabaseWithPlan(basePercentage: number | null, liveVersionPercent:
   }
   const from = jest.fn((table: string) => {
     const builder: Record<string, unknown> = {}
-    for (const method of ['select', 'eq', 'lte', 'order', 'limit']) {
+    for (const method of ['select', 'eq', 'in', 'lte', 'order', 'limit']) {
       builder[method] = jest.fn(() => builder)
     }
     builder.maybeSingle = jest.fn(() =>
