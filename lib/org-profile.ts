@@ -94,18 +94,17 @@ export function resolveOrgProfile(settings: unknown, entitlements?: unknown): Re
 }
 
 /**
- * The built-in installation / repair / contingency agreements (lib/contracts/terms.ts) are roofing-install contracts:
- * only the original roofing company offers them. Every other company sends its own agreement from Forms (/signing).
- * Existing signed contracts stay viewable and links already sent keep signing — this only gates creating a new one.
+ * The built-in installation / repair / contingency agreements are roofing-install contracts printed with the company's OWN terms
+ * (its brand kit, `orgs.brand_kit.contractTerms`, lib/org-brand-kit.ts): a roofing company whose kit holds terms offers them; every
+ * other company sends its own agreement from Forms (/signing). Existing signed contracts stay viewable — this only gates creating one.
  */
 export function builtInContractsAvailable(
   profile: Pick<ResolvedOrgProfile, 'id'> | Pick<ClientOrgProfile, 'id'> | null | undefined,
-  /** `usesOriginalCompanyAssets(brand)`: the built-in terms are the original company's own wording (they name it), so any
-   *  other company — roofing or not — sends its own agreement. Omitted/unknown = not original (false). */
-  original?: boolean
+  /** The company's brand kit holds contract terms (`kit.contractTerms != null`). Omitted/unknown = no. */
+  hasContractTerms?: boolean
 ): boolean {
   if ((profile?.id ?? DEFAULT_INDUSTRY_PROFILE) !== 'roofing') return false
-  return original === true
+  return hasContractTerms === true
 }
 
 /** The company's profile hides this page / Settings entry (menu, hub, header shortcut). Roofing hides none. */

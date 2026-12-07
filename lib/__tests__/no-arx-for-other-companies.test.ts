@@ -10,6 +10,7 @@ import { getOrgBrandResult, resolveOrgBrand, usesOriginalCompanyAssets } from '@
 import { seedReportDoc } from '@/lib/inspection-report/types'
 import { printKitBrand } from '@/lib/print-kit'
 import { builtInContractsAvailable } from '@/lib/org-profile'
+import { EMPTY_BRAND_KIT, parseBrandKit, resolveBrandKit } from '@/lib/org-brand-kit'
 import { morningUpdateTitle } from '@/lib/morning-update-email'
 
 const ARX_PATTERNS = [/\bARX\b/, /arxroofing/i, /313-8834/, /Woodbury/i, /Kannapolis/i, /28027/]
@@ -73,16 +74,31 @@ describe('another company never gets ARX identity', () => {
     expect(arx).toContain('ARX respectfully requests')
   })
 
-  it('print kit: a roofing company that is not the original gets its own words', () => {
+  it('print kit: a roofing company with no kit words gets its own name and profile words', () => {
     const profile = { id: 'roofing', label: 'Roofing', terms: { inspection: 'Inspection' } } as never
-    expect(mentionsArx(JSON.stringify(printKitBrand(profile, { name: OTHER.name, logoHref: null, original: false })))).toBe(false)
-    expect(printKitBrand(profile, { name: 'ARX', logoHref: null, original: true }).companyName).toBe('ARX Roofing & Exteriors')
+    expect(mentionsArx(JSON.stringify(printKitBrand(profile, { name: OTHER.name, logoHref: null, printCard: null })))).toBe(false)
   })
 
-  it('built-in contracts (their terms name the original company) are offered to it only', () => {
+  it('built-in contracts are offered only to a roofing company whose own kit holds contract terms', () => {
     expect(builtInContractsAvailable({ id: 'roofing' }, false)).toBe(false)
     expect(builtInContractsAvailable({ id: 'roofing' }, true)).toBe(true)
-    expect(builtInContractsAvailable({ id: 'roofing' })).toBe(false) // unknown = not original
+    expect(builtInContractsAvailable({ id: 'roofing' })).toBe(false) // unknown = none
+    expect(builtInContractsAvailable({ id: 'lawn_landscape' }, true)).toBe(false)
+  })
+
+  it('brand kit: another company never gets the original company\'s kit, whatever its name, and a foreign logo path reads as none', () => {
+    const ID = '11111111-2222-4333-8444-555555555555'
+    for (const row of [null, { brand_kit: null }, { brand_kit: null, original_brand: false }, { brand_kit: {}, original_brand: false }]) {
+      const { kit, legacy } = resolveBrandKit(row as never, ID)
+      expect(legacy).toBe(false)
+      expect(kit).toEqual(EMPTY_BRAND_KIT)
+      expect(mentionsArx(JSON.stringify(kit))).toBe(false)
+    }
+    const foreign = parseBrandKit({ documentLogo: 'org/9089d4ad-f46c-405b-9798-6751d45a7051/logo-document.png', reportLogo: `org/${ID}/logo.png` }, ID)
+    expect(foreign.documentLogo).toBeNull()
+    expect(foreign.reportLogo).toBeNull()
+    // a stored kit is the company's own, even for the original company: no fallback mixes in
+    expect(resolveBrandKit({ brand_kit: { whatsNewShots: false }, original_brand: true }, ID).kit).toEqual(EMPTY_BRAND_KIT)
   })
 
   it('the morning update is titled with the recipient company', () => {

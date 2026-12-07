@@ -248,6 +248,23 @@ export function orgLogoHref(
   return opts.absolute || opts.appUrl ? `${getAppUrl({ appUrl: opts.appUrl })}${rel}` : rel
 }
 
+/**
+ * Link to a brand-kit logo (lib/org-brand-kit.ts) for a document: the company's own `logo-document` / `logo-report` object through
+ * `GET /api/org-logo/<orgId>?variant=document|report`, a bundled file as is (deploy-order fallback for the original company only),
+ * or — when the kit has none — the company's uploaded logo (`fallback` variant). null when there is none at all.
+ */
+export function kitLogoHref(
+  orgId: string | null | undefined,
+  org: OrgLogoSource,
+  kitLogo: { storagePath: string } | { bundledFile: string } | null,
+  which: 'document' | 'report',
+  fallback: OrgLogoVariant = 'main'
+): string | null {
+  if (kitLogo && 'bundledFile' in kitLogo) return kitLogo.bundledFile
+  if (kitLogo && orgId) return `/api/org-logo/${encodeURIComponent(String(orgId))}?variant=${which}&v=${logoVersion(kitLogo.storagePath)}`
+  return orgLogoHref(orgId, org, { variant: fallback })
+}
+
 /** Link to the org's square browser icon through `GET /api/org-logo/<orgId>?variant=icon` (settings preview), or null when it has none. */
 export function orgIconHref(orgId: string | null | undefined, org: OrgLogoSource): string | null {
   if (!orgIconPath(orgId, org)) return null

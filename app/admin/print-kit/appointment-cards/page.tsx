@@ -1,9 +1,9 @@
-import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import { redirect } from 'next/navigation'
 import { requireAuth } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { loadOrgProfile } from '@/lib/org-profile'
-import { orgLogoHref } from '@/lib/files/files-object'
+import { kitLogoHref } from '@/lib/files/files-object'
+import { loadBrandKit } from '@/lib/org-brand-kit'
 import { printKitBrand } from '@/lib/print-kit'
 import AppointmentCardsClient from './AppointmentCardsClient'
 
@@ -27,9 +27,12 @@ export default async function AppointmentCardsPage() {
   if (!ADMIN_TOOL_ROLES.includes(profile.role)) redirect('/dashboard')
   const admin = createServiceClient()
   const orgProfile = await loadOrgProfile(admin, profile.org_id)
-  // The company's own name and logo (orgs row); roofing keeps the card exactly as it was (lib/print-kit.ts).
-  const { data: org } = await admin.from('orgs').select('name, email, logo_url, settings').eq('id', profile.org_id).maybeSingle()
-  const brand = printKitBrand(orgProfile, { name: org?.name ?? '', logoHref: orgLogoHref(profile.org_id, org), original: usesOriginalCompanyAssets(await getOrgBrand(admin, profile.org_id)) })
+  // The company's own name, document logo and card words (orgs row + its brand kit, lib/print-kit.ts).
+  const [{ data: org }, { kit }] = await Promise.all([
+    admin.from('orgs').select('name, email, logo_url, settings').eq('id', profile.org_id).maybeSingle(),
+    loadBrandKit(admin, profile.org_id),
+  ])
+  const brand = printKitBrand(orgProfile, { name: org?.name ?? '', logoHref: kitLogoHref(profile.org_id, org, kit.documentLogo, 'document'), printCard: kit.printCard })
 
   return <AppointmentCardsClient brand={brand} />
 }

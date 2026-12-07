@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
-import { LOGO_CACHE, signedOrgIconUrl, signedOrgLogoUrl } from '@/lib/org-logo-serve'
+import { loadBrandKit } from '@/lib/org-brand-kit'
+import { LOGO_CACHE, signedKitLogoUrl, signedOrgIconUrl, signedOrgLogoUrl } from '@/lib/org-logo-serve'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const runtime = 'nodejs'
@@ -9,7 +10,7 @@ export const dynamic = 'force-dynamic'
 /**
  * GET /api/org-logo/<orgId>
  * Public (no login): the org logo is branding, not a secret — Nav shows it to staff and subs, proposal PDFs embed it, and
- * it must keep working once the `files` bucket is private. Signs ONLY `org/<orgId>/logo.<ext>` (orgLogoPath), or with `?variant=dark` `logo-dark.<ext>` (main logo when there is no dark one), or with `?variant=icon` `logo-icon.<ext>` (the square browser icon, no fallback), never any
+ * it must keep working once the `files` bucket is private. Signs ONLY `org/<orgId>/logo.<ext>` (orgLogoPath), or with `?variant=dark` `logo-dark.<ext>` (main logo when there is no dark one), or with `?variant=icon` `logo-icon.<ext>` (the square browser icon, no fallback), or with `?variant=document|report` the company's own brand-kit logo (`logo-document|logo-report.<ext>`, lib/org-brand-kit.ts; none → the main / dark logo, as `kitLogoHref` links), never any
  * other object, and 302s to that signed URL. The redirect is cached briefly; the signed URL outlives the cache.
  * Readers build the link with `orgLogoHref` (lib/files/files-object.ts), whose `?v=` changes when a new logo is uploaded.
  */
@@ -26,7 +27,14 @@ export async function GET(request: Request, { params }: { params: { orgId: strin
   try {
     const variant = new URL(request.url).searchParams.get('variant')
     const admin = createServiceClient()
-    const signedUrl = variant === 'icon' ? await signedOrgIconUrl(admin, orgId) : await signedOrgLogoUrl(admin, orgId, variant === 'dark' ? 'dark' : 'main')
+    let signedUrl: string | null
+    if (variant === 'document' || variant === 'report') {
+      const { kit } = await loadBrandKit(admin, orgId)
+      const kitLogo = variant === 'document' ? kit.documentLogo : kit.reportLogo
+      signedUrl = kitLogo && 'storagePath' in kitLogo ? await signedKitLogoUrl(admin, kitLogo) : await signedOrgLogoUrl(admin, orgId, variant === 'report' ? 'dark' : 'main')
+    } else {
+      signedUrl = variant === 'icon' ? await signedOrgIconUrl(admin, orgId) : await signedOrgLogoUrl(admin, orgId, variant === 'dark' ? 'dark' : 'main')
+    }
     if (!signedUrl) return notFound()
     return NextResponse.redirect(signedUrl, { status: 302, headers: { 'Cache-Control': LOGO_CACHE } })
   } catch (error) {

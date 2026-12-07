@@ -1,5 +1,5 @@
 /**
- * Contract terms have ONE source (lib/contracts/terms.ts). Nathan, 2026-11-06: the PDF wording wins.
+ * Contract terms have ONE source per company (its brand kit, lib/org-brand-kit.ts; the original company's wording is lib/contracts/terms.ts). Nathan, 2026-11-06: the PDF wording wins.
  * For every agreement type and the change order, the words on the signing screen must equal the words in the PDF the
  * customer receives (whitespace normalized only). The PDF side is read out of the real generated PDF, not from terms.ts,
  * so a generator that stops using the shared text fails here. The exact strings are pinned so a wording change is deliberate.
@@ -33,6 +33,11 @@ import {
   REPAIR_TERMS,
 } from '@/lib/contracts/terms'
 import { brandDocument, resolveOrgBrand } from '@/lib/org-brand'
+import { originalBrandKitSeed } from '@/lib/brand-kit-original'
+import { parseBrandKit, type ContractTermsSet } from '@/lib/org-brand-kit'
+
+/** The original company's terms as its stored brand kit holds them (the seed's JSON, read by the one reader). */
+const TERMS = parseBrandKit(originalBrandKitSeed('9089d4ad-f46c-405b-9798-6751d45a7051'), '9089d4ad-f46c-405b-9798-6751d45a7051').contractTerms as ContractTermsSet
 
 const DOC = brandDocument(
   resolveOrgBrand({
@@ -82,35 +87,35 @@ const contract = (t: string) =>
 const notice = noticeOfCancellation(pdfGolden.contractBase.customer_signed_at, DOC)
 
 function screenTerms(t: string): string {
-  render(<ContractSigningForm contract={contract(t)} token="tok" brand={DOC} cancellationNotice={notice} />)
+  render(<ContractSigningForm contract={contract(t)} token="tok" brand={DOC} terms={TERMS} cancellationNotice={notice} />)
   fireEvent.click(screen.getByRole('button', { name: /View Full Terms and Conditions/ }))
   return blockText(screen.getByTestId('agreement-terms'))
 }
 
 describe('signing screen shows exactly the PDF terms', () => {
   it('installation', async () => {
-    const pdf = pdfBetween(await generateContractPdf(contract('installation'), DOC), 'Terms And Conditions', (r) => r === 'Customer Acknowledgements')
+    const pdf = pdfBetween(await generateContractPdf(contract('installation'), DOC, TERMS), 'Terms And Conditions', (r) => r === 'Customer Acknowledgements')
     expect(screenTerms('installation')).toBe(pdf)
   })
 
   it('contingency', async () => {
-    const pdf = pdfBetween(await generateContractPdf(contract('contingency'), DOC), 'Terms', (r) => r.startsWith('Customer Initials:'))
+    const pdf = pdfBetween(await generateContractPdf(contract('contingency'), DOC, TERMS), 'Terms', (r) => r.startsWith('Customer Initials:'))
     expect(screenTerms('contingency')).toBe(pdf)
   })
 
   it('repair', async () => {
-    const pdf = pdfBetween(await generateContractPdf(contract('repair'), DOC), 'Terms', (r) => r.startsWith('Initials:'))
+    const pdf = pdfBetween(await generateContractPdf(contract('repair'), DOC, TERMS), 'Terms', (r) => r.startsWith('Initials:'))
     expect(screenTerms('repair')).toBe(pdf)
   })
 
   it('installation Notice of Cancellation (collapsed until tapped)', async () => {
-    const buf = await generateContractPdf(contract('installation'), DOC)
+    const buf = await generateContractPdf(contract('installation'), DOC, TERMS)
     const runs = pdfTextRuns(buf)
     const start = runs.lastIndexOf('Notice of Cancellation')
     const end = runs.indexOf('I HEREBY CANCEL THIS TRANSACTION.')
     const pdfNotice = norm(runs.slice(start, end + 1).join(' '))
 
-    render(<ContractSigningForm contract={contract('installation')} token="tok" brand={DOC} cancellationNotice={notice} />)
+    render(<ContractSigningForm contract={contract('installation')} token="tok" brand={DOC} terms={TERMS} cancellationNotice={notice} />)
     expect(screen.queryByTestId('notice-of-cancellation')).toBeNull()
     const toggle = screen.getByRole('button', { name: 'Notice of Cancellation' })
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
@@ -123,13 +128,13 @@ describe('signing screen shows exactly the PDF terms', () => {
   })
 
   it('installation signing statement: screen shows the PDF sentence; repair/contingency show none (their PDFs print none)', async () => {
-    const pdfText = (await generateContractPdf(contract('installation'), DOC)).toString('latin1')
+    const pdfText = (await generateContractPdf(contract('installation'), DOC, TERMS)).toString('latin1')
     expect(pdfText).toContain('have read the above Order Form'.replace('have', 'has'))
-    const { unmount } = render(<ContractSigningForm contract={contract('installation')} token="tok" brand={DOC} cancellationNotice={notice} />)
+    const { unmount } = render(<ContractSigningForm contract={contract('installation')} token="tok" brand={DOC} terms={TERMS} cancellationNotice={notice} />)
     expect(screen.getByText(INSTALLATION_SIGNING_STATEMENT)).toBeTruthy()
     unmount()
     for (const t of ['repair', 'contingency']) {
-      const r = render(<ContractSigningForm contract={contract(t)} token="tok" brand={DOC} cancellationNotice={notice} />)
+      const r = render(<ContractSigningForm contract={contract(t)} token="tok" brand={DOC} terms={TERMS} cancellationNotice={notice} />)
       expect(screen.queryByText(INSTALLATION_SIGNING_STATEMENT)).toBeNull()
       expect(screen.queryByText(/By signing, you agree to the work and price shown/)).toBeNull()
       r.unmount()
@@ -138,7 +143,7 @@ describe('signing screen shows exactly the PDF terms', () => {
 
   it('repair and contingency screens do not show the installation notice', () => {
     for (const t of ['repair', 'contingency']) {
-      const { unmount } = render(<ContractSigningForm contract={contract(t)} token="tok" brand={DOC} cancellationNotice={notice} />)
+      const { unmount } = render(<ContractSigningForm contract={contract(t)} token="tok" brand={DOC} terms={TERMS} cancellationNotice={notice} />)
       expect(screen.queryByRole('button', { name: 'Notice of Cancellation' })).toBeNull()
       unmount()
     }
@@ -164,9 +169,9 @@ const ackScreen = () => blockText(screen.getByText('Customer Acknowledgements').
 
 describe('installation acknowledgements: color replaces landscaping (Nathan, 2026-11-12)', () => {
   it('the screen and the PDF show the same lines, with the typed color', async () => {
-    const pdf = pdfBetween(await generateContractPdf(contract('installation'), DOC), 'Customer Acknowledgements', (r) => r.startsWith('Insurance Funds'))
+    const pdf = pdfBetween(await generateContractPdf(contract('installation'), DOC, TERMS), 'Customer Acknowledgements', (r) => r.startsWith('Insurance Funds'))
     expect(pdf).toContain('Color: I confirm the color I selected is Granite Black.')
-    render(<ContractSigningForm contract={contract('installation')} token="tok" brand={DOC} cancellationNotice={notice} />)
+    render(<ContractSigningForm contract={contract('installation')} token="tok" brand={DOC} terms={TERMS} cancellationNotice={notice} />)
     const text = ackScreen()
     expect(text).toContain('Color: I confirm the color I selected is Granite Black.')
     expect(text).not.toMatch(/Landscaping/)
@@ -175,7 +180,7 @@ describe('installation acknowledgements: color replaces landscaping (Nathan, 202
   })
 
   it('the PDF no longer asks for landscaping initials on a new contract, and prints the color in Project Details', async () => {
-    const text = pdfTextRuns(await generateContractPdf(contract('installation'), DOC)).join('\n')
+    const text = pdfTextRuns(await generateContractPdf(contract('installation'), DOC, TERMS)).join('\n')
     expect(text).not.toMatch(/Landscaping\/Cosmetic/)
     expect(text).toContain('Shingle & color: Granite Black')
     expect(text).not.toMatch(/Primary Roofing System/)
@@ -197,7 +202,7 @@ describe('installation acknowledgements: color replaces landscaping (Nathan, 202
 
   it('an old signed contract (landscaping initials, no color) still renders its landscaping line; an old unsigned one shows two lines', async () => {
     const legacy = { ...(contract('installation') as object), roof_color: null, customer_initials_color: null, customer_initials_landscaping: 'JQH' } as never
-    const text = pdfTextRuns(await generateContractPdf(legacy, DOC)).join('\n')
+    const text = pdfTextRuns(await generateContractPdf(legacy, DOC, TERMS)).join('\n')
     expect(text).toContain('Landscaping/Cosmetic Impacts:')
     expect(text).not.toMatch(/I confirm the color/)
     expect(installationAcknowledgements({ roof_color: null }).map((a) => a.key)).toEqual(['changeOrders', 'propertyCondition'])
@@ -210,7 +215,7 @@ describe('installation acknowledgements: color replaces landscaping (Nathan, 202
 
   it('repair and contingency screens have no color line', () => {
     for (const t of ['repair', 'contingency']) {
-      const { unmount } = render(<ContractSigningForm contract={contract(t)} token="tok" brand={DOC} cancellationNotice={notice} />)
+      const { unmount } = render(<ContractSigningForm contract={contract(t)} token="tok" brand={DOC} terms={TERMS} cancellationNotice={notice} />)
       expect(screen.queryByText(/I confirm the color/)).toBeNull()
       unmount()
     }
@@ -229,28 +234,28 @@ describe('one "Shingle & color" value (Nathan, 2026-12-04)', () => {
 
   it('the screen and the PDF both say the same single line, and neither prints the old labels', async () => {
     const row = { ...(contract('installation') as object), roofing_material: 'Architectural Shingles', roof_color: 'IKO Dynasty — Blackstone' } as never
-    const text = pdfTextRuns(await generateContractPdf(row, DOC)).join('\n')
+    const text = pdfTextRuns(await generateContractPdf(row, DOC, TERMS)).join('\n')
     expect(text).toContain('Shingle & color: IKO Dynasty — Blackstone')
     expect(text).not.toMatch(/Architectural Shingles|Primary Roofing System|Material:/)
-    const { container } = render(<ContractSigningForm contract={row} token="tok" brand={DOC} cancellationNotice={notice} />)
+    const { container } = render(<ContractSigningForm contract={row} token="tok" brand={DOC} terms={TERMS} cancellationNotice={notice} />)
     expect(norm(container.textContent ?? '')).toContain('Shingle & color:IKO Dynasty — Blackstone')
     expect(container.textContent).not.toMatch(/Primary Roofing System|Architectural Shingles/)
   })
 
   it('a legacy row (product only, no color) shows the product on both and asks for no color initials', async () => {
     const row = { ...(contract('installation') as object), roofing_material: 'IKO Cambridge Dual Black', roof_color: null, customer_initials_color: null } as never
-    const text = pdfTextRuns(await generateContractPdf(row, DOC)).join('\n')
+    const text = pdfTextRuns(await generateContractPdf(row, DOC, TERMS)).join('\n')
     expect(text).toContain('Shingle & color: IKO Cambridge Dual Black')
-    const { container } = render(<ContractSigningForm contract={row} token="tok" brand={DOC} cancellationNotice={notice} />)
+    const { container } = render(<ContractSigningForm contract={row} token="tok" brand={DOC} terms={TERMS} cancellationNotice={notice} />)
     expect(norm(container.textContent ?? '')).toContain('Shingle & color:IKO Cambridge Dual Black')
     expect(container.textContent).not.toMatch(/I confirm the color/)
   })
 
   it('no shingle at all (installation row, both fields null): no empty line on the PDF', async () => {
     const row = { ...(contract('installation') as object), roofing_material: null, roof_color: null, customer_initials_color: null } as never
-    const text = pdfTextRuns(await generateContractPdf(row, DOC)).join('\n')
+    const text = pdfTextRuns(await generateContractPdf(row, DOC, TERMS)).join('\n')
     expect(text).not.toMatch(/Shingle & color|Product & color|Primary Roofing System/)
-    const { container } = render(<ContractSigningForm contract={row} token="tok" brand={DOC} cancellationNotice={notice} />)
+    const { container } = render(<ContractSigningForm contract={row} token="tok" brand={DOC} terms={TERMS} cancellationNotice={notice} />)
     expect(container.textContent).not.toMatch(/Shingle & color|Product & color/)
   })
 
@@ -264,11 +269,11 @@ describe('one "Shingle & color" value (Nathan, 2026-12-04)', () => {
       scope_roof_replacement: false, scope_roof_repair: false, scope_gutters: true, scope_other: null,
       roofing_material: null, roof_color: 'Musket Brown Aluminum Gutters',
     } as never
-    const text = pdfTextRuns(await generateContractPdf(row, DOC)).join('\n')
+    const text = pdfTextRuns(await generateContractPdf(row, DOC, TERMS)).join('\n')
     expect(text).toContain('Product & color: Musket Brown Aluminum Gutters')
     expect(text).not.toMatch(/Shingle & color/)
     expect(text).toContain('I confirm the product and color I selected is Musket Brown Aluminum Gutters.')
-    const { container } = render(<ContractSigningForm contract={row} token="tok" brand={DOC} cancellationNotice={notice} />)
+    const { container } = render(<ContractSigningForm contract={row} token="tok" brand={DOC} terms={TERMS} cancellationNotice={notice} />)
     const screenText = norm(container.textContent ?? '')
     expect(screenText).toContain('Product & color:Musket Brown Aluminum Gutters')
     expect(screenText).not.toMatch(/Shingle & color/)

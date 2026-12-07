@@ -59,8 +59,8 @@ interface Props {
   customerEmail: string | null
   /** Company short name (org brand) for the PDF's wordmark fallback and guide copy. */
   companyShortName: string
-  /** The bundled report logo is the original company's: only it may print it (other companies get the wordmark). */
-  useBundledLogo?: boolean
+  /** The company's report logo (brand kit, else its uploaded logo: kitLogoHref). null = the wordmark. A PNG only is embedded. */
+  logoHref?: string | null
 }
 
 /** One-tap captions per section flavor — typing on a roof is the enemy. */
@@ -556,8 +556,8 @@ export default function ReportBuilder(props: Props) {
       setBusy('Preparing photos…')
       let logoPng: Uint8Array | null = null
       try {
-        if (!props.useBundledLogo) throw new Error('no bundled logo')
-        const lr = await fetch('/brand/arx-report-logo.png')
+        if (!props.logoHref) throw new Error('no logo')
+        const lr = await fetch(props.logoHref)
         if (lr.ok) logoPng = new Uint8Array(await lr.arrayBuffer())
       } catch { /* wordmark fallback */ }
 

@@ -4,6 +4,7 @@
  * ONE winner for a double tap, and a signature that is never lost when the PDF cannot be made.
  */
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
+import { TEST_BRAND_KIT } from '@/lib/test-helpers/brand-kit'
 
 let db: ReturnType<typeof createFakeDb>
 const uploads: string[] = []
@@ -56,6 +57,7 @@ function seed(extra: Record<string, unknown> = {}) {
       },
     ],
     opportunities: [{ id: 'o1', org_id: ORG }],
+    orgs: [{ id: ORG, brand_kit: TEST_BRAND_KIT }],
     projects: [],
     activities: [],
   })

@@ -4,6 +4,7 @@
  * ONE winner for a double tap, and a signature that is never lost when the PDF cannot be made.
  */
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
+import { TEST_BRAND_KIT } from '@/lib/test-helpers/brand-kit'
 
 let db: ReturnType<typeof createFakeDb>
 const uploads: string[] = []
@@ -73,7 +74,7 @@ const FUTURE = '2999-01-01T00:00:00.000Z'
 
 function seed(extra: Record<string, unknown> = {}) {
   db = createFakeDb({
-    orgs: [{ id: ORG, settings: { features: { quickbooks: true } } }],
+    orgs: [{ id: ORG, brand_kit: TEST_BRAND_KIT, settings: { features: { quickbooks: true } } }],
     order_form_contracts: [
       {
         id: 'c1', org_id: ORG, agreement_type: 'contingency', status: 'pending_customer', signing_token: TOKEN,
@@ -408,7 +409,7 @@ describe('signing engine on the contract route', () => {
     expect(sendMail).toHaveBeenCalledTimes(1)
   })
   it('refuses a signature without consent when the company requires it', async () => {
-    ;(db.tables as any).orgs = [{ id: ORG, settings: { signing: { consentStep: true } } }]
+    ;(db.tables as any).orgs = [{ id: ORG, brand_kit: TEST_BRAND_KIT, settings: { signing: { consentStep: true } } }]
     const res = await post(good())
     expect(res.status).toBe(400)
     expect((await res.json()).code).toBe('consent_required')
@@ -416,7 +417,7 @@ describe('signing engine on the contract route', () => {
     expect(sendMail).not.toHaveBeenCalled()
   })
   it('signs with the consent version stored', async () => {
-    ;(db.tables as any).orgs = [{ id: ORG, settings: { signing: { consentStep: true } } }]
+    ;(db.tables as any).orgs = [{ id: ORG, brand_kit: TEST_BRAND_KIT, settings: { signing: { consentStep: true } } }]
     const res = await post(good({ consent: { accepted: true, version: 'v1-2026-11' } }))
     expect(res.status).toBe(200)
     expect(db.tables.order_form_contracts[0]).toMatchObject({ status: 'completed', consent_version: 'v1-2026-11' })

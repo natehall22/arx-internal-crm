@@ -7,7 +7,9 @@ import type { DocumentBrand } from '@/lib/org-brand'
  *
  * Signed contracts are stored PDFs and are never re-rendered from here: a wording change affects new signings only.
  * Any change here also changes the PDF golden hashes (lib/__tests__/fixtures/brand-documents-golden.json) — on purpose.
- * Clause wording still names the original company; per-company templates are multi-company slice 2b.
+ * The clause wording (INSTALLATION_TERMS, CONTINGENCY_TERMS, REPAIR_TERMS) is now each company's own, stored in its brand kit
+ * (`orgs.brand_kit.contractTerms`, lib/org-brand-kit.ts — the ONE source screens and PDFs render from). The lists below are
+ * the original company's wording: its seed source and deploy-order fallback only (lib/brand-kit-original.ts).
  */
 
 export interface TermsSection {

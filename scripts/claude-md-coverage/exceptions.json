@@ -75,5 +75,21 @@
   {
     "old": "Done properly it is a visit-level cost written by `syncTimeFeeds` (today it skips jobless visits).",
     "reason": "Replaced 2026-12-04: crew time on visits with no job is now a cost (visit_labor_costs written by syncTimeFeeds; docs/rules/reporting-and-dashboards.md 'Crew labor')."
+  },
+  {
+    "old": "- **Contract terms have ONE source:",
+    "reason": "Owner decision 2026-12-07 (ARX like any subscriber): contract clauses are each company's own brand kit (orgs.brand_kit, lib/org-brand-kit.ts); quotes-and-signing.md now says 'ONE source per company'."
+  },
+  {
+    "old": "`lib/contracts/terms.ts`;",
+    "reason": "Same 2026-12-07 change: terms.ts keeps the shared form text and the original company's wording as its seed source / deploy-order fallback only."
+  },
+  {
+    "old": "PDF wording wins).** Installation / repair / contingency terms, the installation Notice of Cancellation (shown on the signing screen behind a collapsed expander, computed server-side as if signed now with the PDF's own `",
+    "reason": "Same 2026-12-07 change: the sentence now lists the shared form text in terms.ts and names the per-company clauses (quotes-and-signing.md)."
+  },
+  {
+    "old": "ARX-only artwork and copy (shield/report logo, door-drop letter, built-in contract terms, the proposal PDF's warranty / Ways to Pay / insurance copy, the browser-tab shield icon via the legacy metadata in `app/layout.tsx",
+    "reason": "Owner decision 2026-12-07: logos, contract terms and proposal / card copy moved from usesOriginalCompanyAssets to each company's brand kit (multi-company.md 'Company brand kit'); door-drop and the tab icon stay gated."
   }
 ]

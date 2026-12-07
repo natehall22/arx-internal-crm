@@ -15,10 +15,10 @@ export const WHATS_NEW_SHOTS: Partial<Record<RoleGroup, Array<{ file: string; ca
 }
 
 /**
- * The screenshots a person sees on /whats-new. They are the original company's own release screens, so only that company gets them
- * (`original` = `usesOriginalCompanyAssets` of its brand; a failed org read is not original → none).
+ * The screenshots a person sees on /whats-new. They were taken in one company's account (its data shows), so only a company whose
+ * brand kit says so (`whatsNewShots`, lib/org-brand-kit.ts) gets them; a failed read → none.
  */
-export function whatsNewShotsFor(group: RoleGroup | null | undefined, original: boolean): Array<{ file: string; caption: string }> {
-  if (!original || !group) return []
+export function whatsNewShotsFor(group: RoleGroup | null | undefined, takenInThisCompany: boolean): Array<{ file: string; caption: string }> {
+  if (!takenInThisCompany || !group) return []
   return WHATS_NEW_SHOTS[group] ?? []
 }

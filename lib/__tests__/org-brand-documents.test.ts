@@ -29,6 +29,10 @@ import { brandDocument, DEFAULT_DOCUMENT_BRAND, DEFAULT_ORG_BRAND, resolveOrgBra
 import { getCrmEmailFrom } from '@/lib/crm-email-from'
 import { misconfiguredMessage, outOfServiceAreaMessage } from '@/lib/public-estimate-config'
 import { formatPhoneDashed } from '@/lib/format'
+import { originalBrandKitSeed } from '@/lib/brand-kit-original'
+import { legacyOriginalBrandKit, parseBrandKit, type ContractTermsSet } from '@/lib/org-brand-kit'
+import { logoImageFromBytes } from '@/lib/org-logo-serve'
+import { DEFAULT_PAY_SHEET } from '@/lib/payroll-pay-sheet'
 
 const sha = (b: Buffer) =>
   createHash('sha256')
@@ -56,6 +60,23 @@ const OTHER: OrgBrand = resolveOrgBrand({
   settings: { brand: { legalName: 'Summit Roofing & Siding, Inc.', shortName: 'Summit', website: 'summit.example' } },
 })
 const OTHER_DOC = brandDocument(OTHER)
+
+/**
+ * ARX's brand kit as it reads from the org row once the seed is applied (the JSON the seed stores, parsed by the one reader), and
+ * the deploy-order fallback used until then. Both must print byte-identical documents.
+ */
+const ARX_ORG_ID = '9089d4ad-f46c-405b-9798-6751d45a7051'
+const SEEDED_KIT = parseBrandKit(JSON.parse(JSON.stringify(originalBrandKitSeed(ARX_ORG_ID))), ARX_ORG_ID)
+const KITS = { seeded: SEEDED_KIT, fallback: legacyOriginalBrandKit() }
+const ARX_TERMS = SEEDED_KIT.contractTerms as ContractTermsSet
+/** The bundled shield, as the seed uploads it and as loadDocumentLogoImage hands it to the PDF builders (base64 data URL). */
+const SHIELD = logoImageFromBytes(new Uint8Array(readFileSync(path.join(process.cwd(), 'public', 'brand', 'arx-shield.png'))))
+/** Another company's own wording (what its kit would hold). */
+const OTHER_TERMS: ContractTermsSet = {
+  installation: [{ title: 'Section 1 — Work', content: ['1.1 Summit will do the work listed above.'] }],
+  contingency: ['1. Summit may talk to your insurance carrier.'],
+  repair: ['1. Only the listed repair is included.'],
+}
 
 const htmlBrandEscaped = (s: string) =>
   s.replace(/ROOFING & EXTERIORS/g, 'ROOFING &amp; EXTERIORS').replace(/Roofing & Exteriors/g, 'Roofing &amp; Exteriors')
@@ -109,28 +130,36 @@ describe('PDFs are byte-identical for the original company', () => {
   beforeEach(() => jest.useFakeTimers({ now: new Date(pdfGolden.now), doNotFake: ['nextTick', 'setImmediate'] }))
   afterEach(() => jest.useRealTimers())
 
-  it.each(['installation', 'contingency', 'repair'])('contract: %s', async (t) => {
-    const buf = await generateContractPdf({ ...pdfGolden.contractBase, agreement_type: t } as never, PROD_DOC)
-    expect(sha(buf)).toBe((pdfGolden.sha256 as Record<string, string>)[`contract_${t}`])
+  it.each(['installation', 'contingency', 'repair'])('contract: %s (seeded kit and deploy-order fallback)', async (t) => {
+    for (const kit of Object.values(KITS)) {
+      const buf = await generateContractPdf({ ...pdfGolden.contractBase, agreement_type: t } as never, PROD_DOC, kit.contractTerms as ContractTermsSet)
+      expect(sha(buf)).toBe((pdfGolden.sha256 as Record<string, string>)[`contract_${t}`])
+    }
   })
 
   it('change order', async () => {
     expect(sha(await generateChangeOrderPdf(pdfGolden.coInput as never, PROD_DOC))).toBe(pdfGolden.sha256.change_order)
   })
 
-  it('completion certificate', () => {
-    const buf = buildCompletionCertificatePdfBuffer({
-      ...completionCertificateCompany(PROD_ARX),
-      logoAbsolutePath: path.join(process.cwd(), 'public', 'brand', 'arx-shield.png'),
-      ...pdfGolden.certInput,
-    })
-    expect(sha(buf)).toBe(pdfGolden.sha256.completion_certificate)
+  it('completion certificate: the kit logo (shield) and signer give the same bytes', () => {
+    for (const kit of Object.values(KITS)) {
+      const buf = buildCompletionCertificatePdfBuffer({
+        ...completionCertificateCompany(PROD_ARX),
+        logo: SHIELD,
+        signerName: kit.certificateSigner,
+        ...pdfGolden.certInput,
+      })
+      expect(sha(buf)).toBe(pdfGolden.sha256.completion_certificate)
+    }
   })
 
   it('payroll statement', () => {
+    // The bundled-shield fallback is gone: both live senders always pass the company's look (loadPayDocumentLook, its uploaded
+    // logo). The golden was recorded with the shield, so the same bytes come out when the look carries the shield.
     const buf = buildPayrollStatementPdfBuffer(pdfGolden.statement as never, {
       statementUrl: 'https://example.com/commissions/statement/period-123',
       brand: PROD_ARX,
+      look: { ...DEFAULT_PAY_SHEET, logo: SHIELD },
     })
     // Hash moved on purpose (pay-line-names): the only text change in this fixture is the bottom note, which no longer promises
     // "Customer names" (job-fix rows now carry them). Extracted PDF text before/after was diffed: nothing else, no brand or layout change.
@@ -139,24 +168,24 @@ describe('PDFs are byte-identical for the original company', () => {
 })
 
 describe('PDFs carry another company’s identity', () => {
-  it.each(['installation', 'contingency', 'repair'])('contract letterhead: %s (clause wording is slice 2b)', async (t) => {
-    const pdf = (await generateContractPdf({ ...pdfGolden.contractBase, agreement_type: t } as never, OTHER_DOC)).toString('latin1')
+  it.each(['installation', 'contingency', 'repair'])('contract letterhead and clauses: %s', async (t) => {
+    const pdf = (await generateContractPdf({ ...pdfGolden.contractBase, agreement_type: t } as never, OTHER_DOC, OTHER_TERMS)).toString('latin1')
     expect(pdf).toContain('SUMMIT ROOFING & SIDING, INC.')
     expect(pdf).toContain('9 Pine Rd, Asheville, NC 28801')
-    // clause 15.3 of the installation terms still names the original LLC inside its sentence (slice 2b)
-    expect(pdf).not.toMatch(/313-8834|Woodbury|ARX ROOFING|\| ARX Roofing/)
+    // the clauses are the company's own (its kit): nothing of the original company's anywhere
+    expect(pdf).not.toMatch(/313-8834|Woodbury|ARX|arxroofing|Cabarrus/)
   })
 
   it('change order, certificate, payroll statement: no original-company identity at all', async () => {
     const outs = [
       await generateChangeOrderPdf(pdfGolden.coInput as never, OTHER_DOC),
-      buildCompletionCertificatePdfBuffer({ ...completionCertificateCompany(OTHER), logoAbsolutePath: null, ...pdfGolden.certInput }),
+      buildCompletionCertificatePdfBuffer({ ...completionCertificateCompany(OTHER), logo: null, signerName: null, ...pdfGolden.certInput }),
       buildPayrollStatementPdfBuffer(pdfGolden.statement as never, { brand: OTHER }),
     ].map((b) => b.toString('latin1'))
     for (const pdf of outs) {
       expect(pdf).toContain('Summit Roofing & Siding')
       // the certificate footer still names the product ("… CRM") until slice 3; check identity strings only
-      for (const re of [/arxroofing/i, /313-8834/, /Woodbury/, /ARX Roofing/, /Authorized ARX/]) expect(pdf).not.toMatch(re)
+      for (const re of [/arxroofing/i, /313-8834/, /Woodbury/, /ARX Roofing/, /Authorized ARX/, /Nathan Hall/]) expect(pdf).not.toMatch(re)
     }
   })
 })
@@ -376,7 +405,7 @@ describe('neutral fallback on a fenced deployment (DEPLOYMENT_ORG_ID set)', () =
     try {
       const doc = brandDocument(resolveOrgBrand(ARX_AFTER_FIX_ROW))
       for (const t of ['installation', 'contingency', 'repair']) {
-        const buf = await generateContractPdf({ ...pdfGolden.contractBase, agreement_type: t } as never, doc)
+        const buf = await generateContractPdf({ ...pdfGolden.contractBase, agreement_type: t } as never, doc, ARX_TERMS)
         expect(sha(buf)).toBe((pdfGolden.sha256 as Record<string, string>)[`contract_${t}`])
       }
       expect(sha(await generateChangeOrderPdf(pdfGolden.coInput as never, doc))).toBe(pdfGolden.sha256.change_order)

@@ -8,17 +8,15 @@ import DeclineBox from '@/components/signing/DeclineBox'
 import { useSigningBeacon } from '@/components/signing/useSigningBeacon'
 import type { ConsentDisclosure } from '@/lib/signing/consent'
 import type { DocumentBrand } from '@/lib/org-brand'
+import type { ContractTermsSet } from '@/lib/org-brand-kit'
 import {
-  CONTINGENCY_TERMS,
   INSTALLATION_SIGNING_STATEMENT,
-  INSTALLATION_TERMS,
   installationAcknowledgements,
   NOTICE_OF_CANCELLATION_CANCEL_LINE,
   NOTICE_OF_CANCELLATION_TITLE,
   cleanRoofColor,
   contractShingleFieldLabel,
   contractShingleLabel,
-  REPAIR_TERMS,
   type CancellationNotice,
 } from '@/lib/contracts/terms'
 
@@ -56,6 +54,8 @@ interface CustomerSigningFormProps {
   token: string
   /** Company identity (letterhead spellings) — loaded server-side from the contract's org. */
   brand: DocumentBrand
+  /** The company's own agreement terms (its brand kit, lib/org-brand-kit.ts) — exactly what its signed PDF prints. */
+  terms: ContractTermsSet
   /** Installation Agreement Notice of Cancellation, computed server-side as if signed now (the same rule as the PDF). */
   cancellationNotice: CancellationNotice
   /** The e-sign notice, when the company's consent step is on (null/absent = the page is exactly as it always was). */
@@ -64,7 +64,7 @@ interface CustomerSigningFormProps {
   declineEnabled?: boolean
 }
 
-export default function CustomerSigningForm({ contract, token, brand, cancellationNotice, consent = null, declineEnabled = false }: CustomerSigningFormProps) {
+export default function CustomerSigningForm({ contract, token, brand, terms, cancellationNotice, consent = null, declineEnabled = false }: CustomerSigningFormProps) {
   useSigningBeacon('contract', token)
   const [consentAccepted, setConsentAccepted] = useState(false)
   const [declined, setDeclined] = useState(false)
@@ -414,9 +414,9 @@ export default function CustomerSigningForm({ contract, token, brand, cancellati
                   className="mt-4 p-4 bg-gray-50 rounded-lg max-h-96 overflow-y-auto text-base leading-relaxed text-[#2c2c2a] space-y-3"
                 >
                   {isContingency || isRepair ? (
-                    (isContingency ? CONTINGENCY_TERMS : REPAIR_TERMS).map((term) => <p key={term}>{term}</p>)
+                    (isContingency ? terms.contingency : terms.repair).map((term) => <p key={term}>{term}</p>)
                   ) : (
-                    INSTALLATION_TERMS.map((section) => (
+                    terms.installation.map((section) => (
                       <div key={section.title} className="space-y-1">
                         <h3 className="font-semibold">{section.title}</h3>
                         {section.content.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}

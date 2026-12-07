@@ -121,7 +121,9 @@ export interface ProposalPDFData {
     website?: string
     /** Wordmark from the org brand (short name), used in "Why Homeowners Choose …". */
     short_name?: string
-    /** True only for the original company (`orgs.original_brand`, via usesOriginalCompanyAssets). Warranty, financing and insurance copy below is that company's own and prints only for it. Absent on a snapshot made before this existed = printed, as it always did. */
+    /** The company's own warranty / Ways to Pay / insurance copy (its brand kit, lib/org-brand-kit.ts); null = none. */
+    copy?: ProposalCopy | null
+    /** Snapshots saved before `copy` existed only: false = no promise copy; absent or true = the original company's (proposalPromiseCopy). */
     original?: boolean
   }
   rep?: {
@@ -744,6 +746,7 @@ export {
 } from '@/lib/proposal-pricing-visibility'
 import { formatPhone } from '@/lib/format'
 import { defaultProposalContent, fillCompanyToken, proposalCoverTitle, type ProposalPdfContent } from '@/lib/proposal-content'
+import { ORIGINAL_PROPOSAL_COPY, type ProposalCopy } from '@/lib/brand-kit-original'
 
 const formatDate = (dateString: string) => {
   return new Date(dateString).toLocaleDateString('en-US', {
@@ -757,58 +760,19 @@ const formatDate = (dateString: string) => {
 // STATIC CONTENT
 // ============================================================================
 
-const warranties = [
-  { text: '5-Year Workmanship Warranty' },
-  { text: '1-Year No-Leak Guarantee' },
-  { text: '25-Year Manufacturer Warranty' },
-  { text: '6-Month Post-Installation Checkup' },
-  { text: '12-Month Roof Inspection' },
-]
-
-export const WAYS_TO_PAY_TITLE = 'Ways to Pay'
-export const WAYS_TO_PAY_SUBTITLE = 'One project, flexible ways to pay — choose what works for you'
-
-// Listed as equal options, not steps: no ranking, no "most homeowners" framing.
-export const waysToPayOptions = [
-  {
-    id: 'full',
-    headline: 'Pay in full',
-    body: 'Pay by cash or check. Simple, fast, and nothing to apply for.',
-  },
-  {
-    id: 'financing',
-    headline: 'Monthly payment plans',
-    body: "Get your roof now and pay monthly over time if you qualify — including a 12-month no-payment option. No prepayment penalty, so pay it off early anytime.",
-  },
-  {
-    id: 'insurance',
-    headline: 'Insurance claim',
-    body: "Storm damage? Your homeowner's insurance may help pay for your new roof. We document everything with photos and a written scope and walk you through the claim from start to finish.",
-  },
-  {
-    id: 'combined',
-    headline: 'Mix and match',
-    body: "Use any combination. If insurance doesn't cover the whole project — your deductible or upgrades — pay the rest in full or with a payment plan.",
-  },
-] as const
-
-export const WAYS_TO_PAY_CLOSING = 'Same Quality, However You Pay'
-export const WAYS_TO_PAY_CLOSING_SUBTEXT =
-  'Every option gets the same materials, the same crew standards, and the same final walkthrough.'
-
-export const WAYS_TO_PAY_DISCLAIMER =
-  'Financing through third-party lenders, subject to credit approval; exact terms come from the lender at application. Not a credit offer. How you pay does not change the Total Investment on the next page.'
-
 /** Combined customer-facing Ways to Pay copy for compliance checks. */
-export function getWaysToPayCustomerCopy(): string {
-  return [
-    WAYS_TO_PAY_TITLE,
-    WAYS_TO_PAY_SUBTITLE,
-    ...waysToPayOptions.flatMap((option) => [option.headline, option.body]),
-    WAYS_TO_PAY_CLOSING,
-    WAYS_TO_PAY_CLOSING_SUBTEXT,
-    WAYS_TO_PAY_DISCLAIMER,
-  ].join(' ')
+export function getWaysToPayCustomerCopy(w: NonNullable<ProposalCopy['waysToPay']>): string {
+  return [w.title, w.subtitle, ...w.options.flatMap((option) => [option.headline, option.body]), w.closing, w.closingSubtext, w.disclaimer].join(' ')
+}
+
+/**
+ * The company's own promise copy (warranties, Ways to Pay, insurance line): its brand kit, sent by the proposal API as
+ * `company.copy` (null = none). A snapshot saved before the kit existed has no `copy`: it printed the original company's copy
+ * unless it said `original: false`, so it still does.
+ */
+export function proposalPromiseCopy(company: ProposalPDFData['company']): ProposalCopy | null {
+  if (company && 'copy' in company) return company.copy ?? null
+  return company?.original !== false ? ORIGINAL_PROPOSAL_COPY : null
 }
 
 // ============================================================================
@@ -845,8 +809,11 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
   const showTotalColumn = showLinePrices || visibleLineItems.some(isDiscountLine)
 
   // The warranties list, Ways to Pay page and insurance line are the original company's own promises: another company never prints them.
-  const showOriginalCopy = company?.original !== false
-  const totalPages = showOriginalCopy ? 7 : 6
+  const promise = proposalPromiseCopy(company)
+  const warranties = promise?.warranties ?? []
+  const waysToPay = promise?.waysToPay ?? null
+  const insuranceNote = promise?.insuranceNote ?? ''
+  const totalPages = waysToPay ? 7 : 6
   // A longer or wordier step list (a company's own) gets tighter cards so the Process page still holds it; today's six short steps keep the full layout.
   const denseProcess = content.processSteps.length > 6 || content.processSteps.some((st) => st.body.length > 110)
   const coverTitle = legacy ? 'ROOFING PROPOSAL' : proposalCoverTitle(proposal.title, content)
@@ -1093,7 +1060,7 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
           ================================================================ */}
       <Page size="LETTER" style={styles.page}>
         <View style={styles.pageContent}>
-          {showOriginalCopy && (
+          {warranties.length > 0 && (
             <>
           {/* Warranties */}
             <View style={styles.sectionHeader}>
@@ -1107,7 +1074,7 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
                   <View style={styles.warrantyIcon}>
                     <Text style={styles.warrantyIconText}>✓</Text>
                   </View>
-                  <Text style={styles.warrantyText}>{warranty.text}</Text>
+                  <Text style={styles.warrantyText}>{warranty}</Text>
                 </View>
               ))}
             </View>
@@ -1115,7 +1082,7 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
           )}
 
           {/* Why us */}
-          <View style={showOriginalCopy ? [styles.sectionHeader, { marginTop: tokens.spacing.xl }] : styles.sectionHeader}>
+          <View style={warranties.length > 0 ? [styles.sectionHeader, { marginTop: tokens.spacing.xl }] : styles.sectionHeader}>
             <Text style={styles.sectionTitle}>{fillCompanyToken(content.whyUsTitle, brandShortName)}</Text>
           </View>
 
@@ -1127,13 +1094,13 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
           ))}
 
           {/* Disclaimer */}
-          {showOriginalCopy && (
+          {insuranceNote ? (
             <View style={styles.disclaimer}>
               <Text style={styles.disclaimerText}>
-                {`Insurance coverage decisions are made by the carrier. ${brandShortName} can assist throughout the process.`}
+                {fillCompanyToken(insuranceNote, brandShortName)}
               </Text>
             </View>
-          )}
+          ) : null}
         </View>
 
         <View style={styles.footer}>
@@ -1143,7 +1110,7 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
         </View>
       </Page>
 
-      {showOriginalCopy && (
+      {waysToPay && (
         <>
       {/* ================================================================
           PAGE 6: WAYS TO PAY
@@ -1151,12 +1118,12 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
       <Page size="LETTER" style={styles.page}>
         <View style={styles.pageContent}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>{WAYS_TO_PAY_TITLE}</Text>
-            <Text style={styles.sectionSubtitle}>{WAYS_TO_PAY_SUBTITLE}</Text>
+            <Text style={styles.sectionTitle}>{waysToPay.title}</Text>
+            <Text style={styles.sectionSubtitle}>{waysToPay.subtitle}</Text>
           </View>
 
           <View style={styles.waysToPayGrid}>
-            {waysToPayOptions.map((option) => (
+            {waysToPay.options.map((option) => (
               <View key={option.id} style={styles.waysToPayCard}>
                 <Text style={styles.waysToPayTitle}>{option.headline}</Text>
                 <Text style={styles.waysToPayBody}>{option.body}</Text>
@@ -1177,12 +1144,12 @@ export const ProposalPDFv2 = ({ data, theme = 'print' }: ProposalPDFProps) => {
           )}
 
           <View style={styles.processTagline}>
-            <Text style={styles.processTaglineText}>{WAYS_TO_PAY_CLOSING}</Text>
-            <Text style={styles.processTaglineSubtext}>{WAYS_TO_PAY_CLOSING_SUBTEXT}</Text>
+            <Text style={styles.processTaglineText}>{waysToPay.closing}</Text>
+            <Text style={styles.processTaglineSubtext}>{waysToPay.closingSubtext}</Text>
           </View>
 
           <View style={styles.disclaimer}>
-            <Text style={styles.disclaimerText}>{WAYS_TO_PAY_DISCLAIMER}</Text>
+            <Text style={styles.disclaimerText}>{waysToPay.disclaimer}</Text>
           </View>
         </View>
 

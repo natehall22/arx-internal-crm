@@ -11,7 +11,9 @@ import {
   getOrCreateReport,
   normalizeReportDocForOrg,
 } from '@/lib/inspection-report/server'
-import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
+import { getOrgBrand } from '@/lib/org-brand'
+import { loadBrandKit } from '@/lib/org-brand-kit'
+import { kitLogoHref } from '@/lib/files/files-object'
 import { getOrgFeatures } from '@/lib/org-features-server'
 import { loadOrgProfile, roofSectionsAvailable } from '@/lib/org-profile'
 import ReportBuilder from '@/components/inspection-report/ReportBuilder'
@@ -57,7 +59,13 @@ export default async function OpportunityReportPage({ params }: { params: { id: 
       : Promise.resolve({ data: null }),
   ])
   customerEmail = custRes.data?.email || leadRes.data?.email || null
-  const brand = await getOrgBrand(admin, profile.org_id)
+  const [brand, { kit }, { data: org }] = await Promise.all([
+    getOrgBrand(admin, profile.org_id),
+    loadBrandKit(admin, profile.org_id),
+    admin.from('orgs').select('logo_url, settings').eq('id', profile.org_id).maybeSingle(),
+  ])
+  // The report's cover logo: the company's kit report logo, else its uploaded logo (dark variant: the cover is dark).
+  const logoHref = kitLogoHref(profile.org_id, org, kit.reportLogo, 'report', 'dark')
 
   return (
     <ReportBuilder
@@ -77,7 +85,7 @@ export default async function OpportunityReportPage({ params }: { params: { id: 
       }))}
       customerEmail={customerEmail}
       companyShortName={brand.shortName}
-      useBundledLogo={usesOriginalCompanyAssets(brand)}
+      logoHref={logoHref}
     />
   )
 }

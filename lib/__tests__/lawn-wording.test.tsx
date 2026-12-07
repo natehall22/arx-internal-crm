@@ -17,6 +17,9 @@ import { DEFAULT_INSPECTION_OUTCOMES } from '@/lib/inspection-outcomes'
 import { creditLaneWords } from '@/lib/sale-credit-words'
 import { dispositionLabel, inspectionsSetLabel, profileOutcomeRows, resolveOrgProfile, sitsLabel } from '@/lib/org-profile'
 import { doorDropAvailable, printKitBrand } from '@/lib/print-kit'
+import { legacyOriginalBrandKit, parseBrandKit } from '@/lib/org-brand-kit'
+import { originalBrandKitSeed } from '@/lib/brand-kit-original'
+import { kitLogoHref } from '@/lib/files/files-object'
 import { SETTINGS_GROUPS, visibleSettingsGroups } from '@/lib/settings-registry'
 
 jest.mock('@/components/Nav', () => ({ __esModule: true, default: () => <nav /> }))
@@ -69,7 +72,7 @@ describe('lawn company never reads roofing / ARX wording where gated', () => {
 
   it('Print Kit: another company’s cards carry its own name and logo, never ARX', () => {
     for (const p of [lawn, cleaning]) {
-      const brand = printKitBrand(p, { name: 'Precision Maintenance', logoHref: '/api/org-logo/o1?v=1' })
+      const brand = printKitBrand(p, { name: 'Precision Maintenance', logoHref: '/api/org-logo/o1?v=1', printCard: null })
       const { container } = render(<AppointmentCardsClient brand={brand} />)
       expect(container.textContent).toContain('Precision Maintenance')
       expect(container.textContent).not.toMatch(/\bARX\b|roof|Alex Nunez|704-437/i)
@@ -168,14 +171,20 @@ describe('roofing / ARX copy is unchanged', () => {
     expect(roof.settingsText).toEqual({})
   })
 
-  it('Print Kit: the ARX appointment card prints exactly as before', () => {
-    const brand = printKitBrand(roof, { name: 'Anything', logoHref: '/x', original: true })
-    const { container } = render(<AppointmentCardsClient brand={brand} />)
-    expect(container.textContent).toContain('ARX Roofing & Exteriors')
-    expect(container.textContent).toContain('Free Inspection')
-    expect(container.textContent).toContain('Roofing Specialist')
-    expect(container.textContent).toContain('Alex Nunez')
-    expect(Array.from(container.querySelectorAll('img')).every((i) => i.getAttribute('src') === '/brand/arx-shield.png')).toBe(true)
+  it('Print Kit: the ARX appointment card prints exactly as before (its brand kit: seeded, and the deploy-order fallback)', () => {
+    const ID = '9089d4ad-f46c-405b-9798-6751d45a7051'
+    for (const kit of [parseBrandKit(originalBrandKitSeed(ID), ID), legacyOriginalBrandKit()]) {
+      const logoHref = kitLogoHref(ID, { logo_url: `org/${ID}/logo.png?v=1` } as never, kit.documentLogo, 'document')
+      const brand = printKitBrand(roof, { name: 'ARX Roofing & Exteriors', logoHref, printCard: kit.printCard })
+      const { container } = render(<AppointmentCardsClient brand={brand} />)
+      expect(container.textContent).toContain('ARX Roofing & Exteriors')
+      expect(container.textContent).toContain('Free Inspection')
+      expect(container.textContent).toContain('Roofing Specialist')
+      expect(container.textContent).toContain('Alex Nunez')
+      // the shield: the bundled file until the seed is applied, then the same bytes from ARX's own logo-document object
+      const srcs = Array.from(container.querySelectorAll('img')).map((i) => i.getAttribute('src'))
+      expect(srcs.every((s) => s === '/brand/arx-shield.png' || s?.startsWith(`/api/org-logo/${ID}?variant=document&v=`))).toBe(true)
+    }
     expect(doorDropAvailable(roof)).toBe(true)
   })
 

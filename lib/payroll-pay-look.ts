@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { signedOrgLogoUrl } from '@/lib/org-logo-serve'
+import { fetchLogoImage, signedOrgLogoUrl } from '@/lib/org-logo-serve'
 import { readPaySheetSettings } from '@/lib/payroll-pay-sheet'
 import type { Logo } from '@/lib/pdf/payroll-person-sheet'
 import type { StatementLook } from '@/lib/pdf/payroll-statement'
@@ -14,14 +14,7 @@ export const LOGO_TIMEOUT_MS = 5000
 export async function loadLogo(admin: SupabaseClient, orgId: string): Promise<Logo> {
   try {
     const url = await signedOrgLogoUrl(admin, orgId)
-    if (!url) return null
-    // A slow or stuck download must not hold up approving a week or sending its emails: give up and draw no logo.
-    const res = await fetch(url, { signal: AbortSignal.timeout(LOGO_TIMEOUT_MS) })
-    if (!res.ok) return null
-    const bytes = new Uint8Array(await res.arrayBuffer())
-    if (bytes[0] === 0x89 && bytes[1] === 0x50) return { data: bytes, format: 'PNG' }
-    if (bytes[0] === 0xff && bytes[1] === 0xd8) return { data: bytes, format: 'JPEG' }
-    return null // other formats (svg, webp) are not drawn; the company name stands alone
+    return url ? await fetchLogoImage(url, LOGO_TIMEOUT_MS) : null
   } catch {
     return null
   }

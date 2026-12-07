@@ -1,6 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { readFileSync } from 'fs'
+import { join } from 'path'
+
 import { orgIconPath, orgLogoPath, type OrgLogoVariant, signFilesObject } from '@/lib/files/files-object'
+import type { KitLogo } from '@/lib/org-brand-kit'
+import type { LogoImage } from '@/lib/pdf/logo-fit'
 
 /** Shared by `/api/org-logo/<orgId>` (signed-in surfaces, PDFs) and `/api/company-logo` (signed-out pages). */
 export const LOGO_SIGNED_URL_TTL_SECONDS = 60 * 60
@@ -39,3 +44,55 @@ export const IMAGE_SERVE_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
 } as const
+
+/** Signed URL of one of the org's brand-kit logos (`org/<orgId>/logo-document|logo-report.<ext>`, lib/org-brand-kit.ts). */
+export async function signedKitLogoUrl(admin: SupabaseClient, logo: { storagePath: string }): Promise<string | null> {
+  return (await signFilesObject(admin, logo.storagePath, LOGO_SIGNED_URL_TTL_SECONDS)) ?? null
+}
+
+function logoFormat(bytes: Uint8Array): 'PNG' | 'JPEG' | null {
+  if (bytes[0] === 0x89 && bytes[1] === 0x50) return 'PNG'
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'JPEG'
+  return null // svg, webp: not drawn; the company name stands alone
+}
+
+/** PNG / JPEG bytes → a logo as a base64 data URL (the form printed documents always embedded); other formats → null. */
+export function logoImageFromBytes(bytes: Uint8Array): LogoImage | null {
+  const format = logoFormat(bytes)
+  return format ? { data: `data:image/${format === 'PNG' ? 'png' : 'jpeg'};base64,${Buffer.from(bytes).toString('base64')}`, format } : null
+}
+
+async function fetchLogoBytes(url: string, timeoutMs: number): Promise<Uint8Array | null> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+  return res.ok ? new Uint8Array(await res.arrayBuffer()) : null
+}
+
+/** Download a signed logo URL as raw PNG / JPEG bytes (pay documents). A slow download gives up after `timeoutMs`. */
+export async function fetchLogoImage(url: string, timeoutMs: number): Promise<{ data: Uint8Array; format: 'PNG' | 'JPEG' } | null> {
+  const bytes = await fetchLogoBytes(url, timeoutMs)
+  const format = bytes ? logoFormat(bytes) : null
+  return bytes && format ? { data: bytes, format } : null
+}
+
+export const DOCUMENT_LOGO_TIMEOUT_MS = 5000
+
+/**
+ * The logo a printed document draws (server side): the company's kit logo when it has one, else its uploaded logo (`fallback`
+ * variant). A `bundledFile` (deploy-order fallback for the original company only) is read from /public. Never throws: any
+ * failure = null (the document prints without a logo, as for a company that has none).
+ */
+export async function loadDocumentLogoImage(
+  admin: SupabaseClient,
+  orgId: string,
+  kitLogo: KitLogo | null,
+  fallback: OrgLogoVariant = 'main'
+): Promise<LogoImage | null> {
+  try {
+    if (kitLogo && 'bundledFile' in kitLogo) return logoImageFromBytes(new Uint8Array(readFileSync(join(process.cwd(), 'public', kitLogo.bundledFile))))
+    const url = kitLogo ? await signedKitLogoUrl(admin, kitLogo) : await signedOrgLogoUrl(admin, orgId, fallback)
+    const bytes = url ? await fetchLogoBytes(url, DOCUMENT_LOGO_TIMEOUT_MS) : null
+    return bytes ? logoImageFromBytes(bytes) : null
+  } catch {
+    return null
+  }
+}

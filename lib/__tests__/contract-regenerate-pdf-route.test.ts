@@ -3,6 +3,7 @@
  * "Generate PDF" for a signed contract whose PDF was never stored (/api/contracts/[id]/regenerate-pdf). Same company only, field roles barred.
  */
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
+import { TEST_BRAND_KIT } from '@/lib/test-helpers/brand-kit'
 
 let authResult: unknown = null
 jest.mock('@/lib/auth', () => ({
@@ -46,11 +47,19 @@ beforeEach(() => {
       { id: 'c-pend', org_id: 'org-a', status: 'pending_customer' },
     ],
     projects: [],
+    orgs: [{ id: 'org-a', brand_kit: TEST_BRAND_KIT }],
   })
 })
 
 describe('POST /api/contracts/[id]/regenerate-pdf', () => {
   const run = (id: string) => regenerate(new Request('https://x.test', { method: 'POST' }) as never, { params: { id } })
+
+  it('a company with no contract terms of its own gets no PDF (never another company\'s terms)', async () => {
+    ;(db.tables as any).orgs = [{ id: 'org-a', brand_kit: null, original_brand: false }]
+    const res = await run('c-nopdf')
+    expect(res.status).not.toBe(200)
+    expect(uploads).toHaveLength(0)
+  })
 
   it('stores the missing PDF of a signed contract, once', async () => {
     const res = await run('c-nopdf')

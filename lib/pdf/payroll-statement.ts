@@ -1,20 +1,16 @@
 import { sanitizeDocText } from '@/lib/pdf/pdf-text'
-import { existsSync, readFileSync } from 'fs'
 import { PRODUCT_NAME } from '@/lib/product'
-import { join } from 'path'
 import { jsPDF } from 'jspdf'
 import type { LogoImage } from '@/lib/pdf/logo-fit'
 import { BAND_H, dateWords, drawPayBand, payColors, type Rgb } from '@/lib/pdf/pay-band'
 import type { PayrollStatementPayload } from '@/lib/payroll-statement'
-import { usesOriginalCompanyAssets, type OrgBrand } from '@/lib/org-brand'
+import type { OrgBrand } from '@/lib/org-brand'
 import { formatPayrollMoney } from '@/lib/payroll-format'
 import { adjustmentPayTypeLabel, adjustmentReasonVisible, DEFAULT_PAY_SHEET, jobLineLabel, type PaySheetSettings } from '@/lib/payroll-pay-sheet'
 
 /** Alert colors only: everything else (band, borders, ink) is the company's own pay-sheet colors. */
 const RED: Rgb = [185, 28, 28]
 const ALERT_BG: Rgb = [254, 242, 242]
-
-const LOGO_PATH = join(process.cwd(), 'public', 'brand', 'arx-shield.png') // the original company's artwork only (see usesOriginalCompanyAssets)
 
 /** ASCII hyphen-minus — avoids garbled U+2212 in Helvetica */
 export function formatNegativePayrollMoney(n: number): string {
@@ -49,7 +45,7 @@ export function wrapToWidth(doc: jsPDF, text: string, width: number): string[] {
 
 /** What the pay statement is drawn with: the company's pay-sheet look (colors, plain-word labels, math switch) and its logo. */
 export type StatementLook = Pick<PaySheetSettings, 'colors' | 'showMath' | 'labels'> & {
-  /** The company's own logo bytes; null = draw none; left out = the original company's bundled artwork (nobody else's). */
+  /** The company's own logo bytes (loadPayDocumentLook); null or left out = draw none. */
   logo?: LogoImage | null
 }
 
@@ -124,15 +120,8 @@ export function buildPayrollStatementPdfBuffer(
 ): Buffer {
   const look = opts.look ?? { ...DEFAULT_PAY_SHEET }
   const c = payColors(look.colors)
-  let logo: LogoImage | null = null
-  if (look.logo !== undefined) logo = look.logo
-  else if (usesOriginalCompanyAssets(opts.brand) && existsSync(LOGO_PATH)) {
-    try {
-      logo = { data: `data:image/png;base64,${readFileSync(LOGO_PATH).toString('base64')}`, format: 'PNG' }
-    } catch {
-      logo = null /* skip broken logo */
-    }
-  }
+  // The company's own uploaded logo, loaded by loadPayDocumentLook (both senders pass it); no look = no logo.
+  const logo: LogoImage | null = look.logo ?? null
 
   const doc = sanitizeDocText(new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' }))
   const W = doc.internal.pageSize.getWidth()

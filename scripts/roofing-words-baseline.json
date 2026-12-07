@@ -86,7 +86,7 @@
     "components/pipeline/DealsView.tsx": 6,
     "components/projects/ProjectReviewButton.tsx": 5,
     "components/projects/ProjectsView.tsx": 3,
-    "components/ProposalPDFv2.tsx": 10,
+    "components/ProposalPDFv2.tsx": 4,
     "components/RoofFineTuneEditor.tsx": 1,
     "components/SetterFeedbackPrompt.tsx": 2,
     "components/time/TimeClockSettingsCard.tsx": 1,

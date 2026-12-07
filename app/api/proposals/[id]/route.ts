@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { proposalHiddenFrom, limitCol } from '@/lib/category-scope'
 import { quotePriceBlock } from '@/lib/quote-pricing-db'
-import { ORG_BRAND_COLUMNS, resolveOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
+import { ORG_BRAND_COLUMNS, resolveOrgBrand } from '@/lib/org-brand'
+import { loadBrandKit } from '@/lib/org-brand-kit'
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { resolveProposalContent } from '@/lib/proposal-content'
 import { createClient } from '@supabase/supabase-js'
@@ -180,6 +181,8 @@ export async function GET(
       .maybeSingle()
 
     const companyBrand = company ? resolveOrgBrand(company) : null
+    // The company's own promise copy (warranties, Ways to Pay, insurance line) from its brand kit; none = the PDF prints none.
+    const companyKit = company ? await loadBrandKit(adminClient, profile.org_id) : null
 
     return NextResponse.json({
       proposal: proposalForClient,
@@ -188,7 +191,7 @@ export async function GET(
       // `settings` is read only to find an older logo value; never send it to the browser.
       // orgs has no website column: the website comes from the org brand (lib/org-brand, settings.brand → default).
       company: company
-        ? { ...omitSettings(company), website: companyBrand?.website, short_name: companyBrand?.shortName, original: companyBrand ? usesOriginalCompanyAssets(companyBrand) : false, logo_url: orgLogoHref(profile.org_id, company), logo_dark_url: orgLogoHref(profile.org_id, company, { variant: 'dark' }) }
+        ? { ...omitSettings(company), website: companyBrand?.website, short_name: companyBrand?.shortName, copy: companyKit?.kit.proposalCopy ?? null, logo_url: orgLogoHref(profile.org_id, company), logo_dark_url: orgLogoHref(profile.org_id, company, { variant: 'dark' }) }
         : company,
       rep: proposalForClient.users,
       measurement,

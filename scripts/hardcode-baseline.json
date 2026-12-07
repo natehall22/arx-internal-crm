@@ -288,9 +288,6 @@
   "lib/pdf/job-run-sheet.ts": {
     "timezone": 2
   },
-  "lib/print-kit.ts": {
-    "brand": 1
-  },
   "lib/product.ts": {
     "brand": 3
   },

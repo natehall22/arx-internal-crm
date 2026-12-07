@@ -6,7 +6,8 @@ import { userHasSchedulingCreate } from '@/lib/scheduling-create-permission'
 import { formatDateTimeInTimezone, orgTimeZone, timeZoneLabel } from '@/lib/timezone'
 import { createServiceClient } from '@/lib/supabase/service'
 import { dealInViewerScope, pageNeedsDealScopeCheck } from '@/lib/deal-scope'
-import { getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
+import { getOrgBrand } from '@/lib/org-brand'
+import { loadBrandKit } from '@/lib/org-brand-kit'
 import BackLink from '@/components/BackLink'
 import Nav from '@/components/Nav'
 import { getOrgFeatures, isOrgFeatureOn } from '@/lib/org-features-server'
@@ -403,7 +404,7 @@ export default async function OpportunityView({
   const orgBrand = await getOrgBrand(createServiceClient(), profile.org_id)
   const orgProfile = await loadOrgProfile(createServiceClient(), profile.org_id)
   const orgFeatures = await getOrgFeatures(profile.org_id)
-  const builtInContracts = builtInContractsAvailable(orgProfile, usesOriginalCompanyAssets(orgBrand))
+  const builtInContracts = builtInContractsAvailable(orgProfile, (await loadBrandKit(createServiceClient(), profile.org_id)).kit.contractTerms !== null)
 
   // Fetch the most recent inspection appointment linked to this opportunity
   const { data: inspectionAppointment } = await supabase

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { readOrgFeatureSettings, resolveOrgFeatures } from '@/lib/org-features'
-import { getOrgBrandResult, usesOriginalCompanyAssets } from '@/lib/org-brand'
+import { loadBrandKit } from '@/lib/org-brand-kit'
 import { builtInContractsAvailable, resolveOrgProfile } from '@/lib/org-profile'
 
 /**
@@ -12,9 +12,9 @@ import { builtInContractsAvailable, resolveOrgProfile } from '@/lib/org-profile'
  */
 export async function loadHasSaleFlow(admin: SupabaseClient, orgId: string): Promise<boolean> {
   try {
-    const [settings, brand] = await Promise.all([readOrgFeatureSettings(admin, orgId), getOrgBrandResult(admin, orgId)])
-    if (!brand.ok) return true
-    return builtInContractsAvailable(resolveOrgProfile(settings), usesOriginalCompanyAssets(brand.brand)) || resolveOrgFeatures(settings, settings.entitlements).quoteApproval === true
+    const [settings, kit] = await Promise.all([readOrgFeatureSettings(admin, orgId), loadBrandKit(admin, orgId)])
+    if (!kit.ok) return true
+    return builtInContractsAvailable(resolveOrgProfile(settings), kit.kit.contractTerms !== null) || resolveOrgFeatures(settings, settings.entitlements).quoteApproval === true
   } catch {
     return true
   }

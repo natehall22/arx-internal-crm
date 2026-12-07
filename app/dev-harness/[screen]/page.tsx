@@ -64,6 +64,7 @@ import MovedHostNotice, { type HandoffDeps } from '@/app/(canvass-app)/canvass/c
 import { HARNESS_CONTRACT } from '@/e2e/fixtures'
 import { DEFAULT_DOCUMENT_BRAND } from '@/lib/org-brand'
 import { noticeOfCancellation } from '@/lib/contracts/terms'
+import { ORIGINAL_CONTRACT_TERMS } from '@/lib/brand-kit-original'
 import PayrollAttributionEditor from '@/components/payroll/PayrollAttributionEditor'
 import OpsClient from '@/app/ops/OpsClient'
 import OpsDashboardView from '@/components/ops/OpsDashboardView'
@@ -517,7 +518,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'email-blasts':
       return <EmailBlastsPage />
     case 'contract-signing':
-      return <ContractSigningForm contract={HARNESS_CONTRACT as never} token="tok" brand={DEFAULT_DOCUMENT_BRAND} cancellationNotice={noticeOfCancellation('2026-11-06T15:00:00Z', DEFAULT_DOCUMENT_BRAND)} />
+      return <ContractSigningForm contract={HARNESS_CONTRACT as never} token="tok" brand={DEFAULT_DOCUMENT_BRAND} terms={ORIGINAL_CONTRACT_TERMS} cancellationNotice={noticeOfCancellation('2026-11-06T15:00:00Z', DEFAULT_DOCUMENT_BRAND)} />
     case 'signer-flow':
       return (
         <SignerFlow

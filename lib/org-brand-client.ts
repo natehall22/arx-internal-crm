@@ -11,8 +11,8 @@ export type ClientBrandNames = {
   legalName: string
   /** Wordmark — "authorizes Summit", "share your calendar with Summit". */
   shortName: string
-  /** Present only when the server said so: this is the original company (its own artwork and built-in contract terms). */
-  original?: boolean
+  /** Present only when the server said so: the company's brand kit holds its own contract terms (built-in contracts, lib/org-brand-kit.ts). */
+  contractTerms?: boolean
 }
 
 export const GENERIC_BRAND_NAMES: Readonly<ClientBrandNames> = Object.freeze({
@@ -31,7 +31,7 @@ export function coerceClientBrandNames(v: unknown): ClientBrandNames {
   const name = str(o.name)
   if (!name) return { ...GENERIC_BRAND_NAMES }
   const names: ClientBrandNames = { name, legalName: str(o.legalName) || name, shortName: str(o.shortName) || name }
-  if (typeof o.original === 'boolean') names.original = o.original
+  if (typeof o.contractTerms === 'boolean') names.contractTerms = o.contractTerms
   return names
 }
 

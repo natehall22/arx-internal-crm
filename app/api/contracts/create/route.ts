@@ -9,7 +9,7 @@ import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { orgDb } from '@/lib/supabase/org-db'
 import { createServiceClient } from '@/lib/supabase/service'
-import { getOrgBrandResult, usesOriginalCompanyAssets } from '@/lib/org-brand'
+import { loadBrandKit } from '@/lib/org-brand-kit'
 import { builtInContractsAvailable, loadOrgProfileStrict } from '@/lib/org-profile'
 import {
   saveDealSaleCredit,
@@ -43,12 +43,12 @@ export async function POST(request: NextRequest) {
 
     const supabase = createServiceClient()
     // The built-in agreements are roofing-install contracts: another kind of company sends its own from Signatures.
-    // Fail closed: if the company's profile or brand cannot be read we cannot tell whose contract this is, so refuse.
-    const [orgProfile, orgBrand] = await Promise.all([loadOrgProfileStrict(supabase, profile.org_id), getOrgBrandResult(supabase, profile.org_id)])
-    if (!orgProfile.ok || !orgBrand.ok) {
+    // Fail closed: if the company's profile or brand kit (its own contract terms) cannot be read, refuse.
+    const [orgProfile, orgKit] = await Promise.all([loadOrgProfileStrict(supabase, profile.org_id), loadBrandKit(supabase, profile.org_id)])
+    if (!orgProfile.ok || !orgKit.ok) {
       return NextResponse.json({ error: 'Could not confirm your company settings. Try again in a moment.' }, { status: 503 })
     }
-    if (!builtInContractsAvailable(orgProfile.profile, usesOriginalCompanyAssets(orgBrand.brand))) {
+    if (!builtInContractsAvailable(orgProfile.profile, orgKit.kit.contractTerms !== null)) {
       return NextResponse.json({ error: 'Use Forms to send your own agreement' }, { status: 403 })
     }
     const body = await request.json()

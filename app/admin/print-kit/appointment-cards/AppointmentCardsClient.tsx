@@ -10,11 +10,7 @@ type MarketerInfo = {
   phone: string
 }
 
-/** The original company's sample marketer; every other company starts blank (never someone else's name and number). */
-const ROOFING_MARKETER: MarketerInfo = {
-  name: 'Alex Nunez',
-  phone: '704-437-9875',
-}
+/** The company's own sample marketer (its brand kit), else blank (never someone else's name and number). */
 const BLANK_MARKETER: MarketerInfo = { name: '', phone: '' }
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -23,7 +19,7 @@ function AppointmentCard({ marketer, brand }: { marketer: MarketerInfo; brand: P
   return (
     <div className="appointment-card">
       <div className="card-brand">
-        {brand.useShield ? <img src="/brand/arx-shield.png" alt="" /> : brand.logoHref ? <img src={brand.logoHref} alt="" /> : null}
+        {brand.logoHref ? <img src={brand.logoHref} alt="" /> : null}
         <div>
           <strong>{brand.companyName}</strong>
           <span>{brand.cardTagline}</span>
@@ -58,7 +54,7 @@ function AppointmentCard({ marketer, brand }: { marketer: MarketerInfo; brand: P
 }
 
 export default function AppointmentCardsClient({ brand }: { brand: PrintKitBrand }) {
-  const DEFAULT_MARKETER = brand.useShield ? ROOFING_MARKETER : BLANK_MARKETER
+  const DEFAULT_MARKETER: MarketerInfo = brand.sampleMarketer ?? BLANK_MARKETER
   const [draft, setDraft] = useState<MarketerInfo>(DEFAULT_MARKETER)
   const [marketer, setMarketer] = useState<MarketerInfo>(DEFAULT_MARKETER)
 

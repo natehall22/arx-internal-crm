@@ -5,11 +5,13 @@ import path from 'path'
 import { builtInContractsAvailable, resolveOrgProfile } from '@/lib/org-profile'
 
 let profileSettings: unknown = null
+/** Extra org-row columns: `brand_kit` (the company's own kit). Default: none stored, original company = deploy-order fallback. */
+let kitColumns: Record<string, unknown> = {}
 jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ authUser: { id: 'u1' }, profile: { id: 'u1', org_id: 'o1', role: 'owner' } }) }))
 jest.mock('@/lib/sales-doc-access', () => ({ resolveSalesDocAccessBarred: async () => false }))
 jest.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: profileSettings ? { features: {}, original_brand: true, profile: profileSettings } : { features: {}, original_brand: true }, error: null }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: profileSettings ? { features: {}, original_brand: true, profile: profileSettings, ...kitColumns } : { features: {}, original_brand: true, ...kitColumns }, error: null }) }) }) }),
   }),
 }))
 
@@ -31,6 +33,18 @@ describe('built-in roofing agreements', () => {
       profileSettings = stored
       const res = await POST(req())
       expect(res.status === 403 && (await res.json()).error === 'Use Forms to send your own agreement').toBe(false)
+    }
+  })
+
+  it('roofing with a stored kit that holds no contract terms is refused, even the original company (no fallback once a kit is stored)', async () => {
+    profileSettings = { id: 'roofing' }
+    kitColumns = { brand_kit: { whatsNewShots: true } }
+    try {
+      const res = await POST(req())
+      expect(res.status).toBe(403)
+      expect((await res.json()).error).toBe('Use Forms to send your own agreement')
+    } finally {
+      kitColumns = {}
     }
   })
 

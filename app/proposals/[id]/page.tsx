@@ -107,7 +107,7 @@ export default function ProposalDetailPage() {
   const orgProfile = useOrgProfile()
   // The per-line "show to customer" switch only does something on the roofing PDF; other companies list every line.
   const showVisibilityToggle = roofingOr(orgProfile, true, false)
-  const builtInContracts = builtInContractsAvailable(orgProfile, useOrgBrandNames().original)
+  const builtInContracts = builtInContractsAvailable(orgProfile, useOrgBrandNames().contractTerms)
   // Roofing keeps its exact words; other companies get their own visit word and a neutral example.
   const visitWord = t(orgProfile, 'inspection')
   const proposalId = params.id as string

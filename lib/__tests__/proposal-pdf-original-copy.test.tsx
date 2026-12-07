@@ -14,6 +14,8 @@ jest.mock('@react-pdf/renderer', () => ({
 
 import { renderToStaticMarkup } from 'react-dom/server'
 import { ProposalPDFv2, type ProposalPDFData } from '@/components/ProposalPDFv2'
+import { originalBrandKitSeed } from '@/lib/brand-kit-original'
+import { legacyOriginalBrandKit, parseBrandKit } from '@/lib/org-brand-kit'
 
 const base: ProposalPDFData = {
   proposal: {
@@ -53,5 +55,22 @@ describe('proposal PDF: original-company copy', () => {
     expect(t).toContain('Your Investment')
     expect(t).toContain('Page 6 of 6')
     expect(t).not.toContain('of 7')
+  })
+
+  it('the brand kit copy (seeded, and the deploy-order fallback) prints exactly what the original company always printed', () => {
+    const ID = '9089d4ad-f46c-405b-9798-6751d45a7051'
+    const before = render({ name: 'Company', short_name: 'ARX', original: true })
+    for (const kit of [parseBrandKit(JSON.parse(JSON.stringify(originalBrandKitSeed(ID))), ID), legacyOriginalBrandKit()]) {
+      expect(render({ name: 'Company', short_name: 'ARX', copy: kit.proposalCopy })).toBe(before)
+    }
+  })
+
+  it('a company with no kit copy gets 6 pages and none of it; its own kit copy prints its own words', () => {
+    expect(render({ name: 'Company', copy: null })).toBe(render({ name: 'Company', original: false }))
+    const own = text(render({ name: 'Summit', short_name: 'Summit', copy: { warranties: ['2-Year Labor Warranty'], waysToPay: null, insuranceNote: '{company} works with every carrier.' } }))
+    expect(own).toContain('2-Year Labor Warranty')
+    expect(own).toContain('Summit works with every carrier.')
+    expect(own).toContain('Page 6 of 6')
+    expect(own).not.toContain('Ways to Pay')
   })
 })

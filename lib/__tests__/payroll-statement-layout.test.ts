@@ -256,7 +256,7 @@ describe('logo download', () => {
     const { loadLogo, LOGO_TIMEOUT_MS } = jest.requireActual('@/lib/payroll-pay-look')
     expect(LOGO_TIMEOUT_MS).toBe(5000)
     const admin = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { logo_url: null, settings: {} } }) }) }) }) }
-    jest.doMock('@/lib/org-logo-serve', () => ({ signedOrgLogoUrl: async () => 'https://files.example/logo.png' }))
+    jest.doMock('@/lib/org-logo-serve', () => ({ ...jest.requireActual('@/lib/org-logo-serve'), signedOrgLogoUrl: async () => 'https://files.example/logo.png' }))
     jest.resetModules()
     const mod = jest.requireActual('@/lib/payroll-pay-look')
     const seen: Array<AbortSignal | undefined> = []

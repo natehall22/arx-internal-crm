@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic'
 import { createServiceClient } from '@/lib/supabase/service'
 import { customerSignedDocPath } from '@/lib/files/files-object'
 import { getDocumentBrand } from '@/lib/org-brand'
+import { loadBrandKit } from '@/lib/org-brand-kit'
 import { findBySigningTokenOnThisHost } from '@/lib/signing-fence'
 import { noticeOfCancellation } from '@/lib/contracts/terms'
 import { esignDisclosure } from '@/lib/signing/consent'
@@ -132,6 +133,20 @@ export default async function ContractSigningPage({
   const { signing_token: _t, signing_token_hash: _h, signing_token_enc: _e, ...contractForPage } = contract
   void _t; void _h; void _e
 
+  // The terms the customer reads are the company's own (its brand kit) — the same ones its signed PDF prints. A company with
+  // none set cannot have this agreement signed (never someone else's terms, never none).
+  const { kit } = await loadBrandKit(supabase, contract.org_id)
+  if (!kit.contractTerms) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white rounded-xl shadow-lg p-8 text-center">
+          <h1 className="text-xl font-bold text-gray-900 mb-2">This agreement can&apos;t be signed online right now</h1>
+          <p className="text-gray-700">Please contact {brand.name} for assistance.</p>
+        </div>
+      </div>
+    )
+  }
+
   const signing = await loadSigningSettings(supabase, contract.org_id)
   const consent = signing.consentStep && !contract.quote_approval_id ? esignDisclosure({ name: brand.name, phone: brand.phone, email: brand.email }) : null
 
@@ -140,6 +155,7 @@ export default async function ContractSigningPage({
       contract={contractForPage as never}
       token={params.token}
       brand={brand}
+      terms={kit.contractTerms}
       cancellationNotice={cancellationNotice}
       consent={consent}
       declineEnabled={signing.declineEnabled && !contract.quote_approval_id}

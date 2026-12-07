@@ -12,9 +12,10 @@ import {
   getWaysToPayCustomerCopy,
   shouldShowSelectedFinancingPayment,
 } from '@/components/ProposalPDFv2'
+import { ORIGINAL_PROPOSAL_COPY } from '@/lib/brand-kit-original'
 
 describe('proposal Ways to Pay PDF copy', () => {
-  const copy = getWaysToPayCustomerCopy()
+  const copy = getWaysToPayCustomerCopy(ORIGINAL_PROPOSAL_COPY.waysToPay!)
 
   it('does not include credit-ad trigger terms on the generic page', () => {
     expect(copy).not.toMatch(/\$/)

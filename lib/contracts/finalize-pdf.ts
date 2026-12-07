@@ -9,6 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getDocumentBrand } from '@/lib/org-brand'
+import { loadBrandKit } from '@/lib/org-brand-kit'
 
 export type FinalizeContractPdfResult = {
   /** Storage path of the contract's PDF (existing or just made); null when it could not be made. */
@@ -32,10 +33,12 @@ export async function ensureContractPdf(admin: SupabaseClient, contractId: strin
   }
 
   try {
-    const documentBrand = await getDocumentBrand(admin, orgId)
+    const [documentBrand, { kit }] = await Promise.all([getDocumentBrand(admin, orgId), loadBrandKit(admin, orgId)])
+    // The company's own terms (its brand kit) — never another company's, never none. Retried like any failed PDF.
+    if (!kit.contractTerms) return { path: null, created: false, error: 'The company has no contract terms set' }
     // Dynamic import: @react-pdf/renderer must not load in the edge runtime.
     const { generateContractPdf } = await import('@/lib/contracts/generatePdf')
-    const pdfBuffer = await generateContractPdf(contract as never, documentBrand)
+    const pdfBuffer = await generateContractPdf(contract as never, documentBrand, kit.contractTerms)
 
     const type = contract.agreement_type || 'installation'
     const prefix = type === 'contingency' ? 'contingency' : type === 'repair' ? 'repair_agreement' : 'contract'

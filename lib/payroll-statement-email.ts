@@ -106,7 +106,7 @@ export async function sendPayrollStatementEmail(input: {
   brand: OrgBrand
   /** The paying company's link target (lib/company-links loadOrgForLinks): the statement link uses its address. */
   linkOrg: AppUrlOrg
-  /** The company's pay-document look (loadPayDocumentLook); left out = neutral colors and no math, the original company's bundled logo. */
+  /** The company's pay-document look (loadPayDocumentLook); left out = neutral colors, no math and no logo. */
   look?: StatementLook
   attachPdf?: boolean
   /** The paying company: a demo company's mail is logged, never sent. */

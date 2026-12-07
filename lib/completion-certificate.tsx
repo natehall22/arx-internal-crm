@@ -1,20 +1,17 @@
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
-import { readFileSync, existsSync } from 'fs'
 import { PRODUCT_NAME } from '@/lib/product'
-import { join } from 'path'
 import { jsPDF } from 'jspdf'
-import { drawLogo } from '@/lib/pdf/logo-fit'
+import { drawLogo, type LogoImage } from '@/lib/pdf/logo-fit'
 import { SupabaseClient } from '@supabase/supabase-js'
 import { FILES_BUCKET, buildJobDocumentStoragePath } from '@/lib/files/storage'
 import { newDocumentInsert } from '@/lib/files/documents'
 import { formatPhoneDashed } from '@/lib/format'
-import { getOrgBrand, usesOriginalCompanyAssets, type OrgBrand } from '@/lib/org-brand'
+import { getOrgBrand, type OrgBrand } from '@/lib/org-brand'
+import { loadBrandKit } from '@/lib/org-brand-kit'
+import { loadDocumentLogoImage } from '@/lib/org-logo-serve'
 
 export const COMPLETION_CERTIFICATE_CATEGORY = 'completion_certificate'
 export const COMPLETION_CERTIFICATE_TITLE = 'Certificate of Completion'
-
-/** Printed signature line for the company's authorized representative (certificate template). */
-const COMPLETION_CERTIFICATE_AUTH_REP_NAME = 'Nathan Hall'
 
 type JoinedCustomer = { id?: string | null; name?: string | null; email?: string | null; phone?: string | null }
 
@@ -51,7 +48,10 @@ export function buildCompletionCertificatePdfBuffer(args: {
   companyAddress: string
   companyPhone: string | null
   companyEmail: string | null
-  logoAbsolutePath?: string | null
+  /** The company's document logo (brand kit, else its uploaded logo: loadDocumentLogoImage). null = no logo. */
+  logo: LogoImage | null
+  /** Name printed above the signature line (brand kit `certificateSigner`). null = the line is left blank to sign by hand. */
+  signerName: string | null
   jobNumber?: string | null
   customerName: string
   propertyAddress: string
@@ -87,16 +87,9 @@ export function buildCompletionCertificatePdfBuffer(args: {
   doc.text(meta, pageW / 2, y, { align: 'center' })
   y += meta.length * 12 + 8
 
-  if (args.logoAbsolutePath && existsSync(args.logoAbsolutePath)) {
-    try {
-      const buf = readFileSync(args.logoAbsolutePath)
-      const b64 = buf.toString('base64')
-      const dataUrl = `data:image/png;base64,${b64}`
-      const drawn = drawLogo(doc, { data: dataUrl, format: 'PNG' }, { x: pageW / 2 - 58, y, maxW: 116, maxH: 78, valign: 'top' })
-      if (drawn) y += 86 // the box height (78) + gap, so the text below does not move
-    } catch {
-      /* skip broken logo */
-    }
+  if (args.logo) {
+    const drawn = drawLogo(doc, args.logo, { x: pageW / 2 - 58, y, maxW: 116, maxH: 78, valign: 'top' })
+    if (drawn) y += 86 // the box height (78) + gap, so the text below does not move
   }
 
   doc.setFont('helvetica', 'bold')
@@ -177,7 +170,7 @@ export function buildCompletionCertificatePdfBuffer(args: {
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(11)
   doc.setTextColor(17, 24, 39)
-  doc.text(COMPLETION_CERTIFICATE_AUTH_REP_NAME, boxLeft, sigY - 3)
+  if (args.signerName) doc.text(args.signerName, boxLeft, sigY - 3)
   doc.setLineWidth(0.75)
   doc.line(boxLeft, sigY, boxLeft + colW, sigY)
   doc.setFont('helvetica', 'normal')
@@ -285,12 +278,13 @@ export async function generateCompletionCertificateDocument(
 
   const customer = firstJoin<JoinedCustomer>((job as any).customer)
   const generatedDate = new Date().toISOString()
-  const brand = await getOrgBrand(supabase, args.orgId)
-  const logoPath = usesOriginalCompanyAssets(brand) ? join(process.cwd(), 'public', 'brand', 'arx-shield.png') : null
+  const [brand, { kit }] = await Promise.all([getOrgBrand(supabase, args.orgId), loadBrandKit(supabase, args.orgId)])
+  const logo = await loadDocumentLogoImage(supabase, args.orgId, kit.documentLogo)
 
   const pdfBuffer = buildCompletionCertificatePdfBuffer({
     ...completionCertificateCompany(brand),
-    logoAbsolutePath: logoPath,
+    logo,
+    signerName: kit.certificateSigner,
     jobNumber: (job as any).job_number,
     customerName: customer?.name || 'Customer',
     propertyAddress: (job as any).address_text || '',

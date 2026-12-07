@@ -36,7 +36,7 @@ Stated here in one or two lines; the full rule (with its paths, tests and histor
 **Money**
 - Commission/OPP base = signed contract + signed change orders + issued lot-work extras, minus SALES TAX only; never the dealer fee; ONE writer `lib/job-commission-base.ts` → `money-and-invoicing.md`.
 - "Paid in full" is ONE rule (`lib/job-collection.ts`); sale credit written only by `lib/deal-sale-credit.ts`; super admin = owner via `isSuperAdmin()` only → `money-and-invoicing.md`.
-- Never hard-delete a contract (void it, keep the PDF); contract terms have ONE source (`lib/contracts/terms.ts`); a completed contract never leaves `completed`; new post-signing side effects are named steps in `finishSignedContract` → `quotes-and-signing.md`.
+- Never hard-delete a contract (void it, keep the PDF); contract terms have ONE source per company (its brand kit, `lib/org-brand-kit.ts`); a completed contract never leaves `completed`; new post-signing side effects are named steps in `finishSignedContract` → `quotes-and-signing.md`.
 - A cancelled job is written only by the cancel route, and only admins and owners may cancel or undo (`canCancelJob`); job-based "sales" / "ops work" queries exclude `cancelled` → `jobs-and-production.md`.
 - Payroll: per-company pay week, only an owner approves, Approve is one DB transaction, a week's total has ONE definition (`PAY_LINE_SOURCES`) → `payroll.md`.
 

@@ -1,18 +1,16 @@
 import { jsPDF } from 'jspdf'
 
 import type { DocumentBrand } from '@/lib/org-brand'
+import type { ContractTermsSet } from '@/lib/org-brand-kit'
 import {
   contractShingleFieldLabel,
   contractShingleLabel,
-  CONTINGENCY_TERMS,
   formatContractDate as formatDate,
   INSTALLATION_SIGNING_STATEMENT,
-  INSTALLATION_TERMS,
   installationAcknowledgements,
   NOTICE_OF_CANCELLATION_CANCEL_LINE,
   NOTICE_OF_CANCELLATION_TITLE,
   noticeOfCancellation,
-  REPAIR_TERMS,
 } from '@/lib/contracts/terms'
 
 export interface ContractData {
@@ -93,7 +91,7 @@ function wrapText(doc: jsPDF, text: string, maxWidth: number): string[] {
   return lines
 }
 
-function generateContingencyPdf(contract: ContractData, brand: DocumentBrand): Buffer {
+function generateContingencyPdf(contract: ContractData, brand: DocumentBrand, terms: ContractTermsSet): Buffer {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' })
   const pageWidth = 612
   const pageHeight = 792
@@ -161,7 +159,7 @@ function generateContingencyPdf(contract: ContractData, brand: DocumentBrand): B
   doc.line(margin, y, pageWidth - margin, y)
   y += 12
   doc.setFont('helvetica', 'normal')
-  for (const term of CONTINGENCY_TERMS) addWrapped(term)
+  for (const term of terms.contingency) addWrapped(term)
   y += 8
 
   doc.setFont('helvetica', 'bold')
@@ -215,7 +213,7 @@ function generateContingencyPdf(contract: ContractData, brand: DocumentBrand): B
   return Buffer.from(doc.output('arraybuffer'))
 }
 
-function generateRepairPdf(contract: ContractData, brand: DocumentBrand): Buffer {
+function generateRepairPdf(contract: ContractData, brand: DocumentBrand, terms: ContractTermsSet): Buffer {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' })
   const pageWidth = 612
   const pageHeight = 792
@@ -296,7 +294,7 @@ function generateRepairPdf(contract: ContractData, brand: DocumentBrand): Buffer
   y += 10
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(7.5)
-  for (const term of REPAIR_TERMS) addWrapped(term, 7.5, 8)
+  for (const term of terms.repair) addWrapped(term, 7.5, 8)
   doc.setFontSize(9)
   y += 6
 
@@ -356,13 +354,13 @@ function generateRepairPdf(contract: ContractData, brand: DocumentBrand): Buffer
   return Buffer.from(doc.output('arraybuffer'))
 }
 
-/** Clause wording (lib/contracts/terms.ts) still names the original company; per-company templates are slice 2b (docs/multi-company-plan.md). */
-export async function generateContractPdf(contract: ContractData, brand: DocumentBrand): Promise<Buffer> {
+/** `terms`: the company's own agreement terms (its brand kit, lib/org-brand-kit.ts). */
+export async function generateContractPdf(contract: ContractData, brand: DocumentBrand, terms: ContractTermsSet): Promise<Buffer> {
   if (contract.agreement_type === 'contingency') {
-    return generateContingencyPdf(contract, brand)
+    return generateContingencyPdf(contract, brand, terms)
   }
   if (contract.agreement_type === 'repair') {
-    return generateRepairPdf(contract, brand)
+    return generateRepairPdf(contract, brand, terms)
   }
 
   const doc = new jsPDF({
@@ -626,7 +624,7 @@ export async function generateContractPdf(contract: ContractData, brand: Documen
   doc.text('Terms And Conditions', pageWidth / 2, y, { align: 'center' })
   y += 25
 
-  for (const section of INSTALLATION_TERMS) {
+  for (const section of terms.installation) {
     checkNewPage(40)
     
     doc.setFont('helvetica', 'bold')
