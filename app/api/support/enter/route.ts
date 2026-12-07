@@ -13,7 +13,8 @@ export const dynamic = 'force-dynamic'
 /**
  * POST { orgId, actingAsUserId? } — platform staff only. Starts a support session (view-only) as the company's owner, or as
  * the named active user. On an address that may serve that company the cookie is set here; otherwise the answer is a one-minute
- * hand-off link on the company's own address (lib/support/token.ts), which sets it there.
+ * hand-off on the company's own address (lib/support/token.ts), which sets it there: from the platform address (hq) as
+ * `{ handoff: { action, token } }` for a POST form, elsewhere (during the overlap) as a one-minute GET link.
  */
 export async function POST(request: Request) {
   const guard = await requirePlatformStaffApi(request)
@@ -38,5 +39,10 @@ export async function POST(request: Request) {
   const url = companyAppUrl((org as { subdomain?: string | null } | null)?.subdomain ?? null)
   const token = url ? await signSupportToken({ ...entered.payload, k: 'handoff', n: crypto.randomUUID(), exp: Math.min(entered.payload.exp, Date.now() + SUPPORT_HANDOFF_MAX_MS) }) : null
   if (!url || !token) return NextResponse.json({ error: "Open this company's own web address to enter it." }, { status: 409 })
+  // From the platform address the token travels in a POST body (a form the screen submits), never in a URL: no server log,
+  // browser history or Referer ever holds it. The company address checks that the post came from the platform address.
+  if (fence.kind === 'org' && fence.source === 'platform') {
+    return NextResponse.json({ ok: true, handoff: { action: `${url.replace(/\/+$/, '')}/api/support/handoff`, token } }, { headers: { 'cache-control': 'no-store' } })
+  }
   return NextResponse.json({ ok: true, redirect: `${url.replace(/\/+$/, '')}/api/support/handoff?t=${encodeURIComponent(token)}` })
 }

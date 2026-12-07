@@ -7,6 +7,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { isPlatformOrgId } from '@/lib/company-host'
 import { INDUSTRY_PROFILES, storedProfileId, type IndustryProfileId } from '@/lib/industry-profiles'
 import { isOrgFeature, ORG_FEATURE_KEYS, resolveOrgEntitlements, type OrgFeature, type OrgFeatures } from '@/lib/org-features'
 
@@ -18,6 +19,7 @@ export async function listPlanCompanies(admin: SupabaseClient): Promise<PlanComp
   const { data, error } = await admin.from('orgs').select('id, name, plan:plan_entitlements, profile:settings->profile')
   if (error) throw new Error(`plans: ${error.message}`)
   return ((data as Array<{ id: string; name: string | null; plan: unknown; profile: unknown }> | null) ?? [])
+    .filter((o) => !isPlatformOrgId(o.id)) // the platform org is no company: it has no plan
     .map((o) => ({
       orgId: o.id,
       name: o.name || 'Company',
@@ -33,6 +35,7 @@ export type PlanChange = { orgId: string; staffUserId: string; feature: unknown;
 
 /** One toggle. Validates the key and value, then calls the atomic SQL function. Returns the company's new full plan. */
 export async function setPlanEntitlement(admin: SupabaseClient, c: PlanChange): Promise<{ ok: true; entitlements: OrgFeatures } | { ok: false; status: number; error: string }> {
+  if (isPlatformOrgId(c.orgId)) return { ok: false, status: 404, error: 'No such company' }
   if (!isOrgFeature(c.feature)) return { ok: false, status: 400, error: 'Unknown module' }
   if (typeof c.entitled !== 'boolean') return { ok: false, status: 400, error: 'entitled must be true or false' }
   const feature: OrgFeature = c.feature

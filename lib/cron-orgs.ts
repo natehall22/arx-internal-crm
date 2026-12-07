@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { profileAllowedOnThisDeployment } from '@/lib/auth'
+import { isPlatformOrgId } from '@/lib/company-host'
 import { orgTimeZone } from '@/lib/timezone'
 
 /**
@@ -11,6 +12,8 @@ import { orgTimeZone } from '@/lib/timezone'
  *   in prod, 0 active users) from ever getting checkups, scheduled reports, follow-up routing or email.
  * - Inside the per-copy fence: when env DEPLOYMENT_ORG_ID is set, only that company (same rule as sign-in,
  *   `profileAllowedOnThisDeployment`), so two copies sharing one database never both run a company's jobs.
+ *
+ * - Never the platform org (env PLATFORM_ORG_ID, lib/company-host.ts): it holds platform staff, not a company.
  *
  * Every row keeps its own org: callers loop these ids and scope every query with `.eq('org_id', id)`.
  */
@@ -45,7 +48,8 @@ export async function loadCronOrgs(admin: SupabaseClient): Promise<CronOrg[]> {
   if (error) throw new Error(`orgs fetch failed: ${error.message}`)
   const active = await orgIdsWithActiveUsers(admin)
   return (data || [])
-    .filter((o) => active.has(o.id as string) && profileAllowedOnThisDeployment(o.id as string))
+    // The platform org (env PLATFORM_ORG_ID) is no company: its active users are platform staff, never a job's audience.
+    .filter((o) => active.has(o.id as string) && profileAllowedOnThisDeployment(o.id as string) && !isPlatformOrgId(o.id as string))
     .map((o) => ({
       id: o.id as string,
       settings: (o.settings as Record<string, unknown> | null) ?? null,

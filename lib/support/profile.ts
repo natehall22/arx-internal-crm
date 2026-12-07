@@ -19,6 +19,7 @@ import { createHash } from 'crypto'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { isPlatformOrgId } from '@/lib/company-host'
 import { isIndustryProfileId, type IndustryProfileId } from '@/lib/industry-profiles'
 import { applyIndustryProfile, loadProfileSwitchInputs, planProfileSwitch, type ProfileSwitchPlan } from '@/lib/org-profile-server'
 
@@ -33,6 +34,7 @@ export function fingerprintOf(settings: { features: unknown; profile?: unknown }
 
 /** null = no such company. `original` = the original company (server-only `orgs.original_brand` flag). */
 async function findCompany(admin: SupabaseClient, orgId: string): Promise<{ original: boolean } | null> {
+  if (isPlatformOrgId(orgId)) return null // the platform org is no company
   // org-scope-ok: cross-company on purpose — the platform owner's own screen (callers are platform staff only); looks one company up by id
   const { data, error } = await admin.from('orgs').select('id, original_brand').eq('id', orgId).maybeSingle()
   if (error) throw new Error(`profile: ${error.message}`)

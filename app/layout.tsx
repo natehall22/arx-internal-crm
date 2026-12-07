@@ -54,9 +54,10 @@ export async function generateMetadata(): Promise<Metadata> {
   const fence = await getRequestHostFence()
   if (fence.kind === 'open') return LEGACY_METADATA
   // Host-scoped icon route (its square icon, else its logo fitted in a square): no company id in the page.
-  const icon = fence.kind === 'org' ? '/api/company-icon' : null
+  // The platform address (hq) is no company: no company icon (its icon route is not served there).
+  const icon = fence.kind === 'org' && fence.source !== 'platform' ? '/api/company-icon' : null
   return {
-    title: 'CRM',
+    title: fence.kind === 'org' && fence.source === 'platform' ? PRODUCT_NAME : 'CRM',
     description: 'CRM and estimating',
     ...(icon ? { icons: { icon: [{ url: icon }], apple: [{ url: `${icon}?for=apple` }] } } : {}),
     appleWebApp: { capable: true, statusBarStyle: 'default', title: 'CRM' },
@@ -79,6 +80,10 @@ export default async function RootLayout({
   children: React.ReactNode
 }) {
   const orgBootstrap = await loadRequestOrgBootstrap()
+  // The platform address serves only /support and sign-in (middleware.ts): no CRM widgets, no service worker there (their
+  // APIs are not served on it).
+  const hostFence = await getRequestHostFence()
+  const platform = hostFence.kind === 'org' && hostFence.source === 'platform'
   return (
     <html lang="en">
       <head>
@@ -90,16 +95,22 @@ export default async function RootLayout({
         <OrgBootstrapProvider value={orgBootstrap}>
         <AIAssistantProvider>
           {children}
-          <ServiceWorkerRegistration />
+          {platform ? null : <ServiceWorkerRegistration />}
           <InAppHistoryTracker />
           <Toaster />
           <ConfirmHost />
-          <SessionOnly>
-            <SessionKeepalive />
-            <AppointmentFeedbackPrompt />
-            <SetterFeedbackPrompt />
-            <AIAssistantWrapper />
-          </SessionOnly>
+          {platform ? (
+            <SessionOnly>
+              <SessionKeepalive />
+            </SessionOnly>
+          ) : (
+            <SessionOnly>
+              <SessionKeepalive />
+              <AppointmentFeedbackPrompt />
+              <SetterFeedbackPrompt />
+              <AIAssistantWrapper />
+            </SessionOnly>
+          )}
         </AIAssistantProvider>
         </OrgBootstrapProvider>
       </body>

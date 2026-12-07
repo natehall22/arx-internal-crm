@@ -6,6 +6,23 @@ type Company = { orgId: string; name: string; always: boolean; expiresAt: string
 
 const until = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 
+/**
+ * From the platform address the one-time token goes to the company's address in a POST body (a plain form submit), so it is never
+ * in a URL, a server log or the browser history. The company address accepts it only from the platform address (Origin check).
+ */
+function postHandoff(action: string, token: string) {
+  const form = document.createElement('form')
+  form.method = 'POST'
+  form.action = action
+  const t = document.createElement('input')
+  t.type = 'hidden'
+  t.name = 't'
+  t.value = token
+  form.appendChild(t)
+  document.body.appendChild(form)
+  form.submit()
+}
+
 export default function SupportCompanies({ companies }: { companies: Company[] }) {
   const [picked, setPicked] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState<string | null>(null)
@@ -16,7 +33,8 @@ export default function SupportCompanies({ companies }: { companies: Company[] }
     setError(null)
     try {
       const res = await fetch('/api/support/enter', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orgId, actingAsUserId }) })
-      const j = (await res.json().catch(() => ({}))) as { redirect?: string; error?: string }
+      const j = (await res.json().catch(() => ({}))) as { redirect?: string; handoff?: { action?: string; token?: string }; error?: string }
+      if (res.ok && j.handoff?.action && j.handoff.token) return postHandoff(j.handoff.action, j.handoff.token)
       if (!res.ok || !j.redirect) throw new Error(j.error || 'Could not enter')
       window.location.assign(j.redirect)
     } catch (e) {

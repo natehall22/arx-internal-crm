@@ -1,5 +1,6 @@
 import { getRequestHostFence } from '@/lib/company-host-server'
 import { orgLogoHref } from '@/lib/files/files-object'
+import { PRODUCT_NAME } from '@/lib/product'
 import { createServiceClient } from '@/lib/supabase/service'
 
 /**
@@ -13,6 +14,7 @@ export type LoginCompany =
   | { state: 'apex' } // the bare product domain: no company, no sign-in form
   | { state: 'unknown' } // no such company (middleware 404s first; belt and braces)
   | { state: 'unavailable' } // lookup failed
+  | { state: 'platform' } // the platform address (hq.<base>): platform staff sign-in, no company shown
   | { state: 'company'; orgId: string; name: string; email: string; logoSrc: string | null }
 
 export async function loadLoginCompany(): Promise<LoginCompany> {
@@ -23,6 +25,7 @@ export async function loadLoginCompany(): Promise<LoginCompany> {
     if (fence.reason === 'lookup_error') return { state: 'unavailable' }
     return { state: 'unknown' }
   }
+  if (fence.source === 'platform') return { state: 'platform' }
   const { data: row, error } = await createServiceClient()
     .from('orgs')
     .select('id, name, email, logo_url, settings')
@@ -43,6 +46,7 @@ export async function loadLoginCompany(): Promise<LoginCompany> {
 /** What AuthShell shows for a signed-out page. `null` = the original company's look (legacy only). */
 export function authShellCompanyFor(login: LoginCompany): { name: string | null; logoSrc: string | null } | null {
   if (login.state === 'legacy') return null
+  if (login.state === 'platform') return { name: PRODUCT_NAME, logoSrc: null }
   if (login.state === 'company') return { name: login.name || null, logoSrc: login.logoSrc }
   return { name: null, logoSrc: null }
 }

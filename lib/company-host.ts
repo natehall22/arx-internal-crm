@@ -25,7 +25,55 @@ export const RESERVED_SUBDOMAINS: ReadonlySet<string> = new Set([
   'www', 'app', 'api', 'admin', 'auth', 'login', 'mail', 'email', 'smtp', 'status', 'help', 'support', 'docs',
   'static', 'assets', 'cdn', 'm', 'mobile', 'dev', 'staging', 'preview', 'test',
   'arx', // reserved for managing CRM customers (Nathan, 2026-11-12); see docs/domain-cutover.md
+  'hq', // the platform's own address (PLATFORM_SUBDOMAIN below; Nathan, 2026-12-07); mirrored by migration 202612070050
 ])
+
+/* ------------------------------------------------------------------------ *
+ * The platform address (hq.<APP_BASE_DOMAIN>): /support, its APIs and sign-in, nothing else (middleware.ts).
+ * Off unless env PLATFORM_ORG_ID names the platform org — a company-less org whose users are platform staff
+ * (docs/support-access.md → HQ setup). Unset = hq is a reserved name like any other (404), exactly as before.
+ * ------------------------------------------------------------------------ */
+
+export const PLATFORM_SUBDOMAIN = 'hq'
+
+/** env PLATFORM_ORG_ID (trimmed); null = the platform address is off. The one reader of that variable. */
+export function platformOrgId(): string | null {
+  return process.env.PLATFORM_ORG_ID?.trim() || null
+}
+
+/** Is this the platform org (never a company: fenced to the platform address only, left out of crons and plan lists)? */
+export function isPlatformOrgId(orgId: string | null | undefined): boolean {
+  const p = platformOrgId()
+  return !!p && !!orgId && orgId === p
+}
+
+/**
+ * env SUPPORT_HQ_ONLY=1: /support and the staff APIs exist ONLY on the platform address (company, legacy and apex hosts
+ * answer 404). Ignored while the platform address is off, so it can never take /support away from everywhere.
+ */
+export function supportHqOnly(): boolean {
+  return process.env.SUPPORT_HQ_ONLY?.trim() === '1' && !!platformOrgId() && !!appBaseDomain()
+}
+
+/**
+ * The platform address (hq.<APP_BASE_DOMAIN>, lib/company-host.ts) serves ONLY these: the staff screen and its APIs, sign-in /
+ * sign-out / session refresh, and static files. The company side of a support session (hand-off, exit, upgrade) lives on the
+ * company's own address, so it is NOT here. Exact paths; `/support/…` sub-pages included.
+ */
+const PLATFORM_PATHS: ReadonlySet<string> = new Set(['/support', '/login', '/api/auth/login', '/api/auth/logout', '/api/auth/refresh', '/api/support/enter', '/api/support/plans', '/api/support/profile'])
+/** Static files the sign-in page and /support need (Next assets are outside the matcher already). */
+const isPlatformStatic = (p: string) => p.startsWith('/_next/') || p === '/favicon.ico' || p === '/manifest.json' || /^\/[\w.-]+\.(png|svg|ico|webmanifest)$/.test(p)
+export const isPlatformPath = (p: string): boolean => PLATFORM_PATHS.has(p) || p.startsWith('/support/') || isPlatformStatic(p)
+/** Where a sign-in on the platform address may land: the staff screen only (never another host, never an API). */
+export const isPlatformPagePath = (p: string): boolean => p === '/support' || (p.startsWith('/support/') && !p.includes('//'))
+/** Staff-only paths: with SUPPORT_HQ_ONLY=1 they exist only on the platform address (company, legacy, apex → 404). */
+export const isPlatformOnlyPath = (p: string): boolean =>
+  p === '/support' || p.startsWith('/support/') || ['/api/support/enter', '/api/support/plans', '/api/support/profile'].some((x) => p === x || p.startsWith(`${x}/`))
+
+/** `https://hq.<APP_BASE_DOMAIN>` while the platform address is on, else null. Built from env only, never from a request. */
+export function platformAppUrl(baseDomain: string | null = appBaseDomain()): string | null {
+  return baseDomain && platformOrgId() ? `https://${PLATFORM_SUBDOMAIN}.${baseDomain}` : null
+}
 
 /** Header the iPhone app sends with every request once the user has entered their company code. */
 export const COMPANY_CODE_HEADER = 'x-company-code'
@@ -65,6 +113,7 @@ export type HostKind =
   | { kind: 'legacy' } // any other address (legacy hosting address, localhost, previews): unfenced during the overlap
   | { kind: 'apex' } // the bare product domain or www.: no company
   | { kind: 'company'; subdomain: string }
+  | { kind: 'platform' } // hq.<APP_BASE_DOMAIN> while PLATFORM_ORG_ID is set: platform staff only
   | { kind: 'invalid' } // under the base domain but not a usable company name (nested, reserved, malformed)
 
 /** The host this request arrived on (the Host header; never a forwarded one) — the one source for connect flows' return host. */
@@ -91,6 +140,7 @@ export function classifyHost(host: string | null | undefined, baseDomain: string
   const suffix = `.${baseDomain}`
   if (!h.endsWith(suffix)) return { kind: 'legacy' }
   const label = h.slice(0, -suffix.length)
+  if (label === PLATFORM_SUBDOMAIN && platformOrgId()) return { kind: 'platform' }
   const sub = normalizeSubdomain(label)
   if (!sub || label.includes('.')) return { kind: 'invalid' }
   return { kind: 'company', subdomain: sub }
@@ -296,7 +346,7 @@ export const COMPANY_LOOKUP_UNAVAILABLE = 'company_lookup_unavailable'
 
 export type CompanyFence =
   | { kind: 'open' }
-  | { kind: 'org'; orgId: string; source: 'deployment' | 'host' | 'header' }
+  | { kind: 'org'; orgId: string; source: 'deployment' | 'host' | 'header' | 'platform' }
   | { kind: 'closed'; reason: 'unknown_company' | 'apex' | 'lookup_error' | 'conflict' }
 
 /** Lookups middleware already did for this request (see `signResolvedLookups`); skip the DB for these. */
@@ -307,7 +357,7 @@ export async function resolveCompanyFence(input: {
   companyCode?: string | null
   resolved?: ResolvedLookups | null
 }): Promise<CompanyFence> {
-  const candidates: Array<{ orgId: string; source: 'deployment' | 'host' | 'header' }> = []
+  const candidates: Array<{ orgId: string; source: 'deployment' | 'host' | 'header' | 'platform' }> = []
 
   const pinned = deploymentOrgId()
   if (pinned) candidates.push({ orgId: pinned, source: 'deployment' })
@@ -316,6 +366,10 @@ export async function resolveCompanyFence(input: {
   const host = classifyHost(input.host, base)
   if (host.kind === 'apex') return { kind: 'closed', reason: 'apex' }
   if (host.kind === 'invalid') return { kind: 'closed', reason: 'unknown_company' }
+  if (host.kind === 'platform') {
+    // A per-company copy (DEPLOYMENT_ORG_ID) never serves the platform address: the two disagree → closed below.
+    candidates.push({ orgId: platformOrgId() as string, source: 'platform' })
+  }
   if (host.kind === 'company') {
     const found = input.resolved?.host ?? (await lookupCompanyBySubdomain(host.subdomain))
     if (found.status === 'error') return { kind: 'closed', reason: 'lookup_error' }
@@ -340,8 +394,12 @@ export async function resolveCompanyFence(input: {
   return { kind: 'org', orgId: first.orgId, source: first.source }
 }
 
-/** May a profile in `orgId` act on this request? */
+/**
+ * May a profile in `orgId` act on this request? The platform org is admitted ONLY on the platform address (never on an
+ * open / legacy, company or company-code fence), and the platform address admits only the platform org.
+ */
 export function fenceAllowsOrg(fence: CompanyFence, orgId: string | null | undefined): boolean {
+  if (isPlatformOrgId(orgId)) return fence.kind === 'org' && fence.source === 'platform' && orgId === fence.orgId
   if (fence.kind === 'open') return true
   if (fence.kind === 'closed') return false
   return !!orgId && orgId === fence.orgId

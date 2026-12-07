@@ -23,8 +23,6 @@ export default async function LoginPage({
 }: {
   searchParams?: { next?: string; error?: string; inactive?: string }
 }) {
-  const nextParam = searchParams?.next || '/today'
-  const nextPath = nextParam.startsWith('/') ? nextParam : '/today'
   const errorMessage = searchParams?.error || ''
   const inactiveSession =
     searchParams?.inactive === '1' || searchParams?.inactive === 'true'
@@ -33,6 +31,11 @@ export default async function LoginPage({
   const login = await loadLoginCompany()
   if (login.state === 'unknown') notFound()
   const company = authShellCompanyFor(login)
+  // The platform address serves only /support; the sign-in route sends anything else there too.
+  const home = login.state === 'platform' ? '/support' : '/today'
+  const nextParam = searchParams?.next || home
+  const nextPath = nextParam.startsWith('/') ? nextParam : home
+  const platform = login.state === 'platform'
 
   if (login.state === 'apex' || login.state === 'unavailable') {
     return (
@@ -49,10 +52,10 @@ export default async function LoginPage({
   return (
     <AuthShell
       title="Sign in"
-      subtitle="Your CRM and estimating tools."
+      subtitle={platform ? 'Platform staff only.' : 'Your CRM and estimating tools.'}
       company={company}
       footer={
-        <>
+        platform ? undefined : <>
           <ForgotPasswordForm />
           {login.state === 'legacy' ? (
             <Link href="/" className="mt-3 inline-block text-[#E2BF73] hover:text-[#EBCD8B]">

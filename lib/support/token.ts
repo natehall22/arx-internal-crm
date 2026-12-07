@@ -83,8 +83,8 @@ export function supportCookieFrom(cookies: { getAll: () => Array<{ name: string;
 export const SUPPORT_REQUEST_HEADER = 'x-support-request'
 /** Request methods that cannot change anything. */
 export const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS'])
-/** The two POSTs a view-only session must still be able to make. */
-export const SUPPORT_ALWAYS_ALLOWED_PATHS: ReadonlySet<string> = new Set(['/api/support/exit', '/api/support/upgrade'])
+/** The POSTs a view-only session must still be able to make (the hand-off replaces the session; it checks everything itself). */
+export const SUPPORT_ALWAYS_ALLOWED_PATHS: ReadonlySet<string> = new Set(['/api/support/exit', '/api/support/upgrade', '/api/support/handoff'])
 
 /**
  * Doors a support session may never use, in ANY mode and with ANY method (several of them write on a GET): connecting an outside

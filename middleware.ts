@@ -13,6 +13,9 @@ import {
   lookupSubdomainAlias,
   normalizeSubdomain,
   signResolvedLookups,
+  isPlatformOnlyPath,
+  isPlatformPath,
+  supportHqOnly,
   type ResolvedLookups,
 } from '@/lib/company-host'
 import { SAFE_METHODS, SUPPORT_REQUEST_HEADER, supportCookieFrom, supportRequestRefusal, verifySupportToken } from '@/lib/support/token'
@@ -32,11 +35,13 @@ export async function middleware(request: NextRequest) {
   // code company_lookup_unavailable (never 401, so clients keep their session). Off while APP_BASE_DOMAIN is unset.
   const gate = await companyHostGate(request)
   if (gate.response) return gate.response
+  // The platform address passed its allow-list (platformOnly): no support session ever applies there (the cookie is host-only and
+  // set only on company addresses), so the support branch below is skipped.
+  const support = gate.platform ? null : await verifySupportToken(supportCookieFrom(request.cookies), 'session')
   // Every pass-through carries the gate's lookups (signed) and never a client-sent copy of that header.
   // Support session (lib/support/): a cookie WE signed. Middleware only reads it (signature + expiry); resolveAuth re-checks the
   // grant on every request. It adds the method + path header resolveAuth enforces writes with (a client-sent copy was deleted in
   // the gate), and in view-only mode refuses every write itself with a 403, before any route or server action runs.
-  const support = await verifySupportToken(supportCookieFrom(request.cookies), 'session')
   if (support) {
     gate.requestHeaders.set(SUPPORT_REQUEST_HEADER, `${request.method.toUpperCase()} ${pathname}`)
     const refusal = supportRequestRefusal(request.method, pathname, support.l)
@@ -148,7 +153,8 @@ function supportRefusalPage(message: string): NextResponse {
   return new NextResponse(html, { status: 403, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } })
 }
 
-type GateResult = { response: NextResponse | null; requestHeaders: Headers }
+type GateResult = { response: NextResponse | null; requestHeaders: Headers; platform?: boolean }
+
 
 async function companyHostGate(request: NextRequest): Promise<GateResult> {
   const requestHeaders = new Headers(request.headers)
@@ -160,6 +166,18 @@ async function companyHostGate(request: NextRequest): Promise<GateResult> {
   const rawHost = request.headers.get('host') ?? request.nextUrl.host
   const host = classifyHost(rawHost)
   if (host.kind === 'invalid') return done(notFound(isApi))
+  if (host.kind === 'platform') {
+    const p = request.nextUrl.pathname
+    if (p === '/') {
+      const to = request.nextUrl.clone()
+      to.pathname = '/support'
+      to.search = ''
+      return done(NextResponse.redirect(to))
+    }
+    if (!isPlatformPath(p)) return done(notFound(isApi))
+    return { response: null, requestHeaders, platform: true }
+  }
+  if (supportHqOnly() && isPlatformOnlyPath(request.nextUrl.pathname)) return done(notFound(isApi))
 
   const resolved: ResolvedLookups = {}
   if (host.kind === 'company') {

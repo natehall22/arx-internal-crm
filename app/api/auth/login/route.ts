@@ -6,6 +6,8 @@ import {
   COMPANY_CODE_HEADER,
   RESOLVED_LOOKUPS_HEADER,
   fenceAllowsOrg,
+  isPlatformOrgId,
+  isPlatformPagePath,
   resolveCompanyFence,
   verifyResolvedLookups,
 } from '@/lib/company-host'
@@ -44,10 +46,16 @@ export async function POST(req: NextRequest) {
   const formData = await req.formData()
   const email = String(formData.get('email') ?? '')
   const password = String(formData.get('password') ?? '')
-  const nextPath =
-    String(formData.get('next') ?? '/dashboard').startsWith('/')
-      ? String(formData.get('next'))
-      : '/dashboard'
+  // Which company this address belongs to (lib/company-host.ts; middleware's signed lookup when present). Web sign-in
+  // reads the host only — no company-code header. Every refusal below waits out the same floor and says the same thing.
+  const host = req.headers.get('host') ?? req.nextUrl.host
+  const resolved = await verifyResolvedLookups(req.headers.get(RESOLVED_LOOKUPS_HEADER), host, req.headers.get(COMPANY_CODE_HEADER))
+  const fence = await resolveCompanyFence({ host, resolved: resolved ? { host: resolved.host } : null })
+  // The platform address serves only /support (middleware.ts), so that is where a sign-in there lands.
+  const onPlatform = fence.kind === 'org' && fence.source === 'platform'
+  const defaultNext = onPlatform ? '/support' : '/dashboard'
+  const asked = String(formData.get('next') ?? defaultNext)
+  const nextPath = asked.startsWith('/') && (!onPlatform || isPlatformPagePath(asked)) ? asked : defaultNext
 
   const loginError = async (message: string) => {
     await waitForFailureTarget(startedAt)
@@ -58,11 +66,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.redirect(errorUrl, { status: 303 })
   }
 
-  // Which company this address belongs to (lib/company-host.ts; middleware's signed lookup when present). Web sign-in
-  // reads the host only — no company-code header. Every refusal below waits out the same floor and says the same thing.
-  const host = req.headers.get('host') ?? req.nextUrl.host
-  const resolved = await verifyResolvedLookups(req.headers.get(RESOLVED_LOOKUPS_HEADER), host, req.headers.get(COMPANY_CODE_HEADER))
-  const fence = await resolveCompanyFence({ host, resolved: resolved ? { host: resolved.host } : null })
   if (fence.kind === 'closed') {
     return await loginError(fence.reason === 'lookup_error' ? UNAVAILABLE_LOGIN_ERROR : GENERIC_LOGIN_ERROR)
   }
@@ -113,6 +116,8 @@ export async function POST(req: NextRequest) {
   if (fence.kind === 'org' && (profileReadFailed || !fenceAllowsOrg(fence, profile?.org_id))) {
     return await refuse('account is not in this company')
   }
+  // The platform account signs in ONLY on the platform address (fenceAllowsOrg), never on an open / legacy one.
+  if (isPlatformOrgId(profile?.org_id) && !fenceAllowsOrg(fence, profile?.org_id)) return await refuse('platform account off the platform address')
   if (profile?.active === false) return await refuse('account disabled')
 
   // Build redirect URL

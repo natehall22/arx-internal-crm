@@ -16,7 +16,10 @@ export default function SupportBannerView({ company, user, level }: { company: s
     try {
       const res = await fetch(path, { method: 'POST' })
       if (!res.ok) throw new Error('failed')
-      window.location.assign(path === '/api/support/exit' ? '/' : window.location.pathname)
+      // Exit names where to go next (the platform screen on hq, or this address's home); anything else falls back to home.
+      const j = (await res.json().catch(() => ({}))) as { redirect?: unknown }
+      const next = typeof j.redirect === 'string' && (j.redirect === '/' || j.redirect.startsWith('https://')) ? j.redirect : '/'
+      window.location.assign(path === '/api/support/exit' ? next : window.location.pathname)
     } catch {
       setError(path === '/api/support/exit' ? 'Could not exit' : 'Could not switch')
       setBusy(null)
