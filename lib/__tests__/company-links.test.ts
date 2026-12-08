@@ -332,8 +332,7 @@ describe('wiring: each sent link is built on the record company address', () => 
     for (const f of [
       'components/inspection-report/CopyShareLinkButton.tsx',
       'components/inspection-report/ReportBuilder.tsx',
-      'components/contracts/ContractListItem.tsx',
-      'components/change-orders/ChangeOrdersSection.tsx',
+      'lib/signing-link-client.ts', // the one Copy link for contracts and change orders (SigningStatus)
       'app/admin/campaigns/page.tsx',
     ]) {
       const src = fs.readFileSync(path.join(root, f), 'utf8')

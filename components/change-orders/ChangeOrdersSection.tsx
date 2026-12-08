@@ -1,7 +1,6 @@
 'use client'
 
 import SigningStatus from '@/components/signing/SigningStatus'
-import { clientLinkBase } from '@/lib/app-url'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import ChangeOrderModal from './ChangeOrderModal'
@@ -154,30 +153,7 @@ export default function ChangeOrdersSection({
                   )}
                 </div>
               </div>
-              {co.status === 'pending_customer' ? (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      // Old links keep their token on the row; links made since hashing are fetched (not stored in the clear).
-                      let path = co.signing_token ? `/change-orders/sign/${co.signing_token}` : null
-                      if (!path) {
-                        const res = await fetch(`/api/signing-link/change-order/${co.id}`)
-                        const data = await res.json().catch(() => ({}))
-                        if (!res.ok || typeof data.path !== 'string') throw new Error('This link is no longer available')
-                        path = data.path
-                      }
-                      await navigator.clipboard.writeText(`${clientLinkBase()}${path}`)
-                      toast.success('Signing link copied to clipboard.')
-                    } catch (e) {
-                      toast.error(e instanceof Error ? e.message : 'Could not copy the link')
-                    }
-                  }}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-amber-600 text-white text-sm font-medium rounded-lg hover:bg-amber-700 min-h-[44px]"
-                >
-                  Copy Signing Link
-                </button>
-              ) : co.pdf_url ? (
+              {co.status === 'pending_customer' ? null : co.pdf_url ? (
                 <a
                   href={filesDocHref(co.pdf_storage_path, co.pdf_url) ?? undefined}
                   target="_blank"
@@ -219,7 +195,7 @@ export default function ChangeOrdersSection({
                 </span>
               )}
             </div>
-            {co.status === 'pending_customer' && <div className="px-4 pb-4"><SigningStatus kind="change-order" id={co.id} /></div>}
+            {co.status === 'pending_customer' && <div className="px-4 pb-4"><SigningStatus kind="change-order" id={co.id} waiting /></div>}
             </div>
           ))}
         </div>
