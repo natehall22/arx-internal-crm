@@ -115,3 +115,15 @@ describe('edit form', () => {
     expect(container.querySelector('.line-through')).toBeNull()
   })
 })
+
+describe('a user-typed bracket is kept (review L3)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { materialQtyDiffers, materialQtyForEdit } = require('@/lib/materials-order-overrides')
+  it('"4 rolls (2 extra)" differs from "4 rolls" and keeps its bracket in the box', () => {
+    expect(materialQtyDiffers('4 rolls (2 extra)', '4 rolls')).toBe(true)
+    expect(materialQtyForEdit('4 rolls (2 extra)')).toBe('4 rolls (2 extra)')
+  })
+  it('the CRM\'s own "(from measure)" still counts as the same amount', () => {
+    expect(materialQtyDiffers('3 (from measure)', '3')).toBe(false)
+  })
+})

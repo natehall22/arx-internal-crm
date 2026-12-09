@@ -54,7 +54,7 @@ export default function JobRunSheetRow({ jobId, canEdit }: { jobId: string; canE
         <span aria-hidden className="text-lg">📄</span>
         <div className="min-w-0 flex-1 basis-40">
           <p className="text-sm font-semibold text-[#2c2c2a]">Crew run sheet</p>
-          <p className="text-sm text-[#2c2c2a]">One page for the crew.</p>
+          <p className="text-sm text-[#2c2c2a]">For the crew.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <a href={`/api/ops/jobs/${jobId}/run-sheet/pdf`} target="_blank" rel="noopener noreferrer" className={btn}>Open</a>

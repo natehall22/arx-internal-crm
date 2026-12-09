@@ -37,7 +37,8 @@ export function dispatchMaterialOrderUpdated(jobId: string): void {
 /** Words that describe a quantity but are not part of the amount. Older rows carry them inside the qty text. */
 function stripQtyWords(text: string): string {
   return text
-    .replace(/\([^)]*\)/g, ' ')
+    // Only the CRM's own words: a bracket the user typed ("4 rolls (2 extra)") is part of what they want ordered.
+    .replace(/\(\s*(from (roof )?measure(ment)?|if needed)\s*\)/gi, ' ')
     .replace(/\b(from (roof )?measure|if needed)\b/gi, ' ')
     .replace(/^\s*~\s*/, '')
     .replace(/\s+/g, ' ')
