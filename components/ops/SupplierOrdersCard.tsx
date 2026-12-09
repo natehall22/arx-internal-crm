@@ -4,6 +4,9 @@ import { useCallback, useEffect, useState } from 'react'
 
 import PdfPages from '@/components/signing/PdfPages'
 import { supplierDisplayState, type MaterialsState } from '@/lib/job-materials-state'
+import { MATERIAL_ORDER_UPDATED_EVENT } from '@/lib/materials-order-overrides'
+import { isAddOnLineKey } from '@/lib/materials-order-addons'
+import { fetchSupplierOrders, type SupplierOrdersFetch } from '@/lib/supplier-orders-client'
 import type { SupplierOrdersView, SupplierCard, SupplierOrderPreview } from '@/lib/supplier-orders'
 
 type Preview = Omit<SupplierOrderPreview, 'pdf' | 'sheet'> & { hasPdf: boolean }
@@ -35,8 +38,13 @@ export default function SupplierOrdersCard({ jobId, onChanged, onState }: { jobI
   const [switching, setSwitching] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/ops/jobs/${jobId}/supplier-orders`)
-    const json = await res.json().catch(() => ({}))
+    let res: SupplierOrdersFetch
+    try {
+      res = await fetchSupplierOrders(jobId)
+    } catch {
+      return setError('Could not load supplier orders')
+    }
+    const json = res.json as any // the GET answer (SupplierOrdersView + canSend + materialsState), checked below
     if (!res.ok) return setError(json.error || 'Could not load supplier orders')
     if (json.setupMissing) return setSetupMissing(json.message)
     // A malformed answer must never take the whole job page down.
@@ -49,6 +57,15 @@ export default function SupplierOrdersCard({ jobId, onChanged, onState }: { jobI
   useEffect(() => {
     void load()
   }, [load])
+
+  // A quantity, exclude or per-line supplier change on the Materials Order List moves lines between these cards: reload.
+  useEffect(() => {
+    const onUpdated = (e: Event) => {
+      if ((e as CustomEvent<{ jobId?: string }>).detail?.jobId === jobId) void load()
+    }
+    window.addEventListener(MATERIAL_ORDER_UPDATED_EVENT, onUpdated)
+    return () => window.removeEventListener(MATERIAL_ORDER_UPDATED_EVENT, onUpdated)
+  }, [jobId, load])
 
   const loadPreview = useCallback(
     async (vendorId: string, kind: 'order' | 'cancellation', date: string, noteText: string) => {
@@ -280,6 +297,11 @@ export default function SupplierOrdersCard({ jobId, onChanged, onState }: { jobI
           )
         })}
       </ul>
+      {view.unassigned.some((l) => isAddOnLineKey(l.key)) && (
+        <p className="mt-2 rounded-ui bg-amber-50 px-3 py-2 text-sm text-[#7a4b00]">
+          No supplier yet: {view.unassigned.filter((l) => isAddOnLineKey(l.key)).map((l) => `${l.label}${l.qty ? ` (${l.qty})` : ''}`).join(', ')}. Pick one under “Order from” on the Materials Order List, or give the item a usual supplier in the price book.
+        </p>
+      )}
       {view.nonPo.map((g) => (
         <p key={`${g.source}-${g.trade}`} className="mt-2 rounded-lg bg-[#f2f1ee] px-3 py-2 text-sm">{g.label}</p>
       ))}

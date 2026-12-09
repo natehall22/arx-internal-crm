@@ -7,6 +7,7 @@ import {
   STARTER_LF_PER_BUNDLE,
   UNDERLAYMENT_SQ_PER_ROLL,
 } from '@/lib/roof-shingle-constants'
+import { readAddOnReplaces, type ComputedOrderLineKey } from '@/lib/materials-order-lines'
 
 /** Nullable org-level coverage overrides (NULL column = use lib defaults). */
 export type OrgMaterialsCoverageRow = {
@@ -16,7 +17,7 @@ export type OrgMaterialsCoverageRow = {
   ridge_vent_lf_per_piece?: number | null
   ridge_vent_end_setback_ft?: number | null
   ice_water_lf_per_roll?: number | null
-  /** orgs.settings; `materialsOrder` holds the nail box rates (written at path ['materialsOrder']). */
+  /** orgs.settings; `materialsOrder` holds the nail box rates and the add-on replaces map (written at path ['materialsOrder']). */
   settings?: unknown
 }
 
@@ -36,6 +37,8 @@ export type MaterialsCoverageOverrides = {
   iceWaterSqftPerRoll: number
   coilNailSqPerBox: number
   capNailSqPerBox: number
+  /** Price book item id → the computed line its sold add-on replaces (lib/materials-order-lines.ts; settings.materialsOrder). */
+  addOnReplaces: Record<string, ComputedOrderLineKey>
 }
 
 function positiveOrDefault(value: number | null | undefined, fallback: number): number {
@@ -44,7 +47,7 @@ function positiveOrDefault(value: number | null | undefined, fallback: number): 
   return n > 0 ? n : fallback
 }
 
-function materialsOrderSettings(settings: unknown): { coilNailSqPerBox?: unknown; capNailSqPerBox?: unknown } {
+function materialsOrderSettings(settings: unknown): Record<string, unknown> & { coilNailSqPerBox?: unknown; capNailSqPerBox?: unknown } {
   if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return {}
   const v = (settings as Record<string, unknown>)[MATERIALS_ORDER_SETTINGS_KEY]
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
@@ -66,6 +69,7 @@ export function resolveMaterialsCoverageOverrides(
     iceWaterSqftPerRoll: ICE_WATER_SQFT_PER_ROLL,
     coilNailSqPerBox: positiveOrDefault(order.coilNailSqPerBox as number | null | undefined, COIL_NAIL_SQ_PER_BOX),
     capNailSqPerBox: positiveOrDefault(order.capNailSqPerBox as number | null | undefined, CAP_NAIL_SQ_PER_BOX),
+    addOnReplaces: readAddOnReplaces(order),
   }
 }
 

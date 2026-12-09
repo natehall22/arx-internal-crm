@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { orgDb } from '@/lib/supabase/org-db'
+import { isMissingColumn } from '@/lib/supabase/errors'
 import { buildMaterialsExtras } from '@/lib/materials-order-extras'
 import {
   enrichOpsJobsWithMeasureSoldSquaresFallback,
@@ -25,6 +26,9 @@ export type JobSoldScopeLineItem = {
   pricebook_item_id?: string | null
   /** The price book item's "Labor" flag; false when the line has no price book item or the flag could not be read. */
   is_labor?: boolean
+  /** The price book item's "Usually ordered from" (migration 202612090010); absent = none or not readable yet. */
+  default_vendor_id?: string | null
+  default_material_source?: string | null
 }
 
 export type JobSoldScopeRoofMeasureLf = {
@@ -67,7 +71,14 @@ export type JobSoldScope = {
   /** Ridge / valley / flashing LF from roof_measurements linked to the proposal (or opp/project fallback). */
   roof_measurement_linear: JobSoldScopeRoofMeasureLf | null
   materials_extras?: JobSoldScopeMaterialsExtras | null
+  /**
+   * Set when the price book read for these lines failed: the Labor flags (and usual suppliers) are unknown. Crew sheets still show
+   * every line (fail open); the supplier order refuses (lib/supplier-orders.ts) rather than order a labor line.
+   */
+  pricebook_read_failed?: boolean
 }
+
+let warnedNoItemDefaultColumns = false
 
 /** Roof measurement columns the sold scope needs. Shared so every consumer asks for the same shape. */
 export const JOB_ROOF_MEASUREMENT_COLUMNS =
@@ -325,6 +336,7 @@ export async function buildJobSoldScope(input: {
     sold_waste_percent?: number | null
   } | null = null
   let line_items: JobSoldScopeLineItem[] = []
+  let pricebookReadFailed = false
 
   if (proposalId) {
     const { data: propMeta } = await admin
@@ -345,16 +357,27 @@ export async function buildJobSoldScope(input: {
           )
           .eq('proposal_id', propMeta.id)
           .order('sort_order', { ascending: true })
+          .order('id', { ascending: true }) // same tiebreak as the add-on order line keys and their data fix
       : { data: [] as never[] }
 
-    // The Labor flag of every linked price book item: ONE company-scoped read for the whole proposal. A failed read leaves every
-    // line unflagged (shown), never hides work from a crew.
+    // The Labor flag and usual supplier of every linked price book item: ONE company-scoped read for the whole proposal. Before
+    // migration 202612090010 the usual-supplier columns are missing: read the flag alone (logged once). A failed read leaves every
+    // line unflagged (shown) — it never hides work from a crew — and marks the scope so the supplier order refuses instead.
     const itemIds = Array.from(new Set((li || []).map((row) => row.pricebook_item_id).filter((id): id is string => typeof id === 'string' && id.length > 0)))
-    const laborItemIds = new Set<string>()
+    const itemById = new Map<string, { is_labor: boolean | null; default_vendor_id?: string | null; default_material_source?: string | null }>()
     if (itemIds.length > 0) {
-      const { data: items, error: itemsErr } = await orgDb(admin, orgId).from('pricebook_items').select('id, is_labor').in('id', itemIds)
-      if (itemsErr) console.error('[job-sold-scope] price book labor flags failed', itemsErr.message)
-      for (const it of (items ?? []) as Array<{ id: string; is_labor: boolean | null }>) if (it.is_labor === true) laborItemIds.add(it.id)
+      const db = orgDb(admin, orgId)
+      let res = await db.from('pricebook_items').select('id, is_labor, default_vendor_id, default_material_source').in('id', itemIds)
+      if (res.error && (isMissingColumn(res.error, 'default_vendor_id') || isMissingColumn(res.error, 'default_material_source'))) {
+        if (!warnedNoItemDefaultColumns) console.warn('[job-sold-scope] price book usual-supplier columns missing (migration 202612090010 not applied); add-ons use their trade supplier')
+        warnedNoItemDefaultColumns = true
+        res = await db.from('pricebook_items').select('id, is_labor').in('id', itemIds)
+      }
+      if (res.error) {
+        console.error('[job-sold-scope] price book labor flags failed', res.error.message)
+        pricebookReadFailed = true
+      }
+      for (const it of (res.data ?? []) as Array<{ id: string; is_labor: boolean | null; default_vendor_id?: string | null; default_material_source?: string | null }>) itemById.set(it.id, it)
     }
 
     line_items = (li || []).map((row) => ({
@@ -368,7 +391,9 @@ export async function buildJobSoldScope(input: {
       line_total: Number(row.line_total) || 0,
       is_adder: Boolean(row.is_adder),
       pricebook_item_id: row.pricebook_item_id ?? null,
-      is_labor: !!row.pricebook_item_id && laborItemIds.has(row.pricebook_item_id),
+      is_labor: !!row.pricebook_item_id && itemById.get(row.pricebook_item_id)?.is_labor === true,
+      ...(row.pricebook_item_id && itemById.get(row.pricebook_item_id)?.default_vendor_id ? { default_vendor_id: itemById.get(row.pricebook_item_id)!.default_vendor_id } : {}),
+      ...(row.pricebook_item_id && itemById.get(row.pricebook_item_id)?.default_material_source ? { default_material_source: itemById.get(row.pricebook_item_id)!.default_material_source } : {}),
     }))
   }
 
@@ -486,6 +511,7 @@ export async function buildJobSoldScope(input: {
     proposal_number,
     opportunity_id: opportunityId,
     line_items,
+    ...(pricebookReadFailed ? { pricebook_read_failed: true } : {}),
     roof_measurement_linear: roofMeasurementLinear,
     materials_extras: buildMaterialsExtras(measurementRow),
   }

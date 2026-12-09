@@ -1,16 +1,16 @@
 /**
  * GET   — the job's supplier orders: one card per supplier, what's not on any PO and why,
  *         "N of M suppliers ordered", warnings. Read-only.
- * PATCH — where a TRADE's materials come from on this job: { trade, material_source, vendor_id }.
- *         Changes what the next preview shows; never sends anything.
+ * PATCH — where a TRADE's materials come from on this job: { trade, material_source, vendor_id }; or where ONE line comes
+ *         from: { item_key, material_source, vendor_id } (setOrderLineSupplier). Changes what the next preview shows; never sends.
  */
 import { jobHiddenFrom } from '@/lib/category-scope'
 import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
-import { isMaterialSource } from '@/lib/material-sourcing'
+import { isMaterialSource, lineHasOwnSupplier } from '@/lib/material-sourcing'
 import { createServiceClient } from '@/lib/supabase/service'
-import { buildSupplierOrdersView, loadSupplierOrderContext, materialsStateForContext, resolveSupplierOrderAccess, sourcingFor, vendorHasLiveOrder } from '@/lib/supplier-orders'
+import { buildSupplierOrdersView, contextLoadError, PRICEBOOK_UNAVAILABLE_MESSAGE, loadSupplierOrderContext, materialsStateForContext, resolveSupplierOrderAccess, setOrderLineSupplier, sourcingFor, vendorHasLiveOrder } from '@/lib/supplier-orders'
 
 export const dynamic = 'force-dynamic'
 
@@ -57,6 +57,7 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
   if (!auth.canSend) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
+  if (typeof body?.item_key === 'string') return patchLine(auth, params.id, body)
   const trade = typeof body?.trade === 'string' ? body.trade.trim().toLowerCase() : ''
   if (!trade || trade.length > 40) return NextResponse.json({ error: 'trade is required' }, { status: 400 })
   const source = body?.material_source == null || body.material_source === '' ? null : body.material_source
@@ -76,9 +77,11 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
   // Where this trade is bought now, and where it would go: a supplier that may already hold an order is a
   // cancellation flow, never a switch (same rule that hides the dropdown).
   const loaded = await loadSupplierOrderContext(admin, orgId, params.id)
+  // Without the price book the job's lines are not known for sure: refuse rather than switch blind.
+  if (loaded.ok && loaded.ctx.pricebookUnavailable) return NextResponse.json({ error: PRICEBOOK_UNAVAILABLE_MESSAGE }, { status: 503 })
   if (loaded.ok) {
     const nameOf = (id: string) => loaded.ctx.suppliers.find((s) => s.id === id)?.name ?? 'the supplier'
-    const current = Array.from(new Set(sourcingFor(loaded.ctx).lines.filter((l) => l.trade === trade && l.vendorId && !l.vendorOverrideId && !l.sourceOverride).map((l) => l.vendorId as string)))
+    const current = Array.from(new Set(sourcingFor(loaded.ctx).lines.filter((l) => l.trade === trade && l.vendorId && !lineHasOwnSupplier(l)).map((l) => l.vendorId as string)))
     const blocked = [...current, ...(vendorId ? [vendorId] : [])].find((id) => vendorHasLiveOrder(loaded.ctx, id))
     if (blocked) return NextResponse.json({ error: `This order already went to ${nameOf(blocked)} — cancel it first` }, { status: 409 })
   }
@@ -101,5 +104,22 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     { onConflict: 'job_id,trade' }
   )
   if (error) return NextResponse.json({ error: 'Could not save. Try again.' }, { status: 500 })
+  return NextResponse.json({ ok: true })
+}
+
+/** One line's supplier or source (the per-line picker). Same gate as the trade switch: canSend, job visible, company's own supplier. */
+async function patchLine(auth: NonNullable<Awaited<ReturnType<typeof authorize>>>, jobId: string, body: Record<string, unknown>) {
+  const itemKey = String(body.item_key).trim()
+  if (!itemKey || itemKey.length > 200) return NextResponse.json({ error: 'item_key is required' }, { status: 400 })
+  const source = body.material_source == null || body.material_source === '' ? null : body.material_source
+  if (source !== null && !isMaterialSource(source)) return NextResponse.json({ error: 'Unknown material source' }, { status: 400 })
+  const vendorId = typeof body.vendor_id === 'string' && body.vendor_id ? body.vendor_id : null
+  const loaded = await loadSupplierOrderContext(auth.admin, auth.profile.org_id, jobId)
+  if (!loaded.ok) {
+    const e = contextLoadError(loaded.reason, 'Emailing orders is not switched on yet (database update pending).')
+    return NextResponse.json({ error: e.error }, { status: e.status })
+  }
+  const saved = await setOrderLineSupplier(auth.admin, { ctx: loaded.ctx, itemKey, source, vendorId, userId: auth.authUser.id })
+  if (!saved.ok) return NextResponse.json({ error: saved.message }, { status: saved.status })
   return NextResponse.json({ ok: true })
 }

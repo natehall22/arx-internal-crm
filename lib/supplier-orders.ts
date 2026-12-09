@@ -27,6 +27,7 @@ import {
   describeOrderChanges,
   installerChangeWarnings,
   isMaterialSource,
+  lineHasOwnSupplier,
   materialsOrderRollup,
   orderIsLive,
   nextPoLetter,
@@ -54,6 +55,8 @@ import {
   type TradeOverride,
 } from '@/lib/material-sourcing'
 import { MATERIALS_ORDER_LIST_TRADE } from '@/lib/materials-order-list'
+import { addOnTrade, isAddOnLineKey, supplierFacing } from '@/lib/materials-order-addons'
+import { orgDb } from '@/lib/supabase/org-db'
 import type { DisplayMaterialsOrderItem } from '@/lib/materials-order-overrides'
 import { renderJobMaterialOrderPDF } from '@/lib/pdf/job-material-order'
 import { composeSupplierOrderEmail, type ComposedSupplierEmail, type SupplierOrderSender } from '@/lib/supplier-order-email'
@@ -130,11 +133,25 @@ export type SupplierOrderContext = {
   apiApprovals?: OpenApproval[]
   /** The company's trades (labels for renamed / custom trades). Missing = the default list. */
   orgTrades?: OrgTrade[]
+  /** The price book read for the add-ons failed: view-only, cancellations only (PRICEBOOK_UNAVAILABLE_MESSAGE). */
+  pricebookUnavailable?: boolean
 }
 
 export type LoadResult =
   | { ok: true; ctx: SupplierOrderContext }
   | { ok: false; reason: 'not_found' | 'setup_missing' }
+
+/**
+ * The Labor flags of this job's add-ons could not be read (`pricebookUnavailable`): the job's supplier orders are view-only — no order,
+ * revision, "I sent it myself" or supplier pick, so a labor charge is never ordered from a guess. A cancellation still goes.
+ */
+export const PRICEBOOK_UNAVAILABLE_MESSAGE = 'Couldn’t load the price book for this job’s add-ons, so orders can’t be sent or changed right now. Try again in a moment.'
+
+/** The one answer every supplier-order route gives when the context did not load. */
+export function contextLoadError(reason: 'not_found' | 'setup_missing', setupMessage: string): { error: string; status: number } {
+  if (reason === 'not_found') return { error: 'Job not found', status: 404 }
+  return { error: setupMessage, status: 409 }
+}
 
 function str(v: unknown): string | null {
   return typeof v === 'string' && v.trim() ? v.trim() : null
@@ -163,6 +180,9 @@ export async function loadSupplierOrderContext(
 ): Promise<LoadResult> {
   const sheet = await buildJobRunSheet(admin, orgId, jobId, opts)
   if (!sheet) return { ok: false, reason: 'not_found' }
+  // The Labor flags are unknown: a labor charge could land on a supplier's order. Crew sheets still print (fail open); the supplier
+  // orders load view-only (PRICEBOOK_UNAVAILABLE_MESSAGE).
+  const pricebookUnavailable = !!sheet.soldScope?.pricebook_read_failed && sheet.soldScope.line_items.some((l) => l.is_adder)
 
   const [apiSettings, apiApprovals, orgTrades] = await Promise.all([loadSupplierApiSettings(admin, orgId), loadOpenApprovals(admin, orgId, jobId), loadOrgTrades(admin, orgId)])
   const [vendorsRes, overridesRes, tradesRes, tradeOvRes, orgDefaultsRes, ordersRes, sendsRes] = await Promise.all([
@@ -212,13 +232,18 @@ export async function loadSupplierOrderContext(
     })
   }
 
+  const primaryTrade = primaryTradeForJobType(sheet.jobType, orgTrades)
   const displayByKey = new Map<string, DisplayMaterialsOrderItem>()
   const lines: OrderLine[] = sheet.materialOrder.map((item) => {
     displayByKey.set(item.key, item)
     const ov = lineOv.get(item.key)
     return {
       key: item.key,
-      trade: MATERIALS_ORDER_LIST_TRADE,
+      // The roof list is roofing; an add-on is ordered under its category's trade, else the job's trade.
+      trade: item.addOn ? addOnTrade(item.addOn, orgTrades, primaryTrade) : MATERIALS_ORDER_LIST_TRADE,
+      // The price book item's usual supplier / source, read with the sold lines (lib/job-sold-scope.ts).
+      defaultVendorId: item.addOn?.defaultVendorId ?? null,
+      defaultSource: item.addOn?.defaultSource ?? null,
       label: item.label,
       qty: item.qty,
       detail: item.detail,
@@ -349,7 +374,7 @@ export async function loadSupplierOrderContext(
       jobId,
       jobNumber: sheet.jobNumber || sheet.jobId,
       jobStatus: sheet.status,
-      primaryTrade: primaryTradeForJobType(sheet.jobType, orgTrades),
+      primaryTrade,
       orgTrades,
       address: sheet.address ?? null,
       scheduledDate: sheet.scheduledDate,
@@ -371,6 +396,7 @@ export async function loadSupplierOrderContext(
       sends,
       lastSentSourcing,
       apiApprovals,
+      ...(pricebookUnavailable ? { pricebookUnavailable: true } : {}),
     },
   }
 }
@@ -436,6 +462,8 @@ export type SupplierOrdersView = {
   trades: { trade: string; label: string; source: MaterialSource | null; vendorId: string | null; installerName: string | null }[]
   lines: { key: string; label: string; qty: string | null; trade: string; source: MaterialSource; vendorId: string | null; sourceOverride: MaterialSource | null; vendorOverrideId: string | null }[]
   suppliers: { id: string; name: string }[]
+  /** Line key → supplier name, for every line on the last send of a PO still out as sent (a change to it changes that order). */
+  sentLines: Record<string, string>
   defaultDeliveryDate: string | null
   defaultDeliveryAddress: string | null
 }
@@ -476,7 +504,7 @@ export function buildSupplierOrdersView(ctx: SupplierOrderContext, now: Date = n
       pickOptions.length > 1 &&
       pickOptions.some((o) => o.id === g.supplier.id) &&
       !vendorHasLiveOrder(ctx, g.supplier.id) &&
-      g.lines.every((l) => !l.vendorOverrideId && !l.sourceOverride)
+      g.lines.every((l) => !lineHasOwnSupplier(l))
     const channel = supplierChannelProblem(g.supplier, snapshotLines(g.lines))
     return {
       vendorId: g.supplier.id,
@@ -527,7 +555,11 @@ export function buildSupplierOrdersView(ctx: SupplierOrderContext, now: Date = n
     jobNumber: ctx.jobNumber,
     jobCancelled,
     rollup,
-    blockers: [...(jobCancelled ? ['This job is cancelled — orders cannot be sent.'] : []), ...sourcing.blockers],
+    blockers: [
+      ...(ctx.pricebookUnavailable ? [PRICEBOOK_UNAVAILABLE_MESSAGE] : []),
+      ...(jobCancelled ? ['This job is cancelled — orders cannot be sent.'] : []),
+      ...sourcing.blockers,
+    ],
     warnings,
     cards,
     nonPo: sourcing.nonPo.map((g) => ({
@@ -555,6 +587,11 @@ export function buildSupplierOrdersView(ctx: SupplierOrderContext, now: Date = n
       vendorOverrideId: l.vendorOverrideId ?? null,
     })),
     suppliers: ctx.suppliers.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name })),
+    sentLines: Object.fromEntries(
+      ctx.orders
+        .filter((o) => o.status === 'sent')
+        .flatMap((o) => (o.lastLines ?? []).map((l) => [l.key, supplierById.get(o.vendorId)?.name ?? 'the supplier'] as const))
+    ),
     defaultDeliveryDate: defaultDeliveryDate(ctx.scheduledDate, now),
     defaultDeliveryAddress: ctx.address,
   }
@@ -629,12 +666,15 @@ export function buildSupplierOrderPreview(
   const note = cleanText(req.note)
   const deliveryNotes = supplier.defaultDeliveryNotes
 
-  const lines = isCancel ? [] : group?.lines ?? []
+  // Supplier-facing from here on (sections, PDF, email, recorded send lines): an unsettled add-on is a plain Order line.
+  const lines = isCancel ? [] : (group?.lines ?? []).map(supplierFacing)
   const linesHash = group?.linesHash ?? sha256('[]')
   const contentHash = sha256(canonicalContent(lines, deliveryDate, deliveryAddress))
 
   const blockers: string[] = []
   if (!isCancel) {
+    // Applies to "I sent it myself" too (it records an order); a cancellation still goes.
+    if (ctx.pricebookUnavailable) blockers.push(PRICEBOOK_UNAVAILABLE_MESSAGE)
     if (ctx.jobStatus === 'cancelled') blockers.push('This job is cancelled — orders cannot be sent.')
     if (!group) blockers.push(`Nothing on this job is ordered from ${supplier.name} right now.`)
     blockers.push(...sourcing.blockers)
@@ -684,6 +724,9 @@ export function buildSupplierOrderPreview(
       : []
 
   const groupTrades = new Set(group?.trades ?? [])
+  // The job's product/accessories text describes the computed (roof) list, so only the PO carrying those lines prints it — a PO
+  // holding only sold add-ons (lumber from another store) is never asked for the shingles.
+  const carriesJobProduct = (group?.lines ?? []).some((l) => l.trade === ctx.primaryTrade && !isAddOnLineKey(l.key))
   const notOnThisOrder = sourcing.nonPo.filter((g) => groupTrades.has(g.trade)).map(nonPoLabel)
 
   const sections = sectionsForLines(lines)
@@ -692,13 +735,11 @@ export function buildSupplierOrderPreview(
 
   const sheet: JobMaterialOrderData = {
     ...ctx.baseSheet,
-    // The job's product/accessories text describes the primary trade's materials — only the PO
-    // that carries those lines prints it, so another supplier is never asked for them.
-    product: groupTrades.has(ctx.primaryTrade) ? ctx.baseSheet.product : null,
-    accessories: groupTrades.has(ctx.primaryTrade) ? ctx.baseSheet.accessories : null,
+    product: carriesJobProduct ? ctx.baseSheet.product : null,
+    accessories: carriesJobProduct ? ctx.baseSheet.accessories : null,
     sections: sections.map((s) => ({
       title: s.title,
-      rows: s.rows.map((r) => ctx.displayByKey.get(r.key) ?? displayFromLine(r)),
+      rows: s.rows.map((r) => supplierFacing(ctx.displayByKey.get(r.key) ?? displayFromLine(r))),
     })),
     isEmpty: lines.length === 0,
     generatedAt: now.toISOString(),
@@ -1222,6 +1263,8 @@ function orderFromRow(o: Record<string, unknown>): SupplierOrderRecord {
 
 /** The job's one materials answer, from its supplier orders (stored status only as the fallback). */
 export function materialsStateForContext(ctx: SupplierOrderContext, stored: string | null) {
+  // Lines may include an unflagged labor charge: the recorded status is the answer until the price book reads again.
+  if (ctx.pricebookUnavailable) return deriveMaterialsState({ stored })
   const rollup = materialsOrderRollup({ sourcing: sourcingFor(ctx), orders: ctx.orders, trades: ctx.trades, sends: ctx.sends })
   return deriveMaterialsState({
     stored,
@@ -1263,4 +1306,41 @@ export async function syncMaterialsMirror(admin: SupabaseClient, orgId: string, 
     return { changed: false, state }
   }
   return { changed: (data ?? []).length > 0, state }
+}
+
+/**
+ * Where ONE order line comes from on this job (the per-line supplier picker): a supplier (`vendorId`, saved with source 'supplier' so
+ * a trade bought by its installer does not swallow it), another source (installer / customer / stock), or both null = back to the
+ * line's default (price book item → trade → company). Never sends anything; a line leaving a sent PO shows that PO as changed and
+ * the revision lists it ("Removed: … (now ordered from X)"). Writes only the line's own source columns; its qty/note/excluded stay.
+ */
+export async function setOrderLineSupplier(
+  admin: SupabaseClient,
+  args: { ctx: SupplierOrderContext; itemKey: string; source: MaterialSource | null; vendorId: string | null; userId: string }
+): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
+  const { ctx, itemKey } = args
+  // Only sold add-on lines take a per-line pick here; the roof list follows its trade (the card's supplier switch).
+  if (!isAddOnLineKey(itemKey) || !ctx.lines.some((l) => l.key === itemKey)) return { ok: false, status: 400, message: 'That line is not on this job’s order.' }
+  if (args.vendorId && !ctx.suppliers.some((s) => s.id === args.vendorId && s.active)) return { ok: false, status: 400, message: 'Supplier not found' }
+  if (ctx.jobStatus === 'cancelled') return { ok: false, status: 409, message: 'This job is cancelled.' }
+  if (ctx.pricebookUnavailable) return { ok: false, status: 503, message: PRICEBOOK_UNAVAILABLE_MESSAGE }
+  const source: MaterialSource | null = args.vendorId ? 'supplier' : args.source
+  const vendorId = source === 'supplier' || source === null ? args.vendorId : null
+  const values = { material_source: source, vendor_id: vendorId, updated_by: args.userId, updated_at: new Date().toISOString() }
+
+  const db = orgDb(admin, ctx.orgId)
+  const write = async () => {
+    const { data: existing, error: readErr } = await db.from('job_material_order_overrides').select('id').eq('job_id', ctx.jobId).eq('item_key', itemKey).maybeSingle()
+    if (readErr) return readErr
+    if (existing) return (await db.from('job_material_order_overrides').update(values).eq('id', (existing as { id: string }).id)).error
+    if (source === null && vendorId === null) return null // nothing saved for this line, nothing to clear
+    return (await db.from('job_material_order_overrides').insert({ job_id: ctx.jobId, item_key: itemKey, excluded: false, ...values })).error
+  }
+  let error = await write()
+  if (error?.code === '23505') error = await write() // a second tab inserted the row first: update it
+  if (error) {
+    console.error('[supplier-orders] line supplier save failed', error.message)
+    return { ok: false, status: 500, message: 'Could not save. Try again.' }
+  }
+  return { ok: true }
 }

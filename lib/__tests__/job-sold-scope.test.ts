@@ -12,17 +12,21 @@ import { buildJobSoldScope } from '@/lib/job-sold-scope'
 const ORG = 'org-1'
 type Row = Record<string, unknown>
 
+type FailFn = (table: string, columns: string) => { code: string; message: string } | null
+
 class FakeQuery implements PromiseLike<{ data: Row[] | null; error: null }> {
   private eqs: [string, unknown][] = []
   private ins: [string, unknown[]][] = []
   private notNull: string[] = []
   private gts: [string, number][] = []
-  private orderBy: { col: string; asc: boolean } | null = null
+  private orderBy: { col: string; asc: boolean }[] = []
   private max: number | null = null
+  private columns = ''
 
-  constructor(private db: Record<string, Row[]>, private table: string) {}
+  constructor(private db: Record<string, Row[]>, private table: string, private fail?: FailFn) {}
 
-  select() {
+  select(columns?: string) {
+    this.columns = columns ?? ''
     return this
   }
   eq(col: string, value: unknown) {
@@ -46,7 +50,7 @@ class FakeQuery implements PromiseLike<{ data: Row[] | null; error: null }> {
     return this
   }
   order(col: string, opts?: { ascending?: boolean }) {
-    this.orderBy = { col, asc: opts?.ascending !== false }
+    this.orderBy.push({ col, asc: opts?.ascending !== false })
     return this
   }
   limit(n: number) {
@@ -60,12 +64,15 @@ class FakeQuery implements PromiseLike<{ data: Row[] | null; error: null }> {
     for (const [col, values] of this.ins) rows = rows.filter((r) => values.includes(r[col]))
     for (const col of this.notNull) rows = rows.filter((r) => r[col] != null)
     for (const [col, value] of this.gts) rows = rows.filter((r) => Number(r[col]) > value)
-    if (this.orderBy) {
-      const { col, asc } = this.orderBy
+    if (this.orderBy.length > 0) {
       rows.sort((a, b) => {
-        const l = String(a[col] ?? '')
-        const r = String(b[col] ?? '')
-        return asc ? l.localeCompare(r) : r.localeCompare(l)
+        for (const { col, asc } of this.orderBy) {
+          const l = String(a[col] ?? '')
+          const r = String(b[col] ?? '')
+          const c = asc ? l.localeCompare(r) : r.localeCompare(l)
+          if (c !== 0) return c
+        }
+        return 0
       })
     }
     return this.max != null ? rows.slice(0, this.max) : rows
@@ -75,16 +82,21 @@ class FakeQuery implements PromiseLike<{ data: Row[] | null; error: null }> {
     return { data: this.rows()[0] ?? null, error: null }
   }
 
+  private failure() {
+    return this.fail?.(this.table, this.columns) ?? null
+  }
+
   then<TResult1 = { data: Row[] | null; error: null }, TResult2 = never>(
     onfulfilled?: ((value: { data: Row[] | null; error: null }) => TResult1 | PromiseLike<TResult1>) | null,
     onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
   ): PromiseLike<TResult1 | TResult2> {
-    return Promise.resolve({ data: this.rows(), error: null as null }).then(onfulfilled, onrejected)
+    const error = this.failure()
+    return Promise.resolve(error ? ({ data: null, error } as never) : { data: this.rows(), error: null as null }).then(onfulfilled, onrejected)
   }
 }
 
-function fakeClient(db: Record<string, Row[]>) {
-  return { from: (table: string) => new FakeQuery(db, table) } as never
+function fakeClient(db: Record<string, Row[]>, fail?: FailFn) {
+  return { from: (table: string) => new FakeQuery(db, table, fail) } as never
 }
 
 // Job 26-0044 as it actually exists in production: no linked_proposal_id, an accepted_proposal_id
@@ -302,5 +314,57 @@ describe('buildJobSoldScope', () => {
       ['Typed by hand', false],
       ['Other company labor', false],
     ])
+  })
+})
+
+describe('buildJobSoldScope: price book usual supplier and read failures', () => {
+  const lines = [
+    { id: 'l2', proposal_id: 'prop-44', name: 'OSB B', category: 'addons', unit: 'each', quantity: 1, unit_price: 1, line_total: 1, is_adder: true, sort_order: 1, pricebook_item_id: 'pb-osb' },
+    { id: 'l1', proposal_id: 'prop-44', name: 'OSB A', category: 'addons', unit: 'each', quantity: 1, unit_price: 1, line_total: 1, is_adder: true, sort_order: 1, pricebook_item_id: 'pb-gutter' },
+  ]
+  const base = {
+    proposals: [PROPOSAL],
+    proposal_line_items: lines,
+    roof_measurements: [MEASUREMENT],
+    projects: [{ id: 'proj-44', org_id: ORG, opportunity_id: 'opp-44' }],
+  }
+
+  it('reads each item\'s usual supplier / source with the Labor flag, and breaks sort-order ties by line id', async () => {
+    const admin = fakeClient({
+      ...base,
+      pricebook_items: [
+        { id: 'pb-osb', org_id: ORG, is_labor: false, default_vendor_id: 'v-lowes', default_material_source: null },
+        { id: 'pb-gutter', org_id: ORG, is_labor: false, default_vendor_id: null, default_material_source: 'installer' },
+      ],
+    })
+    const scope = await buildJobSoldScope({ admin, orgId: ORG, job: JOB })
+    expect(scope!.line_items.map((l) => [l.id, l.default_vendor_id ?? null, l.default_material_source ?? null])).toEqual([
+      ['l1', null, 'installer'],
+      ['l2', 'v-lowes', null],
+    ])
+    expect(scope!.pricebook_read_failed).toBeUndefined()
+  })
+
+  it('before the migration: reads the Labor flag alone (warned once), no usual suppliers, not a failure', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const fail: FailFn = (table, cols) =>
+      table === 'pricebook_items' && cols.includes('default_vendor_id') ? { code: '42703', message: 'column pricebook_items.default_vendor_id does not exist' } : null
+    const admin = fakeClient({ ...base, pricebook_items: [{ id: 'pb-osb', org_id: ORG, is_labor: true }] }, fail)
+    const scope = await buildJobSoldScope({ admin, orgId: ORG, job: JOB })
+    expect(scope!.line_items.find((l) => l.id === 'l2')!.is_labor).toBe(true)
+    expect(scope!.line_items.every((l) => l.default_vendor_id == null)).toBe(true)
+    expect(scope!.pricebook_read_failed).toBeUndefined()
+    await buildJobSoldScope({ admin, orgId: ORG, job: JOB })
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes('usual-supplier')).length).toBeLessThanOrEqual(1)
+    warn.mockRestore()
+  })
+
+  it('a failed price book read shows every line (crew fails open) and marks the scope for the supplier order', async () => {
+    const err = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    const admin = fakeClient({ ...base, pricebook_items: [] }, (table) => (table === 'pricebook_items' ? { code: '57014', message: 'timeout' } : null))
+    const scope = await buildJobSoldScope({ admin, orgId: ORG, job: JOB })
+    expect(scope!.line_items.every((l) => l.is_labor === false)).toBe(true)
+    expect(scope!.pricebook_read_failed).toBe(true)
+    err.mockRestore()
   })
 })

@@ -35,6 +35,14 @@ export type MaterialsOrderItem = {
   status: MaterialsOrderItemStatus
   /** Shown when status is 'confirm' or 'manual'. */
   note: string | null
+  /** Set only on a sold add-on line (lib/materials-order-addons.ts): where it came from, for its trade and default supplier. */
+  addOn?: {
+    pricebookItemId: string | null
+    category: string | null
+    /** The price book item's usual supplier, or its usual non-supplier source (at most one is set). */
+    defaultVendorId?: string | null
+    defaultSource?: 'installer' | 'customer' | 'stock' | null
+  }
 }
 
 export type MaterialsOrderLinear = {

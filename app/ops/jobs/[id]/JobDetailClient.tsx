@@ -2501,7 +2501,7 @@ export default function JobDetailClient({
               <h2 className="text-base sm:text-lg font-semibold text-gray-900 mb-2">Permit</h2>
               <p className="text-sm text-[#2c2c2a] mb-3">
                 {!job.permit_required
-                  ? 'No permit on this job.'
+                  ? 'No permit on file.'
                   : job.permit_status === 'approved'
                     ? `Permit approved${job.permit_number ? ` · #${job.permit_number}` : ''}`
                     : job.permit_status === 'denied'
@@ -2517,7 +2517,7 @@ export default function JobDetailClient({
                       disabled={saving}
                       className="min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
                     >
-                      This job needs a permit — applied
+                      We applied for a permit
                     </button>
                   )}
                   {job.permit_required && job.permit_status !== 'approved' && (
