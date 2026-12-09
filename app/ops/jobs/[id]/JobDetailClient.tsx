@@ -44,7 +44,6 @@ import { noteMentionHighlightRegex } from '@/lib/note-mentions'
 import JobMaterialsCard from '@/components/ops/JobMaterialsCard'
 import SupplierOrdersCard from '@/components/ops/SupplierOrdersCard'
 import PurchaseOrdersCard from '@/components/ops/PurchaseOrdersCard'
-import JobRoofingBrief from '@/components/ops/JobRoofingBrief'
 import { type JobSoldScope } from '@/components/ops/JobSoldScopeSummary'
 import MaterialsOrderCard from '@/components/ops/MaterialsOrderCard'
 import FinalPhotosCard from '@/components/ops/FinalPhotosCard'
@@ -2064,21 +2063,6 @@ export default function JobDetailClient({
                 }
               />
 
-              {/* The materials brief lives here, with the rest of "what was sold", NOT up in the
-                  identity block where it was: 579px of shingle/ridge/flashing detail sat directly
-                  under the address and pushed the customer's phone number to y=1540 — two screens
-                  down, on the card ops opens specifically to call someone. It is reference detail
-                  for ordering and installing, so it belongs beside the sold scope. */}
-              {job.job_type === 'roofing' && orgFeatures.squaresPricing && job.sold_scope ? (
-                <JobRoofingBrief
-                  scope={job.sold_scope}
-                  jobId={job.id}
-                  project={job.project}
-                  specialInstructions={job.special_instructions}
-                  materialsNotes={job.materials_notes}
-                  coverageOverrides={materialsCoverageOverrides ?? null}
-                />
-              ) : null}
 
               {/* Sold Scope + Job Packet - What was sold (from accepted proposal) */}
               <SoldScopeCard
