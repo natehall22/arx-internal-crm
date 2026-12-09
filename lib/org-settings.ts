@@ -94,7 +94,8 @@ export async function mergeOrgSettings(
   if (path.length === 0 && ('defaultJobOwner' in set || remove.includes('defaultJobOwner'))) return { error: 'defaultJobOwner is saved at path [defaultJobOwner]' }
   // The company's roof measure Load roof version (lidar v1 / v2) is only ever written at path ['roofMeasure'] (owners, /api/admin/roof-measure).
   if (path.length === 0 && ('roofMeasure' in set || remove.includes('roofMeasure'))) return { error: 'roofMeasure is saved at path [roofMeasure]' }
-  // The nail box rates (squares per box) are only ever written at path ['materialsOrder'] (admins, /api/admin/settings materials_coverage).
+  // The nail box rates (admins, /api/admin/settings materials_coverage) and the add-on replaces keys `replaces:<item id>` (price book
+  // editors, /api/admin/proposals via saveAddOnReplaces) are only ever written at path ['materialsOrder'].
   if (path.length === 0 && ('materialsOrder' in set || remove.includes('materialsOrder'))) return { error: 'materialsOrder is saved at path [materialsOrder]' }
   if (Object.keys(set).length === 0 && remove.length === 0) return { error: null }
 

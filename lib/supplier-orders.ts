@@ -462,6 +462,8 @@ export type SupplierOrdersView = {
   trades: { trade: string; label: string; source: MaterialSource | null; vendorId: string | null; installerName: string | null }[]
   lines: { key: string; label: string; qty: string | null; trade: string; source: MaterialSource; vendorId: string | null; sourceOverride: MaterialSource | null; vendorOverrideId: string | null }[]
   suppliers: { id: string; name: string }[]
+  /** Line key → supplier name, for every line on the last send of a PO still out as sent (a change to it changes that order). */
+  sentLines: Record<string, string>
   defaultDeliveryDate: string | null
   defaultDeliveryAddress: string | null
 }
@@ -585,6 +587,11 @@ export function buildSupplierOrdersView(ctx: SupplierOrderContext, now: Date = n
       vendorOverrideId: l.vendorOverrideId ?? null,
     })),
     suppliers: ctx.suppliers.filter((s) => s.active).map((s) => ({ id: s.id, name: s.name })),
+    sentLines: Object.fromEntries(
+      ctx.orders
+        .filter((o) => o.status === 'sent')
+        .flatMap((o) => (o.lastLines ?? []).map((l) => [l.key, supplierById.get(o.vendorId)?.name ?? 'the supplier'] as const))
+    ),
     defaultDeliveryDate: defaultDeliveryDate(ctx.scheduledDate, now),
     defaultDeliveryAddress: ctx.address,
   }

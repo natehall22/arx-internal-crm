@@ -14,6 +14,7 @@ import { defaultShowToCustomer, roofingOr, t } from '@/lib/org-profile'
 import { proposalTemplateHints } from '@/lib/industry-profiles-proposal'
 import { readPriceOptions, unitLabelForDisplay, type PriceOption } from '@/lib/price-list'
 import { canEditPriceLists, canEditProposalSettings, PRICE_LIST_NAME_MAX } from '@/lib/price-list-access'
+import { COMPUTED_ORDER_LINES } from '@/lib/materials-order-lines'
 
 interface PricebookItem {
   id: string
@@ -82,6 +83,8 @@ function emptyAdderForm(showToCustomer = false) {
     // "Usually ordered from": a supplier, or installer / customer / our stock ('' = not set: the job decides; migration 202612090010)
     default_vendor_id: '',
     default_material_source: '',
+    // "Replaces this order line": a computed roof line a sold line from this item replaces ('' = none; lib/materials-order-lines.ts)
+    replaces_order_line: '',
     // "Needs ordering": a job that sells this item needs a materials order (companies that are not roofing; migration 202612010090)
     needs_ordering: false,
     // Size options (e.g. Small lot $45): typed rows; empty = the one price above
@@ -133,6 +136,7 @@ export default function AdminProposalsPage() {
   const [pricingRulesReady, setPricingRulesReady] = useState(false)
   const [canSeeCosts, setCanSeeCosts] = useState(false)
   const [supplierOptions, setSupplierOptions] = useState<Array<{ id: string; name: string }>>([])
+  const [addOnReplaces, setAddOnReplaces] = useState<Record<string, string>>({})
   
   const [templateForm, setTemplateForm] = useState({
     name: '',
@@ -173,6 +177,7 @@ export default function AdminProposalsPage() {
       setPricingRulesReady(data.pricingRulesReady === true)
       setCanSeeCosts(data.canSeeCosts === true)
       setSupplierOptions(Array.isArray(data.suppliers) ? data.suppliers : [])
+      setAddOnReplaces(data.addOnReplaces && typeof data.addOnReplaces === 'object' ? data.addOnReplaces : {})
       setTemplates(data.templates || [])
       setMyRole(data.role || '')
       const lists: Array<{ id: string; name: string; is_default: boolean; retired_at?: string | null }> = data.priceLists || []
@@ -272,13 +277,15 @@ export default function AdminProposalsPage() {
     setSaving(true)
     console.log('Saving adder with finalUnitPrice:', finalUnitPrice, 'editing:', editingAdder?.id)
     try {
-      const { needs_ordering: needsOrdering, default_vendor_id: defaultVendorId, default_material_source: defaultSource, ...adderFields } = adderForm
+      const { needs_ordering: needsOrdering, default_vendor_id: defaultVendorId, default_material_source: defaultSource, replaces_order_line: replacesLine, ...adderFields } = adderForm
       const dataToSave = {
         ...adderFields,
         // Only a company that is not roofing has the flag (roofing keeps its materials step on every job): nothing is sent for it.
         ...(orgProfile.id !== 'roofing' ? { needs_ordering: needsOrdering } : {}),
         // Sold add-ons become supplier order lines only on the roofing materials order: only roofing sends a supplier.
         ...(orgProfile.id === 'roofing' ? { default_vendor_id: defaultVendorId || null, default_material_source: defaultVendorId ? null : defaultSource || null } : {}),
+        // A Labor item never replaces an order line (the server clears it too).
+        ...(orgProfile.id === 'roofing' ? { replaces_order_line: adderForm.is_labor ? '' : replacesLine } : {}),
         unit_price: finalUnitPrice.toString(),
         price_options: optionRows.map((o) => ({ ...(o.key ? { key: o.key } : {}), label: o.label.trim(), price: o.price })),
         pricebook_id: listId,
@@ -400,6 +407,7 @@ export default function AdminProposalsPage() {
       is_labor: (adder as any).is_labor === true,
       default_vendor_id: typeof (adder as any).default_vendor_id === 'string' ? (adder as any).default_vendor_id : '',
       default_material_source: typeof (adder as any).default_material_source === 'string' ? (adder as any).default_material_source : '',
+      replaces_order_line: addOnReplaces[adder.id] ?? '',
       needs_ordering: (adder as any).needs_ordering === true,
       price_options: readPriceOptions(adder.price_options).map((o) => ({ key: o.key, label: o.label, price: String(o.price) })),
       description: adder.description ?? '',
@@ -1242,6 +1250,29 @@ export default function AdminProposalsPage() {
                       </select>
                       <p className="text-sm text-[#2c2c2a] mt-1">
                         When a job sells this item, its line goes on this supplier&apos;s order (or is left off every order when the installer, the customer or our stock supplies it). The job can still pick otherwise. Not set: the line waits under &ldquo;Confirm before ordering&rdquo;.
+                      </p>
+                    </label>
+                  </div>
+                )}
+
+                {/* Replaces this order line: a sold line from this item takes the place of a computed roof line (lib/materials-order-addons.ts) */}
+                {orgProfile.id === 'roofing' && !adderForm.is_labor && adderForm.price_type !== 'percentage' && (
+                  <div className="pt-4 border-t">
+                    <label className="block">
+                      <span className="block text-sm font-medium text-gray-900">Replaces this order line</span>
+                      <select
+                        value={adderForm.replaces_order_line}
+                        onChange={(e) => setAdderForm(prev => ({ ...prev, replaces_order_line: e.target.value }))}
+                        className="mt-1 block w-full min-h-[44px] rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-gray-900"
+                        data-testid="replaces-order-line"
+                      >
+                        <option value="">None</option>
+                        {COMPUTED_ORDER_LINES.map((l) => (
+                          <option key={l.key} value={l.key}>{l.label}</option>
+                        ))}
+                      </select>
+                      <p className="text-sm text-[#2c2c2a] mt-1">
+                        When a job sells this item, that line is left off the materials order (this item is ordered instead). Ops can still use the line on a job.
                       </p>
                     </label>
                   </div>

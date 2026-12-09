@@ -168,35 +168,57 @@ export function addOnOverlaps(items: ReadonlyArray<Pick<MaterialsOrderItem, 'key
 }
 
 /**
- * The sold add-on replaces the computed line it covers (Nathan, 2026-12-09: pipe boots). A computed line with an overlapping,
- * not-excluded add-on is excluded — off every PO, PDF and the order sheet — and marked `replacedBy`. Explicit ops overrides win: a
- * computed line with its own override row (an edit, an exclude, or "Use this instead") is left as ops set it. Excluding the add-on
- * brings the computed line back. Runs after `applyMaterialOrderOverrides`, on the server list and the card alike.
+ * A sold add-on replaces a computed line ONLY when its price book item says so ("Replaces this order line", stored in
+ * orgs.settings.materialsOrder: price book item id → computed key; lib/materials-order-lines.ts). Nathan 2026-12-09: the upgraded
+ * pipe boots add-on replaces Pipe boots. Never inferred from names — "Field shingles - garage roof" or "Lead pipe boot" must not
+ * remove a whole computed line.
+ *   - the add-on must be sold (an order line) and not excluded; excluding it brings the computed line back;
+ *   - explicit ops overrides win: a computed line with its own override row (an edit, an exclude, "Use this instead") is left as set;
+ *   - the replaced line is excluded (off every PO, PDF and the order sheet) and marked `replacedBy` with the add-on's label.
+ * Runs after `applyMaterialOrderOverrides`, on the server list and the card alike.
  */
-export function applyAddOnReplacements<T extends Pick<MaterialsOrderItem, 'key' | 'label' | 'qty'> & { isExcluded: boolean; replacedBy?: string | null }>(
+export function applyAddOnReplacements<T extends Pick<MaterialsOrderItem, 'key' | 'label' | 'qty' | 'addOn'> & { isExcluded: boolean; replacedBy?: string | null }>(
   items: T[],
-  overrides: ReadonlyArray<{ item_key: string }>
+  overrides: ReadonlyArray<{ item_key: string }>,
+  replaces: Readonly<Record<string, string>> | null | undefined
 ): T[] {
-  const overlaps = addOnOverlaps(items)
-  if (overlaps.size === 0) return items
+  if (!replaces) return items
+  const target = new Map<string, string>() // computed key → replacing add-on label
+  for (const item of items) {
+    const pb = item.addOn?.pricebookItemId
+    if (!isAddOnLineKey(item.key) || item.isExcluded || !pb) continue
+    const key = replaces[pb]
+    if (key && !target.has(key)) target.set(key, item.label)
+  }
+  if (target.size === 0) return items
   const explicit = new Set(overrides.map((o) => o.item_key))
   return items.map((item) => {
-    const by = overlaps.get(item.key)
+    const by = isAddOnLineKey(item.key) ? undefined : target.get(item.key)
     if (!by || item.isExcluded || explicit.has(item.key)) return item
     return { ...item, isExcluded: true, qty: null, replacedBy: by }
   })
 }
 
 /**
- * Staff-only heads-up for a computed line ops chose to keep (its own override row) while an add-on covers it too: both are ordered.
- * Never printed for a supplier.
+ * Staff-only heads-up on a computed line that is still being ordered while a sold add-on looks like the same thing (same words, or
+ * its price book item replaces this line but ops kept the line by hand): both are ordered. Never removes anything, never printed for
+ * a supplier.
  */
-export function addOnKeptBothNotes(items: ReadonlyArray<Pick<MaterialsOrderItem, 'key' | 'label'> & { isExcluded?: boolean }>): Map<string, string> {
+export function addOnKeptBothNotes(
+  items: ReadonlyArray<Pick<MaterialsOrderItem, 'key' | 'label' | 'addOn'> & { isExcluded?: boolean }>,
+  replaces?: Readonly<Record<string, string>> | null
+): Map<string, string> {
+  const by = addOnOverlaps(items)
+  for (const item of items) {
+    const pb = item.addOn?.pricebookItemId
+    const key = pb && replaces ? replaces[pb] : undefined
+    if (key && isAddOnLineKey(item.key) && !item.isExcluded && !by.has(key)) by.set(key, item.label)
+  }
   const out = new Map<string, string>()
-  for (const [key, by] of Array.from(addOnOverlaps(items).entries())) {
+  for (const [key, label] of Array.from(by.entries())) {
     const line = items.find((i) => i.key === key)
     if (!line || line.isExcluded) continue
-    out.set(key, `Ordered as well as the add-on ${by}. Exclude this line if that is ordering it twice.`)
+    out.set(key, `Ordered as well as the add-on ${label}. Exclude this line if that is ordering it twice.`)
   }
   return out
 }

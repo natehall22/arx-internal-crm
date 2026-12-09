@@ -326,8 +326,12 @@ export function buildCompanyMaterialOrder(
   soldLines: readonly SoldAdderLine[] = []
 ): DisplayMaterialsOrderItem[] {
   if (!roofMaterials) return []
-  // A sold add-on replaces the computed line it covers unless ops set that line by hand (applyAddOnReplacements).
-  return applyAddOnReplacements(applyMaterialOrderOverrides([...buildMaterialsOrderList(input), ...buildAddOnOrderItems(soldLines)], overrides), overrides)
+  // A sold add-on replaces a computed line only when its price book item says so, unless ops set that line by hand.
+  return applyAddOnReplacements(
+    applyMaterialOrderOverrides([...buildMaterialsOrderList(input), ...buildAddOnOrderItems(soldLines)], overrides),
+    overrides,
+    input.coverageOverrides?.addOnReplaces
+  )
 }
 
 export async function buildJobRunSheet(

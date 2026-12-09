@@ -6,6 +6,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isItemDefaultSource } from '@/lib/materials-order-addons'
+import { ADD_ON_REPLACES_PREFIX, isComputedOrderLineKey } from '@/lib/materials-order-lines'
+import { MATERIALS_ORDER_SETTINGS_KEY } from '@/lib/materials-coverage-overrides'
+import { mergeOrgSettings } from '@/lib/org-settings'
 
 /**
  * "Usually ordered from" (migration 202612090010): saved separately and tolerantly, only when the editor sent it. Either a supplier
@@ -40,4 +43,32 @@ export async function loadSupplierOptions(adminClient: SupabaseClient, orgId: st
   return ((data ?? []) as Array<{ id: string; name: string | null; vendor_type: string | null; active: boolean | null }>)
     .filter((v) => v.vendor_type !== 'sub' && v.active !== false)
     .map((v) => ({ id: v.id, name: v.name || 'Supplier' }))
+}
+
+/**
+ * "Replaces this order line" for a price book item: which computed roof line a sold line from this item replaces (Nathan, 2026-12-09:
+ * the upgraded pipe boots add-on replaces Pipe boots). Saved only when the editor sent `replaces_order_line`. The value must be one of
+ * COMPUTED_ORDER_LINES; '' / null clears it; a Labor item never replaces anything (cleared). Stored in orgs.settings.materialsOrder as
+ * `replaces:<item id>` through mergeOrgSettings at path ['materialsOrder'] (the company's own settings row: org-scoped by construction;
+ * the item id comes from this company's own insert / org-scoped update).
+ */
+export async function saveAddOnReplaces(
+  adminClient: SupabaseClient,
+  orgId: string,
+  itemId: string,
+  data: Record<string, unknown>
+): Promise<{ ok: true; warning: string | null } | { ok: false; error: string }> {
+  if (!('replaces_order_line' in data)) return { ok: true, warning: null }
+  const raw = data.replaces_order_line
+  const wanted = raw == null || raw === '' || data.is_labor === true ? null : raw
+  if (wanted !== null && !isComputedOrderLineKey(wanted)) return { ok: false, error: 'That order line does not exist.' }
+  const flat = `${ADD_ON_REPLACES_PREFIX}${itemId}`
+  const { error } = wanted
+    ? await mergeOrgSettings(adminClient, orgId, { [flat]: wanted }, { path: [MATERIALS_ORDER_SETTINGS_KEY] })
+    : await mergeOrgSettings(adminClient, orgId, {}, { path: [MATERIALS_ORDER_SETTINGS_KEY], remove: [flat] })
+  if (error) {
+    console.error('Error saving replaces_order_line:', error)
+    return { ok: true, warning: 'The item was saved, but "Replaces this order line" could not be saved. Try again.' }
+  }
+  return { ok: true, warning: null }
 }

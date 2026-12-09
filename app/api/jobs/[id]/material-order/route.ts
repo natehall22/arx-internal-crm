@@ -136,6 +136,17 @@ export async function PATCH(
         .single()
     }
 
+    // Two taps (or two tabs) inserted the same line at once: the unique (job_id, item_key) refused the second — update that row instead.
+    if (result.error?.code === '23505') {
+      result = await admin
+        .from('job_material_order_overrides')
+        .update(patch)
+        .eq('job_id', jobId)
+        .eq('item_key', itemKey)
+        .select('id, job_id, item_key, qty_text, excluded, note, updated_by, updated_at, vendor_id, material_source')
+        .single()
+    }
+
     if (result.error) {
       if (isMissingOverridesTable(result.error)) {
         return NextResponse.json(

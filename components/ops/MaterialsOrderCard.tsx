@@ -24,6 +24,8 @@ import { toast } from '@/components/ui/toast'
 type SupplierPlan = {
   canSend: boolean
   suppliers: { id: string; name: string }[]
+  /** Line key → the supplier a still-sent PO carrying it went to. */
+  sentLines: Record<string, string>
   lines: Map<string, { source: MaterialSource; vendorId: string | null; sourceOverride: MaterialSource | null; vendorOverrideId: string | null }>
 }
 
@@ -75,13 +77,13 @@ export default function MaterialsOrderCard({
     [scope, coverageOverrides]
   )
 
-  // Same list as the server's (buildCompanyMaterialOrder): ops edits, then a sold add-on replaces the computed line it covers.
+  // Same list as the server's (buildCompanyMaterialOrder): ops edits, then a mapped sold add-on replaces its computed line.
   const items = useMemo(
-    () => applyAddOnReplacements(applyMaterialOrderOverrides(computedItems, overrides), overrides),
-    [computedItems, overrides]
+    () => applyAddOnReplacements(applyMaterialOrderOverrides(computedItems, overrides), overrides, coverageOverrides?.addOnReplaces),
+    [computedItems, overrides, coverageOverrides]
   )
-  // A computed line ops kept by hand while an add-on covers it too: staff-only note, never on the supplier sheet.
-  const overlap = useMemo(() => addOnKeptBothNotes(items), [items])
+  // A computed line still ordered while a sold add-on looks like the same thing: staff-only note, never on the supplier sheet.
+  const overlap = useMemo(() => addOnKeptBothNotes(items, coverageOverrides?.addOnReplaces), [items, coverageOverrides])
 
   // Only the newest request's answer is applied: an older reply arriving late never overwrites a newer state.
   const overridesSeq = useRef(0)
@@ -117,6 +119,7 @@ export default function MaterialsOrderCard({
       setPlan({
         canSend: json.canSend === true,
         suppliers: Array.isArray(json.suppliers) ? json.suppliers : [],
+        sentLines: json.sentLines && typeof json.sentLines === 'object' ? (json.sentLines as Record<string, string>) : {},
         lines: new Map((json.lines as Array<{ key: string; source: MaterialSource; vendorId: string | null; sourceOverride: MaterialSource | null; vendorOverrideId: string | null }>).map((l) => [l.key, l])),
       })
     } catch {
@@ -303,6 +306,7 @@ export default function MaterialsOrderCard({
               savingKey={savingKey}
               onSave={saveOverride}
               showExcluded
+              sentLines={plan?.sentLines}
             />
           )}
         </>
@@ -320,6 +324,7 @@ function OrderSection({
   showExcluded = false,
   supplierPick,
   overlap,
+  sentLines,
 }: {
   title: string
   items: DisplayMaterialsOrderItem[]
@@ -332,6 +337,7 @@ function OrderSection({
   showExcluded?: boolean
   supplierPick?: (key: string) => LineSupplierPick | null
   overlap?: Map<string, string>
+  sentLines?: Record<string, string>
 }) {
   const badge =
     tone === 'green'
@@ -356,6 +362,7 @@ function OrderSection({
             onSave={onSave}
             supplierPick={showExcluded ? null : supplierPick?.(item.key) ?? null}
             warning={overlap?.get(item.key) ?? null}
+            sentTo={sentLines?.[item.key] ?? null}
           />
         ))}
       </div>
@@ -370,6 +377,7 @@ export function OrderRow({
   onSave,
   supplierPick = null,
   warning = null,
+  sentTo = null,
 }: {
   item: DisplayMaterialsOrderItem
   saving: boolean
@@ -382,7 +390,20 @@ export function OrderRow({
   supplierPick?: LineSupplierPick | null
   /** Staff-only heads-up on this row (e.g. also sold as an add-on). */
   warning?: string | null
+  /** The supplier a still-sent PO carrying this line went to (a replace changes that order). */
+  sentTo?: string | null
 }) {
+  // One write per tap: a second tap before the first answer is ignored (no duplicate insert, no error toast).
+  const tapBusy = useRef(false)
+  const saveOnce = async (patch: { qty_text?: string | null; excluded?: boolean; note?: string | null }) => {
+    if (tapBusy.current) return
+    tapBusy.current = true
+    try {
+      await onSave(item.key, patch)
+    } finally {
+      tapBusy.current = false
+    }
+  }
   const [editing, setEditing] = useState(false)
   const [qtyDraft, setQtyDraft] = useState(materialQtyForEdit(item.qty))
   const [noteDraft, setNoteDraft] = useState(item.overrideNote ?? '')
@@ -444,6 +465,7 @@ export function OrderRow({
         <p className="mt-0.5 text-xs font-medium text-amber-900">{item.note ?? item.computedNote}</p>
       )}
       {item.replacedBy && <p className="mt-1 text-sm font-medium text-[#2c2c2a]" role="note">Replaced by add-on: {item.replacedBy}</p>}
+      {item.replacedBy && sentTo && <p className="mt-1 text-sm font-medium text-[#2c2c2a]" role="note">This changes an order already sent to {sentTo}.</p>}
       {warning && <p className="mt-1 text-sm font-medium text-[#7a4b00]" role="note">{warning}</p>}
       {supplierPick && <LineSupplierSelect itemKey={item.key} label={item.label} pick={supplierPick} />}
       {editing && (
@@ -489,7 +511,7 @@ export function OrderRow({
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => onSave(item.key, { excluded: false })}
+                onClick={() => void saveOnce({ excluded: false })}
                 className="rounded-ui border border-gray-300 min-h-[44px] px-4 py-2 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
               >
                 Use this instead
