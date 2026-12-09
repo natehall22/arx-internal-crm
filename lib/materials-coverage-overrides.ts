@@ -16,7 +16,14 @@ export type OrgMaterialsCoverageRow = {
   ridge_vent_lf_per_piece?: number | null
   ridge_vent_end_setback_ft?: number | null
   ice_water_lf_per_roll?: number | null
+  /** orgs.settings; `materialsOrder` holds the nail box rates (written at path ['materialsOrder']). */
+  settings?: unknown
 }
+
+/** Squares one box of coil roofing nails / button cap nails covers (company defaults, Nathan 2026-12-09). */
+export const COIL_NAIL_SQ_PER_BOX = 20
+export const CAP_NAIL_SQ_PER_BOX = 15
+export const MATERIALS_ORDER_SETTINGS_KEY = 'materialsOrder'
 
 export type MaterialsCoverageOverrides = {
   starterLfPerBundle: number
@@ -27,6 +34,8 @@ export type MaterialsCoverageOverrides = {
   ridgeVentEndSetbackFt: number
   iceWaterLfPerRoll: number
   iceWaterSqftPerRoll: number
+  coilNailSqPerBox: number
+  capNailSqPerBox: number
 }
 
 function positiveOrDefault(value: number | null | undefined, fallback: number): number {
@@ -35,10 +44,17 @@ function positiveOrDefault(value: number | null | undefined, fallback: number): 
   return n > 0 ? n : fallback
 }
 
+function materialsOrderSettings(settings: unknown): { coilNailSqPerBox?: unknown; capNailSqPerBox?: unknown } {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return {}
+  const v = (settings as Record<string, unknown>)[MATERIALS_ORDER_SETTINGS_KEY]
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+}
+
 export function resolveMaterialsCoverageOverrides(
   row?: OrgMaterialsCoverageRow | null
 ): MaterialsCoverageOverrides {
   const capLfPerBundle = positiveOrDefault(row?.cap_lf_per_bundle, CAP_LF_PER_BUNDLE)
+  const order = materialsOrderSettings(row?.settings)
   return {
     starterLfPerBundle: positiveOrDefault(row?.starter_lf_per_bundle, STARTER_LF_PER_BUNDLE),
     capLfPerBundle,
@@ -48,5 +64,36 @@ export function resolveMaterialsCoverageOverrides(
     ridgeVentEndSetbackFt: positiveOrDefault(row?.ridge_vent_end_setback_ft, RIDGE_VENT_END_SETBACK_FT),
     iceWaterLfPerRoll: positiveOrDefault(row?.ice_water_lf_per_roll, ICE_WATER_LF_PER_ROLL),
     iceWaterSqftPerRoll: ICE_WATER_SQFT_PER_ROLL,
+    coilNailSqPerBox: positiveOrDefault(order.coilNailSqPerBox as number | null | undefined, COIL_NAIL_SQ_PER_BOX),
+    capNailSqPerBox: positiveOrDefault(order.capNailSqPerBox as number | null | undefined, CAP_NAIL_SQ_PER_BOX),
   }
+}
+
+const NAIL_FIELDS = ['coilNailSqPerBox', 'capNailSqPerBox'] as const
+const NAIL_MIN_SQ_PER_BOX = 1
+const NAIL_MAX_SQ_PER_BOX = 1000
+
+/**
+ * The nail box rates from the settings card body. Blank = back to the default (key removed);
+ * anything that is not a number from 1 to 1000 is refused, never silently dropped.
+ */
+export function parseMaterialsOrderPatch(
+  body: Record<string, unknown>
+): { ok: true; set: Record<string, number>; remove: string[] } | { ok: false; error: string } {
+  const set: Record<string, number> = {}
+  const remove: string[] = []
+  for (const key of NAIL_FIELDS) {
+    const raw = body[key]
+    if (raw === undefined) continue
+    if (raw == null || String(raw).trim() === '') {
+      remove.push(key)
+      continue
+    }
+    const n = Number(raw)
+    if (!Number.isFinite(n) || n < NAIL_MIN_SQ_PER_BOX || n > NAIL_MAX_SQ_PER_BOX) {
+      return { ok: false, error: 'Enter a number from 1 to 1000' }
+    }
+    set[key] = n
+  }
+  return { ok: true, set, remove }
 }

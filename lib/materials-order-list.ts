@@ -199,6 +199,28 @@ export function buildMaterialsOrderList(input: MaterialsOrderInput): MaterialsOr
     })
   }
 
+  // 5b. Nails — boxes by squares per box (company settings). Same sold-squares base as shingles / underlayment.
+  if (totalSq > 0) {
+    const coilBoxes = Math.ceil(totalSq / cov.coilNailSqPerBox)
+    items.push({
+      key: 'coil_nails',
+      label: 'Roofing nails (coil)', // roofing-ok: this list exists only for companies priced by the roof
+      qty: `${coilBoxes} box${coilBoxes === 1 ? '' : 'es'}`,
+      detail: `${totalSq.toFixed(1)} sq ÷ ${cov.coilNailSqPerBox} sq per box`,
+      status: 'ready',
+      note: null,
+    })
+    const capBoxes = Math.ceil(totalSq / cov.capNailSqPerBox)
+    items.push({
+      key: 'cap_nails',
+      label: 'Button cap nails',
+      qty: `${capBoxes} box${capBoxes === 1 ? '' : 'es'}`,
+      detail: `${totalSq.toFixed(1)} sq ÷ ${cov.capNailSqPerBox} sq per box`,
+      status: 'ready',
+      note: null,
+    })
+  }
+
   // 6. Ice & water — only low-slope (≤ 1/12) auto-computes; valleys are confirm-only
   const lowSlopeSqft = pos(input.lowSlopeAreaSqft)
   const valleysLf = pos(linear?.valleys_lf)
