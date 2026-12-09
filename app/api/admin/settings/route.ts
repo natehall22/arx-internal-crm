@@ -9,6 +9,7 @@ import { CHECKUPS_ASSIGNEE_KEY, canEditCheckupSettings, parseCheckupPatch } from
 import { canEditJobCatchUpSettings, parseJobCatchUpPatch } from '@/lib/job-catch-up-settings'
 import { mergeOrgSettings } from '@/lib/org-settings'
 import { loadOrgEntitlements, ORG_FEATURE_DEFS, ORG_FEATURES_SETTINGS_KEY, parseOrgFeaturesPatch, type OrgFeature } from '@/lib/org-features'
+import { MATERIALS_ORDER_SETTINGS_KEY, parseMaterialsOrderPatch } from '@/lib/materials-coverage-overrides'
 import { saveSalesTaxSettings } from '@/lib/sales-tax-server'
 
 export const dynamic = 'force-dynamic'
@@ -485,6 +486,9 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (type === 'materials_coverage') {
+      // Checked first so a bad nail rate refuses the whole save, not half of it.
+      const nails = parseMaterialsOrderPatch(data as Record<string, unknown>)
+      if (!nails.ok) return NextResponse.json({ error: nails.error }, { status: 400 })
       const parseOptional = (value: unknown): number | null => {
         if (value == null || String(value).trim() === '') return null
         const n = Number(value)
@@ -506,6 +510,14 @@ export async function PATCH(request: NextRequest) {
 
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 400 })
+      }
+      // Nail box rates live in orgs.settings.materialsOrder (per-key merge, never the whole settings object).
+      if (Object.keys(nails.set).length > 0 || nails.remove.length > 0) {
+        const { error: nailError } = await mergeOrgSettings(adminClient, profile.org_id, nails.set, {
+          path: [MATERIALS_ORDER_SETTINGS_KEY],
+          remove: nails.remove,
+        })
+        if (nailError) return NextResponse.json({ error: nailError }, { status: 400 })
       }
       return NextResponse.json({ success: true })
     }

@@ -118,7 +118,7 @@ export default async function JobView({ params, embedded = false, initialTab = n
     supabase
       .from('orgs')
       .select(
-        'starter_lf_per_bundle, cap_lf_per_bundle, underlayment_sq_per_roll, ridge_vent_lf_per_piece, ridge_vent_end_setback_ft, ice_water_lf_per_roll'
+        'starter_lf_per_bundle, cap_lf_per_bundle, underlayment_sq_per_roll, ridge_vent_lf_per_piece, ridge_vent_end_setback_ft, ice_water_lf_per_roll, settings'
       )
       .eq('id', profile.org_id)
       .maybeSingle(),

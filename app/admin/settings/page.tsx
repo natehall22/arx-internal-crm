@@ -21,6 +21,7 @@ import {
   STARTER_LF_PER_BUNDLE,
   UNDERLAYMENT_SQ_PER_ROLL,
 } from '@/lib/roof-shingle-constants'
+import { CAP_NAIL_SQ_PER_BOX, COIL_NAIL_SQ_PER_BOX } from '@/lib/materials-coverage-overrides'
 import { toast } from '@/components/ui/toast'
 import CompanyLogoCard from '@/components/admin/CompanyLogoCard'
 import { orgIconHref, orgLogoHref, orgLogoPath } from '@/lib/files/files-object'
@@ -122,6 +123,8 @@ export default function AdminSettingsPage() {
     ridge_vent_lf_per_piece: '',
     ridge_vent_end_setback_ft: '',
     ice_water_lf_per_roll: '',
+    coilNailSqPerBox: '',
+    capNailSqPerBox: '',
   })
   const [reportSettings, setReportSettings] = useState({
     include_admins_in_reports: true, // Default: admins show in reports
@@ -510,6 +513,10 @@ export default function AdminSettingsPage() {
             data.org.ridge_vent_end_setback_ft != null ? String(data.org.ridge_vent_end_setback_ft) : '',
           ice_water_lf_per_roll:
             data.org.ice_water_lf_per_roll != null ? String(data.org.ice_water_lf_per_roll) : '',
+          coilNailSqPerBox:
+            data.settings?.materialsOrder?.coilNailSqPerBox != null ? String(data.settings.materialsOrder.coilNailSqPerBox) : '',
+          capNailSqPerBox:
+            data.settings?.materialsOrder?.capNailSqPerBox != null ? String(data.settings.materialsOrder.capNailSqPerBox) : '',
         })
       }
       
@@ -1006,6 +1013,30 @@ export default function AdminSettingsPage() {
                       />
                     </label>
                   ))}
+                  {/* roofing-ok: the nail lines exist only on the roofing materials order list */}
+                  {(orgProfile.id === 'roofing'
+                    ? ([
+                        { key: 'coilNailSqPerBox', label: 'Roofing nails: squares per box', placeholder: String(COIL_NAIL_SQ_PER_BOX) }, // roofing-ok: shown only on the roofing profile
+                        { key: 'capNailSqPerBox', label: 'Button cap nails: squares per box', placeholder: String(CAP_NAIL_SQ_PER_BOX) }, // roofing-ok: shown only on the roofing profile
+                      ] as const)
+                    : []
+                  ).map((field) => (
+                    <label key={field.key} className="block">
+                      <span className="text-sm font-medium text-gray-900">{field.label}</span>
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        step="any"
+                        value={materialsCoverageSettings[field.key]}
+                        onChange={(e) =>
+                          setMaterialsCoverageSettings((prev) => ({ ...prev, [field.key]: e.target.value }))
+                        }
+                        placeholder={field.placeholder}
+                        className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-gray-900 placeholder:text-gray-600"
+                      />
+                    </label>
+                  ))}
                 </div>
               </div>
 
@@ -1057,7 +1088,7 @@ export default function AdminSettingsPage() {
                     }
                   }}
                   disabled={saving}
-                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                  className="min-h-[44px] px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
                 >
                   {saving ? 'Saving...' : 'Save Settings'}
                 </button>
