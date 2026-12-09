@@ -40,7 +40,7 @@ export default function MaterialsOrderCard({
   const [savingKey, setSavingKey] = useState<string | null>(null)
   // Open by default. Collapsed-by-default is what made this unfindable — ops could not tell the
   // list existed, let alone that it was the thing to send a supplier.
-  const [expanded, setExpanded] = useState(true)
+  const [expanded, setExpanded] = useState(false) // closed on load (Nathan); the summary line shows the count
 
   const computedItems = useMemo(
     () =>
