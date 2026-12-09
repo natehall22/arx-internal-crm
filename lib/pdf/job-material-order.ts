@@ -8,6 +8,7 @@
 import { jsPDF } from 'jspdf'
 
 import type { JobMaterialOrderData } from '@/lib/job-material-order'
+import { materialQtyDiffers } from '@/lib/materials-order-overrides'
 
 /** Deliberately loud, and deliberately not the run sheet's magenta. */
 const ACCENT: [number, number, number] = [112, 0, 224]
@@ -312,7 +313,7 @@ export function renderJobMaterialOrderPDF(data: JobMaterialOrderData): { pdf: Bu
       const detailParts: string[] = []
       if (row.detail) detailParts.push(row.detail)
       if (row.note) detailParts.push(row.note)
-      if (row.isEdited && row.computedQty) {
+      if (row.isEdited && row.computedQty && materialQtyDiffers(row.qty, row.computedQty)) {
         detailParts.push(`Edited — CRM computed ${row.computedQty}`)
       }
 

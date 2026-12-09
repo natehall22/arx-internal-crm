@@ -7,6 +7,7 @@ import {
   applyMaterialOrderOverrides,
   type DisplayMaterialsOrderItem,
   type JobMaterialOrderOverrideRow,
+  materialQtyDiffers,
 } from '@/lib/materials-order-overrides'
 import type { MaterialsCoverageOverrides } from '@/lib/materials-coverage-overrides'
 import { resolveMaterialsCoverageOverrides } from '@/lib/materials-coverage-overrides'
@@ -190,7 +191,7 @@ function briefFieldFromItem(
       computedValue: computed,
     }
   }
-  if (item?.isEdited && item.qty) {
+  if (item?.isEdited && item.qty && materialQtyDiffers(item.qty, item.computedQty)) {
     const editedValue = transform(item.qty)
     return {
       value: editedValue ?? item.qty,
