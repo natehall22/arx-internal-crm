@@ -1,8 +1,10 @@
 import * as React from 'react'
 
+import CompanyMark from '@/components/CompanyMark'
+
 export type PortalCompany = { name: string; phone: string; email: string; logoHref: string | null }
 
-/** The company's own header (logo + name) on every portal screen. Never the product name. Text is dark on white for sun and age. */
+/** The company's own header (the logo, or the name when there is no logo) on every portal screen. Never the product name. Text is dark on white for sun and age. */
 export default function PortalShell({ company, children, wide = false, signOut = false }: { company: PortalCompany; children: React.ReactNode; wide?: boolean; signOut?: boolean }) {
   const contact = [company.phone, company.email].filter(Boolean).join(' · ')
   return (
@@ -10,11 +12,7 @@ export default function PortalShell({ company, children, wide = false, signOut =
       <div className={`mx-auto ${wide ? 'max-w-2xl' : 'max-w-md'}`}>
         <header className="mb-4 flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            {company.logoHref ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={company.logoHref} alt="" className="h-12 w-auto max-w-[140px] object-contain" />
-            ) : null}
-            <span className="truncate text-lg font-bold">{company.name}</span>
+            <CompanyMark name={company.name} logoHref={company.logoHref} />
           </div>
           {signOut ? (
             <form method="post" action="/api/portal/logout">

@@ -71,7 +71,7 @@ export default function PortalHomeView({ company, home, payOnline, texting = fal
           <ul className="divide-y divide-[#e5e3dc]">
             {home.visits.upcoming.map((v) => (
               <li key={v.id} className="py-3">
-                <p className="text-lg font-bold">{dayLabel(v.date)}</p>
+                <p className="text-lg font-bold">{v.weekOf ? `Week of ${monthDay(v.weekOf)}` : dayLabel(v.date)}{v.window ? ` · ${v.window}` : ''}</p>
                 <p className="text-base">{v.service}{v.address ? ` · ${v.address}` : ''}</p>
               </li>
             ))}

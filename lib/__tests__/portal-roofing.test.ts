@@ -214,8 +214,8 @@ describe('the job card in the portal', () => {
     let { home } = await homeOf('r1')
     const main = home.jobs.find((j) => j.id === 'j-main')!
     expect(main.installs).toEqual([
-      { label: 'Roof', when: { kind: 'day', ymd: day(2) }, done: false, inProgress: false },
-      { label: 'Gutters', when: expect.objectContaining({ kind: 'week' }), done: false, inProgress: false },
+      { label: 'Roof', when: { kind: 'day', ymd: day(2) }, done: false, inProgress: false, visit: { id: 'wo-roof', ymd: day(2), window: null } },
+      { label: 'Gutters', when: expect.objectContaining({ kind: 'week' }), done: false, inProgress: false, visit: expect.objectContaining({ id: 'wo-gut' }) },
     ])
     db.tables.work_orders.find((w) => w.id === 'wo-roof')!.scheduled_date = day(12) // ops moved it
     ;({ home } = await homeOf('r1'))
@@ -297,7 +297,7 @@ describe('money on the card (kind and true)', () => {
   test('the install day has come and the crew is not marked done: "in progress", not blank', async () => {
     db.tables.work_orders.find((w) => w.id === 'wo-roof')!.scheduled_date = day(-2)
     const main = (await homeOf('r1')).home.jobs.find((j) => j.id === 'j-main')!
-    expect(main.installs[0]).toEqual({ label: 'Roof', when: null, done: false, inProgress: true })
+    expect(main.installs[0]).toEqual({ label: 'Roof', when: null, done: false, inProgress: true }) // no visit: a past day is not upcoming
   })
 })
 
@@ -434,5 +434,78 @@ describe('invite only (the roofing pilot)', () => {
     expect(db.tables.customers.find((c) => c.id === 'r2')!.portal_invited_at).toBeNull()
     mockStaff = { orgId: R, userId: 'staff-1', ownerLike: true, managerLike: true, jobBoard: true }
     expect((await invitePOST(req('POST'), ctx('r2'))).status).toBe(200)
+  })
+})
+
+describe('upcoming visits list job install days', () => {
+  const ALL_TIMERS = ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'hrtime'] as never[]
+  afterEach(() => jest.useRealTimers())
+  const at = (iso8601: string) => jest.useFakeTimers({ now: new Date(iso8601), doNotFake: ALL_TIMERS })
+
+  test('the install day appears with trade and date (same words as the job card); other trades, past, cancelled and other customers do not', async () => {
+    db.tables.work_orders.find((w) => w.id === 'wo-roof')!.scheduled_time_start = '08:00:00'
+    db.tables.work_orders.find((w) => w.id === 'wo-roof')!.scheduled_time_end = '12:30:00'
+    const { home } = await homeOf('r1')
+    const jobs = home.visits.upcoming.filter((v) => v.id.startsWith('job-'))
+    expect(jobs.map((v) => [v.id, v.service, v.date, v.weekOf ?? null, v.window ?? null])).toEqual([
+      ['job-wo-roof', 'Roof', day(2), null, '8:00 AM to 12:30 PM'],
+      ['job-wo-gut', 'Gutters', day(9), expect.any(String), null],
+    ])
+    expect(home.visits.upcoming.map((v) => v.id)).not.toContain('job-wo-cancelled') // cancelled trade
+    expect(home.visits.upcoming.map((v) => v.id)).not.toContain('job-wo-r2') // another customer's job
+    expect(JSON.stringify(home.visits)).not.toMatch(/CREW-TOKEN/)
+  })
+  test('sorted together with service visits', async () => {
+    db.tables.service_plans.push({ id: 'sp1', org_id: R, customer_id: 'r1', name: 'Gutter care', status: 'active', one_off: false, seasons: [], price: null, billing_basis: 'per_visit', steps: [], property_id: null, template_id: null })
+    db.tables.work_orders.push({ id: 'wo-plan', org_id: R, service_plan_id: 'sp1', trade: null, status: 'scheduled', scheduled_date: day(5), work_order_type: 'service' })
+    const { home } = await homeOf('r1')
+    expect(home.visits.upcoming.map((v) => v.id)).toEqual(['job-wo-roof', 'wo-plan', 'job-wo-gut'])
+  })
+  test('a past day and a cancelled or on-hold job show nothing', async () => {
+    db.tables.work_orders.find((w) => w.id === 'wo-roof')!.scheduled_date = day(-2)
+    db.tables.work_orders.push({ id: 'wo-cx', org_id: R, job_id: 'j-cancel', trade: 'roofing', status: 'scheduled', scheduled_date: day(3), work_order_type: 'install' })
+    db.tables.work_orders.push({ id: 'wo-hold', org_id: R, job_id: 'j-hold', trade: 'roofing', status: 'scheduled', scheduled_date: day(3), work_order_type: 'install' })
+    const ids = (await homeOf('r1')).home.visits.upcoming.map((v) => v.id)
+    expect(ids).not.toContain('job-wo-roof')
+    expect(ids).not.toContain('job-wo-cx')
+    expect(ids).not.toContain('job-wo-hold')
+  })
+  test('company time zone around midnight: still today at 10pm New York, gone at 1am the next day', async () => {
+    db.tables.work_orders.find((w) => w.id === 'wo-roof')!.scheduled_date = '2026-12-11'
+    at('2026-12-12T03:00:00Z') // 10:00 PM Dec 11 in New York (UTC is already Dec 12)
+    expect((await homeOf('r1')).home.visits.upcoming.map((v) => v.id)).toContain('job-wo-roof')
+    at('2026-12-12T06:00:00Z') // 1:00 AM Dec 12 in New York
+    expect((await homeOf('r1')).home.visits.upcoming.map((v) => v.id)).not.toContain('job-wo-roof')
+  })
+  test("another customer's job never appears for this customer, and vice versa", async () => {
+    expect((await homeOf('r2')).home.visits.upcoming.map((v) => [v.id, v.address])).toEqual([['job-wo-r2', 'j-r2 Ridge Rd']])
+  })
+})
+
+describe('stale agreements in "Quotes and contracts"', () => {
+  const contract = (id: string, status: string, cost: number, extra: Record<string, unknown> = {}) => ({ id, org_id: R, opportunity_id: 'opp-r1', project_address: 'j-main Ridge Rd', project_cost: cost, status, signing_token: `${id}-tok`, token_expires_at: iso(-3), created_at: iso(-100), ...extra })
+  const states = async () => (await homeOf('r1')).home.contracts.map((c) => [c.id, c.state])
+  test('an expired unsigned agreement is hidden when the same deal has a signed one made later', async () => {
+    db.tables.order_form_contracts.push(contract('c-old', 'pending_customer', 500000))
+    expect(await states()).toEqual([['c-fin', 'signed']])
+  })
+  test('hidden by the same address when the deal differs', async () => {
+    db.tables.order_form_contracts.push(contract('c-old', 'pending_customer', 500000, { opportunity_id: 'opp-other', project_address: 'J-MAIN  ridge rd.' }))
+    db.tables.opportunities.push({ id: 'opp-other', org_id: R, customer_id: 'r1' })
+    expect(await states()).toEqual([['c-fin', 'signed']])
+  })
+  test('an expired $0 agreement is hidden even with nothing signed after it', async () => {
+    db.tables.order_form_contracts.length = 0
+    db.tables.order_form_contracts.push(contract('c-zero', 'pending_customer', 0))
+    expect(await states()).toEqual([])
+  })
+  test('an expired agreement with no signed one still shows (so the customer calls)', async () => {
+    db.tables.order_form_contracts.length = 0
+    db.tables.order_form_contracts.push(contract('c-old', 'pending_customer', 500000))
+    expect(await states()).toEqual([['c-old', 'link_expired']])
+  })
+  test('a signed agreement older than the expired one does not hide it; a live one always shows', async () => {
+    db.tables.order_form_contracts.push(contract('c-new-exp', 'pending_customer', 500000, { created_at: iso(-1) }), contract('c-live', 'pending_customer', 500000, { token_expires_at: iso(5), created_at: iso(-1) }))
+    expect((await states()).map((x) => x[0]).sort()).toEqual(['c-fin', 'c-live', 'c-new-exp'])
   })
 })

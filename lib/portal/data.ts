@@ -24,13 +24,15 @@ import { loadOrgProfile, profileHasRoofMaterials } from '@/lib/org-profile'
 import { loadPortalCheckups, loadPortalJobs, type PortalCheckup, type PortalJob } from '@/lib/portal/job-progress'
 import { resolveJobOpportunityId, resolveJobProposalId } from '@/lib/job-sold-scope'
 import { isQuietJobStatus } from '@/lib/portal/job-stages'
+import { hideStaleContracts } from '@/lib/portal/contract-display'
 import { loadPortalSettings } from '@/lib/portal/settings'
 import { loadPortalThread } from '@/lib/threads/portal-thread'
 import { loadPhotoUrls } from '@/lib/entity-photo'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { PortalSession } from '@/lib/portal/server'
 
-export type PortalVisit = { id: string; date: string | null; service: string; address: string | null; done: boolean }
+/** `weekOf` / `window`: only on a job's install day (the card's "Week of ..." words until the day is close; a time window only when one is set). */
+export type PortalVisit = { id: string; date: string | null; service: string; address: string | null; done: boolean; weekOf?: string | null; window?: string | null }
 export type PortalInvoice = { id: string; jobId: string | null; number: string; status: 'sent' | 'partially_paid' | 'paid'; totalCents: number; balanceCents: number; issuedAt: string | null; dueAt: string | null }
 export type PortalContract = { id: string; address: string; totalCents: number; state: 'to_sign' | 'link_expired' | 'signed'; signUrl: string | null; downloadUrl: string | null; date: string }
 /** A quote the company sent and the customer has not approved yet (the link opens through a portal route that makes a fresh quote link). */
@@ -114,7 +116,6 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
   if (planIds.length) {
     visitRows.push(...(await soft<(typeof visitRows)[number]>('plan visits', () => db.from('work_orders').select(wo).in('service_plan_id', planIds).in('status', ['scheduled', 'completed']).gte('scheduled_date', addDays(today, -60)).order('scheduled_date', { ascending: true }).limit(200))))
   }
-  // A job's install days are NOT listed here: the job card shows them as "Week of ..." until they are close (lib/portal/job-stages.ts).
   const toVisit = (r: (typeof visitRows)[number]): PortalVisit => ({
     id: r.id,
     date: r.scheduled_date,
@@ -122,7 +123,7 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
     address: r.property_id ? addressOf.get(r.property_id) ?? null : null,
     done: r.status === 'completed',
   })
-  const upcoming = visitRows.filter((r) => r.status === 'scheduled' && r.scheduled_date && r.scheduled_date >= today).sort((a, b) => String(a.scheduled_date).localeCompare(String(b.scheduled_date))).slice(0, MAX.visits).map(toVisit)
+  const upcomingService = visitRows.filter((r) => r.status === 'scheduled' && r.scheduled_date && r.scheduled_date >= today).map(toVisit)
   const recent = visitRows.filter((r) => r.status === 'completed' && r.scheduled_date && r.scheduled_date <= today).sort((a, b) => String(b.scheduled_date).localeCompare(String(a.scheduled_date))).slice(0, MAX.recent).map(toVisit)
 
   // ---- invoices (job invoices on this customer's jobs + invoices without a job for this customer) ----
@@ -149,10 +150,11 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
   // ---- quotes / contracts waiting to be signed, and signed copies ----
   let contracts: PortalContract[] = []
   if (ids.oppIds.length) {
-    const rows = await soft<{ id: string; project_address: string; project_cost: number | null; status: string; signing_token: string | null; signing_token_enc: string | null; token_expires_at: string; created_at: string }>('contracts', () =>
-      db.from('order_form_contracts').select('id, project_address, project_cost, status, signing_token, signing_token_enc, token_expires_at, created_at').in('opportunity_id', ids.oppIds.slice(0, CHUNK)).in('status', ['pending_customer', 'completed']).order('created_at', { ascending: false }).limit(MAX.contracts)
+    const rows = await soft<{ id: string; project_address: string; project_cost: number | null; status: string; signing_token: string | null; signing_token_enc: string | null; token_expires_at: string; created_at: string; opportunity_id: string | null }>('contracts', () =>
+      db.from('order_form_contracts').select('id, project_address, project_cost, status, signing_token, signing_token_enc, token_expires_at, created_at, opportunity_id').in('opportunity_id', ids.oppIds.slice(0, CHUNK)).in('status', ['pending_customer', 'completed']).order('created_at', { ascending: false }).limit(MAX.contracts)
     )
-    contracts = rows.map((c) => {
+    const keep = hideStaleContracts(rows.map((c) => ({ ...c, opportunityId: c.opportunity_id, address: c.project_address, totalCents: money(c.project_cost), createdAt: c.created_at, state: (c.status === 'completed' ? 'signed' : Date.parse(c.token_expires_at) > Date.now() ? 'to_sign' : 'link_expired') as PortalContract['state'] })))
+    contracts = keep.map((c) => {
       const signed = c.status === 'completed'
       const live = Date.parse(c.token_expires_at) > Date.now()
       return {
@@ -242,6 +244,9 @@ export async function loadPortalHome(admin: SupabaseClient, s: PortalSession): P
     oppIds: ids.oppIds,
     materialsOf: async (jobId, stored) => (await import('@/lib/supplier-orders')).loadJobMaterialsState(admin, orgId, jobId, stored, { roofMaterials: profileHasRoofMaterials(profile) }),
   })
+  // A job's booked install days (same dates and words as the job card; cancelled / on-hold jobs have none) sit in the same list as service visits.
+  const jobVisits: PortalVisit[] = jobs.flatMap((j) => j.installs.flatMap((i): PortalVisit[] => (i.visit && i.when ? [{ id: `job-${i.visit.id}`, date: i.visit.ymd, service: i.label, address: j.address || null, done: false, weekOf: i.when.kind === 'week' ? i.when.ymd : null, window: i.visit.window }] : [])))
+  const upcoming = [...upcomingService, ...jobVisits].sort((a, b) => String(a.date).localeCompare(String(b.date))).slice(0, MAX.visits)
   const paperwork: PortalPaperwork[] = []
   for (const part of chunk(ids.openJobIds).slice(0, 1)) {
     for (const r of await soft<{ id: string; co_number: string; signing_token: string | null; signing_token_enc: string | null; signed_at: string | null; created_at: string }>('change orders', () =>

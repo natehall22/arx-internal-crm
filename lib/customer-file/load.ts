@@ -1,4 +1,5 @@
 import { cache } from 'react'
+import { pickDefaultDealRow } from '@/lib/customer-file/default-deal'
 import { notFound } from 'next/navigation'
 
 import { requireAuth } from '@/lib/auth'
@@ -196,7 +197,5 @@ export async function pickDefaultDeal(customerId: string): Promise<string | null
     .order('created_at', { ascending: false })
   const refs = await dealRefsFor(admin, viewer.orgId, (data ?? []).map((d) => (d as { id: string }).id))
   const readable = (data ?? []).filter((d) => canOpenDeal(viewer, refs.get((d as { id: string }).id) ?? (d as never))) as Array<{ id: string; status: string }>
-  if (readable.length === 0) return null
-  const active = readable.find((d) => d.status === 'won' || d.status === 'in_progress')
-  return (active ?? readable[0]).id
+  return pickDefaultDealRow(readable)?.id ?? null
 }

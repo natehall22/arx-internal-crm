@@ -18,7 +18,8 @@ import { buildJobStages, installWhen, isQuietJobStatus, type InstallWhen, type J
 import { orgDb } from '@/lib/supabase/org-db'
 
 /** `inProgress`: the day has come (or passed) and the crew is not marked done: "Install in progress" rather than a blank. */
-export type PortalJobInstall = { label: string; when: InstallWhen | null; done: boolean; inProgress: boolean }
+/** `visit`: only on a trade booked for today or later (the "Upcoming visits" list reads it): the booked day, and a time window only when one is set. */
+export type PortalJobInstall = { label: string; when: InstallWhen | null; done: boolean; inProgress: boolean; visit?: { id: string; ymd: string; window: string | null } }
 /**
  * `contactAboutBalance`: a balance we cannot state plainly (an old "close with balance" flag nobody owns): say "contact us", no number.
  * Money is shown only once the job is installed, or an invoice is open, or it is financed (lender name only): before that an insurance
@@ -40,6 +41,21 @@ export type PortalCheckup = { id: string; title: string; when: string; booked: b
 
 const MAX_JOBS = 6
 const JOB_COLS = 'id, status, address_text, scheduled_date, materials_status, sale_amount, allow_close_with_balance, close_balance_by, job_source, insurance_stage, project_id, linked_proposal_id, accepted_proposal_id, created_at'
+
+/** "8:00 AM" / "8:00 AM to 12:00 PM" from Postgres TIME values; nothing when no start time is set. */
+export function timeWindow(start: string | null | undefined, end: string | null | undefined): string | null {
+  const t = (v: string | null | undefined): string | null => {
+    const m = /^(\d{1,2}):(\d{2})/.exec(String(v ?? ''))
+    if (!m) return null
+    const h = Number(m[1])
+    if (h > 23) return null
+    return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`
+  }
+  const a = t(start)
+  if (!a) return null
+  const b = t(end)
+  return b && b !== a ? `${a} to ${b}` : a
+}
 
 async function rows<T>(label: string, fn: () => PromiseLike<{ data: unknown; error: { message?: string } | null }>): Promise<T[]> {
   const { data, error } = await fn()
@@ -67,8 +83,8 @@ export async function loadPortalJobs(
   const ids = jobs.map((j) => j.id)
 
   const [trades, payments, facts, openInvoices] = await Promise.all([
-    rows<{ job_id: string; trade: string | null; status: string; scheduled_date: string | null; work_order_type: string | null }>('trades', () =>
-      db.from('work_orders').select('job_id, trade, status, scheduled_date, work_order_type').in('job_id', ids).eq('work_order_type', 'install').not('trade', 'is', null)
+    rows<{ id: string; job_id: string; trade: string | null; status: string; scheduled_date: string | null; scheduled_time_start: string | null; scheduled_time_end: string | null; work_order_type: string | null }>('trades', () =>
+      db.from('work_orders').select('id, job_id, trade, status, scheduled_date, scheduled_time_start, scheduled_time_end, work_order_type').in('job_id', ids).eq('work_order_type', 'install').not('trade', 'is', null)
     ),
     // org-scope-ok: job ids were just loaded for this customer within this company (job_payments has no org_id)
     rows<{ job_id: string; amount_cents: number | null; funding_status: string | null }>('payments', () => admin.from('job_payments').select('job_id, amount_cents, funding_status').in('job_id', ids)),
@@ -115,7 +131,10 @@ export async function loadPortalJobs(
         .map((t) => {
           const done = t.status === 'completed'
           const when = done ? null : installWhen(t.scheduled_date, ctx.today, ctx.exactDays)
-          return { label: tradeLabel(t.trade, ctx.trades), when, done, inProgress: !done && !when && !!t.scheduled_date && t.scheduled_date < ctx.today }
+          const inst: PortalJobInstall = { label: tradeLabel(t.trade, ctx.trades), when, done, inProgress: !done && !when && !!t.scheduled_date && t.scheduled_date < ctx.today }
+          // Same date test as the line above (installWhen: today or later); the list shows the same words the card does.
+          if (when && t.scheduled_date) inst.visit = { id: t.id, ymd: t.scheduled_date.slice(0, 10), window: timeWindow(t.scheduled_time_start, t.scheduled_time_end) }
+          return inst
         })
         .filter((t) => t.done || t.when || t.inProgress),
       // Hidden on a finished job whose stage was never moved past the early ones (it would say something untrue), and always with the owner switch off.

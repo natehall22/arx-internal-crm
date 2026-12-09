@@ -1,5 +1,6 @@
 'use client'
 
+import CompanyMark from '@/components/CompanyMark'
 import { useState } from 'react'
 
 import type { PublicSelectionView } from '@/lib/project-tools/selections-public'
@@ -121,13 +122,7 @@ function Shell({ children, logo, name }: { children: React.ReactNode; logo?: str
     <main className="min-h-[100dvh] bg-[#f7f6f2] px-4 py-8">
       <div className="mx-auto max-w-md">
         {logo || name ? (
-          <div className="mb-4 flex items-center gap-3">
-            {logo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={logo} alt="" className="h-12 w-auto max-w-[160px] object-contain" />
-            ) : null}
-            {name ? <span className="text-lg font-bold text-[#2c2c2a]">{name}</span> : null}
-          </div>
+          <div className="mb-4 flex items-center gap-3"><CompanyMark name={name ?? ''} logoHref={logo} /></div>
         ) : null}
         <div className="rounded-2xl border border-[#e5e3dc] bg-white p-5 shadow-sm">{children}</div>
       </div>
