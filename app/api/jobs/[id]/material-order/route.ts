@@ -39,7 +39,7 @@ export async function GET(
 
     const { data, error } = await admin
       .from('job_material_order_overrides')
-      .select('id, job_id, item_key, qty_text, excluded, note, updated_by, updated_at')
+      .select('id, job_id, item_key, qty_text, excluded, note, updated_by, updated_at, vendor_id, material_source')
       .eq('job_id', jobId)
       .order('item_key', { ascending: true })
 
@@ -118,7 +118,7 @@ export async function PATCH(
         .from('job_material_order_overrides')
         .update(patch)
         .eq('id', existing.id)
-        .select('id, job_id, item_key, qty_text, excluded, note, updated_by, updated_at')
+        .select('id, job_id, item_key, qty_text, excluded, note, updated_by, updated_at, vendor_id, material_source')
         .single()
     } else {
       result = await admin
@@ -132,7 +132,7 @@ export async function PATCH(
           note: patch.note ?? null,
           updated_by: authContext.authUser.id,
         })
-        .select('id, job_id, item_key, qty_text, excluded, note, updated_by, updated_at')
+        .select('id, job_id, item_key, qty_text, excluded, note, updated_by, updated_at, vendor_id, material_source')
         .single()
     }
 

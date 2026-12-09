@@ -12,6 +12,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { buildJobRunSheet, type JobRunSheetData, type RunSheetChangeOrder } from '@/lib/job-run-sheet'
 import type { DisplayMaterialsOrderItem } from '@/lib/materials-order-overrides'
+import { supplierFacing } from '@/lib/materials-order-addons'
 
 export type JobMaterialOrderSection = {
   title: string
@@ -61,7 +62,8 @@ export type JobMaterialPurchaseOrder = {
 
 export function materialOrderFromRunSheet(sheet: JobRunSheetData): JobMaterialOrderData {
   // Excluded rows are ops saying "not on this order" — they must not reach the supplier.
-  const items = sheet.materialOrder.filter((item) => !item.isExcluded)
+  // An add-on's "Confirm before ordering" is staff-only (supplierFacing): on this sheet it is an Order line.
+  const items = sheet.materialOrder.filter((item) => !item.isExcluded).map(supplierFacing)
 
   const sections: JobMaterialOrderSection[] = [
     { title: 'Order', rows: items.filter((i) => i.status === 'ready') },

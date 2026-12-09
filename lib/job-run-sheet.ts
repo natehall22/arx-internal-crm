@@ -1,4 +1,5 @@
 import { isLaborLine } from '@/lib/labor-line'
+import { addOnQuantityText, buildAddOnOrderItems, isSoldAdder, type SoldAdderLine } from '@/lib/materials-order-addons'
 import { loadJobNotes } from '@/lib/threads/job-notes'
 import { resolveOrgBrand } from '@/lib/org-brand'
 /**
@@ -157,13 +158,6 @@ export type JobRunSheetOverrideRow = {
   [K in RunSheetFieldKey]: string | null
 } & { updated_at: string | null }
 
-const ADDER_UNIT_LABELS: Record<string, string> = {
-  square: 'sq',
-  lf: 'LF',
-  per_sqft: 'sq ft',
-  each: 'ea',
-}
-
 function clean(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const trimmed = value.trim()
@@ -176,10 +170,6 @@ function positiveNumber(value: unknown): number | null {
   return n
 }
 
-function fmtQty(n: number): string {
-  return Number.isInteger(n) ? n.toFixed(0) : String(Number(n.toFixed(2)))
-}
-
 function fmtLf(n: number): string {
   return `${Number.isInteger(n) ? n.toFixed(0) : n.toFixed(1)} LF`
 }
@@ -190,38 +180,24 @@ function first<T>(value: T | T[] | null | undefined): T | null {
 }
 
 /**
- * Price-tier adders nobody installs. The pricebook has no flag for this (Premier Pricing is an
- * `each`-unit "addon" like OSB), so it has to be the name. It used to be caught only by the
- * `percent` check below, which Premier Pricing never matched — it printed on 14 crew sheets.
- */
-const PRICING_ONLY_ADDER = /\bpricing\b/i
-
-/**
- * Sold adders in proposal order. `percent`-unit rows and price tiers are pricing modifiers, not
- * things anyone installs, so they are dropped — a crew reading "Premier Pricing" is noise. So is any adder whose price book
- * item is flagged Labor (`is_labor`, via `isLaborLine`).
+ * Sold adders in proposal order. Pricing modifiers (`percent` units, price tiers) are dropped and so is any adder whose price book
+ * item is flagged Labor — one rule with the materials order lines (`isSoldAdder` / `isPhysicalAddOn`, lib/materials-order-addons.ts).
  */
 export function formatAddOns(
-  lineItems: { name: string; quantity: unknown; unit: string | null; is_adder: boolean; is_labor?: boolean | null }[],
+  lineItems: SoldAdderLine[],
   contracts: JobSignedContract[]
 ): string | null {
   const parts: string[] = []
   const adderNames: string[] = []
   for (const item of lineItems) {
-    if (!item.is_adder) continue
-    const qty = positiveNumber(item.quantity)
-    if (qty == null) continue
-    const unit = (item.unit || '').toLowerCase()
-    if (unit === 'percent') continue
-    const unitLabel = ADDER_UNIT_LABELS[unit] ?? item.unit ?? ''
-    const name = clean(item.name)
-    if (!name || PRICING_ONLY_ADDER.test(name)) continue
+    if (!isSoldAdder(item)) continue
+    const name = clean(item.name)!
     // A labor charge (price book "Labor" flag) is not something the crew installs; keep its name only so the contract text isn't echoed back.
     if (isLaborLine(item)) {
       adderNames.push(name)
       continue
     }
-    parts.push(`${name} — ${[fmtQty(qty), unitLabel].filter(Boolean).join(' ')}`)
+    parts.push(`${name} — ${addOnQuantityText(item)}`)
     adderNames.push(name)
   }
   // What the contract lists beyond the proposal (solar detach, tree trimming, a gate repair).
@@ -339,16 +315,18 @@ function makeField(
 }
 
 /**
- * The job's computed materials list. A company that is not priced by the roof (lawn, cleaning, builder: `squaresPricing` off)
- * has none: no shingles, pipe boots or "no supplier yet" warning on a job with no roof. Roofing is unchanged.
+ * The job's computed materials list: the roof list, then one line per sold physical add-on (lib/materials-order-addons.ts), each
+ * with ops edits applied. A company that is not priced by the roof (lawn, cleaning, builder: `squaresPricing` off) has none: no
+ * shingles, pipe boots or "no supplier yet" warning on a job with no roof (they order sold lines through general POs).
  */
 export function buildCompanyMaterialOrder(
   roofMaterials: boolean,
   input: Parameters<typeof buildMaterialsOrderList>[0],
-  overrides: JobMaterialOrderOverrideRow[]
+  overrides: JobMaterialOrderOverrideRow[],
+  soldLines: readonly SoldAdderLine[] = []
 ): DisplayMaterialsOrderItem[] {
   if (!roofMaterials) return []
-  return applyMaterialOrderOverrides(buildMaterialsOrderList(input), overrides)
+  return applyMaterialOrderOverrides([...buildMaterialsOrderList(input), ...buildAddOnOrderItems(soldLines)], overrides)
 }
 
 export async function buildJobRunSheet(
@@ -400,7 +378,7 @@ export async function buildJobRunSheet(
     loadRunSheetOverrides(admin, jobId),
     admin
       .from('job_material_order_overrides')
-      .select('id, job_id, item_key, qty_text, excluded, note, updated_by, updated_at')
+      .select('id, job_id, item_key, qty_text, excluded, note, updated_by, updated_at, vendor_id, material_source')
       .eq('job_id', jobId),
     loadJobNotes(admin, orgId, jobId, { crewOnly: true, limit: 5 }),
     admin
@@ -436,7 +414,8 @@ export async function buildJobRunSheet(
       penetrationCount: scope?.materials_extras?.penetration_count ?? null,
       coverageOverrides: coverage,
     },
-    (orderOverridesRes.data ?? []) as JobMaterialOrderOverrideRow[]
+    (orderOverridesRes.data ?? []) as JobMaterialOrderOverrideRow[],
+    scope?.line_items ?? []
   )
 
   const measurements = buildMeasurementStrip(roofMaterials ? scope : null, materialOrder)

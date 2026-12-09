@@ -20,6 +20,7 @@ import {
   resolveSupplierOrderAccess,
   syncMaterialsMirror,
   supabaseSupplierOrderStore,
+  contextLoadError,
 } from '@/lib/supplier-orders'
 
 export const dynamic = 'force-dynamic'
@@ -45,10 +46,8 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
   try {
     const loaded = await loadSupplierOrderContext(auth.admin, auth.profile.org_id, params.id)
     if (!loaded.ok) {
-      return NextResponse.json(
-        { error: loaded.reason === 'not_found' ? 'Job not found' : 'Emailing orders is not switched on yet.' },
-        { status: loaded.reason === 'not_found' ? 404 : 409 }
-      )
+      const e = contextLoadError(loaded.reason, 'Emailing orders is not switched on yet.')
+      return NextResponse.json({ error: e.error }, { status: e.status })
     }
     const result = await executeSupplierOrderSend(
       loaded.ctx,

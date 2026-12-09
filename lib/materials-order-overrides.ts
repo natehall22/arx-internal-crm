@@ -1,4 +1,5 @@
 import type { MaterialsOrderItem } from '@/lib/materials-order-list'
+import { bumpSupplierOrdersVersion } from '@/lib/supplier-orders-client'
 
 export type JobMaterialOrderOverrideRow = {
   id: string
@@ -9,6 +10,9 @@ export type JobMaterialOrderOverrideRow = {
   note: string | null
   updated_by: string | null
   updated_at: string
+  /** The line's own supplier / source pick (supplier orders). Optional: older selects do not read them. */
+  vendor_id?: string | null
+  material_source?: string | null
 }
 
 export type MaterialOrderOverrideInput = {
@@ -31,6 +35,7 @@ export const MATERIAL_ORDER_UPDATED_EVENT = 'arx:material-order-updated'
 
 export function dispatchMaterialOrderUpdated(jobId: string): void {
   if (typeof window === 'undefined') return
+  bumpSupplierOrdersVersion(jobId) // a read that started before this change is not reused for the reloads below
   window.dispatchEvent(new CustomEvent(MATERIAL_ORDER_UPDATED_EVENT, { detail: { jobId } }))
 }
 
@@ -98,8 +103,12 @@ export function applyMaterialOrderOverrides(
     const qtyChanged = hasQtyOverride && materialQtyDiffers(override!.qty_text, item.qty)
     const isEdited = isExcluded || qtyChanged || hasNoteOverride
 
+    // A sold add-on waits under "Confirm before ordering" until someone decides where it comes from (lib/materials-order-addons.ts):
+    // the line's own supplier / source pick on this job settles it.
+    const settled = item.addOn && item.status === 'confirm' && !!(override?.vendor_id || override?.material_source)
     return {
       ...item,
+      status: settled ? 'ready' : item.status,
       qty: isExcluded ? null : qtyChanged ? override!.qty_text!.trim() : item.qty,
       note: hasNoteOverride ? override!.note!.trim() : item.note,
       computedQty: item.qty,
