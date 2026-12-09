@@ -9,8 +9,8 @@ import { addOnOverlapWarnings, addOnTrade, buildAddOnOrderItems, isPhysicalAddOn
 import { DEFAULT_ORG_TRADES } from '@/lib/org-trades'
 import { applyMaterialOrderOverrides } from '@/lib/materials-order-overrides'
 import { buildCompanyMaterialOrder, formatAddOns } from '@/lib/job-run-sheet'
-import { canonicalLines, lineHasOwnSupplier, resolveSourcing, supplierCardState, type OrderLine, type SupplierRecord } from '@/lib/material-sourcing'
-import { buildSupplierOrderPreview, buildSupplierOrdersView, contextLoadError, setOrderLineSupplier, sha256, type SupplierOrderContext } from '@/lib/supplier-orders'
+import { canonicalLines, describeOrderChanges, lineHasOwnSupplier, resolveSourcing, snapshotLines, supplierCardState, type OrderLine, type SupplierRecord } from '@/lib/material-sourcing'
+import { buildSupplierOrderPreview, buildSupplierOrdersView, contextLoadError, materialsStateForContext, PRICEBOOK_UNAVAILABLE_MESSAGE, setOrderLineSupplier, sha256, type SupplierOrderContext } from '@/lib/supplier-orders'
 import { saveDefaultVendor } from '@/lib/pricebook-default-vendor'
 import type { JobMaterialOrderOverrideRow } from '@/lib/materials-order-overrides'
 
@@ -97,11 +97,13 @@ describe('sold add-ons become order lines', () => {
     expect(items.map((i) => i.key)).toEqual(['addon:pb-osb', 'addon:l2', 'addon:l3'])
   })
 
-  it('trade: the category when it is a company trade, else the company\'s trade keywords, else the job trade', () => {
-    expect(addOnTrade({ name: '4 x 8 OSB', category: 'addons' }, DEFAULT_ORG_TRADES, 'roofing')).toBe('roofing')
-    expect(addOnTrade({ name: 'Trim', category: 'Siding' }, DEFAULT_ORG_TRADES, 'roofing')).toBe('siding')
-    expect(addOnTrade({ name: 'Seamless Gutters', category: 'addons' }, DEFAULT_ORG_TRADES, 'roofing')).toBe('gutters')
-    expect(addOnTrade({ name: 'Cricket', category: null }, DEFAULT_ORG_TRADES, 'siding')).toBe('siding')
+  it('trade: the price book category when it is a company trade, else the job trade (never guessed from the name)', () => {
+    expect(addOnTrade({ category: 'addons' }, DEFAULT_ORG_TRADES, 'roofing')).toBe('roofing')
+    expect(addOnTrade({ category: 'Siding' }, DEFAULT_ORG_TRADES, 'roofing')).toBe('siding')
+    expect(addOnTrade({ category: null }, DEFAULT_ORG_TRADES, 'siding')).toBe('siding')
+    // "Gutter apron" is a roof part; "Seamless Gutters" in the addons category stays on the job trade (its usual source routes it).
+    const items = buildAddOnOrderItems([{ id: 'a', name: 'Gutter apron', quantity: 10, unit: 'each', is_adder: true, pricebook_item_id: 'pb-apron', category: 'addons' }])
+    expect(addOnTrade(items[0].addOn!, DEFAULT_ORG_TRADES, 'roofing')).toBe('roofing')
   })
 
   it('go through the same ops edits as the roof lines (qty, note, exclude); none for a company not priced by the roof', () => {
@@ -240,6 +242,22 @@ describe('a PO sent before add-ons were order lines (26-0052-A)', () => {
   it('stays Sent when the add-ons start excluded (the data fix for jobs sent before the deploy)', () => {
     expect(abcState([...ROOF, addOn('pb-osb', { excluded: true }), addOn('pb-boots', { excluded: true })])).toBe('sent')
   })
+  it('setting the item\'s usual supplier, or confirming the same supplier on the job, keeps a PO that carried the add-on Sent', () => {
+    const sentWith = [...ROOF, addOn('pb-boots', { status: 'confirm' })]
+    const order = sentOrder(sha256(canonicalLines(sentWith)))
+    const state = (lines: OrderLine[]) => supplierCardState(sourcing(lines).supplierGroups.find((x) => x.supplier.id === 'v-abc') ?? null, order)
+    expect(state([...ROOF, addOn('pb-boots', { status: 'ready', defaultVendorId: 'v-abc' })])).toBe('sent')
+    expect(state([...ROOF, addOn('pb-boots', { status: 'ready', vendorOverrideId: 'v-abc', sourceOverride: 'supplier' })])).toBe('sent')
+    expect(state([...ROOF, addOn('pb-boots', { status: 'ready', trade: 'gutters' })])).toBe('sent') // trade is settings too
+    expect(state([...ROOF, addOn('pb-boots', { status: 'ready', qty: '6' })])).toBe('changed') // what is asked for still counts
+    expect(describeOrderChanges({ previous: snapshotLines(sentWith), current: [...ROOF, addOn('pb-boots', { status: 'ready' })] })).toEqual([])
+  })
+
+  it('computed lines keep their exact hash entry (no PO already sent changes)', () => {
+    expect(canonicalLines([roof('starter')])).toBe(JSON.stringify([['starter', 'roofing', 'starter', '3', null, 'ready']]))
+    expect(describeOrderChanges({ previous: snapshotLines([roof('starter')]), current: [{ ...roof('starter'), status: 'confirm' }] })).toEqual(['Updated: starter'])
+  })
+
   it('shows Changed when an add-on with no pick falls to ABC (why the data fix exists)', () => {
     expect(abcState([...ROOF, addOn('pb-boots')])).toBe('changed')
   })
@@ -339,16 +357,33 @@ describe('price book editor: "Usually ordered from"', () => {
   })
 })
 
-describe('the supplier order refuses when the Labor flags could not be read', () => {
-  it('answers 503 with a retry message (not "setup missing"), in every supplier-order route', () => {
-    expect(contextLoadError('pricebook_unavailable', 'x')).toEqual({ error: expect.stringMatching(/price book/), status: 503 })
+describe('when the Labor flags could not be read: view-only, cancellations still go', () => {
+  const sentOrder = {
+    id: 'o1', vendorId: 'v-abc', poLetter: 'A', poNumber: '26-0052-A', revision: 0, status: 'sent' as const, lastLinesHash: 'h', lastContentHash: 'c',
+    lastLines: [], lastDeliveryDate: null, lastDeliveryAddress: null, lastSentAt: '2026-12-09T15:24:57Z', lastSentTo: 'orders@abc.test', receivedAt: null,
+  }
+  const actor = { id: 'u', name: 'Ops', email: 'ops@example.test' }
+  const down = ctx([...ROOF, addOn('pb-osb')], { pricebookUnavailable: true, orders: [sentOrder], suppliers: [{ ...ABC, orderEmail: 'orders@abc.test' }, LOWES] })
+
+  it('the view loads with the banner; orders, revisions and "I sent it myself" are blocked; a cancellation is not', () => {
+    expect(buildSupplierOrdersView(down).blockers[0]).toBe(PRICEBOOK_UNAVAILABLE_MESSAGE)
+    const req = { vendorId: 'v-abc', deliveryDate: '2026-12-15', deliveryAddress: '1 Main St', note: null }
+    const order = buildSupplierOrderPreview(down, { ...req, requested: 'order' }, actor)
+    const manual = buildSupplierOrderPreview(down, { ...req, requested: 'order', manual: true }, actor)
+    const cancel = buildSupplierOrderPreview(down, { ...req, requested: 'cancellation' }, actor)
+    if (!order.ok || !manual.ok || !cancel.ok) throw new Error('preview failed')
+    expect(order.preview.blockers).toContain(PRICEBOOK_UNAVAILABLE_MESSAGE)
+    expect(manual.preview.blockers).toContain(PRICEBOOK_UNAVAILABLE_MESSAGE)
+    expect(cancel.preview.blockers).not.toContain(PRICEBOOK_UNAVAILABLE_MESSAGE)
+  })
+
+  it('a supplier pick refuses (503) and the materials state is the recorded one', async () => {
+    const db = fakeClient(() => ({ error: null }))
+    expect(await setOrderLineSupplier(db as any, { ctx: down, itemKey: 'addon:pb-osb', source: null, vendorId: 'v-lowes', userId: 'u' })).toMatchObject({ ok: false, status: 503 })
+    expect(db.calls).toHaveLength(0)
+    expect(materialsStateForContext(down, 'not_ordered')).toEqual(materialsStateForContext({ ...down, orders: [], lines: [] }, 'not_ordered'))
     expect(contextLoadError('not_found', 'x').status).toBe(404)
-    expect(contextLoadError('setup_missing', 'pending').error).toBe('pending')
-    const src = readFileSync(join(process.cwd(), 'lib/supplier-orders.ts'), 'utf8')
-    expect(src).toContain("if (sheet.soldScope?.pricebook_read_failed && sheet.soldScope.line_items.some((l) => l.is_adder)) return { ok: false, reason: 'pricebook_unavailable' }")
-    for (const f of ['route.ts', 'preview/route.ts', 'send/route.ts']) {
-      expect(readFileSync(join(process.cwd(), 'app/api/ops/jobs/[id]/supplier-orders', f), 'utf8')).toContain('contextLoadError(loaded.reason')
-    }
+    expect(contextLoadError('setup_missing', 'pending')).toEqual({ error: 'pending', status: 409 })
   })
 })
 
@@ -405,6 +440,33 @@ describe('one request per change, shared by both cards', () => {
     fetchMock.mockImplementation(() => Promise.resolve({ ok: true, status: 200, json: async () => ({}) }) as any)
     await fetchSupplierOrders('job-1')
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('a change made while a read is in flight starts a new read (versioned); callers after the change share the new one', async () => {
+    const { fetchSupplierOrders, bumpSupplierOrdersVersion } = await import('@/lib/supplier-orders-client')
+    const resolvers: Array<(v: unknown) => void> = []
+    const fetchMock = jest.fn(() => new Promise((r) => { resolvers.push(r) }))
+    ;(global as any).fetch = fetchMock
+    const before = fetchSupplierOrders('job-2')
+    bumpSupplierOrdersVersion('job-2')
+    const after1 = fetchSupplierOrders('job-2')
+    const after2 = fetchSupplierOrders('job-2')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(after1).toBe(after2)
+    expect(after1).not.toBe(before)
+    resolvers.forEach((r) => r({ ok: true, status: 200, json: async () => ({}) }))
+    await Promise.all([before, after1])
+  })
+
+  it('every dispatched change bumps the version', () => {
+    expect(readFileSync(join(process.cwd(), 'lib/materials-order-overrides.ts'), 'utf8')).toMatch(/bumpSupplierOrdersVersion\(jobId\)[^\n]*\n\s*window\.dispatchEvent/)
+  })
+
+  it('the card reloads its own overrides on every update (a pick leaves "Confirm" at once)', () => {
+    const card = readFileSync(join(process.cwd(), 'components/ops/MaterialsOrderCard.tsx'), 'utf8')
+    const handler = card.slice(card.indexOf('const onUpdated'), card.indexOf('window.addEventListener(MATERIAL_ORDER_UPDATED_EVENT'))
+    expect(handler).toContain('loadOverrides({ quiet: true })')
+    expect(handler).toContain('loadPlan()')
   })
 
   it('a pick dispatches the update event once and does not fetch on its own', () => {

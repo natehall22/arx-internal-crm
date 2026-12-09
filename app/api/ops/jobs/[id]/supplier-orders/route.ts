@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { isMaterialSource, lineHasOwnSupplier } from '@/lib/material-sourcing'
 import { createServiceClient } from '@/lib/supabase/service'
-import { buildSupplierOrdersView, contextLoadError, loadSupplierOrderContext, materialsStateForContext, resolveSupplierOrderAccess, setOrderLineSupplier, sourcingFor, vendorHasLiveOrder } from '@/lib/supplier-orders'
+import { buildSupplierOrdersView, contextLoadError, PRICEBOOK_UNAVAILABLE_MESSAGE, loadSupplierOrderContext, materialsStateForContext, resolveSupplierOrderAccess, setOrderLineSupplier, sourcingFor, vendorHasLiveOrder } from '@/lib/supplier-orders'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,12 +33,9 @@ export async function GET(_request: NextRequest, { params }: { params: { id: str
 
   try {
     const loaded = await loadSupplierOrderContext(auth.admin, auth.profile.org_id, params.id)
-    if (!loaded.ok && loaded.reason === 'setup_missing') {
-      return NextResponse.json({ setupMissing: true, message: 'Emailing orders is not switched on yet (database update pending).' })
-    }
+    if (!loaded.ok && loaded.reason === 'not_found') return NextResponse.json({ error: 'Job not found' }, { status: 404 })
     if (!loaded.ok) {
-      const e = contextLoadError(loaded.reason, '')
-      return NextResponse.json({ error: e.error }, { status: e.status })
+      return NextResponse.json({ setupMissing: true, message: 'Emailing orders is not switched on yet (database update pending).' })
     }
     const { data: stored } = await auth.admin.from('production_jobs').select('materials_status').eq('id', params.id).eq('org_id', auth.profile.org_id).maybeSingle()
     return NextResponse.json({
@@ -80,11 +77,8 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
   // Where this trade is bought now, and where it would go: a supplier that may already hold an order is a
   // cancellation flow, never a switch (same rule that hides the dropdown).
   const loaded = await loadSupplierOrderContext(admin, orgId, params.id)
-  // Without the price book the live-order guard below cannot run: refuse rather than switch blind.
-  if (!loaded.ok && loaded.reason === 'pricebook_unavailable') {
-    const e = contextLoadError(loaded.reason, '')
-    return NextResponse.json({ error: e.error }, { status: e.status })
-  }
+  // Without the price book the job's lines are not known for sure: refuse rather than switch blind.
+  if (loaded.ok && loaded.ctx.pricebookUnavailable) return NextResponse.json({ error: PRICEBOOK_UNAVAILABLE_MESSAGE }, { status: 503 })
   if (loaded.ok) {
     const nameOf = (id: string) => loaded.ctx.suppliers.find((s) => s.id === id)?.name ?? 'the supplier'
     const current = Array.from(new Set(sourcingFor(loaded.ctx).lines.filter((l) => l.trade === trade && l.vendorId && !lineHasOwnSupplier(l)).map((l) => l.vendorId as string)))

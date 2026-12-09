@@ -1,4 +1,5 @@
 import type { MaterialsOrderItem } from '@/lib/materials-order-list'
+import { bumpSupplierOrdersVersion } from '@/lib/supplier-orders-client'
 
 export type JobMaterialOrderOverrideRow = {
   id: string
@@ -34,6 +35,7 @@ export const MATERIAL_ORDER_UPDATED_EVENT = 'arx:material-order-updated'
 
 export function dispatchMaterialOrderUpdated(jobId: string): void {
   if (typeof window === 'undefined') return
+  bumpSupplierOrdersVersion(jobId) // a read that started before this change is not reused for the reloads below
   window.dispatchEvent(new CustomEvent(MATERIAL_ORDER_UPDATED_EVENT, { detail: { jobId } }))
 }
 

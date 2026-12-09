@@ -11,7 +11,7 @@
  */
 import { isLaborLine } from '@/lib/labor-line'
 import type { MaterialsOrderItem } from '@/lib/materials-order-list'
-import { detectTradesFromLineItems, type OrgTrade } from '@/lib/org-trades'
+import type { OrgTrade } from '@/lib/org-trades'
 
 /** Where a price book item is usually supplied from when it is not bought (pricebook_items.default_material_source). */
 export const ITEM_DEFAULT_SOURCES = ['installer', 'customer', 'stock'] as const
@@ -120,14 +120,12 @@ export function buildAddOnOrderItems(lineItems: readonly SoldAdderLine[]): Mater
 }
 
 /**
- * The trade an add-on line is ordered under: its category when that is one of the company's trades; else the trade the company's
- * own keywords detect in its name (`detectTradesFromLineItems`, the rule that books crews: "Seamless Gutters" → gutters, so the
- * gutter sub can supply it); else the job's trade.
+ * The trade an add-on line is ordered under: its price book category when that is one of the company's trades, else the job's trade.
+ * (No guessing from the name: "Gutter apron" is a roof part. An item the gutter sub supplies says so with its usual source.)
  */
-export function addOnTrade(item: { name: string | null; category: string | null }, trades: readonly OrgTrade[], jobTrade: string): string {
+export function addOnTrade(item: { category: string | null }, trades: readonly Pick<OrgTrade, 'slug'>[], jobTrade: string): string {
   const c = (item.category ?? '').trim().toLowerCase()
-  if (c && trades.some((t) => t.slug === c)) return c
-  return detectTradesFromLineItems([{ name: item.name }], trades)[0] ?? jobTrade
+  return c && trades.some((t) => t.slug === c) ? c : jobTrade
 }
 
 function words(text: string): string[] {

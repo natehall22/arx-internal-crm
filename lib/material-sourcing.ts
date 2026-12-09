@@ -312,7 +312,10 @@ export function snapshotLines(lines: OrderLine[]): LineSnapshot[] {
 
 /** Stable string of what the supplier is asked for. Hash it server-side; equality is what matters. */
 export function canonicalLines(lines: OrderLine[]): string {
-  return JSON.stringify(snapshotLines(lines).map((l) => [l.key, l.trade, l.label, l.qty, l.note, l.status]))
+  // A sold add-on's status ("Confirm" until a usual supplier / pick exists) and trade come from settings, not from what is asked
+  // for: they stay out of its entry, so settling an add-on never makes a sent PO "changed". Computed lines keep their exact entry
+  // (unchanged hashes for every PO already sent).
+  return JSON.stringify(snapshotLines(lines).map((l) => (isAddOnLineKey(l.key) ? [l.key, l.label, l.qty, l.note] : [l.key, l.trade, l.label, l.qty, l.note, l.status])))
 }
 
 export function canonicalContent(lines: OrderLine[], deliveryDate: string | null, deliveryAddress: string | null): string {
@@ -344,7 +347,7 @@ export function describeOrderChanges(args: {
     }
     if ((before.qty ?? '') !== (line.qty ?? '')) {
       changes.push(`Changed: ${line.label} — was ${before.qty || 'no qty'}, now ${line.qty || 'no qty'}`)
-    } else if ((before.note ?? '') !== (line.note ?? '') || before.label !== line.label || before.status !== line.status) {
+    } else if ((before.note ?? '') !== (line.note ?? '') || before.label !== line.label || (!isAddOnLineKey(key) && before.status !== line.status)) {
       changes.push(`Updated: ${line.label}`)
     }
   }

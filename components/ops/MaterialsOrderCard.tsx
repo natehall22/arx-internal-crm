@@ -82,8 +82,8 @@ export default function MaterialsOrderCard({
   // "Pipe boots also sold as an add-on — exclude one": staff-only, never on the supplier sheet.
   const overlap = useMemo(() => addOnOverlapWarnings(items), [items])
 
-  const loadOverrides = useCallback(async () => {
-    setLoadingOverrides(true)
+  const loadOverrides = useCallback(async (opts: { quiet?: boolean } = {}) => {
+    if (!opts.quiet) setLoadingOverrides(true)
     try {
       const res = await fetch(`/api/jobs/${jobId}/material-order`)
       if (res.ok) {
@@ -123,12 +123,15 @@ export default function MaterialsOrderCard({
     if (!expanded || !hasAddOns) return
     void loadPlan()
     // Any change on the list (a pick, Include / Exclude, a qty) reloads once, through the same shared request as the Supplier orders card.
+    // The overrides reload too: a pick is saved on the line's override row and moves it out of "Confirm before ordering".
     const onUpdated = (e: Event) => {
-      if ((e as CustomEvent<{ jobId?: string }>).detail?.jobId === jobId) void loadPlan()
+      if ((e as CustomEvent<{ jobId?: string }>).detail?.jobId !== jobId) return
+      void loadPlan()
+      void loadOverrides({ quiet: true })
     }
     window.addEventListener(MATERIAL_ORDER_UPDATED_EVENT, onUpdated)
     return () => window.removeEventListener(MATERIAL_ORDER_UPDATED_EVENT, onUpdated)
-  }, [expanded, hasAddOns, loadPlan, jobId])
+  }, [expanded, hasAddOns, loadPlan, loadOverrides, jobId])
 
   /** value: '' = the line's default, 'v:<vendor id>' = that supplier, 's:<source>' = installer / customer / our stock. */
   const pickSupplier = async (itemKey: string, value: string) => {
@@ -146,7 +149,9 @@ export default function MaterialsOrderCard({
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(json.error || 'Could not change the supplier. Try again.')
-      dispatchMaterialOrderUpdated(jobId) // both cards reload from one shared request
+      // One reload: the update handler above (always mounted while a box can be picked) reloads this card's overrides — the line
+      // leaves "Confirm" — and its plan, sharing the plan request with the Supplier orders card.
+      dispatchMaterialOrderUpdated(jobId)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not change the supplier. Try again.')
     } finally {

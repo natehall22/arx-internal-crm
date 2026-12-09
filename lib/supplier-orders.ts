@@ -133,19 +133,23 @@ export type SupplierOrderContext = {
   apiApprovals?: OpenApproval[]
   /** The company's trades (labels for renamed / custom trades). Missing = the default list. */
   orgTrades?: OrgTrade[]
+  /** The price book read for the add-ons failed: view-only, cancellations only (PRICEBOOK_UNAVAILABLE_MESSAGE). */
+  pricebookUnavailable?: boolean
 }
 
 export type LoadResult =
   | { ok: true; ctx: SupplierOrderContext }
-  | { ok: false; reason: 'not_found' | 'setup_missing' | 'pricebook_unavailable' }
+  | { ok: false; reason: 'not_found' | 'setup_missing' }
 
-/** What a route says for `pricebook_unavailable`: the Labor flags could not be read, so nothing is ordered from a guess. */
-export const PRICEBOOK_UNAVAILABLE_MESSAGE = 'Couldn’t load the price book for this job’s add-ons. Try again in a moment.'
+/**
+ * The Labor flags of this job's add-ons could not be read (`pricebookUnavailable`): the job's supplier orders are view-only — no order,
+ * revision, "I sent it myself" or supplier pick, so a labor charge is never ordered from a guess. A cancellation still goes.
+ */
+export const PRICEBOOK_UNAVAILABLE_MESSAGE = 'Couldn’t load the price book for this job’s add-ons, so orders can’t be sent or changed right now. Try again in a moment.'
 
 /** The one answer every supplier-order route gives when the context did not load. */
-export function contextLoadError(reason: 'not_found' | 'setup_missing' | 'pricebook_unavailable', setupMessage: string): { error: string; status: number } {
+export function contextLoadError(reason: 'not_found' | 'setup_missing', setupMessage: string): { error: string; status: number } {
   if (reason === 'not_found') return { error: 'Job not found', status: 404 }
-  if (reason === 'pricebook_unavailable') return { error: PRICEBOOK_UNAVAILABLE_MESSAGE, status: 503 }
   return { error: setupMessage, status: 409 }
 }
 
@@ -176,8 +180,9 @@ export async function loadSupplierOrderContext(
 ): Promise<LoadResult> {
   const sheet = await buildJobRunSheet(admin, orgId, jobId, opts)
   if (!sheet) return { ok: false, reason: 'not_found' }
-  // The Labor flags are unknown: a labor charge could land on a supplier's order. Crew sheets still print (fail open); ordering refuses.
-  if (sheet.soldScope?.pricebook_read_failed && sheet.soldScope.line_items.some((l) => l.is_adder)) return { ok: false, reason: 'pricebook_unavailable' }
+  // The Labor flags are unknown: a labor charge could land on a supplier's order. Crew sheets still print (fail open); the supplier
+  // orders load view-only (PRICEBOOK_UNAVAILABLE_MESSAGE).
+  const pricebookUnavailable = !!sheet.soldScope?.pricebook_read_failed && sheet.soldScope.line_items.some((l) => l.is_adder)
 
   const [apiSettings, apiApprovals, orgTrades] = await Promise.all([loadSupplierApiSettings(admin, orgId), loadOpenApprovals(admin, orgId, jobId), loadOrgTrades(admin, orgId)])
   const [vendorsRes, overridesRes, tradesRes, tradeOvRes, orgDefaultsRes, ordersRes, sendsRes] = await Promise.all([
@@ -235,7 +240,7 @@ export async function loadSupplierOrderContext(
     return {
       key: item.key,
       // The roof list is roofing; an add-on is ordered under its category's trade, else the job's trade.
-      trade: item.addOn ? addOnTrade({ name: item.label, category: item.addOn.category }, orgTrades, primaryTrade) : MATERIALS_ORDER_LIST_TRADE,
+      trade: item.addOn ? addOnTrade(item.addOn, orgTrades, primaryTrade) : MATERIALS_ORDER_LIST_TRADE,
       // The price book item's usual supplier / source, read with the sold lines (lib/job-sold-scope.ts).
       defaultVendorId: item.addOn?.defaultVendorId ?? null,
       defaultSource: item.addOn?.defaultSource ?? null,
@@ -391,6 +396,7 @@ export async function loadSupplierOrderContext(
       sends,
       lastSentSourcing,
       apiApprovals,
+      ...(pricebookUnavailable ? { pricebookUnavailable: true } : {}),
     },
   }
 }
@@ -547,7 +553,11 @@ export function buildSupplierOrdersView(ctx: SupplierOrderContext, now: Date = n
     jobNumber: ctx.jobNumber,
     jobCancelled,
     rollup,
-    blockers: [...(jobCancelled ? ['This job is cancelled — orders cannot be sent.'] : []), ...sourcing.blockers],
+    blockers: [
+      ...(ctx.pricebookUnavailable ? [PRICEBOOK_UNAVAILABLE_MESSAGE] : []),
+      ...(jobCancelled ? ['This job is cancelled — orders cannot be sent.'] : []),
+      ...sourcing.blockers,
+    ],
     warnings,
     cards,
     nonPo: sourcing.nonPo.map((g) => ({
@@ -655,6 +665,8 @@ export function buildSupplierOrderPreview(
 
   const blockers: string[] = []
   if (!isCancel) {
+    // Applies to "I sent it myself" too (it records an order); a cancellation still goes.
+    if (ctx.pricebookUnavailable) blockers.push(PRICEBOOK_UNAVAILABLE_MESSAGE)
     if (ctx.jobStatus === 'cancelled') blockers.push('This job is cancelled — orders cannot be sent.')
     if (!group) blockers.push(`Nothing on this job is ordered from ${supplier.name} right now.`)
     blockers.push(...sourcing.blockers)
@@ -1243,6 +1255,8 @@ function orderFromRow(o: Record<string, unknown>): SupplierOrderRecord {
 
 /** The job's one materials answer, from its supplier orders (stored status only as the fallback). */
 export function materialsStateForContext(ctx: SupplierOrderContext, stored: string | null) {
+  // Lines may include an unflagged labor charge: the recorded status is the answer until the price book reads again.
+  if (ctx.pricebookUnavailable) return deriveMaterialsState({ stored })
   const rollup = materialsOrderRollup({ sourcing: sourcingFor(ctx), orders: ctx.orders, trades: ctx.trades, sends: ctx.sends })
   return deriveMaterialsState({
     stored,
@@ -1301,6 +1315,7 @@ export async function setOrderLineSupplier(
   if (!isAddOnLineKey(itemKey) || !ctx.lines.some((l) => l.key === itemKey)) return { ok: false, status: 400, message: 'That line is not on this job’s order.' }
   if (args.vendorId && !ctx.suppliers.some((s) => s.id === args.vendorId && s.active)) return { ok: false, status: 400, message: 'Supplier not found' }
   if (ctx.jobStatus === 'cancelled') return { ok: false, status: 409, message: 'This job is cancelled.' }
+  if (ctx.pricebookUnavailable) return { ok: false, status: 503, message: PRICEBOOK_UNAVAILABLE_MESSAGE }
   const source: MaterialSource | null = args.vendorId ? 'supplier' : args.source
   const vendorId = source === 'supplier' || source === null ? args.vendorId : null
   const values = { material_source: source, vendor_id: vendorId, updated_by: args.userId, updated_at: new Date().toISOString() }
