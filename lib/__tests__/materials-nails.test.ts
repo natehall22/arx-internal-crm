@@ -108,3 +108,11 @@ describe('settings patch + save', () => {
     expect(rpc).toHaveBeenCalledWith('merge_org_settings', { p_org_id: 'o', p_path: ['materialsOrder'], p_set: { coilNailSqPerBox: 25 }, p_remove: [] })
   })
 })
+
+describe('box rate floor (review L4)', () => {
+  it('refuses a rate under 1 square per box', () => {
+    const { parseMaterialsOrderPatch } = jest.requireActual('@/lib/materials-coverage-overrides')
+    expect(parseMaterialsOrderPatch({ coilNailSqPerBox: 0.01 }).ok).toBe(false)
+    expect(parseMaterialsOrderPatch({ coilNailSqPerBox: 1 }).ok).toBe(true)
+  })
+})

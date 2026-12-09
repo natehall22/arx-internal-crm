@@ -70,11 +70,12 @@ export function resolveMaterialsCoverageOverrides(
 }
 
 const NAIL_FIELDS = ['coilNailSqPerBox', 'capNailSqPerBox'] as const
+const NAIL_MIN_SQ_PER_BOX = 1
 const NAIL_MAX_SQ_PER_BOX = 1000
 
 /**
  * The nail box rates from the settings card body. Blank = back to the default (key removed);
- * anything that is not a positive number up to 1000 is refused, never silently dropped.
+ * anything that is not a number from 1 to 1000 is refused, never silently dropped.
  */
 export function parseMaterialsOrderPatch(
   body: Record<string, unknown>
@@ -89,8 +90,8 @@ export function parseMaterialsOrderPatch(
       continue
     }
     const n = Number(raw)
-    if (!Number.isFinite(n) || n <= 0 || n > NAIL_MAX_SQ_PER_BOX) {
-      return { ok: false, error: 'Enter a box rate above 0 and up to 1000' }
+    if (!Number.isFinite(n) || n < NAIL_MIN_SQ_PER_BOX || n > NAIL_MAX_SQ_PER_BOX) {
+      return { ok: false, error: 'Enter squares per box from 1 to 1000' }
     }
     set[key] = n
   }
