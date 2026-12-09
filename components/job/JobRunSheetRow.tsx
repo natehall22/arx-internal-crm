@@ -7,7 +7,7 @@ import { toast } from '@/components/ui/toast'
 
 type Recipient = { email: string; name: string }
 
-/** The crew run sheet as one white row: Open / Edit / Email. Email asks who first and only reaches this job's subs. */
+/** The crew run sheet as one tinted row (amber, so it stands out among the white cards): Open / Edit / Email. Email asks who first and only reaches this job's subs. */
 export default function JobRunSheetRow({ jobId, canEdit }: { jobId: string; canEdit: boolean }) {
   const [choosing, setChoosing] = useState(false)
   const [recipients, setRecipients] = useState<Recipient[] | null>(null)
@@ -49,7 +49,7 @@ export default function JobRunSheetRow({ jobId, canEdit }: { jobId: string; canE
 
   const btn = 'inline-flex min-h-[44px] items-center justify-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a] hover:bg-gray-50'
   return (
-    <div className="mb-3 rounded-xl border bg-white p-3 shadow-sm" data-testid="run-sheet-row">
+    <div className="mb-3 rounded-xl border border-amber-300 border-l-4 border-l-amber-500 bg-amber-50 p-3 shadow-sm" data-testid="run-sheet-row">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span aria-hidden className="text-lg">📄</span>
         <div className="min-w-0 flex-1 basis-40">

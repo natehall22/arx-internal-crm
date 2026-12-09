@@ -91,7 +91,7 @@ export function parseMaterialsOrderPatch(
     }
     const n = Number(raw)
     if (!Number.isFinite(n) || n < NAIL_MIN_SQ_PER_BOX || n > NAIL_MAX_SQ_PER_BOX) {
-      return { ok: false, error: 'Enter squares per box from 1 to 1000' }
+      return { ok: false, error: 'Enter a number from 1 to 1000' }
     }
     set[key] = n
   }

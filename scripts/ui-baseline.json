@@ -912,7 +912,6 @@
     "radius": 2
   },
   "components/job/JobRunSheetRow.tsx": {
-    "card": 1,
     "radius": 3
   },
   "components/job/PhotoQueueNotice.tsx": {
