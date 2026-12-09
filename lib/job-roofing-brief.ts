@@ -1,3 +1,4 @@
+import { resolveMaterialsAndProducts, stripDollarAmounts } from '@/lib/job-contract'
 import type { JobSoldScope } from '@/components/ops/JobSoldScopeSummary'
 import {
   buildMaterialsOrderList,
@@ -101,18 +102,6 @@ function itemByKey(
   )
 }
 
-function resolveShingleColor(project?: {
-  product_summary?: string | null
-  project_review?: unknown
-} | null): string | null {
-  if (!project) return null
-  const stored = parseProjectReviewStored(project.project_review)
-  const fromReview = stored?.answers?.materialsAndProducts?.trim()
-  if (fromReview) return fromReview
-  const legacy = project.product_summary?.trim()
-  return legacy || null
-}
-
 function resolveSpecialRemarks(input: {
   specialInstructions?: string | null
   materialsNotes?: string | null
@@ -202,7 +191,28 @@ function briefFieldFromItem(
   return { value: computed }
 }
 
+/**
+ * Same value as the run sheet's "Materials & products" (and so the supplier sheet). The caller passes
+ * the run sheet's resolved value when it has it; otherwise the same resolver runs on what the brief
+ * already holds (review, product summary). Never shows a dollar amount.
+ */
+function resolveBriefProducts(input: {
+  materialsAndProducts?: string | null
+  project?: { product_summary?: string | null; project_review?: unknown } | null
+}): string | null {
+  const stored = input.project ? parseProjectReviewStored(input.project.project_review) : null
+  const value = resolveMaterialsAndProducts({
+    override: input.materialsAndProducts,
+    review: stored?.answers?.materialsAndProducts,
+    productSummary: input.project?.product_summary,
+  })
+  const stripped = value ? stripDollarAmounts(value) : ''
+  return stripped || null
+}
+
 export function buildJobRoofingBrief(input: {
+  /** The run sheet's resolved "Materials & products" (ops edit, review, summary, signed contract). */
+  materialsAndProducts?: string | null
   scope: JobSoldScope
   overrides?: JobMaterialOrderOverrideRow[]
   coverageOverrides?: MaterialsCoverageOverrides | null
@@ -292,7 +302,7 @@ export function buildJobRoofingBrief(input: {
     !hasAnyWastePercent
 
   return {
-    shingleColor: { value: resolveShingleColor(input.project) },
+    shingleColor: { value: resolveBriefProducts(input) },
     fieldShingleSq,
     ridgeLf,
     ridgeVentLf,
