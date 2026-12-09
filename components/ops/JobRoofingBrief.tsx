@@ -72,20 +72,28 @@ export default function JobRoofingBrief({
 }: Props) {
   const [overrides, setOverrides] = useState<JobMaterialOrderOverrideRow[]>([])
   const [workOrderMaterials, setWorkOrderMaterials] = useState<WorkOrderMaterialLine[]>([])
+  const [materialsAndProducts, setMaterialsAndProducts] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   const loadData = useCallback(async () => {
     setLoading(true)
     try {
-      const [overrideRes, workOrders] = await Promise.all([
+      const [overrideRes, workOrders, runSheetRes] = await Promise.all([
         fetch(`/api/jobs/${jobId}/material-order`).then((res) => (res.ok ? res.json() : null)),
         loadWorkOrderMaterials(jobId),
+        // The run sheet already resolves this (ops edit, review, summary, signed contract); a 403/failure falls back to the project.
+        fetch(`/api/ops/jobs/${jobId}/run-sheet`)
+          .then((res) => (res.ok ? res.json() : null))
+          .catch(() => null),
       ])
+      const sheetValue = runSheetRes?.sheet?.fields?.materials_and_products?.value
+      setMaterialsAndProducts(typeof sheetValue === 'string' ? sheetValue : null)
       setOverrides(Array.isArray(overrideRes?.overrides) ? overrideRes.overrides : [])
       setWorkOrderMaterials(workOrders)
     } catch {
       setOverrides([])
       setWorkOrderMaterials([])
+      setMaterialsAndProducts(null)
     } finally {
       setLoading(false)
     }
@@ -112,12 +120,13 @@ export default function JobRoofingBrief({
         scope,
         overrides,
         coverageOverrides,
+        materialsAndProducts,
         project,
         workOrderMaterials,
         specialInstructions,
         materialsNotes,
       }),
-    [scope, overrides, coverageOverrides, project, workOrderMaterials, specialInstructions, materialsNotes]
+    [scope, overrides, coverageOverrides, materialsAndProducts, project, workOrderMaterials, specialInstructions, materialsNotes]
   )
 
   if (!jobRoofingBriefHasContent(fields)) {

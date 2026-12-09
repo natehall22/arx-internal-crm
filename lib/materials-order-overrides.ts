@@ -34,6 +34,55 @@ export function dispatchMaterialOrderUpdated(jobId: string): void {
   window.dispatchEvent(new CustomEvent(MATERIAL_ORDER_UPDATED_EVENT, { detail: { jobId } }))
 }
 
+/** Words that describe a quantity but are not part of the amount. Older rows carry them inside the qty text. */
+function stripQtyWords(text: string): string {
+  return text
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b(from (roof )?measure|if needed)\b/gi, ' ')
+    .replace(/^\s*~\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function leadingNumber(text: string): number | null {
+  const m = text.match(/^\s*~?\s*(\d+(?:\.\d+)?)/)
+  return m ? Number(m[1]) : null
+}
+
+/**
+ * What the "How many" box starts with: the current amount only. Notes in brackets and words like
+ * "from measure" / "if needed" are dropped; units that are part of the amount ("20 sq · 58 bundles")
+ * stay, because the supplier order and the ABC line parser read them.
+ */
+export function materialQtyForEdit(qty: string | null | undefined): string {
+  if (!qty) return ''
+  const cleaned = stripQtyWords(qty)
+  return cleaned === '' ? qty.trim() : cleaned
+}
+
+/**
+ * True only when the saved quantity really is a different amount than the computed one.
+ * "3 (from measure)" and "3" are the same amount. A bare number matches when it equals the leading
+ * number of the other side; longer texts ("20 sq · 58 bundles") must match in full.
+ */
+export function materialQtyDiffers(
+  saved: string | null | undefined,
+  computed: string | null | undefined
+): boolean {
+  const a = stripQtyWords(saved ?? '').toLowerCase()
+  const b = stripQtyWords(computed ?? '').toLowerCase()
+  if (a === '') return false
+  if (b === '') return true
+  if (a === b) return false
+  const bare = /^\d+(\.\d+)?$/
+  if (bare.test(a) || bare.test(b)) {
+    const na = leadingNumber(a)
+    const nb = leadingNumber(b)
+    return !(na != null && nb != null && na === nb)
+  }
+  return true
+}
+
 export function applyMaterialOrderOverrides(
   items: MaterialsOrderItem[],
   overrides: JobMaterialOrderOverrideRow[]
@@ -45,11 +94,12 @@ export function applyMaterialOrderOverrides(
     const isExcluded = override?.excluded === true
     const hasQtyOverride = override?.qty_text != null && override.qty_text.trim() !== ''
     const hasNoteOverride = override?.note != null && override.note.trim() !== ''
-    const isEdited = isExcluded || hasQtyOverride || hasNoteOverride
+    const qtyChanged = hasQtyOverride && materialQtyDiffers(override!.qty_text, item.qty)
+    const isEdited = isExcluded || qtyChanged || hasNoteOverride
 
     return {
       ...item,
-      qty: isExcluded ? null : hasQtyOverride ? override!.qty_text!.trim() : item.qty,
+      qty: isExcluded ? null : qtyChanged ? override!.qty_text!.trim() : item.qty,
       note: hasNoteOverride ? override!.note!.trim() : item.note,
       computedQty: item.qty,
       computedDetail: item.detail,
