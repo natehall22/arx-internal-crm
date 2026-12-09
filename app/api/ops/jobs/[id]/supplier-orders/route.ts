@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { isMaterialSource, lineHasOwnSupplier } from '@/lib/material-sourcing'
 import { createServiceClient } from '@/lib/supabase/service'
-import { buildSupplierOrdersView, loadSupplierOrderContext, materialsStateForContext, resolveSupplierOrderAccess, setOrderLineSupplier, sourcingFor, vendorHasLiveOrder } from '@/lib/supplier-orders'
+import { buildSupplierOrdersView, contextLoadError, loadSupplierOrderContext, materialsStateForContext, resolveSupplierOrderAccess, setOrderLineSupplier, sourcingFor, vendorHasLiveOrder } from '@/lib/supplier-orders'
 
 export const dynamic = 'force-dynamic'
 
@@ -33,9 +33,12 @@ export async function GET(_request: NextRequest, { params }: { params: { id: str
 
   try {
     const loaded = await loadSupplierOrderContext(auth.admin, auth.profile.org_id, params.id)
-    if (!loaded.ok && loaded.reason === 'not_found') return NextResponse.json({ error: 'Job not found' }, { status: 404 })
-    if (!loaded.ok) {
+    if (!loaded.ok && loaded.reason === 'setup_missing') {
       return NextResponse.json({ setupMissing: true, message: 'Emailing orders is not switched on yet (database update pending).' })
+    }
+    if (!loaded.ok) {
+      const e = contextLoadError(loaded.reason, '')
+      return NextResponse.json({ error: e.error }, { status: e.status })
     }
     const { data: stored } = await auth.admin.from('production_jobs').select('materials_status').eq('id', params.id).eq('org_id', auth.profile.org_id).maybeSingle()
     return NextResponse.json({
@@ -77,6 +80,11 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
   // Where this trade is bought now, and where it would go: a supplier that may already hold an order is a
   // cancellation flow, never a switch (same rule that hides the dropdown).
   const loaded = await loadSupplierOrderContext(admin, orgId, params.id)
+  // Without the price book the live-order guard below cannot run: refuse rather than switch blind.
+  if (!loaded.ok && loaded.reason === 'pricebook_unavailable') {
+    const e = contextLoadError(loaded.reason, '')
+    return NextResponse.json({ error: e.error }, { status: e.status })
+  }
   if (loaded.ok) {
     const nameOf = (id: string) => loaded.ctx.suppliers.find((s) => s.id === id)?.name ?? 'the supplier'
     const current = Array.from(new Set(sourcingFor(loaded.ctx).lines.filter((l) => l.trade === trade && l.vendorId && !lineHasOwnSupplier(l)).map((l) => l.vendorId as string)))
@@ -113,8 +121,10 @@ async function patchLine(auth: NonNullable<Awaited<ReturnType<typeof authorize>>
   if (source !== null && !isMaterialSource(source)) return NextResponse.json({ error: 'Unknown material source' }, { status: 400 })
   const vendorId = typeof body.vendor_id === 'string' && body.vendor_id ? body.vendor_id : null
   const loaded = await loadSupplierOrderContext(auth.admin, auth.profile.org_id, jobId)
-  if (!loaded.ok && loaded.reason === 'not_found') return NextResponse.json({ error: 'Job not found' }, { status: 404 })
-  if (!loaded.ok) return NextResponse.json({ error: 'Emailing orders is not switched on yet (database update pending).' }, { status: 409 })
+  if (!loaded.ok) {
+    const e = contextLoadError(loaded.reason, 'Emailing orders is not switched on yet (database update pending).')
+    return NextResponse.json({ error: e.error }, { status: e.status })
+  }
   const saved = await setOrderLineSupplier(auth.admin, { ctx: loaded.ctx, itemKey, source, vendorId, userId: auth.authUser.id })
   if (!saved.ok) return NextResponse.json({ error: saved.message }, { status: saved.status })
   return NextResponse.json({ ok: true })

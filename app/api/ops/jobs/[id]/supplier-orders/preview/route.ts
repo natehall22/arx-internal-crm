@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { buildSupplierOrderPreview, loadSupplierOrderContext, resolveSupplierOrderAccess } from '@/lib/supplier-orders'
+import { buildSupplierOrderPreview, loadSupplierOrderContext, resolveSupplierOrderAccess, contextLoadError } from '@/lib/supplier-orders'
 
 export const dynamic = 'force-dynamic'
 
@@ -35,10 +35,8 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
   try {
     const loaded = await loadSupplierOrderContext(auth.admin, auth.profile.org_id, params.id)
     if (!loaded.ok) {
-      return NextResponse.json(
-        { error: loaded.reason === 'not_found' ? 'Job not found' : 'Emailing orders is not switched on yet.' },
-        { status: loaded.reason === 'not_found' ? 404 : 409 }
-      )
+      const e = contextLoadError(loaded.reason, 'Emailing orders is not switched on yet.')
+      return NextResponse.json({ error: e.error }, { status: e.status })
     }
     const built = buildSupplierOrderPreview(
       loaded.ctx,

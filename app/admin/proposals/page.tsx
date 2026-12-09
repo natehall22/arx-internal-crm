@@ -79,8 +79,9 @@ function emptyAdderForm(showToCustomer = false) {
     is_taxable: true,
     // "Labor": a pricing or labor charge, kept off crew sheets (price book is_labor)
     is_labor: false,
-    // "Usually ordered from": the supplier a sold line from this item is ordered from ('' = the trade's supplier; migration 202612090010)
+    // "Usually ordered from": a supplier, or installer / customer / our stock ('' = not set: the job decides; migration 202612090010)
     default_vendor_id: '',
+    default_material_source: '',
     // "Needs ordering": a job that sells this item needs a materials order (companies that are not roofing; migration 202612010090)
     needs_ordering: false,
     // Size options (e.g. Small lot $45): typed rows; empty = the one price above
@@ -271,13 +272,13 @@ export default function AdminProposalsPage() {
     setSaving(true)
     console.log('Saving adder with finalUnitPrice:', finalUnitPrice, 'editing:', editingAdder?.id)
     try {
-      const { needs_ordering: needsOrdering, default_vendor_id: defaultVendorId, ...adderFields } = adderForm
+      const { needs_ordering: needsOrdering, default_vendor_id: defaultVendorId, default_material_source: defaultSource, ...adderFields } = adderForm
       const dataToSave = {
         ...adderFields,
         // Only a company that is not roofing has the flag (roofing keeps its materials step on every job): nothing is sent for it.
         ...(orgProfile.id !== 'roofing' ? { needs_ordering: needsOrdering } : {}),
         // Sold add-ons become supplier order lines only on the roofing materials order: only roofing sends a supplier.
-        ...(orgProfile.id === 'roofing' ? { default_vendor_id: defaultVendorId || null } : {}),
+        ...(orgProfile.id === 'roofing' ? { default_vendor_id: defaultVendorId || null, default_material_source: defaultVendorId ? null : defaultSource || null } : {}),
         unit_price: finalUnitPrice.toString(),
         price_options: optionRows.map((o) => ({ ...(o.key ? { key: o.key } : {}), label: o.label.trim(), price: o.price })),
         pricebook_id: listId,
@@ -398,6 +399,7 @@ export default function AdminProposalsPage() {
       is_taxable: (adder as any).is_taxable !== false,
       is_labor: (adder as any).is_labor === true,
       default_vendor_id: typeof (adder as any).default_vendor_id === 'string' ? (adder as any).default_vendor_id : '',
+      default_material_source: typeof (adder as any).default_material_source === 'string' ? (adder as any).default_material_source : '',
       needs_ordering: (adder as any).needs_ordering === true,
       price_options: readPriceOptions(adder.price_options).map((o) => ({ key: o.key, label: o.label, price: String(o.price) })),
       description: adder.description ?? '',
@@ -1219,21 +1221,27 @@ export default function AdminProposalsPage() {
                     <label className="block">
                       <span className="block text-sm font-medium text-gray-900">Usually ordered from</span>
                       <select
-                        value={adderForm.default_vendor_id}
-                        onChange={(e) => setAdderForm(prev => ({ ...prev, default_vendor_id: e.target.value }))}
+                        value={adderForm.default_vendor_id ? `v:${adderForm.default_vendor_id}` : adderForm.default_material_source ? `s:${adderForm.default_material_source}` : ''}
+                        onChange={(e) => {
+                          const v = e.target.value
+                          setAdderForm(prev => ({ ...prev, default_vendor_id: v.startsWith('v:') ? v.slice(2) : '', default_material_source: v.startsWith('s:') ? v.slice(2) : '' }))
+                        }}
                         className="mt-1 block w-full min-h-[44px] rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-gray-900"
                         data-testid="default-vendor"
                       >
-                        <option value="">No default (the job&apos;s usual supplier)</option>
+                        <option value="">Not set (confirm on each job)</option>
                         {supplierOptions.map((v) => (
-                          <option key={v.id} value={v.id}>{v.name}</option>
+                          <option key={v.id} value={`v:${v.id}`}>Usually: {v.name}</option>
                         ))}
                         {adderForm.default_vendor_id && !supplierOptions.some((v) => v.id === adderForm.default_vendor_id) && (
-                          <option value={adderForm.default_vendor_id}>A supplier that is no longer active</option>
+                          <option value={`v:${adderForm.default_vendor_id}`}>A supplier that is no longer active</option>
                         )}
+                        <option value="s:installer">Usually: installer supplies</option>
+                        <option value="s:customer">Usually: customer supplies</option>
+                        <option value="s:stock">Usually: from our stock</option>
                       </select>
                       <p className="text-sm text-[#2c2c2a] mt-1">
-                        When a job sells this item, its line goes on this supplier&apos;s order. The job can still pick another supplier for it.
+                        When a job sells this item, its line goes on this supplier&apos;s order (or is left off every order when the installer, the customer or our stock supplies it). The job can still pick otherwise. Not set: the line waits under &ldquo;Confirm before ordering&rdquo;.
                       </p>
                     </label>
                   </div>

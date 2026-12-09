@@ -9,21 +9,22 @@
 -- add-ons are ordered normally.
 --
 -- WHICH ROWS (all must hold, per company):
---   * the job has a materials supplier order (supplier_orders.kind = 'materials' or NULL) with status 'sent';
---   * an adder line (is_adder, quantity > 0, unit not 'percent') on the job's proposal: linked_proposal_id, else accepted_proposal_id
---     (the precedence buildJobSoldScope uses). A job whose proposal is found only through its project is NOT covered; preview lists
+--   * the job has a materials supplier order (supplier_orders.kind = 'materials' or NULL) with status 'sent' whose last send is
+--     BEFORE p_sent_before (pass the deploy time; an order sent after the deploy already carried the add-on lines);
+--   * a physical add-on line on the job's proposal — the same rule as isPhysicalAddOn: is_adder, quantity > 0, unit not 'percent',
+--     a name that is not blank and has no word "pricing", and a price book item not flagged Labor — on linked_proposal_id, else
+--     accepted_proposal_id (the precedence buildJobSoldScope uses). A job whose proposal is found only through its project is NOT covered; preview lists
 --     how many sent jobs have neither id so they can be checked by hand;
 --   * no override row exists yet for that (job, key) — an existing row (a pick, an edit) is never touched.
--- KEY: the same rule as buildAddOnOrderItems — addon:<pricebook_item_id> for the first line from an item (proposal sort order),
--- addon:<line id> for a line with no item or a second line from the same item. A row for a line the code does not turn into an
--- order line (a labor or pricing adder) is harmless: nothing reads an override for a key that is not on the list.
+-- KEY: the same rule as buildAddOnOrderItems — addon:<pricebook_item_id> for the first physical add-on from an item (proposal
+-- sort order, then line id), addon:<line id> for a line with no item or a second line from the same item.
 -- WHAT IT CHANGES: inserts job_material_order_overrides (excluded = true, nothing else set). Nothing is sent or emailed.
 --
 -- HOW THIS FILE RUNS (running it as-is writes nothing to existing tables). Safe to apply BEFORE the code deploy (the current code
 -- ignores override rows for keys it does not list) — apply it right before deploying so no PO sent in between is missed.
 --   1. Running the file (re)creates a backup table + functions in the private schema `release_backups`.
---   2. Preview (read-only): SELECT release_backups.addon_lines_off_sent_orders('<org id>', 'preview');
---   3. Apply:               SELECT release_backups.addon_lines_off_sent_orders('<org id>', 'apply');
+--   2. Preview (read-only): SELECT release_backups.addon_lines_off_sent_orders('<org id>', '<deploy time, e.g. 2026-12-10 06:00-05>', 'preview');
+--   3. Apply:               SELECT release_backups.addon_lines_off_sent_orders('<org id>', '<deploy time>', 'apply');
 --   4. Undo:                SELECT release_backups.undo_addon_lines_off_sent_orders('<org id>');   (or (NULL, '<run id>'))
 -- Undo deletes only rows this fix inserted that STILL hold exactly what it wrote (excluded, no qty, note, supplier or source);
 -- a row someone has since edited (Include, a qty, a supplier) is kept and listed.
@@ -48,7 +49,7 @@ CREATE TABLE IF NOT EXISTS release_backups.addon_lines_off_sent_orders (
   PRIMARY KEY (run_id, override_id)
 );
 
-CREATE OR REPLACE FUNCTION release_backups.addon_lines_off_sent_orders(p_org uuid, p_mode text DEFAULT 'preview')
+CREATE OR REPLACE FUNCTION release_backups.addon_lines_off_sent_orders(p_org uuid, p_sent_before timestamptz, p_mode text DEFAULT 'preview')
 RETURNS jsonb LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 DECLARE
   v_run uuid := gen_random_uuid();
@@ -60,6 +61,7 @@ DECLARE
 BEGIN
   IF p_org IS NULL THEN RAISE EXCEPTION 'one company per run: pass the org id'; END IF;
   IF p_mode NOT IN ('preview', 'apply') THEN RAISE EXCEPTION 'mode must be preview or apply'; END IF;
+  IF p_sent_before IS NULL THEN RAISE EXCEPTION 'pass the deploy time: only orders sent before it are kept as they were'; END IF;
 
   DROP TABLE IF EXISTS _aloso;
   CREATE TEMP TABLE _aloso ON COMMIT DROP AS
@@ -68,13 +70,17 @@ BEGIN
       FROM production_jobs j
      WHERE j.org_id = p_org
        AND EXISTS (SELECT 1 FROM supplier_orders so
-                    WHERE so.org_id = p_org AND so.job_id = j.id AND COALESCE(so.kind, 'materials') = 'materials' AND so.status = 'sent')
+                    WHERE so.org_id = p_org AND so.job_id = j.id AND COALESCE(so.kind, 'materials') = 'materials' AND so.status = 'sent'
+                      AND so.last_sent_at < p_sent_before)
   ), adders AS (
     SELECT s.job_id, s.job_number, li.id AS line_id, li.name, li.quantity, li.unit::text AS unit, li.pricebook_item_id,
            ROW_NUMBER() OVER (PARTITION BY s.job_id, li.pricebook_item_id ORDER BY li.sort_order, li.id) AS rn
       FROM sent_jobs s
       JOIN proposal_line_items li ON li.proposal_id = s.proposal_id
+      LEFT JOIN pricebook_items pb ON pb.id = li.pricebook_item_id AND pb.org_id = p_org
      WHERE li.is_adder = true AND COALESCE(li.quantity, 0) > 0 AND LOWER(COALESCE(li.unit::text, '')) <> 'percent'
+       AND BTRIM(COALESCE(li.name, '')) <> '' AND li.name !~* '\ypricing\y'
+       AND pb.is_labor IS NOT TRUE
   )
   SELECT a.job_id, a.job_number, a.name, a.quantity, a.unit,
          'addon:' || CASE WHEN a.pricebook_item_id IS NOT NULL AND a.rn = 1 THEN a.pricebook_item_id::text ELSE a.line_id::text END AS item_key
@@ -88,7 +94,8 @@ BEGIN
     FROM production_jobs j
    WHERE j.org_id = p_org AND j.linked_proposal_id IS NULL AND j.accepted_proposal_id IS NULL
      AND EXISTS (SELECT 1 FROM supplier_orders so
-                  WHERE so.org_id = p_org AND so.job_id = j.id AND COALESCE(so.kind, 'materials') = 'materials' AND so.status = 'sent');
+                  WHERE so.org_id = p_org AND so.job_id = j.id AND COALESCE(so.kind, 'materials') = 'materials' AND so.status = 'sent'
+                    AND so.last_sent_at < p_sent_before);
 
   SELECT COALESCE(jsonb_agg(jsonb_build_object('job', job_number, 'key', item_key, 'line', name, 'qty', quantity, 'unit', unit) ORDER BY job_number, item_key), '[]'::jsonb)
     INTO v_rows FROM _aloso;
@@ -134,5 +141,5 @@ BEGIN
   RETURN jsonb_build_object('deleted', v_deleted, 'kept', v_kept);
 END $$;
 
-REVOKE ALL ON FUNCTION release_backups.addon_lines_off_sent_orders(uuid, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION release_backups.addon_lines_off_sent_orders(uuid, timestamptz, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION release_backups.undo_addon_lines_off_sent_orders(uuid, uuid) FROM PUBLIC;

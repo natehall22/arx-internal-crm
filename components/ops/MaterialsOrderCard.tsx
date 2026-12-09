@@ -1,15 +1,17 @@
 'use client'
 
 import { useRoofingWord } from '@/hooks/useOrgFeatures'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { buildMaterialsOrderList } from '@/lib/materials-order-list'
-import { buildAddOnOrderItems, isAddOnLineKey } from '@/lib/materials-order-addons'
+import { addOnOverlapWarnings, buildAddOnOrderItems, isAddOnLineKey } from '@/lib/materials-order-addons'
+import { fetchSupplierOrders } from '@/lib/supplier-orders-client'
 import { MATERIAL_SOURCE_LABELS, type MaterialSource } from '@/lib/material-sourcing'
 import type { MaterialsCoverageOverrides } from '@/lib/materials-coverage-overrides'
 import {
   applyMaterialOrderOverrides,
   dispatchMaterialOrderUpdated,
+  MATERIAL_ORDER_UPDATED_EVENT,
   materialQtyDiffers,
   materialQtyForEdit,
   type DisplayMaterialsOrderItem,
@@ -55,7 +57,6 @@ export default function MaterialsOrderCard({
   const [overrides, setOverrides] = useState<JobMaterialOrderOverrideRow[]>([])
   const [loadingOverrides, setLoadingOverrides] = useState(true)
   const [savingKey, setSavingKey] = useState<string | null>(null)
-  const loadPlanRef = useRef<(() => Promise<void>) | null>(null)
   // Open by default. Collapsed-by-default is what made this unfindable — ops could not tell the
   // list existed, let alone that it was the thing to send a supplier.
   const [expanded, setExpanded] = useState(false) // closed on load (Nathan); the summary line shows the count
@@ -78,6 +79,8 @@ export default function MaterialsOrderCard({
     () => applyMaterialOrderOverrides(computedItems, overrides),
     [computedItems, overrides]
   )
+  // "Pipe boots also sold as an add-on — exclude one": staff-only, never on the supplier sheet.
+  const overlap = useMemo(() => addOnOverlapWarnings(items), [items])
 
   const loadOverrides = useCallback(async () => {
     setLoadingOverrides(true)
@@ -104,8 +107,8 @@ export default function MaterialsOrderCard({
   const hasAddOns = computedItems.some((i) => isAddOnLineKey(i.key))
   const loadPlan = useCallback(async () => {
     try {
-      const res = await fetch(`/api/ops/jobs/${jobId}/supplier-orders`)
-      const json = res.ok ? await res.json() : null
+      const res = await fetchSupplierOrders(jobId)
+      const json = res.ok ? res.json : null
       if (!json || !Array.isArray(json.lines)) return setPlan(null)
       setPlan({
         canSend: json.canSend === true,
@@ -116,10 +119,16 @@ export default function MaterialsOrderCard({
       setPlan(null) // the list still works; only the supplier box is missing
     }
   }, [jobId])
-  loadPlanRef.current = loadPlan
   useEffect(() => {
-    if (expanded && hasAddOns) void loadPlan()
-  }, [expanded, hasAddOns, loadPlan])
+    if (!expanded || !hasAddOns) return
+    void loadPlan()
+    // Any change on the list (a pick, Include / Exclude, a qty) reloads once, through the same shared request as the Supplier orders card.
+    const onUpdated = (e: Event) => {
+      if ((e as CustomEvent<{ jobId?: string }>).detail?.jobId === jobId) void loadPlan()
+    }
+    window.addEventListener(MATERIAL_ORDER_UPDATED_EVENT, onUpdated)
+    return () => window.removeEventListener(MATERIAL_ORDER_UPDATED_EVENT, onUpdated)
+  }, [expanded, hasAddOns, loadPlan, jobId])
 
   /** value: '' = the line's default, 'v:<vendor id>' = that supplier, 's:<source>' = installer / customer / our stock. */
   const pickSupplier = async (itemKey: string, value: string) => {
@@ -137,8 +146,7 @@ export default function MaterialsOrderCard({
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(json.error || 'Could not change the supplier. Try again.')
-      await loadPlan()
-      dispatchMaterialOrderUpdated(jobId)
+      dispatchMaterialOrderUpdated(jobId) // both cards reload from one shared request
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not change the supplier. Try again.')
     } finally {
@@ -170,8 +178,6 @@ export default function MaterialsOrderCard({
         return [...next, row]
       })
       dispatchMaterialOrderUpdated(jobId)
-      // An included / excluded add-on joins or leaves the supplier plan: refresh its "Order from" box.
-      if (isAddOnLineKey(itemKey) && expanded) void loadPlanRef.current?.()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to save override')
     } finally {
@@ -254,6 +260,7 @@ export default function MaterialsOrderCard({
               savingKey={savingKey}
               onSave={saveOverride}
               supplierPick={supplierPick}
+              overlap={overlap}
             />
           )}
           {confirm.length > 0 && (
@@ -264,6 +271,7 @@ export default function MaterialsOrderCard({
               savingKey={savingKey}
               onSave={saveOverride}
               supplierPick={supplierPick}
+              overlap={overlap}
             />
           )}
           {manual.length > 0 && (
@@ -274,6 +282,7 @@ export default function MaterialsOrderCard({
               savingKey={savingKey}
               onSave={saveOverride}
               supplierPick={supplierPick}
+              overlap={overlap}
             />
           )}
           {excluded.length > 0 && (
@@ -300,6 +309,7 @@ function OrderSection({
   onSave,
   showExcluded = false,
   supplierPick,
+  overlap,
 }: {
   title: string
   items: DisplayMaterialsOrderItem[]
@@ -311,6 +321,7 @@ function OrderSection({
   ) => Promise<void>
   showExcluded?: boolean
   supplierPick?: (key: string) => LineSupplierPick | null
+  overlap?: Map<string, string>
 }) {
   const badge =
     tone === 'green'
@@ -334,6 +345,7 @@ function OrderSection({
             showExcluded={showExcluded}
             onSave={onSave}
             supplierPick={showExcluded ? null : supplierPick?.(item.key) ?? null}
+            warning={overlap?.get(item.key) ?? null}
           />
         ))}
       </div>
@@ -347,6 +359,7 @@ export function OrderRow({
   showExcluded,
   onSave,
   supplierPick = null,
+  warning = null,
 }: {
   item: DisplayMaterialsOrderItem
   saving: boolean
@@ -357,6 +370,8 @@ export function OrderRow({
   ) => Promise<void>
   /** Sold add-on lines only: where this line is ordered from. */
   supplierPick?: LineSupplierPick | null
+  /** Staff-only heads-up on this row (e.g. also sold as an add-on). */
+  warning?: string | null
 }) {
   const [editing, setEditing] = useState(false)
   const [qtyDraft, setQtyDraft] = useState(materialQtyForEdit(item.qty))
@@ -418,6 +433,7 @@ export function OrderRow({
       {(item.note || item.computedNote) && !editing && (
         <p className="mt-0.5 text-xs font-medium text-amber-900">{item.note ?? item.computedNote}</p>
       )}
+      {warning && <p className="mt-1 text-sm font-medium text-[#7a4b00]" role="note">{warning}</p>}
       {supplierPick && <LineSupplierSelect itemKey={item.key} label={item.label} pick={supplierPick} />}
       {editing && (
         <label className="mt-2 block">

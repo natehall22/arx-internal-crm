@@ -6,6 +6,7 @@ import PdfPages from '@/components/signing/PdfPages'
 import { supplierDisplayState, type MaterialsState } from '@/lib/job-materials-state'
 import { MATERIAL_ORDER_UPDATED_EVENT } from '@/lib/materials-order-overrides'
 import { isAddOnLineKey } from '@/lib/materials-order-addons'
+import { fetchSupplierOrders, type SupplierOrdersFetch } from '@/lib/supplier-orders-client'
 import type { SupplierOrdersView, SupplierCard, SupplierOrderPreview } from '@/lib/supplier-orders'
 
 type Preview = Omit<SupplierOrderPreview, 'pdf' | 'sheet'> & { hasPdf: boolean }
@@ -37,8 +38,13 @@ export default function SupplierOrdersCard({ jobId, onChanged, onState }: { jobI
   const [switching, setSwitching] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    const res = await fetch(`/api/ops/jobs/${jobId}/supplier-orders`)
-    const json = await res.json().catch(() => ({}))
+    let res: SupplierOrdersFetch
+    try {
+      res = await fetchSupplierOrders(jobId)
+    } catch {
+      return setError('Could not load supplier orders')
+    }
+    const json = res.json as any // the GET answer (SupplierOrdersView + canSend + materialsState), checked below
     if (!res.ok) return setError(json.error || 'Could not load supplier orders')
     if (json.setupMissing) return setSetupMissing(json.message)
     // A malformed answer must never take the whole job page down.

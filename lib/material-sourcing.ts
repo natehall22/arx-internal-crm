@@ -10,9 +10,11 @@
  *   customer  — owner-furnished (fixtures, appliances); no PO, noted on the sheet
  *   stock     — from our own stock; no PO, optional pick list
  *
- * Source:   line override → item default supplier (= supplier) → job/trade override → trade's sub supplies materials → company default → supplier
+ * Source:   line override (a line supplier = supplier) → item default (its supplier = supplier, or its usual source) → job/trade override → trade's sub supplies
+ *           materials → company default → supplier
  * Supplier: line override → item default supplier (price book `default_vendor_id`, active) → job/trade override → company default
  *           for the trade (exactly one)
+ * The item default (sold add-on lines) applies only while the line has no pick of its own on the job.
  *
  * Pure and client-safe: the job page, the preview, the send route and tests all call this.
  */
@@ -50,13 +52,15 @@ export type OrderLine = {
   /** Per-line overrides (job_material_order_overrides.material_source / vendor_id). */
   sourceOverride?: MaterialSource | null
   vendorOverrideId?: string | null
-  /** The price book item's remembered supplier (pricebook_items.default_vendor_id); sold add-on lines only. Ignored when not an active supplier. */
+  /** The price book item's usual supplier (pricebook_items.default_vendor_id); sold add-on lines only. Ignored when not an active supplier. */
   defaultVendorId?: string | null
+  /** The price book item's usual non-supplier source (pricebook_items.default_material_source); used when it has no usual supplier. */
+  defaultSource?: Exclude<MaterialSource, 'supplier'> | null
 }
 
 /** The line's supplier/source was decided for this line (its own pick, or its price book item's default), not by its trade. */
-export function lineHasOwnSupplier(line: Pick<ResolvedLine, 'vendorOverrideId' | 'sourceOverride' | 'defaultVendorId' | 'vendorId'>): boolean {
-  return !!line.vendorOverrideId || !!line.sourceOverride || (!!line.defaultVendorId && line.vendorId === line.defaultVendorId)
+export function lineHasOwnSupplier(line: Pick<ResolvedLine, 'pinned'>): boolean {
+  return line.pinned
 }
 
 export type SupplierRecord = {
@@ -109,6 +113,8 @@ export type ResolvedLine = OrderLine & {
   vendorId: string | null
   /** Why a supplier line cannot be ordered yet (no supplier, two defaults, inactive supplier). */
   problem: string | null
+  /** Where it comes from was decided for this line (its own pick or its price book item's default), not by its trade. */
+  pinned: boolean
 }
 
 export type OrderSection = { trade: string; title: string; rows: ResolvedLine[] }
@@ -167,37 +173,43 @@ export function resolveSourcing(input: SourcingInput): SourcingResult {
     .map((line) => {
       const ov = tradeOv.get(line.trade)
       const ctx = tradeCtx.get(line.trade)
-      const itemDefault = line.defaultVendorId ? supplierById.get(line.defaultVendorId) : undefined
+      const ownPick = !!line.sourceOverride || !!line.vendorOverrideId
+      const itemDefault = !ownPick && line.defaultVendorId ? supplierById.get(line.defaultVendorId) : undefined
       const itemDefaultId = itemDefault && itemDefault.active ? itemDefault.id : null
+      const itemSource = !ownPick && !itemDefaultId && line.defaultSource && isMaterialSource(line.defaultSource) ? line.defaultSource : null
+      const pinned = ownPick || !!itemDefaultId || !!itemSource
       const source: MaterialSource =
         line.sourceOverride ??
-        (itemDefaultId ? 'supplier' : null) ??
+        // A supplier picked for this line means it is bought (no production row has a line vendor without a source yet).
+        (line.vendorOverrideId ? 'supplier' : null) ??
+        (itemDefaultId ? 'supplier' : itemSource) ??
         ov?.source ??
         (ctx?.installer?.suppliesMaterials === true ? 'installer' : null) ??
         defaultSourceFor(line.trade, input.orgSourceDefaults) ??
         'supplier'
 
-      if (source !== 'supplier') return { ...line, source, vendorId: null, problem: null }
+      if (source !== 'supplier') return { ...line, source, vendorId: null, problem: null, pinned }
 
       const explicitId = line.vendorOverrideId ?? itemDefaultId ?? ov?.vendorId ?? null
       if (explicitId) {
         const s = supplierById.get(explicitId)
         if (!s || !s.active) {
-          return { ...line, source, vendorId: null, problem: 'The supplier picked for this line is no longer active' }
+          return { ...line, source, vendorId: null, problem: 'The supplier picked for this line is no longer active', pinned }
         }
-        return { ...line, source, vendorId: s.id, problem: null }
+        return { ...line, source, vendorId: s.id, problem: null, pinned }
       }
       const defaults = companyDefaultSuppliers(line.trade, input.suppliers)
-      if (defaults.length === 1) return { ...line, source, vendorId: defaults[0].id, problem: null }
+      if (defaults.length === 1) return { ...line, source, vendorId: defaults[0].id, problem: null, pinned }
       if (defaults.length > 1) {
         return {
           ...line,
+          pinned,
           source,
           vendorId: null,
           problem: `${defaults.map((d) => d.name).join(' and ')} are both set as the default for ${tradeLabel(line.trade)} — ask an owner to pick one in Settings → Vendors`,
         }
       }
-      return { ...line, source, vendorId: null, problem: `No supplier set for ${tradeLabel(line.trade)}` }
+      return { ...line, source, vendorId: null, problem: `No supplier set for ${tradeLabel(line.trade)}`, pinned }
     })
 
   const unassigned = resolved.filter((l) => l.source === 'supplier' && !l.vendorId)

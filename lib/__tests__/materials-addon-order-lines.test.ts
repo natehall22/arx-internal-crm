@@ -5,10 +5,12 @@ jest.mock('@/lib/pdf/job-material-order', () => ({
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-import { addOnTrade, buildAddOnOrderItems, isPhysicalAddOn, isSoldAdder } from '@/lib/materials-order-addons'
+import { addOnOverlapWarnings, addOnTrade, buildAddOnOrderItems, isPhysicalAddOn, isSoldAdder } from '@/lib/materials-order-addons'
+import { DEFAULT_ORG_TRADES } from '@/lib/org-trades'
+import { applyMaterialOrderOverrides } from '@/lib/materials-order-overrides'
 import { buildCompanyMaterialOrder, formatAddOns } from '@/lib/job-run-sheet'
 import { canonicalLines, lineHasOwnSupplier, resolveSourcing, supplierCardState, type OrderLine, type SupplierRecord } from '@/lib/material-sourcing'
-import { buildSupplierOrderPreview, buildSupplierOrdersView, loadPricebookDefaultVendors, setOrderLineSupplier, sha256, type SupplierOrderContext } from '@/lib/supplier-orders'
+import { buildSupplierOrderPreview, buildSupplierOrdersView, contextLoadError, setOrderLineSupplier, sha256, type SupplierOrderContext } from '@/lib/supplier-orders'
 import { saveDefaultVendor } from '@/lib/pricebook-default-vendor'
 import type { JobMaterialOrderOverrideRow } from '@/lib/materials-order-overrides'
 
@@ -35,7 +37,43 @@ describe('sold add-ons become order lines', () => {
       ['addon:pb-boots', 'Upgraded 25 Year Pipe Boots', '4 ea'],
       ['addon:pb-gutters', 'Seamless Gutters', '30 LF'],
     ])
-    expect(items.every((i) => i.status === 'ready' && i.addOn?.category === 'addons')).toBe(true)
+    expect(items.every((i) => i.addOn?.category === 'addons')).toBe(true)
+  })
+
+  it('waits under "Confirm before ordering" until its price book item or the job says where it comes from', () => {
+    const items = buildAddOnOrderItems([
+      { ...SOLD[1] },
+      { ...SOLD[2], default_vendor_id: 'v-lowes' },
+      { ...SOLD[6], default_material_source: 'installer' },
+      { ...SOLD[3], default_material_source: 'bogus' },
+    ])
+    expect(items.map((i) => [i.key, i.status, i.addOn?.defaultVendorId ?? null, i.addOn?.defaultSource ?? null])).toEqual([
+      ['addon:pb-osb', 'confirm', null, null],
+      ['addon:pb-rafter', 'ready', 'v-lowes', null],
+      ['addon:pb-gutters', 'ready', null, 'installer'],
+      ['addon:pb-slats', 'confirm', null, null],
+    ])
+    const row = (patch: Partial<JobMaterialOrderOverrideRow>): JobMaterialOrderOverrideRow => ({
+      id: 'o', job_id: 'j', item_key: 'addon:pb-osb', qty_text: null, excluded: false, note: null, updated_by: null, updated_at: '', ...patch,
+    })
+    expect(applyMaterialOrderOverrides(items, [row({ vendor_id: 'v-lowes' })])[0].status).toBe('ready')
+    expect(applyMaterialOrderOverrides(items, [row({ material_source: 'stock' })])[0].status).toBe('ready')
+    expect(applyMaterialOrderOverrides(items, [row({ qty_text: '90 ea' })])[0].status).toBe('confirm')
+  })
+
+  it('flags a computed line also sold as an add-on (generic word match), staff-only, until one is excluded', () => {
+    const list = buildCompanyMaterialOrder(true, { totalSquaresWithWaste: 30, linear: null }, [], SOLD)
+    const w = addOnOverlapWarnings(list)
+    expect(w.get('pipe_boots')).toMatch(/^Pipe boots also sold as an add-on \(Upgraded 25 Year Pipe Boots\) — exclude one/)
+    expect(w.has('field_shingles')).toBe(false)
+    expect(Array.from(w.keys()).every((k) => !k.startsWith('addon:'))).toBe(true)
+    // Singular/plural and brackets fold: "Drip edge" vs "Drip Edge Upgrade"; "Underlayment (synthetic)" vs "Synthetic Underlayment".
+    expect(addOnOverlapWarnings([{ key: 'drip_edge', label: 'Drip edge' }, { key: 'addon:x', label: 'Drip Edges Upgrade' }]).has('drip_edge')).toBe(true)
+    expect(addOnOverlapWarnings([{ key: 'underlayment', label: 'Underlayment (synthetic)' }, { key: 'addon:y', label: 'Premium Underlayment' }]).has('underlayment')).toBe(true)
+    // Excluding either side clears it.
+    expect(addOnOverlapWarnings(list.map((i) => (i.key === 'addon:pb-boots' ? { ...i, isExcluded: true } : i))).has('pipe_boots')).toBe(false)
+    // Never on the supplier sheet: it is not the row's note.
+    expect(list.find((i) => i.key === 'pipe_boots')!.note ?? '').not.toMatch(/add-on/)
   })
 
   it('labor, percent and pricing-tier adders are skipped by the same rule the crew sheet uses', () => {
@@ -59,10 +97,11 @@ describe('sold add-ons become order lines', () => {
     expect(items.map((i) => i.key)).toEqual(['addon:pb-osb', 'addon:l2', 'addon:l3'])
   })
 
-  it('trade: the category when it is a company trade, else the job trade', () => {
-    expect(addOnTrade('addons', ['roofing', 'gutters'], 'roofing')).toBe('roofing')
-    expect(addOnTrade('Gutters', ['roofing', 'gutters'], 'roofing')).toBe('gutters')
-    expect(addOnTrade(null, ['roofing'], 'siding')).toBe('siding')
+  it('trade: the category when it is a company trade, else the company\'s trade keywords, else the job trade', () => {
+    expect(addOnTrade({ name: '4 x 8 OSB', category: 'addons' }, DEFAULT_ORG_TRADES, 'roofing')).toBe('roofing')
+    expect(addOnTrade({ name: 'Trim', category: 'Siding' }, DEFAULT_ORG_TRADES, 'roofing')).toBe('siding')
+    expect(addOnTrade({ name: 'Seamless Gutters', category: 'addons' }, DEFAULT_ORG_TRADES, 'roofing')).toBe('gutters')
+    expect(addOnTrade({ name: 'Cricket', category: null }, DEFAULT_ORG_TRADES, 'siding')).toBe('siding')
   })
 
   it('go through the same ops edits as the roof lines (qty, note, exclude); none for a company not priced by the roof', () => {
@@ -132,6 +171,17 @@ describe('which supplier an add-on line goes to', () => {
     expect(lineHasOwnSupplier(by.get('field_shingles')!)).toBe(false)
   })
 
+  it('an item default source (installer / customer / stock) keeps the line off every PO; the job\'s own pick still wins', () => {
+    const s = sourcing([...ROOF, addOn('pb-gutters', { trade: 'gutters', defaultSource: 'installer' }), addOn('pb-fan', { defaultSource: 'customer', vendorOverrideId: 'v-lowes' })], {
+      trades: [{ trade: 'gutters', installer: { subId: 'sub-g', name: 'Gutter Co', suppliesMaterials: false }, scheduled: false }],
+    })
+    const by = new Map(s.lines.map((l) => [l.key, l]))
+    expect([by.get('addon:pb-gutters')!.source, by.get('addon:pb-gutters')!.pinned]).toEqual(['installer', true])
+    expect(s.nonPo.map((g) => [g.source, g.trade, g.installerName])).toEqual([['installer', 'gutters', 'Gutter Co']])
+    expect([by.get('addon:pb-fan')!.source, by.get('addon:pb-fan')!.vendorId]).toEqual(['supplier', 'v-lowes'])
+    expect(s.supplierGroups.flatMap((g) => g.lines.map((l) => l.key))).not.toContain('addon:pb-gutters')
+  })
+
   it('an item default that is no longer an active supplier is ignored (the trade supplier is used, nothing blocks)', () => {
     const s = resolveSourcing({ lines: [addOn('pb-osb', { defaultVendorId: 'v-gone' }), addOn('pb-rafter', { defaultVendorId: 'v-lowes' })], suppliers: [ABC, { ...LOWES, active: false }], trades: [], tradeOverrides: [], orgSourceDefaults: null })
     expect(s.lines.map((l) => [l.key, l.vendorId, l.problem])).toEqual([
@@ -195,6 +245,11 @@ describe('a PO sent before add-ons were order lines (26-0052-A)', () => {
   })
   it('the data fix keys match the order line keys', () => {
     const sql = readFileSync(join(process.cwd(), 'supabase/data-fixes/2026-12-09_addon_lines_off_sent_orders.sql'), 'utf8')
+    // Only orders sent before the deploy; the key numbering skips what the code skips (labor, pricing tiers, blank names).
+    expect(sql).toContain('so.last_sent_at < p_sent_before')
+    expect(sql).toContain("li.name !~* '\\ypricing\\y'")
+    expect(sql).toContain('pb.is_labor IS NOT TRUE')
+    expect(sql).toContain('ORDER BY li.sort_order, li.id')
     expect(sql).toContain("'addon:' || CASE WHEN a.pricebook_item_id IS NOT NULL AND a.rn = 1 THEN a.pricebook_item_id::text ELSE a.line_id::text END")
     expect(sql).toMatch(/ON CONFLICT \(job_id, item_key\) DO NOTHING/)
     expect(sql).toMatch(/o\.excluded = true AND o\.qty_text IS NULL AND o\.note IS NULL AND o\.vendor_id IS NULL AND o\.material_source IS NULL/)
@@ -227,14 +282,29 @@ function fakeClient(answer: (table: string, ops: Call[]) => { data?: unknown; er
 const hasOrg = (ops: Call[], org: string) => ops.some((c) => (c.op === 'eq' && c.args[0] === 'org_id' && c.args[1] === org) || (c.op === 'insert' && (c.args[0] as any).org_id === org))
 
 describe('price book editor: "Usually ordered from"', () => {
-  it('saves default_vendor_id after checking the vendor is the same company\'s supplier', async () => {
-    const db = fakeClient((table) => (table === 'vendors' ? { data: { id: 'v-lowes', vendor_type: 'supplier' } } : { error: null }))
-    expect(await saveDefaultVendor(db as any, 'org-1', 'pb-osb', { default_vendor_id: 'v-lowes' })).toBeNull()
+  it('saves default_vendor_id after checking the vendor is the same company\'s active supplier', async () => {
+    const db = fakeClient((table) => (table === 'vendors' ? { data: { id: 'v-lowes', vendor_type: 'supplier', active: true } } : { error: null }))
+    expect(await saveDefaultVendor(db as any, 'org-1', 'pb-osb', { default_vendor_id: 'v-lowes', default_material_source: null })).toBeNull()
     const [vendorRead, update] = db.calls
     expect(vendorRead[0].table).toBe('vendors')
     expect(hasOrg(vendorRead, 'org-1')).toBe(true)
-    expect(update.find((c) => c.op === 'update')!.args[0]).toEqual({ default_vendor_id: 'v-lowes' })
+    expect(update.find((c) => c.op === 'update')!.args[0]).toEqual({ default_vendor_id: 'v-lowes', default_material_source: null })
     expect(hasOrg(update, 'org-1')).toBe(true)
+  })
+
+  it('saves a usual source instead (installer / customer / stock), clearing the supplier; refuses an unknown one', async () => {
+    const db = fakeClient(() => ({ error: null }))
+    expect(await saveDefaultVendor(db as any, 'org-1', 'pb-gutters', { default_vendor_id: null, default_material_source: 'installer' })).toBeNull()
+    expect(db.calls[0].find((c) => c.op === 'update')!.args[0]).toEqual({ default_vendor_id: null, default_material_source: 'installer' })
+    const bad = fakeClient(() => ({ error: null }))
+    expect(await saveDefaultVendor(bad as any, 'org-1', 'pb', { default_material_source: 'supplier' })).toMatch(/unknown choice/)
+    expect(bad.calls).toHaveLength(0)
+  })
+
+  it('refuses an inactive supplier', async () => {
+    const db = fakeClient((table) => (table === 'vendors' ? { data: { id: 'v-old', vendor_type: 'supplier', active: false } } : { error: null }))
+    expect(await saveDefaultVendor(db as any, 'org-1', 'pb', { default_vendor_id: 'v-old' })).toMatch(/not found/)
+    expect(db.calls.some((ops) => ops.some((c) => c.op === 'update'))).toBe(false)
   })
 
   it('refuses another company\'s vendor or a subcontractor (nothing written); sends nothing when the editor did not send it', async () => {
@@ -258,7 +328,8 @@ describe('price book editor: "Usually ordered from"', () => {
   it('the editor sends it (roofing only) and loads it back; both routes save it', () => {
     const page = readFileSync(join(process.cwd(), 'app/admin/proposals/page.tsx'), 'utf8')
     const route = readFileSync(join(process.cwd(), 'app/api/admin/proposals/route.ts'), 'utf8')
-    expect(page).toContain("...(orgProfile.id === 'roofing' ? { default_vendor_id: defaultVendorId || null } : {})")
+    expect(page).toContain("...(orgProfile.id === 'roofing' ? { default_vendor_id: defaultVendorId || null, default_material_source: defaultVendorId ? null : defaultSource || null } : {})")
+    for (const s of ['installer', 'customer', 'stock']) expect(page).toContain(`<option value="s:${s}">`)
     expect(page).toContain('data-testid="default-vendor"')
     const block = page.slice(page.indexOf('data-testid="default-vendor"') - 700, page.indexOf('data-testid="default-vendor"') + 900)
     expect(block).toContain('min-h-[44px]')
@@ -268,22 +339,16 @@ describe('price book editor: "Usually ordered from"', () => {
   })
 })
 
-describe('reading item defaults works with the column missing', () => {
-  it('no column = no defaults, one warning', async () => {
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const db = fakeClient(() => ({ data: null, error: { code: '42703', message: 'column pricebook_items.default_vendor_id does not exist' } }))
-    expect((await loadPricebookDefaultVendors(db as any, 'org-1', ['pb-osb'])).size).toBe(0)
-    expect((await loadPricebookDefaultVendors(db as any, 'org-1', ['pb-osb'])).size).toBe(0)
-    expect(warn).toHaveBeenCalledTimes(1)
-    expect(hasOrg(db.calls[0], 'org-1')).toBe(true)
-    warn.mockRestore()
-  })
-  it('reads only when the job has add-ons, company-scoped', async () => {
-    const db = fakeClient(() => ({ data: [{ id: 'pb-osb', default_vendor_id: 'v-lowes' }, { id: 'pb-boots', default_vendor_id: null }], error: null }))
-    expect(Array.from((await loadPricebookDefaultVendors(db as any, 'org-1', ['pb-osb', 'pb-boots'])).entries())).toEqual([['pb-osb', 'v-lowes']])
-    const none = fakeClient(() => ({ data: [] }))
-    await loadPricebookDefaultVendors(none as any, 'org-1', [])
-    expect(none.calls).toHaveLength(0)
+describe('the supplier order refuses when the Labor flags could not be read', () => {
+  it('answers 503 with a retry message (not "setup missing"), in every supplier-order route', () => {
+    expect(contextLoadError('pricebook_unavailable', 'x')).toEqual({ error: expect.stringMatching(/price book/), status: 503 })
+    expect(contextLoadError('not_found', 'x').status).toBe(404)
+    expect(contextLoadError('setup_missing', 'pending').error).toBe('pending')
+    const src = readFileSync(join(process.cwd(), 'lib/supplier-orders.ts'), 'utf8')
+    expect(src).toContain("if (sheet.soldScope?.pricebook_read_failed && sheet.soldScope.line_items.some((l) => l.is_adder)) return { ok: false, reason: 'pricebook_unavailable' }")
+    for (const f of ['route.ts', 'preview/route.ts', 'send/route.ts']) {
+      expect(readFileSync(join(process.cwd(), 'app/api/ops/jobs/[id]/supplier-orders', f), 'utf8')).toContain('contextLoadError(loaded.reason')
+    }
   })
 })
 
@@ -304,8 +369,9 @@ describe('per-line supplier pick (setOrderLineSupplier)', () => {
     expect(Object.keys(update).sort()).toEqual(['material_source', 'updated_at', 'updated_by', 'vendor_id'])
     expect(update).toMatchObject({ material_source: 'stock', vendor_id: null })
   })
-  it('refuses a line not on the job, another company\'s supplier, or a cancelled job', async () => {
+  it('refuses a line not on the job, a roof line (not an add-on), another company\'s supplier, or a cancelled job', async () => {
     const db = fakeClient(() => ({ error: null }))
+    expect(await setOrderLineSupplier(db as any, { ctx: ctx(lines), itemKey: 'pipe_boots', source: null, vendorId: 'v-lowes', userId: 'u' })).toMatchObject({ ok: false, status: 400 })
     expect(await setOrderLineSupplier(db as any, { ctx: ctx(lines), itemKey: 'addon:nope', source: null, vendorId: null, userId: 'u' })).toMatchObject({ ok: false, status: 400 })
     expect(await setOrderLineSupplier(db as any, { ctx: ctx(lines), itemKey: 'addon:pb-osb', source: null, vendorId: 'v-foreign', userId: 'u' })).toMatchObject({ ok: false, status: 400 })
     expect(await setOrderLineSupplier(db as any, { ctx: ctx(lines, { jobStatus: 'cancelled' }), itemKey: 'addon:pb-osb', source: null, vendorId: 'v-lowes', userId: 'u' })).toMatchObject({ ok: false, status: 409 })
@@ -320,5 +386,33 @@ describe('an add-on with no supplier never blocks the roof order', () => {
     expect(noSiding.blockers).toEqual([])
     const noRoof = resolveSourcing({ lines: [roof('field_shingles')], suppliers: [LOWES], trades: [], tradeOverrides: [], orgSourceDefaults: null })
     expect(noRoof.blockers.join(' ')).toMatch(/no supplier yet/)
+  })
+})
+
+describe('one request per change, shared by both cards', () => {
+  it('calls made while one is in flight share it', async () => {
+    const { fetchSupplierOrders } = await import('@/lib/supplier-orders-client')
+    let resolve!: (v: unknown) => void
+    const fetchMock = jest.fn(() => new Promise((r) => { resolve = r }))
+    ;(global as any).fetch = fetchMock
+    const a = fetchSupplierOrders('job-1')
+    const b = fetchSupplierOrders('job-1')
+    resolve({ ok: true, status: 200, json: async () => ({ lines: [] }) })
+    const [ra, rb] = await Promise.all([a, b])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(ra).toBe(rb)
+    // Once answered, the next change asks again.
+    fetchMock.mockImplementation(() => Promise.resolve({ ok: true, status: 200, json: async () => ({}) }) as any)
+    await fetchSupplierOrders('job-1')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('a pick dispatches the update event once and does not fetch on its own', () => {
+    const card = readFileSync(join(process.cwd(), 'components/ops/MaterialsOrderCard.tsx'), 'utf8')
+    const pick = card.slice(card.indexOf('const pickSupplier'), card.indexOf('const supplierPick'))
+    expect(pick).toContain('dispatchMaterialOrderUpdated(jobId)')
+    expect(pick).not.toContain('loadPlan()')
+    expect(card).toContain('fetchSupplierOrders(jobId)')
+    expect(readFileSync(join(process.cwd(), 'components/ops/SupplierOrdersCard.tsx'), 'utf8')).toContain('fetchSupplierOrders(jobId)')
   })
 })

@@ -378,7 +378,7 @@ export async function buildJobRunSheet(
     loadRunSheetOverrides(admin, jobId),
     admin
       .from('job_material_order_overrides')
-      .select('id, job_id, item_key, qty_text, excluded, note, updated_by, updated_at')
+      .select('id, job_id, item_key, qty_text, excluded, note, updated_by, updated_at, vendor_id, material_source')
       .eq('job_id', jobId),
     loadJobNotes(admin, orgId, jobId, { crewOnly: true, limit: 5 }),
     admin

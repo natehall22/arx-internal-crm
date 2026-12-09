@@ -11,6 +11,14 @@
  */
 import { isLaborLine } from '@/lib/labor-line'
 import type { MaterialsOrderItem } from '@/lib/materials-order-list'
+import { detectTradesFromLineItems, type OrgTrade } from '@/lib/org-trades'
+
+/** Where a price book item is usually supplied from when it is not bought (pricebook_items.default_material_source). */
+export const ITEM_DEFAULT_SOURCES = ['installer', 'customer', 'stock'] as const
+export type ItemDefaultSource = (typeof ITEM_DEFAULT_SOURCES)[number]
+export function isItemDefaultSource(v: unknown): v is ItemDefaultSource {
+  return typeof v === 'string' && (ITEM_DEFAULT_SOURCES as readonly string[]).includes(v)
+}
 
 /** Every add-on order line key starts with this; the rest is the price book item id (or the proposal line id when there is none). */
 export const ADD_ON_LINE_KEY_PREFIX = 'addon:'
@@ -37,6 +45,9 @@ export type SoldAdderLine = {
   is_labor?: boolean | null
   pricebook_item_id?: string | null
   category?: string | null
+  /** The price book item's usual supplier / source (lib/job-sold-scope.ts reads them). */
+  default_vendor_id?: string | null
+  default_material_source?: string | null
 }
 
 function positiveNumber(value: unknown): number | null {
@@ -76,7 +87,9 @@ export function isAddOnLineKey(key: string): boolean {
 }
 
 /**
- * One order line per physical add-on, in proposal order. Key: `addon:<price book item id>` (stable across re-quotes, so a supplier
+ * One order line per physical add-on, in proposal order. A line whose price book item has a usual supplier or source is "Order";
+ * one with neither is "Confirm before ordering" until someone picks where it comes from on the job (`applyMaterialOrderOverrides`
+ * moves it to "Order" once the line has its own pick) — it is never silently put on the roof supplier's order as settled. Key: `addon:<price book item id>` (stable across re-quotes, so a supplier
  * pick or an ABC item number set once keeps working), or `addon:<proposal line id>` for a hand-typed line or a second line sold from
  * the same price book item.
  */
@@ -91,21 +104,58 @@ export function buildAddOnOrderItems(lineItems: readonly SoldAdderLine[]): Mater
     if (!key || used.has(key)) key = lineId ? `${ADD_ON_LINE_KEY_PREFIX}${lineId}` : null
     if (!key || used.has(key)) continue
     used.add(key)
+    const defaultVendorId = typeof item.default_vendor_id === 'string' && item.default_vendor_id ? item.default_vendor_id : null
+    const defaultSource = !defaultVendorId && isItemDefaultSource(item.default_material_source) ? item.default_material_source : null
     out.push({
       key,
       label: cleanName(item.name)!,
       qty: addOnQuantityText(item),
       detail: 'Sold add-on',
-      status: 'ready',
+      status: defaultVendorId || defaultSource ? 'ready' : 'confirm',
       note: null,
-      addOn: { pricebookItemId: pb, category: cleanName(item.category) },
+      addOn: { pricebookItemId: pb, category: cleanName(item.category), defaultVendorId, defaultSource },
     })
   }
   return out
 }
 
-/** The trade an add-on line is ordered under: its category when that is one of the company's trades, else the job's trade. */
-export function addOnTrade(category: string | null | undefined, tradeSlugs: readonly string[], jobTrade: string): string {
-  const c = (category ?? '').trim().toLowerCase()
-  return c && tradeSlugs.includes(c) ? c : jobTrade
+/**
+ * The trade an add-on line is ordered under: its category when that is one of the company's trades; else the trade the company's
+ * own keywords detect in its name (`detectTradesFromLineItems`, the rule that books crews: "Seamless Gutters" → gutters, so the
+ * gutter sub can supply it); else the job's trade.
+ */
+export function addOnTrade(item: { name: string | null; category: string | null }, trades: readonly OrgTrade[], jobTrade: string): string {
+  const c = (item.category ?? '').trim().toLowerCase()
+  if (c && trades.some((t) => t.slug === c)) return c
+  return detectTradesFromLineItems([{ name: item.name }], trades)[0] ?? jobTrade
+}
+
+function words(text: string): string[] {
+  return text
+    .replace(/\([^)]*\)/g, ' ')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3)
+    .map((w) => (w.endsWith('s') && w.length > 3 ? w.slice(0, -1) : w))
+}
+
+/**
+ * Computed lines that a sold add-on also covers (an "Upgraded 25 Year Pipe Boots" add-on beside the computed Pipe boots line): every
+ * word of the computed label (brackets dropped, plurals folded) appears in the add-on's name. Both still order unless one is
+ * excluded. Staff-only warning text keyed by the computed line; never printed for a supplier.
+ */
+export function addOnOverlapWarnings(items: ReadonlyArray<Pick<MaterialsOrderItem, 'key' | 'label'> & { isExcluded?: boolean }>): Map<string, string> {
+  const out = new Map<string, string>()
+  const addOns = items.filter((i) => isAddOnLineKey(i.key) && !i.isExcluded)
+  for (const line of items) {
+    if (isAddOnLineKey(line.key) || line.isExcluded) continue
+    const need = words(line.label)
+    if (need.length === 0) continue
+    const match = addOns.find((a) => {
+      const have = new Set(words(a.label))
+      return need.every((w) => have.has(w))
+    })
+    if (match) out.set(line.key, `${line.label} also sold as an add-on (${match.label}) — exclude one so it is not ordered twice.`)
+  }
+  return out
 }

@@ -56,7 +56,6 @@ import {
 } from '@/lib/material-sourcing'
 import { MATERIALS_ORDER_LIST_TRADE } from '@/lib/materials-order-list'
 import { addOnTrade, isAddOnLineKey } from '@/lib/materials-order-addons'
-import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { DisplayMaterialsOrderItem } from '@/lib/materials-order-overrides'
 import { renderJobMaterialOrderPDF } from '@/lib/pdf/job-material-order'
@@ -138,7 +137,17 @@ export type SupplierOrderContext = {
 
 export type LoadResult =
   | { ok: true; ctx: SupplierOrderContext }
-  | { ok: false; reason: 'not_found' | 'setup_missing' }
+  | { ok: false; reason: 'not_found' | 'setup_missing' | 'pricebook_unavailable' }
+
+/** What a route says for `pricebook_unavailable`: the Labor flags could not be read, so nothing is ordered from a guess. */
+export const PRICEBOOK_UNAVAILABLE_MESSAGE = 'Couldn’t load the price book for this job’s add-ons. Try again in a moment.'
+
+/** The one answer every supplier-order route gives when the context did not load. */
+export function contextLoadError(reason: 'not_found' | 'setup_missing' | 'pricebook_unavailable', setupMessage: string): { error: string; status: number } {
+  if (reason === 'not_found') return { error: 'Job not found', status: 404 }
+  if (reason === 'pricebook_unavailable') return { error: PRICEBOOK_UNAVAILABLE_MESSAGE, status: 503 }
+  return { error: setupMessage, status: 409 }
+}
 
 function str(v: unknown): string | null {
   return typeof v === 'string' && v.trim() ? v.trim() : null
@@ -159,33 +168,6 @@ export function supplierFromRow(row: Record<string, unknown>): SupplierRecord {
   }
 }
 
-let warnedNoDefaultVendorColumn = false
-
-/**
- * Each price book item's remembered supplier (`pricebook_items.default_vendor_id`, migration 202612090010). Company-scoped. Before the
- * migration (or on any read error) every item has none — the line falls back to its trade's supplier, as before — and the missing
- * column is logged once per server process.
- */
-export async function loadPricebookDefaultVendors(admin: SupabaseClient, orgId: string, itemIds: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>()
-  const ids = Array.from(new Set(itemIds.filter(Boolean)))
-  if (ids.length === 0) return out
-  const { data, error } = await orgDb(admin, orgId).from('pricebook_items').select('id, default_vendor_id').in('id', ids)
-  if (error) {
-    if (isMissingColumn(error, 'default_vendor_id')) {
-      if (!warnedNoDefaultVendorColumn) console.warn('[supplier-orders] pricebook_items.default_vendor_id is missing (migration 202612090010 not applied); add-ons use their trade supplier')
-      warnedNoDefaultVendorColumn = true
-    } else {
-      console.error('[supplier-orders] price book default suppliers failed', error.message)
-    }
-    return out
-  }
-  for (const row of (data ?? []) as Array<{ id: string; default_vendor_id: string | null }>) {
-    if (row.default_vendor_id) out.set(row.id, row.default_vendor_id)
-  }
-  return out
-}
-
 export async function loadSupplierOrderContext(
   admin: SupabaseClient,
   orgId: string,
@@ -194,6 +176,8 @@ export async function loadSupplierOrderContext(
 ): Promise<LoadResult> {
   const sheet = await buildJobRunSheet(admin, orgId, jobId, opts)
   if (!sheet) return { ok: false, reason: 'not_found' }
+  // The Labor flags are unknown: a labor charge could land on a supplier's order. Crew sheets still print (fail open); ordering refuses.
+  if (sheet.soldScope?.pricebook_read_failed && sheet.soldScope.line_items.some((l) => l.is_adder)) return { ok: false, reason: 'pricebook_unavailable' }
 
   const [apiSettings, apiApprovals, orgTrades] = await Promise.all([loadSupplierApiSettings(admin, orgId), loadOpenApprovals(admin, orgId, jobId), loadOrgTrades(admin, orgId)])
   const [vendorsRes, overridesRes, tradesRes, tradeOvRes, orgDefaultsRes, ordersRes, sendsRes] = await Promise.all([
@@ -244,13 +228,6 @@ export async function loadSupplierOrderContext(
   }
 
   const primaryTrade = primaryTradeForJobType(sheet.jobType, orgTrades)
-  const tradeSlugs = orgTrades.map((t) => t.slug)
-  // Sold add-on lines: their price book item's remembered supplier (one read, only when the job has add-ons).
-  const itemDefaults = await loadPricebookDefaultVendors(
-    admin,
-    orgId,
-    sheet.materialOrder.map((i) => i.addOn?.pricebookItemId ?? '').filter(Boolean)
-  )
   const displayByKey = new Map<string, DisplayMaterialsOrderItem>()
   const lines: OrderLine[] = sheet.materialOrder.map((item) => {
     displayByKey.set(item.key, item)
@@ -258,8 +235,10 @@ export async function loadSupplierOrderContext(
     return {
       key: item.key,
       // The roof list is roofing; an add-on is ordered under its category's trade, else the job's trade.
-      trade: item.addOn ? addOnTrade(item.addOn.category, tradeSlugs, primaryTrade) : MATERIALS_ORDER_LIST_TRADE,
-      defaultVendorId: item.addOn?.pricebookItemId ? itemDefaults.get(item.addOn.pricebookItemId) ?? null : null,
+      trade: item.addOn ? addOnTrade({ name: item.label, category: item.addOn.category }, orgTrades, primaryTrade) : MATERIALS_ORDER_LIST_TRADE,
+      // The price book item's usual supplier / source, read with the sold lines (lib/job-sold-scope.ts).
+      defaultVendorId: item.addOn?.defaultVendorId ?? null,
+      defaultSource: item.addOn?.defaultSource ?? null,
       label: item.label,
       qty: item.qty,
       detail: item.detail,
@@ -1318,7 +1297,8 @@ export async function setOrderLineSupplier(
   args: { ctx: SupplierOrderContext; itemKey: string; source: MaterialSource | null; vendorId: string | null; userId: string }
 ): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
   const { ctx, itemKey } = args
-  if (!ctx.lines.some((l) => l.key === itemKey)) return { ok: false, status: 400, message: 'That line is not on this job’s order.' }
+  // Only sold add-on lines take a per-line pick here; the roof list follows its trade (the card's supplier switch).
+  if (!isAddOnLineKey(itemKey) || !ctx.lines.some((l) => l.key === itemKey)) return { ok: false, status: 400, message: 'That line is not on this job’s order.' }
   if (args.vendorId && !ctx.suppliers.some((s) => s.id === args.vendorId && s.active)) return { ok: false, status: 400, message: 'Supplier not found' }
   if (ctx.jobStatus === 'cancelled') return { ok: false, status: 409, message: 'This job is cancelled.' }
   const source: MaterialSource | null = args.vendorId ? 'supplier' : args.source
