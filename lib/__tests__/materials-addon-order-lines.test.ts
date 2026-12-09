@@ -5,7 +5,7 @@ jest.mock('@/lib/pdf/job-material-order', () => ({
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-import { addOnOverlapWarnings, addOnTrade, buildAddOnOrderItems, isPhysicalAddOn, isSoldAdder } from '@/lib/materials-order-addons'
+import { addOnKeptBothNotes, addOnOverlaps, addOnTrade, buildAddOnOrderItems, isPhysicalAddOn, isSoldAdder } from '@/lib/materials-order-addons'
 import { DEFAULT_ORG_TRADES } from '@/lib/org-trades'
 import { applyMaterialOrderOverrides } from '@/lib/materials-order-overrides'
 import { buildCompanyMaterialOrder, formatAddOns } from '@/lib/job-run-sheet'
@@ -61,19 +61,49 @@ describe('sold add-ons become order lines', () => {
     expect(applyMaterialOrderOverrides(items, [row({ qty_text: '90 ea' })])[0].status).toBe('confirm')
   })
 
-  it('flags a computed line also sold as an add-on (generic word match), staff-only, until one is excluded', () => {
+  it('a sold add-on replaces the computed line it covers (generic word match): left off, marked, nothing else touched', () => {
     const list = buildCompanyMaterialOrder(true, { totalSquaresWithWaste: 30, linear: null }, [], SOLD)
-    const w = addOnOverlapWarnings(list)
-    expect(w.get('pipe_boots')).toMatch(/^Pipe boots also sold as an add-on \(Upgraded 25 Year Pipe Boots\) — exclude one/)
-    expect(w.has('field_shingles')).toBe(false)
-    expect(Array.from(w.keys()).every((k) => !k.startsWith('addon:'))).toBe(true)
-    // Singular/plural and brackets fold: "Drip edge" vs "Drip Edge Upgrade"; "Underlayment (synthetic)" vs "Synthetic Underlayment".
-    expect(addOnOverlapWarnings([{ key: 'drip_edge', label: 'Drip edge' }, { key: 'addon:x', label: 'Drip Edges Upgrade' }]).has('drip_edge')).toBe(true)
-    expect(addOnOverlapWarnings([{ key: 'underlayment', label: 'Underlayment (synthetic)' }, { key: 'addon:y', label: 'Premium Underlayment' }]).has('underlayment')).toBe(true)
-    // Excluding either side clears it.
-    expect(addOnOverlapWarnings(list.map((i) => (i.key === 'addon:pb-boots' ? { ...i, isExcluded: true } : i))).has('pipe_boots')).toBe(false)
-    // Never on the supplier sheet: it is not the row's note.
-    expect(list.find((i) => i.key === 'pipe_boots')!.note ?? '').not.toMatch(/add-on/)
+    const boots = list.find((i) => i.key === 'pipe_boots')!
+    expect([boots.isExcluded, boots.qty, boots.replacedBy]).toEqual([true, null, 'Upgraded 25 Year Pipe Boots'])
+    expect(list.find((i) => i.key === 'addon:pb-boots')!.isExcluded).toBe(false)
+    expect(list.filter((i) => i.replacedBy).map((i) => i.key)).toEqual(['pipe_boots'])
+    // Off the printed order sheet / every PO: excluded lines never reach a supplier.
+    expect(boots.note ?? '').not.toMatch(/add-on/)
+    // Singular/plural and brackets fold.
+    expect(addOnOverlaps([{ key: 'drip_edge', label: 'Drip edge' }, { key: 'addon:x', label: 'Drip Edges Upgrade' }]).get('drip_edge')).toBe('Drip Edges Upgrade')
+    expect(addOnOverlaps([{ key: 'underlayment', label: 'Underlayment (synthetic)' }, { key: 'addon:y', label: 'Premium Underlayment' }]).has('underlayment')).toBe(true)
+  })
+
+  it('excluding the add-on brings the computed line back', () => {
+    const ov = (item_key: string, patch: Partial<JobMaterialOrderOverrideRow>): JobMaterialOrderOverrideRow => ({
+      id: item_key, job_id: 'j', item_key, qty_text: null, excluded: false, note: null, updated_by: null, updated_at: '', ...patch,
+    })
+    const list = buildCompanyMaterialOrder(true, { totalSquaresWithWaste: 30, linear: null }, [ov('addon:pb-boots', { excluded: true })], SOLD)
+    const boots = list.find((i) => i.key === 'pipe_boots')!
+    expect([boots.isExcluded, boots.replacedBy ?? null]).toEqual([false, null])
+  })
+
+  it('an explicit override on the computed line wins ("Use this instead" stores one); the kept line gets a staff note', () => {
+    const ov = (item_key: string, patch: Partial<JobMaterialOrderOverrideRow>): JobMaterialOrderOverrideRow => ({
+      id: item_key, job_id: 'j', item_key, qty_text: null, excluded: false, note: null, updated_by: null, updated_at: '', ...patch,
+    })
+    const kept = buildCompanyMaterialOrder(true, { totalSquaresWithWaste: 30, linear: null }, [ov('pipe_boots', { excluded: false })], SOLD)
+    expect(kept.find((i) => i.key === 'pipe_boots')!.isExcluded).toBe(false)
+    expect(addOnKeptBothNotes(kept).get('pipe_boots')).toMatch(/^Ordered as well as the add-on Upgraded 25 Year Pipe Boots/)
+    const off = buildCompanyMaterialOrder(true, { totalSquaresWithWaste: 30, linear: null }, [ov('pipe_boots', { excluded: true })], SOLD)
+    expect([off.find((i) => i.key === 'pipe_boots')!.isExcluded, off.find((i) => i.key === 'pipe_boots')!.replacedBy ?? null]).toEqual([true, null])
+    const card = readFileSync(join(process.cwd(), 'components/ops/MaterialsOrderCard.tsx'), 'utf8')
+    expect(card).toContain('Replaced by add-on: {item.replacedBy}')
+    expect(card).toMatch(/onClick=\{\(\) => onSave\(item\.key, \{ excluded: false \}\)\}[\s\S]{0,400}Use this instead/)
+  })
+
+  it('nothing changes when no add-on covers a computed line', () => {
+    const noOverlap = SOLD.filter((l) => l.id !== 'li-boots')
+    const ov: JobMaterialOrderOverrideRow[] = []
+    const withAddOns = buildCompanyMaterialOrder(true, { totalSquaresWithWaste: 30, linear: null }, ov, noOverlap)
+    const roofOnly = buildCompanyMaterialOrder(true, { totalSquaresWithWaste: 30, linear: null }, ov, [])
+    expect(withAddOns.filter((i) => !i.key.startsWith('addon:'))).toEqual(roofOnly)
+    expect(withAddOns.some((i) => i.replacedBy)).toBe(false)
   })
 
   it('labor, percent and pricing-tier adders are skipped by the same rule the crew sheet uses', () => {
@@ -513,5 +543,34 @@ describe('"Confirm before ordering" on an add-on is staff-only', () => {
     const card = readFileSync(join(process.cwd(), 'components/ops/MaterialsOrderCard.tsx'), 'utf8')
     expect(card).toContain('const seq = ++overridesSeq.current')
     expect(card).toContain('if (seq === overridesSeq.current) setOverrides(')
+  })
+})
+
+describe('26-0052: the ABC PO sent before the deploy keeps pipe_boots and stays Sent', () => {
+  // Its live override rows, plus the rows the data fix inserts (every add-on excluded).
+  const row = (item_key: string, patch: Partial<JobMaterialOrderOverrideRow> = {}): JobMaterialOrderOverrideRow => ({
+    id: item_key, job_id: 'job-52', item_key, qty_text: null, excluded: false, note: null, updated_by: null, updated_at: '', ...patch,
+  })
+  const live = [row('pipe_boots', { qty_text: '4', note: '25 Year' }), row('drip_edge', { excluded: true }), row('ice_water_valleys', { excluded: true })]
+  const dataFix = ['addon:pb-osb', 'addon:pb-rafter', 'addon:pb-slats', 'addon:pb-boots', 'addon:pb-gutters', 'addon:pb-labor'].map((k) => row(k, { excluded: true }))
+  const input = { totalSquaresWithWaste: 36.3, linear: { ridges_lf: 190, hips_lf: 0, valleys_lf: 10, eaves_lf: 150, rakes_lf: 60, flashing_lf: 5, step_flashing_lf: 13, wall_flashing_lf: 0 }, penetrationCount: 4 }
+  const toLines = (items: ReturnType<typeof buildCompanyMaterialOrder>): OrderLine[] =>
+    items.map((i) => ({ key: i.key, trade: 'roofing', label: i.label, qty: i.qty, detail: i.detail, note: i.note, status: i.status, excluded: i.isExcluded }))
+  const abcHash = (items: ReturnType<typeof buildCompanyMaterialOrder>) => sourcing(toLines(items)).supplierGroups.find((g) => g.supplier.id === 'v-abc')!.linesHash
+
+  it('with the data fix: pipe_boots (4, "25 Year") stays on ABC, no add-on joins, the hash equals the list without add-ons', () => {
+    const before = buildCompanyMaterialOrder(true, input, live, [])
+    const after = buildCompanyMaterialOrder(true, input, [...live, ...dataFix], SOLD)
+    const abc = sourcing(toLines(after)).supplierGroups.find((g) => g.supplier.id === 'v-abc')!
+    const boots = abc.lines.find((l) => l.key === 'pipe_boots')!
+    expect([boots.qty, boots.note]).toEqual(['4', '25 Year'])
+    expect(abc.lines.some((l) => l.key.startsWith('addon:'))).toBe(false)
+    expect(abcHash(after)).toBe(abcHash(before))
+    expect(supplierCardState(abc, { id: 'o', vendorId: 'v-abc', poLetter: 'A', poNumber: '26-0052-A', revision: 0, status: 'sent', lastLinesHash: abcHash(before), lastContentHash: null, lastLines: [], lastDeliveryDate: null, lastDeliveryAddress: null, lastSentAt: '2026-12-09T15:24:57Z', lastSentTo: 'sent by hand', receivedAt: null })).toBe('sent')
+  })
+
+  it('its pipe_boots row is an explicit override, so even without the data fix the computed line is not replaced', () => {
+    const after = buildCompanyMaterialOrder(true, input, live, SOLD)
+    expect(after.find((i) => i.key === 'pipe_boots')!.isExcluded).toBe(false)
   })
 })

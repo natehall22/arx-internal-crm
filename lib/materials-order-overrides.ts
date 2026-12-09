@@ -28,6 +28,8 @@ export type DisplayMaterialsOrderItem = MaterialsOrderItem & {
   isExcluded: boolean
   isEdited: boolean
   overrideNote: string | null
+  /** Left off because this sold add-on replaces it (applyAddOnReplacements); null/absent = not replaced. */
+  replacedBy?: string | null
 }
 
 /** Fired on window after a materials-order override save so header brief can refresh. */

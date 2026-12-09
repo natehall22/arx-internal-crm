@@ -4,7 +4,7 @@ import { useRoofingWord } from '@/hooks/useOrgFeatures'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { buildMaterialsOrderList } from '@/lib/materials-order-list'
-import { addOnOverlapWarnings, buildAddOnOrderItems, isAddOnLineKey } from '@/lib/materials-order-addons'
+import { addOnKeptBothNotes, applyAddOnReplacements, buildAddOnOrderItems, isAddOnLineKey } from '@/lib/materials-order-addons'
 import { fetchSupplierOrders } from '@/lib/supplier-orders-client'
 import { MATERIAL_SOURCE_LABELS, type MaterialSource } from '@/lib/material-sourcing'
 import type { MaterialsCoverageOverrides } from '@/lib/materials-coverage-overrides'
@@ -75,12 +75,13 @@ export default function MaterialsOrderCard({
     [scope, coverageOverrides]
   )
 
+  // Same list as the server's (buildCompanyMaterialOrder): ops edits, then a sold add-on replaces the computed line it covers.
   const items = useMemo(
-    () => applyMaterialOrderOverrides(computedItems, overrides),
+    () => applyAddOnReplacements(applyMaterialOrderOverrides(computedItems, overrides), overrides),
     [computedItems, overrides]
   )
-  // "Pipe boots also sold as an add-on — exclude one": staff-only, never on the supplier sheet.
-  const overlap = useMemo(() => addOnOverlapWarnings(items), [items])
+  // A computed line ops kept by hand while an add-on covers it too: staff-only note, never on the supplier sheet.
+  const overlap = useMemo(() => addOnKeptBothNotes(items), [items])
 
   // Only the newest request's answer is applied: an older reply arriving late never overwrites a newer state.
   const overridesSeq = useRef(0)
@@ -442,6 +443,7 @@ export function OrderRow({
       {(item.note || item.computedNote) && !editing && (
         <p className="mt-0.5 text-xs font-medium text-amber-900">{item.note ?? item.computedNote}</p>
       )}
+      {item.replacedBy && <p className="mt-1 text-sm font-medium text-[#2c2c2a]" role="note">Replaced by add-on: {item.replacedBy}</p>}
       {warning && <p className="mt-1 text-sm font-medium text-[#7a4b00]" role="note">{warning}</p>}
       {supplierPick && <LineSupplierSelect itemKey={item.key} label={item.label} pick={supplierPick} />}
       {editing && (
@@ -483,6 +485,16 @@ export function OrderRow({
             >
               Edit
             </button>
+            {showExcluded && item.replacedBy && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => onSave(item.key, { excluded: false })}
+                className="rounded-ui border border-gray-300 min-h-[44px] px-4 py-2 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
+              >
+                Use this instead
+              </button>
+            )}
             {!showExcluded && (
               <button
                 type="button"

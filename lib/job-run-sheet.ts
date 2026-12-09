@@ -1,5 +1,5 @@
 import { isLaborLine } from '@/lib/labor-line'
-import { addOnQuantityText, buildAddOnOrderItems, isSoldAdder, type SoldAdderLine } from '@/lib/materials-order-addons'
+import { addOnQuantityText, applyAddOnReplacements, buildAddOnOrderItems, isSoldAdder, type SoldAdderLine } from '@/lib/materials-order-addons'
 import { loadJobNotes } from '@/lib/threads/job-notes'
 import { resolveOrgBrand } from '@/lib/org-brand'
 /**
@@ -326,7 +326,8 @@ export function buildCompanyMaterialOrder(
   soldLines: readonly SoldAdderLine[] = []
 ): DisplayMaterialsOrderItem[] {
   if (!roofMaterials) return []
-  return applyMaterialOrderOverrides([...buildMaterialsOrderList(input), ...buildAddOnOrderItems(soldLines)], overrides)
+  // A sold add-on replaces the computed line it covers unless ops set that line by hand (applyAddOnReplacements).
+  return applyAddOnReplacements(applyMaterialOrderOverrides([...buildMaterialsOrderList(input), ...buildAddOnOrderItems(soldLines)], overrides), overrides)
 }
 
 export async function buildJobRunSheet(

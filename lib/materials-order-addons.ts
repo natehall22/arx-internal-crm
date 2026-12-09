@@ -147,21 +147,56 @@ function words(text: string): string[] {
 
 /**
  * Computed lines that a sold add-on also covers (an "Upgraded 25 Year Pipe Boots" add-on beside the computed Pipe boots line): every
- * word of the computed label (brackets dropped, plurals folded) appears in the add-on's name. Both still order unless one is
- * excluded. Staff-only warning text keyed by the computed line; never printed for a supplier.
+ * word of the computed label (brackets dropped, plurals folded) appears in the add-on's name. Only add-ons that are not excluded
+ * count. Returns computed key → the covering add-on's label.
  */
-export function addOnOverlapWarnings(items: ReadonlyArray<Pick<MaterialsOrderItem, 'key' | 'label'> & { isExcluded?: boolean }>): Map<string, string> {
+export function addOnOverlaps(items: ReadonlyArray<Pick<MaterialsOrderItem, 'key' | 'label'> & { isExcluded?: boolean }>): Map<string, string> {
   const out = new Map<string, string>()
   const addOns = items.filter((i) => isAddOnLineKey(i.key) && !i.isExcluded)
+  if (addOns.length === 0) return out
   for (const line of items) {
-    if (isAddOnLineKey(line.key) || line.isExcluded) continue
+    if (isAddOnLineKey(line.key)) continue
     const need = words(line.label)
     if (need.length === 0) continue
     const match = addOns.find((a) => {
       const have = new Set(words(a.label))
       return need.every((w) => have.has(w))
     })
-    if (match) out.set(line.key, `${line.label} also sold as an add-on (${match.label}) — exclude one so it is not ordered twice.`)
+    if (match) out.set(line.key, match.label)
+  }
+  return out
+}
+
+/**
+ * The sold add-on replaces the computed line it covers (Nathan, 2026-12-09: pipe boots). A computed line with an overlapping,
+ * not-excluded add-on is excluded — off every PO, PDF and the order sheet — and marked `replacedBy`. Explicit ops overrides win: a
+ * computed line with its own override row (an edit, an exclude, or "Use this instead") is left as ops set it. Excluding the add-on
+ * brings the computed line back. Runs after `applyMaterialOrderOverrides`, on the server list and the card alike.
+ */
+export function applyAddOnReplacements<T extends Pick<MaterialsOrderItem, 'key' | 'label' | 'qty'> & { isExcluded: boolean; replacedBy?: string | null }>(
+  items: T[],
+  overrides: ReadonlyArray<{ item_key: string }>
+): T[] {
+  const overlaps = addOnOverlaps(items)
+  if (overlaps.size === 0) return items
+  const explicit = new Set(overrides.map((o) => o.item_key))
+  return items.map((item) => {
+    const by = overlaps.get(item.key)
+    if (!by || item.isExcluded || explicit.has(item.key)) return item
+    return { ...item, isExcluded: true, qty: null, replacedBy: by }
+  })
+}
+
+/**
+ * Staff-only heads-up for a computed line ops chose to keep (its own override row) while an add-on covers it too: both are ordered.
+ * Never printed for a supplier.
+ */
+export function addOnKeptBothNotes(items: ReadonlyArray<Pick<MaterialsOrderItem, 'key' | 'label'> & { isExcluded?: boolean }>): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const [key, by] of Array.from(addOnOverlaps(items).entries())) {
+    const line = items.find((i) => i.key === key)
+    if (!line || line.isExcluded) continue
+    out.set(key, `Ordered as well as the add-on ${by}. Exclude this line if that is ordering it twice.`)
   }
   return out
 }
