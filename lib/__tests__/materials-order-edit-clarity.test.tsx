@@ -128,7 +128,6 @@ describe('a user-typed bracket is kept (review L3)', () => {
 
 describe('Materials Order List opens closed (Nathan, 2026-12-09)', () => {
   it('starts collapsed; the header button expands it', () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const src: string = require('fs').readFileSync(require('path').join(process.cwd(), 'components/ops/MaterialsOrderCard.tsx'), 'utf8')
     expect(src).toMatch(/const \[expanded, setExpanded\] = useState\(false\)/)
   })
