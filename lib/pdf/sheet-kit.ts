@@ -1,5 +1,5 @@
 /**
- * Shared drawing kit for the one-page printed sheets (job run sheet, crew day sheet): colours, page size, the colour
+ * Shared drawing kit for the printed sheets (job run sheet, crew day sheet): colours, page size, the colour
  * setters, line wrapping that marks a cut, and the bounded Column that can never spill off the page. ONE copy — a sheet
  * only adds its own header and sections (lib/pdf/job-run-sheet.ts, lib/pdf/crew-day-sheet.ts).
  */
@@ -40,6 +40,8 @@ export function wrap(doc: jsPDF, text: string, width: number, maxLines: number):
 export class Column {
   /** Sections that had content but no room left on the page. */
   readonly skipped: string[] = []
+  /** True once any text or row was cut to fit (a wrapped body clipped, rows dropped). Callers that must not cut content re-flow onto more pages when this is set. */
+  truncated = false
 
   constructor(
     private doc: jsPDF,
@@ -75,10 +77,14 @@ export class Column {
     const size = opts.size ?? 9
     const lineH = size + 2.5
     const maxLines = Math.max(0, Math.floor(this.remaining / lineH))
-    if (maxLines === 0) return
+    if (maxLines === 0) {
+      this.truncated = true
+      return
+    }
     setText(this.doc, INK)
     this.doc.setFont('helvetica', opts.bold ? 'bold' : 'normal')
     this.doc.setFontSize(size)
+    if ((this.doc.splitTextToSize(text, this.width) as string[]).length > maxLines) this.truncated = true
     for (const line of wrap(this.doc, text, this.width, maxLines)) {
       this.doc.text(line, this.x, this.y)
       this.y += lineH
@@ -94,6 +100,7 @@ export class Column {
     if (!text) return
     if (this.remaining < 30 || !this.heading(label)) {
       this.skipped.push(label)
+      this.truncated = true
       return
     }
     this.body(text, opts)
@@ -106,7 +113,10 @@ export class Column {
     this.doc.setFontSize(8.5)
     const valueX = this.x + this.width
     for (const row of rows) {
-      if (this.remaining < lineH) break
+      if (this.remaining < lineH) {
+        this.truncated = true
+        break
+      }
       this.doc.setFont('helvetica', 'normal')
       setText(this.doc, MUTED)
       this.doc.text(row.label, this.x, this.y)

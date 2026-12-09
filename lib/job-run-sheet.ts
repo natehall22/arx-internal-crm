@@ -1,7 +1,7 @@
 import { loadJobNotes } from '@/lib/threads/job-notes'
 import { resolveOrgBrand } from '@/lib/org-brand'
 /**
- * Job Run Sheet — the one-page "everything you need to run this job" hand-off.
+ * Job Run Sheet — the "everything you need to run this job" hand-off.
  *
  * Audience is whoever is physically running the job (sub crew lead, ops rider-along), so it
  * deliberately carries NO pricing, financing, or commission data. Everything here is either

@@ -1,9 +1,11 @@
 /**
- * One-page "Job Run Sheet" PDF — printed or emailed to whoever is running the job.
+ * "Job Run Sheet" PDF — printed or emailed to whoever is running the job.
  *
- * Hard requirement: it is ALWAYS exactly one page. Every section draws into a bounded
- * cursor that truncates rather than spilling, and the footer sits at a fixed y. If a job has
- * more detail than fits, the sheet shows what matters most and points back at the CRM.
+ * One page when it fits; never cuts content. A job that fits renders as a single page exactly as
+ * before. A job with more crew notes or scope than one page holds (structural damage, rafters to
+ * sister, long ops notes) flows onto further pages instead: nothing the crew needs is dropped
+ * because of paper size. Page 2+ carry a small "continued" header; every page of a multi-page
+ * sheet is numbered; the photo checklist, sign-off and field-notes lines sit on the LAST page.
  */
 import { jsPDF } from 'jspdf'
 
@@ -185,8 +187,15 @@ function drawFactStrip(
   return { bottom: top + h, scheduleNoteShown }
 }
 
-function drawHeadsUp(doc: jsPDF, data: JobRunSheetData, top: number, bottom: number): number {
-  if (data.headsUp.length === 0 || bottom - top < 40) return top
+/** Draws the heads-up box into the one-page layout; `complete` is false when any note did not fit whole. */
+function drawHeadsUp(
+  doc: jsPDF,
+  data: JobRunSheetData,
+  top: number,
+  bottom: number
+): { bottom: number; complete: boolean } {
+  if (data.headsUp.length === 0) return { bottom: top, complete: true }
+  if (bottom - top < 40) return { bottom: top, complete: false }
 
   const padX = 10
   const innerW = CONTENT_W - padX * 2 - 4
@@ -195,18 +204,23 @@ function drawHeadsUp(doc: jsPDF, data: JobRunSheetData, top: number, bottom: num
   // Measure first so the box is drawn behind text at exactly the right height.
   doc.setFontSize(8.5)
   const blocks: { label: string | null; lines: string[] }[] = []
+  let complete = true
   let contentH = 18 // heading
   for (const item of data.headsUp) {
     doc.setFont('helvetica', 'normal')
     const available = bottom - boxTop - contentH - 12
     const maxLines = Math.max(0, Math.floor(available / 11) - 1)
-    if (maxLines <= 0) break
-    const lines = wrap(doc, item.body, innerW, Math.min(maxLines, 6))
+    const all = doc.splitTextToSize(item.body, innerW) as string[]
+    if (maxLines <= 0 || all.length > maxLines) {
+      complete = false
+      if (maxLines <= 0) break
+    }
+    const lines = wrap(doc, item.body, innerW, maxLines)
     if (lines.length === 0) continue
     blocks.push({ label: item.label, lines })
     contentH += (item.label ? 11 : 0) + lines.length * 11 + 4
   }
-  if (blocks.length === 0) return top
+  if (blocks.length === 0) return { bottom: top, complete: false }
 
   const boxH = Math.min(contentH + 8, bottom - boxTop)
   setFill(doc, ACCENT_TINT)
@@ -240,25 +254,7 @@ function drawHeadsUp(doc: jsPDF, data: JobRunSheetData, top: number, bottom: num
     y += 4
   }
 
-  if (blocks.length < data.headsUp.length) {
-    setText(doc, MUTED)
-    doc.setFont('helvetica', 'italic')
-    doc.setFontSize(7.5)
-    doc.text('More notes in the CRM — see job page.', MARGIN + padX, boxTop + boxH - 6)
-  }
-
-  return boxTop + boxH
-}
-
-/** Tells the reader when a section could not fit, so nothing is lost without a trace. */
-function drawSkippedNotice(doc: jsPDF, labels: string[], top: number): number {
-  if (labels.length === 0) return top
-  setText(doc, ACCENT)
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(8)
-  const text = `NO ROOM TO PRINT: ${labels.join(' · ')} — open the job page in the CRM for these.`
-  doc.text(wrap(doc, text, CONTENT_W, 1)[0], MARGIN, top + 8)
-  return top + 14
+  return { bottom: boxTop + boxH, complete }
 }
 
 /** Fills leftover space with ruled lines so the crew can write on site instead of staring at air. */
@@ -343,7 +339,14 @@ function drawFooter(doc: jsPDF, data: JobRunSheetData, top: number): void {
   )
 }
 
-export function generateJobRunSheetPDF(data: JobRunSheetData): Buffer {
+/** Schedule note too long for the strip leads the heads-up list instead of being clipped. */
+function headsUpWithSchedule(data: JobRunSheetData, scheduleNoteShown: boolean): JobRunSheetData['headsUp'] {
+  const scheduleNote = data.fields.schedule_note.value
+  return scheduleNote && !scheduleNoteShown ? [{ label: 'Schedule', body: scheduleNote }, ...data.headsUp] : data.headsUp
+}
+
+/** Today's single-page layout. `fits` is false when anything had to be cut — the caller then re-flows. */
+function renderOnePage(data: JobRunSheetData): { doc: jsPDF; fits: boolean } {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' })
 
   let y = drawHeader(doc, data)
@@ -351,15 +354,10 @@ export function generateJobRunSheetPDF(data: JobRunSheetData): Buffer {
   const strip = drawFactStrip(doc, data, y + 12)
   y = strip.bottom
 
-  // A schedule note too long for the strip leads the heads-up box instead of being clipped.
-  const scheduleNote = data.fields.schedule_note.value
-  const headsUp: JobRunSheetData['headsUp'] =
-    scheduleNote && !strip.scheduleNoteShown
-      ? [{ label: 'Schedule', body: scheduleNote }, ...data.headsUp]
-      : data.headsUp
+  const headsUp = headsUpWithSchedule(data, strip.scheduleNoteShown)
   const sheet: JobRunSheetData = { ...data, headsUp }
 
-  // Fixed budgets keep the sheet on one page: body columns, then heads-up, then footer.
+  // Fixed budgets: body columns, then heads-up, then footer.
   const footerTop = PAGE_H - 118
   const bodyTop = y + 14
   const headsUpH = headsUp.length > 0 ? 150 : 0
@@ -377,19 +375,224 @@ export function generateJobRunSheetPDF(data: JobRunSheetData): Buffer {
   left.section(f.accessories.label, f.accessories.value)
 
   const right = new Column(doc, MARGIN + leftW + gutter, rightW, bodyTop, bodyBottom)
-  if (data.measurements.length > 0 && right.heading('Measurements')) {
-    right.labelValueRows(data.measurements)
+  let measurementsDrawn = true
+  if (data.measurements.length > 0) {
+    if (right.heading('Measurements')) right.labelValueRows(data.measurements)
+    else measurementsDrawn = false
   }
   right.section(f.add_ons_sold.label, f.add_ons_sold.value, { size: 8.5 })
 
   // Heads-up sits directly under whichever column ran longest, not at a fixed offset —
   // otherwise a short job leaves a canyon of white space in the middle of the sheet.
-  const bodyEnd = drawSkippedNotice(doc, [...left.skipped, ...right.skipped], Math.max(left.cursor, right.cursor) + 4)
-  const headsUpBottom =
-    headsUpH > 0 ? drawHeadsUp(doc, sheet, bodyEnd + 14, footerTop - 12) : bodyEnd
+  const bodyEnd = Math.max(left.cursor, right.cursor) + 4
+  const heads = headsUpH > 0 ? drawHeadsUp(doc, sheet, bodyEnd + 14, footerTop - 12) : { bottom: bodyEnd, complete: true }
 
-  drawFieldNotes(doc, headsUpBottom + 14, footerTop - 12)
+  drawFieldNotes(doc, heads.bottom + 14, footerTop - 12)
   drawFooter(doc, data, footerTop)
 
+  const fits = !left.truncated && !right.truncated && measurementsDrawn && heads.complete
+  return { doc, fits }
+}
+
+/** Lowest y any body text may reach on a page. */
+const PAGE_FLOOR = PAGE_H - 30
+/** Where content starts on a continuation page, under its small header. */
+const CONT_TOP = 48
+
+const HEADS_PAD_X = 10
+const FOOTER_TOP = PAGE_H - 118
+
+/** Cursor that starts a new page whenever the next piece would cross {@link PAGE_FLOOR}. */
+class PageFlow {
+  y: number
+  constructor(private doc: jsPDF, startY: number) {
+    this.y = startY
+  }
+  newPage(): void {
+    this.doc.addPage()
+    this.y = CONT_TOP
+  }
+  ensure(h: number): void {
+    if (this.y + h > PAGE_FLOOR) this.newPage()
+  }
+}
+
+type HeadsRow = { kind: 'title' | 'label' | 'line' | 'gap'; text: string; h: number }
+
+/** The crew notes box, split across pages row by row. A label never ends a page alone. */
+function flowHeadsUp(doc: jsPDF, flow: PageFlow, headsUp: JobRunSheetData['headsUp']): void {
+  if (headsUp.length === 0) return
+  const innerW = CONTENT_W - HEADS_PAD_X * 2 - 4
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(8.5)
+  const rows: HeadsRow[] = [{ kind: 'title', text: 'READ BEFORE YOU START', h: 14 }]
+  for (const item of headsUp) {
+    if (item.label) rows.push({ kind: 'label', text: item.label.toUpperCase(), h: 11 })
+    for (const line of doc.splitTextToSize(item.body, innerW) as string[]) rows.push({ kind: 'line', text: line, h: 11 })
+    rows.push({ kind: 'gap', text: '', h: 4 })
+  }
+
+  let i = 0
+  let continued = false
+  while (i < rows.length) {
+    flow.ensure(continued ? 40 : 54)
+    const boxTop = flow.y
+    let baseline = boxTop + (continued ? 12 : 15)
+    let j = i
+    let lastBaseline = baseline
+    while (j < rows.length) {
+      const row = rows[j]
+      // Baseline of this row, and (for a label or title) of the line that must follow it.
+      const needs = row.kind === 'line' || row.kind === 'gap' ? baseline : baseline + row.h
+      if (needs + 9 > PAGE_FLOOR) break
+      if (row.kind !== 'gap') lastBaseline = baseline
+      baseline += row.h
+      j += 1
+    }
+    if (j === i) {
+      flow.newPage()
+      continue
+    }
+    const boxH = lastBaseline - boxTop + 9
+    setFill(doc, ACCENT_TINT)
+    setDraw(doc, ACCENT)
+    doc.setLineWidth(1.4)
+    doc.roundedRect(MARGIN, boxTop, CONTENT_W, boxH, 4, 4, 'FD')
+
+    let y = boxTop + (continued ? 12 : 15)
+    for (let k = i; k < j; k += 1) {
+      const row = rows[k]
+      if (row.kind === 'title') {
+        setText(doc, ACCENT)
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(9)
+        doc.text(row.text, MARGIN + HEADS_PAD_X, y)
+      } else if (row.kind === 'label') {
+        setText(doc, ACCENT)
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(7.5)
+        doc.text(row.text, MARGIN + HEADS_PAD_X, y)
+      } else if (row.kind === 'line') {
+        setText(doc, INK)
+        doc.setFont('helvetica', 'normal')
+        doc.setFontSize(8.5)
+        doc.text(row.text, MARGIN + HEADS_PAD_X, y)
+      }
+      y += row.h
+    }
+    flow.y = boxTop + boxH + 10
+    i = j
+    continued = true
+    if (i < rows.length) flow.newPage()
+  }
+}
+
+/** A full-width labelled section whose lines carry over to the next page as needed. */
+function flowSection(doc: jsPDF, flow: PageFlow, label: string, text: string | null | undefined, size = 9): void {
+  if (!text) return
+  const lineH = size + 2.5
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(size)
+  const lines = doc.splitTextToSize(text, CONTENT_W) as string[]
+  flow.ensure(14 + lineH * Math.min(2, lines.length))
+  setText(doc, ACCENT)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(7.5)
+  doc.text(label.toUpperCase(), MARGIN, flow.y)
+  flow.y += 3.5
+  setDraw(doc, ACCENT)
+  doc.setLineWidth(0.8)
+  doc.line(MARGIN, flow.y, MARGIN + CONTENT_W, flow.y)
+  flow.y += 10
+  setText(doc, INK)
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(size)
+  for (const line of lines) {
+    flow.ensure(lineH)
+    doc.text(line, MARGIN, flow.y)
+    flow.y += lineH
+  }
+  flow.y += 8
+}
+
+function flowMeasurements(doc: jsPDF, flow: PageFlow, rows: JobRunSheetData['measurements']): void {
+  if (rows.length === 0) return
+  flow.ensure(14 + 11.5 * Math.min(2, rows.length))
+  setText(doc, ACCENT)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(7.5)
+  doc.text('MEASUREMENTS', MARGIN, flow.y)
+  flow.y += 3.5
+  setDraw(doc, ACCENT)
+  doc.setLineWidth(0.8)
+  doc.line(MARGIN, flow.y, MARGIN + CONTENT_W, flow.y)
+  flow.y += 10
+  for (const row of rows) {
+    flow.ensure(11.5)
+    doc.setFontSize(8.5)
+    doc.setFont('helvetica', 'normal')
+    setText(doc, MUTED)
+    doc.text(row.label, MARGIN, flow.y)
+    doc.setFont('helvetica', 'bold')
+    setText(doc, INK)
+    doc.text(row.value, PAGE_W - MARGIN, flow.y, { align: 'right' })
+    flow.y += 11.5
+  }
+  flow.y += 8
+}
+
+/** Pages 2+: a small header naming the job; every page: "Page N of M". Only called when M > 1. */
+function drawPageMarks(doc: jsPDF, data: JobRunSheetData, total: number): void {
+  for (let n = 1; n <= total; n += 1) {
+    doc.setPage(n)
+    if (n > 1) {
+      setText(doc, INK)
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(8.5)
+      const left = `Job ${data.jobNumber} · ${data.address} · continued · page ${n} of ${total}`
+      doc.text(wrap(doc, left, CONTENT_W, 1)[0], MARGIN, 26)
+      setDraw(doc, RULE)
+      doc.setLineWidth(0.6)
+      doc.line(MARGIN, 33, PAGE_W - MARGIN, 33)
+    }
+    setText(doc, MUTED)
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(7)
+    doc.text(`Page ${n} of ${total}`, PAGE_W - MARGIN, PAGE_H - 8, { align: 'right' })
+  }
+}
+
+/** The job does not fit one page: same top of page 1, then everything flows, footer on the last page. */
+function renderMultiPage(data: JobRunSheetData): jsPDF {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter' })
+
+  let y = drawHeader(doc, data)
+  y = drawContactCards(doc, data, y + 12)
+  const strip = drawFactStrip(doc, data, y + 12)
+  const headsUp = headsUpWithSchedule(data, strip.scheduleNoteShown)
+
+  const flow = new PageFlow(doc, strip.bottom + 14)
+  // The crew's notes lead: they are the part that must never be missed.
+  flowHeadsUp(doc, flow, headsUp)
+  flowMeasurements(doc, flow, data.measurements)
+  const f = data.fields
+  flowSection(doc, flow, f.scope_of_work.label, f.scope_of_work.value)
+  flowSection(doc, flow, f.materials_and_products.label, f.materials_and_products.value)
+  flowSection(doc, flow, f.tear_off_and_decking.label, f.tear_off_and_decking.value)
+  flowSection(doc, flow, f.accessories.label, f.accessories.value)
+  flowSection(doc, flow, f.add_ons_sold.label, f.add_ons_sold.value, 8.5)
+
+  // Photo checklist, sign-off and the field-notes lines belong to the last page only.
+  if (flow.y + 14 > FOOTER_TOP - 12) flow.newPage()
+  drawFieldNotes(doc, flow.y + 14, FOOTER_TOP - 12)
+  drawFooter(doc, data, FOOTER_TOP)
+
+  drawPageMarks(doc, data, doc.getNumberOfPages())
+  return doc
+}
+
+export function generateJobRunSheetPDF(data: JobRunSheetData): Buffer {
+  const one = renderOnePage(data)
+  const doc = one.fits ? one.doc : renderMultiPage(data)
   return Buffer.from(doc.output('arraybuffer'))
 }
