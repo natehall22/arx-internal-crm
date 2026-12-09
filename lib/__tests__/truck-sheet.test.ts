@@ -150,3 +150,11 @@ describe('review fixes: shared rules', () => {
     expect(t[0].quantity).toBe(4)
   })
 })
+
+describe('truck sheet: labor lines', () => {
+  it('a price book Labor line is never loaded; an unflagged one still is', () => {
+    expect(isLoadable({ name: 'General Labor', category: 'addons', unit: 'each', quantity: 20, is_labor: true })).toBe(false)
+    expect(isLoadable({ name: 'General Labor', category: 'addons', unit: 'each', quantity: 20, is_labor: false })).toBe(true)
+    expect(isLoadable({ name: 'General Labor', category: 'addons', unit: 'each', quantity: 20 })).toBe(true)
+  })
+})

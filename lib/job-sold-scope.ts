@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { orgDb } from '@/lib/supabase/org-db'
 import { buildMaterialsExtras } from '@/lib/materials-order-extras'
 import {
   enrichOpsJobsWithMeasureSoldSquaresFallback,
@@ -20,6 +21,10 @@ export type JobSoldScopeLineItem = {
   unit_price: number
   line_total: number
   is_adder: boolean
+  /** The price book item this line was sold from (null for a hand-typed line). */
+  pricebook_item_id?: string | null
+  /** The price book item's "Labor" flag; false when the line has no price book item or the flag could not be read. */
+  is_labor?: boolean
 }
 
 export type JobSoldScopeRoofMeasureLf = {
@@ -336,11 +341,21 @@ export async function buildJobSoldScope(input: {
       ? await admin
           .from('proposal_line_items')
           .select(
-            'id, name, description, category, unit, quantity, unit_price, line_total, is_adder, sort_order'
+            'id, name, description, category, unit, quantity, unit_price, line_total, is_adder, sort_order, pricebook_item_id'
           )
           .eq('proposal_id', propMeta.id)
           .order('sort_order', { ascending: true })
       : { data: [] as never[] }
+
+    // The Labor flag of every linked price book item: ONE company-scoped read for the whole proposal. A failed read leaves every
+    // line unflagged (shown), never hides work from a crew.
+    const itemIds = Array.from(new Set((li || []).map((row) => row.pricebook_item_id).filter((id): id is string => typeof id === 'string' && id.length > 0)))
+    const laborItemIds = new Set<string>()
+    if (itemIds.length > 0) {
+      const { data: items, error: itemsErr } = await orgDb(admin, orgId).from('pricebook_items').select('id, is_labor').in('id', itemIds)
+      if (itemsErr) console.error('[job-sold-scope] price book labor flags failed', itemsErr.message)
+      for (const it of (items ?? []) as Array<{ id: string; is_labor: boolean | null }>) if (it.is_labor === true) laborItemIds.add(it.id)
+    }
 
     line_items = (li || []).map((row) => ({
       id: row.id,
@@ -352,6 +367,8 @@ export async function buildJobSoldScope(input: {
       unit_price: Number(row.unit_price) || 0,
       line_total: Number(row.line_total) || 0,
       is_adder: Boolean(row.is_adder),
+      pricebook_item_id: row.pricebook_item_id ?? null,
+      is_labor: !!row.pricebook_item_id && laborItemIds.has(row.pricebook_item_id),
     }))
   }
 

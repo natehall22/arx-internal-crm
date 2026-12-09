@@ -78,7 +78,7 @@ async function jobStopDrafts(admin: SupabaseClient, orgId: string, subId: string
       if (!job) return soldBy.set(id, { lines: null })
       try {
         const scope = await buildJobSoldScope({ admin, orgId, job })
-        soldBy.set(id, { lines: (scope?.line_items ?? []).map((l) => ({ name: l.name, category: l.category, unit: l.unit, quantity: l.quantity })) })
+        soldBy.set(id, { lines: (scope?.line_items ?? []).map((l) => ({ name: l.name, category: l.category, unit: l.unit, quantity: l.quantity, is_labor: l.is_labor === true })) })
       } catch (e) {
         console.error('[truck-sheet] sold scope failed', id, e)
         soldBy.set(id, { lines: null })

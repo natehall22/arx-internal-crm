@@ -1,3 +1,5 @@
+import { isLaborLine } from '@/lib/labor-line'
+
 /**
  * Truck sheet — the pure rules (client-safe, no I/O). The truck sheet is the crew's "Today's sheet" PDF (lib/crew-day-sheet.ts
  * builds it, lib/pdf/crew-day-sheet.ts draws it) with three more things for the day: a LOAD LIST (what goes on the truck), the
@@ -9,7 +11,7 @@
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** A sold line as the load list reads it: only the words and the amount (the price never comes in). */
-export type SoldLine = { name: string; category?: string | null; unit?: string | null; quantity: number }
+export type SoldLine = { name: string; category?: string | null; unit?: string | null; quantity: number; /** The price book item's Labor flag (lib/labor-line.ts). */ is_labor?: boolean | null }
 export type LoadItem = { name: string; unit: string; quantity: number }
 
 /**
@@ -25,6 +27,7 @@ const NON_PHYSICAL_NAME = /^\s*(labou?r|permits?|discounts?|credits?|(sales )?ta
 /** THE rule: is this sold line something that goes on the truck? Decided by the line's own price-book category and unit (snapshotted on the line). */
 export function isLoadable(line: SoldLine): boolean {
   if (!(Number(line.quantity) > 0)) return false
+  if (isLaborLine(line)) return false
   const unit = normalizeUnit(line.unit)
   if (unit && NON_PHYSICAL_UNITS.includes(unit)) return false
   if (line.category && NON_PHYSICAL_CATEGORY.test(line.category)) return false
