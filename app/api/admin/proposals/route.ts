@@ -9,6 +9,7 @@ import { canSeeFinancials } from '@/lib/financials-access'
 import { cleanPriceOptions, optionsFloorPrice } from '@/lib/price-list'
 import { cleanPricingRules, loadPriceLists, ownListIdOrNull, PRICING_RULES_NOT_READY, pricingRulesColumnsReady } from '@/lib/price-list-server'
 import { isMissingColumn } from '@/lib/supabase/errors'
+import { loadSupplierOptions, saveDefaultVendor } from '@/lib/pricebook-default-vendor'
 
 const ROOFING_RULES_REFUSAL = 'Pricing rules are not offered for this company.'
 /** Quantity breaks, small order charges and coverage are for the other industries: the roofing price book never takes them, whatever a request says. */
@@ -133,6 +134,8 @@ export async function GET(request: NextRequest) {
       canSeeCosts,
       templates: templates || [],
       priceLists: await loadPriceLists(adminClient, profile.org_id, { includeRetired: true }),
+      /** "Usually ordered from" choices (lib/material-sourcing.ts item default supplier). */
+      suppliers: await loadSupplierOptions(adminClient, profile.org_id),
       /** Migration 202612030010: the editor shows the pricing rules (quantity breaks, small order, coverage, kit) only once it is applied. */
       pricingRulesReady: await pricingRulesColumnsReady(adminClient, profile.org_id),
       orgId: profile.org_id,
@@ -283,7 +286,9 @@ export async function POST(request: NextRequest) {
       }
 
       const needsOrderingWarning = await saveNeedsOrdering(adminClient, profile.org_id, (newAdder as { id: string }).id, data.needs_ordering)
-      return NextResponse.json({ adder: newAdder, ...(needsOrderingWarning ? { warning: needsOrderingWarning } : {}) })
+      const vendorWarning = await saveDefaultVendor(adminClient, profile.org_id, (newAdder as { id: string }).id, data)
+      const warning = [needsOrderingWarning, vendorWarning].filter(Boolean).join(' ')
+      return NextResponse.json({ adder: newAdder, ...(warning ? { warning } : {}) })
     }
 
     if (type === 'template') {
@@ -508,7 +513,10 @@ export async function PATCH(request: NextRequest) {
       }
 
       const needsOrderingWarning = await saveNeedsOrdering(adminClient, profile.org_id, data.id, data.needs_ordering)
-      return NextResponse.json({ adder: updatedAdder, ...(needsOrderingWarning ? { warning: needsOrderingWarning } : {}) })
+      // Only for an item this company owns: the update above is org-scoped and returned the row.
+      const vendorWarning = updatedAdder ? await saveDefaultVendor(adminClient, profile.org_id, data.id, data) : null
+      const warning = [needsOrderingWarning, vendorWarning].filter(Boolean).join(' ')
+      return NextResponse.json({ adder: updatedAdder, ...(warning ? { warning } : {}) })
     }
 
     return NextResponse.json({ error: 'Invalid type' }, { status: 400 })

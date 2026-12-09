@@ -10,12 +10,14 @@
  *   customer  — owner-furnished (fixtures, appliances); no PO, noted on the sheet
  *   stock     — from our own stock; no PO, optional pick list
  *
- * Source:   line override → job/trade override → trade's sub supplies materials → company default → supplier
- * Supplier: line override → job/trade override → company default for the trade (exactly one)
+ * Source:   line override → item default supplier (= supplier) → job/trade override → trade's sub supplies materials → company default → supplier
+ * Supplier: line override → item default supplier (price book `default_vendor_id`, active) → job/trade override → company default
+ *           for the trade (exactly one)
  *
  * Pure and client-safe: the job page, the preview, the send route and tests all call this.
  */
 import { tradeLabel } from '@/lib/org-trades'
+import { isAddOnLineKey } from '@/lib/materials-order-addons'
 import type { SupplierApiSettings } from '@/lib/suppliers/abc/types'
 
 export const MATERIAL_SOURCES = ['supplier', 'installer', 'customer', 'stock'] as const
@@ -48,6 +50,13 @@ export type OrderLine = {
   /** Per-line overrides (job_material_order_overrides.material_source / vendor_id). */
   sourceOverride?: MaterialSource | null
   vendorOverrideId?: string | null
+  /** The price book item's remembered supplier (pricebook_items.default_vendor_id); sold add-on lines only. Ignored when not an active supplier. */
+  defaultVendorId?: string | null
+}
+
+/** The line's supplier/source was decided for this line (its own pick, or its price book item's default), not by its trade. */
+export function lineHasOwnSupplier(line: Pick<ResolvedLine, 'vendorOverrideId' | 'sourceOverride' | 'defaultVendorId' | 'vendorId'>): boolean {
+  return !!line.vendorOverrideId || !!line.sourceOverride || (!!line.defaultVendorId && line.vendorId === line.defaultVendorId)
 }
 
 export type SupplierRecord = {
@@ -125,7 +134,7 @@ export type SourcingResult = {
   supplierGroups: SupplierGroup[]
   /** installer / customer / stock, one entry per (source, trade). */
   nonPo: NonPoGroup[]
-  /** Supplier-sourced lines with no usable supplier. Any of these blocks every send on the job. */
+  /** Supplier-sourced lines with no usable supplier. Any of these (except a sold add-on line) blocks every send on the job. */
   unassigned: ResolvedLine[]
   /** Job-wide reasons nothing can be sent. */
   blockers: string[]
@@ -158,8 +167,11 @@ export function resolveSourcing(input: SourcingInput): SourcingResult {
     .map((line) => {
       const ov = tradeOv.get(line.trade)
       const ctx = tradeCtx.get(line.trade)
+      const itemDefault = line.defaultVendorId ? supplierById.get(line.defaultVendorId) : undefined
+      const itemDefaultId = itemDefault && itemDefault.active ? itemDefault.id : null
       const source: MaterialSource =
         line.sourceOverride ??
+        (itemDefaultId ? 'supplier' : null) ??
         ov?.source ??
         (ctx?.installer?.suppliesMaterials === true ? 'installer' : null) ??
         defaultSourceFor(line.trade, input.orgSourceDefaults) ??
@@ -167,7 +179,7 @@ export function resolveSourcing(input: SourcingInput): SourcingResult {
 
       if (source !== 'supplier') return { ...line, source, vendorId: null, problem: null }
 
-      const explicitId = line.vendorOverrideId ?? ov?.vendorId ?? null
+      const explicitId = line.vendorOverrideId ?? itemDefaultId ?? ov?.vendorId ?? null
       if (explicitId) {
         const s = supplierById.get(explicitId)
         if (!s || !s.active) {
@@ -199,11 +211,14 @@ export function resolveSourcing(input: SourcingInput): SourcingResult {
   }
 
   const blockers: string[] = []
-  if (unassigned.length > 0) {
+  // A sold add-on with no supplier is listed (and keeps the job from counting as fully ordered) but never stops the roof order
+  // from going out: it is picked per line on the Materials Order List.
+  const blocking = unassigned.filter((l) => !isAddOnLineKey(l.key))
+  if (blocking.length > 0) {
     blockers.push(
-      `${unassigned.length} line${unassigned.length === 1 ? ' has' : 's have'} no supplier yet: ${unassigned
+      `${blocking.length} line${blocking.length === 1 ? ' has' : 's have'} no supplier yet: ${blocking
         .map((l) => l.label)
-        .join(', ')}. Pick a supplier for ${unassigned.length === 1 ? 'it' : 'them'} before sending any order.`
+        .join(', ')}. Pick a supplier for ${blocking.length === 1 ? 'it' : 'them'} before sending any order.`
     )
   }
 

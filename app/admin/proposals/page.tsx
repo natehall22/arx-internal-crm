@@ -79,6 +79,8 @@ function emptyAdderForm(showToCustomer = false) {
     is_taxable: true,
     // "Labor": a pricing or labor charge, kept off crew sheets (price book is_labor)
     is_labor: false,
+    // "Usually ordered from": the supplier a sold line from this item is ordered from ('' = the trade's supplier; migration 202612090010)
+    default_vendor_id: '',
     // "Needs ordering": a job that sells this item needs a materials order (companies that are not roofing; migration 202612010090)
     needs_ordering: false,
     // Size options (e.g. Small lot $45): typed rows; empty = the one price above
@@ -129,6 +131,7 @@ export default function AdminProposalsPage() {
   const [rulesInitial, setRulesInitial] = useState(JSON.stringify(emptyRules()))
   const [pricingRulesReady, setPricingRulesReady] = useState(false)
   const [canSeeCosts, setCanSeeCosts] = useState(false)
+  const [supplierOptions, setSupplierOptions] = useState<Array<{ id: string; name: string }>>([])
   
   const [templateForm, setTemplateForm] = useState({
     name: '',
@@ -168,6 +171,7 @@ export default function AdminProposalsPage() {
       setPricebookItems(data.pricebookItems || [])
       setPricingRulesReady(data.pricingRulesReady === true)
       setCanSeeCosts(data.canSeeCosts === true)
+      setSupplierOptions(Array.isArray(data.suppliers) ? data.suppliers : [])
       setTemplates(data.templates || [])
       setMyRole(data.role || '')
       const lists: Array<{ id: string; name: string; is_default: boolean; retired_at?: string | null }> = data.priceLists || []
@@ -267,11 +271,13 @@ export default function AdminProposalsPage() {
     setSaving(true)
     console.log('Saving adder with finalUnitPrice:', finalUnitPrice, 'editing:', editingAdder?.id)
     try {
-      const { needs_ordering: needsOrdering, ...adderFields } = adderForm
+      const { needs_ordering: needsOrdering, default_vendor_id: defaultVendorId, ...adderFields } = adderForm
       const dataToSave = {
         ...adderFields,
         // Only a company that is not roofing has the flag (roofing keeps its materials step on every job): nothing is sent for it.
         ...(orgProfile.id !== 'roofing' ? { needs_ordering: needsOrdering } : {}),
+        // Sold add-ons become supplier order lines only on the roofing materials order: only roofing sends a supplier.
+        ...(orgProfile.id === 'roofing' ? { default_vendor_id: defaultVendorId || null } : {}),
         unit_price: finalUnitPrice.toString(),
         price_options: optionRows.map((o) => ({ ...(o.key ? { key: o.key } : {}), label: o.label.trim(), price: o.price })),
         pricebook_id: listId,
@@ -391,6 +397,7 @@ export default function AdminProposalsPage() {
       show_to_customer: (adder as any).show_to_customer ?? false,
       is_taxable: (adder as any).is_taxable !== false,
       is_labor: (adder as any).is_labor === true,
+      default_vendor_id: typeof (adder as any).default_vendor_id === 'string' ? (adder as any).default_vendor_id : '',
       needs_ordering: (adder as any).needs_ordering === true,
       price_options: readPriceOptions(adder.price_options).map((o) => ({ key: o.key, label: o.label, price: String(o.price) })),
       description: adder.description ?? '',
@@ -1205,6 +1212,32 @@ export default function AdminProposalsPage() {
                     </div>
                   </label>
                 </div>
+
+                {/* Usually ordered from: the supplier this item's sold line goes to on the job's materials order (lib/material-sourcing.ts) */}
+                {orgProfile.id === 'roofing' && !adderForm.is_labor && adderForm.price_type !== 'percentage' && (
+                  <div className="pt-4 border-t">
+                    <label className="block">
+                      <span className="block text-sm font-medium text-gray-900">Usually ordered from</span>
+                      <select
+                        value={adderForm.default_vendor_id}
+                        onChange={(e) => setAdderForm(prev => ({ ...prev, default_vendor_id: e.target.value }))}
+                        className="mt-1 block w-full min-h-[44px] rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-gray-900"
+                        data-testid="default-vendor"
+                      >
+                        <option value="">No default (the job&apos;s usual supplier)</option>
+                        {supplierOptions.map((v) => (
+                          <option key={v.id} value={v.id}>{v.name}</option>
+                        ))}
+                        {adderForm.default_vendor_id && !supplierOptions.some((v) => v.id === adderForm.default_vendor_id) && (
+                          <option value={adderForm.default_vendor_id}>A supplier that is no longer active</option>
+                        )}
+                      </select>
+                      <p className="text-sm text-[#2c2c2a] mt-1">
+                        When a job sells this item, its line goes on this supplier&apos;s order. The job can still pick another supplier for it.
+                      </p>
+                    </label>
+                  </div>
+                )}
 
                 {/* Needs ordering: the sold line decides whether a job has a materials step (not for roofing, which orders on every job) */}
                 {orgProfile.id !== 'roofing' && (

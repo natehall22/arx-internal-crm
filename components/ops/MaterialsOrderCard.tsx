@@ -1,9 +1,11 @@
 'use client'
 
 import { useRoofingWord } from '@/hooks/useOrgFeatures'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { buildMaterialsOrderList } from '@/lib/materials-order-list'
+import { buildAddOnOrderItems, isAddOnLineKey } from '@/lib/materials-order-addons'
+import { MATERIAL_SOURCE_LABELS, type MaterialSource } from '@/lib/material-sourcing'
 import type { MaterialsCoverageOverrides } from '@/lib/materials-coverage-overrides'
 import {
   applyMaterialOrderOverrides,
@@ -15,6 +17,21 @@ import {
 } from '@/lib/materials-order-overrides'
 import type { JobSoldScope } from '@/components/ops/JobSoldScopeSummary'
 import { toast } from '@/components/ui/toast'
+
+/** Where each line is ordered from, as the supplier orders flow resolves it (GET /api/ops/jobs/[id]/supplier-orders). */
+type SupplierPlan = {
+  canSend: boolean
+  suppliers: { id: string; name: string }[]
+  lines: Map<string, { source: MaterialSource; vendorId: string | null; sourceOverride: MaterialSource | null; vendorOverrideId: string | null }>
+}
+
+type LineSupplierPick = {
+  plan: SupplierPlan
+  saving: boolean
+  onPick: (itemKey: string, value: string) => Promise<void>
+}
+
+const NON_SUPPLIER_SOURCES: MaterialSource[] = ['installer', 'customer', 'stock']
 
 type Props = {
   scope: JobSoldScope
@@ -38,6 +55,7 @@ export default function MaterialsOrderCard({
   const [overrides, setOverrides] = useState<JobMaterialOrderOverrideRow[]>([])
   const [loadingOverrides, setLoadingOverrides] = useState(true)
   const [savingKey, setSavingKey] = useState<string | null>(null)
+  const loadPlanRef = useRef<(() => Promise<void>) | null>(null)
   // Open by default. Collapsed-by-default is what made this unfindable — ops could not tell the
   // list existed, let alone that it was the thing to send a supplier.
   const [expanded, setExpanded] = useState(false) // closed on load (Nathan); the summary line shows the count
@@ -52,7 +70,7 @@ export default function MaterialsOrderCard({
         lowSlopeFacetCount: scope.materials_extras?.low_slope_facet_count ?? null,
         penetrationCount: scope.materials_extras?.penetration_count ?? null,
         coverageOverrides,
-      }),
+      }).concat(buildAddOnOrderItems(Array.isArray(scope.line_items) ? scope.line_items : [])),
     [scope, coverageOverrides]
   )
 
@@ -80,6 +98,56 @@ export default function MaterialsOrderCard({
     loadOverrides()
   }, [loadOverrides])
 
+  // Per-line supplier picks for sold add-ons: read once the card is opened (the same plan the Supplier orders card shows).
+  const [plan, setPlan] = useState<SupplierPlan | null>(null)
+  const [pickingKey, setPickingKey] = useState<string | null>(null)
+  const hasAddOns = computedItems.some((i) => isAddOnLineKey(i.key))
+  const loadPlan = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/ops/jobs/${jobId}/supplier-orders`)
+      const json = res.ok ? await res.json() : null
+      if (!json || !Array.isArray(json.lines)) return setPlan(null)
+      setPlan({
+        canSend: json.canSend === true,
+        suppliers: Array.isArray(json.suppliers) ? json.suppliers : [],
+        lines: new Map((json.lines as Array<{ key: string; source: MaterialSource; vendorId: string | null; sourceOverride: MaterialSource | null; vendorOverrideId: string | null }>).map((l) => [l.key, l])),
+      })
+    } catch {
+      setPlan(null) // the list still works; only the supplier box is missing
+    }
+  }, [jobId])
+  loadPlanRef.current = loadPlan
+  useEffect(() => {
+    if (expanded && hasAddOns) void loadPlan()
+  }, [expanded, hasAddOns, loadPlan])
+
+  /** value: '' = the line's default, 'v:<vendor id>' = that supplier, 's:<source>' = installer / customer / our stock. */
+  const pickSupplier = async (itemKey: string, value: string) => {
+    const body = value.startsWith('v:')
+      ? { item_key: itemKey, material_source: 'supplier', vendor_id: value.slice(2) }
+      : value.startsWith('s:')
+        ? { item_key: itemKey, material_source: value.slice(2), vendor_id: null }
+        : { item_key: itemKey, material_source: null, vendor_id: null }
+    setPickingKey(itemKey)
+    try {
+      const res = await fetch(`/api/ops/jobs/${jobId}/supplier-orders`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json.error || 'Could not change the supplier. Try again.')
+      await loadPlan()
+      dispatchMaterialOrderUpdated(jobId)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not change the supplier. Try again.')
+    } finally {
+      setPickingKey(null)
+    }
+  }
+  const supplierPick = (key: string): LineSupplierPick | null =>
+    plan && isAddOnLineKey(key) && plan.lines.has(key) ? { plan, saving: pickingKey === key, onPick: pickSupplier } : null
+
   const saveOverride = async (
     itemKey: string,
     patch: { qty_text?: string | null; excluded?: boolean; note?: string | null }
@@ -102,6 +170,8 @@ export default function MaterialsOrderCard({
         return [...next, row]
       })
       dispatchMaterialOrderUpdated(jobId)
+      // An included / excluded add-on joins or leaves the supplier plan: refresh its "Order from" box.
+      if (isAddOnLineKey(itemKey) && expanded) void loadPlanRef.current?.()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to save override')
     } finally {
@@ -183,6 +253,7 @@ export default function MaterialsOrderCard({
               items={ready}
               savingKey={savingKey}
               onSave={saveOverride}
+              supplierPick={supplierPick}
             />
           )}
           {confirm.length > 0 && (
@@ -192,6 +263,7 @@ export default function MaterialsOrderCard({
               tone="amber"
               savingKey={savingKey}
               onSave={saveOverride}
+              supplierPick={supplierPick}
             />
           )}
           {manual.length > 0 && (
@@ -201,6 +273,7 @@ export default function MaterialsOrderCard({
               tone="gray"
               savingKey={savingKey}
               onSave={saveOverride}
+              supplierPick={supplierPick}
             />
           )}
           {excluded.length > 0 && (
@@ -226,6 +299,7 @@ function OrderSection({
   savingKey,
   onSave,
   showExcluded = false,
+  supplierPick,
 }: {
   title: string
   items: DisplayMaterialsOrderItem[]
@@ -236,6 +310,7 @@ function OrderSection({
     patch: { qty_text?: string | null; excluded?: boolean; note?: string | null }
   ) => Promise<void>
   showExcluded?: boolean
+  supplierPick?: (key: string) => LineSupplierPick | null
 }) {
   const badge =
     tone === 'green'
@@ -258,6 +333,7 @@ function OrderSection({
             saving={savingKey === item.key}
             showExcluded={showExcluded}
             onSave={onSave}
+            supplierPick={showExcluded ? null : supplierPick?.(item.key) ?? null}
           />
         ))}
       </div>
@@ -270,6 +346,7 @@ export function OrderRow({
   saving,
   showExcluded,
   onSave,
+  supplierPick = null,
 }: {
   item: DisplayMaterialsOrderItem
   saving: boolean
@@ -278,6 +355,8 @@ export function OrderRow({
     itemKey: string,
     patch: { qty_text?: string | null; excluded?: boolean; note?: string | null }
   ) => Promise<void>
+  /** Sold add-on lines only: where this line is ordered from. */
+  supplierPick?: LineSupplierPick | null
 }) {
   const [editing, setEditing] = useState(false)
   const [qtyDraft, setQtyDraft] = useState(materialQtyForEdit(item.qty))
@@ -339,6 +418,7 @@ export function OrderRow({
       {(item.note || item.computedNote) && !editing && (
         <p className="mt-0.5 text-xs font-medium text-amber-900">{item.note ?? item.computedNote}</p>
       )}
+      {supplierPick && <LineSupplierSelect itemKey={item.key} label={item.label} pick={supplierPick} />}
       {editing && (
         <label className="mt-2 block">
           <span className="block text-sm font-medium text-[#2c2c2a]">Note for the supplier (optional)</span>
@@ -392,5 +472,37 @@ export function OrderRow({
         )}
       </div>
     </div>
+  )
+}
+
+/** "Order from" box for one sold add-on line: the company's suppliers, or installer / customer / our stock. */
+function LineSupplierSelect({ itemKey, label, pick }: { itemKey: string; label: string; pick: LineSupplierPick }) {
+  const line = pick.plan.lines.get(itemKey)!
+  const value = line.vendorOverrideId ? `v:${line.vendorOverrideId}` : line.sourceOverride && line.sourceOverride !== 'supplier' ? `s:${line.sourceOverride}` : ''
+  const nameOf = (id: string | null) => pick.plan.suppliers.find((s) => s.id === id)?.name ?? null
+  const current = line.source === 'supplier' ? nameOf(line.vendorId) ?? 'no supplier yet' : MATERIAL_SOURCE_LABELS[line.source].toLowerCase()
+  if (!pick.plan.canSend) {
+    return <p className="mt-1 text-sm text-[#2c2c2a]">Order from: {current}</p>
+  }
+  return (
+    <label className="mt-2 block">
+      <span className="block text-sm font-medium text-[#2c2c2a]">Order from</span>
+      <select
+        aria-label={`Order ${label} from`}
+        value={value}
+        disabled={pick.saving}
+        onChange={(e) => void pick.onPick(itemKey, e.target.value)}
+        className="mt-1 block w-full min-h-[44px] max-w-xs rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-[#2c2c2a] disabled:bg-gray-100 disabled:text-gray-600"
+      >
+        <option value="">{value ? 'Usual supplier' : `Usual (${current})`}</option>
+        {pick.plan.suppliers.map((s) => (
+          <option key={s.id} value={`v:${s.id}`}>{s.name}</option>
+        ))}
+        {line.vendorOverrideId && !nameOf(line.vendorOverrideId) && <option value={`v:${line.vendorOverrideId}`}>A supplier that is no longer active</option>}
+        {NON_SUPPLIER_SOURCES.map((src) => (
+          <option key={src} value={`s:${src}`}>{MATERIAL_SOURCE_LABELS[src]}</option>
+        ))}
+      </select>
+    </label>
   )
 }

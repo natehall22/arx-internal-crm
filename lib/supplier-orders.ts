@@ -27,6 +27,7 @@ import {
   describeOrderChanges,
   installerChangeWarnings,
   isMaterialSource,
+  lineHasOwnSupplier,
   materialsOrderRollup,
   orderIsLive,
   nextPoLetter,
@@ -54,6 +55,9 @@ import {
   type TradeOverride,
 } from '@/lib/material-sourcing'
 import { MATERIALS_ORDER_LIST_TRADE } from '@/lib/materials-order-list'
+import { addOnTrade, isAddOnLineKey } from '@/lib/materials-order-addons'
+import { isMissingColumn } from '@/lib/supabase/errors'
+import { orgDb } from '@/lib/supabase/org-db'
 import type { DisplayMaterialsOrderItem } from '@/lib/materials-order-overrides'
 import { renderJobMaterialOrderPDF } from '@/lib/pdf/job-material-order'
 import { composeSupplierOrderEmail, type ComposedSupplierEmail, type SupplierOrderSender } from '@/lib/supplier-order-email'
@@ -155,6 +159,33 @@ export function supplierFromRow(row: Record<string, unknown>): SupplierRecord {
   }
 }
 
+let warnedNoDefaultVendorColumn = false
+
+/**
+ * Each price book item's remembered supplier (`pricebook_items.default_vendor_id`, migration 202612090010). Company-scoped. Before the
+ * migration (or on any read error) every item has none — the line falls back to its trade's supplier, as before — and the missing
+ * column is logged once per server process.
+ */
+export async function loadPricebookDefaultVendors(admin: SupabaseClient, orgId: string, itemIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const ids = Array.from(new Set(itemIds.filter(Boolean)))
+  if (ids.length === 0) return out
+  const { data, error } = await orgDb(admin, orgId).from('pricebook_items').select('id, default_vendor_id').in('id', ids)
+  if (error) {
+    if (isMissingColumn(error, 'default_vendor_id')) {
+      if (!warnedNoDefaultVendorColumn) console.warn('[supplier-orders] pricebook_items.default_vendor_id is missing (migration 202612090010 not applied); add-ons use their trade supplier')
+      warnedNoDefaultVendorColumn = true
+    } else {
+      console.error('[supplier-orders] price book default suppliers failed', error.message)
+    }
+    return out
+  }
+  for (const row of (data ?? []) as Array<{ id: string; default_vendor_id: string | null }>) {
+    if (row.default_vendor_id) out.set(row.id, row.default_vendor_id)
+  }
+  return out
+}
+
 export async function loadSupplierOrderContext(
   admin: SupabaseClient,
   orgId: string,
@@ -212,13 +243,23 @@ export async function loadSupplierOrderContext(
     })
   }
 
+  const primaryTrade = primaryTradeForJobType(sheet.jobType, orgTrades)
+  const tradeSlugs = orgTrades.map((t) => t.slug)
+  // Sold add-on lines: their price book item's remembered supplier (one read, only when the job has add-ons).
+  const itemDefaults = await loadPricebookDefaultVendors(
+    admin,
+    orgId,
+    sheet.materialOrder.map((i) => i.addOn?.pricebookItemId ?? '').filter(Boolean)
+  )
   const displayByKey = new Map<string, DisplayMaterialsOrderItem>()
   const lines: OrderLine[] = sheet.materialOrder.map((item) => {
     displayByKey.set(item.key, item)
     const ov = lineOv.get(item.key)
     return {
       key: item.key,
-      trade: MATERIALS_ORDER_LIST_TRADE,
+      // The roof list is roofing; an add-on is ordered under its category's trade, else the job's trade.
+      trade: item.addOn ? addOnTrade(item.addOn.category, tradeSlugs, primaryTrade) : MATERIALS_ORDER_LIST_TRADE,
+      defaultVendorId: item.addOn?.pricebookItemId ? itemDefaults.get(item.addOn.pricebookItemId) ?? null : null,
       label: item.label,
       qty: item.qty,
       detail: item.detail,
@@ -349,7 +390,7 @@ export async function loadSupplierOrderContext(
       jobId,
       jobNumber: sheet.jobNumber || sheet.jobId,
       jobStatus: sheet.status,
-      primaryTrade: primaryTradeForJobType(sheet.jobType, orgTrades),
+      primaryTrade,
       orgTrades,
       address: sheet.address ?? null,
       scheduledDate: sheet.scheduledDate,
@@ -476,7 +517,7 @@ export function buildSupplierOrdersView(ctx: SupplierOrderContext, now: Date = n
       pickOptions.length > 1 &&
       pickOptions.some((o) => o.id === g.supplier.id) &&
       !vendorHasLiveOrder(ctx, g.supplier.id) &&
-      g.lines.every((l) => !l.vendorOverrideId && !l.sourceOverride)
+      g.lines.every((l) => !lineHasOwnSupplier(l))
     const channel = supplierChannelProblem(g.supplier, snapshotLines(g.lines))
     return {
       vendorId: g.supplier.id,
@@ -684,6 +725,9 @@ export function buildSupplierOrderPreview(
       : []
 
   const groupTrades = new Set(group?.trades ?? [])
+  // The job's product/accessories text describes the computed (roof) list, so only the PO carrying those lines prints it — a PO
+  // holding only sold add-ons (lumber from another store) is never asked for the shingles.
+  const carriesJobProduct = (group?.lines ?? []).some((l) => l.trade === ctx.primaryTrade && !isAddOnLineKey(l.key))
   const notOnThisOrder = sourcing.nonPo.filter((g) => groupTrades.has(g.trade)).map(nonPoLabel)
 
   const sections = sectionsForLines(lines)
@@ -692,10 +736,8 @@ export function buildSupplierOrderPreview(
 
   const sheet: JobMaterialOrderData = {
     ...ctx.baseSheet,
-    // The job's product/accessories text describes the primary trade's materials — only the PO
-    // that carries those lines prints it, so another supplier is never asked for them.
-    product: groupTrades.has(ctx.primaryTrade) ? ctx.baseSheet.product : null,
-    accessories: groupTrades.has(ctx.primaryTrade) ? ctx.baseSheet.accessories : null,
+    product: carriesJobProduct ? ctx.baseSheet.product : null,
+    accessories: carriesJobProduct ? ctx.baseSheet.accessories : null,
     sections: sections.map((s) => ({
       title: s.title,
       rows: s.rows.map((r) => ctx.displayByKey.get(r.key) ?? displayFromLine(r)),
@@ -1263,4 +1305,39 @@ export async function syncMaterialsMirror(admin: SupabaseClient, orgId: string, 
     return { changed: false, state }
   }
   return { changed: (data ?? []).length > 0, state }
+}
+
+/**
+ * Where ONE order line comes from on this job (the per-line supplier picker): a supplier (`vendorId`, saved with source 'supplier' so
+ * a trade bought by its installer does not swallow it), another source (installer / customer / stock), or both null = back to the
+ * line's default (price book item → trade → company). Never sends anything; a line leaving a sent PO shows that PO as changed and
+ * the revision lists it ("Removed: … (now ordered from X)"). Writes only the line's own source columns; its qty/note/excluded stay.
+ */
+export async function setOrderLineSupplier(
+  admin: SupabaseClient,
+  args: { ctx: SupplierOrderContext; itemKey: string; source: MaterialSource | null; vendorId: string | null; userId: string }
+): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
+  const { ctx, itemKey } = args
+  if (!ctx.lines.some((l) => l.key === itemKey)) return { ok: false, status: 400, message: 'That line is not on this job’s order.' }
+  if (args.vendorId && !ctx.suppliers.some((s) => s.id === args.vendorId && s.active)) return { ok: false, status: 400, message: 'Supplier not found' }
+  if (ctx.jobStatus === 'cancelled') return { ok: false, status: 409, message: 'This job is cancelled.' }
+  const source: MaterialSource | null = args.vendorId ? 'supplier' : args.source
+  const vendorId = source === 'supplier' || source === null ? args.vendorId : null
+  const values = { material_source: source, vendor_id: vendorId, updated_by: args.userId, updated_at: new Date().toISOString() }
+
+  const db = orgDb(admin, ctx.orgId)
+  const write = async () => {
+    const { data: existing, error: readErr } = await db.from('job_material_order_overrides').select('id').eq('job_id', ctx.jobId).eq('item_key', itemKey).maybeSingle()
+    if (readErr) return readErr
+    if (existing) return (await db.from('job_material_order_overrides').update(values).eq('id', (existing as { id: string }).id)).error
+    if (source === null && vendorId === null) return null // nothing saved for this line, nothing to clear
+    return (await db.from('job_material_order_overrides').insert({ job_id: ctx.jobId, item_key: itemKey, excluded: false, ...values })).error
+  }
+  let error = await write()
+  if (error?.code === '23505') error = await write() // a second tab inserted the row first: update it
+  if (error) {
+    console.error('[supplier-orders] line supplier save failed', error.message)
+    return { ok: false, status: 500, message: 'Could not save. Try again.' }
+  }
+  return { ok: true }
 }
