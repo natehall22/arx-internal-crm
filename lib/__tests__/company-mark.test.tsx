@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 
 import CompanyMark from '@/components/CompanyMark'
 import PortalShell from '@/components/portal/PortalShell'
@@ -9,6 +9,12 @@ describe('company mark (one header rule for portal, pay, selections and quotes)'
     const { container } = render(<CompanyMark name="Summit Roofing" logoHref="/logo.png" />)
     expect(screen.getByAltText('Summit Roofing')).toBeTruthy()
     expect(container.textContent).toBe('')
+  })
+  test('a logo that fails to load falls back to the name', () => {
+    const { container } = render(<CompanyMark name="Summit Roofing" logoHref="/broken.png" />)
+    fireEvent.error(screen.getByAltText('Summit Roofing'))
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.textContent).toBe('Summit Roofing')
   })
   test('without a logo: the name shows', () => {
     const { container } = render(<CompanyMark name="Green Lawn Co" logoHref={null} />)

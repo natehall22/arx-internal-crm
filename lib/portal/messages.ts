@@ -2,6 +2,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { tryOrgAppUrl } from '@/lib/company-links'
+import { canBeInspector } from '@/lib/checkups'
 import { pickDefaultDealRow } from '@/lib/customer-file/default-deal'
 import { resolveCompanyInboxEmail, resolveCompanyRecipient } from '@/lib/company-recipient'
 import { escapeHtml } from '@/lib/html'
@@ -15,10 +16,12 @@ import { orgDb } from '@/lib/supabase/org-db'
  */
 async function customerOwnerEmail(admin: SupabaseClient, orgId: string, customerId: string): Promise<string | null> {
   try {
-    const { data } = await orgDb(admin, orgId).from('opportunities').select('id, status, owner_user_id, created_at').eq('customer_id', customerId).order('created_at', { ascending: false }).limit(50)
+    const { data } = await orgDb(admin, orgId).from('opportunities').select('id, status, owner_user_id, created_at').eq('customer_id', customerId).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(50)
     const deal = pickDefaultDealRow((data ?? []) as Array<{ status: string | null; owner_user_id: string | null }>)
     const ownerId = deal?.owner_user_id
     if (!ownerId) return null
+    // A field role (canvasser, setter, inside sales ...) is never told: the reply-to is the customer, and it would hand them the thread. ONE rule: lib/checkups.ts.
+    if (!(await canBeInspector(admin, orgId, ownerId))) return null
     const r = await resolveCompanyRecipient(admin, orgId, [ownerId], 'portal message owner')
     return r && r.id === ownerId ? r.email : null
   } catch (e) {

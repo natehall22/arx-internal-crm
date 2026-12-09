@@ -277,6 +277,7 @@ const HARNESS_PORTAL_HOME = {
   messages: [{ id: 'm1', fromCustomer: false, body: 'See you Tuesday!', date: '2026-11-09T12:00:00Z' }],
 }
 
+const HARNESS_LOGO = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="96" viewBox="0 0 360 96"><rect width="360" height="96" fill="#ffffff"/><path d="M12 8l32 12v28c0 20-14 34-32 40C-6 82-20 68-20 48V20z" transform="translate(20 0) scale(.8)" fill="#b8892b"/><text x="80" y="42" font-family="Arial" font-weight="700" font-size="28" fill="#2c2c2a">PRECISION</text><text x="80" y="72" font-family="Arial" font-size="18" fill="#2c2c2a">MAINTENANCE</text></svg>')}`
 /** A roofing customer: job with progress, two crews (one close, one a week out), a balance, a checkup, a signed change order. */
 type PortalHomeJobs = import('@/lib/portal/job-progress').PortalJob[]
 const HARNESS_PORTAL_ROOFING_HOME = {
@@ -310,6 +311,18 @@ const HARNESS_PORTAL_ROOFING_HOME = {
       money: { totalCents: 1632500, paidCents: 816250, balanceCents: 816250, paidInFull: false, financedThrough: null, contactAboutBalance: false },
     },
   ],
+}
+/** Upcoming visits with a job's install days: one exact day with a time window, one "Week of" (no time, no exact day), one service visit. */
+const HARNESS_PORTAL_INSTALLS_HOME = {
+  ...HARNESS_PORTAL_ROOFING_HOME,
+  visits: {
+    upcoming: [
+      { id: 'job-w1', date: '2026-12-11', service: 'Roofing', address: '1484 Maple Ridge Dr, Concord NC', done: false, weekOf: null, window: '8:00 AM to 12:00 PM' },
+      { id: 'v-plan', date: '2026-12-15', service: 'Gutter care', address: null, done: false },
+      { id: 'job-w2', date: '2026-12-21', service: 'Gutters', address: '1484 Maple Ridge Dr, Concord NC', done: false, weekOf: '2026-12-21', window: null },
+    ],
+    recent: [],
+  },
 }
 
 /** Online payments pay page (components/pay/PayClient.tsx): a service invoice, part payments + save card allowed. */
@@ -1071,6 +1084,11 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <PortalSignIn company={HARNESS_PORTAL_COMPANY} problem="open" />
     case 'portal-roofing':
       return <PortalHomeView company={HARNESS_PORTAL_COMPANY} home={HARNESS_PORTAL_ROOFING_HOME} payOnline />
+    case 'portal-logo':
+      // Logo-only header (a 1x1 data-URL stand-in is too small to judge: a wide inline SVG wordmark).
+      return <PortalHomeView company={{ ...HARNESS_PORTAL_COMPANY, logoHref: HARNESS_LOGO }} home={HARNESS_PORTAL_ROOFING_HOME} payOnline />
+    case 'portal-upcoming-installs':
+      return <PortalHomeView company={HARNESS_PORTAL_COMPANY} home={HARNESS_PORTAL_INSTALLS_HOME} payOnline />
     case 'portal-home':
       return <PortalHomeView company={HARNESS_PORTAL_COMPANY} home={HARNESS_PORTAL_HOME} payOnline />
     case 'pay-page':

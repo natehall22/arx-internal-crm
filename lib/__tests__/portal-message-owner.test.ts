@@ -60,6 +60,13 @@ describe('portal message goes to the inbox and the customer owner', () => {
     await run({ deals: [deal('d1', 'u-a', 'in_progress', '2026-12-01', 'org-b')], users: [user('u-a', ORG)] })
     expect(tos()).toEqual(['inbox@co.test'])
   })
+  test('a field-role owner (canvasser, setter, custom field role) is never emailed: inbox only', async () => {
+    await run({ deals: [deal('d1', 'u-can', 'in_progress', '2026-12-01')], users: [user('u-can', ORG, { role: 'canvasser' })] })
+    expect(tos()).toEqual(['inbox@co.test'])
+    mails.length = 0
+    await run({ deals: [deal('d1', 'u-set', 'in_progress', '2026-12-01')], users: [user('u-set', ORG, { role: 'setter' })] })
+    expect(tos()).toEqual(['inbox@co.test'])
+  })
   test('owner email equals the inbox (any case): sent once', async () => {
     await run({ orgEmail: 'U-Act@co.test', deals: [deal('d1', 'u-act', 'in_progress', '2026-12-01')], users: [user('u-act', ORG)] })
     expect(mails).toHaveLength(1)

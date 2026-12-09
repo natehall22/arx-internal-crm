@@ -18,8 +18,11 @@ import { buildJobStages, installWhen, isQuietJobStatus, type InstallWhen, type J
 import { orgDb } from '@/lib/supabase/org-db'
 
 /** `inProgress`: the day has come (or passed) and the crew is not marked done: "Install in progress" rather than a blank. */
-/** `visit`: only on a trade booked for today or later (the "Upcoming visits" list reads it): the booked day, and a time window only when one is set. */
+/** `visit`: only on a trade booked for today or later (the "Upcoming visits" list reads it). `ymd` is what the customer is told: the exact day, or the Monday of the week for a "Week of" row (the exact day never leaves the server). A time window only on an exact-day row, only when one is set. */
 export type PortalJobInstall = { label: string; when: InstallWhen | null; done: boolean; inProgress: boolean; visit?: { id: string; ymd: string; window: string | null } }
+
+/** Nathan has not decided whether crew-entered times go to customers. One switch: set false and no time window is ever sent (the rest is unchanged). */
+export const SHOW_INSTALL_TIME_WINDOW = true
 /**
  * `contactAboutBalance`: a balance we cannot state plainly (an old "close with balance" flag nobody owns): say "contact us", no number.
  * Money is shown only once the job is installed, or an invoice is open, or it is financed (lender name only): before that an insurance
@@ -133,7 +136,7 @@ export async function loadPortalJobs(
           const when = done ? null : installWhen(t.scheduled_date, ctx.today, ctx.exactDays)
           const inst: PortalJobInstall = { label: tradeLabel(t.trade, ctx.trades), when, done, inProgress: !done && !when && !!t.scheduled_date && t.scheduled_date < ctx.today }
           // Same date test as the line above (installWhen: today or later); the list shows the same words the card does.
-          if (when && t.scheduled_date) inst.visit = { id: t.id, ymd: t.scheduled_date.slice(0, 10), window: timeWindow(t.scheduled_time_start, t.scheduled_time_end) }
+          if (when && t.scheduled_date) inst.visit = { id: t.id, ymd: when.ymd, window: SHOW_INSTALL_TIME_WINDOW && when.kind === 'day' ? timeWindow(t.scheduled_time_start, t.scheduled_time_end) : null }
           return inst
         })
         .filter((t) => t.done || t.when || t.inProgress),

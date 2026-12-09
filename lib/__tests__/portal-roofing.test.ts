@@ -449,11 +449,22 @@ describe('upcoming visits list job install days', () => {
     const jobs = home.visits.upcoming.filter((v) => v.id.startsWith('job-'))
     expect(jobs.map((v) => [v.id, v.service, v.date, v.weekOf ?? null, v.window ?? null])).toEqual([
       ['job-wo-roof', 'Roof', day(2), null, '8:00 AM to 12:30 PM'],
-      ['job-wo-gut', 'Gutters', day(9), expect.any(String), null],
+      ['job-wo-gut', 'Gutters', mondayOf(day(9)), mondayOf(day(9)), null],
     ])
     expect(home.visits.upcoming.map((v) => v.id)).not.toContain('job-wo-cancelled') // cancelled trade
     expect(home.visits.upcoming.map((v) => v.id)).not.toContain('job-wo-r2') // another customer's job
     expect(JSON.stringify(home.visits)).not.toMatch(/CREW-TOKEN/)
+  })
+  test('a "Week of" row never carries the exact day or a time window', async () => {
+    const g = db.tables.work_orders.find((w) => w.id === 'wo-gut')!
+    g.scheduled_time_start = '09:00:00'
+    g.scheduled_time_end = '11:00:00'
+    const { home } = await homeOf('r1')
+    const v = home.visits.upcoming.find((x) => x.id === 'job-wo-gut')!
+    expect(v).toMatchObject({ date: mondayOf(day(9)), weekOf: mondayOf(day(9)), window: null })
+    const gut = home.jobs.find((j) => j.id === 'j-main')!.installs.find((i) => i.visit?.id === 'wo-gut')!
+    expect(gut.visit).toEqual({ id: 'wo-gut', ymd: mondayOf(day(9)), window: null })
+    if (mondayOf(day(9)) !== day(9)) expect(JSON.stringify(home)).not.toContain(day(9))
   })
   test('sorted together with service visits', async () => {
     db.tables.service_plans.push({ id: 'sp1', org_id: R, customer_id: 'r1', name: 'Gutter care', status: 'active', one_off: false, seasons: [], price: null, billing_basis: 'per_visit', steps: [], property_id: null, template_id: null })
@@ -489,10 +500,15 @@ describe('stale agreements in "Quotes and contracts"', () => {
     db.tables.order_form_contracts.push(contract('c-old', 'pending_customer', 500000))
     expect(await states()).toEqual([['c-fin', 'signed']])
   })
-  test('hidden by the same address when the deal differs', async () => {
-    db.tables.order_form_contracts.push(contract('c-old', 'pending_customer', 500000, { opportunity_id: 'opp-other', project_address: 'J-MAIN  ridge rd.' }))
-    db.tables.opportunities.push({ id: 'opp-other', org_id: R, customer_id: 'r1' })
-    expect(await states()).toEqual([['c-fin', 'signed']])
+  test('different deals at one address (gutter vs roof) are never matched: both still show', async () => {
+    db.tables.order_form_contracts.push(contract('c-gutter', 'pending_customer', 500000, { opportunity_id: 'opp-gutter' }))
+    db.tables.opportunities.push({ id: 'opp-gutter', org_id: R, customer_id: 'r1' })
+    expect((await states()).sort()).toEqual([['c-fin', 'signed'], ['c-gutter', 'link_expired']])
+  })
+  test('a null price counts as $0: hidden once expired', async () => {
+    db.tables.order_form_contracts.length = 0
+    db.tables.order_form_contracts.push(contract('c-null', 'pending_customer', null as never))
+    expect(await states()).toEqual([])
   })
   test('an expired $0 agreement is hidden even with nothing signed after it', async () => {
     db.tables.order_form_contracts.length = 0

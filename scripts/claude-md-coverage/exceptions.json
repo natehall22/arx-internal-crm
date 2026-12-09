@@ -75,5 +75,9 @@
   {
     "old": "Done properly it is a visit-level cost written by `syncTimeFeeds` (today it skips jobless visits).",
     "reason": "Replaced 2026-12-04: crew time on visits with no job is now a cost (visit_labor_costs written by syncTimeFeeds; docs/rules/reporting-and-dashboards.md 'Crew labor')."
+  },
+  {
+    "old": "The old \"install visits\" rows in Upcoming visits were deleted (the card owns install days).",
+    "reason": "Reversed 2026-12-09 (Nathan): Upcoming visits lists a job's booked install days again; portal.md now states the current rule once."
   }
 ]

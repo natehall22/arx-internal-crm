@@ -195,6 +195,7 @@ export async function pickDefaultDeal(customerId: string): Promise<string | null
     .eq('customer_id', customerId)
     .eq('org_id', viewer.orgId)
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
   const refs = await dealRefsFor(admin, viewer.orgId, (data ?? []).map((d) => (d as { id: string }).id))
   const readable = (data ?? []).filter((d) => canOpenDeal(viewer, refs.get((d as { id: string }).id) ?? (d as never))) as Array<{ id: string; status: string }>
   return pickDefaultDealRow(readable)?.id ?? null

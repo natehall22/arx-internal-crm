@@ -1339,6 +1339,8 @@ const SCREENS: Screen[] = [
   },
     states: [{ name: 'record-payment', run: async (p) => { await p.getByRole('button', { name: 'Record payment' }).click(); await p.waitForSelector('text=split over the houses') } }] },
   { name: 'portal-roofing', path: '/dev-harness/portal-roofing', ready: 'text=Materials ordered', states: [] },
+  { name: 'portal-logo', path: '/dev-harness/portal-logo', ready: 'text=Materials ordered', states: [] },
+  { name: 'portal-upcoming-installs', path: '/dev-harness/portal-upcoming-installs', ready: 'text=Week of', states: [] },
   { name: 'portal-home', path: '/dev-harness/portal-home', ready: 'text=Upcoming visits',
     states: [{ name: 'message', run: async (p) => { await p.route('**/api/portal/messages', (r) => r.fulfill(json({ ok: true }))); await p.getByLabel('Write to us').fill('Can you come Thursday instead?'); await p.getByRole('button', { name: 'Send message' }).click(); await p.waitForSelector('text=Can you come Thursday instead?') } }] },
   { name: 'pay-page-paid', path: '/dev-harness/pay-page-paid', ready: 'text=Paid — thank you!' },
