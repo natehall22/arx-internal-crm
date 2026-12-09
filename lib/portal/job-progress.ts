@@ -22,7 +22,7 @@ import { orgDb } from '@/lib/supabase/org-db'
 export type PortalJobInstall = { label: string; when: InstallWhen | null; done: boolean; inProgress: boolean; visit?: { id: string; ymd: string; window: string | null } }
 
 /** Nathan has not decided whether crew-entered times go to customers. One switch: set false and no time window is ever sent (the rest is unchanged). */
-export const SHOW_INSTALL_TIME_WINDOW = true
+export const SHOW_INSTALL_TIME_WINDOW = false
 /**
  * `contactAboutBalance`: a balance we cannot state plainly (an old "close with balance" flag nobody owns): say "contact us", no number.
  * Money is shown only once the job is installed, or an invoice is open, or it is financed (lender name only): before that an insurance

@@ -442,13 +442,13 @@ describe('upcoming visits list job install days', () => {
   afterEach(() => jest.useRealTimers())
   const at = (iso8601: string) => jest.useFakeTimers({ now: new Date(iso8601), doNotFake: ALL_TIMERS })
 
-  test('the install day appears with trade and date (same words as the job card); other trades, past, cancelled and other customers do not', async () => {
+  test('the install day appears with trade and date (same words as the job card), never a crew time; other trades, past, cancelled and other customers do not', async () => {
     db.tables.work_orders.find((w) => w.id === 'wo-roof')!.scheduled_time_start = '08:00:00'
     db.tables.work_orders.find((w) => w.id === 'wo-roof')!.scheduled_time_end = '12:30:00'
     const { home } = await homeOf('r1')
     const jobs = home.visits.upcoming.filter((v) => v.id.startsWith('job-'))
     expect(jobs.map((v) => [v.id, v.service, v.date, v.weekOf ?? null, v.window ?? null])).toEqual([
-      ['job-wo-roof', 'Roof', day(2), null, '8:00 AM to 12:30 PM'],
+      ['job-wo-roof', 'Roof', day(2), null, null],
       ['job-wo-gut', 'Gutters', mondayOf(day(9)), mondayOf(day(9)), null],
     ])
     expect(home.visits.upcoming.map((v) => v.id)).not.toContain('job-wo-cancelled') // cancelled trade
