@@ -1,3 +1,4 @@
+import { isLaborLine } from '@/lib/labor-line'
 import { loadJobNotes } from '@/lib/threads/job-notes'
 import { resolveOrgBrand } from '@/lib/org-brand'
 /**
@@ -197,10 +198,11 @@ const PRICING_ONLY_ADDER = /\bpricing\b/i
 
 /**
  * Sold adders in proposal order. `percent`-unit rows and price tiers are pricing modifiers, not
- * things anyone installs, so they are dropped — a crew reading "Premier Pricing" is noise.
+ * things anyone installs, so they are dropped — a crew reading "Premier Pricing" is noise. So is any adder whose price book
+ * item is flagged Labor (`is_labor`, via `isLaborLine`).
  */
 export function formatAddOns(
-  lineItems: { name: string; quantity: unknown; unit: string | null; is_adder: boolean }[],
+  lineItems: { name: string; quantity: unknown; unit: string | null; is_adder: boolean; is_labor?: boolean | null }[],
   contracts: JobSignedContract[]
 ): string | null {
   const parts: string[] = []
@@ -214,6 +216,11 @@ export function formatAddOns(
     const unitLabel = ADDER_UNIT_LABELS[unit] ?? item.unit ?? ''
     const name = clean(item.name)
     if (!name || PRICING_ONLY_ADDER.test(name)) continue
+    // A labor charge (price book "Labor" flag) is not something the crew installs; keep its name only so the contract text isn't echoed back.
+    if (isLaborLine(item)) {
+      adderNames.push(name)
+      continue
+    }
     parts.push(`${name} — ${[fmtQty(qty), unitLabel].filter(Boolean).join(' ')}`)
     adderNames.push(name)
   }

@@ -73,6 +73,22 @@ describe('formatAddOns', () => {
   })
 })
 
+describe('formatAddOns: labor adders', () => {
+  const rows = [
+    { name: 'General Labor', quantity: 20, unit: 'each', is_adder: true, is_labor: true },
+    { name: '4 x 8 OSB', quantity: 8, unit: 'each', is_adder: true, is_labor: false },
+    { name: 'Gate repair', quantity: 1, unit: 'each', is_adder: true },
+    { name: 'Premier Pricing', quantity: 5, unit: 'each', is_adder: true, is_labor: false },
+    { name: '2 Story +', quantity: 3, unit: 'percent', is_adder: true, is_labor: false },
+  ]
+  it('hides a labor adder, keeps a non-labor adder and one with no price book link, and still hides pricing and percent adders', () => {
+    expect(formatAddOns(rows, [])).toBe('4 x 8 OSB — 8 ea\nGate repair — 1 ea')
+  })
+  it('does not echo a labor adder back from the contract text', () => {
+    expect(formatAddOns(rows, [contract({ additionalProducts: 'General Labor' })])).toBe('4 x 8 OSB — 8 ea\nGate repair — 1 ea')
+  })
+})
+
 describe('sale description uses the one shingle value', () => {
   const { buildOrderFormContractSaleDescription } = jest.requireActual('@/lib/admin-sale-email')
   it('color wins over the legacy product; legacy is the fallback', () => {

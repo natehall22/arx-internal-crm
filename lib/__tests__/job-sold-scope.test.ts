@@ -277,4 +277,30 @@ describe('buildJobSoldScope', () => {
     })
     expect(scope).toBeNull()
   })
+
+  it('flags a sold line whose price book item is Labor, with one price book read', async () => {
+    const admin = fakeClient({
+      proposals: [PROPOSAL],
+      proposal_line_items: [
+        { id: 'l1', proposal_id: 'prop-44', name: 'General Labor', category: 'addons', unit: 'each', quantity: 20, unit_price: 1, line_total: 20, is_adder: true, sort_order: 1, pricebook_item_id: 'pb-labor' },
+        { id: 'l2', proposal_id: 'prop-44', name: '4 x 8 OSB', category: 'addons', unit: 'each', quantity: 8, unit_price: 1, line_total: 8, is_adder: true, sort_order: 2, pricebook_item_id: 'pb-osb' },
+        { id: 'l3', proposal_id: 'prop-44', name: 'Typed by hand', category: 'addons', unit: 'each', quantity: 1, unit_price: 1, line_total: 1, is_adder: true, sort_order: 3, pricebook_item_id: null },
+        { id: 'l4', proposal_id: 'prop-44', name: 'Other company labor', category: 'addons', unit: 'each', quantity: 1, unit_price: 1, line_total: 1, is_adder: true, sort_order: 4, pricebook_item_id: 'pb-other-org' },
+      ],
+      pricebook_items: [
+        { id: 'pb-labor', org_id: ORG, is_labor: true },
+        { id: 'pb-osb', org_id: ORG, is_labor: false },
+        { id: 'pb-other-org', org_id: 'org-2', is_labor: true },
+      ],
+      roof_measurements: [MEASUREMENT],
+      projects: [{ id: 'proj-44', org_id: ORG, opportunity_id: 'opp-44' }],
+    })
+    const scope = await buildJobSoldScope({ admin, orgId: ORG, job: JOB })
+    expect(scope!.line_items.map((l) => [l.name, l.is_labor])).toEqual([
+      ['General Labor', true],
+      ['4 x 8 OSB', false],
+      ['Typed by hand', false],
+      ['Other company labor', false],
+    ])
+  })
 })

@@ -237,6 +237,8 @@ export async function POST(request: NextRequest) {
         show_to_customer: typeof data.show_to_customer === 'boolean' ? data.show_to_customer : defaultShowToCustomer(await loadOrgProfile(adminClient, profile.org_id)),  // Customer visibility: roofing hides add-ons by default, other companies list every line
         // Sales tax (lib/sales-tax.ts): the default for lines added from this item; changeable per line on a quote.
         is_taxable: data.is_taxable !== false,
+        // Labor flag (lib/labor-line.ts): only written when the editor sent it.
+        ...(typeof data.is_labor === 'boolean' ? { is_labor: data.is_labor } : {}),
         visibility: 'sales_reps',
         active: true,
       }
@@ -465,6 +467,7 @@ export async function PATCH(request: NextRequest) {
         is_commissionable: data.is_commissionable ?? true,
         show_to_customer: typeof data.show_to_customer === 'boolean' ? data.show_to_customer : defaultShowToCustomer(await loadOrgProfile(adminClient, profile.org_id)),  // Customer visibility: roofing hides add-ons by default, other companies list every line
         ...(typeof data.is_taxable === 'boolean' ? { is_taxable: data.is_taxable } : {}),
+        ...(typeof data.is_labor === 'boolean' ? { is_labor: data.is_labor } : {}),
         commission_percent: commissionPercent,
         commission_cap: commissionCap,
       }

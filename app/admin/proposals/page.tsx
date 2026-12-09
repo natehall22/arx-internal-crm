@@ -77,6 +77,8 @@ function emptyAdderForm(showToCustomer = false) {
     show_to_customer: showToCustomer,  // Roofing (false): adders hidden from the customer proposal by default; other companies pass true: every line is listed
     // Sales tax default for lines added from this item (lib/sales-tax.ts)
     is_taxable: true,
+    // "Labor": a pricing or labor charge, kept off crew sheets (price book is_labor)
+    is_labor: false,
     // "Needs ordering": a job that sells this item needs a materials order (companies that are not roofing; migration 202612010090)
     needs_ordering: false,
     // Size options (e.g. Small lot $45): typed rows; empty = the one price above
@@ -388,6 +390,7 @@ export default function AdminProposalsPage() {
       manager_spo_percent: adder.manager_spo_percent != null ? String(adder.manager_spo_percent) : '',
       show_to_customer: (adder as any).show_to_customer ?? false,
       is_taxable: (adder as any).is_taxable !== false,
+      is_labor: (adder as any).is_labor === true,
       needs_ordering: (adder as any).needs_ordering === true,
       price_options: readPriceOptions(adder.price_options).map((o) => ({ key: o.key, label: o.label, price: String(o.price) })),
       description: adder.description ?? '',
@@ -1179,6 +1182,25 @@ export default function AdminProposalsPage() {
                       <span className="text-sm font-medium text-gray-900">Taxable</span>
                       <p className="text-sm text-[#2c2c2a] mt-0.5">
                         Charge sales tax on this item when your company uses sales tax rates. Can be changed on each quote line.
+                      </p>
+                    </div>
+                  </label>
+                </div>
+
+                {/* Labor: a pricing or labor charge the crew does not install; hidden from the run sheet and the truck load list (lib/labor-line.ts) */}
+                <div className="pt-4 border-t">
+                  <label className="flex min-h-[44px] items-start gap-3 p-4 rounded-ui border-2 cursor-pointer transition-all hover:border-brand-200">
+                    <input
+                      type="checkbox"
+                      checked={adderForm.is_labor}
+                      onChange={(e) => setAdderForm(prev => ({ ...prev, is_labor: e.target.checked }))}
+                      className="w-5 h-5 mt-0.5 rounded-ui border-gray-300 text-brand-700"
+                      data-testid="is-labor"
+                    />
+                    <div>
+                      <span className="text-sm font-medium text-gray-900">Labor (not shown on crew sheets)</span>
+                      <p className="text-sm text-[#2c2c2a] mt-0.5">
+                        A labor or pricing charge, not something the crew installs or loads. It stays on the quote and invoice but is left off the crew run sheet and the truck load list.
                       </p>
                     </div>
                   </label>
