@@ -55,7 +55,7 @@ import {
   type TradeOverride,
 } from '@/lib/material-sourcing'
 import { MATERIALS_ORDER_LIST_TRADE } from '@/lib/materials-order-list'
-import { addOnTrade, isAddOnLineKey } from '@/lib/materials-order-addons'
+import { addOnTrade, isAddOnLineKey, supplierFacing } from '@/lib/materials-order-addons'
 import { orgDb } from '@/lib/supabase/org-db'
 import type { DisplayMaterialsOrderItem } from '@/lib/materials-order-overrides'
 import { renderJobMaterialOrderPDF } from '@/lib/pdf/job-material-order'
@@ -659,7 +659,8 @@ export function buildSupplierOrderPreview(
   const note = cleanText(req.note)
   const deliveryNotes = supplier.defaultDeliveryNotes
 
-  const lines = isCancel ? [] : group?.lines ?? []
+  // Supplier-facing from here on (sections, PDF, email, recorded send lines): an unsettled add-on is a plain Order line.
+  const lines = isCancel ? [] : (group?.lines ?? []).map(supplierFacing)
   const linesHash = group?.linesHash ?? sha256('[]')
   const contentHash = sha256(canonicalContent(lines, deliveryDate, deliveryAddress))
 
@@ -731,7 +732,7 @@ export function buildSupplierOrderPreview(
     accessories: carriesJobProduct ? ctx.baseSheet.accessories : null,
     sections: sections.map((s) => ({
       title: s.title,
-      rows: s.rows.map((r) => ctx.displayByKey.get(r.key) ?? displayFromLine(r)),
+      rows: s.rows.map((r) => supplierFacing(ctx.displayByKey.get(r.key) ?? displayFromLine(r))),
     })),
     isEmpty: lines.length === 0,
     generatedAt: now.toISOString(),

@@ -1,7 +1,7 @@
 'use client'
 
 import { useRoofingWord } from '@/hooks/useOrgFeatures'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { buildMaterialsOrderList } from '@/lib/materials-order-list'
 import { addOnOverlapWarnings, buildAddOnOrderItems, isAddOnLineKey } from '@/lib/materials-order-addons'
@@ -82,18 +82,21 @@ export default function MaterialsOrderCard({
   // "Pipe boots also sold as an add-on — exclude one": staff-only, never on the supplier sheet.
   const overlap = useMemo(() => addOnOverlapWarnings(items), [items])
 
+  // Only the newest request's answer is applied: an older reply arriving late never overwrites a newer state.
+  const overridesSeq = useRef(0)
   const loadOverrides = useCallback(async (opts: { quiet?: boolean } = {}) => {
+    const seq = ++overridesSeq.current
     if (!opts.quiet) setLoadingOverrides(true)
     try {
       const res = await fetch(`/api/jobs/${jobId}/material-order`)
       if (res.ok) {
         const data = await res.json()
-        setOverrides(Array.isArray(data.overrides) ? data.overrides : [])
+        if (seq === overridesSeq.current) setOverrides(Array.isArray(data.overrides) ? data.overrides : [])
       }
     } catch {
       // Non-blocking — list still renders computed values.
     } finally {
-      setLoadingOverrides(false)
+      if (seq === overridesSeq.current) setLoadingOverrides(false)
     }
   }, [jobId])
 
@@ -178,6 +181,7 @@ export default function MaterialsOrderCard({
       }
       const data = await res.json()
       const row = data.override as JobMaterialOrderOverrideRow
+      overridesSeq.current += 1 // a reload already in flight read the rows before this save: drop its answer
       setOverrides((prev) => {
         const next = prev.filter((o) => o.item_key !== itemKey)
         return [...next, row]

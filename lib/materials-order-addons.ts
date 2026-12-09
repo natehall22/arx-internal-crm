@@ -87,6 +87,14 @@ export function isAddOnLineKey(key: string): boolean {
 }
 
 /**
+ * What a supplier sees. An add-on's "Confirm before ordering" is a staff-only marker (nobody has said where it comes from yet) — on
+ * a PO, its PDF and email, and the printed order sheet it is a plain "Order" line. Every supplier-facing builder maps lines through this.
+ */
+export function supplierFacing<T extends { key: string; status: string }>(line: T): T {
+  return isAddOnLineKey(line.key) && line.status === 'confirm' ? { ...line, status: 'ready' } : line
+}
+
+/**
  * One order line per physical add-on, in proposal order. A line whose price book item has a usual supplier or source is "Order";
  * one with neither is "Confirm before ordering" until someone picks where it comes from on the job (`applyMaterialOrderOverrides`
  * moves it to "Order" once the line has its own pick) — it is never silently put on the roof supplier's order as settled. Key: `addon:<price book item id>` (stable across re-quotes, so a supplier

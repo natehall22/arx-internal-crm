@@ -478,3 +478,40 @@ describe('one request per change, shared by both cards', () => {
     expect(readFileSync(join(process.cwd(), 'components/ops/SupplierOrdersCard.tsx'), 'utf8')).toContain('fetchSupplierOrders(jobId)')
   })
 })
+
+describe('"Confirm before ordering" on an add-on is staff-only', () => {
+  const actor = { id: 'u', name: 'Ops', email: 'ops@example.test' }
+  const lines = [...ROOF, addOn('pb-boots', { status: 'confirm' }), { ...roof('drip_edge'), status: 'confirm' as const }]
+  const req = { vendorId: 'v-abc', requested: 'order' as const, deliveryDate: '2026-12-15', deliveryAddress: '1 Main St', note: null, manual: true }
+
+  it('an unsettled add-on prints under Order on the PO PDF, email and recorded lines; a computed confirm line stays Confirm', () => {
+    const built = buildSupplierOrderPreview(ctx(lines), req, actor)
+    if (!built.ok) throw new Error('preview failed')
+    const sheet = built.preview.sheet
+    const order = sheet.sections.find((s) => s.title === 'Order')!
+    const confirm = sheet.sections.find((s) => s.title === 'Confirm before ordering')!
+    expect(order.rows.map((r) => r.key)).toContain('addon:pb-boots')
+    expect(order.rows.find((r) => r.key === 'addon:pb-boots')!.status).toBe('ready')
+    expect(confirm.rows.map((r) => r.key)).toEqual(['drip_edge'])
+    expect(built.preview.lines.find((l) => l.key === 'addon:pb-boots')!.status).toBe('ready')
+    expect(built.preview.email.text ?? JSON.stringify(built.preview.email)).not.toMatch(/Confirm before ordering[\s\S]*pb-boots/)
+  })
+
+  it('settling it later does not change the preview token (nothing the supplier sees changed)', () => {
+    const a = buildSupplierOrderPreview(ctx(lines), req, actor)
+    const b = buildSupplierOrderPreview(ctx(lines.map((l) => (l.key === 'addon:pb-boots' ? { ...l, status: 'ready' as const, defaultVendorId: 'v-abc' } : l))), req, actor)
+    if (!a.ok || !b.ok) throw new Error('preview failed')
+    expect(b.preview.previewToken).toBe(a.preview.previewToken)
+  })
+
+  it('the printed order sheet (no PO) maps it too', () => {
+    const src = readFileSync(join(process.cwd(), 'lib/job-material-order.ts'), 'utf8')
+    expect(src).toContain('.filter((item) => !item.isExcluded).map(supplierFacing)')
+  })
+
+  it('the card applies only the newest overrides reply', () => {
+    const card = readFileSync(join(process.cwd(), 'components/ops/MaterialsOrderCard.tsx'), 'utf8')
+    expect(card).toContain('const seq = ++overridesSeq.current')
+    expect(card).toContain('if (seq === overridesSeq.current) setOverrides(')
+  })
+})
