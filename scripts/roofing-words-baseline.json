@@ -78,7 +78,6 @@
     "components/opportunities/InsideSalesFollowUpDrawer.tsx": 8,
     "components/ops/CreateInvoiceModal.tsx": 2,
     "components/ops/JobPaymentMethodBanner.tsx": 1,
-    "components/ops/JobRoofingBrief.tsx": 4,
     "components/ops/JobSoldScopeSummary.tsx": 3,
     "components/ops/SoldScopeCard.tsx": 1,
     "components/payroll/JobSplitSheet.tsx": 1,

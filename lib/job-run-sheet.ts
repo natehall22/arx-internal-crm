@@ -1,7 +1,7 @@
 import { loadJobNotes } from '@/lib/threads/job-notes'
 import { resolveOrgBrand } from '@/lib/org-brand'
 /**
- * Job Run Sheet — the one-page "everything you need to run this job" hand-off.
+ * Job Run Sheet — the "everything you need to run this job" hand-off.
  *
  * Audience is whoever is physically running the job (sub crew lead, ops rider-along), so it
  * deliberately carries NO pricing, financing, or commission data. Everything here is either
@@ -24,6 +24,7 @@ import {
 import {
   contractAddOnLines,
   contractProductText,
+  resolveMaterialsAndProducts,
   findJobSignedContracts,
   stripDollarAmounts,
   type JobSignedContract,
@@ -456,9 +457,11 @@ export async function buildJobRunSheet(
     materials_and_products: makeField(
       'materials_and_products',
       // The contract only fills a blank — ops' later product notes are usually more specific.
-      clean(review?.materialsAndProducts) ||
-        clean(project?.product_summary) ||
-        contractProductText(signedContracts),
+      resolveMaterialsAndProducts({
+        review: review?.materialsAndProducts,
+        productSummary: project?.product_summary,
+        contractText: contractProductText(signedContracts),
+      }),
       overrides?.materials_and_products ?? null
     ),
     tear_off_and_decking: makeField(

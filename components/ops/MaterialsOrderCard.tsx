@@ -8,6 +8,8 @@ import type { MaterialsCoverageOverrides } from '@/lib/materials-coverage-overri
 import {
   applyMaterialOrderOverrides,
   dispatchMaterialOrderUpdated,
+  materialQtyDiffers,
+  materialQtyForEdit,
   type DisplayMaterialsOrderItem,
   type JobMaterialOrderOverrideRow,
 } from '@/lib/materials-order-overrides'
@@ -263,7 +265,7 @@ function OrderSection({
   )
 }
 
-function OrderRow({
+export function OrderRow({
   item,
   saving,
   showExcluded,
@@ -278,19 +280,24 @@ function OrderRow({
   ) => Promise<void>
 }) {
   const [editing, setEditing] = useState(false)
-  const [qtyDraft, setQtyDraft] = useState(item.qty ?? '')
+  const [qtyDraft, setQtyDraft] = useState(materialQtyForEdit(item.qty))
   const [noteDraft, setNoteDraft] = useState(item.overrideNote ?? '')
 
   useEffect(() => {
     if (!editing) {
-      setQtyDraft(item.qty ?? '')
+      setQtyDraft(materialQtyForEdit(item.qty))
       setNoteDraft(item.overrideNote ?? '')
     }
   }, [item.qty, item.overrideNote, editing])
 
+  const qtyChanged = item.isEdited && materialQtyDiffers(item.qty, item.computedQty)
+
   const commit = async () => {
+    const draft = qtyDraft.trim()
+    // Untouched box = keep what was saved only if it is a real change; otherwise save no quantity override.
+    const untouched = draft === materialQtyForEdit(item.qty)
     await onSave(item.key, {
-      qty_text: qtyDraft.trim() === '' ? null : qtyDraft.trim(),
+      qty_text: draft === '' ? null : untouched ? (qtyChanged ? item.qty : null) : draft,
       note: noteDraft.trim() === '' ? null : noteDraft.trim(),
       excluded: showExcluded ? false : item.isExcluded,
     })
@@ -309,17 +316,20 @@ function OrderRow({
           ) : null}
         </div>
         <div className="text-right shrink-0">
-          {item.isEdited && item.computedQty && item.computedQty !== item.qty ? (
+          {qtyChanged && item.computedQty ? (
             <div className="text-xs text-gray-700 line-through">{item.computedQty}</div>
           ) : null}
           {editing ? (
-            <input
-              type="text"
-              value={qtyDraft}
-              onChange={(e) => setQtyDraft(e.target.value)}
-              className="w-36 rounded border border-gray-300 px-2 py-1 text-sm text-[#2c2c2a]"
-              placeholder="Qty"
-            />
+            <label className="block text-left">
+              <span className="block text-sm font-medium text-[#2c2c2a]">How many</span>
+              <input
+                type="text"
+                inputMode="text"
+                value={qtyDraft}
+                onChange={(e) => setQtyDraft(e.target.value)}
+                className="mt-1 min-h-[44px] w-40 rounded border border-gray-400 bg-white px-3 py-2 text-base text-[#2c2c2a]"
+              />
+            </label>
           ) : item.qty ? (
             <span className="text-sm font-semibold tabular-nums text-[#2c2c2a]">{item.qty}</span>
           ) : null}
@@ -330,13 +340,15 @@ function OrderRow({
         <p className="mt-0.5 text-xs font-medium text-amber-900">{item.note ?? item.computedNote}</p>
       )}
       {editing && (
-        <textarea
-          value={noteDraft}
-          onChange={(e) => setNoteDraft(e.target.value)}
-          rows={2}
-          placeholder="Ops note (optional)"
-          className="mt-2 w-full rounded border border-gray-300 px-2 py-1 text-xs text-[#2c2c2a]"
-        />
+        <label className="mt-2 block">
+          <span className="block text-sm font-medium text-[#2c2c2a]">Note for the supplier (optional)</span>
+          <textarea
+            value={noteDraft}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            rows={2}
+            className="mt-1 w-full rounded border border-gray-400 bg-white px-3 py-2 text-base text-[#2c2c2a]"
+          />
+        </label>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         {editing ? (
@@ -345,14 +357,14 @@ function OrderRow({
               type="button"
               disabled={saving}
               onClick={() => commit()}
-              className="rounded bg-brand-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+              className="min-h-[44px] rounded bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
             >
               {saving ? 'Saving…' : 'Save'}
             </button>
             <button
               type="button"
               onClick={() => setEditing(false)}
-              className="rounded border border-gray-300 px-2.5 py-1 text-xs font-medium text-[#2c2c2a]"
+              className="min-h-[44px] rounded border border-gray-300 px-4 py-2 text-sm font-medium text-[#2c2c2a]"
             >
               Cancel
             </button>
@@ -362,7 +374,7 @@ function OrderRow({
             <button
               type="button"
               onClick={() => setEditing(true)}
-              className="rounded border border-gray-300 px-2.5 py-1 text-xs font-medium text-[#2c2c2a] hover:bg-gray-50"
+              className="rounded border border-gray-300 min-h-[44px] px-4 py-2 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
             >
               Edit
             </button>
@@ -371,7 +383,7 @@ function OrderRow({
                 type="button"
                 disabled={saving}
                 onClick={() => onSave(item.key, { excluded: !item.isExcluded })}
-                className="rounded border border-gray-300 px-2.5 py-1 text-xs font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
+                className="rounded border border-gray-300 min-h-[44px] px-4 py-2 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
               >
                 {item.isExcluded ? 'Include' : 'Exclude'}
               </button>

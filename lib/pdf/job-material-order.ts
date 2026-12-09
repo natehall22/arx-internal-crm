@@ -1,13 +1,15 @@
 /**
- * One-page "Materials Order Sheet" PDF — emailed or handed to the supplier.
+ * "Materials Order Sheet" PDF — emailed or handed to the supplier.
  *
  * Visual sibling of the Job Run Sheet PDF, in violet instead of magenta, so the two documents ops
- * sends are instantly tellable apart on a desk. Same hard rule: it fits on one page. Rows draw into
- * a bounded cursor and stop rather than spilling onto a second sheet a supplier will never see.
+ * sends are instantly tellable apart on a desk. One page when it fits; never cuts content: a long
+ * order flows onto further pages (small "continued" header, "Page N of M"), and the received-by
+ * signature lines sit on the LAST page. A supplier must never get an order with rows missing.
  */
 import { jsPDF } from 'jspdf'
 
 import type { JobMaterialOrderData } from '@/lib/job-material-order'
+import { materialQtyDiffers } from '@/lib/materials-order-overrides'
 
 /** Deliberately loud, and deliberately not the run sheet's magenta. */
 const ACCENT: [number, number, number] = [112, 0, 224]
@@ -20,8 +22,10 @@ const PAGE_W = 612
 const PAGE_H = 792
 const MARGIN = 32
 const CONTENT_W = PAGE_W - MARGIN * 2
-/** Nothing may draw below this — the footer owns the rest. */
+/** Nothing may draw below this — the footer owns the rest. A row that would cross it starts a new page. */
 const BODY_FLOOR = PAGE_H - 64
+/** Where content starts on a continuation page, under its small header. */
+const CONT_TOP = 56
 
 function setFill(doc: jsPDF, c: [number, number, number]) {
   doc.setFillColor(c[0], c[1], c[2])
@@ -57,29 +61,31 @@ function formatPhone(phone: string | null): string | null {
   return phone
 }
 
-/** Most wrapped lines a PRODUCT / ACCESSORIES block prints before it says how many it left off. */
-export const SPEC_MAX_LINES = 6
-
-export function capSpecLines(all: string[], max: number = SPEC_MAX_LINES): { lines: string[]; hidden: number } {
-  if (all.length <= max) return { lines: all, hidden: 0 }
-  // The "+ N more" marker takes the last slot, so the block never grows past `max` rows.
-  const lines = all.slice(0, max - 1)
-  return { lines, hidden: all.length - lines.length }
-}
-
 export function generateJobMaterialOrderPDF(data: JobMaterialOrderData): Buffer {
   return renderJobMaterialOrderPDF(data).pdf
 }
 
-/**
- * Same renderer, also reporting whether rows were trimmed to fit one page. A purchase order
- * that was trimmed must not be emailed — the supplier cannot see "the rest is in the CRM".
- */
-export function renderJobMaterialOrderPDF(data: JobMaterialOrderData): { pdf: Buffer; truncated: boolean } {
+/** Same renderer; the sheet never trims, so there is no "truncated" answer to check any more. */
+export function renderJobMaterialOrderPDF(data: JobMaterialOrderData): { pdf: Buffer } {
   const doc = new jsPDF({ unit: 'pt', format: 'letter' })
   const po = data.purchaseOrder
-  /** A PO block line that did not fit — reported like a trimmed row. */
-  let truncatedSpec = false
+
+  // `y` is the cursor; `ensure` starts a new page rather than drawing past BODY_FLOOR.
+  let y = 0
+  const ensure = (h: number): void => {
+    if (y + h > BODY_FLOOR) {
+      doc.addPage()
+      y = CONT_TOP
+    }
+  }
+  /** Draws wrapped lines at x, one per `lineH`, carrying over to the next page as needed. */
+  const drawLines = (lines: string[], x: number, lineH: number): void => {
+    for (const line of lines) {
+      ensure(lineH)
+      doc.text(line, x, y)
+      y += lineH
+    }
+  }
 
   // ---- Masthead -------------------------------------------------------------
   setFill(doc, ACCENT)
@@ -103,7 +109,7 @@ export function renderJobMaterialOrderPDF(data: JobMaterialOrderData): { pdf: Bu
   doc.text(safe(data.customerName), PAGE_W - MARGIN, 27, { align: 'right' })
 
   // ---- Job facts strip ------------------------------------------------------
-  let y = 62
+  y = 62
   setFill(doc, ACCENT_TINT)
   doc.rect(0, y, PAGE_W, 34, 'F')
 
@@ -152,17 +158,20 @@ export function renderJobMaterialOrderPDF(data: JobMaterialOrderData): { pdf: Bu
       setText(doc, ACCENT)
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(8)
+      ensure(14)
       doc.text(label, MARGIN, y)
       setText(doc, INK)
       doc.setFont('helvetica', label === 'DELIVER ON' ? 'bold' : 'normal')
       doc.setFontSize(10)
-      const { lines, hidden } = capSpecLines(doc.splitTextToSize(safe(body), CONTENT_W - 110) as string[], 3)
-      lines.forEach((line, i) => doc.text(line, MARGIN + 110, y + i * 12))
-      if (hidden > 0) truncatedSpec = true
-      y += Math.max(1, lines.length) * 12 + 6
+      const lines = doc.splitTextToSize(safe(body), CONTENT_W - 110) as string[]
+      const top = y
+      drawLines(lines, MARGIN + 110, 12)
+      if (y === top) y += 12
+      y += 6
     }
     if (po.changes.length > 0) {
       y += 4
+      ensure(40)
       setText(doc, ACCENT)
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(9)
@@ -176,10 +185,8 @@ export function renderJobMaterialOrderPDF(data: JobMaterialOrderData): { pdf: Bu
       doc.setFont('helvetica', 'normal')
       doc.setFontSize(9)
       const changeLines = po.changes.flatMap((c) => doc.splitTextToSize(safe(`- ${c}`), CONTENT_W) as string[])
-      const { lines, hidden } = capSpecLines(changeLines, 8)
-      lines.forEach((line, i) => doc.text(line, MARGIN, y + i * 11))
-      if (hidden > 0) truncatedSpec = true
-      y += lines.length * 11 + 6
+      drawLines(changeLines, MARGIN, 11)
+      y += 6
     }
     y += 8
   }
@@ -196,28 +203,24 @@ export function renderJobMaterialOrderPDF(data: JobMaterialOrderData): { pdf: Bu
     setText(doc, ACCENT)
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(8)
+    ensure(14)
     doc.text(label, MARGIN, y)
     setText(doc, INK)
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(10)
-    // Capped so a long review answer can never push the order itself off the page — but never
-    // silently: a dropped accessory line is an item the supplier never sees.
-    const { lines, hidden } = capSpecLines(doc.splitTextToSize(safe(body), CONTENT_W - 110) as string[])
-    lines.forEach((line, i) => doc.text(line, MARGIN + 110, y + i * 12))
-    if (hidden > 0) {
-      truncatedSpec = true
-      setText(doc, ACCENT)
-      doc.setFont('helvetica', 'bold')
-      doc.setFontSize(9)
-      doc.text(`+ ${hidden} more line${hidden === 1 ? '' : 's'} - see the job in the CRM`, MARGIN + 110, y + lines.length * 12)
-    }
-    y += (Math.max(1, lines.length) + (hidden > 0 ? 1 : 0)) * 12 + 6
+    // Every line prints; a long answer flows onto the next page rather than being cut.
+    const lines = doc.splitTextToSize(safe(body), CONTENT_W - 110) as string[]
+    const top = y
+    drawLines(lines, MARGIN + 110, 12)
+    if (y === top) y += 12
+    y += 6
   }
   if (data.product || data.accessories) y += 10
 
   // Change orders are dollars + free text — nothing they add or remove is in the quantities below,
   // so they print loudly above the order rather than as a footnote.
   if (data.changeOrders.length > 0) {
+    ensure(40)
     setText(doc, ACCENT)
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(9)
@@ -227,42 +230,31 @@ export function renderJobMaterialOrderPDF(data: JobMaterialOrderData): { pdf: Bu
     doc.setLineWidth(1)
     doc.line(MARGIN, y, PAGE_W - MARGIN, y)
     y += 13
-    // Capped so a CO-heavy job still leaves room for the order itself.
-    for (const co of data.changeOrders.slice(0, 4)) {
+    // Every change order prints in full — a dropped CO line is work the supplier never hears about.
+    for (const co of data.changeOrders) {
+      ensure(24)
       setText(doc, INK)
       doc.setFont('helvetica', 'bold')
       doc.setFontSize(9)
       doc.text(safe(co.label), MARGIN, y)
       doc.setFont('helvetica', 'normal')
-      // Capped, but never silently — a dropped CO line is work the supplier never hears about.
-      const { lines, hidden } = capSpecLines(doc.splitTextToSize(safe(co.body), CONTENT_W - 170) as string[], 3)
-      lines.forEach((line, i) => doc.text(line, MARGIN + 170, y + i * 11))
-      if (hidden > 0) {
-        truncatedSpec = true
-        setText(doc, ACCENT)
-        doc.setFont('helvetica', 'bold')
-        doc.text(`+ ${hidden} more line${hidden === 1 ? '' : 's'} - see the job in the CRM`, MARGIN + 170, y + lines.length * 11)
-      }
-      y += (Math.max(1, lines.length) + (hidden > 0 ? 1 : 0)) * 11 + 5
-    }
-    if (data.changeOrders.length > 4) {
-      truncatedSpec = true
-      setText(doc, MUTED)
-      doc.setFontSize(8)
-      doc.text(`+ ${data.changeOrders.length - 4} more - see the job in the CRM`, MARGIN, y)
-      y += 11
+      const lines = doc.splitTextToSize(safe(co.body), CONTENT_W - 170) as string[]
+      const top = y
+      drawLines(lines, MARGIN + 170, 11)
+      if (y === top) y += 11
+      y += 5
     }
     y += 12
   }
 
   // ---- Sections -------------------------------------------------------------
   const QTY_X = PAGE_W - MARGIN
-  let truncated = false
 
   if (data.isEmpty) {
     setText(doc, MUTED)
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(10)
+    ensure(34)
     doc.text(
       'No measurement or sold scope on this job yet, so there is nothing to order.',
       MARGIN,
@@ -273,11 +265,7 @@ export function renderJobMaterialOrderPDF(data: JobMaterialOrderData): { pdf: Bu
   }
 
   for (const section of data.sections) {
-    if (truncated) break
-    if (y + 40 > BODY_FLOOR) {
-      truncated = true
-      break
-    }
+    ensure(40)
 
     setText(doc, ACCENT)
     doc.setFont('helvetica', 'bold')
@@ -291,10 +279,7 @@ export function renderJobMaterialOrderPDF(data: JobMaterialOrderData): { pdf: Bu
 
     for (const row of section.rows) {
       // A row needs its label line plus at least one detail line to be worth starting.
-      if (y + 24 > BODY_FLOOR) {
-        truncated = true
-        break
-      }
+      ensure(24)
 
       setText(doc, INK)
       doc.setFont('helvetica', 'bold')
@@ -312,7 +297,7 @@ export function renderJobMaterialOrderPDF(data: JobMaterialOrderData): { pdf: Bu
       const detailParts: string[] = []
       if (row.detail) detailParts.push(row.detail)
       if (row.note) detailParts.push(row.note)
-      if (row.isEdited && row.computedQty) {
+      if (row.isEdited && row.computedQty && materialQtyDiffers(row.qty, row.computedQty)) {
         detailParts.push(`Edited — CRM computed ${row.computedQty}`)
       }
 
@@ -323,14 +308,10 @@ export function renderJobMaterialOrderPDF(data: JobMaterialOrderData): { pdf: Bu
         for (const part of detailParts) {
           const lines = doc.splitTextToSize(safe(part), detailW) as string[]
           for (const line of lines) {
-            if (y > BODY_FLOOR) {
-              truncated = true
-              break
-            }
+            ensure(9.5)
             doc.text(line, MARGIN, y)
             y += 9.5
           }
-          if (truncated) break
         }
       }
 
@@ -342,65 +323,70 @@ export function renderJobMaterialOrderPDF(data: JobMaterialOrderData): { pdf: Bu
       }
       // Clear of the rule before the next row's baseline, or the line strikes through its text.
       y += 15
-      if (truncated) break
     }
 
     y += 12
   }
 
   // ---- Not on this order (supplier PO only) --------------------------------
-  if (po && po.notOnThisOrder.length > 0 && !truncated) {
-    if (y + 30 > BODY_FLOOR) {
-      truncated = true
-    } else {
-      setText(doc, MUTED)
-      doc.setFont('helvetica', 'bold')
-      doc.setFontSize(8)
-      doc.text('NOT ON THIS ORDER', MARGIN, y)
-      y += 11
-      doc.setFont('helvetica', 'normal')
-      for (const line of po.notOnThisOrder) {
-        if (y > BODY_FLOOR) {
-          truncated = true
-          break
-        }
-        doc.text(safe(line), MARGIN, y)
-        y += 10
-      }
-      y += 6
-    }
-  }
-
-  // ---- Received-by block ----------------------------------------------------
-  if (!truncated && y + 54 < BODY_FLOOR) {
-    setDraw(doc, RULE)
-    doc.setLineWidth(0.5)
-    const lineY = y + 26
-    doc.line(MARGIN, lineY, MARGIN + 200, lineY)
-    doc.line(MARGIN + 224, lineY, MARGIN + 344, lineY)
+  if (po && po.notOnThisOrder.length > 0) {
+    ensure(30)
     setText(doc, MUTED)
-    doc.setFont('helvetica', 'normal')
+    doc.setFont('helvetica', 'bold')
     doc.setFontSize(8)
-    doc.text('Delivered / received by', MARGIN, lineY + 11)
-    doc.text('Date', MARGIN + 224, lineY + 11)
+    doc.text('NOT ON THIS ORDER', MARGIN, y)
+    y += 11
+    doc.setFont('helvetica', 'normal')
+    for (const line of po.notOnThisOrder) {
+      ensure(10)
+      doc.text(safe(line), MARGIN, y)
+      y += 10
+    }
+    y += 6
   }
 
-  // ---- Footer ---------------------------------------------------------------
+  // ---- Received-by block (last page only) -----------------------------------
+  if (y + 54 >= BODY_FLOOR) {
+    doc.addPage()
+    y = CONT_TOP
+  }
   setDraw(doc, RULE)
   doc.setLineWidth(0.5)
-  doc.line(MARGIN, PAGE_H - 46, PAGE_W - MARGIN, PAGE_H - 46)
-
+  const lineY = y + 26
+  doc.line(MARGIN, lineY, MARGIN + 200, lineY)
+  doc.line(MARGIN + 224, lineY, MARGIN + 344, lineY)
   setText(doc, MUTED)
   doc.setFont('helvetica', 'normal')
-  doc.setFontSize(7.5)
-  doc.text(
-    truncated
-      ? safe(`Job ${data.jobNumber} · Trimmed to one page - full list is on the job in the CRM`)
-      : safe(`Job ${data.jobNumber} · Confirm counts on site before the truck leaves`),
-    MARGIN,
-    PAGE_H - 33
-  )
-  doc.text(safe(data.orgName), PAGE_W - MARGIN, PAGE_H - 33, { align: 'right' })
+  doc.setFontSize(8)
+  doc.text('Delivered / received by', MARGIN, lineY + 11)
+  doc.text('Date', MARGIN + 224, lineY + 11)
 
-  return { pdf: Buffer.from(doc.output('arraybuffer')), truncated: truncated || truncatedSpec }
+  // ---- Footer on every page; "continued" header + page numbers when there is more than one ----
+  const total = doc.getNumberOfPages()
+  for (let n = 1; n <= total; n += 1) {
+    doc.setPage(n)
+    if (n > 1) {
+      setText(doc, INK)
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(8.5)
+      const head = safe(`Job ${data.jobNumber} · ${data.address || '-'} · continued · page ${n} of ${total}`)
+      doc.text(doc.splitTextToSize(head, CONTENT_W)[0] ?? head, MARGIN, 26)
+      setDraw(doc, RULE)
+      doc.setLineWidth(0.6)
+      doc.line(MARGIN, 33, PAGE_W - MARGIN, 33)
+    }
+
+    setDraw(doc, RULE)
+    doc.setLineWidth(0.5)
+    doc.line(MARGIN, PAGE_H - 46, PAGE_W - MARGIN, PAGE_H - 46)
+
+    setText(doc, MUTED)
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(7.5)
+    doc.text(safe(`Job ${data.jobNumber} · Confirm counts on site before the truck leaves`), MARGIN, PAGE_H - 33)
+    doc.text(safe(data.orgName), PAGE_W - MARGIN, PAGE_H - 33, { align: 'right' })
+    if (total > 1) doc.text(`Page ${n} of ${total}`, PAGE_W / 2, PAGE_H - 20, { align: 'center' })
+  }
+
+  return { pdf: Buffer.from(doc.output('arraybuffer')) }
 }

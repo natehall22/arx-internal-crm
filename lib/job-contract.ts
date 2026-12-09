@@ -222,6 +222,21 @@ export function contractProductText(contracts: JobSignedContract[]): string | nu
 }
 
 /**
+ * THE "materials & products" value: ops' run-sheet edit, else the project review, else the project
+ * product summary, else the signed contract (the contract only fills a blank — ops' later product
+ * notes are usually more specific). The run sheet, supplier sheet and job materials brief all use this.
+ */
+export function resolveMaterialsAndProducts(input: {
+  override?: string | null
+  review?: string | null
+  productSummary?: string | null
+  contractText?: string | null
+}): string | null {
+  const pick = (v: string | null | undefined) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  return pick(input.override) ?? pick(input.review) ?? pick(input.productSummary) ?? pick(input.contractText)
+}
+
+/**
  * The contract's "additional products", as add-on lines. Skipped only when the whole text is
  * already named by a sold proposal adder ("Gutters" vs the "Seamless Gutters" adder), so the crew
  * isn't told twice. Never skipped because an adder merely appears inside a longer entry: in

@@ -1,20 +1,6 @@
 /** @jest-environment node */
 import type { JobMaterialOrderData } from '@/lib/job-material-order'
-import { capSpecLines, generateJobMaterialOrderPDF, SPEC_MAX_LINES } from '@/lib/pdf/job-material-order'
-
-describe('capSpecLines', () => {
-  it('prints everything when it fits', () => {
-    const all = ['a', 'b', 'c', 'd', 'e', 'f']
-    expect(capSpecLines(all)).toEqual({ lines: all, hidden: 0 })
-  })
-
-  it('never drops a line without counting it, and keeps the block within the cap', () => {
-    const all = ['1', '2', '3', '4', '5', '6', '7', '8']
-    const { lines, hidden } = capSpecLines(all)
-    expect(lines.length + 1).toBe(SPEC_MAX_LINES)
-    expect(lines.length + hidden).toBe(all.length)
-  })
-})
+import { generateJobMaterialOrderPDF } from '@/lib/pdf/job-material-order'
 
 describe('generateJobMaterialOrderPDF', () => {
   const base: JobMaterialOrderData = {
@@ -33,28 +19,41 @@ describe('generateJobMaterialOrderPDF', () => {
     generatedAt: '2026-09-29T12:00:00.000Z',
   }
 
-  it('says how many accessory lines it left off', () => {
-    const accessories = Array.from({ length: 8 }, (_, i) => `Accessory ${i + 1}`).join('\n')
-    const pdf = generateJobMaterialOrderPDF({ ...base, accessories }).toString('latin1')
-    expect(pdf).toContain('Accessory 5')
-    expect(pdf).not.toContain('Accessory 6')
-    expect(pdf).toContain('+ 3 more lines - see the job in the CRM')
+  const pageCount = (pdf: string) => (pdf.match(/\/Type \/Page(?!s)/g) ?? []).length
+  const mkRow = (i: number) => ({
+    key: `r${i}`, label: `Item ${i}`, qty: `${i} EA`, detail: `detail ${i}`, status: 'ready' as const, note: null,
+    computedQty: `${i} EA`, computedDetail: null, computedNote: null, isExcluded: false, isEdited: false, overrideNote: null,
   })
 
-  it('prints a short accessory list whole, with no marker', () => {
-    const pdf = generateJobMaterialOrderPDF({ ...base, accessories: '1 Pipe Boot\nChimney flashing' }).toString('latin1')
-    expect(pdf).toContain('Chimney flashing')
+  it('prints a long accessory list and long change orders in full, no "more lines" marker', () => {
+    const accessories = Array.from({ length: 12 }, (_, i) => `Accessory ${i + 1}`).join('\n')
+    const body = Array.from({ length: 9 }, (_, i) => `CO item ${i + 1}`).join('\n')
+    const changeOrders = Array.from({ length: 6 }, (_, i) => ({ label: `Change order CO-00${i + 1}`, body }))
+    const pdf = generateJobMaterialOrderPDF({ ...base, accessories, changeOrders }).toString('latin1')
+    expect(pdf).toContain('Accessory 12')
+    expect(pdf).toContain('Change order CO-006')
+    expect(pdf).toContain('CO item 9')
     expect(pdf).not.toContain('more line')
   })
 
-  it('says how many lines of a long change order it left off', () => {
-    const body = Array.from({ length: 5 }, (_, i) => `CO item ${i + 1}`).join('\n')
-    const pdf = generateJobMaterialOrderPDF({
-      ...base,
-      changeOrders: [{ label: 'Change order CO-001', body }],
-    }).toString('latin1')
-    expect(pdf).toContain('CO item 2')
-    expect(pdf).not.toContain('CO item 3')
-    expect(pdf).toContain('+ 3 more lines - see the job in the CRM')
+  it('prints a short accessory list whole on one page with no page numbers', () => {
+    const pdf = generateJobMaterialOrderPDF({ ...base, accessories: '1 Pipe Boot\nChimney flashing' }).toString('latin1')
+    expect(pdf).toContain('Chimney flashing')
+    expect(pageCount(pdf)).toBe(1)
+    expect(pdf).not.toContain('Page 1 of')
+    expect(pdf).toContain('Delivered / received by')
+  })
+
+  it('a long order flows onto more pages with every row, a continued header, and signatures on the last page only', () => {
+    const rows = Array.from({ length: 80 }, (_, i) => mkRow(i + 1))
+    const pdf = generateJobMaterialOrderPDF({ ...base, isEmpty: false, sections: [{ title: 'Shingles', rows }] }).toString('latin1')
+    const total = pageCount(pdf)
+    expect(total).toBeGreaterThanOrEqual(2)
+    for (let i = 1; i <= 80; i += 1) expect(pdf).toContain(`(Item ${i})`)
+    for (let n = 1; n <= total; n += 1) expect(pdf).toContain(`(Page ${n} of ${total})`)
+    expect(pdf).toContain(`continued`)
+    expect(pdf.split('(Delivered / received by)').length - 1).toBe(1)
+    expect(pdf.indexOf('(Delivered / received by)')).toBeGreaterThan(pdf.indexOf('(Item 80)'))
+    expect(pdf).not.toContain('Trimmed to one page')
   })
 })

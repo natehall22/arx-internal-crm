@@ -726,11 +726,7 @@ export function buildSupplierOrderPreview(
 
   let pdf: Buffer | null = null
   if (!isCancel && lines.length > 0) {
-    const rendered = renderJobMaterialOrderPDF(sheet)
-    pdf = rendered.pdf
-    if (rendered.truncated && !req.manual && supplier.connectionType !== 'api') {
-      blockers.push('This order does not fit on one page, so it cannot be emailed from here. Download the order sheet and email it yourself.')
-    }
+    pdf = renderJobMaterialOrderPDF(sheet).pdf
   }
 
   const email = composeSupplierOrderEmail({

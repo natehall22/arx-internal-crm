@@ -34,7 +34,7 @@ export default function NotesSheetButton({ customerId, dealId, canSeeMoney, surf
     <>
       <Button variant="secondary" className="lg:hidden" onClick={() => setOpen(true)}>Notes</Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent title="Notes" className="h-[100dvh] max-h-[100dvh] gap-2 overflow-hidden rounded-none p-3 sm:h-[100dvh] sm:max-w-none sm:rounded-none">
+        <DialogContent title="Notes" showClose className="h-[100dvh] max-h-[100dvh] gap-2 overflow-hidden rounded-none p-3 sm:h-[100dvh] sm:max-w-none sm:rounded-none">
           {open ? <ThreadPanel customerId={customerId} dealId={dealId} variant="sheet" canSeeMoney={canSeeMoney} surface={surface} /> : null}
         </DialogContent>
       </Dialog>

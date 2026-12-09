@@ -8,7 +8,7 @@ import { join } from 'path'
 const src = readFileSync(join(process.cwd(), 'app/ops/jobs/[id]/JobDetailClient.tsx'), 'utf8')
 
 const CARDS = [
-  'JobTradesCard', 'FinalPhotosCard', 'SupplierOrdersCard', 'MaterialsOrderCard', 'JobMaterialsCard', 'SoldScopeCard', 'JobRoofingBrief',
+  'JobTradesCard', 'FinalPhotosCard', 'SupplierOrdersCard', 'MaterialsOrderCard', 'JobMaterialsCard', 'SoldScopeCard',
   'OperationsSnapshotCard', 'JobFileWorkspaceCard', 'JobPaymentsCard', 'JobInvoicesCard', 'JobWorkOrdersCard', 'ChangeOrdersSection',
   'InsuranceCard', 'PayrollAttributionEditor', 'JobRunSheetRow', 'JobCustomerRow', 'JobSectionHeader', 'JobProgressNext', 'JobQuickLinks',
   'SettledExternallyCard', 'JobReadyToPayBanner', 'CompleteJobModal',

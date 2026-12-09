@@ -1038,10 +1038,6 @@
     "radius": 4,
     "solid": 2
   },
-  "components/ops/JobRoofingBrief.tsx": {
-    "card": 1,
-    "radius": 3
-  },
   "components/ops/JobSoldScopeSummary.tsx": {
     "radius": 4
   },

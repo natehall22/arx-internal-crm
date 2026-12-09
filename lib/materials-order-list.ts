@@ -222,8 +222,8 @@ export function buildMaterialsOrderList(input: MaterialsOrderInput): MaterialsOr
     items.push({
       key: 'ice_water_valleys',
       label: 'Ice & water shield (valleys)',
-      qty: `${rolls} roll${rolls === 1 ? '' : 's'} if needed`,
-      detail: `valleys ${fmtLf(valleysLf)} LF @ ${cov.iceWaterLfPerRoll} LF/roll`,
+      qty: `${rolls} roll${rolls === 1 ? '' : 's'}`,
+      detail: `If needed — valleys ${fmtLf(valleysLf)} LF @ ${cov.iceWaterLfPerRoll} LF/roll`,
       status: 'confirm',
       note: 'Valley ice & water is run only on complex valleys — confirm before ordering.',
     })
@@ -239,8 +239,8 @@ export function buildMaterialsOrderList(input: MaterialsOrderInput): MaterialsOr
     items.push({
       key: 'drip_edge',
       label: 'Drip edge',
-      qty: `${sticks} sticks if needed`,
-      detail: `${fmtLf(dripLf)} LF @ ${DRIP_EDGE_LF_PER_STICK}' sticks${pos(linear?.drip_edge_lf) > 0 ? '' : ' (eaves + rakes)'}`,
+      qty: `${sticks} sticks`,
+      detail: `If needed — ${fmtLf(dripLf)} LF @ ${DRIP_EDGE_LF_PER_STICK}' sticks${pos(linear?.drip_edge_lf) > 0 ? '' : ' (eaves + rakes)'}`,
       status: 'confirm',
       note: 'Not ordered on every job — confirm existing drip edge / scope before adding.',
     })
@@ -253,8 +253,8 @@ export function buildMaterialsOrderList(input: MaterialsOrderInput): MaterialsOr
     items.push({
       key: 'step_flashing',
       label: 'Step flashing',
-      qty: `~${pieces} pieces`,
-      detail: `${fmtLf(stepLf)} LF measured, one piece per course`,
+      qty: `${pieces} pieces`,
+      detail: `Approximate count — ${fmtLf(stepLf)} LF measured, one piece per course`,
       status: 'confirm',
       note: 'Verify wall runs and reuse vs. replace on site.',
     })
@@ -278,8 +278,8 @@ export function buildMaterialsOrderList(input: MaterialsOrderInput): MaterialsOr
   items.push({
     key: 'pipe_boots',
     label: 'Pipe boots',
-    qty: penetrations > 0 ? `${penetrations} (from measure)` : null,
-    detail: null,
+    qty: penetrations > 0 ? `${penetrations}` : null,
+    detail: penetrations > 0 ? 'From the measurement' : null,
     status: 'manual',
     note:
       penetrations > 0
