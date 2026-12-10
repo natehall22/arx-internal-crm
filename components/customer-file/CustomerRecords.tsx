@@ -7,7 +7,7 @@ import YardMeasureCard from '@/components/area-measure/YardMeasureCard'
 import ServicePlansCard from '@/components/service-plans/ServicePlansCard'
 import CustomerInvoicesCard from '@/components/billing/CustomerInvoicesCard'
 import { loadCustomerDocuments } from '@/lib/customer-documents'
-import type { CustomerExtras } from '@/lib/customer-file/customer-extras'
+import type { CustomerExtras, HeaderExtras } from '@/lib/customer-file/customer-extras'
 import { createServiceClient } from '@/lib/supabase/service'
 
 /**
@@ -57,7 +57,7 @@ export async function CustomerDocuments({ customerId, orgId, extras }: { custome
  * display-mode rules; `property` false for a builder, where Add lots leads) and "New deal" = the one deal creator
  * (CreateAddOnOpportunityButton: asks which property first when there are 2+). Wraps on a phone; nothing to show = nothing rendered.
  */
-export function HeaderAddActions({ customerId, customerName, extras, property, newDeal, propertiesHref }: { customerId: string; customerName: string | null; extras: CustomerExtras; property: boolean; newDeal: boolean; propertiesHref?: string }) {
+export function HeaderAddActions({ customerId, customerName, extras, property, newDeal, propertiesHref }: { customerId: string; customerName: string | null; extras: HeaderExtras; property: boolean; newDeal: boolean; propertiesHref?: string }) {
   if (!property && !newDeal) return null
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="header-add-actions">

@@ -130,7 +130,7 @@ export async function POST(
     if (insertError || !opportunity?.id) {
       console.error('Add-on opportunity insert failed:', insertError)
       return NextResponse.json(
-        { error: insertError?.message || 'Failed to create add-on opportunity' },
+        { error: insertError?.message || 'Could not create the deal.' },
         { status: 500 }
       )
     }

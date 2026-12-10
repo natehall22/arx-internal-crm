@@ -1,7 +1,7 @@
 import Nav from '@/components/Nav'
 import FileHeader from '@/components/customer-file/FileHeader'
 import { HeaderAddActions } from '@/components/customer-file/CustomerRecords'
-import { loadCustomerExtrasOnce } from '@/lib/customer-file/customer-extras'
+import { loadHeaderExtras } from '@/lib/customer-file/customer-extras'
 import DesktopOnly from '@/components/customer-file/DesktopOnly'
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import { requireAuth } from '@/lib/auth'
@@ -25,10 +25,13 @@ export default async function CustomerFileLayout({ children, params }: { childre
   const orgProfile = await loadOrgProfile(admin, ctx.viewer.orgId)
   const lastContact = orgProfile.features.servicePlans || orgProfile.features.projectTools ? ((await loadLastContacts(admin, ctx.viewer.orgId, authUser.id, [params.customerId])).get(params.customerId) ?? null) : undefined
   // A builder (new-build category, property tools on) gets the lots path up front. Anyone else: null, with no extra read.
-  const builder = await loadBuilderState(ctx.viewer, params.customerId, ctx.category).catch(() => null)
+  // Both reads are independent: run them together. The slim header read, not the Overview's full one.
+  const [builder, extras] = await Promise.all([
+    loadBuilderState(ctx.viewer, params.customerId, ctx.category).catch(() => null),
+    loadHeaderExtras(admin, ctx.viewer, params.customerId).catch(() => null),
+  ])
   // "+ Add property" and "New deal" beside the address from the first paint (the Properties card sits in the Overview section, which may be closed). No property button for a builder.
-  const extras = await loadCustomerExtrasOnce(admin, ctx.viewer, params.customerId).catch(() => null)
-  const headerAdds = extras ? <HeaderAddActions customerId={params.customerId} customerName={ctx.customer.name} extras={extras} property={!builder} newDeal={mayStartDeal(ctx.viewer, canEditCustomer)} propertiesHref={`/c/${params.customerId}/d/${params.dealId}/overview#properties`} /> : null
+  const headerAdds = extras ? <HeaderAddActions customerId={params.customerId} customerName={ctx.customer.name} extras={extras} property={!builder} newDeal={mayStartDeal(ctx.viewer, canEditCustomer, ctx.profile.role)} propertiesHref={`/c/${params.customerId}/d/${params.dealId}/overview#properties`} /> : null
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />

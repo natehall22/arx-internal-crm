@@ -118,6 +118,9 @@ describe('header "+ Add property"', () => {
     expect(layout).toContain('HeaderAddActions')
     expect(layout).toContain('property={!builder}')
     expect(layout).toContain('mayStartDeal(')
+    expect(layout).toContain('loadHeaderExtras') // the slim read, not the Overview's full one
+    expect(layout).not.toContain('loadCustomerExtrasOnce')
+    expect(layout).toMatch(/Promise\.all\(\[\s*loadBuilderState/)
     // New deal: ONE creator, in the header; not also on the Account card
     expect(await read('components/customer-file/AccountCard.tsx')).not.toContain('CreateAddOnOpportunityButton')
     expect(await read('components/customer-file/CustomerRecords.tsx')).toContain('<CreateAddOnOpportunityButton')

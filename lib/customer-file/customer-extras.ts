@@ -91,6 +91,34 @@ export async function loadCustomerExtras(admin: SupabaseClient, viewer: ThreadVi
   }
 }
 
+/** What the file header's "+ Add property" needs and nothing more (the full read below also loads field values, service plans, yard measures, lots tools and agreements). */
+export type HeaderExtras = Pick<CustomerExtras, 'access' | 'propertiesReady' | 'properties' | 'propertyFields' | 'lots'>
+
+/**
+ * The slim read for the deal header, which renders on EVERY deal page load (Overview closed or not): access, the property list and the
+ * property field definitions (the add dialog shows them), and for a property-tools company only the development names (the dialog's
+ * Development pick-list). The Add lots tools (trades, job rights, agreements) are left to the Properties card in Overview.
+ * null = the viewer may not read this customer. The Overview's full read stays {@link loadCustomerExtrasOnce}.
+ */
+export async function loadHeaderExtras(admin: SupabaseClient, viewer: ThreadViewer, customerId: string): Promise<HeaderExtras | null> {
+  const access = await resolveCustomerAccess(admin, viewer, customerId)
+  if (!access?.read) return null
+  const [props, defs, lotsOn] = await Promise.all([
+    loadCustomerProperties(admin, viewer.orgId, customerId, { includeInactive: true, accessNotes: access.accessNotes }),
+    loadCustomFieldDefinitions(admin, viewer.orgId),
+    access.edit ? isOrgFeatureOn(viewer.orgId, 'projectTools') : Promise.resolve(false),
+  ])
+  const propertyFields = definitionsForViewer(defs.definitions, isFieldRole(viewer)).filter((d) => d.entity === 'property')
+  const lots = lotsOn ? { developments: (await listDevelopments(admin, viewer.orgId)).map((d) => d.name), trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: false } : null
+  return {
+    access,
+    propertiesReady: props.ready,
+    properties: props.properties.map((p) => ({ ...p, custom_fields: valuesForViewer(p.custom_fields, propertyFields) })),
+    propertyFields,
+    lots,
+  }
+}
+
 /** React's per-request memo where it exists (the Next server runtime); a plain call elsewhere (jest). */
 const perRequest: <F extends (...args: never[]) => unknown>(fn: F) => F =
   typeof (React as { cache?: unknown }).cache === 'function' ? (React as unknown as { cache: <F>(fn: F) => F }).cache : (fn) => fn

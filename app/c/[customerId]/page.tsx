@@ -85,7 +85,7 @@ export default async function CustomerFileIndex({ params }: { params: { customer
           canViewJobBilling={canViewJobBilling}
           proposalWord={orgProfile.terms.proposal}
           category={category}
-          addProperty={<HeaderAddActions customerId={c.id} customerName={c.name} extras={extras} property={!builder} newDeal={mayStartDeal(viewer, extras.access.edit && canEditRecords)} />}
+          addProperty={<HeaderAddActions customerId={c.id} customerName={c.name} extras={extras} property={!builder} newDeal={mayStartDeal(viewer, extras.access.edit && canEditRecords, profile.role)} />}
         />
         <p className="px-1 text-ui-base text-ink">No deals yet.</p>
         {builder ? null : <CustomerRecords customerId={c.id} extras={extras} headerAdd />}

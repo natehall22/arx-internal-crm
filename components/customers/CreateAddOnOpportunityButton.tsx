@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { Button, Dialog, DialogContent, DialogFooter } from '@/components/ui'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import PackageTile from '@/components/service-plans/PackageTile'
+import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { useQuotePackages } from '@/hooks/useQuotePackages'
 import { quoteBuilderHref } from '@/lib/quotes/package-quote'
 import { propertyDisplayName, type Property } from '@/lib/properties'
@@ -28,8 +29,11 @@ interface Props {
  */
 export default function CreateAddOnOpportunityButton({ customerId, customerName = null, inline = false }: Props) {
   const router = useRouter()
-  const packages = useQuotePackages()
   const [pickPackage, setPickPackage] = useState(false)
+  // Header copy: no request on every page load. "Quote a package" shows from the company's features alone and the packages are asked for when it is tapped.
+  const features = useOrgFeatures()
+  const packagesOn = features.servicePlans && features.quoteApproval && !features.squaresPricing
+  const packages = useQuotePackages(!inline || pickPackage)
   const [quotePackage, setQuotePackage] = useState<string | null>(null)
   // A second tap while a deal is being made must not make a second deal (state arrives too late; a ref is set on the tap).
   const inFlight = useRef(false)
@@ -49,7 +53,13 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
     setError(null)
     setQuotePackage(pkg)
     const res = await fetch(`/api/customers/${customerId}/properties`, { cache: 'no-store' }).catch(() => null)
-    const data = (res && res.ok ? await res.json().catch(() => ({})) : {}) as { ready?: boolean; properties?: Property[] }
+    if (!res || !res.ok) {
+      // Never fall back to the plain confirm on a failed read: a customer with several houses would get a deal on the wrong address.
+      setError("Couldn't load properties. Try again.")
+      inFlight.current = false
+      return
+    }
+    const data = (await res.json().catch(() => ({}))) as { ready?: boolean; properties?: Property[] }
     const active = data.ready && Array.isArray(data.properties) ? data.properties.filter((p) => p.active) : []
     if (active.length >= 2) {
       setPicked('') // 2+ properties: nothing preselected, the person picks the house
@@ -90,7 +100,7 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
       const data = await response.json().catch(() => ({}))
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to create the deal')
+        throw new Error(data.error || 'Could not create the deal.')
       }
 
       if (data.opportunity_id && pkg) {
@@ -106,7 +116,7 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
 
       router.refresh()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create the deal')
+      setError(err instanceof Error ? err.message : 'Could not create the deal.')
     } finally {
       // After a successful save the page normally leaves; if it has not left after a short grace (navigation blocked or failed),
       // release the guard so the person is not stuck with a dead button. A tap inside the grace still cannot make a second deal.
@@ -135,7 +145,7 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
       {/* The add-on button is always the first child, exactly the old markup, so it never moves when packages finish loading.
           No packages (roofing, or a person who may not quote) = nothing else; otherwise "Quote a package" appears BELOW it. */}
       {addOnButton}
-      {packages.length > 0 ? (
+      {(inline ? packagesOn : packages.length > 0) ? (
         <Button type="button" variant="secondary" className="min-h-tap" disabled={creating} onClick={() => setPickPackage(true)}>
           Quote a package
         </Button>
@@ -143,6 +153,7 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
       {pickPackage ? (
         <Dialog open onOpenChange={(open) => !open && setPickPackage(false)}>
           <DialogContent title="Quote a package" description="Starts a new deal for this customer and opens the quote with the package on it.">
+            {packages.length === 0 ? <p className="text-ui-base text-ink">No packages to quote.</p> : null}
             <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="addon-packages">
               {packages.map((p) => (
                 <li key={p.id} className="flex flex-col">

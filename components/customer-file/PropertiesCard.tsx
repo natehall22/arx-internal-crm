@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import * as React from 'react'
 
@@ -123,6 +124,7 @@ export default function PropertiesCard({
   const [devNames, setDevNames] = React.useState(lots?.developments ?? [])
   // Lots were saved while the sheet stays open on its result: refresh the list only when it closes (switching the card's layout earlier would remount the sheet and reset it).
   const lotsDirty = React.useRef(false)
+  const saveBusy = React.useRef(false)
 
   // The header's Add lots saved lots: reload the list (a hook, so it sits above the early return below).
   useLotsChanged(() => { void reloadAfterLots(false) }) // the header's sheet refreshes the page itself
@@ -153,7 +155,17 @@ export default function PropertiesCard({
     return data.property
   }
 
+  // A double tap on Add must not post twice (the second would answer 409 "already on file" and toast an error over a good save).
   async function save() {
+    if (saveBusy.current) return
+    saveBusy.current = true
+    try {
+      await saveOnce()
+    } finally {
+      saveBusy.current = false
+    }
+  }
+  async function saveOnce() {
     if (!editing) return
     const f = editing.form
     const body: Record<string, unknown> = {
@@ -357,9 +369,9 @@ export default function PropertiesCard({
             </Button>
           ) : null}
           {activeCount >= 2 ? (
-            <a href={propertiesHref} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline">
+            <Link href={propertiesHref} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline">
               {activeCount} properties
-            </a>
+            </Link>
           ) : null}
         </div>
         {dialog}
