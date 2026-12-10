@@ -28,6 +28,7 @@ export function isPublicPath(pathname: string | null | undefined): boolean {
     pathname.startsWith('/q/') || // customer quote links (hashed per-link tokens; lib/quotes/links.ts)
     pathname.startsWith('/pay/') || // customer pay / save-card links (hashed per-link tokens; lib/online-payments/links.ts)
     pathname.startsWith('/m/') || // automatic customer email links: visit photos + unsubscribe (hashed per-message tokens; lib/customer-messages-db.ts)
+    pathname.startsWith('/book/') || // customer checkup self-booking links (hashed per-checkup tokens; lib/checkup-self-booking.ts)
     pathname === '/portal' ||
     pathname.startsWith('/portal/') || // customer portal: its own magic-link session (lib/portal/server.ts), never staff auth
     // compensation agreements a new hire signs from an email (hashed per-agreement tokens; no account needed)

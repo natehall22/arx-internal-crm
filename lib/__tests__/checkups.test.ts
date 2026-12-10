@@ -3,6 +3,7 @@ import {
   addMonthsYmd,
   checkupLabel,
   checkupOffsets,
+  DEFAULT_BOOKING_RULES,
   monthsBetweenYmd,
   parseCheckupPatch,
   readCheckupSettings,
@@ -13,7 +14,7 @@ const DEFAULTS = { inspectionMonths: [6, 12], touchEveryMonths: 12 }
 
 describe('checkup schedule', () => {
   it('defaults: off, inspections at 6 and 12, then a call every 12 months, nobody assigned', () => {
-    expect(readCheckupSettings({})).toEqual({ enabled: false, inspectionMonths: [6, 12], touchEveryMonths: 12, assigneeUserId: null })
+    expect(readCheckupSettings({})).toEqual({ enabled: false, inspectionMonths: [6, 12], touchEveryMonths: 12, assigneeUserId: null, booking: DEFAULT_BOOKING_RULES })
     expect(readCheckupSettings({ checkups_enabled: 'yes' }).enabled).toBe(false)
   })
 

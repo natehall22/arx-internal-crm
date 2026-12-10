@@ -5,17 +5,30 @@ import { useState } from 'react'
 import { Button, Card, CardContent, CardHeader, CardTitle, toast } from '@/components/ui'
 import { NumberChips } from '@/components/ui/number-chips'
 import { INSPECTION_CHIP_RULES, INSPECTION_PRESET_MONTHS, checkupExample, touchOptions } from '@/lib/checkups-settings-ui'
-import { parseTouchEveryMonths } from '@/lib/checkups-settings'
+import { BOOKING_HORIZON_MAX, BOOKING_SLOT_MINUTES, DEFAULT_BOOKING_RULES, parseBookingRules, parseTouchEveryMonths, type BookingRules } from '@/lib/checkups-settings'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import { ymdInZone } from '@/lib/service-plans'
 
-type Settings = { enabled: boolean; inspectionMonths: number[]; touchEveryMonths: number; assigneeUserId: string | null; canEdit: boolean }
-type Draft = { enabled: boolean; inspectionMonths: number[]; touchEveryMonths: number; assignee: string }
+type Settings = { enabled: boolean; inspectionMonths: number[]; touchEveryMonths: number; assigneeUserId: string | null; booking?: BookingRules; canEdit: boolean }
+type Draft = { enabled: boolean; inspectionMonths: number[]; touchEveryMonths: number; assignee: string; booking: BookingRules }
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const
+const BUFFER_CHOICES = [0, 15, 30, 45, 60, 90, 120]
+const NOTICE_CHOICES = [
+  { value: 0, label: 'Later today' },
+  { value: 1, label: 'Tomorrow' },
+  { value: 2, label: '2 days ahead' },
+  { value: 3, label: '3 days ahead' },
+  { value: 7, label: 'A week ahead' },
+]
+const HORIZON_CHOICES = [14, 21, 30, 45, 60].filter((n) => n <= BOOKING_HORIZON_MAX)
+const withCurrent = (list: number[], v: number) => (list.includes(v) ? list : [...list, v].sort((a, b) => a - b))
+const bookingKey = (b: BookingRules) => JSON.stringify(b)
 
 const field = 'min-h-tap rounded-ui border border-surface-line bg-surface px-3 text-base text-[#2c2c2a]'
 
 function toDraft(s: Settings): Draft {
-  return { enabled: s.enabled, inspectionMonths: [...s.inspectionMonths], touchEveryMonths: s.touchEveryMonths, assignee: s.assigneeUserId ?? '' }
+  return { enabled: s.enabled, inspectionMonths: [...s.inspectionMonths], touchEveryMonths: s.touchEveryMonths, assignee: s.assigneeUserId ?? '', booking: { ...(s.booking ?? DEFAULT_BOOKING_RULES), days: [...(s.booking ?? DEFAULT_BOOKING_RULES).days] } }
 }
 
 /**
@@ -36,10 +49,13 @@ export default function CheckupSettingsCard({ initial, users, timeZone = DEFAULT
   }
 
   const monthsChanged = draft.inspectionMonths.join(',') !== saved.inspectionMonths.join(',')
-  const dirty = draft.enabled !== saved.enabled || monthsChanged || draft.touchEveryMonths !== saved.touchEveryMonths || draft.assignee !== saved.assignee
+  const bookingChanged = bookingKey(draft.booking) !== bookingKey(saved.booking)
+  const bookingCheck = parseBookingRules(draft.booking)
+  const bookingError = 'error' in bookingCheck ? bookingCheck.error : null
+  const dirty = draft.enabled !== saved.enabled || monthsChanged || draft.touchEveryMonths !== saved.touchEveryMonths || draft.assignee !== saved.assignee || bookingChanged
   // Turned on, it needs a person and at least one inspection (same as before); turned off, nothing else matters.
   const complete = draft.inspectionMonths.length > 0 && draft.assignee !== ''
-  const canSave = canEdit && dirty && (!draft.enabled || complete)
+  const canSave = canEdit && dirty && (!draft.enabled || complete) && !(bookingChanged && bookingError)
 
   async function save() {
     const patch: Record<string, unknown> = {}
@@ -47,6 +63,7 @@ export default function CheckupSettingsCard({ initial, users, timeZone = DEFAULT
     if (monthsChanged && draft.inspectionMonths.length > 0) patch.inspectionMonths = draft.inspectionMonths
     if (draft.touchEveryMonths !== saved.touchEveryMonths && parseTouchEveryMonths(draft.touchEveryMonths) != null) patch.touchEveryMonths = draft.touchEveryMonths
     if (draft.assignee !== saved.assignee && draft.assignee !== '') patch.assigneeUserId = draft.assignee
+    if (bookingChanged && !bookingError) patch.booking = draft.booking
     if (Object.keys(patch).length === 0) return
     setSaving(true)
     const res = await fetch('/api/admin/settings', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'checkups', ...patch }) })
@@ -59,6 +76,7 @@ export default function CheckupSettingsCard({ initial, users, timeZone = DEFAULT
       inspectionMonths: 'inspectionMonths' in patch ? [...draft.inspectionMonths] : prev.inspectionMonths,
       touchEveryMonths: 'touchEveryMonths' in patch ? draft.touchEveryMonths : prev.touchEveryMonths,
       assignee: 'assigneeUserId' in patch ? draft.assignee : prev.assignee,
+      booking: 'booking' in patch ? { ...draft.booking, days: [...draft.booking.days] } : prev.booking,
     }))
     setJustSaved(true)
   }
@@ -119,6 +137,70 @@ export default function CheckupSettingsCard({ initial, users, timeZone = DEFAULT
               </label>
 
               <p className="rounded-ui bg-surface-subtle p-3 text-ui-base" data-testid="checkup-example">{example}</p>
+
+              <fieldset className="flex flex-col gap-3 rounded-ui border border-surface-line p-3" data-testid="checkup-booking-hours">
+                <legend className="px-1 text-ui-base font-bold">Online booking hours</legend>
+                <p className="text-ui-sm">Customers who get a booking link pick a time inside these hours. Busy times on the inspector’s calendar are never offered.</p>
+                <div className="flex flex-col gap-1">
+                  <span className="text-ui-sm font-semibold">Days</span>
+                  <div className="flex flex-wrap gap-2">
+                    {WEEKDAYS.map((w, i) => {
+                      const on = draft.booking.days.includes(i)
+                      return (
+                        <button
+                          key={w}
+                          type="button"
+                          aria-pressed={on}
+                          disabled={!canEdit || saving}
+                          onClick={() => change({ booking: { ...draft.booking, days: on ? draft.booking.days.filter((d) => d !== i) : [...draft.booking.days, i].sort((a, b) => a - b) } })}
+                          className={`min-h-tap min-w-[3rem] rounded-ui border px-2 text-ui-base font-semibold ${on ? 'border-[#2c2c2a] bg-[#2c2c2a] text-white' : 'border-surface-line bg-surface text-[#2c2c2a]'}`}
+                        >
+                          {w}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <label className="flex flex-col gap-1 text-ui-sm font-semibold">
+                    First visit starts
+                    <input type="time" step={900} value={draft.booking.start} disabled={!canEdit || saving} onChange={(e) => change({ booking: { ...draft.booking, start: e.target.value.slice(0, 5) } })} className={field} />
+                  </label>
+                  <label className="flex flex-col gap-1 text-ui-sm font-semibold">
+                    Last visit ends by
+                    <input type="time" step={900} value={draft.booking.end} disabled={!canEdit || saving} onChange={(e) => change({ booking: { ...draft.booking, end: e.target.value.slice(0, 5) } })} className={field} />
+                  </label>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <label className="flex flex-col gap-1 text-ui-sm font-semibold">
+                    Visit length
+                    <select value={draft.booking.slotMinutes} disabled={!canEdit || saving} onChange={(e) => change({ booking: { ...draft.booking, slotMinutes: Number(e.target.value) } })} className={field}>
+                      {BOOKING_SLOT_MINUTES.map((m) => <option key={m} value={m}>{m} minutes</option>)}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1 text-ui-sm font-semibold">
+                    Free time before and after
+                    <select value={draft.booking.bufferMinutes} disabled={!canEdit || saving} onChange={(e) => change({ booking: { ...draft.booking, bufferMinutes: Number(e.target.value) } })} className={field}>
+                      {withCurrent(BUFFER_CHOICES, draft.booking.bufferMinutes).map((m) => <option key={m} value={m}>{m === 0 ? 'None' : `${m} minutes`}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <label className="flex flex-col gap-1 text-ui-sm font-semibold">
+                    Earliest booking
+                    <select value={draft.booking.noticeDays} disabled={!canEdit || saving} onChange={(e) => change({ booking: { ...draft.booking, noticeDays: Number(e.target.value) } })} className={field}>
+                      {withCurrent(NOTICE_CHOICES.map((n) => n.value), draft.booking.noticeDays).map((v) => <option key={v} value={v}>{NOTICE_CHOICES.find((n) => n.value === v)?.label ?? `${v} days ahead`}</option>)}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1 text-ui-sm font-semibold">
+                    How far out
+                    <select value={draft.booking.horizonDays} disabled={!canEdit || saving} onChange={(e) => change({ booking: { ...draft.booking, horizonDays: Number(e.target.value) } })} className={field}>
+                      {withCurrent(HORIZON_CHOICES, draft.booking.horizonDays).map((v) => <option key={v} value={v}>{v} days</option>)}
+                    </select>
+                  </label>
+                </div>
+                {canEdit && bookingChanged && bookingError && <p className="text-ui-sm font-semibold text-danger">{bookingError}</p>}
+              </fieldset>
               {canEdit && !complete && <p className="text-ui-sm font-semibold text-danger">Pick a person and keep at least one inspection.</p>}
             </>
           )}

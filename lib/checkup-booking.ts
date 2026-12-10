@@ -6,6 +6,10 @@
  */
 import { formatInTimeZone, fromZonedTime } from 'date-fns-tz'
 
+import type { BookingRules } from '@/lib/checkups-settings'
+import { hasBufferedConflict, type BusyInterval } from '@/lib/scheduling-buffer'
+import { addDaysYmd, weekdayOfYmd, ymdInZone } from '@/lib/service-plans'
+
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/
 const HM_RE = /^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/
 
@@ -88,4 +92,85 @@ export function checkupEventText(f: CheckupEventFacts): { summary: string; descr
     f.inspectorName ? `Inspector: ${f.inspectorName}` : null,
   ].filter((x): x is string => !!x)
   return { summary, description: lines.join('\n'), ...(f.address ? { location: f.address } : {}) }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Customer self-booking: which times a customer may pick (2026-12-10, Nathan). Pure. The busy list comes from the server
+// (lib/checkup-self-booking.ts): the inspector's calendar free/busy, their other booked checkups and their appointments.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** One offered time: the company-local day and window, plus its instants. */
+export type BookingSlot = { date: string; start: string; end: string; startsAt: string; endsAt: string }
+
+/** A busy block; `bufferAfterMinutes` = the gap the block itself claims after it (another booked checkup claims the buffer). */
+export type SlotBusy = BusyInterval
+
+const pad2 = (n: number) => String(n).padStart(2, '0')
+const hmOf = (minutes: number) => `${pad2(Math.floor(minutes / 60))}:${pad2(minutes % 60)}`
+const minutesOf = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5))
+
+/** The instant of a company-local wall-clock time (DST-correct: 09:30 stays 09:30 on both sides of a change). */
+export function zonedInstant(ymd: string, hm: string, timeZone: string): Date {
+  return fromZonedTime(`${ymd}T${hm}:00`, timeZone)
+}
+
+/** The days a customer may be offered, before busy times: allowed weekdays from today + notice through today + horizon. */
+export function bookingDays(rules: Pick<BookingRules, 'days' | 'noticeDays' | 'horizonDays'>, today: string): string[] {
+  const out: string[] = []
+  for (let i = rules.noticeDays; i <= rules.horizonDays; i++) {
+    const d = addDaysYmd(today, i)
+    if (rules.days.includes(weekdayOfYmd(d))) out.push(d)
+  }
+  return out
+}
+
+/** Every slot on one day by the hours alone (no busy check): start, start + length, … while the visit ENDS by the end time. */
+export function daySlots(rules: Pick<BookingRules, 'start' | 'end' | 'slotMinutes'>, ymd: string, timeZone: string): BookingSlot[] {
+  const out: BookingSlot[] = []
+  const last = minutesOf(rules.end)
+  for (let m = minutesOf(rules.start); m + rules.slotMinutes <= last; m += rules.slotMinutes) {
+    const start = hmOf(m)
+    const end = hmOf(m + rules.slotMinutes)
+    // A wall-clock time the zone skips (spring forward at 2 AM) is never offered.
+    if (!wallClockExists(ymd, start, timeZone) || !wallClockExists(ymd, end, timeZone)) continue
+    out.push({ date: ymd, start, end, startsAt: zonedInstant(ymd, start, timeZone).toISOString(), endsAt: zonedInstant(ymd, end, timeZone).toISOString() })
+  }
+  return out
+}
+
+/** True when the slot, with the buffer before and after it, touches a busy block (the shared rule, lib/scheduling-buffer). */
+export function slotIsBusy(slot: Pick<BookingSlot, 'startsAt' | 'endsAt'>, busy: readonly SlotBusy[], bufferMinutes: number): boolean {
+  const s = new Date(slot.startsAt)
+  const e = new Date(slot.endsAt)
+  return busy.some((b) => hasBufferedConflict(s, e, new Date(b.start), new Date(b.end), bufferMinutes, bufferMinutes, { before: 0, after: b.bufferAfterMinutes ?? 0 }))
+}
+
+/**
+ * The times a customer may pick, grouped by day (days with nothing free are left out). `now` is the real clock: with no
+ * notice, a slot that already started today is not offered.
+ */
+export function availableSlots(input: { rules: BookingRules; timeZone: string; now: Date; busy: readonly SlotBusy[] }): Array<{ date: string; slots: BookingSlot[] }> {
+  const { rules, timeZone, now, busy } = input
+  const today = ymdInZone(now, timeZone)
+  const out: Array<{ date: string; slots: BookingSlot[] }> = []
+  for (const d of bookingDays(rules, today)) {
+    const slots = daySlots(rules, d, timeZone).filter((s) => Date.parse(s.startsAt) > now.getTime() && !slotIsBusy(s, busy, rules.bufferMinutes))
+    if (slots.length) out.push({ date: d, slots })
+  }
+  return out
+}
+
+/** The UTC window to read busy times for: the first offered day's start minus the buffer, to the last day's end plus it. */
+export function busyWindow(rules: BookingRules, days: readonly string[], timeZone: string): { from: Date; to: Date } | null {
+  if (days.length === 0) return null
+  const pad = rules.bufferMinutes * 60_000
+  return {
+    from: new Date(zonedInstant(days[0], rules.start, timeZone).getTime() - pad),
+    to: new Date(zonedInstant(days[days.length - 1], rules.end, timeZone).getTime() + pad),
+  }
+}
+
+/** "Tuesday, Jan 6" in plain words, from a company-local day. */
+export function dayLabel(ymd: string): string {
+  return new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${ymd}T12:00:00Z`))
 }

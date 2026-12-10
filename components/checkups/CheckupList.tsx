@@ -33,6 +33,43 @@ async function act(id: string, payload: Record<string, unknown>): Promise<boolea
   return (await patchCheckup(id, payload)).ok
 }
 
+/** "Copy booking link": makes a fresh customer link (the old one stops working) and copies it; shows it if the phone won't copy. */
+function CopyBookingLink({ id }: { id: string }) {
+  const [busy, setBusy] = useState(false)
+  const [shown, setShown] = useState<string | null>(null)
+  const copy = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const res = await fetch(`/api/ops/checkups/${id}/booking-link`, { method: 'POST' })
+      const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string }
+      if (!res.ok || !data.url) return void toast.error(data.error || 'Could not make the link')
+      try {
+        await navigator.clipboard.writeText(data.url)
+        toast.success('Booking link copied. Any older link for this checkup no longer works.')
+        setShown(null)
+      } catch {
+        setShown(data.url)
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      <button type="button" disabled={busy} onClick={() => void copy()} className="inline-flex h-11 items-center self-start rounded-ui border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a]">
+        {busy ? 'Making link…' : 'Copy booking link'}
+      </button>
+      {shown && (
+        <label className="flex flex-col gap-1 text-ui-sm font-medium text-[#2c2c2a]">
+          Copy this link for the customer:
+          <input readOnly value={shown} onFocus={(e) => e.currentTarget.select()} className="min-h-tap rounded-ui border border-gray-300 bg-white px-2 text-base text-[#2c2c2a]" />
+        </label>
+      )}
+    </div>
+  )
+}
+
 function CheckupCard({ c, today, people, tzLabel }: { c: CheckupView; today: string; people: BookingPerson[]; tzLabel: string }) {
   const rw = useRoofingWord()
   const router = useRouter()
@@ -82,6 +119,7 @@ function CheckupCard({ c, today, people, tzLabel }: { c: CheckupView; today: str
 
       <div className="mt-3 flex flex-col gap-2">
         {open && c.kind === 'inspection' && <CheckupBooking c={c} people={people} today={today} tzLabel={tzLabel} />}
+        {open && c.kind === 'inspection' && <CopyBookingLink id={c.id} />}
         {open && <ContactActions dealId={c.opportunity_id} phone={c.phone} email={c.email} surface="job" onLogged={onLogged} />}
         <div className="flex flex-wrap gap-2">
           {open && c.kind === 'inspection' && (

@@ -388,12 +388,20 @@ export async function applyCheckupAction(
 export type CheckupCalendarState = 'synced' | 'removed' | 'none' | 'pending' | 'not_on_calendar' | 'unavailable'
 
 export type ScheduleCheckupInput =
-  | { mode: 'book'; date: string; startTime: string; endTime: string; userId?: string | null }
+  | {
+      mode: 'book'
+      date: string
+      startTime: string
+      endTime: string
+      userId?: string | null
+      /** Customer self-booking: never move a booking that is already there (a second tab / another time answers 409 `already_booked`). The same booking again is still a no-op. */
+      refuseIfBooked?: boolean
+    }
   | { mode: 'cancel' }
 
 export type ScheduleCheckupResult =
   | { ok: true; booking: 'booked' | 'cancelled' | 'unchanged'; calendar: CheckupCalendarState; warning: string | null }
-  | { ok: false; status: 400 | 404 | 409; error: string }
+  | { ok: false; status: 400 | 404 | 409; error: string; code?: 'already_booked' }
 
 export type ScheduleDeps = {
   /** A client for one user's connected calendar (default: lib/calendar/connection getCalendarClient). */
@@ -402,6 +410,8 @@ export type ScheduleDeps = {
   resolveInstall?: (admin: SupabaseClient, orgId: string, fallbackUserId: string) => Promise<{ client: CalendarClient | null; calendarId: string }>
   timeZone?: string
   now?: Date
+  /** The event goes on the inspector's OWN calendar or nowhere — never the company / install calendar (customer self-booking). */
+  ownCalendarOnly?: boolean
 }
 
 const LEASE_MS = 2 * 60_000
@@ -526,6 +536,10 @@ export async function scheduleCheckup(
     if (row.kind !== 'inspection') return { ok: false, status: 400, error: 'Only inspections are booked' }
     if (!OPEN_CHECKUP_STATUSES.includes(row.status)) return { ok: false, status: 400, error: 'This checkup is already closed' }
     const w = window as { date: string; start: string; end: string }
+    if (input.refuseIfBooked && row.status === 'booked') {
+      const sameSlot = row.booked_for === w.date && (!ready || (hm(row.booked_start) === w.start && hm(row.booked_end) === w.end))
+      if (!sameSlot) return { ok: false, status: 409, error: 'This checkup is already booked', code: 'already_booked' }
+    }
     // Who: 'company' = the company calendar (explicit); a person's id = that person (must be able to do a visit); absent = who the
     // visit already has, else its assignee — and if that default can't do visits any more, the company calendar (said in the reply).
     let inspectorId: string | null = null
@@ -660,8 +674,13 @@ async function syncOnce(admin: SupabaseClient, orgId: string, row: BookingRow, t
 
   // An event already on this person's own calendar stays theirs: if their calendar can't be opened, keep the booking and say so.
   const onTheirs = !!row.calendar_event_id && !!row.booked_user_id && row.calendar_owner_user_id === row.booked_user_id
-  const target = await targetFor(admin, orgId, row.booked_user_id ?? null, deps, onTheirs)
-  if (!target && onTheirs) {
+  const ownOnly = onTheirs || (!!deps.ownCalendarOnly && !!row.booked_user_id)
+  if (deps.ownCalendarOnly && !row.booked_user_id) {
+    const msg = 'No inspector is set for this visit'
+    return { calendar: 'not_on_calendar', warning: `Booked, but not on the calendar: ${msg}.`, ids: keep, error: msg }
+  }
+  const target = await targetFor(admin, orgId, row.booked_user_id ?? null, deps, ownOnly)
+  if (!target && ownOnly) {
     const msg = `${inspectorName ?? 'The inspector'}'s calendar could not be opened (reconnect it)`
     return { calendar: 'not_on_calendar', warning: `Booked, but not on the calendar: ${msg}.`, ids: keep, error: msg }
   }

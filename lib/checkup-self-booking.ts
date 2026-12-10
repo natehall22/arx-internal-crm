@@ -1,0 +1,349 @@
+/**
+ * Customer self-booking for checkups (Nathan, 2026-12-10). A past customer with a due inspection gets a link
+ * (`/book/<token>`), picks a time, and the visit lands on the inspector's own calendar and in the CRM as booked.
+ *
+ * - Link: random 256-bit token, only its SHA-256 stored on the checkup (`job_checkups.booking_token_hash`, migration
+ *   202612100010). Hashing and shape checks are the payment link's (lib/online-payments/links.ts): one way to hash a customer
+ *   token. One live link per checkup; issuing again rotates it. Ends BOOKING_LINK_DAYS after it was made.
+ * - The inspector is the company's checkup assignee (Settings → Customer checkups). Busy = their calendar free/busy
+ *   (`CalendarClient.getFreeBusy`, which is lib/google-calendar `getFreeBusy` for Google) + their other booked checkups + their
+ *   `scheduled_appointments`. Conflicts use the shared buffer rule (lib/scheduling-buffer via lib/checkup-booking `slotIsBusy`).
+ *   Anything unreadable = fail closed ("online booking isn't available"), never unchecked times.
+ * - Booking goes through the ONE writer `scheduleCheckup` (lib/checkups.ts) with `refuseIfBooked` and `ownCalendarOnly`:
+ *   the event goes on the inspector's own calendar or the booking is undone and the page refuses.
+ */
+import { randomBytes } from 'crypto'
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+import { availableSlots, bookingDays, busyWindow, daySlots, slotIsBusy, zonedInstant, type BookingSlot, type SlotBusy } from '@/lib/checkup-booking'
+import { canBeInspector, loadCheckupSettings, scheduleCheckup, type ScheduleDeps } from '@/lib/checkups'
+import { checkupLabel, type BookingRules } from '@/lib/checkups-settings'
+import type { CalendarClient } from '@/lib/calendar/provider'
+import { hashLinkToken, isWellFormedLinkToken } from '@/lib/online-payments/links'
+import { addDaysYmd, ymdInZone } from '@/lib/service-plans'
+import { isMissingColumn } from '@/lib/supabase/errors'
+import { orgDb } from '@/lib/supabase/org-db'
+
+/** A link works this many days after it was made (and only while the checkup is open; a booked one shows its time). */
+export const BOOKING_LINK_DAYS = 90
+/** The public path prefix (lib/public-paths.ts). */
+export const BOOKING_PATH = '/book/'
+
+export const NOT_READY_ERROR = 'Booking links need a one-time database update first.'
+
+export type BookingLinkRow = { id: string; org_id: string; booking_link_created_at: string | null }
+
+export type SelfBookingDeps = {
+  now?: Date
+  timeZone?: string
+  /** The inspector's calendar client (default lib/calendar/connection getCalendarClient). */
+  getClient?: (admin: SupabaseClient, userId: string) => Promise<CalendarClient | null>
+  /** The company's address for links (default lib/company-links orgAppUrl). */
+  appUrl?: (orgId: string) => Promise<string>
+}
+
+const getClientOf = (deps: SelfBookingDeps) =>
+  deps.getClient ?? (async (a: SupabaseClient, u: string) => (await import('@/lib/calendar/connection')).getCalendarClient(a, u))
+const timeZoneOf = async (admin: SupabaseClient, orgId: string, deps: SelfBookingDeps) =>
+  deps.timeZone ?? (await (await import('@/lib/cron-orgs')).loadOrgTimeZone(admin, orgId))
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Links
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type IssueLinkResult = { ok: true; url: string; expiresAt: string } | { ok: false; status: 400 | 404 | 503; error: string }
+
+/**
+ * THE one way to make a booking link (staff "Copy booking link", the batch script). Rotates: the previous link for this
+ * checkup stops working. Only an open inspection gets one.
+ */
+export async function issueCheckupBookingLink(
+  admin: SupabaseClient,
+  orgId: string,
+  checkupId: string,
+  actorUserId: string | null,
+  deps: SelfBookingDeps = {}
+): Promise<IssueLinkResult> {
+  const now = deps.now ?? new Date()
+  const { assertNoSupportSend } = await import('@/lib/support/send-guard')
+  await assertNoSupportSend('checkup_booking_link', { orgId, checkupId }) // a support session makes no customer links
+  const db = orgDb(admin, orgId)
+  const { data: row, error: readErr } = await db.from('job_checkups').select('id, kind, status').eq('id', checkupId).maybeSingle()
+  if (readErr) throw readErr
+  const r = row as { id: string; kind: string; status: string } | null
+  if (!r) return { ok: false, status: 404, error: 'Checkup not found' }
+  if (r.kind !== 'inspection') return { ok: false, status: 400, error: 'Only inspections can be booked online' }
+  if (r.status !== 'due' && r.status !== 'booked') return { ok: false, status: 400, error: 'This checkup is closed' }
+  const token = randomBytes(32).toString('base64url')
+  // Not a booking change: updated_at stays, so a person's booking (compare-and-set on it) never loses to a link copy.
+  const { data: saved, error } = await db
+    .from('job_checkups')
+    .update({ booking_token_hash: hashLinkToken(token), booking_link_created_at: now.toISOString(), booking_link_created_by: actorUserId })
+    .eq('id', checkupId)
+    .select('id')
+  if (error) {
+    if (isMissingColumn(error, 'booking_')) return { ok: false, status: 503, error: NOT_READY_ERROR }
+    throw error
+  }
+  if (!saved || saved.length === 0) return { ok: false, status: 404, error: 'Checkup not found' }
+  const base = deps.appUrl ? await deps.appUrl(orgId) : await (await import('@/lib/company-links')).orgAppUrl(orgId)
+  return { ok: true, url: `${base}${BOOKING_PATH}${token}`, expiresAt: new Date(now.getTime() + BOOKING_LINK_DAYS * 86_400_000).toISOString() }
+}
+
+/** The checkup a token opens (any status), or null: malformed, unknown, rotated away, or older than BOOKING_LINK_DAYS. */
+export async function resolveCheckupBookingLink(admin: SupabaseClient, token: unknown, now: Date = new Date()): Promise<BookingLinkRow | null> {
+  if (!isWellFormedLinkToken(token)) return null
+  // org-scope-ok: lookup by a secret token's hash — the row it finds names its own company
+  const { data, error } = await admin.from('job_checkups').select('id, org_id, booking_link_created_at').eq('booking_token_hash', hashLinkToken(token)).maybeSingle()
+  if (error) return null // migration not applied, or a read error: the link is simply not active
+  const row = data as BookingLinkRow | null
+  if (!row || !row.booking_link_created_at) return null
+  if (Date.parse(row.booking_link_created_at) + BOOKING_LINK_DAYS * 86_400_000 <= now.getTime()) return null
+  return row
+}
+
+/** Same, for a web request: also refused when opened on another company's address. */
+export async function resolvePublicCheckupBookingLink(admin: SupabaseClient, token: unknown): Promise<BookingLinkRow | null> {
+  const link = await resolveCheckupBookingLink(admin, token)
+  if (!link) return null
+  const [{ fenceAllowsOrg }, { getRequestHostFence }] = await Promise.all([import('@/lib/company-host'), import('@/lib/company-host-server')])
+  return fenceAllowsOrg(await getRequestHostFence(), link.org_id) ? link : null
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What the customer page shows
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type BookedWhen = { date: string; start: string | null; end: string | null }
+
+/** Customer-safe facts only: never notes, results, job numbers, prices or staff names. */
+export type BookingPageState =
+  | { state: 'inactive' }
+  | { state: 'closed'; address: string | null }
+  | { state: 'booked'; address: string | null; title: string; booked: BookedWhen }
+  | { state: 'open'; address: string | null; title: string }
+
+type CheckupFacts = {
+  id: string
+  production_job_id: string
+  kind: 'inspection' | 'touch'
+  month_offset: number
+  status: string
+  booked_for: string | null
+  booked_start: string | null
+  booked_end: string | null
+}
+
+async function loadFacts(admin: SupabaseClient, link: BookingLinkRow): Promise<CheckupFacts | null> {
+  const { data } = await orgDb(admin, link.org_id)
+    .from('job_checkups')
+    .select('id, production_job_id, kind, month_offset, status, booked_for, booked_start, booked_end')
+    .eq('id', link.id)
+    .maybeSingle()
+  return (data as CheckupFacts | null) ?? null
+}
+
+const hm5 = (v: string | null) => (v ? v.slice(0, 5) : null)
+
+export async function loadBookingPageState(admin: SupabaseClient, link: BookingLinkRow | null): Promise<BookingPageState> {
+  if (!link) return { state: 'inactive' }
+  const settings = await loadCheckupSettings(admin, link.org_id)
+  if (!settings.enabled) return { state: 'inactive' }
+  const c = await loadFacts(admin, link)
+  if (!c || c.kind !== 'inspection') return { state: 'inactive' }
+  const { data: job } = await orgDb(admin, link.org_id).from('production_jobs').select('address_text').eq('id', c.production_job_id).maybeSingle()
+  const address = ((job as { address_text: string | null } | null)?.address_text ?? '').trim() || null
+  const title = checkupLabel(c)
+  if (c.status === 'booked' && c.booked_for) return { state: 'booked', address, title, booked: { date: c.booked_for, start: hm5(c.booked_start), end: hm5(c.booked_end) } }
+  if (c.status !== 'due') return { state: 'closed', address }
+  return { state: 'open', address, title }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Busy times + slots
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * Everything that makes the inspector busy between two instants, or null when any part cannot be read (fail closed).
+ * `excludeCheckupId` = the checkup being booked (its own old time is not "busy").
+ */
+export async function loadInspectorBusy(
+  admin: SupabaseClient,
+  orgId: string,
+  inspectorId: string,
+  window: { from: Date; to: Date },
+  opts: { client: CalendarClient; rules: BookingRules; timeZone: string; excludeCheckupId?: string; calendar?: boolean }
+): Promise<SlotBusy[] | null> {
+  const busy: SlotBusy[] = []
+  if (opts.calendar !== false) {
+    try {
+      busy.push(...(await opts.client.getFreeBusy(window.from, window.to)))
+    } catch (e) {
+      console.error('[checkup booking] calendar free/busy could not be read', e)
+      return null
+    }
+  }
+  const db = orgDb(admin, orgId)
+  const fromDay = addDaysYmd(ymdInZone(window.from, opts.timeZone), -1)
+  const toDay = addDaysYmd(ymdInZone(window.to, opts.timeZone), 1)
+  const checkups = await db
+    .from('job_checkups')
+    .select('id, booked_for, booked_start, booked_end')
+    .eq('status', 'booked')
+    .eq('booked_user_id', inspectorId)
+    .gte('booked_for', fromDay)
+    .lte('booked_for', toDay)
+  if (checkups.error) return null
+  for (const r of (checkups.data ?? []) as Array<{ id: string; booked_for: string; booked_start: string | null; booked_end: string | null }>) {
+    if (r.id === opts.excludeCheckupId) continue
+    const s = hm5(r.booked_start)
+    const e = hm5(r.booked_end)
+    // A booking with no time holds the whole day (we cannot tell when it is).
+    const start = s ? zonedInstant(r.booked_for, s, opts.timeZone) : zonedInstant(r.booked_for, '00:00', opts.timeZone)
+    const end = s && e ? zonedInstant(r.booked_for, e, opts.timeZone) : zonedInstant(addDaysYmd(r.booked_for, 1), '00:00', opts.timeZone)
+    busy.push({ start: start.toISOString(), end: end.toISOString(), bufferAfterMinutes: opts.rules.bufferMinutes })
+  }
+  const appts = await db
+    .from('scheduled_appointments')
+    .select('scheduled_for, duration_minutes, buffer_after_minutes')
+    .eq('closer_user_id', inspectorId)
+    .in('status', ['scheduled', 'confirmed'])
+    .gte('scheduled_for', new Date(window.from.getTime() - 24 * 3_600_000).toISOString())
+    .lte('scheduled_for', window.to.toISOString())
+  if (appts.error) return null
+  for (const a of (appts.data ?? []) as Array<{ scheduled_for: string; duration_minutes: number | null; buffer_after_minutes: number | null }>) {
+    const start = new Date(a.scheduled_for)
+    busy.push({ start: start.toISOString(), end: new Date(start.getTime() + (a.duration_minutes || 60) * 60_000).toISOString(), bufferAfterMinutes: a.buffer_after_minutes ?? 0 })
+  }
+  return busy
+}
+
+type Ready = { ok: true; inspectorId: string; rules: BookingRules; timeZone: string; client: CalendarClient } | { ok: false }
+
+/** Who does the visit and whether their calendar can be opened. Anything missing = not available (fail closed). */
+async function readyToBook(admin: SupabaseClient, orgId: string, deps: SelfBookingDeps): Promise<Ready> {
+  const settings = await loadCheckupSettings(admin, orgId)
+  const inspectorId = settings.assigneeUserId
+  if (!settings.enabled || !inspectorId) return { ok: false }
+  if (!(await canBeInspector(admin, orgId, inspectorId).catch(() => false))) return { ok: false }
+  let client: CalendarClient | null = null
+  try {
+    client = await getClientOf(deps)(admin, inspectorId)
+  } catch (e) {
+    console.error('[checkup booking] could not open the inspector calendar', e)
+  }
+  if (!client) return { ok: false }
+  return { ok: true, inspectorId, rules: settings.booking, timeZone: await timeZoneOf(admin, orgId, deps), client }
+}
+
+export type SlotsResult = { ok: true; days: Array<{ date: string; slots: Array<Pick<BookingSlot, 'start' | 'end'>> }> } | { ok: false; reason: 'unavailable' | 'not_open' }
+
+/** The times this customer may pick right now. */
+export async function loadBookingSlots(admin: SupabaseClient, link: BookingLinkRow, deps: SelfBookingDeps = {}): Promise<SlotsResult> {
+  const now = deps.now ?? new Date()
+  const c = await loadFacts(admin, link)
+  if (!c || c.kind !== 'inspection' || c.status !== 'due') return { ok: false, reason: 'not_open' }
+  const ready = await readyToBook(admin, link.org_id, deps)
+  if (!ready.ok) return { ok: false, reason: 'unavailable' }
+  const days = bookingDays(ready.rules, ymdInZone(now, ready.timeZone))
+  const window = busyWindow(ready.rules, days, ready.timeZone)
+  if (!window) return { ok: true, days: [] }
+  const busy = await loadInspectorBusy(admin, link.org_id, ready.inspectorId, window, { client: ready.client, rules: ready.rules, timeZone: ready.timeZone, excludeCheckupId: c.id })
+  if (!busy) return { ok: false, reason: 'unavailable' }
+  const out = availableSlots({ rules: ready.rules, timeZone: ready.timeZone, now, busy })
+  return { ok: true, days: out.map((d) => ({ date: d.date, slots: d.slots.map((s) => ({ start: s.start, end: s.end })) })) }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Book
+// ---------------------------------------------------------------------------------------------------------------------
+
+export type BookResult =
+  | { ok: true; booked: BookedWhen; already: boolean }
+  | { ok: false; reason: 'already_booked'; booked: BookedWhen }
+  | { ok: false; reason: 'closed' | 'unavailable' | 'taken' | 'bad_time' }
+
+/**
+ * The customer picked a time. Checked again on the server (someone may have taken it since the page loaded), booked through
+ * `scheduleCheckup` (customer action: `updated_by` NULL, `customer_booked_at` stamped), put on the inspector's own calendar
+ * or undone. A double tap / retry of the same time is one booking; another time once booked answers `already_booked`.
+ */
+export async function bookFromLink(
+  admin: SupabaseClient,
+  link: BookingLinkRow,
+  pick: { date: unknown; start: unknown },
+  deps: SelfBookingDeps = {}
+): Promise<BookResult> {
+  const now = deps.now ?? new Date()
+  const orgId = link.org_id
+  const c = await loadFacts(admin, link)
+  if (!c || c.kind !== 'inspection' || (c.status !== 'due' && c.status !== 'booked')) return { ok: false, reason: 'closed' }
+  const date = typeof pick.date === 'string' ? pick.date : ''
+  const start = typeof pick.start === 'string' ? pick.start : ''
+  const bookedNow = (f: CheckupFacts): BookedWhen => ({ date: f.booked_for as string, start: hm5(f.booked_start), end: hm5(f.booked_end) })
+  if (c.status === 'booked' && c.booked_for) {
+    const same = c.booked_for === date && hm5(c.booked_start) === start
+    return same ? { ok: true, booked: bookedNow(c), already: true } : { ok: false, reason: 'already_booked', booked: bookedNow(c) }
+  }
+
+  const ready = await readyToBook(admin, orgId, deps)
+  if (!ready.ok) return { ok: false, reason: 'unavailable' }
+  const { rules, timeZone, inspectorId, client } = ready
+  // The time must be one the page could have offered: an allowed day, on the slot grid, not already started.
+  if (!bookingDays(rules, ymdInZone(now, timeZone)).includes(date)) return { ok: false, reason: 'bad_time' }
+  const slot = daySlots(rules, date, timeZone).find((s) => s.start === start)
+  if (!slot || Date.parse(slot.startsAt) <= now.getTime()) return { ok: false, reason: 'bad_time' }
+
+  const window = busyWindow(rules, [date], timeZone) as { from: Date; to: Date }
+  const busy = await loadInspectorBusy(admin, orgId, inspectorId, window, { client, rules, timeZone, excludeCheckupId: c.id })
+  if (!busy) return { ok: false, reason: 'unavailable' }
+  if (slotIsBusy(slot, busy, rules.bufferMinutes)) return { ok: false, reason: 'taken' }
+
+  const scheduleDeps: ScheduleDeps = { now, timeZone, ownCalendarOnly: true, getClient: async () => client }
+  const res = await scheduleCheckup(admin, orgId, c.id, { mode: 'book', date, startTime: slot.start, endTime: slot.end, userId: inspectorId, refuseIfBooked: true }, null, scheduleDeps)
+  if (!res.ok) {
+    if (res.code === 'already_booked') {
+      const again = await loadFacts(admin, link)
+      if (again?.status === 'booked' && again.booked_for) return { ok: false, reason: 'already_booked', booked: bookedNow(again) }
+    }
+    if (res.status === 400 && /closed/i.test(res.error)) return { ok: false, reason: 'closed' }
+    return { ok: false, reason: 'taken' }
+  }
+  const undo = async () => {
+    await scheduleCheckup(admin, orgId, c.id, { mode: 'cancel' }, null, scheduleDeps).catch((e) => console.error('[checkup booking] could not undo a booking', e))
+  }
+  // 'pending' = a double tap of this same time is writing the event right now.
+  if (res.calendar !== 'synced' && res.calendar !== 'pending') {
+    console.error('[checkup booking] not on the inspector calendar; undoing the booking', res.warning)
+    await undo()
+    return { ok: false, reason: 'unavailable' }
+  }
+
+  // Two customers picking the same time at once both pass the check above. After committing, the later booking yields.
+  if (res.booking === 'booked') {
+    const { data: mine } = await orgDb(admin, orgId).from('job_checkups').select('updated_at').eq('id', c.id).maybeSingle()
+    const myStamp = (mine as { updated_at: string } | null)?.updated_at ?? now.toISOString()
+    const others = await orgDb(admin, orgId)
+      .from('job_checkups')
+      .select('id, booked_for, booked_start, booked_end, updated_at')
+      .eq('status', 'booked')
+      .eq('booked_user_id', inspectorId)
+      .eq('booked_for', date)
+      .neq('id', c.id)
+    const earlier = ((others.data ?? []) as Array<{ id: string; booked_for: string; booked_start: string | null; booked_end: string | null; updated_at: string }>).filter(
+      (o) => o.updated_at < myStamp || (o.updated_at === myStamp && o.id < c.id)
+    )
+    const clash = earlier.some((o) => {
+      const s = hm5(o.booked_start)
+      const e = hm5(o.booked_end)
+      const block = s && e ? { start: zonedInstant(date, s, timeZone).toISOString(), end: zonedInstant(date, e, timeZone).toISOString() } : { start: zonedInstant(date, '00:00', timeZone).toISOString(), end: zonedInstant(addDaysYmd(date, 1), '00:00', timeZone).toISOString() }
+      return slotIsBusy(slot, [{ ...block, bufferAfterMinutes: rules.bufferMinutes }], rules.bufferMinutes)
+    })
+    if (others.error || clash) {
+      await undo()
+      return { ok: false, reason: others.error ? 'unavailable' : 'taken' }
+    }
+    await orgDb(admin, orgId).from('job_checkups').update({ customer_booked_at: now.toISOString() }).eq('id', c.id)
+  }
+  return { ok: true, booked: { date, start: slot.start, end: slot.end }, already: res.booking !== 'booked' }
+}
