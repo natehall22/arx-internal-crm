@@ -1,6 +1,5 @@
 import Link from 'next/link'
 
-import CreateAddOnOpportunityButton from '@/components/customers/CreateAddOnOpportunityButton'
 import LinkProjectToCustomerButton from '@/components/customers/LinkProjectToCustomerButton'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui'
 import { formatDate } from '@/lib/format'
@@ -10,7 +9,7 @@ export type AccountProject = { id: string; project_type: string | null; address_
 export type AccountActivity = { id: string; type: string | null; body: string | null; created_at: string; users?: { full_name: string | null } | null }
 
 /**
- * The Customer File's Account card (what the old /customers/[id] page held): start a deal, link a project, new work order,
+ * The Customer File's Account card (what the old /customers/[id] page held): link a project (New deal is in the file header), new work order,
  * the customer's leads and projects, and a collapsed "Account activity" across their leads, projects and deals. The caller
  * (CustomerCards) loads the rows org-scoped and passes activity through visibleActivities, so this only draws them.
  */
@@ -20,7 +19,6 @@ export default function AccountCard({ customerId, customerName, leads, projects,
       <CardHeader><CardTitle>Account</CardTitle></CardHeader>
       <CardContent>
         <div className="flex flex-wrap items-center gap-2">
-          <CreateAddOnOpportunityButton customerId={customerId} customerName={customerName} />
           <LinkProjectToCustomerButton customerId={customerId} customerName={customerName} />
           <Link href={`/work-orders/new?customer=${customerId}`} className="inline-flex min-h-tap items-center rounded-ui border border-surface-line px-4 text-ui-sm font-semibold text-ink">New work order</Link>
         </div>

@@ -98,14 +98,36 @@ describe('property wording', () => {
   })
 })
 
-describe('no header slot', () => {
-  it('the card carries its own add button for every company (the header slot is deleted)', async () => {
+describe('header "+ Add property"', () => {
+  const read = async (f: string) => (await import('fs')).readFileSync(f, 'utf8') as string
+  it('the old portal slot stays deleted', async () => {
     const fs = await import('fs')
-    const read = (f: string) => fs.readFileSync(f, 'utf8')
     expect(fs.existsSync('components/customer-file/PropertyActionsSlot.tsx')).toBe(false)
     for (const f of ['components/customer-file/FileHeader.tsx', 'components/customer-file/PropertiesCard.tsx', 'components/customers/CustomerInfoCard.tsx']) {
-      expect(read(f)).not.toMatch(/PropertyActionsSlot|PROPERTY_ACTIONS_SLOT_ID|headerSlot|propertySlot/)
+      expect(await read(f)).not.toMatch(/PropertyActionsSlot|PROPERTY_ACTIONS_SLOT_ID|headerSlot|propertySlot/)
     }
-    expect(read('components/customer-file/PropertiesCard.tsx')).toContain('+ Add property')
+  })
+  it('the header button is the card itself (ONE dialog, ONE rule), mounted by the layout / no-deal page, not inside Overview', async () => {
+    const card = await read('components/customer-file/PropertiesCard.tsx')
+    expect(card).toContain('headerOnly')
+    expect(card.match(/Add a property/g)).toHaveLength(1) // one add dialog
+    expect(card.match(/propertiesDisplayMode\(/g)).toHaveLength(1) // one display rule; the header face renders after it
+    expect(card.indexOf("if (mode === 'none') return null")).toBeLessThan(card.indexOf('if (headerOnly)'))
+    expect(card).toContain('canEdit ? (\n            <Button type="button" variant="secondary" onClick={openNew}>') // only people who may edit
+    const layout = await read('app/c/[customerId]/d/[dealId]/layout.tsx')
+    expect(layout).toContain('HeaderAddActions')
+    expect(layout).toContain('property={!builder}')
+    expect(layout).toContain('mayStartDeal(')
+    // New deal: ONE creator, in the header; not also on the Account card
+    expect(await read('components/customer-file/AccountCard.tsx')).not.toContain('CreateAddOnOpportunityButton')
+    expect(await read('components/customer-file/CustomerRecords.tsx')).toContain('<CreateAddOnOpportunityButton')
+    expect(await read('app/c/[customerId]/page.tsx')).toContain('HeaderAddActions')
+    expect(await read('components/customer-file/FileHeader.tsx')).toContain('{propertyAdd}')
+    expect(await read('components/customers/CustomerInfoCard.tsx')).toContain('{addProperty}')
+  })
+  it('with the header button the deal Overview and the no-deal page drop the buried add link', async () => {
+    expect(await read('components/customer-file/TabBody.tsx')).toMatch(/<CustomerRecords [^>]*headerAdd \/>/)
+    expect(await read('app/c/[customerId]/page.tsx')).toMatch(/<CustomerRecords [^>]*headerAdd \/>/)
+    expect(await read('components/customer-file/PropertiesCard.tsx')).toContain('canEdit && !headerAdd')
   })
 })

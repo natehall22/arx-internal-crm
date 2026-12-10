@@ -84,6 +84,9 @@ export default function PropertiesCard({
   propertyFields,
   lots = null,
   builder = false,
+  headerOnly = false,
+  headerAdd = false,
+  propertiesHref = '#properties',
 }: {
   customerId: string
   initial: Property[]
@@ -95,9 +98,21 @@ export default function PropertiesCard({
   lots?: CustomerExtras['lots']
   /** A builder customer (lib/builder-customer.ts): always the full card, titled Developments & lots, Add lots a real button in its header. */
   builder?: boolean
+  /** The header's copy: ONLY the "+ Add property" button (people who may edit), an "N properties" link (2+ active) and the one add dialog. Mounted by the file header / no-deal contact card so the button shows without opening Overview. */
+  headerOnly?: boolean
+  /** The page's header carries "+ Add property": this card hides its own add button / "+ Add another property" link (Add lots stays) and refreshes the page after a change so the header's count stays right. */
+  headerAdd?: boolean
+  /** Where the header's "N properties" link goes (the deal file opens its Overview first). */
+  propertiesHref?: string
 }) {
   const router = useRouter()
   const [properties, setProperties] = React.useState(initial)
+  // A page refresh (the header added a property) hands down a new list: it is the truth.
+  const firstInitial = React.useRef(true)
+  React.useEffect(() => {
+    if (firstInitial.current) { firstInitial.current = false; return }
+    setProperties(initial)
+  }, [initial])
   const [editing, setEditing] = React.useState<{ id: string | null; form: Form; fields: DraftValues } | null>(null)
   const [saving, setSaving] = React.useState(false)
   const [showOff, setShowOff] = React.useState(false)
@@ -176,6 +191,7 @@ export default function PropertiesCard({
       setEditing(null)
       setExpanded(true)
       toast.success(editing.id ? 'Property saved' : 'Property added')
+      if (headerOnly || headerAdd) router.refresh() // the header button / count and the card below read the same list
     }
     setSaving(false)
   }
@@ -185,6 +201,7 @@ export default function PropertiesCard({
     if (saved) {
       setProperties((ps) => upsert(ps, saved))
       toast.success(active ? 'Marked serviced again' : 'Marked no longer serviced')
+      if (headerAdd) router.refresh()
     }
   }
 
@@ -328,12 +345,35 @@ export default function PropertiesCard({
               )
 }
 
+  if (headerOnly) {
+    const activeCount = properties.filter((p) => p.active).length
+    if (!canEdit && activeCount < 2) return null
+    return (
+      <>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {canEdit ? (
+            <Button type="button" variant="secondary" onClick={openNew}>
+              + Add property
+            </Button>
+          ) : null}
+          {activeCount >= 2 ? (
+            <a href={propertiesHref} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline">
+              {activeCount} properties
+            </a>
+          ) : null}
+        </div>
+        {dialog}
+      </>
+    )
+  }
+
   if (mode === 'link' && !expanded && !builder) {
+    if (headerAdd && !lots) return null // the header carries the add button
     return (
       <div>
         {canEdit || lots ? (
           <div className="flex flex-wrap gap-x-4">
-            {canEdit ? (
+            {canEdit && !headerAdd ? (
               <Button type="button" variant="ghost" className="px-0 text-brand-800 underline" onClick={openNew}>
                 + Add another property
               </Button>
@@ -355,16 +395,18 @@ export default function PropertiesCard({
     <Card id="properties" className="scroll-mt-24">
       <CardHeader>
         <CardTitle>{builder ? 'Developments & lots' : 'Properties'}</CardTitle>
-        {canEdit ? (
+        {canEdit && (lots || !headerAdd || builder) ? (
           <div className="flex flex-wrap gap-2">
             {lots ? (
               <Button size="sm" variant={builder ? 'primary' : 'secondary'} onClick={() => setAddingLots(true)}>
                 Add lots
               </Button>
             ) : null}
-            <Button size="sm" variant={builder ? 'secondary' : 'primary'} onClick={openNew}>
-              + Add property
-            </Button>
+            {headerAdd && !builder ? null : (
+              <Button size="sm" variant={builder ? 'secondary' : 'primary'} onClick={openNew}>
+                + Add property
+              </Button>
+            )}
           </div>
         ) : null}
       </CardHeader>

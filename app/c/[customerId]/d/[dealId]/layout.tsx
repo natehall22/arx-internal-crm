@@ -1,11 +1,13 @@
 import Nav from '@/components/Nav'
 import FileHeader from '@/components/customer-file/FileHeader'
+import { HeaderAddActions } from '@/components/customer-file/CustomerRecords'
+import { loadCustomerExtrasOnce } from '@/lib/customer-file/customer-extras'
 import DesktopOnly from '@/components/customer-file/DesktopOnly'
 import ThreadPanel from '@/components/customer-file/ThreadPanel'
 import { requireAuth } from '@/lib/auth'
 import { loadBuilderState } from '@/lib/customer-file/builder-state'
 import { builderBarOpts, fileBar } from '@/lib/customer-file/bar'
-import { loadFileAbilities } from '@/lib/customer-file/abilities'
+import { loadFileAbilities, mayStartDeal } from '@/lib/customer-file/abilities'
 import { currentStageSection, surfaceOfSection } from '@/lib/customer-file/sections'
 import { loadFile } from '@/lib/customer-file/load'
 import { loadLastContacts } from '@/lib/customer-last-contact'
@@ -24,10 +26,13 @@ export default async function CustomerFileLayout({ children, params }: { childre
   const lastContact = orgProfile.features.servicePlans || orgProfile.features.projectTools ? ((await loadLastContacts(admin, ctx.viewer.orgId, authUser.id, [params.customerId])).get(params.customerId) ?? null) : undefined
   // A builder (new-build category, property tools on) gets the lots path up front. Anyone else: null, with no extra read.
   const builder = await loadBuilderState(ctx.viewer, params.customerId, ctx.category).catch(() => null)
+  // "+ Add property" and "New deal" beside the address from the first paint (the Properties card sits in the Overview section, which may be closed). No property button for a builder.
+  const extras = await loadCustomerExtrasOnce(admin, ctx.viewer, params.customerId).catch(() => null)
+  const headerAdds = extras ? <HeaderAddActions customerId={params.customerId} customerName={ctx.customer.name} extras={extras} property={!builder} newDeal={mayStartDeal(ctx.viewer, canEditCustomer)} propertiesHref={`/c/${params.customerId}/d/${params.dealId}/overview#properties`} /> : null
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
-      <FileHeader ctx={ctx} canSendForSignature={canSendForSignature} canEditCustomer={canEditCustomer} lastContact={lastContact} builder={builder} />
+      <FileHeader ctx={ctx} canSendForSignature={canSendForSignature} canEditCustomer={canEditCustomer} lastContact={lastContact} builder={builder} propertyAdd={headerAdds} />
       <div className={`mx-auto grid max-w-7xl gap-4 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_24rem] ${fileBar(ctx, builderBarOpts(ctx, builder)).show ? 'pb-28 lg:pb-4' : ''}`}>
         <main className="min-w-0">{children}</main>
         <aside className="hidden lg:block">

@@ -2,6 +2,7 @@ import CustomFieldsCard from '@/components/custom-fields/CustomFieldsCard'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import CustomerDocumentsCard from '@/components/customer-file/CustomerDocumentsCard'
 import PropertiesCard from '@/components/customer-file/PropertiesCard'
+import CreateAddOnOpportunityButton from '@/components/customers/CreateAddOnOpportunityButton'
 import YardMeasureCard from '@/components/area-measure/YardMeasureCard'
 import ServicePlansCard from '@/components/service-plans/ServicePlansCard'
 import CustomerInvoicesCard from '@/components/billing/CustomerInvoicesCard'
@@ -13,7 +14,7 @@ import { createServiceClient } from '@/lib/supabase/service'
  * A customer's own records on the Customer File (server components; data from lib/customer-file/customer-extras.ts).
  * Every card renders nothing — or one small "add" link for people who may edit — when the company doesn't use it.
  */
-export function CustomerRecords({ customerId, extras, opportunityId, builder = false }: { customerId: string; extras: CustomerExtras; opportunityId?: string | null; /** A builder customer: the Properties / Developments card comes first (with Add lots as a button in its header). */ builder?: boolean }) {
+export function CustomerRecords({ customerId, extras, opportunityId, builder = false, headerAdd = false }: { customerId: string; extras: CustomerExtras; opportunityId?: string | null; /** The page header carries "+ Add property" (PropertyHeaderAdd): the card drops its own add button / link. */ headerAdd?: boolean; /** A builder customer: the Properties / Developments card comes first (with Add lots as a button in its header). */ builder?: boolean }) {
   const properties = (
     <PropertiesCard
       customerId={customerId}
@@ -24,6 +25,7 @@ export function CustomerRecords({ customerId, extras, opportunityId, builder = f
       propertyFields={extras.propertyFields}
       lots={extras.lots}
       builder={builder}
+      headerAdd={headerAdd && !builder}
     />
   )
   return (
@@ -47,4 +49,32 @@ export async function CustomerDocuments({ customerId, orgId, extras }: { custome
   const docs = await loadCustomerDocuments(createServiceClient(), orgId, customerId)
   const portalOn = await isOrgFeatureOn(orgId, 'customerPortal')
   return <CustomerDocumentsCard customerId={customerId} initial={docs} canUpload={extras.access.editDocuments} properties={extras.propertyOptions} portalOn={portalOn} />
+}
+
+/**
+ * The Customer File's header buttons beside the address, shown on page load even while Overview is closed:
+ * "+ Add property" (+ "N properties" link) = the Properties card's header-only face (the same one add dialog, the same canEdit / ready /
+ * display-mode rules; `property` false for a builder, where Add lots leads) and "New deal" = the one deal creator
+ * (CreateAddOnOpportunityButton: asks which property first when there are 2+). Wraps on a phone; nothing to show = nothing rendered.
+ */
+export function HeaderAddActions({ customerId, customerName, extras, property, newDeal, propertiesHref }: { customerId: string; customerName: string | null; extras: CustomerExtras; property: boolean; newDeal: boolean; propertiesHref?: string }) {
+  if (!property && !newDeal) return null
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="header-add-actions">
+      {property ? (
+        <PropertiesCard
+          customerId={customerId}
+          initial={extras.properties}
+          ready={extras.propertiesReady}
+          canEdit={extras.access.edit}
+          accessNotes={extras.access.accessNotes}
+          propertyFields={extras.propertyFields}
+          lots={extras.lots}
+          headerOnly
+          propertiesHref={propertiesHref}
+        />
+      ) : null}
+      {newDeal ? <CreateAddOnOpportunityButton customerId={customerId} customerName={customerName} inline /> : null}
+    </div>
+  )
 }

@@ -86,6 +86,7 @@ export default async function CustomerCards({
   proposalWord,
   dealId = null,
   category,
+  addProperty,
 }: {
   viewer: ThreadViewer
   customer: CustomerLike
@@ -94,7 +95,8 @@ export default async function CustomerCards({
   proposalWord: string
   /** The deal the viewer is on. null = no deal: the contact card carries Call / Text / Email (there is no deal header, and nowhere to log). */
   dealId?: string | null
-  /** No-deal page of a company that uses the header "+ Add property" button: leave its spot under the address. */
+  /** No-deal page: the "+ Add property" button (PropertyHeaderAdd) under the address on the contact card. */
+  addProperty?: React.ReactNode
   /** Work category field, shown when the company uses categories or this customer has one. */
   category?: { value: string | null; list: Category[]; canEdit: boolean }
 }) {
@@ -124,6 +126,7 @@ export default async function CustomerCards({
         customer={customer}
         // With a deal the file header carries Edit (every tab); with none there is no header, so the card does.
         canEdit={access.edit && canEditRecords && !dealId}
+        addProperty={dealId ? null : addProperty}
         actions={dealId ? null : <ContactActions dealId={null} phone={customer.phone} email={customer.email} surface="overview" />}
       />
 

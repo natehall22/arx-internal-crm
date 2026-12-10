@@ -17,6 +17,8 @@ interface Props {
   customerId: string
   /** For the quote builder's customer line when a package is quoted. */
   customerName?: string | null
+  /** In the Customer File header: the buttons sit in one wrapping row beside "+ Add property" instead of stacked at the right. */
+  inline?: boolean
 }
 
 /**
@@ -24,7 +26,7 @@ interface Props {
  * Jobber import). "Quote a package" is the same deal + the quote builder opened with that package on it (`quoteBuilderHref`);
  * offered only when GET /api/quote-packages lists packages this person may quote (never for a roofing company).
  */
-export default function CreateAddOnOpportunityButton({ customerId, customerName = null }: Props) {
+export default function CreateAddOnOpportunityButton({ customerId, customerName = null, inline = false }: Props) {
   const router = useRouter()
   const packages = useQuotePackages()
   const [pickPackage, setPickPackage] = useState(false)
@@ -50,7 +52,7 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
     const data = (res && res.ok ? await res.json().catch(() => ({})) : {}) as { ready?: boolean; properties?: Property[] }
     const active = data.ready && Array.isArray(data.properties) ? data.properties.filter((p) => p.active) : []
     if (active.length >= 2) {
-      setPicked(active[0].id)
+      setPicked('') // 2+ properties: nothing preselected, the person picks the house
       setChoices(active)
       inFlight.current = false
       return
@@ -58,9 +60,9 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
     // A package was just picked: that tap is the confirmation.
     if (pkg) return void (await saveDeal(null, pkg))
     const ok = await confirmDialog({
-      title: 'New add-on opportunity?',
+      title: 'New deal?',
       description: 'This keeps the original completed project separate.',
-      confirmLabel: 'Create opportunity',
+      confirmLabel: 'Create deal',
     })
     if (ok) await saveDeal(null, null)
     else inFlight.current = false
@@ -88,7 +90,7 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
       const data = await response.json().catch(() => ({}))
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to create add-on opportunity')
+        throw new Error(data.error || 'Failed to create the deal')
       }
 
       if (data.opportunity_id && pkg) {
@@ -104,7 +106,7 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
 
       router.refresh()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create add-on opportunity')
+      setError(err instanceof Error ? err.message : 'Failed to create the deal')
     } finally {
       // After a successful save the page normally leaves; if it has not left after a short grace (navigation blocked or failed),
       // release the guard so the person is not stuck with a dead button. A tap inside the grace still cannot make a second deal.
@@ -124,12 +126,12 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
         </svg>
-        {creating ? 'Creating...' : 'New Add-On Opportunity'}
+        {creating ? 'Creating...' : 'New deal'}
       </button>
   )
 
   return (
-    <div className="flex flex-col items-end gap-2">
+    <div className={inline ? 'flex flex-wrap items-center gap-2' : 'flex flex-col items-end gap-2'}>
       {/* The add-on button is always the first child, exactly the old markup, so it never moves when packages finish loading.
           No packages (roofing, or a person who may not quote) = nothing else; otherwise "Quote a package" appears BELOW it. */}
       {addOnButton}
@@ -168,10 +170,10 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
           </DialogContent>
         </Dialog>
       ) : null}
-      {error && <p className="max-w-xs text-right text-sm text-danger">{error}</p>}
+      {error && <p className={`max-w-xs text-sm text-danger ${inline ? '' : 'text-right'}`}>{error}</p>}
       {choices ? (
         <Dialog open onOpenChange={(open) => { if (!open && !creating) { setChoices(null); setQuotePackage(null) } }}>
-          <DialogContent title="Which property?" description="The new opportunity uses this property's address. The original project stays separate.">
+          <DialogContent title="Which property?" description="The new deal uses this property's address. The original project stays separate.">
             <fieldset className="flex flex-col gap-2">
               <legend className="sr-only">Property</legend>
               {choices.map((p) => (
@@ -187,7 +189,7 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
                 Cancel
               </Button>
               <Button type="button" loading={creating} disabled={!picked} onClick={() => void createAddOnOpportunity(picked)}>
-                {quotePackage ? 'Start the quote' : 'Create opportunity'}
+                {quotePackage ? 'Start the quote' : 'Create deal'}
               </Button>
             </DialogFooter>
           </DialogContent>

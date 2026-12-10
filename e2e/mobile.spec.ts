@@ -617,19 +617,27 @@ const SCREENS: Screen[] = [
       { name: 'turned-off', run: async (p) => { await p.getByRole('button', { name: /Show properties no longer serviced/ }).click(); await p.waitForSelector('text=5 Old Shell Rd, Medart, FL 32327') } },
     ] },
   { name: 'customer-page-no-deal', path: '/dev-harness/customer-page-no-deal', ready: 'text=No deals yet.',
-    states: [{ name: 'header-add-property', run: async (p) => { const b = p.getByRole('button', { name: '+ Add property' }).first(); await b.waitFor(); await b.click(); await p.waitForSelector('[role=dialog] >> text=Street address *') } }, { name: 'edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'Edit', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } }] },
+    states: [{ name: 'header-add-property', run: async (p) => { const b = p.locator('div.shadow', { hasText: 'Address:' }).getByRole('button', { name: '+ Add property' }); await b.waitFor({ state: 'visible' }); const box = await b.boundingBox(); if (!box || box.height < 44) throw new Error(`+ Add property is ${box?.height}px tall`); const nd = p.locator('div.shadow', { hasText: 'Address:' }).getByRole('button', { name: 'New deal', exact: true }); await nd.waitFor({ state: 'visible' }); const nb = await nd.boundingBox(); if (!nb || nb.height < 44) throw new Error(`New deal is ${nb?.height}px tall`); await b.click(); await p.waitForSelector('[role=dialog] >> text=Street address *') } }, { name: 'edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'Edit', exact: true }).first().click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } }] },
   { name: 'customer-account', path: '/dev-harness/customer-account', ready: 'text=Account',
     mock: async (p) => { await p.route('**/api/referrals/from-customer**', (route) => route.fulfill(json({ referrals: [], default_bonus: 250 }))) },
     states: [{ name: 'activity-open', run: async (p) => { await p.getByText('Account activity (1)').click(); await p.waitForSelector('text=Left a voicemail') } }] },
   { name: 'customer-page-with-deal', path: '/dev-harness/customer-page-with-deal', ready: 'text=ashley@example.com',
     states: [
       { name: 'header-edit-sheet', run: async (p) => { await p.getByRole('button', { name: 'More', exact: true }).click(); await p.getByRole('button', { name: 'Edit customer' }).click(); await p.waitForSelector('[role=dialog] >> text=Edit customer') } },
-      // One property: the card's own "+ Add another property" link (44px tall) opens the one add form; there is no header button.
-      { name: 'add-another-property', run: async (p) => {
-        const btn = p.getByRole('button', { name: '+ Add another property' })
-        await btn.waitFor()
+      // "+ Add property" sits in the header beside the address on load (the Properties card lives in Overview, which may be closed): 44px, the one add form; the buried "+ Add another property" link is gone.
+      { name: 'header-add-property', run: async (p) => {
+        const btn = p.locator('div.border-b', { has: p.getByRole('heading', { level: 1 }) }).getByRole('button', { name: '+ Add property' })
+        await btn.waitFor({ state: 'visible' })
         const box = await btn.boundingBox()
-        if (!box || box.height < 44) throw new Error(`+ Add another property is ${box?.height}px tall`)
+        if (!box || box.height < 44) throw new Error(`header + Add property is ${box?.height}px tall`)
+        if (await p.getByRole('button', { name: '+ Add another property' }).count()) throw new Error('the buried add link still shows beside the header button')
+        // "New deal" (the one deal creator) is in the same header row, 44px, without opening Overview; the two buttons fit side by side or wrap inside the phone width.
+        const deal = p.locator('div.border-b', { has: p.getByRole('heading', { level: 1 }) }).getByRole('button', { name: 'New deal', exact: true })
+        await deal.waitFor({ state: 'visible' })
+        const db = await deal.boundingBox()
+        if (!db || db.height < 44) throw new Error(`header New deal is ${db?.height}px tall`)
+        const vw = p.viewportSize()?.width ?? 0
+        if (db.x + db.width > vw + 1 || box.x + box.width > vw + 1) throw new Error('the header buttons run off the screen')
         await btn.click()
         await p.waitForSelector('[role=dialog] >> text=Street address *')
       } },

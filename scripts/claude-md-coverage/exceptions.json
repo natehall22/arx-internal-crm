@@ -79,5 +79,33 @@
   {
     "old": "The old \"install visits\" rows in Upcoming visits were deleted (the card owns install days).",
     "reason": "Reversed 2026-12-09 (Nathan): Upcoming visits lists a job's booked install days again; portal.md now states the current rule once."
+  },
+  {
+    "old": "- **\"+ Add property\" lives beside the address** on the Customer File (deal header `FileHeader` and the no-deal page's contact card).",
+    "reason": "Rewritten 2026-12-10: the portal slot was deleted (2026-12-01) and the header button is now PropertiesCard's headerOnly face mounted by the layout / no-deal page (docs/rules/customers-and-threads.md, 'Add property in the customer header')."
+  },
+  {
+    "old": "The page renders ONE empty `PropertyActionsSlot` (`PROPERTY_ACTIONS_SLOT_ID`);",
+    "reason": "Rewritten 2026-12-10: the portal slot was deleted (2026-12-01) and the header button is now PropertiesCard's headerOnly face mounted by the layout / no-deal page (docs/rules/customers-and-threads.md, 'Add property in the customer header')."
+  },
+  {
+    "old": "`PropertiesCard` (prop `headerSlot`, passed by `TabBody` and `/c/[customerId]`) portals the button (44px, secondary) and, with 2+ active properties in the full card, an \"N properties\" link to `#properties` into it.",
+    "reason": "Rewritten 2026-12-10: the portal slot was deleted (2026-12-01) and the header button is now PropertiesCard's headerOnly face mounted by the layout / no-deal page (docs/rules/customers-and-threads.md, 'Add property in the customer header')."
+  },
+  {
+    "old": "There is still ONE add form/dialog and ONE permission rule (`canEdit`, `ready`, `propertiesDisplayMode`):",
+    "reason": "Rewritten 2026-12-10: the portal slot was deleted (2026-12-01) and the header button is now PropertiesCard's headerOnly face mounted by the layout / no-deal page (docs/rules/customers-and-threads.md, 'Add property in the customer header')."
+  },
+  {
+    "old": "no slot, no button, no card.",
+    "reason": "Rewritten 2026-12-10: the portal slot was deleted (2026-12-01) and the header button is now PropertiesCard's headerOnly face mounted by the layout / no-deal page (docs/rules/customers-and-threads.md, 'Add property in the customer header')."
+  },
+  {
+    "old": "With the slot the buried \"+ Add another property\" link is not shown;",
+    "reason": "Rewritten 2026-12-10: the portal slot was deleted (2026-12-01) and the header button is now PropertiesCard's headerOnly face mounted by the layout / no-deal page (docs/rules/customers-and-threads.md, 'Add property in the customer header')."
+  },
+  {
+    "old": "\"Add lots\" stays in the card.",
+    "reason": "Rewritten 2026-12-10: the portal slot was deleted (2026-12-01) and the header button is now PropertiesCard's headerOnly face mounted by the layout / no-deal page (docs/rules/customers-and-threads.md, 'Add property in the customer header')."
   }
 ]

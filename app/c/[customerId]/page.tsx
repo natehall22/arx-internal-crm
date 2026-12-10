@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation'
 
 import Nav from '@/components/Nav'
 import { Badge } from '@/components/ui'
-import { CustomerDocuments, CustomerRecords } from '@/components/customer-file/CustomerRecords'
+import { CustomerDocuments, CustomerRecords, HeaderAddActions } from '@/components/customer-file/CustomerRecords'
 import JobberHistoryCard from '@/components/jobber-import/JobberHistoryCard'
 import { loadJobberHistory } from '@/lib/jobber-import/db'
 import CustomerCards, { loadCategoryState } from '@/components/customer-file/CustomerCards'
@@ -14,6 +14,7 @@ import { requireAuth } from '@/lib/auth'
 import { categoryLabel } from '@/lib/categories'
 import BuilderActions from '@/components/customer-file/BuilderActions'
 import { loadBuilderState } from '@/lib/customer-file/builder-state'
+import { mayStartDeal } from '@/lib/customer-file/abilities'
 import { loadCustomerExtrasOnce } from '@/lib/customer-file/customer-extras'
 import { pickDefaultDeal } from '@/lib/customer-file/load'
 import { orgDb } from '@/lib/supabase/org-db'
@@ -84,9 +85,10 @@ export default async function CustomerFileIndex({ params }: { params: { customer
           canViewJobBilling={canViewJobBilling}
           proposalWord={orgProfile.terms.proposal}
           category={category}
+          addProperty={<HeaderAddActions customerId={c.id} customerName={c.name} extras={extras} property={!builder} newDeal={mayStartDeal(viewer, extras.access.edit && canEditRecords)} />}
         />
         <p className="px-1 text-ui-base text-ink">No deals yet.</p>
-        {builder ? null : <CustomerRecords customerId={c.id} extras={extras} />}
+        {builder ? null : <CustomerRecords customerId={c.id} extras={extras} headerAdd />}
         <CustomerDocuments customerId={c.id} orgId={viewer.orgId} extras={extras} />
         <JobberHistoryCard entries={jobberHistory} />
       </main>

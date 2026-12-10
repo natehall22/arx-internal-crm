@@ -114,6 +114,7 @@ import CategoryField from '@/components/categories/CategoryField'
 import CustomFieldsClient from '@/app/admin/custom-fields/CustomFieldsClient'
 import CustomFieldsCard from '@/components/custom-fields/CustomFieldsCard'
 import LotJobCard from '@/components/ops/LotJobCard'
+import CreateAddOnOpportunityButton from '@/components/customers/CreateAddOnOpportunityButton'
 import PropertiesCard from '@/components/customer-file/PropertiesCard'
 import DevelopmentBoard from '@/components/ops/DevelopmentBoard'
 import CustomerDocumentsCard from '@/components/customer-file/CustomerDocumentsCard'
@@ -1178,9 +1179,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
       // /c/<id> for a customer with no deal (most customers at a lawn company): the same contact card, with Call / Text / Email on it.
       return (
         <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
-          <CustomerInfoCard customer={{ id: 'cust-1', name: 'Dana Whitfield', phone: '7045550101', email: 'dana@example.com', address_text: '412 Oak Ridge Rd, Concord, NC 28025' }} canEdit actions={<ContactActions dealId={null} phone="7045550101" email="dana@example.com" surface="overview" />} />
+          <CustomerInfoCard customer={{ id: 'cust-1', name: 'Dana Whitfield', phone: '7045550101', email: 'dana@example.com', address_text: '412 Oak Ridge Rd, Concord, NC 28025' }} canEdit addProperty={<div className="flex flex-wrap items-center gap-x-3 gap-y-1"><PropertiesCard customerId="cust-1" initial={HARNESS_PROPERTIES as Property[]} ready canEdit accessNotes propertyFields={[]} headerOnly /><CreateAddOnOpportunityButton customerId="cust-1" customerName="Dana Whitfield" inline /></div>} actions={<ContactActions dealId={null} phone="7045550101" email="dana@example.com" surface="overview" />} />
           <p className="px-1 text-ui-base text-ink">No deals yet.</p>
-          <PropertiesCard customerId="cust-1" initial={HARNESS_PROPERTIES as Property[]} ready canEdit accessNotes propertyFields={[]} />
+          <PropertiesCard customerId="cust-1" initial={HARNESS_PROPERTIES as Property[]} ready canEdit accessNotes propertyFields={[]} headerAdd />
         </div>
       )
     case 'customer-account':
@@ -1209,9 +1210,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
       // /c/<id>/d/<deal>/overview: the deal header (actions live there) over the same contact card.
       return (
         <div className="min-h-screen bg-surface-subtle">
-          <FileHeader ctx={HARNESS_FILE_CTX as never} canEditCustomer />
+          <FileHeader ctx={HARNESS_FILE_CTX as never} canEditCustomer propertyAdd={<div className="flex flex-wrap items-center gap-x-3 gap-y-1"><PropertiesCard customerId="c1" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'c1' }]} ready canEdit accessNotes propertyFields={[]} headerOnly /><CreateAddOnOpportunityButton customerId="c1" customerName="Ashley Gaines" inline /></div>} />
           <main className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
-            <PropertiesCard customerId="c1" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'c1' }]} ready canEdit accessNotes propertyFields={[]} />
+            <PropertiesCard customerId="c1" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'c1' }]} ready canEdit accessNotes propertyFields={[]} headerAdd />
             <CustomerInfoCard customer={{ id: 'c1', name: 'Ashley Gaines', phone: '7045550102', email: 'ashley@example.com', address_text: '9 Elm St, Concord, NC' }} canEdit={false} />
           </main>
         </div>

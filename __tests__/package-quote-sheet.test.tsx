@@ -105,15 +105,15 @@ describe('Customer File: Quote a package (existing customer, no deal needed)', (
     render(<CreateAddOnOpportunityButton customerId="c1" />)
     await waitFor(() => expect(f.mock.calls.some((c) => c[0] === '/api/quote-packages')).toBe(true))
     expect(screen.queryByRole('button', { name: 'Quote a package' })).toBeNull()
-    expect(screen.getByRole('button', { name: /New Add-On Opportunity/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^New deal$/ })).toBeInTheDocument()
   })
 })
 
 describe('add-on deal: a double tap makes one deal', () => {
-  it('two fast taps on New Add-On Opportunity post once (the guard is armed before the first await)', async () => {
+  it('two fast taps on New deal post once (the guard is armed before the first await)', async () => {
     render(<CreateAddOnOpportunityButton customerId="c1" customerName="Pat Lee" />)
     await screen.findByRole('button', { name: 'Quote a package' }) // packages loaded: the row is final
-    const b = screen.getByRole('button', { name: /New Add-On Opportunity/ })
+    const b = screen.getByRole('button', { name: /^New deal$/ })
     fireEvent.click(b)
     fireEvent.click(b)
     await waitFor(() => expect(push).toHaveBeenCalled())
@@ -123,10 +123,10 @@ describe('add-on deal: a double tap makes one deal', () => {
   })
   it('the add-on button does not move when packages finish loading (same element, still the first child)', async () => {
     const { container } = render(<CreateAddOnOpportunityButton customerId="c1" />)
-    const before = screen.getByRole('button', { name: /New Add-On Opportunity/ })
+    const before = screen.getByRole('button', { name: /^New deal$/ })
     expect((container.firstChild as HTMLElement).firstElementChild).toBe(before)
     await screen.findByRole('button', { name: 'Quote a package' })
-    expect(screen.getByRole('button', { name: /New Add-On Opportunity/ })).toBe(before)
+    expect(screen.getByRole('button', { name: /^New deal$/ })).toBe(before)
     expect((container.firstChild as HTMLElement).firstElementChild).toBe(before)
   })
   it('with no packages the button is rendered alone (the old markup, no wrapper row)', async () => {
@@ -139,13 +139,41 @@ describe('add-on deal: a double tap makes one deal', () => {
   })
 })
 
+describe('New deal: which property', () => {
+  const props = [1, 2].map((n) => ({ id: `p${n}`, active: true, address_text: `${n} Elm St`, label: null, community: null, lot: null, address_line1: `${n} Elm St` }))
+  it('with 2+ active properties it asks first, nothing is preselected, and the pick goes to the route as propertyId', async () => {
+    const f = global.fetch as jest.Mock
+    const base = f.getMockImplementation()!
+    f.mockImplementation(async (url: string, init?: object) => (url === '/api/customers/c1/properties' ? { ok: true, json: async () => ({ ready: true, properties: props }) } : base(url, init)))
+    render(<CreateAddOnOpportunityButton customerId="c1" />)
+    fireEvent.click(screen.getByRole('button', { name: /^New deal$/ }))
+    await screen.findByText('Which property?')
+    expect(f.mock.calls.filter((c) => c[0] === '/api/customers/c1/add-on-opportunity')).toHaveLength(0)
+    expect(screen.getAllByRole('radio').every((r) => !(r as HTMLInputElement).checked)).toBe(true)
+    expect(screen.getByRole('button', { name: 'Create deal' })).toBeDisabled()
+    fireEvent.click(screen.getAllByRole('radio')[1])
+    fireEvent.click(screen.getByRole('button', { name: 'Create deal' }))
+    await waitFor(() => expect(push).toHaveBeenCalled())
+    const post = f.mock.calls.find((c) => c[0] === '/api/customers/c1/add-on-opportunity')!
+    expect(JSON.parse(post[1].body)).toEqual({ propertyId: 'p2' })
+  })
+  it('with one property it behaves as before: the confirm, no picker, no propertyId', async () => {
+    render(<CreateAddOnOpportunityButton customerId="c1" />)
+    fireEvent.click(screen.getByRole('button', { name: /^New deal$/ }))
+    await waitFor(() => expect(push).toHaveBeenCalled())
+    expect(screen.queryByText('Which property?')).toBeNull()
+    const post = (global.fetch as jest.Mock).mock.calls.find((c) => c[0] === '/api/customers/c1/add-on-opportunity')!
+    expect(post[1].body).toBeUndefined()
+  })
+})
+
 describe('add-on deal: the guard is released if navigation does not leave the page', () => {
   it('after the grace period a new tap works again (one deal per deliberate tap)', async () => {
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
     try {
       render(<CreateAddOnOpportunityButton customerId="c1" />)
       await screen.findByRole('button', { name: 'Quote a package' })
-      const b = screen.getByRole('button', { name: /New Add-On Opportunity/ })
+      const b = screen.getByRole('button', { name: /^New deal$/ })
       fireEvent.click(b)
       await waitFor(() => expect(push).toHaveBeenCalledTimes(1))
       fireEvent.click(b) // inside the grace: refused
