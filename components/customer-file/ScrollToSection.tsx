@@ -8,7 +8,12 @@ import { useEffect } from 'react'
  */
 export default function ScrollToSection({ id }: { id: string }) {
   useEffect(() => {
-    const hash = decodeURIComponent(window.location.hash.slice(1))
+    let hash = window.location.hash.slice(1)
+    try {
+      hash = decodeURIComponent(hash)
+    } catch {
+      hash = '' // a malformed #%E0: ignore it, scroll to the section
+    }
     const target = (hash ? document.getElementById(hash) : null) ?? document.getElementById(id)
     target?.scrollIntoView({ block: 'start' })
   }, [id])

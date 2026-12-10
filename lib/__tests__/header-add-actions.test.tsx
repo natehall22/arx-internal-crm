@@ -35,6 +35,13 @@ describe('ScrollToSection', () => {
     expect(card.scrollIntoView).toHaveBeenCalledTimes(1)
     expect(sec.scrollIntoView).not.toHaveBeenCalled()
   })
+  it('a malformed hash does not throw', () => {
+    const sec = document.getElementById('sec-overview')!
+    sec.scrollIntoView = jest.fn()
+    window.location.hash = '#%E0'
+    expect(() => render(<ScrollToSection id="sec-overview" />)).not.toThrow()
+    expect(sec.scrollIntoView).toHaveBeenCalledTimes(1)
+  })
   it('no hash (or one that is not on the page): the section, as before', () => {
     const sec = document.getElementById('sec-overview')!
     sec.scrollIntoView = jest.fn()

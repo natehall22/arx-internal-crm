@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation'
 import { Button, Dialog, DialogContent, DialogFooter } from '@/components/ui'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import PackageTile from '@/components/service-plans/PackageTile'
-import { useOrgFeatures } from '@/hooks/useOrgFeatures'
 import { useQuotePackages } from '@/hooks/useQuotePackages'
 import { quoteBuilderHref } from '@/lib/quotes/package-quote'
 import { propertyDisplayName, type Property } from '@/lib/properties'
@@ -30,10 +29,7 @@ interface Props {
 export default function CreateAddOnOpportunityButton({ customerId, customerName = null, inline = false }: Props) {
   const router = useRouter()
   const [pickPackage, setPickPackage] = useState(false)
-  // Header copy: no request on every page load. "Quote a package" shows from the company's features alone and the packages are asked for when it is tapped.
-  const features = useOrgFeatures()
-  const packagesOn = features.servicePlans && features.quoteApproval && !features.squaresPricing
-  const packages = useQuotePackages(!inline || pickPackage)
+  const packages = useQuotePackages()
   const [quotePackage, setQuotePackage] = useState<string | null>(null)
   // A second tap while a deal is being made must not make a second deal (state arrives too late; a ref is set on the tap).
   const inFlight = useRef(false)
@@ -145,7 +141,7 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
       {/* The add-on button is always the first child, exactly the old markup, so it never moves when packages finish loading.
           No packages (roofing, or a person who may not quote) = nothing else; otherwise "Quote a package" appears BELOW it. */}
       {addOnButton}
-      {(inline ? packagesOn : packages.length > 0) ? (
+      {packages.length > 0 ? (
         <Button type="button" variant="secondary" className="min-h-tap" disabled={creating} onClick={() => setPickPackage(true)}>
           Quote a package
         </Button>
@@ -153,7 +149,6 @@ export default function CreateAddOnOpportunityButton({ customerId, customerName 
       {pickPackage ? (
         <Dialog open onOpenChange={(open) => !open && setPickPackage(false)}>
           <DialogContent title="Quote a package" description="Starts a new deal for this customer and opens the quote with the package on it.">
-            {packages.length === 0 ? <p className="text-ui-base text-ink">No packages to quote.</p> : null}
             <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="addon-packages">
               {packages.map((p) => (
                 <li key={p.id} className="flex flex-col">
