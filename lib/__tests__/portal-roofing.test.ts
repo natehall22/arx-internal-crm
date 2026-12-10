@@ -468,9 +468,11 @@ describe('upcoming visits list job install days', () => {
   })
   test('sorted together with service visits', async () => {
     db.tables.service_plans.push({ id: 'sp1', org_id: R, customer_id: 'r1', name: 'Gutter care', status: 'active', one_off: false, seasons: [], price: null, billing_basis: 'per_visit', steps: [], property_id: null, template_id: null })
-    db.tables.work_orders.push({ id: 'wo-plan', org_id: R, service_plan_id: 'sp1', trade: null, status: 'scheduled', scheduled_date: day(5), work_order_type: 'service' })
+    db.tables.work_orders.push({ id: 'wo-plan', org_id: R, service_plan_id: 'sp1', trade: null, status: 'scheduled', scheduled_date: day(10), work_order_type: 'service' })
     const { home } = await homeOf('r1')
-    expect(home.visits.upcoming.map((v) => v.id)).toEqual(['job-wo-roof', 'wo-plan', 'job-wo-gut'])
+    // The gutter install shows as "week of" Monday, which lands anywhere from day 3 to day 9 depending on today's weekday;
+    // day 10 is always after it, so the order is stable on every day of the week.
+    expect(home.visits.upcoming.map((v) => v.id)).toEqual(['job-wo-roof', 'job-wo-gut', 'wo-plan'])
   })
   test('a past day and a cancelled or on-hold job show nothing', async () => {
     db.tables.work_orders.find((w) => w.id === 'wo-roof')!.scheduled_date = day(-2)
