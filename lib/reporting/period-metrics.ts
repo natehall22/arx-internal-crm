@@ -155,21 +155,43 @@ export async function countUserDoors(admin: SupabaseClient, orgId: string, userI
 
 /** Sales one person was credited on (as closer or setter) in a window, once per opportunity. */
 export async function countUserSales(admin: SupabaseClient, orgId: string, userId: string, range: { start: Date; end: Date }): Promise<number> {
+  return (await loadUserSaleSignedAts(admin, orgId, userId, range)).length
+}
+
+/**
+ * The same sales as `countUserSales`, one per opportunity, each with the instant it was first signed (oldest first).
+ * `range` left out = all time. The one reader of a person's own `rpt_sales` rows.
+ */
+export async function loadUserSaleSignedAts(
+  admin: SupabaseClient,
+  orgId: string,
+  userId: string,
+  range?: { start: Date; end: Date }
+): Promise<string[]> {
   // userId goes into a PostgREST filter string: only a plain UUID may.
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) throw new Error('Invalid user id')
-  const rows = await fetchSupabaseAllPages<Row>(async (from, to) =>
-    admin
+  const rows = await fetchSupabaseAllPages<Row>(async (from, to) => {
+    let q = admin
       .from('rpt_sales')
       .select('opportunity_id, contract_id, signed_at')
       .eq('org_id', orgId)
       .or(`closer_user_id.eq.${userId},setter_user_id.eq.${userId}`)
-      .gte('signed_at', range.start.toISOString())
-      .lt('signed_at', range.end.toISOString())
+    if (range) q = q.gte('signed_at', range.start.toISOString()).lt('signed_at', range.end.toISOString())
+    return q
       .order('signed_at', { ascending: true })
       .order('contract_id', { ascending: true })
       .range(from, to) as never
-  )
-  return new Set(rows.map((r) => s(r.opportunity_id) ?? s(r.contract_id)).filter(Boolean)).size
+  })
+  // Rows come oldest first, so the first row of an opportunity is when it was first signed.
+  const seen = new Set<string>()
+  const signedAts: string[] = []
+  for (const r of rows) {
+    const key = s(r.opportunity_id) ?? s(r.contract_id)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    signedAts.push(s(r.signed_at) ?? '')
+  }
+  return signedAts
 }
 
 /** Inspections one person booked (as the setter) in a window — real, non-cancelled inspections. */
