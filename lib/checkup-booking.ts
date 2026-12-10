@@ -180,3 +180,6 @@ export function busyWindow(rules: BookingRules, days: readonly string[], timeZon
 export function dayLabel(ymd: string): string {
   return new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${ymd}T12:00:00Z`))
 }
+
+/** Staff-visible flag on a customer self-booking that overlaps another booking and could not be taken back. */
+export const CHECKUP_OVERLAP_FLAG = 'Overlaps another customer booking — check it'

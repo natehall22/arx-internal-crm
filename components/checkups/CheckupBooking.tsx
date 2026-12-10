@@ -5,7 +5,7 @@ import { useRef, useState } from 'react'
 
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { toast } from '@/components/ui/toast'
-import { windowLabel } from '@/lib/checkup-booking'
+import { CHECKUP_OVERLAP_FLAG, windowLabel } from '@/lib/checkup-booking'
 import { patchCheckup } from '@/lib/checkups-client'
 import { formatDateWeekday } from '@/lib/format'
 
@@ -74,7 +74,9 @@ export default function CheckupBooking({ c, people, today, tzLabel }: { c: Booki
             {windowLabel(c.booked_start, c.booked_end) ? ` · ${windowLabel(c.booked_start, c.booked_end)}` : ''}
             {person ? ` · ${person}` : ''}
           </p>
-          {c.onCalendar && !c.calendar_error ? (
+          {c.onCalendar && c.calendar_error === CHECKUP_OVERLAP_FLAG ? (
+            <p className="font-semibold text-red-800" role="status">On the calendar — {CHECKUP_OVERLAP_FLAG}</p>
+          ) : c.onCalendar && !c.calendar_error ? (
             <p>On the calendar</p>
           ) : (
             <p className="font-semibold text-red-800" role="status">
@@ -94,7 +96,7 @@ export default function CheckupBooking({ c, people, today, tzLabel }: { c: Booki
             <button type="button" disabled={busy} onClick={() => setSheet('book')} className={BTN}>
               Reschedule
             </button>
-            {(!c.onCalendar || !!c.calendar_error) && (
+            {(!c.onCalendar || (!!c.calendar_error && c.calendar_error !== CHECKUP_OVERLAP_FLAG)) && (
               <button type="button" disabled={busy} onClick={() => run({ action: 'book', date: c.booked_for, startTime: c.booked_start?.slice(0, 5) ?? start, endTime: c.booked_end?.slice(0, 5) ?? end, userId: c.booked_user_id ?? 'company' }, 'Added to the calendar')} className={BTN}>
                 Add to calendar
               </button>

@@ -2,10 +2,12 @@
 --
 -- A past customer with a due inspection gets an emailed link (/book/<token>) where they pick their own time. The token is
 -- random (256-bit); only its SHA-256 is stored, so a database read never yields a working link. One live link per checkup:
--- issuing a new one overwrites the hash, so an older link stops working (lib/checkup-self-booking.ts, the one issuer).
+-- issuing a new one overwrites the hash, so an older link stops working (lib/checkup-self-booking.ts, the one issuer; a working link is only replaced on purpose).
 --
 --   booking_token_hash        sha256 hex of the live link's token (NULL = no link)
---   booking_link_created_at   when that link was made (links end BOOKING_LINK_DAYS later, or when the checkup closes)
+--   booking_link_created_at   when that link was made
+--   booking_link_expires_at   when that link stops working, fixed when it is made (the company's link days at that moment;
+--                             a later settings change never revives or shortens a link already sent)
 --   booking_link_created_by   who made it (NULL = a script / system)
 --   customer_booked_at        when the customer last booked through the link (the booking itself is the usual
 --                             status/booked_* columns, written by scheduleCheckup with updated_by NULL)
@@ -19,6 +21,7 @@ BEGIN;
 ALTER TABLE public.job_checkups
   ADD COLUMN IF NOT EXISTS booking_token_hash text NULL CHECK (booking_token_hash IS NULL OR booking_token_hash ~ '^[0-9a-f]{64}$'),
   ADD COLUMN IF NOT EXISTS booking_link_created_at timestamptz NULL,
+  ADD COLUMN IF NOT EXISTS booking_link_expires_at timestamptz NULL,
   ADD COLUMN IF NOT EXISTS booking_link_created_by uuid NULL REFERENCES public.users(id) ON DELETE SET NULL,
   ADD COLUMN IF NOT EXISTS customer_booked_at timestamptz NULL;
 

@@ -283,18 +283,28 @@ export async function getFreeBusy(
  * than read partly. Logs nothing about the busy times themselves (this runs on unauthenticated customer traffic).
  */
 export async function getFreeBusyStrict(accessToken: string, timeMin: Date, timeMax: Date): Promise<FreeBusySlot[]> {
-  const ids = new Set<string>(['primary'])
+  // Real calendar ids only (the primary entry's id is the account's address): the answer is looked up by the ids we sent,
+  // never by the 'primary' alias, so a differently keyed answer is "missing" (refused), not "free".
+  const ids = new Set<string>()
+  let sawPrimary = false
   let pageToken: string | undefined
   for (let page = 0; page < 10; page++) {
     const url = `${GOOGLE_CALENDAR_API}/users/me/calendarList?minAccessRole=owner&maxResults=250${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`
     const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } })
     if (!res.ok) throw new Error(`Calendar list could not be read (${res.status})`)
     const data = (await res.json()) as { items?: Array<{ id?: string; primary?: boolean; accessRole?: string }>; nextPageToken?: string }
-    for (const c of data.items ?? []) if (c.id && !c.primary && c.accessRole === 'owner') ids.add(c.id)
+    for (const c of data.items ?? []) {
+      if (!c.id) continue
+      if (c.primary) {
+        sawPrimary = true
+        ids.add(c.id)
+      } else if (c.accessRole === 'owner') ids.add(c.id)
+    }
     pageToken = data.nextPageToken
     if (!pageToken) break
   }
   if (pageToken) throw new Error('Calendar list is too long to read')
+  if (!sawPrimary) throw new Error('The primary calendar is not in the calendar list')
   if (ids.size > 50) throw new Error('Too many calendars to check at once')
   const items = Array.from(ids)
   const response = await fetch(`${GOOGLE_CALENDAR_API}/freeBusy`, {

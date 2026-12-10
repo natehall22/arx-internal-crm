@@ -84,3 +84,5 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-10 · A best-effort undo must check the writer's result, not only catch throws.
 - 2026-12-10 · Busy reads keyed on a later-added column (booked_user_id) miss rows where it's NULL; include the fallback owner column.
 - 2026-12-10 · A fail-closed test passes vacuously if the mock itself throws (jest's jsdom has no `Response`); pair every "refuses" case with a clean-answer case that DOES succeed through the same mock.
+- 2026-12-10 · A check-then-write on a secret column (link hash) needs the write conditional on the value read; otherwise two issuers both pass and one silently replaces the other.
+- 2026-12-10 · Expiry computed from a live setting at read time revives old tokens when the setting goes up; store the expiry instant at issue.

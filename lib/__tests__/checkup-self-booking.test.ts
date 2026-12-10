@@ -1,6 +1,6 @@
 import type { CalendarClient, CalendarEvent, FreeBusySlot } from '@/lib/calendar/provider'
-import { availableSlots, bookingDays, daySlots, slotIsBusy, zonedInstant } from '@/lib/checkup-booking'
-import { scheduleCheckup } from '@/lib/checkups'
+import { CHECKUP_OVERLAP_FLAG, availableSlots, bookingDays, daySlots, slotIsBusy, zonedInstant } from '@/lib/checkup-booking'
+import { loadCheckups, scheduleCheckup } from '@/lib/checkups'
 import { DEFAULT_BOOKING_RULES, parseBookingRules, parseCheckupPatch, readCheckupSettings, type BookingRules } from '@/lib/checkups-settings'
 import { googleClient } from '@/lib/calendar/google-provider'
 import {
@@ -174,7 +174,7 @@ function fakeCalendar(opts: { busy?: FreeBusySlot[]; failBusy?: boolean; failCre
     return state.busy
   })
   // Only the STRICT read exists on this fake: the feature must never call the forgiving getFreeBusy.
-  const client = { provider: 'google', accessToken: 't', getFreeBusyStrict: getFreeBusy, createEvent: create, updateEvent: jest.fn(), deleteEvent: del } as unknown as CalendarClient
+  const client = { provider: 'google', accessToken: 't', getFreeBusyStrict: getFreeBusy, createEvent: create, updateEvent: jest.fn(async (id: string, e: CalendarEvent) => ({ ...e, id })), deleteEvent: del } as unknown as CalendarClient
   return { client, state, events, create, del, getFreeBusy }
 }
 
@@ -182,10 +182,10 @@ const ck = (id: string, over: Record<string, unknown> = {}) => ({
   id, org_id: ORG, production_job_id: 'job1', customer_id: 'c1', kind: 'inspection', month_offset: 6, status: 'due', booked_for: null,
   assigned_user_id: U1, updated_at: '2026-12-01T00:00:00.000Z', booked_start: null, booked_end: null, booked_user_id: null, calendar_event_id: null,
   calendar_id: null, calendar_owner_user_id: null, calendar_guest_invited: false, calendar_error: null, calendar_lease_at: null,
-  booking_token_hash: null, booking_link_created_at: null, customer_booked_at: null, updated_by: 'someone', ...over,
+  booking_token_hash: null, booking_link_created_at: null, booking_link_expires_at: null, customer_booked_at: null, updated_by: 'someone', ...over,
 })
 
-function seed(extra: Record<string, Array<Record<string, unknown>>> = {}, settings: Record<string, unknown> = {}) {
+function seed(extra: Record<string, Array<Record<string, unknown>>> = {}, settings: Record<string, unknown> = {}, dbOpts: Parameters<typeof createFakeDb>[1] = {}) {
   return createFakeDb({
     orgs: [
       { id: ORG, timezone: TZ, settings: { checkups_enabled: true, checkups_assignee_user_id: U1, ...settings } },
@@ -203,7 +203,7 @@ function seed(extra: Record<string, Array<Record<string, unknown>>> = {}, settin
     job_checkups: [ck('ck1'), ck('ck2', { production_job_id: 'job2' }), ck('ck-other', { org_id: OTHER, assigned_user_id: U2 }), ck('ck-touch', { kind: 'touch', month_offset: 24 })],
     scheduled_appointments: [],
     ...extra,
-  })
+  }, dbOpts)
 }
 
 type Deps = SelfBookingDeps & { sleep?: (ms: number) => Promise<void> }
@@ -261,11 +261,34 @@ describe('booking links', () => {
     expect(await resolveCheckupBookingLink(db.client, token, new Date(NOW.getTime() + 89 * 86_400_000))).toMatchObject({ id: 'ck1' })
   })
 
-  it('link lifetime is the company setting', async () => {
+  it('link lifetime is the company setting AT ISSUE TIME: raising it later never revives an old link', async () => {
     const db = seed({}, { checkups_booking: { linkDays: 14 } })
     const { token } = await linkFor(db)
+    expect(row(db).booking_link_expires_at).toBe(new Date(NOW.getTime() + 14 * 86_400_000).toISOString())
     expect(await resolveCheckupBookingLink(db.client, token, new Date(NOW.getTime() + 13 * 86_400_000))).toMatchObject({ id: 'ck1' })
     expect(await resolveCheckupBookingLink(db.client, token, new Date(NOW.getTime() + 14 * 86_400_000 + 1000))).toBeNull()
+    ;(db.tables.orgs.find((o) => o.id === ORG) as { settings: Record<string, unknown> }).settings.checkups_booking = { linkDays: 90 }
+    expect(await resolveCheckupBookingLink(db.client, token, new Date(NOW.getTime() + 20 * 86_400_000))).toBeNull()
+    // A row with no stored end (should not exist) is not a working link.
+    row(db).booking_link_expires_at = null
+    expect(await resolveCheckupBookingLink(db.client, token, NOW)).toBeNull()
+  })
+
+  it('two issuers at once: the write is conditional on the hash read, so the second one does not replace the first', async () => {
+    let interfere = false
+    const db = seed({}, {}, {
+      onSelect: (table, rows) => {
+        // Another issuer writes its link between our read and our write (once).
+        if (table === 'job_checkups' && interfere && rows.length === 1 && rows[0].id === 'ck1') {
+          interfere = false
+          Object.assign(rows[0], { booking_token_hash: 'f'.repeat(64), booking_link_created_at: '2026-12-09T14:59:00.000Z', booking_link_expires_at: '2027-03-01T00:00:00.000Z' })
+        }
+      },
+    })
+    interfere = true
+    const res = await issueCheckupBookingLink(db.client, ORG, 'ck1', U1, deps(null))
+    expect(res).toMatchObject({ ok: false, status: 409, code: 'live_link', createdAt: '2026-12-09T14:59:00.000Z' })
+    expect(row(db).booking_token_hash).toBe('f'.repeat(64)) // theirs stands
   })
 
   it('only an open inspection of THIS company gets a link', async () => {
@@ -454,8 +477,14 @@ describe('booking from the link', () => {
     }
     const res = await bookFromLink(db.client, link, { date: '2026-12-10', start: '10:00' }, { ...deps(cal), schedule })
     expect(res).toEqual({ ok: true, booked: { date: '2026-12-10', start: '10:00', end: '10:30' }, already: false })
-    expect(row(db, 'ck1')).toMatchObject({ status: 'booked', customer_booked_at: NOW.toISOString() })
+    // Flagged where the office sees it (Jobs → Checkups, on the booked visit).
+    expect(row(db, 'ck1')).toMatchObject({ status: 'booked', customer_booked_at: NOW.toISOString(), calendar_error: CHECKUP_OVERLAP_FLAG })
     expect(cancels).toHaveLength(2) // tried, then retried once
+    const view = (await loadCheckups(db.client, ORG, { open: true })).find((c) => c.id === 'ck1')
+    expect(view).toMatchObject({ calendar_error: CHECKUP_OVERLAP_FLAG, onCalendar: true })
+    // A staff reschedule (the next booking change) clears it.
+    await scheduleCheckup(db.client, ORG, 'ck1', { mode: 'book', date: '2026-12-11', startTime: '10:00', endTime: '10:30', userId: U1 }, U1, { now: NOW, timeZone: TZ, getClient: async () => cal.client })
+    expect(row(db, 'ck1').calendar_error).toBeNull()
   })
 
   it('a checkup booked to nobody but assigned to the inspector still holds their time', async () => {
@@ -567,12 +596,22 @@ describe('strict Google free/busy (only this feature uses it)', () => {
 
   it('a 200 answer with errors on the primary calendar → no times offered', async () => {
     // (the clean answer gives times: see the last case — so these refusals are the error, not the harness)
-    googleFetch({ calendars: { primary: { busy: [], errors: [{ domain: 'global', reason: 'backendError' }] }, 'jobs@group': { busy: [] } } })
+    googleFetch({ calendars: { 'nathan@example.test': { busy: [], errors: [{ domain: 'global', reason: 'backendError' }] }, 'jobs@group': { busy: [] } } })
     expect(await slotsWith()).toEqual({ ok: false, reason: 'unavailable' })
   })
 
   it('a calendar missing from the answer → no times offered', async () => {
-    googleFetch({ calendars: { primary: { busy: [] } } })
+    googleFetch({ calendars: { 'nathan@example.test': { busy: [] } } })
+    expect(await slotsWith()).toEqual({ ok: false, reason: 'unavailable' })
+  })
+
+  it('an answer keyed by the "primary" alias instead of the real id is missing, so refused (never read as free)', async () => {
+    googleFetch({ calendars: { primary: { busy: [] }, 'jobs@group': { busy: [] } } })
+    expect(await slotsWith()).toEqual({ ok: false, reason: 'unavailable' })
+  })
+
+  it('a calendar list with no primary entry → refused', async () => {
+    googleFetch({ calendars: { 'jobs@group': { busy: [] } } }, { items: [{ id: 'jobs@group', accessRole: 'owner' }] })
     expect(await slotsWith()).toEqual({ ok: false, reason: 'unavailable' })
   })
 
@@ -582,18 +621,21 @@ describe('strict Google free/busy (only this feature uses it)', () => {
   })
 
   it('more than 50 own calendars → refused, not read partly', async () => {
-    googleFetch({ calendars: {} }, { items: Array.from({ length: 60 }, (_, i) => ({ id: `c${i}@group`, accessRole: 'owner' })) })
+    googleFetch({ calendars: {} }, { items: [{ id: 'nathan@example.test', primary: true, accessRole: 'owner' }, ...Array.from({ length: 60 }, (_, i) => ({ id: `c${i}@group`, accessRole: 'owner' }))] })
     expect(await slotsWith()).toEqual({ ok: false, reason: 'unavailable' })
   })
 
   it('reads primary + owned calendars only, and their busy times count', async () => {
-    const calls = googleFetch({ calendars: { primary: { busy: [{ start: zonedInstant('2026-12-10', '09:00', TZ).toISOString(), end: zonedInstant('2026-12-10', '17:00', TZ).toISOString() }] }, 'jobs@group': { busy: [] } } })
+    const calls = googleFetch({ calendars: { 'nathan@example.test': { busy: [{ start: zonedInstant('2026-12-10', '09:00', TZ).toISOString(), end: zonedInstant('2026-12-10', '17:00', TZ).toISOString() }] }, 'jobs@group': { busy: [] } } })
     const log = jest.spyOn(console, 'log').mockImplementation(() => undefined)
     const res = await slotsWith()
     if (!res.ok) throw new Error('expected slots')
     expect(res.days.some((d) => d.date === '2026-12-10')).toBe(false) // all day busy
     expect(res.days.length).toBeGreaterThan(0)
     expect(calls.find((u) => u.includes('/calendarList'))).toContain('minAccessRole=owner')
+    // Asked by the real ids (the primary entry is the account address), the reader-only shared calendar left out.
+    const fb = (global.fetch as jest.Mock).mock.calls.find((c) => String(c[0]).endsWith('/freeBusy'))
+    expect(JSON.parse((fb?.[1] as { body: string }).body).items).toEqual([{ id: 'nathan@example.test' }, { id: 'jobs@group' }])
     expect(log).not.toHaveBeenCalled() // busy times are never written to the log on customer traffic
   })
 })

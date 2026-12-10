@@ -16,7 +16,7 @@
 import { randomBytes } from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { availableSlots, bookingDays, busyWindow, daySlots, slotIsBusy, slotStartsInTime, zonedInstant, type BookingSlot, type SlotBusy } from '@/lib/checkup-booking'
+import { CHECKUP_OVERLAP_FLAG, availableSlots, bookingDays, busyWindow, daySlots, slotIsBusy, slotStartsInTime, zonedInstant, type BookingSlot, type SlotBusy } from '@/lib/checkup-booking'
 import { canBeInspector, loadCheckupSettings, scheduleCheckup, type ScheduleDeps } from '@/lib/checkups'
 import { checkupLabel, type BookingRules } from '@/lib/checkups-settings'
 import type { CalendarClient } from '@/lib/calendar/provider'
@@ -30,7 +30,7 @@ export const BOOKING_PATH = '/book/'
 
 export const NOT_READY_ERROR = 'Booking links need a one-time database update first.'
 
-export type BookingLinkRow = { id: string; org_id: string; booking_link_created_at: string | null }
+export type BookingLinkRow = { id: string; org_id: string; booking_link_created_at: string | null; booking_link_expires_at: string | null }
 
 export type SelfBookingDeps = {
   now?: Date
@@ -56,9 +56,12 @@ export type IssueLinkResult =
   /** A link that still works was already made: making a new one would kill the one the customer may already have. */
   | { ok: false; status: 409; error: string; code: 'live_link'; createdAt: string }
 
-/** Pure: does a link made at `createdAt` still work at `now` for a company whose links last `linkDays`? */
-export function linkStillWorks(createdAt: string | null | undefined, linkDays: number, now: Date): boolean {
-  return !!createdAt && Date.parse(createdAt) + linkDays * 86_400_000 > now.getTime()
+/**
+ * Pure: does a link still work at `now`? Its end is the instant stored when it was made (`booking_link_expires_at`), never
+ * worked out from today's setting (raising the setting must not bring an old link back). No stored end = not working.
+ */
+export function linkStillWorks(expiresAt: string | null | undefined, now: Date): boolean {
+  return !!expiresAt && Date.parse(expiresAt) > now.getTime()
 }
 
 /**
@@ -77,45 +80,51 @@ export async function issueCheckupBookingLink(
   const { assertNoSupportSend } = await import('@/lib/support/send-guard')
   await assertNoSupportSend('checkup_booking_link', { orgId, checkupId }) // a support session makes no customer links
   const db = orgDb(admin, orgId)
-  const { data: row, error: readErr } = await db.from('job_checkups').select('id, kind, status, booking_token_hash, booking_link_created_at').eq('id', checkupId).maybeSingle()
+  const { data: row, error: readErr } = await db.from('job_checkups').select('id, kind, status, booking_token_hash, booking_link_created_at, booking_link_expires_at').eq('id', checkupId).maybeSingle()
   if (readErr) {
     if (isMissingColumn(readErr, 'booking_')) return { ok: false, status: 503, error: NOT_READY_ERROR }
     throw readErr
   }
-  const r = row as { id: string; kind: string; status: string; booking_token_hash: string | null; booking_link_created_at: string | null } | null
+  const r = row as { id: string; kind: string; status: string; booking_token_hash: string | null; booking_link_created_at: string | null; booking_link_expires_at: string | null } | null
   if (!r) return { ok: false, status: 404, error: 'Checkup not found' }
   if (r.kind !== 'inspection') return { ok: false, status: 400, error: 'Only inspections can be booked online' }
   if (r.status !== 'due' && r.status !== 'booked') return { ok: false, status: 400, error: 'This checkup is closed' }
   const { booking } = await loadCheckupSettings(admin, orgId)
-  if (!deps.rotate && r.booking_token_hash && linkStillWorks(r.booking_link_created_at, booking.linkDays, now)) {
-    return { ok: false, status: 409, code: 'live_link', createdAt: r.booking_link_created_at as string, error: 'A booking link for this checkup was already made. Making a new one stops the old one from working.' }
-  }
+  const liveLink = (createdAt: string | null) =>
+    ({ ok: false, status: 409, code: 'live_link', createdAt: createdAt ?? now.toISOString(), error: 'A booking link for this checkup was already made. Making a new one stops the old one from working.' }) as const
+  if (!deps.rotate && r.booking_token_hash && linkStillWorks(r.booking_link_expires_at, now)) return liveLink(r.booking_link_created_at)
   const token = randomBytes(32).toString('base64url')
+  const expiresAt = new Date(now.getTime() + booking.linkDays * 86_400_000).toISOString()
   // Not a booking change: updated_at stays, so a person's booking (compare-and-set on it) never loses to a link copy.
-  const { data: saved, error } = await db
+  // Conditional on the hash we read: two issuers at once can't both pass the check above and one silently replace the other.
+  const write = db
     .from('job_checkups')
-    .update({ booking_token_hash: hashLinkToken(token), booking_link_created_at: now.toISOString(), booking_link_created_by: actorUserId })
+    .update({ booking_token_hash: hashLinkToken(token), booking_link_created_at: now.toISOString(), booking_link_expires_at: expiresAt, booking_link_created_by: actorUserId })
     .eq('id', checkupId)
-    .select('id')
+  const { data: saved, error } = await (r.booking_token_hash ? write.eq('booking_token_hash', r.booking_token_hash) : write.is('booking_token_hash', null)).select('id')
   if (error) {
     if (isMissingColumn(error, 'booking_')) return { ok: false, status: 503, error: NOT_READY_ERROR }
     throw error
   }
-  if (!saved || saved.length === 0) return { ok: false, status: 404, error: 'Checkup not found' }
+  if (!saved || saved.length === 0) {
+    // Someone else made a link between our read and our write: theirs stands.
+    const { data: now2 } = await db.from('job_checkups').select('booking_link_created_at').eq('id', checkupId).maybeSingle()
+    if (!now2) return { ok: false, status: 404, error: 'Checkup not found' }
+    return liveLink((now2 as { booking_link_created_at: string | null }).booking_link_created_at)
+  }
   const base = deps.appUrl ? await deps.appUrl(orgId) : await (await import('@/lib/company-links')).orgAppUrl(orgId)
-  return { ok: true, url: `${base}${BOOKING_PATH}${token}`, expiresAt: new Date(now.getTime() + booking.linkDays * 86_400_000).toISOString() }
+  return { ok: true, url: `${base}${BOOKING_PATH}${token}`, expiresAt }
 }
 
-/** The checkup a token opens (any status), or null: malformed, unknown, rotated away, or older than the company's link days. */
+/** The checkup a token opens (any status), or null: malformed, unknown, rotated away, or past the end stored when it was made. */
 export async function resolveCheckupBookingLink(admin: SupabaseClient, token: unknown, now: Date = new Date()): Promise<BookingLinkRow | null> {
   if (!isWellFormedLinkToken(token)) return null
   // org-scope-ok: lookup by a secret token's hash — the row it finds names its own company
-  const { data, error } = await admin.from('job_checkups').select('id, org_id, booking_link_created_at').eq('booking_token_hash', hashLinkToken(token)).maybeSingle()
+  const { data, error } = await admin.from('job_checkups').select('id, org_id, booking_link_created_at, booking_link_expires_at').eq('booking_token_hash', hashLinkToken(token)).maybeSingle()
   if (error) return null // migration not applied, or a read error: the link is simply not active
   const row = data as BookingLinkRow | null
-  if (!row || !row.booking_link_created_at) return null
-  const { booking } = await loadCheckupSettings(admin, row.org_id)
-  return linkStillWorks(row.booking_link_created_at, booking.linkDays, now) ? row : null
+  if (!row) return null
+  return linkStillWorks(row.booking_link_expires_at, now) ? row : null
 }
 
 /** Same, for a web request: also refused when opened on another company's address. */
@@ -363,7 +372,9 @@ export async function bookFromLink(
     console.error(`[checkup booking] COULD NOT UNDO a customer booking (${why}); it stands and needs a person`, { orgId, checkupId: c.id })
     const f = await loadFacts(admin, link)
     if (stillMine(f)) {
-      await orgDb(admin, orgId).from('job_checkups').update({ customer_booked_at: now.toISOString() }).eq('id', c.id)
+      // An overlap is flagged where staff see it (Jobs → Checkups, on the booked visit); the next booking change clears it.
+      // ('unavailable' = not on the calendar: the calendar result already says so in the same place.)
+      await orgDb(admin, orgId).from('job_checkups').update(why === 'taken' ? { customer_booked_at: now.toISOString(), calendar_error: CHECKUP_OVERLAP_FLAG } : { customer_booked_at: now.toISOString() }).eq('id', c.id)
       return { ok: true, booked: mine, already: false }
     }
     return { ok: false, reason: why }
