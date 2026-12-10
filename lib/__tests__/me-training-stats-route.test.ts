@@ -2,7 +2,10 @@
 // GET /api/me/training-stats: own numbers only, company day, Sisu's definitions (period-metrics over rpt_* views).
 
 const mockRequireAuthApi = jest.fn()
-jest.mock('@/lib/auth', () => ({ requireAuthApi: () => mockRequireAuthApi() }))
+jest.mock('@/lib/auth', () => {
+  class CompanyLookupUnavailableError extends Error {}
+  return { CompanyLookupUnavailableError, requireAuthApi: () => mockRequireAuthApi() }
+})
 
 type Row = Record<string, unknown>
 let mockTables: Record<string, Row[]> = {}
@@ -12,6 +15,7 @@ const mockQueried: string[] = []
 function mockQuery(table: string) {
   let rows = [...(mockTables[table] ?? [])]
   let head = false
+  const orderKeys: string[] = []
   const q: any = {
     select: (_cols: string, opts?: { head?: boolean }) => { head = !!opts?.head; return q },
     eq: (c: string, v: unknown) => { mockQueried.push(`${table}.${c}=${String(v)}`); rows = rows.filter((r) => r[c] === v); return q },
@@ -23,12 +27,21 @@ function mockQuery(table: string) {
     },
     gte: (c: string, v: string) => { rows = rows.filter((r) => String(r[c]) >= v); return q },
     lt: (c: string, v: string) => { rows = rows.filter((r) => String(r[c]) < v); return q },
-    order: (c: string) => { rows = [...rows].sort((a, b) => String(a[c]).localeCompare(String(b[c]))); return q },
-    range: async (from: number, to: number) => ({ data: rows.slice(from, to + 1), error: null }),
+    // Sort by every chained order() key, in order (all ascending, as the code under test asks).
+    order: (c: string) => { orderKeys.push(c); return q },
+    range: async (from: number, to: number) => ({ data: sorted().slice(from, to + 1), error: null }),
     maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
     then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
       Promise.resolve(head ? { count: rows.length, error: null } : { data: rows, error: null }).then(res, rej),
   }
+  const sorted = () =>
+    [...rows].sort((a, b) => {
+      for (const k of orderKeys) {
+        const d = String(a[k] ?? '').localeCompare(String(b[k] ?? ''))
+        if (d) return d
+      }
+      return 0
+    })
   return q
 }
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({ from: (t: string) => mockQuery(t) }) }))
@@ -85,9 +98,10 @@ describe('GET /api/me/training-stats', () => {
     ]
     mockTables.rpt_sales = [
       // a split deal: two agreements on one opportunity = one sale, dated by its first signing
-      { org_id: ORG, contract_id: 'c1', opportunity_id: 'o1', setter_user_id: ME, closer_user_id: YOU, signed_at: '2026-12-05T20:00:00.000Z', amount: 9000 },
-      { org_id: ORG, contract_id: 'c2', opportunity_id: 'o1', setter_user_id: ME, closer_user_id: YOU, signed_at: '2026-12-06T20:00:00.000Z', amount: 5000 },
-      { org_id: ORG, contract_id: 'c3', opportunity_id: 'o2', setter_user_id: null, closer_user_id: ME, signed_at: '2026-12-08T20:00:00.000Z', amount: 1 },
+      // contract ids sort OPPOSITE to signing order, so only signed_at ordering finds the first signing
+      { org_id: ORG, contract_id: 'z3', opportunity_id: 'o2', setter_user_id: null, closer_user_id: ME, signed_at: '2026-12-08T20:00:00.000Z', amount: 1 },
+      { org_id: ORG, contract_id: 'z2', opportunity_id: 'o1', setter_user_id: ME, closer_user_id: YOU, signed_at: '2026-12-06T20:00:00.000Z', amount: 5000 },
+      { org_id: ORG, contract_id: 'z1', opportunity_id: 'o1', setter_user_id: ME, closer_user_id: YOU, signed_at: '2026-12-05T20:00:00.000Z', amount: 9000 },
       { org_id: ORG, contract_id: 'c4', opportunity_id: 'o3', setter_user_id: YOU, closer_user_id: YOU, signed_at: '2026-11-01T20:00:00.000Z', amount: 1 },
       { org_id: OTHER_ORG, contract_id: 'c5', opportunity_id: 'o4', setter_user_id: ME, closer_user_id: ME, signed_at: '2026-10-01T20:00:00.000Z', amount: 1 },
     ]
@@ -147,6 +161,14 @@ describe('GET /api/me/training-stats', () => {
     expect(body.today.doors).toBe(2)
   })
 
+  it('503 with no-store when the company lookup is unavailable', async () => {
+    const { CompanyLookupUnavailableError } = require('@/lib/auth')
+    mockRequireAuthApi.mockRejectedValueOnce(new CompanyLookupUnavailableError())
+    const res = await GET()
+    expect(res.status).toBe(503)
+    expect(res.headers.get('cache-control')).toBe('no-store')
+  })
+
   it('500 with no-store when a read fails', async () => {
     mockTables = { orgs: [{ id: ORG, timezone: ZONE }] }
     const svc = require('@/lib/supabase/service')
@@ -157,5 +179,24 @@ describe('GET /api/me/training-stats', () => {
     expect(res.headers.get('cache-control')).toBe('no-store')
     spy.mockRestore()
     err.mockRestore()
+  })
+})
+
+describe('loadUserSaleSignedAts with a range (what countUserSales counts)', () => {
+  it('[start, end): start included, end excluded, one per opportunity, oldest first', async () => {
+    const { loadUserSaleSignedAts, countUserSales } = require('@/lib/reporting/period-metrics')
+    const { createServiceClient } = require('@/lib/supabase/service')
+    const admin = createServiceClient()
+    mockTables.rpt_sales = [
+      { org_id: ORG, contract_id: 'b', opportunity_id: 'o1', setter_user_id: ME, signed_at: '2026-12-01T05:00:00.000Z' }, // = start
+      { org_id: ORG, contract_id: 'a', opportunity_id: 'o1', setter_user_id: ME, signed_at: '2026-12-02T05:00:00.000Z' }, // same deal
+      { org_id: ORG, contract_id: 'c', opportunity_id: 'o2', closer_user_id: ME, signed_at: '2026-12-07T04:59:59.000Z' },
+      { org_id: ORG, contract_id: 'd', opportunity_id: 'o3', closer_user_id: ME, signed_at: '2026-12-07T05:00:00.000Z' }, // = end
+      { org_id: ORG, contract_id: 'e', opportunity_id: 'o4', closer_user_id: ME, signed_at: '2026-11-30T04:59:59.000Z' }, // before
+    ]
+    const range = { start: new Date('2026-12-01T05:00:00.000Z'), end: new Date('2026-12-07T05:00:00.000Z') }
+    expect(await loadUserSaleSignedAts(admin, ORG, ME, range)).toEqual(['2026-12-01T05:00:00.000Z', '2026-12-07T04:59:59.000Z'])
+    expect(await countUserSales(admin, ORG, ME, range)).toBe(2)
+    expect(await loadUserSaleSignedAts(admin, ORG, ME)).toHaveLength(4)
   })
 })

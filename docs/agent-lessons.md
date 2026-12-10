@@ -73,3 +73,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-07 · An image used as an Apple home-screen icon must have a solid background; iOS turns see-through areas black. Flatten onto white (or the brand colour) for the apple icon.
 - 2026-12-07 · Every `sharp()` on an uploaded or stored image sets `limitInputPixels` and `.timeout()`. A 1 MB PNG can be 256 MP and costs about 2 s of CPU per uncached request on a public route.
 - 2026-12-07 · When one upload is processed and another is served as is (icon vs fitted logo), run both through the same resize so size, shape and file weight are guaranteed whichever path serves the request.
+- 2026-12-09 · A query mock's `order()` must sort by every chained key in order, or ordering-dependent logic goes untested.
+- 2026-12-09 · Before flagging "includes cancelled jobs" on a sales view, check whether cancel voids the contract that view reads.
+- 2026-12-09 · In Next 14 a route handler's `req.cookies` misses cookies middleware just refreshed; read with `cookies()` or forward via `NextResponse.next({request:{headers}})`.
+- 2026-12-09 · An auto-tick from today's live numbers applies only to the current step; otherwise one good day ticks every past step for good.
+- 2026-12-09 · A rule keyed on display text needs a check that every key still matches, or a wording edit silently switches it off.

@@ -6,7 +6,8 @@
  */
 import { NextResponse } from 'next/server'
 
-import { requireAuthApi } from '@/lib/auth'
+import { CompanyLookupUnavailableError, requireAuthApi } from '@/lib/auth'
+import { COMPANY_LOOKUP_UNAVAILABLE } from '@/lib/company-host'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import { ymdInZone } from '@/lib/payroll-week-schedule'
@@ -21,7 +22,10 @@ export async function GET() {
   let profile
   try {
     ;({ profile } = await requireAuthApi())
-  } catch {
+  } catch (e) {
+    if (e instanceof CompanyLookupUnavailableError) {
+      return NextResponse.json({ error: 'Temporarily unavailable', code: COMPANY_LOOKUP_UNAVAILABLE }, { status: 503, headers: NO_STORE })
+    }
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: NO_STORE })
   }
   try {
