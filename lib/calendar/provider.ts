@@ -123,6 +123,12 @@ export interface CalendarClient {
   readonly accessToken: string
   /** Busy blocks across the token owner's own calendars. */
   getFreeBusy(timeMin: Date, timeMax: Date): Promise<FreeBusySlot[]>
+  /**
+   * Busy blocks that THROW instead of guessing: any unreadable calendar, per-calendar error or missing answer is an error.
+   * For readers that must never offer an unchecked time (customer self-booking). Optional: a client without it is treated
+   * as unreadable by those readers.
+   */
+  getFreeBusyStrict?(timeMin: Date, timeMax: Date): Promise<FreeBusySlot[]>
   /** Busy blocks of other people's calendars shared with the token owner. One result per id; never throws per id. */
   getFreeBusyForCalendars(timeMin: Date, timeMax: Date, calendarIds: string[]): Promise<Record<string, FreeBusyCalendarResult>>
   isSlotAvailable(start: Date, end: Date, bufferMinutes?: number): Promise<boolean>

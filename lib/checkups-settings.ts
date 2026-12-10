@@ -52,6 +52,8 @@ export type BookingRules = {
   bufferMinutes: number
   noticeDays: number
   horizonDays: number
+  /** How long an emailed booking link keeps working after it was made. */
+  linkDays: number
 }
 
 export const DEFAULT_BOOKING_RULES: Readonly<BookingRules> = Object.freeze({
@@ -62,6 +64,7 @@ export const DEFAULT_BOOKING_RULES: Readonly<BookingRules> = Object.freeze({
   bufferMinutes: 30,
   noticeDays: 1,
   horizonDays: 45,
+  linkDays: 90,
 })
 
 export const BOOKING_SLOT_MINUTES = [15, 30, 45, 60, 90, 120] as const
@@ -69,6 +72,7 @@ export const BOOKING_BUFFER_MAX = 120
 export const BOOKING_NOTICE_MAX = 14
 /** Google free/busy is read for the whole window at once; keep it well inside what one request can carry. */
 export const BOOKING_HORIZON_MAX = 60
+export const BOOKING_LINK_DAYS_RANGE = { min: 7, max: 365 } as const
 
 const HM = /^([01]\d|2[0-3]):([0-5]\d)$/
 
@@ -97,6 +101,8 @@ export function parseBookingRules(v: unknown): BookingRules | { error: string } 
   if (noticeDays == null) return { error: `Earliest booking: 0 to ${BOOKING_NOTICE_MAX} days ahead` }
   const horizonDays = int(b.horizonDays, d.horizonDays, 1, BOOKING_HORIZON_MAX)
   if (horizonDays == null || horizonDays < noticeDays) return { error: `How far out: ${Math.max(1, noticeDays)} to ${BOOKING_HORIZON_MAX} days` }
+  const linkDays = int(b.linkDays, d.linkDays, BOOKING_LINK_DAYS_RANGE.min, BOOKING_LINK_DAYS_RANGE.max)
+  if (linkDays == null) return { error: `Booking links work for ${BOOKING_LINK_DAYS_RANGE.min} to ${BOOKING_LINK_DAYS_RANGE.max} days` }
   return {
     days: Array.from(new Set(days as number[])).sort((a, c) => a - c),
     start,
@@ -105,6 +111,7 @@ export function parseBookingRules(v: unknown): BookingRules | { error: string } 
     bufferMinutes,
     noticeDays,
     horizonDays,
+    linkDays,
   }
 }
 

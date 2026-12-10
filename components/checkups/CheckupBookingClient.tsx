@@ -30,15 +30,21 @@ function shortDay(ymd: string): { weekday: string; date: string } {
   }
 }
 
+/** "Call us at …" as a big tap target (44px+). No phone on file: a plain "please contact us". */
 function CallLine({ company, lead }: { company: Company; lead: string }) {
-  if (!company?.phone) return <p className={`text-base ${INK}`}>{lead} Reply to the email we sent you.</p>
+  if (!company?.phone) return <p className={`text-base ${INK}`}>{lead} Please contact us.</p>
   return (
-    <p className={`text-base ${INK}`}>
-      {lead} Reply to the email we sent you or call{' '}
-      <a href={`tel:${company.phone.replace(/[^\d+]/g, '')}`} className={`font-semibold underline ${INK}`}>{company.phone}</a>.
-    </p>
+    <div className="flex flex-col gap-2">
+      <p className={`text-base ${INK}`}>{lead}</p>
+      <a href={`tel:${company.phone.replace(/[^\d+]/g, '')}`} className={`inline-flex min-h-[48px] items-center justify-center self-start rounded-ui border-2 border-[#2c2c2a] bg-white px-5 text-base font-semibold ${INK}`}>
+        Call us at {company.phone}
+      </a>
+    </div>
   )
 }
+
+/** Days shown before "More days" (about two working weeks). */
+const FIRST_DAYS = 9
 
 /**
  * The customer's booking page: pick a day → pick a time → confirm → "You're booked for …". Light page with dark text
@@ -53,6 +59,8 @@ export default function CheckupBookingClient({ token, state, company }: { token:
   const [notice, setNotice] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const inFlight = useRef(false)
+  const timesRef = useRef<HTMLElement | null>(null)
+  const [allDays, setAllDays] = useState(false)
   const reloaded = useRef(false)
 
   const loadSlots = useCallback(async () => {
@@ -107,6 +115,7 @@ export default function CheckupBookingClient({ token, state, company }: { token:
   const address = state.state === 'inactive' ? null : state.address
   const title = state.state === 'open' || state.state === 'booked' ? state.title : null
   const days = view.kind === 'pick' ? view.days : []
+  const shownDays = allDays ? days : days.slice(0, FIRST_DAYS)
   const slots = days.find((d) => d.date === day)?.slots ?? []
 
   return (
@@ -162,7 +171,7 @@ export default function CheckupBookingClient({ token, state, company }: { token:
                 <section aria-labelledby="pick-day" className="flex flex-col gap-2">
                   <h2 id="pick-day" className={`text-lg font-semibold ${INK}`}>1. Pick a day</h2>
                   <div className="grid grid-cols-3 gap-2">
-                    {days.map((d) => {
+                    {shownDays.map((d) => {
                       const s = shortDay(d.date)
                       const on = d.date === day
                       return (
@@ -174,6 +183,8 @@ export default function CheckupBookingClient({ token, state, company }: { token:
                             setDay(d.date)
                             setTime(null)
                             setNotice(null)
+                            // Bring the times into view (on a small phone they sit below the fold).
+                            requestAnimationFrame(() => timesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
                           }}
                           className={`flex min-h-[56px] flex-col items-center justify-center rounded-ui border-2 px-1 text-base ${on ? 'border-[#2c2c2a] bg-[#2c2c2a] text-white' : `border-[#2c2c2a] bg-white ${INK}`}`}
                         >
@@ -183,10 +194,15 @@ export default function CheckupBookingClient({ token, state, company }: { token:
                       )
                     })}
                   </div>
+                  {!allDays && days.length > FIRST_DAYS && (
+                    <button type="button" onClick={() => setAllDays(true)} className={`min-h-[48px] rounded-ui border-2 border-[#2c2c2a] bg-white px-4 text-base font-semibold ${INK}`}>
+                      More days
+                    </button>
+                  )}
                 </section>
 
                 {day && (
-                  <section aria-labelledby="pick-time" className="flex flex-col gap-2">
+                  <section ref={timesRef} aria-labelledby="pick-time" className="flex scroll-mt-4 flex-col gap-2">
                     <h2 id="pick-time" className={`text-lg font-semibold ${INK}`}>2. Pick a time on {dayLabel(day)}</h2>
                     <div className="grid grid-cols-3 gap-2">
                       {slots.map((s) => {

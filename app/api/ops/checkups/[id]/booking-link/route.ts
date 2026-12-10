@@ -9,11 +9,15 @@ import { SupportSendBlockedError } from '@/lib/support/send-guard'
 
 export const dynamic = 'force-dynamic'
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 /**
  * Make (or remake) the customer's booking link for one checkup inspection. Same gate as every other checkup action
- * (job-board people; a category-limited person only inside their categories). Making a new link ends the old one.
+ * (job-board people; a category-limited person only inside their categories). A link that still works is only replaced when
+ * the body says `{ rotate: true }` (otherwise 409 `live_link` + when it was made, so the screen can ask first).
  */
-export async function POST(_request: Request, { params }: { params: { id: string } }) {
+export async function POST(request: Request, { params }: { params: { id: string } }) {
+  if (!UUID_RE.test(params.id)) return NextResponse.json({ error: 'Not a checkup id' }, { status: 400 })
   let auth: Awaited<ReturnType<typeof requireAuthApi>>
   try {
     auth = await requireAuthApi()
@@ -32,9 +36,10 @@ export async function POST(_request: Request, { params }: { params: { id: string
     if (!r || !(await inScopeJobIds(admin, profile.org_id, scope, [{ id: r.production_job_id, customer_id: r.customer_id }])).has(r.production_job_id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
 
+  const body = (await request.json().catch(() => ({}))) as { rotate?: unknown }
   try {
-    const res = await issueCheckupBookingLink(admin, profile.org_id, params.id, authUser.id)
-    if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status })
+    const res = await issueCheckupBookingLink(admin, profile.org_id, params.id, authUser.id, { rotate: body?.rotate === true })
+    if (!res.ok) return NextResponse.json('code' in res ? { error: res.error, code: res.code, createdAt: res.createdAt } : { error: res.error }, { status: res.status })
     return NextResponse.json({ ok: true, url: res.url, expiresAt: res.expiresAt })
   } catch (e) {
     if (e instanceof SupportSendBlockedError) return NextResponse.json({ error: e.message }, { status: 403 })

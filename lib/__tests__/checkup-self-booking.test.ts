@@ -2,8 +2,8 @@ import type { CalendarClient, CalendarEvent, FreeBusySlot } from '@/lib/calendar
 import { availableSlots, bookingDays, daySlots, slotIsBusy, zonedInstant } from '@/lib/checkup-booking'
 import { scheduleCheckup } from '@/lib/checkups'
 import { DEFAULT_BOOKING_RULES, parseBookingRules, parseCheckupPatch, readCheckupSettings, type BookingRules } from '@/lib/checkups-settings'
+import { googleClient } from '@/lib/calendar/google-provider'
 import {
-  BOOKING_LINK_DAYS,
   bookFromLink,
   issueCheckupBookingLink,
   loadBookingPageState,
@@ -36,7 +36,7 @@ afterEach(() => jest.restoreAllMocks())
 
 describe('booking hours (defaults)', () => {
   it('defaults: Mon–Fri, 9:30 to 5:00, 30-minute visits, 30 minutes either side, from tomorrow, 45 days out', () => {
-    expect(readCheckupSettings({}).booking).toEqual({ days: [1, 2, 3, 4, 5], start: '09:30', end: '17:00', slotMinutes: 30, bufferMinutes: 30, noticeDays: 1, horizonDays: 45 })
+    expect(readCheckupSettings({}).booking).toEqual({ days: [1, 2, 3, 4, 5], start: '09:30', end: '17:00', slotMinutes: 30, bufferMinutes: 30, noticeDays: 1, horizonDays: 45, linkDays: 90 })
   })
 
   it('never offers a weekend with the defaults, starts tomorrow and stops 45 days out', () => {
@@ -90,6 +90,9 @@ describe('booking hours (defaults)', () => {
     const sameDay = availableSlots({ rules: rules({ noticeDays: 0 }), timeZone: TZ, now: NOW, busy: [] })
     expect(sameDay[0].date).toBe('2026-12-09')
     expect(sameDay[0].slots[0].start).toBe('10:30') // 10:00 has started (now = 10:00 AM)
+    // Same day still leaves the buffer before the visit: at 10:10 the 10:30 slot is only 20 minutes away.
+    const at1010 = availableSlots({ rules: rules({ noticeDays: 0 }), timeZone: TZ, now: new Date('2026-12-09T15:10:00Z'), busy: [] })
+    expect(at1010[0].slots[0].start).toBe('11:00')
   })
 
   it('evening on the company clock is still "today" (company zone, not UTC)', () => {
@@ -132,7 +135,8 @@ describe('booking hours across daylight saving (March + November)', () => {
 describe('booking hours settings', () => {
   it('saves a valid set and refuses bad ones', () => {
     const ok = parseCheckupPatch({ booking: { days: [2, 4], start: '08:00', end: '12:00', slotMinutes: 60, bufferMinutes: 15, noticeDays: 2, horizonDays: 30 } })
-    expect('set' in ok && readCheckupSettings(ok.set).booking).toEqual({ days: [2, 4], start: '08:00', end: '12:00', slotMinutes: 60, bufferMinutes: 15, noticeDays: 2, horizonDays: 30 })
+    expect('set' in ok && readCheckupSettings(ok.set).booking).toEqual({ days: [2, 4], start: '08:00', end: '12:00', slotMinutes: 60, bufferMinutes: 15, noticeDays: 2, horizonDays: 30, linkDays: 90 })
+    expect('error' in parseBookingRules({ linkDays: 2 })).toBe(true)
     expect(parseCheckupPatch({ booking: { days: [] } })).toEqual({ error: 'Pick at least one booking day' })
     expect('error' in parseBookingRules({ start: '16:50', end: '17:00' })).toBe(true)
     expect('error' in parseBookingRules({ slotMinutes: 7 })).toBe(true)
@@ -169,7 +173,8 @@ function fakeCalendar(opts: { busy?: FreeBusySlot[]; failBusy?: boolean; failCre
     if (state.failBusy) throw new Error('freebusy 500')
     return state.busy
   })
-  const client = { provider: 'google', accessToken: 't', getFreeBusy, createEvent: create, updateEvent: jest.fn(), deleteEvent: del } as unknown as CalendarClient
+  // Only the STRICT read exists on this fake: the feature must never call the forgiving getFreeBusy.
+  const client = { provider: 'google', accessToken: 't', getFreeBusyStrict: getFreeBusy, createEvent: create, updateEvent: jest.fn(), deleteEvent: del } as unknown as CalendarClient
   return { client, state, events, create, del, getFreeBusy }
 }
 
@@ -201,8 +206,10 @@ function seed(extra: Record<string, Array<Record<string, unknown>>> = {}, settin
   })
 }
 
-const deps = (cal: Cal | null, over: Partial<SelfBookingDeps> = {}): SelfBookingDeps => ({
+type Deps = SelfBookingDeps & { sleep?: (ms: number) => Promise<void> }
+const deps = (cal: Cal | null, over: Partial<Deps> = {}): Deps => ({
   now: NOW,
+  sleep: () => new Promise((r) => setTimeout(r, 5)),
   timeZone: TZ,
   getClient: async (_a, userId) => (userId === U1 && cal ? cal.client : null),
   appUrl: async (orgId) => `https://${orgId}.example.test`,
@@ -211,7 +218,7 @@ const deps = (cal: Cal | null, over: Partial<SelfBookingDeps> = {}): SelfBooking
 const row = (db: ReturnType<typeof seed>, id = 'ck1') => db.tables.job_checkups.find((r) => r.id === id) as Record<string, unknown>
 
 async function linkFor(db: ReturnType<typeof seed>, id = 'ck1', d: SelfBookingDeps = deps(null)) {
-  const res = await issueCheckupBookingLink(db.client, ORG, id, U1, d)
+  const res = await issueCheckupBookingLink(db.client, ORG, id, U1, { ...d, rotate: true })
   if (!res.ok) throw new Error(res.error)
   const token = res.url.split('/book/')[1]
   return { token, url: res.url, link: (await resolveCheckupBookingLink(db.client, token, d.now)) as NonNullable<Awaited<ReturnType<typeof resolveCheckupBookingLink>>> }
@@ -231,12 +238,18 @@ describe('booking links', () => {
     expect(row(db).booking_link_created_by).toBe(U1)
   })
 
-  it('re-issuing rotates: the old link stops working', async () => {
+  it('a link that still works is not replaced unless asked (rotate): then the old link stops working', async () => {
     const db = seed()
     const first = await linkFor(db)
+    const again = await issueCheckupBookingLink(db.client, ORG, 'ck1', U1, deps(null))
+    expect(again).toMatchObject({ ok: false, status: 409, code: 'live_link', createdAt: NOW.toISOString() })
+    expect(await resolveCheckupBookingLink(db.client, first.token, NOW)).toMatchObject({ id: 'ck1' }) // still works
     const second = await linkFor(db)
     expect(await resolveCheckupBookingLink(db.client, first.token, NOW)).toBeNull()
     expect(await resolveCheckupBookingLink(db.client, second.token, NOW)).toMatchObject({ id: 'ck1' })
+    // An expired link is replaced without asking.
+    const later = new Date(NOW.getTime() + 91 * 86_400_000)
+    expect(await issueCheckupBookingLink(db.client, ORG, 'ck1', U1, deps(null, { now: later }))).toMatchObject({ ok: true })
   })
 
   it('verify: junk, unknown and old tokens are refused', async () => {
@@ -244,7 +257,15 @@ describe('booking links', () => {
     const { token } = await linkFor(db)
     expect(await resolveCheckupBookingLink(db.client, 'short', NOW)).toBeNull()
     expect(await resolveCheckupBookingLink(db.client, 'x'.repeat(43), NOW)).toBeNull()
-    expect(await resolveCheckupBookingLink(db.client, token, new Date(NOW.getTime() + BOOKING_LINK_DAYS * 86_400_000 + 1000))).toBeNull()
+    expect(await resolveCheckupBookingLink(db.client, token, new Date(NOW.getTime() + 90 * 86_400_000 + 1000))).toBeNull()
+    expect(await resolveCheckupBookingLink(db.client, token, new Date(NOW.getTime() + 89 * 86_400_000))).toMatchObject({ id: 'ck1' })
+  })
+
+  it('link lifetime is the company setting', async () => {
+    const db = seed({}, { checkups_booking: { linkDays: 14 } })
+    const { token } = await linkFor(db)
+    expect(await resolveCheckupBookingLink(db.client, token, new Date(NOW.getTime() + 13 * 86_400_000))).toMatchObject({ id: 'ck1' })
+    expect(await resolveCheckupBookingLink(db.client, token, new Date(NOW.getTime() + 14 * 86_400_000 + 1000))).toBeNull()
   })
 
   it('only an open inspection of THIS company gets a link', async () => {
@@ -381,21 +402,71 @@ describe('booking from the link', () => {
     expect(cal.create).not.toHaveBeenCalled()
   })
 
-  it('race: two customers submit the same time at once → one booking, the other "taken" and undone', async () => {
+  it('race: two customers submit the same time at once → never both booked (both may be asked to pick again)', async () => {
+    for (const [na, nb] of [[NOW, new Date(NOW.getTime() + 1)], [new Date(NOW.getTime() + 1), NOW]]) {
+      const db = seed()
+      const cal = fakeCalendar()
+      const a = await linkFor(db, 'ck1')
+      const b = await linkFor(db, 'ck2')
+      const [ra, rb] = await Promise.all([
+        bookFromLink(db.client, a.link, { date: '2026-12-10', start: '10:00' }, deps(cal, { now: na })),
+        bookFromLink(db.client, b.link, { date: '2026-12-10', start: '10:00' }, deps(cal, { now: nb })),
+      ])
+      const booked = db.tables.job_checkups.filter((r) => r.status === 'booked')
+      expect(booked.length).toBeLessThanOrEqual(1)
+      expect([ra, rb].filter((r) => r.ok)).toHaveLength(booked.length)
+      for (const r of [ra, rb]) if (!r.ok) expect(r).toEqual({ ok: false, reason: 'taken' })
+      expect(cal.events.size).toBe(booked.length)
+    }
+  })
+
+  it('race: the request that STARTED earlier but commits later still yields (symmetric, not by start time)', async () => {
     const db = seed()
     const cal = fakeCalendar()
-    const a = await linkFor(db, 'ck1')
-    const b = await linkFor(db, 'ck2')
-    const later = new Date(NOW.getTime() + 1)
-    const [ra, rb] = await Promise.all([
-      bookFromLink(db.client, a.link, { date: '2026-12-10', start: '10:00' }, deps(cal)),
-      bookFromLink(db.client, b.link, { date: '2026-12-10', start: '10:00' }, deps(cal, { now: later })),
-    ])
-    const booked = [ra, rb].filter((r) => r.ok)
-    expect(booked).toHaveLength(1)
-    expect([ra, rb].filter((r) => !r.ok)).toEqual([{ ok: false, reason: 'taken' }])
-    expect(db.tables.job_checkups.filter((r) => r.status === 'booked')).toHaveLength(1)
-    expect(cal.events.size).toBe(1)
+    const { link } = await linkFor(db, 'ck1')
+    const realCreate = cal.create.getMockImplementation() as (e: CalendarEvent) => Promise<CalendarEvent & { id: string }>
+    // ck1's request started at NOW; ck2's started LATER but committed first (its stamp is later than ck1's).
+    cal.create.mockImplementationOnce(async (e: CalendarEvent) => {
+      Object.assign(row(db, 'ck2'), { status: 'booked', booked_for: '2026-12-10', booked_start: '10:00', booked_end: '10:30', booked_user_id: U1, updated_at: new Date(NOW.getTime() + 5000).toISOString() })
+      return realCreate(e)
+    })
+    expect(await bookFromLink(db.client, link, { date: '2026-12-10', start: '10:00' }, deps(cal))).toEqual({ ok: false, reason: 'taken' })
+    expect(row(db, 'ck1')).toMatchObject({ status: 'due', booked_for: null })
+  })
+
+  it('an undo that fails leaves the booking standing and the customer is told the truth (booked)', async () => {
+    const db = seed()
+    const cal = fakeCalendar()
+    const { link } = await linkFor(db, 'ck1')
+    const realCreate = cal.create.getMockImplementation() as (e: CalendarEvent) => Promise<CalendarEvent & { id: string }>
+    cal.create.mockImplementationOnce(async (e: CalendarEvent) => {
+      Object.assign(row(db, 'ck2'), { status: 'booked', booked_for: '2026-12-10', booked_start: '10:00', booked_end: '10:30', booked_user_id: U1 })
+      return realCreate(e)
+    })
+    // Every cancel loses its compare-and-set (someone keeps changing the row): the writer answers 409, it does not throw.
+    const cancels: unknown[] = []
+    const schedule: typeof scheduleCheckup = async (...args) => {
+      if (args[3].mode === 'cancel') {
+        cancels.push(args[3])
+        return { ok: false, status: 409, error: 'Someone just changed this checkup — refresh and try again' }
+      }
+      return scheduleCheckup(...args)
+    }
+    const res = await bookFromLink(db.client, link, { date: '2026-12-10', start: '10:00' }, { ...deps(cal), schedule })
+    expect(res).toEqual({ ok: true, booked: { date: '2026-12-10', start: '10:00', end: '10:30' }, already: false })
+    expect(row(db, 'ck1')).toMatchObject({ status: 'booked', customer_booked_at: NOW.toISOString() })
+    expect(cancels).toHaveLength(2) // tried, then retried once
+  })
+
+  it('a checkup booked to nobody but assigned to the inspector still holds their time', async () => {
+    const db = seed({ job_checkups: [ck('ck1'), ck('ck-old', { status: 'booked', booked_for: '2026-12-10', booked_start: '10:00', booked_end: '10:30', booked_user_id: null, assigned_user_id: U1 })] })
+    const { link } = await linkFor(db)
+    const res = await loadBookingSlots(db.client, link, deps(fakeCalendar()))
+    if (!res.ok) throw new Error('expected slots')
+    const starts = res.days.find((d) => d.date === '2026-12-10')?.slots.map((x) => x.start) ?? []
+    expect(starts).not.toContain('10:00')
+    expect(starts).not.toContain('10:30')
+    expect(await bookFromLink(db.client, link, { date: '2026-12-10', start: '10:00' }, deps(fakeCalendar()))).toEqual({ ok: false, reason: 'taken' })
   })
 
   it('post-check: another customer’s booking for an overlapping time committed in between → the later one undoes itself', async () => {
@@ -431,6 +502,19 @@ describe('booking from the link', () => {
     expect(await loadBookingPageState(db.client, link)).toMatchObject({ state: 'booked', booked: { date: '2026-12-10', start: '10:00', end: '10:30' } })
   })
 
+  it('double tap while the first tap’s calendar write fails: neither tap is told "booked"', async () => {
+    const db = seed()
+    const cal = fakeCalendar({ failCreate: true })
+    const { link } = await linkFor(db)
+    const [r1, r2] = await Promise.all([
+      bookFromLink(db.client, link, { date: '2026-12-10', start: '10:00' }, deps(cal)),
+      bookFromLink(db.client, link, { date: '2026-12-10', start: '10:00' }, deps(cal)),
+    ])
+    expect(r1.ok).toBe(false)
+    expect(r2.ok).toBe(false)
+    expect(row(db)).toMatchObject({ status: 'due', booked_for: null })
+  })
+
   it('refuses a time the page could not offer: weekend, off the grid, too soon, past the horizon, after hours', async () => {
     const db = seed()
     const cal = fakeCalendar()
@@ -453,5 +537,63 @@ describe('booking from the link', () => {
     const { link } = await linkFor(db)
     row(db).status = 'done'
     expect(await bookFromLink(db.client, link, { date: '2026-12-10', start: '10:00' }, deps(fakeCalendar()))).toEqual({ ok: false, reason: 'closed' })
+  })
+})
+
+describe('strict Google free/busy (only this feature uses it)', () => {
+  const realFetch = global.fetch
+  afterEach(() => {
+    global.fetch = realFetch
+  })
+  // The test environment has no Response class: a minimal fetch answer.
+  const answer = (body: unknown, status: number) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) })
+  function googleFetch(freeBusy: unknown, opts: { listStatus?: number; items?: unknown[] } = {}) {
+    const calls: string[] = []
+    global.fetch = jest.fn(async (url: string | URL | Request) => {
+      const u = String(url)
+      calls.push(u)
+      if (u.includes('/calendarList')) {
+        return answer({ items: opts.items ?? [{ id: 'nathan@example.test', primary: true, accessRole: 'owner' }, { id: 'jobs@group', accessRole: 'owner' }, { id: 'shared@other', accessRole: 'reader' }] }, opts.listStatus ?? 200)
+      }
+      return answer(freeBusy, 200)
+    }) as unknown as typeof fetch
+    return calls
+  }
+  const slotsWith = async () => {
+    const db = seed()
+    const { link } = await linkFor(db)
+    return loadBookingSlots(db.client, link, deps(null, { getClient: async () => googleClient('tok') }))
+  }
+
+  it('a 200 answer with errors on the primary calendar → no times offered', async () => {
+    // (the clean answer gives times: see the last case — so these refusals are the error, not the harness)
+    googleFetch({ calendars: { primary: { busy: [], errors: [{ domain: 'global', reason: 'backendError' }] }, 'jobs@group': { busy: [] } } })
+    expect(await slotsWith()).toEqual({ ok: false, reason: 'unavailable' })
+  })
+
+  it('a calendar missing from the answer → no times offered', async () => {
+    googleFetch({ calendars: { primary: { busy: [] } } })
+    expect(await slotsWith()).toEqual({ ok: false, reason: 'unavailable' })
+  })
+
+  it('the calendar list cannot be read → no times offered (no silent fall back to primary)', async () => {
+    googleFetch({ calendars: { primary: { busy: [] } } }, { listStatus: 500 })
+    expect(await slotsWith()).toEqual({ ok: false, reason: 'unavailable' })
+  })
+
+  it('more than 50 own calendars → refused, not read partly', async () => {
+    googleFetch({ calendars: {} }, { items: Array.from({ length: 60 }, (_, i) => ({ id: `c${i}@group`, accessRole: 'owner' })) })
+    expect(await slotsWith()).toEqual({ ok: false, reason: 'unavailable' })
+  })
+
+  it('reads primary + owned calendars only, and their busy times count', async () => {
+    const calls = googleFetch({ calendars: { primary: { busy: [{ start: zonedInstant('2026-12-10', '09:00', TZ).toISOString(), end: zonedInstant('2026-12-10', '17:00', TZ).toISOString() }] }, 'jobs@group': { busy: [] } } })
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined)
+    const res = await slotsWith()
+    if (!res.ok) throw new Error('expected slots')
+    expect(res.days.some((d) => d.date === '2026-12-10')).toBe(false) // all day busy
+    expect(res.days.length).toBeGreaterThan(0)
+    expect(calls.find((u) => u.includes('/calendarList'))).toContain('minAccessRole=owner')
+    expect(log).not.toHaveBeenCalled() // busy times are never written to the log on customer traffic
   })
 })

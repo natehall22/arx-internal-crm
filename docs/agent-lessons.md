@@ -78,3 +78,9 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-09 · In Next 14 a route handler's `req.cookies` misses cookies middleware just refreshed; read with `cookies()` or forward via `NextResponse.next({request:{headers}})`.
 - 2026-12-09 · An auto-tick from today's live numbers applies only to the current step; otherwise one good day ticks every past step for good.
 - 2026-12-09 · A rule keyed on display text needs a check that every key still matches, or a wording edit silently switches it off.
+- 2026-12-10 · A post-commit race tie-break must order by commit (DB clock or a lock), not by the request start time — otherwise both sides can keep. Yield symmetrically or lock per resource.
+- 2026-12-10 · Google free/busy can answer 200 with per-calendar `errors` or a missing calendar; any "never offer unchecked times" reader must fail closed on those.
+- 2026-12-10 · A "copy link" that rotates a hashed token silently kills the link already sent; ask before rotating, batch issuers skip live links unless told.
+- 2026-12-10 · A best-effort undo must check the writer's result, not only catch throws.
+- 2026-12-10 · Busy reads keyed on a later-added column (booked_user_id) miss rows where it's NULL; include the fallback owner column.
+- 2026-12-10 · A fail-closed test passes vacuously if the mock itself throws (jest's jsdom has no `Response`); pair every "refuses" case with a clean-answer case that DOES succeed through the same mock.

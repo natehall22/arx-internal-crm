@@ -142,6 +142,7 @@ import { DEFAULT_TIMEZONE } from '@/lib/timezone'
 import JobCatchUpSettingsCard from '@/components/admin/JobCatchUpSettingsCard'
 import SigningSettingsCard from '@/components/admin/SigningSettingsCard'
 import CheckupSettingsCard from '@/components/admin/CheckupSettingsCard'
+import CheckupBookingClient from '@/components/checkups/CheckupBookingClient'
 import OrgFeaturesCard from '@/components/admin/OrgFeaturesCard'
 import OrgProfileCard from '@/components/admin/OrgProfileCard'
 import { INDUSTRY_PROFILES } from '@/lib/industry-profiles'
@@ -624,6 +625,11 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <SigningSettingsCard />
         </div>
       )
+    case 'checkup-booking-page':
+      // The customer's booking link page (/book/<token>) for a lawn company: times come from the mocked /api/book/<token>.
+      return <CheckupBookingClient token="harness-token" state={{ state: 'open', address: '12 Oak St, Concord NC 28025', title: '6-month inspection' }} company={{ name: 'Summit Lawn Care', phone: '704-555-0100', logoHref: null }} />
+    case 'checkup-booking-booked':
+      return <CheckupBookingClient token="harness-token" state={{ state: 'booked', address: '12 Oak St, Concord NC 28025', title: '6-month inspection', booked: { date: '2027-01-05', start: '10:00', end: '10:30' } }} company={{ name: 'Summit Lawn Care', phone: '704-555-0100', logoHref: null }} />
     case 'checkup-settings':
       return (
         <div className="mx-auto max-w-2xl p-4">

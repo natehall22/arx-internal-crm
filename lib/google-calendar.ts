@@ -276,6 +276,45 @@ export async function getFreeBusy(
 
 
 /**
+ * Strict free/busy for "never offer an unchecked time" readers (customer checkup self-booking). Unlike {@link getFreeBusy},
+ * which logs and carries on, this THROWS when anything is unknown: the calendar list cannot be read (no silent fallback to
+ * primary), Google answers 200 with `errors` for a calendar, or a requested calendar is missing from the answer. Reads the
+ * primary calendar plus calendars the account OWNS (accessRole 'owner'); more than 50 is refused (one request's limit) rather
+ * than read partly. Logs nothing about the busy times themselves (this runs on unauthenticated customer traffic).
+ */
+export async function getFreeBusyStrict(accessToken: string, timeMin: Date, timeMax: Date): Promise<FreeBusySlot[]> {
+  const ids = new Set<string>(['primary'])
+  let pageToken: string | undefined
+  for (let page = 0; page < 10; page++) {
+    const url = `${GOOGLE_CALENDAR_API}/users/me/calendarList?minAccessRole=owner&maxResults=250${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } })
+    if (!res.ok) throw new Error(`Calendar list could not be read (${res.status})`)
+    const data = (await res.json()) as { items?: Array<{ id?: string; primary?: boolean; accessRole?: string }>; nextPageToken?: string }
+    for (const c of data.items ?? []) if (c.id && !c.primary && c.accessRole === 'owner') ids.add(c.id)
+    pageToken = data.nextPageToken
+    if (!pageToken) break
+  }
+  if (pageToken) throw new Error('Calendar list is too long to read')
+  if (ids.size > 50) throw new Error('Too many calendars to check at once')
+  const items = Array.from(ids)
+  const response = await fetch(`${GOOGLE_CALENDAR_API}/freeBusy`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ timeMin: timeMin.toISOString(), timeMax: timeMax.toISOString(), items: items.map((id) => ({ id })) }),
+  })
+  if (!response.ok) throw new Error(`Free/busy could not be read (${response.status})`)
+  const data = (await response.json()) as { calendars?: Record<string, { busy?: FreeBusySlot[]; errors?: Array<{ reason?: string }> }> }
+  const out: FreeBusySlot[] = []
+  for (const id of items) {
+    const cal = data.calendars?.[id]
+    if (!cal) throw new Error('Free/busy answer is missing a calendar')
+    if (cal.errors && cal.errors.length > 0) throw new Error(`Free/busy error for a calendar: ${cal.errors[0]?.reason ?? 'unknown'}`)
+    out.push(...(cal.busy ?? []))
+  }
+  return out
+}
+
+/**
  * Free/busy for a specific, caller-supplied list of calendars — unlike
  * {@link getFreeBusy}, which ignores its `calendarId` argument and always
  * queries every calendar the token owner personally owns. This is for reading

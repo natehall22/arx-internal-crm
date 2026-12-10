@@ -1284,6 +1284,27 @@ const SCREENS: Screen[] = [
       await p.getByLabel('Send forms to sign').uncheck()
       if (await p.getByText('Daily limit for bulk sends').isVisible().catch(() => false)) throw new Error('bulk limit still visible after turning its switch off')
     } }] },
+  // Customer booking link page: pick a day → pick a time → confirm → "You're booked for …" (the phone width is the point).
+  { name: 'checkup-booking-page', path: '/dev-harness/checkup-booking-page', ready: 'text=Pick a day',
+    mock: async (p) => {
+      const days = ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07', '2027-01-08', '2027-01-11', '2027-01-12', '2027-01-13', '2027-01-14', '2027-01-15', '2027-01-18']
+      await p.route('**/api/book/*', (route) => route.request().method() === 'POST'
+        ? route.fulfill(json({ ok: true, booked: { date: '2027-01-05', start: '10:00', end: '10:30' } }))
+        : route.fulfill(json({ days: days.map((date) => ({ date, slots: ['09:30', '10:00', '10:30', '13:00', '13:30', '16:30'].map((start) => ({ start, end: start })) })) })))
+    },
+    states: [
+      { name: 'more-days', run: async (p) => { await p.getByRole('button', { name: 'More days' }).click(); await p.waitForSelector('text=Jan 18') } },
+      { name: 'confirm-booked', run: async (p) => {
+        await p.getByRole('button', { name: /Tue\s*Jan 5/ }).click()
+        await p.waitForSelector('text=Pick a time on Tuesday, Jan 5')
+        await p.getByRole('button', { name: '10:00 AM', exact: true }).click()
+        await p.getByRole('button', { name: /Book Tuesday, Jan 5 at 10:00 AM/ }).click()
+        await p.waitForSelector('text=You’re booked for Tuesday, Jan 5 at 10:00 AM')
+      } },
+    ] },
+  { name: 'checkup-booking-unavailable', path: '/dev-harness/checkup-booking-page', ready: 'text=Online booking isn’t available right now',
+    mock: async (p) => { await p.route('**/api/book/*', (route) => route.fulfill(json({ unavailable: true }))) } },
+  { name: 'checkup-booking-booked', path: '/dev-harness/checkup-booking-booked', ready: 'text=Booked for Tuesday, Jan 5 at 10:00 AM' },
   { name: 'checkup-settings', path: '/dev-harness/checkup-settings', ready: 'text=When on, every finished job',
     states: [{ name: 'on-edit', run: async (p) => {
       const saveBody: unknown[] = []

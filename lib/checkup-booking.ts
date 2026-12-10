@@ -145,6 +145,12 @@ export function slotIsBusy(slot: Pick<BookingSlot, 'startsAt' | 'endsAt'>, busy:
   return busy.some((b) => hasBufferedConflict(s, e, new Date(b.start), new Date(b.end), bufferMinutes, bufferMinutes, { before: 0, after: b.bufferAfterMinutes ?? 0 }))
 }
 
+/** Far enough ahead to book: it has not started, and the inspector gets the buffer before it even on a same-day booking. */
+export function slotStartsInTime(slot: Pick<BookingSlot, 'startsAt'>, now: Date, bufferMinutes: number): boolean {
+  const at = Date.parse(slot.startsAt)
+  return at > now.getTime() && at >= now.getTime() + bufferMinutes * 60_000
+}
+
 /**
  * The times a customer may pick, grouped by day (days with nothing free are left out). `now` is the real clock: with no
  * notice, a slot that already started today is not offered.
@@ -154,7 +160,7 @@ export function availableSlots(input: { rules: BookingRules; timeZone: string; n
   const today = ymdInZone(now, timeZone)
   const out: Array<{ date: string; slots: BookingSlot[] }> = []
   for (const d of bookingDays(rules, today)) {
-    const slots = daySlots(rules, d, timeZone).filter((s) => Date.parse(s.startsAt) > now.getTime() && !slotIsBusy(s, busy, rules.bufferMinutes))
+    const slots = daySlots(rules, d, timeZone).filter((s) => slotStartsInTime(s, now, rules.bufferMinutes) && !slotIsBusy(s, busy, rules.bufferMinutes))
     if (slots.length) out.push({ date: d, slots })
   }
   return out

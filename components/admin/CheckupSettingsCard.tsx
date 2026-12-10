@@ -21,6 +21,7 @@ const NOTICE_CHOICES = [
   { value: 3, label: '3 days ahead' },
   { value: 7, label: 'A week ahead' },
 ]
+const LINK_DAY_CHOICES = [30, 60, 90, 180]
 const HORIZON_CHOICES = [14, 21, 30, 45, 60].filter((n) => n <= BOOKING_HORIZON_MAX)
 const withCurrent = (list: number[], v: number) => (list.includes(v) ? list : [...list, v].sort((a, b) => a - b))
 const bookingKey = (b: BookingRules) => JSON.stringify(b)
@@ -196,6 +197,12 @@ export default function CheckupSettingsCard({ initial, users, timeZone = DEFAULT
                     How far out
                     <select value={draft.booking.horizonDays} disabled={!canEdit || saving} onChange={(e) => change({ booking: { ...draft.booking, horizonDays: Number(e.target.value) } })} className={field}>
                       {withCurrent(HORIZON_CHOICES, draft.booking.horizonDays).map((v) => <option key={v} value={v}>{v} days</option>)}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1 text-ui-sm font-semibold">
+                    Emailed links work for
+                    <select value={draft.booking.linkDays} disabled={!canEdit || saving} onChange={(e) => change({ booking: { ...draft.booking, linkDays: Number(e.target.value) } })} className={field}>
+                      {withCurrent(LINK_DAY_CHOICES, draft.booking.linkDays).map((v) => <option key={v} value={v}>{v} days</option>)}
                     </select>
                   </label>
                 </div>

@@ -4,7 +4,8 @@
  *
  * - Link: random 256-bit token, only its SHA-256 stored on the checkup (`job_checkups.booking_token_hash`, migration
  *   202612100010). Hashing and shape checks are the payment link's (lib/online-payments/links.ts): one way to hash a customer
- *   token. One live link per checkup; issuing again rotates it. Ends BOOKING_LINK_DAYS after it was made.
+ *   token. One live link per checkup; a live link is only replaced on purpose (`rotate`). Ends after the company's
+ *   `linkDays` (Settings → Customer checkups).
  * - The inspector is the company's checkup assignee (Settings → Customer checkups). Busy = their calendar free/busy
  *   (`CalendarClient.getFreeBusy`, which is lib/google-calendar `getFreeBusy` for Google) + their other booked checkups + their
  *   `scheduled_appointments`. Conflicts use the shared buffer rule (lib/scheduling-buffer via lib/checkup-booking `slotIsBusy`).
@@ -15,7 +16,7 @@
 import { randomBytes } from 'crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { availableSlots, bookingDays, busyWindow, daySlots, slotIsBusy, zonedInstant, type BookingSlot, type SlotBusy } from '@/lib/checkup-booking'
+import { availableSlots, bookingDays, busyWindow, daySlots, slotIsBusy, slotStartsInTime, zonedInstant, type BookingSlot, type SlotBusy } from '@/lib/checkup-booking'
 import { canBeInspector, loadCheckupSettings, scheduleCheckup, type ScheduleDeps } from '@/lib/checkups'
 import { checkupLabel, type BookingRules } from '@/lib/checkups-settings'
 import type { CalendarClient } from '@/lib/calendar/provider'
@@ -24,8 +25,6 @@ import { addDaysYmd, ymdInZone } from '@/lib/service-plans'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 
-/** A link works this many days after it was made (and only while the checkup is open; a booked one shows its time). */
-export const BOOKING_LINK_DAYS = 90
 /** The public path prefix (lib/public-paths.ts). */
 export const BOOKING_PATH = '/book/'
 
@@ -51,29 +50,46 @@ const timeZoneOf = async (admin: SupabaseClient, orgId: string, deps: SelfBookin
 // Links
 // ---------------------------------------------------------------------------------------------------------------------
 
-export type IssueLinkResult = { ok: true; url: string; expiresAt: string } | { ok: false; status: 400 | 404 | 503; error: string }
+export type IssueLinkResult =
+  | { ok: true; url: string; expiresAt: string }
+  | { ok: false; status: 400 | 404 | 503; error: string }
+  /** A link that still works was already made: making a new one would kill the one the customer may already have. */
+  | { ok: false; status: 409; error: string; code: 'live_link'; createdAt: string }
+
+/** Pure: does a link made at `createdAt` still work at `now` for a company whose links last `linkDays`? */
+export function linkStillWorks(createdAt: string | null | undefined, linkDays: number, now: Date): boolean {
+  return !!createdAt && Date.parse(createdAt) + linkDays * 86_400_000 > now.getTime()
+}
 
 /**
- * THE one way to make a booking link (staff "Copy booking link", the batch script). Rotates: the previous link for this
- * checkup stops working. Only an open inspection gets one.
+ * THE one way to make a booking link (staff "Copy booking link", the batch script). Only an open inspection gets one. A link
+ * that still works is never replaced silently (only its hash is stored, so it cannot be shown again): without `rotate` the
+ * answer is 409 `live_link` with when it was made; with `rotate` the old link stops working and a new one is made.
  */
 export async function issueCheckupBookingLink(
   admin: SupabaseClient,
   orgId: string,
   checkupId: string,
   actorUserId: string | null,
-  deps: SelfBookingDeps = {}
+  deps: SelfBookingDeps & { rotate?: boolean } = {}
 ): Promise<IssueLinkResult> {
   const now = deps.now ?? new Date()
   const { assertNoSupportSend } = await import('@/lib/support/send-guard')
   await assertNoSupportSend('checkup_booking_link', { orgId, checkupId }) // a support session makes no customer links
   const db = orgDb(admin, orgId)
-  const { data: row, error: readErr } = await db.from('job_checkups').select('id, kind, status').eq('id', checkupId).maybeSingle()
-  if (readErr) throw readErr
-  const r = row as { id: string; kind: string; status: string } | null
+  const { data: row, error: readErr } = await db.from('job_checkups').select('id, kind, status, booking_token_hash, booking_link_created_at').eq('id', checkupId).maybeSingle()
+  if (readErr) {
+    if (isMissingColumn(readErr, 'booking_')) return { ok: false, status: 503, error: NOT_READY_ERROR }
+    throw readErr
+  }
+  const r = row as { id: string; kind: string; status: string; booking_token_hash: string | null; booking_link_created_at: string | null } | null
   if (!r) return { ok: false, status: 404, error: 'Checkup not found' }
   if (r.kind !== 'inspection') return { ok: false, status: 400, error: 'Only inspections can be booked online' }
   if (r.status !== 'due' && r.status !== 'booked') return { ok: false, status: 400, error: 'This checkup is closed' }
+  const { booking } = await loadCheckupSettings(admin, orgId)
+  if (!deps.rotate && r.booking_token_hash && linkStillWorks(r.booking_link_created_at, booking.linkDays, now)) {
+    return { ok: false, status: 409, code: 'live_link', createdAt: r.booking_link_created_at as string, error: 'A booking link for this checkup was already made. Making a new one stops the old one from working.' }
+  }
   const token = randomBytes(32).toString('base64url')
   // Not a booking change: updated_at stays, so a person's booking (compare-and-set on it) never loses to a link copy.
   const { data: saved, error } = await db
@@ -87,10 +103,10 @@ export async function issueCheckupBookingLink(
   }
   if (!saved || saved.length === 0) return { ok: false, status: 404, error: 'Checkup not found' }
   const base = deps.appUrl ? await deps.appUrl(orgId) : await (await import('@/lib/company-links')).orgAppUrl(orgId)
-  return { ok: true, url: `${base}${BOOKING_PATH}${token}`, expiresAt: new Date(now.getTime() + BOOKING_LINK_DAYS * 86_400_000).toISOString() }
+  return { ok: true, url: `${base}${BOOKING_PATH}${token}`, expiresAt: new Date(now.getTime() + booking.linkDays * 86_400_000).toISOString() }
 }
 
-/** The checkup a token opens (any status), or null: malformed, unknown, rotated away, or older than BOOKING_LINK_DAYS. */
+/** The checkup a token opens (any status), or null: malformed, unknown, rotated away, or older than the company's link days. */
 export async function resolveCheckupBookingLink(admin: SupabaseClient, token: unknown, now: Date = new Date()): Promise<BookingLinkRow | null> {
   if (!isWellFormedLinkToken(token)) return null
   // org-scope-ok: lookup by a secret token's hash — the row it finds names its own company
@@ -98,8 +114,8 @@ export async function resolveCheckupBookingLink(admin: SupabaseClient, token: un
   if (error) return null // migration not applied, or a read error: the link is simply not active
   const row = data as BookingLinkRow | null
   if (!row || !row.booking_link_created_at) return null
-  if (Date.parse(row.booking_link_created_at) + BOOKING_LINK_DAYS * 86_400_000 <= now.getTime()) return null
-  return row
+  const { booking } = await loadCheckupSettings(admin, row.org_id)
+  return linkStillWorks(row.booking_link_created_at, booking.linkDays, now) ? row : null
 }
 
 /** Same, for a web request: also refused when opened on another company's address. */
@@ -163,47 +179,59 @@ export async function loadBookingPageState(admin: SupabaseClient, link: BookingL
 // Busy times + slots
 // ---------------------------------------------------------------------------------------------------------------------
 
+type BookedRow = { id: string; booked_for: string; booked_start: string | null; booked_end: string | null }
+
+/** The busy block of a booked checkup: its window, or the whole day when it has no time (we cannot tell when it is). */
+function bookedBlock(r: BookedRow, rules: BookingRules, timeZone: string): SlotBusy {
+  const s = hm5(r.booked_start)
+  const e = hm5(r.booked_end)
+  const start = s ? zonedInstant(r.booked_for, s, timeZone) : zonedInstant(r.booked_for, '00:00', timeZone)
+  const end = s && e ? zonedInstant(r.booked_for, e, timeZone) : zonedInstant(addDaysYmd(r.booked_for, 1), '00:00', timeZone)
+  return { start: start.toISOString(), end: end.toISOString(), bufferAfterMinutes: rules.bufferMinutes }
+}
+
+/**
+ * The inspector's booked checkups between two company days (other than `excludeId`), or null on a read error. "Theirs" =
+ * booked to them, OR booked to nobody while assigned to them (rows booked before `booked_user_id` existed, or the company
+ * calendar): those still take the assignee's time.
+ */
+async function inspectorBookedCheckups(admin: SupabaseClient, orgId: string, inspectorId: string, fromDay: string, toDay: string, excludeId?: string): Promise<BookedRow[] | null> {
+  const db = orgDb(admin, orgId)
+  const cols = 'id, booked_for, booked_start, booked_end'
+  const [mine, unassigned] = await Promise.all([
+    db.from('job_checkups').select(cols).eq('status', 'booked').eq('booked_user_id', inspectorId).gte('booked_for', fromDay).lte('booked_for', toDay),
+    db.from('job_checkups').select(cols).eq('status', 'booked').is('booked_user_id', null).eq('assigned_user_id', inspectorId).gte('booked_for', fromDay).lte('booked_for', toDay),
+  ])
+  if (mine.error || unassigned.error) return null
+  return [...((mine.data ?? []) as BookedRow[]), ...((unassigned.data ?? []) as BookedRow[])].filter((r) => r.id !== excludeId && !!r.booked_for)
+}
+
 /**
  * Everything that makes the inspector busy between two instants, or null when any part cannot be read (fail closed).
- * `excludeCheckupId` = the checkup being booked (its own old time is not "busy").
+ * `excludeCheckupId` = the checkup being booked (its own old time is not "busy"). The calendar is read with the STRICT
+ * free/busy (a client without it counts as unreadable).
  */
 export async function loadInspectorBusy(
   admin: SupabaseClient,
   orgId: string,
   inspectorId: string,
   window: { from: Date; to: Date },
-  opts: { client: CalendarClient; rules: BookingRules; timeZone: string; excludeCheckupId?: string; calendar?: boolean }
+  opts: { client: CalendarClient; rules: BookingRules; timeZone: string; excludeCheckupId?: string }
 ): Promise<SlotBusy[] | null> {
   const busy: SlotBusy[] = []
-  if (opts.calendar !== false) {
-    try {
-      busy.push(...(await opts.client.getFreeBusy(window.from, window.to)))
-    } catch (e) {
-      console.error('[checkup booking] calendar free/busy could not be read', e)
-      return null
-    }
+  if (!opts.client.getFreeBusyStrict) return null
+  try {
+    busy.push(...(await opts.client.getFreeBusyStrict(window.from, window.to)))
+  } catch (e) {
+    console.error('[checkup booking] calendar free/busy could not be read', e instanceof Error ? e.message : 'unknown')
+    return null
   }
-  const db = orgDb(admin, orgId)
   const fromDay = addDaysYmd(ymdInZone(window.from, opts.timeZone), -1)
   const toDay = addDaysYmd(ymdInZone(window.to, opts.timeZone), 1)
-  const checkups = await db
-    .from('job_checkups')
-    .select('id, booked_for, booked_start, booked_end')
-    .eq('status', 'booked')
-    .eq('booked_user_id', inspectorId)
-    .gte('booked_for', fromDay)
-    .lte('booked_for', toDay)
-  if (checkups.error) return null
-  for (const r of (checkups.data ?? []) as Array<{ id: string; booked_for: string; booked_start: string | null; booked_end: string | null }>) {
-    if (r.id === opts.excludeCheckupId) continue
-    const s = hm5(r.booked_start)
-    const e = hm5(r.booked_end)
-    // A booking with no time holds the whole day (we cannot tell when it is).
-    const start = s ? zonedInstant(r.booked_for, s, opts.timeZone) : zonedInstant(r.booked_for, '00:00', opts.timeZone)
-    const end = s && e ? zonedInstant(r.booked_for, e, opts.timeZone) : zonedInstant(addDaysYmd(r.booked_for, 1), '00:00', opts.timeZone)
-    busy.push({ start: start.toISOString(), end: end.toISOString(), bufferAfterMinutes: opts.rules.bufferMinutes })
-  }
-  const appts = await db
+  const booked = await inspectorBookedCheckups(admin, orgId, inspectorId, fromDay, toDay, opts.excludeCheckupId)
+  if (!booked) return null
+  for (const r of booked) busy.push(bookedBlock(r, opts.rules, opts.timeZone))
+  const appts = await orgDb(admin, orgId)
     .from('scheduled_appointments')
     .select('scheduled_for, duration_minutes, buffer_after_minutes')
     .eq('closer_user_id', inspectorId)
@@ -263,18 +291,26 @@ export type BookResult =
   | { ok: false; reason: 'already_booked'; booked: BookedWhen }
   | { ok: false; reason: 'closed' | 'unavailable' | 'taken' | 'bad_time' }
 
+const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
 /**
  * The customer picked a time. Checked again on the server (someone may have taken it since the page loaded), booked through
  * `scheduleCheckup` (customer action: `updated_by` NULL, `customer_booked_at` stamped), put on the inspector's own calendar
  * or undone. A double tap / retry of the same time is one booking; another time once booked answers `already_booked`.
+ *
+ * Two customers taking overlapping times at once: after committing, a booking that now overlaps ANY other booked checkup of
+ * the inspector undoes itself (symmetric: both may yield, never both stay). Anything that overlapped before the commit was
+ * already refused by the pre-check, so an overlap seen afterwards is a booking that landed in between.
  */
 export async function bookFromLink(
   admin: SupabaseClient,
   link: BookingLinkRow,
   pick: { date: unknown; start: unknown },
-  deps: SelfBookingDeps = {}
+  deps: SelfBookingDeps & { sleep?: (ms: number) => Promise<void>; schedule?: typeof scheduleCheckup } = {}
 ): Promise<BookResult> {
   const now = deps.now ?? new Date()
+  const sleep = deps.sleep ?? realSleep
+  const schedule = deps.schedule ?? scheduleCheckup
   const orgId = link.org_id
   const c = await loadFacts(admin, link)
   if (!c || c.kind !== 'inspection' || (c.status !== 'due' && c.status !== 'booked')) return { ok: false, reason: 'closed' }
@@ -289,10 +325,10 @@ export async function bookFromLink(
   const ready = await readyToBook(admin, orgId, deps)
   if (!ready.ok) return { ok: false, reason: 'unavailable' }
   const { rules, timeZone, inspectorId, client } = ready
-  // The time must be one the page could have offered: an allowed day, on the slot grid, not already started.
+  // The time must be one the page could have offered: an allowed day, on the slot grid, far enough ahead.
   if (!bookingDays(rules, ymdInZone(now, timeZone)).includes(date)) return { ok: false, reason: 'bad_time' }
   const slot = daySlots(rules, date, timeZone).find((s) => s.start === start)
-  if (!slot || Date.parse(slot.startsAt) <= now.getTime()) return { ok: false, reason: 'bad_time' }
+  if (!slot || !slotStartsInTime(slot, now, rules.bufferMinutes)) return { ok: false, reason: 'bad_time' }
 
   const window = busyWindow(rules, [date], timeZone) as { from: Date; to: Date }
   const busy = await loadInspectorBusy(admin, orgId, inspectorId, window, { client, rules, timeZone, excludeCheckupId: c.id })
@@ -300,7 +336,7 @@ export async function bookFromLink(
   if (slotIsBusy(slot, busy, rules.bufferMinutes)) return { ok: false, reason: 'taken' }
 
   const scheduleDeps: ScheduleDeps = { now, timeZone, ownCalendarOnly: true, getClient: async () => client }
-  const res = await scheduleCheckup(admin, orgId, c.id, { mode: 'book', date, startTime: slot.start, endTime: slot.end, userId: inspectorId, refuseIfBooked: true }, null, scheduleDeps)
+  const res = await schedule(admin, orgId, c.id, { mode: 'book', date, startTime: slot.start, endTime: slot.end, userId: inspectorId, refuseIfBooked: true }, null, scheduleDeps)
   if (!res.ok) {
     if (res.code === 'already_booked') {
       const again = await loadFacts(admin, link)
@@ -309,41 +345,52 @@ export async function bookFromLink(
     if (res.status === 400 && /closed/i.test(res.error)) return { ok: false, reason: 'closed' }
     return { ok: false, reason: 'taken' }
   }
-  const undo = async () => {
-    await scheduleCheckup(admin, orgId, c.id, { mode: 'cancel' }, null, scheduleDeps).catch((e) => console.error('[checkup booking] could not undo a booking', e))
-  }
-  // 'pending' = a double tap of this same time is writing the event right now.
-  if (res.calendar !== 'synced' && res.calendar !== 'pending') {
-    console.error('[checkup booking] not on the inspector calendar; undoing the booking', res.warning)
-    await undo()
-    return { ok: false, reason: 'unavailable' }
+  const mine: BookedWhen = { date, start: slot.start, end: slot.end }
+  const stillMine = (f: CheckupFacts | null) => !!f && f.status === 'booked' && f.booked_for === date && hm5(f.booked_start) === slot.start
+
+  /**
+   * Take the booking back (cancel through the one writer), one retry. If it cannot be taken back the booking STANDS, so the
+   * customer is told the truth ("booked"), never "not booked"; the office sees it on Checkups (and why, in the log).
+   */
+  const undoOrStand = async (why: 'taken' | 'unavailable'): Promise<BookResult> => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const out = await schedule(admin, orgId, c.id, { mode: 'cancel' }, null, scheduleDeps).catch((e) => {
+        console.error('[checkup booking] undo threw', e)
+        return null
+      })
+      if (out?.ok) return { ok: false, reason: why }
+    }
+    console.error(`[checkup booking] COULD NOT UNDO a customer booking (${why}); it stands and needs a person`, { orgId, checkupId: c.id })
+    const f = await loadFacts(admin, link)
+    if (stillMine(f)) {
+      await orgDb(admin, orgId).from('job_checkups').update({ customer_booked_at: now.toISOString() }).eq('id', c.id)
+      return { ok: true, booked: mine, already: false }
+    }
+    return { ok: false, reason: why }
   }
 
-  // Two customers picking the same time at once both pass the check above. After committing, the later booking yields.
-  if (res.booking === 'booked') {
-    const { data: mine } = await orgDb(admin, orgId).from('job_checkups').select('updated_at').eq('id', c.id).maybeSingle()
-    const myStamp = (mine as { updated_at: string } | null)?.updated_at ?? now.toISOString()
-    const others = await orgDb(admin, orgId)
-      .from('job_checkups')
-      .select('id, booked_for, booked_start, booked_end, updated_at')
-      .eq('status', 'booked')
-      .eq('booked_user_id', inspectorId)
-      .eq('booked_for', date)
-      .neq('id', c.id)
-    const earlier = ((others.data ?? []) as Array<{ id: string; booked_for: string; booked_start: string | null; booked_end: string | null; updated_at: string }>).filter(
-      (o) => o.updated_at < myStamp || (o.updated_at === myStamp && o.id < c.id)
-    )
-    const clash = earlier.some((o) => {
-      const s = hm5(o.booked_start)
-      const e = hm5(o.booked_end)
-      const block = s && e ? { start: zonedInstant(date, s, timeZone).toISOString(), end: zonedInstant(date, e, timeZone).toISOString() } : { start: zonedInstant(date, '00:00', timeZone).toISOString(), end: zonedInstant(addDaysYmd(date, 1), '00:00', timeZone).toISOString() }
-      return slotIsBusy(slot, [{ ...block, bufferAfterMinutes: rules.bufferMinutes }], rules.bufferMinutes)
-    })
-    if (others.error || clash) {
-      await undo()
-      return { ok: false, reason: others.error ? 'unavailable' : 'taken' }
+  // 'pending' = another tap of this same booking is writing the calendar event now. Wait for it to settle; report booked only
+  // once the row is committed booked to this time AND its event is on the calendar (or it is still being written).
+  if (res.calendar === 'pending') {
+    for (let i = 0; i < 10; i++) {
+      await sleep(300)
+      const { data } = await orgDb(admin, orgId).from('job_checkups').select('status, booked_for, booked_start, calendar_event_id, calendar_error, calendar_lease_at').eq('id', c.id).maybeSingle()
+      const f = data as { status: string; booked_for: string | null; booked_start: string | null; calendar_event_id: string | null; calendar_error: string | null; calendar_lease_at: string | null } | null
+      if (!f || f.status !== 'booked' || f.booked_for !== date || hm5(f.booked_start) !== slot.start) return { ok: false, reason: 'unavailable' }
+      if (f.calendar_event_id && !f.calendar_error) return { ok: true, booked: mine, already: true }
+      if (!f.calendar_lease_at) return { ok: false, reason: 'unavailable' } // the other tap finished without an event (and undoes it)
     }
-    await orgDb(admin, orgId).from('job_checkups').update({ customer_booked_at: now.toISOString() }).eq('id', c.id)
+    return { ok: true, booked: mine, already: true } // still being written by the other tap; the booking is committed to this time
   }
-  return { ok: true, booked: { date, start: slot.start, end: slot.end }, already: res.booking !== 'booked' }
+  if (res.calendar !== 'synced') {
+    console.error('[checkup booking] not on the inspector calendar; undoing the booking', res.warning)
+    return undoOrStand('unavailable')
+  }
+
+  // Also for 'unchanged' (a second tap of this same booking): it must reach the same answer as the first tap.
+  const others = await inspectorBookedCheckups(admin, orgId, inspectorId, date, date, c.id)
+  if (!others) return undoOrStand('unavailable')
+  if (slotIsBusy(slot, others.map((o) => bookedBlock(o, rules, timeZone)), rules.bufferMinutes)) return undoOrStand('taken')
+  if (res.booking === 'booked') await orgDb(admin, orgId).from('job_checkups').update({ customer_booked_at: now.toISOString() }).eq('id', c.id)
+  return { ok: true, booked: mine, already: res.booking !== 'booked' }
 }

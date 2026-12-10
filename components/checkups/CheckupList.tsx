@@ -33,20 +33,26 @@ async function act(id: string, payload: Record<string, unknown>): Promise<boolea
   return (await patchCheckup(id, payload)).ok
 }
 
-/** "Copy booking link": makes a fresh customer link (the old one stops working) and copies it; shows it if the phone won't copy. */
+/**
+ * "Copy booking link": makes the customer's link and copies it (shows it if the phone won't copy). A link that still works can't
+ * be shown again (only its fingerprint is kept), so making a new one is asked first: the new one stops the old one.
+ */
 function CopyBookingLink({ id }: { id: string }) {
   const [busy, setBusy] = useState(false)
   const [shown, setShown] = useState<string | null>(null)
-  const copy = async () => {
+  const [liveSince, setLiveSince] = useState<string | null>(null)
+  const make = async (rotate: boolean) => {
     if (busy) return
     setBusy(true)
     try {
-      const res = await fetch(`/api/ops/checkups/${id}/booking-link`, { method: 'POST' })
-      const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string }
+      const res = await fetch(`/api/ops/checkups/${id}/booking-link`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rotate }) })
+      const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string; code?: string; createdAt?: string }
+      if (res.status === 409 && data.code === 'live_link') return void setLiveSince(data.createdAt ?? '')
+      setLiveSince(null)
       if (!res.ok || !data.url) return void toast.error(data.error || 'Could not make the link')
       try {
         await navigator.clipboard.writeText(data.url)
-        toast.success('Booking link copied. Any older link for this checkup no longer works.')
+        toast.success(rotate ? 'New booking link copied. The old link no longer works.' : 'Booking link copied.')
         setShown(null)
       } catch {
         setShown(data.url)
@@ -57,9 +63,18 @@ function CopyBookingLink({ id }: { id: string }) {
   }
   return (
     <div className="flex flex-col gap-1">
-      <button type="button" disabled={busy} onClick={() => void copy()} className="inline-flex h-11 items-center self-start rounded-ui border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a]">
+      <button type="button" disabled={busy} onClick={() => void make(false)} className="inline-flex h-11 items-center self-start rounded-ui border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a]">
         {busy ? 'Making link…' : 'Copy booking link'}
       </button>
+      {liveSince !== null && (
+        <div role="alertdialog" aria-label="Replace booking link?" className="flex flex-col gap-2 rounded-ui border border-[#2c2c2a] bg-surface-subtle p-3 text-ui-base text-[#2c2c2a]">
+          <p>A booking link was made{liveSince ? ` on ${formatDate(liveSince)}` : ''}. Making a new one stops the old one from working, so a customer who already has it can’t use it.</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={() => void make(true)} className="inline-flex h-11 items-center rounded-ui bg-[#2c2c2a] px-4 text-sm font-semibold text-white">Make a new link</button>
+            <button type="button" disabled={busy} onClick={() => setLiveSince(null)} className="inline-flex h-11 items-center rounded-ui border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a]">Keep the old one</button>
+          </div>
+        </div>
+      )}
       {shown && (
         <label className="flex flex-col gap-1 text-ui-sm font-medium text-[#2c2c2a]">
           Copy this link for the customer:

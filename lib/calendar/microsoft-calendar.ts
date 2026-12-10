@@ -336,6 +336,17 @@ export function microsoftClient(accessToken: string, orgTimeZone: string = DEFAU
       return busy
     },
 
+    /** Strict: every read already throws on failure; refuse instead of silently reading only the first 10 own calendars. */
+    async getFreeBusyStrict(timeMin, timeMax) {
+      const calendars = await pagedValues<{ id: string; isDefaultCalendar?: boolean; canEdit?: boolean }>(
+        accessToken,
+        `${GRAPH}/me/calendars?$select=id,isDefaultCalendar,canEdit&$top=50`,
+        'calendar list'
+      )
+      if (calendars.filter((c) => c.isDefaultCalendar || c.canEdit).length > 10) throw new Error('Too many calendars to check at once')
+      return client.getFreeBusy(timeMin, timeMax)
+    },
+
     async getFreeBusyForCalendars(timeMin, timeMax, calendarIds) {
       const ids = Array.from(new Set(calendarIds.map((id) => id.trim()).filter(Boolean)))
       const result: Record<string, FreeBusyCalendarResult> = {}
