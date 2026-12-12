@@ -7,13 +7,13 @@
  * section only (the leaderboard keeps `resolveDashboardMemberScope`):
  *   1. field roles (`resolveIsFieldRole`, runs first) → themselves only;
  *   2. admin / owner / operations, or an owner by `isOwnerProfile` (super admin) → the whole company;
- *   3. anyone with direct or indirect reports (users.manager_user_id, `isUserInManagerHierarchy`) → those reports + themselves;
+ *   3. anyone with direct or indirect reports (users.manager_user_id, `collectDescendants`) → those reports + themselves;
  *   4. everyone else (closers with teammates included) → themselves only.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { resolveIsFieldRole } from '@/lib/effective-permissions'
-import { isUserInManagerHierarchy } from '@/lib/payroll-statement-access'
+import { collectDescendants } from '@/lib/manager-hierarchy'
 import { isOwnerProfile } from '@/lib/super-admin'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadUserSaleSignedAts } from '@/lib/reporting/period-metrics'
@@ -159,6 +159,8 @@ export type SisuTrainingViewer = {
 
 /** Roles that see every trainee in the company. Its own list on purpose: the payroll set has the same members but must never grow. */
 const TRAINING_ORG_WIDE_ROLES = new Set(['admin', 'owner', 'operations'])
+/** Levels followed down the manager chain (same cap as isUserInManagerHierarchy's walk up). */
+const HIERARCHY_MAX_DEPTH = 24
 
 /**
  * Sisu's training data for one viewer. Never throws: any failure (table missing, read error) hides the card and the list,
@@ -183,11 +185,16 @@ export async function loadSisuTrainingView(admin: SupabaseClient, viewer: SisuTr
     }
     let rows = (data ?? []) as ProgressRow[]
     if (!isField && !orgWide) {
-      // Own row + rows of people under the viewer in the manager chain (a read error counts as "not under": fail closed).
-      const under = await Promise.all(
-        rows.map((r) => (r.user_id === viewer.id ? true : isUserInManagerHierarchy(admin, viewer.org_id, viewer.id, r.user_id)))
+      // Own row + rows of people under the viewer in the manager chain: ONE company-scoped read of the hierarchy, walked
+      // down in memory (cycle-safe, depth-capped). A read error throws → the section is hidden (fail closed).
+      const { data: chain, error: chainError } = await db.from('users').select('id, manager_user_id')
+      if (chainError) throw new Error(`training progress hierarchy: ${chainError.message}`)
+      const userMap = new Map<string, string | null>(
+        ((chain ?? []) as Array<{ id: string; manager_user_id: string | null }>).map((u) => [u.id, u.manager_user_id])
       )
-      rows = rows.filter((_, i) => under[i])
+      const allowed = collectDescendants(viewer.id, userMap, HIERARCHY_MAX_DEPTH)
+      allowed.add(viewer.id)
+      rows = rows.filter((r) => allowed.has(r.user_id))
     }
     if (rows.length === 0) return HIDDEN
 

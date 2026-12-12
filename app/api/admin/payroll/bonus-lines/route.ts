@@ -2,32 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
+import { collectDescendants } from '@/lib/manager-hierarchy'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
-
-/**
- * Walk the manager_user_id tree downward from `rootId` to collect all
- * descendant user IDs (reps under this manager at any depth).
- * `userMap` is keyed by user id, value is their manager_user_id.
- */
-function collectDescendants(
-  rootId: string,
-  userMap: Map<string, string | null>,
-): Set<string> {
-  const result = new Set<string>()
-  const queue = [rootId]
-  while (queue.length > 0) {
-    const current = queue.shift()!
-    Array.from(userMap.entries()).forEach(([userId, managerId]) => {
-      if (managerId === current && !result.has(userId)) {
-        result.add(userId)
-        queue.push(userId)
-      }
-    })
-  }
-  return result
-}
 
 export async function GET(request: NextRequest) {
   try {

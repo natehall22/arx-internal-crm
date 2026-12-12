@@ -114,6 +114,21 @@ describe('loadSisuTrainingView scope', () => {
     expect(names(v)).toEqual(['Cy Custom', 'Mia Mate', 'Sam Setter'])
   })
 
+  it('reads the hierarchy ONCE (no per-row walk), and a cycle in a deep chain neither loops nor widens scope', async () => {
+    // A 60-deep chain under MANAGER whose bottom points back up into the chain (a cycle), plus a trainee at depth 10 and
+    // one at depth 40 (past the 24-level cap, so not shown).
+    const cid = (i: number) => `c0000000-0000-4000-8000-${String(i).padStart(12, '0')}`
+    const chain = Array.from({ length: 60 }, (_, i) => cid(i))
+    chain.forEach((c, i) => tables.users.push({ id: c, org_id: ORG, full_name: `Chain ${String(i).padStart(2, '0')}`, active: true, manager_user_id: i === 0 ? MANAGER : chain[i - 1] }))
+    // Cycle through the viewer: MANAGER → c0 → … → c59 → MANAGER (a down-walk from MANAGER loops without a visited set).
+    tables.users.find((u) => u.id === MANAGER)!.manager_user_id = cid(59)
+    tables.rep_training_progress.push(progress(ORG, cid(9), [1]), progress(ORG, cid(39), [1]))
+    const v = await loadSisuTrainingView(admin, viewer(MANAGER, 'sales_manager'))
+    expect(names(v)).toEqual(['Chain 09', 'Cy Custom', 'Mia Mate', 'Sam Setter'])
+    // users read twice in total: the hierarchy once, the names once — never once per row.
+    expect(queried.filter((q) => q.startsWith('users.org_id=')).length).toBe(2)
+  })
+
   it('a closer with teammates in training but no reports sees only their own card', async () => {
     const v = await loadSisuTrainingView(admin, viewer(CLOSER, 'sales_rep'))
     expect(v.self).toMatchObject({ currentDay: 3 })
