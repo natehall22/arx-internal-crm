@@ -10,6 +10,7 @@ import AuthShell, {
   authNoticeClass,
   type AuthShellCompany,
 } from '@/components/AuthShell'
+import ForgotPasswordForm from '@/app/login/ForgotPasswordForm'
 
 export default function ResetPasswordForm({ company }: { company: AuthShellCompany | null }) {
   const router = useRouter()
@@ -85,8 +86,11 @@ export default function ResetPasswordForm({ company }: { company: AuthShellCompa
   return (
     <AuthShell title="Set new password" company={company}>
       {tokenError ? (
-        <div role="alert" className={authNoticeClass.error}>
-          This reset link is invalid or has expired. Ask your administrator to send a new one.
+        <div className="space-y-5">
+          <div role="alert" className={authNoticeClass.error}>
+            This link has expired or was already used. Enter your email and we&apos;ll send you a new one.
+          </div>
+          <ForgotPasswordForm startOpen />
         </div>
       ) : done ? (
         <div className={authNoticeClass.success}>Password updated! Redirecting to sign in…</div>

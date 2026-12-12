@@ -5,8 +5,8 @@ import { useState } from 'react'
 import { authButtonClass, authInputClass, authLabelClass, authNoticeClass } from '@/components/AuthShell'
 
 /** Self-service reset: one email field. The server answers the same whether or not the email has an account. */
-export default function ForgotPasswordForm() {
-  const [open, setOpen] = useState(false)
+export default function ForgotPasswordForm({ startOpen = false }: { startOpen?: boolean } = {}) {
+  const [open, setOpen] = useState(startOpen)
   const [email, setEmail] = useState('')
   const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
   const [error, setError] = useState('')
@@ -50,7 +50,7 @@ export default function ForgotPasswordForm() {
   if (state === 'sent') {
     return (
       <div role="status" className={authNoticeClass.warning}>
-        If that email belongs to an account here, a reset link is on its way. It works for one hour.
+        If that email belongs to an account here, a reset link is on its way. It works for 24 hours.
       </div>
     )
   }

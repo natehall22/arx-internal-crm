@@ -45,7 +45,7 @@ export async function sendPasswordResetEmail(
     html: `
         <p>${args.intro}</p>
         <p><a href="${finalLink}" style="background:#2563eb;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none;display:inline-block;">Reset Password</a></p>
-        <p style="color:#6B7280;font-size:13px;">This link expires in 1 hour. If you didn't request this, you can ignore this email.</p>
+        <p style="color:#6B7280;font-size:13px;">This link expires in 24 hours. If you didn't request this, you can ignore this email.</p>
       `,
   })
   return { ok: true }
