@@ -237,6 +237,8 @@ describe('PUT', () => {
     ['missing baseUpdatedAt', { days: [], checks: {}, quiz: {} }],
     ['baseUpdatedAt not a time', { ...VALID, baseUpdatedAt: 'yesterday' }],
     ['baseUpdatedAt a number', { ...VALID, baseUpdatedAt: 123 }],
+    ['baseUpdatedAt at JS max date', { ...VALID, baseUpdatedAt: '+275760-09-13T00:00:00.000Z' }],
+    ['baseUpdatedAt before 2000', { ...VALID, baseUpdatedAt: '1970-01-01T00:00:00.000Z' }],
     ['day 0', { ...VALID, days: [0] }],
     ['day 11', { ...VALID, days: [11] }],
     ['fractional day', { ...VALID, days: [1.5] }],

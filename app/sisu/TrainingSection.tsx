@@ -3,6 +3,8 @@
  * only (no hooks); data comes from `loadSisuTrainingView` (lib/training-progress-db.ts). Renders nothing when there is
  * nothing to show (no row, table not there, or a read failed). Light cards with dark text on purpose (readable in sun).
  */
+import { Badge } from '@/components/ui/badge'
+import { Card } from '@/components/ui/card'
 import { TRAINING_DAY_COUNT } from '@/lib/training-progress'
 import type { SisuTrainee, SisuTrainingCard, SisuTrainingView } from '@/lib/training-progress-db'
 
@@ -12,13 +14,15 @@ function dayLabel(card: SisuTrainingCard) {
 
 function GraduatedBadge() {
   return (
-    <span className="inline-flex items-center rounded-full bg-emerald-700 px-2.5 py-1 text-sm font-bold text-white">Graduated</span>
+    <Badge tone="success" className="font-bold">
+      Graduated
+    </Badge>
   )
 }
 
 function OwnCard({ card }: { card: SisuTrainingCard }) {
   return (
-    <div className="rounded-2xl border border-gray-300 bg-white p-4 text-[#2c2c2a]" data-testid="sisu-training-card">
+    <Card className="p-4" data-testid="sisu-training-card">
       <div className="flex min-h-tap items-center justify-between gap-3">
         <h2 className="text-base font-bold text-[#2c2c2a]">Training</h2>
         {card.graduated && <GraduatedBadge />}
@@ -28,7 +32,7 @@ function OwnCard({ card }: { card: SisuTrainingCard }) {
         Quizzes passed {card.quizzesPassed} of {TRAINING_DAY_COUNT}
       </p>
       {card.allDaysDone && !card.graduated && <p className="mt-1 text-sm text-gray-700">Close your first sale to graduate.</p>}
-    </div>
+    </Card>
   )
 }
 
@@ -69,14 +73,14 @@ export default function TrainingSection({ view }: { view: SisuTrainingView }) {
     <section className="space-y-3" aria-label="Training">
       {view.self && <OwnCard card={view.self} />}
       {view.trainees && (
-        <div className="rounded-2xl border border-gray-300 bg-white text-[#2c2c2a]" data-testid="sisu-trainees">
+        <Card data-testid="sisu-trainees">
           <h2 className="flex min-h-tap items-center px-4 pt-3 text-base font-bold text-[#2c2c2a]">Trainees</h2>
           <ul>
             {view.trainees.map((t) => (
               <TraineeRow key={t.userId} t={t} />
             ))}
           </ul>
-        </div>
+        </Card>
       )}
     </section>
   )

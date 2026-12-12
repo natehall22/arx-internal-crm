@@ -1,6 +1,7 @@
 /** @jest-environment node */
-// Sisu → Training data scope (loadSisuTrainingView): field roles see only themselves; everyone else gets Sisu's own
-// leaderboard scope (resolveDashboardMemberScope) and never another company's rows; any failure hides the section.
+// Sisu → Training data scope (loadSisuTrainingView): field roles see only themselves; admin/owner/operations or a super
+// admin see the whole company; people with reports (manager_user_id chain) see those reports; everyone else only
+// themselves; never another company's rows; any failure hides the section.
 
 import { loadSisuTrainingView } from '@/lib/training-progress-db'
 
@@ -46,6 +47,7 @@ const ADMIN = id(5)
 const GONE = id(6) // deactivated, team A
 const FOREIGN = id(7) // another company
 const CUSTOM_SETTER = id(8) // custom role named "Door Setter", team A
+const CLOSER = id(9) // sales_rep on team A with teammates in training, but nobody reports to them
 
 const ALL_DAYS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 const progress = (org: string, user: string, days: number[], quiz: Row = {}, updated_at = '2026-12-10T22:30:00.000Z') => ({ org_id: org, user_id: user, days, checks: {}, quiz, updated_at })
@@ -58,14 +60,17 @@ beforeEach(() => {
     teams: [],
     custom_roles: [{ id: 'cr-setter', org_id: ORG, name: 'Door Setter', display_name: 'Door Setter' }],
     users: [
-      { id: SETTER, org_id: ORG, full_name: 'Sam Setter', team_id: 'A', active: true },
-      { id: MATE, org_id: ORG, full_name: 'Mia Mate', team_id: 'A', active: true },
+      { id: SETTER, org_id: ORG, full_name: 'Sam Setter', team_id: 'A', active: true, manager_user_id: MANAGER },
+      { id: MATE, org_id: ORG, full_name: 'Mia Mate', team_id: 'A', active: true, manager_user_id: MANAGER },
       { id: OTHER_TEAM, org_id: ORG, full_name: 'Otto Other', team_id: 'B', active: true },
       { id: MANAGER, org_id: ORG, full_name: 'Max Manager', team_id: 'A', active: true },
       { id: ADMIN, org_id: ORG, full_name: 'Ada Admin', team_id: null, active: true },
-      { id: GONE, org_id: ORG, full_name: 'Gus Gone', team_id: 'A', active: false },
+      { id: GONE, org_id: ORG, full_name: 'Gus Gone', team_id: 'A', active: false, manager_user_id: MANAGER },
       { id: FOREIGN, org_id: OTHER, full_name: 'Fay Foreign', team_id: 'A', active: true },
-      { id: CUSTOM_SETTER, org_id: ORG, full_name: 'Cy Custom', team_id: 'A', active: true },
+      { id: CUSTOM_SETTER, org_id: ORG, full_name: 'Cy Custom', team_id: 'A', active: true, manager_user_id: MATE },
+      { id: CLOSER, org_id: ORG, full_name: 'Cal Closer', team_id: 'A', active: true, manager_user_id: null },
+      // Another company's person who names MANAGER as their manager: must still never show.
+      { id: id(0), org_id: OTHER, full_name: 'Zed Elsewhere', team_id: 'A', active: true, manager_user_id: MANAGER },
     ],
     rep_training_progress: [
       progress(ORG, SETTER, [1, 2, 3], { '1': true, '2': true }),
@@ -74,6 +79,8 @@ beforeEach(() => {
       progress(ORG, GONE, [1]),
       progress(ORG, CUSTOM_SETTER, [1]),
       progress(OTHER, FOREIGN, [1, 2]),
+      progress(OTHER, id(0), [1]),
+      progress(ORG, CLOSER, [1, 2]),
     ],
     rpt_sales: [
       { org_id: ORG, opportunity_id: 'o1', contract_id: 'c1', closer_user_id: MATE, setter_user_id: null, signed_at: '2026-12-05T15:00:00Z' },
@@ -83,7 +90,7 @@ beforeEach(() => {
   }
 })
 
-const viewer = (user: string, role: string, extra: Row = {}) => ({ id: user, org_id: ORG, role, team_id: 'A', region_id: null, custom_role_id: null, ...extra })
+const viewer = (user: string, role: string, extra: Row = {}) => ({ id: user, org_id: ORG, role, custom_role_id: null, ...extra })
 const names = (v: Awaited<ReturnType<typeof loadSisuTrainingView>>) => (v.trainees ?? []).map((t) => t.name)
 
 describe('loadSisuTrainingView scope', () => {
@@ -100,16 +107,29 @@ describe('loadSisuTrainingView scope', () => {
     expect(v.trainees).toBeNull()
   })
 
-  it("a sales manager sees their team's trainees only (Sisu's leaderboard scope), active people only", async () => {
+  it('a manager sees their direct and indirect reports (manager_user_id chain), active people only, not the rest of the team', async () => {
     const v = await loadSisuTrainingView(admin, viewer(MANAGER, 'sales_manager'))
     expect(v.self).toBeNull()
+    // Cy reports to Mia who reports to Max (indirect); Cal is on the team but not under Max; Gus is deactivated; Zed is another company.
     expect(names(v)).toEqual(['Cy Custom', 'Mia Mate', 'Sam Setter'])
   })
 
+  it('a closer with teammates in training but no reports sees only their own card', async () => {
+    const v = await loadSisuTrainingView(admin, viewer(CLOSER, 'sales_rep'))
+    expect(v.self).toMatchObject({ currentDay: 3 })
+    expect(v.trainees).toBeNull()
+  })
+
+  it('a super admin with a non-admin role still sees the whole company', async () => {
+    const v = await loadSisuTrainingView(admin, viewer(CLOSER, 'sales_rep', { is_super_admin: true, active: true }))
+    expect(names(v)).toEqual(['Cal Closer', 'Cy Custom', 'Mia Mate', 'Otto Other', 'Sam Setter'])
+  })
+
   it("an admin sees every trainee in the company, never another company's", async () => {
-    const v = await loadSisuTrainingView(admin, viewer(ADMIN, 'admin', { team_id: null }))
-    expect(names(v)).toEqual(['Cy Custom', 'Mia Mate', 'Otto Other', 'Sam Setter'])
+    const v = await loadSisuTrainingView(admin, viewer(ADMIN, 'admin'))
+    expect(names(v)).toEqual(['Cal Closer', 'Cy Custom', 'Mia Mate', 'Otto Other', 'Sam Setter'])
     expect(names(v)).not.toContain('Fay Foreign')
+    expect(names(v)).not.toContain('Zed Elsewhere')
     expect(queried).toContain(`rep_training_progress.org_id=${ORG}`)
     const mia = v.trainees!.find((t) => t.name === 'Mia Mate')!
     expect(mia).toMatchObject({ currentDay: null, quizzesPassed: 10, graduated: true, hasSale: true })
@@ -120,9 +140,9 @@ describe('loadSisuTrainingView scope', () => {
   })
 
   it("a viewer in the other company never sees this company's rows", async () => {
-    const v = await loadSisuTrainingView(admin, { id: FOREIGN, org_id: OTHER, role: 'admin', team_id: 'A', region_id: null, custom_role_id: null })
+    const v = await loadSisuTrainingView(admin, { id: FOREIGN, org_id: OTHER, role: 'admin', custom_role_id: null })
     expect(v.self).toMatchObject({ currentDay: 3 })
-    expect(v.trainees).toBeNull() // only their own row exists in their company
+    expect(names(v)).toEqual(['Fay Foreign', 'Zed Elsewhere'])
   })
 
   it('nothing to show → hidden (no card, no list)', async () => {

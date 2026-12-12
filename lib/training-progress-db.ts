@@ -3,13 +3,18 @@
  * company-scoped with `orgDb`, and tolerates the table not existing yet (deploy order): reads come back empty / hidden
  * with a server warning, the write answers `missing` (the route turns that into 503).
  *
- * Who sees other people's training on Sisu is Sisu's own leaderboard rule (`resolveDashboardMemberScope`), with the
- * field-role deny (`resolveIsFieldRole`) running first: setters, canvassers, inside sales and field techs see only themselves.
+ * Who sees other people's training on Sisu (Nathan, 2026-12-12: "rep sees own; owners/managers see every trainee"), for this
+ * section only (the leaderboard keeps `resolveDashboardMemberScope`):
+ *   1. field roles (`resolveIsFieldRole`, runs first) → themselves only;
+ *   2. admin / owner / operations, or an owner by `isOwnerProfile` (super admin) → the whole company;
+ *   3. anyone with direct or indirect reports (users.manager_user_id, `isUserInManagerHierarchy`) → those reports + themselves;
+ *   4. everyone else (closers with teammates included) → themselves only.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { resolveDashboardMemberScope } from '@/lib/dashboard-member-scope'
 import { resolveIsFieldRole } from '@/lib/effective-permissions'
+import { isUserInManagerHierarchy } from '@/lib/payroll-statement-access'
+import { isOwnerProfile } from '@/lib/super-admin'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { loadUserSaleSignedAts } from '@/lib/reporting/period-metrics'
 import { isMissingTable } from '@/lib/supabase/errors'
@@ -148,9 +153,12 @@ export type SisuTrainingViewer = {
   org_id: string
   role: string
   custom_role_id?: string | null
-  team_id?: string | null
-  region_id?: string | null
+  is_super_admin?: boolean | null
+  active?: boolean | null
 }
+
+/** Roles that see every trainee in the company. Its own list on purpose: the payroll set has the same members but must never grow. */
+const TRAINING_ORG_WIDE_ROLES = new Set(['admin', 'owner', 'operations'])
 
 /**
  * Sisu's training data for one viewer. Never throws: any failure (table missing, read error) hides the card and the list,
@@ -161,13 +169,9 @@ export async function loadSisuTrainingView(admin: SupabaseClient, viewer: SisuTr
     const db = orgDb(admin, viewer.org_id)
     const isField = await resolveIsFieldRole(admin, viewer)
 
+    const orgWide = !isField && (TRAINING_ORG_WIDE_ROLES.has(String(viewer.role || '').toLowerCase()) || isOwnerProfile(viewer))
     let rowsQuery = db.from(TABLE).select(COLUMNS)
-    if (isField) {
-      rowsQuery = rowsQuery.eq('user_id', viewer.id)
-    } else {
-      const scope = await resolveDashboardMemberScope(admin, viewer)
-      if (!scope.orgWide) rowsQuery = rowsQuery.in('user_id', scope.memberIds.length ? scope.memberIds : [viewer.id])
-    }
+    if (isField) rowsQuery = rowsQuery.eq('user_id', viewer.id)
     const { data, error } = await rowsQuery
     if (error) {
       if (isMissingTable(error)) {
@@ -177,7 +181,14 @@ export async function loadSisuTrainingView(admin: SupabaseClient, viewer: SisuTr
       }
       return HIDDEN
     }
-    const rows = (data ?? []) as ProgressRow[]
+    let rows = (data ?? []) as ProgressRow[]
+    if (!isField && !orgWide) {
+      // Own row + rows of people under the viewer in the manager chain (a read error counts as "not under": fail closed).
+      const under = await Promise.all(
+        rows.map((r) => (r.user_id === viewer.id ? true : isUserInManagerHierarchy(admin, viewer.org_id, viewer.id, r.user_id)))
+      )
+      rows = rows.filter((_, i) => under[i])
+    }
     if (rows.length === 0) return HIDDEN
 
     // Names and active flag, company-scoped. Deactivated people drop off the list (their row is kept).

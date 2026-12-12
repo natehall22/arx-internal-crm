@@ -42,7 +42,9 @@ export type TrainingProgressValidation =
 export function toApiTimestamp(v: unknown): string | null {
   if (typeof v !== 'string' || v.length > 40) return null
   const t = Date.parse(v)
-  return Number.isFinite(t) ? new Date(t).toISOString() : null
+  // Years 2000–9999 only: anything else is not a stamp this API ever issued, and near JS's max date base + 1 ms would throw.
+  if (!Number.isFinite(t) || t < Date.UTC(2000, 0, 1) || t >= Date.UTC(10000, 0, 1)) return null
+  return new Date(t).toISOString()
 }
 
 /**
