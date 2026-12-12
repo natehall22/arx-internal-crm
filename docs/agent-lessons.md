@@ -87,3 +87,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-10 · A check-then-write on a secret column (link hash) needs the write conditional on the value read; otherwise two issuers both pass and one silently replaces the other.
 - 2026-12-10 · Expiry computed from a live setting at read time revives old tokens when the setting goes up; store the expiry instant at issue.
 - 2026-12-12 · Saying 'owner' is not a role check: ARX's owners have role admin + is_super_admin. Check the real roles in the database before deciding who can see something.
+- 2026-12-12 · A client contract change (new field, new status) ships with the server contract update in the same change; otherwise one side silently 400s and the proxy hides it.
+- 2026-12-12 · Syncing a multi-device copy needs three-way merge (server, local, last-synced); a union merge brings back unticks and undos.
+- 2026-12-12 · Never redraw synced state into a screen the user is still editing (open quiz, half-filled form); refresh only the pieces that aren't being edited.
+- 2026-12-12 · Never clear local data until the server has confirmed it holds it (200 ok), including on sign-out and when the first read never succeeded.
+- 2026-12-12 · "Is X in Y's hierarchy" per row is an N+1 walk; load the company's (id, manager_user_id) once and walk in memory with a visited set.
