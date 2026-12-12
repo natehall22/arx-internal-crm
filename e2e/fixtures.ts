@@ -586,6 +586,15 @@ export const HARNESS_INSIDE_SALES = {
 
 
 // Incentives (app/sisu/IncentivesClient.tsx).
+/** Sisu → Training as a manager sees it (own card + Trainees list). */
+export const HARNESS_TRAINING_VIEW = {
+  self: { currentDay: 4, quizzesPassed: 3, allDaysDone: false, graduated: false },
+  trainees: [
+    { userId: 't1', name: 'Jordan Setter-With-A-Very-Long-Name', currentDay: null, quizzesPassed: 10, allDaysDone: true, graduated: true, hasSale: true, lastActive: 'Thu, Dec 10 at 4:05 PM' },
+    { userId: 't2', name: 'Riley New', currentDay: 2, quizzesPassed: 1, allDaysDone: false, graduated: false, hasSale: false, lastActive: null },
+  ],
+}
+
 export const HARNESS_INCENTIVES = {
   profile: { id: 'u1', org_id: 'org-1', full_name: 'Bartholomew Featherstonehaugh-Smythe', role: 'sales_rep', email: 'b@example.test' },
   liveMetrics: { inspectionsSet: 6, doorsKnocked: 212, doorsKnockedForBadge: 212, closedSales: 2, closedSalesMonth: 5 },

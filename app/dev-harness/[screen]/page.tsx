@@ -69,7 +69,8 @@ import OpsClient from '@/app/ops/OpsClient'
 import OpsDashboardView from '@/components/ops/OpsDashboardView'
 import ProjectsView from '@/components/projects/ProjectsView'
 import IncentivesClient from '@/app/sisu/IncentivesClient'
-import { HARNESS_INCENTIVES, HARNESS_PROJECTS } from '@/e2e/fixtures'
+import { HARNESS_INCENTIVES, HARNESS_PROJECTS, HARNESS_TRAINING_VIEW } from '@/e2e/fixtures'
+import TrainingSection from '@/app/sisu/TrainingSection'
 import InsideSalesPage from '@/app/inside-sales/page'
 import InstallScheduleClient from '@/app/ops/schedule/InstallScheduleClient'
 import ReferralPartnersClient from '@/app/referral-partners/ReferralPartnersClient'
@@ -566,7 +567,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'projects':
       return <ProjectsView {...(HARNESS_PROJECTS as unknown as React.ComponentProps<typeof ProjectsView>)} />
     case 'incentives':
-      return <IncentivesClient {...(HARNESS_INCENTIVES as unknown as React.ComponentProps<typeof IncentivesClient>)} />
+      return <IncentivesClient {...(HARNESS_INCENTIVES as unknown as React.ComponentProps<typeof IncentivesClient>)} trainingSlot={<TrainingSection view={HARNESS_TRAINING_VIEW} />} />
     case 'inside-sales':
       return <InsideSalesPage />
     case 'ops-schedule':

@@ -382,7 +382,8 @@ const SCREENS: Screen[] = [
     } }] },
   { name: 'inside-sales', path: '/dev-harness/inside-sales', ready: 'text=Featherstonehaugh' },
   { name: 'incentives', path: '/dev-harness/incentives', ready: 'text=Doors Knocked',
-    states: [{ name: 'leaderboard', run: async (p) => { await p.getByRole('button', { name: /Leaderboard/i }).first().click(); await p.waitForSelector('text=Bartholomew >> visible=true') } }] },
+    states: [{ name: 'training', run: async (p) => { await p.locator('[data-testid=sisu-trainees]').scrollIntoViewIfNeeded(); await p.waitForSelector('[data-testid=sisu-training-card] >> visible=true') } },
+      { name: 'leaderboard', run: async (p) => { await p.getByRole('button', { name: /Leaderboard/i }).first().click(); await p.waitForSelector('text=Bartholomew >> visible=true') } }] },
   { name: 'projects', path: '/dev-harness/projects', ready: 'text=Featherstonehaugh' },
   { name: 'ops-board', path: '/dev-harness/ops-board', ready: 'text=26-0041',
     states: [

@@ -7,6 +7,8 @@ import { requireOrgFeaturePage } from '@/lib/org-features-server'
 import { createClient } from '@/lib/supabase/server'
 import Nav from '@/components/Nav'
 import IncentivesClient from './IncentivesClient'
+import TrainingSection from './TrainingSection'
+import { loadSisuTrainingView } from '@/lib/training-progress-db'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import {
   countClosedSalesForBadgeAward,
@@ -48,9 +50,11 @@ export default async function IncentivesPage() {
     countUserSales(admin, profile.org_id, profile.id, weekRange),
   ])
 
-  const [closedSalesMonth, doorsKnockedForBadge] = await Promise.all([
+  const [closedSalesMonth, doorsKnockedForBadge, trainingView] = await Promise.all([
     countClosedSalesForBadgeAward(admin, profile.org_id, profile.id),
     countDoorsKnockedForBadgeAward(admin, profile.org_id, profile.id),
+    // Never throws: hides itself when there is nothing to show or the table is not there yet.
+    loadSisuTrainingView(admin, profile),
   ])
 
   const liveMetrics: LiveMetrics = {
@@ -235,6 +239,7 @@ export default async function IncentivesPage() {
         isSetterLike={isSetterLikeRole(profile.role)}
         approvedBonuses={approvedBonuses}
         metricsAsOf={metricsAsOf}
+        trainingSlot={<TrainingSection view={trainingView} />}
       />
     </div>
   )

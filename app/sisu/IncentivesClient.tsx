@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { User } from '@/lib/types/database'
 import type {
   LiveMetrics,
@@ -1717,6 +1717,8 @@ interface IncentivesClientProps {
   isSetterLike: boolean
   approvedBonuses: ApprovedBonus[]
   metricsAsOf: string
+  /** Sisu → Training, rendered on the server (app/sisu/TrainingSection.tsx). */
+  trainingSlot?: ReactNode
 }
 
 export default function IncentivesClient({
@@ -1728,6 +1730,7 @@ export default function IncentivesClient({
   isSetterLike,
   approvedBonuses,
   metricsAsOf,
+  trainingSlot,
 }: IncentivesClientProps) {
   const [activeSpiffs, setActiveSpiffs] = useState(initialActiveSpiffs)
   const [syncingHeats, setSyncingHeats] = useState(false)
@@ -1959,6 +1962,8 @@ export default function IncentivesClient({
             leaderboardAsOf={leaderboardAsOf}
           />
 
+          {/* Section 3 — Training (server-rendered; renders nothing when there is nothing to show) */}
+          {trainingSlot}
 
           {/* Section 4 — SPIFFs */}
           <SpiffsSection
