@@ -1,105 +1,107 @@
 /** @jest-environment node */
 /**
- * "Save builder": a customer and nothing else. The writer (`createCustomerOnly`) is upsertCustomer + setCustomerCategory; the route
- * (POST /api/customers) decides who may, and always works inside the signed-in person's company.
+ * "Save builder": a customer and nothing else, through ONE door (`createCustomerOnly`, also the AI connector's create_customer).
+ * Runs the REAL upsertCustomer / category rules against an in-memory table; only the permission lookup and the sign-in are stubbed.
  */
+import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import type { ThreadViewer } from '@/lib/threads/visibility'
 
-const upsert = jest.fn()
-const setCategory = jest.fn()
 const perms = jest.fn()
 let viewer: ThreadViewer
 let role = 'admin'
-let tables: string[] = []
-let sameNameRows: Array<{ id: string }> = []
+let db: ReturnType<typeof createFakeDb>
 
-jest.mock('@/lib/customers', () => ({ upsertCustomer: (...a: unknown[]) => upsert(...a) }))
-jest.mock('@/lib/categories-db', () => ({ setCustomerCategory: (...a: unknown[]) => setCategory(...a) }))
 jest.mock('@/lib/effective-permissions', () => ({ resolveEffectivePermissionNames: (...a: unknown[]) => perms(...a) }))
-jest.mock('@/lib/category-scope', () => {
-  const actual = jest.requireActual('@/lib/category-scope')
-  return { ...actual, customerInScope: jest.fn(async () => false) }
-})
-const admin = {
-  from: (t: string) => {
-    tables.push(t)
-    const q: Record<string, unknown> = {}
-    for (const m of ['select', 'eq', 'ilike', 'order']) q[m] = () => q
-    q.limit = async () => ({ data: sameNameRows, error: null })
-    return q
-  },
-}
 jest.mock('@/lib/threads/api', () => ({
-  threadAuth: async () => ({ admin, profile: { id: 'u-me', role, org_id: 'org-1', custom_role_id: null }, viewer }),
+  threadAuth: async () => ({ admin: db.client, profile: { id: 'u-me', role, org_id: 'org-1', custom_role_id: null }, viewer }),
 }))
+jest.mock('@/lib/threads/viewer', () => ({ resolveThreadViewer: async () => viewer }))
 
 import { POST } from '@/app/api/customers/route'
-import { createCustomerOnly } from '@/lib/customer-file/create-customer'
+import { createCustomerOnly, customerAddRefusal, mayAddCustomerByHand } from '@/lib/customer-file/create-customer'
 
 const base: ThreadViewer = { userId: 'u-me', orgId: 'org-1', ownerLike: false, jobBoard: false, jobEdit: false, jobFinancials: false, managerLike: false, closerLike: false, setterLike: false, pricingBarred: false }
 const owner: ThreadViewer = { ...base, ownerLike: true, jobBoard: true, jobEdit: true, jobFinancials: true }
 const post = (body: unknown) => POST(new Request('http://x/api/customers', { method: 'POST', body: JSON.stringify(body) }))
+const row = (name: string) => db.tables.customers.find((c) => c.name === name)
 
 beforeEach(() => {
-  jest.clearAllMocks()
   viewer = owner
   role = 'admin'
-  tables = []
-  sameNameRows = []
   perms.mockResolvedValue({ fullAccess: true, permissionNames: new Set() })
-  upsert.mockResolvedValue({ customer_id: 'cust-1', created: true })
-  setCategory.mockResolvedValue({ ok: true, category: 'new_build' })
+  db = createFakeDb({
+    orgs: [{ id: 'org-1', settings: {} }, { id: 'org-2', settings: {} }],
+    customers: [
+      { id: 'h1', org_id: 'org-1', name: 'Hidden Homeowner', phone: '7045550101', phone_normalized: '7045550101', category: null },
+      { id: 'r1', org_id: 'org-1', name: 'Pat Residential', email: 'pat@x.com', email_lower: 'pat@x.com', category: 'residential' },
+      { id: 'b1', org_id: 'org-1', name: 'D.R. Horton', category: 'new_build' },
+      { id: 'x1', org_id: 'org-2', name: 'Other Co Builder', phone: '7045559999', phone_normalized: '7045559999', category: 'new_build' },
+    ],
+  })
 })
 
-describe('createCustomerOnly (the writer)', () => {
-  it('makes the customer through upsertCustomer and sets the category: no lead, no deal, no property written', async () => {
-    const r = await createCustomerOnly(admin as never, 'org-1', { name: ' D.R. Horton ', category: 'new_build' })
-    expect(r).toEqual({ ok: true, customerId: 'cust-1', matchedExisting: false })
-    expect(upsert).toHaveBeenCalledWith(admin, 'org-1', { name: 'D.R. Horton', phone: null, email: null, address_text: null })
-    expect(setCategory).toHaveBeenCalledWith(admin, 'org-1', 'cust-1', 'new_build', { onlyIfBlank: true })
-    expect(tables).not.toEqual(expect.arrayContaining(['leads', 'opportunities', 'properties']))
+describe('Save builder: a customer and nothing else', () => {
+  it('makes a new builder with the category in the same insert; no lead, deal or property row', async () => {
+    const res = await post({ name: ' Acme Homes ', category: 'new_build', address_text: '1 Main St' })
+    expect(res.status).toBe(201)
+    const out = await res.json()
+    expect(out).toMatchObject({ matchedExisting: false, name: 'Acme Homes' })
+    expect(row('Acme Homes')).toMatchObject({ org_id: 'org-1', category: 'new_build', address_text: '1 Main St' })
+    expect(db.writes.map((w) => w.table)).toEqual(['customers'])
   })
-  it('address is optional; an office address is only the customer address text', async () => {
-    await createCustomerOnly(admin as never, 'org-1', { name: 'D.R. Horton', address_text: '1 Main St, Concord, NC 28025', category: 'new_build' })
-    expect(upsert).toHaveBeenCalledWith(admin, 'org-1', expect.objectContaining({ address_text: '1 Main St, Concord, NC 28025' }))
+  it('a second save of the same name reuses the builder (double tap / retry)', async () => {
+    await post({ name: 'Acme Homes', category: 'new_build' })
+    const again = await post({ name: 'acme homes', category: 'new_build' })
+    expect(again.status).toBe(200)
+    expect(db.tables.customers.filter((c) => (c.name as string).toLowerCase() === 'acme homes')).toHaveLength(1)
   })
-  it('a name alone reuses the builder with the same name (a retry or double tap never makes a second one)', async () => {
-    sameNameRows = [{ id: 'cust-old' }]
-    const r = await createCustomerOnly(admin as never, 'org-1', { name: 'd.r. horton', category: 'new_build' })
-    expect(r).toEqual({ ok: true, customerId: 'cust-old', matchedExisting: true })
-    expect(upsert).not.toHaveBeenCalled()
+  it('the name match is exact: "*" and "_" in a name are not wildcards', async () => {
+    const res = await post({ name: 'D*R* Horton', category: 'new_build' })
+    expect(res.status).toBe(201)
+    expect(row('D*R* Horton')).toBeTruthy() // a new row: it did not match D.R. Horton
   })
-  it('with a phone, email or address the one matching rule decides (upsertCustomer)', async () => {
-    sameNameRows = [{ id: 'cust-old' }]
-    upsert.mockResolvedValue({ customer_id: 'cust-9', created: false })
-    const r = await createCustomerOnly(admin as never, 'org-1', { name: 'D.R. Horton', phone: '7045550101', category: 'new_build' })
-    expect(r).toEqual({ ok: true, customerId: 'cust-9', matchedExisting: true })
+  it('M3: a phone match with an existing homeowner never turns them into a builder, and the stored name is returned', async () => {
+    const res = await post({ name: 'Horton Builders', phone: '(704) 555-0101', category: 'new_build' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({ customerId: 'h1', name: 'Hidden Homeowner', matchedExisting: true })
+    expect(db.tables.customers.find((c) => c.id === 'h1')!.category).toBeNull()
+  })
+  it('another company is never matched', async () => {
+    const res = await post({ name: 'Somebody', phone: '7045559999', category: 'new_build' })
+    expect(res.status).toBe(201)
+    expect((await res.json()).customerId).not.toBe('x1')
+  })
+  it('a category that is not on the company list is refused before any write', async () => {
+    expect((await post({ name: 'A', category: 'zzz' })).status).toBe(400)
+    expect(db.writes).toHaveLength(0)
   })
   it('refuses a missing name and a bad email', async () => {
-    expect(await createCustomerOnly(admin as never, 'org-1', { name: '  ' })).toMatchObject({ ok: false, status: 400 })
-    expect(await createCustomerOnly(admin as never, 'org-1', { name: 'A', email: 'nope' })).toMatchObject({ ok: false, status: 400 })
-    expect(upsert).not.toHaveBeenCalled()
-  })
-  it('a category that did not stick is an error that names the customer, never a silent non-builder', async () => {
-    setCategory.mockResolvedValue({ ok: false, status: 400, error: 'Pick one of the company’s categories' })
-    expect(await createCustomerOnly(admin as never, 'org-1', { name: 'A', category: 'zzz' })).toMatchObject({ ok: false, status: 400, customerId: 'cust-1' })
+    expect((await post({ name: ' ' })).status).toBe(400)
+    expect((await post({ name: 'A', email: 'nope' })).status).toBe(400)
+    expect(db.writes).toHaveLength(0)
   })
 })
 
-describe('POST /api/customers (who may, which company)', () => {
-  it('an owner with customers:edit saves the builder (201) in the signed-in company, whatever the body says', async () => {
-    const res = await post({ name: 'D.R. Horton', category: 'new_build', org_id: 'org-evil' })
+describe('H1: a category-limited person (real upsert, real category rules)', () => {
+  const limited = (...allowed: string[]): ThreadViewer => ({ ...owner, categoryScope: { limited: true, allowed: new Set(allowed) } })
+  it('a phone match with a customer outside their categories writes NOTHING and answers the same plain 403', async () => {
+    viewer = limited('new_build')
+    const hidden = await post({ name: 'Horton Builders', phone: '7045550101', category: 'new_build' })
+    const refused = await (async () => { viewer = limited('residential'); return post({ name: 'Zed', category: 'new_build' }) })()
+    expect(hidden.status).toBe(403)
+    expect(refused.status).toBe(403)
+    expect(await hidden.json()).toEqual(await refused.json())
+    expect(db.writes).toHaveLength(0)
+    expect(db.tables.customers.find((c) => c.id === 'h1')!.category).toBeNull()
+  })
+  it('a new builder inside their limit is saved', async () => {
+    viewer = limited('new_build')
+    const res = await post({ name: 'x', category: 'new_build' }) // new builder inside their limit
     expect(res.status).toBe(201)
-    expect(await res.json()).toEqual({ customerId: 'cust-1', matchedExisting: false })
-    expect(upsert.mock.calls[0][1]).toBe('org-1')
-    expect(setCategory.mock.calls[0][1]).toBe('org-1')
   })
-  it('an existing match answers 200 and says so', async () => {
-    upsert.mockResolvedValue({ customer_id: 'cust-1', created: false })
-    const res = await post({ name: 'D.R. Horton', phone: '7045550101', category: 'new_build' })
-    expect(res.status).toBe(200)
-    expect((await res.json()).matchedExisting).toBe(true)
-  })
+})
+
+describe('who may', () => {
   it.each([
     ['a field role (setter)', { ...base, setterLike: true, fieldRoleLike: true, pricingBarred: true }, 'setter'],
     ['a canvasser', { ...base, fieldRoleLike: true }, 'canvasser'],
@@ -108,25 +110,25 @@ describe('POST /api/customers (who may, which company)', () => {
   ])('%s gets 403 and nothing is written', async (_n, v, r) => {
     viewer = v as ThreadViewer
     role = r
-    const res = await post({ name: 'D.R. Horton', category: 'new_build' })
-    expect(res.status).toBe(403)
-    expect(upsert).not.toHaveBeenCalled()
+    expect((await post({ name: 'D.R. Horton', category: 'new_build' })).status).toBe(403)
+    expect(db.writes).toHaveLength(0)
   })
   it('a person without customers:edit gets 403', async () => {
     perms.mockResolvedValue({ fullAccess: false, permissionNames: new Set(['customers:view']) })
     expect((await post({ name: 'A', category: 'new_build' })).status).toBe(403)
-    expect(upsert).not.toHaveBeenCalled()
+    expect(db.writes).toHaveLength(0)
   })
-  it('a person limited to other categories cannot add a builder', async () => {
-    viewer = { ...owner, categoryScope: { limited: true, allowed: new Set(['residential']) } }
-    expect((await post({ name: 'A', category: 'new_build' })).status).toBe(403)
-    expect(upsert).not.toHaveBeenCalled()
+  it('the browser signal and the route agree', () => {
+    expect(mayAddCustomerByHand(owner, true, 'admin')).toBe(true)
+    expect(mayAddCustomerByHand(owner, false, 'admin')).toBe(false)
+    expect(mayAddCustomerByHand({ ...base, closerLike: true }, true, 'closer')).toBe(false)
   })
-  it('a limited person whose save matches a customer outside their categories is never told about it', async () => {
-    viewer = { ...owner, categoryScope: { limited: true, allowed: new Set(['new_build']) } }
-    upsert.mockResolvedValue({ customer_id: 'cust-secret', created: false })
-    const res = await post({ name: 'A', phone: '7045550101', category: 'new_build' })
-    expect(res.status).toBe(403)
-    expect(JSON.stringify(await res.json())).not.toContain('cust-secret')
+  it('the connector keeps its own rule: a non-company-wide, non-field person with customers:edit may add (no viewerMustOpen)', async () => {
+    viewer = { ...base, closerLike: true }
+    const actor = { orgId: 'org-1', userId: 'u-me', profile: { id: 'u-me', role: 'closer', org_id: 'org-1', custom_role_id: null } as never, viewer }
+    expect(await customerAddRefusal(db.client, actor, { viewerMustOpen: false })).toBeNull()
+    expect(await customerAddRefusal(db.client, actor, { viewerMustOpen: true })).toBe('no_permission')
+    const r = await createCustomerOnly(db.client, actor, { name: 'Connector Made', phone: '7045550777' }, { viewerMustOpen: false })
+    expect(r).toMatchObject({ ok: true, matchedExisting: false })
   })
 })

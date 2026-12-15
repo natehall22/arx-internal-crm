@@ -160,3 +160,19 @@ export function useRoofingWord(initial?: ClientOrgProfile | null): <T extends st
 export function useIsRoofingProfile(): boolean {
   return roofingOr(useOrgProfile(), true, false)
 }
+
+/** Whether this person may add a customer by hand (the New customer sheet's "Save builder"): null until known; the route still decides. */
+export function useCanAddCustomer(): boolean | null {
+  const [can, setCan] = useState<boolean | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    void fetchEffectivePermissions().then((r) => {
+      const v = r.ok && r.data && typeof r.data === 'object' ? (r.data as { canAddCustomer?: unknown }).canAddCustomer : undefined
+      if (!cancelled && typeof v === 'boolean') setCan(v)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  return can
+}

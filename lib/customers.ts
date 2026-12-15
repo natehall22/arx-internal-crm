@@ -7,6 +7,8 @@ interface CustomerData {
   email?: string | null
   phone?: string | null
   address_text?: string | null
+  /** Written only when a NEW row is made (never on a match): a work-category slug the caller has already checked against the company's list. */
+  category?: string | null
 }
 
 /**
@@ -217,6 +219,7 @@ export async function upsertCustomer(
       email: email || null,
       phone: phone || null,
       address_text: address_text || null,
+      ...(data.category ? { category: data.category } : {}),
     })
     .select('id')
     .single()

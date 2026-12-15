@@ -1,7 +1,7 @@
 /**
  * Phase 2 write tools. Each one only PREPARES a change (`prepare`: the person's own permission + the exact preview) and,
  * once the person confirms, SAVES it through the app's existing writer (`apply`). No new write path lives here:
- *   add_note / log_contact → postMessage · create_lead → createLeadRecord · create_customer → upsertCustomer ·
+ *   add_note / log_contact → postMessage · create_lead → createLeadRecord · create_customer → createCustomerOnly ·
  *   reschedule_visit → applyVisitAction · add_cost_line → addJobCostLine · draft_invoice → createServiceInvoiceFromLines ·
  *   draft_purchase_order → savePoDraft.
  * Never here: payments, payroll, sending anything (email, text, invoice, order), deleting, permissions, settings, cancelling.
@@ -15,7 +15,8 @@ import { ID, ToolError, type ChangePreview, type McpTool, type ToolContext } fro
 import { ownCustomerIds } from '@/lib/ai-connector/tools/contact-scope'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { CONTACT_KINDS, CONTACT_KIND_LABELS, CONTACT_OUTCOME_LABELS, OUTCOMES_FOR_KIND, type ContactKind, type ContactOutcome } from '@/lib/customer-contact'
-import { findExistingCustomer, upsertCustomer } from '@/lib/customers'
+import { createCustomerOnly, customerAddRefusal, findCustomerMatch } from '@/lib/customer-file/create-customer'
+import { findExistingCustomer } from '@/lib/customers'
 import { effectiveHasPermission, resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { createServiceInvoiceFromLines } from '@/lib/invoices'
 import { hasAtMost2Decimals, lineTotalCents } from '@/lib/invoice-lines'
@@ -23,7 +24,6 @@ import { authorizeJobCost, parseCostInput } from '@/lib/job-cost-record'
 import { addJobCostLine, JOB_COST_TYPES, signedCostAmount } from '@/lib/job-cost-ledger'
 import { MANUAL_LEAD_SOURCES } from '@/lib/lead-sources'
 import { createLeadRecord } from '@/lib/leads-create'
-import { canEditCustomerRecordsFromPermissionNames } from '@/lib/permissions'
 import { formatMoney, parsePoDraft, poTotalCents, PO_MAX_LINES } from '@/lib/purchase-orders'
 import { resolvePoAccess } from '@/lib/purchase-orders-access'
 import { loadPoTarget, savePoDraft } from '@/lib/purchase-orders-db'
@@ -278,10 +278,13 @@ export const createLead = writeTool({
 
 const customerSchema = z.object({ name: plain(120), phone: optPlain(40), email: contactFields.email, address: optPlain(300) }).strict()
 
+/** The connector's side of the one customer door (`createCustomerOnly`): same gate; it keeps the connector's wider-than-the-screen "any non-field role with customers:edit" (no `viewerMustOpen`). */
+const actorOf = (ctx: ToolContext) => ({ orgId: ctx.orgId, userId: ctx.userId, profile: ctx.profile as never })
+
 async function mayEditCustomers(ctx: ToolContext) {
-  await notFieldRole(ctx)
-  const perms = await resolveEffectivePermissionNames(ctx.admin, ctx.profile.id, ctx.profile as never)
-  if (!canEditCustomerRecordsFromPermissionNames(perms)) throw new ToolError('denied', REFUSED, 'no_permission')
+  const refusal = await customerAddRefusal(ctx.admin, actorOf(ctx), { viewerMustOpen: false })
+  if (refusal === 'field_role') throw new ToolError('denied', 'Your role cannot make this change in the app, so the AI cannot either.', 'field_role')
+  if (refusal) throw new ToolError('denied', REFUSED, 'no_permission')
 }
 
 export const createCustomer = writeTool({
@@ -298,11 +301,10 @@ export const createCustomer = writeTool({
   write: {
     async prepare(ctx, a): Promise<ChangePreview> {
       await mayEditCustomers(ctx)
-      const found = (await findExistingCustomer(ctx.admin, ctx.orgId, { name: a.name, email: a.email || null, phone: a.phone || null, address_text: a.address || null })) as { id: string; name: string | null; email: string | null; phone: string | null; address_text: string | null } | null
       // The caller's own access check comes FIRST: a customer this person cannot open is never named, linked, described or filled.
-      const seen = found ? await visibleOrHidden(ctx, found) : null
-      if (seen === 'hidden') throw new ToolError('bad_input', POSSIBLE_DUPLICATE, 'possible_duplicate')
-      const m = seen
+      const match = await findCustomerMatch(ctx.admin, actorOf(ctx), { name: a.name, email: a.email || null, phone: a.phone || null, address_text: a.address || null }, null)
+      if (match.state === 'hidden') throw new ToolError('bad_input', POSSIBLE_DUPLICATE, 'possible_duplicate')
+      const m = match.state === 'found' ? match.customer : null
       if (!m) {
         return {
           title: 'Add a customer',
@@ -321,9 +323,13 @@ export const createCustomer = writeTool({
       }
     },
     async apply(ctx, a) {
-      await mayEditCustomers(ctx)
-      const r = await upsertCustomer(ctx.admin, ctx.orgId, { name: a.name, email: a.email || null, phone: a.phone || null, address_text: a.address || null })
-      return { summary: r.created ? 'Customer added.' : 'Customer already existed; blank details filled.', links: [link('Open the customer', `/c/${r.customer_id}`)], recordIds: [r.customer_id] }
+      const r = await createCustomerOnly(ctx.admin, actorOf(ctx), { name: a.name, phone: a.phone, email: a.email, address_text: a.address }, { viewerMustOpen: false })
+      if (!r.ok) {
+        if (r.reason === 'field_role') throw new ToolError('denied', 'Your role cannot make this change in the app, so the AI cannot either.', 'field_role')
+        if (r.reason === 'hidden') throw new ToolError('bad_input', POSSIBLE_DUPLICATE, 'possible_duplicate')
+        throw new ToolError(r.reason === 'no_permission' ? 'denied' : 'bad_input', r.reason === 'no_permission' ? REFUSED : r.error, r.reason)
+      }
+      return { summary: r.matchedExisting ? 'Customer already existed; blank details filled.' : 'Customer added.', links: [link('Open the customer', `/c/${r.customerId}`)], recordIds: [r.customerId] }
     },
   },
 })

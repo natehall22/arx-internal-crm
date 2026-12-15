@@ -4,10 +4,12 @@ import NewCustomerPlan from '@/components/service-plans/NewCustomerPlan'
 
 const push = jest.fn()
 let projectTools = true
+let canAdd: boolean | null = null
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push, refresh: jest.fn() }) }))
 jest.mock('@/hooks/useOrgFeatures', () => ({
   useOrgFeatures: () => ({ quoteApproval: true, servicePlans: true, squaresPricing: false, projectTools }),
   useOrgProfile: () => ({ hiddenLeadSources: [] }),
+  useCanAddCustomer: () => canAdd,
 }))
 jest.mock('@/hooks/useOrgCategories', () => ({
   useOrgCategories: () => [
@@ -23,13 +25,14 @@ let release: (() => void) | null = null
 beforeEach(() => {
   push.mockReset()
   projectTools = true
+  canAdd = null
   customerCalls = []
   release = null
   global.fetch = jest.fn(async (url: string, init?: { method?: string; body?: string }) => {
     if (url === '/api/customers' && init?.method === 'POST') {
       customerCalls.push(JSON.parse(String(init.body)))
       await new Promise<void>((r) => { release = r })
-      return { ok: true, json: async () => ({ customerId: 'cust-b', matchedExisting: false }) }
+      return { ok: true, json: async () => ({ customerId: 'cust-b', name: 'D.R. Horton', matchedExisting: false }) }
     }
     if (url === '/api/leads' && init?.method === 'POST') return { ok: true, json: async () => ({ lead_id: 'lead-1' }) }
     if (url.startsWith('/api/service-plans')) return { ok: true, json: async () => ({ prices: true, properties: [], trades: [], crews: [], people: [], templates: [] }) }
@@ -38,9 +41,9 @@ beforeEach(() => {
   }) as never
 })
 
-async function openSheet() {
+async function openSheet(onCreated?: (id: string) => void) {
   const startRef = { current: null as null | (() => void) }
-  render(<NewCustomerPlan hideTrigger startRef={startRef} />)
+  render(<NewCustomerPlan hideTrigger startRef={startRef} onCreated={onCreated} />)
   await waitFor(() => expect(startRef.current).not.toBeNull())
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
   act(() => startRef.current!())
@@ -80,6 +83,25 @@ describe('New customer sheet: Builder', () => {
     release!()
     await waitFor(() => expect(push).toHaveBeenCalledTimes(1))
     expect(customerCalls).toHaveLength(1)
+  })
+  it('M1: from a menu that passes onCreated (the Visits board) it still opens the file', async () => {
+    const onCreated = jest.fn()
+    await openSheet(onCreated)
+    fireEvent.click(screen.getByRole('radio', { name: 'Builder' }))
+    fireEvent.change(screen.getByLabelText('Customer name *'), { target: { value: 'D.R. Horton' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save builder' }))
+    await waitFor(() => expect(customerCalls).toHaveLength(1))
+    release!()
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/c/cust-b'))
+    expect(onCreated).not.toHaveBeenCalled()
+  })
+  it('M2: someone who may not add customers sees a plain line instead of a button, and no lead button comes back', async () => {
+    canAdd = false
+    await openSheet()
+    fireEvent.click(screen.getByRole('radio', { name: 'Builder' }))
+    expect(screen.queryByRole('button', { name: 'Save builder' })).toBeNull()
+    expect(screen.getByText('Only the office can add a builder. Ask an owner or admin.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save as lead' })).toBeNull()
   })
   it('without property tools the Builder category changes nothing (the usual three buttons)', async () => {
     projectTools = false

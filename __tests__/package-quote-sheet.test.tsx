@@ -11,6 +11,7 @@ jest.mock('next/link', () => ({ __esModule: true, default: ({ href, children }: 
 jest.mock('@/hooks/useOrgFeatures', () => ({
   useOrgFeatures: () => ({ quoteApproval: true, servicePlans: true, squaresPricing: false }),
   useOrgProfile: () => ({ hiddenLeadSources: [] }),
+  useCanAddCustomer: () => null,
 }))
 jest.mock('@/components/ui/confirm-dialog', () => ({ confirmDialog: async () => true }))
 jest.mock('@/hooks/useOrgCategories', () => ({ useOrgCategories: () => null }))

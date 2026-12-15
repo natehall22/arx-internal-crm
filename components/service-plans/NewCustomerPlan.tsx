@@ -7,7 +7,7 @@ import AddressAutocomplete from '@/components/AddressAutocomplete'
 import CategoryPicker from '@/components/categories/CategoryPicker'
 import { useOrgCategories } from '@/hooks/useOrgCategories'
 import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea, toast } from '@/components/ui'
-import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
+import { useCanAddCustomer, useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { useQuotePackages } from '@/hooks/useQuotePackages'
 import PackageTile, { packageTitle } from '@/components/service-plans/PackageTile'
 import { quoteBuilderHref } from '@/lib/quotes/package-quote'
@@ -50,6 +50,7 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
   const [busy, setBusy] = React.useState<'lead' | 'quote' | 'builder' | null>(null)
   /** Set from the first tap until the sheet reopens: a double tap can never send Save builder twice. */
   const builderTap = React.useRef(false)
+  const canAdd = useCanAddCustomer()
   const isBuilder = startAll && phase === 'who' && features.projectTools && category === NEW_BUILD_CATEGORY
   // A package to quote: the caller's (a package card's Quote) or one the person taps here. Set = quote mode (Start a quote is THE button).
   const packages = useQuotePackages(startAll)
@@ -115,16 +116,18 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: who.name.trim(), phone: who.phone.trim() || null, email: who.email.trim() || null, address_text: address || null, category }),
     }).catch(() => null)
-    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; customerId?: string; matchedExisting?: boolean }
+    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; customerId?: string; name?: string | null; matchedExisting?: boolean }
     setBusy(null)
     if (!res || !res.ok || !out.customerId) {
       builderTap.current = false
       toast.error(out.error || 'Could not save')
       return
     }
-    toast.success(out.matchedExisting ? `${who.name.trim()} is already a customer` : `${who.name.trim()} saved. Add the lots next.`)
+    // A matched customer is named as stored (the typed name may differ), and its category is never changed.
+    toast.success(out.matchedExisting ? `${out.name || who.name.trim()} is already a customer` : `${who.name.trim()} saved. Add the lots next.`)
     setOpen(false)
-    done(out.customerId)
+    // Always the file (where Add lots is), even when a menu passed onCreated (the Visits board would stay put).
+    router.push(`/c/${out.customerId}`)
   }
 
   async function saveAsLead() {
@@ -187,7 +190,7 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
         </Button>
       )}
       {open && (form || startAll) ? (
-        <Dialog open onOpenChange={(o) => !o && !saving && setOpen(false)}>
+        <Dialog open onOpenChange={(o) => !o && !saving && busy === null && setOpen(false)}>
           <DialogContent
             className="scroll-pb-40"
             title={isBuilder ? 'New builder' : startAll && quotePkg ? `Quote: ${packageTitle(quotePkg)}` : startAll ? 'New customer' : 'New customer + plan'}
@@ -251,9 +254,13 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
                   <Button type="button" variant="secondary" className="min-h-tap" disabled={busy !== null} onClick={() => setOpen(false)}>
                     Cancel
                   </Button>
-                  <Button type="button" className="min-h-tap" loading={busy === 'builder'} disabled={busy !== null || !who.name.trim()} onClick={() => void saveBuilder()}>
-                    Save builder
-                  </Button>
+                  {canAdd === false ? (
+                    <p className="text-ui-sm font-semibold text-ink" data-testid="builder-office-only">Only the office can add a builder. Ask an owner or admin.</p>
+                  ) : (
+                    <Button type="button" className="min-h-tap" loading={busy === 'builder'} disabled={busy !== null || !who.name.trim()} onClick={() => void saveBuilder()}>
+                      Save builder
+                    </Button>
+                  )}
                 </DialogFooter>
               ) : startAll && phase === 'who' ? (
                 <DialogFooter className="sticky bottom-0 flex-col bg-surface pt-2 sm:flex-row">

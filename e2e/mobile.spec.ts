@@ -2154,6 +2154,13 @@ test('new customer (lawn) / Builder: one Save builder button, address optional',
   await dialog.getByLabel('Customer name *').fill('D.R. Horton')
   await expect(save).toBeEnabled()
   await expectNoSidewaysScroll(page)
+  // Tap Save: the request goes to /api/customers (never /api/leads) and the file opens, even from the Visits board.
+  const posts: string[] = []
+  await page.route('**/api/leads', (route) => { posts.push('lead'); return route.fulfill(json({ lead_id: 'x' })) })
+  await page.route(/\/api\/customers$/, (route) => { posts.push('customer'); return route.fulfill(json({ customerId: 'cust-b', name: 'D.R. Horton', matchedExisting: false }, 201)) })
+  await save.click()
+  await page.waitForURL(/\/c\/cust-b/)
+  expect(posts).toEqual(['customer'])
 })
 
 // Address typing is Google-assisted, but a form must save with Google absent (no key / blocked / new-construction lot nobody knows).

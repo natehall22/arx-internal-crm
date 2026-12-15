@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server'
 
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { requireAuthApi } from '@/lib/auth'
+import { mayAddCustomerByHand } from '@/lib/customer-file/create-customer'
+import { canEditCustomerRecordsFromPermissionNames } from '@/lib/permissions'
+import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { brandDocument, getOrgBrand, usesOriginalCompanyAssets } from '@/lib/org-brand'
 import { clientBrandNames } from '@/lib/org-brand-client'
 import { clientOrgProfile, loadOrgProfile } from '@/lib/org-profile'
@@ -47,6 +50,9 @@ export async function GET() {
       getOrgBrand(admin, profile.org_id),
     ])
 
+    // Whether the New customer sheet may offer "Save builder" (the same rule the route enforces), so reps and field roles read "ask the office" instead of meeting a refusal.
+    const canAddCustomer = mayAddCustomerByHand(await resolveThreadViewer(admin, profile as never), canEditCustomerRecordsFromPermissionNames({ fullAccess, permissionNames }), profile.role as string)
+
     const documentBrand = brandDocument(orgBrand)
     const org = await loadNavBranding(admin, profile.org_id as string, documentBrand.name)
 
@@ -54,6 +60,7 @@ export async function GET() {
       role: profile.role,
       superAdmin: isSuperAdmin(profile),
       fullAccess,
+      canAddCustomer,
       permissions: Array.from(permissionNames).sort(),
       // Server-side feature flags the client needs (the new payroll screens ship OFF; company feature switches,
       // lib/org-features.ts — and the industry profile's words/menu/price book lists, lib/org-profile.ts — read

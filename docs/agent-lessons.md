@@ -87,3 +87,24 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-10 · A check-then-write on a secret column (link hash) needs the write conditional on the value read; otherwise two issuers both pass and one silently replaces the other.
 - 2026-12-10 · Expiry computed from a live setting at read time revives old tokens when the setting goes up; store the expiry instant at issue.
 - 2026-12-15 · Importing a page-level module (react `cache`, requireAuth) into an API route makes the route untestable in node jest; put pure rules (e.g. `mayStartDeal`) in their own file and import that.
+- 2026-12-09 · A rule that deletes ordered material must fail safe. A fuzzy name match may warn, but must never exclude. Replacing a computed line needs an explicit stored mapping.
+- 2026-12-09 · When two computed labels reduce to the same words, a word-subset rule hits both. Test every rule against every pair of labels.
+- 2026-12-09 · A company setting that changes which lines are on an order applies to POs already sent. Skip lines on a sent PO, or set the setting before the first send.
+- 2026-12-09 · When settings shared by two editors live under one path, each writer must set and remove only its own keys through the atomic merge. Use one flat key per item; never read-modify-write a shared object.
+- 2026-12-09 · An internal email to "the record's owner" must apply the field-role deny. Canvassers own deals, and replyTo: customer lets them write to customers outside the CRM.
+- 2026-12-09 · A detail that is only firm on an exact day (a time window) must never attach to a fuzzy "Week of" date.
+- 2026-12-09 · Hiding a value in a 'use client' component isn't hiding it: props ship to the browser. Send the fuzzy value instead.
+- 2026-12-09 · A "superseded by" rule keyed on address needs a test with two deals at one address. The same deal is the safe key.
+- 2026-12-09 · onError on a server-rendered <img> can miss failures that happen before hydration. Also check complete && naturalWidth === 0 on mount.
+- 2026-12-10 · A link to an old tab URL plus #anchor lands at the top of the section. The scroller must honour the hash; test it with an e2e tap.
+- 2026-12-10 · Moving a loader out of a collapsed section into the layout puts its whole cost on every page load. Give the header a slim loader, run with Promise.all.
+- 2026-12-10 · A button moved to a new surface needs ONE visibility helper, fed the same inputs on every page, that matches the route.
+- 2026-12-10 · A harness that hand-copies a server component's markup tests the copy, not the gating.
+- 2026-12-10 · Making a fetch lazy changes when its button shows. Lazy needs a cheap "has any" check, plus loading and error states that don't read as "none".
+- 2026-12-10 · Wrap decodeURIComponent(location.hash) in try/catch.
+- 2026-12-10 · When a finding is fixed by reverting to main's behaviour, diff against origin/main to prove the revert is exact.
+- 2026-12-15 · A create path that "finds or creates" must do its visibility/scope check on a READ-ONLY match BEFORE any write; a check after the write has already filled blanks or stamped a category on a customer the person may not see, and the 403-vs-201 difference leaks that it exists. Test it against the real writer on an in-memory table, not mocks.
+- 2026-12-15 · A save that matched an existing record must never write the fields the form chose for a NEW record (category, type); name the stored record in the message, not the typed one.
+- 2026-12-15 · A button only some roles may use needs a client signal from the same rule the route enforces (say "ask the office"); never leave a button that answers 403.
+- 2026-12-15 · A sheet shared by menus (`onCreated`) must navigate itself when the next screen is part of the feature; a caller's callback can leave the person where they were.
+- 2026-12-15 · Put the second step's data in the first insert (category with the customer) so a failed second step never leaves a half-made row. Two doors for one action (screen + connector) must be one function with the gate inside.
