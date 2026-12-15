@@ -51,7 +51,10 @@ export async function GET() {
     ])
 
     // Whether the New customer sheet may offer "Save builder" (the same rule the route enforces), so reps and field roles read "ask the office" instead of meeting a refusal.
-    const canAddCustomer = mayAddCustomerByHand(await resolveThreadViewer(admin, profile as never), canEditCustomerRecordsFromPermissionNames({ fullAccess, permissionNames }), profile.role as string)
+    // Never fails the whole endpoint: a lookup problem answers false.
+    const canAddCustomer = await resolveThreadViewer(admin, profile as never)
+      .then((v) => mayAddCustomerByHand(v, canEditCustomerRecordsFromPermissionNames({ fullAccess, permissionNames }), profile.role as string))
+      .catch(() => false)
 
     const documentBrand = brandDocument(orgBrand)
     const org = await loadNavBranding(admin, profile.org_id as string, documentBrand.name)

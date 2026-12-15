@@ -17,12 +17,11 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { ownCustomerIds } from '@/lib/ai-connector/tools/contact-scope'
-import type { ToolContext } from '@/lib/ai-connector/tools/types'
 import { loadOrgCategories } from '@/lib/categories-db'
 import { resolveCategoryChoice } from '@/lib/categories'
 import { categoryAllowed, customerInScope, UNLIMITED_SCOPE } from '@/lib/category-scope'
 import { mayAddCustomer } from '@/lib/customer-file/may-start-deal'
+import { ownCustomerIds } from '@/lib/contact-scope'
 import { findExistingCustomer, upsertCustomer } from '@/lib/customers'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { canEditCustomerRecordsFromPermissionNames } from '@/lib/permissions'
@@ -42,14 +41,18 @@ export function mayAddCustomerByHand(viewer: ThreadViewer, canEditRecords: boole
   return !isFieldRole(viewer) && mayAddCustomer(viewer, canEditRecords, role)
 }
 
-/** null = allowed. */
-export async function customerAddRefusal(admin: SupabaseClient, actor: CustomerActor, opts: { viewerMustOpen: boolean }): Promise<CustomerRefusal | null> {
+/**
+ * null = allowed. The ONE pre-write check for every caller (the route, the connector's preview AND its apply): the person's role and
+ * permission, and whether the work category the customer would carry (null = "not set") is inside their category limit.
+ */
+export async function customerAddRefusal(admin: SupabaseClient, actor: CustomerActor, opts: { viewerMustOpen: boolean }, category: string | null = null): Promise<CustomerRefusal | null> {
   const viewer = actor.viewer ?? (await resolveThreadViewer(admin, actor.profile))
   if (isFieldRole(viewer)) return 'field_role'
   const perms = await resolveEffectivePermissionNames(admin, actor.profile.id, actor.profile as never)
   const canEdit = canEditCustomerRecordsFromPermissionNames(perms)
   if (!canEdit) return 'no_permission'
   if (opts.viewerMustOpen && !mayAddCustomerByHand(viewer, canEdit, actor.profile.role)) return 'no_permission'
+  if (!categoryAllowed(viewer.categoryScope ?? UNLIMITED_SCOPE, category)) return 'no_permission'
   return null
 }
 
@@ -71,7 +74,7 @@ export async function findCustomerMatch(admin: SupabaseClient, actor: CustomerAc
   }
   if (!found) return { state: 'none' }
   // Same rules as the read tools: a setter / canvasser opens only their own customers; a category-limited person only customers inside their categories.
-  const own = await ownCustomerIds({ admin, profile: actor.profile, orgId: actor.orgId, userId: actor.userId } as unknown as ToolContext, [found.id])
+  const own = await ownCustomerIds(admin, actor, [found.id])
   if (own !== null && !own.has(found.id)) return { state: 'hidden' }
   const scope = viewer.categoryScope ?? UNLIMITED_SCOPE
   if (scope.limited && !(await customerInScope(admin, actor.orgId, scope, found.id))) return { state: 'hidden' }
@@ -85,7 +88,8 @@ export type CreateCustomerResult =
 const FORBIDDEN = { ok: false, status: 403, error: 'Forbidden' } as const
 
 export async function createCustomerOnly(admin: SupabaseClient, actor: CustomerActor, body: unknown, opts: { viewerMustOpen: boolean }): Promise<CreateCustomerResult> {
-  const refusal = await customerAddRefusal(admin, actor, opts)
+  const rawCategory = typeof (body as { category?: unknown } | null)?.category === 'string' ? ((body as { category: string }).category.trim() || null) : null
+  const refusal = await customerAddRefusal(admin, actor, opts, rawCategory)
   if (refusal) return { ...FORBIDDEN, reason: refusal }
   const b = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {}
   const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
@@ -102,7 +106,6 @@ export async function createCustomerOnly(admin: SupabaseClient, actor: CustomerA
     category = choice.slug
   }
   const viewer = actor.viewer ?? (await resolveThreadViewer(admin, actor.profile))
-  if (!categoryAllowed(viewer.categoryScope ?? UNLIMITED_SCOPE, category)) return { ...FORBIDDEN, reason: 'no_permission' }
   const match = await findCustomerMatch(admin, { ...actor, viewer }, who, category)
   if (match.state === 'hidden') return { ...FORBIDDEN, reason: 'hidden' }
   if (match.state === 'found' && match.byName) return { ok: true, customerId: match.customer.id, name: match.customer.name, matchedExisting: true }

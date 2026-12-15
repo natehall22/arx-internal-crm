@@ -86,13 +86,16 @@ describe('H1: a category-limited person (real upsert, real category rules)', () 
   const limited = (...allowed: string[]): ThreadViewer => ({ ...owner, categoryScope: { limited: true, allowed: new Set(allowed) } })
   it('a phone match with a customer outside their categories writes NOTHING and answers the same plain 403', async () => {
     viewer = limited('new_build')
-    const hidden = await post({ name: 'Horton Builders', phone: '7045550101', category: 'new_build' })
+    // An email the matched row lacks: a write-before-check bug would fill it in (the test must see that).
+    const hidden = await post({ name: 'Horton Builders', phone: '7045550101', email: 'new@x.com', category: 'new_build' })
     const refused = await (async () => { viewer = limited('residential'); return post({ name: 'Zed', category: 'new_build' }) })()
     expect(hidden.status).toBe(403)
     expect(refused.status).toBe(403)
     expect(await hidden.json()).toEqual(await refused.json())
     expect(db.writes).toHaveLength(0)
-    expect(db.tables.customers.find((c) => c.id === 'h1')!.category).toBeNull()
+    const h1 = db.tables.customers.find((c) => c.id === 'h1')!
+    expect(h1.category).toBeNull()
+    expect(h1.email ?? null).toBeNull()
   })
   it('a new builder inside their limit is saved', async () => {
     viewer = limited('new_build')

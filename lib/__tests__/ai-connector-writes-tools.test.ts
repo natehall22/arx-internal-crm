@@ -11,13 +11,15 @@ import { ToolError, type ToolContext } from '@/lib/ai-connector/tools/types'
 
 const mockPost = jest.fn(async (..._a: unknown[]) => ({ ok: true, message: { id: 'm1' } }))
 jest.mock('@/lib/threads/post-message', () => ({ postMessage: (...a: unknown[]) => mockPost(...a) }))
-jest.mock('@/lib/threads/viewer', () => ({ resolveThreadViewer: async () => ({ orgId: 'org-a', userId: 'u1' }) }))
+let mockViewer: Record<string, unknown> = { orgId: 'org-a', userId: 'u1' }
+jest.mock('@/lib/threads/viewer', () => ({ resolveThreadViewer: async () => mockViewer }))
 jest.mock('@/lib/threads/get-thread', () => ({ loadDeal: async () => ({ id: 'd1', address_text: '1 Main St', customer_id: 'c1', lead_id: null }), dealRefOf: () => ({}) }))
 jest.mock('@/lib/threads/api', () => ({ canOpenDeal: () => true }))
 jest.mock('@/lib/threads/visibility', () => ({ ...jest.requireActual('@/lib/threads/visibility'), isFieldRole: () => false, writableAudiences: () => ['team', 'sales'] }))
 const mockFind = jest.fn()
 jest.mock('@/lib/customers', () => ({ findExistingCustomer: (...a: unknown[]) => mockFind(...a), upsertCustomer: jest.fn() }))
 const mockOwn = jest.fn()
+jest.mock('@/lib/contact-scope', () => ({ ...jest.requireActual('@/lib/contact-scope'), ownCustomerIds: (...a: unknown[]) => mockOwn(...a) }))
 jest.mock('@/lib/ai-connector/tools/contact-scope', () => ({ ownCustomerIds: (...a: unknown[]) => mockOwn(...a) }))
 jest.mock('@/lib/effective-permissions', () => ({ resolveEffectivePermissionNames: async () => ['x'], effectiveHasPermission: () => true }))
 jest.mock('@/lib/permissions', () => ({ ...jest.requireActual('@/lib/permissions'), canEditCustomerRecordsFromPermissionNames: () => true }))
@@ -49,6 +51,7 @@ beforeEach(() => {
   mockPost.mockClear()
   mockFind.mockReset()
   mockOwn.mockReset()
+  mockViewer = { orgId: 'org-a', userId: 'u1' }
 })
 
 describe('notes and contact logs from an AI app', () => {
@@ -104,6 +107,22 @@ describe('duplicate lookup never reveals a customer the person cannot open', () 
     mockOwn.mockResolvedValue(new Set([CUST]))
     const b = await createLead.write.prepare(mkCtx(), { name: 'x', phone: '7045550100' })
     expect(b.links[0].path).toBe(`/c/${CUST}`)
+  })
+})
+
+describe('create_customer and a category limit', () => {
+  it('a person limited to other categories is refused at the PREVIEW with a plain message (not after they approve)', async () => {
+    mockViewer = { orgId: 'org-a', userId: 'u1', categoryScope: { limited: true, allowed: new Set(['residential']) } }
+    const e = await fail(createCustomer.write.prepare(mkCtx(), { name: 'New Person', phone: '7045550100' }))
+    expect(e).toBeInstanceOf(ToolError)
+    expect(e?.reason).toBe('no_permission')
+    expect(e?.message).toMatch(/permission/i)
+  })
+  it('a person whose limit includes "not set" gets the normal preview', async () => {
+    mockViewer = { orgId: 'org-a', userId: 'u1', categoryScope: { limited: true, allowed: new Set(['__none']) } }
+    mockFind.mockResolvedValue(null)
+    const p = await createCustomer.write.prepare(mkCtx(), { name: 'New Person' })
+    expect(p.title).toBe('Add a customer')
   })
 })
 

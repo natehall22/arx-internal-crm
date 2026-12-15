@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { categoryScopeOf, leadInScope } from '@/lib/category-scope'
 import { isInsideSalesRoleLike } from '@/lib/inside-sales-follow-up'
 import { isFieldRoleLike } from '@/lib/permissions'
+import { orgDb } from '@/lib/supabase/org-db'
 
 /** Lead columns that identify a person. Everything else on a pin (address, lat/lng, disposition, owner, status) stays. */
 export const LEAD_CONTACT_FIELDS = ['homeowner_name', 'phone', 'email', 'notes', 'canvass_notes', 'raw_payload', 'external_lead_id', 'customer_id'] as const
@@ -82,4 +83,19 @@ export function maskPersonName(name: string | null | undefined): string {
   if (parts.length === 0) return 'Unnamed'
   if (parts.length === 1) return parts[0]
   return `${parts[0]} ${parts[parts.length - 1][0].toUpperCase()}.`
+}
+
+/**
+ * Customers a contact-scoped person (setter / canvasser) may open: those with a lead of their own. null = this person is not
+ * contact-scoped (no limit); otherwise the subset of `customerIds` that are their own work. The one rule for the connector's
+ * readers and for the customer create door.
+ */
+export async function ownCustomerIds(admin: SupabaseClient, who: { profile: ScopeProfile; orgId: string; userId: string }, customerIds: string[]): Promise<Set<string> | null> {
+  if (!(await isContactScoped(admin, who.profile))) return null
+  const ids = Array.from(new Set(customerIds.filter(Boolean)))
+  if (ids.length === 0) return new Set()
+  const { data } = await orgDb(admin, who.orgId).from('leads').select('id, customer_id').in('customer_id', ids).limit(2000)
+  const leads = (data ?? []) as Array<{ id: string; customer_id: string | null }>
+  const mine = await myLeadIds(admin, who.userId, leads.map((l) => l.id))
+  return new Set(leads.filter((l) => mine.has(l.id) && l.customer_id).map((l) => l.customer_id as string))
 }
