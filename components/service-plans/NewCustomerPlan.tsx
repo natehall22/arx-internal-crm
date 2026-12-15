@@ -12,6 +12,7 @@ import { useQuotePackages } from '@/hooks/useQuotePackages'
 import PackageTile, { packageTitle } from '@/components/service-plans/PackageTile'
 import { quoteBuilderHref } from '@/lib/quotes/package-quote'
 import { manualLeadSourcesFor } from '@/lib/lead-sources'
+import { NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
 import { PlanFields, bodyFrom, formFromTemplate, planFormReady, type PlanEditorOptions, type PlanFormValues } from '@/components/service-plans/PlanForm'
 
 type Who = { name: string; phone: string; email: string; address_line1: string; city: string; state: string; zip: string; access_notes: string }
@@ -22,6 +23,10 @@ const EMPTY: Who = { name: '', phone: '', email: '', address_line1: '', city: ''
  * sheet for when a customer calls — who and where — then three ways to finish: Save as lead (POST /api/leads), Start a quote
  * (the same lead, its opportunity via /api/leads/[id]/opportunity, then the quote builder) or Start a plan (the plan form below,
  * POST /api/service-plans). No new writers. Roofing never sees it.
+ *
+ * A BUILDER (category new-build, property tools on) is a customer whose work is lots, not a lead: the sheet shows one button, "Save builder"
+ * (POST /api/customers: the customer only, no lead, no deal), and opens the file where Add lots is. Address is optional there (an office
+ * address is often not known yet; the customer gets no property until lots are added).
  *
  * "+ New customer + plan": the office's common job for a service company — a new customer signing up for mowing — in one
  * sheet: who, where, which plan. Uses the same plan form as the Customer File (PlanForm). Shows nothing when the company
@@ -37,11 +42,15 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
   const [saving, setSaving] = React.useState(false)
   const [category, setCategory] = React.useState<string | null>(null)
   const categories = useOrgCategories()
-  const startAll = !useOrgFeatures().squaresPricing
+  const features = useOrgFeatures()
+  const startAll = !features.squaresPricing
   const leadSources = manualLeadSourcesFor(useOrgProfile().hiddenLeadSources)
   const [phase, setPhase] = React.useState<'who' | 'plan'>('who')
   const [source, setSource] = React.useState('')
-  const [busy, setBusy] = React.useState<'lead' | 'quote' | null>(null)
+  const [busy, setBusy] = React.useState<'lead' | 'quote' | 'builder' | null>(null)
+  /** Set from the first tap until the sheet reopens: a double tap can never send Save builder twice. */
+  const builderTap = React.useRef(false)
+  const isBuilder = startAll && phase === 'who' && features.projectTools && category === NEW_BUILD_CATEGORY
   // A package to quote: the caller's (a package card's Quote) or one the person taps here. Set = quote mode (Start a quote is THE button).
   const packages = useQuotePackages(startAll)
   const [chosen, setChosen] = React.useState<string | null>(null)
@@ -74,6 +83,7 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
     setSource('')
     setPhase('who')
     setChosen(null)
+    builderTap.current = false
     setForm(d ? formFromTemplate(d.templates.find((t) => t.id === planTemplate) ?? d.templates[0] ?? null, d) : null)
     setOpen(true)
   }
@@ -92,6 +102,29 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
       return null
     }
     return { id: out.lead_id, address }
+  }
+
+  /** "Save builder": the customer only (POST /api/customers), then its file, where Add lots is. */
+  async function saveBuilder() {
+    if (builderTap.current) return
+    builderTap.current = true
+    setBusy('builder')
+    const address = [who.address_line1.trim(), [who.city.trim(), [who.state.trim(), who.zip.trim()].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(', ')
+    const res = await fetch('/api/customers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: who.name.trim(), phone: who.phone.trim() || null, email: who.email.trim() || null, address_text: address || null, category }),
+    }).catch(() => null)
+    const out = (res ? await res.json().catch(() => ({})) : {}) as { error?: string; customerId?: string; matchedExisting?: boolean }
+    setBusy(null)
+    if (!res || !res.ok || !out.customerId) {
+      builderTap.current = false
+      toast.error(out.error || 'Could not save')
+      return
+    }
+    toast.success(out.matchedExisting ? `${who.name.trim()} is already a customer` : `${who.name.trim()} saved. Add the lots next.`)
+    setOpen(false)
+    done(out.customerId)
   }
 
   async function saveAsLead() {
@@ -157,8 +190,8 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
         <Dialog open onOpenChange={(o) => !o && !saving && setOpen(false)}>
           <DialogContent
             className="scroll-pb-40"
-            title={startAll && quotePkg ? `Quote: ${packageTitle(quotePkg)}` : startAll ? 'New customer' : 'New customer + plan'}
-            description={startAll && quoteTemplate ? 'Who and where. Then start the quote with this package on it.' : startAll ? 'Who and where. Then save a lead, start a quote or start a plan.' : 'Who, where, and which plan. Visits go on the calendar right away.'}
+            title={isBuilder ? 'New builder' : startAll && quotePkg ? `Quote: ${packageTitle(quotePkg)}` : startAll ? 'New customer' : 'New customer + plan'}
+            description={isBuilder ? 'Saves the builder as a customer. Then add its lots.' : startAll && quoteTemplate ? 'Who and where. Then start the quote with this package on it.' : startAll ? 'Who and where. Then save a lead, start a quote or start a plan.' : 'Who, where, and which plan. Visits go on the calendar right away.'}
           >
             <form
               className="flex flex-col gap-3 pb-2"
@@ -172,7 +205,7 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
               <Field label="Customer name *">{(a) => <Input {...a} className="text-base" autoComplete="name" maxLength={120} value={who.name} onChange={(e) => w({ name: e.target.value })} />}</Field>
               <Field label="Phone">{(a) => <Input {...a} type="tel" inputMode="tel" autoComplete="tel" className="text-base" maxLength={40} value={who.phone} onChange={(e) => w({ phone: e.target.value })} />}</Field>
               {startAll ? <Field label="Email (optional)">{(a) => <Input {...a} type="email" inputMode="email" autoComplete="email" className="text-base" maxLength={200} value={who.email} onChange={(e) => w({ email: e.target.value })} />}</Field> : null}
-              <Field label="Street address *">{(a) => <AddressAutocomplete {...a} autoComplete="address-line1" className="text-base" maxLength={200} value={who.address_line1} onChange={(v) => w({ address_line1: v })} onPick={(p) => setWho((x) => ({ ...x, address_line1: [p.line, p.unit].filter(Boolean).join(' '), city: p.city || x.city, state: p.state || x.state, zip: p.zip || x.zip }))} />}</Field>
+              <Field label={isBuilder ? 'Street address (optional)' : 'Street address *'}>{(a) => <AddressAutocomplete {...a} autoComplete="address-line1" className="text-base" maxLength={200} value={who.address_line1} onChange={(v) => w({ address_line1: v })} onPick={(p) => setWho((x) => ({ ...x, address_line1: [p.line, p.unit].filter(Boolean).join(' '), city: p.city || x.city, state: p.state || x.state, zip: p.zip || x.zip }))} />}</Field>
               <div className="grid grid-cols-[1fr_5rem_6rem] gap-2">
                 <Field label="City">{(a) => <Input {...a} autoComplete="address-level2" className="text-base" value={who.city} onChange={(e) => w({ city: e.target.value })} />}</Field>
                 <Field label="State">{(a) => <Input {...a} autoComplete="address-level1" className="text-base" maxLength={20} value={who.state} onChange={(e) => w({ state: e.target.value })} />}</Field>
@@ -184,7 +217,7 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
                   <CategoryPicker options={categories} value={category} onChange={setCategory} />
                 </div>
               ) : null}
-              {startAll ? (
+              {startAll && !isBuilder ? (
                 <Field label="Where did they hear about us? (optional)">
                   {(a) => (
                     <Select {...a} className="text-base" value={source} onChange={(e) => setSource(e.target.value)}>
@@ -197,7 +230,7 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
                 </Field>
               ) : null}
               {!startAll || phase === 'plan' ? <Field label="Gate code / access (optional)">{(a) => <Textarea {...a} className="text-base" rows={2} maxLength={1000} value={who.access_notes} onChange={(e) => w({ access_notes: e.target.value })} />}</Field> : null}
-              {startAll && phase === 'who' && !planTemplate && packages.length > 0 ? (
+              {startAll && !isBuilder && phase === 'who' && !planTemplate && packages.length > 0 ? (
                 <fieldset className="flex flex-col gap-2" data-testid="sheet-packages">
                   <legend className="text-ui-sm font-semibold text-ink">Quote a package (optional)</legend>
                   <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -213,7 +246,16 @@ export default function NewCustomerPlan({ onCreated, size = 'sm', hideTrigger = 
                   </ul>
                 </fieldset>
               ) : null}
-              {startAll && phase === 'who' ? (
+              {isBuilder ? (
+                <DialogFooter className="sticky bottom-0 flex-col bg-surface pt-2 sm:flex-row">
+                  <Button type="button" variant="secondary" className="min-h-tap" disabled={busy !== null} onClick={() => setOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button type="button" className="min-h-tap" loading={busy === 'builder'} disabled={busy !== null || !who.name.trim()} onClick={() => void saveBuilder()}>
+                    Save builder
+                  </Button>
+                </DialogFooter>
+              ) : startAll && phase === 'who' ? (
                 <DialogFooter className="sticky bottom-0 flex-col bg-surface pt-2 sm:flex-row">
                   <Button type="button" variant="secondary" className="min-h-tap" disabled={busy !== null} onClick={() => setOpen(false)}>
                     Cancel

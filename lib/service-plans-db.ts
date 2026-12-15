@@ -10,7 +10,6 @@
  * visit today or earlier) is never rewritten.
  */
 import { createHash } from 'crypto'
-import { setCustomerCategory } from '@/lib/categories-db'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
@@ -70,7 +69,7 @@ import { loadWorkOrderRollCounts, recordWorkOrderMoves } from '@/lib/work-order-
 import { loadEquipmentNames, loadPlanEquipment, machinesRefusal, savePlanEquipment } from '@/lib/truck-sheet-db'
 import { cleanEquipmentIds, sameIds } from '@/lib/truck-sheet'
 import type { MoveKind, RollReason } from '@/lib/work-order-rolls'
-import { upsertCustomer } from '@/lib/customers'
+import { upsertCustomerWithCategory } from '@/lib/customer-file/create-customer'
 import { createProperty, loadCustomerProperties } from '@/lib/properties-db'
 import { cleanPropertyInput } from '@/lib/properties'
 import { DEFAULT_TERM_MONTHS, pausePeriodsFromChanges, readIncludedServices, refreshCurrentIncluded, servicesDueOn, termEndDate, type IncludedService, type PausePeriod } from '@/lib/service-packages'
@@ -967,9 +966,8 @@ export async function createCustomerWithPlan(
   if (!pre.ok) return pre
 
   const addressText = String(prop.value.address_text ?? '')
-  const { customer_id: customerId, created } = await upsertCustomer(admin, orgId, { name, phone, email, address_text: addressText })
   // A work category picked on the form (blank = not set). Never overwrites what a matched customer already has; a bad pick never blocks the plan.
-  if (c.category) await setCustomerCategory(admin, orgId, customerId, c.category, { onlyIfBlank: true })
+  const { customerId, created } = await upsertCustomerWithCategory(admin, orgId, { name, phone, email, address_text: addressText }, c.category)
   const found = await findOrCreateProperty(admin, orgId, userId, customerId, addressText, b.property, { accessNotes: opts.accessNotes })
   if (!found.ok) return { ok: false, status: found.status, error: found.error, customerId }
   const propertyId = found.propertyId

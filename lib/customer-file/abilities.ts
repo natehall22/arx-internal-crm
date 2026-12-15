@@ -1,10 +1,8 @@
 import { cache } from 'react'
 
 import { requireAuth } from '@/lib/auth'
-import { isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { customerAccessFor } from '@/lib/customer-file/customer-access'
 import type { FileContext } from '@/lib/customer-file/load'
-import type { ThreadViewer } from '@/lib/threads/visibility'
 import { maySendForms } from '@/lib/signing/access'
 import { createServiceClient } from '@/lib/supabase/service'
 
@@ -20,12 +18,4 @@ export const loadFileAbilities = cache(async (ctx: FileContext) => {
   return { canSendForm, canEditCustomer }
 })
 
-/**
- * Who sees the header's "New deal" (ONE rule for the deal page and the no-deal page): the Account card's old audience (company-wide viewers:
- * owners, managers, job board) who may edit this customer (`canEditCustomer`: customers:edit, as each page already works it out), never a
- * field role (as `mayQuote`) and never a rep-like role (the route lets them in only for their own records, which the header does not look up).
- * The route (POST /api/customers/[id]/add-on-opportunity) still decides.
- */
-export function mayStartDeal(viewer: Pick<ThreadViewer, 'ownerLike' | 'managerLike' | 'jobBoard' | 'fieldRoleLike'>, canEditCustomer: boolean, role: string | null | undefined): boolean {
-  return canEditCustomer && !viewer.fieldRoleLike && !isRepLikeCustomerRecordRole(role) && !!(viewer.ownerLike || viewer.managerLike || viewer.jobBoard)
-}
+export { mayStartDeal } from '@/lib/customer-file/may-start-deal'

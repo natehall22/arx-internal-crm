@@ -2127,6 +2127,35 @@ test('new customer (lawn) / one sheet, three end buttons', async ({ page }) => {
   await expectNoSidewaysScroll(page)
 })
 
+// "+ New customer" with the Builder category (property tools on): one button, "Save builder"; no lead / quote / plan buttons; no address needed.
+test('new customer (lawn) / Builder: one Save builder button, address optional', async ({ page }) => {
+  await mockApi(page)
+  await page.route('**/api/me/effective-permissions', (route) => route.fulfill(json({
+    role: 'owner', fullAccess: true, permissions: [],
+    flags: { features: { squaresPricing: false, canvassing: false, servicePlans: true, insurance: false, roofMeasure: false, projectTools: true }, profile: { id: 'lawn_landscape' } },
+  })))
+  await page.route('**/api/categories', (route) => route.fulfill(json({ categories: HARNESS_CATEGORIES })))
+  await page.route(/\/api\/ops\/visits(\?.*)?$/, (route) => route.fulfill(json(HARNESS_VISITS)))
+  await page.route(/\/api\/service-plans$/, (route) => route.fulfill(json({ ...HARNESS_SERVICE_PLANS, properties: [] })))
+  await page.goto('/dev-harness/visits-board')
+  await page.getByRole('button', { name: '+ Add visit' }).click()
+  await page.getByRole('button', { name: 'New customer', exact: true }).click()
+  await page.waitForSelector('[role=dialog] >> text=Who and where')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('radio', { name: 'New build' }).click()
+  await expect(dialog.getByText('Street address (optional)')).toBeVisible()
+  for (const name of ['Save as lead', 'Start a quote', 'Start a plan']) await expect(dialog.getByRole('button', { name, exact: true })).toHaveCount(0)
+  const save = dialog.getByRole('button', { name: 'Save builder', exact: true })
+  await save.scrollIntoViewIfNeeded()
+  const r = (await save.boundingBox())!
+  expect(r.height).toBeGreaterThanOrEqual(43.5)
+  expect(r.x + r.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+  await expect(save).toBeDisabled() // needs a name first
+  await dialog.getByLabel('Customer name *').fill('D.R. Horton')
+  await expect(save).toBeEnabled()
+  await expectNoSidewaysScroll(page)
+})
+
 // Address typing is Google-assisted, but a form must save with Google absent (no key / blocked / new-construction lot nobody knows).
 test('add property / Google absent, the address box is plain and the form still saves', async ({ page }) => {
   await mockApi(page)
