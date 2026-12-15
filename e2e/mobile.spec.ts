@@ -2158,6 +2158,9 @@ test('new customer (lawn) / Builder: one Save builder button, address optional',
   const posts: string[] = []
   await page.route('**/api/leads', (route) => { posts.push('lead'); return route.fulfill(json({ lead_id: 'x' })) })
   await page.route(/\/api\/customers$/, (route) => { posts.push('customer'); return route.fulfill(json({ customerId: 'cust-b', name: 'D.R. Horton', matchedExisting: false }, 201)) })
+  // The real Customer File needs a signed-in server session the harness does not have (its server render fails there, which is not what this test is about):
+  // the test only proves where the tap goes, so the file's own address is answered with a stub.
+  await page.route(/\/c\/cust-b(\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body><p>Customer file</p></body></html>' }))
   await save.click()
   await page.waitForURL(/\/c\/cust-b/)
   expect(posts).toEqual(['customer'])
