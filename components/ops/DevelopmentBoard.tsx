@@ -528,6 +528,15 @@ function PoDialog({ open, onOpenChange, group, onDone }: { open: boolean; onOpen
   const [busy, setBusy] = React.useState(false)
   const [msg, setMsg] = React.useState<string | null>(null)
   const [saved, setSaved] = React.useState<string | null>(null)
+  // Refresh the board only when the dialog closes: a refresh under the shown result can re-mount and drop it (KR lesson 2026-12-16).
+  const changed = React.useRef(false)
+  const setOpen = (o: boolean) => {
+    onOpenChange(o)
+    if (!o && changed.current) {
+      changed.current = false
+      onDone()
+    }
+  }
   // A fresh open starts clean (no old error or "added" line from the last time).
   React.useEffect(() => {
     if (open) {
@@ -547,7 +556,7 @@ function PoDialog({ open, onOpenChange, group, onDone }: { open: boolean; onOpen
         const skipped = Number(d.skipped) || 0
         setSaved(`PO added to ${lots(Number(d.updated) || 0)}.${skipped > 0 ? ` ${lots(skipped)} skipped — they already had a PO or changed since this page loaded.` : ''}`)
         setPo('')
-        onDone()
+        changed.current = true
       }
     } catch {
       setMsg('Could not save — check your connection')
@@ -556,13 +565,13 @@ function PoDialog({ open, onOpenChange, group, onDone }: { open: boolean; onOpen
     }
   }
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent title="Builder PO #" description={saved ? undefined : `For the ${lots(missing.length)} in ${group.development} without one. Lots that already have a PO are not changed.`}>
         {saved ? (
           <>
             <p className="text-ui-base font-semibold text-ink" role="status" data-testid="po-saved">{saved}</p>
             <DialogFooter>
-              <Button type="button" onClick={() => onOpenChange(false)}>Done</Button>
+              <Button type="button" onClick={() => setOpen(false)}>Done</Button>
             </DialogFooter>
           </>
         ) : (
