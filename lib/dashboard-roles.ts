@@ -12,6 +12,7 @@
  * (Settings → Goals, lib/goals-scorecard.ts); reps' goals are `user_incentive_goals` (Sisu). This file only does the proration.
  */
 import type { OrgFeature, OrgFeatures } from '@/lib/org-features'
+import { isSuperAdmin } from '@/lib/super-admin'
 
 export type DashboardRole = 'owner' | 'ops' | 'sales'
 export const DASHBOARD_ROLES: readonly DashboardRole[] = ['owner', 'ops', 'sales']
@@ -32,7 +33,7 @@ export const showsCommissionWidget = (role: string | null | undefined): boolean 
  * ops preset shows no money. Pure.
  */
 export function roleFrameShowsCommission(p: { role?: string | null; dashboard_view?: string | null; is_super_admin?: boolean | null; active?: boolean | null }): boolean {
-  const owner = p.is_super_admin === true && p.active !== false
+  const owner = isSuperAdmin(p)
   const sawClassic = p.dashboard_view !== 'ops' && !(p.role === 'operations' && !owner)
   return sawClassic && showsCommissionWidget(p.role)
 }

@@ -166,3 +166,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-16 · 'No flash' by drawing the starting value on the server means the HTML holds 0 for every number until scripts run. Money must be drawn as its final value on the server (no false 0); animate only values the person has already seen.
 - 2026-12-16 · When a new screen replaces an old one, list everything the old screen draws outside its optional sections and keep it on the new one.
 - 2026-12-16 · Take KR numbers from the next free number across all remote branches.
+- 2026-12-16 · Before re-creating a shared check in a new pure helper (super admin, owner), see if the original can be imported. A second copy is a KR item even when the logic matches today.
