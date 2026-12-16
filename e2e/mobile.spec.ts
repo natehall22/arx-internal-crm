@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 
 import { REPORT_TEMPLATES } from '../lib/reporting/templates'
-import { HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS } from './fixtures'
+import { HARNESS_CATEGORIES, JOB_SETUP_TRADES, HARNESS_TRADES_0037, HARNESS_PAYMENTS_0037, SUPPLIER_VIEW_0037, HARNESS_INCENTIVES, HARNESS_LEADERBOARD, HARNESS_INSIDE_SALES, HARNESS_INSTALL_SCHEDULE, HARNESS_PARTNERS, HARNESS_APPOINTMENTS, HARNESS_APPOINTMENT_STATS, HARNESS_THREAD, HARNESS_PROPOSALS, HARNESS_LEADS, HARNESS_PIPELINE_STATS, ANNOUNCEMENTS, BANNER, DEFAULT_PLANS, COST_LINES, SUPPLIERS, PAY_WEEK, MY_PAY, REPORT_RESULT, SALE_CREDIT, SUPPLIER_PREVIEW, SUPPLIER_VIEW, PO_LIST, PO_LIST_SOLD, PO_PREVIEW, PO_DRAFT_SAVED, TEMPLATE_META, USERS, HARNESS_OWNER_CANDIDATES, HARNESS_CUSTOM_FIELDS, HARNESS_PROPERTIES, HARNESS_SERVICE_PLANS, HARNESS_VISITS, HARNESS_PLAN_TEMPLATES, HARNESS_TEMPLATE_DETAIL, HARNESS_READY_TO_BILL, HARNESS_HOURS_TO_BILL, HARNESS_JOB_HOURLY, HARNESS_HOURLY_SETTINGS, HARNESS_CREW_INCENTIVES, HARNESS_CUSTOMER_INVOICES, HARNESS_ALL_INVOICES, HARNESS_NEW_INVOICE_OFFER, HARNESS_CLOCK_STATE, HARNESS_CLOCK_STATE_DAY, HARNESS_CLOCK_STATE_DAY_LATE, HARNESS_CLOCK_STATE_MEMBER, HARNESS_CLOCK_STATE_IN, HARNESS_JOB_CLOCK_SELF, HARNESS_TIME_WEEK, HARNESS_CREW_SETUP, JOB_SPLIT, PAY_WEEK_SCHEDULE, PAY_WEEK_SCHEDULE_PREVIEW, HARNESS_JOBBER_STATE, HARNESS_JOBBER_DONE, HARNESS_JOBBER_DONE_CARDS, HARNESS_JOBBER_RUN, HARNESS_SIGNED_RUN, HARNESS_SIGNED_STATE, HARNESS_SIGNED_HELD, HARNESS_BUDGET, HARNESS_SELECTIONS, HARNESS_SCHEDULE, HARNESS_SCHEDULE_EMPTY, HARNESS_DAILY_LOGS, HARNESS_DASHBOARD_CARDS_API, HARNESS_TEAM_STATS, HARNESS_ALL_WORK, HARNESS_BILLABLE, HARNESS_BATCH_DOC, HARNESS_SIGNING_REQUESTS } from './fixtures'
 
 const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
@@ -501,6 +501,44 @@ const SCREENS: Screen[] = [
     states: [{ name: 'what-to-do-next', run: async (p) => {
       await p.getByRole('link', { name: 'Finish setup' }).waitFor()
     } }] },
+  { name: 'dashboard-role-owner', path: '/dev-harness/dashboard-role-owner', ready: 'text=Sold this month',
+    mock: async (p) => { await p.route('**/api/dashboard/team-stats**', (route) => route.fulfill(json(HARNESS_TEAM_STATS))) },
+    states: [{ name: 'owner-preset', run: async (p) => {
+      await p.getByRole('heading', { name: 'Monthly goal' }).waitFor()
+      await p.getByText('Owners only').waitFor()
+      await p.getByText('$8,000 short. Raise rep goals.').waitFor()
+      await p.getByText('Jordan Rivera').first().waitFor() // the scoreboard is on by default for owners
+      // the numbers end on the server's values
+      await p.getByText('$112,560').first().waitFor()
+    } }] },
+  { name: 'dashboard-role-ops', path: '/dev-harness/dashboard-role-ops', ready: 'text=Jobs by stage',
+    states: [{ name: 'ops-preset', run: async (p) => {
+      await p.getByText('Material Ordering').waitFor()
+      await p.getByText('Jobs to schedule').waitFor()
+      const text = await p.locator('main, body').first().innerText()
+      if (/\$\s?\d/.test(text)) throw new Error('ops dashboard shows a dollar amount')
+      if ((await p.getByText('Team scoreboard').count()) > 0) throw new Error('the scoreboard is on in the ops preset')
+    } }] },
+  { name: 'dashboard-role-sales', path: '/dev-harness/dashboard-role-sales', ready: 'text=Your goal this month',
+    mock: async (p) => {
+      await p.route('**/api/dashboard/team-stats**', (route) => route.fulfill(json(HARNESS_TEAM_STATS)))
+      await p.route('**/api/dashboard/layout', (route) => route.fulfill(json({ ok: true })))
+    },
+    states: [
+      { name: 'sales-preset', run: async (p) => {
+        await p.getByRole('button', { name: 'Sales', exact: true }).click()
+        await p.getByText('2 sales to go').waitFor()
+        await p.getByRole('button', { name: 'Dollars', exact: true }).click()
+        await p.getByText('$16,800 to go').waitFor()
+      } },
+      { name: 'customize', run: async (p) => {
+        await p.getByRole('button', { name: 'Customize' }).click()
+        await p.getByRole('button', { name: 'Move Deals by stage up' }).click()
+        await p.getByRole('button', { name: 'Hide' }).first().click()
+        await p.getByRole('button', { name: 'Add' }).first().waitFor()
+        await p.getByText('Reset to standard').waitFor()
+      } },
+    ] },
   { name: 'dashboard-cards-editor', path: '/dev-harness/dashboard-cards-editor', ready: 'text=Dashboard cards',
     mock: async (p) => {
       let saved: unknown = null

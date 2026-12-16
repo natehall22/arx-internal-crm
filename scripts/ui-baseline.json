@@ -305,10 +305,10 @@
     "radius": 1
   },
   "app/dashboard/DashboardClient.tsx": {
-    "card": 18,
+    "card": 17,
     "h1": 1,
-    "pill": 23,
-    "radius": 64,
+    "pill": 19,
+    "radius": 63,
     "shadow": 2
   },
   "app/dashboard/page.tsx": {
@@ -862,6 +862,9 @@
     "pill": 8,
     "radius": 13,
     "shadow": 1
+  },
+  "components/dashboard/TeamScoreboardView.tsx": {
+    "pill": 4
   },
   "components/employee-agreements/AgreementDocument.tsx": {
     "radius": 2,

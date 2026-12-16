@@ -10,7 +10,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { fromZonedTime } from 'date-fns-tz'
 
 import {
+  DASHBOARD_CARDS,
   DASHBOARD_CARDS_SETTINGS_KEY,
+  isDashboardCard,
   isClassicCard,
   dashboardCardByKey,
   parseCardsInput,
@@ -31,6 +33,20 @@ import { resolveEffectivePermissionNames, resolveIsFieldRole } from '@/lib/effec
 import { isCrewFieldRole } from '@/lib/permissions'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { loadRoleCard, type RoleCtx } from '@/lib/dashboard-role-loaders'
+import {
+  SCOREBOARD_CARD_KEY,
+  USER_LAYOUT_PREF_KEY,
+  parseLayoutInput,
+  parseRoleSettingsInput,
+  readDashboardRoleSettings,
+  readUserLayout,
+  resolveLayout,
+  roleForAudiences,
+  type DashboardRole,
+  type DashboardRoleSettings,
+} from '@/lib/dashboard-roles'
+import { canViewTeamScoreboard } from '@/lib/dashboard-team-leaderboard'
+import { setUserPref } from '@/lib/user-prefs'
 import { hasFinancials, hasMoneyRecord } from '@/lib/financials-access'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import type { OrgFeatures } from '@/lib/org-features'
@@ -168,7 +184,7 @@ export async function saveDashboardCards(
  * ------------------------------------------------------------------------ */
 
 const TOP_REASONS = 3
-const ROLE_LOADERS = new Set<string>(['revenuePerCrewHour', 'contractedRecurring', 'cancellations', 'jobHours', 'projects', 'office', 'sales', 'crewDay', 'billing', 'renewals'])
+const ROLE_LOADERS = new Set<string>(['revenuePerCrewHour', 'contractedRecurring', 'cancellations', 'jobHours', 'projects', 'office', 'sales', 'crewDay', 'billing', 'renewals', 'goals', 'needsYou', 'jobsBoard', 'deals', 'profit'])
 
 export type DashboardWindow = {
   /** First and last DAY of the week (Sunday..Saturday) and today, in the company's zone. */
@@ -177,6 +193,8 @@ export type DashboardWindow = {
   monthStartIso: string; nextMonthStartIso: string; todayFromIso: string; todayToIso: string
   /** The same week as exact instants: the company's Sunday 00:00 through the last millisecond of its Saturday. */
   fromIso: string; toIso: string
+  /** Last calendar day of this month in the company's zone. */
+  monthEnd: string
 }
 
 /** Midnight at the start of a calendar day in a zone, as an instant (the time zone database: right on both clock-change days). */
@@ -192,7 +210,7 @@ export function dashboardWindow(now: Date, timeZone: string): DashboardWindow {
   const monthStart = `${today.slice(0, 7)}-01`
   const nextMonthStart = addDaysYmd(`${today.slice(0, 7)}-28`, 4).slice(0, 7) + '-01'
   return {
-    from, today, weekEnd: addDaysYmd(from, 6), monthStart, timeZone, fromIso, toIso,
+    from, today, weekEnd: addDaysYmd(from, 6), monthStart, monthEnd: addDaysYmd(nextMonthStart, -1), timeZone, fromIso, toIso,
     monthStartIso: dayStartIso(monthStart, timeZone), nextMonthStartIso: dayStartIso(nextMonthStart, timeZone),
     todayFromIso: dayStartIso(today, timeZone), todayToIso: new Date(Date.parse(dayStartIso(addDaysYmd(today, 1), timeZone)) - 1).toISOString(),
   }
@@ -207,9 +225,16 @@ const tile = (card: DashboardCard, goal: number | null, value: number | null, su
   kind: 'tile', key: card.key, label: card.label, display: card.display as TileData['display'], value, goal, ...(sub ? { sub } : {}),
 })
 
+/** Exact bounds for a report card's window: this week or this month, as days or instants depending on the view's date column. */
+export function cardBounds(win: DashboardWindow, dataset: ReportSpec['dataset'], range: 'week' | 'month'): { start: string; end: string } {
+  const day = DATASETS[dataset].dateColumnIsDay
+  if (range === 'month') return day ? { start: win.monthStart, end: win.monthEnd } : { start: win.monthStartIso, end: new Date(Date.parse(win.nextMonthStartIso) - 1).toISOString() }
+  return day ? { start: win.from, end: win.weekEnd } : { start: win.fromIso, end: win.toIso }
+}
+
 export async function loadDashboardCardData(
   admin: SupabaseClient,
-  args: { profile: Profile; viewer: DashboardViewerInfo; cards: Array<{ card: DashboardCard; goal: number | null }>; features: OrgFeatures | null; now?: Date }
+  args: { profile: Profile; viewer: DashboardViewerInfo; cards: Array<{ card: DashboardCard; goal: number | null }>; features: OrgFeatures | null; now?: Date; roleSettings?: DashboardRoleSettings }
 ): Promise<CardData[]> {
   const { profile, viewer, features } = args
   const orgId = profile.org_id
@@ -246,7 +271,7 @@ export async function loadDashboardCardData(
     const spec: ReportSpec = cols && src.spec.metric.kind === 'sum' && cols.length > 1 ? { ...src.spec, metric: { kind: 'sum', column: cols[0] }, alsoSum: cols.slice(1) } : src.spec
     const key = cols && cols.length > 1 ? k : `${k}|${JSON.stringify(src.spec.metric)}`
     let p = reportRuns.get(key)
-    if (!p) { p = runReport(admin, ctx, spec, src.range === 'week' ? { bounds: DATASETS[src.spec.dataset].dateColumnIsDay ? { start: win.from, end: win.weekEnd } : { start: win.fromIso, end: win.toIso } } : {}); reportRuns.set(key, p) }
+    if (!p) { p = runReport(admin, ctx, spec, src.range === 'spec' ? {} : { bounds: cardBounds(win, src.spec.dataset, src.range) }); reportRuns.set(key, p) }
     return p
   }
   const userNames = async (ids: string[]) => {
@@ -259,13 +284,14 @@ export async function loadDashboardCardData(
   const plans = once(() => loadServicePlans(admin, orgId))
   const unpaid = once(() => loadUnpaidInvoices(admin, orgId))
   // Role cards (lib/dashboard-role-loaders.ts) share the same memoised readers, so no source is read twice for one page.
-  const weekBounds = (spec: ReportSpec) => ({ bounds: DATASETS[spec.dataset].dateColumnIsDay ? { start: win.from, end: win.weekEnd } : { start: win.fromIso, end: win.toIso } })
   const roleCtx: RoleCtx = {
     admin, orgId, profile, viewer, features, win, now,
     visitsToday: once(async () => (await visits()).filter((v) => v.scheduledDate === win.today)),
     plans, unpaid, reportCtx,
-    runWeek: async (spec) => runReport(admin, await reportCtx(), spec, weekBounds(spec)),
+    runWeek: async (spec) => runReport(admin, await reportCtx(), spec, { bounds: cardBounds(win, spec.dataset, 'week') }),
+    runMonth: async (spec) => runReport(admin, await reportCtx(), spec, { bounds: cardBounds(win, spec.dataset, 'month') }),
     runSpec: async (spec) => runReport(admin, await reportCtx(), spec),
+    roleSettings: args.roleSettings,
   }
   // The books cards (collected this week): money:record is enough, so the report runs with the money fence open for THIS card
   // only (it reads one collected total, never cost, profit or pay) and over the company, not the viewer's own deals.
@@ -395,4 +421,109 @@ export async function loadMyDayCards(admin: SupabaseClient, profile: Profile, fe
   const keys = ['my-day', 'my-visits-left', 'my-hours-today']
   const cards = keys.map((k) => dashboardCardByKey(k)).filter((c): c is DashboardCard => !!c && !(c.requires && features[c.requires] === false)).map((card) => ({ card, goal: null }))
   return loadDashboardCardData(admin, { profile, viewer: { ...viewer, financials: false, books: false }, cards, features })
+}
+
+/* ------------------------------------------------------------------------ *
+ * Role dashboards (2026-12-15): a preset per role, each person's own layout.
+ * ------------------------------------------------------------------------ */
+
+type RoleProfile = Profile & { ui_prefs?: unknown }
+
+/**
+ * Every card this viewer may have on their role dashboard: a dashboard card the same filter lets them see (audience, money,
+ * features, season — `cardsForViewer`), plus the Team scoreboard when its own rule lets them see it (`canViewTeamScoreboard`).
+ * This set is the ONLY gate a saved layout passes: a key outside it is never loaded and never stored.
+ */
+export function roleCardsAllowed(viewer: DashboardViewer, features: OrgFeatures | null, profile: { role?: string | null; team_id?: string | null }): Set<string> {
+  const keys = DASHBOARD_CARDS.filter((c) => isDashboardCard(c) && !isClassicCard(c)).map((c) => ({ key: c.key, goal: null }))
+  const allowed = new Set(cardsForViewer(keys, viewer, features).map((x) => x.card.key))
+  if (canViewTeamScoreboard(profile)) allowed.add(SCOREBOARD_CARD_KEY)
+  return allowed
+}
+
+export type RoleDashboardLoad = {
+  role: DashboardRole
+  cards: CardData[]
+  /** The keys in the person's order (what the customize screen edits). */
+  layout: string[]
+  /** Every card they may add, in catalog order (key, label, description). */
+  offered: Array<{ key: string; label: string; description: string }>
+  /** They saved their own layout (vs the role's standard preset). */
+  custom: boolean
+  settings: DashboardRoleSettings
+}
+
+async function roleViewer(admin: SupabaseClient, profile: RoleProfile, features: OrgFeatures | null): Promise<{ viewer: DashboardViewerInfo; role: DashboardRole } | null> {
+  const resolved = await resolveDashboardViewer(admin, profile)
+  const role = roleForAudiences(resolved.audiences)
+  if (!role) return null
+  return { viewer: { ...resolved, offSeason: await detectOffSeason(admin, profile.org_id, resolved, features) }, role }
+}
+
+/**
+ * The role dashboard for this person, or null when the company has not turned role dashboards on or the person has no role
+ * preset (crew, bookkeeper only, field roles): they keep the dashboard they have today.
+ */
+export async function loadRoleDashboard(admin: SupabaseClient, profile: RoleProfile, orgSettings: unknown, features: OrgFeatures | null, now?: Date): Promise<RoleDashboardLoad | null> {
+  const settings = readDashboardRoleSettings(orgSettings)
+  if (!settings.roleDashboards) return null
+  const who = await roleViewer(admin, profile, features)
+  if (!who) return null
+  const allowed = roleCardsAllowed(who.viewer, features, profile)
+  const { cards: layout, custom } = resolveLayout(who.role, readUserLayout(profile.ui_prefs, who.role), allowed, features)
+  const list = layout.filter((k) => k !== SCOREBOARD_CARD_KEY).map((k) => dashboardCardByKey(k)).filter((c): c is DashboardCard => !!c).map((card) => ({ card, goal: null }))
+  const loaded = await loadDashboardCardData(admin, { profile, viewer: who.viewer, cards: list, features, now, roleSettings: settings })
+  const byKey = new Map(loaded.map((c) => [c.key, c]))
+  const cards: CardData[] = []
+  for (const k of layout) {
+    if (k === SCOREBOARD_CARD_KEY) cards.push({ kind: 'scoreboard', key: k, label: dashboardCardByKey(k)?.label ?? 'Team scoreboard' })
+    else { const c = byKey.get(k); if (c) cards.push(c) }
+  }
+  const offered = DASHBOARD_CARDS.filter((c) => allowed.has(c.key)).map((c) => ({ key: c.key, label: c.label, description: c.description }))
+  return { role: who.role, cards, layout, offered, custom, settings }
+}
+
+/**
+ * The ONE writer of a person's own layout (`users.ui_prefs.dashboardLayout`, through setUserPref). Validated against what THIS
+ * person may see right now; `reset` clears it (back to the role's standard preset).
+ */
+export async function saveUserDashboardLayout(
+  admin: SupabaseClient,
+  profile: RoleProfile,
+  orgSettings: unknown,
+  features: OrgFeatures | null,
+  input: unknown,
+  opts: { reset?: boolean } = {}
+): Promise<{ ok: true } | { ok: false; error: string; status: 400 | 403 | 500 }> {
+  if (!readDashboardRoleSettings(orgSettings).roleDashboards) return { ok: false, error: 'Role dashboards are off for this company', status: 403 }
+  const who = await roleViewer(admin, profile, features)
+  if (!who) return { ok: false, error: 'There is no dashboard layout for your role', status: 403 }
+  const target = { userId: profile.id, orgId: profile.org_id }
+  if (opts.reset) {
+    const r = await setUserPref(admin, target, USER_LAYOUT_PREF_KEY, null)
+    return r.ok ? { ok: true } : { ok: false, error: 'Could not save', status: 500 }
+  }
+  const parsed = parseLayoutInput(input, roleCardsAllowed(who.viewer, features, profile))
+  if (!parsed.ok) return { ok: false, error: parsed.error, status: 400 }
+  const r = await setUserPref(admin, target, USER_LAYOUT_PREF_KEY, { role: who.role, cards: parsed.cards })
+  return r.ok ? { ok: true } : { ok: false, error: 'Could not save', status: 500 }
+}
+
+/**
+ * The ONE writer of the company's role-dashboard settings (flat keys at `orgs.settings.dashboardCards`, so the card list beside
+ * them is never touched). Turning role dashboards on or off changes everyone's dashboard, so it is the OWNER's (isSuperAdmin, the
+ * same rule as switching the dashboard type); the goal type per role is an owner's or an admin's.
+ */
+export async function saveDashboardRoleSettings(
+  admin: SupabaseClient,
+  orgId: string,
+  input: unknown,
+  who: { owner: boolean; admin: boolean }
+): Promise<{ ok: true; settings: Partial<DashboardRoleSettings> } | { ok: false; error: string; status: 400 | 403 | 500 }> {
+  if (!who.owner && !who.admin) return { ok: false, error: 'Only owners and admins can change this', status: 403 }
+  const parsed = parseRoleSettingsInput(input)
+  if (!parsed.ok) return { ok: false, error: parsed.error, status: 400 }
+  if ('roleDashboards' in parsed.set && !who.owner) return { ok: false, error: 'Only the owner can turn role dashboards on or off', status: 403 }
+  const { error } = await mergeOrgSettings(admin, orgId, parsed.set, { path: [DASHBOARD_CARDS_SETTINGS_KEY] })
+  return error ? { ok: false, error: 'Could not save', status: 500 } : { ok: true, settings: parsed.set }
 }

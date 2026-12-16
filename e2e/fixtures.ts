@@ -230,6 +230,60 @@ export const HARNESS_EMPTY_DASHBOARD: import('../lib/dashboard-cards').CardData[
   { kind: 'tile', key: 'visits-done-week', label: 'Visits done', display: 'count', value: 0, goal: null },
 ]
 
+/** Role dashboards (components/dashboard/RoleDashboard.tsx): the three standard presets as the server hands them over. */
+type RoleFixture = { cards: import('../lib/dashboard-cards').CardData[]; layout: string[]; offered: Array<{ key: string; label: string; description: string }> }
+const offer = (key: string, label: string, description = '') => ({ key, label, description })
+export const HARNESS_ROLE_OWNER: RoleFixture = {
+  cards: [
+    { kind: 'tile', key: 'dollars-sold-month', label: 'Sold this month', display: 'money', value: 112560, goal: null },
+    { kind: 'tile', key: 'open-pipeline', label: 'Open pipeline', display: 'money', value: 1139100, goal: null },
+    { kind: 'tile', key: 'win-rate', label: 'Win rate', display: 'percent', value: 38, goal: null },
+    { kind: 'tile', key: 'collected-month', label: 'Collected this month', display: 'money', value: 86400, goal: null },
+    { kind: 'goal', key: 'monthly-goal', label: 'Monthly goal', goalType: 'both', whose: 'company', dollars: { value: 112560, goal: 190000 }, sales: { value: 9, goal: 14 }, reps: { dollars: 182000, sales: 15, people: 6 }, setHref: '/admin/goals' },
+    { kind: 'tile', key: 'profit-month', label: 'Profit and margin', display: 'money', value: 62600, goal: null, ownersOnly: true, sub: '34% margin · 11 jobs finished this month · 2 with no costs logged left out', parts: [{ key: 'sold', label: 'Sold', value: 184200, display: 'money' }, { key: 'cost', label: 'Job costs', value: 121600, display: 'money' }] },
+    { kind: 'leaderboard', key: 'ar-aging', label: 'Unpaid by age', failed: false, empty: 'No unpaid invoices.', columns: [{ key: 'n', label: 'Invoices', format: 'count' }, { key: 'owed', label: 'Owed', format: 'money' }], rows: [{ id: 'current', name: 'Not due yet', values: [6, 14200] }, { id: 'd1', name: '1–30 days late', values: [3, 7900] }, { id: 'd90', name: 'Over 90 days late', values: [1, 1340] }] },
+    { kind: 'list', key: 'needs-you', label: 'Needs you today', count: 7, failed: false, empty: 'Nothing needs you right now.', rows: [{ id: 'no-outcome', title: 'Appointments with no outcome logged', detail: '', href: '/today', value: 3, tone: 'warn' }, { id: 'unscheduled-jobs', title: 'Sold jobs with no install date', detail: '', href: '/today', value: 4, tone: 'warn' }] },
+    { kind: 'scoreboard', key: 'classic-team-scoreboard', label: 'Team scoreboard' },
+  ],
+  layout: ['dollars-sold-month', 'open-pipeline', 'win-rate', 'collected-month', 'monthly-goal', 'profit-month', 'ar-aging', 'needs-you', 'classic-team-scoreboard'],
+  offered: [offer('dollars-sold-month', 'Sold this month'), offer('open-pipeline', 'Open pipeline'), offer('win-rate', 'Win rate'), offer('collected-month', 'Collected this month'), offer('monthly-goal', 'Monthly goal'), offer('profit-month', 'Profit and margin'), offer('ar-aging', 'Unpaid by age'), offer('needs-you', 'Needs you today'), offer('jobs-by-stage', 'Jobs by stage', 'Open jobs in each column of the job board.'), offer('classic-team-scoreboard', 'Team scoreboard')],
+}
+export const HARNESS_ROLE_OPS: RoleFixture = {
+  cards: [
+    { kind: 'tile', key: 'jobs-today', label: 'Jobs on the schedule today', display: 'count', value: 5, goal: null },
+    { kind: 'tile', key: 'jobs-done-week', label: 'Jobs finished this week', display: 'count', value: 23, goal: null },
+    { kind: 'tile', key: 'projects-active', label: 'Jobs in progress', display: 'count', value: 6, goal: null },
+    { kind: 'leaderboard', key: 'jobs-by-stage', label: 'Jobs by stage', bars: true, failed: false, empty: 'No open jobs.', columns: [{ key: 'n', label: 'Jobs', format: 'count' }], rows: [{ id: 'sold', name: 'Sold', values: [9] }, { id: 'materials', name: 'Material Ordering', values: [4] }, { id: 'scheduled', name: 'Scheduled', values: [14] }, { id: 'in_progress', name: 'In Progress', values: [6] }] },
+    { kind: 'list', key: 'needs-you', label: 'Needs you today', count: 6, failed: false, empty: 'Nothing needs you right now.', rows: [{ id: 'jobs-to-schedule', title: 'Jobs to schedule', detail: '', href: '/today', value: 4, tone: 'warn' }, { id: 'orders-to-send', title: 'Orders to send', detail: '', href: '/today', value: 2, tone: 'warn' }] },
+    { kind: 'tile', key: 'job-hours', label: 'Job hours vs estimate', display: 'count', value: 103.5, goal: null, sub: 'of 108 h estimated across 3 jobs · 1 over' },
+  ],
+  layout: ['jobs-today', 'jobs-done-week', 'projects-active', 'jobs-by-stage', 'needs-you', 'job-hours'],
+  offered: [offer('jobs-today', 'Jobs on the schedule today'), offer('jobs-done-week', 'Jobs finished this week'), offer('projects-active', 'Jobs in progress'), offer('jobs-by-stage', 'Jobs by stage'), offer('needs-you', 'Needs you today'), offer('job-hours', 'Job hours vs estimate'), offer('classic-team-scoreboard', 'Team scoreboard', 'Setter and closer stats for the team.')],
+}
+export const HARNESS_ROLE_SALES: RoleFixture = {
+  cards: [
+    { kind: 'tile', key: 'dollars-sold-month', label: 'Sold this month', display: 'money', value: 43200, goal: null },
+    { kind: 'tile', key: 'win-rate', label: 'Win rate', display: 'percent', value: 41, goal: null },
+    { kind: 'tile', key: 'quotes-sent-week', label: 'Quotes sent', display: 'count', value: 6, goal: null },
+    { kind: 'tile', key: 'won-vs-lost', label: 'Won vs lost', display: 'count', value: 4, goal: null, sub: '3 lost · 9 still open' },
+    { kind: 'goal', key: 'monthly-goal', label: 'Monthly goal', goalType: 'both', whose: 'mine', dollars: { value: 43200, goal: 60000 }, sales: { value: 4, goal: 6 } },
+    { kind: 'list', key: 'my-appointments-today', label: 'Today’s appointments', count: 2, failed: false, empty: 'No more appointments today.', rows: [{ id: 'a1', title: '112 Maple St', detail: '9:00 AM', href: '/appointments/a1' }, { id: 'a2', title: '48 Briar Ln', detail: '4:15 PM', href: '/appointments/a2' }] },
+    { kind: 'leaderboard', key: 'deals-by-stage', label: 'Deals by stage', bars: true, failed: false, empty: 'No open deals.', columns: [{ key: 'n', label: 'Deals', format: 'count' }], rows: [{ id: 'lead', name: 'No quote sent yet', values: [6] }, { id: 'quote', name: 'Quote sent, not signed', values: [5] }] },
+    { kind: 'scoreboard', key: 'classic-team-scoreboard', label: 'Team scoreboard' },
+  ],
+  layout: ['dollars-sold-month', 'win-rate', 'quotes-sent-week', 'won-vs-lost', 'monthly-goal', 'my-appointments-today', 'deals-by-stage', 'classic-team-scoreboard'],
+  offered: [offer('dollars-sold-month', 'Sold this month'), offer('win-rate', 'Win rate'), offer('quotes-sent-week', 'Quotes sent'), offer('won-vs-lost', 'Won vs lost'), offer('monthly-goal', 'Monthly goal'), offer('my-appointments-today', 'Today’s appointments'), offer('deals-by-stage', 'Deals by stage'), offer('my-quotes-out', 'Quotes waiting on a customer', 'Sent quotes still unsigned, oldest first.'), offer('classic-team-scoreboard', 'Team scoreboard')],
+}
+/** GET /api/dashboard/team-stats (this week) for the scoreboard card. */
+export const HARNESS_TEAM_STATS = {
+  setterStats: [],
+  closerStats: [
+    { id: 'c1', name: 'Jordan Rivera', role: 'sales_rep', doorsKnocked: 0, contacts: 0, inspectionsSet: 2, inspectionsReceived: 7, sits: 6, sales: 3, closeRate: '50', efficiency: '43' },
+    { id: 'c2', name: 'Casey Morgan', role: 'sales_rep', doorsKnocked: 0, contacts: 0, inspectionsSet: 1, inspectionsReceived: 5, sits: 4, sales: 1, closeRate: '25', efficiency: '20' },
+  ],
+  teamMemberCount: 2,
+}
+
 /** GET /api/admin/dashboard-cards for the lawn company (an owner editing). */
 export const HARNESS_DASHBOARD_CARDS_API = {
   mode: 'cards', editingMode: 'cards', custom: false, canBuildCards: false, canEdit: true,

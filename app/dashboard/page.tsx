@@ -21,14 +21,47 @@ import { clientOrgProfile, loadOrgProfile } from '@/lib/org-profile'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import CardDashboard from '@/components/dashboard/CardDashboard'
-import { CLASSIC_SECTIONS, applyDashboardWords, cardsForViewer, dashboardCardByKey, dashboardIsEmpty, resolveDashboard, type ClassicSection } from '@/lib/dashboard-cards'
-import { detectOffSeason, loadDashboardCardData, resolveDashboardViewer } from '@/lib/dashboard-cards-server'
+import RoleDashboard from '@/components/dashboard/RoleDashboard'
+import { readDashboardRoleSettings } from '@/lib/dashboard-roles'
+import { CLASSIC_SECTIONS, applyDashboardWords, cardsForViewer, dashboardCardByKey, dashboardIsEmpty, resolveDashboard, sayDashboardWords, type ClassicSection } from '@/lib/dashboard-cards'
+import { detectOffSeason, loadDashboardCardData, loadRoleDashboard, resolveDashboardViewer } from '@/lib/dashboard-cards-server'
 import { resolveOrgProfile } from '@/lib/org-profile'
 import { isOwnerProfile, isSuperAdmin } from '@/lib/super-admin'
 
 export default async function DashboardPage() {
   const { authUser, profile } = await requireAuth()
   const supabase = createClient()
+
+  // The company's settings: which dashboard it has (role dashboards, cards or the classic one).
+  const { data: orgRow } = await createServiceClient().from('orgs').select('settings').eq('id', profile.org_id).single()
+  const orgSettings = (orgRow as { settings?: unknown } | null)?.settings
+
+  // Role dashboards (lib/dashboard-roles.ts), once the owner turns them on: owners / admins, operations and sales reps get their
+  // role's standard preset or their own layout. This comes before the per-person Ops view and the operations redirect, which it
+  // replaces for those people; anyone with no role preset (crew, setters, bookkeepers) falls through to the dashboard they have.
+  if (readDashboardRoleSettings(orgSettings).roleDashboards) {
+    const admin = createServiceClient()
+    const roleFeatures = await getOrgFeatures(profile.org_id)
+    const role = await loadRoleDashboard(admin, profile, orgSettings, roleFeatures)
+    if (role) {
+      const words = resolveOrgProfile(orgSettings).terms
+      return (
+        <div className="min-h-screen bg-gray-50">
+          <Nav />
+          <RoleDashboard
+            firstName={profile.full_name?.split(' ')[0] || ''}
+            role={role.role}
+            cards={applyDashboardWords(role.cards, words)}
+            layout={role.layout}
+            offered={role.offered.map((o) => ({ key: o.key, label: sayDashboardWords(o.label, words), description: sayDashboardWords(o.description, words) }))}
+            custom={role.custom}
+            userId={profile.id}
+            scoreboard={{ role: profile.role, orgProfile: clientOrgProfile(await loadOrgProfile(admin, profile.org_id)), canvassing: roleFeatures.canvassing }}
+          />
+        </div>
+      )
+    }
+  }
 
   // Check user's dashboard_view preference
   // If set to 'ops', render the Ops Dashboard
@@ -56,8 +89,6 @@ export default async function DashboardPage() {
 
   // Which dashboard this company has (lib/dashboard-cards.ts): the classic field-sales one — rendered exactly as it always was
   // when nothing is saved and the profile has no card list (roofing) — or an ordered list of cards.
-  const { data: orgRow } = await createServiceClient().from('orgs').select('settings').eq('id', profile.org_id).single()
-  const orgSettings = (orgRow as { settings?: unknown } | null)?.settings
   const orgProfile = resolveOrgProfile(orgSettings)
   const dashboard = resolveDashboard(orgSettings, orgProfile.dashboard.cards)
   if (dashboard.mode === 'cards') {
@@ -74,7 +105,7 @@ export default async function DashboardPage() {
     return (
       <div className="min-h-screen bg-gray-50">
         <Nav />
-        <CardDashboard firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={isOrgSuperuserRoleSlug(profile.role) || isOwnerProfile(profile)} />
+        <CardDashboard firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={isOrgSuperuserRoleSlug(profile.role) || isOwnerProfile(profile)} userId={profile.id} />
       </div>
     )
   }

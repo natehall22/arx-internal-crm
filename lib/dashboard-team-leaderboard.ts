@@ -1,3 +1,4 @@
+import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 /**
  * Who appears on the team performance leaderboard for a given period.
  * Inactive / hidden users still appear if they have any credited activity in the range.
@@ -38,4 +39,14 @@ export function shouldShowUserOnTeamLeaderboard(
   if (member.active === false) return false
   if (member.is_active === false) return false
   return true
+}
+
+/**
+ * Who may see the Team scoreboard: admins / owners, sales and regional managers, and anyone on a team. The same rule as
+ * `canViewTeamLeaderboard` in app/dashboard/page.tsx (left there untouched while feat/sisu-p1-rankings moves the scoreboard's
+ * data; KR-91: fold the page onto this helper when that lands). The role dashboard's scoreboard card uses this.
+ */
+export function canViewTeamScoreboard(profile: { role?: string | null; team_id?: string | null }): boolean {
+  const role = String(profile.role ?? '')
+  return isOrgSuperuserRoleSlug(role) || role === 'sales_manager' || role === 'regional_manager' || !!profile.team_id
 }

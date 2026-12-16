@@ -50,6 +50,8 @@ export type LoaderName =
   | 'unpaidInvoices' | 'visits' | 'servicePlans' | 'timeWeek'
   // Role cards (lib/dashboard-role-loaders.ts): each reads an existing loader / ledger and adds no new money rule of its own.
   | 'revenuePerCrewHour' | 'contractedRecurring' | 'cancellations' | 'jobHours' | 'projects' | 'office' | 'sales' | 'crewDay' | 'billing' | 'renewals'
+  // Role-dashboard cards (2026-12-15, lib/dashboard-roles.ts): the month's goal, Today's queues, the job board, the pipeline, profit.
+  | 'goals' | 'needsYou' | 'jobsBoard' | 'deals' | 'profit'
 
 export type CardSource =
   | { kind: 'classic'; section: ClassicSection }
@@ -61,9 +63,10 @@ export type CardSource =
       /**
        * Which dates the card covers. 'week' = this week, Sunday through Saturday in the company's own time zone, passed to the
        * runner as exact timestamps (lib/dashboard-cards-server.ts `dashboardWindow`); 'spec' = whatever `spec.date` says
-       * (a rolling window, the same as the report). For 'week' the spec's own `date` is not read.
+       * (a rolling window, the same as the report). 'month' = this calendar month in the company's zone, passed the same way.
+       * For 'week' and 'month' the spec's own `date` is not read.
        */
-      range: 'week' | 'spec'
+      range: 'week' | 'month' | 'spec'
     }
   | { kind: 'loader'; loader: LoaderName; measure: string }
   | { kind: 'none'; reason: string }
@@ -130,7 +133,7 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   L({ key: 'projects-backlog', label: 'Backlog', description: 'Sold jobs not started yet (sold, materials, scheduled) and their value. Cancelled jobs left out.', group: 'Projects', audience: ['owner'], money: 'financials', display: 'money', loader: 'projects', measure: 'backlog' }),
   L({ key: 'projects-active', label: 'Jobs in progress', description: 'Jobs started and not finished.', group: 'Projects', audience: ['owner', 'office'], money: null, display: 'count', loader: 'projects', measure: 'active' }),
   L({ key: 'projects-cost-vs-estimate', label: 'Cost, hours and margin by job', description: 'Jobs in progress: budget vs actual cost (the cost ledger), estimated vs clocked hours, and margin.', group: 'Projects', audience: ['owner'], money: 'financials', requires: 'projectTools', display: 'leaderboard', loader: 'projects', measure: 'costVsEstimate' }),
-  L({ key: 'job-hours', label: 'Job hours vs estimate', description: 'Clocked hours on jobs that have estimated hours, against the estimate.', group: 'Projects', audience: ['owner'], money: null, requires: 'timeTracking', display: 'count', loader: 'jobHours', measure: 'jobs' }),
+  L({ key: 'job-hours', label: 'Job hours vs estimate', description: 'Clocked hours on jobs that have estimated hours, against the estimate.', group: 'Projects', audience: ['owner', 'office'], money: null, requires: 'timeTracking', display: 'count', loader: 'jobHours', measure: 'jobs' }),
 
   // ── Work (owner, office, crew) ───────────────────────────────────────────────────────────────────────────────
   L({ key: 'visits-done-week', label: 'Visits done', description: 'Visits finished this week, of the visits scheduled for the week.', group: 'Work', audience: ['owner', 'office', 'crew'], money: null, season: 'in', requires: 'servicePlans', display: 'count', goal: true, loader: 'visits', measure: 'done' }),
@@ -166,6 +169,22 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   L({ key: 'renewals-open', label: 'Plans to renew', description: 'Plans that ended or end within 60 days with no active plan at the same property.', group: 'Off-season', audience: ['owner', 'office'], money: null, season: 'off', requires: 'servicePlans', display: 'list', loader: 'renewals', measure: 'renewals' }),
   L({ key: 'next-season-plans', label: 'Next season sold', description: 'Active plans that have not started yet, and what they bill over their first 12 months.', group: 'Off-season', audience: ['owner', 'office'], money: null, season: 'off', requires: 'servicePlans', display: 'count', loader: 'renewals', measure: 'nextSeason' }),
   L({ key: 'offseason-unpaid', label: 'Unpaid balances', description: 'What customers still owe, shown while the weekly work is quiet.', group: 'Off-season', audience: ['owner', 'office'], money: 'books', season: 'off', display: 'money', loader: 'unpaidInvoices', measure: 'owed' }),
+
+  // ── Role dashboards (2026-12-15, lib/dashboard-roles.ts presets). Same sources as above, a different window or shape. ─────────
+  { key: 'dollars-sold-month', label: 'Sold this month', description: 'Signed sales this calendar month. A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: 'own', display: 'money',
+    source: { kind: 'report', read: 'total', range: 'month', spec: base('sales', { metric: { kind: 'sum', column: 'amount' } }) } },
+  { key: 'open-pipeline', label: 'Open pipeline', description: 'The estimated value of every open deal (the Opportunities report). A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: 'own', display: 'money',
+    source: { kind: 'report', read: 'total', range: 'spec', spec: base('opportunities', { metric: { kind: 'sum', column: 'estimated_value' }, date: { preset: 'all' }, filters: [{ column: 'status', op: 'eq', value: 'open' }] }) } },
+  { key: 'collected-month', label: 'Collected this month', description: 'Payments received this calendar month, refunds taken off (the Revenue report).', group: 'Money', audience: ['owner', 'billing'], money: 'books', display: 'money',
+    source: { kind: 'report', read: 'total', range: 'month', spec: base('revenue', { metric: { kind: 'sum', column: 'collected' } }) } },
+  L({ key: 'monthly-goal', label: 'Monthly goal', description: 'Sold this month against the goal, in dollars, sales or both (the owner picks per role). Owners: the company goal from Settings → Goals, checked against the reps’ goals. Reps: their own goal.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'count', loader: 'goals', measure: 'month' }),
+  L({ key: 'profit-month', label: 'Profit and margin', description: 'Jobs finished this month: sold, job costs and profit before commission (the Jobs report). Jobs with no costs logged are left out and counted.', group: 'Money', audience: ['owner'], money: 'financials', display: 'money', loader: 'profit', measure: 'month' }),
+  L({ key: 'needs-you', label: 'Needs you today', description: 'The lists on Today with something in them, and how many: the same lists, counted.', group: 'Problems', audience: ['owner', 'office'], money: null, display: 'list', loader: 'needsYou', measure: 'today' }),
+  L({ key: 'jobs-today', label: 'Jobs on the schedule today', description: 'Jobs with today’s install date that are not finished or cancelled.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'count', loader: 'jobsBoard', measure: 'today' }),
+  L({ key: 'jobs-done-week', label: 'Jobs finished this week', description: 'Jobs marked complete this week.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'count', goal: true, loader: 'jobsBoard', measure: 'doneWeek' }),
+  L({ key: 'jobs-by-stage', label: 'Jobs by stage', description: 'Open jobs in each column of the job board.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'leaderboard', loader: 'jobsBoard', measure: 'stages' }),
+  L({ key: 'my-appointments-today', label: 'Today’s appointments', description: 'Your appointments still ahead today (the list on Today).', group: 'Sales', audience: ['sales'], money: null, display: 'list', loader: 'sales', measure: 'apptsToday' }),
+  L({ key: 'deals-by-stage', label: 'Deals by stage', description: 'Open deals with no quote sent yet and open deals waiting on a signature (the pipeline’s Leads and Opportunities tabs). A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'leaderboard', loader: 'deals', measure: 'stages' }),
 
   // ── Leaderboards ─────────────────────────────────────────────────────────────────────────────────────────────
   { key: 'salespeople', label: 'Salespeople', description: 'Quotes won and dollars sold this week, per salesperson (one row per person, not per name). A salesperson sees their own row.', group: 'Leaderboards', audience: ['owner', 'sales'], money: 'own', display: 'leaderboard',
@@ -309,6 +328,10 @@ export type TileData = {
   unavailable?: string
   goal: number | null
   group?: CardGroup
+  /** Numbers behind the main one, drawn as bars (Profit and margin: sold vs job costs). Same display rules as `value`. */
+  parts?: Array<{ key: string; label: string; value: number | null; display: 'money' | 'count' | 'percent' }>
+  /** Only people with reports:financials see this card: said on the card ("Owners only"). */
+  ownersOnly?: boolean
 }
 export type LeaderboardData = {
   kind: 'leaderboard'
@@ -319,6 +342,8 @@ export type LeaderboardData = {
   empty: string
   failed: boolean
   group?: CardGroup
+  /** One-number tables drawn as filling bars (jobs by stage, unpaid by age) on the role dashboard. */
+  bars?: boolean
 }
 export type ListRow = {
   id: string
@@ -327,6 +352,8 @@ export type ListRow = {
   /** A link to where the work is done (never to a customer's money for a viewer who can't see it). */
   href?: string
   tone?: 'warn'
+  /** Needs you: how many are on that list (drawn as a counting number). */
+  value?: number
   /** My day: this stop is finished or skipped. */
   done?: boolean
   /** My day: the stop's work-order id, for the clock-in button (only on stops still open). */
@@ -346,7 +373,28 @@ export type ListData = {
   clock?: boolean
   group?: CardGroup
 }
-export type CardData = TileData | LeaderboardData | ListData
+/**
+ * The month's goal (role dashboards): sold so far against the goal, in dollars and / or number of sales (`goalType`, the owner's
+ * choice per role). `reps` is the owner's check of the reps' goals against the company goal (owners and admins only).
+ */
+export type GoalData = {
+  kind: 'goal'
+  key: string
+  label: string
+  goalType: 'dollars' | 'sales' | 'both'
+  /** null = this viewer may not see dollars (the sale amounts are fenced): the card shows sales only. */
+  dollars: { value: number | null; goal: number | null } | null
+  sales: { value: number | null; goal: number | null }
+  /** Whose goal: the company's (owner) or the person's own (rep). */
+  whose: 'company' | 'mine'
+  reps?: { dollars: number | null; sales: number | null; people: number }
+  /** Where the goal is typed in, for the people who may change it. */
+  setHref?: string
+  group?: CardGroup
+}
+/** The team scoreboard, kept as a card on the role dashboards: drawn by the existing scoreboard, which loads its own numbers. */
+export type ScoreboardData = { kind: 'scoreboard'; key: string; label: string; group?: CardGroup }
+export type CardData = TileData | LeaderboardData | ListData | GoalData | ScoreboardData
 
 export function formatCardValue(display: TileData['display'], value: number | null): string {
   if (value === null) return '—'
@@ -361,7 +409,7 @@ export function splitTickers(cards: readonly CardData[]): { tickers: TileData[];
   const tickers: TileData[] = []
   const rest: CardData[] = []
   for (const c of cards) {
-    if (c.kind === 'tile' && tickers.length < TICKER_MAX) tickers.push(c)
+    if (c.kind === 'tile' && !c.parts && tickers.length < TICKER_MAX) tickers.push(c)
     else rest.push(c)
   }
   return { tickers, rest }
@@ -376,6 +424,8 @@ export function dashboardIsEmpty(cards: readonly CardData[]): boolean {
   return cards.every((c) => {
     if (c.kind === 'tile') return !c.unavailable ? c.value === 0 : c.value === null
     if (c.kind === 'leaderboard') return !c.failed && c.rows.length === 0
+    if (c.kind === 'goal') return c.sales.value === 0 && (c.dollars === null || c.dollars.value === 0)
+    if (c.kind === 'scoreboard') return true
     return !c.failed && c.count === 0 && c.rows.length === 0
   })
 }
@@ -384,17 +434,24 @@ export function dashboardIsEmpty(cards: readonly CardData[]): boolean {
  * The company's own word for a job ("Project" for a builder) in what the cards say. Pure; a company whose word is "Job" gets the
  * cards back unchanged. Only the whole words job / jobs (any case) in the card's own words are replaced — never in rows, which carry customer and staff text.
  */
-export function applyDashboardWords(cards: CardData[], terms: { job: string; jobs: string }): CardData[] {
-  if (terms.job === 'Job' && terms.jobs === 'Jobs') return cards
-  const say = (v: string): string => v.replace(/\b(jobs?)\b/gi, (m) => {
+/** One card text in the company's words (job / jobs → its own word). Pure; also used for the role dashboard's "Add a card" list. */
+export function sayDashboardWords(v: string, terms: { job: string; jobs: string }): string {
+  if (terms.job === 'Job' && terms.jobs === 'Jobs') return v
+  return v.replace(/\b(jobs?)\b/gi, (m) => {
     const plural = m.toLowerCase() === 'jobs'
     const word = plural ? terms.jobs : terms.job
     return m[0] === m[0].toUpperCase() ? word : word.toLowerCase()
   })
+}
+
+export function applyDashboardWords(cards: CardData[], terms: { job: string; jobs: string }): CardData[] {
+  if (terms.job === 'Job' && terms.jobs === 'Jobs') return cards
+  const say = (v: string): string => sayDashboardWords(v, terms)
   const opt = (v: string | undefined) => (v === undefined ? v : say(v))
   return cards.map((c): CardData => {
     if (c.kind === 'tile') return { ...c, label: say(c.label), ...(c.sub !== undefined ? { sub: say(c.sub) } : {}), ...(c.unavailable !== undefined ? { unavailable: say(c.unavailable) } : {}) }
     if (c.kind === 'leaderboard') return { ...c, label: say(c.label), empty: say(c.empty), columns: c.columns.map((x) => ({ ...x, label: say(x.label) })) }
+    if (c.kind === 'goal' || c.kind === 'scoreboard') return { ...c, label: say(c.label) }
     return { ...c, label: say(c.label), empty: say(c.empty), sub: opt(c.sub) }
   })
 }

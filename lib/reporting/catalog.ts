@@ -65,6 +65,8 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
       c('dealer_fee', 'Lender fee', 'money', true), c('cost_total', 'Total cost', 'money', true),
       c('profit_before_commission', 'Profit before commission', 'money', true), c('category', 'Category'),
     ],
+    // Margin = profit before commission / sale amount (the dashboard's Profit and margin card; blank, never 0, with no sales).
+    ratios: [{ key: 'margin', label: 'Margin %', numerator: 'profit_before_commission', denominator: 'sale_amount' }],
   },
   sales: {
     idColumn: 'contract_id', key: 'sales', label: 'Sales', description: 'Signed sale agreements, credited to the closer and setter.',
