@@ -135,5 +135,9 @@
   {
     "old": "`lotStageIndex` has no paid logic of its own.",
     "reason": "Replaced 2026-12-16 (B2): `lotStage` takes paid-in-full from the loader (jobCollections); lotStageIndex is deleted."
+  },
+  {
+    "old": "- **Builder PO # is required to invoice a lot** (`production_jobs.customer_po`, the column invoices already copy).",
+    "reason": "Replaced by owner decision 2026-12-15 (B3, 2026-12-16): the PO is required only when the builder's \"Requires a PO to invoice\" setting is on (default off); see docs/rules/jobs-and-production.md, Development agreements, lot PO and lot work."
   }
 ]
