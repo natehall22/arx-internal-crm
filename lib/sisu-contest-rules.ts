@@ -16,7 +16,9 @@
  * THE TIE RULE (documented; the owner may change it): ties share a place (competition ranking, the board's own
  * `assignRanks`: 1, 1, 3 — so the place after a tie is skipped). Points and a prize go to each tied winner in full; a
  * place's CASH is split evenly between the tied people (team: between the tied teams), so a contest never pays more
- * cash than it was set up with. Nobody places with a count of 0. Team rewards go to members who counted at least 1.
+ * cash per place than it was set up with. Team vs team: cash is PER MEMBER who counted, so it can cost up to the
+ * per-member amount × the team's size (the create form shows that ceiling). Nobody places with a count of 0. Team
+ * rewards go to members who counted at least 1.
  * Season: champion = most season points (1st = 3, 2nd = 2, 3rd = 1 per weekly heat); a tie on points goes to the
  * higher season total of the metric; still tied → shared place.
  */
@@ -24,6 +26,7 @@ import { addDays } from 'date-fns'
 import { fromZonedTime, toZonedTime, formatInTimeZone } from 'date-fns-tz'
 
 import { splitCents } from '@/lib/crew-incentives'
+export { teamCashCeiling } from '@/lib/sisu-cash'
 import { resolveScopeMembers, type OrgPerson } from '@/lib/dashboard-member-scope'
 import { assignRanks, RANK_METRICS, type RankMetric } from '@/lib/reporting/rankings'
 import { mayPutMoneyOnHeat } from '@/lib/sisu-heat-input'
@@ -335,16 +338,20 @@ export function rankTeams(standings: readonly Standing[], teamNames: ReadonlyMap
   }))
 }
 
-/** Team vs team: a placed team's members who counted at least 1 get the place; cash is per member, split between tied teams. */
+/**
+ * Team vs team: a placed team's members who counted at least 1 get the place. Team cash is PER MEMBER who counted (the
+ * form shows the most it can cost); when teams tie, the place's per-member amount is split between the tied teams the way
+ * `splitCents` splits (whole cents, the extra cent to the lowest team id; nothing lost).
+ */
 export function placeTeams(standings: readonly Standing[], rewards: readonly RewardTier[], teamNames: ReadonlyMap<string, string>, opts: { keepSales?: boolean } = {}): Award[] {
   const teams = rankTeams(standings, teamNames)
   const byTeam = new Map(teams.map((t) => [t.teamManagerId, t]))
-  const tiedTeams = new Map<number, number>()
-  for (const t of teams) if (t.value > 0) tiedTeams.set(t.rank, (tiedTeams.get(t.rank) ?? 0) + 1)
+  const tiedTeams = new Map<number, string[]>()
+  for (const t of teams) if (t.value > 0) tiedTeams.set(t.rank, [...(tiedTeams.get(t.rank) ?? []), t.teamManagerId])
   return standings.map((s) => {
     const team = s.teamManagerId ? byTeam.get(s.teamManagerId) : undefined
     const tier = team && team.value > 0 && s.value > 0 ? tierFor(rewards, team.rank) : null
-    const cash = tier?.cash ? Math.floor(Math.round(tier.cash * 100) / (tiedTeams.get(team!.rank) ?? 1)) : 0
+    const cash = tier?.cash ? splitCents(Math.round(tier.cash * 100), tiedTeams.get(team!.rank) ?? [team!.teamManagerId], 'even').get(team!.teamManagerId) ?? 0 : 0
     return {
       userId: s.userId,
       value: s.value,
@@ -357,6 +364,7 @@ export function placeTeams(standings: readonly Standing[], rewards: readonly Rew
     }
   })
 }
+
 
 /** Season points a person earned from their weekly heats' places. */
 export const seasonPointsFor = (weeklyPlaces: ReadonlyArray<number | null>): number => weeklyPlaces.reduce<number>((sum, p) => sum + (p ? SEASON_PLACE_POINTS[p] ?? 0 : 0), 0)

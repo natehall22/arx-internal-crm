@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { loadHeatPayDates } from '@/lib/sisu-heats'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
@@ -151,28 +152,11 @@ export async function GET() {
       }
     }
 
-    const payrollPeriodIds = new Set<string>()
-    for (const ach of Array.from(achievementMap.values())) {
-      if (ach.payroll_period_id) payrollPeriodIds.add(ach.payroll_period_id)
-    }
-
-    const payDateByPeriodId = new Map<string, string>()
-    if (payrollPeriodIds.size > 0) {
-      const { data: periodRows } = await admin
-        .from('payroll_periods')
-        .select('id, scheduled_pay_date')
-        .in('id', Array.from(payrollPeriodIds))
-
-      for (const period of periodRows ?? []) {
-        if (period.scheduled_pay_date) {
-          payDateByPeriodId.set(period.id, period.scheduled_pay_date)
-        }
-      }
-    }
+    // Pay dates come from the rep's own payroll line for the heat, once approved (one reader with /sisu).
+    const payDateByHeatId = await loadHeatPayDates(admin, profile.org_id, profile.id, eligibleSpiffs.filter((s) => s.reward_type === 'cash' && achievementMap.get(s.id)?.qualified).map((s) => s.id))
 
     const activeSpiffs: HeatWithProgress[] = eligibleSpiffs.map((s) => {
       const ach = achievementMap.get(s.id)
-      const periodId = ach?.payroll_period_id ?? null
       return {
         ...s,
         currentValue: ach ? Number(ach.current_value) : 0,
@@ -181,7 +165,7 @@ export async function GET() {
         reward_label: formatReward(s),
         // Only a CASH heat carries an amount, and it is a win pending payroll approval — never "paid".
         payout_amount: s.reward_type === 'cash' && ach?.payout_amount != null ? Number(ach.payout_amount) : null,
-        payroll_pay_date: periodId ? payDateByPeriodId.get(periodId) ?? null : null,
+        payroll_pay_date: payDateByHeatId.get(s.id) ?? null,
       }
     })
 

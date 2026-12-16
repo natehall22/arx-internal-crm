@@ -33,6 +33,7 @@ import { contestsAvailable, createContest, flagCancelledSales, placeSisuCash, se
 import { actOnRedemption, loadStore, requestRedemption } from '@/lib/sisu-store-db'
 import type { OrgPerson } from '@/lib/dashboard-member-scope'
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
+import { buildPayoutCsv, heatWinOnPayroll, ON_PAYROLL_LABEL, teamCashCeiling } from '@/lib/sisu-cash'
 import { readPayWeekSchedule, weekCutoffContaining } from '@/lib/payroll-week-schedule'
 
 const ORG = 'org-1'
@@ -127,6 +128,14 @@ describe('winners and the tie rule', () => {
     expect(win.filter((x) => x.userId === R3 || x.userId === R4).every((x) => x.place === null)).toBe(true)
     const tie = placeTeams([s(R1, 2, { teamManagerId: MGR_A }), s(R3, 2, { teamManagerId: MGR_B })], cash, names)
     expect(tie.map((x) => [x.place, x.cashCents])).toEqual([[1, 2500], [1, 2500]])
+    // Tied teams: the per-member amount splits like splitCents (the extra cent to the lowest team id; nothing lost).
+    const odd = placeTeams([s(R1, 2, { teamManagerId: MGR_A }), s(R3, 2, { teamManagerId: MGR_B })], [{ place: 1, cash: 1.01, points: null, prize: null }], names)
+    expect(odd.map((x) => x.cashCents).sort()).toEqual([50, 51])
+    expect(odd.find((x) => x.userId === R1)?.cashCents).toBe(MGR_A < MGR_B ? 51 : 50)
+  })
+  it('the team cash ceiling is the per-member cash for every place × the biggest picked team', () => {
+    expect(teamCashCeiling([{ cash: 50 }, { cash: 20 }, { cash: null }], [3, 5])).toBe(350)
+    expect(teamCashCeiling([{ cash: 50 }], [])).toBe(0)
   })
   it('season: most season points; a points tie goes to the higher season total; still tied = shared', () => {
     const a = placeSeason([{ userId: R1, name: 'a', seasonPoints: 6, total: 40 }, { userId: R2, name: 'b', seasonPoints: 6, total: 55 }, { userId: R3, name: 'c', seasonPoints: 0, total: 99 }], three)
@@ -254,7 +263,7 @@ function world(over: Record<string, Array<Record<string, unknown>>> = {}) {
       sisu_store_items: [],
       sisu_audit_log: [],
       notifications: [],
-      payroll_periods: [{ id: 'P1', org_id: ORG, period_label: 'Week', cutoff_at: weekCutoffContaining(new Date(END), sched).toISOString(), lock_at: weekCutoffContaining(new Date(END), sched).toISOString(), scheduled_pay_date: '2026-12-26', status: 'open', locked_at: null, lock_claimed_at: null, created_at: '2026-12-01T00:00:00Z' }],
+      payroll_periods: [{ id: 'P0', org_id: ORG, period_label: 'Approved week', cutoff_at: '2026-12-05T05:00:00.000Z', lock_at: '2026-12-05T05:00:00.000Z', scheduled_pay_date: '2026-12-12', status: 'locked', locked_at: '2026-12-06T00:00:00Z', lock_claimed_at: null, created_at: '2026-11-25T00:00:00Z' }, { id: 'P1', org_id: ORG, period_label: 'Week', cutoff_at: weekCutoffContaining(new Date(END), sched).toISOString(), lock_at: weekCutoffContaining(new Date(END), sched).toISOString(), scheduled_pay_date: '2026-12-26', status: 'open', locked_at: null, lock_claimed_at: null, created_at: '2026-12-01T00:00:00Z' }],
       payroll_bonus_lines: [],
       spiff_programs: [],
       spiff_achievements: [],
@@ -302,7 +311,7 @@ describe('settle (idempotent)', () => {
     expect(db.tables.sisu_points_ledger).toHaveLength(0)
   })
 
-  it('a refused line (e.g. the bonus-type check before the migration) defers: stays settling, placed once, no re-notify; the next run pays it', async () => {
+  it('a refused line (e.g. the bonus-type check before the migration) never holds the settle queue: settled as "cash waiting", placed once a week takes it', async () => {
     const db = world()
     let refuse = true
     const inner = db.client as unknown as { from: (t: string) => Record<string, unknown> }
@@ -315,16 +324,52 @@ describe('settle (idempotent)', () => {
     }
     const first = await settleEndedContests(client as never, ORG, NOW)
     expect(first).toMatchObject({ settled: 0, cashDeferred: 1 })
-    expect(db.tables.sisu_contests[0]).toMatchObject({ status: 'settling', settle_claimed_at: null })
-    expect(db.tables.sisu_contests[0].placed_at).toBeTruthy()
+    expect(db.tables.sisu_contests[0]).toMatchObject({ status: 'settled', settle_claimed_at: null, cash_waiting_at: NOW.toISOString() })
+    const { loadOwnerReview, runContestHour } = await import('@/lib/sisu-contests-db')
+    expect((await loadOwnerReview(client as never, ORG)).cashWaiting).toEqual([{ id: C1, contest: 'Monday blitz' }])
     refuse = false
     ;(fetchPeriodMetricRows as jest.Mock).mockResolvedValue(rows({ doors: door(R3, 9) })) // late activity never moves a placed result
-    await settleEndedContests(client as never, ORG, new Date(NOW.getTime() + 3_600_000))
-    expect(db.tables.sisu_contests[0].status).toBe('settled')
+    await runContestHour(client as never, ORG, new Date(NOW.getTime() + 3_600_000))
+    expect(db.tables.sisu_contests[0]).toMatchObject({ status: 'settled', cash_waiting_at: null })
     expect(db.tables.payroll_bonus_lines).toHaveLength(1)
     expect(db.tables.payroll_bonus_lines[0]).toMatchObject({ user_id: R1, status: 'pending_approval' })
     expect(db.tables.sisu_points_ledger).toHaveLength(3)
     expect(db.tables.notifications).toHaveLength(3)
+  })
+
+  it('out of time: nothing is half-held (the next run carries on); results messages resume per entrant, never twice', async () => {
+    const db = world()
+    expect((await settleEndedContests(db.client, ORG, NOW, 0)).settled).toBe(0)
+    expect(db.tables.sisu_contests[0]).toMatchObject({ status: 'open', settle_claimed_at: null })
+    // A placed contest whose run stopped after one message: the next run sends the other two only.
+    db.tables.sisu_contest_entrants[0].result_notified_at = END
+    await settleEndedContests(db.client, ORG, NOW)
+    expect(db.tables.notifications.map((n) => n.recipient_user_id).sort()).toEqual([R2, R3].sort())
+    expect(db.tables.sisu_contest_entrants.every((e) => e.result_notified_at)).toBe(true)
+  })
+
+  it('a waiting contest never blocks newer ones in the settle queue', async () => {
+    const db = world()
+    db.tables.sisu_contests[0] = { ...db.tables.sisu_contests[0], status: 'settled', cash_waiting_at: END, placed_at: END }
+    const C2 = 'cccccccc-0000-4000-8000-000000000002'
+    db.tables.sisu_contests.push({ ...db.tables.sisu_contests[0], id: C2, status: 'open', cash_waiting_at: null, placed_at: null, name: 'Newer' })
+    db.tables.sisu_contest_entrants.push(...[R1, R2].map((id, i) => ({ id: `n-${i}`, org_id: ORG, contest_id: C2, user_id: id, team_manager_id: null, place: null, created_at: END })))
+    const r = await settleEndedContests(db.client, ORG, NOW)
+    expect(r.settled).toBe(1)
+    expect(db.tables.sisu_contests.find((c) => c.id === C2)?.status).toBe('settled')
+  })
+
+  it('a company that does not run payroll here: no cash contest, no heat cash placed, and never a payroll week made', async () => {
+    const { placeHeatCash, companyUsesCrmPayroll } = await import('@/lib/sisu-contests-db')
+    const db = world({ payroll_periods: [], sisu_contests: [], sisu_contest_entrants: [], spiff_programs: [{ id: 'h', org_id: ORG, name: 'H', reward_type: 'cash', status: 'completed', ends_at: '2026-12-16T04:59:59.999Z' }], spiff_achievements: [] })
+    expect(await companyUsesCrmPayroll(db.client, ORG, NOW)).toBe(false)
+    const body = { name: 'Cash blitz', format: 'blitz', metric: 'doors', starts_at: '2026-12-16T16:00', ends_at: '2026-12-16T19:00', rewards: [{ place: 1, cash: 50 }] }
+    expect(await createContest(db.client, ORG, actor(OWNER, 'owner'), body, new Date('2026-12-16T15:00:00Z'))).toMatchObject({ ok: false, status: 400, error: expect.stringMatching(/payroll/) })
+    const { heatCashOnPayroll } = await import('@/lib/sisu-heats')
+    expect(await heatCashOnPayroll(db.client, ORG, [{ reward_type: 'cash' }])).toBe(false) // a win there stays paid by hand
+    await placeHeatCash(db.client, ORG, NOW)
+    expect(db.tables.payroll_bonus_lines).toHaveLength(0)
+    expect(db.tables.payroll_periods).toHaveLength(0)
   })
 
   it('cash lines are deduped by source_key (a retry adds nothing)', async () => {
@@ -386,9 +431,14 @@ describe('prize store: request, owner approves, handed out takes the points off 
     expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'approve')).toMatchObject({ ok: true, status: 'approved' })
     expect(db.tables.sisu_points_ledger).toHaveLength(1) // nothing comes off at approval
     expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'hand_out')).toMatchObject({ ok: true, status: 'handed_out' })
-    expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'hand_out')).toMatchObject({ ok: false, status: 409 })
+    // A re-tap (the first answer lost) finishes as done without a second deduction.
+    expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'hand_out')).toMatchObject({ ok: true, status: 'handed_out' })
+    db.tables.sisu_points_ledger = db.tables.sisu_points_ledger.filter((r) => r.delta !== -80) // the lost write: the flip happened, the ledger row did not
+    expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'hand_out')).toMatchObject({ ok: true, status: 'handed_out' })
+    expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'hand_out')).toMatchObject({ ok: true })
     expect(db.tables.sisu_points_ledger.map((r) => r.delta)).toEqual([100, -80])
     expect(db.tables.sisu_audit_log.map((r) => r.action)).toEqual(['redemption.requested', 'redemption.approve', 'redemption.hand_out'])
+    expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'decline')).toMatchObject({ ok: false, status: 409 })
     const view = await loadStore(db.client, ORG, actor(R1, 'sales_rep'))
     expect(view).toMatchObject({ available: true, points: { balance: 20, held: 0, available: 20 }, canRunStore: false, queue: [] })
   })
@@ -433,13 +483,13 @@ describe('create (one function: rules + audit)', () => {
 describe('heats: cash wins become pending payroll lines; "a heat is starting" once', () => {
   const H = 'eeeeeeee-0000-4000-8000-000000000001'
   const heat = (over: Record<string, unknown> = {}) => ({ id: H, org_id: ORG, name: 'Ten doors', trigger_metric: 'doors_knocked', threshold: 10, reward_type: 'cash', reward_amount: 40, reward_note: null, eligible_roles: [], starts_at: '2026-12-15T05:00:00.000Z', ends_at: '2026-12-16T04:59:59.999Z', status: 'completed', ...over })
-  it('a completed cash heat: one line per winner, once; wins from before Phase 2 are not placed', async () => {
+  it('a completed cash heat: one line per winner marked on payroll, once; an unmarked (by-hand) win is never placed', async () => {
     const { placeHeatCash } = await import('@/lib/sisu-contests-db')
     const db = world({
       spiff_programs: [heat()],
       spiff_achievements: [
-        { id: 'a1', org_id: ORG, spiff_program_id: H, user_id: R3, qualified: true, qualified_at: '2026-12-16T02:00:00.000Z', payout_amount: 40 },
-        { id: 'a2', org_id: ORG, spiff_program_id: H, user_id: R4, qualified: true, qualified_at: '2026-12-15T20:00:00.000Z', payout_amount: 40 },
+        { id: 'a1', org_id: ORG, spiff_program_id: H, user_id: R3, qualified: true, qualified_at: '2026-12-16T02:00:00.000Z', payout_amount: 40, cash_on_payroll: true },
+        { id: 'a2', org_id: ORG, spiff_program_id: H, user_id: R4, qualified: true, qualified_at: '2026-12-15T20:00:00.000Z', payout_amount: 40, cash_on_payroll: null },
         { id: 'a3', org_id: ORG, spiff_program_id: H, user_id: R1, qualified: false, qualified_at: null, payout_amount: null },
       ],
     })
@@ -453,6 +503,7 @@ describe('heats: cash wins become pending payroll lines; "a heat is starting" on
     await placeHeatCash(db.client, ORG, NOW)
     db.tables.spiff_programs[0] = heat({ status: 'active' })
     db.tables.spiff_achievements[0].payout_amount = 40
+    db.tables.spiff_achievements[0].cash_on_payroll = true
     await placeHeatCash(db.client, ORG, NOW)
     expect(db.tables.payroll_bonus_lines).toHaveLength(0)
   })
@@ -462,5 +513,91 @@ describe('heats: cash wins become pending payroll lines; "a heat is starting" on
     const both = await Promise.all([alertStartedHeats(db.client, ORG, NOW), alertStartedHeats(db.client, ORG, NOW)])
     expect(both.reduce((a, b) => a + b, 0)).toBe(2)
     expect(db.tables.notifications.map((n) => n.recipient_user_id).sort()).toEqual([R3, R4].sort())
+  })
+})
+
+describe('review M2: the heats Payout Queue CSV never offers a payroll win as payable', () => {
+  const heats: Record<string, { name: string; reward_type: string }> = { h1: { name: 'Cash heat', reward_type: 'cash' }, h2: { name: 'Card heat', reward_type: 'gift_card' } }
+  const nameOf = (id: string) => ({ name: `Rep ${id}`, role: 'setter' })
+  const win = (user: string, heat: string, onPayroll: boolean | null, amount: number | null) => ({ user_id: user, spiff_program_id: heat, qualified: true, cash_on_payroll: onPayroll, payout_amount: amount })
+  it('a win marked on payroll is listed with a blank amount; an unmarked (by-hand) one stays payable', () => {
+    const csv = buildPayoutCsv([win('a', 'h1', true, 50), win('b', 'h1', null, 40)], nameOf, (id) => heats[id])!
+    const [, newer, older] = csv.split('\n')
+    expect(newer).toBe(`"Rep a","setter","Cash heat","","${ON_PAYROLL_LABEL}"`)
+    expect(older).toBe('"Rep b","setter","Cash heat","40","Pay by hand"')
+  })
+  it('nothing left to pay by hand → no export at all', () => {
+    expect(buildPayoutCsv([win('a', 'h1', true, 50)], nameOf, (id) => heats[id])).toBeNull()
+  })
+  it('only qualified CASH wins move to payroll (a gift card is still handed out by hand)', () => {
+    expect(heatWinOnPayroll(win('a', 'h2', true, 25), heats.h2)).toBe(false)
+    expect(heatWinOnPayroll({ ...win('a', 'h1', true, 50), qualified: false }, heats.h1)).toBe(false)
+    expect(heatWinOnPayroll(win('a', 'h1', true, 50), heats.h1)).toBe(true)
+  })
+})
+
+describe('review M4 / L5: the migration hides money from user-token reads and keeps the ledger append-only', () => {
+  const fs = jest.requireActual('fs') as typeof import('fs')
+  const sql = fs.readFileSync('supabase/migrations/202612160100_sisu_contests.sql', 'utf8')
+  const policy = (name: string) => sql.slice(sql.indexOf(`CREATE POLICY ${name}`), sql.indexOf(';', sql.indexOf(`CREATE POLICY ${name}`)))
+  it('contests (cash per place) are readable only by owners / admins; entrants only own row or owners / admins', () => {
+    expect(policy('sisu_contests_org_select')).toMatch(/sisu_is_org_admin\(org_id\)/)
+    expect(policy('sisu_contest_entrants_select')).toMatch(/user_id = auth\.uid\(\) OR public\.sisu_is_org_admin\(org_id\)/)
+    expect(policy('sisu_contests_org_select') + policy('sisu_contest_entrants_select')).not.toMatch(/is_admin_or_manager/)
+    expect(sql).toMatch(/u\.role IN \('owner', 'admin'\) OR COALESCE\(u\.is_super_admin, false\)/)
+  })
+  it('no signed-in write policy on any Sisu table; the ledger cannot be truncated by users', () => {
+    expect(sql).not.toMatch(/FOR (INSERT|UPDATE|DELETE|ALL)/)
+    expect(sql).toMatch(/REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public\.sisu_points_ledger FROM anon, authenticated/)
+  })
+})
+
+describe('review L4: the sisu settings key is protected like payWeek / crewIncentives', () => {
+  it('a top-level merge cannot set or remove sisu (storeAutoApprove would skip the owner)', async () => {
+    const { mergeOrgSettings } = await import('@/lib/org-settings')
+    const db = world()
+    expect(await mergeOrgSettings(db.client, ORG, { sisu: { storeAutoApprove: true } })).toEqual({ error: expect.stringMatching(/sisu/) })
+    expect(await mergeOrgSettings(db.client, ORG, {}, { remove: ['sisu'] })).toEqual({ error: expect.stringMatching(/sisu/) })
+  })
+})
+
+describe('review M2 / L7: a cash heat win is marked on payroll at the qualify flip (no date cutoff)', () => {
+  it('a company running payroll here (migration applied): marked; then placed once', async () => {
+    const { recordHeatProgress } = await import('@/lib/sisu-heats')
+    const { placeHeatCash } = await import('@/lib/sisu-contests-db')
+    const heat = { id: 'eeeeeeee-0000-4000-8000-000000000009', org_id: ORG, name: 'Ten doors', trigger_metric: 'doors_knocked', threshold: 10, reward_type: 'cash', reward_amount: 40, reward_note: null, eligible_roles: [], starts_at: '2026-12-15T05:00:00.000Z', ends_at: '2026-12-16T04:59:59.999Z', status: 'active' }
+    const db = world({ spiff_programs: [heat], spiff_achievements: [] })
+    await recordHeatProgress(db.client, heat as never, new Map([[R3, 12], [R4, 3]]), { nowIso: '2026-12-16T02:00:00.000Z', cashOnPayroll: true })
+    expect(db.tables.spiff_achievements.find((a) => a.user_id === R3)).toMatchObject({ qualified: true, payout_amount: 40, cash_on_payroll: true })
+    expect(db.tables.spiff_achievements.find((a) => a.user_id === R4)?.cash_on_payroll).toBeUndefined()
+    db.tables.spiff_programs[0].status = 'completed'
+    await placeHeatCash(db.client, ORG, NOW)
+    await placeHeatCash(db.client, ORG, NOW)
+    expect(db.tables.payroll_bonus_lines.map((l) => [l.user_id, l.bonus_type])).toEqual([[R3, 'sisu_heat']])
+  })
+  it('without the flag (by hand) the win is not marked and never placed', async () => {
+    const { recordHeatProgress } = await import('@/lib/sisu-heats')
+    const heat = { id: 'eeeeeeee-0000-4000-8000-000000000008', org_id: ORG, name: 'H', trigger_metric: 'doors_knocked', threshold: 1, reward_type: 'cash', reward_amount: 40, reward_note: null, eligible_roles: [], starts_at: '2026-12-15T05:00:00.000Z', ends_at: '2026-12-16T04:59:59.999Z', status: 'active' }
+    const db = world({ spiff_programs: [heat], spiff_achievements: [] })
+    await recordHeatProgress(db.client, heat as never, new Map([[R3, 2]]), { nowIso: '2026-12-16T02:00:00.000Z' })
+    expect(db.tables.spiff_achievements[0].cash_on_payroll).toBeUndefined()
+  })
+})
+
+describe('review L9: cancelling voids the rewards; after the end only owners / admins may', () => {
+  it('the maker can cancel before the end, not after; an admin can after the end; settled cannot be cancelled', async () => {
+    const { cancelContest } = await import('@/lib/sisu-contests-db')
+    const db = world()
+    db.tables.sisu_contests[0].created_by = MGR_A
+    expect(await cancelContest(db.client, ORG, actor(MGR_A, 'sales_manager'), C1, NOW)).toMatchObject({ ok: false, status: 403 })
+    expect(await cancelContest(db.client, ORG, actor(ADMIN, 'admin'), C1, NOW)).toEqual({ ok: true })
+    await settleEndedContests(db.client, ORG, NOW)
+    expect(db.tables.sisu_points_ledger).toHaveLength(0)
+    expect(db.tables.payroll_bonus_lines).toHaveLength(0)
+    const db2 = world()
+    db2.tables.sisu_contests[0].created_by = MGR_A
+    expect(await cancelContest(db2.client, ORG, actor(MGR_A, 'sales_manager'), C1, new Date('2026-12-15T22:00:00Z'))).toEqual({ ok: true })
+    db2.tables.sisu_contests[0].status = 'settled'
+    expect(await cancelContest(db2.client, ORG, actor(ADMIN, 'admin'), C1, NOW)).toMatchObject({ ok: false, status: 409 })
   })
 })

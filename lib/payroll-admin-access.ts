@@ -23,3 +23,16 @@ export const REGIONAL_BONUS_APPROVER_ROLES = new Set<string>([
 export function isRegionalBonusApproverRole(role: string | null | undefined): boolean {
   return REGIONAL_BONUS_APPROVER_ROLES.has(String(role ?? '').toLowerCase())
 }
+
+/**
+ * Bonus types only an OWNER may approve, reject or mark paid, line by line (Sisu contest and heat cash wins; owner,
+ * 2026-12-16). Payroll admins (operations included) and regional approvers are refused on these lines in EVERY route
+ * that changes a bonus line's status. The owner check is `isOwnerProfile` (lib/super-admin.ts).
+ */
+export const OWNER_ONLY_BONUS_TYPES = new Set<string>(['sisu_contest', 'sisu_heat'])
+
+export function bonusLineNeedsOwner(bonusType: string | null | undefined): boolean {
+  return OWNER_ONLY_BONUS_TYPES.has(String(bonusType ?? ''))
+}
+
+export const OWNER_ONLY_BONUS_MESSAGE = 'Only an owner can approve contest and heat cash.'

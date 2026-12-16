@@ -91,7 +91,7 @@ export async function recordHeatProgress(
   admin: SupabaseClient,
   heat: HeatLite,
   values: Map<string, number>,
-  opts: { nowIso: string; onlyChanged?: boolean }
+  opts: { nowIso: string; onlyChanged?: boolean; cashOnPayroll?: boolean }
 ): Promise<HeatProgress[]> {
   const userIds = Array.from(values.keys())
   if (userIds.length === 0) return []
@@ -134,7 +134,7 @@ export async function recordHeatProgress(
     if (!previouslyQualified && value >= threshold) {
       const { data: flipRows, error: flipError } = await admin
         .from('spiff_achievements')
-        .update({ qualified: true, qualified_at: opts.nowIso, payout_amount: cashAmount })
+        .update({ qualified: true, qualified_at: opts.nowIso, payout_amount: cashAmount, ...(cashAmount != null && opts.cashOnPayroll ? { cash_on_payroll: true } : {}) })
         .eq('org_id', heat.org_id)
         .eq('spiff_program_id', heat.id)
         .eq('user_id', userId)
@@ -154,6 +154,17 @@ export async function recordHeatProgress(
     })
   }
   return out
+}
+
+/**
+ * Is a cash heat won now paid through payroll? Yes when the Sisu Phase 2 migration is applied and the company runs payroll
+ * in the CRM — decided at the moment of qualifying and stored on the win (`cash_on_payroll`), so a win is either on payroll
+ * or paid by hand, never both (review M2 / L7: no date cutoff). Only asked when the heat pays cash.
+ */
+export async function heatCashOnPayroll(admin: SupabaseClient, orgId: string, heats: ReadonlyArray<Pick<HeatLite, 'reward_type'>>): Promise<boolean> {
+  if (!heats.some((h) => h.reward_type === 'cash')) return false
+  const { contestsAvailable, companyUsesCrmPayroll } = await import('@/lib/sisu-contests-db')
+  return (await contestsAvailable(admin, orgId)) && (await companyUsesCrmPayroll(admin, orgId))
 }
 
 async function notifyQualified(admin: SupabaseClient, heat: HeatLite, userId: string) {
@@ -199,11 +210,12 @@ export async function syncHeatsForUser(admin: SupabaseClient, profile: { id: str
   const me = people.find((p) => p.id === profile.id)
   if (!me) return []
   const out: HeatProgress[] = []
-  for (const heat of (data ?? []) as HeatLite[]) {
-    if (!heatEligible(heat, me)) continue
+  const mine = ((data ?? []) as HeatLite[]).filter((h) => heatEligible(h, me))
+  const cashOnPayroll = await heatCashOnPayroll(admin, profile.org_id, mine)
+  for (const heat of mine) {
     const values = await computeHeatValues(admin, heat, [me])
     if (!values) continue
-    out.push(...(await recordHeatProgress(admin, heat, values, { nowIso })))
+    out.push(...(await recordHeatProgress(admin, heat, values, { nowIso, cashOnPayroll })))
   }
   return out
 }
@@ -224,6 +236,7 @@ export async function settleEndedHeats(admin: SupabaseClient, orgId: string, now
   const heats = (data ?? []) as HeatLite[]
   if (heats.length === 0) return { settled: 0, qualified: 0 }
   const people = await loadOrgPeople(admin, orgId)
+  const cashOnPayroll = await heatCashOnPayroll(admin, orgId, heats)
   let settled = 0
   let qualified = 0
   for (const heat of heats) {
@@ -231,7 +244,7 @@ export async function settleEndedHeats(admin: SupabaseClient, orgId: string, now
     const computed = await computeHeat(admin, heat, eligible)
     let progress: HeatProgress[] = []
     if (computed) {
-      progress = await recordHeatProgress(admin, heat, computed.values, { nowIso, onlyChanged: true })
+      progress = await recordHeatProgress(admin, heat, computed.values, { nowIso, onlyChanged: true, cashOnPayroll })
       qualified += progress.filter((p) => p.qualified && p.qualified_at === nowIso).length
     }
     const { data: done, error: doneError } = await admin
@@ -299,4 +312,28 @@ export async function alertStartedHeats(admin: SupabaseClient, orgId: string, no
     }
   }
   return sent
+}
+
+/**
+ * The pay date a rep sees for each of their cash heat wins: from THEIR payroll line for the heat (key
+ * `sisu:heat:<heat>:<person>`), once the owner approved it. The ONE reader for /sisu and the iPhone payload (the old
+ * achievement payroll_period_id is not written by anything).
+ */
+export async function loadHeatPayDates(admin: SupabaseClient, orgId: string, userId: string, heatIds: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  if (!heatIds.length) return out
+  const { heatCashKey } = await import('@/lib/sisu-contest-rules')
+  const { data } = await orgDb(admin, orgId)
+    .from('payroll_bonus_lines')
+    .select('source_key, status, period:payroll_periods!payroll_bonus_lines_payroll_period_id_fkey ( scheduled_pay_date )')
+    .eq('user_id', userId)
+    .in('source_key', heatIds.map((id) => heatCashKey(id, userId)))
+    .in('status', ['approved', 'paid'])
+  for (const row of (data ?? []) as Array<{ source_key: string; period: unknown }>) {
+    const period = Array.isArray(row.period) ? row.period[0] : row.period
+    const date = (period as { scheduled_pay_date?: string | null } | null)?.scheduled_pay_date
+    const heatId = row.source_key.split(':')[2]
+    if (date && heatId) out.set(heatId, date)
+  }
+  return out
 }

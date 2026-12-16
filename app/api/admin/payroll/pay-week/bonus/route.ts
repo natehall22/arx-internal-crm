@@ -7,6 +7,8 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { requirePayrollAdminApi } from '@/lib/payroll-admin-api'
 import { isUuid } from '@/lib/payroll-pay-week'
+import { bonusLineNeedsOwner, OWNER_ONLY_BONUS_MESSAGE } from '@/lib/payroll-admin-access'
+import { isOwnerProfile } from '@/lib/super-admin'
 import { isPeriodClaimedError, periodRefusalMessage } from '@/lib/payroll-periods'
 import { DEDUCTION_NEEDS_BONUSES_MESSAGE, isDeductionNeedsBonusesError } from '@/lib/crew-incentives'
 
@@ -25,9 +27,11 @@ export async function POST(request: NextRequest) {
   const { data: open } = await a.admin.from('payroll_periods').select('status, locked_at').eq('id', openPeriodId).eq('org_id', orgId).maybeSingle()
   if (!open || open.status !== 'open' || open.locked_at) return NextResponse.json({ error: 'This week is already approved' }, { status: 409 })
 
-  const { data: line } = await a.admin.from('payroll_bonus_lines').select('id, payroll_period_id, status').eq('id', id).eq('org_id', orgId).maybeSingle()
+  const { data: line } = await a.admin.from('payroll_bonus_lines').select('id, payroll_period_id, status, bonus_type').eq('id', id).eq('org_id', orgId).maybeSingle()
   if (!line) return NextResponse.json({ error: 'Bonus not found' }, { status: 404 })
   if (line.status !== 'pending_approval') return NextResponse.json({ error: 'This bonus was already handled' }, { status: 409 })
+  // Sisu contest / heat cash: owner only, line by line (payroll admins include operations).
+  if (bonusLineNeedsOwner(line.bonus_type as string | null) && !isOwnerProfile(a.profile as never)) return NextResponse.json({ error: OWNER_ONLY_BONUS_MESSAGE }, { status: 403 })
 
   // A bonus dropped into an earlier, already-approved week can't be paid there: it moves onto the open week as it is approved.
   const patch: Record<string, unknown> = { status: 'approved', reviewed_by: a.profile.id, reviewed_at: new Date().toISOString(), review_note: 'Approved on Pay this week' }

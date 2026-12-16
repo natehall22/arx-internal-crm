@@ -97,6 +97,9 @@ export async function mergeOrgSettings(
   // The nail box rates (admins, /api/admin/settings materials_coverage) and the add-on replaces keys `replaces:<item id>` (price book
   // editors, /api/admin/proposals via saveAddOnReplaces) are only ever written at path ['materialsOrder'].
   if (path.length === 0 && ('materialsOrder' in set || remove.includes('materialsOrder'))) return { error: 'materialsOrder is saved at path [materialsOrder]' }
+  // Sisu (the store's auto-approve switch, the door repeat window) is only ever written at path ['sisu'], and only by an
+  // owner's route (review L4: `storeAutoApprove` decides whether prize requests skip the owner). No route writes it yet.
+  if (path.length === 0 && ('sisu' in set || remove.includes('sisu'))) return { error: 'sisu is saved at path [sisu]' }
   if (Object.keys(set).length === 0 && remove.length === 0) return { error: null }
 
   const { error } = await client.rpc('merge_org_settings', { p_org_id: orgId, p_path: path, p_set: set, p_remove: remove })

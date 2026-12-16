@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-import { contestFormOptions, createContest, CONTESTS_UNAVAILABLE, listContests } from '@/lib/sisu-contests-db'
+import { contestFormOptions, createContest, contestsUnavailableFor, listContests } from '@/lib/sisu-contests-db'
 import { readJson, sisuRouteAuth } from '@/lib/sisu-route-auth'
 
 export const dynamic = 'force-dynamic'
@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 export async function GET() {
   const ctx = await sisuRouteAuth()
   if (ctx instanceof NextResponse) return ctx
-  if (!ctx.available) return NextResponse.json({ available: false, message: CONTESTS_UNAVAILABLE, contests: [] })
+  if (!ctx.available) return NextResponse.json({ available: false, message: contestsUnavailableFor(ctx.actor), contests: [] })
   const [contests, form] = await Promise.all([listContests(ctx.admin, ctx.orgId, ctx.actor.id), contestFormOptions(ctx.admin, ctx.orgId, ctx.actor)])
   return NextResponse.json({ available: true, contests, form })
 }

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { toast } from '@/components/ui/toast'
 import type { OwnerReview } from '@/lib/sisu-contests-db'
 
-export type ReviewPayload = ({ available: true } & OwnerReview) | { available: false; message: string }
+export type ReviewPayload = ({ available: true; canReviewFlags?: boolean } & OwnerReview) | { available: false; message: string }
 
 /** Owner / admin: contest prizes to hand out, and wins whose counted sale was later cancelled (KR-97; nothing clawed back). */
 export default function SisuReviewClient({ initial }: { initial?: ReviewPayload }) {
@@ -44,6 +44,17 @@ export default function SisuReviewClient({ initial }: { initial?: ReviewPayload 
         <Link href="/sisu/contests" className="inline-flex min-h-[44px] items-center rounded-ui bg-brand-700 px-4 text-base font-semibold text-white">Contests</Link>
         <Link href="/sisu/store" className="inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Prize store and requests</Link>
       </div>
+      {data.cashWaiting.length > 0 && (
+        <section className="rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Contest cash waiting">
+          <h2 className="text-lg font-bold text-ink">Contest cash waiting for a pay week</h2>
+          <p className="text-sm text-ink-muted">These contests are settled. Their cash goes on payroll as soon as a week is open (checked every hour).</p>
+          <ul className="mt-2 divide-y divide-surface-line">
+            {data.cashWaiting.map((c) => (
+              <li key={c.id} className="py-2 text-base text-ink">{c.contest}</li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="rounded-ui border border-surface-line bg-white p-4 shadow-sm" aria-label="Prizes to hand out">
         <h2 className="text-lg font-bold text-ink">Contest prizes to hand out</h2>
         {data.prizes.length === 0 ? (
@@ -69,7 +80,7 @@ export default function SisuReviewClient({ initial }: { initial?: ReviewPayload 
             {data.flags.map((f) => (
               <li key={`${f.kind}-${f.id}`} className="flex flex-wrap items-center gap-2 py-2">
                 <span className="min-w-0 flex-1 break-words text-base text-ink"><span className="font-semibold">{f.who}</span> · {f.what}</span>
-                <button type="button" onClick={() => act({ action: 'flag_reviewed', kind: f.kind, id: f.id }, 'Reviewed')} className="min-h-[44px] rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Reviewed</button>
+                {data.canReviewFlags && <Button variant="secondary" onClick={() => act({ action: 'flag_reviewed', kind: f.kind, id: f.id }, 'Reviewed')}>Reviewed</Button>}
               </li>
             ))}
           </ul>

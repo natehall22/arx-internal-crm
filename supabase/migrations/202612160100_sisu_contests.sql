@@ -11,11 +11,33 @@
 --    untouched and makes that mistake impossible.
 --  * Heats DO get two nullable columns on spiff_achievements (counted sales for the KR-97 flag) — that is extension.
 --
--- RLS: like the spiff_* tables, rows are readable inside the company only (entrant / ledger / redemption rows: the person's
--- own, or an admin/manager). UNLIKE spiff_* there are NO insert/update/delete policies for signed-in users: every write
--- is made by the service client inside the ONE gated function (create contest, settle, redemption), with an audit row.
+-- RLS: company-scoped reads; NO insert/update/delete policies for signed-in users (every write is made by the service
+-- client inside the ONE gated function — create contest, settle, redemption — with an audit row).
+-- Money is hidden as the screens hide it (review M4): `sisu_contests.rewards` (cash per place) and
+-- `sisu_contest_entrants.cash_amount` are readable through a user-token client ONLY by the company's owners / admins
+-- (`sisu_is_org_admin`), plus a person's OWN entrant row. Managers and reps read boards through the app (service client,
+-- which strips amounts). Ledger / redemptions (points, no money): own rows or admin / manager, like spiff_achievements.
+--
+-- Assertions (run as a rep / a sales manager in a rolled-back transaction after applying):
+--   SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claims = '{"sub":"<rep uuid>"}';
+--   SELECT count(*) FROM sisu_contests;                                     -- expect 0
+--   SELECT count(*) FROM sisu_contest_entrants WHERE user_id <> '<rep uuid>'; -- expect 0
+--   (same with a sales_manager uuid: both 0; with an owner / admin uuid: the company's rows)
 
 SET LOCAL lock_timeout = '5s';
+
+-- Owner / admin of their own company (role owner or admin, or the super-admin flag), active. SECURITY DEFINER so the
+-- policies can read users without recursing through users' own RLS.
+CREATE OR REPLACE FUNCTION public.sisu_is_org_admin(p_org uuid) RETURNS boolean
+  LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.users u
+     WHERE u.id = auth.uid() AND u.org_id = p_org AND COALESCE(u.active, true)
+       AND (u.role IN ('owner', 'admin') OR COALESCE(u.is_super_admin, false))
+  )
+$$;
+REVOKE ALL ON FUNCTION public.sisu_is_org_admin(uuid) FROM public, anon;
+GRANT EXECUTE ON FUNCTION public.sisu_is_org_admin(uuid) TO authenticated;
 
 -- 1. Contests -----------------------------------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.sisu_contests (
@@ -40,6 +62,8 @@ CREATE TABLE IF NOT EXISTS public.sisu_contests (
   placed_at timestamptz NULL,
   settled_at timestamptz NULL,
   refreshed_at timestamptz NULL,
+  -- Settled, but a cash line could not go on a pay week yet (retried hourly; the owner sees it on Today).
+  cash_waiting_at timestamptz NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS sisu_contests_org_window_idx ON public.sisu_contests (org_id, status, ends_at);
@@ -48,7 +72,7 @@ ALTER TABLE public.sisu_contests ENABLE ROW LEVEL SECURITY;
 REVOKE INSERT, UPDATE, DELETE ON public.sisu_contests FROM anon, authenticated;
 DROP POLICY IF EXISTS sisu_contests_org_select ON public.sisu_contests;
 CREATE POLICY sisu_contests_org_select ON public.sisu_contests
-  FOR SELECT USING (org_id = get_user_org_id(auth.uid()));
+  FOR SELECT USING (org_id = get_user_org_id(auth.uid()) AND public.sisu_is_org_admin(org_id));
 
 -- 2. Entrants (one row per person per contest; frozen at creation) + their final result ----------------------------------
 CREATE TABLE IF NOT EXISTS public.sisu_contest_entrants (
@@ -75,6 +99,8 @@ CREATE TABLE IF NOT EXISTS public.sisu_contest_entrants (
   sale_cancelled_at timestamptz NULL,
   flag_reviewed_at timestamptz NULL,
   flag_reviewed_by uuid NULL REFERENCES public.users(id) ON DELETE SET NULL,
+  -- The results message was sent (once; a run that stops part-way is finished by the next).
+  result_notified_at timestamptz NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT sisu_contest_entrants_once UNIQUE (org_id, contest_id, user_id)
 );
@@ -84,9 +110,13 @@ ALTER TABLE public.sisu_contest_entrants ENABLE ROW LEVEL SECURITY;
 REVOKE INSERT, UPDATE, DELETE ON public.sisu_contest_entrants FROM anon, authenticated;
 DROP POLICY IF EXISTS sisu_contest_entrants_select ON public.sisu_contest_entrants;
 CREATE POLICY sisu_contest_entrants_select ON public.sisu_contest_entrants
-  FOR SELECT USING (org_id = get_user_org_id(auth.uid()) AND (user_id = auth.uid() OR is_admin_or_manager(auth.uid())));
+  FOR SELECT USING (org_id = get_user_org_id(auth.uid()) AND (user_id = auth.uid() OR public.sisu_is_org_admin(org_id)));
 
 -- 3. Points ledger (append-only; balance = SUM(delta)) -------------------------------------------------------------------
+-- ON DELETE: a person is never deleted (users are deactivated; RESTRICT keeps it so). A deleted company takes its rows
+-- (CASCADE). A contest is never deleted once it has entrants with places (cancel is a status); SET NULL keeps the row and
+-- its reason text if one ever is. The append-only trigger also refuses the UPDATE that SET NULL would do, so such a
+-- delete fails loudly instead of silently rewriting the ledger.
 CREATE TABLE IF NOT EXISTS public.sisu_points_ledger (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   org_id uuid NOT NULL REFERENCES public.orgs(id) ON DELETE CASCADE,
@@ -105,7 +135,8 @@ CREATE TABLE IF NOT EXISTS public.sisu_points_ledger (
 );
 CREATE INDEX IF NOT EXISTS sisu_points_ledger_user_idx ON public.sisu_points_ledger (org_id, user_id);
 ALTER TABLE public.sisu_points_ledger ENABLE ROW LEVEL SECURITY;
-REVOKE INSERT, UPDATE, DELETE ON public.sisu_points_ledger FROM anon, authenticated;
+-- TRUNCATE skips row triggers, so the append-only trigger would not stop it: nobody but the service role may truncate.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.sisu_points_ledger FROM anon, authenticated;
 DROP POLICY IF EXISTS sisu_points_ledger_select ON public.sisu_points_ledger;
 CREATE POLICY sisu_points_ledger_select ON public.sisu_points_ledger
   FOR SELECT USING (org_id = get_user_org_id(auth.uid()) AND (user_id = auth.uid() OR is_admin_or_manager(auth.uid())));
@@ -175,6 +206,9 @@ REVOKE ALL ON public.sisu_audit_log FROM anon, authenticated;
 ALTER TABLE public.spiff_programs ADD COLUMN IF NOT EXISTS start_alerted_at timestamptz NULL;
 -- Heats already live when this is applied are marked as announced (no burst of late "has started" pushes).
 UPDATE public.spiff_programs SET start_alerted_at = now() WHERE start_alerted_at IS NULL AND starts_at <= now();
+-- A cash win that qualified after this migration in a company running payroll here is paid ONLY as a payroll line
+-- (set at the qualify flip, lib/sisu-heats.ts); NULL = paid by hand as before (the Payout Queue shows it payable).
+ALTER TABLE public.spiff_achievements ADD COLUMN IF NOT EXISTS cash_on_payroll boolean NULL;
 ALTER TABLE public.spiff_achievements ADD COLUMN IF NOT EXISTS counted_sale_ids uuid[] NULL;
 ALTER TABLE public.spiff_achievements ADD COLUMN IF NOT EXISTS sale_cancelled_at timestamptz NULL;
 ALTER TABLE public.spiff_achievements ADD COLUMN IF NOT EXISTS flag_reviewed_at timestamptz NULL;

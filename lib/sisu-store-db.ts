@@ -120,6 +120,8 @@ export async function requestRedemption(admin: SupabaseClient, orgId: string, ac
   return { ok: true, id, status }
 }
 
+const handOutLedgerRow = (r: Redemption, actorId: string) => ({ user_id: r.user_id, delta: -r.points, reason: `Prize: ${r.item_name}`, source: 'redemption', source_key: redemptionPointsKey(r.id), redemption_id: r.id, created_by: actorId })
+
 /**
  * Move a request one step: approve / decline / hand out (the owner) or cancel (the rep, their own, still requested).
  * Hand-out takes the points off: the status flips first (conditional), then ONE ledger row keyed by the request; if the
@@ -131,6 +133,13 @@ export async function actOnRedemption(admin: SupabaseClient, orgId: string, acto
   const r = data as Redemption | null
   if (!r) return { ok: false, status: 404, error: 'Not found' }
   if (action === 'cancel' ? r.user_id !== actor.id : !mayRunStore(actor)) return { ok: false, status: 403, error: action === 'cancel' ? 'Only the person who asked can cancel it.' : 'Only the owner approves and hands out prizes.' }
+  // Hand-out tapped again (e.g. the first answer was lost): finish it — the ledger row is keyed by the request, so the
+  // points come off at most once — and answer as done.
+  if (action === 'hand_out' && r.status === 'handed_out') {
+    const { error } = await db.from('sisu_points_ledger').insert(handOutLedgerRow(r, actor.id))
+    if (error && (error as { code?: string }).code !== '23505') return { ok: false, status: 500, error: 'The points could not be taken off. Try again.' }
+    return { ok: true, status: 'handed_out' }
+  }
   const next = nextRedemptionStatus(r.status, action)
   if (!next) return { ok: false, status: 409, error: `It is ${r.status.replace('_', ' ')}; that step is not possible now.` }
   const nowIso = now.toISOString()
@@ -140,7 +149,7 @@ export async function actOnRedemption(admin: SupabaseClient, orgId: string, acto
   const { data: flipped } = await db.from('sisu_prize_redemptions').update(patch).eq('id', id).eq('status', r.status).select('id')
   if (!(flipped?.length ?? 0)) return { ok: false, status: 409, error: 'Someone just changed this request. Reload.' }
   if (action === 'hand_out') {
-    const { error } = await db.from('sisu_points_ledger').insert({ user_id: r.user_id, delta: -r.points, reason: `Prize: ${r.item_name}`, source: 'redemption', source_key: redemptionPointsKey(r.id), redemption_id: r.id, created_by: actor.id })
+    const { error } = await db.from('sisu_points_ledger').insert(handOutLedgerRow(r, actor.id))
     if (error && (error as { code?: string }).code !== '23505') {
       await db.from('sisu_prize_redemptions').update({ status: r.status, handed_out_by: null, handed_out_at: null }).eq('id', id).eq('status', 'handed_out')
       return { ok: false, status: 500, error: 'The points could not be taken off. Nothing changed; try again.' }

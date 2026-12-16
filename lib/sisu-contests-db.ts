@@ -28,6 +28,7 @@ import {
   contestCashKey,
   contestPointsKey,
   decideContestCreate,
+  hasCash,
   heatCashKey,
   isContestAdmin,
   mayCreateContests,
@@ -72,8 +73,10 @@ export type ContestRow = {
   placed_at: string | null
   settled_at: string | null
   refreshed_at: string | null
+  /** Settled, but a cash line could not go on a pay week yet (retried hourly; shown to the owner). */
+  cash_waiting_at: string | null
 }
-const CONTEST_COLS = 'id, org_id, created_by, name, format, metric, starts_at, ends_at, parent_id, rewards, status, start_alerted_at, settle_claimed_at, placed_at, settled_at, refreshed_at'
+const CONTEST_COLS = 'id, org_id, created_by, name, format, metric, starts_at, ends_at, parent_id, rewards, status, start_alerted_at, settle_claimed_at, placed_at, settled_at, refreshed_at, cash_waiting_at'
 
 export type EntrantRow = {
   id: string
@@ -90,17 +93,25 @@ export type EntrantRow = {
   prize_status: 'awarded' | 'handed_out' | null
   counted_sale_ids: string[] | null
   sale_cancelled_at: string | null
+  result_notified_at?: string | null
 }
-const ENTRANT_COLS = 'id, contest_id, user_id, team_manager_id, value, rank, passed_alert_at, place, points_awarded, cash_amount, prize, prize_status, counted_sale_ids, sale_cancelled_at'
+const ENTRANT_COLS = 'id, contest_id, user_id, team_manager_id, value, rank, passed_alert_at, place, points_awarded, cash_amount, prize, prize_status, counted_sale_ids, sale_cancelled_at, result_notified_at'
 
-/** Heats that qualify from this instant on are paid through payroll lines (earlier wins predate Phase 2). */
-export const SISU_CASH_SINCE = '2026-12-16T00:00:00.000Z'
+/** Thrown when a run is out of time: the contest's claim is released and the next hour carries on. */
+class OutOfTime extends Error {}
+const checkBudget = (deadline: number) => {
+  if (Date.now() > deadline) throw new OutOfTime('sisu settle out of time')
+}
+
 const SETTLE_CLAIM_STALE_MS = 10 * 60_000
 const REFRESH_EVERY_MS = 60_000
 const CASH_LOOKBACK_DAYS = 90
 const FLAG_LOOKBACK_DAYS = 180
 
-export const CONTESTS_UNAVAILABLE = 'Contests are not switched on yet: the database update for them (202612160100) is waiting for the owner.'
+/** Owners / admins: what to do. Everyone else: nothing to do (and the buttons are hidden for them). Plain words. */
+export const CONTESTS_UNAVAILABLE = 'Contests and the prize store are not switched on yet. They need one database update that is waiting for the owner to approve.'
+export const CONTESTS_NOT_OPEN = 'Contests are not open yet.'
+export const contestsUnavailableFor = (actor: ContestActor): string => (isContestAdmin(actor) ? CONTESTS_UNAVAILABLE : CONTESTS_NOT_OPEN)
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Availability, audit
@@ -123,6 +134,20 @@ export async function writeSisuAudit(admin: SupabaseClient, orgId: string, actor
 }
 
 const isUniqueViolation = (e: unknown) => (e as { code?: string } | null)?.code === '23505'
+
+/**
+ * Does this company run its payroll in the CRM? Yes only when it has APPROVED a pay week here in the last 120 days (a
+ * week that is no longer open). Open weeks don't count: placement paths create those themselves (review M3), so they
+ * would prove nothing. Sisu cash (a pending payroll line) is offered only when this is true; otherwise contests use
+ * points and prizes, and heat cash stays paid by hand. A read error is "no" (fail closed: no week is ever created).
+ */
+export async function companyUsesCrmPayroll(admin: SupabaseClient, orgId: string, now = new Date()): Promise<boolean> {
+  const since = new Date(now.getTime() - 120 * 86_400_000).toISOString()
+  const { data, error } = await orgDb(admin, orgId).from('payroll_periods').select('id').neq('status', 'open').gte('cutoff_at', since).limit(1)
+  return !error && (data?.length ?? 0) > 0
+}
+
+export const CASH_NEEDS_PAYROLL = 'Cash rewards go on payroll, and this company does not run payroll here yet. Use points or a prize.'
 
 // ---------------------------------------------------------------------------------------------------------------------
 // People
@@ -167,6 +192,7 @@ export async function planContest(admin: SupabaseClient, orgId: string, actor: C
   if ('error' in resolved) return { ok: false as const, status: 400 as const, error: resolved.error }
   const decision = decideContestCreate(actor, people, { format: input.format, entrantIds: resolved.entrants.map((e) => e.userId), teamManagerIds: input.teamManagerIds, rewards: input.rewards })
   if (!decision.ok) return { ok: false as const, status: 403 as const, error: decision.error }
+  if (hasCash(input.rewards) && !(await companyUsesCrmPayroll(admin, orgId, now))) return { ok: false as const, status: 400 as const, error: CASH_NEEDS_PAYROLL }
   return { ok: true as const, input, entrants: resolved.entrants, zone, names }
 }
 
@@ -218,13 +244,18 @@ async function insertEntrants(admin: SupabaseClient, orgId: string, contestId: s
   if (error) throw new Error(error.message)
 }
 
-/** Cancel before it settles: an admin, or the manager who made it. One function, audited. */
-export async function cancelContest(admin: SupabaseClient, orgId: string, actor: ContestActor, contestId: string): Promise<{ ok: true } | { ok: false; status: 403 | 404 | 409; error: string }> {
+/**
+ * Cancel before it settles. Cancelling VOIDS everything it would award (no places, points, prizes or cash). Before the end:
+ * an owner / admin, or the manager who made it. After the end (results not in yet): owners / admins only, since people may
+ * already know they won. One function, audited.
+ */
+export async function cancelContest(admin: SupabaseClient, orgId: string, actor: ContestActor, contestId: string, now = new Date()): Promise<{ ok: true } | { ok: false; status: 403 | 404 | 409; error: string }> {
   const db = orgDb(admin, orgId)
-  const { data } = await db.from('sisu_contests').select('id, created_by, status, parent_id').eq('id', contestId).maybeSingle()
-  const c = data as Pick<ContestRow, 'id' | 'created_by' | 'status' | 'parent_id'> | null
+  const { data } = await db.from('sisu_contests').select('id, created_by, status, parent_id, ends_at').eq('id', contestId).maybeSingle()
+  const c = data as Pick<ContestRow, 'id' | 'created_by' | 'status' | 'parent_id' | 'ends_at'> | null
   if (!c) return { ok: false, status: 404, error: 'Not found' }
   if (!isContestAdmin(actor) && c.created_by !== actor.id) return { ok: false, status: 403, error: 'Only an admin or the person who made it can cancel it.' }
+  if (!isContestAdmin(actor) && now.getTime() >= Date.parse(c.ends_at)) return { ok: false, status: 403, error: 'It has ended. Only an owner or admin can cancel it now (that voids its rewards).' }
   if (c.parent_id) return { ok: false, status: 409, error: 'Cancel the season, not one week.' }
   const { data: flipped } = await db.from('sisu_contests').update({ status: 'cancelled' }).eq('id', contestId).eq('status', 'open').select('id')
   if (!(flipped?.length ?? 0)) return { ok: false, status: 409, error: 'It is already settling or settled.' }
@@ -400,7 +431,7 @@ export async function loadContestBoard(admin: SupabaseClient, orgId: string, vie
     valueLabel: contest.format === 'season' ? `${CONTEST_METRIC_LABELS[contest.metric]} (season total)` : CONTEST_METRIC_LABELS[contest.metric],
     weeks: ((kids ?? []) as Array<Pick<ContestRow, 'id' | 'name' | 'starts_at' | 'ends_at' | 'status'>>).map((k) => ({ id: k.id, name: k.name, startsAt: k.starts_at, endsAt: k.ends_at, phase: phaseOf(k, now) })),
     parent,
-    canCancel: (contest.status === 'open') && !contest.parent_id && (admins || contest.created_by === viewer.id),
+    canCancel: contest.status === 'open' && !contest.parent_id && (admins || (contest.created_by === viewer.id && now.getTime() < Date.parse(contest.ends_at))),
     asOf: now.toISOString(),
     timeZone: await loadOrgTimeZone(admin, orgId),
   }
@@ -467,8 +498,13 @@ export async function contestFormOptions(admin: SupabaseClient, orgId: string, a
   const { ownTeamOf } = await import('@/lib/sisu-contest-rules')
   const pool = adminActor ? people.map((p) => p.id) : Array.from(ownTeamOf(people, actor.id) ?? [])
   const reps = people.filter((p) => pool.includes(p.id) && isCompetitor(p.id)).map((p) => ({ id: p.id, name: p.full_name || 'Unknown' })).sort((a, b) => a.name.localeCompare(b.name))
-  const teams = adminActor ? people.filter((p) => p.active !== false && ownTeamOf(people, p.id)).map((p) => ({ id: p.id, name: `${p.full_name || 'Unknown'}'s team` })).sort((a, b) => a.name.localeCompare(b.name)) : []
-  return { canCreate: mayCreateContests(actor), canSetCash: adminActor, reps, teams, timeZone: await loadOrgTimeZone(admin, orgId) }
+  const teams = adminActor
+    ? people
+        .filter((p) => p.active !== false && ownTeamOf(people, p.id))
+        .map((p) => ({ id: p.id, name: `${p.full_name || 'Unknown'}'s team`, members: Array.from(ownTeamOf(people, p.id) ?? []).filter(isCompetitor).length }))
+        .sort((a, b) => a.name.localeCompare(b.name))
+    : []
+  return { canCreate: mayCreateContests(actor), canSetCash: adminActor && (await companyUsesCrmPayroll(admin, orgId)), reps, teams, timeZone: await loadOrgTimeZone(admin, orgId) }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -497,7 +533,7 @@ export async function alertStartedContests(admin: SupabaseClient, orgId: string,
 export type SettleSummary = { settled: number; waiting: number; cashDeferred: number }
 
 /** Every contest whose end has passed, weeks before their season (same end time: the week first). */
-export async function settleEndedContests(admin: SupabaseClient, orgId: string, now = new Date()): Promise<SettleSummary> {
+export async function settleEndedContests(admin: SupabaseClient, orgId: string, now = new Date(), deadline = Infinity): Promise<SettleSummary> {
   const out: SettleSummary = { settled: 0, waiting: 0, cashDeferred: 0 }
   const db = orgDb(admin, orgId)
   const { data, error } = await db.from('sisu_contests').select(CONTEST_COLS).in('status', ['open', 'settling']).lte('ends_at', now.toISOString()).order('ends_at', { ascending: true }).limit(100)
@@ -506,7 +542,8 @@ export async function settleEndedContests(admin: SupabaseClient, orgId: string, 
   if (!due.length) return out
   const comp = await loadCompetitors(admin, orgId)
   for (const c of due) {
-    const r = await settleContest(admin, c, comp.names, now)
+    if (Date.now() > deadline) break // out of time: the next hour carries on
+    const r = await settleContest(admin, c, comp.names, now, deadline)
     if (r === 'settled') out.settled += 1
     else if (r === 'waiting') out.waiting += 1
     else if (typeof r === 'number') out.cashDeferred += r
@@ -515,7 +552,7 @@ export async function settleEndedContests(admin: SupabaseClient, orgId: string, 
 }
 
 /** One contest. Returns 'settled', 'waiting' (season with an open week / claimed elsewhere) or the deferred cash count. */
-export async function settleContest(admin: SupabaseClient, contest: ContestRow, names: Map<string, string>, now: Date): Promise<'settled' | 'waiting' | number> {
+export async function settleContest(admin: SupabaseClient, contest: ContestRow, names: Map<string, string>, now: Date, deadline = Infinity): Promise<'settled' | 'waiting' | number> {
   const db = orgDb(admin, contest.org_id)
   const nowIso = now.toISOString()
   const stale = new Date(now.getTime() - SETTLE_CLAIM_STALE_MS).toISOString()
@@ -571,28 +608,39 @@ export async function settleContest(admin: SupabaseClient, contest: ContestRow, 
         return 'waiting'
       }
       entrants = await loadEntrants(admin, mine.org_id, [mine.id])
-      await notifyResults(admin, mine, entrants)
     }
+    // Results messages: once per entrant (a conditional flip on `result_notified_at`), so a run that stops part-way
+    // (time budget, crash) is finished by the next one and nobody hears twice.
+    await notifyResults(admin, mine, entrants, deadline)
     // 3. Awards (idempotent by source key).
     await writeContestPoints(admin, mine, entrants)
-    const cash = await placeSisuCash(admin, mine.org_id, contestCashLines(mine, entrants), now)
-    if (cash.deferred > 0) {
-      await release('settling')
-      return cash.deferred
-    }
-    // 4. Done.
-    const { data: done } = await db.from('sisu_contests').update({ status: 'settled', settled_at: nowIso, settle_claimed_at: null }).eq('id', mine.id).eq('status', 'settling').eq('settle_claimed_at', nowIso).select('id')
-    return (done?.length ?? 0) > 0 ? 'settled' : 'waiting'
+    const cash = await placeContestCash(admin, mine, entrants, now)
+    // 4. Done. A line that could not go on a pay week yet never holds the contest in the settle queue (review M3): it
+    // settles as "cash waiting", the owner sees it on Today, and `retryWaitingCash` places it once a week is open.
+    const { data: done } = await db
+      .from('sisu_contests')
+      .update({ status: 'settled', settled_at: nowIso, settle_claimed_at: null, cash_waiting_at: cash.deferred > 0 ? nowIso : null })
+      .eq('id', mine.id)
+      .eq('status', 'settling')
+      .eq('settle_claimed_at', nowIso)
+      .select('id')
+    if (!(done?.length ?? 0)) return 'waiting'
+    return cash.deferred > 0 ? cash.deferred : 'settled'
   } catch (e) {
-    console.error('[sisu] contest settle failed:', mine.id, e)
+    if (!(e instanceof OutOfTime)) console.error('[sisu] contest settle failed:', mine.id, e)
     await release(mine.placed_at ? 'settling' : 'open').catch(() => undefined)
     return 'waiting'
   }
 }
 
-async function notifyResults(admin: SupabaseClient, contest: ContestRow, entrants: EntrantRow[]) {
+async function notifyResults(admin: SupabaseClient, contest: ContestRow, entrants: EntrantRow[], deadline: number) {
   if (contest.parent_id) return // a season week: the season's own result is the message
+  const db = orgDb(admin, contest.org_id)
   for (const e of entrants) {
+    if (e.result_notified_at) continue
+    checkBudget(deadline)
+    const { data: mine } = await db.from('sisu_contest_entrants').update({ result_notified_at: new Date().toISOString() }).eq('id', e.id).is('result_notified_at', null).select('id')
+    if (!(mine?.length ?? 0)) continue
     const reward = rewardWords({ cashCents: Math.round(Number(e.cash_amount ?? 0) * 100), points: e.points_awarded, prize: e.prize }, { showCash: true })
     const body = e.place
       ? `You placed ${ordinal(e.place)} in ${contest.name}.${reward ? ` ${reward}.` : ''}`
@@ -633,6 +681,29 @@ export function contestCashLines(contest: Pick<ContestRow, 'id' | 'name' | 'ends
     }))
 }
 
+/** A contest's cash lines, only for a company that runs payroll here (else nothing is placed and no week is made). */
+async function placeContestCash(admin: SupabaseClient, contest: ContestRow, entrants: EntrantRow[], now: Date) {
+  const lines = contestCashLines(contest, entrants)
+  if (!lines.length) return { proposed: 0, existing: 0, deferred: 0 }
+  if (!(await companyUsesCrmPayroll(admin, contest.org_id, now))) return { proposed: 0, existing: 0, deferred: lines.length }
+  return placeSisuCash(admin, contest.org_id, lines, now)
+}
+
+/** Settled contests whose cash is waiting: place it (once ever, by source key) and clear the flag when nothing is left. */
+export async function retryWaitingCash(admin: SupabaseClient, orgId: string, now = new Date()): Promise<number> {
+  const db = orgDb(admin, orgId)
+  const { data, error } = await db.from('sisu_contests').select(CONTEST_COLS).eq('status', 'settled').not('cash_waiting_at', 'is', null).order('cash_waiting_at', { ascending: true }).limit(50)
+  if (error || !(data ?? []).length) return 0
+  let cleared = 0
+  for (const c of data as ContestRow[]) {
+    const r = await placeContestCash(admin, c, await loadEntrants(admin, orgId, [c.id]), now)
+    if (r.deferred > 0) continue
+    const { data: done } = await db.from('sisu_contests').update({ cash_waiting_at: null }).eq('id', c.id).eq('cash_waiting_at', c.cash_waiting_at).select('id')
+    cleared += done?.length ?? 0
+  }
+  return cleared
+}
+
 /** Cash wins → pending payroll lines through THE placement path (crew incentives' `placeLines`). An owner approves each. */
 export async function placeSisuCash(admin: SupabaseClient, orgId: string, lines: PlaceableLine[], now: Date) {
   if (!lines.length) return { proposed: 0, existing: 0, deferred: 0 }
@@ -642,19 +713,35 @@ export async function placeSisuCash(admin: SupabaseClient, orgId: string, lines:
 }
 
 /**
- * Qualified CASH heats → pending payroll lines (Phase 1 stored the amount as a win pending payroll; this places it).
- * Completed heats only, qualified since SISU_CASH_SINCE, once ever per (heat, person). Also retries contests left in
- * `settling` by a deferred line (their settle is re-run by `settleEndedContests`).
+ * Qualified CASH heats → pending payroll lines. Only wins marked `cash_on_payroll` when they qualified (migration applied
+ * and the company running payroll here, decided in lib/sisu-heats.ts): never a win that might already have been paid by
+ * hand. Completed heats in the last CASH_LOOKBACK_DAYS, once ever per (heat, person). Reads are paged (no hidden limit).
  */
 export async function placeHeatCash(admin: SupabaseClient, orgId: string, now = new Date()) {
   const db = orgDb(admin, orgId)
-  const since = new Date(Math.max(Date.parse(SISU_CASH_SINCE), now.getTime() - CASH_LOOKBACK_DAYS * 86_400_000)).toISOString()
-  const { data: heats, error } = await db.from('spiff_programs').select('id, name, ends_at').eq('status', 'completed').eq('reward_type', 'cash').gte('ends_at', since)
+  const since = new Date(now.getTime() - CASH_LOOKBACK_DAYS * 86_400_000).toISOString()
+  const { data: heats, error } = await db.from('spiff_programs').select('id, name, ends_at').eq('status', 'completed').eq('reward_type', 'cash').gte('ends_at', since).limit(500)
   if (error || !(heats ?? []).length) return { proposed: 0, existing: 0, deferred: 0 }
   const byId = new Map(((heats ?? []) as Array<{ id: string; name: string; ends_at: string }>).map((h) => [h.id, h]))
-  const { data: wins, error: winsError } = await db.from('spiff_achievements').select('id, spiff_program_id, user_id, payout_amount, qualified_at').eq('qualified', true).gte('qualified_at', SISU_CASH_SINCE).in('spiff_program_id', Array.from(byId.keys()))
-  if (winsError) return { proposed: 0, existing: 0, deferred: 0 }
-  const lines: PlaceableLine[] = ((wins ?? []) as Array<{ id: string; spiff_program_id: string; user_id: string; payout_amount: number | string | null }>)
+  type WinRow = { id: string; spiff_program_id: string; user_id: string; payout_amount: number | string | null }
+  const wins: WinRow[] = []
+  const ids = Array.from(byId.keys())
+  for (let i = 0; i < ids.length; i += 100) {
+    for (let from = 0; ; from += 1000) {
+      const { data, error: winsError } = await db
+        .from('spiff_achievements')
+        .select('id, spiff_program_id, user_id, payout_amount')
+        .eq('qualified', true)
+        .eq('cash_on_payroll', true)
+        .in('spiff_program_id', ids.slice(i, i + 100))
+        .order('id', { ascending: true })
+        .range(from, from + 999)
+      if (winsError) return { proposed: 0, existing: 0, deferred: 0 }
+      wins.push(...((data ?? []) as WinRow[]))
+      if ((data ?? []).length < 1000) break
+    }
+  }
+  const lines: PlaceableLine[] = wins
     .filter((w) => Number(w.payout_amount ?? 0) > 0)
     .map((w) => {
       const h = byId.get(w.spiff_program_id) as { id: string; name: string; ends_at: string }
@@ -715,8 +802,8 @@ export async function cancelledSaleIds(admin: SupabaseClient, orgId: string, ids
 }
 
 /** The hourly Sisu job's contest part (inside /api/cron/sync-setter-ramp; no new cron). Each step on its own. */
-export async function runContestHour(admin: SupabaseClient, orgId: string, now = new Date()) {
-  const result = { started: 0, settled: 0, waiting: 0, cashDeferred: 0, heatCash: 0, flagged: 0 }
+export async function runContestHour(admin: SupabaseClient, orgId: string, now = new Date(), deadline = Infinity) {
+  const result = { started: 0, settled: 0, waiting: 0, cashDeferred: 0, cashCleared: 0, heatCash: 0, flagged: 0 }
   if (!(await contestsAvailable(admin, orgId))) return result
   const step = async <T>(name: string, run: () => Promise<T>): Promise<T | null> => {
     try {
@@ -727,8 +814,10 @@ export async function runContestHour(admin: SupabaseClient, orgId: string, now =
     }
   }
   result.started = (await step('start alerts', () => alertStartedContests(admin, orgId, now))) ?? 0
-  const s = await step('settle', () => settleEndedContests(admin, orgId, now))
+  const s = await step('settle', () => settleEndedContests(admin, orgId, now, deadline))
+  if (Date.now() > deadline) return result
   if (s) Object.assign(result, { settled: s.settled, waiting: s.waiting, cashDeferred: s.cashDeferred })
+  result.cashCleared = (await step('waiting cash', () => retryWaitingCash(admin, orgId, now))) ?? 0
   result.heatCash = (await step('heat cash', () => placeHeatCash(admin, orgId, now)))?.proposed ?? 0
   result.flagged = (await step('KR-97 flags', () => flagCancelledSales(admin, orgId, now))) ?? 0
   return result
@@ -741,16 +830,19 @@ export async function runContestHour(admin: SupabaseClient, orgId: string, now =
 export type OwnerReview = {
   flags: Array<{ kind: 'contest' | 'heat'; id: string; who: string; what: string }>
   prizes: Array<{ id: string; who: string; prize: string; contest: string }>
+  /** Settled contests whose cash is not on a pay week yet (retried every hour). */
+  cashWaiting: Array<{ id: string; contest: string }>
 }
 
 /** What the owner has to look at: wins whose sale was cancelled (unreviewed) and contest prizes not handed out yet. */
 export async function loadOwnerReview(admin: SupabaseClient, orgId: string): Promise<OwnerReview> {
   const db = orgDb(admin, orgId)
-  const [flagRes, heatFlagRes, prizeRes, comp] = await Promise.all([
+  const [flagRes, heatFlagRes, prizeRes, comp, waitingRes] = await Promise.all([
     db.from('sisu_contest_entrants').select('id, user_id, contest_id, place').not('sale_cancelled_at', 'is', null).is('flag_reviewed_at', null).limit(50),
     db.from('spiff_achievements').select('id, user_id, spiff_program_id').not('sale_cancelled_at', 'is', null).is('flag_reviewed_at', null).limit(50),
     db.from('sisu_contest_entrants').select('id, user_id, contest_id, prize').eq('prize_status', 'awarded').limit(100),
     loadCompetitors(admin, orgId),
+    db.from('sisu_contests').select('id, name').eq('status', 'settled').not('cash_waiting_at', 'is', null).limit(50),
   ])
   const contestIds = Array.from(new Set([...((flagRes.data ?? []) as Array<{ contest_id: string }>), ...((prizeRes.data ?? []) as Array<{ contest_id: string }>)].map((r) => r.contest_id)))
   const heatIds = Array.from(new Set(((heatFlagRes.data ?? []) as Array<{ spiff_program_id: string }>).map((r) => r.spiff_program_id)))
@@ -767,6 +859,7 @@ export async function loadOwnerReview(admin: SupabaseClient, orgId: string): Pro
       ...((heatFlagRes.error ? [] : heatFlagRes.data ?? []) as Array<{ id: string; user_id: string; spiff_program_id: string }>).map((r) => ({ kind: 'heat' as const, id: r.id, who: who(r.user_id), what: `Heat — ${hName.get(r.spiff_program_id) ?? 'Heat'}` })),
     ],
     prizes: ((prizeRes.error ? [] : prizeRes.data ?? []) as Array<{ id: string; user_id: string; contest_id: string; prize: string }>).map((r) => ({ id: r.id, who: who(r.user_id), prize: r.prize, contest: cName.get(r.contest_id) ?? 'Contest' })),
+    cashWaiting: ((waitingRes.error ? [] : waitingRes.data ?? []) as Array<{ id: string; name: string }>).map((c) => ({ id: c.id, contest: c.name })),
   }
 }
 

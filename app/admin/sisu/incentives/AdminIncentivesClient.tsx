@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { buildPayoutCsv, heatWinOnPayroll, ON_PAYROLL_LABEL } from '@/lib/sisu-cash'
 import { usePathname, useRouter } from 'next/navigation'
 import type {
   Heat,
@@ -768,29 +769,23 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
   }
 
   const exportCycleCSV = (cycle: IncentiveCycle) => {
-    const rows = payoutAchievements.filter((a) => a.qualified)
-    if (rows.length === 0) {
+    if (payoutAchievements.filter((a) => a.qualified).length === 0) {
       toast('No qualified winners to export')
       return
     }
-    // Escape a CSV field: wrap in quotes, double any internal quotes, strip leading
-    // formula injection chars (=, +, -, @) to prevent spreadsheet formula injection
-    function csvField(raw: string | number | null | undefined): string {
-      const s = String(raw ?? '')
-      const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s
-      return `"${safe.replace(/"/g, '""')}"`
+    // Cash heats won since Sisu Phase 2 are paid ONLY as payroll lines the owner approves: listed, never payable here.
+    const csv = buildPayoutCsv(
+      payoutAchievements,
+      (id) => {
+        const user = users.find((u) => u.id === id)
+        return { name: user?.full_name ?? id, role: user?.role ?? '' }
+      },
+      (id) => heats.find((s) => s.id === id)
+    )
+    if (!csv) {
+      toast('Every winner here is on payroll — nothing to pay by hand')
+      return
     }
-    const header = 'User Name,Role,Heat Name,Payout Amount\n'
-    const lines = rows.map((a) => {
-      const user = users.find((u) => u.id === a.user_id)
-      return [
-        csvField(user?.full_name ?? a.user_id),
-        csvField(user?.role ?? ''),
-        csvField(heats.find((s) => s.id === a.spiff_program_id)?.name ?? a.spiff_program_id),
-        csvField(a.payout_amount ?? 0),
-      ].join(',')
-    })
-    const csv = header + lines.join('\n')
     const blob = new Blob([csv], { type: 'text/csv' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -1464,7 +1459,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                 </p>
               </div>
               <div className="flex gap-2">
-                {payoutCycle.locked_at && (
+                {payoutCycle.locked_at && payoutAchievements.some((a) => a.qualified && !heatWinOnPayroll(a, heats.find((h) => h.id === a.spiff_program_id))) && (
                   <button
                     onClick={() => exportCycleCSV(payoutCycle)}
                     className="px-3 py-2 text-sm border border-slate-700 rounded-lg hover:bg-slate-800/50"
@@ -1515,7 +1510,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
                             </td>
                             <td className="px-4 py-3 text-sm text-slate-400">{a.current_value}</td>
                             <td className="px-4 py-3 text-sm text-right font-semibold text-emerald-400">
-                              {a.payout_amount != null ? `$${a.payout_amount}` : '—'}
+                              {heatWinOnPayroll(a, heat) ? ON_PAYROLL_LABEL : a.payout_amount != null ? `$${a.payout_amount}` : '—'}
                             </td>
                           </tr>
                         )
