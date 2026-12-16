@@ -25,7 +25,7 @@ jest.mock('@/lib/customer-file/customer-extras', () => ({
   loadCustomerExtrasOnce: async () => ({
     access: { customerId: 'c1', read: true, edit: true, accessNotes: true, documents: true, editDocuments: true },
     properties: Array.from({ length: 13 }, (_, i) => ({ id: `p${i}`, community: 'Oak Ridge' })),
-    lots: { developments: ['Oak Ridge'], trades: [], canCreateJobs: true, agreements: {}, canSendAgreement: true },
+    lots: { developments: ['Oak Ridge'], trades: [], canCreateJobs: true, agreements: {}, canSendAgreement: true, canOpenBoard: true },
   }),
 }))
 jest.mock('@/components/Nav', () => ({ __esModule: true, default: function Nav() { return null } }))
@@ -36,6 +36,7 @@ jest.mock('@/components/customer-file/CustomerRecords', () => ({
   HeaderAddActions: function HeaderAddActions() { return null },
 }))
 jest.mock('@/components/customer-file/BuilderActions', () => ({ __esModule: true, default: function BuilderActions() { return null } }))
+jest.mock('@/lib/categories', () => ({ categoryLabel: (v: string) => (v === 'new_build' ? 'Builder' : 'Residential') }))
 jest.mock('@/components/customer-file/CustomerCards', () => ({
   __esModule: true,
   default: function CustomerCards() { return null },
@@ -61,18 +62,23 @@ beforeEach(() => {
 })
 
 describe('the no-deal builder page', () => {
-  it('shows Add lots (BuilderActions) with the lots tools, and the lots card first', async () => {
-    const found = walk(await CustomerFileIndex({ params: { customerId: 'c1' } }))
-    const actions = found.find((f) => f.name === 'BuilderActions')
-    expect(actions?.props).toMatchObject({ customerId: 'c1', lots: { developments: ['Oak Ridge'], canCreateJobs: true } })
-    const records = found.find((f) => f.name === 'CustomerRecords')
-    expect(records?.props.builder).toBe(true)
+  it('has no separate builder section: the lots card leads and carries the chip, so Add lots shows exactly once (in the card header)', async () => {
+    const tree = await CustomerFileIndex({ params: { customerId: 'c1' } })
+    const found = walk(tree)
+    expect(found.some((f) => f.name === 'BuilderActions')).toBe(false)
+    const labelled = (n: unknown): boolean => Array.isArray(n) ? n.some(labelled) : React.isValidElement(n) ? (n.props as { 'aria-label'?: string })['aria-label'] === 'Builder' || labelled((n.props as { children?: unknown }).children) : false
+    expect(labelled(tree)).toBe(false)
+    const records = found.filter((f) => f.name === 'CustomerRecords')
+    expect(records).toHaveLength(1)
+    expect(records[0].props.builder).toBe(true)
+    expect(records[0].props.builderChip).toBe('Builder')
+    expect(records[0].props.hideAddLots).toBeUndefined()
     expect(found.some((f) => f.name === 'CustomerCards')).toBe(true)
   })
   it('a residential customer with no deal does not get the builder row', async () => {
     category.mockReturnValue({ value: 'residential', list: [] })
     const found = walk(await CustomerFileIndex({ params: { customerId: 'c1' } }))
-    expect(found.some((f) => f.name === 'BuilderActions')).toBe(false)
+    expect(found.every((f) => f.props.builder !== true)).toBe(true)
   })
   it('the builder state for 13 lots and no deal is the lots path (not "no deal to show")', () => {
     const s = builderStateFrom({ customerId: 'c1', category: 'new_build', projectTools: true, extras: { properties: Array.from({ length: 13 }, () => ({ community: 'Oak Ridge' })), lots: { developments: ['Oak Ridge'], trades: [], canCreateJobs: true, agreements: {}, canSendAgreement: true } } as never })

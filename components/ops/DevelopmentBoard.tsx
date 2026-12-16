@@ -6,10 +6,12 @@ import * as React from 'react'
 
 import BackLink from '@/components/BackLink'
 import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select } from '@/components/ui'
-import { AGREEMENT_NEEDED, agreementKey, developmentAgreementHref, agreementLabel, type AgreementStatus } from '@/lib/development-agreements'
+import AgreementLine from '@/components/ops/AgreementLine'
+import { AGREEMENT_NEEDED, agreementKey, developmentAgreementHref, type AgreementStatus } from '@/lib/development-agreements'
 import { shortYmd } from '@/lib/before-you'
 import {
   NO_FILTERS,
+  developmentBoardHref,
   filterGroups,
   filterLots,
   groupByBuilder,
@@ -40,11 +42,10 @@ const STATE_CLASS: Record<LotCell['state'], string> = {
 }
 const CHIP_AMBER = 'border-amber-600 bg-amber-100 text-ink'
 const CHIP_GREEN = 'border-emerald-700 bg-emerald-100 text-ink'
-const CHIP_BLUE = 'border-brand-800 bg-brand-50 text-ink'
 
 const money = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 const lots = (n: number) => `${n} lot${n === 1 ? '' : 's'}`
-const hrefFor = (customerId: string, development: string) => `/ops/developments?customer=${encodeURIComponent(customerId)}&development=${encodeURIComponent(development)}`
+const hrefFor = developmentBoardHref
 
 function Chip({ tone, children, testId }: { tone: string; children: React.ReactNode; testId?: string }) {
   return (
@@ -52,10 +53,6 @@ function Chip({ tone, children, testId }: { tone: string; children: React.ReactN
       {children}
     </span>
   )
-}
-
-function agreementTone(s: AgreementStatus) {
-  return s.state === 'signed' ? CHIP_GREEN : s.state === 'sent' ? CHIP_BLUE : CHIP_AMBER
 }
 
 function Cell({ cell }: { cell: LotCell }) {
@@ -215,7 +212,7 @@ function DevelopmentCard({ group: g, board }: { group: GroupSummary; board: Boar
       </span>
       <span className="flex flex-wrap items-center gap-2">
         {showMoney ? <Chip tone={CHIP_GREEN} testId="to-bill">{money(g.workCents as number)} to bill</Chip> : null}
-        {agreement.state !== 'signed' ? <Chip tone={agreementTone(agreement)} testId="chip-agreement">{agreementLabel(agreement)}</Chip> : null}
+        {agreement.state !== 'signed' ? <AgreementLine status={agreement} /> : null}
         {g.poMissing > 0 ? <Chip tone={CHIP_AMBER} testId="chip-po">{g.poMissing === 1 ? '1 lot needs a PO' : `${g.poMissing} lots need a PO`}</Chip> : null}
       </span>
     </Link>
@@ -248,15 +245,7 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
       </div>
       <div className="flex flex-wrap items-center gap-2" data-testid="agreement-row">
         {showMoney ? <Chip tone={CHIP_GREEN}>{money(g.workCents as number)} to bill</Chip> : null}
-        {agreement.state === 'needed' && sendHref ? (
-          <Link href={sendHref} className={`inline-flex min-h-tap items-center rounded-full border px-4 text-ui-sm font-semibold underline ${CHIP_AMBER}`} data-testid="send-agreement">
-            {agreementLabel(agreement)} · Send agreement
-          </Link>
-        ) : (
-          <span className="inline-flex min-h-tap items-center" data-testid="agreement-bit">
-            <Chip tone={agreementTone(agreement)} testId="agreement-status">{agreementLabel(agreement)}</Chip>
-          </span>
-        )}
+        <AgreementLine status={agreement} sendHref={sendHref} />
         {g.poMissing > 0 ? (
           board.canEditPo ? (
             <button type="button" onClick={() => setPoOpen(true)} className={`inline-flex min-h-tap items-center rounded-full border px-4 text-ui-sm font-semibold underline ${CHIP_AMBER}`} data-testid="bulk-po">

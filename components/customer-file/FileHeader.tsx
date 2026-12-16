@@ -4,7 +4,6 @@ import FileActions from '@/components/customer-file/FileActions'
 import { Badge, StatusPill } from '@/components/ui'
 import Stepper from '@/components/customer-file/Stepper'
 import BuilderActions from '@/components/customer-file/BuilderActions'
-import BuilderProgress from '@/components/customer-file/BuilderProgress'
 import { categoryLabel } from '@/lib/categories'
 import type { BuilderState } from '@/lib/builder-customer'
 import { quoteHrefFor } from '@/lib/customer-file/quote-href'
@@ -70,7 +69,7 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
           )}
         </div>
 
-        {builder && leads ? <BuilderProgress line={builder.progressLine} hasLots={builder.lotCount > 0} /> : <Stepper ctx={ctx} base={base} />}
+        {builder && leads ? <p className="mt-2 text-ui-sm font-semibold text-ink" data-testid="builder-progress">{builder.progressLine}</p> : <Stepper ctx={ctx} base={base} />}
         {/* Phone: the ONE bottom bar holds Notes (full-height sheet) and the ONE next step; from lg up Notes is the side rail and the
             next step sits inline here. No next step on desktop = nothing to show. */}
         {bar.show && (
@@ -82,8 +81,8 @@ export default function FileHeader({ ctx, canSendForSignature = false, canEditCu
               </Button>
             )}
             {builder?.lots ? (
-              // Beside the deal's own next step it is the second button (secondary, no Send agreement: that stays in the Developments card).
-              <BuilderActions customerId={builder.customerId} lots={builder.lots} agreementsToSend={builder.agreementsToSend} secondary={!!bar.next} />
+              // Beside the deal's own next step it is the second button (secondary). Sending an agreement is per development, on each row of the Developments card.
+              <BuilderActions customerId={builder.customerId} lots={builder.lots} secondary={!!bar.next} />
             ) : null}
           </BottomBar>
         )}

@@ -1,4 +1,4 @@
-import { cleanPropertyInput, formatPropertyAddress, propertiesDisplayMode, propertyDisplayName, propertyMapHref, propertyRowLines, type Property } from '@/lib/properties'
+import { areaMeasureHref, cleanPropertyInput, formatPropertyAddress, propertiesDisplayMode, propertyDisplayName, propertyMapHref, propertyRowLines, type Property } from '@/lib/properties'
 
 const prop = (over: Partial<Property> = {}): Property => ({
   id: 'p1', customer_id: 'c1', label: null, community: null, lot: null, address_line1: null, address_line2: null, city: null, state: null, zip: null,
@@ -132,5 +132,11 @@ describe('header "+ Add property"', () => {
     expect(await read('components/customer-file/TabBody.tsx')).toMatch(/<CustomerRecords [^>]*headerAdd \/>/)
     expect(await read('app/c/[customerId]/page.tsx')).toMatch(/<CustomerRecords [^>]*headerAdd \/>/)
     expect(await read('components/customer-file/PropertiesCard.tsx')).toContain('canEdit && !headerAdd')
+  })
+})
+
+describe('areaMeasureHref (the yard measure link for one lot)', () => {
+  it('opens the measure screen for this customer and property', () => {
+    expect(areaMeasureHref('c1', 'p9')).toBe('/tools/area-measure?customer_id=c1&property_id=p9')
   })
 })

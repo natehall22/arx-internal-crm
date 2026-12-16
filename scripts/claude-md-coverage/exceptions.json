@@ -111,5 +111,13 @@
   {
     "old": "online since 2026-12-02).** The gates (hardcode ratchet, roofing words, org scope, jest, tsc, lint, build, money e2e, and the phone suite in 4 shards on one production build) run in CI",
     "reason": "Rewritten 2026-12-15 (fast CI): CI skips main's own push and the phone suite runs in full only on ship/* branches, manual runs and shared-UI changes, affected-only elsewhere; main's rule is unchanged (docs/rules/process.md, 'Fast CI and the fast lane')."
+  },
+  {
+    "old": "`agreementStatusFrom` (`lib/development-agreements.ts`) reads the request — completed = \"Agreement signed <day>\", pending and unexpired = \"Sent, waiting\", else \"Agreement needed\".",
+    "reason": "Reworded 2026-12-15 (builder file cleanup): the one AgreementLine replaced AgreementBit and the label is now \"Agreement not sent\" (docs/rules/jobs-and-production.md, customers-and-threads.md 'Builder file layout')."
+  },
+  {
+    "old": "Developments board (per-development row, `AgreementBit`) and the Customer File lots card header;",
+    "reason": "Reworded 2026-12-15 (builder file cleanup): the one AgreementLine replaced AgreementBit and the label is now \"Agreement not sent\" (docs/rules/jobs-and-production.md, customers-and-threads.md 'Builder file layout')."
   }
 ]

@@ -84,7 +84,7 @@ async function Overview({ customerId, dealId }: { customerId: string; dealId: st
   const builder = !!(await loadBuilderState(ctx.viewer, customer.id, ctx.category).catch(() => null))
   return (
     <div className="space-y-4">
-      {builder && extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} builder />}
+      {builder && extras && <CustomerRecords customerId={customer.id} extras={extras} opportunityId={dealId} builder hideAddLots />}
       <Card>
         <CardHeader><CardTitle>This deal</CardTitle><StatusPill domain="opportunity" value={deal.status} /></CardHeader>
         <CardContent>

@@ -14,7 +14,7 @@ import { createServiceClient } from '@/lib/supabase/service'
  * A customer's own records on the Customer File (server components; data from lib/customer-file/customer-extras.ts).
  * Every card renders nothing — or one small "add" link for people who may edit — when the company doesn't use it.
  */
-export function CustomerRecords({ customerId, extras, opportunityId, builder = false, headerAdd = false }: { customerId: string; extras: CustomerExtras; opportunityId?: string | null; /** The page header carries "+ Add property" (PropertyHeaderAdd): the card drops its own add button / link. */ headerAdd?: boolean; /** A builder customer: the Properties / Developments card comes first (with Add lots as a button in its header). */ builder?: boolean }) {
+export function CustomerRecords({ customerId, extras, opportunityId, builder = false, builderChip, hideAddLots = false, headerAdd = false }: { customerId: string; extras: CustomerExtras; opportunityId?: string | null; /** The page header carries "+ Add property" (PropertyHeaderAdd): the card drops its own add button / link. */ headerAdd?: boolean; /** A builder customer: the Properties / Developments card comes first (with Add lots as a button in its header). */ builder?: boolean; /** The no-deal builder page: the category chip and the "N lots in M developments" line go in the card's header. */ builderChip?: string; /** The page header already carries Add lots (the deal file's bottom bar): the card hides its own. */ hideAddLots?: boolean }) {
   const properties = (
     <PropertiesCard
       customerId={customerId}
@@ -25,6 +25,9 @@ export function CustomerRecords({ customerId, extras, opportunityId, builder = f
       propertyFields={extras.propertyFields}
       lots={extras.lots}
       builder={builder}
+      builderChip={builderChip}
+      hideAddLots={hideAddLots}
+      canMeasure={!!extras.areaMeasure?.canMeasure}
       headerAdd={headerAdd && !builder}
     />
   )
@@ -33,7 +36,7 @@ export function CustomerRecords({ customerId, extras, opportunityId, builder = f
       {builder ? properties : null}
       <CustomFieldsCard entity="customer" recordId={customerId} definitions={extras.customerFields} initialValues={extras.customerValues} canEdit={extras.access.edit} title="Customer details" />
       {builder ? null : properties}
-      {extras.areaMeasure ? (
+      {extras.areaMeasure && !builder ? (
         <YardMeasureCard customerId={customerId} opportunityId={opportunityId} rows={extras.areaMeasure.rows} properties={extras.propertyOptions} canMeasure={extras.areaMeasure.canMeasure} />
       ) : null}
       {extras.servicePlans ? <ServicePlansCard customerId={customerId} /> : null}

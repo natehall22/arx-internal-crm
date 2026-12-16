@@ -225,6 +225,20 @@ const SCREENS: Screen[] = [
   { name: 'lots-card', path: '/dev-harness/lots', ready: 'text=Oak Ridge · 3 lots',
     states: [
       { name: 'show-lots', run: async (p) => { await p.getByRole('button', { name: 'Show lots' }).click(); await p.waitForSelector('text=Lot 2 · Oak Ridge') } },
+      // One row: the title is a link to the board, the chevron is its own 44px button, Send is its own 44px link; no sideways scroll.
+      { name: 'development-row', run: async (p) => {
+        const link = p.getByTestId('development-board-link')
+        const lb = await link.boundingBox()
+        if (!lb || lb.height < 56) throw new Error(`development row link is ${lb?.height}px tall`)
+        if (!(await link.getAttribute('href'))?.startsWith('/ops/developments?customer=')) throw new Error('row link must open the board')
+        const cb = await p.getByRole('button', { name: 'Show lots' }).boundingBox()
+        if (!cb || cb.width < 44 || cb.height < 44) throw new Error(`chevron is ${cb?.width}x${cb?.height}`)
+        const sb = await p.getByTestId('send-agreement').boundingBox()
+        if (!sb || sb.height < 44) throw new Error(`Send link is ${sb?.height}px tall`)
+        const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+        if (over > 0) throw new Error(`the page scrolls sideways by ${over}px`)
+        if ((await p.getByRole('button', { name: '+ Add property' }).count()) !== 0) throw new Error('a builder has no + Add property')
+      } },
       { name: 'add-lots-sheet', run: async (p) => { await p.getByRole('button', { name: 'Add lots' }).click(); await p.waitForSelector('[role=dialog] >> text=A builder’s lots in one development') } },
       { name: 'add-lots-paste', run: async (p) => { await p.getByRole('button', { name: 'Add lots' }).click(); await p.getByLabel('Lots', { exact: true }).fill('1, 120 Oak Ridge Dr\n2\n3'); await p.waitForSelector('text=3 lots ready') } },
     ] },
@@ -256,24 +270,41 @@ const SCREENS: Screen[] = [
       // The Developments card has Add lots as a real 44px button, not a text link.
       { name: 'card-add-lots-button', run: async (p) => {
         const b = p.locator('#properties').getByRole('button', { name: 'Add lots' })
-        const box = await b.boundingBox()
-        if (!box || box.height < 44) throw new Error('Add lots in the card must be a 44px button')
+        if ((await b.count()) !== 0) throw new Error('the page header has Add lots: the card must not show a second one')
+      } },
+      { name: 'one-add-lots', run: async (p) => {
+        if ((await p.getByRole('button', { name: 'Add lots' }).count()) !== 1) throw new Error('Add lots must show exactly once')
       } },
     ] },
   { name: 'customer-file-builder-phone', path: '/dev-harness/customer-file-builder-phone', ready: 'text=3 lots in 1 development',
     states: [
-      // Notes + Add lots + Send agreement share ONE row of the bottom bar (no wrapping, no sideways scroll) at the smallest phone width.
+      // Notes + Add lots share ONE row of the bottom bar (no wrapping, no sideways scroll) at the smallest phone width; Add lots shows once.
       { name: 'bar-one-row-no-overflow', run: async (p) => {
         const bar = p.getByTestId('page-bottom-bar')
-        const boxes = await Promise.all([bar.getByRole('button', { name: 'Notes' }), bar.getByTestId('builder-add-lots'), bar.getByTestId('builder-send-agreement')].map((l) => l.boundingBox()))
-        if (boxes.some((b) => !b)) throw new Error('Notes, Add lots and Send agreement must all be in the bar')
-        const [n, a, s2] = boxes as Array<{ x: number; y: number; width: number; height: number }>
-        if (Math.abs(n.y - a.y) > 4 || Math.abs(a.y - s2.y) > 4) throw new Error('the three bar buttons wrapped onto more than one row')
-        if (n.height > 56 || a.height > 56 || s2.height > 56) throw new Error('a bar button wrapped its label')
+        const boxes = await Promise.all([bar.getByRole('button', { name: 'Notes' }), bar.getByTestId('builder-add-lots')].map((l) => l.boundingBox()))
+        if (boxes.some((b) => !b)) throw new Error('Notes and Add lots must both be in the bar')
+        const [n, a] = boxes as Array<{ x: number; y: number; width: number; height: number }>
+        if (Math.abs(n.y - a.y) > 4) throw new Error('the bar buttons wrapped onto more than one row')
+        if (n.height > 56 || a.height > 56) throw new Error('a bar button wrapped its label')
         const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
         if (over > 0) throw new Error(`the page scrolls sideways by ${over}px`)
-        const vw = await p.evaluate(() => window.innerWidth)
-        if (s2.x + s2.width > vw) throw new Error('Send agreement runs off the screen')
+        if ((await p.getByRole('button', { name: 'Add lots' }).count()) !== 1) throw new Error('Add lots must show exactly once')
+        if ((await p.getByTestId('builder-send-agreement').count()) !== 0) throw new Error('no header Send agreement: it is per development')
+      } },
+    ] },
+  { name: 'customer-file-builder-measure', path: '/dev-harness/customer-file-builder-measure', ready: 'text=13 lots in 1 development',
+    states: [
+      // 13 lots: one Measure per expanded lot, never a list of 13 yard links; the card header holds the one Add lots.
+      { name: 'one-measure-per-lot', run: async (p) => {
+        if ((await p.getByRole('link', { name: /^Measure / }).count()) !== 0) throw new Error('no list of "Measure <address>" links')
+        await p.getByRole('button', { name: 'Show lots' }).click()
+        await p.waitForSelector('[data-testid=lot-measure]')
+        if ((await p.getByTestId('lot-measure').count()) !== 13) throw new Error('one Measure link per lot')
+        const box = await p.getByTestId('lot-measure').first().boundingBox()
+        if (!box || box.height < 44) throw new Error('Measure must be 44px tall')
+        if ((await p.getByRole('button', { name: 'Add lots' }).count()) !== 1) throw new Error('Add lots must show exactly once')
+        const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+        if (over > 0) throw new Error(`the page scrolls sideways by ${over}px`)
       } },
     ] },
   { name: 'development-board', path: '/dev-harness/development-board', ready: 'text=Maple Homes',
