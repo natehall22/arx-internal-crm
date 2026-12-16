@@ -1,5 +1,7 @@
 export const dynamic = 'force-dynamic'
 
+import { MotionMemoryProvider } from '@/components/ui/count-to'
+import { motionStartFor } from '@/lib/count-motion-server'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 
@@ -68,7 +70,7 @@ export default async function BillingPage({ searchParams }: { searchParams?: { v
   return (
     <PageShell width="list">
       <PageHeader title="Money" primary={canNew ? <NewInvoiceButton /> : undefined} className="pb-0" />
-      <section aria-label="Money at a glance"><StatTiles tiles={tiles} /></section>
+      <section aria-label="Money at a glance"><MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}><StatTiles memoryPrefix="billing" tiles={tiles} /></MotionMemoryProvider></section>
       <nav aria-label="Billing views" className="flex flex-wrap gap-2">
         <Link href="/billing" className={tab(view === 'unpaid')} aria-current={view === 'unpaid' ? 'page' : undefined}>Unpaid invoices</Link>
         <Link href="/billing?view=all" className={tab(view === 'all')} aria-current={view === 'all' ? 'page' : undefined}>All invoices</Link>

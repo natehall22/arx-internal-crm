@@ -1,5 +1,7 @@
 export const dynamic = 'force-dynamic'
 
+import { MotionMemoryProvider } from '@/components/ui/count-to'
+import { motionStartFor } from '@/lib/count-motion-server'
 import { categoryScopeOf, filterJobsToScope } from '@/lib/category-scope'
 import { enrichJobsWithCategory, loadOrgCategories } from '@/lib/categories-db'
 import { sumCollectedCents } from '@/lib/job-collection'
@@ -145,6 +147,7 @@ export default async function OpsPage() {
     : []
 
   return (
+    <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
     <OpsClient 
       initialJobs={transformedJobs as unknown as OpsBoardJob[]}
       orgId={profile.org_id}
@@ -159,5 +162,6 @@ export default async function OpsPage() {
       workBoardTargets={workBoard.targets}
       timeZone={timeZone}
     />
+    </MotionMemoryProvider>
   )
 }

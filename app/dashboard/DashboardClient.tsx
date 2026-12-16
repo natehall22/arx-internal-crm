@@ -863,7 +863,7 @@ export default function DashboardClient({
         </div>
         )}
 
-        {tickers && tickers.length > 0 && show('quick-stats') ? <section aria-label="This week" className="mb-6 sm:mb-8"><StatTiles tiles={tickers} /></section> : null}
+        {tickers && tickers.length > 0 && show('quick-stats') ? <section aria-label="This week" className="mb-6 sm:mb-8"><StatTiles memoryPrefix="classic-tickers" tiles={tickers} /></section> : null}
 
         {show('quick-stats') && (
           <>

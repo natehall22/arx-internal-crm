@@ -1,5 +1,7 @@
 export const dynamic = 'force-dynamic'
 
+import { MotionMemoryProvider } from '@/components/ui/count-to'
+import { motionStartFor } from '@/lib/count-motion-server'
 import { redirect } from 'next/navigation'
 
 import Nav from '@/components/Nav'
@@ -19,7 +21,7 @@ export default async function SigningPage({ searchParams }: { searchParams?: { s
       <Nav />
       <main className="px-3 py-4">
         <PageHeader title="Forms" />
-        <SigningList key={searchParams?.show ?? ''} show={signingShowFromParam(searchParams?.show)} />
+        <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}><SigningList key={searchParams?.show ?? ''} show={signingShowFromParam(searchParams?.show)} /></MotionMemoryProvider>
       </main>
     </>
   )

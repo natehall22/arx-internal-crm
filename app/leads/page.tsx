@@ -1,4 +1,6 @@
 import { requireAuth } from '@/lib/auth'
+import { MotionMemoryProvider } from '@/components/ui/count-to'
+import { motionStartFor } from '@/lib/count-motion-server'
 import { effectiveHasPermission, resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { createServiceClient } from '@/lib/supabase/service'
 import { redirect } from 'next/navigation'
@@ -54,6 +56,7 @@ export default async function LeadsPage() {
 
   return (
     <PipelineFrame active="leads" tabs={tabs}>
+      <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
       <LeadsClient
         profile={profile}
         canViewInbound={canViewInbound}
@@ -61,6 +64,7 @@ export default async function LeadsPage() {
         leadSources={leadSources || []}
         users={users}
       />
+      </MotionMemoryProvider>
     </PipelineFrame>
   )
 }

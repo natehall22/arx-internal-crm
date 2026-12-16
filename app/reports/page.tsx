@@ -113,9 +113,9 @@ function KpiTiles({ defs, preset }: { defs: KpiDef[]; preset: DatePreset }) {
   }, [keys, preset])
   const tiles: StatTile[] = defs.map((k) => {
     const v = values[k.key]
-    return { key: k.key, label: k.label, value: v === undefined ? '…' : v === null ? null : k.label.includes('$') ? usd(v) : v.toLocaleString(), href: `/reports/explore` }
+    return { key: k.key, label: k.label, value: v === undefined ? '…' : v === null ? null : k.label.includes('$') ? usd(v) : v, href: `/reports/explore` }
   })
-  return <StatTiles tiles={tiles} className="mb-4" />
+  return <StatTiles memoryPrefix="reports" tiles={tiles} className="mb-4" />
 }
 
 // useSearchParams needs a Suspense boundary above it for the build.

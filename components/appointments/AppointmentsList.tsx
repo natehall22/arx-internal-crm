@@ -212,7 +212,7 @@ export default function AppointmentsList({ view, visitWord = 'Appointment' }: { 
   return (
     <div className="flex flex-col gap-3">
       {error ? <p role="alert" className="text-ui-base text-danger">{error}</p> : null}
-      <section aria-label={`${visitWord}s at a glance`}><StatTiles tiles={tiles} /></section>
+      <section aria-label={`${visitWord}s at a glance`}><StatTiles memoryPrefix="appointments" tiles={tiles} /></section>
       <DataTable
         // The list never waits for the tiles. Only a tile that opens a WEEK view needs the company's week first (that view does not exist before it).
         key={`${view ?? ''}:${waitForWeek ? (statsDone ? 'ready' : 'wait') : 'x'}`}

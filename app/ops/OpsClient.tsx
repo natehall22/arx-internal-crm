@@ -481,7 +481,7 @@ export default function OpsClient({
         <StageStrip tiles={strip} onJump={jump} />
 
         {(canViewCompanyTotals || (canViewProfitability && knownGrossProfit !== null)) && (
-          <StatTiles
+          <StatTiles memoryPrefix="ops-board"
             className="mb-4"
             tiles={[
               ...(canViewCompanyTotals ? [{ label: 'Pipeline value', value: `$${(stats.totalValue / 1000).toFixed(0)}k` }] : []),

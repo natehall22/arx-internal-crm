@@ -1,5 +1,7 @@
 import { redirect } from 'next/navigation'
 
+import { MotionMemoryProvider } from '@/components/ui/count-to'
+import { motionStartFor } from '@/lib/count-motion-server'
 import Nav from '@/components/Nav'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
 import TimeClockSettingsCard from '@/components/time/TimeClockSettingsCard'
@@ -28,7 +30,7 @@ export default async function TimePage({ searchParams }: { searchParams?: { show
       <main className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-4 sm:px-6">
         <SettingsBackLink />
         <PageHeader title="Time" subtitle="Crew time for the pay week. Hours go to payroll and labor cost to each job and visit on their own." />
-        <TimeWeekClient key={searchParams?.show ?? ''} show={timeShowFromParam(searchParams?.show)} />
+        <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}><TimeWeekClient key={searchParams?.show ?? ''} show={timeShowFromParam(searchParams?.show)} /></MotionMemoryProvider>
         {isSuperAdmin(profile) ? <TimeClockSettingsCard canvassing={(await getOrgFeatures(profile.org_id)).canvassing} /> : null}
       </main>
     </div>

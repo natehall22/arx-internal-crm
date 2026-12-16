@@ -263,7 +263,7 @@ export default function VisitsBoard({ initialFrom = null, initialFocus = null }:
         ) : null}
       </div>
       <section aria-label="Visits at a glance">
-        <StatTiles compact tiles={visitTiles(ticker?.stats ?? null, ticker?.week ?? { weekStart: d.from, today: d.today })} className={tickerDone ? undefined : 'opacity-60'} />
+        <StatTiles memoryPrefix="visits" compact tiles={visitTiles(ticker?.stats ?? null, ticker?.week ?? { weekStart: d.from, today: d.today })} className={tickerDone ? undefined : 'opacity-60'} />
       </section>
       {focus ? (
         <p className="flex flex-wrap items-center gap-2 text-ui-base font-semibold text-ink">

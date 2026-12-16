@@ -120,7 +120,7 @@ export default function JobProfitTable({
     <>
       {/* The ONE tile row (the kit). Company financials: this whole page is behind reports:financials. */}
       <section aria-label="Job profit at a glance" className="mb-6">
-        <StatTiles className="sm:grid-cols-3 lg:grid-cols-6" tiles={tiles} />
+        <StatTiles memoryPrefix="job-profit" className="sm:grid-cols-3 lg:grid-cols-6" tiles={tiles} />
       </section>
 
       {commissionError && (

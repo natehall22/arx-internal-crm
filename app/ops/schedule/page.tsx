@@ -1,5 +1,7 @@
 export const dynamic = 'force-dynamic'
 
+import { MotionMemoryProvider } from '@/components/ui/count-to'
+import { motionStartFor } from '@/lib/count-motion-server'
 import { categoryScopeOf, filterJobsToScope } from '@/lib/category-scope'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
@@ -92,7 +94,7 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
         <Link href={visitsOn ? '/ops/schedule?view=board' : '/ops/schedule'} className={tab(!calendar && !visits && !all)} aria-current={!calendar && !visits && !all ? 'page' : undefined}>Board</Link>
         <Link href="/ops/schedule?view=calendar" className={tab(calendar)} aria-current={calendar ? 'page' : undefined}>Calendar</Link>
       </nav>
-      {all ? <AllWorkCalendar /> : visits ? <VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={/^\d{4}-\d{2}-\d{2}$/.test(searchParams?.from ?? '') ? (searchParams?.from as string) : null} initialFocus={visitFocusFromParam(searchParams?.focus)} /> : calendar ? <ProductionCalendarClient jobs={calendarJobs} crews={crews} trades={calendarTrades} canJobBoard={canJobBoard} embedded /> : <InstallScheduleClient embedded />}
+      {all ? <AllWorkCalendar /> : visits ? <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}><VisitsBoard key={`${searchParams?.from ?? ''}:${searchParams?.focus ?? ''}`} initialFrom={/^\d{4}-\d{2}-\d{2}$/.test(searchParams?.from ?? '') ? (searchParams?.from as string) : null} initialFocus={visitFocusFromParam(searchParams?.focus)} /></MotionMemoryProvider> : calendar ? <ProductionCalendarClient jobs={calendarJobs} crews={crews} trades={calendarTrades} canJobBoard={canJobBoard} embedded /> : <InstallScheduleClient embedded />}
     </div>
   )
 }

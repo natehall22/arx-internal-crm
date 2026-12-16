@@ -47,7 +47,7 @@ export default function SigningList({ show: initialShow = null }: { show?: Signi
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 text-[#2c2c2a]">
-      <section aria-label="Forms at a glance"><StatTiles tiles={tiles} /></section>
+      <section aria-label="Forms at a glance"><StatTiles memoryPrefix="signing" tiles={tiles} /></section>
       <a href="/signing/new" className="flex min-h-[52px] items-center justify-center rounded-lg bg-gray-900 px-4 text-lg font-semibold text-white">Send a form</a>
 
       <section aria-labelledby="tp">
