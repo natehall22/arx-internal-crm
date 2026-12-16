@@ -86,12 +86,12 @@ describe('Pay this week (the other approve route)', () => {
   })
   test('operations is refused on contest cash; manual is unchanged', async () => {
     actor = { id: 'ops', org_id: 'org-a', role: 'operations' }
-    expect((await approve(L(1))).status).toBe(403)
-    expect((await approve(L(2))).status).toBe(200)
+    expect((await approve(L(1)))?.status).toBe(403)
+    expect((await approve(L(2)))?.status).toBe(200)
     expect(db.tables.payroll_bonus_lines.map((r) => r.status)).toEqual(['pending_approval', 'approved'])
   })
   test('the owner approves contest cash', async () => {
     actor = { id: 'own', org_id: 'org-a', role: 'owner' }
-    expect((await approve(L(1))).status).toBe(200)
+    expect((await approve(L(1)))?.status).toBe(200)
   })
 })
