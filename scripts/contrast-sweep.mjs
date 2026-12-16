@@ -652,16 +652,19 @@ for (const file of listFiles()) {
 // The sweep above SKIPS any file it judges dark-themed, so a whole page could be built dark and never be checked (/sisu was). So:
 //   - a page root (`min-h-screen` + a dark bg) is only allowed in the files listed here; every other page is light with dark text
 //   - a <select> with a dark fill is invisible: app/globals.css forces `select { color: #111827 !important }`, so text-white loses
-const DARK_PAGE_ALLOWED = [/^app\/admin\/sisu\/layout\.tsx$/, /^app\/tools\/roof-measure\//, /canvass/, /^app\/login\//, /^app\/dev-harness\//, /(^|\/)__tests__\//, /\.test\.tsx?$/]
+// Real dark pages only. admin/sisu is a follow-up (converted in Sisu Phase 1/2); roof-measure is measure code, left alone.
+const DARK_PAGE_ALLOWED = [/^app\/admin\/sisu\/layout\.tsx$/, /^app\/tools\/roof-measure\/page\.tsx$/]
 const DARK_ROOT = /min-h-screen[^"'`]*\bbg-(?:gray|slate|zinc|neutral|stone)-(?:8|9)\d0\b|min-h-screen[^"'`]*\bbg-black\b|\bbg-(?:gray|slate|zinc|neutral|stone)-(?:8|9)\d0\b[^"'`]*min-h-screen/
-const DARK_FILL = /(?<![\w-])bg-(?:(?:gray|zinc|neutral|stone)-(?:6|7|8|9)\d0|black)(?![\w-])/ // slate-900/950 selects are handled by a dedicated globals.css rule
+const INLINE_DARK_BG = /\bbackground(?:Color|Image)?\s*:\s*['"`](?:linear-gradient|radial-gradient)?[^'"`]*#[0-3][0-9a-fA-F]{2}(?:[0-3][0-9a-fA-F]{3})?\b/
+const DARK_FILL = /(?<![\w-])bg-(?:(?:gray|zinc|neutral|stone)-(?:6|7|8|9)\d0|slate-900|black)(?![\w-])/ // slate-900 counts: the globals.css white-text rule only covers `.bg-slate-900 select` / `select.bg-slate-950`
 for (const file of listFiles()) {
-  if (!/^app\//.test(file) || DARK_PAGE_ALLOWED.some((re) => re.test(file))) continue
+  if (!/^app\//.test(file) || DARK_PAGE_ALLOWED.some((re) => re.test(file)) || /(^|\/)__tests__\//.test(file)) continue
   let src
   try { src = readFileSync(file, 'utf8') } catch { continue }
   const lines = src.split('\n')
   lines.forEach((line, i) => {
     if (/contrast-ok/.test(line) || (i > 0 && /contrast-ok/.test(lines[i - 1]))) return
+    if (INLINE_DARK_BG.test(line)) brandViolations.push(`${file}:${i + 1} inline dark background (gradient or hex): text on it is judged light-theme; use classes on a light surface`)
     if (DARK_ROOT.test(line)) brandViolations.push(`${file}:${i + 1} dark page background (the app is light with dark text; use bg-surface-subtle / bg-white, or add the file to DARK_PAGE_ALLOWED with a reason)`)
   })
 }

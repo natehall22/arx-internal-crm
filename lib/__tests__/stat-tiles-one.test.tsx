@@ -12,7 +12,7 @@ const STILL_LOCAL = new Set([
   'components/payroll/PayrollStatementView.tsx',
   'components/referral-partners/MyPartnersCard.tsx',
   'components/dashboard/CardGrid.tsx',
-  'app/sisu/IncentivesClient.tsx', // the dark Sisu hub is exempt (like the contrast sweep's dark list)
+  'app/sisu/IncentivesClient.tsx', // light since 2026-12-15; its local stat tile moves to StatTiles with the kit move (KR-87)
 ])
 
 describe('one number tile', () => {

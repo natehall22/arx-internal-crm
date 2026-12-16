@@ -451,10 +451,7 @@ function ThisWeekHero({
 
   return (
     <section
-      className="rounded-2xl overflow-hidden border border-surface-line"
-      style={{
-        background: 'linear-gradient(135deg, #1a1040 0%, #0f172a 60%, #0c1a2e 100%)',
-      }}
+      className="rounded-2xl overflow-hidden border border-surface-line bg-gradient-to-br from-white via-indigo-50 to-surface-subtle"
     >
       {/* Top accent strip */}
       <div className="h-1 w-full bg-brand-700" />
@@ -464,7 +461,6 @@ function ThisWeekHero({
         <div className="text-center mb-5">
           <p
             className="text-5xl sm:text-6xl font-black text-amber-700 leading-none tracking-tight"
-            style={{ filter: 'drop-shadow(0 0 40px rgba(251,146,60,0.4))' }}
           >
             ${earnedFromHeats.toLocaleString()}
           </p>
@@ -514,7 +510,6 @@ function ThisWeekHero({
         <div className="flex flex-wrap items-end gap-2 sm:gap-3 mb-1">
           <span
             className="text-5xl sm:text-6xl font-black text-ink leading-none"
-            style={{ filter: 'drop-shadow(0 0 28px rgba(99,102,241,0.55))' }}
           >
             {primaryValue}
           </span>
@@ -1690,7 +1685,7 @@ function QualificationToast({ heat, onDismiss }: { heat: HeatWithProgress; onDis
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-50 p-4 translate-y-0 transition-transform">
-      <div className="max-w-lg mx-auto rounded-2xl bg-emerald-50 border border-emerald-600 p-5 shadow-2xl shadow-emerald-900/50">
+      <div className="max-w-lg mx-auto rounded-2xl bg-emerald-50 border border-emerald-600 p-5 shadow-md">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-2xl mb-1">🎉</p>
@@ -1860,7 +1855,7 @@ export default function IncentivesClient({
     <main className="max-w-2xl mx-auto px-4 pb-16 pt-6 space-y-8">
       {/* Branded hero header + tab switcher */}
       <div className="space-y-3">
-        <div className="relative overflow-hidden rounded-2xl border border-brand-200 bg-gradient-to-br from-white via-indigo-50 to-surface-subtle px-4 py-4 shadow-lg shadow-brand-900/25 sm:px-5 sm:py-4">
+        <div className="relative overflow-hidden rounded-2xl border border-brand-200 bg-gradient-to-br from-white via-indigo-50 to-surface-subtle px-4 py-4 shadow-sm sm:px-5 sm:py-4">
           <div
             className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-500/50 to-transparent"
             aria-hidden="true"
@@ -1908,7 +1903,7 @@ export default function IncentivesClient({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 rounded-2xl border border-surface-line bg-white p-1 text-sm font-bold shadow-inner shadow-black/20">
+        <div className="grid grid-cols-2 rounded-2xl border border-surface-line bg-white p-1 text-sm font-bold ">
           {([
             ['stats', 'My Sisu'],
             ['leaderboard', 'Leaderboard'],
@@ -1919,7 +1914,7 @@ export default function IncentivesClient({
               onClick={() => setMainView(view)}
               className={`min-h-tap rounded-xl px-4 py-2.5 transition-all duration-150 ${
                 mainView === view
-                  ? 'bg-brand-700 text-white shadow-md shadow-brand-900/50 ring-1 ring-brand-500/30'
+                  ? 'bg-brand-700 text-white shadow-sm ring-1 ring-brand-500/30'
                   : 'text-gray-600 hover:bg-gray-100 hover:text-ink'
               }`}
             >

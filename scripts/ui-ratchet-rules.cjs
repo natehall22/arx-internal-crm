@@ -83,7 +83,7 @@ const EXCLUDE = new RegExp(
     '^app/contracts/sign',
     '^app/change-orders/sign',
     '^components/portal/',
-    '^app/sisu/IncentivesClient\\.tsx$',
+    '^app/sisu/IncentivesClient\\.tsx$', // light since 2026-12-15 but ~25 off-kit cards/pills/shadows; exempt until KR-87
     '(^|/)__tests__/',
     '\\.(test|spec)\\.tsx$',
   ].join('|'),
