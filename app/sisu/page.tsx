@@ -224,7 +224,7 @@ export default async function IncentivesPage() {
   })
 
   return (
-    <div className="min-h-screen bg-gray-950">
+    <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <IncentivesClient
         profile={profile}
