@@ -12,6 +12,9 @@ COMMENT ON COLUMN public.customers.lot_po_required IS
 
 -- 2. One live lot job per lot, guaranteed by the database. Set ONLY by makeLotJobs (lib/lot-jobs-make.ts) to the lot''s property id.
 --    A cancelled job (cancelled_at set) leaves the index, so a new job can be made for the lot. Jobs made any other way keep NULL.
+--    Every writer that brings a keyed job back to live hits this index when a newer job is live on the lot: undoing a cancel
+--    (uncancel_production_job, DELETE /api/ops/jobs/[id]/cancel) answers 409 "This lot already has a live job. Cancel that one first."
+--    Re-signing (reinstateCancelledJob) does not apply: lot jobs have no sale agreement.
 ALTER TABLE public.production_jobs
   ADD COLUMN IF NOT EXISTS lot_property_id uuid NULL REFERENCES public.properties(id) ON DELETE SET NULL;
 
