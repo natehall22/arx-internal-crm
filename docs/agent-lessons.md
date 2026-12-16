@@ -117,3 +117,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-15 · A logo SVG with a white fill (`/brand/sisu-logo.svg`) vanishes when the page goes light. When changing a page's surface, open every image on it; use a `-dark` variant.
 - 2026-12-15 · Re-theming a page by class swap left an inline `style={{ background: 'linear-gradient(#1a1040 …)' }}` hero under light-theme text (1.5:1). When re-theming, grep for `style={{`, `linear-gradient(`, hex and `drop-shadow` as well as classes; the sweep now flags inline dark hex backgrounds.
 - 2026-12-15 · Another session had an open branch for the same bug (`origin/fix/sisu-period-select`). Before building a fix, `git branch -r | grep` for the area and check open PRs.
+- 2026-12-15 · A guard regex that never matched 6-digit hex shipped (`#[0-3]\w{2}(…){3}` missed `#1a1040`). Test every guard regex against the exact string of the bug it guards, plus a light string that must not match.

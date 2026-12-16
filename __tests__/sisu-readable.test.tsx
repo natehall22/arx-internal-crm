@@ -20,7 +20,7 @@ describe('/sisu readability', () => {
 
   it.each(FILES)('%s has no inline dark hex or gradient background and no glow filters', (f) => {
     const src = read(f)
-    expect(src).not.toMatch(/background(?:Color|Image)?\s*:\s*['"`][^'"`]*(?:#[0-3][0-9a-fA-F]{2}(?:[0-3][0-9a-fA-F]{3})?\b|rgb)/)
+    expect(src).not.toMatch(/background(?:Color|Image)?\s*:\s*['"`][^'"`]*(?:#[0-3][0-9a-fA-F]{5}\b|#[0-3][0-9a-fA-F]{2}\b|rgb)/)
     expect(src).not.toMatch(/drop-shadow\(/)
   })
 
@@ -44,5 +44,21 @@ describe('/sisu readability', () => {
     expect(m![1]).toMatch(/(?<![\w-])text-ink(?![\w-])/)
     expect(m![1]).not.toMatch(/text-white/)
     expect(read('app/globals.css')).toMatch(/select\s*\{[^}]*color:\s*#111827\s*!important/)
+  })
+
+  describe('the sweep INLINE_DARK_BG guard, tested on the exact bug strings', () => {
+    const src = read('scripts/contrast-sweep.mjs')
+    const m = src.match(/const INLINE_DARK_BG = \/(.*)\/\n/)
+    const re = new RegExp(m![1])
+    it('matches the old hero gradient and other 6-digit / 3-digit dark hex backgrounds', () => {
+      expect(re.test(`background: 'linear-gradient(135deg, #1a1040 0%, #0f172a 60%, #0c1a2e 100%)',`)).toBe(true)
+      expect(re.test(`style={{ background: '#1a365d' }}`)).toBe(true)
+      expect(re.test(`style={{ backgroundColor: "#0F1012" }}`)).toBe(true)
+      expect(re.test(`style={{ background: '#111' }}`)).toBe(true)
+    })
+    it('does not match light colours', () => {
+      expect(re.test(`style={{ background: '#f8fafc' }}`)).toBe(false)
+      expect(re.test(`style={{ background: 'linear-gradient(#ffffff, #eef2ff)' }}`)).toBe(false)
+    })
   })
 })
