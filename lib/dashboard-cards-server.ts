@@ -12,6 +12,8 @@ import { fromZonedTime } from 'date-fns-tz'
 import {
   DASHBOARD_CARDS,
   DASHBOARD_CARDS_SETTINGS_KEY,
+  resolveDashboard,
+  type ClassicSection,
   isDashboardCard,
   isClassicCard,
   dashboardCardByKey,
@@ -35,6 +37,7 @@ import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { loadRoleCard, type RoleCtx } from '@/lib/dashboard-role-loaders'
 import {
   SCOREBOARD_CARD_KEY,
+  keepHidden,
   USER_LAYOUT_PREF_KEY,
   parseLayoutInput,
   parseRoleSettingsInput,
@@ -47,6 +50,8 @@ import {
 } from '@/lib/dashboard-roles'
 import { canViewTeamScoreboard } from '@/lib/dashboard-team-leaderboard'
 import { setUserPref } from '@/lib/user-prefs'
+import { categoryScopeOf } from '@/lib/category-scope'
+import { resolveOrgProfile } from '@/lib/org-profile'
 import { hasFinancials, hasMoneyRecord } from '@/lib/financials-access'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import type { OrgFeatures } from '@/lib/org-features'
@@ -331,6 +336,9 @@ export async function loadDashboardCardData(
         const value = rate ? (r.scanned > 0 ? Number(r.rows[0]?.value ?? 0) : null) : r.summary?.value ?? 0
         return tile(card, goal, value)
       }
+      // An existing screen drawn whole (the operations dashboard): it loads its own numbers through its own gated API. A person
+      // limited to some work categories gets none (that API is denied to them, like every company-wide card).
+      if (src.kind === 'widget') return categoryScopeOf(profile as never).limited ? null : { kind: 'widget', key: card.key, label: card.label, widget: src.widget }
       if (src.kind !== 'loader') return null
       if (ROLE_LOADERS.has(src.loader)) return await loadRoleCard(roleCtx, card, goal)
 
@@ -434,12 +442,25 @@ type RoleProfile = Profile & { ui_prefs?: unknown }
  * features, season — `cardsForViewer`), plus the Team scoreboard when its own rule lets them see it (`canViewTeamScoreboard`).
  * This set is the ONLY gate a saved layout passes: a key outside it is never loaded and never stored.
  */
-export function roleCardsAllowed(viewer: DashboardViewer, features: OrgFeatures | null, profile: { role?: string | null; team_id?: string | null }): Set<string> {
+export function roleCardsAllowed(
+  viewer: DashboardViewer,
+  features: OrgFeatures | null,
+  profile: { role?: string | null; team_id?: string | null },
+  opts: { classicCompany?: boolean; anySeason?: boolean } = {}
+): Set<string> {
   const keys = DASHBOARD_CARDS.filter((c) => isDashboardCard(c) && !isClassicCard(c)).map((c) => ({ key: c.key, goal: null }))
-  const allowed = new Set(cardsForViewer(keys, viewer, features).map((x) => x.card.key))
+  // anySeason: what a person may KEEP in a saved layout (an in-season card hidden while the company is off-season is not lost on save).
+  const views = opts.anySeason ? [{ ...viewer, offSeason: false }, { ...viewer, offSeason: true }] : [viewer]
+  const allowed = new Set(views.flatMap((v) => cardsForViewer(keys, v, features).map((x) => x.card.key)))
   if (canViewTeamScoreboard(profile)) allowed.add(SCOREBOARD_CARD_KEY)
+  // A company on the classic dashboard keeps every classic section as a card (nothing is lost when role dashboards turn on). They
+  // draw through the classic dashboard itself, which keeps its own rules for who sees what in each section.
+  if (opts.classicCompany) for (const k of CLASSIC_ROLE_KEYS) allowed.add(k)
   return allowed
 }
+
+/** The classic sections offered on a role dashboard: all but the scoreboard (it is its own card). */
+export const CLASSIC_ROLE_KEYS: readonly string[] = DASHBOARD_CARDS.filter((c) => isClassicCard(c) && c.key !== SCOREBOARD_CARD_KEY).map((c) => c.key)
 
 export type RoleDashboardLoad = {
   role: DashboardRole
@@ -453,39 +474,64 @@ export type RoleDashboardLoad = {
   settings: DashboardRoleSettings
 }
 
-async function roleViewer(admin: SupabaseClient, profile: RoleProfile, features: OrgFeatures | null): Promise<{ viewer: DashboardViewerInfo; role: DashboardRole } | null> {
+type RoleWho = { viewer: DashboardViewerInfo; role: DashboardRole; allowed: Set<string>; keep: Set<string>; presetOpts: { opsView: boolean } }
+
+/** The classic sections this company shows today (all of them, or the owner's saved on/off list); none for a card company. */
+function classicSectionsKept(orgSettings: unknown): Set<string> {
+  const resolved = resolveDashboard(orgSettings, resolveOrgProfile(orgSettings).dashboard.cards)
+  return resolved.mode === 'classic' ? new Set(resolved.cards.map((c) => c.key).filter((k) => CLASSIC_ROLE_KEYS.includes(k))) : new Set()
+}
+
+/**
+ * Who is looking, which preset, and which cards they may see (`allowed`, today) or keep in a saved layout (`keep`: any season).
+ * null = no role preset: crew, bookkeeper only, field roles, and an operations-role person without the job board (who keeps the
+ * old /ops/dashboard redirect).
+ */
+async function roleViewer(admin: SupabaseClient, profile: RoleProfile, orgSettings: unknown, features: OrgFeatures | null): Promise<RoleWho | null> {
   const resolved = await resolveDashboardViewer(admin, profile)
   const role = roleForAudiences(resolved.audiences)
   if (!role) return null
-  return { viewer: { ...resolved, offSeason: await detectOffSeason(admin, profile.org_id, resolved, features) }, role }
+  // An operations-role person keeps the old /ops/dashboard redirect unless they have the job board (the ops preset is built on it).
+  if (String(profile.role) === 'operations' && !isSuperAdmin(profile) && (role !== 'ops' || !(await resolveOpsAccess(admin, profile.id, profile)).canJobBoard)) return null
+  const viewer = { ...resolved, offSeason: await detectOffSeason(admin, profile.org_id, resolved, features) }
+  const classic = classicSectionsKept(orgSettings)
+  const cut = (set: Set<string>) => { for (const k of CLASSIC_ROLE_KEYS) if (!classic.has(k)) set.delete(k); return set }
+  const allowed = cut(roleCardsAllowed(viewer, features, profile, { classicCompany: classic.size > 0 }))
+  const keep = cut(roleCardsAllowed(viewer, features, profile, { classicCompany: classic.size > 0, anySeason: true }))
+  return { viewer, role, allowed, keep, presetOpts: { opsView: (profile as { dashboard_view?: string | null }).dashboard_view === 'ops' } }
 }
 
 /**
  * The role dashboard for this person, or null when the company has not turned role dashboards on or the person has no role
- * preset (crew, bookkeeper only, field roles): they keep the dashboard they have today.
+ * preset: they keep the dashboard they have today. `classicSections` = the classic sections they keep (drawn by the classic
+ * dashboard itself, `embedded`, which the page renders only when this list is not empty).
  */
-export async function loadRoleDashboard(admin: SupabaseClient, profile: RoleProfile, orgSettings: unknown, features: OrgFeatures | null, now?: Date): Promise<RoleDashboardLoad | null> {
+export async function loadRoleDashboard(admin: SupabaseClient, profile: RoleProfile, orgSettings: unknown, features: OrgFeatures | null, now?: Date): Promise<(RoleDashboardLoad & { classicSections: ClassicSection[] }) | null> {
   const settings = readDashboardRoleSettings(orgSettings)
   if (!settings.roleDashboards) return null
-  const who = await roleViewer(admin, profile, features)
+  const who = await roleViewer(admin, profile, orgSettings, features)
   if (!who) return null
-  const allowed = roleCardsAllowed(who.viewer, features, profile)
-  const { cards: layout, custom } = resolveLayout(who.role, readUserLayout(profile.ui_prefs, who.role), allowed, features)
-  const list = layout.filter((k) => k !== SCOREBOARD_CARD_KEY).map((k) => dashboardCardByKey(k)).filter((c): c is DashboardCard => !!c).map((card) => ({ card, goal: null }))
+  const { allowed } = who
+  const { cards: layout, custom } = resolveLayout(who.role, readUserLayout(profile.ui_prefs, who.role), allowed, features, who.presetOpts)
+  const list = layout.map((k) => dashboardCardByKey(k)).filter((c): c is DashboardCard => !!c && !isClassicCard(c)).map((card) => ({ card, goal: null }))
   const loaded = await loadDashboardCardData(admin, { profile, viewer: who.viewer, cards: list, features, now, roleSettings: settings })
   const byKey = new Map(loaded.map((c) => [c.key, c]))
   const cards: CardData[] = []
   for (const k of layout) {
-    if (k === SCOREBOARD_CARD_KEY) cards.push({ kind: 'scoreboard', key: k, label: dashboardCardByKey(k)?.label ?? 'Team scoreboard' })
+    const def = dashboardCardByKey(k)
+    if (k === SCOREBOARD_CARD_KEY) cards.push({ kind: 'scoreboard', key: k, label: def?.label ?? 'Team scoreboard' })
+    else if (def && def.source.kind === 'classic') cards.push({ kind: 'classic', key: k, label: def.label, section: def.source.section })
     else { const c = byKey.get(k); if (c) cards.push(c) }
   }
+  const classicSections = cards.flatMap((c) => (c.kind === 'classic' ? [c.section] : []))
   const offered = DASHBOARD_CARDS.filter((c) => allowed.has(c.key)).map((c) => ({ key: c.key, label: c.label, description: c.description }))
-  return { role: who.role, cards, layout, offered, custom, settings }
+  return { role: who.role, cards, layout, offered, custom, settings, classicSections }
 }
 
 /**
  * The ONE writer of a person's own layout (`users.ui_prefs.dashboardLayout`, through setUserPref). Validated against what THIS
- * person may see right now; `reset` clears it (back to the role's standard preset).
+ * person may see; `reset` clears it (back to the role's standard preset). Cards they may keep but cannot see right now (an
+ * in-season card while the company is off-season) stay in the saved layout: the screen never had them to send back.
  */
 export async function saveUserDashboardLayout(
   admin: SupabaseClient,
@@ -496,16 +542,17 @@ export async function saveUserDashboardLayout(
   opts: { reset?: boolean } = {}
 ): Promise<{ ok: true } | { ok: false; error: string; status: 400 | 403 | 500 }> {
   if (!readDashboardRoleSettings(orgSettings).roleDashboards) return { ok: false, error: 'Role dashboards are off for this company', status: 403 }
-  const who = await roleViewer(admin, profile, features)
+  const who = await roleViewer(admin, profile, orgSettings, features)
   if (!who) return { ok: false, error: 'There is no dashboard layout for your role', status: 403 }
   const target = { userId: profile.id, orgId: profile.org_id }
   if (opts.reset) {
     const r = await setUserPref(admin, target, USER_LAYOUT_PREF_KEY, null)
     return r.ok ? { ok: true } : { ok: false, error: 'Could not save', status: 500 }
   }
-  const parsed = parseLayoutInput(input, roleCardsAllowed(who.viewer, features, profile))
+  const parsed = parseLayoutInput(input, who.allowed)
   if (!parsed.ok) return { ok: false, error: parsed.error, status: 400 }
-  const r = await setUserPref(admin, target, USER_LAYOUT_PREF_KEY, { role: who.role, cards: parsed.cards })
+  const before = resolveLayout(who.role, readUserLayout(profile.ui_prefs, who.role), who.keep, features, who.presetOpts).cards
+  const r = await setUserPref(admin, target, USER_LAYOUT_PREF_KEY, { role: who.role, cards: keepHidden(before, parsed.cards, who.allowed) })
   return r.ok ? { ok: true } : { ok: false, error: 'Could not save', status: 500 }
 }
 

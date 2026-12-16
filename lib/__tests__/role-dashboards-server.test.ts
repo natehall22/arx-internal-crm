@@ -38,6 +38,8 @@ jest.mock('@/lib/reporting/run', () => {
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_York' }))
 jest.mock('@/lib/today', () => ({ ...jest.requireActual('@/lib/today'), loadOwnerExceptions: jest.fn(async () => []), loadOpsQueues: jest.fn(async () => []), loadCloserQueues: jest.fn(async () => []) }))
 jest.mock('@/lib/pipeline-stage-db', () => ({ loadViewerStageDeals: jest.fn(async () => []) }))
+const loadVisitsPage = jest.fn(async (..._a: unknown[]): Promise<unknown> => ({ visits: [], hasMore: false }))
+jest.mock('@/lib/service-plans-db', () => ({ ...jest.requireActual('@/lib/service-plans-db'), loadVisitsPage: (...a: unknown[]) => loadVisitsPage(...a) }))
 
 import { ReportAccessError } from '@/lib/reporting/run'
 import { cardBounds, dashboardWindow, loadRoleDashboard, roleCardsAllowed, saveDashboardRoleSettings, saveUserDashboardLayout } from '@/lib/dashboard-cards-server'
@@ -142,8 +144,11 @@ describe('the goal card', () => {
     tables.user_incentive_goals = [
       { user_id: 'r1', weekly_sales_target: 7, weekly_revenue_target: 7000, effective_from: '2026-01-01', effective_to: null },
       { user_id: 'gone', weekly_sales_target: 70, weekly_revenue_target: 70000, effective_from: '2026-01-01', effective_to: null },
+      { user_id: 'mgr', weekly_sales_target: 70, weekly_revenue_target: 70000, effective_from: '2026-01-01', effective_to: null },
+      { user_id: 'set', weekly_sales_target: 70, weekly_revenue_target: 70000, effective_from: '2026-01-01', effective_to: null },
     ]
-    tables.users = [{ id: 'r1' }] // only r1 is active
+    // The mock answers every row (it does not apply .eq/.in): the code's own rep check is what is tested. 'gone' is inactive (not returned).
+    tables.users = [{ id: 'r1', role: 'sales_rep' }, { id: 'mgr', role: 'sales_manager' }, { id: 'set', role: 'setter' }]
     const p = person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['monthly-goal'] } } })
     const out = await loadRoleDashboard(admin, p, ON, features, NOW)
     const g = out!.cards[0]
@@ -152,6 +157,18 @@ describe('the goal card', () => {
     // the month window is December in the company zone, as exact instants
     const bounds = runReport.mock.calls.map((c) => c[3]).find(Boolean)
     expect(bounds).toEqual({ bounds: { start: '2026-12-01T05:00:00.000Z', end: '2027-01-01T04:59:59.999Z' } })
+  })
+  it('a manager’s or setter’s own goal never inflates the reps’ coverage; the read asks for rep roles only', async () => {
+    perms.fullAccess = true
+    tables.user_incentive_goals = [
+      { user_id: 'mgr', weekly_sales_target: 70, weekly_revenue_target: null, effective_from: '2026-01-01', effective_to: null },
+      { user_id: 'set', weekly_sales_target: 70, weekly_revenue_target: null, effective_from: '2026-01-01', effective_to: null },
+    ]
+    tables.users = [{ id: 'mgr', role: 'sales_manager' }, { id: 'set', role: 'setter' }]
+    const p = person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['monthly-goal'] } } })
+    const g = (await loadRoleDashboard(admin, p, ON, features, NOW))!.cards[0]
+    expect(g).toMatchObject({ reps: { sales: null, people: 0 } })
+    expect(calls.find((c) => c.table === 'users')?.ops).toContain('in:"role"')
   })
   it('rep: their own goal only (no company goal, no reps check); dollars hidden when the runner fences amounts', async () => {
     tables.user_incentive_goals = [{ user_id: 'u1', weekly_sales_target: 7, weekly_revenue_target: null, effective_from: '2026-01-01', effective_to: null }]
@@ -180,5 +197,74 @@ describe('this month as exact instants, right on both clock-change months', () =
     const win = dashboardWindow(new Date('2026-11-20T15:00:00Z'), 'America/New_York')
     expect(cardBounds(win, 'sales', 'month')).toEqual({ start: '2026-11-01T04:00:00.000Z', end: '2026-12-01T04:59:59.999Z' })
     expect(cardBounds(win, 'revenue', 'month')).toEqual({ start: '2026-11-01', end: '2026-11-30' })
+  })
+})
+
+describe('review round 1 fixes', () => {
+  it('an operations-role person WITHOUT the job board gets no role preset (keeps the /ops/dashboard redirect)', async () => {
+    ops.canJobBoard = false
+    expect(await loadRoleDashboard(admin, person('operations'), ON, features, NOW)).toBeNull()
+    expect(await saveUserDashboardLayout(admin, person('operations'), ON, features, { cards: [] })).toMatchObject({ ok: false, status: 403 })
+  })
+  it('a classic company keeps its classic sections as cards (not the scoreboard twice); a card company has none', () => {
+    const v = { userId: 'u1', audiences: new Set(['sales']), financials: false, books: false } as never
+    const classic = roleCardsAllowed(v, features, { role: 'sales_rep', team_id: 't1' }, { classicCompany: true })
+    for (const k of ['classic-pay', 'classic-quick-stats', 'classic-my-goals', 'classic-progress', 'classic-account-overview']) expect(classic.has(k)).toBe(true)
+    expect(classic.has(SCOREBOARD_CARD_KEY)).toBe(true)
+    const cards = roleCardsAllowed(v, features, { role: 'sales_rep', team_id: 't1' })
+    expect(cards.has('classic-pay')).toBe(false)
+  })
+  it('a rep at a classic company starts with their pay widget; it is drawn by the classic dashboard (classicSections)', async () => {
+    const out = await loadRoleDashboard(admin, person('sales_rep'), ON, features, NOW)
+    expect(out?.layout).toContain('classic-pay')
+    expect(out?.classicSections).toEqual(['pay'])
+    expect(out?.cards.find((c) => c.key === 'classic-pay')).toMatchObject({ kind: 'classic', section: 'pay' })
+  })
+  it('the owner’s hidden classic sections stay hidden on role dashboards too', async () => {
+    const settings = { ...ON, dashboardCards: { ...ON.dashboardCards, cards: [{ key: 'classic-quick-stats' }] } }
+    const out = await loadRoleDashboard(admin, person('sales_rep'), settings, features, NOW)
+    expect(out?.layout).not.toContain('classic-pay')
+    expect(out?.offered.map((o) => o.key)).not.toContain('classic-pay')
+    expect(out?.offered.map((o) => o.key)).toContain('classic-quick-stats')
+  })
+  it('the Ops view chooser gets the operations dashboard card first', async () => {
+    perms.fullAccess = true
+    const out = await loadRoleDashboard(admin, person('admin', { dashboard_view: 'ops' }), ON, features, NOW)
+    expect(out?.layout[0]).toBe('ops-overview')
+    expect(out?.cards[0]).toMatchObject({ kind: 'widget', widget: 'ops-dashboard' })
+  })
+  it('deals by stage: a sales manager sees their OWN deals (asked as a rep), an owner the company', async () => {
+    const { loadViewerStageDeals } = jest.requireMock('@/lib/pipeline-stage-db') as { loadViewerStageDeals: jest.Mock }
+    await loadRoleDashboard(admin, person('sales_manager', { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['deals-by-stage'] } } }), ON, features, NOW)
+    expect(loadViewerStageDeals.mock.calls[0][1]).toMatchObject({ id: 'u1', role: 'sales_rep', is_super_admin: false })
+    perms.fullAccess = true
+    await loadRoleDashboard(admin, person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['deals-by-stage'] } } }), ON, features, NOW)
+    expect(loadViewerStageDeals.mock.calls[1][1]).toMatchObject({ role: 'admin' })
+  })
+  it('jobs on today’s schedule include the second day of a two-day crew', async () => {
+    perms.fullAccess = true
+    tables.production_jobs = [
+      { id: 'a', scheduled_date: '2026-12-16', install_days: 1 },
+      { id: 'b', scheduled_date: '2026-12-15', install_days: 2 }, // started yesterday, two days: on today
+      { id: 'c', scheduled_date: '2026-12-15', install_days: 1 }, // finished yesterday
+    ]
+    const out = await loadRoleDashboard(admin, person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['jobs-today'] } } }), ON, features, NOW)
+    expect(out?.cards[0]).toMatchObject({ kind: 'tile', value: 2 })
+  })
+  it('saving off-season keeps in-season cards from the previous layout', async () => {
+    const lawn = resolveOrgProfile({ profile: { id: 'lawn_landscape', version: 6 } }).features
+    // off-season: plans sold, nothing on the calendar for 14 days → the visit cards are not on screen
+    tables.service_plans = [{ id: 'p1' }]
+    ops.canJobBoard = true
+    const prev = { dashboardLayout: { role: 'ops', cards: ['visits-done-week', 'needs-you'] } }
+    const r = await saveUserDashboardLayout(admin, person('operations', { ui_prefs: prev }), ON, { ...lawn, servicePlans: true }, { cards: ['needs-you'] })
+    expect(r).toEqual({ ok: true })
+    const saved = setUserPref.mock.calls[0][3] as { cards: string[] }
+    expect(saved.cards).toContain('needs-you')
+    expect(saved.cards).toEqual(['visits-done-week', 'needs-you'])
+    // in season the same save is a choice: the visit card was on screen and left out, so it is hidden
+    loadVisitsPage.mockResolvedValueOnce({ visits: [{ status: 'scheduled' }, { status: 'scheduled' }, { status: 'scheduled' }], hasMore: true })
+    await saveUserDashboardLayout(admin, person('operations', { ui_prefs: prev }), ON, { ...lawn, servicePlans: true }, { cards: ['needs-you'] })
+    expect((setUserPref.mock.calls[1][3] as { cards: string[] }).cards).toEqual(['needs-you'])
   })
 })

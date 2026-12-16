@@ -30,13 +30,14 @@ export default function RoleDashboardSettings({ roles, canSwitch, canEditGoals, 
     onSaved()
   }
   const money = (n: number) => formatCount('money', n)
+  const people = goalCheck?.reps.people ?? 0
   const line = (label: string, company: number | null, reps: number | null, fmt: (n: number) => string) => {
     if (company === null) return <li>{label}: no company goal set for this month.</li>
     if (reps === null) return <li>{label}: no rep has a goal for this month yet (goal {fmt(company)}).</li>
     const short = repGoalGap(company, reps).short
     return (
       <li>
-        {label}: reps’ goals add up to <span className="font-semibold">{fmt(reps)}</span> of your {fmt(company)} goal.{' '}
+        {label}: {people} {people === 1 ? 'rep’s goal adds' : 'reps’ goals add'} up to <span className="font-semibold">{fmt(reps)}</span> of your {fmt(company)} goal.{' '}
         {short !== null ? <span className="font-semibold text-red-800">{fmt(short)} short. Raise rep goals.</span> : <span className="font-semibold text-green-800">Covered.</span>}
       </li>
     )
@@ -73,7 +74,7 @@ export default function RoleDashboardSettings({ roles, canSwitch, canEditGoals, 
             {line('Sales', goalCheck.company.sales, goalCheck.reps.sales, (n) => formatCount('count', n))}
           </ul>
           <p className="mt-2 text-sm text-gray-800">
-            The company goal is set in <Link href="/admin/goals" className="font-semibold text-brand-800 underline">Goals</Link>. Each rep’s goal is set on its own in Sisu (weekly goals counted for the days of this month); nothing is split for you.
+            The company goal is set in <Link href="/admin/goals" className="font-semibold text-brand-800 underline">Goals</Link>. Counted: active closers and sales reps with a Sisu goal in effect this month (weekly goals counted for the days of this month; a part-sale rounds up). Managers, setters and owners are not counted. Each rep’s goal is set on its own; nothing is split for you.
           </p>
         </div>
       ) : null}

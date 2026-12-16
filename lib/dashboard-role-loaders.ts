@@ -10,6 +10,8 @@ import { monthGoalsFromWeekly, readDashboardRoleSettings, type DashboardRoleSett
 import { assertGoalsAdminAccess } from '@/lib/goals-admin-access'
 import { getOrgMonthlyGoal } from '@/lib/goals-scorecard'
 import { boardColumnForStatus, boardColumnStatuses, jobStatusConfig } from '@/lib/job-status'
+import { crewLastDay } from '@/lib/job-trades'
+import { REP_LIKE_CUSTOMER_RECORD_ROLES, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { loadViewerStageDeals } from '@/lib/pipeline-stage-db'
 import { ReportAccessError } from '@/lib/reporting/run'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -566,7 +568,7 @@ async function readIncentiveGoals(admin: SupabaseClient, orgId: string, monthSta
 
 /**
  * The company's monthly goal (the owner's `org_monthly_goals` row, Settings → Goals) and what the ACTIVE reps' own goals
- * (`user_incentive_goals`, weekly, prorated by day) add up to for the same month. Read-only; nothing is split or written.
+ * (`user_incentive_goals`, weekly, prorated by day; closers and sales reps only) add up to for the same month. Read-only; nothing is split or written.
  * Used by the goal card and by Settings → Dashboard settings (owners / admins only: the callers gate it).
  */
 export async function loadGoalCheck(admin: SupabaseClient, orgId: string, monthStart: string, monthEnd: string): Promise<{ company: { dollars: number | null; sales: number | null }; reps: { dollars: number | null; sales: number | null; people: number } }> {
@@ -574,9 +576,11 @@ export async function loadGoalCheck(admin: SupabaseClient, orgId: string, monthS
   const ids = Array.from(new Set(rows.map((r) => r.user_id)))
   const active = new Set<string>()
   if (ids.length) {
-    const { data, error } = await orgDb(admin, orgId).from('users').select('id').in('id', ids).eq('active', true)
+    // Reps only (closers and sales reps, REP_LIKE_CUSTOMER_RECORD_ROLES): a manager's, setter's or owner's own goal does not
+    // cover the company goal. Active today only.
+    const { data, error } = await orgDb(admin, orgId).from('users').select('id, role').in('id', ids).eq('active', true).in('role', Array.from(REP_LIKE_CUSTOMER_RECORD_ROLES))
     if (error) throw error
-    for (const u of (data ?? []) as Array<{ id: string }>) active.add(u.id)
+    for (const u of (data ?? []) as Array<{ id: string; role: string | null }>) if (isRepLikeCustomerRecordRole(u.role)) active.add(u.id)
   }
   const pos = (v: unknown): number | null => { const n = Number(v); return v !== null && v !== undefined && Number.isFinite(n) && n > 0 ? n : null }
   return { company: { dollars: pos(goal?.revenue_target), sales: pos(goal?.sales_target) }, reps: monthGoalsFromWeekly(rows, monthStart, active) }
@@ -607,9 +611,12 @@ async function needsYou(ctx: RoleCtx, card: DashboardCard): Promise<ListData> {
 async function jobsBoard(ctx: RoleCtx, card: DashboardCard, goal: number | null, measure: string): Promise<CardData> {
   const db = orgDb(ctx.admin, ctx.orgId)
   if (measure === 'today') {
-    const { count, error } = await db.from('production_jobs').select('id', { count: 'exact', head: true }).eq('scheduled_date', ctx.win.today).in('status', ['scheduled', 'in_progress'])
+    // On today: starting today, or a crew booked over two calendar days that started yesterday (crewLastDay, the crew span rule).
+    const yesterday = addDaysYmd(ctx.win.today, -1)
+    const { data, error } = await db.from('production_jobs').select('id, scheduled_date, install_days').in('scheduled_date', [yesterday, ctx.win.today]).in('status', ['scheduled', 'in_progress']).limit(2000)
     if (error) throw error
-    return tile(card, goal, count ?? 0)
+    const on = ((data ?? []) as Array<{ scheduled_date: string | null; install_days: number | string | null }>).filter((j) => j.scheduled_date === ctx.win.today || (crewLastDay(j) ?? '') >= ctx.win.today)
+    return tile(card, goal, on.length)
   }
   if (measure === 'doneWeek') {
     const { count, error } = await db.from('production_jobs').select('id', { count: 'exact', head: true }).in('status', ['complete', 'collected']).gte('completed_at', ctx.win.fromIso).lte('completed_at', ctx.win.toIso)
@@ -634,7 +641,10 @@ async function jobsBoard(ctx: RoleCtx, card: DashboardCard, goal: number | null,
 
 /** Open deals by the pipeline's own stage rule (lib/pipeline-stage-db.ts): no quote sent yet vs a quote waiting on a signature. */
 async function dealsByStage(ctx: RoleCtx, card: DashboardCard): Promise<LeaderboardData> {
-  const deals = await loadViewerStageDeals(ctx.admin, ctx.profile as never)
+  // A salesperson (managers included) sees their OWN deals here, like every other sales card: the deal scope is asked for as a rep
+  // ('self'), which only ever narrows (the team view is the scoreboard). An owner sees the company.
+  const asViewer = isOwner(ctx.viewer) ? ctx.profile : { ...ctx.profile, role: 'sales_rep', is_super_admin: false }
+  const deals = await loadViewerStageDeals(ctx.admin, asViewer as never)
   const open = deals.filter((d) => String(d.status ?? '').toLowerCase() === 'open')
   const sent = open.filter((d) => d.quoteSent).length
   return {
@@ -669,7 +679,9 @@ async function profitMonth(ctx: RoleCtx, card: DashboardCard): Promise<TileData>
   const left = uncosted.summary?.value ?? 0
   const margin = n(row.ratio_margin)
   const sub = [
-    jobs ? `${margin === null ? '—' : `${Math.round(margin)}%`} margin` : null,
+    // Margin here = profit before commission ÷ sale price INCLUDING sales tax (rpt_jobs), not the division P&L margin (pre-tax,
+    // KR-94); the card says so.
+    jobs ? `${margin === null ? '—' : `${Math.round(margin)}%`} margin (profit ÷ sale price incl. sales tax)` : null,
     `${jobs} job${jobs === 1 ? '' : 's'} finished this month`,
     left ? `${left} with no costs logged left out` : null,
   ].filter(Boolean).join(' · ')

@@ -367,6 +367,11 @@ interface DashboardClientProps {
   sections?: readonly ClassicSection[]
   /** The ticker row (this week against last, lib/dashboard-tickers.ts). Left out = no row: the dashboard exactly as it always was. */
   tickers?: StatTile[]
+  /**
+   * Drawn inside a role dashboard (components/dashboard/RoleDashboard.tsx): no page padding and no "Welcome back" title (the role
+   * dashboard has its own); the period picker shows only when a section is drawn. Left out = the dashboard exactly as it always was.
+   */
+  embedded?: boolean
 }
 
 // ─── My Goals Widget ──────────────────────────────────────────────────────────
@@ -536,6 +541,7 @@ export default function DashboardClient({
   orgProfile: serverOrgProfile = null,
   sections = CLASSIC_SECTIONS,
   tickers,
+  embedded = false,
 }: DashboardClientProps) {
   const show = (section: ClassicSection) => sections.includes(section)
   /** Company feature switches (Settings → Features), resolved on the server: hides Start Canvassing / badges when off. */
@@ -914,7 +920,7 @@ export default function DashboardClient({
         />
       )}
 
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8">
+      <div className={embedded ? 'mb-4' : 'max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8'}>
         {/* Unpaid Referrals Alert */}
         {!pageHidden(orgProfile, '/referral-partners') && <UnpaidReferralsAlert />}
 
@@ -922,11 +928,16 @@ export default function DashboardClient({
 
 
         {/* Header */}
+        {embedded && sections.length === 0 ? null : (
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6 sm:mb-8">
           <div>
+            {embedded ? (
+              <h2 className="text-lg sm:text-xl font-bold text-gray-900">Your field numbers</h2>
+            ) : (
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">
               Welcome back, {profile.full_name?.split(' ')[0] || 'there'}!
             </h1>
+            )}
             <p className="text-gray-700 text-sm sm:text-base mt-1">
               {isDashboardPersonalKpiOrgWide(profile.role)
                 ? `Organization-wide performance overview for ${timeFrameLabel[timeFrame]}`
@@ -976,7 +987,7 @@ export default function DashboardClient({
                 />
               </div>
             )}
-            {(profile.role === 'admin' || profile.role === 'regional_manager') && (
+            {!embedded && (profile.role === 'admin' || profile.role === 'regional_manager') && (
               <Link
                 href="/admin/dashboard-settings"
                 className="text-sm text-brand-700 hover:text-brand-800 flex items-center gap-1 min-h-[44px]"
@@ -990,6 +1001,7 @@ export default function DashboardClient({
             )}
           </div>
         </div>
+        )}
 
         {tickers && tickers.length > 0 && show('quick-stats') ? <section aria-label="This week" className="mb-6 sm:mb-8"><StatTiles tiles={tickers} /></section> : null}
 

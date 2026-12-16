@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { CountTo, type CountFormat } from '@/components/ui/count-to'
 import { FillBar } from '@/components/ui/fill-bar'
-import { HEADED_GROUPS, formatCardValue, type CardData, type CardGroup, type LeaderboardData, type ListData, type TileData } from '@/lib/dashboard-cards'
+import { HEADED_GROUPS, cardShowsMoney, formatCardValue, type CardData, type CardGroup, type LeaderboardData, type ListData, type TileData } from '@/lib/dashboard-cards'
 import type { ClientOrgProfile } from '@/lib/org-profile'
 
 /**
@@ -176,13 +176,15 @@ const GROUP_HEADINGS: Partial<Record<CardGroup, string>> = {
 /** What the scoreboard card needs to draw the classic scoreboard (role dashboards only; without it the card is left out). */
 export type ScoreboardContext = { role: string; orgProfile: ClientOrgProfile; canvassing: boolean; userId: string }
 
-export default function CardGrid({ cards, memoryPrefix, scoreboard }: { cards: CardData[]; memoryPrefix?: string; scoreboard?: ScoreboardContext }) {
+export default function CardGrid({ cards, memoryPrefix: prefix, scoreboard }: { cards: CardData[]; memoryPrefix?: string; scoreboard?: ScoreboardContext }) {
   let lastGroup: CardGroup | undefined
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
       {cards.map((c) => {
         const heading = c.group && c.group !== lastGroup && HEADED_GROUPS.includes(c.group) ? GROUP_HEADINGS[c.group] : null
         lastGroup = c.group
+        // Money is never remembered on this device: a card that shows dollars (or is owners-only) counts from 0 every time.
+        const memoryPrefix = cardShowsMoney(c) ? undefined : prefix
         return (
           <div key={c.key} className="contents">
             {heading ? <h2 className="col-span-full text-lg font-bold text-gray-900 mt-2" data-group-heading>{heading}</h2> : null}
@@ -190,6 +192,8 @@ export default function CardGrid({ cards, memoryPrefix, scoreboard }: { cards: C
               : c.kind === 'list' ? <ListCard list={c} memoryPrefix={memoryPrefix} />
               : c.kind === 'goal' ? <GoalCard g={c} memoryPrefix={memoryPrefix} />
               : c.kind === 'scoreboard' ? (scoreboard ? <div className="sm:col-span-2 lg:col-span-4"><TeamScoreboardCard {...scoreboard} /></div> : null)
+              // Whole screens and classic sections are drawn by the role dashboard itself, never inside the grid.
+              : c.kind === 'widget' || c.kind === 'classic' ? null
               : <Tile t={c} memoryPrefix={memoryPrefix} />}
           </div>
         )

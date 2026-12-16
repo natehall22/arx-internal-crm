@@ -3,6 +3,7 @@ import {
   GOAL_TYPES,
   SCOREBOARD_CARD_KEY,
   goalShare,
+  keepHidden,
   monthGoalsFromWeekly,
   parseLayoutInput,
   parseRoleSettingsInput,
@@ -21,6 +22,11 @@ const roofing = resolveOrgProfile({ profile: { id: 'roofing', version: 6 } }).fe
 const lawn = resolveOrgProfile({ profile: { id: 'lawn_landscape', version: 6 } }).features
 
 describe('presets: each role starts on its standard set', () => {
+  it('someone who chose the Ops view gets the operations dashboard first, whatever their role', () => {
+    expect(presetCardKeys('owner', roofing, { opsView: true })[0]).toBe('ops-overview')
+    expect(presetCardKeys('ops', roofing, { opsView: true }).filter((k) => k === 'ops-overview')).toHaveLength(1)
+    expect(presetCardKeys('sales', roofing)).not.toContain('ops-overview')
+  })
   it('every preset key is a real dashboard card (or the scoreboard)', () => {
     for (const role of ['owner', 'ops', 'sales'] as const) for (const f of [roofing, lawn]) {
       for (const k of presetCardKeys(role, f)) {
@@ -36,7 +42,7 @@ describe('presets: each role starts on its standard set', () => {
   it('ops: no money card at all, the scoreboard OFF, and the day follows the company (jobs vs visits)', () => {
     const job = presetCardKeys('ops', roofing)
     const visits = presetCardKeys('ops', lawn)
-    expect(job).toEqual(expect.arrayContaining(['jobs-today', 'jobs-done-week', 'jobs-by-stage', 'needs-you', 'job-hours']))
+    expect(job).toEqual(expect.arrayContaining(['jobs-today', 'jobs-done-week', 'jobs-by-stage', 'needs-you', 'job-hours', 'ops-overview']))
     expect(job).not.toContain('office-crews-today')
     expect(visits).toEqual(expect.arrayContaining(['office-crews-today', 'visits-done-week']))
     expect(visits).not.toContain('jobs-today')
@@ -44,7 +50,8 @@ describe('presets: each role starts on its standard set', () => {
     expect(job).not.toContain(SCOREBOARD_CARD_KEY)
   })
   it('sales: own numbers, today, deals by stage, goal ring, scoreboard ON', () => {
-    expect(presetCardKeys('sales', roofing)).toEqual(['dollars-sold-month', 'win-rate', 'quotes-sent-week', 'won-vs-lost', 'monthly-goal', 'my-appointments-today', 'deals-by-stage', 'my-quotes-out', SCOREBOARD_CARD_KEY])
+    // the rep's own pay this week (classic "Estimated pay") is on by default
+    expect(presetCardKeys('sales', roofing)).toEqual(['dollars-sold-month', 'win-rate', 'quotes-sent-week', 'won-vs-lost', 'monthly-goal', 'classic-pay', 'my-appointments-today', 'deals-by-stage', 'my-quotes-out', SCOREBOARD_CARD_KEY])
   })
   it('role from audiences: owner > office > sales; crew / billing only / nothing = no preset', () => {
     expect(roleForAudiences(new Set(['owner', 'office']))).toBe('owner')
@@ -83,6 +90,13 @@ describe('a person’s own layout: save, load, reset, and never more than allowe
     expect(parseLayoutInput({ cards: [{ key: 'win-rate' }] }, allowed).ok).toBe(false)
     expect(parseLayoutInput({ cards: [] }, allowed)).toEqual({ ok: true, cards: [] })
   })
+  it('saving keeps cards the screen could not show (off-season), in their old place; hidden-by-choice cards stay hidden', () => {
+    const shown = new Set(['a', 'b', 'c'])
+    // before: a, visits (in-season, not shown now), b ; the person hid c and moved b first
+    expect(keepHidden(['a', 'visits-done-week', 'b'], ['b', 'a'], shown)).toEqual(['b', 'a', 'visits-done-week'])
+    expect(keepHidden(['visits-done-week', 'a'], ['a'], shown)).toEqual(['visits-done-week', 'a'])
+    expect(keepHidden(['a', 'b'], ['a'], shown)).toEqual(['a']) // b was shown and left out = hidden on purpose
+  })
   it('the scoreboard can always be re-added once hidden (it stays in the allowed set)', () => {
     const hidden = resolveLayout('owner', { role: 'owner', cards: ['win-rate'] }, allowed, roofing)
     expect(hidden.cards).not.toContain(SCOREBOARD_CARD_KEY)
@@ -118,6 +132,9 @@ describe('goals: weekly Sisu goals counted for the month, the owner’s check', 
   it('an ended goal stops counting the day after effective_to; February has 28 days', () => {
     expect(monthGoalsFromWeekly([g('a', '2026-01-01', '2026-12-10', 7, null)], '2026-12-01', new Set(['a'])).sales).toBe(10)
     expect(monthGoalsFromWeekly([g('a', '2026-01-01', null, 7, null)], '2027-02-01', new Set(['a'])).sales).toBe(28)
+  })
+  it('a part-sale goal rounds UP to a whole sale', () => {
+    expect(monthGoalsFromWeekly([g('a', '2026-01-01', null, 3, null)], '2026-12-01', new Set(['a'])).sales).toBe(14) // 31 × 3 / 7 = 13.3
   })
   it('only the given (active) people count; no goals at all = blank, never 0', () => {
     const rows = [g('a', '2026-01-01', null, 7, null), g('gone', '2026-01-01', null, 70, null)]

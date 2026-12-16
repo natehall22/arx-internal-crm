@@ -57,6 +57,10 @@ describe('catalog: every card reads from an existing source', () => {
       // A loader card calls a function that exists today (the one under a Today queue, or a screen's own loader).
       expect(LOADERS).toHaveProperty(src.loader)
       expect(typeof LOADERS[src.loader]).toBe('function')
+    } else if (src.kind === 'widget') {
+      // An existing screen drawn whole, role dashboards only (never on the company list).
+      expect(src.widget).toBe('ops-dashboard')
+      expect(c.roleOnly).toBe(true)
     } else if (src.kind === 'none') {
       // No source: said out loud, never drawn, never addable.
       expect(src.reason.length).toBeGreaterThan(20)

@@ -2,7 +2,7 @@ import Link from 'next/link'
 
 import CardGrid, { TileNumber } from '@/components/dashboard/CardGrid'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
-import { formatCardValue, splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
+import { cardShowsMoney, formatCardValue, splitTickers, type CardData, type TileData } from '@/lib/dashboard-cards'
 
 /**
  * The card dashboard (lib/dashboard-cards.ts): the owner's order, each person's role cards. Presentational only — every number
@@ -33,14 +33,16 @@ export function tickerTile(t: TileData, memoryPrefix?: string): StatTile {
     label: t.label,
     value: t.value === null ? null : formatCardValue(t.display, t.value),
     // The number counts from the value this person last saw (the text above is what it ends on).
-    ...(memoryPrefix && t.value !== null ? { valueNode: <TileNumber t={t} memoryPrefix={memoryPrefix} /> } : {}),
+    // A money tile is never remembered (cardShowsMoney): it counts from 0.
+    ...(memoryPrefix && t.value !== null ? { valueNode: <TileNumber t={t} memoryPrefix={cardShowsMoney(t) ? undefined : memoryPrefix} /> } : {}),
     hint: t.goal !== null && t.value !== null ? `${hint ? `${hint} · ` : ''}Goal ${formatCardValue(t.display, t.goal)}` : hint,
     tone: t.goal !== null && t.value !== null && t.value >= t.goal ? 'good' : undefined,
   }
 }
 
 export default function CardDashboard({ firstName, cards, canEdit, emptyStart = false, userId }: { firstName: string; cards: CardData[]; canEdit: boolean; emptyStart?: boolean; /** The viewer: numbers count from what THEY last saw. */ userId?: string }) {
-  const memoryPrefix = userId ? `${userId}:dash` : undefined
+  // Counts remember per person through the motion cookie (MotionMemoryProvider on the page, tagged with the user); the key is the metric.
+  const memoryPrefix = userId ? 'dash' : undefined
   const { tickers, rest } = splitTickers(cards)
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8">

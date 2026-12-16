@@ -18,6 +18,8 @@ export default function GoalCard({ g, memoryPrefix }: { g: GoalData; memoryPrefi
   const dollarsOk = g.dollars !== null
   const canToggle = g.goalType === 'both' && dollarsOk
   const [mode, setMode] = useState<'dollars' | 'sales'>(g.goalType !== 'sales' && dollarsOk ? 'dollars' : 'sales')
+  // After a toggle the other mode's numbers SNAP into place (no count across modes); the count runs only on first draw.
+  const [toggled, setToggled] = useState(false)
   const m = mode === 'dollars' && g.dollars ? g.dollars : g.sales
   const fmt = mode === 'dollars' ? 'money' : 'count'
   const share = goalShare(m)
@@ -35,7 +37,7 @@ export default function GoalCard({ g, memoryPrefix }: { g: GoalData; memoryPrefi
         {canToggle ? (
           <div role="group" aria-label="Goal measured by" className="inline-flex rounded-ui border border-gray-300 overflow-hidden">
             {(['dollars', 'sales'] as const).map((x) => (
-              <button key={x} type="button" aria-pressed={mode === x} onClick={() => setMode(x)} className={`min-h-[44px] px-4 text-sm font-semibold ${mode === x ? 'bg-brand-700 text-white' : 'bg-white text-gray-900'}`}>
+              <button key={x} type="button" aria-pressed={mode === x} onClick={() => { if (x !== mode) { setToggled(true); setMode(x) } }} className={`min-h-[44px] px-4 text-sm font-semibold ${mode === x ? 'bg-brand-700 text-white' : 'bg-white text-gray-900'}`}>
                 {x === 'dollars' ? 'Dollars' : 'Sales'}
               </button>
             ))}
@@ -43,11 +45,11 @@ export default function GoalCard({ g, memoryPrefix }: { g: GoalData; memoryPrefi
         ) : null}
       </div>
       <div className="mt-3 flex items-center gap-4">
-        <GoalRing share={share} memoryKey={key ? `${key}:ring` : undefined} label={share === null ? 'No goal set' : `${Math.round(share * 100)} percent of the monthly goal`} />
+        <GoalRing key={`ring-${mode}`} instant={toggled} share={share} memoryKey={key ? `${key}:ring` : undefined} label={share === null ? 'No goal set' : `${Math.round(share * 100)} percent of the monthly goal`} />
         <div className="min-w-0 space-y-1">
           <p className="text-sm font-medium text-gray-800">Sold so far</p>
           <p className="text-xl sm:text-2xl font-bold text-gray-900 tabular-nums">
-            <CountTo value={m.value} format={fmt} memoryKey={key} />
+            <CountTo key={`n-${mode}`} instant={toggled} value={m.value} format={fmt} memoryKey={key} />
             {m.goal !== null ? <span className="text-base font-semibold text-gray-800"> of {unit(m.goal)}</span> : null}
           </p>
           {m.goal === null ? (
@@ -68,10 +70,10 @@ export default function GoalCard({ g, memoryPrefix }: { g: GoalData; memoryPrefi
           {reps.people === 0 || repTotal === null ? (
             <p className="text-gray-800">No rep has a {mode === 'dollars' ? 'dollar' : 'sales'} goal for this month yet.</p>
           ) : companyGoal === null ? (
-            <p className="text-gray-800">Reps’ goals add up to {unit(repTotal)} this month.</p>
+            <p className="text-gray-800">{reps.people} {reps.people === 1 ? 'rep’s goal adds' : 'reps’ goals add'} up to {unit(repTotal)} this month.</p>
           ) : (
             <>
-              <p className="text-gray-900">Reps’ goals add up to <span className="font-semibold">{unit(repTotal)}</span> of your {unit(companyGoal)} goal.</p>
+              <p className="text-gray-900">{reps.people} {reps.people === 1 ? 'rep’s goal adds' : 'reps’ goals add'} up to <span className="font-semibold">{unit(repTotal)}</span> of your {unit(companyGoal)} goal.</p>
               {gap !== null ? <p className="font-semibold text-red-800">{unit(gap)} short. Raise rep goals.</p> : <p className="font-semibold text-green-800">Reps’ goals cover your goal.</p>}
             </>
           )}

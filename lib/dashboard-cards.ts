@@ -69,6 +69,8 @@ export type CardSource =
       range: 'week' | 'month' | 'spec'
     }
   | { kind: 'loader'; loader: LoaderName; measure: string }
+  /** An existing screen drawn whole as a card (role dashboards only): the component loads its own numbers through its own gated API. */
+  | { kind: 'widget'; widget: 'ops-dashboard' }
   | { kind: 'none'; reason: string }
 
 export type DashboardCard = {
@@ -88,6 +90,8 @@ export type DashboardCard = {
   goal?: boolean
   /** Drawn on Today only (the crew's "My day" list): never on the dashboard, never in its editor. */
   todayOnly?: boolean
+  /** Only on the role dashboards (a person's own layout); never on the company's card list or in its editor. */
+  roleOnly?: boolean
   source: CardSource
 }
 
@@ -178,12 +182,14 @@ export const DASHBOARD_CARDS: readonly DashboardCard[] = [
   { key: 'collected-month', label: 'Collected this month', description: 'Payments received this calendar month, refunds taken off (the Revenue report).', group: 'Money', audience: ['owner', 'billing'], money: 'books', display: 'money',
     source: { kind: 'report', read: 'total', range: 'month', spec: base('revenue', { metric: { kind: 'sum', column: 'collected' } }) } },
   L({ key: 'monthly-goal', label: 'Monthly goal', description: 'Sold this month against the goal, in dollars, sales or both (the owner picks per role). Owners: the company goal from Settings → Goals, checked against the reps’ goals. Reps: their own goal.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'count', loader: 'goals', measure: 'month' }),
-  L({ key: 'profit-month', label: 'Profit and margin', description: 'Jobs finished this month: sold, job costs and profit before commission (the Jobs report). Jobs with no costs logged are left out and counted.', group: 'Money', audience: ['owner'], money: 'financials', display: 'money', loader: 'profit', measure: 'month' }),
+  L({ key: 'profit-month', label: 'Profit and margin', description: 'Jobs finished this month: sold, job costs and profit before commission (the Jobs report); margin = profit ÷ sale price including sales tax. Jobs with no costs logged are left out and counted.', group: 'Money', audience: ['owner'], money: 'financials', display: 'money', loader: 'profit', measure: 'month' }),
   L({ key: 'needs-you', label: 'Needs you today', description: 'The lists on Today with something in them, and how many: the same lists, counted.', group: 'Problems', audience: ['owner', 'office'], money: null, display: 'list', loader: 'needsYou', measure: 'today' }),
-  L({ key: 'jobs-today', label: 'Jobs on the schedule today', description: 'Jobs with today’s install date that are not finished or cancelled.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'count', loader: 'jobsBoard', measure: 'today' }),
+  L({ key: 'jobs-today', label: 'Jobs on the schedule today', description: 'Jobs on today’s schedule that are not finished or cancelled, including the second day of a crew booked over two days.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'count', loader: 'jobsBoard', measure: 'today' }),
   L({ key: 'jobs-done-week', label: 'Jobs finished this week', description: 'Jobs marked complete this week.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'count', goal: true, loader: 'jobsBoard', measure: 'doneWeek' }),
   L({ key: 'jobs-by-stage', label: 'Jobs by stage', description: 'Open jobs in each column of the job board.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'leaderboard', loader: 'jobsBoard', measure: 'stages' }),
   L({ key: 'my-appointments-today', label: 'Today’s appointments', description: 'Your appointments still ahead today (the list on Today).', group: 'Sales', audience: ['sales'], money: null, display: 'list', loader: 'sales', measure: 'apptsToday' }),
+  { key: 'ops-overview', label: 'Operations overview', description: 'The operations dashboard: active jobs, open work orders, materials, jobs needing attention and recent orders. Money only for people who may see it.', group: 'Work', audience: ['owner', 'office'], money: null, display: 'list', roleOnly: true,
+    source: { kind: 'widget', widget: 'ops-dashboard' } },
   L({ key: 'deals-by-stage', label: 'Deals by stage', description: 'Open deals with no quote sent yet and open deals waiting on a signature (the pipeline’s Leads and Opportunities tabs). A salesperson sees their own.', group: 'Sales', audience: ['owner', 'sales'], money: null, display: 'leaderboard', loader: 'deals', measure: 'stages' }),
 
   // ── Leaderboards ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -199,11 +205,13 @@ export const isClassicCard = (c: DashboardCard): boolean => c.source.kind === 'c
 export const isDrawableCard = (c: DashboardCard): boolean => c.source.kind !== 'none'
 /** A card that may be on the dashboard: drawable and not Today-only (the crew's "My day" list lives on Today; its loader still serves it through loadMyDayCards). */
 export const isDashboardCard = (c: DashboardCard): boolean => isDrawableCard(c) && !c.todayOnly
+/** A card the company's own card list may hold (the owner's editor): a dashboard card that is not role-dashboard-only. */
+export const isCompanyListCard = (c: DashboardCard): boolean => isDashboardCard(c) && !c.roleOnly
 export const CLASSIC_CARD_KEYS: readonly string[] = DASHBOARD_CARDS.filter(isClassicCard).map((c) => c.key)
 
 /** The cards a company may put on its dashboard: its features on, a real source, and the classic family only for the classic dashboard. */
 export function cardsOfferedTo(features: Pick<OrgFeatures, OrgFeature> | null | undefined, mode: 'classic' | 'cards'): DashboardCard[] {
-  return DASHBOARD_CARDS.filter((c) => isDashboardCard(c) && (mode === 'classic') === isClassicCard(c) && (!c.requires || !features || features[c.requires] !== false))
+  return DASHBOARD_CARDS.filter((c) => isCompanyListCard(c) && (mode === 'classic') === isClassicCard(c) && (!c.requires || !features || features[c.requires] !== false))
 }
 
 export type SavedCard = { key: string; goal: number | null }
@@ -224,7 +232,7 @@ export function readSavedCards(settings: unknown): SavedCard[] | null {
   for (const item of raw.slice(0, MAX_DASHBOARD_CARDS)) {
     const o = asObject(item)
     const card = typeof o.key === 'string' ? BY_KEY.get(o.key) : undefined
-    if (!card || !isDashboardCard(card) || seen.has(card.key)) continue
+    if (!card || !isCompanyListCard(card) || seen.has(card.key)) continue
     seen.add(card.key)
     out.push({ key: card.key, goal: card.goal ? goalOf(o.goal) : null })
   }
@@ -244,7 +252,7 @@ export function resolveDashboard(settings: unknown, profileCards: readonly strin
     return { mode: firstClassic ? 'classic' : 'cards', cards: same, custom: true }
   }
   if (!profileCards) return { mode: 'classic', cards: CLASSIC_CARD_KEYS.map((key) => ({ key, goal: null })), custom: false }
-  const keys = profileCards.filter((k) => { const c = BY_KEY.get(k); return !!c && isDashboardCard(c) })
+  const keys = profileCards.filter((k) => { const c = BY_KEY.get(k); return !!c && isCompanyListCard(c) })
   return { mode: 'cards', cards: keys.map((key) => ({ key, goal: null })), custom: false }
 }
 
@@ -261,7 +269,7 @@ export function parseCardsInput(input: unknown, features: Pick<OrgFeatures, OrgF
     const key = typeof o.key === 'string' ? o.key : ''
     const card = BY_KEY.get(key)
     if (!card) return { ok: false, error: `Unknown card: ${key.slice(0, 40) || '(blank)'}` }
-    if (!isDashboardCard(card)) return { ok: false, error: `${card.label} is not a dashboard card` }
+    if (!isCompanyListCard(card)) return { ok: false, error: `${card.label} is not a dashboard card` }
     if (card.requires && features && features[card.requires] === false) return { ok: false, error: `${card.label} needs a feature your company has turned off` }
     if (seen.has(key)) return { ok: false, error: `${card.label} is listed twice` }
     seen.add(key)
@@ -394,7 +402,15 @@ export type GoalData = {
 }
 /** The team scoreboard, kept as a card on the role dashboards: drawn by the existing scoreboard, which loads its own numbers. */
 export type ScoreboardData = { kind: 'scoreboard'; key: string; label: string; group?: CardGroup }
-export type CardData = TileData | LeaderboardData | ListData | GoalData | ScoreboardData
+/** An existing screen drawn whole (role dashboards): the operations dashboard. It loads its own numbers. */
+export type WidgetData = { kind: 'widget'; key: string; label: string; widget: 'ops-dashboard'; group?: CardGroup }
+/**
+ * A classic dashboard section kept on a role dashboard (no capability is lost when a classic company turns role dashboards on).
+ * Every classic section the person keeps is drawn together by the existing classic dashboard (app/dashboard/DashboardClient.tsx,
+ * `embedded`), in its own fixed order, where the first of them sits in the layout.
+ */
+export type ClassicData = { kind: 'classic'; key: string; label: string; section: ClassicSection; group?: CardGroup }
+export type CardData = TileData | LeaderboardData | ListData | GoalData | ScoreboardData | WidgetData | ClassicData
 
 export function formatCardValue(display: TileData['display'], value: number | null): string {
   if (value === null) return '—'
@@ -425,7 +441,7 @@ export function dashboardIsEmpty(cards: readonly CardData[]): boolean {
     if (c.kind === 'tile') return !c.unavailable ? c.value === 0 : c.value === null
     if (c.kind === 'leaderboard') return !c.failed && c.rows.length === 0
     if (c.kind === 'goal') return c.sales.value === 0 && (c.dollars === null || c.dollars.value === 0)
-    if (c.kind === 'scoreboard') return true
+    if (c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic') return true
     return !c.failed && c.count === 0 && c.rows.length === 0
   })
 }
@@ -451,7 +467,20 @@ export function applyDashboardWords(cards: CardData[], terms: { job: string; job
   return cards.map((c): CardData => {
     if (c.kind === 'tile') return { ...c, label: say(c.label), ...(c.sub !== undefined ? { sub: say(c.sub) } : {}), ...(c.unavailable !== undefined ? { unavailable: say(c.unavailable) } : {}) }
     if (c.kind === 'leaderboard') return { ...c, label: say(c.label), empty: say(c.empty), columns: c.columns.map((x) => ({ ...x, label: say(x.label) })) }
-    if (c.kind === 'goal' || c.kind === 'scoreboard') return { ...c, label: say(c.label) }
+    if (c.kind === 'goal' || c.kind === 'scoreboard' || c.kind === 'widget' || c.kind === 'classic') return { ...c, label: say(c.label) }
     return { ...c, label: say(c.label), empty: say(c.empty), sub: opt(c.sub) }
   })
+}
+
+/**
+ * Does this card show money (dollars), or is it an owners-only / financial card? Such a card's numbers are NEVER remembered in the
+ * browser for the count-from-last-seen motion (they count from 0): a shared or stolen device must not hold a company's dollars.
+ */
+export function cardShowsMoney(c: CardData): boolean {
+  const def = BY_KEY.get(c.key)
+  if (def && def.money !== null) return true
+  if (c.kind === 'tile') return c.display === 'money' || !!c.ownersOnly || (c.parts ?? []).some((p) => p.display === 'money')
+  if (c.kind === 'leaderboard') return c.columns.some((x) => x.format === 'money')
+  if (c.kind === 'goal') return c.dollars !== null
+  return false
 }

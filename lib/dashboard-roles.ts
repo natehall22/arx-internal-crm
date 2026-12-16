@@ -93,16 +93,21 @@ const PRESETS: Record<DashboardRole, readonly PresetEntry[]> = {
     { key: 'office-crews-today', when: servicePlans }, { key: 'visits-done-week', when: servicePlans },
     { key: 'jobs-today', when: noServicePlans }, { key: 'jobs-done-week', when: noServicePlans }, { key: 'projects-active' },
     { key: 'jobs-by-stage' }, { key: 'needs-you' }, { key: 'job-hours' },
+    // The operations dashboard ops staff opened before (Ops view), whole.
+    { key: 'ops-overview' },
   ],
   sales: [
     { key: 'dollars-sold-month' }, { key: 'win-rate' }, { key: 'quotes-sent-week' }, { key: 'won-vs-lost' },
-    { key: 'monthly-goal' }, { key: 'my-appointments-today' }, { key: 'deals-by-stage' }, { key: 'my-quotes-out' }, { key: SCOREBOARD_CARD_KEY },
+    // The rep's own pay this week (the classic "Estimated pay" with My Comp Plan): on by default where the company has it.
+    { key: 'monthly-goal' }, { key: 'classic-pay' }, { key: 'my-appointments-today' }, { key: 'deals-by-stage' }, { key: 'my-quotes-out' }, { key: SCOREBOARD_CARD_KEY },
   ],
 }
 
 /** The preset's card keys for a company (feature-dependent entries resolved). Not yet filtered to what the viewer may see. */
-export function presetCardKeys(role: DashboardRole, features: Pick<OrgFeatures, OrgFeature> | null | undefined): string[] {
-  return PRESETS[role].filter((e) => !e.when || e.when(features)).map((e) => e.key)
+export type PresetOptions = { /** The person chose the Ops view (users.dashboard_view = 'ops'): the operations dashboard comes first. */ opsView?: boolean }
+export function presetCardKeys(role: DashboardRole, features: Pick<OrgFeatures, OrgFeature> | null | undefined, opts: PresetOptions = {}): string[] {
+  const keys = PRESETS[role].filter((e) => !e.when || e.when(features)).map((e) => e.key)
+  return opts.opsView ? ['ops-overview', ...keys.filter((k) => k !== 'ops-overview')] : keys
 }
 
 export type UserLayout = { role: DashboardRole; cards: string[] }
@@ -122,8 +127,8 @@ export function readUserLayout(uiPrefs: unknown, role: DashboardRole): UserLayou
  * (what this viewer may see today). A saved key that is forbidden, unknown or switched off is dropped here, on the server.
  * An empty saved list is honoured (a person may hide every card; "Reset to standard" brings them back).
  */
-export function resolveLayout(role: DashboardRole, saved: UserLayout | null, allowed: ReadonlySet<string>, features: Pick<OrgFeatures, OrgFeature> | null | undefined): { cards: string[]; custom: boolean } {
-  const keys = saved && saved.role === role ? saved.cards : presetCardKeys(role, features)
+export function resolveLayout(role: DashboardRole, saved: UserLayout | null, allowed: ReadonlySet<string>, features: Pick<OrgFeatures, OrgFeature> | null | undefined, opts: PresetOptions = {}): { cards: string[]; custom: boolean } {
+  const keys = saved && saved.role === role ? saved.cards : presetCardKeys(role, features, opts)
   return { cards: keys.filter((k) => allowed.has(k)), custom: !!saved && saved.role === role }
 }
 
@@ -141,6 +146,21 @@ export function parseLayoutInput(input: unknown, allowed: ReadonlySet<string>): 
     cards.push(k)
   }
   return { ok: true, cards }
+}
+
+/**
+ * What to store when a person saves: the cards they sent, plus every card from their previous layout they could not see on that
+ * screen (`before` = the previous layout cut to what they may KEEP; a key missing from `shown` is one the screen never had, e.g. an
+ * in-season card while the company is off-season). Each kept card goes back after the card it followed before. Pure.
+ */
+export function keepHidden(before: readonly string[], sent: readonly string[], shown: ReadonlySet<string>): string[] {
+  const out = [...sent]
+  before.forEach((k, i) => {
+    if (shown.has(k) || out.includes(k)) return
+    const prev = before.slice(0, i).reverse().find((p) => out.includes(p))
+    out.splice(prev ? out.indexOf(prev) + 1 : 0, 0, k)
+  })
+  return out
 }
 
 /* ------------------------------------------------------------------------ *
@@ -196,7 +216,8 @@ export function monthGoalsFromWeekly(rows: readonly IncentiveGoalRow[], monthSta
     }
     if (counted) people += 1
   }
-  return { dollars: anyDollars ? Math.round(dollars) : null, sales: anySales ? Math.round(sales * 10) / 10 : null, people }
+  // A sales goal is a whole number of sales: a part-sale is rounded UP (6.4 → 7), so the goal is never set below the reps' own.
+  return { dollars: anyDollars ? Math.round(dollars) : null, sales: anySales ? Math.ceil(Math.round(sales * 1000) / 1000) : null, people }
 }
 
 export type GoalMeasure = { value: number | null; goal: number | null }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import CanvassReportIssue from '../components/CanvassReportIssue'
+import { clearMotionMemory } from '@/lib/count-motion'
 
 export default function CanvassSettingsPage() {
   const [profile, setProfile] = useState<any>(null)
@@ -74,6 +75,7 @@ export default function CanvassSettingsPage() {
   }
 
   const handleLogout = async () => {
+    clearMotionMemory()
     await fetch('/api/auth/logout', { method: 'POST' })
     window.location.href = '/login'
   }

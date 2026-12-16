@@ -2,10 +2,10 @@
  * The dashboard's motion rules, pure (components/ui/count-to.tsx, fill-bar.tsx, goal-ring.tsx and use-rank-slide.ts draw them).
  * Shared on purpose: the dashboards and Sisu use the same counting numbers, filling bars and sliding ranks.
  *
- *   - A number counts from the value the person LAST SAW (remembered per person per metric in this browser) to the new value:
- *     up when it rose, down when it dropped. The first time, it counts up from 0.
+ *   - A number counts from the value the person LAST SAW (remembered per person per metric) to the new value: up when it rose,
+ *     down when it dropped. The first time, and always for money, it counts up from 0.
+ *   - The server draws that same starting value, so the first paint and the count agree (no flash of another number).
  *   - Anyone who asked their device for less motion (`prefers-reduced-motion: reduce`) gets the final value at once.
- *   - The memory is localStorage, wrapped: private mode, a full disk or no window simply means "nothing remembered".
  */
 
 export const COUNT_DURATION_MS = 900
@@ -36,6 +36,62 @@ export function prefersReducedMotion(): boolean {
   }
 }
 
+/* ------------------------------------------------------------------------ *
+ * Memory. Counts live in ONE small cookie (so the server can draw the same starting value the browser will count from: no flash),
+ * tagged with the person; rank orders live in localStorage. Money is NEVER remembered: callers pass no memory key for a card that
+ * shows dollars (`cardShowsMoney`), and `CountTo` ignores a key on a money number. Sign-out clears both (`clearMotionMemory`, and
+ * the logout route expires the cookie).
+ * ------------------------------------------------------------------------ */
+
+export const MOTION_COOKIE = 'capitol_motion'
+export const MOTION_LOCAL_PREFIX = 'capitol.motion.v1:'
+const MAX_REMEMBERED = 60
+export type MotionMemory = { u: string; v: Record<string, number> }
+
+/** Tolerant read of the cookie value; anything malformed = nothing remembered. Only finite numbers, at most MAX_REMEMBERED. */
+export function parseMotionCookie(raw: string | null | undefined): MotionMemory | null {
+  if (!raw) return null
+  try {
+    const o = JSON.parse(decodeURIComponent(raw)) as { u?: unknown; v?: unknown }
+    if (typeof o.u !== 'string' || !o.v || typeof o.v !== 'object' || Array.isArray(o.v)) return null
+    const v: Record<string, number> = {}
+    for (const [k, n] of Object.entries(o.v as Record<string, unknown>).slice(-MAX_REMEMBERED)) if (typeof n === 'number' && Number.isFinite(n) && k.length <= 80) v[k] = n
+    return { u: o.u, v }
+  } catch {
+    return null
+  }
+}
+
+/** The remembered counts for THIS person (another person's cookie on a shared browser counts as nothing). */
+export function motionFor(memory: MotionMemory | null, userId: string): Record<string, number> {
+  return memory && memory.u === userId ? memory.v : {}
+}
+
+/** One remembered value set, oldest dropped past the cap. Pure (the browser writes the result). */
+export function withRemembered(memory: Record<string, number>, key: string, value: number): Record<string, number> {
+  const next = { ...memory }
+  delete next[key]
+  next[key] = Math.round(value * 100) / 100
+  const keys = Object.keys(next)
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_REMEMBERED))) delete next[k]
+  return next
+}
+
+export function serializeMotionCookie(userId: string, v: Record<string, number>): string {
+  return encodeURIComponent(JSON.stringify({ u: userId, v }))
+}
+
+/** Browser only: write the cookie (one year, this site, not sent cross-site). */
+export function writeMotionCookie(userId: string, v: Record<string, number>): void {
+  try {
+    if (typeof document === 'undefined') return
+    const secure = typeof location !== 'undefined' && location.protocol === 'https:' ? '; Secure' : ''
+    document.cookie = `${MOTION_COOKIE}=${serializeMotionCookie(userId, v)}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`
+  } catch {
+    /* cookies blocked: the next visit simply counts from 0 */
+  }
+}
+
 function storage(): Storage | null {
   try {
     return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null
@@ -44,10 +100,10 @@ function storage(): Storage | null {
   }
 }
 
-/** The last value this browser showed for a metric (null = never seen, or storage unavailable). */
-export function readMotionMemory<T = number>(key: string): T | null {
+/** A remembered non-money value in localStorage (the rank order). null = never seen, or storage unavailable. */
+export function readMotionMemory<T = unknown>(key: string): T | null {
   try {
-    const raw = storage()?.getItem(MEMORY_PREFIX + key)
+    const raw = storage()?.getItem(MOTION_LOCAL_PREFIX + key)
     return raw == null ? null : (JSON.parse(raw) as T)
   } catch {
     return null
@@ -56,9 +112,24 @@ export function readMotionMemory<T = number>(key: string): T | null {
 
 export function writeMotionMemory(key: string, value: unknown): void {
   try {
-    storage()?.setItem(MEMORY_PREFIX + key, JSON.stringify(value))
+    storage()?.setItem(MOTION_LOCAL_PREFIX + key, JSON.stringify(value))
   } catch {
-    /* storage full or blocked: the next visit simply counts from 0 */
+    /* storage full or blocked */
+  }
+}
+
+/** Sign-out: forget everything the motion remembered on this device (every `capitol.motion.*` key and the cookie). */
+export function clearMotionMemory(): void {
+  try {
+    const st = storage()
+    if (st) for (const k of Object.keys(st)) if (k.startsWith('capitol.motion')) st.removeItem(k)
+  } catch {
+    /* blocked */
+  }
+  try {
+    if (typeof document !== 'undefined') document.cookie = `${MOTION_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`
+  } catch {
+    /* blocked */
   }
 }
 

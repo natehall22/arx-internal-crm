@@ -1,10 +1,11 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 
 import { tickerTile } from '@/components/dashboard/CardDashboard'
 import CardGrid, { type ScoreboardContext } from '@/components/dashboard/CardGrid'
+import OpsDashboard from '@/components/dashboard/OpsDashboard'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { PageHeader } from '@/components/ui/page-header'
@@ -21,6 +22,26 @@ export type RoleDashboardProps = {
   custom: boolean
   userId: string
   scoreboard: Omit<ScoreboardContext, 'userId'>
+  /** The classic dashboard (`embedded`) with the classic sections this person keeps, drawn where the first of them sits. */
+  classicNode?: ReactNode
+  /** What the operations dashboard card needs (the same props /dashboard gave it before). */
+  ops?: { profile: Parameters<typeof OpsDashboard>[0]['profile']; canJobBoard: boolean }
+}
+
+type Segment = { kind: 'grid'; cards: CardData[] } | { kind: 'classic' } | { kind: 'widget'; key: string }
+
+/** The cards below the number strip, in order: runs of grid cards, the classic block (once), and whole screens. Pure. */
+export function segmentCards(cards: readonly CardData[]): Segment[] {
+  const out: Segment[] = []
+  let classicDone = false
+  for (const c of cards) {
+    if (c.kind === 'classic') { if (!classicDone) { out.push({ kind: 'classic' }); classicDone = true } continue }
+    if (c.kind === 'widget') { out.push({ kind: 'widget', key: c.key }); continue }
+    const last = out[out.length - 1]
+    if (last && last.kind === 'grid') last.cards.push(c)
+    else out.push({ kind: 'grid', cards: [c] })
+  }
+  return out
 }
 
 const SUBTITLE: Record<DashboardRole, string> = {
@@ -43,7 +64,7 @@ export function moveKey(list: readonly string[], key: string, to: number): strin
  * dashboard, with a Customize mode — drag (or Up / Down) to reorder, Hide, Add from the ready-made cards, Reset to standard.
  * Saving goes to /api/dashboard/layout, which accepts only cards this person may see; the page then reloads its numbers.
  */
-export default function RoleDashboard({ firstName, role, cards, layout, offered, custom, userId, scoreboard }: RoleDashboardProps) {
+export default function RoleDashboard({ firstName, role, cards, layout, offered, custom, userId, scoreboard, classicNode, ops }: RoleDashboardProps) {
   const router = useRouter()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<string[]>(layout)
@@ -51,7 +72,7 @@ export default function RoleDashboard({ firstName, role, cards, layout, offered,
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const busy = useRef(false)
-  const memoryPrefix = `${userId}:dash`
+  const memoryPrefix = 'dash'
   const label = new Map(offered.map((o) => [o.key, o.label]))
   const { tickers, rest } = splitTickers(cards)
 
@@ -139,7 +160,11 @@ export default function RoleDashboard({ firstName, role, cards, layout, offered,
       ) : (
         <>
           {tickers.length > 0 ? <section aria-label="Your numbers" className="mb-4 sm:mb-6"><StatTiles tiles={tickers.map((t) => tickerTile(t, memoryPrefix))} /></section> : null}
-          {rest.length > 0 ? <CardGrid cards={rest} memoryPrefix={memoryPrefix} scoreboard={{ ...scoreboard, userId }} /> : null}
+          {segmentCards(rest).map((seg, i) =>
+            seg.kind === 'grid' ? <div key={`g${i}`} className="mb-4 sm:mb-6"><CardGrid cards={seg.cards} memoryPrefix={memoryPrefix} scoreboard={{ ...scoreboard, userId }} /></div>
+            : seg.kind === 'classic' ? <div key="classic" data-card="classic">{classicNode ?? null}</div>
+            : ops ? <div key={seg.key} className="mb-4 sm:mb-6" data-card={seg.key}><OpsDashboard profile={ops.profile} canJobBoard={ops.canJobBoard} /></div> : null
+          )}
         </>
       )}
     </div>

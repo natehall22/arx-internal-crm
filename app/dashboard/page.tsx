@@ -23,6 +23,9 @@ import { resolveOpsAccess } from '@/lib/ops-access'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import CardDashboard from '@/components/dashboard/CardDashboard'
 import RoleDashboard from '@/components/dashboard/RoleDashboard'
+import { MotionMemoryProvider } from '@/components/ui/count-to'
+import { motionStartFor } from '@/lib/count-motion-server'
+import type { ReactNode } from 'react'
 import { readDashboardRoleSettings } from '@/lib/dashboard-roles'
 import { CLASSIC_SECTIONS, applyDashboardWords, cardsForViewer, dashboardCardByKey, dashboardIsEmpty, resolveDashboard, sayDashboardWords, type ClassicSection } from '@/lib/dashboard-cards'
 import { detectOffSeason, loadDashboardCardData, loadRoleDashboard, resolveDashboardViewer } from '@/lib/dashboard-cards-server'
@@ -37,36 +40,49 @@ export default async function DashboardPage() {
   const { data: orgRow } = await createServiceClient().from('orgs').select('settings').eq('id', profile.org_id).single()
   const orgSettings = (orgRow as { settings?: unknown } | null)?.settings
 
-  // Role dashboards (lib/dashboard-roles.ts), once the owner turns them on: owners / admins, operations and sales reps get their
-  // role's standard preset or their own layout. This comes before the per-person Ops view and the operations redirect, which it
-  // replaces for those people; anyone with no role preset (crew, setters, bookkeepers) falls through to the dashboard they have.
+  // Role dashboards (lib/dashboard-roles.ts), once the owner turns them on: owners / admins, operations (with the job board) and
+  // sales reps get their role's standard preset or their own layout. For them it replaces the per-person Ops view and the
+  // operations redirect (the operations dashboard is a card, first for anyone who chose the Ops view). Anyone with no role preset
+  // (crew, setters, bookkeepers, operations without the job board) falls through to the dashboard they have today.
+  // A company on the classic dashboard keeps every classic section as a card: the classic data below is then loaded as always and
+  // the classic dashboard is drawn INSIDE the role dashboard (`embedded`), so nobody loses a widget.
+  let roleView: { render: (classicNode: ReactNode) => JSX.Element; sections: ClassicSection[] } | null = null
   if (readDashboardRoleSettings(orgSettings).roleDashboards) {
     const admin = createServiceClient()
     const roleFeatures = await getOrgFeatures(profile.org_id)
     const role = await loadRoleDashboard(admin, profile, orgSettings, roleFeatures)
     if (role) {
       const words = resolveOrgProfile(orgSettings).terms
-      return (
+      const ops = role.layout.includes('ops-overview') ? { profile, canJobBoard: (await resolveOpsAccess(admin, authUser.id, profile)).canJobBoard } : undefined
+      const scoreboardProfile = clientOrgProfile(await loadOrgProfile(admin, profile.org_id))
+      const render = (classicNode: ReactNode) => (
         <div className="min-h-screen bg-gray-50">
           <Nav />
-          <RoleDashboard
-            firstName={profile.full_name?.split(' ')[0] || ''}
-            role={role.role}
-            cards={applyDashboardWords(role.cards, words)}
-            layout={role.layout}
-            offered={role.offered.map((o) => ({ key: o.key, label: sayDashboardWords(o.label, words), description: sayDashboardWords(o.description, words) }))}
-            custom={role.custom}
-            userId={profile.id}
-            scoreboard={{ role: profile.role, orgProfile: clientOrgProfile(await loadOrgProfile(admin, profile.org_id)), canvassing: roleFeatures.canvassing }}
-          />
+          <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
+            <RoleDashboard
+              firstName={profile.full_name?.split(' ')[0] || ''}
+              role={role.role}
+              cards={applyDashboardWords(role.cards, words)}
+              layout={role.layout}
+              offered={role.offered.map((o) => ({ key: o.key, label: sayDashboardWords(o.label, words), description: sayDashboardWords(o.description, words) }))}
+              custom={role.custom}
+              userId={profile.id}
+              scoreboard={{ role: profile.role, orgProfile: scoreboardProfile, canvassing: roleFeatures.canvassing }}
+              classicNode={classicNode}
+              ops={ops}
+            />
+          </MotionMemoryProvider>
         </div>
       )
+      // A card company has no classic dashboard to keep: draw now.
+      if (resolveDashboard(orgSettings, resolveOrgProfile(orgSettings).dashboard.cards).mode !== 'classic') return render(null)
+      roleView = { render, sections: role.classicSections }
     }
   }
 
   // Check user's dashboard_view preference
   // If set to 'ops', render the Ops Dashboard
-  if (profile.dashboard_view === 'ops') {
+  if (!roleView && profile.dashboard_view === 'ops') {
     const admin = createServiceClient()
     const { canJobBoard } = await resolveOpsAccess(admin, authUser.id, profile)
     return (
@@ -84,7 +100,7 @@ export default async function DashboardPage() {
   }
 
   // Legacy redirect for operations role (fallback)
-  if (profile.role === 'operations' && !isSuperAdmin(profile)) {
+  if (!roleView && profile.role === 'operations' && !isSuperAdmin(profile)) {
     redirect('/ops/dashboard')
   }
 
@@ -92,7 +108,7 @@ export default async function DashboardPage() {
   // when nothing is saved and the profile has no card list (roofing) — or an ordered list of cards.
   const orgProfile = resolveOrgProfile(orgSettings)
   const dashboard = resolveDashboard(orgSettings, orgProfile.dashboard.cards)
-  if (dashboard.mode === 'cards') {
+  if (dashboard.mode === 'cards' && !roleView) {
     const admin = createServiceClient()
     const resolved = await resolveDashboardViewer(admin, profile)
     // Off-season (weekly work quiet): owner / office see renewals and balances instead of the empty weekly cards.
@@ -106,7 +122,9 @@ export default async function DashboardPage() {
     return (
       <div className="min-h-screen bg-gray-50">
         <Nav />
-        <CardDashboard firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={isOrgSuperuserRoleSlug(profile.role) || isOwnerProfile(profile)} userId={profile.id} />
+        <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
+          <CardDashboard firstName={profile.full_name?.split(' ')[0] || ''} cards={cards} emptyStart={emptyStart} canEdit={isOrgSuperuserRoleSlug(profile.role) || isOwnerProfile(profile)} userId={profile.id} />
+        </MotionMemoryProvider>
       </div>
     )
   }
@@ -394,6 +412,29 @@ export default async function DashboardPage() {
     inspectionsSetThisWeek: inspectionsSet,
     sitsThisWeek,
     salesThisWeek,
+  }
+
+  if (roleView) {
+    // The classic dashboard inside the role dashboard: the same component and the same data, only the sections this person keeps.
+    return roleView.render(
+      <DashboardClient
+        orgFeatures={orgFeatures}
+        orgProfile={clientOrgProfile(await loadOrgProfile(createServiceClient(), profile.org_id))}
+        profile={profile}
+        stats={stats}
+        progress={progress}
+        pendingPrompts={pendingPrompts || []}
+        settings={settings}
+        teamMemberStats={teamMemberStats}
+        setterTeamStats={setterTeamStats}
+        closerTeamStats={closerTeamStats}
+        canViewTeamLeaderboard={canViewTeamLeaderboard}
+        badgeCount={badgeCount ?? 0}
+        sections={roleView.sections}
+        tickers={tickers}
+        embedded
+      />
+    )
   }
 
   return (
