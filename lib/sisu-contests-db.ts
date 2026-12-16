@@ -136,14 +136,14 @@ export async function writeSisuAudit(admin: SupabaseClient, orgId: string, actor
 const isUniqueViolation = (e: unknown) => (e as { code?: string } | null)?.code === '23505'
 
 /**
- * Does this company run its payroll in the CRM? Yes only when it has APPROVED a pay week here in the last 120 days (a
- * week that is no longer open). Open weeks don't count: placement paths create those themselves (review M3), so they
+ * Does this company run its payroll in the CRM? Yes only when it has APPROVED a pay week here in the last 120 days (status
+ * `locked` or `paid`; a `cancelled` week proves nothing). Open weeks don't count: placement paths create those themselves (review M3), so they
  * would prove nothing. Sisu cash (a pending payroll line) is offered only when this is true; otherwise contests use
  * points and prizes, and heat cash stays paid by hand. A read error is "no" (fail closed: no week is ever created).
  */
 export async function companyUsesCrmPayroll(admin: SupabaseClient, orgId: string, now = new Date()): Promise<boolean> {
   const since = new Date(now.getTime() - 120 * 86_400_000).toISOString()
-  const { data, error } = await orgDb(admin, orgId).from('payroll_periods').select('id').neq('status', 'open').gte('cutoff_at', since).limit(1)
+  const { data, error } = await orgDb(admin, orgId).from('payroll_periods').select('id').in('status', ['locked', 'paid']).gte('cutoff_at', since).limit(1)
   return !error && (data?.length ?? 0) > 0
 }
 
