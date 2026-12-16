@@ -191,7 +191,7 @@ export default function CardGrid({ cards, memoryPrefix: prefix, scoreboard }: { 
             {c.kind === 'leaderboard' ? <Leaderboard lb={c} memoryPrefix={memoryPrefix} />
               : c.kind === 'list' ? <ListCard list={c} memoryPrefix={memoryPrefix} />
               : c.kind === 'goal' ? <GoalCard g={c} memoryPrefix={memoryPrefix} />
-              : c.kind === 'scoreboard' ? (scoreboard ? <div className="sm:col-span-2 lg:col-span-4"><TeamScoreboardCard {...scoreboard} memoryPrefix={memoryPrefix} /></div> : null)
+              : c.kind === 'scoreboard' ? (scoreboard ? <div className="sm:col-span-2 lg:col-span-4"><TeamScoreboardCard {...scoreboard} /></div> : null)
               // Whole screens and classic sections are drawn by the role dashboard itself, never inside the grid.
               : c.kind === 'widget' || c.kind === 'classic' ? null
               : <Tile t={c} memoryPrefix={memoryPrefix} />}

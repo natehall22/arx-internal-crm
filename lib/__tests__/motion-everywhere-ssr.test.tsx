@@ -49,6 +49,10 @@ describe('StatTiles kit: every screen that uses it', () => {
   it('a screen that passes no prefix is never remembered', () => {
     expect(renderToStaticMarkup(withMemory({ 'scr:open': 5 }, <StatTiles tiles={[{ key: 'open', label: 'Open', value: 12 }]} />))).toContain('>12<')
   })
+  it('a money tile is never counted or remembered, whatever its text', () => {
+    const html = renderToStaticMarkup(withMemory({ 'scr:billed': 5 }, <StatTiles tiles={[{ key: 'billed', label: 'Billed', money: true, value: '$12,400' }]} memoryPrefix="scr" />))
+    expect(html).toContain('$12,400')
+  })
   it('a tile with no key is never remembered', () => {
     expect(renderToStaticMarkup(withMemory({ 'scr:': 3 }, <StatTiles tiles={[{ label: 'Open', value: 12 }]} memoryPrefix="scr" />))).toContain('>12<')
   })
@@ -72,13 +76,13 @@ describe('classic dashboard', () => {
   it('estimated pay (money) is never counted or remembered: its real figure', () => {
     expect(render('setter', { 'classic:week:stat:doors': 300 })).toContain('$0')
   })
-  it('the team scoreboard numbers start from the last value seen, per person and column', () => {
+  it('the team scoreboard numbers are real values (never remembered)', () => {
     const member = { id: 'm1', name: 'Sam Setter', role: 'setter', doorsKnocked: 120, contacts: 30, inspectionsSet: 4, inspectionsReceived: 3, sits: 3, sales: 1, closeRate: '33', efficiency: '20' }
-    const board = (prefix?: string) => <TeamScoreboardView orgProfile={{ terms: {} } as never} canvassing isManager={false} showSetterStack showCloserStack={false} filteredSetterStats={[member]} filteredCloserStats={[]} teamMemberCount={1} distinctDealCounts={null} loadingStats={false} periodLabel="this week" memoryPrefix={prefix} />
-    expect(renderToStaticMarkup(board('b'))).toContain('>120<')
-    const remembered = renderToStaticMarkup(withMemory({ 'b:m1:s.doors': 80 }, board('b')))
-    expect(remembered).toContain('>80<')
-    expect(remembered).toContain('>30<')
+    const board = () => <TeamScoreboardView orgProfile={{ terms: {} } as never} canvassing isManager={false} showSetterStack showCloserStack={false} filteredSetterStats={[member]} filteredCloserStats={[]} teamMemberCount={1} distinctDealCounts={null} loadingStats={false} periodLabel="this week" />
+    // Never remembered (a cell per person per column would fill the 2 KB cookie): real values even with a stray stored one.
+    const html = renderToStaticMarkup(withMemory({ 'b:m1:s.doors': 80 }, board()))
+    expect(html).toContain('>120<')
+    expect(html).not.toContain('>80<')
   })
 })
 

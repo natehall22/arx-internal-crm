@@ -113,7 +113,10 @@ function KpiTiles({ defs, preset }: { defs: KpiDef[]; preset: DatePreset }) {
   }, [keys, preset])
   const tiles: StatTile[] = defs.map((k) => {
     const v = values[k.key]
-    return { key: k.key, label: k.label, value: v === undefined ? '…' : v === null ? null : k.label.includes('$') ? usd(v) : v, href: `/reports/explore` }
+    const base = { key: k.key, label: k.label, href: `/reports/explore` }
+    if (v === undefined) return { ...base, value: '…' }
+    if (v === null) return { ...base, value: null }
+    return k.money ? { ...base, money: true, value: usd(v) } : { ...base, value: v }
   })
   return <StatTiles memoryPrefix="reports" tiles={tiles} className="mb-4" />
 }

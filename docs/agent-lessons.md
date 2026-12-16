@@ -181,3 +181,6 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-16 · `useRankSlide` took the empty loading render as "the first look", so a remembered or `previous_rank` order never applied to rows that arrive later. Test shared hooks with rows arriving after mount, not only rows present at mount.
 - 2026-12-16 · A client-fetched number held in `useState(0)` and counted would animate from a false 0. Pass `null` (a dash) until it loads; the hook counts from the remembered value, or shows the real one.
 - 2026-12-16 · Shared-kit motion needs a `MotionMemoryProvider` on every PAGE that uses the kit, or it only counts on live change. After wiring a kit, grep its users and list which pages have the provider.
+- 2026-12-16 · Memory keys per table cell multiply (people x columns) and one scoreboard can fill the 2 KB motion cookie and evict every headline number. Remember headline numbers only; table cells count on a live change.
+- 2026-12-16 · Decide dollars from the money flag (`k.money`, `StatTile.money`), never from a label containing `$`.
+- 2026-12-16 · A fixture fixed to "this week" is a time bomb: give fixtures dates relative to now, or the checks that depend on the date will fail once the week passes. Also retry a harness action that can run before hydration (`expect(...).toPass`) instead of acting once.

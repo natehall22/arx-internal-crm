@@ -6,12 +6,10 @@ import { CountTo } from '@/components/ui/count-to'
 import { computeStatChange } from '@/lib/stat-change'
 
 export type StatTone = 'neutral' | 'good' | 'warn' | 'bad'
-export type StatTile = {
+type StatTileBase = {
   /** Stable React key when two tiles could share a label (defaults to position + label). */
   key?: string
   label: string
-  /** null = the number could not be loaded: shows "—" (never a false 0) with "Couldn't load" as its title. */
-  value: string | number | null
   /** Drawn in place of `value` when given (a counting number, components/ui/count-to.tsx); `value` still decides "—" and the change line. */
   valueNode?: ReactNode
   /** Makes the whole tile a tap target to the list behind the number. */
@@ -22,6 +20,15 @@ export type StatTile = {
   /** The ticker: this period's number against the previous equal period (same loader, earlier window). Needs a numeric `current`. previous null/undefined = no arrow. */
   compare?: { current: number | null; previous: number | null | undefined; vs: string; lowerIsBetter?: boolean }
 }
+/**
+ * `money: true` = dollars: `value` MUST be the formatted text (a raw number is a type error), and the tile is never counted or
+ * remembered. Any other number is a plain count that moves. null = the number could not be loaded: "—" (never a false 0).
+ */
+export type StatTile = StatTileBase &
+  (
+    | { money: true; value: string | null }
+    | { money?: false; value: string | number | null }
+  )
 
 const CHANGE_TONE = { good: 'text-green-800', bad: 'text-red-800', none: 'text-ink' } as const
 const ARROW = { up: '▲', down: '▼', flat: '' } as const
@@ -46,7 +53,7 @@ export function StatTiles({ tiles, className, compact = false, memoryPrefix }: {
         const body = (
           <div className={cn(compact ? 'h-full rounded-ui border border-surface-line bg-surface px-3 py-2' : 'h-full rounded-ui border border-surface-line bg-surface p-3', t.href && 'hover:bg-surface-subtle')} title={t.value === null ? 'Couldn’t load' : undefined}>
             <p className="text-ui-sm text-ink-muted">{t.label}</p>
-            <p className={cn(compact ? 'break-words text-ui-lg font-bold tabular-nums' : 'break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'])}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' ? <CountTo value={t.value} memoryKey={memoryPrefix && t.key ? `${memoryPrefix}:${t.key}` : undefined} /> : t.value)}</p>
+            <p className={cn(compact ? 'break-words text-ui-lg font-bold tabular-nums' : 'break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'])}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} memoryKey={memoryPrefix && t.key ? `${memoryPrefix}:${t.key}` : undefined} /> : t.value)}</p>
             {change ? (
               <p data-testid="ticker-change" className={cn('text-ui-sm font-semibold', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
                 {ARROW[change.dir]}{change.dir === 'flat' ? '' : ' '}{change.text}

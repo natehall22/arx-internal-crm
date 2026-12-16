@@ -1124,7 +1124,6 @@ export default function DashboardClient({
             distinctDealCounts={distinctDealCounts}
             loadingStats={loadingStats}
             periodLabel={timeFrameLabel[timeFrame]}
-            memoryPrefix={timeFrame === 'custom' ? undefined : `classic:${timeFrame}:board`}
             rootRef={boardRef}
           />
         )}

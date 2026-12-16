@@ -15,7 +15,7 @@ type Stats = { setterStats: TeamMemberStat[]; closerStats: TeamMemberStat[]; tea
  * SAME endpoint (/api/dashboard/team-stats, this week), which keeps its own permission and scope. Ranks slide from the order
  * this person last saw. Shown only to people `canSeeTeamScoreboard` allows (checked on the server before the card is listed).
  */
-export default function TeamScoreboardCard({ role, orgProfile, canvassing, userId, memoryPrefix }: { role: string; orgProfile: ClientOrgProfile; canvassing: boolean; userId: string; /** The numbers count from what this person last saw (CardGrid passes it; none = no memory). */ memoryPrefix?: string }) {
+export default function TeamScoreboardCard({ role, orgProfile, canvassing, userId }: { role: string; orgProfile: ClientOrgProfile; canvassing: boolean; userId: string }) {
   const [stats, setStats] = useState<Stats | null>(null)
   const [failed, setFailed] = useState(false)
   const box = useRef<HTMLDivElement | null>(null)
@@ -56,7 +56,6 @@ export default function TeamScoreboardCard({ role, orgProfile, canvassing, userI
         distinctDealCounts={stats?.distinctDealCounts ?? null}
         loadingStats={stats === null}
         periodLabel={TIME_FRAME_PROSE_LABELS.week}
-        memoryPrefix={memoryPrefix ? `${memoryPrefix}:scoreboard` : undefined}
       />
     </div>
   )
