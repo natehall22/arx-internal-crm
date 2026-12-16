@@ -13,7 +13,7 @@ type Stats = { setterStats: TeamMemberStat[]; closerStats: TeamMemberStat[]; tea
 /**
  * The Team scoreboard as a role-dashboard card: the SAME scoreboard the classic dashboard draws (TeamScoreboardView), fed by the
  * SAME endpoint (/api/dashboard/team-stats, this week), which keeps its own permission and scope. Ranks slide from the order
- * this person last saw. Shown only to people `canViewTeamScoreboard` allows (checked on the server before the card is listed).
+ * this person last saw. Shown only to people `canSeeTeamScoreboard` allows (checked on the server before the card is listed).
  */
 export default function TeamScoreboardCard({ role, orgProfile, canvassing, userId }: { role: string; orgProfile: ClientOrgProfile; canvassing: boolean; userId: string }) {
   const [stats, setStats] = useState<Stats | null>(null)

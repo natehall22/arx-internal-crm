@@ -48,7 +48,7 @@ import {
   type DashboardRole,
   type DashboardRoleSettings,
 } from '@/lib/dashboard-roles'
-import { canViewTeamScoreboard } from '@/lib/dashboard-team-leaderboard'
+import { canSeeTeamScoreboard } from '@/lib/dashboard-member-scope'
 import { setUserPref } from '@/lib/user-prefs'
 import { categoryScopeOf } from '@/lib/category-scope'
 import { resolveOrgProfile } from '@/lib/org-profile'
@@ -439,7 +439,7 @@ type RoleProfile = Profile & { ui_prefs?: unknown }
 
 /**
  * Every card this viewer may have on their role dashboard: a dashboard card the same filter lets them see (audience, money,
- * features, season — `cardsForViewer`), plus the Team scoreboard when its own rule lets them see it (`canViewTeamScoreboard`).
+ * features, season — `cardsForViewer`), plus the Team scoreboard when its own rule lets them see it (`canSeeTeamScoreboard`).
  * This set is the ONLY gate a saved layout passes: a key outside it is never loaded and never stored.
  */
 export function roleCardsAllowed(
@@ -452,7 +452,7 @@ export function roleCardsAllowed(
   // anySeason: what a person may KEEP in a saved layout (an in-season card hidden while the company is off-season is not lost on save).
   const views = opts.anySeason ? [{ ...viewer, offSeason: false }, { ...viewer, offSeason: true }] : [viewer]
   const allowed = new Set(views.flatMap((v) => cardsForViewer(keys, v, features).map((x) => x.card.key)))
-  if (canViewTeamScoreboard(profile)) allowed.add(SCOREBOARD_CARD_KEY)
+  if (canSeeTeamScoreboard(profile)) allowed.add(SCOREBOARD_CARD_KEY)
   // A company on the classic dashboard keeps every classic section as a card (nothing is lost when role dashboards turn on). They
   // draw through the classic dashboard itself, which keeps its own rules for who sees what in each section.
   if (opts.classicCompany) for (const k of CLASSIC_ROLE_KEYS) allowed.add(k)
