@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { assignInstallTradeAsStaff } from '@/lib/install-schedule-assign'
+import { assignInstallTradeAsStaff, staffAssignRefusal } from '@/lib/install-schedule-assign'
 import { parseInstallDays } from '@/lib/job-trades'
 import { parseRollReason } from '@/lib/work-order-rolls'
 
@@ -39,6 +39,9 @@ export async function POST(request: Request) {
   }
 
   const adminClient = createServiceClient()
+  // 403 before any body check (the staff door asks again, with the work-category check, before it writes).
+  const refused = await staffAssignRefusal(adminClient, { userId: authUser.id, profile })
+  if (refused) return NextResponse.json(refused.body, { status: refused.status })
 
   let body: unknown
   try {

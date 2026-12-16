@@ -5,6 +5,7 @@ import { NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { resolveOpsAccess } from '@/lib/ops-access'
+import { LOT_HAS_LIVE_JOB, isLotLiveJobClash } from '@/lib/lot-jobs-rules'
 import { removeInstallFromCalendar } from '@/lib/install-calendar'
 import { isJobCancellationReason, jobCancellationReasonLabel } from '@/lib/job-status'
 import { jobStatusWord, recordJobChanges } from '@/lib/job-changes'
@@ -197,7 +198,13 @@ export async function DELETE(_request: Request, { params }: { params: { id: stri
     p_job_id: params.id,
     p_user_id: profile.id,
   })
-  if (error) return rpcErrorResponse(error, 'Failed to undo cancellation')
+  if (error) {
+    // Migration 202612160010: one live job per lot (unique index). Bringing this one back while a newer job is live on the lot is refused.
+    if (isLotLiveJobClash(error)) {
+      return NextResponse.json({ error: LOT_HAS_LIVE_JOB }, { status: 409 })
+    }
+    return rpcErrorResponse(error, 'Failed to undo cancellation')
+  }
 
   const result = data as { job_id: string; contracts_restored: number }
   // The function returns the job to sold (see above), so that is what the history says.

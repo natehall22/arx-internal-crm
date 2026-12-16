@@ -14,7 +14,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { categoryScopeOf } from '@/lib/category-scope'
-import { MAKE_LOT_JOBS_BATCH, MAKE_LOT_JOBS_MAX } from '@/lib/lot-jobs-rules'
+import { MAKE_LOT_JOBS_BATCH, MAKE_LOT_JOBS_MAX, isLotLiveJobClash } from '@/lib/lot-jobs-rules'
 import { recordJobChanges } from '@/lib/job-changes'
 import { addManualTrade } from '@/lib/job-trades-db'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
@@ -75,7 +75,7 @@ async function pickTrades(admin: SupabaseClient, orgId: string, picked: readonly
 }
 
 /** Lots (of those given) that already have a live job. A failed read THROWS: guessing "no job yet" would make a second job for every lot. */
-async function lotsWithJobs(admin: SupabaseClient, orgId: string, propertyIds: readonly string[]): Promise<Set<string>> {
+export async function lotsWithJobs(admin: SupabaseClient, orgId: string, propertyIds: readonly string[]): Promise<Set<string>> {
   const out = new Set<string>()
   const ids = Array.from(new Set(propertyIds))
   for (let i = 0; i < ids.length; i += 100) {
@@ -148,12 +148,14 @@ async function makeFor(admin: SupabaseClient, orgId: string, actor: LotJobsActor
     return { ok: false, status: 500, error: 'Could not check which lots already have a job. Nothing was made.' }
   }
   const names = a.trades.map((t) => t.label).join(', ')
+  let keyLot = true // once one insert finds the lot-key column missing (before the migration), the rest of the call skips it
   for (const lot of a.lots) {
     if (taken.has(lot.propertyId)) {
       out.skipped.push({ propertyId: lot.propertyId, lot: lot.lot, reason: 'has_job' })
       continue
     }
-    const made = await createLotJob(admin, orgId, actor.userId, { customerId: a.customerId, propertyId: lot.propertyId, addressText: lot.addressText, lat: lot.lat, lng: lot.lng, trades: a.trades.map((t) => t.slug) })
+    const made = await createLotJob(admin, orgId, actor.userId, { customerId: a.customerId, propertyId: lot.propertyId, addressText: lot.addressText, lat: lot.lat, lng: lot.lng, trades: a.trades.map((t) => t.slug), keyLot })
+    if (made.jobId || made.result === 'exists') keyLot = made.lotKeyed
     if (made.result === 'exists') {
       out.skipped.push({ propertyId: lot.propertyId, lot: lot.lot, reason: 'has_job' })
       continue
@@ -207,7 +209,7 @@ export async function createLotJob(
   admin: SupabaseClient,
   orgId: string,
   userId: string,
-  a: { customerId: string; propertyId: string; addressText: string; lat: number | null; lng: number | null; trades: string[] }
+  a: { customerId: string; propertyId: string; addressText: string; lat: number | null; lng: number | null; trades: string[]; /** false = the column is known to be missing (an earlier lot of the same call found out): skip the keyed try. */ keyLot?: boolean }
 ): Promise<{ result: 'done' | 'partial' | 'failed' | 'exists'; jobId: string | null; lotKeyed: boolean }> {
   if (!a.addressText) return { result: 'failed', jobId: null, lotKeyed: false }
   const db = orgDb(admin, orgId)
@@ -218,7 +220,7 @@ export async function createLotJob(
   }
   const projectId = (project as { id: string }).id
   const jobRow = { project_id: projectId, customer_id: a.customerId, property_id: a.propertyId, address_text: a.addressText, lat: a.lat, lng: a.lng, job_type: a.trades.length === 1 ? a.trades[0] : MIXED_JOB_TYPE, created_by: userId }
-  let lotKeyed = true
+  let lotKeyed = a.keyLot !== false
   let exists = false
   let job: { id: string } | null = null
   for (let attempt = 0; attempt < 3 && !job; attempt++) {
@@ -231,7 +233,7 @@ export async function createLotJob(
         attempt -= 1
         continue
       }
-      if (e?.code === '23505' && /production_jobs_one_live_lot_job/.test(e.message ?? '')) {
+      if (isLotLiveJobClash(e)) {
         exists = true // another request made this lot's job a moment ago
         break
       }

@@ -80,3 +80,15 @@ it('a deactivated super admin is not an owner', async () => {
   as('operations', { is_super_admin: true, active: false })
   expect((await POST(cancelReq(), P)).status).toBe(403)
 })
+
+it('undoing a cancel while a newer job is live on the same lot answers 409 with a plain sentence (migration 202612160010), not 500', async () => {
+  as('admin')
+  rpc.mockImplementationOnce((async () => ({ data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "production_jobs_one_live_lot_job"' } })) as never)
+  const res = await DELETE(cancelReq(), P)
+  expect(res.status).toBe(409)
+  expect((await res.json()).error).toBe('This lot already has a live job. Cancel that one first.')
+  // Any other duplicate is still the generic error path, not this sentence.
+  rpc.mockImplementationOnce((async () => ({ data: null, error: { code: '23505', message: 'duplicate key value violates unique constraint "other"' } })) as never)
+  const other = await DELETE(cancelReq(), P)
+  expect(other.status).not.toBe(409)
+})

@@ -34,7 +34,7 @@ import { loadVisitsPage, applyVisitAction } from '@/lib/service-plans-db'
 import { resolveServicePlanAccess } from '@/lib/service-plans-access'
 import { orgDb } from '@/lib/supabase/org-db'
 import { developmentBoardHref } from '@/lib/development-board'
-import { lotJobsRefusal, makeLotJobs, planLotJobs } from '@/lib/lot-jobs-make'
+import { lotJobsRefusal, lotsWithJobs, makeLotJobs, planLotJobs } from '@/lib/lot-jobs-make'
 import { MAKE_LOT_JOBS_MAX } from '@/lib/lot-jobs-rules'
 import { developmentKey } from '@/lib/properties'
 import { canOpenDeal } from '@/lib/threads/api'
@@ -626,10 +626,13 @@ async function lotJobsInput(ctx: ToolContext, a: z.infer<typeof lotJobsSchema>) 
   const db = orgDb(ctx.admin, ctx.orgId)
   const { data: customer } = await db.from('customers').select('id, name').eq('id', a.customer_id).maybeSingle()
   if (!customer) throw new ToolError('not_found')
-  const { data, error } = await db.from('properties').select('id, community, lot').eq('customer_id', a.customer_id).eq('active', true).not('community', 'is', null)
+  // Ordered (id in the query, then lot number naturally) so the prepare and the approve pick the same lots.
+  const { data, error } = await db.from('properties').select('id, community, lot').eq('customer_id', a.customer_id).eq('active', true).not('community', 'is', null).order('id', { ascending: true })
   if (error) throw new ToolError('bad_input', 'The lots could not be read.', 'read_failed')
   const key = developmentKey(a.development)
-  const lots = ((data ?? []) as Array<{ id: string; community: string | null; lot: string | null }>).filter((p) => developmentKey(p.community) === key)
+  const lots = ((data ?? []) as Array<{ id: string; community: string | null; lot: string | null }>)
+    .filter((p) => developmentKey(p.community) === key)
+    .sort((x, y) => (x.lot ?? '').localeCompare(y.lot ?? '', undefined, { numeric: true, sensitivity: 'base' }) || x.id.localeCompare(y.id))
   if (lots.length === 0) throw new ToolError('not_found')
   let ids: string[]
   if (a.lots) {
@@ -637,7 +640,15 @@ async function lotJobsInput(ctx: ToolContext, a: z.infer<typeof lotJobsSchema>) 
     ids = lots.filter((p) => wanted.has(lotKey(p.lot))).map((p) => p.id)
     if (ids.length === 0) throw new ToolError('bad_input', 'None of those lot numbers are this builder\'s lots in that development.', 'no_lots')
   } else {
-    ids = lots.map((p) => p.id) // the plan leaves out lots that already have a job
+    // Every lot with no job yet: drop the lots that have one FIRST, then cap (capping first would leave the rest unreachable).
+    let taken: Set<string>
+    try {
+      taken = await lotsWithJobs(ctx.admin, ctx.orgId, lots.map((p) => p.id))
+    } catch {
+      throw new ToolError('bad_input', 'Could not check which lots already have a job.', 'read_failed')
+    }
+    ids = lots.filter((p) => !taken.has(p.id)).map((p) => p.id)
+    if (ids.length === 0) throw new ToolError('bad_input', 'Every lot in that development already has a job. Nothing to make.', 'nothing_to_make')
   }
   return { actor, customer: customer as { id: string; name: string | null }, input: { customerId: a.customer_id, development: a.development, propertyIds: ids.slice(0, MAKE_LOT_JOBS_MAX), trades: a.work_types }, capped: ids.length > MAKE_LOT_JOBS_MAX }
 }

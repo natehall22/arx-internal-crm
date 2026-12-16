@@ -344,7 +344,14 @@ const SCREENS: Screen[] = [
       if (over > 0) throw new Error(`the page scrolls sideways by ${over}px`)
       if (await p.getByTestId('lot-grid').isVisible()) throw new Error('the wide table must not show on a phone')
       // D.R. Horton does not require a PO (default off): lot 3 has a job and no PO, and still no "PO needed" anywhere.
-      if ((await p.getByTestId('po-needed').count()) !== 0 || (await p.getByTestId('bulk-po').count()) !== 0) throw new Error('no PO chips when the builder does not require a PO')
+      if ((await p.getByTestId('po-needed').count()) !== 0 || (await p.getByTestId('chip-po').count()) !== 0) throw new Error('no PO warnings when the builder does not require a PO')
+      // ...but the bulk door to add a PO stays, neutral (not amber), for people who may set POs.
+      const bulk = p.getByTestId('bulk-po')
+      if ((await bulk.innerText()).trim() !== 'Add PO #' || (await bulk.getAttribute('data-tone')) !== 'neutral') throw new Error('the neutral Add PO # button must show')
+      const bb = await bulk.boundingBox()
+      if (!bb || bb.height < 44) throw new Error(`Add PO # is ${bb?.height}px tall`)
+      await bulk.click()
+      await p.waitForSelector('[role=dialog] [data-testid=po-input]')
     } },
       // Make jobs: every Not started lot with no job is ticked (lots 1, 2, 13), pick a work type, confirm, see the result.
       { name: 'make-jobs-sheet', run: async (p) => {

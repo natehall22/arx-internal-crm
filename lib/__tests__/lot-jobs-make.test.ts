@@ -147,11 +147,11 @@ describe('idempotent', () => {
       const insert = q.insert as (row: Record<string, unknown>) => unknown
       return { ...q, insert: (row: Record<string, unknown>) => ('lot_property_id' in row ? (refused++, { select: () => ({ single: async () => ({ data: null, error: { code: '42703', message: 'column "lot_property_id" of relation "production_jobs" does not exist' } }) }) }) : insert.call(q, row)) }
     }
-    const r = await makeLotJobs(db.client, ORG, actor('admin'), input({ propertyIds: ['p1'] }))
+    const r = await makeLotJobs(db.client, ORG, actor('admin'), input({ propertyIds: ['p1', 'p2', 'p3'] }))
     if (!r.ok) throw new Error(r.error)
-    expect(r.made).toHaveLength(1)
-    expect(refused).toBe(1)
-    expect(db.tables.production_jobs[0]).not.toHaveProperty('lot_property_id')
+    expect(r.made).toHaveLength(3)
+    expect(refused).toBe(1) // found out once; the other lots of the call skip the keyed try
+    for (const j of db.tables.production_jobs) expect(j).not.toHaveProperty('lot_property_id')
   })
   it('a failed existing-job lookup stops with nothing made', async () => {
     const db = setup()

@@ -37,6 +37,7 @@ describe('development summary', () => {
   it('a builder that does not require a PO (the default) never counts a missing one', () => {
     const off = summarizeGroup(groupByBuilderAndDevelopment(lotsA.slice(0, 4).map((l) => ({ ...l, poRequired: false })), trades)[0], trades)
     expect(off.poMissing).toBe(0)
+    expect(off.poBlank).toBe(2) // the neutral Add PO # door still counts lots 1 and 2
   })
   it('all done / no crews yet wording', () => {
     const pine = groups.find((g) => g.development === 'Pine')!

@@ -184,6 +184,8 @@ export type GroupSummary = DevelopmentGroup & {
   needs: Array<{ slug: string; label: string; count: number }>
   /** Lots that have a job but no builder PO # yet, counted only for builders that require a PO. */
   poMissing: number
+  /** Lots that have a job but no PO # yet, whatever the builder's setting (the "Add PO #" door for people who may set POs). */
+  poBlank: number
   /** Any lot has crew work. */
   hasWork: boolean
 }
@@ -195,6 +197,7 @@ export function summarizeGroup(g: DevelopmentGroup, trades: readonly BoardTrade[
     stages: developmentProgress(g.lots),
     needs: trades.map((t) => ({ slug: t.slug, label: t.label, count: g.lots.filter((l) => l.nextTrade === t.slug).length })).filter((n) => n.count > 0),
     poMissing: g.lots.filter((l) => l.poRequired && l.jobId && !l.po).length,
+    poBlank: g.lots.filter((l) => l.jobId && !l.po).length,
     hasWork: g.lots.some((l) => Object.values(l.cells).some((c) => c.state !== 'none')),
   }
 }

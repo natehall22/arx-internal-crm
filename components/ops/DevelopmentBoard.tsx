@@ -395,6 +395,11 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
           ) : (
             <Chip tone={CHIP_AMBER} testId="chip-po">{g.poMissing === 1 ? '1 lot needs a PO' : `${g.poMissing} lots need a PO`}</Chip>
           )
+        ) : board.canEditPo && g.poBlank > 0 ? (
+          // The builder does not require a PO: no warning, but the bulk door to fill one stays (neutral, never amber).
+          <button type="button" onClick={() => setPoOpen(true)} className="inline-flex min-h-tap items-center rounded-full border border-surface-line bg-surface px-4 text-ui-sm font-semibold text-ink underline" data-testid="bulk-po" data-tone="neutral">
+            Add PO #
+          </button>
         ) : null}
       </div>
 

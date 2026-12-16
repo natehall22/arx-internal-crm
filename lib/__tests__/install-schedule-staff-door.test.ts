@@ -11,7 +11,11 @@ jest.mock('@/lib/category-scope', () => ({ recordHiddenFrom: jest.fn(async () =>
 const loadTradeWithJob = jest.fn(async (..._a: unknown[]) => null)
 jest.mock('@/lib/job-trade-calendar', () => ({ loadTradeWithJob: (...a: unknown[]) => loadTradeWithJob(...a), syncTradeCalendar: jest.fn() }))
 
+jest.mock('@/lib/auth', () => ({ requireAuthApi: jest.fn(async () => ({ authUser: { id: 'u1' }, profile: { id: 'u1', org_id: 'org-a', role: 'operations' } })) }))
+jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
+
 import { assignInstallTradeAsStaff } from '@/lib/install-schedule-assign'
+import { POST } from '@/app/api/ops/install-schedule/assign/route'
 
 const actor = { userId: 'u1', profile: { id: 'u1', org_id: 'org-a', role: 'operations' } }
 const input = { workOrderId: 'wo1', subId: 's1', scheduledDate: '2026-12-20' }
@@ -37,5 +41,17 @@ describe('assignInstallTradeAsStaff', () => {
     const r = await assignInstallTradeAsStaff({} as never, actor, input)
     expect(loadTradeWithJob).toHaveBeenCalledWith(expect.anything(), 'org-a', 'wo1')
     expect(r).toEqual({ status: 404, body: { error: 'Trade not found' } }) // the stubbed writer found no trade: proves it was reached
+  })
+})
+
+describe('the assign route keeps its answer order', () => {
+  it('no job editing: 403 even for a bad body (permission before validation)', async () => {
+    canEditJobs = false
+    const res = await POST(new Request('http://x.test', { method: 'POST', body: '{}' }))
+    expect(res.status).toBe(403)
+  })
+  it('job editing and a bad body: 400', async () => {
+    const res = await POST(new Request('http://x.test', { method: 'POST', body: '{}' }))
+    expect(res.status).toBe(400)
   })
 })

@@ -57,9 +57,15 @@ export type StaffActor = { userId: string; profile: { id?: string; org_id: strin
  * person's work categories (404 otherwise, same answer as not found). The crew phone link and the nightly carry-over come in through
  * rollWorkOrder with their own checks (the crew's token / the cron), never through here.
  */
-export async function assignInstallTradeAsStaff(adminClient: SupabaseClient, actor: StaffActor, input: AssignInput): Promise<AssignResult> {
+/** The staff door's role check alone (job editing), so a route can answer 403 before it reads the body. assignInstallTradeAsStaff runs it again. */
+export async function staffAssignRefusal(adminClient: SupabaseClient, actor: StaffActor): Promise<AssignResult | null> {
   const { canEditJobs } = await resolveOpsAccess(adminClient, actor.userId, actor.profile)
-  if (!canEditJobs) return { status: 403, body: { error: 'Forbidden' } }
+  return canEditJobs ? null : { status: 403, body: { error: 'Forbidden' } }
+}
+
+export async function assignInstallTradeAsStaff(adminClient: SupabaseClient, actor: StaffActor, input: AssignInput): Promise<AssignResult> {
+  const refused = await staffAssignRefusal(adminClient, actor)
+  if (refused) return refused
   if (await recordHiddenFrom(adminClient, actor.profile as never, input.workOrderId, workOrderInScope)) return { status: 404, body: { error: 'Trade not found' } }
   return assignInstallTrade(adminClient, { orgId: actor.profile.org_id, schedulingUserId: actor.userId, by: { userId: actor.userId, subId: null } }, input)
 }
