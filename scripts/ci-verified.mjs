@@ -10,6 +10,10 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/** Branch-only helpers of ci.yml that route / pre-check the phone suite. They never prove anything for main (the FULL suite's own required checks do),
+ *  so a red or flaky one on a sha whose full suite is green must not block it. */
+export const ADVISORY_CHECKS = ['phone plan', 'phone affected']
+
 /** Pure: names of required checks that are NOT green. `runs` = GitHub check-runs, `statuses` = commit statuses. */
 export function failingChecks(required, runs, statuses) {
   const problems = []
@@ -26,7 +30,7 @@ export function failingChecks(required, runs, statuses) {
   // Any other check run or commit status on the commit that is not green also blocks (a failing check someone added later).
   const known = new Set(required)
   for (const r of actions) {
-    if (known.has(r.name)) continue
+    if (known.has(r.name) || ADVISORY_CHECKS.includes(r.name)) continue
     const latest = actions.filter((x) => x.name === r.name).reduce((a, b) => (b.id > a.id ? b : a))
     if (latest.id !== r.id) continue
     if (latest.status === 'completed' && !['success', 'skipped', 'neutral'].includes(latest.conclusion)) problems.push(`${r.name}: ${latest.conclusion}`)
