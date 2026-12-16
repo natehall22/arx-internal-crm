@@ -343,7 +343,54 @@ const SCREENS: Screen[] = [
       const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
       if (over > 0) throw new Error(`the page scrolls sideways by ${over}px`)
       if (await p.getByTestId('lot-grid').isVisible()) throw new Error('the wide table must not show on a phone')
-    } }] },
+      // D.R. Horton does not require a PO (default off): lot 3 has a job and no PO, and still no "PO needed" anywhere.
+      if ((await p.getByTestId('po-needed').count()) !== 0 || (await p.getByTestId('bulk-po').count()) !== 0) throw new Error('no PO chips when the builder does not require a PO')
+    } },
+      // Make jobs: every Not started lot with no job is ticked (lots 1, 2, 13), pick a work type, confirm, see the result.
+      { name: 'make-jobs-sheet', run: async (p) => {
+        let body: { propertyIds?: string[]; trades?: string[] } | null = null
+        await p.route('**/api/ops/developments/jobs', (route) => {
+          body = route.request().postDataJSON()
+          return route.fulfill(json({ made: (body?.propertyIds ?? []).map((id) => ({ propertyId: id, lot: id, jobId: `j-${id}` })), skipped: [], failed: [] }))
+        })
+        const open = p.getByTestId('make-jobs')
+        const ob = await open.boundingBox()
+        if (!ob || ob.height < 44) throw new Error(`Make jobs is ${ob?.height}px tall`)
+        await open.click()
+        await p.waitForSelector('[role=dialog] >> text=Lots (3 of 3)')
+        for (const row of await p.getByTestId('make-jobs-lot').all()) {
+          const b = await row.boundingBox()
+          if (!b || b.height < 44) throw new Error(`a lot row is ${b?.height}px tall`)
+        }
+        await p.waitForSelector('[data-testid=make-jobs-has-job]')
+        await p.getByTestId('make-jobs-type').filter({ hasText: 'Sod and irrigation' }).click()
+        await p.getByRole('button', { name: 'Next' }).click()
+        await p.waitForSelector('[data-testid=make-jobs-confirm] >> text=Make 3 jobs')
+        await p.getByTestId('make-jobs-go').click()
+        await p.waitForSelector('[data-testid=make-jobs-result] >> text=3 jobs made.')
+        if (JSON.stringify(body) !== JSON.stringify({ customerId: 'c1', development: 'Legacy Oaks', propertyIds: ['p1', 'p2', 'p13'], trades: ['sod'] })) throw new Error(`sent ${JSON.stringify(body)}`)
+        const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+        if (over > 0) throw new Error(`the page scrolls sideways by ${over}px`)
+      } },
+      // Tap a lot's Schedule button: the existing schedule modal, loaded fresh from the job's crews, saved through the one assign route.
+      { name: 'tap-to-schedule', run: async (p) => {
+        let assigned: Record<string, unknown> | null = null
+        await p.route('**/api/ops/jobs/j4/trades', (route) => route.fulfill(json({ canEdit: true, orgTrades: [{ slug: 'grading', label: 'Final grade and cleanup', active: true }], trades: [{ id: 'c4', trade: 'grading', status: 'scheduled', scheduled_date: '2026-12-18', scheduled_time_start: null, install_days: 1, sub: null }] })))
+        await p.route('**/api/ops/scheduling-assignees', (route) => route.fulfill(json({ subs: [{ id: 's1', company_name: 'Green Crew', services: ['Final grade and cleanup'] }] })))
+        await p.route('**/api/ops/install-schedule/assign', (route) => {
+          assigned = route.request().postDataJSON()
+          return route.fulfill(json({ ok: true }))
+        })
+        const btn = p.getByTestId('lot-card').filter({ hasText: 'Lot 4' }).getByTestId('lot-schedule')
+        const bb = await btn.boundingBox()
+        if (!bb || bb.height < 44) throw new Error(`Schedule is ${bb?.height}px tall`)
+        await btn.click()
+        await p.waitForSelector('[role=dialog] >> text=Change Final grade and cleanup')
+        await p.getByText('Green Crew').click()
+        await p.getByRole('button', { name: 'Save' }).click()
+        await p.waitForSelector('[role=dialog]', { state: 'detached' })
+        if (!assigned || (assigned as { workOrderId?: string }).workOrderId !== 'c4' || (assigned as { subId?: string }).subId !== 's1') throw new Error(`assign sent ${JSON.stringify(assigned)}`)
+      } }] },
   { name: 'lot-job-card', path: '/dev-harness/lot-job', ready: 'text=Covered by development agreement (signed Nov 30)',
     states: [{ name: 'add-work', run: async (p) => { await p.getByTestId('lot-add-work').click(); await p.waitForSelector('[data-testid=lot-add-form]'); await p.waitForSelector('text=Work to bill: $112.50') } },
       { name: 'price-breaks-and-small-order', run: async (p) => { await p.getByTestId('lot-add-work').click(); await p.getByLabel('Item').selectOption('i1'); await p.getByLabel('Quantity').fill('3'); await p.waitForSelector('[data-testid=lot-breaks-hint]'); await p.waitForSelector('[data-testid=lot-small-order-hint]') } }] },

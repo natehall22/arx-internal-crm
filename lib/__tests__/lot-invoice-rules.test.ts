@@ -19,6 +19,7 @@ function seed(over: { status?: string; po?: string | null; lines?: Array<Record<
     {
       production_jobs: [{ id: 'j1', org_id: O, customer_id: 'c1', property_id: 'p1', customer_po: over.po === undefined ? 'PO-1' : over.po }],
       properties: [{ id: 'p1', org_id: O, community: 'Oak Ridge' }],
+      customers: [{ id: 'c1', org_id: O, lot_po_required: true }], // the builder requires a PO to invoice
       job_invoices: [{ id: 'inv1', org_id: O, job_id: 'j1', status: over.status ?? 'draft', invoice_number: 'INV-1', total_cents: 2000, notes: null, public_note: null, internal_note: null }],
       job_invoice_items: [
         { id: 'it1', invoice_id: 'inv1', description: 'Sod', qty: 2, unit_price_cents: 1000, line_total_cents: 2000, sort_order: 0, taxable: false, lot_work_line_id: 'l1' },
@@ -72,5 +73,11 @@ describe('copying an invoice that holds lot work', () => {
     const db = seed({ status: 'void', po: null })
     await expect(duplicateInvoiceAsDraft(db.client as never, 'inv1', 'u1')).rejects.toThrow(LOT_PO_MESSAGE)
     expect(db.tables.job_invoices).toHaveLength(1)
+  })
+
+  it('a builder that does not require a PO (the default) is never refused for a missing one', async () => {
+    const db = seed({ status: 'void', po: null })
+    db.tables.customers[0].lot_po_required = false
+    await expect(duplicateInvoiceAsDraft(db.client as never, 'inv1', 'u1')).resolves.toMatchObject({ id: expect.any(String) })
   })
 })

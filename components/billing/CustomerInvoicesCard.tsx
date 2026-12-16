@@ -5,7 +5,7 @@ import * as React from 'react'
 
 import NewInvoiceSheet from '@/components/billing/NewInvoiceSheet'
 import InvoiceDetailModal from '@/components/ops/InvoiceDetailModal'
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Dialog, DialogContent, DialogFooter, Field, Input, Select, toast } from '@/components/ui'
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Checkbox, Dialog, DialogContent, DialogFooter, Field, Input, Select, toast } from '@/components/ui'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 import { CUSTOMER_PAYMENT_METHOD_LABELS, CUSTOMER_PAYMENT_METHODS, type CustomerPaymentMethod } from '@/lib/invoice-lines'
 import { formatCurrency } from '@/lib/job-payments'
@@ -45,6 +45,8 @@ export default function CustomerInvoicesCard({ customerId }: { customerId: strin
   const [newOpen, setNewOpen] = React.useState(false)
   const [defaultPo, setDefaultPo] = React.useState<string | null>(null)
   const [poReady, setPoReady] = React.useState(false)
+  /** A builder with lots: "Requires a PO to invoice" (null = not shown: no lots, or the database update is not applied). */
+  const [lotPo, setLotPo] = React.useState<{ required: boolean } | null>(null)
   const [terms, setTerms] = React.useState<{ orgDefault: PaymentTerms; override: PaymentTerms | null } | null>(null)
 
   const load = React.useCallback(async () => {
@@ -62,6 +64,7 @@ export default function CustomerInvoicesCard({ customerId }: { customerId: strin
     setAddresses((body.addresses ?? {}) as Record<string, string>)
     setDefaultPo((body.defaultPo ?? null) as string | null)
     setPoReady(body.poReady === true)
+    setLotPo((body.lotPo ?? null) as { required: boolean } | null)
     setTerms((body.terms ?? null) as { orgDefault: PaymentTerms; override: PaymentTerms | null } | null)
   }, [customerId])
 
@@ -105,6 +108,14 @@ export default function CustomerInvoicesCard({ customerId }: { customerId: strin
     const body = await res.json().catch(() => ({}))
     if (!res.ok) return toast.error(body.error || 'Could not save the PO')
     toast.success('PO saved for new invoices')
+    await load()
+  }
+
+  async function saveLotPoRequired(required: boolean) {
+    const res = await fetch(`/api/customers/${customerId}/default-po`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lotPoRequired: required }) })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) return toast.error(body.error || 'Could not save')
+    toast.success(required ? 'This builder’s lots now need a PO # before they are invoiced' : 'Lots can be invoiced without a PO #')
     await load()
   }
 
@@ -175,6 +186,12 @@ export default function CustomerInvoicesCard({ customerId }: { customerId: strin
               onBlur={(e) => void saveDefaultPo(e.target.value)}
               className="min-h-tap w-44 rounded-md border border-surface-line px-2 text-base text-ink"
             />
+          </label>
+        ) : null}
+        {lotPo ? (
+          <label className="flex min-h-tap items-center gap-2 text-ui-sm text-ink" data-testid="lot-po-required">
+            <Checkbox checked={lotPo.required} onChange={(e) => void saveLotPoRequired(e.target.checked)} />
+            Requires a PO to invoice
           </label>
         ) : null}
         {terms ? (

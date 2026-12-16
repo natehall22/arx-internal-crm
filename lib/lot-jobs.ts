@@ -1,7 +1,9 @@
 /**
  * A "lot job" = a job whose property is a builder's lot (properties.community set; Work → Developments). Server only.
- * ONE rule lives here: a lot job cannot be invoiced until it carries the builder's PO number (production_jobs.customer_po, the same
- * column every job invoice already copies by trigger). Every invoice door asks `lotPoRefusal` before it makes or sends an invoice.
+ * ONE rule lives here: a lot job of a builder whose "Requires a PO to invoice" setting is on (customers.lot_po_required, default OFF:
+ * owner decision 2026-12-15, the PO is optional and never blocks) cannot be invoiced until it carries the builder's PO number
+ * (production_jobs.customer_po, the same column every job invoice already copies by trigger). Every invoice door asks `lotPoRefusal`
+ * before it makes or sends an invoice; the board chips and the lot job card read `poRequired` from the same context.
  * Nothing here applies to a job without a community, so a roofing company's jobs are untouched.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -19,9 +21,49 @@ export class LotPoRequiredError extends Error {
   }
 }
 
-export type LotContext = { jobId: string; orgId: string; customerId: string | null; propertyId: string; community: string; po: string | null }
+export type LotContext = {
+  jobId: string
+  orgId: string
+  customerId: string | null
+  propertyId: string
+  community: string
+  po: string | null
+  /** The builder (the lot's owner) has "Requires a PO to invoice" on. Off when the setting or its column is missing. */
+  poRequired: boolean
+}
 
-/** `failed` = a read errored, so "is this a lot?" is unknown (the PO rule treats unknown as refuse; everything else treats it as not a lot). */
+/**
+ * Builders (customer ids) whose "Requires a PO to invoice" setting is on. Before migration 202612160010 the column is missing = nobody
+ * (the owner's default). Any other read error THROWS: the invoice doors then refuse ("couldn't check"), the board shows no chip.
+ */
+export async function loadPoRequiredBuilders(admin: SupabaseClient, orgId: string, customerIds: readonly string[]): Promise<Set<string>> {
+  const out = new Set<string>()
+  const ids = Array.from(new Set(customerIds.filter(Boolean)))
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await orgDb(admin, orgId).from('customers').select('id, lot_po_required').in('id', ids.slice(i, i + 100))
+    if (error) {
+      if (isMissingColumn(error, 'lot_po_required')) return new Set()
+      throw new Error(`lot PO setting read failed: ${error.message}`)
+    }
+    for (const c of (data ?? []) as Array<{ id: string; lot_po_required?: boolean | null }>) if (c.lot_po_required === true) out.add(c.id)
+  }
+  return out
+}
+
+/**
+ * The builder's "Requires a PO to invoice" for the Customer File's invoice settings: shown only for a customer with lots (active
+ * properties in a development). null = not shown (no lots, the column is not there yet, or a read failed: never a 500 for the card).
+ */
+export async function loadLotPoSetting(admin: SupabaseClient, orgId: string, customerId: string): Promise<{ required: boolean } | null> {
+  const db = orgDb(admin, orgId)
+  const { count, error: lotsError } = await db.from('properties').select('id', { count: 'exact', head: true }).eq('customer_id', customerId).eq('active', true).not('community', 'is', null).neq('community', '')
+  if (lotsError || !count) return null
+  const { data, error } = await db.from('customers').select('lot_po_required').eq('id', customerId).maybeSingle()
+  if (error || !data) return null
+  return { required: (data as { lot_po_required?: boolean | null }).lot_po_required === true }
+}
+
+/** `failed` = a read errored: "is this a lot?" (lot null) or its builder's PO setting (lot set) is unknown. The PO rule refuses on it; other readers take `lot`. */
 async function readLotContext(admin: SupabaseClient, jobId: string, orgId?: string): Promise<{ lot: LotContext | null; failed: boolean }> {
   // With an orgId the read is company-scoped; the invoice creators (which only hold a job id the route already checked) pass none.
   const read = (cols: string) => {
@@ -35,11 +77,22 @@ async function readLotContext(admin: SupabaseClient, jobId: string, orgId?: stri
   if (res.error) return { lot: null, failed: true }
   const job = res.data as { id: string; org_id: string; customer_id: string | null; property_id: string | null; customer_po?: string | null } | null
   if (!job || !job.property_id || (orgId && job.org_id !== orgId)) return { lot: null, failed: false }
-  const { data: prop, error } = await orgDb(admin, job.org_id).from('properties').select('community').eq('id', job.property_id).maybeSingle()
+  const { data: prop, error } = await orgDb(admin, job.org_id).from('properties').select('community, customer_id').eq('id', job.property_id).maybeSingle()
   if (error) return { lot: null, failed: !isMissingColumn(error, 'community') && !isMissingTable(error) } // no properties / community yet = no lots exist
-  const community = ((prop as { community?: string | null } | null)?.community ?? '').trim()
+  const p = prop as { community?: string | null; customer_id?: string | null } | null
+  const community = (p?.community ?? '').trim()
   if (!community) return { lot: null, failed: false }
-  return { lot: { jobId: job.id, orgId: job.org_id, customerId: job.customer_id, propertyId: job.property_id, community, po: job.customer_po?.trim() || null }, failed: false }
+  // The builder = the lot's owner (what the board groups by); the job's own customer when the property has none.
+  const builderId = p?.customer_id ?? job.customer_id
+  const lot = { jobId: job.id, orgId: job.org_id, customerId: job.customer_id, propertyId: job.property_id, community, po: job.customer_po?.trim() || null, poRequired: false }
+  try {
+    lot.poRequired = builderId ? (await loadPoRequiredBuilders(admin, job.org_id, [builderId])).has(builderId) : false
+  } catch (e) {
+    // The lot is known; only its PO setting is not. The PO rule refuses ("couldn't check"); every other reader still gets the lot.
+    console.error('[lot-po] setting read failed', e)
+    return { lot: { ...lot, poRequired: true }, failed: true }
+  }
+  return { lot, failed: false }
 }
 
 /** The lot a job sits on, or null when it is not a lot job (no property, no community, or the columns are not there yet). */
@@ -47,9 +100,9 @@ export async function loadLotContext(admin: SupabaseClient, jobId: string, orgId
   return (await readLotContext(admin, jobId, orgId)).lot
 }
 
-/** Pure: the sentence to show, or null when the job may be invoiced. */
-export function lotPoRefusalFor(lot: Pick<LotContext, 'po'> | null): string | null {
-  return lot && !lot.po ? LOT_PO_MESSAGE : null
+/** Pure: the sentence to show, or null when the job may be invoiced. Only a builder that requires a PO is ever refused. */
+export function lotPoRefusalFor(lot: Pick<LotContext, 'po' | 'poRequired'> | null): string | null {
+  return lot && lot.poRequired && !lot.po ? LOT_PO_MESSAGE : null
 }
 
 /** The PO rule FAILS CLOSED: a read that errors refuses ("couldn't check"), it never lets a lot through unchecked. */
@@ -59,7 +112,7 @@ export async function lotPoRefusal(admin: SupabaseClient, jobId: string, orgId?:
   return lotPoRefusalFor(r.lot)
 }
 
-/** Throws LotPoRequiredError for a lot job with no PO, or when that could not be checked (the creators in lib/invoices.ts call this first). */
+/** Throws LotPoRequiredError for a lot job with no PO whose builder requires one, or when that could not be checked (the creators in lib/invoices.ts call this first). */
 export async function assertLotPo(admin: SupabaseClient, jobId: string | null | undefined): Promise<void> {
   if (!jobId) return
   const refusal = await lotPoRefusal(admin, jobId)

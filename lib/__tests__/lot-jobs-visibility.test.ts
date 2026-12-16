@@ -100,7 +100,7 @@ describe('Lot jobs are not sales', () => {
     expect(src).toMatch(/\.not\('sale_date', 'is', null\)/)
   })
   it('the creator sets none of the sale fields', () => {
-    const src = readFileSync('lib/lots-db.ts', 'utf8')
+    const src = readFileSync('lib/lot-jobs-make.ts', 'utf8')
     const insert = src.slice(src.indexOf('const jobRow ='), src.indexOf('let job:'))
     for (const k of ['sale_date', 'sale_amount', 'salesperson_id', 'commission', 'accepted_proposal_id', 'job_source']) expect(insert).not.toContain(k)
   })

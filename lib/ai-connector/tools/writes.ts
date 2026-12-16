@@ -3,7 +3,7 @@
  * once the person confirms, SAVES it through the app's existing writer (`apply`). No new write path lives here:
  *   add_note / log_contact → postMessage · create_lead → createLeadRecord · create_customer → createCustomerOnly ·
  *   reschedule_visit → applyVisitAction · add_cost_line → addJobCostLine · draft_invoice → createServiceInvoiceFromLines ·
- *   draft_purchase_order → savePoDraft.
+ *   draft_purchase_order → savePoDraft · make_lot_jobs → makeLotJobs (planLotJobs for the preview: the same gate and checks).
  * Never here: payments, payroll, sending anything (email, text, invoice, order), deleting, permissions, settings, cancelling.
  * Text typed by the AI is stored as plain text: control characters and anything that looks like an HTML tag are removed.
  */
@@ -33,6 +33,10 @@ import { canBillService } from '@/lib/service-billing-access'
 import { loadVisitsPage, applyVisitAction } from '@/lib/service-plans-db'
 import { resolveServicePlanAccess } from '@/lib/service-plans-access'
 import { orgDb } from '@/lib/supabase/org-db'
+import { developmentBoardHref } from '@/lib/development-board'
+import { lotJobsRefusal, makeLotJobs, planLotJobs } from '@/lib/lot-jobs-make'
+import { MAKE_LOT_JOBS_MAX } from '@/lib/lot-jobs-rules'
+import { developmentKey } from '@/lib/properties'
 import { canOpenDeal } from '@/lib/threads/api'
 import { dealRefOf, loadDeal } from '@/lib/threads/get-thread'
 import { postMessage } from '@/lib/threads/post-message'
@@ -607,4 +611,83 @@ export const draftPurchaseOrder = writeTool({
   },
 })
 
-export const WRITE_TOOLS: readonly McpTool[] = [addNote, logContact, createLead, createCustomer, rescheduleVisit, addCostLine, draftInvoice, draftPurchaseOrder] as unknown as readonly McpTool[]
+/* ---- lot jobs (makeLotJobs) ------------------------------------------------------------------------------------------ */
+
+const lotJobsSchema = z.object({ customer_id: z.string().regex(ID), development: plain(120), lots: z.array(plain(40)).min(1).max(MAKE_LOT_JOBS_MAX).optional(), work_types: z.array(z.string().max(64)).min(1).max(20) }).strict()
+
+const lotKey = (v: string | null | undefined) => (v ?? '').toLowerCase().replace(/^\s*(lot|#)\s*/i, '').replace(/\s+/g, ' ').trim()
+
+/** The builder's active lots in the development the AI named, turned into property ids (lot numbers as typed, or every lot with no job yet). */
+async function lotJobsInput(ctx: ToolContext, a: z.infer<typeof lotJobsSchema>) {
+  await notFieldRole(ctx)
+  const actor = { userId: ctx.userId, profile: ctx.profile as never }
+  const refusal = await lotJobsRefusal(ctx.admin, ctx.orgId, actor)
+  if (refusal) throw new ToolError(refusal.status === 404 ? 'not_found' : 'denied', refusal.status === 404 ? undefined : refusal.error, 'no_permission')
+  const db = orgDb(ctx.admin, ctx.orgId)
+  const { data: customer } = await db.from('customers').select('id, name').eq('id', a.customer_id).maybeSingle()
+  if (!customer) throw new ToolError('not_found')
+  const { data, error } = await db.from('properties').select('id, community, lot').eq('customer_id', a.customer_id).eq('active', true).not('community', 'is', null)
+  if (error) throw new ToolError('bad_input', 'The lots could not be read.', 'read_failed')
+  const key = developmentKey(a.development)
+  const lots = ((data ?? []) as Array<{ id: string; community: string | null; lot: string | null }>).filter((p) => developmentKey(p.community) === key)
+  if (lots.length === 0) throw new ToolError('not_found')
+  let ids: string[]
+  if (a.lots) {
+    const wanted = new Set(a.lots.map(lotKey))
+    ids = lots.filter((p) => wanted.has(lotKey(p.lot))).map((p) => p.id)
+    if (ids.length === 0) throw new ToolError('bad_input', 'None of those lot numbers are this builder\'s lots in that development.', 'no_lots')
+  } else {
+    ids = lots.map((p) => p.id) // the plan leaves out lots that already have a job
+  }
+  return { actor, customer: customer as { id: string; name: string | null }, input: { customerId: a.customer_id, development: a.development, propertyIds: ids.slice(0, MAKE_LOT_JOBS_MAX), trades: a.work_types }, capped: ids.length > MAKE_LOT_JOBS_MAX }
+}
+
+export const makeLotJobsTool = writeTool({
+  name: 'make_lot_jobs',
+  title: 'Make jobs for a builder\'s lots',
+  description: `Makes one job per lot in one of a builder's developments, with a crew row for each work type (no dates, no crews assigned, no money). Lots that already have a job are skipped. Give lot numbers, or leave them out for every lot with no job yet (at most ${MAKE_LOT_JOBS_MAX} at a time). work_types are the company's work type slugs.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      customer_id: { type: 'string', description: 'The builder (customer id from find_customer)' },
+      development: { type: 'string', maxLength: 120, description: 'Development name as shown on the builder\'s file' },
+      lots: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: MAKE_LOT_JOBS_MAX, description: 'Lot numbers (optional)' },
+      work_types: { type: 'array', items: { type: 'string', maxLength: 64 }, minItems: 1, maxItems: 20, description: 'Work type slugs, e.g. grading, sod' },
+    },
+    required: ['customer_id', 'development', 'work_types'],
+    additionalProperties: false,
+  },
+  schema: lotJobsSchema,
+  write: {
+    async prepare(ctx, a): Promise<ChangePreview> {
+      const g = await lotJobsInput(ctx, a)
+      const plan = await planLotJobs(ctx.admin, ctx.orgId, g.actor, g.input)
+      if (!plan.ok) throw new ToolError(plan.status === 404 ? 'not_found' : plan.status === 403 ? 'denied' : 'bad_input', plan.status === 404 ? undefined : plan.error, 'lot_jobs_refused')
+      if (plan.make.length === 0) throw new ToolError('bad_input', 'Every one of those lots already has a job. Nothing to make.', 'nothing_to_make')
+      const names = plan.make.map((l) => l.lot)
+      const hasJob = plan.skipped.filter((x) => x.reason === 'has_job').length
+      return {
+        title: 'Make lot jobs',
+        lines: [
+          { label: 'Builder', value: g.customer.name ?? 'Builder' },
+          { label: 'Development', value: plan.development },
+          { label: 'Work types', value: plan.trades.map((t) => t.label).join(', ') },
+          { label: 'Jobs to make', value: `${names.length}: ${names.slice(0, 20).join(', ')}${names.length > 20 ? ` +${names.length - 20} more` : ''}` },
+          ...(hasJob ? [{ label: 'Skipped', value: `${hasJob} lot${hasJob === 1 ? '' : 's'} already ${hasJob === 1 ? 'has' : 'have'} a job` }] : []),
+        ],
+        links: [link('Open the board', developmentBoardHref(plan.customerId, plan.development))],
+        recordIds: [plan.customerId, ...plan.make.map((l) => l.propertyId)],
+        warnings: ['No dates or crews are set; schedule each crew from the board.', ...(g.capped ? [`Only the first ${MAKE_LOT_JOBS_MAX} lots are included; run it again for the rest.`] : [])],
+      }
+    },
+    async apply(ctx, a) {
+      const g = await lotJobsInput(ctx, a)
+      const r = await makeLotJobs(ctx.admin, ctx.orgId, g.actor, g.input)
+      if (!r.ok) throw new ToolError(r.status === 404 ? 'not_found' : r.status === 403 ? 'denied' : 'bad_input', r.status === 404 ? undefined : r.error, 'lot_jobs_refused')
+      const extra = r.failed.length ? ` ${r.failed.length} problem${r.failed.length === 1 ? '' : 's'}: open the board.` : ''
+      return { summary: `${r.made.length} job${r.made.length === 1 ? '' : 's'} made, ${r.skipped.length} skipped.${extra}`, links: [link('Open the board', developmentBoardHref(a.customer_id, a.development))], recordIds: [a.customer_id, ...r.made.map((m) => m.jobId)] }
+    },
+  },
+})
+
+export const WRITE_TOOLS: readonly McpTool[] = [addNote, logContact, createLead, createCustomer, rescheduleVisit, addCostLine, draftInvoice, draftPurchaseOrder, makeLotJobsTool] as unknown as readonly McpTool[]

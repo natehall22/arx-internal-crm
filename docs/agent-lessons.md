@@ -167,3 +167,5 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-16 · When a new screen replaces an old one, list everything the old screen draws outside its optional sections and keep it on the new one.
 - 2026-12-16 · Take KR numbers from the next free number across all remote branches.
 - 2026-12-16 · Before re-creating a shared check in a new pure helper (super admin, owner), see if the original can be imported. A second copy is a KR item even when the logic matches today.
+- 2026-12-16 · The lots-link phone test flaked because the harness (a client page) handed PropertiesCard an inline array; the card takes a new `initial` as the truth, so router.refresh() after a save re-rendered the page and threw away the list it had just loaded. A prop that a component syncs from (`useEffect(() => set(x), [x])`) must have a stable identity in harnesses: use module constants.
+- 2026-12-16 · "Idempotent" by check-then-insert still doubles on two taps at the same instant. Back it with a database key (a partial unique index over live rows), treat that 23505 as "already done", and keep a tolerant fallback until the migration is applied.

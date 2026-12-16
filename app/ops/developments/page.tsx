@@ -23,13 +23,16 @@ export default async function DevelopmentsPage({ searchParams }: { searchParams:
   if (categoryScopeOf(profile).limited) notFound()
   await requireOrgFeaturePage(profile.org_id, 'projectTools')
   const admin = createServiceClient()
-  const { canJobBoard, canEditJobs, canViewJobFinancials } = await resolveOpsAccess(admin, authUser.id, profile)
+  const { canJobBoard, canEditJobs, canViewJobFinancials, canMakeLotJobs } = await resolveOpsAccess(admin, authUser.id, profile)
   if (!canJobBoard) redirect('/today')
   const customerParam = searchParams.customer || undefined
   const badBuilder = !!customerParam && !UUID_RE.test(customerParam)
   const board = badBuilder ? null : await loadDevelopmentBoard(admin, profile.org_id, { customerId: customerParam, development: searchParams.development || undefined }, {
     canSendAgreement: await maySendForms(admin, profile.org_id, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id }),
     canEditPo: canEditJobs,
+    // Make jobs = the lot-job maker's gate (owners, admins, operations); schedule / assign = the assign route's gate (jobs:edit).
+    canMakeJobs: canMakeLotJobs,
+    canSchedule: canEditJobs,
     // Dollars (to bill, invoiced) follow the existing money-access rule; everyone else sees stage words only.
     withMoney: canViewJobFinancials || (await canRecordMoney(admin, profile)) || (await canSeeFinancials(admin, profile)),
   }).catch((e) => {

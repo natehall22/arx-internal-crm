@@ -17,6 +17,8 @@ export type LotJobInfo = {
   /** Where to send the development agreement from (null when the person may not). */
   sendHref: string | null
   po: string | null
+  /** The builder requires a PO to invoice (customers.lot_po_required; default off). The card asks for the PO only then. */
+  poRequired: boolean
   /** THIS job's own stage (lotStage over just this job's facts). null = the read failed: the card still shows, without a stage. */
   stage: LotStage | null
   stageIndex: number | null
@@ -47,6 +49,7 @@ export async function loadLotJobInfo(admin: SupabaseClient, orgId: string, user:
     agreement,
     sendHref: canSend && lot.customerId ? developmentAgreementHref(lot.customerId, lot.community) : null,
     po: lot.po,
+    poRequired: lot.poRequired,
     stage,
     stageIndex: stage ? lotStepIndex(stage) : null,
     lotLine,

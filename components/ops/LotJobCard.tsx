@@ -18,7 +18,7 @@ const field = 'min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px
 
 /**
  * A builder's lot job: the development agreement that covers it (no quote, signature or deposit here), the builder's PO # (needed before
- * it can be invoiced), and the priced work added as it goes. Prices come from the builder's price list on the server; only people with
+ * it can be invoiced only when the builder requires one), and the priced work added as it goes. Prices come from the builder's price list on the server; only people with
  * money access see or change dollars.
  */
 export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; info: LotJobInfo; canEdit: boolean }) {
@@ -89,7 +89,8 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
     }
   }
 
-  const needPo = !savedPo.trim()
+  // Only a builder whose "Requires a PO to invoice" is on asks for the PO (default off: it never blocks).
+  const needPo = info.poRequired && !savedPo.trim()
   return (
     <section className="mt-3 rounded-lg border border-gray-200 bg-white p-3 sm:p-4" data-testid="lot-job-card" aria-label="Lot job">
       <div className="flex flex-wrap items-center gap-2" data-testid="lot-agreement">

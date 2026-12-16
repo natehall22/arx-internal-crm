@@ -52,6 +52,13 @@ export async function resolveOpsAccess(
    */
   const canCancelJob = canJobBoard && (canDeleteProductionJob || isSuperAdmin(profile))
 
+  /**
+   * Make lot jobs for a builder's lots (Developments board "Make jobs", Add lots with jobs, the AI connector's make_lot_jobs):
+   * owners, admins and operations only (owner decision 2026-12-16, B3). Admin = full access or the admin/owner role; owner = a
+   * super admin; operations = the operations role. Managers and crew leads may not. Inside the job-board / field-role deny.
+   */
+  const canMakeLotJobs = canJobBoard && (permissions.fullAccess || isOrgSuperuserRoleSlug(roleNorm) || roleNorm === 'operations' || isSuperAdmin(profile))
+
   // An owner's OFF switch for money:record also hides the job's money (costs, collected, balance owed).
   const canViewJobFinancials =
     !permissions.denied?.has('money:record') && (permissions.fullAccess || permissions.permissionNames.has('jobs:financials:view'))
@@ -65,6 +72,7 @@ export async function resolveOpsAccess(
     canCreateProductionJob,
     canDeleteProductionJob,
     canCancelJob,
+    canMakeLotJobs,
     canViewJobFinancials,
   }
 }

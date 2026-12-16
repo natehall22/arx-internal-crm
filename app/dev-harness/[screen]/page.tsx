@@ -220,6 +220,16 @@ import DealInspectionActions from '@/components/opportunities/DealInspectionActi
 import ItemPricingRules, { emptyRules, type RulesForm } from '@/components/admin/ItemPricingRules'
 import { HARNESS_CATCH_UP_JOBS, HARNESS_CATCH_UP_STUCK, HARNESS_VIEWER_ID } from '@/e2e/fixtures'
 
+/**
+ * PropertiesCard takes a new `initial` list as the truth (a page refresh hands one down). This page is a client component, so an inline
+ * array literal is a NEW list on every render, and router.refresh() after a save re-rendered it and threw away what the card had just
+ * loaded (the lots-link e2e flake: "Oak Ridge · 2 lots" appeared and vanished). Lists handed to PropertiesCard are module constants.
+ */
+const LOTS_LINK_INITIAL = [{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'cust-3' }]
+const ONE_PROPERTY_C1 = [{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'c1' }]
+const THREE_LOTS = [1, 2, 3].map((n) => ({ ...(HARNESS_PROPERTIES[0] as Property), id: `lot-${n}`, label: null, community: 'Oak Ridge', lot: String(n), address_text: `Lot ${n}, Oak Ridge`, address_line1: `Lot ${n}, Oak Ridge`, notes: null, access_notes: null })) as Property[]
+const ONE_PROPERTY_CUST2 = [{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'cust-2' }]
+
 function ItemPricingRulesHarness({ canSeeCosts }: { canSeeCosts: boolean }) {
   const [value, setValue] = useState<RulesForm>(() => ({ ...emptyRules(), breaks: [{ minQty: '10', price: '195' }], smallBelow: '5', smallPrice: '75', coverage: '475' }))
   return (
@@ -415,7 +425,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <h1 className="text-ui-xl font-bold text-ink">Maple Homes</h1>
           <PropertiesCard
             customerId="cust-1"
-            initial={[1, 2, 3].map((n) => ({ ...(HARNESS_PROPERTIES[0] as Property), id: `lot-${n}`, label: null, community: 'Oak Ridge', lot: String(n), address_text: `Lot ${n}, Oak Ridge`, address_line1: `Lot ${n}, Oak Ridge`, notes: null, access_notes: null })) as Property[]}
+            initial={THREE_LOTS}
             ready
             canEdit
             accessNotes
@@ -431,7 +441,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return (
         <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
           <h1 className="text-ui-xl font-bold text-ink">Maple Homes</h1>
-          <PropertiesCard customerId="cust-3" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'cust-3' }]} ready canEdit accessNotes propertyFields={[]} lots={{ developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: false, canOpenBoard: false }} />
+          <PropertiesCard customerId="cust-3" initial={LOTS_LINK_INITIAL} ready canEdit accessNotes propertyFields={[]} lots={{ developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: false, canOpenBoard: false }} />
         </div>
       )
     case 'item-pricing-rules':
@@ -441,7 +451,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'lot-job':
       return (
         <div className="mx-auto max-w-3xl p-3">
-          <LotJobCard jobId="j1" canEdit info={{ community: 'Oak Ridge', customerId: 'c1', agreement: { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' }, sendHref: null, po: null, stage: 'done', stageIndex: 3, lotLine: 'Lot: Done · 1 of 1 crew done' }} />
+          <LotJobCard jobId="j1" canEdit info={{ community: 'Oak Ridge', customerId: 'c1', agreement: { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' }, sendHref: null, po: null, poRequired: true, stage: 'done', stageIndex: 3, lotLine: 'Lot: Done · 1 of 1 crew done' }} />
         </div>
       )
     case 'development-board-13':
@@ -471,11 +481,13 @@ export default function Harness({ params }: { params: { screen: string } }) {
               canSendAgreement: true,
               canEditPo: true,
               withMoney: true,
+              canMakeJobs: true,
+              canSchedule: true,
               landing: { ready: [{ propertyId: 'p1', label: 'Lot 14 · Oak Ridge', builder: 'Maple Homes', detail: 'Landscaping not scheduled', href: '/ops/jobs/j1' }], today: [], stuck: [], doneNotInvoiced: [{ propertyId: 'p3', label: 'Lot 3 · Pine Hollow', builder: 'Maple Homes', detail: 'All crews done, not invoiced', href: '/ops/jobs/j3' }] },
               lots: [
-                { propertyId: 'p1', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '14', address: '120 Oak Ridge Dr', jobId: 'j1', po: null, workCents: 125000, stage: 'in_progress', invoicedCents: null, nextTrade: 'sod', cells: { grading: { state: 'done', date: '2026-11-12', jobId: 'j1' }, sod: { state: 'scheduled', date: '2026-11-20', jobId: 'j1' }, landscaping: { state: 'not_scheduled', date: null, jobId: 'j1' }, irrigation: { state: 'none', date: null, jobId: null } } },
-                { propertyId: 'p2', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '15', address: '124 Oak Ridge Dr', jobId: null, po: null, workCents: 0, stage: 'not_started', invoicedCents: null, nextTrade: null, cells: { grading: { state: 'none', date: null, jobId: null }, sod: { state: 'none', date: null, jobId: null }, landscaping: { state: 'none', date: null, jobId: null }, irrigation: { state: 'none', date: null, jobId: null } } },
-                { propertyId: 'p3', customerId: 'c1', customerName: 'Maple Homes', community: 'Pine Hollow', lot: '3', address: '9 Pine Hollow Ln', jobId: 'j3', po: '4471', workCents: 0, stage: 'done', invoicedCents: null, nextTrade: null, cells: { grading: { state: 'done', date: '2026-11-02', jobId: 'j3' }, sod: { state: 'none', date: null, jobId: null }, landscaping: { state: 'none', date: null, jobId: null }, irrigation: { state: 'none', date: null, jobId: null } } },
+                { propertyId: 'p1', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '14', address: '120 Oak Ridge Dr', jobId: 'j1', po: null, poRequired: true, workCents: 125000, stage: 'in_progress', invoicedCents: null, nextTrade: 'sod', cells: { grading: { state: 'done', date: '2026-11-12', jobId: 'j1', workOrderId: null }, sod: { state: 'scheduled', date: '2026-11-20', jobId: 'j1', workOrderId: 'w-j1' }, landscaping: { state: 'not_scheduled', date: null, jobId: 'j1', workOrderId: 'w-j1' }, irrigation: { state: 'none', date: null, jobId: null, workOrderId: null } } },
+                { propertyId: 'p2', customerId: 'c1', customerName: 'Maple Homes', community: 'Oak Ridge', lot: '15', address: '124 Oak Ridge Dr', jobId: null, po: null, poRequired: true, workCents: 0, stage: 'not_started', invoicedCents: null, nextTrade: null, cells: { grading: { state: 'none', date: null, jobId: null, workOrderId: null }, sod: { state: 'none', date: null, jobId: null, workOrderId: null }, landscaping: { state: 'none', date: null, jobId: null, workOrderId: null }, irrigation: { state: 'none', date: null, jobId: null, workOrderId: null } } },
+                { propertyId: 'p3', customerId: 'c1', customerName: 'Maple Homes', community: 'Pine Hollow', lot: '3', address: '9 Pine Hollow Ln', jobId: 'j3', po: '4471', poRequired: true, workCents: 0, stage: 'done', invoicedCents: null, nextTrade: null, cells: { grading: { state: 'done', date: '2026-11-02', jobId: 'j3', workOrderId: null }, sod: { state: 'none', date: null, jobId: null, workOrderId: null }, landscaping: { state: 'none', date: null, jobId: null, workOrderId: null }, irrigation: { state: 'none', date: null, jobId: null, workOrderId: null } } },
               ],
             }}
           />
@@ -1251,9 +1263,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
       // /c/<id>/d/<deal>/overview: the deal header (actions live there) over the same contact card.
       return (
         <div className="min-h-screen bg-surface-subtle">
-          <FileHeader ctx={HARNESS_FILE_CTX as never} canEditCustomer propertyAdd={<div className="flex flex-wrap items-center gap-x-3 gap-y-1"><PropertiesCard customerId="c1" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'c1' }]} ready canEdit accessNotes propertyFields={[]} headerOnly /><CreateAddOnOpportunityButton customerId="c1" customerName="Ashley Gaines" inline /></div>} />
+          <FileHeader ctx={HARNESS_FILE_CTX as never} canEditCustomer propertyAdd={<div className="flex flex-wrap items-center gap-x-3 gap-y-1"><PropertiesCard customerId="c1" initial={ONE_PROPERTY_C1} ready canEdit accessNotes propertyFields={[]} headerOnly /><CreateAddOnOpportunityButton customerId="c1" customerName="Ashley Gaines" inline /></div>} />
           <main className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
-            <PropertiesCard customerId="c1" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'c1' }]} ready canEdit accessNotes propertyFields={[]} headerAdd />
+            <PropertiesCard customerId="c1" initial={ONE_PROPERTY_C1} ready canEdit accessNotes propertyFields={[]} headerAdd />
             <CustomerInfoCard customer={{ id: 'c1', name: 'Ashley Gaines', phone: '7045550102', email: 'ashley@example.com', address_text: '9 Elm St, Concord, NC' }} canEdit={false} />
           </main>
         </div>
@@ -1264,7 +1276,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
         <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
           <h1 className="text-ui-xl font-bold text-ink">Pat Customer</h1>
           <CustomFieldsCard entity="customer" recordId="cust-2" definitions={[]} initialValues={{}} canEdit />
-          <PropertiesCard customerId="cust-2" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'cust-2' }]} ready canEdit accessNotes propertyFields={[]} />
+          <PropertiesCard customerId="cust-2" initial={ONE_PROPERTY_CUST2} ready canEdit accessNotes propertyFields={[]} />
           <CustomerDocumentsCard customerId="cust-2" initial={[]} canUpload properties={[]} />
         </div>
       )

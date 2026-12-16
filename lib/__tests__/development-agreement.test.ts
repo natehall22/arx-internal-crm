@@ -109,8 +109,21 @@ describe('lot job progress and the PO rule', () => {
     expect(pipelineFor({ status: 'sold', sale_amount: 1000, deposit_required_percent: 0.5, deposit: 0 }, { roofing: false }).stages).toBe(PIPELINE_STAGES)
   })
   const lotJob = (over = {}) => ({ id: 'j1', org_id: O, customer_id: 'c1', property_id: 'p1', customer_po: null, ...over })
-  const seed = (job = {}, community: string | null = 'Oak Ridge') => ({ production_jobs: [lotJob(job)], properties: [{ id: 'p1', org_id: O, customer_id: 'c1', community }] })
-  it('a lot job with no PO is refused with the plain sentence; with a PO, or not a lot, it is not', async () => {
+  // The builder requires a PO to invoice (customers.lot_po_required): the behaviour below is the setting ON.
+  const seed = (job = {}, community: string | null = 'Oak Ridge', poRequired: boolean | null = true) => ({ production_jobs: [lotJob(job)], properties: [{ id: 'p1', org_id: O, customer_id: 'c1', community }], customers: [{ id: 'c1', org_id: O, lot_po_required: poRequired }] })
+  it('PO setting OFF (the default, also a missing column): a lot job with no PO is never refused', async () => {
+    expect(await lotPoRefusal(createFakeDb(seed({}, 'Oak Ridge', null)).client as never, 'j1', O)).toBeNull()
+    expect(await lotPoRefusal(createFakeDb(seed({}, 'Oak Ridge', false)).client as never, 'j1', O)).toBeNull()
+    await expect(assertLotPo(createFakeDb(seed({}, 'Oak Ridge', false)).client as never, 'j1')).resolves.toBeUndefined()
+    expect(lotPoRefusalFor({ po: null, poRequired: false })).toBeNull()
+    expect(lotPoRefusalFor({ po: null, poRequired: true })).toBe(LOT_PO_MESSAGE)
+    // Before migration 202612160010 the column is missing: off, never "couldn't check".
+    const db = createFakeDb(seed({}, 'Oak Ridge', true))
+    const realFrom = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from.bind(db.client)
+    ;(db.client as unknown as { from: unknown }).from = (t: string) => (t === 'customers' ? { select: () => { const b: Record<string, unknown> = {}; b.eq = () => b; b.in = () => b; b.then = (res: (v: unknown) => void) => res({ data: null, error: { code: '42703', message: 'column customers.lot_po_required does not exist' } }); return b } } : realFrom(t))
+    expect(await lotPoRefusal(db.client as never, 'j1', O)).toBeNull()
+  })
+  it('PO setting ON: a lot job with no PO is refused with the plain sentence; with a PO, or not a lot, it is not', async () => {
     expect(await lotPoRefusal(createFakeDb(seed()).client as never, 'j1', O)).toBe(LOT_PO_MESSAGE)
     expect(LOT_PO_MESSAGE).toContain('PO #')
     expect(await lotPoRefusal(createFakeDb(seed({ customer_po: 'PO-77' })).client as never, 'j1', O)).toBeNull()
@@ -138,6 +151,7 @@ describe('lot work lines', () => {
   const base = (extra: Record<string, unknown[]> = {}) => ({
     production_jobs: [{ id: 'j1', org_id: O, customer_id: 'c1', property_id: 'p1', customer_po: 'PO-1' }, { id: 'j2', org_id: O, customer_id: 'c1', property_id: 'p1', customer_po: null }],
     properties: [{ id: 'p1', org_id: O, customer_id: 'c1', community: 'Oak Ridge' }],
+    customers: [{ id: 'c1', org_id: O, lot_po_required: true }], // this builder requires a PO to invoice
     users: [{ id: U, org_id: O, full_name: 'Dana Ops' }],
     lot_work_lines: [],
     ...extra,
@@ -269,6 +283,7 @@ describe('review round: invoice built from the claim, price audit, one paid rule
   const base = (extra: Record<string, unknown[]> = {}) => ({
     production_jobs: [{ id: 'j1', org_id: O, customer_id: 'c1', property_id: 'p1', customer_po: 'PO-1' }],
     properties: [{ id: 'p1', org_id: O, customer_id: 'c1', community: 'Oak Ridge' }],
+    customers: [{ id: 'c1', org_id: O, lot_po_required: true }], // this builder requires a PO to invoice
     users: [{ id: U, org_id: O, full_name: 'Dana Ops' }],
     lot_work_lines: [],
     ...extra,
@@ -404,6 +419,14 @@ describe('review round: invoice built from the claim, price audit, one paid rule
     it('a read error refuses with "couldn\'t check", it never lets a lot through', async () => {
       expect(await lotPoRefusal(broken() as never, 'j1', O)).toBe(LOT_PO_UNKNOWN_MESSAGE)
       await expect(assertLotPo(broken() as never, 'j1')).rejects.toThrow(LOT_PO_UNKNOWN_MESSAGE)
+    })
+    it('the builder\'s PO setting cannot be read (not a missing column): refuse with "couldn\'t check"; other readers still get the lot', async () => {
+      const db = createFakeDb({ production_jobs: [{ id: 'l', org_id: O, customer_id: 'c1', property_id: 'p1', customer_po: null }], properties: [{ id: 'p1', org_id: O, customer_id: 'c1', community: 'Oak' }] })
+      const realFrom = (db.client as unknown as { from: (t: string) => Record<string, unknown> }).from.bind(db.client)
+      ;(db.client as unknown as { from: unknown }).from = (t: string) => (t === 'customers' ? { select: () => { const b: Record<string, unknown> = {}; b.eq = () => b; b.in = () => b; b.then = (res: (v: unknown) => void) => res({ data: null, error: { code: '500', message: 'boom' } }); return b } } : realFrom(t))
+      expect(await lotPoRefusal(db.client as never, 'l', O)).toBe(LOT_PO_UNKNOWN_MESSAGE)
+      const { loadLotContext } = await import('@/lib/lot-jobs')
+      expect(await loadLotContext(db.client as never, 'l', O)).toMatchObject({ propertyId: 'p1', poRequired: true })
     })
     it('a job that is simply not a lot is allowed, and a lot with a PO is allowed', async () => {
       const db = createFakeDb({ production_jobs: [{ id: 'n', org_id: O, customer_id: 'c1', property_id: null, customer_po: null }] })

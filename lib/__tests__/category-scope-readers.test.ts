@@ -256,7 +256,8 @@ describe('MEDIUM 4 — every id-keyed record route: limited gets 404, in scope a
     ['app/api/ops/subs/[id]/crew-day-link/route.ts', /categoryScopeOf\(ctx\.profile\)\.limited/],
     ['app/api/ops/work-orders/[id]/roll/route.ts', /workOrderInScope/],
     ['app/api/ops/work-orders/[id]/moves/route.ts', /workOrderInScope/],
-    ['app/api/ops/install-schedule/assign/route.ts', /workOrderInScope/],
+    ['lib/install-schedule-assign.ts', /workOrderInScope/], // the assign route's gate lives in its staff door (assignInstallTradeAsStaff)
+    ['app/api/ops/install-schedule/assign/route.ts', /assignInstallTradeAsStaff/],
     ['app/api/ops/install-schedule/unassign/route.ts', /workOrderInScope/],
     ['app/api/ops/checkups/[id]/route.ts', /categoryScopeOf|inScopeJobIds|jobHiddenFrom/],
     ['app/api/leads/[id]/category/route.ts', /leadInScope/],

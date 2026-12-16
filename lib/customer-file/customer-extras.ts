@@ -39,8 +39,8 @@ export type CustomerExtras = {
 }
 
 /**
- * What the viewer's ops rights allow here, from ONE read of their user row (resolveOpsAccess): making a job without a sale
- * (`canCreateProductionJob`, the same rule the server applies) and opening the Developments board (`canJobBoard`, not a field role, not
+ * What the viewer's ops rights allow here, from ONE read of their user row (resolveOpsAccess): making lot jobs
+ * (`canMakeLotJobs`, the same rule the server applies in lotJobsRefusal) and opening the Developments board (`canJobBoard`, not a field role, not
  * limited to some work categories: the same three checks app/ops/developments/page.tsx makes). A failed read says no to both.
  */
 async function opsRights(admin: SupabaseClient, viewer: ThreadViewer): Promise<{ canCreateJobs: boolean; canOpenBoard: boolean }> {
@@ -50,7 +50,7 @@ async function opsRights(admin: SupabaseClient, viewer: ThreadViewer): Promise<{
   const profile = data as { role: string; custom_role_id?: string | null }
   const access = await resolveOpsAccess(admin, viewer.userId, profile).catch(() => null)
   if (!access) return none
-  return { canCreateJobs: access.canCreateProductionJob, canOpenBoard: access.canJobBoard && !isFieldRole(viewer) && !categoryScopeOf(profile).limited }
+  return { canCreateJobs: access.canMakeLotJobs && !categoryScopeOf(profile).limited, canOpenBoard: access.canJobBoard && !isFieldRole(viewer) && !categoryScopeOf(profile).limited }
 }
 
 /** The one Send-a-form gate (maySendForms). A failed read says no. */

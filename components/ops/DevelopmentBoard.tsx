@@ -7,6 +7,8 @@ import * as React from 'react'
 import BackLink from '@/components/BackLink'
 import { Button, Dialog, DialogContent, DialogFooter, Field, Input, Select } from '@/components/ui'
 import AgreementLine from '@/components/ops/AgreementLine'
+import LotScheduleLauncher, { type ScheduleTarget } from '@/components/ops/LotScheduleLauncher'
+import MakeLotJobsSheet from '@/components/ops/MakeLotJobsSheet'
 import { AGREEMENT_NEEDED, agreementKey, developmentAgreementHref, type AgreementStatus } from '@/lib/development-agreements'
 import { shortYmd } from '@/lib/before-you'
 import {
@@ -164,10 +166,18 @@ function LandingView({ landing }: { landing: Landing }) {
   )
 }
 
-function Cell({ cell }: { cell: LotCell }) {
+/** A crew cell. Open work (not scheduled / scheduled) with a crew row opens the schedule modal for people who may schedule; otherwise it links to the job. */
+function Cell({ cell, onSchedule }: { cell: LotCell; onSchedule?: (cell: LotCell) => void }) {
   const body = (
     <span className={`inline-flex min-h-tap w-full items-center whitespace-nowrap rounded-ui px-2 text-ui-base font-semibold ${cell.state === 'none' ? '' : `border ${STATE_CLASS[cell.state]}`}`}>{STATE_TEXT[cell.state](cell)}</span>
   )
+  if (onSchedule && cell.workOrderId && cell.jobId && (cell.state === 'not_scheduled' || cell.state === 'scheduled')) {
+    return (
+      <button type="button" onClick={() => onSchedule(cell)} className="block w-full text-left" data-testid="cell-schedule" aria-label={`${STATE_TEXT[cell.state](cell)}: ${cell.state === 'scheduled' ? 'change' : 'schedule'} this crew`}>
+        {body}
+      </button>
+    )
+  }
   return cell.jobId && cell.state !== 'none' ? (
     <Link href={`/ops/jobs/${cell.jobId}`} className="block">
       {body}
@@ -337,7 +347,16 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
   const [q, setQ] = React.useState('')
   const [f, setF] = React.useState(NO_FILTERS)
   const [poOpen, setPoOpen] = React.useState(false)
+  const [makeOpen, setMakeOpen] = React.useState(false)
+  const [scheduling, setScheduling] = React.useState<ScheduleTarget | null>(null)
   const used = React.useMemo(() => tradesUsed(g.lots, board.trades), [g.lots, board.trades])
+  // Tap a crew: the existing schedule modal (people who may schedule: jobs:edit, the assign route's gate). Everyone else: the cell links to the job.
+  const scheduleFor = (l: BoardLot) => (board.canSchedule ? (cell: LotCell) => cell.workOrderId && cell.jobId && setScheduling({ jobId: cell.jobId, workOrderId: cell.workOrderId, lotName: `${lotLabel({ lot: l.lot }) ?? l.address} · ${g.development}` }) : undefined)
+  // The crew a lot card's Schedule button opens: the lot's next crew to do (company order), when it has a crew row.
+  const nextCell = (l: BoardLot): LotCell | null => {
+    const c = l.nextTrade ? l.cells[l.nextTrade] : null
+    return c && c.workOrderId && c.jobId && (c.state === 'not_scheduled' || c.state === 'scheduled') ? c : null
+  }
   const rows = React.useMemo(() => filterLots(g.lots.filter((l) => lotMatchesSearch(l, q)), f), [g.lots, q, f])
   const agreement = agreementOf(board, g)
   const sendHref = board.canSendAgreement ? developmentAgreementHref(g.customerId, g.development) : null
@@ -356,6 +375,13 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
         </p>
         <ProgressBar p={g.stages} />
         <p className="text-ui-base text-ink">{nextNeededText(g)}</p>
+        {board.canMakeJobs ? (
+          <div>
+            <Button type="button" onClick={() => setMakeOpen(true)} data-testid="make-jobs">
+              Make jobs
+            </Button>
+          </div>
+        ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2" data-testid="agreement-row">
         {showMoney ? <Chip tone={CHIP_GREEN}>{money(g.workCents as number)} to bill</Chip> : null}
@@ -423,9 +449,14 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
               {used.filter((t) => l.cells[t.slug].state !== 'none').map((t) => (
                 <div key={t.slug} className="flex min-h-tap items-center justify-between gap-2">
                   <span className="min-w-0 break-words text-ui-base text-ink">{t.label}</span>
-                  <span className="shrink-0"><Cell cell={l.cells[t.slug]} /></span>
+                  <span className="shrink-0"><Cell cell={l.cells[t.slug]} onSchedule={scheduleFor(l)} /></span>
                 </div>
               ))}
+              {board.canSchedule && nextCell(l) && l.nextTrade ? (
+                <Button type="button" variant="secondary" onClick={() => scheduleFor(l)?.(nextCell(l) as LotCell)} data-testid="lot-schedule">
+                  {nextCell(l)?.state === 'scheduled' ? 'Change' : 'Schedule'} {board.trades.find((t) => t.slug === l.nextTrade)?.label ?? 'crew'}
+                </Button>
+              ) : null}
               {l.jobId ? (
                 <Link href={`/ops/jobs/${l.jobId}`} className="inline-flex min-h-tap items-center text-ui-base font-semibold text-brand-800 underline" data-testid="lot-open">
                   Open the job
@@ -460,7 +491,7 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
                   {used.length === 0 ? <td className="px-3 py-1">No crews yet</td> : null}
                   {used.map((t) => (
                     <td key={t.slug} className="px-2 py-1">
-                      <Cell cell={l.cells[t.slug]} />
+                      <Cell cell={l.cells[t.slug]} onSchedule={scheduleFor(l)} />
                     </td>
                   ))}
                 </tr>
@@ -472,14 +503,17 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
       ) : null}
 
       <PoDialog open={poOpen} onOpenChange={setPoOpen} group={g} onDone={() => router.refresh()} />
+      {board.canMakeJobs ? <MakeLotJobsSheet open={makeOpen} onOpenChange={setMakeOpen} customerId={g.customerId} development={g.development} lots={g.lots} trades={board.trades} onDone={() => router.refresh()} /> : null}
+      {scheduling ? <LotScheduleLauncher target={scheduling} onClose={() => setScheduling(null)} onSaved={() => { setScheduling(null); router.refresh() }} /> : null}
     </div>
   )
 }
 
-/** The lot job's builder PO #, or "PO needed" (a lot cannot be invoiced without it). Nothing for a lot with no job yet. */
+/** The lot job's builder PO #, or "PO needed" only when the builder requires one to invoice (default off). Nothing for a lot with no job yet. */
 function PoText({ lot }: { lot: BoardLot }) {
   if (!lot.jobId) return null
-  return lot.po ? <span className="block text-ui-sm font-normal">PO # {lot.po}</span> : <span className="block text-ui-sm font-semibold text-amber-800" data-testid="po-needed">PO needed</span>
+  if (lot.po) return <span className="block text-ui-sm font-normal">PO # {lot.po}</span>
+  return lot.poRequired ? <span className="block text-ui-sm font-semibold text-amber-800" data-testid="po-needed">PO needed</span> : null
 }
 
 /** One PO number for every lot of the development that has none yet (never overwrites a PO already typed). */

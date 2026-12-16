@@ -27,7 +27,14 @@ jest.mock('@/lib/org-trades', () => {
   }
 })
 
+// Making jobs goes through the ONE lot-job maker (lib/lot-jobs-make.ts), whose gate reads the feature switch and the person's access.
+let mayMake = true
+jest.mock('@/lib/org-features-server', () => ({ isOrgFeatureOn: async () => true }))
+jest.mock('@/lib/ops-access', () => ({ resolveOpsAccess: async () => ({ canMakeLotJobs: mayMake }) }))
+
 import { addLots, readAddLotsBody } from '@/lib/lots-db'
+
+const OPS = { role: 'operations', custom_role_id: null }
 
 function fakeAdmin() {
   return {
@@ -65,6 +72,7 @@ beforeEach(() => {
   lookupError = null
   jobInsertErrors = []
   existingJobs = []
+  mayMake = true
   let n = 0
   // Like the real one: a new property is appended to the caller's list of the customer's properties.
   findOrCreateProperty.mockImplementation(async (_a, _o, _u, _c, address: string, _b, opts: { known: Array<{ id: string; address_text: string }> }) => {
@@ -89,7 +97,7 @@ describe('readAddLotsBody', () => {
 
 describe('addLots', () => {
   it('matches existing lots through findOrCreateProperty, fills a blank development once, counts added vs on file', async () => {
-    const out = await addLots(fakeAdmin(), 'o1', 'u1', 'c1', input(), { accessNotes: false })
+    const out = await addLots(fakeAdmin(), 'o1', 'u1', 'c1', input(), { accessNotes: false, profile: OPS })
     expect(out).toMatchObject({ ok: true, result: { added: 1, existed: 1, jobsCreated: 0 } })
     expect(updateProperty).toHaveBeenCalledTimes(1)
     expect(findOrCreateProperty.mock.calls[1][4]).toBe('Lot 2, Oak Ridge')
@@ -97,7 +105,7 @@ describe('addLots', () => {
   })
   it('makes a job per lot with one crew per chosen trade in the company order; a lot with an open job gets none', async () => {
     existingJobs = [{ property_id: 'old' }]
-    const out = await addLots(fakeAdmin(), 'o1', 'u1', 'c1', input({ createJobs: true, trades: ['sod', 'grading'] }), { accessNotes: false })
+    const out = await addLots(fakeAdmin(), 'o1', 'u1', 'c1', input({ createJobs: true, trades: ['sod', 'grading'] }), { accessNotes: false, profile: OPS })
     expect(out).toMatchObject({ ok: true, result: { jobsCreated: 1, jobsSkipped: 1 } })
     const job = inserts.find(([t]) => t === 'production_jobs')![1]
     expect(job).toMatchObject({ org_id: 'o1', property_id: 'new1', job_type: 'mixed', customer_id: 'c1', address_text: 'Lot 2, Oak Ridge' })
@@ -107,14 +115,14 @@ describe('addLots', () => {
     expect(inserts.find(([t]) => t === 'projects')![1]).toMatchObject({ org_id: 'o1', customer_id: 'c1' })
   })
   it('one trade makes the job that trade; a trade the company does not use (or turned off) is refused; jobs need a trade', async () => {
-    await addLots(fakeAdmin(), 'o1', 'u1', 'c1', input({ rows: [{ lot: '2', address: '', city: '', state: '', zip: '' }], createJobs: true, trades: ['grading'] }), { accessNotes: false })
+    await addLots(fakeAdmin(), 'o1', 'u1', 'c1', input({ rows: [{ lot: '2', address: '', city: '', state: '', zip: '' }], createJobs: true, trades: ['grading'] }), { accessNotes: false, profile: OPS })
     expect(inserts.find(([t]) => t === 'production_jobs')![1]).toMatchObject({ job_type: 'grading' })
-    expect(await addLots(fakeAdmin(), 'o1', 'u1', 'c1', input({ trades: ['old'] }), { accessNotes: false })).toMatchObject({ ok: false, status: 400 })
-    expect(await addLots(fakeAdmin(), 'o1', 'u1', 'c1', input({ createJobs: true }), { accessNotes: false })).toMatchObject({ ok: false, status: 400 })
+    expect(await addLots(fakeAdmin(), 'o1', 'u1', 'c1', input({ trades: ['old'] }), { accessNotes: false, profile: OPS })).toMatchObject({ ok: false, status: 400 })
+    expect(await addLots(fakeAdmin(), 'o1', 'u1', 'c1', input({ createJobs: true }), { accessNotes: false, profile: OPS })).toMatchObject({ ok: false, status: 400 })
   })
   it('a lot that fails is reported and the rest still go', async () => {
     findOrCreateProperty.mockReset().mockResolvedValueOnce({ ok: false, status: 409, error: 'dup' }).mockResolvedValueOnce({ ok: true, propertyId: 'n', created: true })
-    const out = await addLots(fakeAdmin(), 'o1', 'u1', 'c1', input(), { accessNotes: false })
+    const out = await addLots(fakeAdmin(), 'o1', 'u1', 'c1', input(), { accessNotes: false, profile: OPS })
     expect(out).toMatchObject({ ok: true, result: { added: 1, failed: [{ lot: '1', error: 'dup' }] } })
   })
 })
@@ -123,13 +131,13 @@ describe('lot jobs: failures and addresses', () => {
   const one = (over = {}) => input({ rows: [{ lot: '2', address: '9 Pine St', city: 'Concord', state: 'NC', zip: '28025' }], createJobs: true, trades: ['grading'], ...over })
   it('uses the property\'s full address and its map point (existing lot), for the project and the job', async () => {
     findOrCreateProperty.mockReset().mockResolvedValue({ ok: true, propertyId: 'old', created: false })
-    await addLots(fakeAdmin(), 'o1', 'u1', 'c1', input({ rows: [{ lot: '1', address: '', city: '', state: '', zip: '' }], createJobs: true, trades: ['grading'] }), { accessNotes: false })
+    await addLots(fakeAdmin(), 'o1', 'u1', 'c1', input({ rows: [{ lot: '1', address: '', city: '', state: '', zip: '' }], createJobs: true, trades: ['grading'] }), { accessNotes: false, profile: OPS })
     expect(inserts.find(([t]) => t === 'production_jobs')![1]).toMatchObject({ address_text: 'Lot 1, Oak Ridge', lat: 35.1, lng: -80.6 })
     expect(inserts.find(([t]) => t === 'projects')![1]).toMatchObject({ address_text: 'Lot 1, Oak Ridge', lat: 35.1, lng: -80.6 })
   })
   it('a job-number collision is retried once', async () => {
     jobInsertErrors = [{ code: '23505' }]
-    const out = await addLots(fakeAdmin(), 'o1', 'u1', 'c1', one(), { accessNotes: false })
+    const out = await addLots(fakeAdmin(), 'o1', 'u1', 'c1', one(), { accessNotes: false, profile: OPS })
     expect(out).toMatchObject({ ok: true, result: { jobsCreated: 1 } })
     expect(inserts.filter(([t]) => t === 'production_jobs')).toHaveLength(2)
     expect(inserts.filter(([t]) => t === 'projects')).toHaveLength(1)
@@ -137,23 +145,36 @@ describe('lot jobs: failures and addresses', () => {
   })
   it('a job that cannot be made closes its project (never deletes it) and is reported', async () => {
     jobInsertErrors = [{ code: '23505' }, { code: '23505' }]
-    const out = await addLots(fakeAdmin(), 'o1', 'u1', 'c1', one(), { accessNotes: false })
+    const out = await addLots(fakeAdmin(), 'o1', 'u1', 'c1', one(), { accessNotes: false, profile: OPS })
     expect(out).toMatchObject({ ok: true, result: { jobsCreated: 0, failed: [{ lot: '2' }] } })
     expect(updates).toEqual([['projects', { status: 'cancelled' }]])
     jobInsertErrors = [{ code: '42501' }]
     updates.length = 0
-    await addLots(fakeAdmin(), 'o1', 'u1', 'c1', one(), { accessNotes: false })
+    await addLots(fakeAdmin(), 'o1', 'u1', 'c1', one(), { accessNotes: false, profile: OPS })
     expect(inserts.filter(([t]) => t === 'production_jobs')).toHaveLength(3) // 2 from the first call, then 1 (no retry on another error)
     expect(updates).toEqual([['projects', { status: 'cancelled' }]])
   })
   it('a failed crew add is reported as partial; a failed existing-job lookup stops the run with no job made', async () => {
     addManualTrade.mockResolvedValue({ error: 'nope', status: 500 })
-    const partial = await addLots(fakeAdmin(), 'o1', 'u1', 'c1', one(), { accessNotes: false })
+    const partial = await addLots(fakeAdmin(), 'o1', 'u1', 'c1', one(), { accessNotes: false, profile: OPS })
     expect(partial).toMatchObject({ ok: true, result: { jobsCreated: 1, failed: [{ error: expect.stringContaining('+ Add trade') }] } })
     inserts.length = 0
     lookupError = { message: 'boom' }
-    const out = await addLots(fakeAdmin(), 'o1', 'u1', 'c1', one(), { accessNotes: false })
+    const out = await addLots(fakeAdmin(), 'o1', 'u1', 'c1', one(), { accessNotes: false, profile: OPS })
     expect(out).toMatchObject({ ok: false, status: 500 })
     expect(inserts.filter(([t]) => t === 'production_jobs' || t === 'projects')).toEqual([])
+  })
+  it('jobs follow the lot-job maker: someone who may not make lot jobs (or no person given) gets no job and a 403', async () => {
+    mayMake = false
+    expect(await addLots(fakeAdmin(), 'o1', 'u1', 'c1', one(), { accessNotes: false, profile: OPS })).toMatchObject({ ok: false, status: 403 })
+    mayMake = true
+    expect(await addLots(fakeAdmin(), 'o1', 'u1', 'c1', one(), { accessNotes: false })).toMatchObject({ ok: false, status: 403 })
+    expect(inserts.filter(([t]) => t === 'production_jobs' || t === 'projects')).toEqual([])
+  })
+  it('every job made gets an audit row in the job history', async () => {
+    await addLots(fakeAdmin(), 'o1', 'u1', 'c1', one(), { accessNotes: false, profile: OPS })
+    const job = inserts.find(([t]) => t === 'production_jobs')![1]
+    expect(job.lot_property_id).toBe(job.property_id)
+    expect(inserts.find(([t]) => t === 'production_job_changes')![1]).toMatchObject({ org_id: 'o1', source: 'job_edit', note: 'Made with Add lots' })
   })
 })

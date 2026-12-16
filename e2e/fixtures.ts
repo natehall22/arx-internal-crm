@@ -1437,6 +1437,6 @@ function board13(): BoardData {
   const landing = buildLanding(lots.map((l) => ({ propertyId: l.propertyId, customerId: l.customerId, customerName: l.customerName, community: l.community, lot: l.lot, address: l.address, facts: F[Number(l.propertyId.slice(1))] })), {
     today: '2026-12-16', stuckDays: 7, tradeLabel: (s) => trades.find((t) => t.slug === s)?.label ?? s, crewName: (id) => (id === 's1' ? 'Green Crew' : null), toDay: (at) => at.slice(0, 10),
   })
-  return { trades, lots, landing, total: 13, truncated: false, agreements: { 'c1|legacy oaks': { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' } }, canSendAgreement: true, canEditPo: true, withMoney: false }
+  return { trades, lots, landing, total: 13, truncated: false, agreements: { 'c1|legacy oaks': { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' } }, canSendAgreement: true, canEditPo: true, withMoney: false, canMakeJobs: true, canSchedule: true }
 }
 export const HARNESS_BOARD_13: BoardData = board13()

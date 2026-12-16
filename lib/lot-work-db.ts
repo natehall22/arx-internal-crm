@@ -5,7 +5,7 @@ import { lineTotalCents } from '@/lib/invoice-lines'
 import { addInvoiceItem, createInvoiceForJob, voidInvoice } from '@/lib/invoices'
 import { recordJobChanges } from '@/lib/job-changes'
 import { checkLotQty, priceChangeRefusal, workToBillCents, type LotWorkLine } from '@/lib/lot-work'
-import { LotPoRequiredError, loadLotContext } from '@/lib/lot-jobs'
+import { LotPoRequiredError, loadLotContext, lotPoRefusalFor } from '@/lib/lot-jobs'
 import { loadCustomerCatalog, type CatalogItem } from '@/lib/one-off-invoice'
 import { lineNameWithOption, resolveLinePrice } from '@/lib/price-list'
 import { orgTodayYmd } from '@/lib/project-tools/org-today'
@@ -254,14 +254,15 @@ async function syncLotSmallOrderTwoStep(admin: SupabaseClient, orgId: string, us
 }
 
 /**
- * Bill a lot: ONE draft job invoice holding every un-invoiced line (and only those). Needs the builder's PO # (the creator asks too).
+ * Bill a lot: ONE draft job invoice holding every un-invoiced line (and only those). Needs the builder's PO # only when the builder requires one (lotPoRefusalFor; the creator asks too).
  * Claim-then-add: the lines are linked to the new invoice with a conditional update (`invoice_id IS NULL`), so a double tap or two
  * people cannot bill the same line twice; the loser voids its empty draft.
  */
 export async function invoiceLotWork(admin: SupabaseClient, orgId: string, userId: string, jobId: string): Promise<{ ok: true; invoice: JobInvoice } | Fail> {
   const lot = await loadLotContext(admin, jobId, orgId)
   if (!lot) return { ok: false, status: 404, error: 'That is not a lot job' }
-  if (!lot.po) return { ok: false, status: 409, error: 'Add the builder’s PO # first' }
+  const poRefusal = lotPoRefusalFor(lot)
+  if (poRefusal) return { ok: false, status: 409, error: poRefusal }
   const db = orgDb(admin, orgId)
   const { data, error } = await db.from('lot_work_lines').select(COLS).eq('job_id', jobId).is('removed_at', null).is('invoice_id', null).order('line_date', { ascending: true }).order('created_at', { ascending: true })
   if (error) return isMissingTable(error) ? NOT_READY : { ok: false, status: 500, error: 'Could not read the work' }
