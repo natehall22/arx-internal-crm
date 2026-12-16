@@ -379,7 +379,7 @@ function StatChip({
         accent ? 'bg-brand-50 border border-brand-200' : 'bg-gray-100 border border-surface-line'
       }`}
     >
-      <div className="text-lg sm:text-xl font-bold text-ink break-words">{value}</div>
+      <div className="text-base sm:text-xl font-bold text-ink whitespace-nowrap tabular-nums">{value}</div>
       <div className="text-xs text-gray-700 mt-0.5 break-words">{label}</div>
       {updatedAt != null && (
         <div className="mt-1">

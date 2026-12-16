@@ -63,7 +63,7 @@ export default async function SharedReportPage({ params }: { params: { token: st
   const sizeMb = report.pdf_size_bytes ? (report.pdf_size_bytes / 1048576).toFixed(1) : null
 
   return (
-    <div style={{ minHeight: '100vh', background: '#1f1e1c' }} /* contrast-ok: brand frame only; all body text sits on the white card */ className="flex flex-col items-center px-4 py-10">
+    <div style={{ minHeight: '100vh', background: '#1f1e1c' }} /* contrast-ok: charcoal frame; header and footer text on it is cream (#F4ECDC / #cfc6b3, 9.8:1+), the rest sits on the white card */ className="flex flex-col items-center px-4 py-10">
       <div className="w-full max-w-xl">
         {/* Brand header */}
         <div
@@ -157,7 +157,7 @@ export default async function SharedReportPage({ params }: { params: { token: st
           </div>
         </div>
 
-        <p className="mt-4 text-center text-xs" style={{ color: '#55544f' }}>
+        <p className="mt-4 text-center text-xs" style={{ color: '#cfc6b3' }}>
           {brand.name} &nbsp;|&nbsp; {brand.serviceArea} &nbsp;|&nbsp; {phone}
         </p>
       </div>
