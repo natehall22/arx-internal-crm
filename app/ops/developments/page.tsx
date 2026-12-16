@@ -30,9 +30,10 @@ export default async function DevelopmentsPage({ searchParams }: { searchParams:
   const board = badBuilder ? null : await loadDevelopmentBoard(admin, profile.org_id, { customerId: customerParam, development: searchParams.development || undefined }, {
     canSendAgreement: await maySendForms(admin, profile.org_id, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id }),
     canEditPo: canEditJobs,
-    // Make jobs = the lot-job maker's gate (owners, admins, operations); schedule / assign = the assign route's gate (jobs:edit).
+    // Make jobs AND schedule / assign a crew from the board = the lot-job gate (owners, admins, operations; owner decision 2026-12-16).
+    // The assign route refuses everyone else for the board path (staffAssignRefusal 'development_board'); the job page keeps jobs:edit.
     canMakeJobs: canMakeLotJobs,
-    canSchedule: canEditJobs,
+    canSchedule: canMakeLotJobs && canEditJobs,
     // Dollars (to bill, invoiced) follow the existing money-access rule; everyone else sees stage words only.
     withMoney: canViewJobFinancials || (await canRecordMoney(admin, profile)) || (await canSeeFinancials(admin, profile)),
   }).catch((e) => {

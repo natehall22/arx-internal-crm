@@ -387,6 +387,9 @@ const SCREENS: Screen[] = [
         }
         const said = (await result.innerText()).trim()
         if (!said.startsWith('3 jobs made.')) throw new Error(`result says "${said}"; sent=${JSON.stringify(body)}`)
+        // The board refreshes when the sheet closes (a refresh can remount the board and throw the result away).
+        await p.getByTestId('make-jobs-done').click()
+        await p.waitForSelector('[role=dialog]', { state: 'detached' })
         if (JSON.stringify(body) !== JSON.stringify({ customerId: 'c1', development: 'Legacy Oaks', propertyIds: ['p1', 'p2', 'p13'], trades: ['sod'] })) throw new Error(`sent ${JSON.stringify(body)}`)
         const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
         if (over > 0) throw new Error(`the page scrolls sideways by ${over}px`)
@@ -408,8 +411,15 @@ const SCREENS: Screen[] = [
         await p.getByText('Green Crew').click()
         await p.getByRole('button', { name: 'Save' }).click()
         await p.waitForSelector('[role=dialog]', { state: 'detached' })
-        if (!assigned || (assigned as { workOrderId?: string }).workOrderId !== 'c4' || (assigned as { subId?: string }).subId !== 's1') throw new Error(`assign sent ${JSON.stringify(assigned)}`)
+        if (!assigned || (assigned as { workOrderId?: string }).workOrderId !== 'c4' || (assigned as { subId?: string }).subId !== 's1' || (assigned as { from?: string }).from !== 'development_board') throw new Error(`assign sent ${JSON.stringify(assigned)}`)
       } }] },
+  // Not an owner, admin or operations: the board shows stages, but no Make jobs and no tap-to-schedule (cells link to the job).
+  { name: 'development-board-13-detail-office', path: '/dev-harness/development-board-13-detail-office', ready: 'text=Legacy Oaks',
+    states: [{ name: 'no-actions', run: async (p) => {
+      await p.waitForSelector('[data-testid=lot-card]')
+      for (const id of ['make-jobs', 'lot-schedule', 'cell-schedule']) if ((await p.getByTestId(id).count()) !== 0) throw new Error(`${id} must not show`)
+      if ((await p.getByTestId('lot-open').count()) === 0) throw new Error('lots still open their job')
+    } }] },
   { name: 'lot-job-card', path: '/dev-harness/lot-job', ready: 'text=Covered by development agreement (signed Nov 30)',
     states: [{ name: 'add-work', run: async (p) => { await p.getByTestId('lot-add-work').click(); await p.waitForSelector('[data-testid=lot-add-form]'); await p.waitForSelector('text=Work to bill: $112.50') } },
       { name: 'price-breaks-and-small-order', run: async (p) => { await p.getByTestId('lot-add-work').click(); await p.getByLabel('Item').selectOption('i1'); await p.getByLabel('Quantity').fill('3'); await p.waitForSelector('[data-testid=lot-breaks-hint]'); await p.waitForSelector('[data-testid=lot-small-order-hint]') } }] },

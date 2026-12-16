@@ -47,7 +47,7 @@ export default function LotScheduleLauncher({ target, onClose, onSaved }: { targ
     }
   }, [target.jobId, target.workOrderId])
 
-  if (trade) return <ScheduleJobModal trade={trade} jobLabel={target.lotName} subs={subs} onClose={onClose} onSave={onSaved} />
+  if (trade) return <ScheduleJobModal trade={trade} jobLabel={target.lotName} subs={subs} onClose={onClose} onSave={onSaved} from="development_board" />
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent title={target.lotName} description={error ? undefined : 'Loading the crew…'}>
