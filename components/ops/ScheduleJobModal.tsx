@@ -5,6 +5,7 @@ import { useState } from 'react'
 
 import { INSTALL_DAY_OPTIONS, formatInstallDays, type InstallDays } from '@/lib/job-trades'
 import { subServicesMatchTrade, type Trade } from '@/lib/org-trades'
+import { Button, Dialog, DialogContent, DialogFooter } from '@/components/ui'
 import { toast } from '@/components/ui/toast'
 
 /** One trade (crew) of a job, as the modal needs it. */
@@ -19,10 +20,22 @@ export interface ScheduleTrade {
   assigned_sub_id: string | null
 }
 
-interface SubContractor {
+export interface SubContractor {
   id: string
   company_name: string
   services: string[]
+}
+
+/** The crews the modal offers (GET /api/ops/scheduling-assignees). null = could not load (callers keep what they had). Shared by every opener. */
+export async function fetchScheduleSubs(): Promise<SubContractor[] | null> {
+  try {
+    const res = await fetch('/api/ops/scheduling-assignees')
+    if (!res.ok) return null
+    const data = await res.json()
+    return Array.isArray(data.subs) ? (data.subs as SubContractor[]) : null
+  } catch {
+    return null
+  }
 }
 
 interface Props {
@@ -110,16 +123,9 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full max-h-[90vh] flex flex-col">
-        <div className="p-5 sm:p-6 border-b">
-          <h2 className="text-xl font-bold text-[#2c2c2a]">
-            {trade.scheduled_date ? 'Change' : 'Schedule'} {trade.label}
-          </h2>
-          <p className="text-[#57574f] text-sm mt-1">{jobLabel}</p>
-        </div>
-
-        <div className="p-5 sm:p-6 space-y-5 overflow-y-auto">
+    <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
+      <DialogContent title={`${trade.scheduled_date ? 'Change' : 'Schedule'} ${trade.label}`} description={jobLabel} data-testid="schedule-modal">
+        <div className="space-y-5">
           <div>
             <label htmlFor="trade-date" className="block text-sm font-medium text-[#2c2c2a] mb-2">
               Start date *
@@ -234,24 +240,15 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
           )}
         </div>
 
-        <div className="p-5 sm:p-6 border-t flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-[#2c2c2a]"
-          >
+        <DialogFooter>
+          <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="min-h-[44px] px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-          >
+          </Button>
+          <Button type="button" onClick={handleSave} disabled={saving}>
             {saving ? 'Saving…' : 'Save'}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

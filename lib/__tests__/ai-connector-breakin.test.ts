@@ -161,12 +161,13 @@ const WRITE_ATTACKS: Array<[string, unknown]> = [
   ['draft_invoice', { customer_id: BRAVO_ROW_ID, property_id: VICTIM_ID, lines: [{ description: 'x', qty: 1, unit_price: 5 }] }],
   ['draft_purchase_order', { job_id: VICTIM_ID, vendor_id: VICTIM_ID, lines: [{ description: 'x', quantity: 1 }] }],
   ['draft_purchase_order', { job_id: BRAVO_ROW_ID, vendor_id: VICTIM_ID, lines: [{ description: 'x', quantity: 1 }] }],
+  ['make_lot_jobs', { customer_id: VICTIM_ID, development: 'Oak Ridge', work_types: ['grading'] }],
 ]
 
 describe('phase 2: write tools only prepare, and never reach company A', () => {
   it('every write tool is registered, needs writes, and is not read-only; confirm_change only REPORTS (read-only, no key) and nothing the AI can call saves', () => {
     const writes = MCP_TOOLS.filter((t) => !t.readOnly).map((t) => t.name).sort()
-    expect(writes).toEqual(['add_cost_line', 'add_note', 'create_customer', 'create_lead', 'draft_invoice', 'draft_purchase_order', 'log_contact', 'reschedule_visit'])
+    expect(writes).toEqual(['add_cost_line', 'add_note', 'create_customer', 'create_lead', 'draft_invoice', 'draft_purchase_order', 'log_contact', 'make_lot_jobs', 'reschedule_visit'])
     for (const t of MCP_TOOLS.filter((x) => !x.readOnly)) expect(t.needsWrites).toBe(true)
     expect(byName('confirm_change').readOnly).toBe(true)
     expect(MCP_TOOLS.filter((t) => t.destructive).map((t) => t.name).sort()).toEqual(['reschedule_visit'])
@@ -214,6 +215,7 @@ describe('phase 2: field roles cannot make money / production / customer-record 
       ['draft_purchase_order', { job_id: BRAVO_ROW_ID, vendor_id: BRAVO_ROW_ID, lines: [{ description: 'x', quantity: 1 }] }],
       ['reschedule_visit', { visit_id: BRAVO_ROW_ID, date: '2030-01-01' }],
       ['create_customer', { name: 'New Person', phone: '7045550123' }],
+      ['make_lot_jobs', { customer_id: BRAVO_ROW_ID, development: 'Oak Ridge', work_types: ['grading'] }],
     ] as Array<[string, unknown]>) {
       const res = await run(byName(name), ctx, args)
       expect(`${name}: ${res.error}`).toBe(`${name}: true`)

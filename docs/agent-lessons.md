@@ -153,4 +153,5 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-16 · A dedupe that chains (a repeat depends on whether the one before it counted) must read back far enough to see the chain's start: a full day, or at least twice the window.
 - 2026-12-16 · A side job added to a pay cron runs after the pay work and in its own try/catch; an early return for "no pay orgs" or a failed shared read must not skip it, and it must not delay pay.
 - 2026-12-16 · "Only X may set money" means the owner's words (owner/admin), not the nearest existing role list (PAYROLL_ADMIN_ROLES includes operations). Quote the decision, then pick the helper.
-
+- 2026-12-16 · The lots-link phone test flaked because the harness (a client page) handed PropertiesCard an inline array; the card takes a new `initial` as the truth, so router.refresh() after a save re-rendered the page and threw away the list it had just loaded. A prop that a component syncs from (`useEffect(() => set(x), [x])`) must have a stable identity in harnesses: use module constants.
+- 2026-12-16 · "Idempotent" by check-then-insert still doubles on two taps at the same instant. Back it with a database key (a partial unique index over live rows), treat that 23505 as "already done", and keep a tolerant fallback until the migration is applied.

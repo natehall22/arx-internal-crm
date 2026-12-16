@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 
-import ScheduleJobModal, { type ScheduleTrade } from '@/components/ops/ScheduleJobModal'
+import ScheduleJobModal, { fetchScheduleSubs, type ScheduleTrade, type SubContractor } from '@/components/ops/ScheduleJobModal'
 import { finalPhotoTagLabel } from '@/lib/final-photo-tags'
 import { beforeYouText, type BeforeYouLine } from '@/lib/before-you'
 import { formatInstallDays, formatWallClock12h } from '@/lib/job-trades'
@@ -36,12 +36,6 @@ export interface JobTradeView {
   roll_count?: number
   /** Server says this trade may be rolled (scheduled, and not day 2+ of a multi-day crew). */
   can_roll?: boolean
-}
-
-interface SubContractor {
-  id: string
-  company_name: string
-  services: string[]
 }
 
 interface Props {
@@ -116,15 +110,8 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
   const editable = canEdit && !readOnly
 
   async function openSchedule(t: JobTradeView) {
-    try {
-      const res = await fetch('/api/ops/scheduling-assignees')
-      if (res.ok) {
-        const data = await res.json()
-        if (Array.isArray(data.subs)) setSubs(data.subs)
-      }
-    } catch {
-      /* keep the last list */
-    }
+    const list = await fetchScheduleSubs()
+    if (list) setSubs(list) // a failed load keeps the last list
     setScheduling({
       id: t.id,
       trade: t.trade,

@@ -8,6 +8,9 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { recordHiddenFrom, workOrderInScope } from '@/lib/category-scope'
+import { resolveOpsAccess } from '@/lib/ops-access'
+
 import { loadTradeWithJob, syncTradeCalendar } from '@/lib/job-trade-calendar'
 import { recordJobChanges, tradeScheduleChanges } from '@/lib/job-changes'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
@@ -45,6 +48,21 @@ export type AssignCtx = {
 }
 
 export type AssignResult = { status: number; body: Record<string, unknown> }
+
+/** A signed-in staff member scheduling or assigning a crew (the assign route, so the job page, the schedule board and the Developments board). */
+export type StaffActor = { userId: string; profile: { id?: string; org_id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null; active?: boolean | null; category_limit?: unknown } }
+
+/**
+ * THE staff door to assignInstallTrade, with its permission check inside: job editing (`canEditJobs`) and the work order inside the
+ * person's work categories (404 otherwise, same answer as not found). The crew phone link and the nightly carry-over come in through
+ * rollWorkOrder with their own checks (the crew's token / the cron), never through here.
+ */
+export async function assignInstallTradeAsStaff(adminClient: SupabaseClient, actor: StaffActor, input: AssignInput): Promise<AssignResult> {
+  const { canEditJobs } = await resolveOpsAccess(adminClient, actor.userId, actor.profile)
+  if (!canEditJobs) return { status: 403, body: { error: 'Forbidden' } }
+  if (await recordHiddenFrom(adminClient, actor.profile as never, input.workOrderId, workOrderInScope)) return { status: 404, body: { error: 'Trade not found' } }
+  return assignInstallTrade(adminClient, { orgId: actor.profile.org_id, schedulingUserId: actor.userId, by: { userId: actor.userId, subId: null } }, input)
+}
 
 export async function assignInstallTrade(adminClient: SupabaseClient, ctx: AssignCtx, input: AssignInput): Promise<AssignResult> {
   const { orgId } = ctx

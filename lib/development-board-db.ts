@@ -11,6 +11,7 @@ import { activeTrades, loadOrgTrades } from '@/lib/org-trades'
 import { ymdInZone } from '@/lib/service-plans'
 import { buildLanding } from '@/lib/development-landing'
 import { loadLotFacts } from '@/lib/lot-stage-db'
+import { loadPoRequiredBuilders } from '@/lib/lot-jobs'
 import { loadJobCatchUpSettings } from '@/lib/job-catch-up-db'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -35,7 +36,7 @@ const likeExact = (name: string) => name.replace(/[\\%_]/g, (c) => `\\${c}`)
  * The board for a builder and/or development (filtered IN the query, so a big company narrows before the cap, not after).
  * Over the cap the first lots are shown and `total` says how many match.
  */
-export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string, filter: { customerId?: string; development?: string } = {}, caps: { canSendAgreement?: boolean; canEditPo?: boolean; withMoney?: boolean } = {}): Promise<BoardData> {
+export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string, filter: { customerId?: string; development?: string } = {}, caps: { canSendAgreement?: boolean; canEditPo?: boolean; withMoney?: boolean; canMakeJobs?: boolean; canSchedule?: boolean } = {}): Promise<BoardData> {
   const db = orgDb(admin, orgId)
   let q = db.from('properties').select('id, customer_id, community, lot, address_text', { count: 'exact' }).eq('active', true).not('community', 'is', null).neq('community', '')
   if (filter.customerId) q = q.eq('customer_id', filter.customerId)
@@ -70,7 +71,12 @@ export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string,
     for (const r of rows) if (r.customer_po?.trim()) poByJob.set(r.id, r.customer_po.trim())
   }
   const work = caps.withMoney && lotJobIds.length ? await loadWorkToBillByJob(admin, orgId, lotJobIds) : null
-  const filled = lots.map((l) => ({ ...l, po: l.jobId ? poByJob.get(l.jobId) ?? null : null, workCents: work ? (l.jobId ? work.get(l.jobId) ?? 0 : 0) : null }))
+  // Builders with "Requires a PO to invoice" on (default off). A failed read shows no "PO needed" chip; the invoice doors still refuse on it.
+  const poRequired = await loadPoRequiredBuilders(admin, orgId, customerIds).catch((e) => {
+    console.error('[developments] PO setting read failed', e)
+    return new Set<string>()
+  })
+  const filled = lots.map((l) => ({ ...l, po: l.jobId ? poByJob.get(l.jobId) ?? null : null, poRequired: poRequired.has(l.customerId), workCents: work ? (l.jobId ? work.get(l.jobId) ?? 0 : 0) : null }))
   const statuses = await loadAgreementStatuses(admin, orgId, filter.customerId || undefined).catch((e) => {
     console.error('[developments] agreements failed', e)
     return new Map()
@@ -84,5 +90,5 @@ export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string,
     filled.map((l) => ({ propertyId: l.propertyId, customerId: l.customerId, customerName: l.customerName, community: l.community, lot: l.lot, address: l.address, facts: facts.get(l.propertyId) ?? { jobs: [], crews: [], mowing: false } })),
     { today, stuckDays, tradeLabel: (slug) => tradeName.get(slug) ?? slug, crewName: (id) => subName.get(id) ?? null, toDay: (at) => ymdInZone(new Date(at), tz) }
   )
-  return { trades, lots: filled, landing, total, truncated, partialKey: truncated && properties.length ? developmentKey(properties[properties.length - 1].community) : null, agreements: Object.fromEntries(statuses), canSendAgreement: caps.canSendAgreement === true, canEditPo: caps.canEditPo === true, withMoney: caps.withMoney === true }
+  return { trades, lots: filled, landing, total, truncated, partialKey: truncated && properties.length ? developmentKey(properties[properties.length - 1].community) : null, agreements: Object.fromEntries(statuses), canSendAgreement: caps.canSendAgreement === true, canEditPo: caps.canEditPo === true, withMoney: caps.withMoney === true, canMakeJobs: caps.canMakeJobs === true, canSchedule: caps.canSchedule === true }
 }

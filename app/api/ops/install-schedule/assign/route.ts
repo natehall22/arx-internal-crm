@@ -1,10 +1,8 @@
-import { recordHiddenFrom, workOrderInScope } from '@/lib/category-scope'
 import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { resolveOpsAccess } from '@/lib/ops-access'
-import { assignInstallTrade } from '@/lib/install-schedule-assign'
+import { assignInstallTradeAsStaff } from '@/lib/install-schedule-assign'
 import { parseInstallDays } from '@/lib/job-trades'
 import { parseRollReason } from '@/lib/work-order-rolls'
 
@@ -41,10 +39,6 @@ export async function POST(request: Request) {
   }
 
   const adminClient = createServiceClient()
-  const { canEditJobs } = await resolveOpsAccess(adminClient, authUser.id, profile)
-  if (!canEditJobs) {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-  }
 
   let body: unknown
   try {
@@ -65,7 +59,6 @@ export async function POST(request: Request) {
   if (typeof workOrderId !== 'string' || !workOrderId) {
     return NextResponse.json({ error: 'workOrderId is required' }, { status: 400 })
   }
-  if (await recordHiddenFrom(adminClient, profile, workOrderId, workOrderInScope)) return NextResponse.json({ error: 'Trade not found' }, { status: 404 })
   if (typeof subId !== 'string' || !subId) {
     return NextResponse.json({ error: 'subId is required' }, { status: 400 })
   }
@@ -86,9 +79,10 @@ export async function POST(request: Request) {
   const reason = parseRollReason(reasonRaw)
   if (reason && typeof reason === 'object') return NextResponse.json(reason, { status: 400 })
 
-  const res = await assignInstallTrade(
+  // The permission check (job editing + work categories, workOrderInScope) lives in the staff door, not here.
+  const res = await assignInstallTradeAsStaff(
     adminClient,
-    { orgId: profile.org_id, schedulingUserId: authUser.id, by: { userId: authUser.id, subId: null } },
+    { userId: authUser.id, profile },
     {
       workOrderId,
       subId,

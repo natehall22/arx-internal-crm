@@ -15,7 +15,7 @@ export const developmentBoardHref = (customerId: string | null | undefined, deve
 }
 
 export type CellState = 'none' | 'not_scheduled' | 'scheduled' | 'done'
-export type LotCell = { state: CellState; /** Day booked, or day done. YYYY-MM-DD */ date: string | null; jobId: string | null }
+export type LotCell = { state: CellState; /** Day booked, or day done. YYYY-MM-DD */ date: string | null; jobId: string | null; /** The crew row (work order) the cell shows: the one tap-to-schedule opens. null = none, or the work is done. */ workOrderId: string | null }
 export type BoardTrade = { slug: string; label: string }
 
 export type BoardLot = {
@@ -31,6 +31,8 @@ export type BoardLot = {
   nextTrade: string | null
   /** The builder's PO # on the lot's job (null = none yet, or the lot has no job). Filled by the database side. */
   po: string | null
+  /** The builder has "Requires a PO to invoice" on (lib/lot-jobs.ts). Only then is a missing PO shown ("PO needed"). Filled by the database side. */
+  poRequired: boolean
   /** Work added to the lot and not yet invoiced, in cents. null = the person has no money access, or no work table yet. */
   workCents: number | null
   /** Where the lot stands: the ONE rule (lib/lot-stage.ts). */
@@ -58,6 +60,9 @@ export type BoardData = {
   canSendAgreement: boolean
   canEditPo: boolean
   withMoney: boolean
+  /** May make lot jobs (owners, admins, operations: lotJobsRefusal) / schedule and assign a crew (jobs:edit, the assign route's gate). */
+  canMakeJobs: boolean
+  canSchedule: boolean
   /** The first view: four lists (lib/development-landing.ts), over the lots loaded. */
   landing: Landing
 }
@@ -82,18 +87,18 @@ export function buildBoard(
     for (const t of trades) {
       const rows = mine.filter((c) => c.trade === t.slug)
       if (rows.length === 0) {
-        cells[t.slug] = { state: 'none', date: null, jobId: null }
+        cells[t.slug] = { state: 'none', date: null, jobId: null, workOrderId: null }
         continue
       }
       const open = rows.filter((c) => c.status !== 'completed')
       if (open.length > 0) {
         const booked = open.filter((c) => c.scheduled_date).sort((a, b) => (a.scheduled_date as string).localeCompare(b.scheduled_date as string))
         const pick = booked[0] ?? open[0]
-        cells[t.slug] = { state: booked[0] ? 'scheduled' : 'not_scheduled', date: booked[0]?.scheduled_date ?? null, jobId: pick.job_id }
+        cells[t.slug] = { state: booked[0] ? 'scheduled' : 'not_scheduled', date: booked[0]?.scheduled_date ?? null, jobId: pick.job_id, workOrderId: pick.id }
       } else {
         const done = rows.filter((c) => c.completed_at).sort((a, b) => (a.completed_at as string).localeCompare(b.completed_at as string))
         const last = done[done.length - 1]
-        cells[t.slug] = { state: 'done', date: last?.completed_at ? doneDay(last.completed_at) : null, jobId: (last ?? rows[0]).job_id }
+        cells[t.slug] = { state: 'done', date: last?.completed_at ? doneDay(last.completed_at) : null, jobId: (last ?? rows[0]).job_id, workOrderId: null }
       }
     }
     const next = trades.find((t) => cells[t.slug].state === 'not_scheduled' || cells[t.slug].state === 'scheduled')
@@ -111,6 +116,7 @@ export function buildBoard(
       cells,
       nextTrade: next?.slug ?? null,
       po: null,
+      poRequired: false,
       workCents: null,
       stage: lotStage(facts),
       invoicedCents: cents.length ? cents.reduce((t, c) => t + c, 0) : null,
@@ -176,7 +182,7 @@ export type GroupSummary = DevelopmentGroup & {
   stages: DevelopmentProgress
   /** Per trade (company order): how many lots need it next. */
   needs: Array<{ slug: string; label: string; count: number }>
-  /** Lots that have a job but no builder PO # yet. */
+  /** Lots that have a job but no builder PO # yet, counted only for builders that require a PO. */
   poMissing: number
   /** Any lot has crew work. */
   hasWork: boolean
@@ -188,7 +194,7 @@ export function summarizeGroup(g: DevelopmentGroup, trades: readonly BoardTrade[
     ...g,
     stages: developmentProgress(g.lots),
     needs: trades.map((t) => ({ slug: t.slug, label: t.label, count: g.lots.filter((l) => l.nextTrade === t.slug).length })).filter((n) => n.count > 0),
-    poMissing: g.lots.filter((l) => l.jobId && !l.po).length,
+    poMissing: g.lots.filter((l) => l.poRequired && l.jobId && !l.po).length,
     hasWork: g.lots.some((l) => Object.values(l.cells).some((c) => c.state !== 'none')),
   }
 }

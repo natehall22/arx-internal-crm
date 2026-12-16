@@ -6,6 +6,7 @@ import { createOneOffInvoice, parseOneOffBody } from '@/lib/one-off-invoice'
 import { loadTermsChoice } from '@/lib/payment-terms'
 import { loadAddresses, loadCustomerServiceInvoices } from '@/lib/service-billing-db'
 import { orgDb } from '@/lib/supabase/org-db'
+import { loadLotPoSetting } from '@/lib/lot-jobs'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,7 +25,7 @@ export async function GET(_request: Request, { params }: { params: { id: string 
   // Which property each invoice is for (a commercial customer has many): property id → address, company-scoped.
   const propertyIds = Array.from(new Set(invoices.map((i) => i.property_id).filter((x): x is string => !!x)))
   const addresses = propertyIds.length ? await loadAddresses(ctx.admin, ctx.orgId, propertyIds) : {}
-  return NextResponse.json({ invoices, addresses, ready: true, defaultPo, poReady: !poRes.error, terms: await loadTermsChoice(ctx.admin, ctx.orgId, params.id), customerEmail: (customer as { email?: string | null }).email ?? null })
+  return NextResponse.json({ invoices, addresses, ready: true, defaultPo, poReady: !poRes.error, lotPo: await loadLotPoSetting(ctx.admin, ctx.orgId, params.id), terms: await loadTermsChoice(ctx.admin, ctx.orgId, params.id), customerEmail: (customer as { email?: string | null }).email ?? null })
 }
 
 /**
