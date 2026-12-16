@@ -6,6 +6,7 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNod
 import { tickerTile } from '@/components/dashboard/CardDashboard'
 import CardGrid, { type ScoreboardContext } from '@/components/dashboard/CardGrid'
 import OpsDashboard from '@/components/dashboard/OpsDashboard'
+import { RoleFrameBottom, RoleFrameTop, type RoleFrameData } from '@/components/dashboard/RoleFrame'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { PageHeader } from '@/components/ui/page-header'
@@ -26,6 +27,8 @@ export type RoleDashboardProps = {
   classicNode?: ReactNode
   /** What the operations dashboard card needs (the same props /dashboard gave it before). */
   ops?: { profile: Parameters<typeof OpsDashboard>[0]['profile']; canJobBoard: boolean }
+  /** What the classic dashboard drew outside its sections (outcome prompts, referrals, partners, commission, badges): for everyone. */
+  frame?: RoleFrameData
 }
 
 type Segment = { kind: 'grid'; cards: CardData[] } | { kind: 'classic' } | { kind: 'widget'; key: string }
@@ -64,7 +67,7 @@ export function moveKey(list: readonly string[], key: string, to: number): strin
  * dashboard, with a Customize mode — drag (or Up / Down) to reorder, Hide, Add from the ready-made cards, Reset to standard.
  * Saving goes to /api/dashboard/layout, which accepts only cards this person may see; the page then reloads its numbers.
  */
-export default function RoleDashboard({ firstName, role, cards, layout, offered, custom, userId, scoreboard, classicNode, ops }: RoleDashboardProps) {
+export default function RoleDashboard({ firstName, role, cards, layout, offered, custom, userId, scoreboard, classicNode, ops, frame }: RoleDashboardProps) {
   const router = useRouter()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<string[]>(layout)
@@ -110,6 +113,8 @@ export default function RoleDashboard({ firstName, role, cards, layout, offered,
         className="mb-2"
         actions={!editing ? <Button variant="secondary" onClick={() => { setDraft(layout); setError(null); setEditing(true) }}>Customize</Button> : undefined}
       />
+
+      {frame ? <RoleFrameTop frame={frame} orgProfile={scoreboard.orgProfile} /> : null}
 
       {editing ? (
         <Card className="p-4 mb-6" aria-label="Customize your dashboard" data-customize role="region">
@@ -167,6 +172,7 @@ export default function RoleDashboard({ firstName, role, cards, layout, offered,
           )}
         </>
       )}
+      {frame ? <RoleFrameBottom frame={frame} /> : null}
     </div>
   )
 }

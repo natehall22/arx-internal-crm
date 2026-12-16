@@ -27,6 +27,7 @@ import { MotionMemoryProvider } from '@/components/ui/count-to'
 import { motionStartFor } from '@/lib/count-motion-server'
 import type { ReactNode } from 'react'
 import { readDashboardRoleSettings } from '@/lib/dashboard-roles'
+import { loadPendingPrompts } from '@/lib/dashboard-prompts'
 import { CLASSIC_SECTIONS, applyDashboardWords, cardsForViewer, dashboardCardByKey, dashboardIsEmpty, resolveDashboard, sayDashboardWords, type ClassicSection } from '@/lib/dashboard-cards'
 import { detectOffSeason, loadDashboardCardData, loadRoleDashboard, resolveDashboardViewer } from '@/lib/dashboard-cards-server'
 import { resolveOrgProfile } from '@/lib/org-profile'
@@ -55,6 +56,13 @@ export default async function DashboardPage() {
       const words = resolveOrgProfile(orgSettings).terms
       const ops = role.layout.includes('ops-overview') ? { profile, canJobBoard: (await resolveOpsAccess(admin, authUser.id, profile)).canJobBoard } : undefined
       const scoreboardProfile = clientOrgProfile(await loadOrgProfile(admin, profile.org_id))
+      // What the classic dashboard draws OUTSIDE its sections, for every role-dashboard viewer (outcome prompts, Unpaid referrals,
+      // My Partners, the commission widget, badges): only the prompts and the badge count are read here, the rest load themselves.
+      const [rolePrompts, { count: roleBadges }] = await Promise.all([
+        loadPendingPrompts(supabase, profile),
+        supabase.from('user_badges').select('id', { count: 'exact', head: true }).eq('org_id', profile.org_id).eq('user_id', profile.id),
+      ])
+      const frame = { pendingPrompts: rolePrompts, badgeCount: roleBadges ?? 0, role: profile.role, incentives: roleFeatures.incentives }
       const render = (classicNode: ReactNode) => (
         <div className="min-h-screen bg-gray-50">
           <Nav />
@@ -70,6 +78,7 @@ export default async function DashboardPage() {
               scoreboard={{ role: profile.role, orgProfile: scoreboardProfile, canvassing: roleFeatures.canvassing }}
               classicNode={classicNode}
               ops={ops}
+              frame={frame}
             />
           </MotionMemoryProvider>
         </div>
@@ -322,19 +331,7 @@ export default async function DashboardPage() {
   }
   const { count: openOppsCount } = await openOppsQuery
 
-  const { data: pendingPrompts } = await supabase
-    .from('pending_status_prompts')
-    .select(`
-      *,
-      scheduled_appointments(
-        *,
-        leads(homeowner_name, address_text)
-      )
-    `)
-    .eq('closer_user_id', profile.id)
-    .eq('completed', false)
-    .lte('prompt_at', new Date().toISOString())
-    .order('prompt_at', { ascending: true })
+  const pendingPrompts = await loadPendingPrompts(supabase, profile)
 
   // Fetch team member stats for managers/admins and team members
   const orgFeatures = await getOrgFeatures(profile.org_id)

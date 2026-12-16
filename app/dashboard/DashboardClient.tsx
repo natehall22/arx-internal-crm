@@ -2,12 +2,9 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import Link from 'next/link'
-import InspectionStatusCard from '@/components/InspectionStatusCard'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { inspectionsSetLabel, pageHidden, roofingOr, sitsLabel, type ClientOrgProfile } from '@/lib/org-profile'
 import type { OrgFeatures } from '@/lib/org-features'
-import { isPromptEscalated } from '@/lib/inspection-feedback-prompt'
-import type { CloseScheduleConfirm } from '@/components/appointments/CloseScheduleModal'
 import CommissionWidget from '@/components/CommissionWidget'
 import UnpaidReferralsAlert from '@/components/UnpaidReferralsAlert'
 import MyPartnersCard from '@/components/referral-partners/MyPartnersCard'
@@ -32,6 +29,8 @@ import {
 } from '@/lib/comp-plan-unit-types'
 import { previewNumber } from '@/lib/numeric-input-draft'
 import GoalBar from '@/components/dashboard/GoalBar'
+import { useInspectionPrompts } from '@/components/dashboard/InspectionPrompts'
+import { showsCommissionWidget } from '@/components/dashboard/RoleFrame'
 import TeamScoreboardView, { scoreboardFlags, type TeamMemberStat } from '@/components/dashboard/TeamScoreboardView'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { CLASSIC_SECTIONS, type ClassicSection } from '@/lib/dashboard-cards'
@@ -369,7 +368,9 @@ interface DashboardClientProps {
   tickers?: StatTile[]
   /**
    * Drawn inside a role dashboard (components/dashboard/RoleDashboard.tsx): no page padding and no "Welcome back" title (the role
-   * dashboard has its own); the period picker shows only when a section is drawn. Left out = the dashboard exactly as it always was.
+   * dashboard has its own); the period picker shows only when a section is drawn; and nothing that sits OUTSIDE the sections
+   * (outcome prompts, Unpaid referrals, My Partners, commission widget, badges): the role dashboard draws those itself
+   * (components/dashboard/RoleFrame.tsx) for every viewer. Left out = the dashboard exactly as it always was.
    */
   embedded?: boolean
 }
@@ -549,10 +550,7 @@ export default function DashboardClient({
   const orgFeatures = useOrgFeatures(serverOrgFeatures)
   const orgProfile = useOrgProfile(serverOrgProfile)
   const rw = <T extends string>(roofing: T, other: T): T => roofingOr(orgProfile, roofing, other)
-  const [promptQueue, setPromptQueue] = useState<any[]>(pendingPrompts)
-  const [activePrompt, setActivePrompt] = useState<any>(
-    pendingPrompts.length > 0 ? pendingPrompts[0] : null
-  )
+  const prompts = useInspectionPrompts(pendingPrompts)
   const [timeFrame, setTimeFrame] = useState<TimeFrame>('week')
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
@@ -614,11 +612,6 @@ export default function DashboardClient({
     loadWeeklyPay()
     loadCompPlanDetails()
   }, [])
-
-  useEffect(() => {
-    setPromptQueue(pendingPrompts)
-    setActivePrompt(pendingPrompts.length > 0 ? pendingPrompts[0] : null)
-  }, [pendingPrompts])
 
   useEffect(() => {
     setFilteredSetterStats(setterTeamStats)
@@ -774,159 +767,17 @@ export default function DashboardClient({
     }
   }
 
-  const handleStatusComplete = async (data: {
-    outcome: string
-    notes: string
-    setterFeedback: string
-    scheduleFollowUp?: boolean
-    followUpDate?: string
-    requiresCloseSchedule?: boolean
-    closeSchedule?: CloseScheduleConfirm | null
-    insuranceCallAt?: string
-    handoffContext?: Record<string, string>
-  }) => {
-    try {
-      // Use the appointment ID from the scheduled_appointments object
-      const appointmentId = activePrompt.scheduled_appointments?.id || activePrompt.appointment_id
-      console.log('Submitting status for appointment:', appointmentId, 'prompt:', activePrompt)
-      
-      const leadIdFallback =
-        activePrompt.scheduled_appointments?.lead_id ?? activePrompt.scheduled_appointments?.lead?.id
-
-      const res = await fetch('/api/inspections/status', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          appointment_id: appointmentId,
-          /** Ensures inspection_status_updates.lead_id matches the lead page query (dashboard embed can omit FK). */
-          lead_id: leadIdFallback || undefined,
-          outcome: data.outcome,
-          notes: data.notes,
-          setter_feedback: data.setterFeedback,
-          schedule_follow_up: data.scheduleFollowUp,
-          follow_up_date: data.followUpDate,
-          /** Books the inside-sales insurance_call appointment server-side (insurance follow-up). */
-          insurance_call_at: data.insuranceCallAt,
-          handoff_context: data.handoffContext,
-        }),
-      })
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}))
-        throw new Error(errorData.error || 'Failed to save status')
-      }
-
-      // Moving to Close: book the close slot (team RR or individual closer) after outcome is saved
-      if (
-        data.requiresCloseSchedule &&
-        data.closeSchedule &&
-        appointmentId
-      ) {
-        const body: Record<string, unknown> = {
-          original_appointment_id: appointmentId,
-          scheduled_for: data.closeSchedule.scheduledLocal,
-          notes: data.notes || 'Close appointment scheduled from dashboard inspection feedback',
-          use_round_robin: data.closeSchedule.useRoundRobin,
-        }
-        if (data.closeSchedule.useRoundRobin && data.closeSchedule.teamId) {
-          body.team_id = data.closeSchedule.teamId
-        }
-        if (!data.closeSchedule.useRoundRobin && data.closeSchedule.closerUserId) {
-          body.closer_user_id = data.closeSchedule.closerUserId
-        }
-
-        const scheduleRes = await fetch('/api/inspections/schedule-close', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        })
-
-        if (!scheduleRes.ok) {
-          const errData = await scheduleRes.json().catch(() => ({}))
-          throw new Error(
-            typeof errData.error === 'string' ? errData.error : 'Failed to schedule close appointment'
-          )
-        }
-      }
-
-      const completedPromptId = activePrompt?.id
-      const remainingPrompts = promptQueue.filter((p) => p.id !== completedPromptId)
-      setPromptQueue(remainingPrompts)
-      setTimeout(() => {
-        setActivePrompt(remainingPrompts.length > 0 ? remainingPrompts[0] : null)
-      }, 700)
-    } catch (error) {
-      console.error('Failed to submit status:', error)
-      throw error // Re-throw so InspectionStatusCard can show the error
-    }
-  }
-
-  const handleReschedule = (appointmentId: string) => {
-    // Redirect to scheduling page with appointment context
-    window.location.href = `/appointments?reschedule=${appointmentId}`
-  }
-
-  const handleFillLater = async () => {
-    if (!activePrompt?.id) return
-
-    try {
-      const res = await fetch('/api/inspections/dismiss-prompt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt_id: activePrompt.id }),
-      })
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}))
-        throw new Error(errorData.error || 'Failed to snooze prompt')
-      }
-
-      const data = await res.json().catch(() => ({}))
-      const snoozeCount = typeof data.snooze_count === 'number' ? data.snooze_count : 0
-      if (isPromptEscalated(snoozeCount)) {
-        setActivePrompt((current: any) =>
-          current?.id === activePrompt.id ? { ...current, snooze_count: snoozeCount } : current
-        )
-        setPromptQueue((current) =>
-          current.map((prompt) =>
-            prompt.id === activePrompt.id ? { ...prompt, snooze_count: snoozeCount } : prompt
-          )
-        )
-        return
-      }
-
-      const remainingPrompts = promptQueue.filter((p) => p.id !== activePrompt.id)
-      setPromptQueue(remainingPrompts)
-      setActivePrompt(remainingPrompts.length > 0 ? remainingPrompts[0] : null)
-    } catch (error) {
-      console.error('Failed to snooze inspection prompt:', error)
-      throw error
-    }
-  }
 
   return (
     <>
       {/* Status Update Modal */}
-      {activePrompt && activePrompt.scheduled_appointments && (
-        <InspectionStatusCard
-          key={activePrompt.id}
-          promptAt={activePrompt.prompt_at}
-          snoozeCount={activePrompt.snooze_count}
-          appointment={{
-            ...activePrompt.scheduled_appointments,
-            lead: activePrompt.scheduled_appointments.leads,
-          }}
-          onComplete={handleStatusComplete}
-          onReschedule={handleReschedule}
-          onFillLater={handleFillLater}
-        />
-      )}
+      {embedded ? null : prompts.modal}
 
       <div className={embedded ? 'mb-4' : 'max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8'}>
         {/* Unpaid Referrals Alert */}
-        {!pageHidden(orgProfile, '/referral-partners') && <UnpaidReferralsAlert />}
+        {!embedded && !pageHidden(orgProfile, '/referral-partners') && <UnpaidReferralsAlert />}
 
-        {!pageHidden(orgProfile, '/referral-partners') && <MyPartnersCard />}
+        {!embedded && !pageHidden(orgProfile, '/referral-partners') && <MyPartnersCard />}
 
 
         {/* Header */}
@@ -945,7 +796,7 @@ export default function DashboardClient({
                 ? `Organization-wide performance overview for ${timeFrameLabel[timeFrame]}`
                 : `Here's your performance overview for ${timeFrameLabel[timeFrame]}`}
             </p>
-            {orgFeatures.incentives && badgeCount > 0 && !isDashboardPersonalKpiOrgWide(profile.role) && (
+            {!embedded && orgFeatures.incentives && badgeCount > 0 && !isDashboardPersonalKpiOrgWide(profile.role) && (
               <a
                 href="/sisu"
                 className="inline-flex items-center gap-1.5 mt-2 text-xs font-medium text-brand-700 hover:text-brand-900 transition-colors"
@@ -1359,40 +1210,10 @@ export default function DashboardClient({
           {/* Sidebar */}
           <div className="space-y-4 sm:space-y-6">
             {/* Pending Status Updates */}
-            {promptQueue.length > 0 && (
-              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 sm:p-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <svg className="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                  </svg>
-                  <h3 className="font-semibold text-amber-800">Status Updates Needed</h3>
-                </div>
-                <p className="text-sm text-amber-700 mb-3">
-                  You have {promptQueue.length} appointment{promptQueue.length > 1 ? 's' : ''} waiting for status updates.
-                </p>
-                <button
-                  onClick={() => setActivePrompt(promptQueue[0])}
-                  className="w-full py-2 bg-amber-600 text-white font-medium rounded-lg hover:bg-amber-700 transition-colors"
-                >
-                  Update Now
-                </button>
-              </div>
-            )}
+            {embedded ? null : prompts.reminder}
 
             {/* Commission Widget - for sales reps and setters */}
-            {[
-              'sales_rep',
-              'canvasser',
-              'rep',
-              'admin',
-              'manager',
-              'setter',
-              'setter_manager',
-              'regional_setter_manager',
-              'operations',
-              'sales_manager',
-              'regional_manager',
-            ].includes(profile?.role || '') && <CommissionWidget />}
+            {!embedded && showsCommissionWidget(profile?.role) && <CommissionWidget />}
           </div>
         </div>
       </div>
