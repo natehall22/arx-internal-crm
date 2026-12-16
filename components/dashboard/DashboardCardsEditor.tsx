@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react'
 
+import RoleDashboardSettings, { type GoalCheck } from '@/components/dashboard/RoleDashboardSettings'
 import type { DashboardMode } from '@/lib/dashboard-cards'
+import type { DashboardRoleSettings } from '@/lib/dashboard-roles'
 
 /**
  * Settings → Dashboard settings → "Dashboard cards": the owner adds, removes and reorders the dashboard's cards, sets a goal on
@@ -20,6 +22,10 @@ type Loaded = {
   unavailable: Array<{ key: string; label: string; reason: string }>
   canBuildCards: boolean
   canEdit: boolean
+  roles?: DashboardRoleSettings
+  canSwitchRoles?: boolean
+  canEditRoleGoals?: boolean
+  goalCheck?: GoalCheck | null
 }
 
 const BTN = 'inline-flex items-center justify-center min-h-[44px] min-w-[44px] px-3 rounded-lg border border-gray-300 bg-white text-sm font-medium text-gray-900 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300'
@@ -81,6 +87,10 @@ export default function DashboardCardsEditor({ onMode }: { onMode?: (mode: Dashb
   const groups = Array.from(new Set(addable.map((o) => o.group)))
 
   return (
+    <>
+    {data.roles && (data.canSwitchRoles || data.canEditRoleGoals) ? (
+      <RoleDashboardSettings roles={data.roles} canSwitch={!!data.canSwitchRoles} canEditGoals={!!data.canEditRoleGoals} goalCheck={data.goalCheck ?? null} onSaved={() => void load(editingMode)} />
+    ) : null}
     <section className="bg-white rounded-xl shadow-sm p-4 sm:p-6 mb-6" aria-label="Dashboard cards">
       <h2 className="text-lg font-semibold text-gray-900 mb-1">Dashboard cards</h2>
       <p className="text-sm text-gray-800 mb-4">
@@ -187,5 +197,6 @@ export default function DashboardCardsEditor({ onMode }: { onMode?: (mode: Dashb
         <p className="text-sm text-gray-800">{data.mode === 'classic' ? 'Only the owner can change which sections this dashboard shows.' : 'Only an owner or admin can change the cards.'}</p>
       )}
     </section>
+    </>
   )
 }

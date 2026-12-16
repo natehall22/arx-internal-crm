@@ -154,3 +154,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-16 · A side job added to a pay cron runs after the pay work and in its own try/catch; an early return for "no pay orgs" or a failed shared read must not skip it, and it must not delay pay.
 - 2026-12-16 · "Only X may set money" means the owner's words (owner/admin), not the nearest existing role list (PAYROLL_ADMIN_ROLES includes operations). Quote the decision, then pick the helper.
 
+- 2026-12-15 · A builder wrote two "new" test files with `cat >` over existing suites of the same name (`dashboard-roles*.test.ts`); only `git status` showing ` M` instead of `??` caught it. Before creating a file, `ls` the path; a new file must show `??`.
+- 2026-12-15 · A source-grep test (`lawn-wording.test.tsx`) pins strings inside a component; moving markup into its own component breaks it. When extracting, grep `lib/__tests__` for `read('<old file>')` and move each pinned string's assertion to the new file.
+- 2026-12-15 · `reuseExistingServer` makes a local phone run silently test ANOTHER worktree's dev server on the same port (a reviewer's `/tmp/...` server held 3111). Run your own server on a free port with a throwaway config, and check the browser binary matches the installed Playwright first.
+- 2026-12-15 · A profit/margin card over "jobs sold this month" reads 100% margin (no costs logged yet). Money ratios need a population whose costs are in (finished jobs) and must count and exclude rows with no cost, never show them.

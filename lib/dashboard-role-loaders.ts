@@ -6,12 +6,19 @@
  * viewer's list never runs its loader.
  */
 import { categoryScopeOf } from '@/lib/category-scope'
+import { monthGoalsFromWeekly, readDashboardRoleSettings, type DashboardRoleSettings, type IncentiveGoalRow } from '@/lib/dashboard-roles'
+import { assertGoalsAdminAccess } from '@/lib/goals-admin-access'
+import { getOrgMonthlyGoal } from '@/lib/goals-scorecard'
+import { boardColumnForStatus, boardColumnStatuses, jobStatusConfig } from '@/lib/job-status'
+import { loadViewerStageDeals } from '@/lib/pipeline-stage-db'
+import { ReportAccessError } from '@/lib/reporting/run'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import {
   formatCardValue,
   type CardData,
   type DashboardCard,
+  type GoalData,
   type LeaderboardData,
   type ListData,
   type ListRow,
@@ -32,6 +39,11 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { loadClockState, loadWorkSecondsByJob, loadWorkSecondsByStop } from '@/lib/time-tracking-db'
 import {
   listUnsignedProposals,
+  loadCarriedOverVisitsQueue,
+  loadCloserQueues,
+  loadOpsQueues,
+  loadOwnerExceptions,
+  loadUnassignedVisitsQueue,
   type Queue,
 } from '@/lib/today'
 
@@ -52,7 +64,11 @@ export type RoleCtx = {
   /** The report runner for this week, with the viewer's own scope. */
   runWeek: (spec: ReportSpec) => Promise<ReportResult>
   runSpec: (spec: ReportSpec) => Promise<ReportResult>
+  /** The report runner for this calendar month (company zone), with the viewer's own scope. */
+  runMonth: (spec: ReportSpec) => Promise<ReportResult>
   reportCtx: () => Promise<ReportContext>
+  /** The company's role-dashboard settings (goal type per role). Left out = the defaults. */
+  roleSettings?: DashboardRoleSettings
 }
 
 const ROW_CAP = 8
@@ -170,6 +186,11 @@ export async function loadRoleCard(ctx: RoleCtx, card: DashboardCard, goal: numb
     case 'crewDay': return crewDay(ctx, card, goal, m)
     case 'billing': return billing(ctx, card, goal, m)
     case 'renewals': return renewals(ctx, card, goal, m)
+    case 'goals': return monthGoal(ctx, card)
+    case 'needsYou': return needsYou(ctx, card)
+    case 'jobsBoard': return jobsBoard(ctx, card, goal, m)
+    case 'deals': return dealsByStage(ctx, card)
+    case 'profit': return profitMonth(ctx, card)
     default: return null
   }
 }
@@ -389,6 +410,11 @@ async function sales(ctx: RoleCtx, card: DashboardCard, goal: number | null, mea
     const open = r.rows.reduce((t, x) => t + (Number(x.value) || 0), 0) - won - lost
     return tile(card, goal, won, { sub: `${lost} lost · ${open} still open · deals opened in the last 30 days` })
   }
+  if (measure === 'apptsToday') {
+    // Today's own list (lib/today.ts loadCloserQueues: appointments still ahead today), the same rows and links.
+    const q = (await loadCloserQueues(ctx.admin, ctx.orgId, viewer.userId, ctx.now, { money: false })).find((x) => x.id === 'today-appointments')
+    return listCard(card, queueRows(q), q?.count ?? 0, q?.empty || 'No more appointments today.')
+  }
   if (measure === 'goal') {
     const [r, target] = await Promise.all([ctx.runWeek({ dataset: 'sales', mode: 'summary', groupBy: null, metric: { kind: 'count' }, date: { preset: '7d' }, filters: [], sortDesc: true }), resolveWeeklySalesGoal(ctx.admin, ctx.orgId, ctx.profile)])
     return { ...tile(card, target, r.summary?.value ?? 0, target ? {} : { sub: 'No weekly sales goal is set for you yet (Dashboard settings).' }) }
@@ -493,4 +519,166 @@ async function renewals(ctx: RoleCtx, card: DashboardCard, goal: number | null, 
     for (const c of (data ?? []) as Array<{ id: string; name: string | null }>) names.set(c.id, c.name || 'Customer')
   }
   return listCard(card, due.slice(0, ROW_CAP).map((p) => ({ id: p.id, title: names.get(p.customer_id) ?? 'Customer', detail: `${p.name} · ${p.status === 'ended' ? 'ended' : 'ends'} ${p.end_date}`, href: `/customers/${p.customer_id}` })), due.length, 'Every ending plan has been renewed.')
+}
+
+/* ------------------------------- role dashboards ------------------------------- */
+
+const SALES_COUNT: ReportSpec = { dataset: 'sales', mode: 'summary', groupBy: null, metric: { kind: 'count' }, date: { preset: 'all' }, filters: [], sortDesc: true }
+const SALES_DOLLARS: ReportSpec = { ...SALES_COUNT, metric: { kind: 'sum', column: 'amount' } }
+
+/**
+ * The month's goal. Sold so far = the Sales report this month (count, and dollars when the viewer may see sale amounts); the
+ * goal = the owner's company goal (`org_monthly_goals`, Settings → Goals) for an owner, or the person's own Sisu goal
+ * (`user_incentive_goals`, weekly, prorated by day) for a rep. Owners also get the reps' goals added up against the company goal.
+ */
+async function monthGoal(ctx: RoleCtx, card: DashboardCard): Promise<GoalData> {
+  const { viewer, win } = ctx
+  const company = isOwner(viewer)
+  const settings = ctx.roleSettings ?? readDashboardRoleSettings(null)
+  const goalType = company ? settings.ownerGoalType : settings.salesGoalType
+  const [count, dollars, check, mineRows] = await Promise.all([
+    ctx.runMonth(SALES_COUNT),
+    // Sale amounts are fenced by the runner (an owner without reports:financials): the card then shows sales only.
+    ctx.runMonth(SALES_DOLLARS).catch((e) => { if (e instanceof ReportAccessError) return null; throw e }),
+    company ? loadGoalCheck(ctx.admin, ctx.orgId, win.monthStart, win.monthEnd) : Promise.resolve(null),
+    company ? Promise.resolve(null) : readIncentiveGoals(ctx.admin, ctx.orgId, win.monthStart, win.monthEnd, [viewer.userId]),
+  ])
+  const mine = mineRows ? monthGoalsFromWeekly(mineRows, win.monthStart, new Set([viewer.userId])) : null
+  return {
+    kind: 'goal', key: card.key, label: card.label, group: card.group, goalType,
+    whose: company ? 'company' : 'mine',
+    sales: { value: count.summary?.value ?? 0, goal: check ? check.company.sales : mine?.sales ?? null },
+    dollars: dollars ? { value: dollars.summary?.value ?? 0, goal: check ? check.company.dollars : mine?.dollars ?? null } : null,
+    // The owner's check of reps' goals against the company goal; dollar goals only for someone who may see dollars.
+    ...(check ? { reps: { ...check.reps, dollars: dollars ? check.reps.dollars : null } } : {}),
+    ...(company && assertGoalsAdminAccess(ctx.profile.role) ? { setHref: '/admin/goals' } : {}),
+  }
+}
+
+/** Sisu goals in effect at any time in the month (one read; the proration picks the row in effect each day). Throws on a read error. */
+async function readIncentiveGoals(admin: SupabaseClient, orgId: string, monthStart: string, monthEnd: string, userIds: string[] | null): Promise<IncentiveGoalRow[]> {
+  let q = orgDb(admin, orgId).from('user_incentive_goals').select('user_id, weekly_sales_target, weekly_revenue_target, effective_from, effective_to').lte('effective_from', monthEnd).or(`effective_to.is.null,effective_to.gte.${monthStart}`)
+  if (userIds) q = q.in('user_id', userIds)
+  const { data, error } = await q.order('id').limit(5000)
+  if (error) throw error
+  return (data ?? []) as IncentiveGoalRow[]
+}
+
+/**
+ * The company's monthly goal (the owner's `org_monthly_goals` row, Settings → Goals) and what the ACTIVE reps' own goals
+ * (`user_incentive_goals`, weekly, prorated by day) add up to for the same month. Read-only; nothing is split or written.
+ * Used by the goal card and by Settings → Dashboard settings (owners / admins only: the callers gate it).
+ */
+export async function loadGoalCheck(admin: SupabaseClient, orgId: string, monthStart: string, monthEnd: string): Promise<{ company: { dollars: number | null; sales: number | null }; reps: { dollars: number | null; sales: number | null; people: number } }> {
+  const [goal, rows] = await Promise.all([getOrgMonthlyGoal(admin, orgId, monthStart.slice(0, 7)), readIncentiveGoals(admin, orgId, monthStart, monthEnd, null)])
+  const ids = Array.from(new Set(rows.map((r) => r.user_id)))
+  const active = new Set<string>()
+  if (ids.length) {
+    const { data, error } = await orgDb(admin, orgId).from('users').select('id').in('id', ids).eq('active', true)
+    if (error) throw error
+    for (const u of (data ?? []) as Array<{ id: string }>) active.add(u.id)
+  }
+  const pos = (v: unknown): number | null => { const n = Number(v); return v !== null && v !== undefined && Number.isFinite(n) && n > 0 ? n : null }
+  return { company: { dollars: pos(goal?.revenue_target), sales: pos(goal?.sales_target) }, reps: monthGoalsFromWeekly(rows, monthStart, active) }
+}
+
+/** Today's lists, counted: the same loaders Today draws (owner exceptions / the ops queues), one row per list with something in it. */
+async function needsYou(ctx: RoleCtx, card: DashboardCard): Promise<ListData> {
+  const { admin, orgId, now, viewer } = ctx
+  let queues: Queue[]
+  if (isOwner(viewer)) {
+    queues = await loadOwnerExceptions(admin, orgId, now, { money: viewer.financials })
+  } else {
+    const service = ctx.features?.servicePlans === true
+    const [ops, carried, unassigned] = await Promise.all([
+      loadOpsQueues(admin, orgId),
+      service ? loadCarriedOverVisitsQueue(admin, orgId, now) : Promise.resolve(null),
+      service ? loadUnassignedVisitsQueue(admin, orgId, now) : Promise.resolve(null),
+    ])
+    queues = [...ops, ...(carried ? [carried] : []), ...(unassigned ? [unassigned] : [])]
+  }
+  const failed = (q: Queue) => q.count === 0 && q.empty.includes('couldn’t load')
+  const live = queues.filter((q) => q.count > 0 || failed(q))
+  const rows = live.map((q) => ({ id: q.id, title: q.title, detail: failed(q) ? 'Couldn’t load this list' : '', href: '/today', ...(failed(q) ? {} : { value: q.count }), tone: 'warn' as const }))
+  return listCard(card, rows, live.reduce((t, q) => t + q.count, 0), 'Nothing needs you right now.')
+}
+
+/** The job board, counted (production_jobs; cancelled never counts). */
+async function jobsBoard(ctx: RoleCtx, card: DashboardCard, goal: number | null, measure: string): Promise<CardData> {
+  const db = orgDb(ctx.admin, ctx.orgId)
+  if (measure === 'today') {
+    const { count, error } = await db.from('production_jobs').select('id', { count: 'exact', head: true }).eq('scheduled_date', ctx.win.today).in('status', ['scheduled', 'in_progress'])
+    if (error) throw error
+    return tile(card, goal, count ?? 0)
+  }
+  if (measure === 'doneWeek') {
+    const { count, error } = await db.from('production_jobs').select('id', { count: 'exact', head: true }).in('status', ['complete', 'collected']).gte('completed_at', ctx.win.fromIso).lte('completed_at', ctx.win.toIso)
+    if (error) throw error
+    return tile(card, goal, count ?? 0)
+  }
+  // stages: the board's open columns (the same column rule as the board, lib/job-status.ts), finished jobs left out.
+  const materialsOn = ctx.features?.materialOrdering !== false
+  const columns = boardColumnStatuses(materialsOn).filter((s) => s !== 'complete')
+  const rows = await readAll<{ status: string }>((from, to) => db.from('production_jobs').select('status').in('status', ['sold', 'materials', 'scheduled', 'in_progress']).order('id').range(from, to), 20000)
+  const counts = new Map<string, number>(columns.map((c) => [c, 0]))
+  for (const r of rows) {
+    const col = boardColumnForStatus(r.status, materialsOn)
+    if (col && counts.has(col)) counts.set(col, (counts.get(col) ?? 0) + 1)
+  }
+  return {
+    kind: 'leaderboard', key: card.key, label: card.label, group: card.group, failed: false, bars: true, empty: 'No open jobs.',
+    columns: [{ key: 'n', label: 'Jobs', format: 'count' }],
+    rows: rows.length === 0 ? [] : columns.map((c) => ({ id: c, name: jobStatusConfig(c).label, values: [counts.get(c) ?? 0] })),
+  }
+}
+
+/** Open deals by the pipeline's own stage rule (lib/pipeline-stage-db.ts): no quote sent yet vs a quote waiting on a signature. */
+async function dealsByStage(ctx: RoleCtx, card: DashboardCard): Promise<LeaderboardData> {
+  const deals = await loadViewerStageDeals(ctx.admin, ctx.profile as never)
+  const open = deals.filter((d) => String(d.status ?? '').toLowerCase() === 'open')
+  const sent = open.filter((d) => d.quoteSent).length
+  return {
+    kind: 'leaderboard', key: card.key, label: card.label, group: card.group, failed: false, bars: true, empty: 'No open deals.',
+    columns: [{ key: 'n', label: 'Deals', format: 'count' }],
+    rows: open.length === 0 ? [] : [
+      { id: 'lead', name: 'No quote sent yet', values: [open.length - sent] },
+      { id: 'quote', name: 'Quote sent, not signed', values: [sent] },
+    ],
+  }
+}
+
+/**
+ * Profit and margin on jobs FINISHED this month (the Jobs report, rpt_jobs: sold - lender fee - job costs = profit before
+ * commission; margin = the runner's ratio). A finished job with no cost logged at all would read as 100% margin, so it is left
+ * out and counted on the card. No money math here: the view and the runner compute every number.
+ */
+async function profitMonth(ctx: RoleCtx, card: DashboardCard): Promise<TileData> {
+  const window = [
+    { column: 'completed_at', op: 'gte' as const, value: ctx.win.monthStartIso },
+    { column: 'completed_at', op: 'lte' as const, value: new Date(Date.parse(ctx.win.nextMonthStartIso) - 1).toISOString() },
+    { column: 'status', op: 'neq' as const, value: 'cancelled' },
+  ]
+  const spec: ReportSpec = { dataset: 'jobs', mode: 'summary', groupBy: null, metric: { kind: 'sum', column: 'profit_before_commission' }, alsoSum: ['sale_amount', 'cost_total'], alsoRatio: ['margin'], date: { preset: 'all' }, filters: [...window, { column: 'cost_total', op: 'gt', value: 0 }], sortDesc: true }
+  const [costed, uncosted] = await Promise.all([
+    ctx.runSpec(spec),
+    ctx.runSpec({ dataset: 'jobs', mode: 'summary', groupBy: null, metric: { kind: 'count' }, date: { preset: 'all' }, filters: [...window, { column: 'cost_total', op: 'lte', value: 0 }], sortDesc: true }),
+  ])
+  const row = (costed.rows[0] ?? {}) as Record<string, unknown>
+  const n = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null)
+  const jobs = Number(row.rows ?? costed.scanned ?? 0) || 0
+  const left = uncosted.summary?.value ?? 0
+  const margin = n(row.ratio_margin)
+  const sub = [
+    jobs ? `${margin === null ? '—' : `${Math.round(margin)}%`} margin` : null,
+    `${jobs} job${jobs === 1 ? '' : 's'} finished this month`,
+    left ? `${left} with no costs logged left out` : null,
+  ].filter(Boolean).join(' · ')
+  return {
+    ...tile(card, null, jobs ? n(costed.summary?.value ?? row.value) ?? 0 : 0, { sub }),
+    ownersOnly: true,
+    parts: [
+      { key: 'sold', label: 'Sold', value: jobs ? n(row.sum_sale_amount) : 0, display: 'money' },
+      { key: 'cost', label: 'Job costs', value: jobs ? n(row.sum_cost_total) : 0, display: 'money' },
+    ],
+  }
 }

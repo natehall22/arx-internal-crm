@@ -101,11 +101,12 @@ import SupportAccessCard from '@/components/admin/SupportAccessCard'
 import SupportPlans from '@/app/support/SupportPlans'
 import { ORG_FEATURE_KEYS as PLAN_HARNESS_KEYS, resolveOrgEntitlements as planHarnessEntitlements } from '@/lib/org-features'
 import SupportBannerView from '@/components/support/SupportBannerView'
-import { HARNESS_NEEDS_YOU, HARNESS_RUN_SHEET, HARNESS_DASHBOARD, HARNESS_CARD_DASHBOARD, HARNESS_OFFICE_DASHBOARD, HARNESS_MY_DAY, HARNESS_EMPTY_DASHBOARD } from '@/e2e/fixtures'
+import { HARNESS_NEEDS_YOU, HARNESS_RUN_SHEET, HARNESS_DASHBOARD, HARNESS_CARD_DASHBOARD, HARNESS_OFFICE_DASHBOARD, HARNESS_MY_DAY, HARNESS_EMPTY_DASHBOARD, HARNESS_ROLE_OWNER, HARNESS_ROLE_OPS, HARNESS_ROLE_SALES } from '@/e2e/fixtures'
 import JobSheetsEditor from '@/app/ops/jobs/[id]/sheets/JobSheetsEditor'
 import DashboardClient from '@/app/dashboard/DashboardClient'
 import CardDashboard from '@/components/dashboard/CardDashboard'
 import DashboardCardsEditor from '@/components/dashboard/DashboardCardsEditor'
+import RoleDashboard from '@/components/dashboard/RoleDashboard'
 import UiKitHarness from '@/components/ui/UiKitHarness'
 import Nav from '@/components/Nav'
 import SettingsHub from '@/app/admin/SettingsHub'
@@ -819,6 +820,14 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <div className="min-h-screen bg-gray-50"><CardDashboard firstName="Tony" cards={HARNESS_MY_DAY} canEdit={false} /></div>
     case 'dashboard-empty':
       return <div className="min-h-screen bg-gray-50"><CardDashboard firstName="Pat" cards={HARNESS_EMPTY_DASHBOARD} canEdit emptyStart /></div>
+    case 'dashboard-role-owner':
+    case 'dashboard-role-ops':
+    case 'dashboard-role-sales': {
+      // The three standard presets (lib/dashboard-roles.ts) as the server hands them over; the scoreboard card loads /api/dashboard/team-stats.
+      const role = params.screen === 'dashboard-role-owner' ? 'owner' : params.screen === 'dashboard-role-ops' ? 'ops' : 'sales'
+      const f = role === 'owner' ? HARNESS_ROLE_OWNER : role === 'ops' ? HARNESS_ROLE_OPS : HARNESS_ROLE_SALES
+      return <div className="min-h-screen bg-gray-50"><RoleDashboard firstName="Pat" role={role} cards={f.cards} layout={f.layout} offered={f.offered} custom={role === 'sales'} userId="harness-user" scoreboard={{ role: role === 'owner' ? 'admin' : role === 'ops' ? 'operations' : 'sales_rep', orgProfile: clientOrgProfile(resolveOrgProfile({ profile: { id: 'roofing' } })), canvassing: true }} /></div>
+    }
     case 'dashboard-cards-editor':
       return <div className="mx-auto max-w-4xl px-4 py-4"><DashboardCardsEditor /></div>
     case 'whats-new': {
