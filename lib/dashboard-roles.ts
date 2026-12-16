@@ -12,6 +12,7 @@
  * (Settings → Goals, lib/goals-scorecard.ts); reps' goals are `user_incentive_goals` (Sisu). This file only does the proration.
  */
 import type { OrgFeature, OrgFeatures } from '@/lib/org-features'
+import { isSuperAdmin } from '@/lib/super-admin'
 
 export type DashboardRole = 'owner' | 'ops' | 'sales'
 export const DASHBOARD_ROLES: readonly DashboardRole[] = ['owner', 'ops', 'sales']
@@ -21,6 +22,21 @@ export const DASHBOARD_ROLE_LABELS: Record<DashboardRole, string> = { owner: 'Ow
 export const SCOREBOARD_CARD_KEY = 'classic-team-scoreboard'
 export const USER_LAYOUT_PREF_KEY = 'dashboardLayout'
 export const MAX_LAYOUT_CARDS = 40
+
+/** Who gets the commission widget on the dashboard (the classic dashboard's own list, unchanged). Pure: server and client. */
+const COMMISSION_WIDGET_ROLES = ['sales_rep', 'canvasser', 'rep', 'admin', 'manager', 'setter', 'setter_manager', 'regional_setter_manager', 'operations', 'sales_manager', 'regional_manager']
+export const showsCommissionWidget = (role: string | null | undefined): boolean => COMMISSION_WIDGET_ROLES.includes(role || '')
+
+/**
+ * The commission widget on a role dashboard: only for people who had it on the classic dashboard. An operations person (sent to
+ * /ops/dashboard before, unless they are the owner) or someone on the Ops view (`dashboard_view = 'ops'`) never saw it, and the
+ * ops preset shows no money. Pure.
+ */
+export function roleFrameShowsCommission(p: { role?: string | null; dashboard_view?: string | null; is_super_admin?: boolean | null; active?: boolean | null }): boolean {
+  const owner = isSuperAdmin(p)
+  const sawClassic = p.dashboard_view !== 'ops' && !(p.role === 'operations' && !owner)
+  return sawClassic && showsCommissionWidget(p.role)
+}
 
 /** Off until the owner turns it on in Settings → Dashboard settings: the company keeps the dashboard it has today. */
 export const ROLE_DASHBOARDS_DEFAULT = false

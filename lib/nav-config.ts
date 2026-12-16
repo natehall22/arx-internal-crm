@@ -37,6 +37,11 @@ export type NavContext = {
     earnsPay: boolean
     /** PAYROLL_PAY_WEEK_ENABLED: the new payroll screens (My pay) exist. */
     payWeek: boolean
+    /**
+     * Role dashboards are on and this ops-only person gets the ops preset (/api/me/effective-permissions `flags.roleDashboard`):
+     * the one case where "Dashboard" appears for them. Missing = false (the menu as it always was).
+     */
+    roleDashboard?: boolean
   }
 }
 
@@ -76,7 +81,7 @@ const REPORTS = ['reports:view_own', 'reports:view_team', 'reports:view_region',
 export const NAV_SECTIONS: NavSection[] = [
   { id: 'today', label: 'Today', href: '/today', children: [] },
   // Was Insights → Dashboard: same rule (ops-only users have no sales dashboard).
-  { id: 'dashboard', label: 'Dashboard', href: '/dashboard', children: [], moreOnly: true, show: (c) => !c.flags.isOpsOnly && c.role !== 'field_tech' },
+  { id: 'dashboard', label: 'Dashboard', href: '/dashboard', children: [], moreOnly: true, show: (c) => (!c.flags.isOpsOnly || c.flags.roleDashboard === true) && c.role !== 'field_tech' },
   {
     id: 'pipeline',
     label: 'Pipeline',

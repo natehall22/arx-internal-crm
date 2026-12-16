@@ -42,6 +42,8 @@ export default function Nav() {
   const [effectiveFullAccess, setEffectiveFullAccess] = useState(false)
   const [superAdmin, setSuperAdmin] = useState(false)
   const [payWeekEnabled, setPayWeekEnabled] = useState(false)
+  /** Role dashboards on and this ops-only person has the ops preset: the menu shows "Dashboard" for them (lib/nav-config.ts). */
+  const [roleDashboard, setRoleDashboard] = useState(false)
   const orgBoot = useContext(OrgBootstrapContext)
   const [orgFeatures, setOrgFeatures] = useState<OrgFeatures>(() => firstOrgFeatures(orgBoot))
   // No first-paint flash by construction: the profile only reorders/renames/hides permission-gated entries, and those
@@ -93,6 +95,7 @@ export default function Nav() {
           setEffectiveFullAccess(apiFullAccess)
           setSuperAdmin((data as { superAdmin?: unknown }).superAdmin === true)
           setPayWeekEnabled((data as { flags?: { payWeek?: unknown } }).flags?.payWeek === true)
+          setRoleDashboard((data as { flags?: { roleDashboard?: unknown } }).flags?.roleDashboard === true)
           setOrgFeatures(featuresFromEffectivePermissions(data))
           setOrgProfile(profileFromEffectivePermissions(data))
           setBranding(navBrandingFromEffectivePermissions(data))
@@ -217,6 +220,7 @@ export default function Nav() {
       isPayrollAdmin: isPayrollAdminRole(userRole),
       earnsPay: COMMISSION_ROLES.has(userRole ?? ''),
       payWeek: payWeekEnabled,
+      roleDashboard,
     },
   })
   const activeId = activeSectionId(pathname, nav)

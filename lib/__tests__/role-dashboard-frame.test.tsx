@@ -12,6 +12,7 @@ jest.mock('@/components/dashboard/TeamScoreboardCard', () => ({ __esModule: true
 
 import RoleDashboard from '@/components/dashboard/RoleDashboard'
 import { clientOrgProfile, resolveOrgProfile } from '@/lib/org-profile'
+import { roleFrameShowsCommission } from '@/lib/dashboard-roles'
 
 const roofing = clientOrgProfile(resolveOrgProfile({ profile: { id: 'roofing' } }))
 const prompt = { id: 'p1', prompt_at: '2026-12-16T15:00:00Z', snooze_count: 0, scheduled_appointments: { id: 'a1', leads: { homeowner_name: 'R. Hayes', address_text: '112 Maple St' } } }
@@ -21,7 +22,7 @@ function draw(role: 'owner' | 'ops', userRole: string, pendingPrompts: unknown[]
   return render(
     <RoleDashboard firstName="Pat" role={role} cards={[tile]} layout={['win-rate']} offered={[]} custom={false} userId="u1"
       scoreboard={{ role: userRole, orgProfile: roofing, canvassing: true }}
-      frame={{ pendingPrompts, badgeCount: 2, role: userRole, incentives: true }} />
+      frame={{ pendingPrompts, badgeCount: 2, role: userRole, incentives: true, commission: roleFrameShowsCommission({ role: userRole }) }} />
   )
 }
 
@@ -37,16 +38,26 @@ describe('role dashboards keep what the classic dashboard drew outside its secti
     expect(screen.getByText('COMMISSION')).toBeTruthy()
     expect(screen.queryByText(/badges earned/)).toBeNull() // owners never had the badges line (org-wide view)
   })
-  it('ops viewer: the outcome prompt too', () => {
+  it('ops viewer: the outcome prompt too, and NO commission widget (the ops preset shows no money; operations never had it)', () => {
     draw('ops', 'operations', [prompt])
     expect(screen.getByText('OUTCOME PROMPT')).toBeTruthy()
     expect(screen.getByText('Status Updates Needed')).toBeTruthy()
+    expect(screen.queryByText('COMMISSION')).toBeNull()
+  })
+  it('commission widget: kept for everyone who had it on the classic dashboard, never for operations or the Ops view', () => {
+    expect(roleFrameShowsCommission({ role: 'sales_rep' })).toBe(true)
+    expect(roleFrameShowsCommission({ role: 'admin' })).toBe(true)
+    expect(roleFrameShowsCommission({ role: 'sales_manager' })).toBe(true)
+    expect(roleFrameShowsCommission({ role: 'operations' })).toBe(false)
+    expect(roleFrameShowsCommission({ role: 'operations', is_super_admin: true })).toBe(true) // the owner in the ops role saw the classic dashboard
+    expect(roleFrameShowsCommission({ role: 'sales_rep', dashboard_view: 'ops' })).toBe(false)
+    expect(roleFrameShowsCommission({ role: 'field_tech' })).toBe(false)
   })
   it('no due prompt = no pop-up and no reminder; a rep sees their badges line', () => {
     render(
       <RoleDashboard firstName="Pat" role="sales" cards={[tile]} layout={['win-rate']} offered={[]} custom={false} userId="u1"
         scoreboard={{ role: 'sales_rep', orgProfile: roofing, canvassing: true }}
-        frame={{ pendingPrompts: [], badgeCount: 2, role: 'sales_rep', incentives: true }} />
+        frame={{ pendingPrompts: [], badgeCount: 2, role: 'sales_rep', incentives: true, commission: roleFrameShowsCommission({ role: 'sales_rep' }) }} />
     )
     expect(screen.queryByText('OUTCOME PROMPT')).toBeNull()
     expect(screen.queryByText('Status Updates Needed')).toBeNull()

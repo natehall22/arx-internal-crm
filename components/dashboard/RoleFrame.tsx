@@ -5,13 +5,18 @@ import UnpaidReferralsAlert from '@/components/UnpaidReferralsAlert'
 import MyPartnersCard from '@/components/referral-partners/MyPartnersCard'
 import { useInspectionPrompts } from '@/components/dashboard/InspectionPrompts'
 import { isDashboardPersonalKpiOrgWide } from '@/lib/dashboard-personal-kpi-scope'
+import { showsCommissionWidget } from '@/lib/dashboard-roles'
 import { pageHidden, type ClientOrgProfile } from '@/lib/org-profile'
 
-/** Who gets the commission widget on the dashboard (the classic dashboard's own list, unchanged). */
-const COMMISSION_WIDGET_ROLES = ['sales_rep', 'canvasser', 'rep', 'admin', 'manager', 'setter', 'setter_manager', 'regional_setter_manager', 'operations', 'sales_manager', 'regional_manager']
-export const showsCommissionWidget = (role: string | null | undefined): boolean => COMMISSION_WIDGET_ROLES.includes(role || '')
 
-export type RoleFrameData = { pendingPrompts: any[]; badgeCount: number; role: string; incentives: boolean }
+export type RoleFrameData = {
+  pendingPrompts: any[]
+  badgeCount: number
+  role: string
+  incentives: boolean
+  /** The commission widget: only for people who had it on the classic dashboard (decided on the server). */
+  commission: boolean
+}
 
 /**
  * Everything the classic dashboard draws OUTSIDE its optional sections, drawn for EVERY role-dashboard viewer under the same
@@ -39,7 +44,7 @@ export function RoleFrameTop({ frame, orgProfile }: { frame: RoleFrameData; orgP
   )
 }
 
-/** The commission widget, for the roles that had it on the classic dashboard (drawn under the cards). */
+/** The commission widget, for the people who had it on the classic dashboard (drawn under the cards). Never on the ops preset's operations people. */
 export function RoleFrameBottom({ frame }: { frame: RoleFrameData }) {
-  return showsCommissionWidget(frame.role) ? <div className="mt-4" data-frame="commission"><CommissionWidget /></div> : null
+  return frame.commission && showsCommissionWidget(frame.role) ? <div className="mt-4" data-frame="commission"><CommissionWidget /></div> : null
 }
