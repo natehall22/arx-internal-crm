@@ -8,7 +8,20 @@ import ServicePlansCard from '@/components/service-plans/ServicePlansCard'
 import CustomerInvoicesCard from '@/components/billing/CustomerInvoicesCard'
 import { loadCustomerDocuments } from '@/lib/customer-documents'
 import type { CustomerExtras, HeaderExtras } from '@/lib/customer-file/customer-extras'
+import { groupMeasurementHistory, formatSqft } from '@/lib/area-measure'
+import { formatDate } from '@/lib/format'
 import { createServiceClient } from '@/lib/supabase/service'
+
+/** Each property's newest saved measurement for the builder's lot rows: id (to reopen it) and a short line ("Measured 4,210 sq ft · Dec 9"). */
+function measuredByProperty(extras: CustomerExtras): Record<string, { id: string; text: string }> {
+  const out: Record<string, { id: string; text: string }> = {}
+  for (const g of groupMeasurementHistory(extras.areaMeasure?.rows ?? [])) {
+    if (!g.propertyId) continue
+    const sqft = g.latest.lawn_sqft + g.latest.bed_sqft
+    out[g.propertyId] = { id: g.latest.id, text: `Measured ${sqft > 0 ? `${formatSqft(sqft)} · ` : ''}${formatDate(g.latest.created_at)}` }
+  }
+  return out
+}
 
 /**
  * A customer's own records on the Customer File (server components; data from lib/customer-file/customer-extras.ts).
@@ -28,6 +41,8 @@ export function CustomerRecords({ customerId, extras, opportunityId, builder = f
       builderChip={builderChip}
       hideAddLots={hideAddLots}
       canMeasure={!!extras.areaMeasure?.canMeasure}
+      measured={builder ? measuredByProperty(extras) : undefined}
+      opportunityId={opportunityId}
       headerAdd={headerAdd && !builder}
     />
   )

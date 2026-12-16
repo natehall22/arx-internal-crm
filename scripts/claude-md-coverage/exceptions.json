@@ -119,5 +119,9 @@
   {
     "old": "Developments board (per-development row, `AgreementBit`) and the Customer File lots card header;",
     "reason": "Reworded 2026-12-15 (builder file cleanup): the one AgreementLine replaced AgreementBit and the label is now \"Agreement not sent\" (docs/rules/jobs-and-production.md, customers-and-threads.md 'Builder file layout')."
+  },
+  {
+    "old": "apply AFTER 202611200020 and 202611300180, BEFORE the code, the code degrades to \"Agreement needed\" / \"needs a database update\").",
+    "reason": "Reworded 2026-12-15 (builder file review): the status label for 'neither signed nor waiting' (also the degraded state) is now \"No signed agreement\" everywhere (docs/rules/jobs-and-production.md)."
   }
 ]

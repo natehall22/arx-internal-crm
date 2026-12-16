@@ -25,10 +25,10 @@ const dayLabel = (ymd: string) => {
   return `${MONTHS[m - 1] ?? ''} ${d}`
 }
 
-/** "Agreement signed Nov 30" / "Sent, waiting" / "Agreement not sent". */
+/** "Agreement signed Nov 30" / "Sent, waiting" / "No signed agreement" (also for an expired, declined or voided request: the status only knows signed / waiting / neither). */
 export function agreementLabel(s: AgreementStatus): string {
   if (s.state === 'signed') return s.signedYmd ? `Agreement signed ${dayLabel(s.signedYmd)}` : 'Agreement signed'
-  return s.state === 'sent' ? 'Sent, waiting' : 'Agreement not sent'
+  return s.state === 'sent' ? 'Sent, waiting' : 'No signed agreement'
 }
 
 /** "Covered by development agreement (signed Nov 30)" for a lot job; null when not signed. */

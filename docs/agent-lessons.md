@@ -122,3 +122,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-15 · A hook path that exists only once a file lands on main needs a fixture where origin/main HAS that file. A text grep is not a test.
 - 2026-12-15 · Stopping CI on main also stops the default-branch cache that branches read; add a cheap warm job.
 - 2026-12-15 · Use `git diff --no-renames` for test-selection diffs, or a moved file hides its old path.
+- 2026-12-15 · Before hiding a card, list what only that card shows (the yard card was the only way to reopen a saved measurement); move it or keep it.
+- 2026-12-15 · Renaming a status label must cover every state behind it ("Agreement not sent" was false for expired/declined/voided; the label had to be neutral).
+- 2026-12-15 · Moving always-on content (chip, line) into a component with early returns can hide it; check every early return.
+- 2026-12-15 · Grep remote branches' known-redundancy.md before taking a KR number (`git show <branch>:docs/rules/known-redundancy.md`).
+- 2026-12-15 · A helper documented as "THE one" must replace every copy in the same change (grep the URL shape / literal across app, components and lib).

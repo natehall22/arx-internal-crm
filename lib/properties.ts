@@ -210,9 +210,11 @@ export function propertiesDisplayMode(input: { ready: boolean; properties: Prope
   return input.canEdit ? 'link' : 'none'
 }
 
-/** The yard / area measure screen for one property of one customer (lib/area-measure*: that code is not changed here; this is only the link to it). */
-export function areaMeasureHref(customerId: string, propertyId: string): string {
+/** The yard / area measure screen for one property of one customer (lib/area-measure*: that code is not changed here; this is only the link to it). `opportunityId` ties a new measurement to the deal it was opened from; `from` opens a saved one. */
+export function areaMeasureHref(customerId: string, propertyId: string, opts: { opportunityId?: string | null; from?: string | null } = {}): string {
   const q = new URLSearchParams({ customer_id: customerId, property_id: propertyId })
+  if (opts.opportunityId) q.set('opportunity_id', opts.opportunityId)
+  if (opts.from) q.set('from', opts.from)
   return `/tools/area-measure?${q.toString()}`
 }
 
