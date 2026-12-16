@@ -1,3 +1,4 @@
+import { developmentBoardHref } from '@/lib/development-board'
 import { areaMeasureHref, cleanPropertyInput, formatPropertyAddress, propertiesDisplayMode, propertyDisplayName, propertyMapHref, propertyRowLines, type Property } from '@/lib/properties'
 
 const prop = (over: Partial<Property> = {}): Property => ({
@@ -138,5 +139,15 @@ describe('header "+ Add property"', () => {
 describe('areaMeasureHref (the yard measure link for one lot)', () => {
   it('opens the measure screen for this customer and property', () => {
     expect(areaMeasureHref('c1', 'p9')).toBe('/tools/area-measure?customer_id=c1&property_id=p9')
+    expect(areaMeasureHref('c1', 'p9', { opportunityId: 'd1', from: 'm2' })).toBe('/tools/area-measure?customer_id=c1&property_id=p9&opportunity_id=d1&from=m2')
+  })
+})
+
+describe('developmentBoardHref (the one board address)', () => {
+  it('builder + development, builder only, development only, neither', () => {
+    expect(developmentBoardHref('c1', 'Oak Ridge')).toBe('/ops/developments?customer=c1&development=Oak%20Ridge')
+    expect(developmentBoardHref('c1', null)).toBe('/ops/developments?customer=c1')
+    expect(developmentBoardHref(null, 'Oak Ridge')).toBe('/ops/developments?development=Oak%20Ridge')
+    expect(developmentBoardHref(null, null)).toBe('/ops/developments')
   })
 })

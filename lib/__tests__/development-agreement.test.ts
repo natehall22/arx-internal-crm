@@ -46,7 +46,7 @@ describe('agreement status per development', () => {
   it('says it in plain words', () => {
     expect(agreementLabel({ state: 'signed', signedYmd: '2026-11-30', requestId: 'r' })).toBe('Agreement signed Nov 30')
     expect(agreementLabel({ state: 'sent', signedYmd: null, requestId: 'r' })).toBe('Sent, waiting')
-    expect(agreementLabel(AGREEMENT_NEEDED)).toBe('Agreement not sent')
+    expect(agreementLabel(AGREEMENT_NEEDED)).toBe('No signed agreement')
     expect(coveredLabel({ state: 'signed', signedYmd: '2026-11-30', requestId: 'r' })).toBe('Covered by development agreement (signed Nov 30)')
     expect(coveredLabel(AGREEMENT_NEEDED)).toBeNull()
   })

@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useState, type ReactNode } from 'react'
 
 import type { OpsBoardJob } from '@/lib/ops-board-types'
+import { developmentBoardHref } from '@/lib/development-board'
 import { formatDate } from '@/lib/format'
 import { isJobPastDue } from '@/lib/job-status'
 
@@ -53,7 +54,7 @@ export default function DevelopmentGroupCard({
   const expanded = tapExpanded ?? autoOpen
   const open = tapOpen ?? autoOpen
   const lots = jobs.map((j) => j.development?.lot).filter((l): l is string => Boolean(l))
-  const href = `/ops/developments?development=${encodeURIComponent(name)}${customerId ? `&customer=${encodeURIComponent(customerId)}` : ''}`
+  const href = developmentBoardHref(customerId, name)
   return (
     <div className="rounded-lg border-2 border-gray-300 bg-white p-3 shadow-sm">
       <button

@@ -91,6 +91,8 @@ export default function PropertiesCard({
   builderChip,
   hideAddLots = false,
   canMeasure = false,
+  measured,
+  opportunityId = null,
   headerOnly = false,
   headerAdd = false,
   propertiesHref = '#properties',
@@ -111,6 +113,10 @@ export default function PropertiesCard({
   hideAddLots?: boolean
   /** The viewer may use the area measure tool (extras.areaMeasure.canMeasure): each expanded lot of a builder gets a Measure link. */
   canMeasure?: boolean
+  /** The newest saved measurement per property (builder lots): shown as a slim line that reopens it (`from=`). */
+  measured?: Record<string, { id: string; text: string }>
+  /** The deal this page is open on: a measurement started from here ties to it and Back returns to it. */
+  opportunityId?: string | null
   /** The header's copy: ONLY the "+ Add property" button (people who may edit), an "N properties" link (2+ active) and the one add dialog. Mounted by the file header / no-deal contact card so the button shows without opening Overview. */
   headerOnly?: boolean
   /** The page's header carries "+ Add property": this card hides its own add button / "+ Add another property" link (Add lots stays) and refreshes the page after a change so the header's count stays right. */
@@ -143,7 +149,8 @@ export default function PropertiesCard({
 
   const activeFields = propertyFields.filter((d) => d.active)
   const mode = propertiesDisplayMode({ ready, properties, hasPropertyFields: activeFields.length > 0, canEdit })
-  if (mode === 'none') return null
+  // A builder page with its chip never vanishes (read-only viewer, 0-1 plain properties): the chip and the line still show.
+  if (mode === 'none' && !builderChip) return null
 
   const visible = properties.filter((p) => p.active || showOff)
   const offCount = properties.filter((p) => !p.active).length
@@ -359,9 +366,18 @@ export default function PropertiesCard({
                     hasPlaceholderLotAddress(p) ? (
                       <p className="text-ui-sm font-semibold text-ink" data-testid="measure-needs-address">Add the address to measure</p>
                     ) : (
-                      <Link href={areaMeasureHref(customerId, p.id)} className="inline-flex min-h-tap items-center self-start text-ui-sm font-semibold text-brand-800 underline" data-testid="lot-measure">
+                      <Link href={areaMeasureHref(customerId, p.id, { opportunityId })} className="inline-flex min-h-tap items-center self-start text-ui-sm font-semibold text-brand-800 underline" data-testid="lot-measure">
                         Measure
                       </Link>
+                    )
+                  ) : null}
+                  {builder && measured?.[p.id] ? (
+                    canMeasure ? (
+                      <Link href={areaMeasureHref(customerId, p.id, { opportunityId, from: measured[p.id].id })} className="inline-flex min-h-tap items-center self-start text-ui-sm font-semibold text-ink underline" data-testid="lot-measured">
+                        {measured[p.id].text}
+                      </Link>
+                    ) : (
+                      <p className="text-ui-sm font-semibold text-ink" data-testid="lot-measured">{measured[p.id].text}</p>
                     )
                   ) : null}
                   {canEdit ? (
@@ -436,7 +452,7 @@ export default function PropertiesCard({
             </div>
           ) : null}
         </div>
-        {canEdit && (lots || !headerAdd || builder) ? (
+        {canEdit && (lots || !headerAdd || builder) && !(builder && hideAddLots) ? (
           <div className="flex flex-wrap gap-2">
             {lots && !hideAddLots ? (
               <Button size="sm" variant={builder ? 'primary' : 'secondary'} onClick={() => setAddingLots(true)}>
@@ -466,13 +482,13 @@ export default function PropertiesCard({
                       <div className="min-w-0 flex-1">
                         {lots?.canOpenBoard ? (
                           <Link href={developmentBoardHref(customerId, g.name)} className="flex min-h-[56px] items-center gap-1 break-words text-ui-base font-bold text-ink" data-testid="development-board-link">
-                            <span className="min-w-0">{g.name} · {lotsText(g.items.length)}</span>
+                            <span className="min-w-0">{g.name} · {lotsText(g.items.filter((x) => x.active).length)}</span>
                             <span aria-hidden className="text-brand-800">›</span>
                           </Link>
                         ) : (
-                          <p className="flex min-h-[56px] items-center break-words text-ui-base font-bold text-ink" data-testid="development-title">{g.name} · {lotsText(g.items.length)}</p>
+                          <p className="flex min-h-[56px] items-center break-words text-ui-base font-bold text-ink" data-testid="development-title">{g.name} · {lotsText(g.items.filter((x) => x.active).length)}</p>
                         )}
-                        {lots ? <AgreementLine status={lots.agreements?.[g.key] ?? AGREEMENT_NEEDED} sendHref={lots.canSendAgreement ? developmentAgreementHref(customerId, g.name) : null} /> : null}
+                        {lots ? <AgreementLine status={lots.agreements?.[g.key] ?? AGREEMENT_NEEDED} sendHref={lots.canSendAgreement ? developmentAgreementHref(customerId, g.name) : null} development={g.name} /> : null}
                       </div>
                       <button
                         type="button"

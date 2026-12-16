@@ -112,3 +112,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-15 · A test for "check before write" must give the matched record something the write would change (an email it lacks); a request with nothing to fill passes even when the order is wrong. Prove it by moving the check after the write and watching the test fail.
 - 2026-12-15 · A helper that a new feature borrows from one feature's internals (the AI connector) belongs in a neutral lib that both import; and a new field on a shared endpoint must fail to a safe value, never a 500 for the whole endpoint.
 - 2026-12-15 · Signed installation agreements live in `order_form_contracts` (joined by `opportunity_id`) plus pre-CRM uploads in `files` tagged `contract` — NOT the empty `contracts` table. An agent told the owner customers had no agreement after checking only `contracts`/`proposals`; before saying a record doesn't exist, grep the codebase for where it is written (`docs/rules/quotes-and-signing.md` → "Where signed agreements live").
+- 2026-12-15 · Before hiding a card, list what only that card shows (the yard card was the only way to reopen a saved measurement); move it or keep it.
+- 2026-12-15 · Renaming a status label must cover every state behind it ("Agreement not sent" was false for expired/declined/voided; the label had to be neutral).
+- 2026-12-15 · Moving always-on content (chip, line) into a component with early returns can hide it; check every early return.
+- 2026-12-15 · Grep remote branches' known-redundancy.md before taking a KR number (`git show <branch>:docs/rules/known-redundancy.md`).
+- 2026-12-15 · A helper documented as "THE one" must replace every copy in the same change (grep the URL shape / literal across app, components and lib).

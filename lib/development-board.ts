@@ -6,8 +6,11 @@
 import type { AgreementStatus } from '@/lib/development-agreements'
 import { developmentKey } from '@/lib/properties'
 
-/** The ONE address of one development's board (Jobs → Developments), for the Customer File and the board's own cards. */
-export const developmentBoardHref = (customerId: string, development: string): string => `/ops/developments?customer=${encodeURIComponent(customerId)}&development=${encodeURIComponent(development)}`
+/** The ONE address of the Developments board: one builder's development, one builder (development null), or one development across builders (customer null). */
+export const developmentBoardHref = (customerId: string | null | undefined, development: string | null | undefined): string => {
+  const q = [customerId ? `customer=${encodeURIComponent(customerId)}` : '', development ? `development=${encodeURIComponent(development)}` : ''].filter(Boolean).join('&')
+  return q ? `/ops/developments?${q}` : '/ops/developments'
+}
 
 export type CellState = 'none' | 'not_scheduled' | 'scheduled' | 'done'
 export type LotCell = { state: CellState; /** Day booked, or day done. YYYY-MM-DD */ date: string | null; jobId: string | null }

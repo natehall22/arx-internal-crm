@@ -45,7 +45,6 @@ const CHIP_GREEN = 'border-emerald-700 bg-emerald-100 text-ink'
 
 const money = (cents: number) => (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 const lots = (n: number) => `${n} lot${n === 1 ? '' : 's'}`
-const hrefFor = developmentBoardHref
 
 function Chip({ tone, children, testId }: { tone: string; children: React.ReactNode; testId?: string }) {
   return (
@@ -172,7 +171,7 @@ function ListView({ board, all, customerId, development, q, setQ, f, setF }: { b
               </Link>
             </h2>
             {board.truncated && !customerId ? (
-              <Link href={`/ops/developments?customer=${encodeURIComponent(s.customerId)}`} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline">
+              <Link href={developmentBoardHref(s.customerId, null)} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline">
                 Only this builder
               </Link>
             ) : null}
@@ -200,7 +199,7 @@ function DevelopmentCard({ group: g, board }: { group: GroupSummary; board: Boar
   const showMoney = board.withMoney && g.workCents != null && g.workCents > 0
   const partial = !!board.partialKey && developmentKey(g.development) === board.partialKey
   return (
-    <Link href={hrefFor(g.customerId, g.development)} className="flex min-h-tap flex-col gap-2 rounded-ui border border-surface-line bg-surface p-4 shadow-sm active:bg-surface-subtle" data-testid="development-card">
+    <Link href={developmentBoardHref(g.customerId, g.development)} className="flex min-h-tap flex-col gap-2 rounded-ui border border-surface-line bg-surface p-4 shadow-sm active:bg-surface-subtle" data-testid="development-card">
       <span className="flex flex-wrap items-baseline justify-between gap-x-3">
         <span className="min-w-0 break-words text-ui-base font-bold text-ink">{g.development}</span>
         <span className="text-ui-base font-semibold text-ink" data-testid="lots-done">
@@ -245,7 +244,7 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
       </div>
       <div className="flex flex-wrap items-center gap-2" data-testid="agreement-row">
         {showMoney ? <Chip tone={CHIP_GREEN}>{money(g.workCents as number)} to bill</Chip> : null}
-        <AgreementLine status={agreement} sendHref={sendHref} />
+        <AgreementLine status={agreement} sendHref={sendHref} development={g.development} />
         {g.poMissing > 0 ? (
           board.canEditPo ? (
             <button type="button" onClick={() => setPoOpen(true)} className={`inline-flex min-h-tap items-center rounded-full border px-4 text-ui-sm font-semibold underline ${CHIP_AMBER}`} data-testid="bulk-po">

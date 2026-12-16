@@ -27,7 +27,7 @@ describe('builder development row', () => {
     const link = getByTestId('development-board-link')
     expect(link.getAttribute('href')).toBe('/ops/developments?customer=c1&development=Wesley%20Park')
     expect(link.textContent).toContain('Wesley Park · 2 lots')
-    expect(getByTestId('agreement-status').textContent).toBe('Agreement not sent')
+    expect(getByTestId('agreement-status').textContent).toBe('No signed agreement')
     expect(getByTestId('send-agreement').getAttribute('href')).toBe('/signing/new?customerId=c1&development=Wesley%20Park')
     const chevron = getByRole('button', { name: 'Show lots' })
     expect(chevron.getAttribute('aria-expanded')).toBe('false')
@@ -89,6 +89,34 @@ describe('a customer who is not a builder keeps the plain grouped list', () => {
   })
 })
 
+describe('builder card details', () => {
+  it('Send names its development; a measured lot has a line that reopens it; a new Measure keeps the deal', () => {
+    const r = draw({ opportunityId: 'd9', measured: { p1: { id: 'm1', text: 'Measured 4,210 sq ft · Dec 9' } } })
+    expect(r.getByTestId('send-agreement').getAttribute('aria-label')).toBe('Send Wesley Park agreement')
+    fireEvent.click(r.getByRole('button', { name: 'Show lots' }))
+    const line = r.getByTestId('lot-measured')
+    expect(line.textContent).toBe('Measured 4,210 sq ft · Dec 9')
+    expect(line.getAttribute('href')).toBe('/tools/area-measure?customer_id=c1&property_id=p1&opportunity_id=d9&from=m1')
+    expect(r.getAllByTestId('lot-measure')[0].getAttribute('href')).toBe('/tools/area-measure?customer_id=c1&property_id=p1&opportunity_id=d9')
+  })
+  it('the row count is active lots only', () => {
+    const r = draw({ initial: [lot(1), lot(2, { active: false })] })
+    expect(r.getByTestId('development-board-link').textContent).toContain('Wesley Park · 1 lot')
+  })
+  it('the no-deal page keeps its chip and line when the card would otherwise be hidden (read-only viewer, not ready, nothing to list)', () => {
+    const r = draw({ builderChip: 'Builder', canEdit: false, ready: false, initial: [], lots: null })
+    expect(r.getByTestId('category-chip').textContent).toBe('Builder')
+    expect(r.getByTestId('builder-progress').textContent).toBe('No lots yet.')
+    r.unmount()
+    const plain = draw({ builder: false, canEdit: false, ready: false, initial: [], lots: null })
+    expect(plain.container.innerHTML).toBe('')
+  })
+  it('no empty header wrapper when the page header carries Add lots', () => {
+    const r = draw({ hideAddLots: true })
+    expect(r.container.querySelector('#properties > div:first-child > div.flex-wrap')).toBeNull()
+  })
+})
+
 describe('+ Add property', () => {
   it('a builder has no + Add property button (Add lots covers it)', () => {
     const r = draw()
@@ -106,6 +134,6 @@ describe('AgreementLine', () => {
     const t = (s: Parameters<typeof AgreementLine>[0]['status']) => { const r = render(<AgreementLine status={s} />); const out = r.getByTestId('agreement-status').textContent; r.unmount(); return out }
     expect(t({ state: 'signed', signedYmd: '2026-12-04', requestId: 'r' })).toBe('Agreement signed Dec 4')
     expect(t({ state: 'sent', signedYmd: null, requestId: 'r' })).toBe('Sent, waiting')
-    expect(t({ state: 'needed', signedYmd: null, requestId: null })).toBe('Agreement not sent')
+    expect(t({ state: 'needed', signedYmd: null, requestId: null })).toBe('No signed agreement')
   })
 })

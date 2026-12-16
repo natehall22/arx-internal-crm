@@ -98,7 +98,7 @@ export default function LotJobCard({ jobId, info, canEdit }: { jobId: string; in
         ) : (
           <>
             <p className="rounded-lg border border-amber-600 bg-amber-50 px-3 py-2 text-sm font-semibold text-gray-900" data-testid="lot-needed">
-              {info.agreement.state === 'sent' ? `Development agreement for ${info.community}: ${agreementLabel(info.agreement)}` : `Development agreement needed for ${info.community}`}
+              {info.agreement.state === 'sent' ? `Development agreement for ${info.community}: ${agreementLabel(info.agreement)}` : `No signed development agreement for ${info.community}`}
             </p>
             {info.sendHref ? (
               <Link href={info.sendHref} className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 px-3 text-sm font-semibold text-brand-800 underline" data-testid="lot-send-agreement">

@@ -14,6 +14,7 @@ import { maskE164 } from '@/lib/sms/phone'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { customerInScope, dealInScope, filterJobOrCustomerRows, leadInScope, type CategoryScope } from '@/lib/category-scope'
 import { loadCheckups } from '@/lib/checkups'
+import { developmentBoardHref } from '@/lib/development-board'
 import { listBlockedQuotes } from '@/lib/quotes/blocked'
 import { addDaysToDateOnly } from '@/lib/install-calendar'
 import { loadOrgTrades, tradeLabel } from '@/lib/org-trades'
@@ -307,7 +308,7 @@ async function jobsToScheduleQueue(admin: SupabaseClient, orgId: string, run: (l
   const q = jobQueue('jobs-to-schedule', 'Jobs to schedule', others, r.count ?? 0, empty)
   const summaries = lots.byDevelopment.slice(0, LIST_CAP).map((d) => {
     const text = lotSummaryText(d.name, d.count)
-    return { id: `lots-${d.name}`, title: text, detail: '', href: `/ops/developments?development=${encodeURIComponent(d.name)}`, ref: text, note: '' }
+    return { id: `lots-${d.name}`, title: text, detail: '', href: developmentBoardHref(null, d.name), ref: text, note: '' }
   })
   return { ...q, items: [...summaries, ...q.items].slice(0, LIST_CAP) }
 }
