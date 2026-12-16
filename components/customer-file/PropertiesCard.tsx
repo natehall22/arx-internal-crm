@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import * as React from 'react'
 
 import { CustomFieldInputs, draftFrom, patchFrom, saveCustomFieldValues, type DraftValues } from '@/components/custom-fields/CustomFieldsCard'
-import AgreementBit from '@/components/ops/AgreementBit'
+import AgreementLine from '@/components/ops/AgreementLine'
 import { AGREEMENT_NEEDED, developmentAgreementHref } from '@/lib/development-agreements'
 import AddressAutocomplete from '@/components/AddressAutocomplete'
 import AddLotsSheet from '@/components/customer-file/AddLotsSheet'
@@ -14,7 +14,10 @@ import DevelopmentPicker from '@/components/customer-file/DevelopmentPicker'
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Dialog, DialogContent, DialogFooter, Field, Input, Textarea, toast } from '@/components/ui'
 import { displayFieldValue, fieldsToShow, type CustomFieldDefinition } from '@/lib/custom-fields'
 import type { CustomerExtras } from '@/lib/customer-file/customer-extras'
-import { PROPERTY_LIMITS, developmentKey, propertiesDisplayMode, propertyMapHref, propertyRowLines, type Property } from '@/lib/properties'
+import { builderLineOf } from '@/lib/builder-customer'
+import { developmentBoardHref } from '@/lib/development-board'
+import { hasPlaceholderLotAddress } from '@/lib/lots'
+import { PROPERTY_LIMITS, areaMeasureHref, developmentKey, propertiesDisplayMode, propertyMapHref, propertyRowLines, type Property } from '@/lib/properties'
 
 export type Form = {
   label: string
@@ -85,6 +88,9 @@ export default function PropertiesCard({
   propertyFields,
   lots = null,
   builder = false,
+  builderChip,
+  hideAddLots = false,
+  canMeasure = false,
   headerOnly = false,
   headerAdd = false,
   propertiesHref = '#properties',
@@ -99,6 +105,12 @@ export default function PropertiesCard({
   lots?: CustomerExtras['lots']
   /** A builder customer (lib/builder-customer.ts): always the full card, titled Developments & lots, Add lots a real button in its header. */
   builder?: boolean
+  /** The no-deal builder page (no file header above): the category chip, and under it the "N lots in M developments" line, go in this card's header. */
+  builderChip?: string
+  /** The page header already carries Add lots (the deal file's bottom bar): this card hides its own, so Add lots shows once. */
+  hideAddLots?: boolean
+  /** The viewer may use the area measure tool (extras.areaMeasure.canMeasure): each expanded lot of a builder gets a Measure link. */
+  canMeasure?: boolean
   /** The header's copy: ONLY the "+ Add property" button (people who may edit), an "N properties" link (2+ active) and the one add dialog. Mounted by the file header / no-deal contact card so the button shows without opening Overview. */
   headerOnly?: boolean
   /** The page's header carries "+ Add property": this card hides its own add button / "+ Add another property" link (Add lots stays) and refreshes the page after a change so the header's count stays right. */
@@ -343,6 +355,15 @@ export default function PropertiesCard({
                       ))}
                     </dl>
                   ) : null}
+                  {builder && canMeasure && p.active ? (
+                    hasPlaceholderLotAddress(p) ? (
+                      <p className="text-ui-sm font-semibold text-ink" data-testid="measure-needs-address">Add the address to measure</p>
+                    ) : (
+                      <Link href={areaMeasureHref(customerId, p.id)} className="inline-flex min-h-tap items-center self-start text-ui-sm font-semibold text-brand-800 underline" data-testid="lot-measure">
+                        Measure
+                      </Link>
+                    )
+                  ) : null}
                   {canEdit ? (
                     <div className="flex flex-wrap gap-2">
                       <Button size="sm" variant="secondary" onClick={() => openEdit(p)}>
@@ -406,16 +427,24 @@ export default function PropertiesCard({
   return (
     <Card id="properties" className="scroll-mt-24">
       <CardHeader>
-        <CardTitle>{builder ? 'Developments & lots' : 'Properties'}</CardTitle>
+        <div className="flex min-w-0 flex-col gap-1">
+          <CardTitle>{builder ? 'Developments & lots' : 'Properties'}</CardTitle>
+          {builder && builderChip ? (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <Badge tone="info" data-testid="category-chip">{builderChip}</Badge>
+              <p className="text-ui-sm font-semibold text-ink" data-testid="builder-progress">{builderLineOf(properties, !!lots)}</p>
+            </div>
+          ) : null}
+        </div>
         {canEdit && (lots || !headerAdd || builder) ? (
           <div className="flex flex-wrap gap-2">
-            {lots ? (
+            {lots && !hideAddLots ? (
               <Button size="sm" variant={builder ? 'primary' : 'secondary'} onClick={() => setAddingLots(true)}>
                 Add lots
               </Button>
             ) : null}
-            {headerAdd && !builder ? null : (
-              <Button size="sm" variant={builder ? 'secondary' : 'primary'} onClick={openNew}>
+            {headerAdd || builder ? null : (
+              <Button size="sm" variant="primary" onClick={openNew}>
                 + Add property
               </Button>
             )}
@@ -432,24 +461,40 @@ export default function PropertiesCard({
               const open = openDevs.includes(g.key)
               return (
                 <div key={g.key} className="border-t border-surface-line py-3 first:border-t-0" data-testid="development-group">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-ui-base font-semibold text-ink">
-                      {g.name} · {g.items.length} lot{g.items.length === 1 ? '' : 's'}
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {lots ? (
-                        <AgreementBit status={lots.agreements?.[g.key] ?? AGREEMENT_NEEDED} sendHref={lots.canSendAgreement ? developmentAgreementHref(customerId, g.name) : null} />
-                      ) : null}
-                      {lots ? (
-                        <a href={`/ops/developments?customer=${customerId}&development=${encodeURIComponent(g.name)}`} className="inline-flex min-h-tap items-center text-ui-sm font-semibold text-brand-800 underline">
-                          Board
-                        </a>
-                      ) : null}
+                  {builder ? (
+                    <div className="flex items-start gap-2">
+                      <div className="min-w-0 flex-1">
+                        {lots?.canOpenBoard ? (
+                          <Link href={developmentBoardHref(customerId, g.name)} className="flex min-h-[56px] items-center gap-1 break-words text-ui-base font-bold text-ink" data-testid="development-board-link">
+                            <span className="min-w-0">{g.name} · {lotsText(g.items.length)}</span>
+                            <span aria-hidden className="text-brand-800">›</span>
+                          </Link>
+                        ) : (
+                          <p className="flex min-h-[56px] items-center break-words text-ui-base font-bold text-ink" data-testid="development-title">{g.name} · {lotsText(g.items.length)}</p>
+                        )}
+                        {lots ? <AgreementLine status={lots.agreements?.[g.key] ?? AGREEMENT_NEEDED} sendHref={lots.canSendAgreement ? developmentAgreementHref(customerId, g.name) : null} /> : null}
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={open ? 'Hide lots' : 'Show lots'}
+                        aria-expanded={open}
+                        onClick={() => setOpenDevs((c) => (open ? c.filter((k) => k !== g.key) : [...c, g.key]))}
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-ui border border-surface-line bg-surface text-ink"
+                        data-testid="development-toggle"
+                      >
+                        <svg aria-hidden viewBox="0 0 20 20" className={`h-5 w-5 fill-none stroke-current transition-transform ${open ? 'rotate-180' : ''}`} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 8l5 5 5-5" /></svg>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-ui-base font-semibold text-ink">
+                        {g.name} · {lotsText(g.items.length)}
+                      </p>
                       <Button size="sm" variant="secondary" onClick={() => setOpenDevs((c) => (open ? c.filter((k) => k !== g.key) : [...c, g.key]))}>
                         {open ? 'Hide lots' : 'Show lots'}
                       </Button>
                     </div>
-                  </div>
+                  )}
                   {open ? <ul className="mt-2 divide-y divide-surface-line">{g.items.map(renderRow)}</ul> : null}
                 </div>
               )
@@ -467,6 +512,8 @@ export default function PropertiesCard({
     </Card>
   )
 }
+
+const lotsText = (n: number) => `${n} lot${n === 1 ? '' : 's'}`
 
 function upsert(list: Property[], p: Property): Property[] {
   return list.some((x) => x.id === p.id) ? list.map((x) => (x.id === p.id ? p : x)) : [...list, p]

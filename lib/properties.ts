@@ -210,6 +210,12 @@ export function propertiesDisplayMode(input: { ready: boolean; properties: Prope
   return input.canEdit ? 'link' : 'none'
 }
 
+/** The yard / area measure screen for one property of one customer (lib/area-measure*: that code is not changed here; this is only the link to it). */
+export function areaMeasureHref(customerId: string, propertyId: string): string {
+  const q = new URLSearchParams({ customer_id: customerId, property_id: propertyId })
+  return `/tools/area-measure?${q.toString()}`
+}
+
 /** Google Maps search link for a property (coordinates when known, else the address). */
 export function propertyMapHref(p: Pick<Property, 'lat' | 'lng' | 'address_text'>): string {
   const q = p.lat !== null && p.lng !== null ? `${p.lat},${p.lng}` : p.address_text

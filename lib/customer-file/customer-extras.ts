@@ -15,6 +15,7 @@ import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { listDevelopmentsForCustomer } from '@/lib/developments-db'
 import { activeTrades, loadOrgTrades } from '@/lib/org-trades'
 import { loadAreaMeasurements, type AreaMeasurementRow } from '@/lib/area-measure-db'
+import { categoryScopeOf } from '@/lib/category-scope'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadCustomerProperties } from '@/lib/properties-db'
@@ -34,14 +35,22 @@ export type CustomerExtras = {
   /** Yard measurement card (lawn & landscape companies only; null = the company doesn't use it). */
   areaMeasure: { rows: AreaMeasurementRow[]; canMeasure: boolean } | null
   /** Developments + lots (property tools on, viewer may edit): the company's development names and trades for the property form and "Add lots". Null = off. */
-  lots: { developments: string[]; trades: Array<{ slug: string; label: string }>; canCreateJobs: boolean; /** This builder's development agreement status per development (`developmentKey`). */ agreements: Record<string, AgreementStatus>; canSendAgreement: boolean } | null
+  lots: { developments: string[]; trades: Array<{ slug: string; label: string }>; canCreateJobs: boolean; /** This builder's development agreement status per development (`developmentKey`). */ agreements: Record<string, AgreementStatus>; canSendAgreement: boolean; /** The viewer may open Jobs → Developments (the board page's own rule: job-board access, not a field role, not limited to some work categories). */ canOpenBoard: boolean } | null
 }
 
-/** The ONE rule for making a job without a sale, the same the server applies (resolveOpsAccess.canCreateProductionJob). A failed read says no. */
-async function canMakeJobs(admin: SupabaseClient, viewer: ThreadViewer): Promise<boolean> {
-  const { data } = await orgDb(admin, viewer.orgId).from('users').select('role, custom_role_id').eq('id', viewer.userId).maybeSingle()
-  if (!data) return false
-  return (await resolveOpsAccess(admin, viewer.userId, data as { role: string; custom_role_id?: string | null })).canCreateProductionJob
+/**
+ * What the viewer's ops rights allow here, from ONE read of their user row (resolveOpsAccess): making a job without a sale
+ * (`canCreateProductionJob`, the same rule the server applies) and opening the Developments board (`canJobBoard`, not a field role, not
+ * limited to some work categories: the same three checks app/ops/developments/page.tsx makes). A failed read says no to both.
+ */
+async function opsRights(admin: SupabaseClient, viewer: ThreadViewer): Promise<{ canCreateJobs: boolean; canOpenBoard: boolean }> {
+  const none = { canCreateJobs: false, canOpenBoard: false }
+  const { data } = await orgDb(admin, viewer.orgId).from('users').select('*').eq('id', viewer.userId).maybeSingle()
+  if (!data) return none
+  const profile = data as { role: string; custom_role_id?: string | null }
+  const access = await resolveOpsAccess(admin, viewer.userId, profile).catch(() => null)
+  if (!access) return none
+  return { canCreateJobs: access.canCreateProductionJob, canOpenBoard: access.canJobBoard && !isFieldRole(viewer) && !categoryScopeOf(profile).limited }
 }
 
 /** The one Send-a-form gate (maySendForms). A failed read says no. */
@@ -63,13 +72,15 @@ export async function loadCustomerExtras(admin: SupabaseClient, viewer: ThreadVi
     isOrgFeatureOn(viewer.orgId, 'areaMeasure'),
     access.edit ? isOrgFeatureOn(viewer.orgId, 'projectTools') : Promise.resolve(false),
   ])
+  const rights = lotsOn ? await opsRights(admin, viewer) : null
   const lots = lotsOn
     ? {
         developments: (await listDevelopmentsForCustomer(admin, viewer.orgId, customerId)).map((d) => d.name),
         trades: activeTrades(await loadOrgTrades(admin, viewer.orgId)).map((t) => ({ slug: t.slug, label: t.label })),
-        canCreateJobs: await canMakeJobs(admin, viewer),
+        canCreateJobs: rights?.canCreateJobs ?? false,
         agreements: Object.fromEntries(Array.from(await loadAgreementStatuses(admin, viewer.orgId, customerId).catch(() => new Map<string, AgreementStatus>())).map(([k, v]) => [k.split('|')[1] ?? k, v])),
         canSendAgreement: await canSendAgreementFor(admin, viewer),
+        canOpenBoard: rights?.canOpenBoard ?? false,
       }
     : null
   // A failed read (e.g. the table is not there yet) hides the card; it never breaks the Customer File.
@@ -109,7 +120,7 @@ export async function loadHeaderExtras(admin: SupabaseClient, viewer: ThreadView
     access.edit ? isOrgFeatureOn(viewer.orgId, 'projectTools') : Promise.resolve(false),
   ])
   const propertyFields = definitionsForViewer(defs.definitions, isFieldRole(viewer)).filter((d) => d.entity === 'property')
-  const lots = lotsOn ? { developments: (await listDevelopmentsForCustomer(admin, viewer.orgId, customerId)).map((d) => d.name), trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: false } : null
+  const lots = lotsOn ? { developments: (await listDevelopmentsForCustomer(admin, viewer.orgId, customerId)).map((d) => d.name), trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: false, canOpenBoard: false } : null
   return {
     access,
     propertiesReady: props.ready,

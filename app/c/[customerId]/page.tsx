@@ -1,7 +1,6 @@
 import { redirect } from 'next/navigation'
 
 import Nav from '@/components/Nav'
-import { Badge } from '@/components/ui'
 import { CustomerDocuments, CustomerRecords, HeaderAddActions } from '@/components/customer-file/CustomerRecords'
 import JobberHistoryCard from '@/components/jobber-import/JobberHistoryCard'
 import { loadJobberHistory } from '@/lib/jobber-import/db'
@@ -12,7 +11,6 @@ import { canEditCustomerRecordsFromPermissionNames, isRepLikeCustomerRecordRole 
 import { loadOrgProfile } from '@/lib/org-profile'
 import { requireAuth } from '@/lib/auth'
 import { categoryLabel } from '@/lib/categories'
-import BuilderActions from '@/components/customer-file/BuilderActions'
 import { loadBuilderState } from '@/lib/customer-file/builder-state'
 import { mayStartDeal } from '@/lib/customer-file/abilities'
 import { loadCustomerExtrasOnce } from '@/lib/customer-file/customer-extras'
@@ -63,20 +61,13 @@ export default async function CustomerFileIndex({ params }: { params: { customer
   const canEditRecords = canEditCustomerRecordsFromPermissionNames(perms)
   const jobberHistory = seesHistory ? await loadJobberHistory(admin, viewer.orgId, c.id) : []
   const category = await loadCategoryState(viewer.orgId, c.id, extras.access.edit && canEditRecords && !isRepLikeCustomerRecordRole(profile.role))
-  // A builder gets the lots path up front: Add lots / Send agreement first, the Properties card leading.
+  // A builder gets the lots path up front: the Developments & lots card leads (chip, lot line and the one Add lots in its header).
   const builder = await loadBuilderState(viewer, c.id, category.value).catch(() => null)
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <main className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-4 sm:px-6">
-        {builder ? (
-          <section aria-label="Builder" className="flex flex-wrap items-center gap-2 rounded-ui border border-surface-line bg-surface p-3">
-            <Badge tone="info" data-testid="category-chip">{categoryLabel(category.value, category.list)}</Badge>
-            <p className="mr-auto text-ui-sm font-semibold text-ink">{builder.progressLine}</p>
-            {builder.lots ? <BuilderActions customerId={c.id} lots={builder.lots} agreementsToSend={builder.agreementsToSend} grow={false} /> : null}
-          </section>
-        ) : null}
-        {builder ? <CustomerRecords customerId={c.id} extras={extras} builder /> : null}
+        {builder ? <CustomerRecords customerId={c.id} extras={extras} builder builderChip={categoryLabel(category.value, category.list)} /> : null}
         {/* Same customer-level cards a deal's Overview shows (contact + actions, portal, emails, texting, tax, account…). */}
         <CustomerCards
           viewer={viewer}

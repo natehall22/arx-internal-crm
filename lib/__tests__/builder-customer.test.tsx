@@ -2,7 +2,7 @@ import { act, render } from '@testing-library/react'
 
 import FileHeader from '@/components/customer-file/FileHeader'
 import { HARNESS_FILE_CTX } from '@/e2e/fixtures'
-import { builderLeadsFile, builderProgressLine, builderStateFrom, developmentsNeedingAgreement, developmentsOf, isBuilderCustomer, lotCountOf, NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
+import { builderLeadsFile, builderProgressLine, builderStateFrom, builderLineOf, developmentsOf, inactiveLotCountOf, isBuilderCustomer, lotCountOf, NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
 import { developmentAgreementHref } from '@/lib/development-agreements'
 import { builderBarOpts, builderLeads, fileBar } from '@/lib/customer-file/bar'
 import type { CustomerExtras } from '@/lib/customer-file/customer-extras'
@@ -13,11 +13,11 @@ jest.mock('@/lib/supabase/client', () => ({ createClientBrowser: () => ({}) }))
 // Nathan's test builder on Precision: category new_build, default category list, no lots yet.
 const PRECISION_BUILDER = 'bf452cb6-3e76-4129-9434-135eba1d7916'
 
-const lots = { developments: ['Oak Ridge'], trades: [], canCreateJobs: true, agreements: {}, canSendAgreement: true }
+const lots = { developments: ['Oak Ridge'], trades: [], canCreateJobs: true, agreements: {}, canSendAgreement: true, canOpenBoard: true }
 const extras = (properties: Array<{ community: string | null }>, l: CustomerExtras['lots'] = lots) => ({ properties, lots: l }) as unknown as CustomerExtras
 
-const state = (o: { lotCount: number; agreementsToSend?: string[]; canAct?: boolean }) =>
-  ({ customerId: 'c1', lots: o.canAct === false ? null : lots, lotCount: o.lotCount, developmentCount: o.lotCount ? 1 : 0, agreementsToSend: o.agreementsToSend ?? [], progressLine: builderProgressLine(o.lotCount, o.lotCount ? 1 : 0, o.canAct !== false) }) as never
+const state = (o: { lotCount: number; canAct?: boolean }) =>
+  ({ customerId: 'c1', lots: o.canAct === false ? null : lots, lotCount: o.lotCount, developmentCount: o.lotCount ? 1 : 0, progressLine: builderProgressLine(o.lotCount, o.lotCount ? 1 : 0, o.canAct !== false) }) as never
 
 describe('isBuilderCustomer (category only)', () => {
   it('the new-build category is a builder', () => expect(isBuilderCustomer({ category: NEW_BUILD_CATEGORY, projectTools: true })).toBe(true))
@@ -29,14 +29,19 @@ describe('isBuilderCustomer (category only)', () => {
   it('counts only properties with a development', () => {
     expect(lotCountOf([{ community: 'Oak Ridge' }, { community: '  ' }, { community: null }, {}])).toBe(1)
   })
-  it('lists distinct developments and the ones with no agreement', () => {
+  it('counts ACTIVE lots only; no-longer-serviced lots are their own count and line tail', () => {
+    const ps = [{ community: 'Oak Ridge' }, { community: 'Oak Ridge', active: true }, { community: 'Oak Ridge', active: false }, { community: 'Pine Hollow', active: false }]
+    expect(lotCountOf(ps)).toBe(2)
+    expect(inactiveLotCountOf(ps)).toBe(2)
+    expect(developmentsOf(ps)).toEqual(['Oak Ridge'])
+    expect(builderLineOf(ps)).toBe('2 lots in 1 development, 2 no longer serviced')
+    expect(builderLineOf([{ community: 'Oak Ridge' }])).toBe('1 lot in 1 development')
+    expect(builderLineOf([{ community: 'Oak Ridge', active: false }])).toBe('No active lots, 1 no longer serviced')
+    expect(builderLineOf([])).toBe('Add this builder’s lots to get started.')
+  })
+  it('lists distinct developments (active lots only)', () => {
     const props = [{ community: 'Oak Ridge' }, { community: 'oak  ridge ' }, { community: 'Pine Hollow' }]
     expect(developmentsOf(props)).toEqual(['Oak Ridge', 'Pine Hollow'])
-    const signed = { state: 'signed' as const, signedYmd: '2026-11-30', requestId: 'r' }
-    const sent = { state: 'sent' as const, signedYmd: null, requestId: 'r2' }
-    expect(developmentsNeedingAgreement(['Oak Ridge', 'Pine Hollow'], { 'oak ridge': signed })).toEqual(['Pine Hollow'])
-    expect(developmentsNeedingAgreement(['Oak Ridge', 'Pine Hollow'], { 'oak ridge': signed, 'pine hollow': sent })).toEqual([])
-    expect(developmentsNeedingAgreement(['Oak Ridge'], null)).toEqual(['Oak Ridge'])
   })
   it('progress line', () => {
     expect(builderProgressLine(0, 0)).toBe('Add this builder’s lots to get started.')
@@ -61,12 +66,6 @@ describe('builderStateFrom', () => {
     const s = builderStateFrom({ customerId: 'c1', category: 'new_build', projectTools: true, extras: extras([{ community: 'Oak Ridge' }], null) })
     expect(s?.lots).toBeNull()
     expect(s?.progressLine).toBe('1 lot in 1 development')
-    expect(s?.agreementsToSend).toEqual([])
-  })
-  it('offers Send agreement only when the viewer may send', () => {
-    const props = [{ community: 'Oak Ridge' }]
-    expect(builderStateFrom({ customerId: 'c1', category: 'new_build', projectTools: true, extras: extras(props) })?.agreementsToSend).toEqual(['Oak Ridge'])
-    expect(builderStateFrom({ customerId: 'c1', category: 'new_build', projectTools: true, extras: extras(props, { ...lots, canSendAgreement: false }) })?.agreementsToSend).toEqual([])
   })
 })
 
@@ -118,14 +117,15 @@ describe('Customer File header', () => {
   }
   const stepsOf = (c: HTMLElement) => Array.from(c.querySelectorAll('ol[aria-label="Progress"] li')).map((li) => li.textContent?.replace('✓ ', ''))
 
-  it('a builder with no pipeline yet sees Add lots, Send agreement, the lot steps and a chip, not the stepper or next step', async () => {
-    const { container, getByTestId } = await draw({ ...bare, category: 'new_build' }, state({ lotCount: 3, agreementsToSend: ['Oak Ridge'] }))
+  it('a builder with no pipeline yet sees Add lots (no Send agreement: that is per development), the line and a chip, not the stepper, the static lot steps or next step', async () => {
+    const { container, getByTestId } = await draw({ ...bare, category: 'new_build' }, state({ lotCount: 3 }))
     const text = container.textContent ?? ''
     expect(getByTestId('builder-add-lots').textContent).toBe('Add lots')
-    expect(getByTestId('builder-send-agreement').getAttribute('href')).toBe('/signing/new?customerId=c1&development=Oak%20Ridge')
+    expect(container.querySelector('[data-testid=builder-send-agreement]')).toBeNull()
+    expect(container.querySelector('button[aria-haspopup]')).toBeNull()
     expect(getByTestId('category-chip').textContent).toBe('New build')
     expect(text).toContain('3 lots in 1 development')
-    expect(text).toContain('Scheduled → Done → Invoiced → Paid')
+    expect(text).not.toContain('Each lot:')
     expect(container.querySelector('ol[aria-label="Progress"]')).toBeNull()
     expect(text).not.toContain('Do the estimate visit')
   })
@@ -136,7 +136,7 @@ describe('Customer File header', () => {
   })
   it('a builder with a Signed deal still shows that deal’s stepper and "Schedule it ▸", with Add lots beside it', async () => {
     const ctx = { ...base, category: 'new_build', signedContract: true, proposalCount: 1, next: { label: 'Schedule it', tab: 'job' } }
-    const { container, getByTestId } = await draw(ctx, state({ lotCount: 3, agreementsToSend: ['Oak Ridge'] }))
+    const { container, getByTestId } = await draw(ctx, state({ lotCount: 3 }))
     expect(container.textContent).toContain('Schedule it ▸')
     expect(stepsOf(container)).toEqual(['Lead', 'Inspection', 'Proposal', 'Signed', 'Scheduled', 'Installed', 'Paid'])
     expect(getByTestId('builder-add-lots')).toBeTruthy()

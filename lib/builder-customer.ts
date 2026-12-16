@@ -10,16 +10,22 @@
  * Pure and client-safe.
  */
 import type { CustomerExtras } from '@/lib/customer-file/customer-extras'
-import { LOT_STAGES, type AgreementStatus } from '@/lib/development-agreements'
 import { developmentKey } from '@/lib/properties'
 
 export const NEW_BUILD_CATEGORY = 'new_build'
 
-type WithCommunity = { community?: string | null }
+type WithCommunity = { community?: string | null; /** Missing = serviced. */ active?: boolean | null }
 
-/** Lots a customer has: properties with a development name (inactive ones count, they are still on file). */
+const isServiced = (p: WithCommunity) => p.active !== false
+
+/** Lots a customer has: ACTIVE properties with a development name (a lot marked no longer serviced is counted by {@link inactiveLotCountOf}). */
 export function lotCountOf(properties: ReadonlyArray<WithCommunity>): number {
-  return properties.filter((p) => developmentKey(p.community) !== '').length
+  return properties.filter((p) => isServiced(p) && developmentKey(p.community) !== '').length
+}
+
+/** Lots with a development name that are marked no longer serviced. */
+export function inactiveLotCountOf(properties: ReadonlyArray<WithCommunity>): number {
+  return properties.filter((p) => !isServiced(p) && developmentKey(p.community) !== '').length
 }
 
 export function isBuilderCustomer(a: { category: string | null | undefined; projectTools: boolean }): boolean {
@@ -34,37 +40,35 @@ export function builderLeadsFile(ctx: { proposalCount: number; signedContract: b
   return !(ctx.proposalCount > 0 || ctx.signedContract || ctx.job || ctx.hasAppointment)
 }
 
-/** The customer's distinct developments (first spelling kept), in the order they first appear. */
+/** The customer's distinct developments with at least one ACTIVE lot (first spelling kept), in the order they first appear. */
 export function developmentsOf(properties: ReadonlyArray<WithCommunity>): string[] {
   const seen = new Map<string, string>()
   for (const p of properties) {
+    if (!isServiced(p)) continue
     const key = developmentKey(p.community)
     if (key && !seen.has(key)) seen.set(key, String(p.community).replace(/\s+/g, ' ').trim())
   }
   return Array.from(seen.values())
 }
 
-/** Developments with no agreement yet (neither signed nor sent). A development the map does not know is "needed". */
-export function developmentsNeedingAgreement(developments: readonly string[], agreements: Record<string, AgreementStatus> | null | undefined): string[] {
-  return developments.filter((d) => (agreements?.[developmentKey(d)]?.state ?? 'needed') === 'needed')
+/** The one progress line for a builder (file header and the Developments & lots card): active lots only, plus ", K no longer serviced". `canAdd` = the viewer may add lots. */
+export function builderProgressLine(lotCount: number, developmentCount: number, canAdd = true, noLongerServiced = 0): string {
+  const tail = noLongerServiced > 0 ? `, ${noLongerServiced} no longer serviced` : ''
+  if (lotCount <= 0) return noLongerServiced > 0 ? `No active lots${tail}` : canAdd ? 'Add this builder’s lots to get started.' : 'No lots yet.'
+  return `${lotCount} lot${lotCount === 1 ? '' : 's'} in ${developmentCount} development${developmentCount === 1 ? '' : 's'}${tail}`
 }
 
-/** The header's one progress line for a builder (replaces the homeowner stepper). `canAdd` = the viewer may add lots. */
-export function builderProgressLine(lotCount: number, developmentCount: number, canAdd = true): string {
-  if (lotCount <= 0) return canAdd ? 'Add this builder’s lots to get started.' : 'No lots yet.'
-  return `${lotCount} lot${lotCount === 1 ? '' : 's'} in ${developmentCount} development${developmentCount === 1 ? '' : 's'}`
+/** The line from a property list: the ONE counter, so the header and the card never disagree. */
+export function builderLineOf(properties: ReadonlyArray<WithCommunity>, canAdd = true): string {
+  return builderProgressLine(lotCountOf(properties), developmentsOf(properties).length, canAdd, inactiveLotCountOf(properties))
 }
-
-export const BUILDER_LOT_STEPS = LOT_STAGES
 
 export type BuilderState = {
   customerId: string
-  /** The Add lots / Send agreement tools. Null = the viewer may not edit (read-only): the line and chip show, the buttons do not. */
+  /** The Add lots tools. Null = the viewer may not edit (read-only): the line and chip show, the buttons do not. */
   lots: NonNullable<CustomerExtras['lots']> | null
   lotCount: number
   developmentCount: number
-  /** Developments with no agreement yet, when the viewer may send one (else empty: nothing to offer). */
-  agreementsToSend: string[]
   progressLine: string
 }
 
@@ -82,7 +86,6 @@ export function builderStateFrom(a: { customerId: string; category: string | nul
     lots,
     lotCount,
     developmentCount: devs.length,
-    agreementsToSend: lots?.canSendAgreement ? developmentsNeedingAgreement(devs, lots.agreements) : [],
-    progressLine: builderProgressLine(lotCount, devs.length, !!lots),
+    progressLine: builderLineOf(properties, !!lots),
   }
 }

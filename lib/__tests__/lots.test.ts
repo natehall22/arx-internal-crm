@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { canonicalDevelopment } from '@/lib/developments-db'
-import { lotsToast, parseLots, placeholderLotAddress } from '@/lib/lots'
+import { hasPlaceholderLotAddress, lotsToast, parseLots, placeholderLotAddress } from '@/lib/lots'
 import { cleanPropertyInput, developmentKey, lotLabel } from '@/lib/properties'
 
 describe('lotLabel', () => {
@@ -69,5 +69,16 @@ describe('lotsToast', () => {
     expect(lotsToast({ ...z, added: 1, existed: 3, jobsSkipped: 2 }, 'Oak Ridge')).toBe('1 lot added to Oak Ridge, 3 were already on file, 2 already had a job')
     expect(lotsToast({ ...z, existed: 3, jobsCreated: 2 }, 'Oak Ridge')).toBe('2 jobs made for existing lots in Oak Ridge, 3 were already on file')
     expect(lotsToast({ ...z, existed: 1 }, 'Oak Ridge')).toBe('No new lots added to Oak Ridge, 1 was already on file')
+  })
+})
+
+describe('hasPlaceholderLotAddress (the made-up "Lot N, Development" street line)', () => {
+  it('is true for the address Add lots writes, in any spelling of the lot', () => {
+    expect(hasPlaceholderLotAddress({ community: 'Oak Ridge', lot: '14', address_text: placeholderLotAddress('14', 'Oak Ridge') })).toBe(true)
+    expect(hasPlaceholderLotAddress({ community: 'Oak Ridge', lot: 'Lot 14', address_text: 'lot 14,  oak ridge' })).toBe(true)
+  })
+  it('is false for a real street address, or a property that is not a lot', () => {
+    expect(hasPlaceholderLotAddress({ community: 'Oak Ridge', lot: '14', address_text: '120 Oak Ridge Dr, Concord, NC' })).toBe(false)
+    expect(hasPlaceholderLotAddress({ community: null, lot: null, address_text: 'Lot 14, Oak Ridge' })).toBe(false)
   })
 })

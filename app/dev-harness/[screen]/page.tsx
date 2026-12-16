@@ -418,7 +418,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
             canEdit
             accessNotes
             propertyFields={[]}
-            lots={{ developments: ['Oak Ridge', 'Pine Hollow'], trades: [{ slug: 'grading', label: 'Grading' }, { slug: 'sod', label: 'Sod' }], canCreateJobs: true, agreements: { 'oak ridge': { state: 'needed', signedYmd: null, requestId: null } }, canSendAgreement: true }}
+            builder
+            canMeasure
+            lots={{ developments: ['Oak Ridge', 'Pine Hollow'], trades: [{ slug: 'grading', label: 'Grading' }, { slug: 'sod', label: 'Sod' }], canCreateJobs: true, agreements: { 'oak ridge': { state: 'needed', signedYmd: null, requestId: null } }, canSendAgreement: true, canOpenBoard: true }}
           />
         </div>
       )
@@ -427,7 +429,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return (
         <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
           <h1 className="text-ui-xl font-bold text-ink">Maple Homes</h1>
-          <PropertiesCard customerId="cust-3" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'cust-3' }]} ready canEdit accessNotes propertyFields={[]} lots={{ developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: false }} />
+          <PropertiesCard customerId="cust-3" initial={[{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'cust-3' }]} ready canEdit accessNotes propertyFields={[]} lots={{ developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: false, canOpenBoard: false }} />
         </div>
       )
     case 'item-pricing-rules':
@@ -891,17 +893,27 @@ export default function Harness({ params }: { params: { screen: string } }) {
           </div>
         </div>
       )
+    case 'customer-file-builder-measure': {
+      // A builder with 13 lots on the no-deal page (no file header): one Add lots in the card header, one Measure per lot, no list of 13 yard links.
+      const lotsTools = { developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: true, canOpenBoard: true }
+      const rows = Array.from({ length: 13 }, (_, i) => ({ ...(HARNESS_PROPERTIES[0] as Property), id: `lot-${i + 1}`, label: null, community: 'Oak Ridge', lot: String(i + 1), address_text: `${100 + i * 4} Oak Ridge Dr, Concord, NC`, address_line1: `${100 + i * 4} Oak Ridge Dr`, notes: null, access_notes: null })) as Property[]
+      return (
+        <main className="mx-auto max-w-3xl space-y-4 p-4">
+          <PropertiesCard customerId="cust-3" initial={rows} ready canEdit accessNotes propertyFields={[]} builder builderChip="Builder" canMeasure lots={lotsTools} />
+        </main>
+      )
+    }
     case 'customer-file-builder':
     case 'customer-file-builder-phone': {
       // A builder (new-build category) whose deal has no pipeline yet: Add lots leads the header and the Developments card heads the Overview.
       // The -phone screen has one development that needs an agreement and notes on: the bar holds Notes + Add lots + Send agreement.
       const phone = params.screen === 'customer-file-builder-phone'
-      const lotsTools = { developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: true }
+      const lotsTools = { developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: true, canOpenBoard: true }
       return (
         <div className="min-h-screen bg-surface-subtle">
-          <FileHeader ctx={{ ...HARNESS_FILE_CTX_LAWN, viewer: { pricingBarred: false, setterLike: false }, proposalWord: 'Quote', category: 'new_build', job: null, proposalCount: 0, signedContract: false, next: null } as never} canSendForSignature canEditCustomer builder={{ customerId: 'cust-3', lots: lotsTools, lotCount: phone ? 3 : 0, developmentCount: phone ? 1 : 0, agreementsToSend: phone ? ['Oak Ridge'] : [], progressLine: phone ? '3 lots in 1 development' : 'Add this builder’s lots to get started.' }} />
+          <FileHeader ctx={{ ...HARNESS_FILE_CTX_LAWN, viewer: { pricingBarred: false, setterLike: false }, proposalWord: 'Quote', category: 'new_build', job: null, proposalCount: 0, signedContract: false, next: null } as never} canSendForSignature canEditCustomer builder={{ customerId: 'cust-3', lots: lotsTools, lotCount: phone ? 3 : 0, developmentCount: phone ? 1 : 0, progressLine: phone ? '3 lots in 1 development' : 'Add this builder’s lots to get started.' }} />
           <main className="mx-auto max-w-7xl space-y-4 p-4">
-            <PropertiesCard customerId="cust-3" initial={phone ? ([1, 2, 3].map((n) => ({ ...(HARNESS_PROPERTIES[0] as Property), id: `lot-${n}`, label: null, community: 'Oak Ridge', lot: String(n), address_text: `Lot ${n}, Oak Ridge`, address_line1: `Lot ${n}, Oak Ridge`, notes: null, access_notes: null })) as Property[]) : []} ready canEdit accessNotes propertyFields={[]} builder lots={lotsTools} />
+            <PropertiesCard customerId="cust-3" initial={phone ? ([1, 2, 3].map((n) => ({ ...(HARNESS_PROPERTIES[0] as Property), id: `lot-${n}`, label: null, community: 'Oak Ridge', lot: String(n), address_text: `Lot ${n}, Oak Ridge`, address_line1: `Lot ${n}, Oak Ridge`, notes: null, access_notes: null })) as Property[]) : []} ready canEdit accessNotes propertyFields={[]} builder hideAddLots lots={lotsTools} />
           </main>
         </div>
       )

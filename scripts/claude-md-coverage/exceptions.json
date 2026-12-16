@@ -107,5 +107,13 @@
   {
     "old": "\"Add lots\" stays in the card.",
     "reason": "Rewritten 2026-12-10: the portal slot was deleted (2026-12-01) and the header button is now PropertiesCard's headerOnly face mounted by the layout / no-deal page (docs/rules/customers-and-threads.md, 'Add property in the customer header')."
+  },
+  {
+    "old": "`agreementStatusFrom` (`lib/development-agreements.ts`) reads the request — completed = \"Agreement signed <day>\", pending and unexpired = \"Sent, waiting\", else \"Agreement needed\".",
+    "reason": "Reworded 2026-12-15 (builder file cleanup): the one AgreementLine replaced AgreementBit and the label is now \"Agreement not sent\" (docs/rules/jobs-and-production.md, customers-and-threads.md 'Builder file layout')."
+  },
+  {
+    "old": "Developments board (per-development row, `AgreementBit`) and the Customer File lots card header;",
+    "reason": "Reworded 2026-12-15 (builder file cleanup): the one AgreementLine replaced AgreementBit and the label is now \"Agreement not sent\" (docs/rules/jobs-and-production.md, customers-and-threads.md 'Builder file layout')."
   }
 ]

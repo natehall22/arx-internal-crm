@@ -69,6 +69,15 @@ export function placeholderLotAddress(lot: string, development: string): string 
   return `${l}, ${development.trim()}`
 }
 
+/** True when a lot's address is only the made-up "Lot 14, Oak Ridge" (nothing a measure can use). Same rule that writes it: {@link placeholderLotAddress}. */
+export function hasPlaceholderLotAddress(p: { community?: string | null; lot?: string | null; address_text: string }): boolean {
+  const community = p.community?.trim() ?? ''
+  const lot = p.lot?.trim() ?? ''
+  if (!community || !lot) return false
+  const squash = (v: string) => v.replace(/\s+/g, ' ').trim().toLowerCase()
+  return squash(p.address_text) === squash(placeholderLotAddress(lot, community))
+}
+
 /** The toast after a clean "Add lots" run, from the real counts: "4 lots added to Oak Ridge, 1 was already on file, 2 already had a job". */
 export function lotsToast(t: { added: number; existed: number; jobsCreated: number; jobsSkipped: number }, development: string): string {
   const n = (c: number, one: string, many: string) => `${c} ${c === 1 ? one : many}`
