@@ -211,6 +211,7 @@ describe('Bill finished jobs', () => {
     const db = seed()
     wireCreate(db)
     ;(db.tables.production_jobs as Array<{ id: string; customer_po: string | null }>).find((j) => j.id === 'j2')!.customer_po = null
+    ;(db.tables.customers as Array<Record<string, unknown>>)[0].lot_po_required = true // this builder requires a PO to invoice
     const r = await createInvoiceBatch(db.client as never, ORG, U1, { customerId: 'c1', jobIds: ['j1', 'j2'] })
     expect(r).toMatchObject({ ok: false, status: 409 })
     expect((r as { error: string }).error).toContain('PO')

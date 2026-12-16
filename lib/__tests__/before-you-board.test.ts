@@ -77,8 +77,9 @@ describe('development board', () => {
   const board = buildBoard(props, facts, new Map([['c1', 'Acme Homes'], ['c2', 'Beta Builders']]), trades, day)
   const lot = (id: string) => board.find((l) => l.propertyId === id)!
   it('cells: done with day, scheduled date, not scheduled, none (also for a cancelled job)', () => {
-    expect(lot('p1').cells.grading).toEqual({ state: 'done', date: '2026-11-02', jobId: 'j1' })
-    expect(lot('p1').cells.sod).toEqual({ state: 'scheduled', date: '2026-11-20', jobId: 'j1' })
+    expect(lot('p1').cells.grading).toEqual({ state: 'done', date: '2026-11-02', jobId: 'j1', workOrderId: null })
+    expect(lot('p1').cells.sod).toMatchObject({ state: 'scheduled', date: '2026-11-20', jobId: 'j1' })
+    expect(lot('p1').cells.sod.workOrderId).toEqual(expect.any(String)) // the crew row tap-to-schedule opens
     expect(lot('p1').cells.landscaping.state).toBe('none')
     expect(lot('p2').cells.grading.state).toBe('not_scheduled')
     expect(lot('p2').cells.sod.state).toBe('none')
