@@ -16,7 +16,7 @@ function cleared(request: NextRequest, res: NextResponse): NextResponse {
     request.nextUrl.protocol === 'https:'
   )
   // The dashboard's remembered counts (lib/count-motion.ts) belong to the person signing out.
-  res.cookies.set(MOTION_COOKIE, '', { path: '/', maxAge: 0, sameSite: 'lax' })
+  if (request.cookies.has(MOTION_COOKIE)) res.cookies.set(MOTION_COOKIE, '', { path: '/', maxAge: 0, sameSite: 'lax' })
   res.headers.set('Cache-Control', 'no-store')
   return res
 }
