@@ -123,5 +123,9 @@
   {
     "old": "apply AFTER 202611200020 and 202611300180, BEFORE the code, the code degrades to \"Agreement needed\" / \"needs a database update\").",
     "reason": "Reworded 2026-12-15 (builder file review): the status label for 'neither signed nor waiting' (also the degraded state) is now \"No signed agreement\" everywhere (docs/rules/jobs-and-production.md)."
+  },
+  {
+    "old": "`LotJobCard` shows \"Covered by development agreement (signed <day>)\" or \"Development agreement needed\" + send button (never blocks scheduling or work);",
+    "reason": "Reworded 2026-12-15 (builder file cleanup): LotJobCard now says \"No signed development agreement for <development>\", matching the one neutral agreement label (docs/rules/jobs-and-production.md, 'Lot job')."
   }
 ]
