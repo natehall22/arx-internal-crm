@@ -175,3 +175,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-16 · When a new screen replaces an old one, list everything the old screen draws outside its optional sections and keep it on the new one.
 - 2026-12-16 · Take KR numbers from the next free number across all remote branches.
 - 2026-12-16 · Before re-creating a shared check in a new pure helper (super admin, owner), see if the original can be imported. A second copy is a KR item even when the logic matches today.
+- 2026-12-16 · A dialog that shows a result must not call `router.refresh()` until it closes; a re-mount throws the result away before anyone reads it. Check every `onDone` → refresh caller (Make jobs and the PO dialog both had it).
