@@ -107,5 +107,9 @@
   {
     "old": "\"Add lots\" stays in the card.",
     "reason": "Rewritten 2026-12-10: the portal slot was deleted (2026-12-01) and the header button is now PropertiesCard's headerOnly face mounted by the layout / no-deal page (docs/rules/customers-and-threads.md, 'Add property in the customer header')."
+  },
+  {
+    "old": "online since 2026-12-02).** The gates (hardcode ratchet, roofing words, org scope, jest, tsc, lint, build, money e2e, and the phone suite in 4 shards on one production build) run in CI",
+    "reason": "Rewritten 2026-12-15 (fast CI): CI skips main's own push and the phone suite runs in full only on ship/* branches, manual runs and shared-UI changes, affected-only elsewhere; main's rule is unchanged (docs/rules/process.md, 'Fast CI and the fast lane')."
   }
 ]

@@ -133,6 +133,7 @@ describe('main ruleset', () => {
 
 describe('required list vs .github/workflows/ci.yml', () => {
   const ci = read('.github/workflows/ci.yml')
+  const ADVISORY = ['phone plan', 'phone affected']
   it('every required name is a job the workflow really has', () => {
     for (const name of required) {
       const m = /^phone suite (\d)\/4$/.exec(name)
@@ -151,7 +152,9 @@ describe('required list vs .github/workflows/ci.yml', () => {
     const gates = Array.from(ci.matchAll(/^\s+- gate: (.+)$/gm)).map((m) => m[1].trim())
     for (const g of gates) expect(required).toContain(g)
     const jobNames = Array.from(ci.matchAll(/^    name: ([^$\n]+)$/gm)).map((m) => m[1].trim())
-    for (const j of jobNames) expect(required).toContain(j)
+    // phone plan / phone affected only route and pre-check the phone suite; they are skipped on a ship run, so requiring them would block main.
+    for (const j of jobNames.filter((n) => !ADVISORY.includes(n))) expect(required).toContain(j)
+    for (const a of ADVISORY) { expect(required).not.toContain(a); expect(jobNames).toContain(a) }
     expect(required).toEqual(expect.arrayContaining(['phone suite 1/4', 'phone suite 2/4', 'phone suite 3/4', 'phone suite 4/4', 'phone build']))
   })
   it('every gate in scripts/gates.sh that CI can run has a CI job', () => {
@@ -169,9 +172,22 @@ describe('required list vs .github/workflows/ci.yml', () => {
   it('the money suite creates the database superuser as postgres (CI runs as a non-root user whose initdb default is not postgres)', () => {
     expect(read('scripts/test-money.sh')).toContain('initdb -D $WORK/data -A trust -U postgres')
   })
-  it('CI runs on every branch push, not on pull_request (a PR run tests a merge commit, not the commit that reaches main)', () => {
-    expect(ci).toMatch(/^on:\n {2}push:\n {4}branches: \['\*\*'\]/m)
+  it('CI runs on every branch push except main (main takes a sha already proved on its branch), not on pull_request (a PR run tests a merge commit, not the commit that reaches main)', () => {
+    expect(ci).toMatch(/^on:\n {2}push:\n {4}branches: \['\*\*', '!main'\]/m)
     expect(ci).not.toMatch(/^ {2}pull_request:/m)
+  })
+  it('the full phone suite exists only on a ship branch, a manual run or a shared-UI change; the affected job can never carry a required name', () => {
+    // required phone checks sit behind phone-plan's mode == 'full'; the affected job behind mode == 'affected'
+    expect(ci).toMatch(/phone-build:\n {4}name: phone build\n {4}needs: phone-plan\n {4}if: needs\.phone-plan\.outputs\.mode == 'full'/)
+    expect(ci).toMatch(/phone-suite:\n {4}name: phone suite \$\{\{ matrix\.shard \}\}\/4\n {4}needs: phone-build/)
+    expect(ci).toMatch(/phone-affected:\n {4}name: phone affected\n {4}needs: phone-plan\n {4}if: needs\.phone-plan\.outputs\.mode == 'affected'/)
+    expect(ci).toContain('[[ "$REF_NAME" == ship/* ]]')
+    expect(ci).toMatch(/workflow_dispatch:\n {4}inputs:\n {6}full:/)
+    expect(required.filter((n) => /affected|plan/.test(n))).toEqual([])
+  })
+  it('a red or flaky advisory check does not block a sha whose full suite is green', () => {
+    expect(failing([run(1, 'a'), run(2, 'b'), run(3, 'phone affected', 'failure'), run(4, 'phone plan', 'cancelled')])).toEqual([])
+    expect(failing([run(1, 'a'), run(2, 'b'), run(3, 'other', 'failure')])).toEqual(['other: failure'])
   })
   it('the phone suite runs against a production build with the harness flag only on those jobs', () => {
     expect(ci).toContain('PHONE_SERVER: start')
@@ -181,6 +197,45 @@ describe('required list vs .github/workflows/ci.yml', () => {
     expect(ci).toContain('NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:9')
     expect(ci.split('\n').filter((l) => !l.trim().startsWith('#') && l.includes('ENABLE_DEV_HARNESS'))).toEqual([]) // set by playwright.config.ts for `next start`, never in a workflow env a deploy could copy
     expect(read('playwright.config.ts')).toContain('ENABLE_DEV_HARNESS=1')
+  })
+})
+
+describe('scripts/ship-check.sh', () => {
+  function ship(green: boolean, extraRuns: Array<Record<string, unknown>> = []) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ship-'))
+    const sh = (cmd: string) => execFileSync('bash', ['-c', cmd], { cwd: dir, encoding: 'utf8' })
+    sh('git init -q && git config user.email a@b.c && git config user.name t && git commit -q --allow-empty -m x')
+    const sha = sh('git rev-parse HEAD').trim()
+    fs.mkdirSync(path.join(dir, 'scripts'))
+    fs.copyFileSync(SCRIPT, path.join(dir, 'scripts/ci-verified.mjs'))
+    fs.copyFileSync(path.join(ROOT, 'scripts/ship-check.sh'), path.join(dir, 'scripts/ship-check.sh'))
+    fs.writeFileSync(path.join(dir, 'scripts/ci-required-checks.txt'), 'jest\nphone build\nphone suite 1/4\n')
+    const ok = (id: number, name: string) => ({ id, name, status: 'completed', conclusion: 'success', app: { slug: 'github-actions' } })
+    const runs = [ok(1, 'jest'), ...(green ? [ok(2, 'phone build'), ok(3, 'phone suite 1/4')] : [ok(4, 'phone affected')]), ...extraRuns]
+    fs.writeFileSync(path.join(dir, 'runs.txt'), runs.map((r) => JSON.stringify(r)).join('\n') + '\n')
+    fs.mkdirSync(path.join(dir, 'bin'))
+    fs.writeFileSync(path.join(dir, 'bin/gh'), `#!/bin/sh\ncase "$*" in\n  --version) echo gh;;\n  *check-runs*) cat "${dir}/runs.txt";;\n  *statuses*) ;;\nesac\n`, { mode: 0o755 })
+    const res = spawnSync('bash', ['scripts/ship-check.sh', sha], { cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${path.join(dir, 'bin')}:${path.dirname(process.execPath)}:/usr/bin:/bin` } })
+    fs.rmSync(dir, { recursive: true, force: true })
+    return { status: res.status, err: res.stderr }
+  }
+  it('passes only with the full phone suite green on the sha', () => {
+    const r = ship(true)
+    expect({ status: r.status }).toEqual({ status: 0 })
+    expect(r.err).toContain('git push origin')
+  })
+  it('an affected-only run (a green "phone affected", no phone suite) is refused, and says how to start the full suite', () => {
+    const r = ship(false)
+    expect(r.status).toBe(1)
+    expect(r.err).toContain('phone suite 1/4: no run on this commit')
+    expect(r.err).toContain('refs/heads/ship/')
+  })
+  it('an unknown ref is an error', () => {
+    const r = spawnSync('bash', ['scripts/ship-check.sh', 'no-such-ref-xyz'], { cwd: ROOT, encoding: 'utf8' })
+    expect(r.status).toBe(2)
+  })
+  it('the pre-push hook runs ship-check.sh from origin/main', () => {
+    expect(read('.githooks/pre-push')).toContain('origin/main -- scripts/ship-check.sh')
   })
 })
 

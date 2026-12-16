@@ -63,7 +63,7 @@ Notes:
 - Adding or renaming a check: re-run `bash scripts/apply-main-ruleset.sh --apply` (and update the list above) in the same change; the hook warns while the live ruleset lacks a name that main's list has.
 - The hook also treats any other failing or pending check or commit status on the sha as a blocker (Vercel's preview status counts).
 - If a check is renamed in `ci.yml`, change `scripts/ci-required-checks.txt` and re-run the script, or main will wait forever for the old name.
-- Pushing the tested commit to main triggers CI on main again (post-merge verdict); that run is not what gates the push.
+- Pushing the tested commit to main does not re-run CI (the workflow ignores main pushes; the sha already carries its checks). A matrix job skipped on an ordinary branch never reports its expanded name (`phone suite 1/4`), so the ruleset keeps waiting for the full run (`ship/*` branch or manual run) on that sha. `bash scripts/ship-check.sh <sha>` answers the same question locally.
 
 ## Renaming or removing a check
 
