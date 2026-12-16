@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { knocksAsAttributedLeadRows } from '@/lib/canvass-lead-attribution'
-import { loadDoorKnocks } from '@/lib/door-counts'
+import { loadBoardDoors } from '@/lib/door-counts'
 import { countsAsInspectionSet, INSPECTION_SET_APPOINTMENT_TYPE_OR } from '@/lib/inspection-set-metrics'
 import { pickPayrollPeriodForWeekEnd } from '@/lib/payroll-period-week'
 import { roundMoney } from '@/lib/money'
@@ -144,16 +144,16 @@ export async function syncOrgSetterRampGates(
     const week1Window = computeSetterRampWeekWindow(startDate, 1, SETTER_RAMP_PAYROLL_TZ)
     const currentWeekWindow = computeSetterRampWeekWindow(startDate, currentWeek, SETTER_RAMP_PAYROLL_TZ)
 
-    // Single range fetch spanning week 1 through the current week: ONE door count (lib/door-counts.ts),
-    // canvass_knocks credited to the rep at the door, paged (weeks 1..N pass 1,000 rows company-wide).
-    // Knocks before ONE_DOOR_COUNT_EFFECTIVE_FROM keep the ramp's old source-only rule, so weeks already
-    // gated or paid never restate. The gate pays a floor, so purpose 'pay' (no csv_import).
+    // Single range fetch spanning week 1 through the current week: THE board-door rule (lib/door-counts.ts
+    // `loadBoardDoors`, owner-approved 2026-12-16, KR-94): a pin with coordinates, CSV imports out, a return visit
+    // within the company's repeat window folded into the first — the same doors as the Sisu boards. Placed by the
+    // knock time, as the ramp always was; week boundaries and every other gate rule are unchanged.
     const [knocksResult, appointmentsResult] = await Promise.all([
-      loadDoorKnocks(
+      loadBoardDoors(
         admin,
         orgId,
         { start: week1Window.weekStartsAt, end: currentWeekWindow.weekEndsAt },
-        { purpose: 'pay', legacy: 'source_only', userId: enrollment.user_id },
+        { userId: enrollment.user_id },
       ).then(
         (data) => ({ data, error: null as { message: string } | null }),
         (e: unknown) => ({ data: null, error: { message: e instanceof Error ? e.message : String(e) } }),
@@ -181,7 +181,7 @@ export async function syncOrgSetterRampGates(
     }
 
     const userLeads: LeadRow[] = knocksAsAttributedLeadRows(
-      (knocksResult.data ?? []).flatMap((k) => (k.user_id ? [{ user_id: k.user_id, created_at: k.created_at }] : [])),
+      (knocksResult.data ?? []).map((d) => ({ user_id: d.user_id, created_at: d.at })),
     )
     const userAppointments = ((appointmentsResult.data ?? []) as AppointmentRow[]).filter(
       (a) => a.canvasser_user_id === enrollment.user_id && countsAsInspectionSet(a)

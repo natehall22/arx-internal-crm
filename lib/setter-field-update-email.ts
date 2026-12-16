@@ -2,11 +2,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { getOrgEmailBlastSettings, resolveEmailBlastRecipients } from '@/lib/admin-email-blasts'
 import { resolveMorningUpdateActivityWindow } from '@/lib/morning-update-windows'
 import { getContactDispositionIdSet, isContactDisposition } from '@/lib/sales-metrics'
-import { knockCountsAsDoor } from '@/lib/door-counts'
+import { knockIsDoor, loadBoardDoors } from '@/lib/door-counts'
 import { getCrmEmailFrom, getMailTransport } from '@/lib/setter-email'
 
 const TIMEZONE = 'America/New_York'
-const PAGE_SIZE = 1000
 
 /** A gap longer than this between two quick doors ends the session — the break is not field time. */
 const BREAK_GAP_MINUTES = 15
@@ -160,9 +159,9 @@ export function summarizeSetterFieldRows(
   >()
 
   for (const door of doors) {
-    // ONE door rule (lib/door-counts.ts). Knocks before ONE_DOOR_COUNT_EFFECTIVE_FROM keep this report's old
-    // lead rule (it also kept solar_import knocks out), so past daily reports never restate. call_center is never a door.
-    if (!knockCountsAsDoor({ user_id: door.user_id, created_at: door.created_at, source: door.source, disposition: door.disposition }, { purpose: 'display', legacy: 'lead_rule' })) continue
+    // The rows are board doors (fetchSetterFieldUpdateReports reads them through `loadBoardDoors`); this check is a
+    // backstop for callers that pass raw knocks: call_center / web / CSV import are never doors.
+    if (!knockIsDoor({ source: door.source, disposition: door.disposition }, 'pay')) continue
     const userId = door.user_id
     const user = userId ? usersById.get(userId) : null
     if (!userId || !user) continue
@@ -233,34 +232,21 @@ export async function fetchSetterFieldUpdateReports(
   if (usersError) throw usersError
   if (teamsError) throw teamsError
 
-  // canvass_knocks, not leads: a re-knock of a pre-existing pin UPDATEs the lead row in
-  // place with no new created_at, so a leads.created_at-windowed query silently dropped
-  // every re-knock from this report (202608250001_canvass_knocks.sql's root-cause note).
-  const doors: DoorRow[] = []
-  let offset = 0
-  while (true) {
-    const { data, error } = await supabase
-      .from('canvass_knocks')
-      .select('created_at, source, disposition, user_id')
-      .eq('org_id', orgId)
-      .gte('created_at', activity.start.toISOString())
-      .lt('created_at', activity.end.toISOString())
-      .order('created_at', { ascending: true })
-      .order('id', { ascending: true })
-      .range(offset, offset + PAGE_SIZE - 1)
-    if (error) throw error
-    const page = (data || []) as DoorRow[]
-    doors.push(...page)
-    if (page.length < PAGE_SIZE) break
-    offset += PAGE_SIZE
-  }
-
   const settings = org?.settings && typeof org.settings === 'object'
     ? org.settings as Record<string, unknown>
     : {}
   const dispositions = Array.isArray(settings.canvass_dispositions)
     ? settings.canvass_dispositions
     : []
+  const contactIds = getContactDispositionIdSet(dispositions)
+
+  // THE board-door rule (lib/door-counts.ts, KR-94, owner 2026-12-16): the same doors as the dashboard and the Sisu
+  // boards — a pin with coordinates, CSV imports out, a return visit within the company's repeat window folded into the
+  // first (a contact on the return tap keeps the visit a contact). Read from canvass_knocks, credited to the rep at the
+  // door (a re-knock of someone else's pin is theirs).
+  const doors: DoorRow[] = (
+    await loadBoardDoors(supabase, orgId, { start: activity.start, end: activity.end }, { isContact: (d) => isTifContactDisposition(d, contactIds) })
+  ).map((d) => ({ created_at: d.at, source: d.source, disposition: d.disposition, user_id: d.user_id }))
 
   const sentDateLabel = now.toLocaleDateString('en-US', {
       timeZone: TIMEZONE,
@@ -272,7 +258,7 @@ export async function fetchSetterFieldUpdateReports(
   const rows = summarizeSetterFieldRows(
     doors,
     (users || []) as Array<{ id: string; full_name: string | null; team_id: string | null }>,
-    getContactDispositionIdSet(dispositions)
+    contactIds
   )
 
   return (teams || []).map((team) => ({

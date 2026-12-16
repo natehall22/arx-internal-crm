@@ -105,7 +105,6 @@ const checkBudget = (deadline: number) => {
 
 const SETTLE_CLAIM_STALE_MS = 10 * 60_000
 const REFRESH_EVERY_MS = 60_000
-const CASH_LOOKBACK_DAYS = 90
 const FLAG_LOOKBACK_DAYS = 180
 
 /** Owners / admins: what to do. Everyone else: nothing to do (and the buttons are hidden for them). Plain words. */
@@ -715,34 +714,29 @@ export async function placeSisuCash(admin: SupabaseClient, orgId: string, lines:
 /**
  * Qualified CASH heats → pending payroll lines. Only wins marked `cash_on_payroll` when they qualified (migration applied
  * and the company running payroll here, decided in lib/sisu-heats.ts): never a win that might already have been paid by
- * hand. Completed heats in the last CASH_LOOKBACK_DAYS, once ever per (heat, person). Reads are paged (no hidden limit).
+ * hand. Completed heats, once ever per (heat, person). No time window (re-review L-b): a marked win is retried every hour
+ * until a line takes it, so none can age out unpaid; the set is small (marked wins only). Reads are paged.
  */
 export async function placeHeatCash(admin: SupabaseClient, orgId: string, now = new Date()) {
   const db = orgDb(admin, orgId)
-  const since = new Date(now.getTime() - CASH_LOOKBACK_DAYS * 86_400_000).toISOString()
-  const { data: heats, error } = await db.from('spiff_programs').select('id, name, ends_at').eq('status', 'completed').eq('reward_type', 'cash').gte('ends_at', since).limit(500)
-  if (error || !(heats ?? []).length) return { proposed: 0, existing: 0, deferred: 0 }
-  const byId = new Map(((heats ?? []) as Array<{ id: string; name: string; ends_at: string }>).map((h) => [h.id, h]))
   type WinRow = { id: string; spiff_program_id: string; user_id: string; payout_amount: number | string | null }
   const wins: WinRow[] = []
-  const ids = Array.from(byId.keys())
-  for (let i = 0; i < ids.length; i += 100) {
-    for (let from = 0; ; from += 1000) {
-      const { data, error: winsError } = await db
-        .from('spiff_achievements')
-        .select('id, spiff_program_id, user_id, payout_amount')
-        .eq('qualified', true)
-        .eq('cash_on_payroll', true)
-        .in('spiff_program_id', ids.slice(i, i + 100))
-        .order('id', { ascending: true })
-        .range(from, from + 999)
-      if (winsError) return { proposed: 0, existing: 0, deferred: 0 }
-      wins.push(...((data ?? []) as WinRow[]))
-      if ((data ?? []).length < 1000) break
-    }
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from('spiff_achievements').select('id, spiff_program_id, user_id, payout_amount').eq('qualified', true).eq('cash_on_payroll', true).order('id', { ascending: true }).range(from, from + 999)
+    if (error) return { proposed: 0, existing: 0, deferred: 0 }
+    wins.push(...((data ?? []) as WinRow[]))
+    if ((data ?? []).length < 1000) break
+  }
+  if (!wins.length) return { proposed: 0, existing: 0, deferred: 0 }
+  const heatIds = Array.from(new Set(wins.map((w) => w.spiff_program_id)))
+  const byId = new Map<string, { id: string; name: string; ends_at: string }>()
+  for (let i = 0; i < heatIds.length; i += 100) {
+    const { data, error } = await db.from('spiff_programs').select('id, name, ends_at').eq('status', 'completed').eq('reward_type', 'cash').in('id', heatIds.slice(i, i + 100))
+    if (error) return { proposed: 0, existing: 0, deferred: 0 }
+    for (const h of (data ?? []) as Array<{ id: string; name: string; ends_at: string }>) byId.set(h.id, h)
   }
   const lines: PlaceableLine[] = wins
-    .filter((w) => Number(w.payout_amount ?? 0) > 0)
+    .filter((w) => byId.has(w.spiff_program_id) && Number(w.payout_amount ?? 0) > 0)
     .map((w) => {
       const h = byId.get(w.spiff_program_id) as { id: string; name: string; ends_at: string }
       return { rule: 'sisu' as const, bonusType: 'sisu_heat' as const, userId: w.user_id, cents: Math.round(Number(w.payout_amount) * 100), reason: `Heat won — ${h.name}`, sourceKey: heatCashKey(h.id, w.user_id), sourceId: w.id, earnedAt: new Date(h.ends_at) }
