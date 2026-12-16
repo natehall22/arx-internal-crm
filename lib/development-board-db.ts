@@ -6,9 +6,12 @@ import { loadWorkToBillByJob } from '@/lib/lot-work-db'
 import { isMissingColumn } from '@/lib/supabase/errors'
 import { developmentKey } from '@/lib/properties'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
-import { buildBoard, jobIsCancelled, type BoardCrew, type BoardData, type BoardProperty } from '@/lib/development-board'
+import { buildBoard, type BoardData, type BoardProperty } from '@/lib/development-board'
 import { activeTrades, loadOrgTrades } from '@/lib/org-trades'
 import { ymdInZone } from '@/lib/service-plans'
+import { buildLanding } from '@/lib/development-landing'
+import { loadLotFacts } from '@/lib/lot-stage-db'
+import { readJobCatchUpSettings } from '@/lib/job-catch-up-settings'
 import { orgDb } from '@/lib/supabase/org-db'
 
 const CHUNK = 100
@@ -34,28 +37,26 @@ const likeExact = (name: string) => name.replace(/[\\%_]/g, (c) => `\\${c}`)
  */
 export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string, filter: { customerId?: string; development?: string } = {}, caps: { canSendAgreement?: boolean; canEditPo?: boolean; withMoney?: boolean } = {}): Promise<BoardData> {
   const db = orgDb(admin, orgId)
-  let q = db.from('properties').select('id, customer_id, community, lot, address_text', { count: 'exact' }).eq('active', true).not('community', 'is', null)
+  let q = db.from('properties').select('id, customer_id, community, lot, address_text', { count: 'exact' }).eq('active', true).not('community', 'is', null).neq('community', '')
   if (filter.customerId) q = q.eq('customer_id', filter.customerId)
   if (filter.development) q = q.ilike('community', likeExact(filter.development.replace(/\s+/g, ' ').trim()))
   const { data: props, error, count } = await q.order('community', { ascending: true }).order('id', { ascending: true }).limit(BOARD_MAX_LOTS)
   if (error) throw error
-  const properties = (props ?? []) as BoardProperty[]
+  // The same active-lot rule as the builder file's count (lotCountOf): a blank development name is not a lot.
+  const properties = ((props ?? []) as BoardProperty[]).filter((p) => developmentKey(p.community) !== '')
   const total = count ?? properties.length
   const truncated = total > properties.length
 
   const [orgTrades, tz] = await Promise.all([loadOrgTrades(admin, orgId), loadOrgTimeZone(admin, orgId)])
   const trades = activeTrades(orgTrades).map((t) => ({ slug: t.slug, label: t.label }))
   const propertyIds = properties.map((p) => p.id)
-  const crews = await inChunks<BoardCrew>(propertyIds, (ids) =>
-    db.from('work_orders').select('id, job_id, property_id, trade, status, scheduled_date, completed_at').in('property_id', ids).eq('work_order_type', 'install').not('trade', 'is', null).neq('status', 'cancelled')
-  )
-  const jobIds = Array.from(new Set(crews.map((c) => c.job_id).filter((j): j is string => !!j)))
-  const jobs = await inChunks<{ id: string; status: string | null; cancelled_at: string | null }>(jobIds, (ids) => db.from('production_jobs').select('id, status, cancelled_at').in('id', ids))
-  const jobsOpen = new Set(jobs.filter((j) => !jobIsCancelled(j)).map((j) => j.id))
+  const today = ymdInZone(new Date(), tz)
+  // Every live job and crew on each lot, read by property (a job with no crews yet still counts): the same reader the lot job page uses.
+  const facts = await loadLotFacts(admin, orgId, propertyIds, today, { withMoney: caps.withMoney === true })
   const customerIds = Array.from(new Set(properties.map((p) => p.customer_id)))
   const customers = await inChunks<{ id: string; name: string | null }>(customerIds, (ids) => db.from('customers').select('id, name').in('id', ids))
   const names = new Map(customers.map((c) => [c.id, c.name ?? 'Customer']))
-  const lots = buildBoard(properties, crews, jobsOpen, names, trades, (at) => ymdInZone(new Date(at), tz))
+  const lots = buildBoard(properties, facts, names, trades, (at) => ymdInZone(new Date(at), tz))
   // Each lot's job: the builder's PO # (shown to everyone who sees the board) and, with money access, the work not yet invoiced.
   const lotJobIds = Array.from(new Set(lots.map((l) => l.jobId).filter((j): j is string => !!j)))
   const poByJob = new Map<string, string>()
@@ -74,5 +75,15 @@ export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string,
     console.error('[developments] agreements failed', e)
     return new Map()
   })
-  return { trades, lots: filled, total, truncated, partialKey: truncated && properties.length ? developmentKey(properties[properties.length - 1].community) : null, agreements: Object.fromEntries(statuses), canSendAgreement: caps.canSendAgreement === true, canEditPo: caps.canEditPo === true, withMoney: caps.withMoney === true }
+  const { data: org } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle() // org-scope-ok: orgs row keyed by this company's own id
+  const stuckDays = readJobCatchUpSettings((org as { settings?: unknown } | null)?.settings).stuckDays
+  const subIds = Array.from(new Set(Array.from(facts.values()).flatMap((f) => f.crews.map((c) => c.assigned_sub_id).filter((x): x is string => !!x))))
+  const subs = await inChunks<{ id: string; company_name: string | null }>(subIds, (ids) => db.from('sub_contractors').select('id, company_name').in('id', ids))
+  const subName = new Map(subs.map((x) => [x.id, x.company_name]))
+  const tradeName = new Map(trades.map((t) => [t.slug, t.label]))
+  const landing = buildLanding(
+    filled.map((l) => ({ propertyId: l.propertyId, customerId: l.customerId, customerName: l.customerName, community: l.community, lot: l.lot, address: l.address, facts: facts.get(l.propertyId) ?? { jobs: [], crews: [], mowing: false } })),
+    { today, stuckDays, tradeLabel: (slug) => tradeName.get(slug) ?? slug, crewName: (id) => subName.get(id) ?? null, toDay: (at) => ymdInZone(new Date(at), tz) }
+  )
+  return { trades, lots: filled, landing, total, truncated, partialKey: truncated && properties.length ? developmentKey(properties[properties.length - 1].community) : null, agreements: Object.fromEntries(statuses), canSendAgreement: caps.canSendAgreement === true, canEditPo: caps.canEditPo === true, withMoney: caps.withMoney === true }
 }

@@ -127,5 +127,13 @@
   {
     "old": "`LotJobCard` shows \"Covered by development agreement (signed <day>)\" or \"Development agreement needed\" + send button (never blocks scheduling or work);",
     "reason": "Reworded 2026-12-15 (builder file cleanup): LotJobCard now says \"No signed development agreement for <development>\", matching the one neutral agreement label (docs/rules/jobs-and-production.md, 'Lot job')."
+  },
+  {
+    "old": "progress is Scheduled → Done → Invoiced → Paid (`lotStageIndex`;",
+    "reason": "Replaced 2026-12-16 (B2): the lot stage is the one `lotStage` rule in lib/lot-stage.ts; lotStageIndex is deleted (docs/rules/jobs-and-production.md, 'Lot stage and the Development board's first view')."
+  },
+  {
+    "old": "`lotStageIndex` has no paid logic of its own.",
+    "reason": "Replaced 2026-12-16 (B2): `lotStage` takes paid-in-full from the loader (jobCollections); lotStageIndex is deleted."
   }
 ]

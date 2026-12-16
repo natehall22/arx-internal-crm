@@ -42,11 +42,3 @@ export const developmentAgreementHref = (customerId: string, development: string
 /** The map key for one builder + development. */
 export const agreementKey = (customerId: string, community: string): string => `${customerId}|${developmentKey(community)}`
 
-/** Lot job steps (Scheduled → Done → Invoiced → Paid): no quote, signature or deposit. Returns the index of the step the lot is IN. */
-export const LOT_STAGES = ['Scheduled', 'Done', 'Invoiced', 'Paid'] as const
-export function lotPipelineIndex(f: { scheduled: boolean; done: boolean; invoiced: boolean; paid: boolean }): number {
-  if (f.paid) return 3
-  if (f.invoiced) return 2
-  if (f.done) return 1
-  return 0
-}

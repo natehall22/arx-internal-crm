@@ -7,7 +7,7 @@ import DevelopmentBoard from '@/components/ops/DevelopmentBoard'
 import Nav from '@/components/Nav'
 import { PageHeader } from '@/components/ui/page-header'
 import { requireAuth } from '@/lib/auth'
-import { canRecordMoney, canSeeFinancials } from '@/lib/financials-access'
+import { canSeeFinancials } from '@/lib/financials-access'
 import { maySendForms } from '@/lib/signing/access'
 import { loadDevelopmentBoard } from '@/lib/development-board-db'
 import { requireOrgFeaturePage } from '@/lib/org-features-server'
@@ -23,14 +23,15 @@ export default async function DevelopmentsPage({ searchParams }: { searchParams:
   if (categoryScopeOf(profile).limited) notFound()
   await requireOrgFeaturePage(profile.org_id, 'projectTools')
   const admin = createServiceClient()
-  const { canJobBoard, canEditJobs, canViewJobFinancials } = await resolveOpsAccess(admin, authUser.id, profile)
+  const { canJobBoard, canEditJobs } = await resolveOpsAccess(admin, authUser.id, profile)
   if (!canJobBoard) redirect('/today')
   const customerParam = searchParams.customer || undefined
   const badBuilder = !!customerParam && !UUID_RE.test(customerParam)
   const board = badBuilder ? null : await loadDevelopmentBoard(admin, profile.org_id, { customerId: customerParam, development: searchParams.development || undefined }, {
     canSendAgreement: await maySendForms(admin, profile.org_id, { id: authUser.id, role: profile.role, custom_role_id: profile.custom_role_id }),
     canEditPo: canEditJobs,
-    withMoney: canViewJobFinancials || (await canRecordMoney(admin, profile)) || (await canSeeFinancials(admin, profile)),
+    // Dollars (to bill, invoiced) only with reports:financials; everyone else sees stage words.
+    withMoney: await canSeeFinancials(admin, profile),
   }).catch((e) => {
     console.error('[developments] load failed', e)
     return null

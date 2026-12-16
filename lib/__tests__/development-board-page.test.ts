@@ -1,11 +1,11 @@
-import { filterGroups, groupByBuilder, pickDetailGroup, groupByBuilderAndDevelopment, groupMatchesSearch, lotIsDone, nextNeededText, summarizeGroup, tradesUsed, type BoardLot, type BoardTrade, type CellState } from '@/lib/development-board'
+import { filterGroups, groupByBuilder, pickDetailGroup, groupByBuilderAndDevelopment, groupMatchesSearch, nextNeededText, summarizeGroup, tradesUsed, type BoardLot, type BoardTrade, type CellState } from '@/lib/development-board'
 
 const trades: BoardTrade[] = [{ slug: 'grade', label: 'Final grade' }, { slug: 'sod', label: 'Sod' }, { slug: 'irr', label: 'Irrigation' }]
 const cell = (state: CellState) => ({ state, date: null, jobId: state === 'none' ? null : 'j' })
 function lot(id: string, builder: string, dev: string, c: Partial<Record<string, CellState>>, over: Partial<BoardLot> = {}): BoardLot {
   const cells = Object.fromEntries(trades.map((t) => [t.slug, cell(c[t.slug] ?? 'none')]))
   const next = trades.find((t) => cells[t.slug].state === 'not_scheduled' || cells[t.slug].state === 'scheduled')
-  return { propertyId: id, customerId: builder, customerName: `Builder ${builder}`, community: dev, lot: id, address: `${id} Main St`, jobId: Object.values(c).some((s) => s && s !== 'none') ? `job-${id}` : null, cells, nextTrade: next?.slug ?? null, po: null, workCents: null, ...over }
+  return { propertyId: id, customerId: builder, customerName: `Builder ${builder}`, community: dev, lot: id, address: `${id} Main St`, jobId: Object.values(c).some((s) => s && s !== 'none') ? `job-${id}` : null, cells, nextTrade: next?.slug ?? null, po: null, workCents: null, stage: 'not_started', invoicedCents: null, ...over }
 }
 
 const lotsA = [
@@ -13,7 +13,7 @@ const lotsA = [
   lot('2', 'b1', 'Oak', { grade: 'not_scheduled' }),
   lot('3', 'b1', 'Oak', { grade: 'not_scheduled' }, { po: '77' }),
   lot('4', 'b1', 'Oak', {}),
-  lot('5', 'b2', 'Pine', { grade: 'done' }),
+  lot('5', 'b2', 'Pine', { grade: 'done' }, { stage: 'done' }),
 ]
 
 describe('tradesUsed', () => {
@@ -29,16 +29,14 @@ describe('development summary', () => {
   const groups = groupByBuilderAndDevelopment(lotsA, trades).map((g) => summarizeGroup(g, trades))
   const oak = groups.find((g) => g.development === 'Oak')!
   it('counts lots done (work and all finished), what is needed next and missing POs', () => {
-    expect(lotIsDone(lotsA[4])).toBe(true)
-    expect(lotIsDone(lotsA[3])).toBe(false)
-    expect(oak.lotsDone).toBe(0)
+    expect(oak.stages.finished).toBe(0)
     expect(oak.needs).toEqual([{ slug: 'grade', label: 'Final grade', count: 2 }, { slug: 'sod', label: 'Sod', count: 1 }])
     expect(oak.poMissing).toBe(2) // lots 1 and 2; lot 3 has a PO, lot 4 has no job
     expect(nextNeededText(oak)).toBe('Final grade on 2 lots · Sod on 1 lot')
   })
   it('all done / no crews yet wording', () => {
     const pine = groups.find((g) => g.development === 'Pine')!
-    expect(pine.lotsDone).toBe(1)
+    expect(pine.stages.finished).toBe(1)
     expect(nextNeededText(pine)).toBe('All crews done')
     expect(nextNeededText({ needs: [], hasWork: false })).toBe('No crews yet')
   })

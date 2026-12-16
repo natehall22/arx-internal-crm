@@ -134,3 +134,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-15 · Another session had an open branch for the same bug (`origin/fix/sisu-period-select`). Before building a fix, `git branch -r | grep` for the area and check open PRs.
 - 2026-12-15 · A guard regex that never matched 6-digit hex shipped (`#[0-3]\w{2}(…){3}` missed `#1a1040`). Test every guard regex against the exact string of the bug it guards, plus a light string that must not match.
 - 2026-12-15 · Check which surface text sits on before changing its colour (the /r footer is on the charcoal frame, not the white card; #55544f gave 2.19:1). Numbers need whitespace-nowrap, not break-words (it split $50,000 into $50,00 / 0).
+- 2026-12-16 · A lot's stage was written twice (job page from one job's facts, board from crew cells) and disagreed. One pure function over the lot's facts, one loader both screens call; delete the old helpers and their tests in the same change.
+- 2026-12-16 · Reading a lot's work only through its crew rows hid jobs that had no crews yet ("no job"). Load jobs by `property_id`; crews are an addition, never the way in.
+- 2026-12-16 · A new board money chip reused a wider "may see money" flag than the owner's rule (reports:financials). When a spec says "dollars only with X", grep the page's access flag for it, not the nearest existing one.
+

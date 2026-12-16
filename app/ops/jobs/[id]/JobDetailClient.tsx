@@ -38,7 +38,7 @@ import JobWorkOrdersCard from '@/components/ops/JobWorkOrdersCard'
 import { pipelineFor } from '@/lib/job-pipeline'
 import LotJobCard from '@/components/ops/LotJobCard'
 import type { LotJobInfo } from '@/lib/lot-job-info'
-import { LOT_STAGES } from '@/lib/development-agreements'
+import { LOT_STAGE_LABELS, LOT_STAGE_STEPS } from '@/lib/lot-stage'
 import SoldScopeCard from '@/components/ops/SoldScopeCard'
 import { noteMentionHighlightRegex } from '@/lib/note-mentions'
 import JobMaterialsCard from '@/components/ops/JobMaterialsCard'
@@ -1641,11 +1641,11 @@ export default function JobDetailClient({
               {/** Pipeline — milestones; vertical on small screens, horizontal on lg+. Meaningless on a cancelled job. */}
               {(() => {
                 if (isCancelled) return null
-                // A lot job: Scheduled → Done → Invoiced → Paid (the development agreement covers the quote and signature; no deposit).
-                const pipe = lotJob ? { stages: LOT_STAGES as readonly string[], index: lotJob.stageIndex } : pipelineFor(job, { roofing: isRoofingProfile })
+                // A lot job: Not started → Scheduled → In progress → Done → Invoiced → Paid, the whole lot's stage (lib/lot-stage.ts; the development agreement covers the quote and signature; no deposit).
+                const pipe: { stages: readonly string[]; index: number; nowLabel?: string } = lotJob ? { stages: LOT_STAGE_STEPS.map((s) => LOT_STAGE_LABELS[s]), index: lotJob.stageIndex, nowLabel: LOT_STAGE_LABELS[lotJob.stage] } : pipelineFor(job, { roofing: isRoofingProfile })
                 const stages: readonly string[] = pipe.stages
                 const pipelineCurrentIdx = pipe.index
-                const currentLabel = stages[pipelineCurrentIdx] ?? '—'
+                const currentLabel = pipe.nowLabel ?? stages[pipelineCurrentIdx] ?? '—'
                 return (
                   <>
                     <div className="mt-3 pt-3 border-t border-gray-100 lg:hidden">

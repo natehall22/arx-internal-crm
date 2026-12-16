@@ -311,8 +311,39 @@ const SCREENS: Screen[] = [
     states: [{ name: 'cards', run: async (p) => { await p.waitForSelector('[data-testid=development-card]'); await p.waitForSelector('text=0 / 2 lots done'); await p.waitForSelector('[data-testid=chip-po]') } },
       { name: 'needs-next-filter', run: async (p) => { await p.getByLabel('Needs next').selectOption('sod'); await p.waitForSelector('text=Oak Ridge'); if ((await p.locator('[data-testid=development-card]').count()) !== 1) throw new Error('needs-next should leave one development') } }] },
   { name: 'development-detail', path: '/dev-harness/development-board-detail', ready: 'text=Oak Ridge',
-    states: [{ name: 'grid-only-used-trades', run: async (p) => { await p.waitForSelector('[data-testid=lot-grid]'); if ((await p.locator('[data-testid=lot-grid] th', { hasText: 'Irrigation' }).count()) !== 0) throw new Error('unused trade column shown') } },
+    states: [{ name: 'grid-only-used-trades', run: async (p) => { await p.waitForSelector('[data-testid=lot-grid]', { state: 'attached' }); if ((await p.locator('[data-testid=lot-grid] th', { hasText: 'Irrigation' }).count()) !== 0) throw new Error('unused trade column shown') } },
       { name: 'po-modal', run: async (p) => { await p.getByTestId('bulk-po').click(); await p.waitForSelector('[role=dialog] [data-testid=po-input]') } }] },
+  { name: 'development-board-13', path: '/dev-harness/development-board-13', ready: 'text=D.R. Horton',
+    states: [{ name: 'landing-and-progress', run: async (p) => {
+      await p.waitForSelector('[data-testid=landing]')
+      if ((await p.getByTestId('active-lots').innerText()) !== '13 lots in 1 development') throw new Error('active count must match the builder file line')
+      for (const id of ['ready', 'today', 'stuck', 'done']) if ((await p.getByTestId(`landing-${id}`).count()) !== 1) throw new Error(`landing list ${id} missing`)
+      // ready: lot 3 (job, no crews yet), 6 (sod open, unbooked), 12 (cleaning open, unbooked); a booked lot is not ready
+      if ((await p.getByTestId('landing-ready').getByTestId('landing-item').count()) !== 3) throw new Error('ready list should have 3 lots')
+      if ((await p.getByTestId('landing-today').getByTestId('landing-item').count()) !== 1) throw new Error('today list should have 1 item')
+      await p.waitForSelector('text=Green Crew')
+      for (const it of await p.getByTestId('landing-item').all()) {
+        const b = await it.boundingBox()
+        if (!b || b.height < 44) throw new Error(`landing item is ${b?.height}px tall`)
+      }
+      await p.waitForSelector('[data-testid=progress-text]')
+      const t = await p.getByTestId('progress-text').innerText()
+      if (!t.includes('mowing until sold') || !t.includes('4 not started')) throw new Error(`progress text: ${t}`)
+      const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      if (over > 0) throw new Error(`the page scrolls sideways by ${over}px`)
+      if ((await p.locator('text=/\\$\\d/').count()) !== 0) throw new Error('no dollars without reports:financials')
+    } }] },
+  { name: 'development-board-13-detail', path: '/dev-harness/development-board-13-detail', ready: 'text=Legacy Oaks',
+    states: [{ name: 'lot-cards-on-phone', run: async (p) => {
+      await p.waitForSelector('[data-testid=lot-card]')
+      if ((await p.getByTestId('lot-card').count()) !== 13) throw new Error('one card per lot')
+      if ((await p.getByTestId('lot-card').filter({ hasText: 'Mowing until sold' }).count()) !== 1) throw new Error('lot 9 shows Mowing until sold')
+      const open = await p.getByTestId('lot-open').first().boundingBox()
+      if (!open || open.height < 44) throw new Error('Open the job must be 44px tall')
+      const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      if (over > 0) throw new Error(`the page scrolls sideways by ${over}px`)
+      if (await p.getByTestId('lot-grid').isVisible()) throw new Error('the wide table must not show on a phone')
+    } }] },
   { name: 'lot-job-card', path: '/dev-harness/lot-job', ready: 'text=Covered by development agreement (signed Nov 30)',
     states: [{ name: 'add-work', run: async (p) => { await p.getByTestId('lot-add-work').click(); await p.waitForSelector('[data-testid=lot-add-form]'); await p.waitForSelector('text=Work to bill: $112.50') } },
       { name: 'price-breaks-and-small-order', run: async (p) => { await p.getByTestId('lot-add-work').click(); await p.getByLabel('Item').selectOption('i1'); await p.getByLabel('Quantity').fill('3'); await p.waitForSelector('[data-testid=lot-breaks-hint]'); await p.waitForSelector('[data-testid=lot-small-order-hint]') } }] },
