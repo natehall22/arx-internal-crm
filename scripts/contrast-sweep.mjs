@@ -15,7 +15,7 @@
 // Disabled states (2026-12-04, Nathan: an unreadable disabled Save Draft button):
 //   disabled:text-{gray...}-300/400/500, and a `disabled ? 'text-gray-400' : ...` branch, are fixed like any other text.
 //   disabled:opacity-40/50/60 (a faded button is what made disabled text vanish) is rewritten:
-//     solid dark fill + white text  ->  disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400   (6.9:1)
+//     solid dark fill + white text  ->  disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400   (about 11:1)
 //     a boxed control (input/select/textarea, or has a border / light fill) -> disabled:bg-gray-200 disabled:text-ink (+ disabled:border-gray-300 if it has a border)
 //     plain text / icon button (no box)  ->  disabled:text-ink
 //   A light disabled:text-white / gray-50..200 is rewritten to disabled:text-ink (white-on-gray-100 vanished). Existing
@@ -644,6 +644,8 @@ for (const file of listFiles()) {
   lines.forEach((line, i) => {
     if (/contrast-ok/.test(line) || (i > 0 && /contrast-ok/.test(lines[i - 1]))) return
     if (LIGHT_DIS_TEXT.test(line) && LIGHT_DIS_BG.test(line)) brandViolations.push(`${file}:${i + 1} light disabled:text on a light disabled:bg (use disabled:text-ink)`)
+    // Dark text that stays dark when disabled looks enabled: disabled:text-ink needs a disabled:bg-* fill beside it (2026-12-15).
+    if (/(?<![\w-])disabled:text-ink(?![\w-])/.test(line) && !/(?<![\w-])disabled:(?:hover:)?bg-/.test(line)) brandViolations.push(`${file}:${i + 1} disabled:text-ink without a disabled:bg-* fill (dark text alone looks enabled; add disabled:bg-gray-200 disabled:cursor-not-allowed)`)
   })
 }
 if (CHECK && brandViolations.length) {

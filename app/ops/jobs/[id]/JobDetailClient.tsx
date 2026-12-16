@@ -1784,7 +1784,7 @@ export default function JobDetailClient({
                             type="button"
                             onClick={() => updateStatus('on_hold')}
                             disabled={saving}
-                            className="w-full text-left px-3 py-2.5 text-sm text-orange-700 hover:bg-orange-50 disabled:text-ink"
+                            className="w-full text-left px-3 py-2.5 text-sm text-orange-700 hover:bg-orange-50 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed disabled:hover:bg-gray-200"
                           >
                             Pause Job
                           </button>
@@ -1794,7 +1794,7 @@ export default function JobDetailClient({
                             type="button"
                             onClick={() => setCancelDialogOpen(true)}
                             disabled={saving || !canCancelJob}
-                            className="w-full text-left px-3 py-2.5 text-sm text-rose-700 hover:bg-rose-50 disabled:text-ink"
+                            className="w-full text-left px-3 py-2.5 text-sm text-rose-700 hover:bg-rose-50 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed disabled:hover:bg-gray-200"
                           >
                             Cancel Job
                             {!canCancelJob && <span className="block text-xs text-[#2c2c2a]">{CANCEL_JOB_NOT_ALLOWED}</span>}
@@ -1807,7 +1807,7 @@ export default function JobDetailClient({
                               void deleteJob()
                             }}
                             disabled={deleting}
-                            className="w-full text-left px-3 py-2.5 text-sm text-red-600 hover:bg-red-50 disabled:text-ink"
+                            className="w-full text-left px-3 py-2.5 text-sm text-red-600 hover:bg-red-50 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed disabled:hover:bg-gray-200"
                           >
                             {deleting ? 'Deleting…' : 'Delete Job'}
                           </button>
@@ -1861,7 +1861,7 @@ export default function JobDetailClient({
                             type="button"
                             onClick={() => updateStatus('on_hold')}
                             disabled={saving}
-                            className="w-full text-left px-3 py-2.5 text-sm text-orange-700 disabled:text-ink"
+                            className="w-full text-left px-3 py-2.5 text-sm text-orange-700 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
                           >
                             Pause Job
                           </button>
@@ -1871,7 +1871,7 @@ export default function JobDetailClient({
                             type="button"
                             onClick={() => setCancelDialogOpen(true)}
                             disabled={saving || !canCancelJob}
-                            className="w-full text-left px-3 py-2.5 text-sm text-rose-700 disabled:text-ink"
+                            className="w-full text-left px-3 py-2.5 text-sm text-rose-700 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
                           >
                             Cancel Job
                             {!canCancelJob && <span className="block text-xs text-[#2c2c2a]">{CANCEL_JOB_NOT_ALLOWED}</span>}
@@ -1882,7 +1882,7 @@ export default function JobDetailClient({
                             type="button"
                             onClick={() => void deleteJob()}
                             disabled={deleting}
-                            className="w-full text-left px-3 py-2.5 text-sm text-red-600 disabled:text-ink"
+                            className="w-full text-left px-3 py-2.5 text-sm text-red-600 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
                           >
                             {deleting ? 'Deleting…' : 'Delete Job'}
                           </button>
@@ -2100,7 +2100,7 @@ export default function JobDetailClient({
                         </button>
                       )}
                       {job.status !== 'cancelled' && job.materials_status === 'ordered' && (
-                        <button type="button" disabled={saving} onClick={() => void setMaterialsOrdered(false)} className="inline-flex min-h-[44px] items-center px-2 text-sm font-semibold text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-ink disabled:cursor-not-allowed">
+                        <button type="button" disabled={saving} onClick={() => void setMaterialsOrdered(false)} className="inline-flex min-h-[44px] items-center px-2 text-sm font-semibold text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed">
                           {saving ? 'Saving…' : 'Undo'}
                         </button>
                       )}
@@ -2539,7 +2539,7 @@ export default function JobDetailClient({
                       type="button"
                       onClick={() => void updatePermit('not_needed')}
                       disabled={saving}
-                      className="min-h-[44px] px-4 py-2 text-sm font-medium text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-ink disabled:cursor-not-allowed"
+                      className="min-h-[44px] px-4 py-2 text-sm font-medium text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
                     >
                       {saving ? 'Saving…' : 'No permit needed'}
                     </button>

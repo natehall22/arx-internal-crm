@@ -124,7 +124,7 @@ export function PhotoField({
           </div>
         ) : null}
         {canEdit && url ? (
-          <button type="button" onClick={() => void remove()} disabled={busy} className="min-h-tap self-start text-ui-base font-semibold text-red-700 underline disabled:text-ink">
+          <button type="button" onClick={() => void remove()} disabled={busy} className="min-h-tap self-start text-ui-base font-semibold text-red-700 underline disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed disabled:no-underline">
             Remove photo
           </button>
         ) : null}
@@ -180,11 +180,11 @@ export function PhotoField({
         }}
       />
       <div className="flex flex-col text-sm">
-        <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="min-h-tap text-left text-brand-700 hover:text-brand-900 disabled:text-ink">
+        <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="min-h-tap text-left text-brand-700 hover:text-brand-900 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed">
           {busy ? 'Uploading…' : url ? 'Change' : 'Add photo'}
         </button>
         {url ? (
-          <button type="button" onClick={() => void remove()} disabled={busy} className="min-h-tap text-left text-red-700 hover:text-red-900 disabled:text-ink">
+          <button type="button" onClick={() => void remove()} disabled={busy} className="min-h-tap text-left text-red-700 hover:text-red-900 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed">
             Remove
           </button>
         ) : null}
