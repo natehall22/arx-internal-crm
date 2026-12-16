@@ -172,3 +172,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-16 · A cap must come after the filter that removes done rows, on an ordered query (the connector capped 50 lots before dropping lots with jobs, so lots past 50 were never reachable).
 - 2026-12-16 · A new partial unique index over live rows blocks every writer that brings a row back to live (undo cancel, reinstate). Grep for those writers and map that 23505 to a 409 with a plain sentence.
 - 2026-12-16 · Making a required rule optional must not hide the action that fills the field: the warning goes, the door (bulk "Add PO #") stays.
+- 2026-12-16 · When a route answers 403 before reading the body and the write function re-checks, both checks must call the same function. Two hand-copied checks drift apart.
