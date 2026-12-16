@@ -86,14 +86,14 @@ export default function SendInvoiceModal({
               type="button"
               onClick={onClose}
               disabled={sending}
-              className="flex-1 px-4 py-2 border border-gray-300 rounded-lg font-medium hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
+              className="flex-1 px-4 py-2 border border-gray-300 rounded-lg font-medium hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={sending}
-              className="flex-1 px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+              className="flex-1 px-4 py-2 bg-brand-700 text-white rounded-lg font-medium hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
             >
               {sending ? 'Sending…' : 'Email invoice'}
             </button>

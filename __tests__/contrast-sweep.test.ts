@@ -58,7 +58,7 @@ const tsx = (cls: string, tag = 'button') => `export const X = () => <${tag} cla
 describe('disabled rules (fixtures)', () => {
   it('solid dark fill + white text: opacity becomes the gray look, once', () => {
     const { run, read } = sweep({ 'app/a.tsx': tsx('bg-brand-700 text-white disabled:opacity-50') })
-    expect(read('app/a.tsx')).toContain('disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300')
+    expect(read('app/a.tsx')).toContain('disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400')
     expect(read('app/a.tsx')).not.toContain('opacity')
     const before = read('app/a.tsx')
     run([])
@@ -76,7 +76,7 @@ describe('disabled rules (fixtures)', () => {
     const out = read('app/a.tsx')
     expect(out.match(/disabled:bg-/g)).toHaveLength(1)
     expect(out).toContain('disabled:bg-gray-300')
-    expect(out).toContain('disabled:text-gray-600')
+    expect(out).toContain('disabled:text-ink')
     expect(out).not.toContain('disabled:text-white')
   })
   it('gradient fill gets disabled:bg-none so the gray fill can show', () => {
@@ -85,12 +85,12 @@ describe('disabled rules (fixtures)', () => {
   })
   it('boxed control (border) gets bg + text + border; plain text button gets text only', () => {
     const { read } = sweep({ 'app/a.tsx': tsx('rounded border border-gray-300 bg-white text-ink disabled:opacity-50'), 'app/b.tsx': tsx('text-orange-700 disabled:opacity-60') })
-    expect(read('app/a.tsx')).toContain('disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300')
-    expect(read('app/b.tsx')).toContain('disabled:text-gray-600')
+    expect(read('app/a.tsx')).toContain('disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300')
+    expect(read('app/b.tsx')).toContain('disabled:text-ink')
     expect(read('app/b.tsx')).not.toContain('disabled:bg-')
   })
   it('light disabled text next to a light disabled fill fails --check', () => {
-    const { run } = sweep({ 'app/a.tsx': tsx('bg-brand-700 text-white disabled:bg-gray-100 disabled:text-white') }, ['--check'])
+    const { run } = sweep({ 'app/a.tsx': tsx('bg-brand-700 text-white disabled:bg-gray-200 disabled:text-white') }, ['--check'])
     const r = run(['--check'])
     expect(r.status).toBe(1)
     expect(r.stderr).toContain('light disabled:text')
@@ -133,7 +133,7 @@ describe('shared constants, inline styles, dark-base text (fixtures)', () => {
   })
   it('a standalone constant that is not combined is rewritten', () => {
     const { read } = sweep({ 'app/a.tsx': "const solo = 'rounded bg-brand-700 text-white disabled:opacity-50'\nexport const A = () => <button className={solo}>x</button>\n" })
-    expect(read('app/a.tsx')).toContain('disabled:bg-gray-100')
+    expect(read('app/a.tsx')).toContain('disabled:bg-gray-200')
   })
   it('an inline background on a disabled control fails --check; a conditional style or contrast-ok passes', () => {
     const bad = `export const A = ({ d }: { d: boolean }) => <button disabled={d} className="rounded px-3" style={{ background: '#c9a227', color: '#2c2c2a' }}>x</button>\n`
@@ -146,7 +146,7 @@ describe('shared constants, inline styles, dark-base text (fixtures)', () => {
   it('an unboxed control whose text is already dark gets the gray fill (never a strikethrough); an underlined link loses the underline', () => {
     const pad = sweep({ 'app/a.tsx': tsx('rounded-lg px-3 text-[#57574f] disabled:opacity-60') })
     const out = pad.read('app/a.tsx')
-    expect(out).toContain('disabled:bg-gray-100 disabled:text-gray-600 disabled:cursor-not-allowed')
+    expect(out).toContain('disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed')
     expect(out).not.toContain('line-through')
     const link = sweep({ 'app/b.tsx': tsx('text-[#2c2c2a] underline disabled:opacity-60') }).read('app/b.tsx')
     expect(link).toContain('disabled:no-underline')
@@ -161,9 +161,9 @@ describe('shared constants, inline styles, dark-base text (fixtures)', () => {
     expect(r.stderr).toContain('disabled:line-through')
   })
   it('an unboxed coloured link gets gray text; the retrofit adds the gray fill to an existing text-only rule once', () => {
-    expect(sweep({ 'app/a.tsx': tsx('text-orange-700 disabled:opacity-60') }).read('app/a.tsx')).toContain('disabled:text-gray-600')
-    const { read, run } = sweep({ 'app/a.tsx': tsx('text-gray-700 disabled:text-gray-600') })
-    expect(read('app/a.tsx')).toContain('disabled:bg-gray-100')
+    expect(sweep({ 'app/a.tsx': tsx('text-orange-700 disabled:opacity-60') }).read('app/a.tsx')).toContain('disabled:text-ink')
+    const { read, run } = sweep({ 'app/a.tsx': tsx('text-gray-700 disabled:text-ink') })
+    expect(read('app/a.tsx')).toContain('disabled:bg-gray-200')
     const once = read('app/a.tsx')
     run([])
     expect(read('app/a.tsx')).toBe(once)

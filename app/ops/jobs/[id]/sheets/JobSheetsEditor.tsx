@@ -222,7 +222,7 @@ export default function JobSheetsEditor({ initialSheet, canEdit, scope, coverage
                           type="button"
                           onClick={() => handleReset(key)}
                           disabled={saving}
-                          className="ml-auto inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-xs font-medium text-[#57574f] underline underline-offset-2 hover:text-[#2c2c2a] disabled:no-underline disabled:text-gray-600 disabled:cursor-not-allowed"
+                          className="ml-auto inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-xs font-medium text-[#57574f] underline underline-offset-2 hover:text-[#2c2c2a] disabled:no-underline disabled:text-ink disabled:cursor-not-allowed"
                         >
                           Reset
                         </button>
@@ -267,7 +267,7 @@ export default function JobSheetsEditor({ initialSheet, canEdit, scope, coverage
                   type="button"
                   onClick={handleSave}
                   disabled={saving || dirtyKeys.length === 0}
-                  className="min-h-[44px] rounded-lg px-5 py-2 text-sm font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                  className="min-h-[44px] rounded-lg px-5 py-2 text-sm font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                   style={saving || dirtyKeys.length === 0 ? undefined : { backgroundColor: ACCENT }}
                 >
                   {saving

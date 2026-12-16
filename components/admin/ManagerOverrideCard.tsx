@@ -102,7 +102,7 @@ export default function ManagerOverrideCard({
             type="button"
             onClick={onAssign}
             disabled={!hasActiveOverlayPlan}
-            className="px-4 py-2 bg-purple-700 text-white rounded-lg hover:bg-purple-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 font-medium text-sm"
+            className="px-4 py-2 bg-purple-700 text-white rounded-lg hover:bg-purple-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 font-medium text-sm"
           >
             Set or change override
           </button>

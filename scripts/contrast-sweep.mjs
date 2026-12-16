@@ -15,10 +15,10 @@
 // Disabled states (2026-12-04, Nathan: an unreadable disabled Save Draft button):
 //   disabled:text-{gray...}-300/400/500, and a `disabled ? 'text-gray-400' : ...` branch, are fixed like any other text.
 //   disabled:opacity-40/50/60 (a faded button is what made disabled text vanish) is rewritten:
-//     solid dark fill + white text  ->  disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300   (6.9:1)
-//     a boxed control (input/select/textarea, or has a border / light fill) -> disabled:bg-gray-100 disabled:text-gray-600 (+ disabled:border-gray-300 if it has a border)
-//     plain text / icon button (no box)  ->  disabled:text-gray-600
-//   A light disabled:text-white / gray-50..200 is rewritten to disabled:text-gray-600 (white-on-gray-100 vanished). Existing
+//     solid dark fill + white text  ->  disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400   (6.9:1)
+//     a boxed control (input/select/textarea, or has a border / light fill) -> disabled:bg-gray-200 disabled:text-ink (+ disabled:border-gray-300 if it has a border)
+//     plain text / icon button (no box)  ->  disabled:text-ink
+//   A light disabled:text-white / gray-50..200 is rewritten to disabled:text-ink (white-on-gray-100 vanished). Existing
 //   disabled:bg-* / disabled:text-* / disabled:border-* are kept, never doubled.
 //   The shared components/ui/button.tsx carries the same look, so a plain <Button disabled> needs nothing from this script.
 // Variants (md:, hover:, ...) and /opacity suffixes are handled; an opacity suffix is dropped (it would lower contrast again).
@@ -357,11 +357,11 @@ function analyseFile(file, src) {
   const boxedOf = (own0, tag) => /^(input|select|textarea)$/.test(tag) || own0.some((v) => /^border(-(?!0\b)[a-z0-9\[#\]/-]+)?$/.test(v.base) && !/^border-(x|y|t|b|l|r|s|e)\b/.test(v.base)) || own0.some((v) => /^!?bg-/.test(v.base) && bgKind(v.base) === 'light')
   // Cue for an unboxed control whose text is already dark: never a strikethrough (it reads as "removed/done"). An underlined inline link
   // loses its underline; anything else gets the gray fill. A disabled-while-busy button should also show the busy word (by hand).
-  const cueFor = (own0) => (own0.some((v) => v.base === 'underline') ? ['disabled:no-underline', 'disabled:text-gray-600', 'disabled:cursor-not-allowed'] : ['disabled:bg-gray-100', 'disabled:text-gray-600', 'disabled:cursor-not-allowed'])
+  const cueFor = (own0) => (own0.some((v) => v.base === 'underline') ? ['disabled:no-underline', 'disabled:text-ink', 'disabled:cursor-not-allowed'] : ['disabled:bg-gray-200', 'disabled:text-ink', 'disabled:cursor-not-allowed'])
 
   // disabled:opacity-40/50/60 -> readable disabled look (see header). Judged on the element's whole class attribute.
   const DIS_OPACITY = /^disabled:opacity-(40|50|60|80)$/
-  const DIS_LOOK = [['bg', 'disabled:bg-gray-100'], ['text', 'disabled:text-gray-600'], ['ring', 'disabled:ring-1 disabled:ring-inset disabled:ring-gray-300']]
+  const DIS_LOOK = [['bg', 'disabled:bg-gray-200'], ['text', 'disabled:text-ink'], ['ring', 'disabled:ring-1 disabled:ring-inset disabled:ring-gray-400']]
   function decideOpacity(node, tokInfo) {
     const { tok, idx } = tokInfo
     const rec = { pos: idx, len: tok.length, line: lineOf(idx) + 1, from: tok, to: 'disabled:opacity-80', reason: 'fix' }
@@ -389,9 +389,9 @@ function analyseFile(file, src) {
       add = DIS_LOOK.filter(([k]) => !has(k)).map(([, c]) => c)
       if (own0.some((v) => /^bg-gradient|^bg-\[(linear|radial)/.test(v.base))) add.unshift('disabled:bg-none')
     } else if (boxed) {
-      add = [['bg', 'disabled:bg-gray-100'], ['text', 'disabled:text-gray-600'], ...(hasBorder ? [['border', 'disabled:border-gray-300']] : [])].filter(([k]) => !has(k)).map(([, c]) => c)
+      add = [['bg', 'disabled:bg-gray-200'], ['text', 'disabled:text-ink'], ...(hasBorder ? [['border', 'disabled:border-gray-300']] : [])].filter(([k]) => !has(k)).map(([, c]) => c)
     } else {
-      add = baseTextDark(own0) ? cueFor(own0).filter((c) => !toks.some((v) => v.variants.includes('disabled') && `disabled:${v.base}` === c)) : has('text') ? [] : ['disabled:text-gray-600']
+      add = baseTextDark(own0) ? cueFor(own0).filter((c) => !toks.some((v) => v.variants.includes('disabled') && `disabled:${v.base}` === c)) : has('text') ? [] : ['disabled:text-ink']
     }
     rec.to = add.join(' ') || 'disabled:opacity-100'
     return rec
@@ -416,14 +416,14 @@ function analyseFile(file, src) {
         const own = elementOf(node)
         const toks = (own?.el ? classAttrs(own.el).flatMap(attrFragments) : [node]).flatMap((f) => fragTokens(f, sf)).map(({ tok: t2 }) => splitToken(t2))
         const darkWhenDisabled = toks.some((v) => v.variants.includes('disabled') && bgKind(v.base) === 'dark')
-        const rec = { pos: ti.idx, len: ti.tok.length, line: lineOf(ti.idx) + 1, from: ti.tok, to: 'disabled:text-gray-600', reason: 'fix' }
+        const rec = { pos: ti.idx, len: ti.tok.length, line: lineOf(ti.idx) + 1, from: ti.tok, to: 'disabled:text-ink', reason: 'fix' }
         decisions.push(marked(ti.idx) ? { ...rec, reason: 'marked' } : darkWhenDisabled ? { ...rec, reason: 'dark-context' } : rec)
       }
     }
     // Retrofit: an unboxed control whose text is already dark and whose only disabled change is text-gray-600 shows no change at all.
-    if (isStringish(node) && /disabled:text-gray-600(?![\w-])/.test(node.getText(sf))) {
+    if (isStringish(node) && /disabled:text-ink(?![\w-])/.test(node.getText(sf))) {
       for (const ti of fragTokens(node, sf)) {
-        if (ti.tok !== 'disabled:text-gray-600') continue
+        if (ti.tok !== 'disabled:text-ink') continue
         const own = elementOf(node)
         if (!own?.el) continue
         const t = tagName(own.el)
@@ -433,7 +433,7 @@ function analyseFile(file, src) {
         const dis = (re) => toks.some((v) => v.variants.includes('disabled') && re.test(v.base))
         if (dis(/^bg-/) || dis(/^no-underline$/) || boxedOf(own0, t) || !baseTextDark(own0)) continue
         if (own.el.attributes?.properties?.some((a) => ts.isJsxAttribute(a) && a.name.getText(sf) === 'style')) continue
-        const rec = { pos: ti.idx, len: ti.tok.length, line: lineOf(ti.idx) + 1, from: ti.tok, to: cueFor(own0).filter((c) => !dis(new RegExp(`^${c.slice(9)}$`)) || c === 'disabled:text-gray-600').join(' '), reason: 'fix' }
+        const rec = { pos: ti.idx, len: ti.tok.length, line: lineOf(ti.idx) + 1, from: ti.tok, to: cueFor(own0).filter((c) => !dis(new RegExp(`^${c.slice(9)}$`)) || c === 'disabled:text-ink').join(' '), reason: 'fix' }
         decisions.push(marked(ti.idx) ? { ...rec, reason: 'marked' } : rec)
       }
     }
@@ -498,7 +498,7 @@ function listFiles() {
   const out = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   return [...new Set(out.split('\0'))].filter((f) => f && ROOTS.test(f) && EXT.test(f))
 }
-const CANDIDATE = /(text|placeholder)-(gray|slate|zinc|neutral|stone)-[345]00|text-\[#|color:\s*['"]#|disabled:opacity-(40|50|60|80)|disabled:text-(white|gray-(50|100|200|600))/
+const CANDIDATE = /(text|placeholder)-(gray|slate|zinc|neutral|stone)-[345]00|text-\[#|color:\s*['"]#|disabled:opacity-(40|50|60|80)|disabled:text-(white|ink|gray-(50|100|200|600))/
 
 const tally = { shared: 0, 'inline-style': 0, fix: 0, 'dark-file': 0, 'dark-context': 0, uncertain: 0, disabled: 0, icon: 0, marked: 0, 'excluded-path': 0 }
 const skippedFiles = { path: [], dark: [] }
@@ -643,7 +643,7 @@ for (const file of listFiles()) {
   const lines = src.split('\n')
   lines.forEach((line, i) => {
     if (/contrast-ok/.test(line) || (i > 0 && /contrast-ok/.test(lines[i - 1]))) return
-    if (LIGHT_DIS_TEXT.test(line) && LIGHT_DIS_BG.test(line)) brandViolations.push(`${file}:${i + 1} light disabled:text on a light disabled:bg (use disabled:text-gray-600)`)
+    if (LIGHT_DIS_TEXT.test(line) && LIGHT_DIS_BG.test(line)) brandViolations.push(`${file}:${i + 1} light disabled:text on a light disabled:bg (use disabled:text-ink)`)
   })
 }
 if (CHECK && brandViolations.length) {

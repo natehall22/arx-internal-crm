@@ -94,12 +94,12 @@ export default function ContractUpload({ opportunityId }: ContractUploadProps) {
           accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
           required 
           disabled={uploading}
-          className="text-sm text-gray-600 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-gray-100 file:text-gray-700 hover:file:bg-gray-200 disabled:bg-gray-100 disabled:text-gray-600"
+          className="text-sm text-gray-600 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-gray-100 file:text-gray-700 hover:file:bg-gray-200 disabled:bg-gray-200 disabled:text-ink"
         />
         <button
           type="submit"
           disabled={uploading}
-          className="rounded-md bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed flex items-center gap-2"
+          className="rounded-md bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed flex items-center gap-2"
         >
           {uploading ? (
             <>

@@ -486,7 +486,7 @@ export function OrderRow({
               type="button"
               disabled={saving}
               onClick={() => commit()}
-              className="min-h-[44px] rounded bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+              className="min-h-[44px] rounded bg-brand-700 px-4 py-2 text-sm font-medium text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
             >
               {saving ? 'Saving…' : 'Save'}
             </button>
@@ -512,7 +512,7 @@ export function OrderRow({
                 type="button"
                 disabled={saving}
                 onClick={() => void saveOnce({ excluded: false })}
-                className="rounded-ui border border-gray-300 min-h-[44px] px-4 py-2 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
+                className="rounded-ui border border-gray-300 min-h-[44px] px-4 py-2 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
               >
                 Use this instead
               </button>
@@ -522,7 +522,7 @@ export function OrderRow({
                 type="button"
                 disabled={saving}
                 onClick={() => onSave(item.key, { excluded: !item.isExcluded })}
-                className="rounded border border-gray-300 min-h-[44px] px-4 py-2 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
+                className="rounded border border-gray-300 min-h-[44px] px-4 py-2 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
               >
                 {item.isExcluded ? 'Include' : 'Exclude'}
               </button>
@@ -551,7 +551,7 @@ function LineSupplierSelect({ itemKey, label, pick }: { itemKey: string; label: 
         value={value}
         disabled={pick.saving}
         onChange={(e) => void pick.onPick(itemKey, e.target.value)}
-        className="mt-1 block w-full min-h-[44px] max-w-xs rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-[#2c2c2a] disabled:bg-gray-100 disabled:text-gray-600"
+        className="mt-1 block w-full min-h-[44px] max-w-xs rounded-ui border border-gray-400 bg-white px-3 py-2 text-base text-[#2c2c2a] disabled:bg-gray-200 disabled:text-ink"
       >
         <option value="">{value ? 'Usual supplier' : `Usual (${current})`}</option>
         {pick.plan.suppliers.map((s) => (

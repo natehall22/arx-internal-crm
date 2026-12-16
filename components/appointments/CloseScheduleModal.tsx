@@ -354,7 +354,7 @@ export default function CloseScheduleModal({
             type="button"
             disabled={!selectedTime || !selectedCloser}
             onClick={handleConfirm}
-            className="flex-1 py-3 rounded-xl font-semibold bg-brand-700 text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed hover:bg-brand-800"
+            className="flex-1 py-3 rounded-xl font-semibold bg-brand-700 text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed hover:bg-brand-800"
           >
             Use this slot
           </button>

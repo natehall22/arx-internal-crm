@@ -268,7 +268,7 @@ export default function LeadReferralInfo({
                   type="button"
                   onClick={() => selectReferrer(result)}
                   disabled={saving}
-                  className="w-full px-4 py-3 text-left hover:bg-brand-50 border-b last:border-b-0 transition disabled:bg-gray-100 disabled:text-gray-600 disabled:cursor-not-allowed"
+                  className="w-full px-4 py-3 text-left hover:bg-brand-50 border-b last:border-b-0 transition disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed"
                 >
                   <div className="flex items-center justify-between">
                     <div>

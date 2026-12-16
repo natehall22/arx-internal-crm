@@ -522,7 +522,7 @@ export default function LeadFormWithReferral({
                 type="button"
                 onClick={() => setSlotPickerOpen(true)}
                 disabled={!schedulingResources?.allowed}
-                className="rounded-md bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600"
+                className="rounded-md bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-ink"
               >
                 {selectedSchedule ? 'Change slot' : 'Pick available slot'}
               </button>
@@ -670,7 +670,7 @@ export default function LeadFormWithReferral({
         <button
           type="submit"
           disabled={saving || !!savedLeadId}
-          className="min-h-[44px] rounded-md bg-brand-700 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+          className="min-h-[44px] rounded-md bg-brand-700 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
         >
           {saving ? 'Creating...' : savedLeadId ? 'Lead created' : 'Create lead'}
         </button>

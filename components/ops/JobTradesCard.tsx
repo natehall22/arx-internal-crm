@@ -325,7 +325,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         type="button"
                         disabled={busy}
                         onClick={() => void openSchedule(t)}
-                        className={`min-h-[44px] rounded-lg px-3 text-sm font-medium disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 ${
+                        className={`min-h-[44px] rounded-lg px-3 text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 ${
                           t.scheduled_date
                             ? 'border border-gray-300 text-[#2c2c2a] hover:bg-gray-50'
                             : 'bg-brand-700 text-white hover:bg-brand-800'
@@ -339,7 +339,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         type="button"
                         disabled={busy}
                         onClick={() => void act(t, 'complete')}
-                        className="min-h-[44px] rounded-lg bg-emerald-700 px-3 text-sm font-medium text-white hover:bg-emerald-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                        className="min-h-[44px] rounded-lg bg-emerald-700 px-3 text-sm font-medium text-white hover:bg-emerald-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                       >
                         Mark done
                       </button>
@@ -359,7 +359,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         type="button"
                         disabled={busy}
                         onClick={() => void act(t, 'reopen')}
-                        className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
+                        className="min-h-[44px] rounded-lg border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
                       >
                         Reopen
                       </button>
@@ -369,7 +369,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         type="button"
                         disabled={busy}
                         onClick={() => void unschedule(t)}
-                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:bg-gray-100 disabled:text-gray-600 disabled:cursor-not-allowed"
+                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed"
                       >
                         {busy ? 'Unscheduling…' : 'Unschedule'}
                       </button>
@@ -379,7 +379,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                         type="button"
                         disabled={busy}
                         onClick={() => void remove(t)}
-                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:bg-gray-100 disabled:text-gray-600 disabled:cursor-not-allowed"
+                        className="min-h-[44px] rounded-lg px-3 text-sm font-medium text-[#57574f] hover:text-red-700 disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed"
                       >
                         {busy ? 'Removing…' : 'Remove'}
                       </button>
@@ -416,7 +416,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
             type="button"
             disabled={!addTrade || busyId === 'add'}
             onClick={() => void submitAddTrade()}
-            className="min-h-[44px] w-full shrink-0 rounded-lg border border-brand-600 px-4 text-sm font-medium text-brand-900 hover:bg-brand-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300 sm:w-auto"
+            className="min-h-[44px] w-full shrink-0 rounded-lg border border-brand-600 px-4 text-sm font-medium text-brand-900 hover:bg-brand-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300 sm:w-auto"
           >
             + Add
           </button>

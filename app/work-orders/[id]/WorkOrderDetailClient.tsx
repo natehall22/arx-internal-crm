@@ -336,7 +336,7 @@ export default function WorkOrderDetailClient({
                   <button
                     onClick={addComment}
                     disabled={saving || !newComment.trim()}
-                    className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                    className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                   >
                     Add Comment
                   </button>

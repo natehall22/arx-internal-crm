@@ -201,7 +201,7 @@ export default function ApplyPaymentModal({
                   Note (check number…)
                   <input type="text" value={recNote} maxLength={500} onChange={(e) => setRecNote(e.target.value)} className="mt-1 w-full min-h-[44px] px-3 py-2 border border-gray-300 rounded-lg text-base text-gray-900" />
                 </label>
-                <button type="submit" disabled={recording} className="w-full min-h-[44px] px-4 py-2 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300">
+                <button type="submit" disabled={recording} className="w-full min-h-[44px] px-4 py-2 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400">
                   {recording ? 'Saving...' : 'Save payment'}
                 </button>
               </form>
@@ -277,14 +277,14 @@ export default function ApplyPaymentModal({
                     type="button"
                     onClick={onClose}
                     disabled={applying}
-                    className="flex-1 px-4 py-2 border border-gray-300 rounded-lg font-medium hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
+                    className="flex-1 px-4 py-2 border border-gray-300 rounded-lg font-medium hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={applying || !selectedPayment}
-                    className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                    className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                   >
                     {applying ? 'Applying...' : 'Apply Payment'}
                   </button>

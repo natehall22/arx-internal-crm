@@ -96,7 +96,7 @@ export default function PayrollPeriodHoursEditor({
                     min={0}
                     step={0.25}
                     disabled={readOnly}
-                    className="w-20 rounded border px-2 py-1 text-right disabled:bg-gray-100"
+                    className="w-20 rounded border px-2 py-1 text-right disabled:bg-gray-200"
                     value={d.regular_hours}
                     onChange={(e) => onDraftChange(r.user_id, 'regular_hours', e.target.value)}
                   />
@@ -107,7 +107,7 @@ export default function PayrollPeriodHoursEditor({
                     min={0}
                     step={0.25}
                     disabled={readOnly}
-                    className="w-20 rounded border px-2 py-1 text-right disabled:bg-gray-100"
+                    className="w-20 rounded border px-2 py-1 text-right disabled:bg-gray-200"
                     value={d.overtime_hours}
                     onChange={(e) => onDraftChange(r.user_id, 'overtime_hours', e.target.value)}
                   />
