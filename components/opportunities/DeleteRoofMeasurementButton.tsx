@@ -30,7 +30,7 @@ export default function DeleteRoofMeasurementButton({ measurementId }: { measure
       type="button"
       onClick={handleDelete}
       disabled={deleting}
-      className="text-sm font-medium text-red-600 hover:text-red-800 disabled:text-ink"
+      className="text-sm font-medium text-red-600 hover:text-red-800 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
     >
       {deleting ? 'Deleting…' : 'Delete'}
     </button>

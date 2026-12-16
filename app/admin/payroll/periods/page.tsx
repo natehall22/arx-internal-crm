@@ -136,7 +136,7 @@ export default function PayrollPeriodsPage() {
             type="button"
             disabled={actionLoading === `${p.id}-lock`}
             onClick={() => runAction(p.id, 'lock')}
-            className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-sm sm:text-xs font-medium text-amber-800 hover:text-amber-900 disabled:text-ink"
+            className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-sm sm:text-xs font-medium text-amber-800 hover:text-amber-900 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
           >
             Lock
           </button>
@@ -146,7 +146,7 @@ export default function PayrollPeriodsPage() {
             type="button"
             disabled={actionLoading === `${p.id}-mark_paid`}
             onClick={() => runAction(p.id, 'mark_paid')}
-            className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-sm sm:text-xs font-medium text-brand-800 disabled:text-ink"
+            className="inline-flex min-h-[44px] sm:min-h-0 items-center justify-center px-3 sm:px-0 text-sm sm:text-xs font-medium text-brand-800 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed"
           >
             Mark paid
           </button>

@@ -155,6 +155,13 @@ describe('shared constants, inline styles, dark-base text (fixtures)', () => {
     pad.run([])
     expect(pad.read('app/a.tsx')).toBe(again)
   })
+  it('disabled:text-ink with no disabled:bg-* fails --check (dark text alone looks enabled)', () => {
+    const bad = sweep({ 'app/a.tsx': tsx('text-ink disabled:text-ink') }, ['--check']).run(['--check'])
+    expect(bad.status).toBe(1)
+    expect(bad.stderr).toContain('without a disabled:bg-*')
+    const ok = sweep({ 'app/a.tsx': tsx('text-ink disabled:bg-gray-200 disabled:text-ink') }, ['--check']).run(['--check'])
+    expect(ok.status).toBe(0)
+  })
   it('disabled:line-through fails --check', () => {
     const r = sweep({ 'app/a.tsx': tsx('text-ink disabled:line-through') }, ['--check']).run(['--check'])
     expect(r.status).toBe(1)

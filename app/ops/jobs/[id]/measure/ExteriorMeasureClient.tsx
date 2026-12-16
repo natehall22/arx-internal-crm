@@ -687,7 +687,7 @@ export default function ExteriorMeasureClient({
                               <button
                                 type="button" disabled={scanningId !== null}
                                 onClick={() => void scanSide(activeSide.id!, activeSideIdx)}
-                                className="shrink-0 text-xs text-emerald-600 underline underline-offset-2 hover:text-emerald-800 disabled:text-ink"
+                                className="shrink-0 text-xs text-emerald-600 underline underline-offset-2 hover:text-emerald-800 disabled:text-ink disabled:bg-gray-200 disabled:cursor-not-allowed disabled:no-underline"
                               >Re-measure</button>
                             </div>
                           )}
