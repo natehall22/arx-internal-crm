@@ -391,7 +391,7 @@ function analyseFile(file, src) {
     } else if (boxed) {
       add = [['bg', 'disabled:bg-gray-200'], ['text', 'disabled:text-ink'], ...(hasBorder ? [['border', 'disabled:border-gray-300']] : [])].filter(([k]) => !has(k)).map(([, c]) => c)
     } else {
-      add = baseTextDark(own0) ? cueFor(own0).filter((c) => !toks.some((v) => v.variants.includes('disabled') && `disabled:${v.base}` === c)) : has('text') ? [] : ['disabled:text-ink']
+      add = cueFor(own0).filter((c) => !toks.some((v) => v.variants.includes('disabled') && `disabled:${v.base}` === c) && !(c === 'disabled:text-ink' && has('text')) && !(c === 'disabled:bg-gray-200' && has('bg')))
     }
     rec.to = add.join(' ') || 'disabled:opacity-100'
     return rec
@@ -420,7 +420,7 @@ function analyseFile(file, src) {
         decisions.push(marked(ti.idx) ? { ...rec, reason: 'marked' } : darkWhenDisabled ? { ...rec, reason: 'dark-context' } : rec)
       }
     }
-    // Retrofit: an unboxed control whose text is already dark and whose only disabled change is text-gray-600 shows no change at all.
+    // Retrofit: an unboxed control whose text is already dark and whose only disabled change is text-ink shows no change at all.
     if (isStringish(node) && /disabled:text-ink(?![\w-])/.test(node.getText(sf))) {
       for (const ti of fragTokens(node, sf)) {
         if (ti.tok !== 'disabled:text-ink') continue
@@ -644,8 +644,8 @@ for (const file of listFiles()) {
   lines.forEach((line, i) => {
     if (/contrast-ok/.test(line) || (i > 0 && /contrast-ok/.test(lines[i - 1]))) return
     if (LIGHT_DIS_TEXT.test(line) && LIGHT_DIS_BG.test(line)) brandViolations.push(`${file}:${i + 1} light disabled:text on a light disabled:bg (use disabled:text-ink)`)
-    // Dark text that stays dark when disabled looks enabled: disabled:text-ink needs a disabled:bg-* fill beside it (2026-12-15).
-    if (/(?<![\w-])disabled:text-ink(?![\w-])/.test(line) && !/(?<![\w-])disabled:(?:hover:)?bg-/.test(line)) brandViolations.push(`${file}:${i + 1} disabled:text-ink without a disabled:bg-* fill (dark text alone looks enabled; add disabled:bg-gray-200 disabled:cursor-not-allowed)`)
+    // Dark text that stays dark when disabled looks enabled: disabled:text-ink needs a disabled:bg-* fill (or disabled:no-underline on a link) beside it (2026-12-15).
+    if (/(?<![\w-])disabled:text-ink(?![\w-])/.test(line) && !/(?<![\w-])disabled:(?:hover:)?bg-|(?<![\w-])disabled:no-underline/.test(line)) brandViolations.push(`${file}:${i + 1} disabled:text-ink without a disabled:bg-* fill (dark text alone looks enabled; add disabled:bg-gray-200 disabled:cursor-not-allowed)`)
   })
 }
 if (CHECK && brandViolations.length) {

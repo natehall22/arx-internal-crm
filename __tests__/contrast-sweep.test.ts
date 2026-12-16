@@ -83,11 +83,17 @@ describe('disabled rules (fixtures)', () => {
     const { read } = sweep({ 'app/a.tsx': tsx('bg-gradient-to-r from-brand-700 to-brand-800 text-white disabled:opacity-50') })
     expect(read('app/a.tsx')).toContain('disabled:bg-none')
   })
-  it('boxed control (border) gets bg + text + border; plain text button gets text only', () => {
+  it('boxed control (border) gets bg + text + border; plain text button gets the fill + text', () => {
     const { read } = sweep({ 'app/a.tsx': tsx('rounded border border-gray-300 bg-white text-ink disabled:opacity-50'), 'app/b.tsx': tsx('text-orange-700 disabled:opacity-60') })
     expect(read('app/a.tsx')).toContain('disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300')
-    expect(read('app/b.tsx')).toContain('disabled:text-ink')
-    expect(read('app/b.tsx')).not.toContain('disabled:bg-')
+    expect(read('app/b.tsx')).toContain('disabled:bg-gray-200 disabled:text-ink disabled:cursor-not-allowed')
+  })
+  it('write mode output always passes --check', () => {
+    const { run, dir } = sweep({ 'app/a.tsx': tsx('text-orange-700 disabled:opacity-60'), 'app/b.tsx': tsx('text-orange-700 underline disabled:opacity-60'), 'app/c.tsx': tsx('text-red-700 disabled:text-gray-400 disabled:opacity-50') })
+    const r = run(['--check'])
+    expect(r.stderr).toBe('')
+    expect(r.status).toBe(0)
+    void dir
   })
   it('light disabled text next to a light disabled fill fails --check', () => {
     const { run } = sweep({ 'app/a.tsx': tsx('bg-brand-700 text-white disabled:bg-gray-200 disabled:text-white') }, ['--check'])
