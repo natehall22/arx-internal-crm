@@ -84,13 +84,13 @@ export default async function TodayPage() {
     ? await loadBilledLast7Days(admin, profile)
     : undefined
   const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
-  const profileTileList = (profileTiles ?? []).flatMap<{ label: string; value: string | number }>((key) => {
+  const profileTileList = (profileTiles ?? []).flatMap<{ key: string; label: string; value: string | number }>((key) => {
     // No service plans = no visits to count (hide the tile); a failed visits load shows '—', never a false 0.
-    if (key === 'visits-left-today') return visitsOn ? [{ label: 'Visits left today', value: visitQueues.find((q) => q.id === 'todays-visits')?.count ?? '—' }] : []
-    if (key === 'unpaid-invoices') return unpaidInvoices ? [{ label: 'Unpaid invoices', value: unpaidInvoices.empty.includes('couldn’t load') ? '—' : unpaidInvoices.count }] : []
-    return billedWeek === undefined ? [] : [{ label: 'Billed, last 7 days', value: billedWeek === null ? '—' : usd(billedWeek) }]
+    if (key === 'visits-left-today') return visitsOn ? [{ key: 'visits-left', label: 'Visits left today', value: visitQueues.find((q) => q.id === 'todays-visits')?.count ?? '—' }] : []
+    if (key === 'unpaid-invoices') return unpaidInvoices ? [{ key: 'unpaid-invoices', label: 'Unpaid invoices', value: unpaidInvoices.empty.includes('couldn’t load') ? '—' : unpaidInvoices.count }] : []
+    return billedWeek === undefined ? [] : [{ key: 'billed-7d', label: 'Billed, last 7 days', value: billedWeek === null ? '—' : usd(billedWeek) }]
   })
-  const t = (label: string, cur: number, previous: number | undefined, href?: string): StatTile => ({ label, value: cur, href, compare: { current: cur, previous, vs } })
+  const t = (label: string, cur: number, previous: number | undefined, href?: string): StatTile => ({ key: label.toLowerCase().replace(/\W+/g, '-'), label, value: cur, href, compare: { current: cur, previous, vs } })
   const tiles: StatTile[] =
     profileTiles
       ? profileTileList
@@ -120,7 +120,7 @@ export default async function TodayPage() {
           title={TITLE[kind]}
           actions={canvassOn ? <Button asChild><Link href="/canvass">Open Canvass</Link></Button> : undefined}
         />
-        {tiles.length > 0 ? <section aria-label="This week"><StatTiles tiles={tiles} /></section> : null}
+        {tiles.length > 0 ? <section aria-label="This week"><MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}><StatTiles tiles={tiles} /></MotionMemoryProvider></section> : null}
         {/* The day clock: only for someone on a time-tracked crew (or leading one) and only when the company uses the clock. */}
         {orgProfile.features.timeTracking && !myDayHasClock ? <MyDayClock /> : null}
         {finishSetup ? <FinishSetupCard items={finishSetup} /> : null}

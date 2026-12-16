@@ -18,6 +18,10 @@ import {
   computeOnPaceStatus,
   formatPayoutOnPayroll,
 } from '@/lib/incentive-metrics'
+import { CountTo } from '@/components/ui/count-to'
+import { FillBar } from '@/components/ui/fill-bar'
+import { useRankSlide } from '@/components/ui/use-rank-slide'
+import { previousRankOrder } from '@/lib/count-motion'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { LEADERBOARD_SCOPES, type LeaderboardScope } from '@/lib/dashboard-member-scope'
 import {
@@ -300,9 +304,9 @@ function RepProfileModal({
         </div>
 
         <div className="grid grid-cols-3 gap-2 mb-6">
-          <StatChip label={primaryLabel} value={entry.primary_metric} accent />
-          <StatChip label="Doors" value={entry.doors_knocked.toLocaleString()} />
-          <StatChip label="Badges" value={badgeCount} />
+          <StatChip label={primaryLabel} value={entry.primary_metric} accent memoryKey={`sisu:rep:${entry.user_id}:metric`} />
+          <StatChip label="Doors" value={entry.doors_knocked} memoryKey={`sisu:rep:${entry.user_id}:doors`} />
+          <StatChip label="Badges" value={badgeCount} memoryKey={`sisu:rep:${entry.user_id}:badges`} />
         </div>
 
         <h3 className="text-sm font-black text-amber-700 mb-3">🏆 Trophy Case</h3>
@@ -345,20 +349,15 @@ function ProgressBar({
   pct,
   colorClass,
   height = 'h-2.5',
+  memoryKey,
 }: {
   pct: number
   colorClass: string
   height?: string
+  /** The bar fills from where this person last saw it (the shared FillBar, lib/count-motion.ts rules). */
+  memoryKey?: string
 }) {
-  const clamped = clamp100(pct)
-  return (
-    <div className={`w-full ${height} rounded-full bg-gray-200 overflow-hidden`}>
-      <div
-        className={`h-full rounded-full ${colorClass} transition-all duration-700 ease-out`}
-        style={{ width: `${clamped}%` }}
-      />
-    </div>
-  )
+  return <FillBar share={clamp100(pct) / 100} memoryKey={memoryKey} className={`w-full ${height}`} barClassName={colorClass} />
 }
 
 // ─── Stat chip ────────────────────────────────────────────────────────────────
@@ -368,11 +367,14 @@ function StatChip({
   value,
   accent = false,
   updatedAt,
+  memoryKey,
 }: {
   label: string
   value: string | number
   accent?: boolean
   updatedAt?: Date | string | null
+  /** A number value counts from what this person last saw under this key; text (a goal, dollars) is drawn as written. */
+  memoryKey?: string
 }) {
   return (
     <div
@@ -380,7 +382,7 @@ function StatChip({
         accent ? 'bg-brand-50 border border-brand-200' : 'bg-gray-100 border border-surface-line'
       }`}
     >
-      <div className="text-base sm:text-xl font-bold text-ink whitespace-nowrap tabular-nums">{value}</div>
+      <div className="text-base sm:text-xl font-bold text-ink whitespace-nowrap tabular-nums">{typeof value === 'number' ? <CountTo value={value} memoryKey={memoryKey} /> : value}</div>
       <div className="text-xs text-gray-700 mt-0.5 break-words">{label}</div>
       {updatedAt != null && (
         <div className="mt-1">
@@ -461,7 +463,7 @@ function ThisWeekHero({
           <p
             className="text-5xl sm:text-6xl font-black text-amber-800 leading-none tracking-tight"
           >
-            ${earnedFromHeats.toLocaleString()}
+            <CountTo value={earnedFromHeats} format="money" />
           </p>
           <p className="text-sm font-semibold text-amber-800 mt-2 uppercase tracking-widest">
             won in heats · pays after approval
@@ -480,11 +482,11 @@ function ThisWeekHero({
           >
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm font-bold text-ink">
-                #{myRankEntry.rank} {roleTab === 'setters' ? 'Setters' : 'Closers'}
+                #<CountTo value={myRankEntry.rank} memoryKey={`sisu:hero:rank:${roleTab}`} /> {roleTab === 'setters' ? 'Setters' : 'Closers'}
                 {myRankEntry.rank > 1 && gapBehind > 0 && personAbove != null && (
                   <span className="text-brand-700 font-medium">
                     {' '}
-                    · {gapBehind} behind {firstNameOnly(personAbove.full_name)}
+                    · <CountTo value={gapBehind} memoryKey={`sisu:hero:gap:${roleTab}`} /> behind {firstNameOnly(personAbove.full_name)}
                   </span>
                 )}
                 {myRankEntry.rank === 1 && (
@@ -508,9 +510,9 @@ function ThisWeekHero({
         {/* Primary metric with electric indigo glow */}
         <div className="flex flex-wrap items-end gap-2 sm:gap-3 mb-1">
           <span
-            className="text-5xl sm:text-6xl font-black text-ink leading-none"
+            className="text-5xl sm:text-6xl font-black text-ink leading-none tabular-nums"
           >
-            {primaryValue}
+            <CountTo value={primaryValue} memoryKey="sisu:hero:primary" />
           </span>
           {primaryGoal != null && (
             <span className="text-2xl font-bold text-gray-600 mb-1">/ {primaryGoal}</span>
@@ -522,9 +524,9 @@ function ThisWeekHero({
         {/* Progress bar */}
         {pct != null ? (
           <>
-            <ProgressBar pct={pct} colorClass={barColor} height="h-3" />
-            <p className="text-xs text-gray-700 mt-2">
-              {primaryValue} of {primaryGoal} —{' '}
+            <ProgressBar pct={pct} colorClass={barColor} height="h-3" memoryKey="sisu:hero:bar" />
+            <p className="text-xs text-gray-700 mt-2 tabular-nums">
+              <CountTo value={primaryValue} memoryKey="sisu:hero:primary" /> of {primaryGoal} —{' '}
               <span
                 className={
                   pct >= 80
@@ -534,7 +536,7 @@ function ThisWeekHero({
                     : 'text-blue-700 font-semibold'
                 }
               >
-                {Math.round(pct)}% to goal
+                <CountTo value={Math.round(pct)} format="percent" memoryKey="sisu:hero:pct" /> to goal
               </span>
             </p>
           </>
@@ -560,8 +562,8 @@ function ThisWeekHero({
         <div className="flex flex-wrap gap-2 mt-5">
           {isSetterLike ? (
             <>
-              <StatChip label="Doors Knocked" value={metrics.doorsKnocked} updatedAt={metricsAsOf} />
-              <StatChip label="Closed Sales" value={metrics.closedSales} updatedAt={metricsAsOf} />
+              <StatChip label="Doors Knocked" value={metrics.doorsKnocked} updatedAt={metricsAsOf} memoryKey="sisu:hero:doors" />
+              <StatChip label="Closed Sales" value={metrics.closedSales} updatedAt={metricsAsOf} memoryKey="sisu:hero:sales" />
               {goal?.weekly_doors_target != null && (
                 <StatChip
                   label="Door Goal"
@@ -572,8 +574,8 @@ function ThisWeekHero({
             </>
           ) : (
             <>
-              <StatChip label="Inspections Set" value={metrics.inspectionsSet} updatedAt={metricsAsOf} />
-              <StatChip label="Doors Knocked" value={metrics.doorsKnocked} updatedAt={metricsAsOf} />
+              <StatChip label="Inspections Set" value={metrics.inspectionsSet} updatedAt={metricsAsOf} memoryKey="sisu:hero:insp" />
+              <StatChip label="Doors Knocked" value={metrics.doorsKnocked} updatedAt={metricsAsOf} memoryKey="sisu:hero:doors2" />
               {goal?.weekly_revenue_target != null && (
                 <StatChip label="Rev Goal" value={`$${goal.weekly_revenue_target.toLocaleString()}`} accent />
               )}
@@ -823,6 +825,8 @@ function SpiffCard({
     spiff.threshold > 0 ? (spiff.currentValue / Number(spiff.threshold)) * 100 : 0
   const barColor = progressBarColor(pct)
   const reward = formatReward(spiff)
+  // A dollars heat (closed revenue) is money: never remembered (it counts and fills only on a live change).
+  const heatKey = (part: string) => (spiff.trigger_metric === 'closed_revenue' ? undefined : `sisu:heat:${spiff.id}:${part}`)
 
   const [countdownLabel, setCountdownLabel] = useState(() => timeRemainingLabel(spiff.ends_at))
 
@@ -895,14 +899,14 @@ function SpiffCard({
 
       {/* Progress */}
       <div>
-        <div className="flex justify-between items-baseline mb-1.5 text-xs text-gray-600">
+        <div className="flex justify-between items-baseline mb-1.5 text-xs text-gray-600 tabular-nums">
           <span>
-            {spiff.currentValue.toLocaleString()} / {Number(spiff.threshold).toLocaleString()}
+            <CountTo value={spiff.currentValue} memoryKey={heatKey('n')} /> / {Number(spiff.threshold).toLocaleString()}
           </span>
-          <span className={pct >= 100 ? 'text-emerald-700 font-semibold' : ''}>{Math.round(pct)}%</span>
+          <span className={pct >= 100 ? 'text-emerald-700 font-semibold' : ''}><CountTo value={Math.round(pct)} format="percent" memoryKey={heatKey('pct')} /></span>
         </div>
         <div className="relative">
-          <ProgressBar pct={pct} colorClass={barColor} />
+          <ProgressBar pct={pct} colorClass={barColor} memoryKey={heatKey('bar')} />
           {isSyncing && (
             <span className="absolute right-1 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-emerald-600 animate-pulse shadow-[0_0_8px_rgba(110,231,183,0.9)]" />
           )}
@@ -1135,7 +1139,13 @@ function LeaderboardRow({
   gapToNext,
   isHustleAward,
   onTap,
+  boardKey,
+  rankKey,
 }: {
+  /** The row's id for the rank slide (useRankSlide). */
+  rankKey: string
+  /** Where this board's numbers are remembered (the role tab + the period / scope), so each board counts from its own last look. */
+  boardKey: string
   entry: LeaderboardEntry
   maxPrimaryMetric: number
   isCurrentUser: boolean
@@ -1151,6 +1161,7 @@ function LeaderboardRow({
   return (
     <button
       type="button"
+      data-rank-key={rankKey}
       onClick={onTap}
       className={`group w-full rounded-2xl border p-4 text-left transition hover:border-gray-500 ${
         isCurrentUser
@@ -1177,23 +1188,18 @@ function LeaderboardRow({
               )}
             </div>
             <div className="shrink-0 text-right">
-              <p className="text-base font-black text-ink">{entry.primary_metric}</p>
+              <p className="text-base font-black text-ink tabular-nums"><CountTo value={entry.primary_metric} memoryKey={`sisu:lb:${boardKey}:${entry.user_id}:m`} /></p>
               <p className="text-[10px] uppercase tracking-wide text-gray-600">{primaryLabel}</p>
               {entry.rank > 1 && gapToNext > 0 && (
-                <p className="text-[10px] text-gray-600 mt-0.5">
-                  {gapToNext} behind #{entry.rank - 1}
+                <p className="text-[10px] text-gray-600 mt-0.5 tabular-nums">
+                  <CountTo value={gapToNext} memoryKey={`sisu:lb:${boardKey}:${entry.user_id}:gap`} /> behind #{entry.rank - 1}
                 </p>
               )}
             </div>
           </div>
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-200">
-            <div
-              className="h-full rounded-full bg-brand-500 transition-all duration-700"
-              style={{ width: `${clamp100(barPct)}%` }}
-            />
-          </div>
-          <p className="mt-1.5 text-xs text-gray-600">
-            {entry.doors_knocked.toLocaleString()} doors knocked
+          <FillBar share={clamp100(barPct) / 100} memoryKey={`sisu:lb:${boardKey}:${entry.user_id}:bar`} className="mt-2 h-1.5" barClassName="bg-brand-500" />
+          <p className="mt-1.5 text-xs text-gray-600 tabular-nums">
+            <CountTo value={entry.doors_knocked} memoryKey={`sisu:lb:${boardKey}:${entry.user_id}:doors`} /> doors knocked
           </p>
           {badgeCount > 0 && (
             <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700 mt-0.5">
@@ -1212,12 +1218,14 @@ function LeaderboardRow({
 type LeaderboardViewTab = 'rankings' | 'movers'
 
 function LeaderboardMoverRow({
+  boardKey,
   entry,
   delta,
   primaryLabel,
   isCurrentUser,
   windowLabel,
 }: {
+  boardKey: string
   entry: LeaderboardEntry
   delta: number
   primaryLabel: string
@@ -1247,8 +1255,8 @@ function LeaderboardMoverRow({
           <p className="truncate text-sm font-bold text-ink">
             {privateDisplayName(entry.full_name)}
           </p>
-          <p className="text-xs text-gray-600 mt-0.5">
-            {entry.primary_metric} {primaryLabel}
+          <p className="text-xs text-gray-600 mt-0.5 tabular-nums">
+            <CountTo value={entry.primary_metric} memoryKey={`sisu:lb:${boardKey}:${entry.user_id}:m`} /> {primaryLabel}
           </p>
         </div>
         <div className="shrink-0 text-right">
@@ -1408,6 +1416,7 @@ export function LeaderboardSection({
         )
       : rows
 
+  const boardKey = `${activeRoleTab}:${filterKey}`
   const maxPrimaryMetric = Math.max(0, ...rows.map((entry) => entry.primary_metric))
   const hasActivity = rows.some(
     (entry) => entry.primary_metric > 0 || entry.doors_knocked > 0,
@@ -1417,6 +1426,13 @@ export function LeaderboardSection({
   useEffect(() => {
     setShowFullList(false)
   }, [activeRoleTab, viewTab, filterKey])
+
+  // Rank slide: the rankings glide from the order this person last saw on this board; a first look slides from the server's
+  // `previous_rank` (rank before the movement window, lib/reporting/rankings.ts). Only the rows drawn take part (the neighborhood).
+  const listRef = useRef<HTMLElement | null>(null)
+  const shownRows = viewTab === 'rankings' && !activeLoading && !activeError && hasActivity ? neighborhoodRows : []
+  const startOrder = previousRankOrder(shownRows.map((e) => ({ id: e.user_id, previous_rank: e.previous_rank })))
+  useRankSlide(listRef, `${boardKey}|${shownRows.map((e) => e.user_id).join(',')}`, `${currentUserId}:sisu:${boardKey}:order`, startOrder ? [startOrder] : null)
 
   // Hustle award: rep with most doors knocked who isn't already #1
   const hustleUserId: string | null = (() => {
@@ -1443,7 +1459,7 @@ export function LeaderboardSection({
   const periodEnded = activeData?.endDate ? Date.parse(activeData.endDate) <= Date.now() : false
 
   return (
-    <section className="space-y-4">
+    <section ref={listRef} className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-base font-bold text-ink">Leaderboard</h2>
@@ -1534,6 +1550,7 @@ export function LeaderboardSection({
           {moverRows.map(({ entry, delta }) => (
             <LeaderboardMoverRow
               key={entry.user_id}
+              boardKey={boardKey}
               entry={entry}
               delta={delta}
               primaryLabel={primaryLabel}
@@ -1551,6 +1568,8 @@ export function LeaderboardSection({
               return (
                 <LeaderboardRow
                   key={entry.user_id}
+                  boardKey={boardKey}
+                  rankKey={entry.user_id}
                   entry={entry}
                   maxPrimaryMetric={maxPrimaryMetric}
                   isCurrentUser={entry.user_id === currentUserId}

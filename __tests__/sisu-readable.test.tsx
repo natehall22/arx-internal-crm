@@ -26,7 +26,7 @@ describe('/sisu readability', () => {
 
   it('stat chip numbers never break mid-number (whitespace-nowrap), labels may wrap', () => {
     const client = read('app/sisu/IncentivesClient.tsx')
-    expect(client).toMatch(/className="[^"]*whitespace-nowrap[^"]*tabular-nums[^"]*">\{value\}/)
+    expect(client).toMatch(/className="[^"]*whitespace-nowrap[^"]*tabular-nums[^"]*">\{typeof value === 'number' \? <CountTo value=\{value\} memoryKey=\{memoryKey\} \/> : value\}/)
     expect(client).toMatch(/className="[^"]*break-words[^"]*">\{label\}/)
     expect(client).not.toMatch(/break-words[^"]*">\{value\}/)
   })

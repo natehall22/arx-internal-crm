@@ -103,7 +103,9 @@ export default async function DashboardPage() {
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Operations Dashboard</h1>
             <p className="text-gray-600 mt-1">Overview of jobs, materials, and work orders</p>
           </div>
-          <OpsDashboard profile={profile} canJobBoard={canJobBoard} />
+          <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
+            <OpsDashboard profile={profile} canJobBoard={canJobBoard} />
+          </MotionMemoryProvider>
         </div>
       </div>
     )
@@ -439,22 +441,24 @@ export default async function DashboardPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <Nav />
-      <DashboardClient
-        orgFeatures={orgFeatures}
-        orgProfile={clientOrgProfile(await loadOrgProfile(createServiceClient(), profile.org_id))}
-        profile={profile}
-        stats={stats}
-        progress={progress}
-        pendingPrompts={pendingPrompts || []}
-        settings={settings}
-        teamMemberStats={teamMemberStats}
-        setterTeamStats={setterTeamStats}
-        closerTeamStats={closerTeamStats}
-        canViewTeamLeaderboard={canViewTeamLeaderboard}
-        badgeCount={badgeCount ?? 0}
-        sections={classicSections}
-        tickers={tickers}
-      />
+      <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
+        <DashboardClient
+          orgFeatures={orgFeatures}
+          orgProfile={clientOrgProfile(await loadOrgProfile(createServiceClient(), profile.org_id))}
+          profile={profile}
+          stats={stats}
+          progress={progress}
+          pendingPrompts={pendingPrompts || []}
+          settings={settings}
+          teamMemberStats={teamMemberStats}
+          setterTeamStats={setterTeamStats}
+          closerTeamStats={closerTeamStats}
+          canViewTeamLeaderboard={canViewTeamLeaderboard}
+          badgeCount={badgeCount ?? 0}
+          sections={classicSections}
+          tickers={tickers}
+        />
+      </MotionMemoryProvider>
     </div>
   )
 }

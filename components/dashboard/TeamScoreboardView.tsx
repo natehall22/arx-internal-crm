@@ -1,3 +1,6 @@
+import type { Ref } from 'react'
+
+import { CountTo } from '@/components/ui/count-to'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { roofingOr, sitsLabel, type ClientOrgProfile } from '@/lib/org-profile'
 
@@ -38,6 +41,22 @@ export type TeamScoreboardViewProps = {
   loadingStats: boolean
   /** "this week", "Dec 1 – Dec 7", …: the period the numbers cover. */
   periodLabel: string
+  /** The numbers count from what this person last saw under this screen name (none = they count only when they change while the page is open). */
+  memoryPrefix?: string
+  /** Lets the screen slide the rows when the ranks change (useRankSlide); no markup of its own. */
+  rootRef?: Ref<HTMLDivElement>
+}
+
+/** One scoreboard number: counts (components/ui/count-to.tsx), keyed by person + column so it counts from what this viewer last saw. */
+function Cell({ id, col, v, prefix }: { id: string; col: string; v: number; prefix?: string }) {
+  return <CountTo value={v} memoryKey={prefix ? `${prefix}:${id}:${col}` : undefined} />
+}
+
+/** A rate the API sends as text ("33", or "—" when there is nothing to divide): counts when it is a number, else drawn as sent. */
+function Pct({ id, col, text, prefix }: { id: string; col: string; text: string; prefix?: string }) {
+  const n = Number(text)
+  if (text === '—' || text === '' || !Number.isFinite(n)) return <>{text === '—' ? '—' : `${text}%`}</>
+  return <><CountTo value={n} memoryKey={prefix ? `${prefix}:${id}:${col}` : undefined} />%</>
 }
 
 /**
@@ -57,10 +76,12 @@ export default function TeamScoreboardView({
   distinctDealCounts,
   loadingStats,
   periodLabel,
+  memoryPrefix,
+  rootRef,
 }: TeamScoreboardViewProps) {
   const rw = <T extends string>(roofing: T, other: T): T => roofingOr(orgProfile, roofing, other)
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-100 mb-6 sm:mb-8 overflow-hidden">{/* ui-ok: moved verbatim from DashboardClient; the classic golden pins this markup */}
+    <div ref={rootRef} className="bg-white rounded-xl shadow-sm border border-gray-100 mb-6 sm:mb-8 overflow-hidden">{/* ui-ok: moved verbatim from DashboardClient; the classic golden pins this markup */}
       <div className="p-3 sm:p-4 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
         <h2 className="text-base sm:text-lg font-semibold text-gray-900">Team scoreboard</h2>
         <div className="flex items-center gap-2 sm:gap-3">
@@ -125,8 +146,8 @@ export default function TeamScoreboardView({
                     </div>
                     <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center">
                       <div>
-                        <p className={`text-base font-bold ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
-                          {member.doorsKnocked}
+                        <p className={`text-base font-bold tabular-nums ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
+                          <Cell id={member.id} col="s.doors" v={member.doorsKnocked} prefix={memoryPrefix} />
                         </p>
                         <p className="text-xs text-gray-700">
                           Doors{' '}
@@ -134,8 +155,8 @@ export default function TeamScoreboardView({
                         </p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold ${member.contacts > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
-                          {member.contacts || 0}
+                        <p className={`text-base font-bold tabular-nums ${member.contacts > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                          <Cell id={member.id} col="s.contacts" v={member.contacts || 0} prefix={memoryPrefix} />
                         </p>
                         <p className="text-xs text-gray-700">
                           Contacts{' '}
@@ -143,20 +164,20 @@ export default function TeamScoreboardView({
                         </p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold ${member.inspectionsSet > 0 ? 'text-amber-600' : 'text-gray-600'}`}>
-                          {member.inspectionsSet}
+                        <p className={`text-base font-bold tabular-nums ${member.inspectionsSet > 0 ? 'text-amber-600' : 'text-gray-600'}`}>
+                          <Cell id={member.id} col="s.set" v={member.inspectionsSet} prefix={memoryPrefix} />
                         </p>
                         <p className="text-xs text-gray-700">Insp. set</p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
-                          {member.sits ?? 0}
+                        <p className={`text-base font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
+                          <Cell id={member.id} col="s.sits" v={member.sits ?? 0} prefix={memoryPrefix} />
                         </p>
                         <p className="text-xs text-gray-700">{sitsLabel(orgProfile)}</p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
-                          {member.sales}
+                        <p className={`text-base font-bold tabular-nums ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
+                          <Cell id={member.id} col="s.sales" v={member.sales} prefix={memoryPrefix} />
                         </p>
                         <p className="text-xs text-gray-700">Sales</p>
                       </div>
@@ -221,28 +242,28 @@ export default function TeamScoreboardView({
                           </div>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
-                            {member.doorsKnocked}
+                          <span className={`text-lg font-bold tabular-nums ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
+                            <Cell id={member.id} col="s.doors" v={member.doorsKnocked} prefix={memoryPrefix} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold ${member.contacts > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
-                            {member.contacts || 0}
+                          <span className={`text-lg font-bold tabular-nums ${member.contacts > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                            <Cell id={member.id} col="s.contacts" v={member.contacts || 0} prefix={memoryPrefix} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold ${member.inspectionsSet > 0 ? 'text-amber-600' : 'text-gray-600'}`}>
-                            {member.inspectionsSet}
+                          <span className={`text-lg font-bold tabular-nums ${member.inspectionsSet > 0 ? 'text-amber-600' : 'text-gray-600'}`}>
+                            <Cell id={member.id} col="s.set" v={member.inspectionsSet} prefix={memoryPrefix} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
-                            {member.sits ?? 0}
+                          <span className={`text-lg font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
+                            <Cell id={member.id} col="s.sits" v={member.sits ?? 0} prefix={memoryPrefix} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
-                            {member.sales}
+                          <span className={`text-lg font-bold tabular-nums ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
+                            <Cell id={member.id} col="s.sales" v={member.sales} prefix={memoryPrefix} />
                           </span>
                         </td>
                       </tr>
@@ -287,8 +308,8 @@ export default function TeamScoreboardView({
                     </div>
                     <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 text-center">
                       <div>
-                        <p className={`text-base font-bold ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
-                          {member.doorsKnocked}
+                        <p className={`text-base font-bold tabular-nums ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
+                          <Cell id={member.id} col="c.doors" v={member.doorsKnocked} prefix={memoryPrefix} />
                         </p>
                         <p className="text-xs text-gray-700">
                           Doors{' '}
@@ -296,8 +317,8 @@ export default function TeamScoreboardView({
                         </p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold ${(member.contacts ?? 0) > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
-                          {member.contacts ?? 0}
+                        <p className={`text-base font-bold tabular-nums ${(member.contacts ?? 0) > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                          <Cell id={member.id} col="c.contacts" v={member.contacts ?? 0} prefix={memoryPrefix} />
                         </p>
                         <p className="text-xs text-gray-700">
                           Contacts{' '}
@@ -305,32 +326,32 @@ export default function TeamScoreboardView({
                         </p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold ${(member.inspectionsSet ?? 0) > 0 ? 'text-orange-500' : 'text-gray-600'}`}>
-                          {member.inspectionsSet ?? 0}
+                        <p className={`text-base font-bold tabular-nums ${(member.inspectionsSet ?? 0) > 0 ? 'text-orange-500' : 'text-gray-600'}`}>
+                          <Cell id={member.id} col="c.set" v={member.inspectionsSet ?? 0} prefix={memoryPrefix} />
                         </p>
                         <p className="text-xs text-gray-700">Set</p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold ${(member.inspectionsReceived ?? 0) > 0 ? 'text-sky-600' : 'text-gray-600'}`}>
-                          {member.inspectionsReceived ?? 0}
+                        <p className={`text-base font-bold tabular-nums ${(member.inspectionsReceived ?? 0) > 0 ? 'text-sky-600' : 'text-gray-600'}`}>
+                          <Cell id={member.id} col="c.recv" v={member.inspectionsReceived ?? 0} prefix={memoryPrefix} />
                         </p>
                         <p className="text-xs text-gray-700">Recv.</p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
-                          {member.sits ?? 0}
+                        <p className={`text-base font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
+                          <Cell id={member.id} col="c.sits" v={member.sits ?? 0} prefix={memoryPrefix} />
                         </p>
                         <p className="text-xs text-gray-700">{sitsLabel(orgProfile)}</p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
-                          {member.sales}
+                        <p className={`text-base font-bold tabular-nums ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
+                          <Cell id={member.id} col="c.sales" v={member.sales} prefix={memoryPrefix} />
                         </p>
                         <p className="text-xs text-gray-700">Sales</p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold ${member.closeRate !== '—' && parseInt(member.closeRate) > 0 ? 'text-brand-700' : 'text-gray-600'}`}>
-                          {member.closeRate === '—' ? '—' : `${member.closeRate}%`}
+                        <p className={`text-base font-bold tabular-nums ${member.closeRate !== '—' && parseInt(member.closeRate) > 0 ? 'text-brand-700' : 'text-gray-600'}`}>
+                          <Pct id={member.id} col="c.close" text={member.closeRate} prefix={memoryPrefix} />
                         </p>
                         <p className="text-xs text-gray-700">
                           Close %{' '}
@@ -338,8 +359,8 @@ export default function TeamScoreboardView({
                         </p>
                       </div>
                       <div>
-                        <p className={`text-base font-bold ${member.efficiency !== '—' && parseInt(member.efficiency ?? '0') > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
-                          {member.efficiency === '—' ? '—' : `${member.efficiency}%`}
+                        <p className={`text-base font-bold tabular-nums ${member.efficiency !== '—' && parseInt(member.efficiency ?? '0') > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                          <Pct id={member.id} col="c.eff" text={member.efficiency} prefix={memoryPrefix} />
                         </p>
                         <p className="text-xs text-gray-700">
                           Effic. %{' '}
@@ -426,43 +447,43 @@ export default function TeamScoreboardView({
                           </div>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
-                            {member.doorsKnocked}
+                          <span className={`text-lg font-bold tabular-nums ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
+                            <Cell id={member.id} col="c.doors" v={member.doorsKnocked} prefix={memoryPrefix} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold ${(member.contacts ?? 0) > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
-                            {member.contacts ?? 0}
+                          <span className={`text-lg font-bold tabular-nums ${(member.contacts ?? 0) > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                            <Cell id={member.id} col="c.contacts" v={member.contacts ?? 0} prefix={memoryPrefix} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold ${(member.inspectionsSet ?? 0) > 0 ? 'text-orange-500' : 'text-gray-600'}`}>
-                            {member.inspectionsSet ?? 0}
+                          <span className={`text-lg font-bold tabular-nums ${(member.inspectionsSet ?? 0) > 0 ? 'text-orange-500' : 'text-gray-600'}`}>
+                            <Cell id={member.id} col="c.set" v={member.inspectionsSet ?? 0} prefix={memoryPrefix} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold ${(member.inspectionsReceived ?? 0) > 0 ? 'text-sky-600' : 'text-gray-600'}`}>
-                            {member.inspectionsReceived ?? 0}
+                          <span className={`text-lg font-bold tabular-nums ${(member.inspectionsReceived ?? 0) > 0 ? 'text-sky-600' : 'text-gray-600'}`}>
+                            <Cell id={member.id} col="c.recv" v={member.inspectionsReceived ?? 0} prefix={memoryPrefix} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
-                            {member.sits ?? 0}
+                          <span className={`text-lg font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
+                            <Cell id={member.id} col="c.sits" v={member.sits ?? 0} prefix={memoryPrefix} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
-                            {member.sales}
+                          <span className={`text-lg font-bold tabular-nums ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
+                            <Cell id={member.id} col="c.sales" v={member.sales} prefix={memoryPrefix} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold ${member.closeRate !== '—' && parseInt(member.closeRate) > 0 ? 'text-brand-700' : 'text-gray-600'}`}>
-                            {member.closeRate === '—' ? '—' : `${member.closeRate}%`}
+                          <span className={`text-lg font-bold tabular-nums ${member.closeRate !== '—' && parseInt(member.closeRate) > 0 ? 'text-brand-700' : 'text-gray-600'}`}>
+                            <Pct id={member.id} col="c.close" text={member.closeRate} prefix={memoryPrefix} />
                           </span>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <span className={`text-lg font-bold ${member.efficiency !== '—' && parseInt(member.efficiency ?? '0') > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
-                            {member.efficiency === '—' ? '—' : `${member.efficiency}%`}
+                          <span className={`text-lg font-bold tabular-nums ${member.efficiency !== '—' && parseInt(member.efficiency ?? '0') > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                            <Pct id={member.id} col="c.eff" text={member.efficiency} prefix={memoryPrefix} />
                           </span>
                         </td>
                       </tr>

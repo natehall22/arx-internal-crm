@@ -1,5 +1,7 @@
 import Link from 'next/link'
 
+import { CountTo } from '@/components/ui/count-to'
+
 import Nav from '@/components/Nav'
 import NeedsYouList from '@/components/ops/NeedsYouList'
 import { JOB_STATUS_CONFIG, jobStatusConfig, type JobStatus } from '@/lib/job-status'
@@ -89,12 +91,12 @@ export default function OpsDashboardView({
           <div className="flex flex-col gap-1 mb-4 sm:flex-row sm:items-center sm:justify-between">
             <h2 className="text-lg font-semibold text-gray-900">Job Pipeline</h2>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-              <span className="text-gray-700">{totalActive} active jobs</span>
+              <span className="text-gray-700 tabular-nums"><CountTo value={totalActive} memoryKey="opsview:active" /> active jobs</span>
               {urgentJobs > 0 && (
-                <span className="text-red-600 font-medium">🔴 {urgentJobs} urgent</span>
+                <span className="text-red-600 font-medium">🔴 <CountTo value={urgentJobs} memoryKey="opsview:urgent" /> urgent</span>
               )}
               {onHoldJobs > 0 && (
-                <span className={`font-medium ${JOB_STATUS_CONFIG.on_hold.color}`}>⏸ {onHoldJobs} on hold</span>
+                <span className={`font-medium ${JOB_STATUS_CONFIG.on_hold.color}`}>⏸ <CountTo value={onHoldJobs} memoryKey="opsview:hold" /> on hold</span>
               )}
             </div>
           </div>
@@ -102,8 +104,8 @@ export default function OpsDashboardView({
             {(['sold', 'materials', 'scheduled', 'in_progress', 'complete'] as JobStatus[]).filter((s) => materialsStep || s !== 'materials').map((status) => {
               const inner = (
                 <>
-                  <div className={`text-3xl font-bold ${JOB_STATUS_CONFIG[status].color}`}>
-                    {pipelineStats[status]}
+                  <div className={`text-3xl font-bold tabular-nums ${JOB_STATUS_CONFIG[status].color}`}>
+                    <CountTo value={pipelineStats[status] ?? 0} memoryKey={`opsview:${status}`} />
                   </div>
                   <div className={`text-sm font-medium ${JOB_STATUS_CONFIG[status].color}`}>
                     {PIPELINE_TILE_LABEL[status] ?? JOB_STATUS_CONFIG[status].label}
@@ -133,7 +135,7 @@ export default function OpsDashboardView({
           <div className="lg:col-span-2 bg-white rounded-xl shadow-sm border p-6">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-lg font-semibold text-gray-900">Today&apos;s Schedule</h2>
-              <span className="text-sm text-gray-700">{todaysJobsList.length} jobs</span>
+              <span className="text-sm text-gray-700 tabular-nums"><CountTo value={todaysJobsList.length} memoryKey="opsview:today" /> jobs</span>
             </div>
             {todaysJobsList.length === 0 ? (
               <div className="text-center py-8 text-gray-700">
@@ -230,7 +232,7 @@ export default function OpsDashboardView({
             <div className="bg-white rounded-xl shadow-sm border p-6">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-lg font-semibold text-gray-900">Materials Needed</h2>
-                <span className="text-sm text-gray-700">{materialsNeeded?.length || 0}</span>
+                <span className="text-sm text-gray-700 tabular-nums"><CountTo value={materialsNeeded?.length || 0} memoryKey="opsview:materials" /></span>
               </div>
               {!materialsNeeded || materialsNeeded.length === 0 ? (
                 <p className="text-gray-700 text-sm">All materials on track</p>

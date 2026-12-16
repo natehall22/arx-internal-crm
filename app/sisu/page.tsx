@@ -7,6 +7,8 @@ import { requireOrgFeaturePage } from '@/lib/org-features-server'
 import { createClient } from '@/lib/supabase/server'
 import Nav from '@/components/Nav'
 import IncentivesClient from './IncentivesClient'
+import { MotionMemoryProvider } from '@/components/ui/count-to'
+import { motionStartFor } from '@/lib/count-motion-server'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import { countDoorsForBadgeAward, countSalesForBadgeAward } from '@/lib/sisu-badge-counts'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
@@ -226,16 +228,18 @@ export default async function IncentivesPage() {
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
-      <IncentivesClient
-        profile={profile}
-        liveMetrics={liveMetrics}
-        goal={goal}
-        activeSpiffs={activeSpiffs}
-        earnedBadges={earnedBadges}
-        isSetterLike={isSetterLikeRole(profile.role)}
-        approvedBonuses={approvedBonuses}
-        metricsAsOf={metricsAsOf}
-      />
+      <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
+        <IncentivesClient
+          profile={profile}
+          liveMetrics={liveMetrics}
+          goal={goal}
+          activeSpiffs={activeSpiffs}
+          earnedBadges={earnedBadges}
+          isSetterLike={isSetterLikeRole(profile.role)}
+          approvedBonuses={approvedBonuses}
+          metricsAsOf={metricsAsOf}
+        />
+      </MotionMemoryProvider>
     </div>
   )
 }

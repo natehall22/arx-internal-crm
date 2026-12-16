@@ -2,6 +2,7 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 
 import { cn } from '@/lib/cn'
+import { TileCount } from '@/components/ui/count-to'
 import { computeStatChange } from '@/lib/stat-change'
 
 export type StatTone = 'neutral' | 'good' | 'warn' | 'bad'
@@ -30,6 +31,9 @@ const VALUE_TONE: Record<StatTone, string> = { neutral: 'text-ink', good: 'text-
 /**
  * The ONE number-tile row (Today, Dashboard, Billing, the Customer File overview): 2 across on a phone, at most 4 across from sm up.
  * Every tile is a real number from an existing loader; give it an `href` and it is a tap target to the list behind it.
+ * A tile whose `value` is a plain NUMBER (a count) moves: it counts up or down when it changes while the page is open, and from the
+ * value this person last saw when the page has a MotionMemoryProvider and the tile has a `key` (components/ui/tile-count.tsx).
+ * Money and text arrive as formatted strings, so they are drawn as written, never counted or remembered.
  * (Promoted from Today's KpiTiles; the old per-screen Tile/Kpi/Stat copies move onto this as their screens are restyled.)
  */
 export function StatTiles({ tiles, className, compact = false }: { tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean }) {
@@ -42,7 +46,7 @@ export function StatTiles({ tiles, className, compact = false }: { tiles: StatTi
         const body = (
           <div className={cn(compact ? 'h-full rounded-ui border border-surface-line bg-surface px-3 py-2' : 'h-full rounded-ui border border-surface-line bg-surface p-3', t.href && 'hover:bg-surface-subtle')} title={t.value === null ? 'Couldn’t load' : undefined}>
             <p className="text-ui-sm text-ink-muted">{t.label}</p>
-            <p className={cn(compact ? 'break-words text-ui-lg font-bold tabular-nums' : 'break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'])}>{t.value === null ? '—' : t.valueNode ?? t.value}</p>
+            <p className={cn(compact ? 'break-words text-ui-lg font-bold tabular-nums' : 'break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'])}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' ? <TileCount value={t.value} tileKey={t.key} /> : t.value)}</p>
             {change ? (
               <p data-testid="ticker-change" className={cn('text-ui-sm font-semibold', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
                 {ARROW[change.dir]}{change.dir === 'flat' ? '' : ' '}{change.text}

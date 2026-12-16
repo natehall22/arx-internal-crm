@@ -161,3 +161,14 @@ export function rankMoves(previous: readonly string[], next: readonly string[]):
   })
   return out
 }
+
+/**
+ * The order a board was in BEFORE the movement window (the server's `previous_rank`, lib/reporting/rankings.ts), as the ids in
+ * that order: the start of the rank slide when nothing was remembered. Rows with no previous rank (new on the board) are left
+ * out, so they appear instead of sliding. Ties keep the current order. null = nothing to slide from. Pure.
+ */
+export function previousRankOrder(rows: ReadonlyArray<{ id: string; previous_rank?: number | null }>): string[] | null {
+  const had = rows.map((r, i) => ({ id: r.id, prev: r.previous_rank, i })).filter((r): r is { id: string; prev: number; i: number } => typeof r.prev === 'number' && Number.isFinite(r.prev))
+  if (had.length < 2) return null
+  return had.sort((a, b) => a.prev - b.prev || a.i - b.i).map((r) => r.id)
+}

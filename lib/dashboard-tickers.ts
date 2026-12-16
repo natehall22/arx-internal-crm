@@ -16,16 +16,17 @@ export function classicTickers(
   opts: { canvassing: boolean; inspectionWord?: string }
 ): StatTile[] {
   const vs = 'vs last week'
-  const tile = (label: string, cur: number, prev: number | undefined, goal?: Goal): StatTile => ({
+  const tile = (key: string, label: string, cur: number, prev: number | undefined, goal?: Goal): StatTile => ({
+    key,
     label,
     value: cur,
     compare: { current: cur, previous: prev, vs },
     ...(goal && goal.goal > 0 ? { hint: `Goal ${goal.goal}`, tone: cur >= goal.goal ? ('good' as const) : undefined } : {}),
   })
   return [
-    ...(opts.canvassing ? [tile('Doors this week', current.doors, previous?.doors, goals.doors_knocked)] : []),
-    tile(`${opts.inspectionWord ?? 'Inspections'} set`, current.inspectionsSet, previous?.inspectionsSet, goals.inspections),
-    tile('Sits this week', current.sits, previous?.sits),
-    tile('Sales this week', current.sales, previous?.sales, goals.sales),
+    ...(opts.canvassing ? [tile('doors', 'Doors this week', current.doors, previous?.doors, goals.doors_knocked)] : []),
+    tile('inspections', `${opts.inspectionWord ?? 'Inspections'} set`, current.inspectionsSet, previous?.inspectionsSet, goals.inspections),
+    tile('sits', 'Sits this week', current.sits, previous?.sits),
+    tile('sales', 'Sales this week', current.sales, previous?.sales, goals.sales),
   ]
 }

@@ -2,7 +2,7 @@ import { act, render } from '@testing-library/react'
 
 import { CountTo, MotionMemoryProvider, decimalsOf, formatCount } from '@/components/ui/count-to'
 import { cardShowsMoney } from '@/lib/dashboard-cards'
-import { MOTION_COOKIE, MOTION_COOKIE_MAX_BYTES, clearMotionMemory, easeOutCubic, motionKey, motionFor, parseMotionCookie, rankMoves, readMotionMemory, serializeMotionCookie, tweenValue, withRemembered, writeMotionMemory } from '@/lib/count-motion'
+import { MOTION_COOKIE, MOTION_COOKIE_MAX_BYTES, clearMotionMemory, easeOutCubic, motionKey, motionFor, parseMotionCookie, previousRankOrder, rankMoves, readMotionMemory, serializeMotionCookie, tweenValue, withRemembered, writeMotionMemory } from '@/lib/count-motion'
 
 describe('count motion rules (pure)', () => {
   it('counts UP when the number rose and DOWN when it dropped, ending exactly on the value', () => {
@@ -26,6 +26,11 @@ describe('count motion rules (pure)', () => {
   })
   it('rank moves: who moved, from where to where (new rows do not slide)', () => {
     expect(Array.from(rankMoves(['a', 'b', 'c'], ['b', 'a', 'c', 'd']).entries())).toEqual([['b', { from: 1, to: 0 }], ['a', { from: 0, to: 1 }]])
+  })
+  it('previous ranks give the order a board slides from; rows new to the board and ties are handled', () => {
+    expect(previousRankOrder([{ id: 'a', previous_rank: 2 }, { id: 'b', previous_rank: 1 }, { id: 'c', previous_rank: null }, { id: 'd', previous_rank: 2 }])).toEqual(['b', 'a', 'd'])
+    expect(previousRankOrder([{ id: 'a', previous_rank: 1 }])).toBeNull()
+    expect(previousRankOrder([{ id: 'a' }, { id: 'b', previous_rank: null }])).toBeNull()
   })
   it('memory survives a broken storage (private mode): nothing remembered, nothing thrown', () => {
     const spy = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
@@ -87,6 +92,31 @@ describe('<CountTo>', () => {
     expect(container.textContent).toBe('20')
     step(1000)
     expect(container.textContent).toBe('5')
+  })
+  it('a number that arrives after the page (a dash until the fetch lands) counts from what this person last saw, then from the latest look', () => {
+    const { container, rerender } = withMemory(<CountTo value={null} memoryKey="ops:sold" />, { 'ops:sold': 4 })
+    expect(container.textContent).toBe('—')
+    const ui = (v: number | null) => <MotionMemoryProvider userId="u1" initial={mem({ 'ops:sold': 4 })}><CountTo value={v} memoryKey="ops:sold" /></MotionMemoryProvider>
+    rerender(ui(10))
+    step(450)
+    expect(Number(container.textContent)).toBeGreaterThan(4)
+    expect(Number(container.textContent)).toBeLessThan(10)
+    step(600)
+    expect(container.textContent).toBe('10')
+    flushWrites()
+    rerender(ui(null)) // the period changes: a dash while it loads
+    expect(container.textContent).toBe('—')
+    rerender(ui(30))
+    step(450)
+    expect(Number(container.textContent)).toBeGreaterThan(10) // from the last look (10), not from the page-load value (4)
+    step(600)
+    expect(container.textContent).toBe('30')
+  })
+  it('a number that arrives late with nothing remembered shows its real value (no count from a false 0)', () => {
+    const { container, rerender } = withMemory(<CountTo value={null} memoryKey="ops:new" />)
+    rerender(<MotionMemoryProvider userId="u1" initial={{}}><CountTo value={10} memoryKey="ops:new" /></MotionMemoryProvider>)
+    expect(container.textContent).toBe('10')
+    expect(frames).toHaveLength(0)
   })
   it('money: its real value at once, never remembered; a live change counts from the old value', () => {
     const { container, rerender } = withMemory(<CountTo value={5000} format="money" memoryKey="dash:sold" />, { 'dash:sold': 4000 })

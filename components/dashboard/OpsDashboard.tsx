@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+
+import { CountTo } from '@/components/ui/count-to'
 import Link from 'next/link'
 import type { User } from '@/lib/types/database'
 
@@ -187,7 +189,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
             <div className="flex items-center justify-between">
               <div className="min-w-0 flex-1">
                 <p className="text-xs sm:text-sm text-gray-700 truncate">Active Jobs</p>
-                <p className="text-xl sm:text-2xl font-bold text-gray-900">{stats.activeJobs}</p>
+                <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={stats.activeJobs} memoryKey="ops:active" /></p>
               </div>
               <div className="w-10 h-10 sm:w-12 sm:h-12 bg-purple-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
                 <svg className="w-5 h-5 sm:w-6 sm:h-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -201,7 +203,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
             <div className="flex items-center justify-between">
               <div className="min-w-0 flex-1">
                 <p className="text-xs sm:text-sm text-gray-700 truncate">Active Jobs</p>
-                <p className="text-xl sm:text-2xl font-bold text-gray-900">{stats.activeJobs}</p>
+                <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={stats.activeJobs} memoryKey="ops:active" /></p>
               </div>
               <div className="w-10 h-10 sm:w-12 sm:h-12 bg-purple-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
                 <svg className="w-5 h-5 sm:w-6 sm:h-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -217,7 +219,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
           <div className="flex items-center justify-between">
             <div className="min-w-0 flex-1">
               <p className="text-xs sm:text-sm text-gray-700 truncate">Open Work Orders</p>
-              <p className="text-xl sm:text-2xl font-bold text-gray-900">{stats.openWorkOrders}</p>
+              <p className="text-xl sm:text-2xl font-bold tabular-nums text-gray-900"><CountTo value={stats.openWorkOrders} memoryKey="ops:wo" /></p>
             </div>
             <div className="w-10 h-10 sm:w-12 sm:h-12 bg-blue-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
               <svg className="w-5 h-5 sm:w-6 sm:h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -233,7 +235,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
           <div className="flex items-center justify-between">
             <div className="min-w-0 flex-1">
               <p className="text-xs sm:text-sm text-gray-700 truncate">Pending Materials</p>
-              <p className="text-xl sm:text-2xl font-bold text-amber-600">{stats.pendingMaterials}</p>
+              <p className="text-xl sm:text-2xl font-bold tabular-nums text-amber-600"><CountTo value={stats.pendingMaterials} memoryKey="ops:mat" /></p>
             </div>
             <div className="w-10 h-10 sm:w-12 sm:h-12 bg-amber-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
               <svg className="w-5 h-5 sm:w-6 sm:h-6 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -289,7 +291,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
             <div className="min-w-0 flex-1">
               <p className="text-xs sm:text-sm text-gray-700 truncate">Jobs sold</p>
               <p className="text-xl sm:text-2xl font-bold text-emerald-700 tabular-nums">
-                {opsMetricsLoading ? '—' : opsMetrics.jobsSold}
+                <CountTo value={opsMetricsLoading ? null : opsMetrics.jobsSold} memoryKey={`ops:${opsTimeframe}:sold`} />
               </p>
             </div>
             <div className="w-10 h-10 sm:w-12 sm:h-12 bg-emerald-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -304,7 +306,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
             <div className="min-w-0 flex-1">
               <p className="text-xs sm:text-sm text-gray-700 truncate">Installations</p>
               <p className="text-xl sm:text-2xl font-bold text-sky-700 tabular-nums">
-                {opsMetricsLoading ? '—' : opsMetrics.installations}
+                <CountTo value={opsMetricsLoading ? null : opsMetrics.installations} memoryKey={`ops:${opsTimeframe}:inst`} />
               </p>
             </div>
             <div className="w-10 h-10 sm:w-12 sm:h-12 bg-sky-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
@@ -319,7 +321,7 @@ export default function OpsDashboard({ profile, canJobBoard }: OpsDashboardProps
             <div className="min-w-0 flex-1">
               <p className="text-xs sm:text-sm text-gray-700 truncate">Cancellations</p>
               <p className="text-xl sm:text-2xl font-bold text-rose-700 tabular-nums">
-                {opsMetricsLoading ? '—' : opsMetrics.cancellations}
+                <CountTo value={opsMetricsLoading ? null : opsMetrics.cancellations} memoryKey={`ops:${opsTimeframe}:cancel`} />
               </p>
             </div>
             <div className="w-10 h-10 sm:w-12 sm:h-12 bg-rose-100 rounded-full flex items-center justify-center flex-shrink-0 ml-2">
