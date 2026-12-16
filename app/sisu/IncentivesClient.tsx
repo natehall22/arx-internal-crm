@@ -188,7 +188,7 @@ function EarnedTrophyBadge({
 
   return (
     <div
-      className="rounded-2xl border p-4 flex flex-col items-center gap-2 text-center bg-gradient-to-b from-white to-surface-subtle"
+      className="min-w-0 rounded-2xl border p-3 sm:p-4 flex flex-col items-center gap-2 text-center bg-gradient-to-b from-white to-surface-subtle"
       style={{
         borderColor: `${colorHex}66`,
         boxShadow: `0 0 20px ${colorHex}20`,
@@ -200,7 +200,7 @@ function EarnedTrophyBadge({
       >
         <BadgeIcon badge={badgeStub} size="lg" />
       </div>
-      <p className="text-sm font-bold text-ink leading-tight line-clamp-2">{name}</p>
+      <p className="w-full text-xs sm:text-sm font-bold text-ink leading-tight break-words hyphens-auto line-clamp-3">{name}</p>
       {earnedDate && <p className="text-xs text-amber-800">Earned {earnedDate}</p>}
       <span className="text-[9px] font-black uppercase tracking-widest text-emerald-700 bg-emerald-50 border border-emerald-600 rounded-full px-2 py-0.5">
         EARNED
@@ -1029,7 +1029,7 @@ function BadgeItem({ badge }: { badge: BadgeWithEarned }) {
         <BadgeIcon badge={badge} size="sm" dimmed />
         <span className="absolute inset-0 flex items-center justify-center text-[10px]">🔒</span>
       </div>
-      <p className="text-xs font-medium text-gray-700 leading-tight line-clamp-2">{badge.name}</p>
+      <p className="w-full text-xs font-medium text-gray-700 leading-tight break-words hyphens-auto line-clamp-3">{badge.name}</p>
       {criteriaHint && (
         <p className="text-[10px] text-gray-600 leading-tight">{criteriaHint}</p>
       )}

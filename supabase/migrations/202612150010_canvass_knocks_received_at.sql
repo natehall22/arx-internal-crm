@@ -1,7 +1,7 @@
 -- Sisu Phase 1 (2026-12-15, Nathan): contests use the SERVER's receipt time.
 --
 -- canvass_knocks.created_at is the knock time the phone sends (log_canvass_knock clamps it to now − 30 days ..
--- now + 5 min; the canvass route now caps it at 7 days back). A phone with its clock set back can place a knock in a
+-- now + 5 min). A phone with its clock set back can place a knock in a
 -- past window. Heats (threshold contests) must place a knock by when the server got it, so this adds that instant.
 --
 -- NOT APPLIED. The owner applies it. Additive and nullable:

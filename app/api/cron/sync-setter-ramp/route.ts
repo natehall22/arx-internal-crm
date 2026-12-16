@@ -1,61 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { syncOrgSetterRampGates, syncSetterFloorBonuses } from '@/lib/sync-setter-ramp-core'
 import { verifyCronSecret } from '@/lib/cron-auth'
 import { loadCronOrgIds } from '@/lib/cron-orgs'
+import { profileAllowedOnThisDeployment } from '@/lib/auth'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { settleEndedHeats } from '@/lib/sisu-heats'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET(request: NextRequest) {
-  const authFailure = verifyCronSecret(request, 'sync-setter-ramp')
-  if (authFailure) return authFailure
+type PayResult = { orgs: number; gates: { weeksSynced: number } | null; floorBonuses: { floorWins: number; commissionWins: number; held: number } | null; error?: string }
 
-  const admin = createServiceClient()
-
-  const { data: orgRows, error: orgError } = await admin
-    .from('setter_ramp_enrollments')
-    .select('org_id')
-    .eq('status', 'active')
-
+/** Setter-ramp pay gates and floor bonuses (pay). Runs first so a slow heat settle can never starve it. */
+async function runPay(admin: SupabaseClient, cronOrgIds: Set<string> | null): Promise<PayResult> {
+  if (!cronOrgIds) return { orgs: 0, gates: null, floorBonuses: null, error: 'orgs fetch failed' }
+  const { data: orgRows, error: orgError } = await admin.from('setter_ramp_enrollments').select('org_id').eq('status', 'active')
   if (orgError) {
     console.error('[cron/sync-setter-ramp] Failed to fetch active orgs:', orgError.message)
-    return NextResponse.json({ error: orgError.message }, { status: 500 })
+    return { orgs: 0, gates: null, floorBonuses: null, error: orgError.message }
   }
-
-  // Only companies a background job may run for (lib/cron-orgs: active users, inside the deployment fence).
-  let cronOrgIds: Set<string>
-  try {
-    cronOrgIds = await loadCronOrgIds(admin)
-  } catch (err) {
-    console.error('[cron/sync-setter-ramp] Failed to load orgs:', err instanceof Error ? err.message : err)
-    return NextResponse.json({ error: 'orgs fetch failed' }, { status: 500 })
-  }
-  // Sisu heats that have ended are settled here too (one hourly Sisu job, no new cron): final counts for every eligible
-  // rep, qualification, then the heat moves to completed — so winning never depends on a rep opening the page.
-  const heats = { settled: 0, qualified: 0 }
-  for (const orgId of Array.from(cronOrgIds)) {
-    try {
-      if (!(await isOrgFeatureOn(orgId, 'incentives'))) continue
-      const r = await settleEndedHeats(admin, orgId)
-      heats.settled += r.settled
-      heats.qualified += r.qualified
-    } catch (err) {
-      console.error(`[cron/sync-setter-ramp] heat settle error for org ${orgId}:`, err instanceof Error ? err.message : err)
-    }
-  }
-
   const orgIds = Array.from(new Set((orgRows ?? []).map((r) => r.org_id as string))).filter((id) => cronOrgIds.has(id))
-  if (orgIds.length === 0) {
-    return NextResponse.json({ orgs: 0, gates: null, floorBonuses: null, heats })
-  }
+  if (orgIds.length === 0) return { orgs: 0, gates: null, floorBonuses: null }
 
   let weeksSynced = 0
   let floorWins = 0
   let commissionWins = 0
   let held = 0
-
   for (const orgId of orgIds) {
     try {
       const gateResult = await syncOrgSetterRampGates(admin, orgId)
@@ -63,7 +34,6 @@ export async function GET(request: NextRequest) {
     } catch (err) {
       console.error(`[cron/sync-setter-ramp] gate sync error for org ${orgId}:`, err instanceof Error ? err.message : err)
     }
-
     try {
       // Floor-vs-commission reconciliation only resolves once a period is
       // locked — see the KNOWN GAP note on getSetterPeriodCommissionTotal in
@@ -76,11 +46,57 @@ export async function GET(request: NextRequest) {
       console.error(`[cron/sync-setter-ramp] floor bonus sync error for org ${orgId}:`, err instanceof Error ? err.message : err)
     }
   }
+  return { orgs: orgIds.length, gates: { weeksSynced }, floorBonuses: { floorWins, commissionWins, held } }
+}
 
-  return NextResponse.json({
-    orgs: orgIds.length,
-    gates: { weeksSynced },
-    floorBonuses: { floorWins, commissionWins, held },
-    heats,
-  })
+/**
+ * Sisu heats that have ended are settled here too (one hourly Sisu job, no new cron): final counts for every eligible
+ * rep, qualification, then the heat moves to completed — so winning never depends on a rep opening the page. Runs
+ * AFTER pay, on its own: a failed enrollment read does not stop it, and if the company list fails it settles the
+ * companies that have an ended heat, inside the deployment fence.
+ */
+async function runSettle(admin: SupabaseClient, cronOrgIds: Set<string> | null): Promise<{ settled: number; qualified: number; error?: string }> {
+  const heats = { settled: 0, qualified: 0 }
+  let orgIds: string[]
+  if (cronOrgIds) orgIds = Array.from(cronOrgIds)
+  else {
+    // org-scope-ok: cross-company on purpose — which companies have an ended heat to settle (fenced below)
+    const { data, error } = await admin.from('spiff_programs').select('org_id').eq('status', 'active').lt('ends_at', new Date().toISOString())
+    if (error) {
+      console.error('[cron/sync-setter-ramp] heat settle: failed to list companies:', error.message)
+      return { ...heats, error: error.message }
+    }
+    orgIds = Array.from(new Set((data ?? []).map((r) => r.org_id as string))).filter((id) => profileAllowedOnThisDeployment(id))
+  }
+  for (const orgId of orgIds) {
+    try {
+      if (!(await isOrgFeatureOn(orgId, 'incentives'))) continue
+      const r = await settleEndedHeats(admin, orgId)
+      heats.settled += r.settled
+      heats.qualified += r.qualified
+    } catch (err) {
+      console.error(`[cron/sync-setter-ramp] heat settle error for org ${orgId}:`, err instanceof Error ? err.message : err)
+    }
+  }
+  return heats
+}
+
+export async function GET(request: NextRequest) {
+  const authFailure = verifyCronSecret(request, 'sync-setter-ramp')
+  if (authFailure) return authFailure
+
+  const admin = createServiceClient()
+
+  // Only companies a background job may run for (lib/cron-orgs: active users, inside the deployment fence).
+  let cronOrgIds: Set<string> | null = null
+  try {
+    cronOrgIds = await loadCronOrgIds(admin)
+  } catch (err) {
+    console.error('[cron/sync-setter-ramp] Failed to load orgs:', err instanceof Error ? err.message : err)
+  }
+
+  const pay = await runPay(admin, cronOrgIds)
+  const heats = await runSettle(admin, cronOrgIds)
+  const status = pay.error ? 500 : 200
+  return NextResponse.json({ ...pay, heats }, { status })
 }

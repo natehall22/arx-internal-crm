@@ -47,6 +47,8 @@ export interface HeatWithProgress {
   payout_amount?: number | null
   /** Scheduled pay date from linked payroll period. */
   payroll_pay_date?: string | null
+  /** How the reward reads to a rep (`formatReward`), e.g. "Gift card · $50" — sent to the iPhone app. */
+  reward_label?: string
 }
 
 export interface BadgeWithEarned extends IncentiveBadge {
@@ -115,16 +117,14 @@ type RewardFields = Pick<Heat, 'reward_type' | 'reward_amount' | 'reward_note'>
 /** Format a reward for display. */
 export function formatReward(spiff: RewardFields): string {
   if (spiff.reward_type === 'recognition') return 'Recognition'
+  const formatted =
+    spiff.reward_amount != null
+      ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(spiff.reward_amount)
+      : null
+  // A gift card always says it is a gift card (never read as dollars earned), with its value when there is one.
+  if (spiff.reward_type === 'gift_card') return formatted ? `Gift card · ${formatted}` : spiff.reward_note || 'Gift card'
   if (spiff.reward_note) return spiff.reward_note
-  if (spiff.reward_amount != null) {
-    const formatted = new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      maximumFractionDigits: 0,
-    }).format(spiff.reward_amount)
-    return spiff.reward_type === 'gift_card' ? `${formatted} Gift Card` : `${formatted} Cash`
-  }
-  return spiff.reward_type === 'gift_card' ? 'Gift Card' : 'Cash'
+  return formatted ? `${formatted} Cash` : 'Cash'
 }
 
 /** Days/hours remaining until a date string. */

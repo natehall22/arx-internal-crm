@@ -1,4 +1,5 @@
 import { sumCollectedCents } from '@/lib/job-collection'
+import { loadBoardDoors } from '@/lib/door-counts'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { fetchEffectiveSitOpportunitiesInPeriod } from '@/lib/dashboard-sit-metrics'
 import {
@@ -110,10 +111,9 @@ async function loadSitOutcomeSet(
 }
 
 /**
- * Org-wide doors in a period, read from the reporting view (`rpt_canvass_doors`: one row per knock, credited to
- * the person who knocked) — the same definition the dashboard and /reports use. An exact head count, so a
- * busy month can never be silently truncated at 1000 rows. Service-role client required (views are not
- * readable with a user token).
+ * Org-wide doors in a period: the board-door rule (lib/door-counts.ts `loadBoardDoors` — a pinned knock, bulk imports
+ * out, a return visit within the company's repeat window counted once), the same doors as the dashboard and Sisu.
+ * Paged, so a busy month is never cut at 1000 rows. Service-role client required.
  */
 async function countDoorsInPeriod(
   supabase: SupabaseClient,
@@ -121,36 +121,17 @@ async function countDoorsInPeriod(
   startIso: string,
   endIso: string
 ): Promise<number> {
-  const { count, error } = await supabase
-    .from('rpt_canvass_doors')
-    .select('knock_id', { count: 'exact', head: true })
-    .eq('org_id', orgId)
-    .gte('knocked_at', startIso)
-    .lt('knocked_at', endIso)
-  if (error) throw error
-  return count ?? 0
+  return (await loadBoardDoors(supabase, orgId, { start: startIso, end: endIso })).length
 }
 
-/** Paginated door timestamps (one per knock) for forecast history — a period this long can exceed 1000 rows. */
+/** Door times (one per door, board-door rule) for forecast history. */
 async function fetchAllDoorTimes(
   supabase: SupabaseClient,
   orgId: string,
   startIso: string,
   endIso: string
 ): Promise<string[]> {
-  const rows = await fetchSupabaseAllPages<{ knocked_at: string }>(async (from, to) =>
-    supabase
-      .from('rpt_canvass_doors')
-      .select('knocked_at, knock_id')
-      .eq('org_id', orgId)
-      .gte('knocked_at', startIso)
-      .lt('knocked_at', endIso)
-      // knock_id tiebreaker: knocked_at alone isn't unique, so ties need a stable secondary sort.
-      .order('knocked_at', { ascending: true })
-      .order('knock_id', { ascending: true })
-      .range(from, to)
-  )
-  return rows.map((r) => r.knocked_at)
+  return (await loadBoardDoors(supabase, orgId, { start: startIso, end: endIso })).map((d) => d.at).sort()
 }
 
 async function fetchInspectionSets(

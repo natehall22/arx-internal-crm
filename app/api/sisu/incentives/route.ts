@@ -11,6 +11,7 @@ import type {
   HeatWithProgress,
   UserIncentiveGoal,
 } from '@/lib/incentive-metrics'
+import { formatReward } from '@/lib/incentive-metrics'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -176,6 +177,8 @@ export async function GET() {
         ...s,
         currentValue: ach ? Number(ach.current_value) : 0,
         qualified: ach?.qualified ?? false,
+        // How the reward reads to the rep (iPhone shows this as is): "Gift card · $50", "$100 Cash", "Recognition".
+        reward_label: formatReward(s),
         // Only a CASH heat carries an amount, and it is a win pending payroll approval — never "paid".
         payout_amount: s.reward_type === 'cash' && ach?.payout_amount != null ? Number(ach.payout_amount) : null,
         payroll_pay_date: periodId ? payDateByPeriodId.get(periodId) ?? null : null,

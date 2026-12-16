@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { getDateRangeForTimeFrame, getDateRangeWithDebug, getCustomDateRange } from '@/lib/date-ranges'
-import { isLeaderboardScope } from '@/lib/dashboard-member-scope'
+import { canSeeTeamScoreboard, isLeaderboardScope } from '@/lib/dashboard-member-scope'
+import { isOrgFeatureOn } from '@/lib/org-features-server'
 import { rankReps, teamScoreboard } from '@/lib/reporting/rankings'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgTimeZone } from '@/lib/timezone'
@@ -42,10 +43,16 @@ export async function GET(request: NextRequest) {
           ? getDateRangeWithDebug(timeframe, zone)
           : getDateRangeForTimeFrame(timeframe, zone, false)
 
+    // A picked scope is honoured only for people who see the scoreboard, or who use Sisu (incentives on), where every
+    // rep may pick Team / Region / National. Everyone else (crew leads, field techs…) gets their default scope.
+    const pickedScope =
+      isLeaderboardScope(rawScope) && (canSeeTeamScoreboard(profile) || (await isOrgFeatureOn(profile.org_id, 'incentives')))
+        ? rawScope
+        : null
     const ranked = await rankReps(supabase, {
       orgId: profile.org_id,
       viewer: { id: profile.id, role: profile.role },
-      scope: isLeaderboardScope(rawScope) ? rawScope : null,
+      scope: pickedScope,
       period: { start: dateRange.start, end: dateRange.end },
       timeZone: zone,
       roster: 'everyone',

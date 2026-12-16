@@ -27,7 +27,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { firstForeignRef } from '@/lib/supabase/org-db'
 import { resolveCompanyRecipient } from '@/lib/company-recipient'
 import { isCanvassDoorEligible } from '@/lib/canvass-lead-attribution'
-import { FIELD_KNOCK_MAX_CLOCK_SKEW_MS, knockSourceToLog } from '@/lib/door-counts'
+import { knockSourceToLog } from '@/lib/door-counts'
 import { isContactScoped, LEAD_CONTACT_FIELDS, myLeadIds } from '@/lib/contact-scope'
 import { categoryScopeOf, leadInScope } from '@/lib/category-scope'
 
@@ -713,17 +713,12 @@ export async function POST(request: Request) {
     // undefined lets the server stamp NOW() — a slightly-wrong timestamp beats a lost door.
     const knockedAtRaw = typeof body.knocked_at === 'string' ? body.knocked_at : undefined
     const knockedAtParsed = knockedAtRaw ? new Date(knockedAtRaw) : null
-    // Backdating cap (Sisu Phase 1, 2026-12-15): a knock time more than FIELD_KNOCK_MAX_CLOCK_SKEW_MS (7 days) in the
-    // past is not trusted for screens either; the server's time is used instead (an offline batch older than a week
-    // lands on the day it synced). Contests never use this time at all (canvass_knocks.received_at).
     const knockedAt =
-      knockedAtParsed &&
-      Number.isFinite(knockedAtParsed.getTime()) &&
-      knockedAtParsed.getTime() >= Date.now() - FIELD_KNOCK_MAX_CLOCK_SKEW_MS
+      knockedAtParsed && Number.isFinite(knockedAtParsed.getTime())
         ? knockedAtParsed.toISOString()
         : undefined
     if (knockedAtRaw && !knockedAt) {
-      console.error('Ignoring unparseable or over-7-days-old knocked_at, falling back to server time:', knockedAtRaw)
+      console.error('Ignoring unparseable knocked_at, falling back to server time:', knockedAtRaw)
     }
     if (isCanvassDoorEligible({ source: leadRow.source, canvass_disposition: newDisposition })) {
       // The knock is always credited to the authenticated caller — never to the pin's frozen

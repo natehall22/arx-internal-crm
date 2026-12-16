@@ -6,12 +6,19 @@
  *  - Metrics are the board's counts only: doors, appointments set, appointments sat, sales. Revenue, close rate and
  *    upgrades are not offered (old rows keep their value; they are no longer computed).
  *  - Dates are calendar days in the COMPANY's zone: the start is local midnight, the end is the end of the local day.
- *  - Only payroll admins (PAYROLL_ADMIN_ROLES) may put money on a heat (a cash or gift-card reward, or any amount).
+ *  - Only owners / admins may put money on a heat (a cash or gift-card reward, or any amount); operations may not.
  *    Everyone else who runs Sisu may create recognition heats.
  */
 import { getCustomDateRange } from '@/lib/date-ranges'
 import { isCalendarDateString } from '@/lib/time-frames'
 import type { HeatRewardType, HeatStatus, HeatTriggerMetric } from '@/lib/types/incentive'
+import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
+import { isSuperAdmin, type SuperAdminProfile } from '@/lib/super-admin'
+
+/** Who may put money (cash or gift card) on a heat: owners / admins only — not operations (owner, 2026-12-16). */
+export function mayPutMoneyOnHeat(profile: NonNullable<SuperAdminProfile> & { role?: string | null }): boolean {
+  return isOrgSuperuserRoleSlug(profile.role) || isSuperAdmin(profile)
+}
 
 /** Metrics a heat may be created or edited to use — the same counts as the leaderboard. */
 export const HEAT_METRICS = ['doors_knocked', 'inspections_set', 'inspections_sat', 'closed_sales'] as const satisfies readonly HeatTriggerMetric[]
@@ -167,7 +174,7 @@ export function cleanHeatInput(
     return {
       ok: false,
       status: 403,
-      error: 'Only an owner, admin or operations can put a cash or gift-card reward on a heat. Make it a recognition heat, or ask the office.',
+      error: 'Only an owner or admin can put a cash or gift-card reward on a heat. Make it a recognition heat, or ask the office.',
     }
   }
   return { ok: true, row }

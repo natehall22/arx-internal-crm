@@ -15,6 +15,7 @@ import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { getContactDispositionIdSet } from '@/lib/sales-metrics'
 import { fetchPeriodMetricRows, summarizePeriodRows } from '@/lib/reporting/period-metrics'
 import { rankReps, teamScoreboard } from '@/lib/reporting/rankings'
+import { canSeeTeamScoreboard } from '@/lib/dashboard-member-scope'
 import { isOrgSuperuserRoleSlug, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { createServiceClient } from '@/lib/supabase/service'
 import { clientOrgProfile, loadOrgProfile } from '@/lib/org-profile'
@@ -291,9 +292,10 @@ export default async function DashboardPage() {
   const canvassingOn = orgFeatures.canvassing
   // Team scoreboard: THE ranking function (lib/reporting/rankings.ts), the same one /api/dashboard/team-stats and the Sisu
   // leaderboard read, over the rows already loaded above. Scope = the viewer's default (owners/admins the company,
-  // regional managers their region, everyone else their team in the manager chain), so everyone has a scoreboard.
-  const canViewTeamLeaderboard = true
-  const board = teamScoreboard(
+  // regional managers their region, everyone else their team in the manager chain). Who sees the card is unchanged.
+  const canViewTeamLeaderboard = canSeeTeamScoreboard(profile)
+  const board = canViewTeamLeaderboard
+    ? teamScoreboard(
     await rankReps(createServiceClient(), {
       orgId: profile.org_id,
       viewer: { id: profile.id, role: profile.role },
@@ -303,9 +305,10 @@ export default async function DashboardPage() {
       rows: periodRows,
     })
   )
+    : null
   // Setter stats only exist for door-knocking companies: otherwise setter rows are neither built nor sent to the browser.
-  const setterTeamStats = canvassingOn ? board.setterStats : []
-  const closerTeamStats = board.closerStats
+  const setterTeamStats = board && canvassingOn ? board.setterStats : []
+  const closerTeamStats = board ? board.closerStats : []
   const teamMemberStats = [...setterTeamStats, ...closerTeamStats]
 
   // Data is already filtered by date in queries, so use directly

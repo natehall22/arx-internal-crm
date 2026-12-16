@@ -11,8 +11,9 @@ import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import { defaultLeaderboardScope, resolveScopeMembers, type OrgPerson } from '@/lib/dashboard-member-scope'
 import { countBoardDoors, DOOR_REPEAT_MINUTES_DEFAULT, doorRepeatMinutes, loadBoardDoors, type BoardKnock } from '@/lib/door-counts'
 import { assignRanks, laneForPerson, movementCutoff, rankReps } from '@/lib/reporting/rankings'
-import { cleanHeatInput, heatDay, heatWindow, HEAT_METRICS } from '@/lib/sisu-heat-input'
-import { heatWindowExclusive, settleEndedHeats } from '@/lib/sisu-heats'
+import { cleanHeatInput, heatDay, heatWindow, HEAT_METRICS, mayPutMoneyOnHeat } from '@/lib/sisu-heat-input'
+import { formatReward } from '@/lib/incentive-metrics'
+import { heatWindowExclusive, recordHeatProgress, settleEndedHeats } from '@/lib/sisu-heats'
 
 jest.mock('@/lib/push-apns', () => ({ sendPushToUserBackground: jest.fn() }))
 
@@ -175,6 +176,16 @@ describe('loadBoardDoors: windows, look-back, receipt time', () => {
     const doors = await loadBoardDoors(db.client as never, 'org-a', window)
     expect(doors.map((d) => d.at)).toEqual(['2026-12-15T17:00:00Z'])
   })
+  it('a chain that starts before the window is judged from its first knock (read back a full day)', async () => {
+    const start = '2026-12-15T15:00:00.000Z' // 10:00 local
+    const w = { start, end: '2026-12-16T05:00:00.000Z' }
+    // 9:30 counted, 10:20 is its repeat, 11:10 is a new visit
+    let db = knockDb([kr('a', '2026-12-15T14:30:00Z'), kr('b', '2026-12-15T15:20:00Z'), kr('c', '2026-12-15T16:10:00Z')])
+    expect((await loadBoardDoors(db.client as never, 'org-a', w)).map((d) => d.at)).toEqual(['2026-12-15T16:10:00Z'])
+    // 8:40 counted, 9:30 its repeat, 10:20 a new visit — a 60-minute read-back would miss 8:40 and drop 10:20
+    db = knockDb([kr('a', '2026-12-15T13:40:00Z'), kr('b', '2026-12-15T14:30:00Z'), kr('c', '2026-12-15T15:20:00Z')])
+    expect((await loadBoardDoors(db.client as never, 'org-a', w)).map((d) => d.at)).toEqual(['2026-12-15T15:20:00Z'])
+  })
   it('contests use the server receipt time: a phone-backdated knock cannot land in a past window', async () => {
     // knocked "yesterday" on the phone, received today → in today's contest window, not yesterday's
     const db = knockDb([
@@ -265,6 +276,19 @@ describe('heat input: allowlist, dates, threshold, status, roles, money gate', (
     expect(cleanHeatInput({ ...ok, starts_at: '2026-12-01T00:00:00Z' }, ctx).ok).toBe(false)
     expect(cleanHeatInput({ ...ok, name: '  ' }, ctx).ok).toBe(false)
   })
+  it('only owners / admins may put money on a heat (operations may not, though it is a payroll role)', () => {
+    expect(mayPutMoneyOnHeat({ role: 'admin' })).toBe(true)
+    expect(mayPutMoneyOnHeat({ role: 'owner' })).toBe(true)
+    expect(mayPutMoneyOnHeat({ role: 'operations' })).toBe(false)
+    expect(mayPutMoneyOnHeat({ role: 'operations', is_super_admin: true })).toBe(true)
+    expect(mayPutMoneyOnHeat({ role: 'sales_manager' })).toBe(false)
+  })
+  it('a gift card reads as a gift card with its value, never as cash', () => {
+    expect(formatReward({ reward_type: 'gift_card', reward_amount: 50, reward_note: 'Amazon' })).toBe('Gift card · $50')
+    expect(formatReward({ reward_type: 'gift_card', reward_amount: null, reward_note: 'Amazon card' })).toBe('Amazon card')
+    expect(formatReward({ reward_type: 'cash', reward_amount: 100, reward_note: null })).toBe('$100 Cash')
+    expect(formatReward({ reward_type: 'recognition', reward_amount: null, reward_note: null })).toBe('Recognition')
+  })
   it('cash or gift-card money needs a payroll admin (403 otherwise); a payroll admin may set it', () => {
     const cash = { ...ok, reward_type: 'cash', reward_amount: 250 }
     expect(cleanHeatInput(cash, ctx)).toMatchObject({ ok: false, status: 403 })
@@ -280,6 +304,23 @@ describe('heat input: allowlist, dates, threshold, status, roles, money gate', (
     const recog = { ...existing, reward_type: 'recognition' as const, reward_amount: null }
     expect(cleanHeatInput({ starts_at: '2027-02-01' }, { mode: 'patch', existing: recog, canSetMoney: false, timeZone: NY }).ok).toBe(false)
     expect(cleanHeatInput({ ends_at: '2026-12-20' }, { mode: 'patch', existing: recog, canSetMoney: false, timeZone: NY })).toMatchObject({ ok: true, row: { ends_at: '2026-12-21T04:59:59.999Z' } })
+  })
+})
+
+describe('Reports view migration is the SQL twin of the board-door rule (not applied yet)', () => {
+  const sql = readFileSync(join(process.cwd(), 'supabase/migrations/202612150020_rpt_canvass_doors_board_rule.sql'), 'utf8')
+  it('pin required, CSV out, the same repeat setting and default, chained from the last counted knock, same columns', () => {
+    expect(sql).toMatch(/CREATE OR REPLACE VIEW rpt_canvass_doors/)
+    expect(sql).toMatch(/l\.lat IS NOT NULL\s+AND l\.lng IS NOT NULL/)
+    expect(sql).toMatch(/<> 'csv_import'/)
+    expect(sql).toMatch(/canvass_knock_is_door_eligible\(kn\.source, kn\.disposition\)/)
+    expect(sql).toMatch(/'sisu' ->> 'doorRepeatMinutes'/)
+    expect(sql).toMatch(new RegExp(`ELSE ${DOOR_REPEAT_MINUTES_DEFAULT}\\b`))
+    expect(sql).toMatch(/<= 1440/)
+    expect(sql).toMatch(/ORDER BY kn\.created_at, kn\.id/)
+    expect(sql).toMatch(/w\.last_counted_at >= n\.repeat_window/)
+    const cols = sql.slice(sql.lastIndexOf('SELECT\n  w.org_id'), sql.indexOf('FROM walk w\nLEFT JOIN'))
+    expect(cols.replace(/\s+/g, ' ').trim()).toBe('SELECT w.org_id, w.id AS knock_id, w.created_at AS knocked_at, w.user_id, u.full_name AS rep, w.disposition, w.source')
   })
 })
 
@@ -388,5 +429,68 @@ describe('end-of-heat settle', () => {
     // a second run is a no-op
     expect(await settleEndedHeats(db.client as never, 'org-a', now)).toEqual({ settled: 0, qualified: 0 })
     expect(db.tables.notifications).toHaveLength(3)
+  })
+
+  it('two settles interleaved send ONE message per winner and never move qualified_at', async () => {
+    const seed = () =>
+      createFakeDb(
+        {
+          orgs: [{ id: 'org-a', settings: {}, timezone: NY }],
+          users: [{ id: 's1', org_id: 'org-a', full_name: 'Sam', role: 'setter', manager_user_id: null, show_in_reports: true, active: true }],
+          leads: [],
+          canvass_knocks: [],
+          rpt_inspection_sets: [{ org_id: 'org-a', appointment_id: 'a1', setter_user_id: 's1', closer_user_id: null, set_at: '2026-12-10T15:00:00Z' }],
+          rpt_sits: [],
+          rpt_sales: [],
+          rpt_appointments: [],
+          spiff_programs: [
+            { id: 'h1', org_id: 'org-a', name: 'One set', trigger_metric: 'inspections_set', threshold: 1, reward_type: 'recognition', reward_amount: null, reward_note: null, eligible_roles: [], starts_at: '2026-12-07T05:00:00.000Z', ends_at: '2026-12-14T04:59:59.999Z', status: 'active' },
+          ],
+          spiff_achievements: [],
+          notifications: [],
+        },
+        { relations: { canvass_knocks: { leads: { table: 'leads', fk: 'lead_id' } } } }
+      )
+    const db = seed()
+    await Promise.all([
+      settleEndedHeats(db.client as never, 'org-a', new Date('2026-12-15T12:00:00Z')),
+      settleEndedHeats(db.client as never, 'org-a', new Date('2026-12-15T12:00:01Z')),
+    ])
+    expect(db.tables.notifications).toHaveLength(1)
+    expect(db.tables.spiff_achievements).toHaveLength(1)
+    const firstAt = db.tables.spiff_achievements[0].qualified_at
+    expect(db.tables.spiff_achievements[0].qualified).toBe(true)
+    // a later writer with a stale picture (heat reopened) cannot reset or re-stamp the qualification
+    db.tables.spiff_programs[0].status = 'active'
+    await settleEndedHeats(db.client as never, 'org-a', new Date('2026-12-15T13:00:00Z'))
+    expect(db.tables.spiff_achievements[0].qualified_at).toBe(firstAt)
+    expect(db.tables.notifications).toHaveLength(1)
+  })
+  it('a writer holding a STALE read (not yet qualified) cannot reset the qualification or send a second message', async () => {
+    const T0 = '2026-12-15T12:00:00.000Z'
+    const db = createFakeDb({
+      spiff_achievements: [{ id: 'x', org_id: 'org-a', spiff_program_id: 'h1', user_id: 's1', current_value: 1, qualified: true, qualified_at: T0 }],
+      notifications: [],
+    })
+    // The progress read sees the row as it was before another writer qualified it.
+    const base = db.client as any
+    const stale = {
+      ...base,
+      from: (t: string) => {
+        const q = base.from(t)
+        if (t !== 'spiff_achievements') return q
+        const select = q.select.bind(q)
+        q.select = (cols: string) => {
+          if (!cols.includes('current_value')) return select(cols)
+          const chain: any = { eq: () => chain, in: async () => ({ data: [{ user_id: 's1', current_value: 0, qualified: false, qualified_at: null }], error: null }) }
+          return chain
+        }
+        return q
+      },
+    }
+    const heat = { id: 'h1', org_id: 'org-a', name: 'One set', trigger_metric: 'inspections_set', threshold: 1, reward_type: 'recognition', reward_amount: null, reward_note: null, eligible_roles: [], starts_at: T0, ends_at: T0, status: 'active' } as never
+    await recordHeatProgress(stale as never, heat, new Map([['s1', 2]]), { nowIso: '2026-12-15T13:00:00.000Z' })
+    expect(db.tables.spiff_achievements[0]).toMatchObject({ qualified: true, qualified_at: T0, current_value: 2 })
+    expect(db.tables.notifications).toHaveLength(0)
   })
 })

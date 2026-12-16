@@ -129,7 +129,6 @@ export const SUPPORT_OWN_TOKEN_ROUTES: readonly string[] = [
   '/api/close-appointments/context',
   '/api/close-appointments/outcomes',
   '/api/close-appointments/submit',
-  '/api/dashboard/team-stats',
   '/api/financing-programs',
   '/api/financing-programs/estimate',
   '/api/inspections/outcomes',

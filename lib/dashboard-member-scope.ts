@@ -130,3 +130,12 @@ export function resolveScopeMembers(people: OrgPerson[], viewerId: string, scope
   }
   return { scope, memberIds, rootId, fallback }
 }
+
+/**
+ * Who sees the dashboard Team scoreboard — the same people as before the manager-chain move (owner, 2026-12-16):
+ * owners/admins, sales and regional managers, and anyone on a team (`team_id`). One helper for the page and team-stats.
+ */
+export function canSeeTeamScoreboard(profile: { role?: string | null; team_id?: string | null }): boolean {
+  const role = String(profile.role ?? '').toLowerCase().trim()
+  return isOrgSuperuserRoleSlug(role) || role === 'sales_manager' || role === 'regional_manager' || !!profile.team_id
+}

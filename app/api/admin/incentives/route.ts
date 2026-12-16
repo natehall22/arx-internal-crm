@@ -3,13 +3,13 @@ import { requireAuthApi } from '@/lib/auth'
 import { isOrgFeatureOn, orgFeatureOffResponse } from '@/lib/org-features-server'
 import { isSisuAdminRole } from '@/lib/sisu-admin-access'
 import { createServiceClient } from '@/lib/supabase/service'
-import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
-import { cleanHeatInput, heatDay, HEAT_METRICS } from '@/lib/sisu-heat-input'
+import { cleanHeatInput, heatDay, HEAT_METRICS, mayPutMoneyOnHeat } from '@/lib/sisu-heat-input'
 
 export const dynamic = 'force-dynamic'
 
-type AdminContext = { userId: string; orgId: string; role: string }
+/** canSetMoney: only owners / admins may put money (cash or gift card) on a heat (owner, 2026-12-16). Not PAYROLL_ADMIN_ROLES (that includes operations). */
+type AdminContext = { userId: string; orgId: string; role: string; canSetMoney: boolean }
 
 /**
  * Resolves the caller once — identity, active check, role and org in a single pass.
@@ -30,7 +30,7 @@ async function requireIncentivesAdmin(): Promise<AdminContext | NextResponse> {
   if (!profile.org_id) {
     return NextResponse.json({ error: 'No org found' }, { status: 400 })
   }
-  return { userId: profile.id, orgId: profile.org_id, role: profile.role }
+  return { userId: profile.id, orgId: profile.org_id, role: profile.role, canSetMoney: mayPutMoneyOnHeat(profile) }
 }
 
 /** Sisu incentives switched off (Settings → Features): heats/badges/payout reads and every write are refused. */
@@ -110,7 +110,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     heats,
     // What this person may set (the form hides what the route would refuse).
-    heatOptions: { metrics: HEAT_METRICS, canSetMoneyReward: isPayrollAdminRole(authResult.role) },
+    heatOptions: { metrics: HEAT_METRICS, canSetMoneyReward: authResult.canSetMoney },
     cycles: cyclesRes.data ?? [],
     badges: badgesRes.data ?? [],
     users: usersRes.data ?? [],
@@ -133,10 +133,10 @@ export async function POST(req: NextRequest) {
 
   if (resource === 'heat_program') {
     // ONE validator (lib/sisu-heat-input.ts): metric allowlist, company-zone days, threshold, status, roles, and only
-    // payroll admins may put money on a heat.
+    // owners / admins may put money on a heat.
     const cleaned = cleanHeatInput(rest, {
       mode: 'create',
-      canSetMoney: isPayrollAdminRole(authResult.role),
+      canSetMoney: authResult.canSetMoney,
       timeZone: await loadOrgTimeZone(admin, orgId),
     })
     if (!cleaned.ok) return NextResponse.json({ error: cleaned.error }, { status: cleaned.status })
@@ -242,7 +242,7 @@ export async function PATCH(req: NextRequest) {
     const cleaned = cleanHeatInput(rest, {
       mode: 'patch',
       existing: { ...existing, reward_amount: existing.reward_amount != null ? Number(existing.reward_amount) : null },
-      canSetMoney: isPayrollAdminRole(authResult.role),
+      canSetMoney: authResult.canSetMoney,
       timeZone: await loadOrgTimeZone(admin, orgId),
     })
     if (!cleaned.ok) return NextResponse.json({ error: cleaned.error }, { status: cleaned.status })

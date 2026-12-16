@@ -75,8 +75,8 @@ export async function computeHeatValues(admin: SupabaseClient, heat: HeatLite, p
 }
 
 /**
- * Write progress and qualify. Progress is an upsert that never touches `qualified`; the false → true flip is a
- * conditional update, so only one writer (sync or settle) wins and sends the "You hit it." message.
+ * Write progress and qualify. Progress writes only `current_value` (insert-if-missing, then update); the false → true
+ * flip is a conditional update (`qualified = false`), so only one writer (sync or settle) wins and sends the message.
  */
 export async function recordHeatProgress(
   admin: SupabaseClient,
@@ -103,19 +103,23 @@ export async function recordHeatProgress(
     // Settle writes only people with something to record (no rows of zeros for everyone in the company).
     if (opts.onlyChanged && !prev && value <= 0) continue
     const previouslyQualified = prev?.qualified === true
-    // org-scope-ok: the heat was loaded company-scoped and its org_id is stamped on the row; the key (heat, person) belongs to that heat
-    const { error: upsertError } = await admin.from('spiff_achievements').upsert(
-      {
-        org_id: heat.org_id,
-        spiff_program_id: heat.id,
-        user_id: userId,
-        current_value: value,
-        qualified: previouslyQualified,
-        qualified_at: prev?.qualified_at ?? null,
-      },
-      { onConflict: 'spiff_program_id,user_id' }
-    )
-    if (upsertError) throw new Error(upsertError.message)
+    // Progress writes ONLY current_value. `qualified` / `qualified_at` change only through the conditional flip below,
+    // so a writer holding a stale read can never reset a qualification (and re-send the message).
+    if (!prev) {
+      // org-scope-ok: the heat was loaded company-scoped and its org_id is stamped on the row; the key (heat, person) belongs to that heat
+      const { error: insertError } = await admin.from('spiff_achievements').upsert(
+        { org_id: heat.org_id, spiff_program_id: heat.id, user_id: userId, current_value: value, qualified: false, qualified_at: null },
+        { onConflict: 'spiff_program_id,user_id', ignoreDuplicates: true }
+      )
+      if (insertError) throw new Error(insertError.message)
+    }
+    const { error: valueError } = await admin
+      .from('spiff_achievements')
+      .update({ current_value: value })
+      .eq('org_id', heat.org_id)
+      .eq('spiff_program_id', heat.id)
+      .eq('user_id', userId)
+    if (valueError) throw new Error(valueError.message)
 
     let didQualify = false
     if (!previouslyQualified && value >= threshold) {
@@ -134,7 +138,8 @@ export async function recordHeatProgress(
     out.push({
       spiff_program_id: heat.id,
       current_value: value,
-      qualified: previouslyQualified || didQualify,
+      // A lost flip means another writer already qualified this person.
+      qualified: previouslyQualified || value >= threshold,
       qualified_at: didQualify ? opts.nowIso : prev?.qualified_at ?? null,
     })
   }

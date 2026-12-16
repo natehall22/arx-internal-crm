@@ -248,7 +248,7 @@ function HeatStep2({
 }: {
   form: HeatFormState
   setForm: React.Dispatch<React.SetStateAction<HeatFormState>>
-  /** Only payroll admins may put money on a heat; others see recognition only (the route enforces the same rule). */
+  /** Only owners / admins may put money on a heat; others see recognition only (the route enforces the same rule). */
   canSetMoney: boolean
 }) {
   return (
@@ -274,7 +274,7 @@ function HeatStep2({
         </div>
       </div>
       {!canSetMoney && (
-        <p className="text-sm text-slate-300">Cash and gift-card rewards are set by an owner, admin or operations.</p>
+        <p className="text-sm text-slate-300">Cash and gift-card rewards are set by an owner or admin.</p>
       )}
       {form.reward_type !== 'recognition' && (
         <div>

@@ -188,10 +188,12 @@ export async function countUserDoorKnocks(
 //    {@link DOOR_REPEAT_MINUTES_DEFAULT}). 10:00 + 10:20 = 1 door; 10:00 + 13:00 = 2 doors. The window is measured from
 //    the last counted knock, so 10:00, 10:50, 11:10 = 2 doors (10:00 and 11:10).
 //  - Contests (heats) place a knock in a window by the SERVER's receipt time (`received_at`), never the phone's clock;
-//    display boards place it by the knock time (`created_at`, which the canvass route caps at 7 days in the past).
+//    display boards place it by the knock time (`created_at`).
 
 /** Minutes after a counted knock during which the same rep's next knock on the same pin is the same visit. */
 export const DOOR_REPEAT_MINUTES_DEFAULT = 60
+/** How far before a window board doors are read back, so a chain of repeat visits is judged from its start. */
+export const DOOR_LOOKBACK_MINUTES = 24 * 60
 /** Largest repeat window a company may set (one day). */
 export const DOOR_REPEAT_MINUTES_MAX = 24 * 60
 
@@ -277,8 +279,8 @@ function missingReceivedAt(error: unknown): boolean {
 }
 
 /**
- * Board doors in a window `[start, end)`, read from `canvass_knocks` with each knock's pin. Reads a little before
- * `start` (the repeat window) so a knock just before the window still suppresses its repeat inside it. Service-role
+ * Board doors in a window `[start, end)`, read from `canvass_knocks` with each knock's pin. Reads a full day before
+ * `start` so a chain of visits (8:40, 9:30, 10:20) is judged from its first knock. Service-role
  * client: canvass_knocks has no member policies. `repeatMinutes` left out = read from the company's settings.
  */
 export async function loadBoardDoors(
@@ -295,7 +297,9 @@ export async function loadBoardDoors(
   const basis = opts.basis ?? 'knock'
   const startIso = iso(window.start)
   const endIso = iso(window.end)
-  const lookbackIso = new Date(Date.parse(startIso) - repeatMinutes * 60_000).toISOString()
+  // Whether a knock counts depends on the chain before it, so read back a full day (at least twice the window).
+  const lookbackMinutes = Math.max(DOOR_LOOKBACK_MINUTES, 2 * repeatMinutes)
+  const lookbackIso = new Date(Date.parse(startIso) - lookbackMinutes * 60_000).toISOString()
   const cols = 'id, user_id, lead_id, created_at, source, disposition, leads(lat, lng)'
 
   type Raw = Omit<BoardKnock, 'lat' | 'lng'> & { leads?: { lat?: unknown; lng?: unknown } | Array<{ lat?: unknown; lng?: unknown }> | null }
