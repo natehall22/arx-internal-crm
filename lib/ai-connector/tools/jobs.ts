@@ -7,6 +7,10 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { isFieldRole } from '@/lib/threads/visibility'
 import { ID, ToolError, type McpTool, type ToolContext } from '@/lib/ai-connector/tools/types'
+import { AGREEMENTS_NOTE, agreementsForAi, mayListAgreements } from '@/lib/ai-connector/tools/agreements'
+import { loadDealContractUploads } from '@/lib/contracts/signed-agreements'
+import { findJobSignedAgreementRows } from '@/lib/job-contract'
+import { resolveJobOpportunityId, resolveJobProposalId } from '@/lib/job-sold-scope'
 
 /** Job board access, never for field roles — the same doors as the Jobs pages. */
 async function jobAccess(ctx: ToolContext) {
@@ -20,14 +24,14 @@ const summarySchema = z.object({ job_id: z.string().regex(ID) }).strict()
 export const getJobSummary: McpTool = {
   name: 'get_job_summary',
   title: 'Get a job summary',
-  description: 'One job: number, status, address, customer, dates and crews. The sale amount is included only for people who may see job money.',
+  description: `One job: number, status, address, customer, dates, crews and its signed agreements (installation / repair, with signer, signed date and a PDF link the person opens in the CRM). ${AGREEMENTS_NOTE} The sale amount and agreement prices are included only for people who may see job money.`,
   inputSchema: { type: 'object', properties: { job_id: { type: 'string', description: 'Job id from find_job' } }, required: ['job_id'], additionalProperties: false },
   schema: summarySchema,
   readOnly: true,
   async run(ctx, args: z.infer<typeof summarySchema>) {
     const ops = await jobAccess(ctx)
     const db = orgDb(ctx.admin, ctx.orgId)
-    const { data: job } = await db.from('production_jobs').select('id, job_number, status, customer_id, address_text, scheduled_date, sale_date, completed_at, materials_status, sale_amount').eq('id', args.job_id).maybeSingle()
+    const { data: job } = await db.from('production_jobs').select('id, job_number, status, customer_id, address_text, scheduled_date, sale_date, completed_at, materials_status, sale_amount, project_id, linked_proposal_id, accepted_proposal_id').eq('id', args.job_id).maybeSingle()
     if (!job) throw new ToolError('not_found')
     // Outside the person's work categories answers exactly like a job that does not exist.
     if (await jobHiddenFrom(ctx.admin, ctx.profile, args.job_id)) throw new ToolError('not_found')
@@ -42,6 +46,21 @@ export const getJobSummary: McpTool = {
     const { jobHasMaterialsStep } = await import('@/lib/job-materials-state')
     const materialsStep = jobHasMaterialsStep(await loadMaterialsNeedByIds(ctx.admin, ctx.orgId, [args.job_id]), args.job_id)
     const { data: wos } = await db.from('work_orders').select('id, trade, status, scheduled_date, work_order_type').eq('job_id', args.job_id).neq('work_order_type', 'service_visit').order('scheduled_date').limit(20)
+    // Signed agreements: the job page's rule (proposal → opportunity → completed contracts, lib/job-contract.ts), only for
+    // people the CRM lets open a signed contract PDF (resolveSignedDocBarred). Barred → no key at all. Prices follow sale_amount.
+    let agreements: Record<string, unknown> = {}
+    if (await mayListAgreements(ctx)) {
+      const anchors = j as { project_id?: string | null; linked_proposal_id?: string | null; accepted_proposal_id?: string | null; address_text?: string | null }
+      const proposalId = await resolveJobProposalId(ctx.admin, ctx.orgId, anchors)
+      const opportunityId = await resolveJobOpportunityId(ctx.admin, ctx.orgId, proposalId, anchors.project_id ?? null, anchors.address_text ?? null)
+      const [signed, uploads] = await Promise.all([
+        findJobSignedAgreementRows(ctx.admin, ctx.orgId, { proposalId, opportunityId }),
+        loadDealContractUploads(ctx.admin, ctx.orgId, opportunityId ? [opportunityId] : []),
+      ])
+      agreements = signed && uploads
+        ? await agreementsForAi(ctx, signed, uploads, { withMoney: ops.canViewJobFinancials })
+        : { agreements_note: 'Signed agreements could not be loaded right now; this does not mean there are none.' }
+    }
     return {
       data: {
         job: {
@@ -58,6 +77,7 @@ export const getJobSummary: McpTool = {
           ...(ops.canViewJobFinancials ? { sale_amount: j.sale_amount ?? null } : {}),
         },
         crews: ((wos ?? []) as Array<Record<string, unknown>>).map((w) => ({ id: w.id, trade: w.trade, status: w.status, scheduled_date: w.scheduled_date })),
+        ...agreements,
       },
       recordIds: [args.job_id],
     }

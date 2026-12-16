@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { resolveEffectivePermissionNames, resolveIsFieldRole } from '@/lib/effective-permissions'
 import { isBarredFromSalesDocAccess } from '@/lib/permissions'
 
 /**
@@ -35,4 +35,22 @@ export async function resolveSalesDocAccessBarred(
     customRoleDisplayName,
     permissionNames,
   })
+}
+
+/**
+ * THE gate for opening a signed document (contract / agreement PDF, pre-CRM contract upload) as staff: a field role (setter,
+ * canvasser, inside sales, field tech — by slug or custom-role name) or anyone barred from sales docs is refused. It is the
+ * rule `GET /api/files/object` applies to `org/<org>/contracts/…` and opportunity contract uploads, and the AI connector's
+ * get_customer / get_job_summary list signed agreements only when it passes. A failed read refuses (fail closed).
+ */
+export async function resolveSignedDocBarred(
+  admin: SupabaseClient,
+  profile: { id: string; role: string; org_id: string; custom_role_id?: string | null }
+): Promise<boolean> {
+  try {
+    if (await resolveIsFieldRole(admin, profile)) return true
+    return await resolveSalesDocAccessBarred(admin, profile.id, { role: profile.role, custom_role_id: profile.custom_role_id ?? null })
+  } catch {
+    return true
+  }
 }

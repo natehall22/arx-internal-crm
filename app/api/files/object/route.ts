@@ -10,8 +10,7 @@ import {
   signFilesObject,
   type FilesPathClass,
 } from '@/lib/files/files-object'
-import { resolveIsFieldRole } from '@/lib/effective-permissions'
-import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
+import { resolveSignedDocBarred } from '@/lib/sales-doc-access'
 import { createServiceClient } from '@/lib/supabase/service'
 import type { User } from '@/lib/types/database'
 
@@ -28,12 +27,6 @@ const PRIVATE = { 'Cache-Control': 'private, no-store, max-age=0' }
 
 function notFound() {
   return NextResponse.json({ error: 'Not found' }, { status: 404, headers: PRIVATE })
-}
-
-/** Field role by role slug or custom-role name (resolveIsFieldRole), or barred from sales docs (resolveSalesDocAccessBarred). */
-async function isFieldOrSalesDocBarred(admin: SupabaseClient, profile: User): Promise<boolean> {
-  if (await resolveIsFieldRole(admin, profile)) return true
-  return resolveSalesDocAccessBarred(admin, profile.id, { role: profile.role, custom_role_id: profile.custom_role_id ?? null })
 }
 
 async function staffMayRead(admin: SupabaseClient, profile: User, path: string, c: FilesPathClass): Promise<boolean> {
@@ -70,7 +63,7 @@ async function staffMayRead(admin: SupabaseClient, profile: User, path: string, 
   if (c.kind === 'job_packet' && (await jobHiddenFrom(admin, profile, c.jobId))) return false
 
   if (fieldRoleMayReadFilesPath(c)) return true
-  return !(await isFieldOrSalesDocBarred(admin, profile))
+  return !(await resolveSignedDocBarred(admin, profile))
 }
 
 /** Subs read only what the sub job page shows them: shared/final files and the packet of a job assigned to their company. */

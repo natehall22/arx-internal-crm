@@ -17,6 +17,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { contractShingleFieldLabel, contractShingleLabel } from '@/lib/contracts/terms'
 import { SALE_AGREEMENT_TYPES } from '@/lib/sales-metrics'
+import { SIGNED_AGREEMENT_COLUMNS, type SignedAgreementRow } from '@/lib/contracts/signed-agreements'
 
 export type JobSignedContract = {
   id: string
@@ -135,6 +136,20 @@ export async function findJobSignedContracts(
   ids: JobContractAnchors
 ): Promise<JobSignedContract[]> {
   return ((await loadJobContractRows(admin, orgId, ids, CONTRACT_COLUMNS)) ?? []).map(toContract)
+}
+
+/**
+ * The job's signed agreements (every type) with signer, rep and PDF columns, by the same rule as
+ * {@link findJobSignedContracts}. For readers that list agreements (the AI connector's get_job_summary); the caller checks
+ * the person (`resolveSignedDocBarred`) before calling and drops `project_cost` for people who may not see job money.
+ * Null when the read failed.
+ */
+export async function findJobSignedAgreementRows(
+  admin: SupabaseClient,
+  orgId: string,
+  ids: JobContractAnchors
+): Promise<SignedAgreementRow[] | null> {
+  return (await loadJobContractRows(admin, orgId, ids, SIGNED_AGREEMENT_COLUMNS)) as SignedAgreementRow[] | null
 }
 
 /** A signed sale agreement with its money — server side only; never hand this to a sheet or a field role. */

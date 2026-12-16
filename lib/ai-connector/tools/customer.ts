@@ -9,6 +9,10 @@ import { orgDb } from '@/lib/supabase/org-db'
 import { resolveThreadViewer } from '@/lib/threads/viewer'
 import { isFieldRole } from '@/lib/threads/visibility'
 import { ownCustomerIds } from '@/lib/ai-connector/tools/contact-scope'
+import { AGREEMENTS_NOTE, agreementsForAi, mayListAgreements } from '@/lib/ai-connector/tools/agreements'
+import { loadDealContractUploads, loadDealSignedAgreements } from '@/lib/contracts/signed-agreements'
+import { canOpenDeal } from '@/lib/threads/api'
+import { dealRefsFor } from '@/lib/threads/get-thread'
 import { ID, ToolError, type McpTool } from '@/lib/ai-connector/tools/types'
 
 const schema = z.object({ customer_id: z.string().regex(ID) }).strict()
@@ -16,7 +20,7 @@ const schema = z.object({ customer_id: z.string().regex(ID) }).strict()
 export const getCustomer: McpTool = {
   name: 'get_customer',
   title: 'Get a customer',
-  description: 'One customer: contact details, properties (addresses) and their jobs. Gate codes and access notes are never included.',
+  description: `One customer: contact details, properties (addresses), their jobs and their signed agreements (installation / repair, with signer, signed date and a PDF link the person opens in the CRM). ${AGREEMENTS_NOTE} Gate codes and access notes are never included.`,
   inputSchema: { type: 'object', properties: { customer_id: { type: 'string', description: 'Customer id from find_customer' } }, required: ['customer_id'], additionalProperties: false },
   schema,
   readOnly: true,
@@ -39,6 +43,20 @@ export const getCustomer: McpTool = {
       // A job whose own category is outside the person's limit is left out even when its customer is inside it.
       jobs = (await filterJobsToScope(ctx.admin, ctx.orgId, categoryScopeOf(ctx.profile), (data ?? []) as Array<{ id: string; customer_id: string | null } & Record<string, unknown>>)).map(({ customer_id: _c, ...rest }) => rest)
     }
+    // Signed agreements: only for people the CRM lets open a signed contract (resolveSignedDocBarred, the PDF route's gate),
+    // and only on deals of this customer they may open (canOpenDeal, the Customer File's deal rule). Barred → no key at all,
+    // so the answer never reads as "this customer has no agreement". No money here (get_customer has no job-money rule).
+    let agreements: Record<string, unknown> = {}
+    if (await mayListAgreements(ctx)) {
+      const { data: deals } = await orgDb(ctx.admin, ctx.orgId).from('opportunities').select('id, owner_user_id, setter_user_id').eq('customer_id', args.customer_id).limit(100)
+      const dealRows = (deals ?? []) as Array<{ id: string; owner_user_id: string | null; setter_user_id: string | null }>
+      const refs = await dealRefsFor(ctx.admin, ctx.orgId, dealRows.map((d) => d.id))
+      const dealIds = dealRows.filter((d) => canOpenDeal(viewer, refs.get(d.id) ?? { owner_user_id: d.owner_user_id, setter_user_id: d.setter_user_id })).map((d) => d.id)
+      const [signed, uploads] = await Promise.all([loadDealSignedAgreements(ctx.admin, ctx.orgId, dealIds), loadDealContractUploads(ctx.admin, ctx.orgId, dealIds)])
+      agreements = signed && uploads
+        ? await agreementsForAi(ctx, signed, uploads, { withMoney: false })
+        : { agreements_note: 'Signed agreements could not be loaded right now; this does not mean there are none.' }
+    }
     return {
       data: {
         customer: {
@@ -51,6 +69,7 @@ export const getCustomer: McpTool = {
         },
         properties: props.properties.slice(0, 20).map((p) => ({ id: p.id, label: wrapUntrusted(p.label, 80), address: wrapUntrusted(p.address_text, 300) })),
         jobs,
+        ...agreements,
       },
       recordIds: [args.customer_id, ...jobs.map((j) => String(j.id))],
     }

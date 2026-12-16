@@ -19,9 +19,6 @@ jest.mock('@/lib/auth', () => ({
     return authResult
   }),
 }))
-jest.mock('@/lib/sales-doc-access', () => ({
-  resolveSalesDocAccessBarred: jest.fn(async (_a: unknown, _id: string, p: { role: string }) => p.role === 'inside_sales'),
-}))
 
 let db: ReturnType<typeof createFakeDb>
 const signed: string[] = []
