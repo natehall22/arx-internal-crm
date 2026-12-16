@@ -7,7 +7,7 @@
 # HEAD, not on "HEAD plus whatever is on disk". Run with: npm run gates
 #
 #   npm run gates:fast   (= bash scripts/gates.sh --fast)  every gate EXCEPT the phone suite, for local use before pushing a BRANCH.
-#                        CI (.github/workflows/ci.yml) runs everything online, the phone suite in 4 shards.
+#                        CI (.github/workflows/ci.yml) runs everything online: affected phone tests on a branch, the whole suite in 4 shards on ship/*.
 set -u
 cd "$(git rev-parse --show-toplevel)"
 

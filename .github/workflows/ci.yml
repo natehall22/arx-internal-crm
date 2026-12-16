@@ -1,16 +1,26 @@
 name: CI
 
-# The same gates as scripts/gates.sh, run online on EVERY push to ANY branch (and on main), so a branch is verified on the exact commit
-# before it is fast-forwarded to main. One job per gate, all in parallel; the slow phone suite runs as 4 shards against one
-# production build. .githooks/pre-push lets a push to main through only when every check listed in scripts/ci-required-checks.txt
-# is green on that exact commit (scripts/ci-verified.mjs). There is no other way in.
+# The same gates as scripts/gates.sh, run online on every push to any branch except main, so a branch is verified on the exact commit
+# before it is fast-forwarded to main (main's own push is not re-run: it is the sha the branch already proved). One job per gate, all in
+# parallel. The phone suite has two modes (docs/rules/process.md, "Fast CI"):
+#   FULL      (ship/* branches, a manual run, or a change to shared UI / config / the suite itself): production build, then the whole
+#             suite in 4 shards = the required checks "phone build" and "phone suite N/4". Only this mode can satisfy main.
+#   AFFECTED  (every other branch): only the tests whose screens use the changed files (scripts/phone-affected.mjs), on `next dev`,
+#             in one advisory job "phone affected". It never reports under a required name, so it can never unlock main.
+# .githooks/pre-push lets a push to main through only when every check listed in scripts/ci-required-checks.txt is green on that exact
+# commit (scripts/ship-check.sh -> scripts/ci-verified.mjs). There is no other way in.
 # Triggered by `push`, not `pull_request`: a pull_request run checks out a merge commit, not the commit that gets fast-forwarded.
 # No secrets: the build gets placeholder public values, the tests and phone suite mock Supabase and /api.
 
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!main']
   workflow_dispatch:
+    inputs:
+      full:
+        description: 'Run the FULL phone suite on this ref (needed before main). false = affected tests only.'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -96,12 +106,45 @@ jobs:
           git status --porcelain
           test -z "$(git status --porcelain)"
 
+  # Decides the phone-suite mode. Not a required check: it only routes. (A failed plan fails closed to FULL inside the script.)
+  phone-plan:
+    name: phone plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      grep: ${{ steps.plan.outputs.grep }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch origin/main
+        run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Plan
+        id: plan
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          FULL_INPUT: ${{ inputs.full }}
+        run: |
+          if [[ "$REF_NAME" == ship/* ]] || [[ "$EVENT" == workflow_dispatch && "$FULL_INPUT" != "false" ]]; then
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+            echo "### Phone plan: full (ship branch or manual run)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            node scripts/phone-affected.mjs
+          fi
+
   # The phone suite (Playwright, 3 devices) against ONE production build, split over 4 parallel shards. `next dev` compiled every
   # screen on first visit; `next start` serves the prebuilt pages, which is what makes this fit in minutes. The build is made with the
   # harness's fake Supabase address (inlined into the client bundle) and the harness routes are served only when the server is started
   # with ENABLE_DEV_HARNESS=1 on that address (lib/dev-harness.ts) - Vercel sets neither.
   phone-build:
     name: phone build
+    needs: phone-plan
+    if: needs.phone-plan.outputs.mode == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -177,6 +220,42 @@ jobs:
         if: always()
         run: node scripts/playwright-flaky.mjs test-results/report.json
       # Same rule as gates.sh: a test must not dirty the tree.
+      - name: Tree unchanged
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+
+  # AFFECTED mode: the tests that use the changed files, against `next dev` (no production build to wait for). Advisory: it is not in
+  # scripts/ci-required-checks.txt and scripts/ci-verified.mjs ignores it; the full suite on the same sha is what main needs.
+  phone-affected:
+    name: phone affected
+    needs: phone-plan
+    if: needs.phone-plan.outputs.mode == 'affected'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      TZ: America/New_York
+      NODE_OPTIONS: --max-old-space-size=6144
+      PHONE_GREP: ${{ needs.phone-plan.outputs.grep }}
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:9
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: harness-anon-key
+      SUPABASE_SERVICE_ROLE_KEY: ci-placeholder-service-role-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Affected phone tests
+        run: npx playwright test --workers=2 --grep "$PHONE_GREP"
+      - name: Flaky tests (passed only on retry)
+        if: always()
+        run: node scripts/playwright-flaky.mjs test-results/report.json
       - name: Tree unchanged
         run: |
           git status --porcelain

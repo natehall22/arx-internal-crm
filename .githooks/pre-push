@@ -4,6 +4,7 @@
 # run from origin/main once main has it). There is no local-stamp bypass: `npm run gates` is local confidence only.
 # Flow: push the branch, wait for CI, then  git push origin <sha>:main  (needs gh signed in). Fails closed when gh is missing,
 # offline, or the commit is not on GitHub yet. Deleting main is refused too.
+# Main needs the FULL phone suite green on the sha (a ship/* branch run; scripts/ship-check.sh says how to start one).
 # git push --no-verify skips this; don't (the GitHub ruleset in docs/ci-main-ruleset.md is what actually enforces it).
 # Enable once per clone: bash scripts/install-hooks.sh
 ZERO="0000000000000000000000000000000000000000"
@@ -32,7 +33,13 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     [ -f "$TOP/scripts/ci-verified.mjs" ] || { rm -rf "$VDIR"; refuse "$commit" "scripts/ci-verified.mjs is missing."; }
     cp "$TOP/scripts/ci-verified.mjs" "$VERIFIER"
   fi
-  node "$VERIFIER" "$commit"; rc=$?
+  # Once main has scripts/ship-check.sh (the one command that answers "may this sha go to main?") the hook runs THAT, taken from origin/main
+  # like the verifier, so the hook and `bash scripts/ship-check.sh <sha>` can never disagree. Before that, the verifier directly.
+  if [ -n "$(git ls-tree origin/main -- scripts/ship-check.sh 2>/dev/null)" ] && git show origin/main:scripts/ship-check.sh > "$VDIR/ship-check.sh" 2>/dev/null; then
+    SHIP_CHECK_VERIFIER="$VERIFIER" bash "$VDIR/ship-check.sh" "$commit"; rc=$?
+  else
+    node "$VERIFIER" "$commit"; rc=$?
+  fi
   rm -rf "$VDIR"
   [ "$rc" -eq 0 ] && continue
   refuse "$commit" "every required CI check, and every other check or commit status on that sha (Vercel's preview status counts), must be green on that exact commit.
