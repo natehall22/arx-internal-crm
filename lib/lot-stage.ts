@@ -5,10 +5,10 @@
  * Stage (worked out over EVERY live job and crew on the lot, never one job alone):
  *   Not started -> Scheduled -> In progress -> Done -> Invoiced -> Paid, and "Mowing until sold".
  * - No job and no crew = Not started. A job that has nothing booked yet is also Not started (it is "ready, not scheduled").
- * - Done = every crew (any trade or work type) on the lot is done; a job with no crew rows is done when the job itself is.
+ * - Done = every crew (any trade or work type) on the lot is done; a job with crew rows is decided by its crews alone; a job with no crew rows is done when the job itself is.
  *   It never reads a list of trades, so a company's own work types (grade, sod, interior cleaning by its own crew) all count.
  * - Invoiced = done and every job has an issued invoice. Paid = done and every job is paid in full (lib/job-collection.ts).
- * - Mowing until sold = the lot's other work is done (not yet invoiced) and a recurring plan or booked visit is still running there.
+ * - Mowing until sold = the lot's other work is done (not yet invoiced) and a recurring plan (not a one-off visit; a winter pause still counts) is still on the lot.
  */
 import type { BoardCrew } from '@/lib/development-board'
 import { isTradeActive, isTradeComplete } from '@/lib/job-trades'
@@ -50,8 +50,10 @@ export type LotFacts = {
   jobs: LotJobFact[]
   /** Crew rows (work orders) on the lot that are not cancelled. */
   crews: BoardCrew[]
-  /** An active recurring plan, or a booked service visit, at the lot. */
+  /** A recurring plan (active, or only paused for the winter, not ended, not one-off) at the lot. */
   mowing: boolean
+  /** Today's visits of those recurring plans at the lot, with the crew they are assigned to (the board's "Today by crew"). */
+  mowingToday?: Array<{ id: string; assigned_sub_id: string | null }>
 }
 
 export const NO_FACTS: LotFacts = { jobs: [], crews: [], mowing: false }
@@ -60,11 +62,10 @@ const jobMarkedDone = (j: Pick<LotJobFact, 'status' | 'completed_at'>) => j.stat
 
 const liveCrews = (f: LotFacts) => f.crews.filter((c) => isTradeActive(c))
 
-/** A job is done when it says so, or when it has crew rows and all of them are done. */
+/** A job with crew rows is done when ALL its (live) crews are; the job's own status counts only for a job with no crew rows (a marked-complete job never hides a crew still to do). */
 export function jobIsDone(j: LotJobFact, crews: readonly BoardCrew[]): boolean {
-  if (jobMarkedDone(j)) return true
-  const mine = crews.filter((c) => c.job_id === j.id)
-  return mine.length > 0 && mine.every((c) => isTradeComplete(c))
+  const mine = crews.filter((c) => c.job_id === j.id && isTradeActive(c))
+  return mine.length > 0 ? mine.every((c) => isTradeComplete(c)) : jobMarkedDone(j)
 }
 
 /** Every crew and job on the lot is finished (and there is something on it). */
@@ -82,7 +83,7 @@ export function lotWorkStage(f: LotFacts): LotStage {
   if (f.jobs.length === 0 && crews.length === 0) return 'not_started'
   if (lotWorkDone(f)) {
     if (f.jobs.length > 0 && f.jobs.every((j) => j.paid)) return 'paid'
-    if (f.jobs.length > 0 && f.jobs.every((j) => j.invoiced)) return 'invoiced'
+    if (f.jobs.length > 0 && f.jobs.every((j) => j.invoiced || j.paid)) return 'invoiced'
     return 'done'
   }
   const started = crews.some((c) => isTradeComplete(c) || c.status === 'in_progress') || f.jobs.some((j) => j.status === 'in_progress' || !!j.started_at || jobIsDone(j, crews))
@@ -118,4 +119,11 @@ export function developmentProgress(lots: ReadonlyArray<{ stage: LotStage }>): D
 /** "3 not started · 2 in progress · 8 done" (stages with lots, in path order). */
 export function progressText(p: DevelopmentProgress): string {
   return LOT_STAGES.filter((s) => p.counts[s] > 0).map((s) => `${p.counts[s]} ${LOT_STAGE_LABELS[s].toLowerCase()}`).join(' · ')
+}
+
+/** "Lot: In progress · 3 of 4 crews done" (the lot-wide answer, shown under one job's own stage). */
+export function lotLineOf(f: LotFacts): string {
+  const crews = liveCrews(f)
+  const done = crews.filter((c) => isTradeComplete(c)).length
+  return `Lot: ${LOT_STAGE_LABELS[lotStage(f)]}${crews.length > 0 ? ` · ${done} of ${crews.length} crew${crews.length === 1 ? '' : 's'} done` : ''}`
 }

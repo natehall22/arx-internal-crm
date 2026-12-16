@@ -440,7 +440,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'lot-job':
       return (
         <div className="mx-auto max-w-3xl p-3">
-          <LotJobCard jobId="j1" canEdit info={{ community: 'Oak Ridge', customerId: 'c1', agreement: { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' }, sendHref: null, po: null, stage: 'done', stageIndex: 3 }} />
+          <LotJobCard jobId="j1" canEdit info={{ community: 'Oak Ridge', customerId: 'c1', agreement: { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' }, sendHref: null, po: null, stage: 'done', stageIndex: 3, lotLine: 'Lot: Done · 1 of 1 crew done' }} />
         </div>
       )
     case 'development-board-13':

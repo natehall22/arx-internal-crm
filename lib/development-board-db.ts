@@ -11,7 +11,7 @@ import { activeTrades, loadOrgTrades } from '@/lib/org-trades'
 import { ymdInZone } from '@/lib/service-plans'
 import { buildLanding } from '@/lib/development-landing'
 import { loadLotFacts } from '@/lib/lot-stage-db'
-import { readJobCatchUpSettings } from '@/lib/job-catch-up-settings'
+import { loadJobCatchUpSettings } from '@/lib/job-catch-up-db'
 import { orgDb } from '@/lib/supabase/org-db'
 
 const CHUNK = 100
@@ -75,9 +75,8 @@ export async function loadDevelopmentBoard(admin: SupabaseClient, orgId: string,
     console.error('[developments] agreements failed', e)
     return new Map()
   })
-  const { data: org } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle() // org-scope-ok: orgs row keyed by this company's own id
-  const stuckDays = readJobCatchUpSettings((org as { settings?: unknown } | null)?.settings).stuckDays
-  const subIds = Array.from(new Set(Array.from(facts.values()).flatMap((f) => f.crews.map((c) => c.assigned_sub_id).filter((x): x is string => !!x))))
+  const { stuckDays } = await loadJobCatchUpSettings(admin, orgId)
+  const subIds = Array.from(new Set(Array.from(facts.values()).flatMap((f) => [...f.crews.map((c) => c.assigned_sub_id), ...(f.mowingToday ?? []).map((v) => v.assigned_sub_id)].filter((x): x is string => !!x))))
   const subs = await inChunks<{ id: string; company_name: string | null }>(subIds, (ids) => db.from('sub_contractors').select('id, company_name').in('id', ids))
   const subName = new Map(subs.map((x) => [x.id, x.company_name]))
   const tradeName = new Map(trades.map((t) => [t.slug, t.label]))

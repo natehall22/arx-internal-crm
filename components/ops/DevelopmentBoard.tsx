@@ -270,7 +270,7 @@ function ListView({ board, all, customerId, development, q, setQ, f, setF }: { b
           </Link>
         </p>
       ) : null}
-      <p className="text-ui-base font-semibold text-ink" data-testid="active-lots">{builderLineOf(board.lots, false)}</p>
+      <p className="text-ui-base font-semibold text-ink" data-testid="active-lots">{board.truncated ? `Showing ${board.lots.length} of ${board.total} lots: ` : ''}{builderLineOf(board.lots, false)}</p>
       {!q && !f.needsNext && !development ? <LandingView landing={board.landing} /> : null}
       <SearchAndNeeds q={q} setQ={setQ} needsNext={f.needsNext} setNeeds={(v) => setF({ ...f, needsNext: v })} trades={used} />
       {sections.length === 0 ? <p className="text-ui-base text-ink">No developments match.</p> : null}

@@ -22,8 +22,25 @@ const seed = () => ({
     { id: 'j2', org_id: O, property_id: 'p2', status: 'complete', cancelled_at: null, completed_at: '2026-12-11T12:00:00Z', created_at: '2026-12-01T12:00:00Z' },
     { id: 'j3', org_id: O, property_id: 'p3', status: 'cancelled', cancelled_at: '2026-12-02T00:00:00Z', created_at: '2026-12-01T12:00:00Z' },
   ],
-  work_orders: [],
-  job_invoices: [{ id: 'i2', org_id: O, job_id: 'j2', status: 'sent', total_cents: 50000 }],
+  work_orders: [{ id: 'v1', org_id: O, service_plan_id: 'sp1', property_id: 'p4', work_order_type: 'service_visit', status: 'scheduled', scheduled_date: new Date().toISOString().slice(0, 10), assigned_sub_id: null }],
+  job_invoices: [{ id: 'i2', org_id: O, job_id: 'j2', status: 'sent', total_cents: 50000, tax_cents: 0 }],
+  service_plans: [
+    { id: 'sp1', org_id: O, property_id: 'p4', status: 'active', end_date: null, one_off: false },
+    { id: 'sp2', org_id: O, property_id: 'p5', status: 'active', end_date: null, one_off: true }, // a one-off visit
+    { id: 'sp3', org_id: O, property_id: 'p6', status: 'paused', end_date: null, one_off: false }, // winter pause
+    { id: 'sp4', org_id: O, property_id: 'p7', status: 'active', end_date: '2020-01-01', one_off: false }, // past its end date
+    { id: 'sp5', org_id: O, property_id: 'p8', status: 'ended', end_date: null, one_off: false },
+  ],
+})
+
+describe('mowing until sold counts recurring plans only', () => {
+  it('active and paused recurring plans count; one-off, ended and past-end-date ones do not', async () => {
+    const { loadLotFacts } = await import('@/lib/lot-stage-db')
+    const m = await loadLotFacts(createFakeDb(seed()).client as never, O, ['p4', 'p5', 'p6', 'p7', 'p8'], new Date().toISOString().slice(0, 10))
+    expect(['p4', 'p5', 'p6', 'p7', 'p8'].map((id) => m.get(id)!.mowing)).toEqual([true, false, true, false, false])
+    expect(m.get('p4')!.mowingToday).toHaveLength(1) // today's visit of the recurring plan, for the route
+    expect(m.get('p5')!.mowingToday).toEqual([])
+  })
 })
 
 describe('the board reads jobs by property', () => {
