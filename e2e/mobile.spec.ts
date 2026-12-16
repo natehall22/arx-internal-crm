@@ -373,8 +373,20 @@ const SCREENS: Screen[] = [
         await p.getByTestId('make-jobs-type').filter({ hasText: 'Sod and irrigation' }).click()
         await p.getByRole('button', { name: 'Next' }).click()
         await p.waitForSelector('[data-testid=make-jobs-confirm] >> text=Make 3 jobs')
+        const navigations: string[] = []
+        p.on('framenavigated', (f) => { if (f === p.mainFrame()) navigations.push(f.url()) })
+        const pageErrors: string[] = []
+        p.on('pageerror', (e) => pageErrors.push(e.message))
         await p.getByTestId('make-jobs-go').click()
-        await p.waitForSelector('[data-testid=make-jobs-result] >> text=3 jobs made.')
+        // Say what the screen shows when the result does not come (CI only failed here, with no trace): the sheet's text, what was sent, reloads, page errors.
+        const result = p.getByTestId('make-jobs-result')
+        try {
+          await result.waitFor({ timeout: 20_000 })
+        } catch {
+          throw new Error(`no result: dialogs=${JSON.stringify(await p.locator('[role=dialog]').allInnerTexts())} sent=${JSON.stringify(body)} navigations=${JSON.stringify(navigations)} pageErrors=${JSON.stringify(pageErrors)}`)
+        }
+        const said = (await result.innerText()).trim()
+        if (!said.startsWith('3 jobs made.')) throw new Error(`result says "${said}"; sent=${JSON.stringify(body)}`)
         if (JSON.stringify(body) !== JSON.stringify({ customerId: 'c1', development: 'Legacy Oaks', propertyIds: ['p1', 'p2', 'p13'], trades: ['sod'] })) throw new Error(`sent ${JSON.stringify(body)}`)
         const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
         if (over > 0) throw new Error(`the page scrolls sideways by ${over}px`)
