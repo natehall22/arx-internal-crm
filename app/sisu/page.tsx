@@ -5,6 +5,7 @@ export const fetchCache = 'force-no-store'
 import { requireAuth } from '@/lib/auth'
 import { requireOrgFeaturePage } from '@/lib/org-features-server'
 import { createClient } from '@/lib/supabase/server'
+import Link from 'next/link'
 import Nav from '@/components/Nav'
 import IncentivesClient from './IncentivesClient'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
@@ -226,6 +227,11 @@ export default async function IncentivesPage() {
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
+      {/* Sisu Phase 2: contests and the prize store (their pages say so plainly until the database update is applied). */}
+      <nav aria-label="Contests and prizes" className="mx-auto flex max-w-6xl flex-wrap gap-2 px-4 pt-4">
+        <Link href="/sisu/contests" className="inline-flex min-h-[44px] items-center rounded-ui bg-brand-700 px-4 text-base font-semibold text-white">Contests</Link>
+        <Link href="/sisu/store" className="inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Prize store</Link>
+      </nav>
       <IncentivesClient
         profile={profile}
         liveMetrics={liveMetrics}

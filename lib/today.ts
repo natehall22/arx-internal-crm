@@ -476,6 +476,11 @@ export async function loadOwnerExceptions(admin: SupabaseClient, orgId: string, 
     console.error('today: leads waiting failed', e)
     return leadsWaitingFailedQueue()
   })
+  // Sisu: wins whose sale was later cancelled (KR-97), prizes to hand out, prize requests (quiet until contests exist).
+  const sisu = await loadSisuOwnerQueue(admin, orgId).catch((e): Queue | null => {
+    console.error('today: sisu review failed', e)
+    return null
+  })
   const queues = [
     apptQueue('no-outcome', 'Appointments with no outcome logged', (noOutcome.data ?? []) as ApptRow[], noOutcome.count ?? 0, '', true),
     { ...proposalQueue(stale.rows, stale.count, opts.money), title: 'Proposals waiting over a week, still unsigned' },
@@ -483,9 +488,34 @@ export async function loadOwnerExceptions(admin: SupabaseClient, orgId: string, 
     jobQueue('unscheduled-jobs', 'Sold jobs with no install date', (unscheduled.data ?? []) as JobRow[], unscheduled.count ?? 0, ''),
     texts,
     leadsWaiting,
+    ...(sisu ? [sisu] : []),
   ]
   // A queue that failed to load stays on the list and says so: never "all clear".
   return queues.filter((q) => q.count > 0 || q.empty.includes('couldn’t load'))
+}
+
+/**
+ * Sisu for the owner (exceptions only): a placed contest / qualified heat whose sale was later cancelled (KR-97, never
+ * clawed back — the owner decides), contest prizes not handed out, and prize-store requests waiting. Empty and quiet
+ * when Sisu is off or the contests migration is not applied. Names and contest names only: no amounts.
+ */
+export async function loadSisuOwnerQueue(admin: SupabaseClient, orgId: string): Promise<Queue> {
+  const empty: Queue = { id: 'sisu-review', title: 'Sisu wins and prizes to review', count: 0, items: [], empty: 'Nothing to review.' }
+  if (!(await (await import('@/lib/org-features-server')).isOrgFeatureOn(orgId, 'incentives'))) return empty
+  const { contestsAvailable, loadOwnerReview } = await import('@/lib/sisu-contests-db')
+  if (!(await contestsAvailable(admin, orgId))) return empty
+  const [review, requests] = await Promise.all([
+    loadOwnerReview(admin, orgId),
+    admin.from('sisu_prize_redemptions').select('id', { count: 'exact', head: true }).eq('org_id', orgId).in('status', ['requested', 'approved']),
+  ])
+  const href = '/admin/sisu/contests'
+  const items: QueueItem[] = [
+    ...review.flags.map((f) => ({ id: `flag-${f.id}`, title: `${f.who}: a counted sale was cancelled`, detail: f.what, href, ref: f.who, note: 'Won before the cancel. Nothing clawed back.' })),
+    ...review.prizes.map((p) => ({ id: `prize-${p.id}`, title: `Hand out: ${p.prize}`, detail: `${p.who} · ${p.contest}`, href, ref: p.who, note: 'Contest prize' })),
+  ]
+  const requestCount = requests.error ? 0 : requests.count ?? 0
+  if (requestCount) items.push({ id: 'sisu-requests', title: `${requestCount} prize request${requestCount === 1 ? '' : 's'} waiting`, detail: 'Prize store', href: '/sisu/store', ref: 'Prize store', note: '' })
+  return { ...empty, count: review.flags.length + review.prizes.length + requestCount, items: items.slice(0, LIST_CAP) }
 }
 
 /**

@@ -154,3 +154,6 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-16 · A side job added to a pay cron runs after the pay work and in its own try/catch; an early return for "no pay orgs" or a failed shared read must not skip it, and it must not delay pay.
 - 2026-12-16 · "Only X may set money" means the owner's words (owner/admin), not the nearest existing role list (PAYROLL_ADMIN_ROLES includes operations). Quote the decision, then pick the helper.
 
+- 2026-12-16 · Before storing a new kind of record in an existing table (contests in `spiff_programs`), list every reader of that table: one reader that doesn't skip the new kind (heat settle) can pay it out under the old rules. If the readers would all need a filter, a new table is the safer extension.
+- 2026-12-16 · A "the week is locked" path in placeLines usually rolls to the next open week instead of deferring; to test a deferred money line, make the insert itself fail (e.g. the CHECK before its migration).
+- 2026-12-16 · A new end-of-period message must not double up with an existing one sent to the same person in the same run (heat "is over" vs "You hit it"): one message per person per event.

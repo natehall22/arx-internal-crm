@@ -161,12 +161,14 @@ const WRITE_ATTACKS: Array<[string, unknown]> = [
   ['draft_invoice', { customer_id: BRAVO_ROW_ID, property_id: VICTIM_ID, lines: [{ description: 'x', qty: 1, unit_price: 5 }] }],
   ['draft_purchase_order', { job_id: VICTIM_ID, vendor_id: VICTIM_ID, lines: [{ description: 'x', quantity: 1 }] }],
   ['draft_purchase_order', { job_id: BRAVO_ROW_ID, vendor_id: VICTIM_ID, lines: [{ description: 'x', quantity: 1 }] }],
+  ['create_contest', { name: 'Blitz', format: 'h2h', metric: 'doors', starts_at: '2030-01-01T16:00', ends_at: '2030-01-01T19:00', entrant_ids: [VICTIM_ID, ATTACKER_ID] }],
+  ['approve_prize_request', { request_id: VICTIM_ID }],
 ]
 
 describe('phase 2: write tools only prepare, and never reach company A', () => {
   it('every write tool is registered, needs writes, and is not read-only; confirm_change only REPORTS (read-only, no key) and nothing the AI can call saves', () => {
     const writes = MCP_TOOLS.filter((t) => !t.readOnly).map((t) => t.name).sort()
-    expect(writes).toEqual(['add_cost_line', 'add_note', 'create_customer', 'create_lead', 'draft_invoice', 'draft_purchase_order', 'log_contact', 'reschedule_visit'])
+    expect(writes).toEqual(['add_cost_line', 'add_note', 'approve_prize_request', 'create_contest', 'create_customer', 'create_lead', 'draft_invoice', 'draft_purchase_order', 'log_contact', 'reschedule_visit'])
     for (const t of MCP_TOOLS.filter((x) => !x.readOnly)) expect(t.needsWrites).toBe(true)
     expect(byName('confirm_change').readOnly).toBe(true)
     expect(MCP_TOOLS.filter((t) => t.destructive).map((t) => t.name).sort()).toEqual(['reschedule_visit'])

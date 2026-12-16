@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from 'next/navigation'
 
 const TABS = [
   { label: 'Heats', href: '/admin/sisu/incentives' },
+  { label: 'Contests', href: '/admin/sisu/contests' },
   { label: 'Badges', href: '/admin/sisu/incentives?tab=badges' },
   { label: 'Setter Ramp', href: '/admin/sisu/setter-ramp' },
   { label: 'Accountability', href: '/admin/sisu/accountability' },
@@ -31,7 +32,7 @@ export default function SisuHubNav({ showIncentives = true }: { showIncentives?:
   return (
     <nav
       aria-label="Sisu program sections"
-      className="flex flex-wrap gap-1 rounded-xl border border-slate-800 bg-slate-900/70 p-1"
+      className="flex flex-wrap gap-1 rounded-xl border border-surface-line bg-white p-1"
     >
       {visibleTabs.map((tab) => {
         const active = isTabActive(pathname, tab.href, searchTab)
@@ -39,10 +40,8 @@ export default function SisuHubNav({ showIncentives = true }: { showIncentives?:
           <Link
             key={tab.href}
             href={tab.href}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-              active
-                ? 'bg-brand-700 text-white shadow-lg shadow-brand-900/40'
-                : 'text-slate-400 hover:bg-slate-800/80 hover:text-slate-100'
+            className={`inline-flex min-h-[44px] items-center rounded-lg px-4 text-sm font-semibold transition ${
+              active ? 'bg-brand-700 text-white' : 'text-ink hover:bg-surface-subtle'
             }`}
           >
             {tab.label}

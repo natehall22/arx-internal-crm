@@ -20,12 +20,15 @@ export default async function SetterRampPage() {
     .eq('id', profile.org_id)
     .maybeSingle()
 
+  // Still a dark screen: drawn on its own dark panel inside the light Sisu page until it is converted.
   return (
+    <div className="rounded-ui bg-slate-950 p-4 text-white">
     <SetterRampClient
       weeklyFloorAmount={Number(orgRow?.setter_ramp_weekly_floor_amount ?? 500)}
       commissionRate={Number(orgRow?.setter_ramp_commission_rate ?? 3)}
       week3AvgTarget={Number(orgRow?.setter_ramp_week3_avg_target ?? 10)}
       avgWindowWeeks={Number(orgRow?.setter_ramp_avg_window_weeks ?? 4)}
     />
+    </div>
   )
 }

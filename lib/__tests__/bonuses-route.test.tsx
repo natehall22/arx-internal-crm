@@ -79,7 +79,7 @@ describe('Sisu program hub', () => {
   it('no longer has a Bonus Approval tab; Setter Ramp (pay) stays when incentives are off', () => {
     const { container, rerender } = render(<SisuHubNav showIncentives />)
     const hrefs = () => Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'))
-    expect(hrefs()).toEqual(['/admin/sisu/incentives', '/admin/sisu/incentives?tab=badges', '/admin/sisu/setter-ramp', '/admin/sisu/accountability'])
+    expect(hrefs()).toEqual(['/admin/sisu/incentives', '/admin/sisu/contests', '/admin/sisu/incentives?tab=badges', '/admin/sisu/setter-ramp', '/admin/sisu/accountability'])
     rerender(<SisuHubNav showIncentives={false} />)
     expect(hrefs()).toEqual(['/admin/sisu/setter-ramp'])
     expect(container.textContent).not.toMatch(/bonus/i)

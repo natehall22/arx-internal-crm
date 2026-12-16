@@ -118,10 +118,16 @@ async function crewBonusRoomCents(admin: SupabaseClient, orgId: string, periodId
 }
 
 /**
+ * What placeLines writes: a crew rule's line, or a Sisu cash win (contest place / qualified cash heat; lib/sisu-contests-db.ts)
+ * with its own bonus type. ONE writer of proposed bonus lines for both (owner, 2026-12-16: "never a third writer").
+ */
+export type PlaceableLine = (Omit<PlannedLine, 'rule'> & { rule: PlannedLine['rule'] }) | (Omit<PlannedLine, 'rule'> & { rule: 'sisu'; bonusType: 'sisu_contest' | 'sisu_heat' })
+
+/**
  * Insert the lines that are not there yet (by source key) on an open week. A week that refuses is retried next run.
  * Bonuses go first, then deductions, so a deduction is limited by what the person earned that week (see capDeductionCents).
  */
-export async function placeLines(admin: SupabaseClient, orgId: string, lines: readonly PlannedLine[], s: PayWeekSchedule, now: Date): Promise<PlaceResult & { doneKeys: Set<string> }> {
+export async function placeLines(admin: SupabaseClient, orgId: string, lines: readonly PlaceableLine[], s: PayWeekSchedule, now: Date): Promise<PlaceResult & { doneKeys: Set<string> }> {
   const res = { proposed: 0, existing: 0, deferred: 0, doneKeys: new Set<string>() }
   if (lines.length === 0) return res
   const db = orgDb(admin, orgId)
@@ -163,7 +169,7 @@ export async function placeLines(admin: SupabaseClient, orgId: string, lines: re
     const { error } = await db.from('payroll_bonus_lines').insert({
       payroll_period_id: week.id,
       user_id: l.userId,
-      bonus_type: RULE_BONUS_TYPES[l.rule],
+      bonus_type: l.rule === 'sisu' ? l.bonusType : RULE_BONUS_TYPES[l.rule],
       amount: amountCents / 100,
       description,
       source_id: toSourceUuid(l.sourceId),

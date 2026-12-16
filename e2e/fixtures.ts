@@ -1386,3 +1386,39 @@ function board13(): BoardData {
   return { trades, lots, landing, total: 13, truncated: false, agreements: { 'c1|legacy oaks': { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' } }, canSendAgreement: true, canEditPo: true, withMoney: false }
 }
 export const HARNESS_BOARD_13: BoardData = board13()
+
+// Sisu Phase 2: contest board, contests list (with the create form), prize store (components/sisu/*).
+const SISU_ROW = (userId: string, name: string, rank: number, value: number, extra: Record<string, unknown> = {}) => ({ userId, name, rank, value, place: null, isMe: false, team: null, ...extra })
+export const HARNESS_SISU_CONTEST = {
+  available: true,
+  board: {
+    id: 'c1', name: 'Friday door blitz — Featherstonehaugh district', format: 'blitz', formatLabel: 'Blitz', metric: 'doors', metricLabel: 'Doors',
+    startsAt: '2026-12-18T21:00:00.000Z', endsAt: '2026-12-19T00:00:00.000Z', phase: 'live', timeZone: 'America/New_York',
+    rows: [
+      SISU_ROW('u2', 'Bartholomew Featherstonehaugh-Smythe', 1, 41),
+      SISU_ROW('u1', 'Riley Setter', 2, 38, { isMe: true }),
+      SISU_ROW('u3', 'Jordan Canvasser', 3, 22),
+      SISU_ROW('u4', 'Sam Closer', 3, 22),
+    ],
+    teams: null,
+    rewards: [{ place: 1, label: '300 points · Yeti cup' }, { place: 2, label: '150 points' }],
+    myReward: null, valueLabel: 'Doors', weeks: [], parent: null, canCancel: true, asOf: '2026-12-18T22:00:00.000Z',
+  },
+}
+export const HARNESS_SISU_CONTESTS = {
+  available: true,
+  contests: [
+    { id: 'c1', name: 'Friday door blitz — Featherstonehaugh district', formatLabel: 'Blitz', metricLabel: 'Doors', startsAt: '2026-12-18T21:00:00.000Z', endsAt: '2026-12-19T00:00:00.000Z', phase: 'live', entered: true, entrants: 12 },
+    { id: 'c2', name: 'December season', formatLabel: 'Season', metricLabel: 'Sales', startsAt: '2026-12-07T05:00:00.000Z', endsAt: '2027-01-04T05:00:00.000Z', phase: 'live', entered: false, entrants: 8 },
+  ],
+  form: { canCreate: true, canSetCash: true, reps: [{ id: 'u1', name: 'Riley Setter' }, { id: 'u2', name: 'Bartholomew Featherstonehaugh-Smythe' }, { id: 'u3', name: 'Jordan Canvasser' }], teams: [{ id: 'm1', name: 'Steve’s team' }, { id: 'm2', name: 'Andrew’s team' }], timeZone: 'America/New_York' },
+}
+export const HARNESS_SISU_STORE = {
+  available: true,
+  items: [{ id: 'i1', name: 'Yeti cup', points: 200, active: true }, { id: 'i2', name: 'Half day off on a Friday afternoon of your choosing', points: 1200, active: true }],
+  mine: [{ id: 'r1', user_id: 'u1', item_name: 'Yeti cup', points: 200, status: 'requested', requested_at: '2026-12-15T15:00:00Z', decided_at: null, handed_out_at: null }],
+  points: { balance: 640, held: 200, available: 440, history: [{ delta: 300, reason: '1st place — Friday door blitz', created_at: '2026-12-12T00:00:00Z' }, { delta: -150, reason: 'Prize: Hat', created_at: '2026-12-10T00:00:00Z' }] },
+  queue: [{ id: 'r2', user_id: 'u3', who: 'Jordan Canvasser', item_name: 'Yeti cup', points: 200, status: 'approved', requested_at: '2026-12-14T15:00:00Z', decided_at: '2026-12-14T16:00:00Z', handed_out_at: null }],
+  canRunStore: true,
+  canEditItems: true,
+}

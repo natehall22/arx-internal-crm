@@ -89,6 +89,8 @@ export type Rankings = {
   movementWindow: 'today' | 'last_day' | null
   setters: RankedRow[]
   closers: RankedRow[]
+  /** Contests only (`entrantIds` given): every entrant on ONE board, ranked on `rankBy`, whatever their lane. */
+  all?: RankedRow[]
   /** Distinct deals in the period: sits company-wide, sales touching the people on this board. */
   sitOpportunities: number
   saleOpportunities: number
@@ -142,6 +144,11 @@ export type RankArgs = {
   rankBy?: RankMetric | null
   /** `competitors` (Sisu): only people with a board lane. `everyone` (dashboard): every person, non-setters with closers. */
   roster: 'competitors' | 'everyone'
+  /**
+   * Contests: rank exactly these people (frozen entrants) instead of a scope; the result also carries `all` (one board
+   * across lanes). A person's lane still decides how their sets are credited (the setter lane credits the setter).
+   */
+  entrantIds?: ReadonlySet<string> | null
   /** Already-read rows for the period (heats pass receipt-time rows); left out = read here. */
   rows?: PeriodMetricRows
   now?: Date
@@ -169,7 +176,9 @@ export async function rankReps(admin: SupabaseClient, args: RankArgs): Promise<R
     ((orgRow.data as { settings?: { canvass_dispositions?: unknown[] } } | null)?.settings?.canvass_dispositions ?? null) as never
   )
   const customRoles = await loadCustomRoleNames(admin, args.orgId, people)
-  const resolved = resolveScopeMembers(people, args.viewer.id, scope)
+  const resolved = args.entrantIds
+    ? { memberIds: args.entrantIds, fallback: false }
+    : resolveScopeMembers(people, args.viewer.id, scope)
   const movement = movementCutoff(args.period.start, args.period.end, args.timeZone, args.now)
   const before = movement.since ? periodRowsBefore(rows, movement.since) : null
 
@@ -179,7 +188,7 @@ export async function rankReps(admin: SupabaseClient, args: RankArgs): Promise<R
     if (!resolved.memberIds.has(person.id)) continue
     const cr = person.custom_role_id ? customRoles.get(person.custom_role_id) : undefined
     const boardLane = laneForPerson({ role: person.role, customRoleName: cr?.name, customRoleDisplayName: cr?.display_name })
-    const lane: Lane | null = boardLane ?? (args.roster === 'everyone' ? 'closers' : null)
+    const lane: Lane | null = boardLane ?? (args.roster === 'everyone' || args.entrantIds ? 'closers' : null)
     if (!lane) continue
     const opts = { setterLane: lane === 'setters', contactDispositionIdSet }
     const only = new Set([person.id])
@@ -199,9 +208,9 @@ export async function rankReps(admin: SupabaseClient, args: RankArgs): Promise<R
     candidates.push({ person, lane, stats, prevStats: before ? summarizePeriodRows(before, only, opts) : null })
   }
 
-  const board = (lane: Lane): RankedRow[] => {
+  const board = (lane: Lane | null): RankedRow[] => {
     const metric: RankMetric = args.rankBy ?? (lane === 'setters' ? 'set' : 'sales')
-    const mine = candidates.filter((c) => c.lane === lane)
+    const mine = lane === null ? candidates : candidates.filter((c) => c.lane === lane)
     const name = (c: Candidate) => c.person.full_name || 'Unknown'
     const nowRanks = assignRanks(mine.map((c) => ({ c, full_name: name(c), value: metricOf(c.stats, metric) })))
     const prevRank = new Map<string, number>()
@@ -216,7 +225,7 @@ export async function rankReps(admin: SupabaseClient, args: RankArgs): Promise<R
         user_id: c.person.id,
         full_name: name(c),
         role: c.person.role,
-        lane,
+        lane: c.lane,
         doors: c.stats.doors,
         contacts: c.stats.contacts,
         set: c.stats.inspectionsSet,
@@ -243,6 +252,7 @@ export async function rankReps(admin: SupabaseClient, args: RankArgs): Promise<R
     movementWindow: movement.window,
     setters: board('setters'),
     closers: board('closers'),
+    ...(args.entrantIds ? { all: board(null) } : {}),
     sitOpportunities: rows.sits.length,
     saleOpportunities: new Set(rows.sales.filter((r) => ids.has(r.closer_user_id ?? '') || ids.has(r.setter_user_id ?? '')).map((r) => r.opportunity_id)).size,
   }
