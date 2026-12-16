@@ -141,3 +141,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-16 · "Mowing" was detected from any plan or visit row, so one-off visits and ended plans counted. Filter recurring (`one_off`), honour `end_date` before the status flips, and decide pause behaviour explicitly.
 - 2026-12-16 · A page stepper showed the whole lot's stage on one job's page, and one failed read hid the whole card. Per-record pages show the record's own state with the rollup as a line; a failed read degrades, never hides.
 - 2026-12-16 · A helper re-read tables other code already owns (invoices, settings, cancelled test). Grep for the existing loader (`loadJobInvoiceFacts`, `loadJobCatchUpSettings`, `jobIsCancelled`) before writing a query.
+- 2026-12-16 · Never force-push, even --force-with-lease on your own feature branch; a rebase goes to a new branch name (…-r2).
