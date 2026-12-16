@@ -4,6 +4,8 @@
  * "Needs <trade> next" = the first trade in the company's own order (org_trades.sort) that the lot has and has not finished.
  */
 import type { AgreementStatus } from '@/lib/development-agreements'
+import type { Landing } from '@/lib/development-landing'
+import { jobIsDone, lotStage, developmentProgress, type DevelopmentProgress, type LotFacts, type LotStage } from '@/lib/lot-stage'
 import { developmentKey } from '@/lib/properties'
 
 /** The ONE address of the Developments board: one builder's development, one builder (development null), or one development across builders (customer null). */
@@ -31,6 +33,10 @@ export type BoardLot = {
   po: string | null
   /** Work added to the lot and not yet invoiced, in cents. null = the person has no money access, or no work table yet. */
   workCents: number | null
+  /** Where the lot stands: the ONE rule (lib/lot-stage.ts). */
+  stage: LotStage
+  /** Issued invoices' total on the lot, cents. null = the person may not see dollars. */
+  invoicedCents: number | null
 }
 
 /** The ONE "this job is live" rule for crew rows on a property: not cancelled. ("Before you" also leaves out jobs already closed out.) */
@@ -52,29 +58,26 @@ export type BoardData = {
   canSendAgreement: boolean
   canEditPo: boolean
   withMoney: boolean
+  /** The first view: four lists (lib/development-landing.ts), over the lots loaded. */
+  landing: Landing
 }
 
 export type BoardProperty = { id: string; customer_id: string; community: string; lot: string | null; address_text: string }
-export type BoardCrew = { id: string; job_id: string | null; property_id: string | null; trade: string | null; status: string; scheduled_date: string | null; completed_at: string | null }
+export type BoardCrew = { id: string; job_id: string | null; property_id: string | null; trade: string | null; status: string; scheduled_date: string | null; completed_at: string | null; assigned_sub_id?: string | null; created_at?: string | null }
 
 const naturally = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
 
-/** Pure. `jobsOpen` = ids of jobs that are not cancelled; `doneDay` turns a completed timestamp into the company's calendar day. */
+/** Pure. `factsByProperty` = every live job and crew on each lot (lib/lot-stage-db.ts); `doneDay` turns a completed timestamp into the company's calendar day. */
 export function buildBoard(
   properties: readonly BoardProperty[],
-  crews: readonly BoardCrew[],
-  jobsOpen: ReadonlySet<string>,
+  factsByProperty: ReadonlyMap<string, LotFacts>,
   customerNames: ReadonlyMap<string, string>,
   trades: readonly BoardTrade[],
   doneDay: (at: string) => string
 ): BoardLot[] {
-  const byProperty = new Map<string, BoardCrew[]>()
-  for (const c of crews) {
-    if (!c.property_id || !c.trade || c.status === 'cancelled' || (c.job_id && !jobsOpen.has(c.job_id))) continue
-    byProperty.set(c.property_id, [...(byProperty.get(c.property_id) ?? []), c])
-  }
   const lots: BoardLot[] = properties.map((p) => {
-    const mine = byProperty.get(p.id) ?? []
+    const facts = factsByProperty.get(p.id) ?? { jobs: [], crews: [], mowing: false }
+    const mine = facts.crews.filter((c) => c.trade && c.status !== 'cancelled')
     const cells: Record<string, LotCell> = {}
     for (const t of trades) {
       const rows = mine.filter((c) => c.trade === t.slug)
@@ -94,6 +97,9 @@ export function buildBoard(
       }
     }
     const next = trades.find((t) => cells[t.slug].state === 'not_scheduled' || cells[t.slug].state === 'scheduled')
+    // Any job on the lot opens it, also one with no crew rows yet (an unfinished one first).
+    const jobId = (facts.jobs.find((j) => !jobIsDone(j, mine)) ?? facts.jobs[0])?.id ?? mine.find((c) => c.job_id)?.job_id ?? null
+    const cents = facts.jobs.map((j) => j.invoicedCents).filter((c): c is number => c != null)
     return {
       propertyId: p.id,
       customerId: p.customer_id,
@@ -101,11 +107,13 @@ export function buildBoard(
       community: p.community,
       lot: p.lot,
       address: p.address_text,
-      jobId: mine.find((c) => c.job_id)?.job_id ?? null,
+      jobId,
       cells,
       nextTrade: next?.slug ?? null,
       po: null,
       workCents: null,
+      stage: lotStage(facts),
+      invoicedCents: cents.length ? cents.reduce((t, c) => t + c, 0) : null,
     }
   })
   return lots.sort((a, b) => naturally(a.customerName, b.customerName) || naturally(a.community, b.community) || naturally(a.lot ?? a.address, b.lot ?? b.address))
@@ -133,6 +141,8 @@ export type DevelopmentGroup = {
   progress: Array<{ slug: string; label: string; done: number; total: number }>
   /** Sum of the lots' un-invoiced work (cents); null when no lot has a figure (no money access). */
   workCents: number | null
+  /** Sum of the lots' issued invoices (cents); null without dollars access. */
+  invoicedCents: number | null
 }
 
 /** Pure. Builder, then development (the default view): lot counts and per-trade progress. */
@@ -140,7 +150,7 @@ export function groupByBuilderAndDevelopment(lots: readonly BoardLot[], trades: 
   const groups = new Map<string, DevelopmentGroup>()
   for (const l of lots) {
     const key = `${l.customerId}|${developmentKey(l.community)}`
-    const g = groups.get(key) ?? { key, customerId: l.customerId, customerName: l.customerName, development: l.community, lots: [], progress: [], workCents: null }
+    const g = groups.get(key) ?? { key, customerId: l.customerId, customerName: l.customerName, development: l.community, lots: [], progress: [], workCents: null, invoicedCents: null }
     g.lots.push(l)
     groups.set(key, g)
   }
@@ -150,6 +160,8 @@ export function groupByBuilderAndDevelopment(lots: readonly BoardLot[], trades: 
       .filter((p) => p.total > 0)
     const figures = g.lots.map((l) => l.workCents).filter((c): c is number => c != null)
     g.workCents = figures.length ? figures.reduce((t, c) => t + c, 0) : null
+    const billed = g.lots.map((l) => l.invoicedCents).filter((c): c is number => c != null)
+    g.invoicedCents = billed.length ? billed.reduce((t, c) => t + c, 0) : null
   }
   return Array.from(groups.values())
 }
@@ -159,13 +171,9 @@ export function tradesUsed(lots: readonly BoardLot[], trades: readonly BoardTrad
   return trades.filter((t) => lots.some((l) => (l.cells[t.slug]?.state ?? 'none') !== 'none'))
 }
 
-/** Pure. A lot is done when it has crew work and every trade it has is finished. */
-export function lotIsDone(l: BoardLot): boolean {
-  return l.nextTrade === null && Object.values(l.cells).some((c) => c.state !== 'none')
-}
-
 export type GroupSummary = DevelopmentGroup & {
-  lotsDone: number
+  /** Lots per stage and the bar (ACTIVE lots only: the board reads only those). */
+  stages: DevelopmentProgress
   /** Per trade (company order): how many lots need it next. */
   needs: Array<{ slug: string; label: string; count: number }>
   /** Lots that have a job but no builder PO # yet. */
@@ -174,11 +182,11 @@ export type GroupSummary = DevelopmentGroup & {
   hasWork: boolean
 }
 
-/** Pure. A development card's numbers: lots done of all, what is needed next per trade, lots needing a PO. */
+/** Pure. A development card's numbers: lots per stage, what is needed next per trade, lots needing a PO. */
 export function summarizeGroup(g: DevelopmentGroup, trades: readonly BoardTrade[]): GroupSummary {
   return {
     ...g,
-    lotsDone: g.lots.filter(lotIsDone).length,
+    stages: developmentProgress(g.lots),
     needs: trades.map((t) => ({ slug: t.slug, label: t.label, count: g.lots.filter((l) => l.nextTrade === t.slug).length })).filter((n) => n.count > 0),
     poMissing: g.lots.filter((l) => l.jobId && !l.po).length,
     hasWork: g.lots.some((l) => Object.values(l.cells).some((c) => c.state !== 'none')),

@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { beforeYouFor, beforeYouText, shortYmd, type CrewRow } from '@/lib/before-you'
 import { buildBoard, filterLots, groupByBuilderAndDevelopment, type BoardCrew, type BoardProperty } from '@/lib/development-board'
+import type { LotFacts } from '@/lib/lot-stage'
 import type { OrgTrade } from '@/lib/org-trades'
 
 const trades: OrgTrade[] = [
@@ -67,7 +68,13 @@ describe('development board', () => {
     { id: 'd', job_id: 'jx', property_id: 'p2', trade: 'sod', status: 'pending', scheduled_date: null, completed_at: null },
     { id: 'e', job_id: 'j3', property_id: 'p3', trade: 'grading', status: 'completed', scheduled_date: null, completed_at: '2026-11-03T12:00:00Z' },
   ]
-  const board = buildBoard(props, crews, new Set(['j1', 'j2', 'j3']), new Map([['c1', 'Acme Homes'], ['c2', 'Beta Builders']]), trades, day)
+  const open = new Set(['j1', 'j2', 'j3'])
+  const facts = new Map<string, LotFacts>(props.map((p) => {
+    const mine = crews.filter((c) => c.property_id === p.id && c.job_id && open.has(c.job_id)) // a cancelled job's crews never reach the facts
+    const jobs = Array.from(new Set(mine.map((c) => c.job_id as string))).map((id) => ({ id, status: 'scheduled', scheduled_date: null, started_at: null, completed_at: null, created_at: null, invoiced: false, paid: false, invoicedCents: null }))
+    return [p.id, { jobs, crews: mine, mowing: false }]
+  }))
+  const board = buildBoard(props, facts, new Map([['c1', 'Acme Homes'], ['c2', 'Beta Builders']]), trades, day)
   const lot = (id: string) => board.find((l) => l.propertyId === id)!
   it('cells: done with day, scheduled date, not scheduled, none (also for a cancelled job)', () => {
     expect(lot('p1').cells.grading).toEqual({ state: 'done', date: '2026-11-02', jobId: 'j1' })

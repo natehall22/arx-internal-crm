@@ -1,4 +1,7 @@
 import type { DataHealthReport } from '../lib/data-health'
+import { buildLanding } from '../lib/development-landing'
+import { buildBoard, type BoardCrew, type BoardData, type BoardProperty } from '../lib/development-board'
+import type { LotFacts, LotJobFact } from '../lib/lot-stage'
 
 const problem = (code: string, area: string, message: string, fixLabel: string) => ({
   code, area, message, fixLabel, fixHref: '/ops/jobs/job-1', blocksPay: area === 'money' || area === 'credit',
@@ -1353,3 +1356,33 @@ export const HARNESS_BATCH_DOC = {
   billTo: { name: 'Acme Homes LLC', email: 'ap@acmehomes.test' },
   company: { legalName: 'Precision Maintenance LLC', address: '', phone: '', email: '' },
 }
+
+/** D.R. Horton's 13 lots in Legacy Oaks (Precision): every stage once or twice, built with the real stage and landing rules. */
+function board13(): BoardData {
+  const job = (id: string, o: Partial<LotJobFact> = {}): LotJobFact => ({ id, status: 'sold', scheduled_date: null, started_at: null, completed_at: null, created_at: '2026-12-14T12:00:00Z', invoiced: false, paid: false, invoicedCents: null, ...o })
+  const crew = (id: string, jobId: string, propertyId: string, trade: string, o: Partial<BoardCrew> = {}): BoardCrew => ({ id, job_id: jobId, property_id: propertyId, trade, status: 'pending', scheduled_date: null, completed_at: null, assigned_sub_id: null, created_at: '2026-12-14T12:00:00Z', ...o })
+  const doneCrew = (id: string, jobId: string, propertyId: string, trade: string) => crew(id, jobId, propertyId, trade, { status: 'completed', completed_at: '2026-12-10T15:00:00Z' })
+  const F: Record<number, LotFacts> = {
+    1: { jobs: [], crews: [], mowing: false },
+    2: { jobs: [], crews: [], mowing: false },
+    3: { jobs: [job('j3')], crews: [], mowing: false }, // a job with no crews yet
+    4: { jobs: [job('j4')], crews: [crew('c4', 'j4', 'p4', 'grading', { scheduled_date: '2026-12-18' })], mowing: false },
+    5: { jobs: [job('j5')], crews: [crew('c5', 'j5', 'p5', 'sod', { scheduled_date: '2026-12-16', assigned_sub_id: 's1' })], mowing: false },
+    6: { jobs: [job('j6')], crews: [doneCrew('c6a', 'j6', 'p6', 'grading'), crew('c6b', 'j6', 'p6', 'sod')], mowing: false },
+    7: { jobs: [job('j7', { created_at: '2026-11-20T12:00:00Z' })], crews: [crew('c7', 'j7', 'p7', 'grading', { scheduled_date: '2026-12-02', created_at: '2026-11-20T12:00:00Z' })], mowing: false },
+    8: { jobs: [job('j8', { status: 'complete' })], crews: [doneCrew('c8', 'j8', 'p8', 'grading')], mowing: false },
+    9: { jobs: [job('j9', { status: 'complete' })], crews: [doneCrew('c9', 'j9', 'p9', 'grading')], mowing: true },
+    10: { jobs: [job('j10', { status: 'complete', invoiced: true })], crews: [doneCrew('c10', 'j10', 'p10', 'grading')], mowing: false },
+    11: { jobs: [job('j11', { status: 'collected', invoiced: true, paid: true })], crews: [doneCrew('c11', 'j11', 'p11', 'grading')], mowing: false },
+    12: { jobs: [job('j12')], crews: [doneCrew('c12a', 'j12', 'p12', 'grading'), crew('c12b', 'j12', 'p12', 'interior_clean')], mowing: false },
+    13: { jobs: [], crews: [], mowing: false },
+  }
+  const trades = [{ slug: 'grading', label: 'Final grade and cleanup' }, { slug: 'sod', label: 'Sod and irrigation' }, { slug: 'interior_clean', label: 'Interior cleaning' }]
+  const properties: BoardProperty[] = Array.from({ length: 13 }, (_, i) => ({ id: `p${i + 1}`, customer_id: 'c1', community: 'Legacy Oaks', lot: String(i + 1), address_text: `${100 + i * 4} Legacy Oaks Dr` }))
+  const lots = buildBoard(properties, new Map(properties.map((p, i) => [p.id, F[i + 1]])), new Map([['c1', 'D.R. Horton']]), trades, (at) => at.slice(0, 10)).map((l) => ({ ...l, po: l.jobId && l.propertyId !== 'p3' ? '4471' : null }))
+  const landing = buildLanding(lots.map((l) => ({ propertyId: l.propertyId, customerId: l.customerId, customerName: l.customerName, community: l.community, lot: l.lot, address: l.address, facts: F[Number(l.propertyId.slice(1))] })), {
+    today: '2026-12-16', stuckDays: 7, tradeLabel: (s) => trades.find((t) => t.slug === s)?.label ?? s, crewName: (id) => (id === 's1' ? 'Green Crew' : null), toDay: (at) => at.slice(0, 10),
+  })
+  return { trades, lots, landing, total: 13, truncated: false, agreements: { 'c1|legacy oaks': { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' } }, canSendAgreement: true, canEditPo: true, withMoney: false }
+}
+export const HARNESS_BOARD_13: BoardData = board13()

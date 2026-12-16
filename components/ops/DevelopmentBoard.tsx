@@ -26,6 +26,9 @@ import {
   type GroupSummary,
   type LotCell,
 } from '@/lib/development-board'
+import type { Landing, LandingItem } from '@/lib/development-landing'
+import { builderLineOf } from '@/lib/builder-customer'
+import { LOT_STAGE_LABELS, progressText, type DevelopmentProgress, type LotStage } from '@/lib/lot-stage'
 import { developmentKey, lotLabel } from '@/lib/properties'
 
 const STATE_TEXT: Record<LotCell['state'], (c: LotCell) => string> = {
@@ -51,6 +54,113 @@ function Chip({ tone, children, testId }: { tone: string; children: React.ReactN
     <span className={`inline-flex min-h-[1.75rem] items-center rounded-full border px-3 text-ui-sm font-semibold ${tone}`} data-testid={testId}>
       {children}
     </span>
+  )
+}
+
+/** Stage colors: finished work green, work under way brand blue, waiting amber-free gray. Text is always dark. */
+const STAGE_BAR: Record<LotStage, string> = {
+  paid: 'bg-emerald-700',
+  invoiced: 'bg-emerald-500',
+  mowing: 'bg-emerald-300',
+  done: 'bg-emerald-200',
+  in_progress: 'bg-brand-600',
+  scheduled: 'bg-brand-200',
+  not_started: 'bg-gray-300',
+}
+const BAR_ORDER: LotStage[] = ['paid', 'invoiced', 'mowing', 'done', 'in_progress', 'scheduled', 'not_started']
+
+/** One bar per development: a segment per stage, widths by lot count. The text under it says the same in words. */
+function ProgressBar({ p }: { p: DevelopmentProgress }) {
+  return (
+    <span className="flex flex-col gap-1" data-testid="progress">
+      <span className="flex h-3 w-full overflow-hidden rounded-ui border border-surface-line bg-gray-100" role="img" aria-label={`${p.finished} of ${p.total} lots finished. ${progressText(p)}`}>
+        {BAR_ORDER.filter((st) => p.counts[st] > 0).map((st) => (
+          <span key={st} className={STAGE_BAR[st]} style={{ width: `${(p.counts[st] / p.total) * 100}%` }} />
+        ))}
+      </span>
+      <span className="break-words text-ui-sm text-ink" data-testid="progress-text">{progressText(p)}</span>
+    </span>
+  )
+}
+
+const STAGE_CHIP: Record<LotStage, string> = {
+  not_started: 'border-gray-400 bg-gray-100 text-ink',
+  scheduled: 'border-brand-800 bg-brand-50 text-ink',
+  in_progress: 'border-brand-800 bg-brand-100 text-ink',
+  done: 'border-emerald-700 bg-emerald-100 text-ink',
+  mowing: 'border-emerald-700 bg-emerald-100 text-ink',
+  invoiced: 'border-emerald-700 bg-emerald-100 text-ink',
+  paid: 'border-emerald-700 bg-emerald-100 text-ink',
+}
+function StageChip({ stage }: { stage: LotStage }) {
+  return <Chip tone={STAGE_CHIP[stage]} testId="lot-stage">{LOT_STAGE_LABELS[stage]}</Chip>
+}
+
+const LANDING_SHOWN = 5
+
+/** One landing list: a heading with its count, the first few lots, "Show all" for the rest. Each lot is a 44px tap to its job or the lot. */
+function LandingList({ id, title, empty, items }: { id: string; title: string; empty: string; items: LandingItem[] }) {
+  const [all, setAll] = React.useState(false)
+  const shown = all ? items : items.slice(0, LANDING_SHOWN)
+  return (
+    <section className="flex min-w-0 flex-col gap-1 rounded-ui border border-surface-line bg-surface p-3" data-testid={`landing-${id}`} aria-label={title}>
+      <h3 className="flex items-baseline justify-between gap-2 text-ui-base font-bold text-ink">
+        <span>{title}</span>
+        <span className="text-ui-base font-semibold" data-testid="landing-count">{items.length}</span>
+      </h3>
+      {items.length === 0 ? <p className="text-ui-sm text-ink">{empty}</p> : null}
+      <ul className="flex flex-col">
+        {shown.map((it, i) => (
+          <li key={`${it.propertyId}-${i}`} className="border-t border-surface-line first:border-t-0">
+            <Link href={it.href} className="flex min-h-tap min-w-0 flex-col justify-center py-1" data-testid="landing-item">
+              <span className="break-words text-ui-base font-semibold text-ink">{it.label} <span className="font-normal">· {it.builder}</span></span>
+              <span className="break-words text-ui-sm text-ink">{it.detail}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {items.length > LANDING_SHOWN ? (
+        <button type="button" className="inline-flex min-h-tap items-center self-start text-ui-sm font-semibold text-brand-800 underline" onClick={() => setAll(!all)}>
+          {all ? 'Show fewer' : `Show all ${items.length}`}
+        </button>
+      ) : null}
+    </section>
+  )
+}
+
+/** The board's first view: the four things ops looks at each morning. */
+function LandingView({ landing }: { landing: Landing }) {
+  const todayCount = landing.today.reduce((t, c) => t + c.items.length, 0)
+  return (
+    <div className="flex flex-col gap-3" data-testid="landing">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <LandingList id="ready" title="Ready, not scheduled" empty="Every lot with work has a day." items={landing.ready} />
+        <section className="flex min-w-0 flex-col gap-1 rounded-ui border border-surface-line bg-surface p-3" data-testid="landing-today" aria-label="Today by crew">
+          <h3 className="flex items-baseline justify-between gap-2 text-ui-base font-bold text-ink">
+            <span>Today by crew</span>
+            <span className="text-ui-base font-semibold" data-testid="landing-count">{todayCount}</span>
+          </h3>
+          {landing.today.length === 0 ? <p className="text-ui-sm text-ink">No lot work booked today.</p> : null}
+          {landing.today.map((c) => (
+            <div key={c.crewId ?? 'none'} className="flex flex-col" data-testid="landing-crew">
+              <p className="pt-1 text-ui-sm font-bold text-ink">{c.crewName}</p>
+              <ul>
+                {c.items.map((it, i) => (
+                  <li key={`${it.propertyId}-${i}`} className="border-t border-surface-line first:border-t-0">
+                    <Link href={it.href} className="flex min-h-tap min-w-0 flex-col justify-center py-1" data-testid="landing-item">
+                      <span className="break-words text-ui-base font-semibold text-ink">{it.label} <span className="font-normal">· {it.builder}</span></span>
+                      <span className="break-words text-ui-sm text-ink">{it.detail}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </section>
+        <LandingList id="stuck" title="Behind or stuck" empty="Nothing behind." items={landing.stuck} />
+        <LandingList id="done" title="Done, not invoiced" empty="Nothing waiting to be invoiced." items={landing.doneNotInvoiced} />
+      </div>
+    </div>
   )
 }
 
@@ -160,6 +270,8 @@ function ListView({ board, all, customerId, development, q, setQ, f, setF }: { b
           </Link>
         </p>
       ) : null}
+      <p className="text-ui-base font-semibold text-ink" data-testid="active-lots">{builderLineOf(board.lots, false)}</p>
+      {!q && !f.needsNext && !development ? <LandingView landing={board.landing} /> : null}
       <SearchAndNeeds q={q} setQ={setQ} needsNext={f.needsNext} setNeeds={(v) => setF({ ...f, needsNext: v })} trades={used} />
       {sections.length === 0 ? <p className="text-ui-base text-ink">No developments match.</p> : null}
       {sections.map((s) => (
@@ -203,14 +315,16 @@ function DevelopmentCard({ group: g, board }: { group: GroupSummary; board: Boar
       <span className="flex flex-wrap items-baseline justify-between gap-x-3">
         <span className="min-w-0 break-words text-ui-base font-bold text-ink">{g.development}</span>
         <span className="text-ui-base font-semibold text-ink" data-testid="lots-done">
-          {partial ? `${g.lots.length}+ lots — open for all` : `${g.lotsDone} / ${g.lots.length} lots done`}
+          {partial ? `${g.lots.length}+ lots — open for all` : `${g.stages.finished} / ${g.stages.total} lots done`}
         </span>
       </span>
+      <ProgressBar p={g.stages} />
       <span className="text-ui-base text-ink" data-testid="next-needed">
         {nextNeededText(g)}
       </span>
       <span className="flex flex-wrap items-center gap-2">
         {showMoney ? <Chip tone={CHIP_GREEN} testId="to-bill">{money(g.workCents as number)} to bill</Chip> : null}
+        {board.withMoney && g.invoicedCents ? <Chip tone={CHIP_GREEN} testId="invoiced-total">{money(g.invoicedCents)} invoiced</Chip> : null}
         {agreement.state !== 'signed' ? <AgreementLine status={agreement} /> : null}
         {g.poMissing > 0 ? <Chip tone={CHIP_AMBER} testId="chip-po">{g.poMissing === 1 ? '1 lot needs a PO' : `${g.poMissing} lots need a PO`}</Chip> : null}
       </span>
@@ -238,12 +352,14 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
           <Link href={`/c/${g.customerId}`} className="font-semibold underline">
             {g.customerName}
           </Link>{' '}
-          · {g.lotsDone} / {g.lots.length} lots done
+          · {g.stages.finished} / {g.stages.total} lots done
         </p>
+        <ProgressBar p={g.stages} />
         <p className="text-ui-base text-ink">{nextNeededText(g)}</p>
       </div>
       <div className="flex flex-wrap items-center gap-2" data-testid="agreement-row">
         {showMoney ? <Chip tone={CHIP_GREEN}>{money(g.workCents as number)} to bill</Chip> : null}
+        {board.withMoney && g.invoicedCents ? <Chip tone={CHIP_GREEN}>{money(g.invoicedCents)} invoiced</Chip> : null}
         <AgreementLine status={agreement} sendHref={sendHref} development={g.development} />
         {g.poMissing > 0 ? (
           board.canEditPo ? (
@@ -293,11 +409,37 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
       ) : null}
       {rows.length === 0 ? <p className="text-ui-base text-ink">No lots match.</p> : null}
       {rows.length > 0 ? (
-        <div className="max-w-full overflow-x-auto rounded-ui border border-surface-line bg-surface" data-testid="lot-grid">
+        <>
+        <ul className="flex flex-col gap-2 sm:hidden" data-testid="lot-cards">
+          {rows.map((l) => (
+            <li key={l.propertyId} className="flex min-w-0 flex-col gap-1 rounded-ui border border-surface-line bg-surface p-3" data-testid="lot-card">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 break-words text-ui-base font-bold text-ink">{lotLabel({ lot: l.lot }) ?? l.address}</span>
+                <StageChip stage={l.stage} />
+              </div>
+              {l.lot ? <span className="break-words text-ui-sm text-ink">{l.address}</span> : null}
+              <PoText lot={l} />
+              {used.length === 0 ? <span className="text-ui-base text-ink">No crews yet</span> : null}
+              {used.filter((t) => l.cells[t.slug].state !== 'none').map((t) => (
+                <div key={t.slug} className="flex min-h-tap items-center justify-between gap-2">
+                  <span className="min-w-0 break-words text-ui-base text-ink">{t.label}</span>
+                  <span className="shrink-0"><Cell cell={l.cells[t.slug]} /></span>
+                </div>
+              ))}
+              {l.jobId ? (
+                <Link href={`/ops/jobs/${l.jobId}`} className="inline-flex min-h-tap items-center text-ui-base font-semibold text-brand-800 underline" data-testid="lot-open">
+                  Open the job
+                </Link>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        <div className="hidden max-w-full overflow-x-auto rounded-ui border border-surface-line bg-surface sm:block" data-testid="lot-grid">
           <table className="w-full text-left text-ui-base text-ink">
             <thead>
               <tr className="border-b border-surface-line bg-surface-subtle">
                 <th className="sticky left-0 z-10 min-w-[7.5rem] border-r border-surface-line bg-surface-subtle px-3 py-2 font-semibold">Lot</th>
+                <th className="px-2 py-2 font-semibold">Stage</th>
                 {used.length === 0 ? <th className="px-3 py-2 font-semibold">Crews</th> : null}
                 {used.map((t) => (
                   <th key={t.slug} className="min-w-[9.5rem] px-2 py-2 font-semibold">
@@ -314,6 +456,7 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
                     {l.lot ? <span className="block max-w-[10rem] break-words text-ui-sm font-normal">{l.address}</span> : null}
                     <PoText lot={l} />
                   </th>
+                  <td className="px-2 py-1"><StageChip stage={l.stage} /></td>
                   {used.length === 0 ? <td className="px-3 py-1">No crews yet</td> : null}
                   {used.map((t) => (
                     <td key={t.slug} className="px-2 py-1">
@@ -325,6 +468,7 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
             </tbody>
           </table>
         </div>
+        </>
       ) : null}
 
       <PoDialog open={poOpen} onOpenChange={setPoOpen} group={g} onDone={() => router.refresh()} />

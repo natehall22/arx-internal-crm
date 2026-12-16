@@ -14,10 +14,9 @@ jest.mock('@/lib/invoices', () => ({
   voidInvoice: (...a: unknown[]) => mockVoid(...a),
 }))
 
-import { AGREEMENT_NEEDED, agreementKey, agreementLabel, agreementStatusFrom, coveredLabel, lotPipelineIndex } from '@/lib/development-agreements'
+import { AGREEMENT_NEEDED, agreementKey, agreementLabel, agreementStatusFrom, coveredLabel } from '@/lib/development-agreements'
 import { agreementStatusFor, checkAgreementSend, loadAgreementStatuses } from '@/lib/development-agreements-db'
 import { PIPELINE_STAGES, getJobPipelineCurrentIndex, pipelineFor } from '@/lib/job-pipeline'
-import { lotStageIndex } from '@/lib/lot-job-info'
 import { evaluateJobCollection } from '@/lib/job-collection'
 import { collectionInvoiceFields, loadJobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { LOT_PO_MESSAGE, LOT_PO_UNKNOWN_MESSAGE, assertLotPo, lotPoRefusal, lotPoRefusalFor } from '@/lib/lot-jobs'
@@ -101,14 +100,6 @@ describe('agreement status per development', () => {
 })
 
 describe('lot job progress and the PO rule', () => {
-  it('a lot goes Scheduled → Done → Invoiced → Paid (a draft invoice is not billed yet)', () => {
-    expect(lotPipelineIndex({ scheduled: true, done: false, invoiced: false, paid: false })).toBe(0)
-    expect(lotStageIndex({ status: 'complete', scheduled_date: '2026-11-01', completed_at: null }, [], false)).toBe(1)
-    expect(lotStageIndex({ status: 'complete', scheduled_date: null, completed_at: null }, [{ status: 'draft' }], false)).toBe(1)
-    expect(lotStageIndex({ status: 'complete', scheduled_date: null, completed_at: null }, [{ status: 'sent' }, { status: 'void' }], false)).toBe(2)
-    expect(lotStageIndex({ status: 'collected', scheduled_date: null, completed_at: null }, [{ status: 'paid' }, { status: 'paid' }], true)).toBe(3)
-    expect(lotStageIndex({ status: 'collected', scheduled_date: null, completed_at: null }, [{ status: 'paid' }, { status: 'sent' }], false)).toBe(2)
-  })
   it('roofing keeps its five steps exactly; another industry drops Deposit only when none applies', () => {
     const jobs = [{ status: 'sold' }, { status: 'sold', sale_amount: 1000, deposit: 0 }, { status: 'scheduled', scheduled_date: '2026-11-01', sale_amount: 1000, deposit: 500 }, { status: 'complete', completed_at: 'x' }]
     for (const j of jobs) expect(pipelineFor(j, { roofing: true })).toEqual({ stages: PIPELINE_STAGES, index: getJobPipelineCurrentIndex(j) })
@@ -398,11 +389,6 @@ describe('review round: invoice built from the claim, price audit, one paid rule
       const calls: string[] = []
       const f = (await loadJobInvoiceFacts(stub(calls) as never, ['h1'])).get('h1')
       expect(f?.timeAndMaterials).toBe(true) // hourly marking survives
-    })
-    it('lotStageIndex takes the one answer: paid only when told so', () => {
-      const job = { status: 'collected', scheduled_date: null, completed_at: null }
-      expect(lotStageIndex(job, [{ status: 'paid' }], false)).toBe(2)
-      expect(lotStageIndex(job, [{ status: 'paid' }], true)).toBe(3)
     })
   })
 
