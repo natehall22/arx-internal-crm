@@ -40,6 +40,18 @@ describe('phone-affected plan', () => {
     expect(p.kind).toBe('smoke')
     expect(p.tests).toBe(3)
   })
+  it('files the spec code itself imports, and public assets, run everything', () => {
+    for (const f of ['lib/reporting/templates.ts', 'scripts/roofing-terms.cjs', 'public/logo.png']) expect({ f, kind: planFor([f]).kind }).toEqual({ f, kind: 'full' })
+  })
+  it('a selection over the cap runs the full suite, not a slow dev-server job', () => {
+    const cap: number = JSON.parse(execFileSync('node', ['--input-type=module', '-e', `import { MAX_AFFECTED_UNITS as n } from ${JSON.stringify(SCRIPT)}; process.stdout.write(String(n))`], { encoding: 'utf8' }))
+    expect(cap).toBeGreaterThan(10)
+    // Nav is on dozens of screens: far past the cap, so it must be the full suite (never a "selected" list longer than the cap).
+    const p = planFor(['components/Nav.tsx'])
+    expect(p.kind).toBe('full')
+    expect(p.reason).toMatch(/over \d+|every screen/)
+    expect(planFor(['components/customer-file/FileHeader.tsx']).tests).toBeLessThanOrEqual(cap)
+  })
   it('no changed files is smoke, never an empty grep', () => {
     const p = planFor([])
     expect(p.kind).toBe('smoke')

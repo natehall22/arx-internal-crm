@@ -55,6 +55,22 @@ function node(code: string, env: Record<string, string>): string {
   return execFileSync('node', ['--input-type=module', '-e', code], { env: { ...process.env, ...env }, encoding: 'utf8' })
 }
 
+describe('a later affected-only run on the same sha does not erase a green full run', () => {
+  const skipped = (id: number, name: string) => run(id, name, 'skipped')
+  it('judges a required name on the newest run that is not skipped, in both orders', () => {
+    expect(failing([run(1, 'a'), run(2, 'b'), skipped(9, 'b')])).toEqual([]) // full run first, affected run (skipped) after
+    expect(failing([run(1, 'a'), skipped(1, 'b'), run(9, 'b')])).toEqual([]) // skipped first, full run after
+    expect(failing([run(1, 'a'), run(5, 'b', 'failure'), skipped(9, 'b')])).toEqual(['b: failure'])
+  })
+  it('only skipped runs, or no runs, is still a problem', () => {
+    expect(failing([run(1, 'a'), skipped(2, 'b'), skipped(3, 'b')])).toEqual(['b: skipped'])
+    expect(failing([run(1, 'a')])).toEqual(['b: no run on this commit'])
+  })
+  it('the literal name of a skipped matrix job never blocks', () => {
+    expect(failing([run(1, 'a'), run(2, 'b'), run(3, 'phone suite ${{ matrix.shard }}/4', 'cancelled'), skipped(4, 'phone suite ${{ matrix.shard }}/4')])).toEqual([])
+  })
+})
+
 describe('warnings and the list union', () => {
   it('warns on a pass after a failed attempt, and on retried flaky tests (not on ordinary annotations)', () => {
     const runs = [run(1, 'a', 'failure'), run(5, 'a'), run(2, 'b'), run(3, 'c')]
@@ -234,14 +250,11 @@ describe('scripts/ship-check.sh', () => {
     const r = spawnSync('bash', ['scripts/ship-check.sh', 'no-such-ref-xyz'], { cwd: ROOT, encoding: 'utf8' })
     expect(r.status).toBe(2)
   })
-  it('the pre-push hook runs ship-check.sh from origin/main', () => {
-    expect(read('.githooks/pre-push')).toContain('origin/main -- scripts/ship-check.sh')
-  })
 })
 
 describe('.githooks/pre-push', () => {
   // A throwaway repo with a fake `gh` that answers from a file, so the hook runs for real.
-  function hook(opts: { remoteRef: string; stamp?: boolean; ghMode?: 'green' | 'red' | 'missing' | 'rerun'; scriptPresent?: boolean; zero?: boolean; origin?: 'none' | 'empty' | 'withVerifier' }): { status: number; err: string } {
+  function hook(opts: { remoteRef: string; stamp?: boolean; ghMode?: 'green' | 'red' | 'missing' | 'rerun'; scriptPresent?: boolean; zero?: boolean; origin?: 'none' | 'empty' | 'withVerifier'; ship?: boolean }): { status: number; err: string } {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prepush-'))
     const sh = (cmd: string) => execFileSync('bash', ['-c', cmd], { cwd: dir, encoding: 'utf8' })
     sh('git init -q && git config user.email a@b.c && git config user.name t && git commit -q --allow-empty -m x')
@@ -256,8 +269,10 @@ describe('.githooks/pre-push', () => {
     if (origin !== 'none') sh(`git init -q --bare "${bare}" && git remote add origin "${bare}"`)
     if (origin === 'withVerifier') {
       // origin/main carries the real verifier; the working copy (the "pushed commit") carries one that approves everything.
+      if (opts.ship) fs.copyFileSync(path.join(ROOT, 'scripts/ship-check.sh'), path.join(dir, 'scripts/ship-check.sh'))
       sh('git add -A && git commit -q -m verifier && git push -q origin HEAD:refs/heads/main')
       fs.writeFileSync(path.join(dir, 'scripts/ci-verified.mjs'), 'process.exit(0)\n')
+      if (opts.ship) fs.writeFileSync(path.join(dir, 'scripts/ship-check.sh'), 'exit 0\n') // the pushed commit's copy must not be the one that runs
     } else if (origin === 'empty') {
       sh('git push -q origin HEAD:refs/heads/main')
     }
@@ -305,6 +320,14 @@ describe('.githooks/pre-push', () => {
   it('main: the verifier comes from origin/main, so a pushed commit that approves everything changes nothing', () => {
     expect(hook({ remoteRef: 'refs/heads/main', ghMode: 'red', origin: 'withVerifier' }).status).toBe(1)
     expect(hook({ remoteRef: 'refs/heads/main', ghMode: 'green', origin: 'withVerifier' }).status).toBe(0)
+  })
+  it('main: when origin/main HAS scripts/ship-check.sh the hook runs that copy (red refused, green allowed, a tampered local copy ignored)', () => {
+    const red = hook({ remoteRef: 'refs/heads/main', ghMode: 'red', origin: 'withVerifier', ship: true })
+    expect(red.status).toBe(1)
+    expect(red.err).toContain('b: failure')
+    const green = hook({ remoteRef: 'refs/heads/main', ghMode: 'green', origin: 'withVerifier', ship: true })
+    expect(green.status).toBe(0)
+    expect(green.err).toContain('ship-check: OK')
   })
   it('main: refused when origin/main cannot be fetched', () => {
     const r = hook({ remoteRef: 'refs/heads/main', ghMode: 'green', origin: 'none' })

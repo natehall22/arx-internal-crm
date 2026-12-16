@@ -38,11 +38,16 @@ export const FULL_TRIGGERS = [
   /^tsconfig.*\.json$/,
   /^package(-lock)?\.json$/,
   /^\.github\//,
+  /^public\//,
   /^scripts\/(phone-affected|ship-check|ci-)/,
 ]
 
 /** Always-on tests when nothing maps: the app shell loads and the nav renders. Each must match a real test title (jest checks). */
 export const SMOKE_TITLES = ['desktop sidebar', "What's new shows no Needs-you box", 'Ask AI in the top bar opens the assistant panel']
+
+/** Above this many selected test units (about 3 phone runs and 1-3 variants each; measured locally on next dev: about 3.5 s per test case, 2 workers)
+ *  the affected job would take as long as the full sharded run (about 9 min), so run the full suite instead. 40 units is roughly 7 min. */
+export const MAX_AFFECTED_UNITS = 40
 
 const EXTS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.css']
 const SKIP_DIRS = new Set(['node_modules', '.next', '.git'])
@@ -231,9 +236,11 @@ export function plan(root, changed, specTexts = readSpecs(root)) {
   if (trig) return fullBy(`shared UI / config / suite file changed: ${trig}`)
 
   const cache = new Map()
-  const always = closure(root, ALWAYS_ROOTS.filter((f) => existsSync(join(root, f))), cache)
+  // Whatever the spec files themselves import or require (lib/reporting/templates, scripts/roofing-terms.cjs, ...) shapes every test too.
+  const specFiles = Object.keys(specTexts)
+  const always = closure(root, [...ALWAYS_ROOTS, ...specFiles].filter((f) => existsSync(join(root, f))), cache)
   const hit = files.find((f) => always.has(f))
-  if (hit) return fullBy(`${hit} is used by the app shell / middleware (every screen)`)
+  if (hit) return fullBy(`${hit} is used by the app shell, middleware or the spec files themselves (every screen)`)
 
   const { screens, pageFiles } = screenDirectFiles(root)
   const pageClosure = closure(root, pageFiles, cache)
@@ -252,6 +259,7 @@ export function plan(root, changed, specTexts = readSpecs(root)) {
     return { kind: 'smoke', reason: `touches screens (${[...picked].join(', ')}) that no test opens; smoke only`, screens: [...picked].sort(), grep: grepFor(SMOKE_TITLES), tests: SMOKE_TITLES.length, changed: files.length }
   }
   if (chosen.length === 0) return { kind: 'smoke', reason: 'no changed file is rendered by a phone screen', screens: [], grep: grepFor(SMOKE_TITLES), tests: SMOKE_TITLES.length, changed: files.length }
+  if (chosen.length > MAX_AFFECTED_UNITS) return fullBy(`${chosen.length} tests selected (over ${MAX_AFFECTED_UNITS}); the sharded full suite is faster`)
   return {
     kind: 'selected',
     reason: `${picked.size} screen(s) use the changed files`,
@@ -270,7 +278,7 @@ function git(args, root) {
 
 function changedFiles(root, base) {
   const b = base ?? git(['merge-base', 'origin/main', 'HEAD'], root)
-  return git(['diff', '--name-only', `${b}...HEAD`], root).split('\n').filter(Boolean)
+  return git(['diff', '--name-only', '--no-renames', `${b}...HEAD`], root).split('\n').filter(Boolean)
 }
 
 function main() {

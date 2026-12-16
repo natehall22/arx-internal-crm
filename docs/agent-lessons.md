@@ -117,3 +117,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-15 · Before exposing data through a "resolved" parent (job → opportunity), check every leg of the resolver; a last-resort address match can belong to another customer — match customer_id before returning PII.
 - 2026-12-15 · A second gate behind a stricter earlier door is unreachable by integration tests; test it directly or label it defence-in-depth.
 - 2026-12-15 · When mutation-testing a fail-closed branch, make the rest of the function null-safe first; a null dereference into a closed catch can make a deleted guard look covered.
+- 2026-12-15 · A skipped matrix job reports only its literal name (`phone suite ${{ matrix.shard }}/4`); a skipped non-matrix job reports `skipped`, which rulesets count as passing. Never treat either as proof.
+- 2026-12-15 · With several run kinds on one sha (affected-only, then full), judge each required name on the newest run that is NOT skipped, and test both orders.
+- 2026-12-15 · A hook path that exists only once a file lands on main needs a fixture where origin/main HAS that file. A text grep is not a test.
+- 2026-12-15 · Stopping CI on main also stops the default-branch cache that branches read; add a cheap warm job.
+- 2026-12-15 · Use `git diff --no-renames` for test-selection diffs, or a moved file hides its old path.

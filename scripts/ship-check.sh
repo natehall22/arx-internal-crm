@@ -17,7 +17,7 @@ if [ "$rc" -eq 0 ]; then
   echo "ship-check: OK. Full suite and every required check are green on $sha. Land it:  git push origin $sha:main" >&2
   exit 0
 fi
-if printf '%s\n' "$out" | grep -q '^ci-verified: phone \(build\|suite\)'; then
+if printf '%s\n' "$out" | grep -Eq '^ci-verified: phone (build|suite)'; then
   echo "ship-check: no completed FULL phone-suite run on $sha. Start one (the same sha, no rebuild of the commit):" >&2
   echo "ship-check:   git push origin $sha:refs/heads/ship/<short-name>" >&2
   echo "ship-check:   or, for a branch already on GitHub:  gh workflow run ci.yml --ref <branch> -f full=true" >&2
