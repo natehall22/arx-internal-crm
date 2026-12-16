@@ -35,7 +35,7 @@ const lawnList = () => resolveDashboard({}, lawn.dashboard.cards)
 describe('catalog: every card reads from an existing source', () => {
   const LOADERS: Record<string, unknown> = { unpaidInvoices: billing.loadUnpaidInvoices, visits: plansDb.loadVisits, servicePlans: plansDb.loadServicePlans, timeWeek: timeDb.loadTimeWeek,
     // the role loaders (lib/dashboard-role-loaders.ts): one switch, each name a branch of loadRoleCard
-    ...Object.fromEntries(['revenuePerCrewHour', 'contractedRecurring', 'cancellations', 'jobHours', 'projects', 'office', 'sales', 'crewDay', 'billing', 'renewals'].map((n) => [n, loadRoleCard])) }
+    ...Object.fromEntries(['revenuePerCrewHour', 'contractedRecurring', 'cancellations', 'jobHours', 'projects', 'office', 'sales', 'crewDay', 'billing', 'renewals', 'goals', 'needsYou', 'jobsBoard', 'deals', 'profit'].map((n) => [n, loadRoleCard])) }
 
   it('keys are unique and every card has a label and a description', () => {
     expect(new Set(DASHBOARD_CARD_KEYS).size).toBe(DASHBOARD_CARDS.length)
@@ -51,12 +51,16 @@ describe('catalog: every card reads from an existing source', () => {
       const perPerson = !!src.spec.groupBy && src.spec.groupBy === ds.ownerColumn
       const parsed = parseSpec(perPerson ? { ...src.spec, groupBy: null } : src.spec)
       expect(parsed.ok).toBe(true)
-      expect(src.range === 'week' || src.range === 'spec').toBe(true)
+      expect(['week', 'month', 'spec']).toContain(src.range)
       expect(DATASETS[src.spec.dataset].view).toMatch(/^rpt_/)
     } else if (src.kind === 'loader') {
       // A loader card calls a function that exists today (the one under a Today queue, or a screen's own loader).
       expect(LOADERS).toHaveProperty(src.loader)
       expect(typeof LOADERS[src.loader]).toBe('function')
+    } else if (src.kind === 'widget') {
+      // An existing screen drawn whole, role dashboards only (never on the company list).
+      expect(src.widget).toBe('ops-dashboard')
+      expect(c.roleOnly).toBe(true)
     } else if (src.kind === 'none') {
       // No source: said out loud, never drawn, never addable.
       expect(src.reason.length).toBeGreaterThan(20)

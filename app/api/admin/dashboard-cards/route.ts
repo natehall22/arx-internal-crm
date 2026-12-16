@@ -9,7 +9,10 @@ import {
   resolveDashboard,
   type DashboardMode,
 } from '@/lib/dashboard-cards'
-import { saveDashboardCards } from '@/lib/dashboard-cards-server'
+import { dashboardWindow, saveDashboardCards, saveDashboardRoleSettings } from '@/lib/dashboard-cards-server'
+import { loadGoalCheck } from '@/lib/dashboard-role-loaders'
+import { readDashboardRoleSettings } from '@/lib/dashboard-roles'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { isOrgSuperuserRoleSlug } from '@/lib/org-role-constants'
 import { loadOrgProfile } from '@/lib/org-profile'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -37,8 +40,9 @@ async function saveContext(admin: ReturnType<typeof createServiceClient>, p: Aut
     admin.from('orgs').select('settings').eq('id', p.org_id).single(),
     loadOrgProfile(admin, p.org_id),
   ])
-  const resolved = resolveDashboard((org as { settings?: unknown } | null)?.settings, orgProfile.dashboard.cards)
-  return { orgProfile, resolved, ctx: { owner: isSuperAdmin(p), profileId: orgProfile.id, currentMode: resolved.mode, startMode: (orgProfile.dashboard.cards === null ? 'classic' : 'cards') as DashboardMode } }
+  const settings = (org as { settings?: unknown } | null)?.settings
+  const resolved = resolveDashboard(settings, orgProfile.dashboard.cards)
+  return { orgProfile, resolved, settings, ctx: { owner: isSuperAdmin(p), profileId: orgProfile.id, currentMode: resolved.mode, startMode: (orgProfile.dashboard.cards === null ? 'classic' : 'cards') as DashboardMode } }
 }
 
 /** GET — the company's dashboard cards: what it has now, and what it may add. Dashboard-settings people read; admins / owners save cards, the owner alone the classic sections and the switch. */
@@ -48,7 +52,11 @@ export async function GET(request: Request) {
   const { profile } = auth
   if (!canSeeSettings(profile)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const admin = createServiceClient()
-  const { orgProfile, resolved, ctx } = await saveContext(admin, profile)
+  const { orgProfile, resolved, settings, ctx } = await saveContext(admin, profile)
+  // The month's company goal against the reps' goals (owners and admins only; a failed read just leaves it out).
+  const goalCheck = canEditCards(profile)
+    ? await (async () => { const win = dashboardWindow(new Date(), await loadOrgTimeZone(admin, profile.org_id)); return { month: win.monthStart.slice(0, 7), ...(await loadGoalCheck(admin, profile.org_id, win.monthStart, win.monthEnd)) } })().catch((e) => { console.error('dashboard settings: goal check failed', e); return null })
+    : null
   // "?mode=cards" asks for the card catalog while the company is still on the classic dashboard (to start a card dashboard).
   const canBuildCards = ctx.owner && resolved.mode === 'classic' && ctx.profileId !== 'roofing'
   const asked: DashboardMode = new URL(request.url).searchParams.get('mode') === 'cards' ? 'cards' : resolved.mode
@@ -66,6 +74,11 @@ export async function GET(request: Request) {
     canBuildCards,
     // A card dashboard: owners and admins edit it. The classic one (which sections show): the owner only.
     canEdit: wanted === 'cards' && resolved.mode === 'cards' ? canEditCards(profile) : ctx.owner,
+    // Role dashboards (lib/dashboard-roles.ts): the switch is the owner's, the goal type per role an owner's or an admin's.
+    roles: readDashboardRoleSettings(settings),
+    canSwitchRoles: ctx.owner,
+    canEditRoleGoals: canEditCards(profile),
+    goalCheck,
   })
 }
 
@@ -91,4 +104,14 @@ export async function DELETE() {
   const saved = await saveDashboardCards(admin, auth.profile.org_id, null, orgProfile.features, ctx, { reset: true })
   if (!saved.ok) return NextResponse.json({ error: saved.error }, { status: saved.status })
   return NextResponse.json({ ok: true })
+}
+
+/** PATCH { roleDashboards?, ownerGoalType?, salesGoalType? } — the role-dashboard settings (switch: owner; goal types: owners / admins). */
+export async function PATCH(request: Request) {
+  const auth = await authed()
+  if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  const { profile } = auth
+  const saved = await saveDashboardRoleSettings(createServiceClient(), profile.org_id, await request.json().catch(() => null), { owner: isSuperAdmin(profile), admin: canEditCards(profile) })
+  if (!saved.ok) return NextResponse.json({ error: saved.error }, { status: saved.status })
+  return NextResponse.json({ ok: true, settings: saved.settings })
 }

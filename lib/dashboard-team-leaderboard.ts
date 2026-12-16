@@ -39,3 +39,4 @@ export function shouldShowUserOnTeamLeaderboard(
   if (member.is_active === false) return false
   return true
 }
+

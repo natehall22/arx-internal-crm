@@ -1,0 +1,483 @@
+import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
+import { roofingOr, sitsLabel, type ClientOrgProfile } from '@/lib/org-profile'
+
+/** Which stacks a viewer's scoreboard shows (managers see both; a setter the setter stack; everyone else the closer stack). */
+export function scoreboardFlags(role: string | null | undefined): { isManager: boolean; showSetterStack: boolean; showCloserStack: boolean } {
+  const r = String(role ?? '')
+  const isManager = r === 'admin' || r === 'regional_manager' || r === 'sales_manager'
+  return { isManager, showSetterStack: isManager || isSetterLikeRole(r), showCloserStack: isManager || !isSetterLikeRole(r) }
+}
+
+/** One row of the Team scoreboard (from /api/dashboard/team-stats or the page's first paint). */
+export interface TeamMemberStat {
+  id: string
+  name: string
+  role: string
+  doorsKnocked: number
+  contacts: number
+  inspectionsSet: number
+  /** Scheduled appointments in period where this user is the assigned closer (credit follows reassignment). */
+  inspectionsReceived?: number
+  /** Inspection outcomes flagged "counts as sit" in admin; attributed like sales */
+  sits: number
+  sales: number
+  closeRate: string
+  efficiency: string
+}
+
+export type TeamScoreboardViewProps = {
+  orgProfile: ClientOrgProfile
+  canvassing: boolean
+  isManager: boolean
+  showSetterStack: boolean
+  showCloserStack: boolean
+  filteredSetterStats: TeamMemberStat[]
+  filteredCloserStats: TeamMemberStat[]
+  teamMemberCount: number
+  distinctDealCounts: { sitOpportunitiesInPeriod: number; saleOpportunitiesInPeriod: number } | null
+  loadingStats: boolean
+  /** "this week", "Dec 1 – Dec 7", …: the period the numbers cover. */
+  periodLabel: string
+}
+
+/**
+ * The Team scoreboard — setter and closer stacks. ONE component: the classic dashboard (app/dashboard/DashboardClient.tsx) and the
+ * role dashboards' scoreboard card (components/dashboard/TeamScoreboardCard.tsx) both draw it. Markup moved here unchanged
+ * (the classic golden snapshot pins it); its numbers come from the caller (team-stats), never computed here.
+ */
+export default function TeamScoreboardView({
+  orgProfile,
+  canvassing,
+  isManager,
+  showSetterStack,
+  showCloserStack,
+  filteredSetterStats,
+  filteredCloserStats,
+  teamMemberCount,
+  distinctDealCounts,
+  loadingStats,
+  periodLabel,
+}: TeamScoreboardViewProps) {
+  const rw = <T extends string>(roofing: T, other: T): T => roofingOr(orgProfile, roofing, other)
+  return (
+    <div className="bg-white rounded-xl shadow-sm border border-gray-100 mb-6 sm:mb-8 overflow-hidden">{/* ui-ok: moved verbatim from DashboardClient; the classic golden pins this markup */}
+      <div className="p-3 sm:p-4 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
+        <h2 className="text-base sm:text-lg font-semibold text-gray-900">Team scoreboard</h2>
+        <div className="flex items-center gap-2 sm:gap-3">
+          <div className="text-xs sm:text-sm text-gray-700 text-right sm:text-left">
+            <span className="whitespace-nowrap">{teamMemberCount} reps</span>
+            {isManager && distinctDealCounts && !loadingStats && (
+              <span
+                className="block sm:inline sm:ml-2 text-gray-600 text-[11px] sm:text-xs mt-0.5 sm:mt-0"
+                title={rw('Setter and closer tables can both credit the same job, so unique totals are shown separately.', 'Field and sales tables can both credit the same job, so unique totals are shown separately.')}
+              >
+                Unique: {distinctDealCounts.sitOpportunitiesInPeriod} sits ·{' '}
+                {distinctDealCounts.saleOpportunitiesInPeriod} sales
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {loadingStats ? (
+        <div className="p-8 text-center text-gray-700">
+          <div className="flex items-center justify-center gap-2">
+            <svg className="animate-spin h-5 w-5" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+            </svg>
+            Loading stats...
+          </div>
+        </div>
+      ) : (
+        <>
+          {canvassing && showSetterStack && filteredSetterStats.length > 0 && (
+            <div className="border-t border-gray-100">
+              <h3 className="px-3 sm:px-4 pt-4 pb-2 text-sm font-semibold text-gray-800">{rw('Setter stats', 'Field rep stats')}</h3>
+              <div className="block sm:hidden divide-y divide-gray-100">
+                {filteredSetterStats.map((member, index) => (
+                  <div
+                    key={member.id}
+                    data-rank-key={member.id}
+                    className={`p-3 ${index === 0 ? 'bg-yellow-50' : index === 1 ? 'bg-gray-50' : index === 2 ? 'bg-orange-50/50' : ''}`}
+                  >
+                    <div className="flex items-center gap-3 mb-3">
+                      <div className="flex items-center justify-center w-8 h-8 flex-shrink-0">
+                        {index === 0 ? (
+                          <span className="text-xl">🥇</span>
+                        ) : index === 1 ? (
+                          <span className="text-xl">🥈</span>
+                        ) : index === 2 ? (
+                          <span className="text-xl">🥉</span>
+                        ) : (
+                          <span className="text-sm font-medium text-gray-700">#{index + 1}</span>
+                        )}
+                      </div>
+                      <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center flex-shrink-0">
+                        <span className="text-sm font-medium text-brand-700">
+                          {member.name.charAt(0).toUpperCase()}
+                        </span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium text-gray-900 truncate">{member.name}</p>
+                        <p className="text-xs text-gray-700 capitalize">{member.role.replace('_', ' ')}</p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center">
+                      <div>
+                        <p className={`text-base font-bold ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
+                          {member.doorsKnocked}
+                        </p>
+                        <p className="text-xs text-gray-700">
+                          Doors{' '}
+                          <span className="text-gray-600">(pins · {periodLabel})</span>
+                        </p>
+                      </div>
+                      <div>
+                        <p className={`text-base font-bold ${member.contacts > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                          {member.contacts || 0}
+                        </p>
+                        <p className="text-xs text-gray-700">
+                          Contacts{' '}
+                          <span className="text-gray-600">({periodLabel})</span>
+                        </p>
+                      </div>
+                      <div>
+                        <p className={`text-base font-bold ${member.inspectionsSet > 0 ? 'text-amber-600' : 'text-gray-600'}`}>
+                          {member.inspectionsSet}
+                        </p>
+                        <p className="text-xs text-gray-700">Insp. set</p>
+                      </div>
+                      <div>
+                        <p className={`text-base font-bold ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
+                          {member.sits ?? 0}
+                        </p>
+                        <p className="text-xs text-gray-700">{sitsLabel(orgProfile)}</p>
+                      </div>
+                      <div>
+                        <p className={`text-base font-bold ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
+                          {member.sales}
+                        </p>
+                        <p className="text-xs text-gray-700">Sales</p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Rank</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Rep</th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
+                        Doors
+                        <span className="block font-normal normal-case text-gray-600">
+                          (pins · {periodLabel})
+                        </span>
+                      </th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
+                        Contacts
+                        <span className="block font-normal normal-case text-gray-600">
+                          ({periodLabel})
+                        </span>
+                      </th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">Insp. set</th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">{sitsLabel(orgProfile)}</th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">Sales</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {filteredSetterStats.map((member, index) => (
+                      <tr
+                        key={member.id}
+                        data-rank-key={member.id}
+                        className={index === 0 ? 'bg-yellow-50' : index === 1 ? 'bg-gray-50' : index === 2 ? 'bg-orange-50/50' : ''}
+                      >
+                        <td className="px-4 py-3">
+                          <div className="flex items-center justify-center w-8 h-8">
+                            {index === 0 ? (
+                              <span className="text-xl">🥇</span>
+                            ) : index === 1 ? (
+                              <span className="text-xl">🥈</span>
+                            ) : index === 2 ? (
+                              <span className="text-xl">🥉</span>
+                            ) : (
+                              <span className="text-sm font-medium text-gray-700">{index + 1}</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-3">
+                            <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center">
+                              <span className="text-sm font-medium text-brand-700">
+                                {member.name.charAt(0).toUpperCase()}
+                              </span>
+                            </div>
+                            <div>
+                              <p className="font-medium text-gray-900">{member.name}</p>
+                              <p className="text-xs text-gray-700 capitalize">{member.role.replace('_', ' ')}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`text-lg font-bold ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
+                            {member.doorsKnocked}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`text-lg font-bold ${member.contacts > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                            {member.contacts || 0}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`text-lg font-bold ${member.inspectionsSet > 0 ? 'text-amber-600' : 'text-gray-600'}`}>
+                            {member.inspectionsSet}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`text-lg font-bold ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
+                            {member.sits ?? 0}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`text-lg font-bold ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
+                            {member.sales}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {showCloserStack && filteredCloserStats.length > 0 && (
+            <div className="border-t border-gray-100">
+              <h3 className="px-3 sm:px-4 pt-4 pb-2 text-sm font-semibold text-gray-800">{rw('Closer stats', 'Salesperson stats')}</h3>
+              <div className="block sm:hidden divide-y divide-gray-100">
+                {filteredCloserStats.map((member, index) => (
+                  <div
+                    key={member.id}
+                    data-rank-key={member.id}
+                    className={`p-3 ${index === 0 ? 'bg-yellow-50' : index === 1 ? 'bg-gray-50' : index === 2 ? 'bg-orange-50/50' : ''}`}
+                  >
+                    <div className="flex items-center gap-3 mb-3">
+                      <div className="flex items-center justify-center w-8 h-8 flex-shrink-0">
+                        {index === 0 ? (
+                          <span className="text-xl">🥇</span>
+                        ) : index === 1 ? (
+                          <span className="text-xl">🥈</span>
+                        ) : index === 2 ? (
+                          <span className="text-xl">🥉</span>
+                        ) : (
+                          <span className="text-sm font-medium text-gray-700">#{index + 1}</span>
+                        )}
+                      </div>
+                      <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center flex-shrink-0">
+                        <span className="text-sm font-medium text-brand-700">
+                          {member.name.charAt(0).toUpperCase()}
+                        </span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium text-gray-900 truncate">{member.name}</p>
+                        <p className="text-xs text-gray-700 capitalize">{member.role.replace('_', ' ')}</p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 text-center">
+                      <div>
+                        <p className={`text-base font-bold ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
+                          {member.doorsKnocked}
+                        </p>
+                        <p className="text-xs text-gray-700">
+                          Doors{' '}
+                          <span className="text-gray-600">(pins · {periodLabel})</span>
+                        </p>
+                      </div>
+                      <div>
+                        <p className={`text-base font-bold ${(member.contacts ?? 0) > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                          {member.contacts ?? 0}
+                        </p>
+                        <p className="text-xs text-gray-700">
+                          Contacts{' '}
+                          <span className="text-gray-600">({periodLabel})</span>
+                        </p>
+                      </div>
+                      <div>
+                        <p className={`text-base font-bold ${(member.inspectionsSet ?? 0) > 0 ? 'text-orange-500' : 'text-gray-600'}`}>
+                          {member.inspectionsSet ?? 0}
+                        </p>
+                        <p className="text-xs text-gray-700">Set</p>
+                      </div>
+                      <div>
+                        <p className={`text-base font-bold ${(member.inspectionsReceived ?? 0) > 0 ? 'text-sky-600' : 'text-gray-600'}`}>
+                          {member.inspectionsReceived ?? 0}
+                        </p>
+                        <p className="text-xs text-gray-700">Recv.</p>
+                      </div>
+                      <div>
+                        <p className={`text-base font-bold ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
+                          {member.sits ?? 0}
+                        </p>
+                        <p className="text-xs text-gray-700">{sitsLabel(orgProfile)}</p>
+                      </div>
+                      <div>
+                        <p className={`text-base font-bold ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
+                          {member.sales}
+                        </p>
+                        <p className="text-xs text-gray-700">Sales</p>
+                      </div>
+                      <div>
+                        <p className={`text-base font-bold ${member.closeRate !== '—' && parseInt(member.closeRate) > 0 ? 'text-brand-700' : 'text-gray-600'}`}>
+                          {member.closeRate === '—' ? '—' : `${member.closeRate}%`}
+                        </p>
+                        <p className="text-xs text-gray-700">
+                          Close %{' '}
+                          <span className="text-gray-600">({periodLabel})</span>
+                        </p>
+                      </div>
+                      <div>
+                        <p className={`text-base font-bold ${member.efficiency !== '—' && parseInt(member.efficiency ?? '0') > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                          {member.efficiency === '—' ? '—' : `${member.efficiency}%`}
+                        </p>
+                        <p className="text-xs text-gray-700">
+                          Effic. %{' '}
+                          <span className="text-gray-600">({periodLabel})</span>
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden sm:block overflow-x-auto">
+                <table className="w-full">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Rank</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Rep</th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
+                        Doors
+                        <span className="block font-normal normal-case text-gray-600">
+                          (pins · {periodLabel})
+                        </span>
+                      </th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
+                        Contacts
+                        <span className="block font-normal normal-case text-gray-600">
+                          ({periodLabel})
+                        </span>
+                      </th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">Insp. set</th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
+                        Insp. recv.
+                        <span className="block font-normal normal-case text-gray-600">({rw('assigned closer', 'assigned salesperson')})</span>
+                      </th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">{sitsLabel(orgProfile)}</th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">Sales</th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
+                        Close %
+                        <span className="block font-normal normal-case text-gray-600">
+                          ({periodLabel})
+                        </span>
+                      </th>
+                      <th
+                        className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider"
+                        title={rw("Sales ÷ appointments on this closer's calendar in the period (not the same as sits ÷ insp. received).", "Sales ÷ appointments on this salesperson's calendar in the period (not the same as visits done ÷ visits received).")}
+                      >
+                        Effic. %
+                        <span className="block font-normal normal-case text-gray-600">
+                          ({periodLabel})
+                        </span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {filteredCloserStats.map((member, index) => (
+                      <tr
+                        key={member.id}
+                        data-rank-key={member.id}
+                        className={index === 0 ? 'bg-yellow-50' : index === 1 ? 'bg-gray-50' : index === 2 ? 'bg-orange-50/50' : ''}
+                      >
+                        <td className="px-4 py-3">
+                          <div className="flex items-center justify-center w-8 h-8">
+                            {index === 0 ? (
+                              <span className="text-xl">🥇</span>
+                            ) : index === 1 ? (
+                              <span className="text-xl">🥈</span>
+                            ) : index === 2 ? (
+                              <span className="text-xl">🥉</span>
+                            ) : (
+                              <span className="text-sm font-medium text-gray-700">{index + 1}</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-3">
+                            <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center">
+                              <span className="text-sm font-medium text-brand-700">
+                                {member.name.charAt(0).toUpperCase()}
+                              </span>
+                            </div>
+                            <div>
+                              <p className="font-medium text-gray-900">{member.name}</p>
+                              <p className="text-xs text-gray-700 capitalize">{member.role.replace('_', ' ')}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`text-lg font-bold ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
+                            {member.doorsKnocked}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`text-lg font-bold ${(member.contacts ?? 0) > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                            {member.contacts ?? 0}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`text-lg font-bold ${(member.inspectionsSet ?? 0) > 0 ? 'text-orange-500' : 'text-gray-600'}`}>
+                            {member.inspectionsSet ?? 0}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`text-lg font-bold ${(member.inspectionsReceived ?? 0) > 0 ? 'text-sky-600' : 'text-gray-600'}`}>
+                            {member.inspectionsReceived ?? 0}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`text-lg font-bold ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
+                            {member.sits ?? 0}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`text-lg font-bold ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
+                            {member.sales}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`text-lg font-bold ${member.closeRate !== '—' && parseInt(member.closeRate) > 0 ? 'text-brand-700' : 'text-gray-600'}`}>
+                            {member.closeRate === '—' ? '—' : `${member.closeRate}%`}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className={`text-lg font-bold ${member.efficiency !== '—' && parseInt(member.efficiency ?? '0') > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
+                            {member.efficiency === '—' ? '—' : `${member.efficiency}%`}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {filteredSetterStats.length === 0 && filteredCloserStats.length === 0 && (
+            <div className="p-8 text-center text-gray-700">No team member stats available</div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

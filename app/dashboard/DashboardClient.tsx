@@ -2,12 +2,9 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import Link from 'next/link'
-import InspectionStatusCard from '@/components/InspectionStatusCard'
 import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { inspectionsSetLabel, pageHidden, roofingOr, sitsLabel, type ClientOrgProfile } from '@/lib/org-profile'
 import type { OrgFeatures } from '@/lib/org-features'
-import { isPromptEscalated } from '@/lib/inspection-feedback-prompt'
-import type { CloseScheduleConfirm } from '@/components/appointments/CloseScheduleModal'
 import CommissionWidget from '@/components/CommissionWidget'
 import UnpaidReferralsAlert from '@/components/UnpaidReferralsAlert'
 import MyPartnersCard from '@/components/referral-partners/MyPartnersCard'
@@ -32,6 +29,9 @@ import {
 } from '@/lib/comp-plan-unit-types'
 import { previewNumber } from '@/lib/numeric-input-draft'
 import GoalBar from '@/components/dashboard/GoalBar'
+import { useInspectionPrompts } from '@/components/dashboard/InspectionPrompts'
+import { showsCommissionWidget } from '@/components/dashboard/RoleFrame'
+import TeamScoreboardView, { scoreboardFlags, type TeamMemberStat } from '@/components/dashboard/TeamScoreboardView'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { CLASSIC_SECTIONS, type ClassicSection } from '@/lib/dashboard-cards'
 
@@ -71,21 +71,6 @@ interface VolumeTier {
   tier_metric?: 'closing_rate' | 'sits' | null
 }
 
-interface TeamMemberStat {
-  id: string
-  name: string
-  role: string
-  doorsKnocked: number
-  contacts: number
-  inspectionsSet: number
-  /** Scheduled appointments in period where this user is the assigned closer (credit follows reassignment). */
-  inspectionsReceived?: number
-  /** Inspection outcomes flagged "counts as sit" in admin; attributed like sales */
-  sits: number
-  sales: number
-  closeRate: string
-  efficiency: string
-}
 
 // Timeframe option set lives in lib/time-frames.ts so the dashboard picker, the
 // Sisu leaderboard picker and the API routes that validate it cannot drift.
@@ -381,6 +366,13 @@ interface DashboardClientProps {
   sections?: readonly ClassicSection[]
   /** The ticker row (this week against last, lib/dashboard-tickers.ts). Left out = no row: the dashboard exactly as it always was. */
   tickers?: StatTile[]
+  /**
+   * Drawn inside a role dashboard (components/dashboard/RoleDashboard.tsx): no page padding and no "Welcome back" title (the role
+   * dashboard has its own); the period picker shows only when a section is drawn; and nothing that sits OUTSIDE the sections
+   * (outcome prompts, Unpaid referrals, My Partners, commission widget, badges): the role dashboard draws those itself
+   * (components/dashboard/RoleFrame.tsx) for every viewer. Left out = the dashboard exactly as it always was.
+   */
+  embedded?: boolean
 }
 
 // ─── My Goals Widget ──────────────────────────────────────────────────────────
@@ -550,16 +542,15 @@ export default function DashboardClient({
   orgProfile: serverOrgProfile = null,
   sections = CLASSIC_SECTIONS,
   tickers,
+  embedded = false,
 }: DashboardClientProps) {
   const show = (section: ClassicSection) => sections.includes(section)
+  const wantsTeamStats = sections.includes('team-scoreboard')
   /** Company feature switches (Settings → Features), resolved on the server: hides Start Canvassing / badges when off. */
   const orgFeatures = useOrgFeatures(serverOrgFeatures)
   const orgProfile = useOrgProfile(serverOrgProfile)
   const rw = <T extends string>(roofing: T, other: T): T => roofingOr(orgProfile, roofing, other)
-  const [promptQueue, setPromptQueue] = useState<any[]>(pendingPrompts)
-  const [activePrompt, setActivePrompt] = useState<any>(
-    pendingPrompts.length > 0 ? pendingPrompts[0] : null
-  )
+  const prompts = useInspectionPrompts(pendingPrompts)
   const [timeFrame, setTimeFrame] = useState<TimeFrame>('week')
   const [customStartDate, setCustomStartDate] = useState('')
   const [customEndDate, setCustomEndDate] = useState('')
@@ -623,11 +614,6 @@ export default function DashboardClient({
   }, [])
 
   useEffect(() => {
-    setPromptQueue(pendingPrompts)
-    setActivePrompt(pendingPrompts.length > 0 ? pendingPrompts[0] : null)
-  }, [pendingPrompts])
-
-  useEffect(() => {
     setFilteredSetterStats(setterTeamStats)
     setFilteredCloserStats(closerTeamStats)
     setTeamMemberCount(setterTeamStats.length + closerTeamStats.length)
@@ -649,11 +635,12 @@ export default function DashboardClient({
           timeFrame === 'custom'
             ? `&startDate=${encodeURIComponent(customStartDate)}&endDate=${encodeURIComponent(customEndDate)}`
             : ''
+        // The team numbers feed only the scoreboard: not drawn here (hidden, or a role dashboard draws its own card) = not fetched.
         const [teamRes, personalRes] = await Promise.all([
-          fetch(`/api/dashboard/team-stats?timeframe=${tfParam}${rangeParams}`),
+          wantsTeamStats ? fetch(`/api/dashboard/team-stats?timeframe=${tfParam}${rangeParams}`) : Promise.resolve(null),
           fetch(`/api/dashboard/personal-stats?timeframe=${tfParam}${rangeParams}`),
         ])
-        if (teamRes.ok) {
+        if (teamRes && teamRes.ok) {
           const data = await teamRes.json()
           setFilteredSetterStats(data.setterStats || [])
           setFilteredCloserStats(data.closerStats || [])
@@ -684,7 +671,7 @@ export default function DashboardClient({
         }
       }
     },
-    [timeFrame, customStartDate, customEndDate]
+    [timeFrame, customStartDate, customEndDate, wantsTeamStats]
   )
 
   useEffect(() => {
@@ -737,12 +724,7 @@ export default function DashboardClient({
     }
   }, [personalStats, timeFrame, settings, customRangeDays])
 
-  const isManager =
-    profile.role === 'admin' ||
-    profile.role === 'regional_manager' ||
-    profile.role === 'sales_manager'
-  const showSetterStack = isManager || isSetterLikeRole(profile.role)
-  const showCloserStack = isManager || !isSetterLikeRole(profile.role)
+  const { isManager, showSetterStack, showCloserStack } = scoreboardFlags(profile.role)
 
   const loadCompPlanDetails = async () => {
     console.log('loadCompPlanDetails: Starting via API...')
@@ -785,173 +767,36 @@ export default function DashboardClient({
     }
   }
 
-  const handleStatusComplete = async (data: {
-    outcome: string
-    notes: string
-    setterFeedback: string
-    scheduleFollowUp?: boolean
-    followUpDate?: string
-    requiresCloseSchedule?: boolean
-    closeSchedule?: CloseScheduleConfirm | null
-    insuranceCallAt?: string
-    handoffContext?: Record<string, string>
-  }) => {
-    try {
-      // Use the appointment ID from the scheduled_appointments object
-      const appointmentId = activePrompt.scheduled_appointments?.id || activePrompt.appointment_id
-      console.log('Submitting status for appointment:', appointmentId, 'prompt:', activePrompt)
-      
-      const leadIdFallback =
-        activePrompt.scheduled_appointments?.lead_id ?? activePrompt.scheduled_appointments?.lead?.id
-
-      const res = await fetch('/api/inspections/status', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          appointment_id: appointmentId,
-          /** Ensures inspection_status_updates.lead_id matches the lead page query (dashboard embed can omit FK). */
-          lead_id: leadIdFallback || undefined,
-          outcome: data.outcome,
-          notes: data.notes,
-          setter_feedback: data.setterFeedback,
-          schedule_follow_up: data.scheduleFollowUp,
-          follow_up_date: data.followUpDate,
-          /** Books the inside-sales insurance_call appointment server-side (insurance follow-up). */
-          insurance_call_at: data.insuranceCallAt,
-          handoff_context: data.handoffContext,
-        }),
-      })
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}))
-        throw new Error(errorData.error || 'Failed to save status')
-      }
-
-      // Moving to Close: book the close slot (team RR or individual closer) after outcome is saved
-      if (
-        data.requiresCloseSchedule &&
-        data.closeSchedule &&
-        appointmentId
-      ) {
-        const body: Record<string, unknown> = {
-          original_appointment_id: appointmentId,
-          scheduled_for: data.closeSchedule.scheduledLocal,
-          notes: data.notes || 'Close appointment scheduled from dashboard inspection feedback',
-          use_round_robin: data.closeSchedule.useRoundRobin,
-        }
-        if (data.closeSchedule.useRoundRobin && data.closeSchedule.teamId) {
-          body.team_id = data.closeSchedule.teamId
-        }
-        if (!data.closeSchedule.useRoundRobin && data.closeSchedule.closerUserId) {
-          body.closer_user_id = data.closeSchedule.closerUserId
-        }
-
-        const scheduleRes = await fetch('/api/inspections/schedule-close', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        })
-
-        if (!scheduleRes.ok) {
-          const errData = await scheduleRes.json().catch(() => ({}))
-          throw new Error(
-            typeof errData.error === 'string' ? errData.error : 'Failed to schedule close appointment'
-          )
-        }
-      }
-
-      const completedPromptId = activePrompt?.id
-      const remainingPrompts = promptQueue.filter((p) => p.id !== completedPromptId)
-      setPromptQueue(remainingPrompts)
-      setTimeout(() => {
-        setActivePrompt(remainingPrompts.length > 0 ? remainingPrompts[0] : null)
-      }, 700)
-    } catch (error) {
-      console.error('Failed to submit status:', error)
-      throw error // Re-throw so InspectionStatusCard can show the error
-    }
-  }
-
-  const handleReschedule = (appointmentId: string) => {
-    // Redirect to scheduling page with appointment context
-    window.location.href = `/appointments?reschedule=${appointmentId}`
-  }
-
-  const handleFillLater = async () => {
-    if (!activePrompt?.id) return
-
-    try {
-      const res = await fetch('/api/inspections/dismiss-prompt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt_id: activePrompt.id }),
-      })
-
-      if (!res.ok) {
-        const errorData = await res.json().catch(() => ({}))
-        throw new Error(errorData.error || 'Failed to snooze prompt')
-      }
-
-      const data = await res.json().catch(() => ({}))
-      const snoozeCount = typeof data.snooze_count === 'number' ? data.snooze_count : 0
-      if (isPromptEscalated(snoozeCount)) {
-        setActivePrompt((current: any) =>
-          current?.id === activePrompt.id ? { ...current, snooze_count: snoozeCount } : current
-        )
-        setPromptQueue((current) =>
-          current.map((prompt) =>
-            prompt.id === activePrompt.id ? { ...prompt, snooze_count: snoozeCount } : prompt
-          )
-        )
-        return
-      }
-
-      const remainingPrompts = promptQueue.filter((p) => p.id !== activePrompt.id)
-      setPromptQueue(remainingPrompts)
-      setActivePrompt(remainingPrompts.length > 0 ? remainingPrompts[0] : null)
-    } catch (error) {
-      console.error('Failed to snooze inspection prompt:', error)
-      throw error
-    }
-  }
 
   return (
     <>
       {/* Status Update Modal */}
-      {activePrompt && activePrompt.scheduled_appointments && (
-        <InspectionStatusCard
-          key={activePrompt.id}
-          promptAt={activePrompt.prompt_at}
-          snoozeCount={activePrompt.snooze_count}
-          appointment={{
-            ...activePrompt.scheduled_appointments,
-            lead: activePrompt.scheduled_appointments.leads,
-          }}
-          onComplete={handleStatusComplete}
-          onReschedule={handleReschedule}
-          onFillLater={handleFillLater}
-        />
-      )}
+      {embedded ? null : prompts.modal}
 
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8">
+      <div className={embedded ? 'mb-4' : 'max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8'}>
         {/* Unpaid Referrals Alert */}
-        {!pageHidden(orgProfile, '/referral-partners') && <UnpaidReferralsAlert />}
+        {!embedded && !pageHidden(orgProfile, '/referral-partners') && <UnpaidReferralsAlert />}
 
-        {!pageHidden(orgProfile, '/referral-partners') && <MyPartnersCard />}
+        {!embedded && !pageHidden(orgProfile, '/referral-partners') && <MyPartnersCard />}
 
 
         {/* Header */}
+        {embedded && sections.length === 0 ? null : (
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6 sm:mb-8">
           <div>
+            {embedded ? (
+              <h2 className="text-lg sm:text-xl font-bold text-gray-900">Your field numbers</h2>
+            ) : (
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">
               Welcome back, {profile.full_name?.split(' ')[0] || 'there'}!
             </h1>
+            )}
             <p className="text-gray-700 text-sm sm:text-base mt-1">
               {isDashboardPersonalKpiOrgWide(profile.role)
                 ? `Organization-wide performance overview for ${timeFrameLabel[timeFrame]}`
                 : `Here's your performance overview for ${timeFrameLabel[timeFrame]}`}
             </p>
-            {orgFeatures.incentives && badgeCount > 0 && !isDashboardPersonalKpiOrgWide(profile.role) && (
+            {!embedded && orgFeatures.incentives && badgeCount > 0 && !isDashboardPersonalKpiOrgWide(profile.role) && (
               <a
                 href="/sisu"
                 className="inline-flex items-center gap-1.5 mt-2 text-xs font-medium text-brand-700 hover:text-brand-900 transition-colors"
@@ -995,7 +840,7 @@ export default function DashboardClient({
                 />
               </div>
             )}
-            {(profile.role === 'admin' || profile.role === 'regional_manager') && (
+            {!embedded && (profile.role === 'admin' || profile.role === 'regional_manager') && (
               <Link
                 href="/admin/dashboard-settings"
                 className="text-sm text-brand-700 hover:text-brand-800 flex items-center gap-1 min-h-[44px]"
@@ -1009,6 +854,7 @@ export default function DashboardClient({
             )}
           </div>
         </div>
+        )}
 
         {tickers && tickers.length > 0 && show('quick-stats') ? <section aria-label="This week" className="mb-6 sm:mb-8"><StatTiles tiles={tickers} /></section> : null}
 
@@ -1259,421 +1105,19 @@ export default function DashboardClient({
 
         {/* Team leaderboard — setter vs closer stacks */}
         {show('team-scoreboard') && canViewTeamLeaderboard && (
-          <div className="bg-white rounded-xl shadow-sm border border-gray-100 mb-6 sm:mb-8 overflow-hidden">
-            <div className="p-3 sm:p-4 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
-              <h2 className="text-base sm:text-lg font-semibold text-gray-900">Team scoreboard</h2>
-              <div className="flex items-center gap-2 sm:gap-3">
-                <div className="text-xs sm:text-sm text-gray-700 text-right sm:text-left">
-                  <span className="whitespace-nowrap">{teamMemberCount} reps</span>
-                  {isManager && distinctDealCounts && !loadingStats && (
-                    <span
-                      className="block sm:inline sm:ml-2 text-gray-600 text-[11px] sm:text-xs mt-0.5 sm:mt-0"
-                      title={rw('Setter and closer tables can both credit the same job, so unique totals are shown separately.', 'Field and sales tables can both credit the same job, so unique totals are shown separately.')}
-                    >
-                      Unique: {distinctDealCounts.sitOpportunitiesInPeriod} sits ·{' '}
-                      {distinctDealCounts.saleOpportunitiesInPeriod} sales
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {loadingStats ? (
-              <div className="p-8 text-center text-gray-700">
-                <div className="flex items-center justify-center gap-2">
-                  <svg className="animate-spin h-5 w-5" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                  </svg>
-                  Loading stats...
-                </div>
-              </div>
-            ) : (
-              <>
-                {orgFeatures.canvassing && showSetterStack && filteredSetterStats.length > 0 && (
-                  <div className="border-t border-gray-100">
-                    <h3 className="px-3 sm:px-4 pt-4 pb-2 text-sm font-semibold text-gray-800">{rw('Setter stats', 'Field rep stats')}</h3>
-                    <div className="block sm:hidden divide-y divide-gray-100">
-                      {filteredSetterStats.map((member, index) => (
-                        <div
-                          key={member.id}
-                          className={`p-3 ${index === 0 ? 'bg-yellow-50' : index === 1 ? 'bg-gray-50' : index === 2 ? 'bg-orange-50/50' : ''}`}
-                        >
-                          <div className="flex items-center gap-3 mb-3">
-                            <div className="flex items-center justify-center w-8 h-8 flex-shrink-0">
-                              {index === 0 ? (
-                                <span className="text-xl">🥇</span>
-                              ) : index === 1 ? (
-                                <span className="text-xl">🥈</span>
-                              ) : index === 2 ? (
-                                <span className="text-xl">🥉</span>
-                              ) : (
-                                <span className="text-sm font-medium text-gray-700">#{index + 1}</span>
-                              )}
-                            </div>
-                            <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center flex-shrink-0">
-                              <span className="text-sm font-medium text-brand-700">
-                                {member.name.charAt(0).toUpperCase()}
-                              </span>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <p className="font-medium text-gray-900 truncate">{member.name}</p>
-                              <p className="text-xs text-gray-700 capitalize">{member.role.replace('_', ' ')}</p>
-                            </div>
-                          </div>
-                          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 text-center">
-                            <div>
-                              <p className={`text-base font-bold ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
-                                {member.doorsKnocked}
-                              </p>
-                              <p className="text-xs text-gray-700">
-                                Doors{' '}
-                                <span className="text-gray-600">(pins · {timeFrameLabel[timeFrame]})</span>
-                              </p>
-                            </div>
-                            <div>
-                              <p className={`text-base font-bold ${member.contacts > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
-                                {member.contacts || 0}
-                              </p>
-                              <p className="text-xs text-gray-700">
-                                Contacts{' '}
-                                <span className="text-gray-600">({timeFrameLabel[timeFrame]})</span>
-                              </p>
-                            </div>
-                            <div>
-                              <p className={`text-base font-bold ${member.inspectionsSet > 0 ? 'text-amber-600' : 'text-gray-600'}`}>
-                                {member.inspectionsSet}
-                              </p>
-                              <p className="text-xs text-gray-700">Insp. set</p>
-                            </div>
-                            <div>
-                              <p className={`text-base font-bold ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
-                                {member.sits ?? 0}
-                              </p>
-                              <p className="text-xs text-gray-700">{sitsLabel(orgProfile)}</p>
-                            </div>
-                            <div>
-                              <p className={`text-base font-bold ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
-                                {member.sales}
-                              </p>
-                              <p className="text-xs text-gray-700">Sales</p>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="hidden sm:block overflow-x-auto">
-                      <table className="w-full">
-                        <thead className="bg-gray-50">
-                          <tr>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Rank</th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Rep</th>
-                            <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
-                              Doors
-                              <span className="block font-normal normal-case text-gray-600">
-                                (pins · {timeFrameLabel[timeFrame]})
-                              </span>
-                            </th>
-                            <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
-                              Contacts
-                              <span className="block font-normal normal-case text-gray-600">
-                                ({timeFrameLabel[timeFrame]})
-                              </span>
-                            </th>
-                            <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">Insp. set</th>
-                            <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">{sitsLabel(orgProfile)}</th>
-                            <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">Sales</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                          {filteredSetterStats.map((member, index) => (
-                            <tr
-                              key={member.id}
-                              className={index === 0 ? 'bg-yellow-50' : index === 1 ? 'bg-gray-50' : index === 2 ? 'bg-orange-50/50' : ''}
-                            >
-                              <td className="px-4 py-3">
-                                <div className="flex items-center justify-center w-8 h-8">
-                                  {index === 0 ? (
-                                    <span className="text-xl">🥇</span>
-                                  ) : index === 1 ? (
-                                    <span className="text-xl">🥈</span>
-                                  ) : index === 2 ? (
-                                    <span className="text-xl">🥉</span>
-                                  ) : (
-                                    <span className="text-sm font-medium text-gray-700">{index + 1}</span>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="px-4 py-3">
-                                <div className="flex items-center gap-3">
-                                  <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center">
-                                    <span className="text-sm font-medium text-brand-700">
-                                      {member.name.charAt(0).toUpperCase()}
-                                    </span>
-                                  </div>
-                                  <div>
-                                    <p className="font-medium text-gray-900">{member.name}</p>
-                                    <p className="text-xs text-gray-700 capitalize">{member.role.replace('_', ' ')}</p>
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <span className={`text-lg font-bold ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
-                                  {member.doorsKnocked}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <span className={`text-lg font-bold ${member.contacts > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
-                                  {member.contacts || 0}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <span className={`text-lg font-bold ${member.inspectionsSet > 0 ? 'text-amber-600' : 'text-gray-600'}`}>
-                                  {member.inspectionsSet}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <span className={`text-lg font-bold ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
-                                  {member.sits ?? 0}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <span className={`text-lg font-bold ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
-                                  {member.sales}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                {showCloserStack && filteredCloserStats.length > 0 && (
-                  <div className="border-t border-gray-100">
-                    <h3 className="px-3 sm:px-4 pt-4 pb-2 text-sm font-semibold text-gray-800">{rw('Closer stats', 'Salesperson stats')}</h3>
-                    <div className="block sm:hidden divide-y divide-gray-100">
-                      {filteredCloserStats.map((member, index) => (
-                        <div
-                          key={member.id}
-                          className={`p-3 ${index === 0 ? 'bg-yellow-50' : index === 1 ? 'bg-gray-50' : index === 2 ? 'bg-orange-50/50' : ''}`}
-                        >
-                          <div className="flex items-center gap-3 mb-3">
-                            <div className="flex items-center justify-center w-8 h-8 flex-shrink-0">
-                              {index === 0 ? (
-                                <span className="text-xl">🥇</span>
-                              ) : index === 1 ? (
-                                <span className="text-xl">🥈</span>
-                              ) : index === 2 ? (
-                                <span className="text-xl">🥉</span>
-                              ) : (
-                                <span className="text-sm font-medium text-gray-700">#{index + 1}</span>
-                              )}
-                            </div>
-                            <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center flex-shrink-0">
-                              <span className="text-sm font-medium text-brand-700">
-                                {member.name.charAt(0).toUpperCase()}
-                              </span>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <p className="font-medium text-gray-900 truncate">{member.name}</p>
-                              <p className="text-xs text-gray-700 capitalize">{member.role.replace('_', ' ')}</p>
-                            </div>
-                          </div>
-                          <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 text-center">
-                            <div>
-                              <p className={`text-base font-bold ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
-                                {member.doorsKnocked}
-                              </p>
-                              <p className="text-xs text-gray-700">
-                                Doors{' '}
-                                <span className="text-gray-600">(pins · {timeFrameLabel[timeFrame]})</span>
-                              </p>
-                            </div>
-                            <div>
-                              <p className={`text-base font-bold ${(member.contacts ?? 0) > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
-                                {member.contacts ?? 0}
-                              </p>
-                              <p className="text-xs text-gray-700">
-                                Contacts{' '}
-                                <span className="text-gray-600">({timeFrameLabel[timeFrame]})</span>
-                              </p>
-                            </div>
-                            <div>
-                              <p className={`text-base font-bold ${(member.inspectionsSet ?? 0) > 0 ? 'text-orange-500' : 'text-gray-600'}`}>
-                                {member.inspectionsSet ?? 0}
-                              </p>
-                              <p className="text-xs text-gray-700">Set</p>
-                            </div>
-                            <div>
-                              <p className={`text-base font-bold ${(member.inspectionsReceived ?? 0) > 0 ? 'text-sky-600' : 'text-gray-600'}`}>
-                                {member.inspectionsReceived ?? 0}
-                              </p>
-                              <p className="text-xs text-gray-700">Recv.</p>
-                            </div>
-                            <div>
-                              <p className={`text-base font-bold ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
-                                {member.sits ?? 0}
-                              </p>
-                              <p className="text-xs text-gray-700">{sitsLabel(orgProfile)}</p>
-                            </div>
-                            <div>
-                              <p className={`text-base font-bold ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
-                                {member.sales}
-                              </p>
-                              <p className="text-xs text-gray-700">Sales</p>
-                            </div>
-                            <div>
-                              <p className={`text-base font-bold ${member.closeRate !== '—' && parseInt(member.closeRate) > 0 ? 'text-brand-700' : 'text-gray-600'}`}>
-                                {member.closeRate === '—' ? '—' : `${member.closeRate}%`}
-                              </p>
-                              <p className="text-xs text-gray-700">
-                                Close %{' '}
-                                <span className="text-gray-600">({timeFrameLabel[timeFrame]})</span>
-                              </p>
-                            </div>
-                            <div>
-                              <p className={`text-base font-bold ${member.efficiency !== '—' && parseInt(member.efficiency ?? '0') > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
-                                {member.efficiency === '—' ? '—' : `${member.efficiency}%`}
-                              </p>
-                              <p className="text-xs text-gray-700">
-                                Effic. %{' '}
-                                <span className="text-gray-600">({timeFrameLabel[timeFrame]})</span>
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="hidden sm:block overflow-x-auto">
-                      <table className="w-full">
-                        <thead className="bg-gray-50">
-                          <tr>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Rank</th>
-                            <th className="px-4 py-3 text-left text-xs font-medium text-gray-700 uppercase tracking-wider">Rep</th>
-                            <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
-                              Doors
-                              <span className="block font-normal normal-case text-gray-600">
-                                (pins · {timeFrameLabel[timeFrame]})
-                              </span>
-                            </th>
-                            <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
-                              Contacts
-                              <span className="block font-normal normal-case text-gray-600">
-                                ({timeFrameLabel[timeFrame]})
-                              </span>
-                            </th>
-                            <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">Insp. set</th>
-                            <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
-                              Insp. recv.
-                              <span className="block font-normal normal-case text-gray-600">({rw('assigned closer', 'assigned salesperson')})</span>
-                            </th>
-                            <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">{sitsLabel(orgProfile)}</th>
-                            <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">Sales</th>
-                            <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
-                              Close %
-                              <span className="block font-normal normal-case text-gray-600">
-                                ({timeFrameLabel[timeFrame]})
-                              </span>
-                            </th>
-                            <th
-                              className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider"
-                              title={rw("Sales ÷ appointments on this closer's calendar in the period (not the same as sits ÷ insp. received).", "Sales ÷ appointments on this salesperson's calendar in the period (not the same as visits done ÷ visits received).")}
-                            >
-                              Effic. %
-                              <span className="block font-normal normal-case text-gray-600">
-                                ({timeFrameLabel[timeFrame]})
-                              </span>
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                          {filteredCloserStats.map((member, index) => (
-                            <tr
-                              key={member.id}
-                              className={index === 0 ? 'bg-yellow-50' : index === 1 ? 'bg-gray-50' : index === 2 ? 'bg-orange-50/50' : ''}
-                            >
-                              <td className="px-4 py-3">
-                                <div className="flex items-center justify-center w-8 h-8">
-                                  {index === 0 ? (
-                                    <span className="text-xl">🥇</span>
-                                  ) : index === 1 ? (
-                                    <span className="text-xl">🥈</span>
-                                  ) : index === 2 ? (
-                                    <span className="text-xl">🥉</span>
-                                  ) : (
-                                    <span className="text-sm font-medium text-gray-700">{index + 1}</span>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="px-4 py-3">
-                                <div className="flex items-center gap-3">
-                                  <div className="w-8 h-8 bg-brand-100 rounded-full flex items-center justify-center">
-                                    <span className="text-sm font-medium text-brand-700">
-                                      {member.name.charAt(0).toUpperCase()}
-                                    </span>
-                                  </div>
-                                  <div>
-                                    <p className="font-medium text-gray-900">{member.name}</p>
-                                    <p className="text-xs text-gray-700 capitalize">{member.role.replace('_', ' ')}</p>
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <span className={`text-lg font-bold ${member.doorsKnocked > 0 ? 'text-blue-600' : 'text-gray-600'}`}>
-                                  {member.doorsKnocked}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <span className={`text-lg font-bold ${(member.contacts ?? 0) > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
-                                  {member.contacts ?? 0}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <span className={`text-lg font-bold ${(member.inspectionsSet ?? 0) > 0 ? 'text-orange-500' : 'text-gray-600'}`}>
-                                  {member.inspectionsSet ?? 0}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <span className={`text-lg font-bold ${(member.inspectionsReceived ?? 0) > 0 ? 'text-sky-600' : 'text-gray-600'}`}>
-                                  {member.inspectionsReceived ?? 0}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <span className={`text-lg font-bold ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
-                                  {member.sits ?? 0}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <span className={`text-lg font-bold ${member.sales > 0 ? 'text-green-600' : 'text-gray-600'}`}>
-                                  {member.sales}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <span className={`text-lg font-bold ${member.closeRate !== '—' && parseInt(member.closeRate) > 0 ? 'text-brand-700' : 'text-gray-600'}`}>
-                                  {member.closeRate === '—' ? '—' : `${member.closeRate}%`}
-                                </span>
-                              </td>
-                              <td className="px-4 py-3 text-center">
-                                <span className={`text-lg font-bold ${member.efficiency !== '—' && parseInt(member.efficiency ?? '0') > 0 ? 'text-purple-600' : 'text-gray-600'}`}>
-                                  {member.efficiency === '—' ? '—' : `${member.efficiency}%`}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                {filteredSetterStats.length === 0 && filteredCloserStats.length === 0 && (
-                  <div className="p-8 text-center text-gray-700">No team member stats available</div>
-                )}
-              </>
-            )}
-          </div>
+          <TeamScoreboardView
+            orgProfile={orgProfile}
+            canvassing={orgFeatures.canvassing}
+            isManager={isManager}
+            showSetterStack={showSetterStack}
+            showCloserStack={showCloserStack}
+            filteredSetterStats={filteredSetterStats}
+            filteredCloserStats={filteredCloserStats}
+            teamMemberCount={teamMemberCount}
+            distinctDealCounts={distinctDealCounts}
+            loadingStats={loadingStats}
+            periodLabel={timeFrameLabel[timeFrame]}
+          />
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
@@ -1766,40 +1210,10 @@ export default function DashboardClient({
           {/* Sidebar */}
           <div className="space-y-4 sm:space-y-6">
             {/* Pending Status Updates */}
-            {promptQueue.length > 0 && (
-              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 sm:p-4">
-                <div className="flex items-center gap-2 mb-3">
-                  <svg className="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                  </svg>
-                  <h3 className="font-semibold text-amber-800">Status Updates Needed</h3>
-                </div>
-                <p className="text-sm text-amber-700 mb-3">
-                  You have {promptQueue.length} appointment{promptQueue.length > 1 ? 's' : ''} waiting for status updates.
-                </p>
-                <button
-                  onClick={() => setActivePrompt(promptQueue[0])}
-                  className="w-full py-2 bg-amber-600 text-white font-medium rounded-lg hover:bg-amber-700 transition-colors"
-                >
-                  Update Now
-                </button>
-              </div>
-            )}
+            {embedded ? null : prompts.reminder}
 
             {/* Commission Widget - for sales reps and setters */}
-            {[
-              'sales_rep',
-              'canvasser',
-              'rep',
-              'admin',
-              'manager',
-              'setter',
-              'setter_manager',
-              'regional_setter_manager',
-              'operations',
-              'sales_manager',
-              'regional_manager',
-            ].includes(profile?.role || '') && <CommissionWidget />}
+            {!embedded && showsCommissionWidget(profile?.role) && <CommissionWidget />}
           </div>
         </div>
       </div>

@@ -113,7 +113,9 @@ describe('lawn: leads, dashboard, sale credit, comp plans, time clock', () => {
     expect(sitsLabel(lawn)).not.toBe('Sits')
     const src = read('app/dashboard/DashboardClient.tsx')
     expect((src.match(/\{orgFeatures\.canvassing && \(/g) ?? []).length).toBeGreaterThanOrEqual(3)
-    expect(src).toContain('orgFeatures.canvassing && showSetterStack')
+    // The scoreboard moved to its own component (shared with the role dashboards' card): setter stats still need canvassing.
+    expect(src).toContain('canvassing={orgFeatures.canvassing}')
+    expect(read('components/dashboard/TeamScoreboardView.tsx')).toContain('canvassing && showSetterStack')
     expect(src).toContain('useOrgProfile(serverOrgProfile)')
     expect(read('app/dashboard/page.tsx')).toContain('orgProfile={clientOrgProfile(')
   })

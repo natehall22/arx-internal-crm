@@ -29,6 +29,7 @@ import { BarChart3, DollarSign, Filter, Hammer, Home, LayoutDashboard, Lightbulb
 import NotificationBell from './NotificationBell'
 import FeedbackButton from './FeedbackButton'
 import AnnouncementBanner from './AnnouncementBanner'
+import { clearMotionMemory } from '@/lib/count-motion'
 
 export default function Nav() {
   const pathname = usePathname()
@@ -172,6 +173,8 @@ export default function Nav() {
   }, [pathname])
 
   const handleLogout = async () => {
+    // The dashboard's remembered numbers (count motion) belong to this person: forget them on this device.
+    clearMotionMemory()
     try {
       // The session lives in an httpOnly cookie the browser client cannot clear: the server route expires it.
       await fetch('/api/auth/logout', { method: 'POST' })

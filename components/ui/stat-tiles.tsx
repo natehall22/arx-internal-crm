@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import type { ReactNode } from 'react'
 
 import { cn } from '@/lib/cn'
 import { computeStatChange } from '@/lib/stat-change'
@@ -10,6 +11,8 @@ export type StatTile = {
   label: string
   /** null = the number could not be loaded: shows "—" (never a false 0) with "Couldn't load" as its title. */
   value: string | number | null
+  /** Drawn in place of `value` when given (a counting number, components/ui/count-to.tsx); `value` still decides "—" and the change line. */
+  valueNode?: ReactNode
   /** Makes the whole tile a tap target to the list behind the number. */
   href?: string
   hint?: string
@@ -39,7 +42,7 @@ export function StatTiles({ tiles, className, compact = false }: { tiles: StatTi
         const body = (
           <div className={cn(compact ? 'h-full rounded-ui border border-surface-line bg-surface px-3 py-2' : 'h-full rounded-ui border border-surface-line bg-surface p-3', t.href && 'hover:bg-surface-subtle')} title={t.value === null ? 'Couldn’t load' : undefined}>
             <p className="text-ui-sm text-ink-muted">{t.label}</p>
-            <p className={cn(compact ? 'break-words text-ui-lg font-bold tabular-nums' : 'break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'])}>{t.value === null ? '—' : t.value}</p>
+            <p className={cn(compact ? 'break-words text-ui-lg font-bold tabular-nums' : 'break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'])}>{t.value === null ? '—' : t.valueNode ?? t.value}</p>
             {change ? (
               <p data-testid="ticker-change" className={cn('text-ui-sm font-semibold', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
                 {ARROW[change.dir]}{change.dir === 'flat' ? '' : ' '}{change.text}
