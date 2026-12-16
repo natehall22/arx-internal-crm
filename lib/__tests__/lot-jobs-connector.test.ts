@@ -35,7 +35,7 @@ it('80 lots, the first 50 with jobs: prepare shows the other 30 and apply makes 
   expect(preview.warnings?.some((w) => w.includes('Only the first'))).toBe(false)
   const again = await makeLotJobsTool.write.prepare(ctx, args)
   expect(again).toEqual(preview) // stable between prepare and approve
-  const out = await makeLotJobsTool.write.apply(ctx, args)
+  const out = await makeLotJobsTool.write.apply(ctx, args, 'change-1')
   expect(out.summary).toMatch(/^30 jobs made/)
   const made = (db.tables.production_jobs as Array<{ property_id: string }>).slice(50).map((j) => j.property_id).sort()
   expect(made).toEqual(ids.slice(50))
