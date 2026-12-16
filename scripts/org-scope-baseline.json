@@ -20,7 +20,6 @@
   "app/api/opportunities/[id]/inspection-result/route.ts": 1,
   "app/api/ops/jobs/[id]/financial-source/route.ts": 2,
   "app/api/ops/jobs/[id]/run-sheet/email/route.ts": 1,
-  "app/api/sisu/incentives/route.ts": 1,
   "app/api/webhooks/abc-supply/route.ts": 2,
   "app/api/webhooks/leads/route.ts": 2,
   "app/leads/[id]/LeadView.tsx": 5,

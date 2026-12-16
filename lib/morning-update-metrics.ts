@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { loadBoardDoors } from '@/lib/door-counts'
 import { fetchEffectiveSitOpportunitiesInPeriod } from '@/lib/dashboard-sit-metrics'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import { EASTERN_TZ } from '@/lib/eastern-datetime'
@@ -66,21 +67,18 @@ export type MorningUpdateMetrics = {
   lastWeekVsGoals: MorningUpdateLastWeekVsGoals | null
 }
 
+/**
+ * Doors in a window, company-wide: THE board-door rule (lib/door-counts.ts `loadBoardDoors`, KR-94, owner 2026-12-16)
+ * — the same doors as the dashboard and the Sisu boards (a pin with coordinates, CSV imports out, a return visit within
+ * the company's repeat window folded into the first). Service-role client (canvass_knocks has no member policies).
+ */
 export async function countDoors(
   supabase: SupabaseClient,
   orgId: string,
   startIso: string,
   endIso: string
 ): Promise<number> {
-  const { data, error } = await supabase.rpc('dashboard_count_door_leads_scoped', {
-    p_org_id: orgId,
-    p_start: startIso,
-    p_end: endIso,
-    p_scope_user_ids: [],
-  })
-
-  if (error) throw error
-  return Number(data ?? 0)
+  return (await loadBoardDoors(supabase, orgId, { start: startIso, end: endIso })).length
 }
 
 async function countInspectionSets(

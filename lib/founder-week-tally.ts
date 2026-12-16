@@ -4,8 +4,8 @@
  *
  * Adds NO new metric definitions: every count reuses the morning-update email's helpers
  * (lib/morning-update-metrics.ts), so a door, set, proposal or sale means the same thing here as in
- * the 7am email and the dashboard (doors come from canvass_knocks via
- * dashboard_count_door_leads_scoped, see 202608250002). Only the window differs: Monday 00:00
+ * the 7am email and the dashboard (doors are the board-door rule,
+ * lib/door-counts.ts `loadBoardDoors`, through `countDoors`). Only the window differs: Monday 00:00
  * Eastern → now, while the email's week-to-date is Sunday-start and stops at midnight, so the two
  * totals can differ mid-week.
  */
