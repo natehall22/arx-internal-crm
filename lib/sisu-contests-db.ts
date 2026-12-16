@@ -143,7 +143,7 @@ const isUniqueViolation = (e: unknown) => (e as { code?: string } | null)?.code 
  */
 export async function companyUsesCrmPayroll(admin: SupabaseClient, orgId: string, now = new Date()): Promise<boolean> {
   const since = new Date(now.getTime() - 120 * 86_400_000).toISOString()
-  const { data, error } = await orgDb(admin, orgId).from('payroll_periods').select('id').neq('status', 'open').gte('cutoff_at', since).limit(1)
+  const { data, error } = await orgDb(admin, orgId).from('payroll_periods').select('id').in('status', ['locked', 'paid']).gte('cutoff_at', since).limit(1)
   return !error && (data?.length ?? 0) > 0
 }
 
