@@ -7,7 +7,7 @@
  * it behind a server page broke its server render in production builds ("Element type is invalid", every screen fell back to client render).
  */
 import { notFound } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { AddDormerButton, DormerDraftBanner } from '@/components/roof-measure/DormerControls'
 import AreaMeasureClient from '@/components/area-measure/AreaMeasureClient'
@@ -226,8 +226,30 @@ import { HARNESS_CATCH_UP_JOBS, HARNESS_CATCH_UP_STUCK, HARNESS_VIEWER_ID } from
  * loaded (the lots-link e2e flake: "Oak Ridge · 2 lots" appeared and vanished). Lists handed to PropertiesCard are module constants.
  */
 const LOTS_LINK_INITIAL = [{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'cust-3' }]
+/**
+ * The harness has no server, but a production build's router.refresh() re-mounts the screen (seen with `next start`), and the real page
+ * would then hand down a fresh list from the database. This stands in for that server read: on a re-mount in the same window it reads the
+ * list from the same address the card reads (mocked by the test); the first mount uses `initial`. A ref skips React's dev double effect.
+ */
+const harnessMounts: Record<string, number> = {}
+function HarnessServerList({ id, initial, url, children }: { id: string; initial: Property[]; url: string; children: (list: Property[]) => ReactNode }) {
+  const [list, setList] = useState(initial)
+  const counted = useRef(false)
+  useEffect(() => {
+    if (counted.current) return
+    counted.current = true
+    harnessMounts[id] = (harnessMounts[id] ?? 0) + 1
+    if (harnessMounts[id] < 2) return
+    void fetch(url, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d: { properties?: Property[] }) => { if (Array.isArray(d.properties)) setList(d.properties) })
+      .catch(() => undefined)
+  }, [id, url])
+  return <>{children(list)}</>
+}
 const ONE_PROPERTY_C1 = [{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'c1' }]
 const THREE_LOTS = [1, 2, 3].map((n) => ({ ...(HARNESS_PROPERTIES[0] as Property), id: `lot-${n}`, label: null, community: 'Oak Ridge', lot: String(n), address_text: `Lot ${n}, Oak Ridge`, address_line1: `Lot ${n}, Oak Ridge`, notes: null, access_notes: null })) as Property[]
+const LOTS_LINK_TOOLS = { developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: false, canOpenBoard: false }
 const ONE_PROPERTY_CUST2 = [{ ...(HARNESS_PROPERTIES[1] as Property), label: null, customer_id: 'cust-2' }]
 
 function ItemPricingRulesHarness({ canSeeCosts }: { canSeeCosts: boolean }) {
@@ -441,7 +463,9 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return (
         <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
           <h1 className="text-ui-xl font-bold text-ink">Maple Homes</h1>
-          <PropertiesCard customerId="cust-3" initial={LOTS_LINK_INITIAL} ready canEdit accessNotes propertyFields={[]} lots={{ developments: ['Oak Ridge'], trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: false, canOpenBoard: false }} />
+          <HarnessServerList id="lots-link" initial={LOTS_LINK_INITIAL} url="/api/customers/cust-3/properties?all=1">
+            {(list) => <PropertiesCard customerId="cust-3" initial={list} ready canEdit accessNotes propertyFields={[]} lots={LOTS_LINK_TOOLS} />}
+          </HarnessServerList>
         </div>
       )
     case 'item-pricing-rules':
