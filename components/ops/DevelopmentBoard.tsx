@@ -350,7 +350,7 @@ function Detail({ board, group: g }: { board: BoardData; group: GroupSummary }) 
   const [makeOpen, setMakeOpen] = React.useState(false)
   const [scheduling, setScheduling] = React.useState<ScheduleTarget | null>(null)
   const used = React.useMemo(() => tradesUsed(g.lots, board.trades), [g.lots, board.trades])
-  // Tap a crew: the existing schedule modal (people who may schedule: jobs:edit, the assign route's gate). Everyone else: the cell links to the job.
+  // Tap a crew: the existing schedule modal, for owners, admins and operations only (board.canSchedule; the assign route checks again). Everyone else: the cell links to the job.
   const scheduleFor = (l: BoardLot) => (board.canSchedule ? (cell: LotCell) => cell.workOrderId && cell.jobId && setScheduling({ jobId: cell.jobId, workOrderId: cell.workOrderId, lotName: `${lotLabel({ lot: l.lot }) ?? l.address} · ${g.development}` }) : undefined)
   // The crew a lot card's Schedule button opens: the lot's next crew to do (company order), when it has a crew row.
   const nextCell = (l: BoardLot): LotCell | null => {

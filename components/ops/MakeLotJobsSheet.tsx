@@ -83,12 +83,18 @@ export default function MakeLotJobsSheet({ open, onOpenChange, customerId, devel
       setBusy(false)
       setResult(out)
       setStep('result')
-      if (out.made > 0) onDone()
     }
   }
 
+  // The board refreshes when the person closes the sheet, not while it shows the result: a refresh can remount the board (it did in a
+  // production build), which would throw the result away before anyone read it.
+  const close = () => {
+    onOpenChange(false)
+    if (result && result.made > 0) onDone()
+  }
+
   return (
-    <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
+    <Dialog open={open} onOpenChange={(o) => { if (busy) return; if (o) onOpenChange(true); else close() }}>
       <DialogContent title={step === 'result' ? 'Jobs made' : `Make jobs · ${development}`} description={step === 'pick' ? 'One job per lot, with a crew for each work type you pick.' : undefined} data-testid="make-jobs-sheet">
         {step === 'pick' ? (
           <>
@@ -165,7 +171,7 @@ export default function MakeLotJobsSheet({ open, onOpenChange, customerId, devel
               </ul>
             ) : null}
             <DialogFooter>
-              <Button type="button" onClick={() => onOpenChange(false)}>Done</Button>
+              <Button type="button" onClick={close} data-testid="make-jobs-done">Done</Button>
             </DialogFooter>
           </>
         ) : null}

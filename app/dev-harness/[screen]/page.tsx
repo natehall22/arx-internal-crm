@@ -113,7 +113,7 @@ import JobSetupClient from '@/app/admin/job-setup/JobSetupClient'
 import CategoryField from '@/components/categories/CategoryField'
 import CustomFieldsClient from '@/app/admin/custom-fields/CustomFieldsClient'
 import CustomFieldsCard from '@/components/custom-fields/CustomFieldsCard'
-import { HARNESS_BOARD_13 } from '@/e2e/fixtures'
+import { HARNESS_BOARD_13, HARNESS_BOARD_13_OFFICE } from '@/e2e/fixtures'
 import LotJobCard from '@/components/ops/LotJobCard'
 import CreateAddOnOpportunityButton from '@/components/customers/CreateAddOnOpportunityButton'
 import PropertiesCard from '@/components/customer-file/PropertiesCard'
@@ -457,6 +457,12 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return (
         <div className="mx-auto max-w-6xl p-4">
           <DevelopmentBoard board={HARNESS_BOARD_13} customerId="" development="" />
+        </div>
+      )
+    case 'development-board-13-detail-office':
+      return (
+        <div className="mx-auto max-w-6xl p-4">
+          <DevelopmentBoard board={HARNESS_BOARD_13_OFFICE} customerId="c1" development="Legacy Oaks" />
         </div>
       )
     case 'development-board-13-detail':

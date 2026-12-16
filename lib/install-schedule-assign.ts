@@ -57,14 +57,24 @@ export type StaffActor = { userId: string; profile: { id?: string; org_id: strin
  * person's work categories (404 otherwise, same answer as not found). The crew phone link and the nightly carry-over come in through
  * rollWorkOrder with their own checks (the crew's token / the cron), never through here.
  */
-/** The staff door's role check alone (job editing), so a route can answer 403 before it reads the body. assignInstallTradeAsStaff runs it again. */
-export async function staffAssignRefusal(adminClient: SupabaseClient, actor: StaffActor): Promise<AssignResult | null> {
-  const { canEditJobs } = await resolveOpsAccess(adminClient, actor.userId, actor.profile)
-  return canEditJobs ? null : { status: 403, body: { error: 'Forbidden' } }
+/** Where the staff member is scheduling from. The Developments board is narrower than the job page (owner decision 2026-12-16). */
+export type AssignSource = 'job' | 'development_board'
+export const BOARD_ASSIGN_REFUSED = 'Only owners, admins and operations can schedule crews from the Developments board.'
+
+/**
+ * The staff door's role check alone, so a route can answer 403 before it reads the body (assignInstallTradeAsStaff runs it again).
+ * Everywhere: job editing. From the Developments board: also the lot-job gate (`canMakeLotJobs`: owners, admins, operations), the same
+ * rule that makes lot jobs; the job page keeps job editing alone.
+ */
+export async function staffAssignRefusal(adminClient: SupabaseClient, actor: StaffActor, source: AssignSource = 'job'): Promise<AssignResult | null> {
+  const { canEditJobs, canMakeLotJobs } = await resolveOpsAccess(adminClient, actor.userId, actor.profile)
+  if (!canEditJobs) return { status: 403, body: { error: 'Forbidden' } }
+  if (source === 'development_board' && !canMakeLotJobs) return { status: 403, body: { error: BOARD_ASSIGN_REFUSED } }
+  return null
 }
 
-export async function assignInstallTradeAsStaff(adminClient: SupabaseClient, actor: StaffActor, input: AssignInput): Promise<AssignResult> {
-  const refused = await staffAssignRefusal(adminClient, actor)
+export async function assignInstallTradeAsStaff(adminClient: SupabaseClient, actor: StaffActor, input: AssignInput, source: AssignSource = 'job'): Promise<AssignResult> {
+  const refused = await staffAssignRefusal(adminClient, actor, source)
   if (refused) return refused
   if (await recordHiddenFrom(adminClient, actor.profile as never, input.workOrderId, workOrderInScope)) return { status: 404, body: { error: 'Trade not found' } }
   return assignInstallTrade(adminClient, { orgId: actor.profile.org_id, schedulingUserId: actor.userId, by: { userId: actor.userId, subId: null } }, input)

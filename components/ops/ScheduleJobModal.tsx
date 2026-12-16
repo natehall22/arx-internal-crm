@@ -44,6 +44,8 @@ interface Props {
   subs: SubContractor[]
   onClose: () => void
   onSave: () => void
+  /** Opened from the Developments board: the server then also requires the board's gate (owners, admins, operations). */
+  from?: 'development_board'
 }
 
 const HALF_DAY_STARTS: { value: string; label: string }[] = [
@@ -66,7 +68,7 @@ function todayIsoLocal(): string {
  * (½, 1, 1½, 2 days — ops-selected), a start time for a ½ day, and the sub.
  * Goes through the single install write path, which syncs that trade's invite.
  */
-export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSave }: Props) {
+export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSave, from }: Props) {
   const w = useSubWords()
   const [selectedSubId, setSelectedSubId] = useState(trade.assigned_sub_id || '')
   const [scheduledDate, setScheduledDate] = useState(trade.scheduled_date || '')
@@ -99,6 +101,7 @@ export default function ScheduleJobModal({ trade, jobLabel, subs, onClose, onSav
           scheduledDate,
           installDays,
           ...(installDays === 0.5 ? { scheduledTimeStart: halfDayStart } : {}),
+          ...(from ? { from } : {}),
         }),
       })
       const result = await response.json().catch(() => null)

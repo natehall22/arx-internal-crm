@@ -1386,3 +1386,5 @@ function board13(): BoardData {
   return { trades, lots, landing, total: 13, truncated: false, agreements: { 'c1|legacy oaks': { state: 'signed', signedYmd: '2026-11-30', requestId: 'r1' } }, canSendAgreement: true, canEditPo: true, withMoney: false, canMakeJobs: true, canSchedule: true }
 }
 export const HARNESS_BOARD_13: BoardData = board13()
+/** The same board for someone who may open it but is not an owner, admin or operations: no Make jobs, no tap-to-schedule. */
+export const HARNESS_BOARD_13_OFFICE: BoardData = { ...HARNESS_BOARD_13, canMakeJobs: false, canSchedule: false }

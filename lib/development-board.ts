@@ -60,7 +60,7 @@ export type BoardData = {
   canSendAgreement: boolean
   canEditPo: boolean
   withMoney: boolean
-  /** May make lot jobs (owners, admins, operations: lotJobsRefusal) / schedule and assign a crew (jobs:edit, the assign route's gate). */
+  /** May make lot jobs / schedule and assign a crew from the board: both owners, admins and operations (canMakeLotJobs; scheduling also needs jobs:edit). */
   canMakeJobs: boolean
   canSchedule: boolean
   /** The first view: four lists (lib/development-landing.ts), over the lots loaded. */

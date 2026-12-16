@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
-import { assignInstallTradeAsStaff, staffAssignRefusal } from '@/lib/install-schedule-assign'
+import { assignInstallTradeAsStaff, staffAssignRefusal, type AssignSource } from '@/lib/install-schedule-assign'
 import { parseInstallDays } from '@/lib/job-trades'
 import { parseRollReason } from '@/lib/work-order-rolls'
 
@@ -11,7 +11,7 @@ const TIME_RE = /^\d{2}:\d{2}(:\d{2})?$/
 
 /**
  * POST /api/ops/install-schedule/assign
- * body: { workOrderId, subId, scheduledDate?, installDays?, scheduledTimeStart? }
+ * body: { workOrderId, subId, scheduledDate?, installDays?, scheduledTimeStart?, from?: 'development_board' }
  *
  * Puts ONE trade of a job (roofing, gutters, siding, …) on a sub's calendar,
  * then best-effort syncs that trade's own Google event — see
@@ -50,7 +50,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 })
   }
 
-  const { workOrderId, subId, scheduledDate, installDays: installDaysRaw, scheduledTimeStart, reason: reasonRaw } = (body ?? {}) as {
+  const { workOrderId, subId, scheduledDate, installDays: installDaysRaw, scheduledTimeStart, reason: reasonRaw, from } = (body ?? {}) as {
+    from?: unknown
     reason?: unknown
     workOrderId?: unknown
     subId?: unknown
@@ -83,6 +84,8 @@ export async function POST(request: Request) {
   if (reason && typeof reason === 'object') return NextResponse.json(reason, { status: 400 })
 
   // The permission check (job editing + work categories, workOrderInScope) lives in the staff door, not here.
+  // From the Developments board (`from: 'development_board'`, sent by its schedule modal) only owners, admins and operations may schedule.
+  const source: AssignSource = from === 'development_board' ? 'development_board' : 'job'
   const res = await assignInstallTradeAsStaff(
     adminClient,
     { userId: authUser.id, profile },
@@ -93,7 +96,8 @@ export async function POST(request: Request) {
       installDays: installDays ?? null,
       scheduledTimeStart: hasTime ? (scheduledTimeStart as string) : null,
       reason,
-    }
+    },
+    source
   )
   return NextResponse.json(res.body, { status: res.status })
 }
