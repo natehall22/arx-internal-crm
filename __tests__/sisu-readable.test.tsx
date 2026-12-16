@@ -24,6 +24,13 @@ describe('/sisu readability', () => {
     expect(src).not.toMatch(/drop-shadow\(/)
   })
 
+  it('stat chip numbers never break mid-number (whitespace-nowrap), labels may wrap', () => {
+    const client = read('app/sisu/IncentivesClient.tsx')
+    expect(client).toMatch(/className="[^"]*whitespace-nowrap[^"]*tabular-nums[^"]*">\{value\}/)
+    expect(client).toMatch(/className="[^"]*break-words[^"]*">\{label\}/)
+    expect(client).not.toMatch(/break-words[^"]*">\{value\}/)
+  })
+
   it('no light-gray text (gray 200-500) anywhere on the page', () => {
     expect(read('app/sisu/IncentivesClient.tsx')).not.toMatch(/(?<![\w-])(?:hover:)?text-(?:gray|slate|zinc)-(?:100|200|300|400|500)(?![\w-])/)
   })
