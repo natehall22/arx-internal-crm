@@ -148,13 +148,13 @@ export default function QuoteLinkCard({ proposalId }: { proposalId: string }) {
             {credit ? (
               <fieldset className="flex flex-col gap-2">
                 <legend className="font-semibold">Sale credit (what commission is paid on)</legend>
-                <select value={credit.closerUserId} disabled={!canChange} onChange={(e) => setCredit({ ...credit, closerUserId: e.target.value })} aria-label={laneWords.closer} className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink disabled:bg-gray-100">
+                <select value={credit.closerUserId} disabled={!canChange} onChange={(e) => setCredit({ ...credit, closerUserId: e.target.value })} aria-label={laneWords.closer} className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink disabled:bg-gray-200">
                   <option value="">{laneWords.pickCloser}</option>
                   {users.map((u) => <option key={u.id} value={u.id}>{u.full_name || 'Unnamed'}</option>)}
                 </select>
                 {laneWords.showSetter && (
                   <>
-                <select value={credit.isSelfGenerated ? '' : credit.setterUserId} disabled={!canChange || credit.isSelfGenerated} onChange={(e) => setCredit({ ...credit, setterUserId: e.target.value })} aria-label={rw('Setter', 'Field rep')} className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink disabled:bg-gray-100">
+                <select value={credit.isSelfGenerated ? '' : credit.setterUserId} disabled={!canChange || credit.isSelfGenerated} onChange={(e) => setCredit({ ...credit, setterUserId: e.target.value })} aria-label={rw('Setter', 'Field rep')} className="min-h-tap rounded-ui border border-surface-line px-3 text-base text-ink disabled:bg-gray-200">
                   <option value="">{rw('No setter', 'No field rep')}</option>
                   {users.map((u) => <option key={u.id} value={u.id}>{u.full_name || 'Unnamed'}</option>)}
                 </select>

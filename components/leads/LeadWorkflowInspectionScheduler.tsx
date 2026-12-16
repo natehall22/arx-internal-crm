@@ -52,7 +52,7 @@ export default function LeadWorkflowInspectionScheduler({
             type="button"
             onClick={() => setOpen(true)}
             disabled={!readyToSchedule}
-            className="rounded-md bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600"
+            className="rounded-md bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-ink"
           >
             Pick available slot
           </button>

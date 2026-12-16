@@ -9,11 +9,11 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        // Disabled = clearly inactive but readable: gray-600 on gray-100 is 6.9:1 (never faded with opacity, which made it vanish).
-        primary: 'bg-brand-700 text-white hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300',
-        secondary: 'border border-surface-line bg-surface text-ink hover:bg-surface-subtle disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300',
-        ghost: 'text-ink hover:bg-surface-subtle disabled:text-gray-600',
-        danger: 'bg-danger text-white hover:bg-red-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300',
+        // Disabled = muted fill + dark ink text (about 11:1 on gray-200), never opacity on the text. Pinned by __tests__/button-disabled.test.tsx.
+        primary: 'bg-brand-700 text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400',
+        secondary: 'border border-surface-line bg-surface text-ink hover:bg-surface-subtle disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300',
+        ghost: 'text-ink hover:bg-surface-subtle disabled:bg-gray-200 disabled:text-ink',
+        danger: 'bg-danger text-white hover:bg-red-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400',
       },
       size: {
         md: 'min-h-tap px-4 py-2',

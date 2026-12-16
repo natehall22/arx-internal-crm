@@ -787,7 +787,7 @@ export default function ContractModal({
                             value={credit.closerUserId}
                             disabled={!creditCanChange}
                             onChange={(e) => setCredit({ ...credit, closerUserId: e.target.value })}
-                            className="w-full px-3 py-2 border border-gray-400 rounded-lg bg-white disabled:bg-gray-100"
+                            className="w-full px-3 py-2 border border-gray-400 rounded-lg bg-white disabled:bg-gray-200"
                             style={{ color: '#2c2c2a' }}
                           >
                             <option value="">{laneWords.pickCloser}</option>
@@ -804,7 +804,7 @@ export default function ContractModal({
                             value={credit.setterUserId}
                             disabled={!creditCanChange || credit.isSelfGenerated}
                             onChange={(e) => setCredit({ ...credit, setterUserId: e.target.value })}
-                            className="w-full px-3 py-2 border border-gray-400 rounded-lg bg-white disabled:bg-gray-100"
+                            className="w-full px-3 py-2 border border-gray-400 rounded-lg bg-white disabled:bg-gray-200"
                             style={{ color: '#2c2c2a' }}
                           >
                             <option value="">No setter</option>
@@ -1010,7 +1010,7 @@ export default function ContractModal({
                 type="button"
                 onClick={handleSubmit}
                 disabled={submitting || success}
-                className="min-h-[44px] flex-1 sm:flex-none justify-center px-6 py-2 text-sm font-medium text-white bg-green-700 rounded-lg hover:bg-green-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed flex items-center gap-2"
+                className="min-h-[44px] flex-1 sm:flex-none justify-center px-6 py-2 text-sm font-medium text-white bg-green-700 rounded-lg hover:bg-green-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed flex items-center gap-2"
               >
                 {submitting ? (
                   <>

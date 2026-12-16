@@ -358,7 +358,7 @@ export default function LinkCreateCustomerModal({
                       <button
                         onClick={() => handleLinkCustomer(customer)}
                         disabled={isSubmitting}
-                        className="px-3 py-1.5 text-sm bg-brand-700 text-white rounded-md hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                        className="px-3 py-1.5 text-sm bg-brand-700 text-white rounded-md hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                       >
                         {preselectedSource ? 'Link' : 'View'}
                       </button>
@@ -568,7 +568,7 @@ export default function LinkCreateCustomerModal({
                 <button
                   onClick={handleManualCreate}
                   disabled={isSubmitting}
-                  className="px-4 py-2 text-sm bg-brand-700 text-white rounded-md hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                  className="px-4 py-2 text-sm bg-brand-700 text-white rounded-md hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   {isSubmitting ? 'Creating...' : 'Create Customer (Manual)'}
                 </button>
@@ -576,7 +576,7 @@ export default function LinkCreateCustomerModal({
                 <button
                   onClick={handleCreateFromSource}
                   disabled={isSubmitting || !selectedSource.customer_name}
-                  className="px-4 py-2 text-sm bg-brand-700 text-white rounded-md hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                  className="px-4 py-2 text-sm bg-brand-700 text-white rounded-md hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   {isSubmitting ? 'Creating...' : 'Create & Link Customer'}
                 </button>

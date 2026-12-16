@@ -261,7 +261,7 @@ export default function ScheduleView() {
           <button
             onClick={handleReschedule}
             disabled={saving || !selectedDate || !selectedTime}
-            className="flex-1 py-3 bg-brand-700 text-white font-semibold rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed"
+            className="flex-1 py-3 bg-brand-700 text-white font-semibold rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed"
           >
             {saving ? 'Saving...' : rescheduleId ? 'Reschedule' : 'Schedule'}
           </button>

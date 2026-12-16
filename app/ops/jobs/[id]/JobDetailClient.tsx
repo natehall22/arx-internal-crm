@@ -242,13 +242,13 @@ function renderWorkflowButton(
   }
 ) {
   const outline =
-    'min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm text-gray-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300'
+    'min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm text-gray-800 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300'
   const primaryIndigo =
-    'min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm font-medium disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300'
+    'min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'
   const primaryGreen =
-    'min-h-[44px] px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm font-medium disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300'
+    'min-h-[44px] px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'
   const primaryGray =
-    'min-h-[44px] px-4 py-2 bg-gray-800 text-white rounded-lg hover:bg-gray-900 text-sm font-medium disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300'
+    'min-h-[44px] px-4 py-2 bg-gray-800 text-white rounded-lg hover:bg-gray-900 text-sm font-medium disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'
   const pc = isPrimary ? primaryIndigo : outline
   const pcGreen = isPrimary ? primaryGreen : outline
   const pcGray = isPrimary ? primaryGray : outline
@@ -1486,7 +1486,7 @@ export default function JobDetailClient({
                   <button
                     onClick={addNote}
                     disabled={saving || !newNoteText.trim()}
-                    className="min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed"
+                    className="min-h-[44px] px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 text-sm disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed"
                   >
                     {saving ? 'Adding...' : 'Add Note'}
                   </button>
@@ -1630,7 +1630,7 @@ export default function JobDetailClient({
                       type="button"
                       onClick={() => void uncancelJob()}
                       disabled={uncancelling}
-                      className="mt-2 min-h-[44px] px-3 py-2 text-sm font-medium border border-rose-300 rounded-lg text-rose-900 bg-white hover:bg-rose-100 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
+                      className="mt-2 min-h-[44px] px-3 py-2 text-sm font-medium border border-rose-300 rounded-lg text-rose-900 bg-white hover:bg-rose-100 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
                     >
                       {uncancelling ? 'Undoing…' : 'Undo cancellation'}
                     </button>
@@ -1784,7 +1784,7 @@ export default function JobDetailClient({
                             type="button"
                             onClick={() => updateStatus('on_hold')}
                             disabled={saving}
-                            className="w-full text-left px-3 py-2.5 text-sm text-orange-700 hover:bg-orange-50 disabled:text-gray-600"
+                            className="w-full text-left px-3 py-2.5 text-sm text-orange-700 hover:bg-orange-50 disabled:text-ink"
                           >
                             Pause Job
                           </button>
@@ -1794,7 +1794,7 @@ export default function JobDetailClient({
                             type="button"
                             onClick={() => setCancelDialogOpen(true)}
                             disabled={saving || !canCancelJob}
-                            className="w-full text-left px-3 py-2.5 text-sm text-rose-700 hover:bg-rose-50 disabled:text-gray-600"
+                            className="w-full text-left px-3 py-2.5 text-sm text-rose-700 hover:bg-rose-50 disabled:text-ink"
                           >
                             Cancel Job
                             {!canCancelJob && <span className="block text-xs text-[#2c2c2a]">{CANCEL_JOB_NOT_ALLOWED}</span>}
@@ -1807,7 +1807,7 @@ export default function JobDetailClient({
                               void deleteJob()
                             }}
                             disabled={deleting}
-                            className="w-full text-left px-3 py-2.5 text-sm text-red-600 hover:bg-red-50 disabled:text-gray-600"
+                            className="w-full text-left px-3 py-2.5 text-sm text-red-600 hover:bg-red-50 disabled:text-ink"
                           >
                             {deleting ? 'Deleting…' : 'Delete Job'}
                           </button>
@@ -1861,7 +1861,7 @@ export default function JobDetailClient({
                             type="button"
                             onClick={() => updateStatus('on_hold')}
                             disabled={saving}
-                            className="w-full text-left px-3 py-2.5 text-sm text-orange-700 disabled:text-gray-600"
+                            className="w-full text-left px-3 py-2.5 text-sm text-orange-700 disabled:text-ink"
                           >
                             Pause Job
                           </button>
@@ -1871,7 +1871,7 @@ export default function JobDetailClient({
                             type="button"
                             onClick={() => setCancelDialogOpen(true)}
                             disabled={saving || !canCancelJob}
-                            className="w-full text-left px-3 py-2.5 text-sm text-rose-700 disabled:text-gray-600"
+                            className="w-full text-left px-3 py-2.5 text-sm text-rose-700 disabled:text-ink"
                           >
                             Cancel Job
                             {!canCancelJob && <span className="block text-xs text-[#2c2c2a]">{CANCEL_JOB_NOT_ALLOWED}</span>}
@@ -1882,7 +1882,7 @@ export default function JobDetailClient({
                             type="button"
                             onClick={() => void deleteJob()}
                             disabled={deleting}
-                            className="w-full text-left px-3 py-2.5 text-sm text-red-600 disabled:text-gray-600"
+                            className="w-full text-left px-3 py-2.5 text-sm text-red-600 disabled:text-ink"
                           >
                             {deleting ? 'Deleting…' : 'Delete Job'}
                           </button>
@@ -1978,7 +1978,7 @@ export default function JobDetailClient({
                   type="button"
                   onClick={() => setCancelDialogOpen(false)}
                   disabled={cancelling}
-                  className="min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-sm text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
+                  className="min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-sm text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
                 >
                   Keep job
                 </button>
@@ -1986,7 +1986,7 @@ export default function JobDetailClient({
                   type="button"
                   onClick={() => void cancelJob()}
                   disabled={cancelling || !canSubmitCancel}
-                  className="min-h-[44px] px-4 py-2 bg-rose-700 text-white rounded-lg text-sm font-medium hover:bg-rose-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                  className="min-h-[44px] px-4 py-2 bg-rose-700 text-white rounded-lg text-sm font-medium hover:bg-rose-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   {cancelling ? 'Cancelling…' : 'Cancel job'}
                 </button>
@@ -2095,12 +2095,12 @@ export default function JobDetailClient({
                     <div className="mt-1 flex flex-wrap items-center gap-3">
                       <p className="text-sm text-[#2c2c2a]">{orderViaPurchaseOrder ? 'Order it with a purchase order below, or record that it was ordered another way.' : 'Recorded on the job. No supplier orders are on file for it.'}</p>
                       {job.status !== 'cancelled' && materialsState.key === 'not_ordered' && (
-                        <button type="button" disabled={saving} onClick={() => void setMaterialsOrdered(true)} className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a] disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300">
+                        <button type="button" disabled={saving} onClick={() => void setMaterialsOrdered(true)} className="inline-flex min-h-[44px] items-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-[#2c2c2a] disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
                           {saving ? 'Saving…' : 'Mark materials ordered'}
                         </button>
                       )}
                       {job.status !== 'cancelled' && job.materials_status === 'ordered' && (
-                        <button type="button" disabled={saving} onClick={() => void setMaterialsOrdered(false)} className="inline-flex min-h-[44px] items-center px-2 text-sm font-semibold text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-gray-600 disabled:cursor-not-allowed">
+                        <button type="button" disabled={saving} onClick={() => void setMaterialsOrdered(false)} className="inline-flex min-h-[44px] items-center px-2 text-sm font-semibold text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-ink disabled:cursor-not-allowed">
                           {saving ? 'Saving…' : 'Undo'}
                         </button>
                       )}
@@ -2274,7 +2274,7 @@ export default function JobDetailClient({
                         type="button"
                         onClick={saveFinancialSource}
                         disabled={financialSourceSaveDisabled}
-                        className="min-h-[40px] rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                        className="min-h-[40px] rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                       >
                         {savingFinancialSource ? 'Saving…' : 'Save financial source'}
                       </button>
@@ -2288,7 +2288,7 @@ export default function JobDetailClient({
                           })
                         }}
                         disabled={savingFinancialSource}
-                        className="min-h-[40px] rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
+                        className="min-h-[40px] rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
                       >
                         Close
                       </button>
@@ -2515,7 +2515,7 @@ export default function JobDetailClient({
                       type="button"
                       onClick={() => void updatePermit('applied')}
                       disabled={saving}
-                      className="min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
+                      className="min-h-[44px] px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-[#2c2c2a] hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
                     >
                       We applied for a permit
                     </button>
@@ -2529,7 +2529,7 @@ export default function JobDetailClient({
                         void updatePermit('approved', number)
                       }}
                       disabled={saving}
-                      className="min-h-[44px] px-4 py-2 bg-green-700 text-white rounded-lg text-sm font-medium hover:bg-green-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                      className="min-h-[44px] px-4 py-2 bg-green-700 text-white rounded-lg text-sm font-medium hover:bg-green-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                     >
                       Permit approved
                     </button>
@@ -2539,7 +2539,7 @@ export default function JobDetailClient({
                       type="button"
                       onClick={() => void updatePermit('not_needed')}
                       disabled={saving}
-                      className="min-h-[44px] px-4 py-2 text-sm font-medium text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-gray-600 disabled:cursor-not-allowed"
+                      className="min-h-[44px] px-4 py-2 text-sm font-medium text-[#2c2c2a] underline underline-offset-2 disabled:no-underline disabled:text-ink disabled:cursor-not-allowed"
                     >
                       {saving ? 'Saving…' : 'No permit needed'}
                     </button>

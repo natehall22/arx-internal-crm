@@ -419,7 +419,7 @@ function GoalsTab({
             value={month}
             onChange={(e) => onMonthChange(e.target.value)}
             disabled={copying || saving}
-            className="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:bg-gray-100"
+            className="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:bg-gray-200"
             style={{ color: '#2c2c2a' }}
           />
         </label>
@@ -428,7 +428,7 @@ function GoalsTab({
             type="button"
             onClick={() => void copyPrevious()}
             disabled={actionsDisabled}
-            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
+            className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
           >
             {copying ? 'Copying…' : 'Copy from previous month'}
           </button>
@@ -459,7 +459,7 @@ function GoalsTab({
               value={form[key]}
               disabled={readOnly || loading}
               onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
-              className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:bg-gray-100"
+              className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:bg-gray-200"
               style={{ color: '#2c2c2a' }}
             />
           </label>
@@ -473,7 +473,7 @@ function GoalsTab({
           value={form.notes}
           disabled={readOnly || loading}
           onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-          className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:bg-gray-100"
+          className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:bg-gray-200"
           style={{ color: '#2c2c2a' }}
         />
       </label>
@@ -483,7 +483,7 @@ function GoalsTab({
           type="button"
           onClick={() => void save()}
           disabled={actionsDisabled}
-          className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+          className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
         >
           {saving ? 'Saving…' : 'Save goals'}
         </button>

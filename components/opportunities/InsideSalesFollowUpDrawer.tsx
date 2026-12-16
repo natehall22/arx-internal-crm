@@ -382,7 +382,7 @@ export default function InsideSalesFollowUpDrawer({
                         type="button"
                         onClick={handleClaimSelf}
                         disabled={isPending}
-                        className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300"
+                        className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300"
                       >
                         Assign to me
                       </button>
@@ -493,7 +493,7 @@ export default function InsideSalesFollowUpDrawer({
                           type="button"
                           onClick={() => handleSave(action)}
                           disabled={isPending}
-                          className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                          className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                         >
                           {isPending ? 'Saving...' : 'Save'}
                         </button>

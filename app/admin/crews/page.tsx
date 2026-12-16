@@ -579,7 +579,7 @@ export default function CrewsPage() {
                 <button
                   onClick={saveCrew}
                   disabled={saving}
-                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                  className="px-6 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   {saving ? 'Saving...' : 'Save'}
                 </button>

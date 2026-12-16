@@ -1637,7 +1637,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                       is_default: e.target.value === 'management_overlay' ? false : previous.is_default,
                     }))}
                     disabled={Boolean(editingPlan)}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg disabled:bg-gray-100"
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg disabled:bg-gray-200"
                   >
                     <option value="primary">{setterLane ? 'Primary Sales Plan' : 'Pay for their own work'}</option>
                     <option value="management_overlay">{setterLane ? 'Management Overlay' : 'Extra pay for managing a team'}</option>
@@ -2507,7 +2507,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                 <button
                   onClick={saveAssignment}
                   disabled={!assignForm.user_id || !assignForm.comp_plan_id || !assignForm.change_reason.trim() || !assignForm.effective_from}
-                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                  className="px-4 py-2 bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   Assign
                 </button>
@@ -2674,7 +2674,7 @@ export default function CompPlansPage({ original = false }: { original?: boolean
                 <button
                   onClick={saveManagementOverlay}
                   disabled={!overlayForm.user_id || !overlayForm.comp_plan_id || !overlayForm.change_reason.trim()}
-                  className="px-4 py-2 bg-purple-700 text-white rounded-lg hover:bg-purple-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                  className="px-4 py-2 bg-purple-700 text-white rounded-lg hover:bg-purple-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   Schedule Overlay
                 </button>

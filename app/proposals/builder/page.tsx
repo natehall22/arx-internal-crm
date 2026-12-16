@@ -1548,7 +1548,7 @@ export default function ProposalBuilderPage() {
               <button
                 onClick={() => setStep(simple ? 5 : squaresOn ? 2 : 3)}
                 disabled={!form.customer_name?.trim() || !form.customer_address?.trim() || !form.customer_phone?.trim() || (!simple && !form.customer_email?.trim())}
-                className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed"
+                className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed"
               >
                 Continue
               </button>
@@ -1960,7 +1960,7 @@ export default function ProposalBuilderPage() {
                   setStep(4)
                 }}
                 disabled={roofingTypes.length > 0 && !selectedRoofingType}
-                className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300 disabled:cursor-not-allowed"
+                className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400 disabled:cursor-not-allowed"
               >
                 Continue to Pricing
               </button>
@@ -2618,7 +2618,7 @@ export default function ProposalBuilderPage() {
                               <PackageTile pkg={t.package as PackageTileData} selected={onQuote}>
                                 <button
                                   type="button"
-                                  className="min-h-[44px] flex-1 rounded-ui bg-[#1f2937] px-4 text-base font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                                  className="min-h-[44px] flex-1 rounded-ui bg-[#1f2937] px-4 text-base font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                                   disabled={onQuote || !(t.defaultPrice != null && t.defaultPrice > 0)}
                                   onClick={() => {
                                     if (t.defaultPrice == null || !(t.defaultPrice > 0)) return
@@ -2649,7 +2649,7 @@ export default function ProposalBuilderPage() {
                         <div className="flex items-end">
                           <button
                             type="button"
-                            className="min-h-[44px] w-full rounded-lg bg-[#1f2937] px-4 text-base font-semibold text-white disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                            className="min-h-[44px] w-full rounded-lg bg-[#1f2937] px-4 text-base font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                             disabled={!newPlan.templateId || !(Number(newPlan.price) > 0) || !newPlan.start}
                             onClick={() => {
                               const t = planTemplates.find((x) => x.id === newPlan.templateId)
@@ -2936,14 +2936,14 @@ export default function ProposalBuilderPage() {
                 <button
                   onClick={() => saveProposal(true)}
                   disabled={saving}
-                  className="px-6 py-3 border border-gray-300 rounded-xl font-medium text-ink hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600"
+                  className="px-6 py-3 border border-gray-300 rounded-xl font-medium text-ink hover:bg-gray-50 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-ink"
                 >
                   {saving ? 'Saving...' : 'Save Draft'}
                 </button>
                 <button
                   onClick={() => saveProposal(false)}
                   disabled={saving}
-                  className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:bg-gray-100 disabled:text-gray-600 disabled:ring-1 disabled:ring-inset disabled:ring-gray-300"
+                  className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
                 >
                   {saving ? 'Saving...' : `Create ${pw}`}
                 </button>
@@ -3178,7 +3178,7 @@ export default function ProposalBuilderPage() {
                     <div className="flex flex-wrap gap-2">
                       <button type="button" onClick={() => setQuantityModalSqftOpen(true)} className="min-h-[44px] px-4 rounded-ui border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50">Type sq ft</button>
                       {orgFeatures.areaMeasure && (
-                        <button type="button" disabled={quantityModalYard.state === 'loading'} onClick={() => void applyMeasuredYard()} className="min-h-[44px] px-4 rounded-ui border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-100 disabled:text-gray-600 disabled:border-gray-300">
+                        <button type="button" disabled={quantityModalYard.state === 'loading'} onClick={() => void applyMeasuredYard()} className="min-h-[44px] px-4 rounded-ui border border-gray-300 text-sm font-medium text-gray-900 hover:bg-gray-50 disabled:bg-gray-200 disabled:text-ink disabled:border-gray-300">
                           {quantityModalYard.state === 'loading' ? 'Looking…' : 'Measure yard'}
                         </button>
                       )}
