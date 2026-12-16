@@ -2,9 +2,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadOrgPeople, type OrgPerson } from '@/lib/dashboard-member-scope'
 import { formatReward } from '@/lib/incentive-metrics'
-import { fetchPeriodMetricRows, getContactDispositionIdSet, summarizePeriodRows, type PeriodStats } from '@/lib/reporting/period-metrics'
+import { fetchPeriodMetricRows, getContactDispositionIdSet, saleOpportunityIds, summarizePeriodRows, type PeriodStats } from '@/lib/reporting/period-metrics'
 import { laneForPerson } from '@/lib/reporting/rankings'
 import { isHeatMetric, type HeatMetric } from '@/lib/sisu-heat-input'
+import { orgDb } from '@/lib/supabase/org-db'
 import type { Heat } from '@/lib/types/incentive'
 
 /**
@@ -22,7 +23,7 @@ const SELECT_HEAT = 'id, org_id, name, trigger_metric, threshold, reward_type, r
 
 type HeatLite = Pick<Heat, 'id' | 'org_id' | 'name' | 'trigger_metric' | 'threshold' | 'reward_type' | 'reward_amount' | 'reward_note' | 'eligible_roles' | 'starts_at' | 'ends_at' | 'status'>
 
-export type HeatProgress = { spiff_program_id: string; current_value: number; qualified: boolean; qualified_at: string | null }
+export type HeatProgress = { spiff_program_id: string; user_id: string; current_value: number; qualified: boolean; qualified_at: string | null }
 
 const num = (v: unknown) => {
   const n = Number(v ?? 0)
@@ -57,6 +58,11 @@ export function heatWindowExclusive(heat: Pick<Heat, 'starts_at' | 'ends_at'>): 
 
 /** Current values for `people` in one heat (metrics outside the allowlist are no longer computed: null). */
 export async function computeHeatValues(admin: SupabaseClient, heat: HeatLite, people: OrgPerson[]): Promise<Map<string, number> | null> {
+  return (await computeHeat(admin, heat, people))?.values ?? null
+}
+
+/** Values plus, per person, the sales behind a sales count (kept on a qualified achievement for the KR-97 flag). */
+async function computeHeat(admin: SupabaseClient, heat: HeatLite, people: OrgPerson[]): Promise<{ values: Map<string, number>; saleIds: Map<string, string[]> } | null> {
   if (!isHeatMetric(heat.trigger_metric)) return null
   const { startIso, endIso } = heatWindowExclusive(heat)
   const [rows, orgRow] = await Promise.all([
@@ -67,11 +73,14 @@ export async function computeHeatValues(admin: SupabaseClient, heat: HeatLite, p
     ((orgRow.data as { settings?: { canvass_dispositions?: unknown[] } } | null)?.settings?.canvass_dispositions ?? null) as never
   )
   const out = new Map<string, number>()
+  const saleIds = new Map<string, string[]>()
   for (const p of people) {
-    const stats = summarizePeriodRows(rows, new Set([p.id]), { setterLane: laneForPerson(p) === 'setters', contactDispositionIdSet })
+    const only = new Set([p.id])
+    const stats = summarizePeriodRows(rows, only, { setterLane: laneForPerson(p) === 'setters', contactDispositionIdSet })
     out.set(p.id, heatMetricValue(stats, heat.trigger_metric))
+    if (heat.trigger_metric === 'closed_sales') saleIds.set(p.id, saleOpportunityIds(rows, only))
   }
-  return out
+  return { values: out, saleIds }
 }
 
 /**
@@ -137,6 +146,7 @@ export async function recordHeatProgress(
     if (didQualify) await notifyQualified(admin, heat, userId)
     out.push({
       spiff_program_id: heat.id,
+      user_id: userId,
       current_value: value,
       // A lost flip means another writer already qualified this person.
       qualified: previouslyQualified || value >= threshold,
@@ -149,21 +159,29 @@ export async function recordHeatProgress(
 async function notifyQualified(admin: SupabaseClient, heat: HeatLite, userId: string) {
   // Best effort — a failed notification never undoes the qualification. A cash amount is a win pending payroll.
   const reward = heat.reward_type === 'cash' ? `${formatReward(heat)} pending payroll approval.` : `${formatReward(heat)}.`
-  const body = `You qualified for ${heat.name}. ${reward}`
+  await sendSisuNotice(admin, heat.org_id, userId, { type: 'sisu_heat_qualified', title: 'You hit it.', body: `You qualified for ${heat.name}. ${reward}` })
+}
+
+/**
+ * THE Sisu alert path (heats and contests): an in-app notification row, then the iPhone push (APNs) in the background.
+ * Best effort: a failure is logged and never undoes what the caller decided. Callers send only after a conditional flip
+ * changed a row, so a retry or a second runner never sends twice.
+ */
+export async function sendSisuNotice(admin: SupabaseClient, orgId: string, userId: string, n: { type: string; title: string; body: string; push?: Record<string, unknown> }): Promise<void> {
   const { error } = await admin.from('notifications').insert({
-    org_id: heat.org_id,
+    org_id: orgId,
     recipient_user_id: userId,
     actor_user_id: userId,
-    type: 'sisu_heat_qualified',
-    title: 'You hit it.',
-    body,
+    type: n.type,
+    title: n.title,
+    body: n.body,
   })
   if (error) {
-    console.error('[sisu-heats] heat-qualified notification failed:', error)
+    console.error('[sisu] notification failed:', n.type, error)
     return
   }
   const { sendPushToUserBackground } = await import('@/lib/push-apns')
-  sendPushToUserBackground(userId, 'You hit it.', body, { type: 'spiff' })
+  sendPushToUserBackground(userId, n.title, n.body, n.push ?? { type: 'spiff' })
 }
 
 /** One rep's live heats (POST /api/sisu/sync). */
@@ -210,9 +228,10 @@ export async function settleEndedHeats(admin: SupabaseClient, orgId: string, now
   let qualified = 0
   for (const heat of heats) {
     const eligible = people.filter((p) => heatEligible(heat, p))
-    const values = await computeHeatValues(admin, heat, eligible)
-    if (values) {
-      const progress = await recordHeatProgress(admin, heat, values, { nowIso, onlyChanged: true })
+    const computed = await computeHeat(admin, heat, eligible)
+    let progress: HeatProgress[] = []
+    if (computed) {
+      progress = await recordHeatProgress(admin, heat, computed.values, { nowIso, onlyChanged: true })
       qualified += progress.filter((p) => p.qualified && p.qualified_at === nowIso).length
     }
     const { data: done, error: doneError } = await admin
@@ -223,7 +242,61 @@ export async function settleEndedHeats(admin: SupabaseClient, orgId: string, now
       .eq('status', 'active')
       .select('id')
     if (doneError) throw new Error(doneError.message)
-    if ((done?.length ?? 0) > 0) settled += 1
+    if ((done?.length ?? 0) > 0) {
+      settled += 1
+      // Only the runner whose flip completed the heat does the end-of-heat side effects (once).
+      await afterHeatCompleted(admin, heat, progress, computed?.saleIds ?? new Map(), people)
+    }
   }
   return { settled, qualified }
+}
+
+/**
+ * After the completed flip: keep the sales behind each qualified sales heat (KR-97: a later cancel is flagged for the
+ * owner, never clawed back), and tell everyone who took part that the heat is over. Best effort, after the commit: a
+ * failure warns and continues (lesson 2026-11-24). `counted_sale_ids` arrives with migration 202612160100; before it
+ * the write fails and is skipped.
+ */
+async function afterHeatCompleted(admin: SupabaseClient, heat: HeatLite, progress: HeatProgress[], saleIds: Map<string, string[]>, people: OrgPerson[]) {
+  const db = orgDb(admin, heat.org_id)
+  for (const p of progress) {
+    const userId = p.user_id
+    if (!userId || !p.qualified) continue
+    const ids = saleIds.get(userId)
+    if (!ids?.length) continue
+    const { error } = await db.from('spiff_achievements').update({ counted_sale_ids: ids }).eq('spiff_program_id', heat.id).eq('user_id', userId).is('counted_sale_ids', null)
+    if (error) console.warn('[sisu-heats] counted sales not kept (migration 202612160100 not applied?):', error.message)
+  }
+  const names = new Map(people.map((x) => [x.id, x]))
+  for (const p of progress) {
+    const userId = p.user_id
+    // Whoever qualified already got "You hit it." (once, from the flip): one message per person, never two.
+    if (!userId || p.qualified || names.get(userId)?.active === false) continue
+    await sendSisuNotice(admin, heat.org_id, userId, { type: 'sisu_heat_ended', title: `${heat.name} is over`, body: `${heat.name} is over. You finished with ${p.current_value}.` })
+  }
+}
+
+/**
+ * "A heat is starting": once per heat (conditional flip on `start_alerted_at`, migration 202612160100), to the active
+ * people it is open to who are on a Sisu board. Before the migration the read fails and nothing is sent.
+ */
+export async function alertStartedHeats(admin: SupabaseClient, orgId: string, now = new Date()): Promise<number> {
+  const nowIso = now.toISOString()
+  const db = orgDb(admin, orgId)
+  const { data, error } = await db.from('spiff_programs').select(SELECT_HEAT).eq('status', 'active').lte('starts_at', nowIso).gte('ends_at', nowIso).is('start_alerted_at', null)
+  if (error) return 0
+  const heats = (data ?? []) as HeatLite[]
+  if (!heats.length) return 0
+  const people = await loadOrgPeople(admin, orgId)
+  let sent = 0
+  for (const heat of heats) {
+    const { data: flipped, error: flipError } = await db.from('spiff_programs').update({ start_alerted_at: nowIso }).eq('id', heat.id).is('start_alerted_at', null).select('id')
+    if (flipError || !(flipped?.length ?? 0)) continue
+    for (const p of people) {
+      if (!heatEligible(heat, p) || laneForPerson(p) === null) continue
+      await sendSisuNotice(admin, orgId, p.id, { type: 'sisu_heat_started', title: `${heat.name} has started`, body: `${heat.name} is live. ${formatReward(heat)}.` })
+      sent += 1
+    }
+  }
+  return sent
 }

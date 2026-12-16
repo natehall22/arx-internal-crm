@@ -158,9 +158,18 @@ export function summarizePeriodRows(
     inspectionsSet: rows.sets.filter((r) => inScope(r.setter_user_id)).length,
     inspectionsReceived: rows.sets.filter((r) => inScope(r.closer_user_id)).length,
     sits: rows.sits.filter((r) => inScope(opts.setterLane ? r.setter_user_id : r.closer_user_id)).length,
-    sales: new Set(rows.sales.filter((r) => inScope(r.setter_user_id) || inScope(r.closer_user_id)).map((r) => r.opportunity_id)).size,
+    sales: saleOpportunityIds(rows, scope).length,
     calendar: rows.calendar.filter((r) => inScope(r.closer_user_id)).length,
   }
+}
+
+/**
+ * The sales behind `summarizePeriodRows(...).sales` (one id per opportunity, the same filter). Contests keep these for a
+ * placed result so a later cancel can be flagged for the owner (KR-97).
+ */
+export function saleOpportunityIds(rows: PeriodMetricRows, scope: ReadonlySet<string> | null): string[] {
+  const inScope = (id: string | null | undefined) => scope === null || (!!id && scope.has(id))
+  return Array.from(new Set(rows.sales.filter((r) => inScope(r.setter_user_id) || inScope(r.closer_user_id)).map((r) => r.opportunity_id)))
 }
 
 /**

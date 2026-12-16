@@ -7,6 +7,7 @@ import { requireAuth } from '@/lib/auth'
 import { isSisuAdminRole } from '@/lib/sisu-admin-access'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
 import SisuHubNav from './SisuHubNav'
+import { Card } from '@/components/ui/card'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -23,24 +24,21 @@ export default async function SisuAdminLayout({ children }: { children: ReactNod
   const incentivesOn = await isOrgFeatureOn(profile.org_id, 'incentives')
 
   return (
-    <div className="min-h-screen bg-slate-950">
+    // Light page (2026-12-16, Sisu Phase 2). The older Sisu screens (accountability, setter ramp) still draw their own
+    // dark panel inside it until they are converted.
+    <div className="min-h-screen bg-surface-subtle text-ink">
       <Nav />
       <div className="mx-auto max-w-7xl px-4 py-8">
-        <SettingsBackLink tone="dark" className="mb-3" />
+        <SettingsBackLink className="mb-3" />
 
         <div className="mb-6">
-          <p className="text-xs font-bold uppercase tracking-widest text-brand-700">Sisu program</p>
-          <h1 className="mt-1 text-3xl font-black tracking-tight">
-            <span className="bg-gradient-to-r from-white via-brand-100 to-brand-200 bg-clip-text text-transparent">
-              Sisu program
-            </span>
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm text-slate-400">
-            Heats, badges, setter ramp, and field marketer accountability.
+          <h1 className="text-3xl font-black tracking-tight text-ink">Sisu program</h1>
+          <p className="mt-2 max-w-2xl text-sm text-ink-muted">
+            Heats, contests, badges, setter ramp, and field marketer accountability.
           </p>
         </div>
 
-        <Suspense fallback={<div className="h-11 rounded-xl border border-slate-800 bg-slate-900/70" />}>
+        <Suspense fallback={<Card className="h-11" />}>
           <SisuHubNav showIncentives={incentivesOn} />
         </Suspense>
 

@@ -6,7 +6,8 @@ import { verifyCronSecret } from '@/lib/cron-auth'
 import { loadCronOrgIds } from '@/lib/cron-orgs'
 import { profileAllowedOnThisDeployment } from '@/lib/auth'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
-import { settleEndedHeats } from '@/lib/sisu-heats'
+import { alertStartedHeats, settleEndedHeats } from '@/lib/sisu-heats'
+import { runContestHour } from '@/lib/sisu-contests-db'
 
 export const dynamic = 'force-dynamic'
 
@@ -55,8 +56,8 @@ async function runPay(admin: SupabaseClient, cronOrgIds: Set<string> | null): Pr
  * AFTER pay, on its own: a failed enrollment read does not stop it, and if the company list fails it settles the
  * companies that have an ended heat, inside the deployment fence.
  */
-async function runSettle(admin: SupabaseClient, cronOrgIds: Set<string> | null): Promise<{ settled: number; qualified: number; error?: string }> {
-  const heats = { settled: 0, qualified: 0 }
+async function runSettle(admin: SupabaseClient, cronOrgIds: Set<string> | null): Promise<{ settled: number; qualified: number; started: number; contestsSettled: number; error?: string }> {
+  const heats = { settled: 0, qualified: 0, started: 0, contestsSettled: 0 }
   let orgIds: string[]
   if (cronOrgIds) orgIds = Array.from(cronOrgIds)
   else {
@@ -76,6 +77,16 @@ async function runSettle(admin: SupabaseClient, cronOrgIds: Set<string> | null):
       heats.qualified += r.qualified
     } catch (err) {
       console.error(`[cron/sync-setter-ramp] heat settle error for org ${orgId}:`, err instanceof Error ? err.message : err)
+    }
+    // Sisu Phase 2, each on its own (a failure never stops the next): "a heat is starting", then contests (start alerts,
+    // settle, cash lines, the KR-97 flag). Contests do nothing until migration 202612160100 is applied.
+    try {
+      if (!(await isOrgFeatureOn(orgId, 'incentives'))) continue
+      heats.started += await alertStartedHeats(admin, orgId)
+      const c = await runContestHour(admin, orgId)
+      heats.contestsSettled += c.settled
+    } catch (err) {
+      console.error(`[cron/sync-setter-ramp] contest hour error for org ${orgId}:`, err instanceof Error ? err.message : err)
     }
   }
   return heats

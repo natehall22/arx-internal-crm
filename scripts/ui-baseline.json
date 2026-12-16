@@ -189,12 +189,10 @@
     "solid": 1
   },
   "app/admin/sisu/incentives/page.tsx": {
-    "radius": 1,
-    "shadow": 1
+    "radius": 1
   },
   "app/admin/sisu/layout.tsx": {
-    "h1": 1,
-    "radius": 1
+    "h1": 1
   },
   "app/admin/sisu/setter-ramp/SetterRampClient.tsx": {
     "h1": 1,

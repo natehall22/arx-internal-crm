@@ -428,7 +428,9 @@ describe('end-of-heat settle', () => {
     expect(db.tables.spiff_programs.every((h) => h.status === 'completed')).toBe(true)
     // a second run is a no-op
     expect(await settleEndedHeats(db.client as never, 'org-a', now)).toEqual({ settled: 0, qualified: 0 })
-    expect(db.tables.notifications).toHaveLength(3)
+    expect(db.tables.notifications.filter((n) => n.type === 'sisu_heat_qualified')).toHaveLength(3)
+    // Phase 2: whoever did not qualify hears the heat is over — once, from the completed flip; a winner gets one message only.
+    expect(db.tables.notifications.filter((n) => n.type === 'sisu_heat_ended').map((n) => [n.recipient_user_id, n.body])).toEqual([['s2', 'Two sets is over. You finished with 1.']])
   })
 
   it('two settles interleaved send ONE message per winner and never move qualified_at', async () => {

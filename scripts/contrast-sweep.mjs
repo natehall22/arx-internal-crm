@@ -653,7 +653,7 @@ for (const file of listFiles()) {
 //   - a page root (`min-h-screen` + a dark bg) is only allowed in the files listed here; every other page is light with dark text
 //   - a <select> with a dark fill is invisible: app/globals.css forces `select { color: #111827 !important }`, so text-white loses
 // Real dark pages only. admin/sisu is a follow-up (converted in Sisu Phase 1/2); roof-measure is measure code, left alone.
-const DARK_PAGE_ALLOWED = [/^app\/admin\/sisu\/layout\.tsx$/, /^app\/tools\/roof-measure\/page\.tsx$/]
+const DARK_PAGE_ALLOWED = [/^app\/tools\/roof-measure\/page\.tsx$/]
 const DARK_ROOT = /min-h-screen[^"'`]*\bbg-(?:gray|slate|zinc|neutral|stone)-(?:8|9)\d0\b|min-h-screen[^"'`]*\bbg-black\b|\bbg-(?:gray|slate|zinc|neutral|stone)-(?:8|9)\d0\b[^"'`]*min-h-screen/
 const INLINE_DARK_BG = /\bbackground(?:Color|Image)?\s*:\s*['"`](?:linear-gradient|radial-gradient)?[^'"`]*(?:#[0-3][0-9a-fA-F]{5}\b|#[0-3][0-9a-fA-F]{2}\b)/
 const DARK_FILL = /(?<![\w-])bg-(?:(?:gray|zinc|neutral|stone)-(?:6|7|8|9)\d0|slate-900|black)(?![\w-])/ // slate-900 counts: the globals.css white-text rule only covers `.bg-slate-900 select` / `select.bg-slate-950`

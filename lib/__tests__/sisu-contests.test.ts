@@ -1,0 +1,466 @@
+/**
+ * Sisu Phase 2 (contests, points, prize store). Pure rules first (creators, winners and ties, input, DST, points,
+ * store steps, "passed you"), then the database side on the in-memory client: settle is idempotent under interleaved
+ * runs, cash becomes pending payroll lines once (source_key), points once, the KR-97 flag, the redemption flow, and
+ * the fallback before migration 202612160100.
+ */
+jest.mock('@/lib/push-apns', () => ({ sendPushToUserBackground: jest.fn() }))
+jest.mock('@/lib/reporting/period-metrics', () => {
+  const actual = jest.requireActual('@/lib/reporting/period-metrics')
+  return { ...actual, fetchPeriodMetricRows: jest.fn() }
+})
+
+import { fetchPeriodMetricRows, type PeriodMetricRows } from '@/lib/reporting/period-metrics'
+import { RANK_METRICS } from '@/lib/reporting/rankings'
+import {
+  CONTEST_METRICS,
+  cleanContestInput,
+  decideContestCreate,
+  initialRedemptionStatus,
+  localToInstant,
+  nextRedemptionStatus,
+  passedAlerts,
+  PASSED_ALERT_GAP_MS,
+  placeIndividual,
+  placeSeason,
+  placeTeams,
+  pointsSummary,
+  resolveEntrants,
+  seasonWeeks,
+  type RewardTier,
+} from '@/lib/sisu-contest-rules'
+import { contestsAvailable, createContest, flagCancelledSales, placeSisuCash, settleEndedContests, contestCashLines } from '@/lib/sisu-contests-db'
+import { actOnRedemption, loadStore, requestRedemption } from '@/lib/sisu-store-db'
+import type { OrgPerson } from '@/lib/dashboard-member-scope'
+import { createFakeDb } from '@/lib/test-helpers/fake-db'
+import { readPayWeekSchedule, weekCutoffContaining } from '@/lib/payroll-week-schedule'
+
+const ORG = 'org-1'
+const TZ = 'America/New_York'
+const u = (n: number) => `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, '0')}`
+const OWNER = u(1)
+const ADMIN = u(2)
+const MGR_A = u(3)
+const MGR_B = u(4)
+const R1 = u(11)
+const R2 = u(12)
+const R3 = u(13)
+const R4 = u(14)
+const OPS = u(5)
+
+const person = (id: string, role: string, manager: string | null, name = id.slice(-2)): OrgPerson => ({ id, full_name: `Rep ${name}`, role, manager_user_id: manager, show_in_reports: true, active: true, custom_role_id: null })
+const PEOPLE: OrgPerson[] = [
+  person(OWNER, 'owner', null, 'Owner'),
+  person(ADMIN, 'admin', null, 'Admin'),
+  person(OPS, 'operations', null, 'Ops'),
+  person(MGR_A, 'sales_manager', OWNER, 'MgrA'),
+  person(MGR_B, 'setter_manager', OWNER, 'MgrB'),
+  person(R1, 'sales_rep', MGR_A, 'Ana'),
+  person(R2, 'sales_rep', MGR_A, 'Ben'),
+  person(R3, 'setter', MGR_B, 'Cal'),
+  person(R4, 'setter', MGR_B, 'Dee'),
+]
+const actor = (id: string, role: string, extra: Record<string, unknown> = {}) => ({ id, role, ...extra })
+const cash: RewardTier[] = [{ place: 1, cash: 50, points: null, prize: null }]
+const pts: RewardTier[] = [{ place: 1, cash: null, points: 100, prize: 'Yeti cup' }]
+
+describe('creator rules (THE one decision)', () => {
+  const blitz = (entrantIds: string[], rewards = pts) => ({ format: 'blitz' as const, entrantIds, teamManagerIds: [], rewards })
+  it('owner and admin may create anything, cash included', () => {
+    expect(decideContestCreate(actor(OWNER, 'owner'), PEOPLE, blitz([R1, R3], cash)).ok).toBe(true)
+    expect(decideContestCreate(actor(ADMIN, 'admin'), PEOPLE, { format: 'team', entrantIds: [R1, R3], teamManagerIds: [MGR_A, MGR_B], rewards: cash }).ok).toBe(true)
+    expect(decideContestCreate(actor(OPS, 'operations', { is_super_admin: true }), PEOPLE, blitz([R1], cash)).ok).toBe(true)
+  })
+  it('a sales manager: own team only, never cash, never team vs team', () => {
+    expect(decideContestCreate(actor(MGR_A, 'sales_manager'), PEOPLE, blitz([R1, R2])).ok).toBe(true)
+    expect(decideContestCreate(actor(MGR_A, 'sales_manager'), PEOPLE, blitz([R1, R3]))).toMatchObject({ ok: false, error: expect.stringMatching(/not on your team/) })
+    expect(decideContestCreate(actor(MGR_A, 'sales_manager'), PEOPLE, blitz([R1, R2], cash))).toMatchObject({ ok: false, error: expect.stringMatching(/cash/) })
+    expect(decideContestCreate(actor(MGR_A, 'sales_manager'), PEOPLE, { format: 'team', entrantIds: [R1], teamManagerIds: [MGR_A, MGR_B], rewards: pts }).ok).toBe(false)
+    expect(decideContestCreate(actor(MGR_A, 'sales_manager'), PEOPLE, { format: 'h2h', entrantIds: [R1, R3], teamManagerIds: [], rewards: pts }).ok).toBe(false)
+  })
+  it('a manager with nobody under them, operations and reps are refused', () => {
+    const lone = [...PEOPLE, person(u(30), 'sales_manager', OWNER, 'Lone')]
+    expect(decideContestCreate(actor(u(30), 'sales_manager'), lone, blitz([R1])).ok).toBe(false)
+    expect(decideContestCreate(actor(OPS, 'operations'), PEOPLE, blitz([R1])).ok).toBe(false)
+    expect(decideContestCreate(actor(R1, 'sales_rep'), PEOPLE, blitz([R1, R2])).ok).toBe(false)
+    expect(decideContestCreate(actor(R3, 'setter'), PEOPLE, blitz([R3, R4])).ok).toBe(false)
+    expect(decideContestCreate(actor(MGR_A, 'sales_manager', { active: false }), PEOPLE, blitz([R1])).ok).toBe(false)
+  })
+  it('entrants: nobody picked = an admin\'s whole company / a manager\'s own team; team vs team refuses overlapping teams', () => {
+    const comp = (id: string) => [R1, R2, R3, R4].includes(id)
+    expect(resolveEntrants(PEOPLE, actor(ADMIN, 'admin'), { format: 'blitz', entrantIds: [], teamManagerIds: [] }, comp)).toEqual({ entrants: [R1, R2, R3, R4].map((userId) => ({ userId, teamManagerId: null })) })
+    expect(resolveEntrants(PEOPLE, actor(MGR_A, 'sales_manager'), { format: 'blitz', entrantIds: [], teamManagerIds: [] }, comp)).toEqual({ entrants: [R1, R2].map((userId) => ({ userId, teamManagerId: null })) })
+    expect(resolveEntrants(PEOPLE, actor(ADMIN, 'admin'), { format: 'team', entrantIds: [], teamManagerIds: [MGR_A, MGR_B] }, comp)).toEqual({ entrants: [{ userId: R1, teamManagerId: MGR_A }, { userId: R2, teamManagerId: MGR_A }, { userId: R3, teamManagerId: MGR_B }, { userId: R4, teamManagerId: MGR_B }] })
+    expect(resolveEntrants(PEOPLE, actor(ADMIN, 'admin'), { format: 'team', entrantIds: [], teamManagerIds: [OWNER, MGR_A] }, comp)).toMatchObject({ error: expect.stringMatching(/overlap/) })
+    expect(resolveEntrants(PEOPLE, actor(ADMIN, 'admin'), { format: 'h2h', entrantIds: [R1, u(99)], teamManagerIds: [] }, comp)).toMatchObject({ error: expect.any(String) })
+    expect(resolveEntrants(PEOPLE, actor(ADMIN, 'admin'), { format: 'h2h', entrantIds: [R1, OPS], teamManagerIds: [] }, comp)).toMatchObject({ error: expect.any(String) })
+  })
+})
+
+describe('winners and the tie rule', () => {
+  const s = (userId: string, value: number, extra: Record<string, unknown> = {}) => ({ userId, name: userId.slice(-2), value, ...extra })
+  const three: RewardTier[] = [{ place: 1, cash: 100, points: 300, prize: 'Grill' }, { place: 2, cash: 50, points: 200, prize: null }, { place: 3, cash: 20, points: 100, prize: null }]
+  it('blitz: ties share a place (1, 1, 3), points and prizes in full, cash split, place 2 skipped, 0 never places', () => {
+    const a = placeIndividual([s(R1, 9), s(R2, 9), s(R3, 4), s(R4, 0)], three)
+    const by = new Map(a.map((x) => [x.userId, x]))
+    expect([by.get(R1)!.rank, by.get(R2)!.rank, by.get(R3)!.rank]).toEqual([1, 1, 3])
+    expect(by.get(R1)).toMatchObject({ place: 1, points: 300, prize: 'Grill', cashCents: 5000 })
+    expect(by.get(R2)).toMatchObject({ place: 1, points: 300, prize: 'Grill', cashCents: 5000 })
+    expect(by.get(R3)).toMatchObject({ place: 3, points: 100, cashCents: 2000 })
+    expect(by.get(R4)).toMatchObject({ place: null, points: 0, cashCents: 0 })
+    expect(a.reduce((t, x) => t + x.cashCents, 0)).toBeLessThanOrEqual(17000)
+  })
+  it('an odd cash split adds up exactly', () => {
+    const a = placeIndividual([s(R1, 5), s(R2, 5), s(R3, 5)], [{ place: 1, cash: 100, points: null, prize: null }])
+    expect(a.map((x) => x.cashCents).sort()).toEqual([3333, 3333, 3334])
+  })
+  it('rep vs rep: a win, and a tie is a shared 1st with the cash split', () => {
+    expect(placeIndividual([s(R1, 3), s(R2, 7)], cash).find((x) => x.place === 1)?.userId).toBe(R2)
+    expect(placeIndividual([s(R1, 4), s(R2, 4)], cash).map((x) => [x.place, x.cashCents])).toEqual([[1, 2500], [1, 2500]])
+    expect(placeIndividual([s(R1, 0), s(R2, 0)], cash).every((x) => x.place === null)).toBe(true)
+  })
+  it('team vs team: team totals decide; members who counted get it (cash per member); tied teams split cash', () => {
+    const names = new Map([[MGR_A, 'A'], [MGR_B, 'B']])
+    const win = placeTeams([s(R1, 5, { teamManagerId: MGR_A }), s(R2, 0, { teamManagerId: MGR_A }), s(R3, 3, { teamManagerId: MGR_B }), s(R4, 1, { teamManagerId: MGR_B })], cash, names)
+    expect(win.find((x) => x.userId === R1)).toMatchObject({ place: 1, cashCents: 5000 })
+    expect(win.find((x) => x.userId === R2)).toMatchObject({ place: null, cashCents: 0 }) // counted 0
+    expect(win.filter((x) => x.userId === R3 || x.userId === R4).every((x) => x.place === null)).toBe(true)
+    const tie = placeTeams([s(R1, 2, { teamManagerId: MGR_A }), s(R3, 2, { teamManagerId: MGR_B })], cash, names)
+    expect(tie.map((x) => [x.place, x.cashCents])).toEqual([[1, 2500], [1, 2500]])
+  })
+  it('season: most season points; a points tie goes to the higher season total; still tied = shared', () => {
+    const a = placeSeason([{ userId: R1, name: 'a', seasonPoints: 6, total: 40 }, { userId: R2, name: 'b', seasonPoints: 6, total: 55 }, { userId: R3, name: 'c', seasonPoints: 0, total: 99 }], three)
+    expect(a.find((x) => x.userId === R2)?.place).toBe(1)
+    expect(a.find((x) => x.userId === R1)?.place).toBe(2)
+    expect(a.find((x) => x.userId === R3)?.place).toBeNull()
+    expect(a.find((x) => x.userId === R2)?.value).toBe(55)
+    const shared = placeSeason([{ userId: R1, name: 'a', seasonPoints: 3, total: 10 }, { userId: R2, name: 'b', seasonPoints: 3, total: 10 }], three)
+    expect(shared.map((x) => x.place)).toEqual([1, 1])
+  })
+  it('sales behind a placed result are kept (KR-97); none for an unplaced one', () => {
+    const a = placeIndividual([s(R1, 2, { saleIds: ['o1', 'o2'] }), s(R2, 1, { saleIds: ['o3'] })], cash, { keepSales: true })
+    expect(a.find((x) => x.userId === R1)?.countedSaleIds).toEqual(['o1', 'o2'])
+    expect(a.find((x) => x.userId === R2)?.countedSaleIds).toEqual([])
+  })
+})
+
+describe('input', () => {
+  const NOW = new Date('2026-12-16T15:00:00Z')
+  const base = { name: 'Blitz', format: 'blitz', metric: 'doors', starts_at: '2026-12-16T16:00', ends_at: '2026-12-16T19:00' }
+  it('contest metrics ARE the board metrics (one list)', () => expect(CONTEST_METRICS).toBe(RANK_METRICS))
+  it('a 4–7pm blitz in the company zone', () => {
+    const r = cleanContestInput(base, TZ, NOW)
+    expect(r).toMatchObject({ value: { startsAt: '2026-12-16T21:00:00.000Z', endsAt: '2026-12-17T00:00:00.000Z' } })
+  })
+  it('refusals: too long, over, wrong people count, cash format, h2h extra places, revenue', () => {
+    expect(cleanContestInput({ ...base, ends_at: '2026-12-18T19:00' }, TZ, NOW)).toHaveProperty('error')
+    expect(cleanContestInput({ ...base, starts_at: '2026-12-15T16:00', ends_at: '2026-12-15T19:00' }, TZ, NOW)).toHaveProperty('error')
+    expect(cleanContestInput({ ...base, format: 'h2h', entrant_ids: [R1] }, TZ, NOW)).toHaveProperty('error')
+    expect(cleanContestInput({ ...base, rewards: [{ place: 1, cash: 10.555 }] }, TZ, NOW)).toHaveProperty('error')
+    expect(cleanContestInput({ ...base, format: 'h2h', entrant_ids: [R1, R2], rewards: [{ place: 2, points: 5 }] }, TZ, NOW)).toHaveProperty('error')
+    expect(cleanContestInput({ ...base, metric: 'revenue' }, TZ, NOW)).toHaveProperty('error')
+    expect(cleanContestInput({ ...base, format: 'season', ends_at: '2026-12-20T19:00' }, TZ, NOW)).toHaveProperty('error')
+    expect(cleanContestInput({ ...base, starts_at: '2026-02-30T16:00' }, TZ, NOW)).toHaveProperty('error')
+  })
+  it('the name is plain text', () => {
+    expect(cleanContestInput({ ...base, name: '<b>Big</b> week' }, TZ, NOW)).toMatchObject({ value: { name: 'bBig/b week' } })
+  })
+})
+
+describe('DST windows (company zone)', () => {
+  it('a blitz on the March and November clock-change days keeps its wall-clock times', () => {
+    expect(localToInstant('2026-03-08T16:00', TZ)?.toISOString()).toBe('2026-03-08T20:00:00.000Z') // EDT
+    expect(localToInstant('2026-03-07T16:00', TZ)?.toISOString()).toBe('2026-03-07T21:00:00.000Z') // EST
+    expect(localToInstant('2026-11-01T16:00', TZ)?.toISOString()).toBe('2026-11-01T21:00:00.000Z') // EST again
+    expect(localToInstant('2026-10-31T16:00', TZ)?.toISOString()).toBe('2026-10-31T20:00:00.000Z')
+  })
+  it('season weeks start at local midnight across both clock changes', () => {
+    for (const [start, end] of [['2026-03-02T00:00', '2026-03-30T00:00'], ['2026-10-26T00:00', '2026-11-23T00:00']]) {
+      const weeks = seasonWeeks(localToInstant(start, TZ)!.toISOString(), localToInstant(end, TZ)!.toISOString(), TZ)
+      expect(weeks).toHaveLength(4)
+      for (const w of weeks) expect(new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(w.startsAt))).toBe('00:00')
+      expect(weeks[3].endsAt).toBe(localToInstant(end, TZ)!.toISOString())
+    }
+  })
+  it('a season that does not end on a week boundary gets a short last week', () => {
+    const w = seasonWeeks('2026-12-01T05:00:00.000Z', '2026-12-31T05:00:00.000Z', TZ)
+    expect(w).toHaveLength(5)
+    expect(w[4]).toEqual({ startsAt: '2026-12-29T05:00:00.000Z', endsAt: '2026-12-31T05:00:00.000Z' })
+  })
+})
+
+describe('points ledger and the store steps', () => {
+  it('balance = sum of the ledger; held = open requests; available = balance - held', () => {
+    expect(pointsSummary([{ delta: 300 }, { delta: '100' }, { delta: -150 }], [{ points: 50, status: 'requested' }, { points: 20, status: 'approved' }, { points: 999, status: 'declined' }, { points: 999, status: 'handed_out' }])).toEqual({ balance: 250, held: 70, available: 180 })
+  })
+  it('requested → approved → handed_out; decline; the rep cancels only while requested', () => {
+    expect(nextRedemptionStatus('requested', 'approve')).toBe('approved')
+    expect(nextRedemptionStatus('approved', 'hand_out')).toBe('handed_out')
+    expect(nextRedemptionStatus('requested', 'hand_out')).toBeNull()
+    expect(nextRedemptionStatus('handed_out', 'decline')).toBeNull()
+    expect(nextRedemptionStatus('approved', 'decline')).toBe('declined')
+    expect(nextRedemptionStatus('approved', 'cancel')).toBeNull()
+    expect(nextRedemptionStatus('handed_out', 'hand_out')).toBeNull()
+  })
+  it('the approval step is one switch (owner approves today)', () => {
+    expect(initialRedemptionStatus(undefined)).toBe('requested')
+    expect(initialRedemptionStatus({ storeAutoApprove: 'yes' })).toBe('requested')
+    expect(initialRedemptionStatus({ storeAutoApprove: true })).toBe('approved')
+  })
+})
+
+describe('"someone passed you" and its rate limit', () => {
+  const NOW = new Date('2026-12-16T22:00:00Z')
+  const prev = new Map<string, number | null>([[R1, 1], [R2, 2], [R3, 3]])
+  const next = [{ userId: R2, name: 'Ben', rank: 1, value: 9 }, { userId: R1, name: 'Ana', rank: 2, value: 8 }, { userId: R3, name: 'Cal', rank: 3, value: 2 }]
+  it('the one who dropped hears who passed them; nobody else', () => {
+    expect(passedAlerts(prev, next, new Map(), NOW)).toEqual([{ userId: R1, passerName: 'Ben' }])
+  })
+  it('not again within the gap; again after it', () => {
+    expect(passedAlerts(prev, next, new Map([[R1, new Date(NOW.getTime() - 60_000).toISOString()]]), NOW)).toEqual([])
+    expect(passedAlerts(prev, next, new Map([[R1, new Date(NOW.getTime() - PASSED_ALERT_GAP_MS - 1).toISOString()]]), NOW)).toHaveLength(1)
+  })
+  it('no previous rank (first look) or a tie (no one strictly ahead) sends nothing', () => {
+    expect(passedAlerts(new Map(), next, new Map(), NOW)).toEqual([])
+    expect(passedAlerts(prev, [{ userId: R2, name: 'Ben', rank: 1, value: 8 }, { userId: R1, name: 'Ana', rank: 1, value: 8 }], new Map(), NOW)).toEqual([])
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Database side
+// ---------------------------------------------------------------------------------------------------------------------
+
+const C1 = 'cccccccc-0000-4000-8000-000000000001'
+const END = '2026-12-16T00:00:00.000Z'
+const NOW = new Date('2026-12-16T01:05:00.000Z')
+const sched = readPayWeekSchedule({}, TZ)
+
+function rows(over: Partial<PeriodMetricRows> = {}): PeriodMetricRows {
+  return { doors: [], sets: [], sits: [], sales: [], calendar: [], ...over }
+}
+const door = (user: string, n: number) => Array.from({ length: n }, (_, i) => ({ user_id: user, disposition: null, at: `2026-12-15T21:0${i % 10}:00.000Z` }))
+
+function world(over: Record<string, Array<Record<string, unknown>>> = {}) {
+  let n = 0
+  return createFakeDb(
+    {
+      orgs: [{ id: ORG, timezone: TZ, settings: {} }],
+      users: PEOPLE.map((p) => ({ ...p, org_id: ORG, is_super_admin: p.id === OWNER })),
+      custom_roles: [],
+      sisu_contests: [{ id: C1, org_id: ORG, created_by: ADMIN, name: 'Monday blitz', format: 'blitz', metric: 'doors', starts_at: '2026-12-15T21:00:00.000Z', ends_at: END, parent_id: null, rewards: [{ place: 1, cash: 50, points: 100, prize: 'Yeti cup' }, { place: 2, cash: null, points: 40, prize: null }], status: 'open', start_alerted_at: END, settle_claimed_at: null, placed_at: null, settled_at: null, refreshed_at: null, created_at: '2026-12-15T12:00:00.000Z' }],
+      sisu_contest_entrants: [R1, R2, R3].map((id, i) => ({ id: `e-${i + 1}`, org_id: ORG, contest_id: C1, user_id: id, team_manager_id: null, value: null, rank: null, passed_alert_at: null, place: null, points_awarded: null, cash_amount: null, prize: null, prize_status: null, counted_sale_ids: null, sale_cancelled_at: null, created_at: '2026-12-15T12:00:00.000Z' })),
+      sisu_points_ledger: [],
+      sisu_prize_redemptions: [],
+      sisu_store_items: [],
+      sisu_audit_log: [],
+      notifications: [],
+      payroll_periods: [{ id: 'P1', org_id: ORG, period_label: 'Week', cutoff_at: weekCutoffContaining(new Date(END), sched).toISOString(), lock_at: weekCutoffContaining(new Date(END), sched).toISOString(), scheduled_pay_date: '2026-12-26', status: 'open', locked_at: null, lock_claimed_at: null, created_at: '2026-12-01T00:00:00Z' }],
+      payroll_bonus_lines: [],
+      spiff_programs: [],
+      spiff_achievements: [],
+      ...over,
+    },
+    {
+      unique: {
+        payroll_bonus_lines: [{ name: 'payroll_bonus_lines_source_key_uniq', cols: ['org_id', 'source_key'] }],
+        sisu_points_ledger: [['org_id', 'source_key']],
+      },
+      idFactory: () => `bbbbbbbb-0000-4000-8000-${String(++n).padStart(12, '0')}`,
+    }
+  )
+}
+
+describe('settle (idempotent)', () => {
+  beforeEach(() => {
+    ;(fetchPeriodMetricRows as jest.Mock).mockResolvedValue(rows({ doors: [...door(R1, 7), ...door(R2, 3), ...door(R3, 3)] }))
+  })
+
+  it('places, writes one pending payroll line, one points row each, notifies once — even with two runs interleaved and a third after', async () => {
+    const db = world()
+    const [a, b] = await Promise.all([settleEndedContests(db.client, ORG, NOW), settleEndedContests(db.client, ORG, NOW)])
+    expect(a.settled + b.settled).toBe(1)
+    await settleEndedContests(db.client, ORG, new Date(NOW.getTime() + 3_600_000))
+    const e = new Map(db.tables.sisu_contest_entrants.map((r) => [r.user_id, r]))
+    expect(e.get(R1)).toMatchObject({ place: 1, rank: 1, value: 7, points_awarded: 100, cash_amount: 50, prize: 'Yeti cup', prize_status: 'awarded' })
+    expect(e.get(R2)).toMatchObject({ place: 2, rank: 2, points_awarded: 40, cash_amount: null })
+    expect(e.get(R3)).toMatchObject({ place: 2, rank: 2, points_awarded: 40 }) // tie for 2nd: both get the points
+    expect(db.tables.payroll_bonus_lines).toHaveLength(1)
+    expect(db.tables.payroll_bonus_lines[0]).toMatchObject({ user_id: R1, bonus_type: 'sisu_contest', amount: 50, status: 'pending_approval', source_key: `sisu:contest:${C1}:${R1}`, payroll_period_id: 'P1', created_by: null })
+    expect(db.tables.sisu_points_ledger.map((r) => [r.user_id, r.delta]).sort()).toEqual([[R1, 100], [R2, 40], [R3, 40]].sort())
+    expect(db.tables.notifications).toHaveLength(3)
+    expect(db.tables.sisu_contests[0]).toMatchObject({ status: 'settled' })
+  })
+
+  it('a contest that is still open is not touched; a cancelled one never pays', async () => {
+    const db = world()
+    db.tables.sisu_contests[0].ends_at = '2026-12-16T03:00:00.000Z'
+    await settleEndedContests(db.client, ORG, NOW)
+    expect(db.tables.sisu_contests[0].status).toBe('open')
+    db.tables.sisu_contests[0].status = 'cancelled'
+    await settleEndedContests(db.client, ORG, new Date('2026-12-17T00:00:00Z'))
+    expect(db.tables.payroll_bonus_lines).toHaveLength(0)
+    expect(db.tables.sisu_points_ledger).toHaveLength(0)
+  })
+
+  it('a refused line (e.g. the bonus-type check before the migration) defers: stays settling, placed once, no re-notify; the next run pays it', async () => {
+    const db = world()
+    let refuse = true
+    const inner = db.client as unknown as { from: (t: string) => Record<string, unknown> }
+    const client = {
+      from: (t: string) => {
+        const q = inner.from(t)
+        if (t !== 'payroll_bonus_lines' || !refuse) return q
+        return { ...q, insert: () => Promise.resolve({ data: null, error: { code: '23514', message: 'violates check constraint "payroll_bonus_lines_bonus_type_check"' } }) }
+      },
+    }
+    const first = await settleEndedContests(client as never, ORG, NOW)
+    expect(first).toMatchObject({ settled: 0, cashDeferred: 1 })
+    expect(db.tables.sisu_contests[0]).toMatchObject({ status: 'settling', settle_claimed_at: null })
+    expect(db.tables.sisu_contests[0].placed_at).toBeTruthy()
+    refuse = false
+    ;(fetchPeriodMetricRows as jest.Mock).mockResolvedValue(rows({ doors: door(R3, 9) })) // late activity never moves a placed result
+    await settleEndedContests(client as never, ORG, new Date(NOW.getTime() + 3_600_000))
+    expect(db.tables.sisu_contests[0].status).toBe('settled')
+    expect(db.tables.payroll_bonus_lines).toHaveLength(1)
+    expect(db.tables.payroll_bonus_lines[0]).toMatchObject({ user_id: R1, status: 'pending_approval' })
+    expect(db.tables.sisu_points_ledger).toHaveLength(3)
+    expect(db.tables.notifications).toHaveLength(3)
+  })
+
+  it('cash lines are deduped by source_key (a retry adds nothing)', async () => {
+    const db = world()
+    const entrants = [{ id: 'e-1', contest_id: C1, user_id: R1, team_manager_id: null, value: 7, rank: 1, passed_alert_at: null, place: 1, points_awarded: 100, cash_amount: 50, prize: null, prize_status: null, counted_sale_ids: null, sale_cancelled_at: null }]
+    const lines = contestCashLines({ id: C1, name: 'Monday blitz', ends_at: END }, entrants as never)
+    const one = await placeSisuCash(db.client, ORG, lines, NOW)
+    const two = await placeSisuCash(db.client, ORG, lines, NOW)
+    expect([one.proposed, two.proposed, two.existing]).toEqual([1, 0, 1])
+    expect(db.tables.payroll_bonus_lines).toHaveLength(1)
+  })
+})
+
+describe('KR-97: a counted sale cancelled after the win is flagged, never clawed back', () => {
+  it('flags when the sale left rpt_sales or its project job is cancelled; once; a read error flags nothing', async () => {
+    const db = world({
+      sisu_contest_entrants: [
+        { id: 'e-1', org_id: ORG, contest_id: C1, user_id: R1, place: 1, counted_sale_ids: ['opp-1', 'opp-2'], sale_cancelled_at: null, created_at: '2026-12-15T12:00:00.000Z' },
+        { id: 'e-2', org_id: ORG, contest_id: C1, user_id: R2, place: 2, counted_sale_ids: ['opp-3'], sale_cancelled_at: null, created_at: '2026-12-15T12:00:00.000Z' },
+        { id: 'e-3', org_id: ORG, contest_id: C1, user_id: R3, place: 3, counted_sale_ids: ['opp-4'], sale_cancelled_at: null, created_at: '2026-12-15T12:00:00.000Z' },
+      ],
+      rpt_sales: [{ org_id: ORG, opportunity_id: 'opp-1' }, { org_id: ORG, opportunity_id: 'opp-3' }, { org_id: ORG, opportunity_id: 'opp-4' }],
+      projects: [{ id: 'pr-4', org_id: ORG, opportunity_id: 'opp-4' }],
+      production_jobs: [{ id: 'j-4', org_id: ORG, project_id: 'pr-4', status: 'cancelled' }],
+      payroll_bonus_lines: [{ id: 'l1', org_id: ORG, user_id: R1, amount: 50, status: 'approved', source_key: `sisu:contest:${C1}:${R1}` }],
+    })
+    expect(await flagCancelledSales(db.client, ORG, NOW)).toBe(2) // opp-2 voided (gone from rpt_sales), opp-4 job cancelled
+    expect(db.tables.sisu_contest_entrants.filter((e) => e.sale_cancelled_at).map((e) => e.id).sort()).toEqual(['e-1', 'e-3'])
+    expect(await flagCancelledSales(db.client, ORG, NOW)).toBe(0)
+    expect(db.tables.payroll_bonus_lines[0]).toMatchObject({ status: 'approved', amount: 50 }) // nothing clawed back
+  })
+  it('a failed rpt_sales read flags nothing (absence is not evidence)', async () => {
+    const db = world({ sisu_contest_entrants: [{ id: 'e-1', org_id: ORG, contest_id: C1, user_id: R1, counted_sale_ids: ['opp-9'], sale_cancelled_at: null, created_at: '2026-12-15T12:00:00.000Z' }] })
+    const client = db.client as unknown as { from: (t: string) => unknown }
+    const broken = { from: (t: string) => (t === 'rpt_sales' ? { select: () => ({ eq: () => ({ in: async () => ({ data: null, error: { message: 'boom' } }) }) }) } : client.from(t)) }
+    expect(await flagCancelledSales(broken as never, ORG, NOW)).toBe(0)
+    expect(db.tables.sisu_contest_entrants[0].sale_cancelled_at).toBeNull()
+  })
+})
+
+describe('prize store: request, owner approves, handed out takes the points off once', () => {
+  const ITEM = 'dddddddd-0000-4000-8000-000000000001'
+  const store = () =>
+    world({
+      sisu_store_items: [{ id: ITEM, org_id: ORG, name: 'Yeti cup', points: 80, active: true }],
+      sisu_points_ledger: [{ id: 'l1', org_id: ORG, user_id: R1, delta: 100, reason: '1st', source: 'contest_place', source_key: 'contest:x:r1', created_at: '2026-12-15T00:00:00Z' }],
+    })
+  it('the full flow, with refusals at every wrong step', async () => {
+    const db = store()
+    const req = await requestRedemption(db.client, ORG, actor(R1, 'sales_rep'), ITEM)
+    expect(req).toMatchObject({ ok: true, status: 'requested' })
+    const id = (req as { id: string }).id
+    // 100 - 80 held = 20: a second request can't be covered.
+    expect(await requestRedemption(db.client, ORG, actor(R1, 'sales_rep'), ITEM)).toMatchObject({ ok: false, status: 409 })
+    // Only the owner approves; an admin who is not an owner cannot.
+    expect(await actOnRedemption(db.client, ORG, actor(ADMIN, 'admin'), id, 'approve')).toMatchObject({ ok: false, status: 403 })
+    expect(await actOnRedemption(db.client, ORG, actor(R1, 'sales_rep'), id, 'approve')).toMatchObject({ ok: false, status: 403 })
+    expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'hand_out')).toMatchObject({ ok: false, status: 409 })
+    expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'approve')).toMatchObject({ ok: true, status: 'approved' })
+    expect(db.tables.sisu_points_ledger).toHaveLength(1) // nothing comes off at approval
+    expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'hand_out')).toMatchObject({ ok: true, status: 'handed_out' })
+    expect(await actOnRedemption(db.client, ORG, actor(OWNER, 'owner'), id, 'hand_out')).toMatchObject({ ok: false, status: 409 })
+    expect(db.tables.sisu_points_ledger.map((r) => r.delta)).toEqual([100, -80])
+    expect(db.tables.sisu_audit_log.map((r) => r.action)).toEqual(['redemption.requested', 'redemption.approve', 'redemption.hand_out'])
+    const view = await loadStore(db.client, ORG, actor(R1, 'sales_rep'))
+    expect(view).toMatchObject({ available: true, points: { balance: 20, held: 0, available: 20 }, canRunStore: false, queue: [] })
+  })
+  it('the rep cancels their own request (not someone else\'s); held points come back', async () => {
+    const db = store()
+    const { id } = (await requestRedemption(db.client, ORG, actor(R1, 'sales_rep'), ITEM)) as { id: string }
+    expect(await actOnRedemption(db.client, ORG, actor(R2, 'sales_rep'), id, 'cancel')).toMatchObject({ ok: false, status: 403 })
+    expect(await actOnRedemption(db.client, ORG, actor(R1, 'sales_rep'), id, 'cancel')).toMatchObject({ ok: true, status: 'cancelled' })
+    expect(((await loadStore(db.client, ORG, actor(R1, 'sales_rep'))) as { points: { available: number } }).points.available).toBe(100)
+  })
+})
+
+describe('before migration 202612160100: hidden with a clear message, never a 500', () => {
+  const missing = { from: () => ({ select: () => ({ eq: () => ({ limit: async () => ({ data: null, error: { code: '42P01', message: 'relation "sisu_contests" does not exist' } }) }) }) }) }
+  it('contestsAvailable is false; create answers 409 with the message; the store says so', async () => {
+    expect(await contestsAvailable(missing as never, ORG)).toBe(false)
+    expect(await createContest(missing as never, ORG, actor(OWNER, 'owner'), {})).toMatchObject({ ok: false, status: 409, error: expect.stringMatching(/waiting for the owner/) })
+    expect(await loadStore(missing as never, ORG, actor(R1, 'sales_rep'))).toMatchObject({ available: false })
+  })
+})
+
+describe('create (one function: rules + audit)', () => {
+  it('a manager makes a contest for their own team: entrants frozen, audit row; a rep is refused', async () => {
+    const db = world({ sisu_contests: [], sisu_contest_entrants: [] })
+    const body = { name: 'Team doors', format: 'blitz', metric: 'doors', starts_at: '2026-12-16T16:00', ends_at: '2026-12-16T19:00', rewards: [{ place: 1, points: 50 }] }
+    const r = await createContest(db.client, ORG, actor(MGR_A, 'sales_manager'), body, new Date('2026-12-16T15:00:00Z'))
+    expect(r).toMatchObject({ ok: true, entrants: 3 }) // MgrA (a closer-lane competitor) + Ana + Ben
+    expect(db.tables.sisu_contest_entrants.map((e) => e.user_id).sort()).toEqual([MGR_A, R1, R2].sort())
+    expect(db.tables.sisu_audit_log[0]).toMatchObject({ action: 'contest.created', actor_user_id: MGR_A })
+    expect(await createContest(db.client, ORG, actor(R1, 'sales_rep'), body, new Date('2026-12-16T15:00:00Z'))).toMatchObject({ ok: false, status: 403 })
+    expect(await createContest(db.client, ORG, actor(MGR_A, 'sales_manager'), { ...body, rewards: [{ place: 1, cash: 25 }] }, new Date('2026-12-16T15:00:00Z'))).toMatchObject({ ok: false, status: 403 })
+  })
+  it('a season makes its weekly heats with the same entrants', async () => {
+    const db = world({ sisu_contests: [], sisu_contest_entrants: [] })
+    const r = await createContest(db.client, ORG, actor(ADMIN, 'admin'), { name: 'December', format: 'season', metric: 'sales', starts_at: '2026-12-21T00:00', ends_at: '2027-01-18T00:00', entrant_ids: [R1, R2] }, new Date('2026-12-16T15:00:00Z'))
+    expect(r).toMatchObject({ ok: true })
+    expect(db.tables.sisu_contests.filter((c) => c.parent_id)).toHaveLength(4)
+    expect(db.tables.sisu_contest_entrants).toHaveLength(10)
+  })
+})
+
+describe('heats: cash wins become pending payroll lines; "a heat is starting" once', () => {
+  const H = 'eeeeeeee-0000-4000-8000-000000000001'
+  const heat = (over: Record<string, unknown> = {}) => ({ id: H, org_id: ORG, name: 'Ten doors', trigger_metric: 'doors_knocked', threshold: 10, reward_type: 'cash', reward_amount: 40, reward_note: null, eligible_roles: [], starts_at: '2026-12-15T05:00:00.000Z', ends_at: '2026-12-16T04:59:59.999Z', status: 'completed', ...over })
+  it('a completed cash heat: one line per winner, once; wins from before Phase 2 are not placed', async () => {
+    const { placeHeatCash } = await import('@/lib/sisu-contests-db')
+    const db = world({
+      spiff_programs: [heat()],
+      spiff_achievements: [
+        { id: 'a1', org_id: ORG, spiff_program_id: H, user_id: R3, qualified: true, qualified_at: '2026-12-16T02:00:00.000Z', payout_amount: 40 },
+        { id: 'a2', org_id: ORG, spiff_program_id: H, user_id: R4, qualified: true, qualified_at: '2026-12-15T20:00:00.000Z', payout_amount: 40 },
+        { id: 'a3', org_id: ORG, spiff_program_id: H, user_id: R1, qualified: false, qualified_at: null, payout_amount: null },
+      ],
+    })
+    await placeHeatCash(db.client, ORG, NOW)
+    await placeHeatCash(db.client, ORG, NOW)
+    expect(db.tables.payroll_bonus_lines.map((l) => [l.user_id, l.bonus_type, l.amount, l.status, l.source_key])).toEqual([[R3, 'sisu_heat', 40, 'pending_approval', `sisu:heat:${H}:${R3}`]])
+  })
+  it('a gift-card or still-active heat places nothing', async () => {
+    const { placeHeatCash } = await import('@/lib/sisu-contests-db')
+    const db = world({ spiff_programs: [heat({ reward_type: 'gift_card' })], spiff_achievements: [{ id: 'a1', org_id: ORG, spiff_program_id: H, user_id: R3, qualified: true, qualified_at: '2026-12-16T02:00:00.000Z', payout_amount: null }] })
+    await placeHeatCash(db.client, ORG, NOW)
+    db.tables.spiff_programs[0] = heat({ status: 'active' })
+    db.tables.spiff_achievements[0].payout_amount = 40
+    await placeHeatCash(db.client, ORG, NOW)
+    expect(db.tables.payroll_bonus_lines).toHaveLength(0)
+  })
+  it('"has started" goes once to the people on a Sisu board it is open to', async () => {
+    const { alertStartedHeats } = await import('@/lib/sisu-heats')
+    const db = world({ spiff_programs: [heat({ status: 'active', ends_at: '2026-12-20T04:59:59.999Z', start_alerted_at: null, eligible_roles: ['setter'] })] })
+    const both = await Promise.all([alertStartedHeats(db.client, ORG, NOW), alertStartedHeats(db.client, ORG, NOW)])
+    expect(both.reduce((a, b) => a + b, 0)).toBe(2)
+    expect(db.tables.notifications.map((n) => n.recipient_user_id).sort()).toEqual([R3, R4].sort())
+  })
+})

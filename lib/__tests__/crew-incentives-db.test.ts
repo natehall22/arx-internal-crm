@@ -499,8 +499,8 @@ describe('ARX sees no setting, and the key has one writer', () => {
     const db = createFakeDb({ orgs: [org(ORG, 'lawn_landscape')] })
     expect(await mergeOrgSettings(db.client, ORG, { crewIncentives: {} })).toEqual({ error: expect.stringContaining('crewIncentives') })
   })
-  it('no Sisu file is imported by the crew incentive modules', () => {
+  it('no Sisu file is imported by the crew incentive modules (Sisu calls placeLines, never the other way round)', () => {
     const fs = jest.requireActual('fs') as typeof import('fs')
-    for (const f of ['lib/crew-incentives.ts', 'lib/crew-incentives-db.ts', 'lib/crew-incentives-access.ts']) expect(fs.readFileSync(f, 'utf8')).not.toMatch(/sisu|setter-ramp/i)
+    for (const f of ['lib/crew-incentives.ts', 'lib/crew-incentives-db.ts', 'lib/crew-incentives-access.ts']) expect(fs.readFileSync(f, 'utf8')).not.toMatch(/import[^\n]*(sisu|setter-ramp)/i)
   })
 })
