@@ -3,8 +3,8 @@ import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import { getEasternTodayIso } from '@/lib/eastern-datetime'
-import { countUserDoors, countUserInspectionsSet } from '@/lib/reporting/period-metrics'
-import { countClosedSalesInRange } from '@/lib/sisu-monthly-closed-sales'
+import { countUserDoors, countUserInspectionsSet, countUserSales } from '@/lib/reporting/period-metrics'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import type {
   Heat,
   HeatAchievement,
@@ -14,8 +14,6 @@ import type {
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
-
-const TIMEZONE = 'America/New_York'
 
 type UserProfile = {
   id: string
@@ -61,8 +59,10 @@ export async function GET() {
       role: authContext.profile.role,
     }
 
-    const { start: weekStart, end: weekEnd } = getDateRangeForTimeFrame('week', TIMEZONE)
-    const today = getEasternTodayIso(TIMEZONE)
+    // The company's own week and day (orgs.timezone).
+    const zone = await loadOrgTimeZone(admin, profile.org_id)
+    const { start: weekStart, end: weekEnd } = getDateRangeForTimeFrame('week', zone)
+    const today = getEasternTodayIso(zone)
     const nowIso = new Date().toISOString()
 
     // ── Live metrics (this week) ──────────────────────────────────────────────
@@ -81,7 +81,7 @@ export async function GET() {
 
     let closedSales = 0
     try {
-      closedSales = await countClosedSalesInRange(admin, profile.org_id, profile.id, {
+      closedSales = await countUserSales(admin, profile.org_id, profile.id, {
         start: weekStart,
         end: weekEnd,
       })
@@ -176,7 +176,8 @@ export async function GET() {
         ...s,
         currentValue: ach ? Number(ach.current_value) : 0,
         qualified: ach?.qualified ?? false,
-        payout_amount: ach?.payout_amount != null ? Number(ach.payout_amount) : null,
+        // Only a CASH heat carries an amount, and it is a win pending payroll approval — never "paid".
+        payout_amount: s.reward_type === 'cash' && ach?.payout_amount != null ? Number(ach.payout_amount) : null,
         payroll_pay_date: periodId ? payDateByPeriodId.get(periodId) ?? null : null,
       }
     })

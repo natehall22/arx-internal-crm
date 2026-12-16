@@ -177,3 +177,162 @@ export async function countUserDoorKnocks(
 ): Promise<number> {
   return (await loadDoorKnocks(admin, orgId, window, { ...reader, userId })).length
 }
+
+// ─── Board doors: the ranked door count (Sisu boards, heats, dashboard) ─────────────────────────────────────────────
+//
+// Owner rules (Nathan, 2026-12-15):
+//  - A door needs a map pin: the knock's lead has coordinates. Knocks on a pin with no lat/lng never count.
+//  - Bulk CSV imports never count (purpose 'pay'); phone contacts never count (knockIsDoor).
+//  - A return visit counts: a knock is a door unless the SAME rep already has a COUNTED knock on the SAME pin in the
+//    previous `repeatMinutes` (company setting `orgs.settings.sisu.doorRepeatMinutes`, default
+//    {@link DOOR_REPEAT_MINUTES_DEFAULT}). 10:00 + 10:20 = 1 door; 10:00 + 13:00 = 2 doors. The window is measured from
+//    the last counted knock, so 10:00, 10:50, 11:10 = 2 doors (10:00 and 11:10).
+//  - Contests (heats) place a knock in a window by the SERVER's receipt time (`received_at`), never the phone's clock;
+//    display boards place it by the knock time (`created_at`, which the canvass route caps at 7 days in the past).
+
+/** Minutes after a counted knock during which the same rep's next knock on the same pin is the same visit. */
+export const DOOR_REPEAT_MINUTES_DEFAULT = 60
+/** Largest repeat window a company may set (one day). */
+export const DOOR_REPEAT_MINUTES_MAX = 24 * 60
+
+/** The company's repeat window (`settings.sisu.doorRepeatMinutes`, whole minutes 0..1440), else the default. */
+export function doorRepeatMinutes(settings: unknown): number {
+  const sisu = settings && typeof settings === 'object' ? (settings as Record<string, unknown>).sisu : null
+  const raw = sisu && typeof sisu === 'object' ? (sisu as Record<string, unknown>).doorRepeatMinutes : undefined
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN
+  if (!Number.isFinite(n) || n < 0 || n > DOOR_REPEAT_MINUTES_MAX) return DOOR_REPEAT_MINUTES_DEFAULT
+  return Math.floor(n)
+}
+
+/** Which clock places a knock in a window: the knock time (display boards) or the server's receipt time (contests). */
+export type DoorTimeBasis = 'knock' | 'receipt'
+
+export type BoardKnock = {
+  id: string
+  user_id: string | null
+  lead_id: string | null
+  created_at: string
+  received_at?: string | null
+  source: string | null
+  disposition: string | null
+  /** The pin's coordinates (leads.lat / leads.lng). */
+  lat: number | string | null | undefined
+  lng: number | string | null | undefined
+}
+
+export type BoardDoor = {
+  user_id: string
+  lead_id: string
+  /** When the door happened on the chosen clock (ISO). */
+  at: string
+  /** The visit's disposition: a contact disposition if any knock of the visit had one, else the counted knock's. */
+  disposition: string | null
+}
+
+const coord = (v: unknown) => (v === null || v === undefined || v === '' ? NaN : Number(v))
+
+/** The knock has a map pin with real coordinates. */
+export function knockHasPin(k: Pick<BoardKnock, 'lead_id' | 'lat' | 'lng'>): boolean {
+  return !!k.lead_id && Number.isFinite(coord(k.lat)) && Number.isFinite(coord(k.lng))
+}
+
+const basisTime = (k: BoardKnock, basis: DoorTimeBasis) => (basis === 'receipt' ? k.received_at || k.created_at : k.created_at)
+
+/**
+ * The ONE board-door rule, pure. Knocks may come in any order. Returns one row per door. A visit's knocks are grouped
+ * by the knock time (`created_at`); `basis` only decides the `at` each door carries (callers drop doors outside their
+ * window AFTER this runs, so a knock just before the window still suppresses its repeat inside it).
+ */
+export function countBoardDoors(
+  knocks: BoardKnock[],
+  opts: { repeatMinutes: number; basis?: DoorTimeBasis; isContact?: (disposition: string | null) => boolean }
+): BoardDoor[] {
+  const basis = opts.basis ?? 'knock'
+  const windowMs = Math.max(0, opts.repeatMinutes) * 60_000
+  const eligible = knocks
+    .filter((k) => k.user_id && knockHasPin(k) && knockIsDoor(k, 'pay') && Number.isFinite(Date.parse(k.created_at)))
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const lastCounted = new Map<string, { atMs: number; door: BoardDoor }>()
+  const doors: BoardDoor[] = []
+  for (const k of eligible) {
+    const key = `${k.user_id}|${k.lead_id}`
+    const atMs = Date.parse(k.created_at)
+    const prev = lastCounted.get(key)
+    if (prev && atMs - prev.atMs < windowMs) {
+      // Same visit: not a second door, but a contact made on the return tap still makes the visit a contact.
+      if (opts.isContact && !opts.isContact(prev.door.disposition) && opts.isContact(k.disposition)) prev.door.disposition = k.disposition
+      continue
+    }
+    const door: BoardDoor = { user_id: k.user_id as string, lead_id: k.lead_id as string, at: basisTime(k, basis), disposition: k.disposition }
+    lastCounted.set(key, { atMs, door })
+    doors.push(door)
+  }
+  return doors
+}
+
+/** Missing `received_at` (migration 202612150010 not applied yet): contests fall back to the knock time. */
+function missingReceivedAt(error: unknown): boolean {
+  const e = error as { code?: string; message?: string } | null
+  return !!e && (e.code === '42703' || e.code === 'PGRST204') && String(e.message ?? '').includes('received_at')
+}
+
+/**
+ * Board doors in a window `[start, end)`, read from `canvass_knocks` with each knock's pin. Reads a little before
+ * `start` (the repeat window) so a knock just before the window still suppresses its repeat inside it. Service-role
+ * client: canvass_knocks has no member policies. `repeatMinutes` left out = read from the company's settings.
+ */
+export async function loadBoardDoors(
+  admin: SupabaseClient,
+  orgId: string,
+  window: { start: Date | string; end: Date | string },
+  opts: { basis?: DoorTimeBasis; repeatMinutes?: number; userId?: string; isContact?: (disposition: string | null) => boolean } = {}
+): Promise<BoardDoor[]> {
+  let repeatMinutes = opts.repeatMinutes
+  if (repeatMinutes === undefined) {
+    const { data } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+    repeatMinutes = doorRepeatMinutes((data as { settings?: unknown } | null)?.settings)
+  }
+  const basis = opts.basis ?? 'knock'
+  const startIso = iso(window.start)
+  const endIso = iso(window.end)
+  const lookbackIso = new Date(Date.parse(startIso) - repeatMinutes * 60_000).toISOString()
+  const cols = 'id, user_id, lead_id, created_at, source, disposition, leads(lat, lng)'
+
+  type Raw = Omit<BoardKnock, 'lat' | 'lng'> & { leads?: { lat?: unknown; lng?: unknown } | Array<{ lat?: unknown; lng?: unknown }> | null }
+  const read = (timeCol: 'created_at' | 'received_at', withReceived: boolean, nullReceived = false) =>
+    fetchSupabaseAllPages<Raw>((from, to) => {
+      let q = admin
+        .from('canvass_knocks')
+        .select(withReceived ? `${cols}, received_at` : cols)
+        .eq('org_id', orgId)
+      if (nullReceived) q = q.is('received_at', null)
+      q = q.gte(timeCol, lookbackIso).lt(timeCol, endIso)
+      if (opts.userId) q = q.eq('user_id', opts.userId)
+      return q.order(timeCol, { ascending: true }).order('id', { ascending: true }).range(from, to) as never
+    })
+
+  let raw: Raw[]
+  if (basis === 'receipt') {
+    try {
+      // Receipt time where the server stamped one; older rows (before the column existed) by their knock time.
+      const [stamped, legacy] = await Promise.all([read('received_at', true), read('created_at', true, true)])
+      raw = [...stamped, ...legacy]
+    } catch (error) {
+      if (!missingReceivedAt(error)) throw error
+      raw = await read('created_at', false)
+    }
+  } else {
+    raw = await read('created_at', false)
+  }
+
+  const knocks: BoardKnock[] = raw.map((r) => {
+    const pin = Array.isArray(r.leads) ? r.leads[0] : r.leads
+    return { ...r, lat: (pin?.lat ?? null) as BoardKnock['lat'], lng: (pin?.lng ?? null) as BoardKnock['lng'] }
+  })
+  const startMs = Date.parse(startIso)
+  const endMs = Date.parse(endIso)
+  return countBoardDoors(knocks, { repeatMinutes, basis, isContact: opts.isContact }).filter((d) => {
+    const t = Date.parse(d.at)
+    return t >= startMs && t < endMs
+  })
+}

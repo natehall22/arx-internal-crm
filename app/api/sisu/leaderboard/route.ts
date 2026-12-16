@@ -3,30 +3,17 @@ import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
 import { getCustomDateRange, getDateRangeForTimeFrame } from '@/lib/date-ranges'
 import { isCalendarDateString, isTimeFrame } from '@/lib/time-frames'
-import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
-import { resolveDashboardMemberScope } from '@/lib/dashboard-member-scope'
-import { shouldShowUserOnTeamLeaderboard } from '@/lib/dashboard-team-leaderboard'
-import { fetchPeriodMetricRows } from '@/lib/reporting/period-metrics'
+import { isLeaderboardScope, type LeaderboardScope } from '@/lib/dashboard-member-scope'
+import { isRankMetric, rankReps, type RankedRow, type RankMetric } from '@/lib/reporting/rankings'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
 
-type UserProfile = {
-  id: string
-  org_id: string
-  role: string
-  team_id: string | null
-  region_id: string | null
-}
-
-type OrgUser = {
-  id: string
-  full_name: string | null
-  role: string
-  show_in_reports: boolean | null
-  active: boolean | null
-}
-
+/**
+ * One board row. The first seven keys are what the iPhone app decodes (SisuView.swift) — keep them. The rest
+ * are counts for the boards and motion (previous rank, change since this morning). Never a dollar amount.
+ */
 type LeaderboardEntry = {
   user_id: string
   full_name: string
@@ -35,6 +22,13 @@ type LeaderboardEntry = {
   doors_knocked: number
   rank: number
   badge_count: number
+  contacts: number
+  appointments_set: number
+  appointments_sat: number
+  sales: number
+  previous_rank: number | null
+  rank_change: number | null
+  primary_metric_previous: number | null
 }
 
 type LeaderboardResponse = {
@@ -44,38 +38,31 @@ type LeaderboardResponse = {
   startDate: string
   endDate: string
   asOf: string
+  scope: LeaderboardScope
+  /** Region only: no regional manager above the viewer, so the top of their chain stood in. */
+  scopeFallback: boolean
+  metric: RankMetric | null
+  movementWindow: 'today' | 'last_day' | null
+  movementSince: string | null
 }
 
-const CLOSER_ROLES = new Set(['closer', 'sales_rep', 'rep'])
-const TIMEZONE = 'America/New_York'
-
-function toNumber(value: unknown) {
-  const parsed = Number(value ?? 0)
-  return Number.isFinite(parsed) ? parsed : 0
-}
-
-function rankEntries(
-  users: OrgUser[],
-  primaryByUserId: Map<string, number>,
-  doorsByUserId: Map<string, number>,
-  badgeCountByUserId: Map<string, number>,
-) {
-  return users
-    .map((user) => ({
-      user_id: user.id,
-      full_name: user.full_name || 'Unknown',
-      role: user.role,
-      primary_metric: primaryByUserId.get(user.id) ?? 0,
-      doors_knocked: doorsByUserId.get(user.id) ?? 0,
-      badge_count: badgeCountByUserId.get(user.id) ?? 0,
-      rank: 0,
-    }))
-    .sort((a, b) => {
-      if (b.primary_metric !== a.primary_metric) return b.primary_metric - a.primary_metric
-      if (b.doors_knocked !== a.doors_knocked) return b.doors_knocked - a.doors_knocked
-      return a.full_name.localeCompare(b.full_name)
-    })
-    .map((entry, index) => ({ ...entry, rank: index + 1 }))
+function toEntry(row: RankedRow, badges: Map<string, number>): LeaderboardEntry {
+  return {
+    user_id: row.user_id,
+    full_name: row.full_name,
+    role: row.role,
+    primary_metric: row.primary_metric,
+    doors_knocked: row.doors,
+    rank: row.rank,
+    badge_count: badges.get(row.user_id) ?? 0,
+    contacts: row.contacts,
+    appointments_set: row.set,
+    appointments_sat: row.sat,
+    sales: row.sales,
+    previous_rank: row.previous_rank,
+    rank_change: row.rank_change,
+    primary_metric_previous: row.primary_metric_previous,
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -86,31 +73,31 @@ export async function POST(request: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
-    const featureOff = await orgFeatureOffResponse(authContext.profile.org_id, 'incentives')
+    const orgId = authContext.profile.org_id
+    const featureOff = await orgFeatureOffResponse(orgId, 'incentives')
     if (featureOff) return featureOff
 
-    const admin = createServiceClient()
-    const userProfile: UserProfile = {
-      id: authContext.authUser.id,
-      org_id: authContext.profile.org_id,
-      role: authContext.profile.role,
-      team_id: authContext.profile.team_id ?? null,
-      region_id: authContext.profile.region_id ?? null,
-    }
-
-    // ── Filters (dashboard parity: /api/dashboard/team-stats) ─────────────────
-    // Only the date window is caller-controlled. Org and role always come from the
-    // DB-verified profile, and the roster is resolved server-side from that profile —
-    // there is deliberately no member/team/user parameter a caller could widen scope with.
+    // Only the window, scope and ranked metric are caller-controlled. Company and role come from the DB-verified
+    // profile; the scope is resolved server-side from the company's own manager chain (never across companies).
     const searchParams = request.nextUrl.searchParams
     const rawTimeframe = searchParams.get('timeframe')
     if (rawTimeframe != null && !isTimeFrame(rawTimeframe)) {
       return NextResponse.json({ error: 'Invalid timeframe' }, { status: 400 })
     }
+    const rawScope = searchParams.get('scope')
+    if (rawScope != null && !isLeaderboardScope(rawScope)) {
+      return NextResponse.json({ error: 'Invalid scope' }, { status: 400 })
+    }
+    const rawMetric = searchParams.get('metric')
+    if (rawMetric != null && !isRankMetric(rawMetric)) {
+      return NextResponse.json({ error: 'Invalid metric' }, { status: 400 })
+    }
     const timeframe = rawTimeframe ?? 'week'
     const customStartDate = searchParams.get('startDate')
     const customEndDate = searchParams.get('endDate')
 
+    const admin = createServiceClient()
+    const zone = await loadOrgTimeZone(admin, orgId)
     let dateRange
     if (timeframe === 'custom') {
       if (!isCalendarDateString(customStartDate) || !isCalendarDateString(customEndDate)) {
@@ -119,112 +106,46 @@ export async function POST(request: NextRequest) {
           { status: 400 },
         )
       }
-      dateRange = getCustomDateRange(customStartDate, customEndDate, TIMEZONE)
+      dateRange = getCustomDateRange(customStartDate, customEndDate, zone)
     } else {
-      dateRange = getDateRangeForTimeFrame(timeframe, TIMEZONE, false)
-    }
-    const { start, end } = dateRange
-
-    // ── Roster: exactly who this viewer is allowed to see ─────────────────────
-    const scope = await resolveDashboardMemberScope(admin, userProfile)
-
-    // Inactive / hidden users stay in the RPC roster so pin-attributed activity still
-    // rolls up (and so a rep who has since left still appears for a past timeframe).
-    // shouldShowUserOnTeamLeaderboard() decides who is actually rendered.
-    let usersQuery = admin
-      .from('users')
-      .select('id, full_name, role, show_in_reports, active')
-      .eq('org_id', userProfile.org_id)
-      .order('full_name', { ascending: true })
-
-    if (!scope.orgWide) {
-      usersQuery = usersQuery.in('id', scope.memberIds)
+      dateRange = getDateRangeForTimeFrame(timeframe, zone, false)
     }
 
-    const { data: userRows, error: usersError } = await usersQuery
-
-    if (usersError) {
-      return NextResponse.json({ error: usersError.message }, { status: 500 })
-    }
-
-    const orgUsers = (userRows ?? []) as unknown as OrgUser[]
-    const memberIds = orgUsers.map((orgUser) => orgUser.id)
-    // Echo the resolved window back so the client can label what it is showing.
-    const responseBase: LeaderboardResponse = {
-      setters: [],
-      closers: [],
-      timeframe,
-      startDate: start.toISOString(),
-      endDate: end.toISOString(),
-      asOf: new Date().toISOString(),
-    }
-    if (memberIds.length === 0) {
-      return NextResponse.json(responseBase)
-    }
-
-    // Doors, inspections set and sales from the reporting views (same definitions as the dashboard).
-    const period = await fetchPeriodMetricRows(admin, {
-      orgId: userProfile.org_id,
-      startIso: start.toISOString(),
-      endIso: end.toISOString(),
+    const ranked = await rankReps(admin, {
+      orgId,
+      viewer: { id: authContext.profile.id, role: authContext.profile.role },
+      scope: rawScope as LeaderboardScope | null,
+      period: dateRange,
+      timeZone: zone,
+      rankBy: rawMetric as RankMetric | null,
+      roster: 'competitors',
     })
-    const tally = (ids: Array<string | null>) => {
-      const m = new Map<string, number>()
-      for (const id of ids) if (id) m.set(id, (m.get(id) ?? 0) + 1)
-      return m
-    }
-    const doorsByUserId = tally(period.doors.map((d) => d.user_id))
-    const inspectionsByUserId = tally(period.sets.map((r) => r.setter_user_id))
-    // Closers are ranked on the sales they own (the opportunity's closer).
-    const salesByUserId = tally(period.sales.map((r) => r.closer_user_id))
 
-    const { data: badgeRows, error: badgeCountError } = await admin
-      .from('user_badges')
-      .select('user_id')
-      .eq('org_id', userProfile.org_id)
-      .in('user_id', memberIds)
-
-    if (badgeCountError) {
-      // Non-fatal: badge counts are bonus display data. Log and continue with zeroes
-      // rather than failing the whole leaderboard response.
-      console.error('leaderboard: failed to fetch badge counts', badgeCountError)
-    }
-
+    const memberIds = [...ranked.setters, ...ranked.closers].map((r) => r.user_id)
     const badgeCountByUserId = new Map<string, number>()
-    for (const row of badgeRows ?? []) {
-      badgeCountByUserId.set(row.user_id, (badgeCountByUserId.get(row.user_id) ?? 0) + 1)
+    if (memberIds.length > 0) {
+      const { data: badgeRows, error: badgeCountError } = await admin
+        .from('user_badges')
+        .select('user_id')
+        .eq('org_id', orgId)
+        .in('user_id', memberIds)
+      // Non-fatal: badge counts are bonus display data.
+      if (badgeCountError) console.error('leaderboard: failed to fetch badge counts', badgeCountError)
+      for (const row of badgeRows ?? []) badgeCountByUserId.set(row.user_id, (badgeCountByUserId.get(row.user_id) ?? 0) + 1)
     }
-
-    // Same visibility rule as the dashboard team leaderboard: inactive / hidden users
-    // only appear when they have credited activity inside the selected window.
-    const visibleUsers = orgUsers.filter((orgUser) =>
-      shouldShowUserOnTeamLeaderboard(orgUser, {
-        doorsKnocked: doorsByUserId.get(orgUser.id) ?? 0,
-        contacts: 0,
-        inspectionsSet: inspectionsByUserId.get(orgUser.id) ?? 0,
-        inspectionsReceived: 0,
-        sits: 0,
-        sales: salesByUserId.get(orgUser.id) ?? 0,
-      }),
-    )
-
-    const setters = rankEntries(
-      visibleUsers.filter((orgUser) => isSetterLikeRole(orgUser.role)),
-      inspectionsByUserId,
-      doorsByUserId,
-      badgeCountByUserId,
-    )
-    const closers = rankEntries(
-      visibleUsers.filter((orgUser) => CLOSER_ROLES.has(orgUser.role)),
-      salesByUserId,
-      doorsByUserId,
-      badgeCountByUserId,
-    )
 
     return NextResponse.json({
-      ...responseBase,
-      setters,
-      closers,
+      setters: ranked.setters.map((r) => toEntry(r, badgeCountByUserId)),
+      closers: ranked.closers.map((r) => toEntry(r, badgeCountByUserId)),
+      timeframe,
+      startDate: ranked.start,
+      endDate: ranked.end,
+      asOf: new Date().toISOString(),
+      scope: ranked.scope,
+      scopeFallback: ranked.scopeFallback,
+      metric: (rawMetric as RankMetric | null) ?? null,
+      movementWindow: ranked.movementWindow,
+      movementSince: ranked.movementSince,
     } satisfies LeaderboardResponse)
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Internal server error'

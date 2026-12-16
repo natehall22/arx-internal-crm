@@ -6,7 +6,7 @@ import { INSPECTION_SET_APPOINTMENT_TYPE_OR } from '@/lib/inspection-set-metrics
 import { isSisuAdminRole } from '@/lib/sisu-admin-access'
 import type { DbUserRole } from '@/lib/types/database'
 import { createServiceClient } from '@/lib/supabase/service'
-import { loadDoorKnocks } from '@/lib/door-counts'
+import { loadBoardDoors } from '@/lib/door-counts'
 
 export const dynamic = 'force-dynamic'
 
@@ -195,10 +195,9 @@ export async function GET() {
 
   const [usersRes, leadsRes, appointmentsRes, goalsRes] = await Promise.all([
     usersQuery,
-    // ONE door count (lib/door-counts.ts): canvass_knocks credited to the rep at the door, paged (a busy week
-    // passes 1,000 rows). Knocks before ONE_DOOR_COUNT_EFFECTIVE_FROM keep this screen's old source-only rule.
-    // Purpose 'pay' so this screen gives the same answer as heats (bulk imports never count).
-    loadDoorKnocks(admin, authResult.orgId, { start: weekRange.startsAt, end: weekRange.endsAt }, { purpose: 'pay', legacy: 'source_only' }).then(
+    // The board-door rule (lib/door-counts.ts loadBoardDoors), the same doors as the leaderboard and heats: a pinned
+    // knock, bulk imports out, a return visit within the company's repeat window counted once.
+    loadBoardDoors(admin, authResult.orgId, { start: weekRange.startsAt, end: weekRange.endsAt }).then(
       (data) => ({ data, error: null as { message: string } | null }),
       (e: unknown) => ({ data: null, error: { message: e instanceof Error ? e.message : String(e) } }),
     ),

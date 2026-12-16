@@ -151,10 +151,16 @@ describe('knockCountsAsDoor — forward-only cutoff', () => {
 
   it('the readers that award money (and accountability, which must match heats) read with purpose pay', () => {
     const read = (f: string) => readFileSync(join(process.cwd(), f), 'utf8')
-    for (const f of ['app/api/sisu/sync/route.ts', 'lib/sync-setter-ramp-core.ts', 'app/api/admin/sisu/accountability/route.ts']) {
+    for (const f of ['lib/sync-setter-ramp-core.ts']) {
       const src = read(f)
       expect([f, /purpose: 'pay'/.test(src), /purpose: 'display'/.test(src)]).toEqual([f, true, false])
     }
+    // Heats (and every board) count doors through the board-door rule, which is the pay rule (CSV imports out),
+    // placed by the server's receipt time.
+    expect(read('lib/door-counts.ts')).toMatch(/knockIsDoor\(k, 'pay'\)/)
+    expect(read('lib/sisu-heats.ts')).toMatch(/timeBasis: 'receipt'/)
+    // accountability must match heats: the same board doors
+    expect(read('app/api/admin/sisu/accountability/route.ts')).toMatch(/loadBoardDoors\(/)
   })
 
   it('the cutoff is Sunday 00:00 in the company zone (start of a Sisu / ramp week)', () => {

@@ -17,11 +17,12 @@ const ranges: Array<{ startIso: string; endIso: string }> = []
 jest.mock('@/lib/reporting/period-metrics', () => ({
   fetchPeriodMetricRows: jest.fn(async (_c: unknown, a: { startIso: string; endIso: string }) => {
     ranges.push({ startIso: a.startIso, endIso: a.endIso })
-    return { sales: [], sits: [] }
+    return { doors: [], sets: [], sales: [], sits: [], calendar: [] }
   }),
+  periodRowsBefore: (r: unknown) => r,
+  getContactDispositionIdSet: () => new Set(),
   summarizePeriodRows: () => ({ doors: 0, contacts: 0, inspectionsSet: 0, inspectionsReceived: 0, sits: 0, sales: 0, calendar: 0 }),
 }))
-jest.mock('@/lib/dashboard-member-scope', () => ({ resolveDashboardMemberScope: async () => ({ orgWide: true, memberIds: [] }) }))
 
 import { GET as teamGET } from '@/app/api/dashboard/team-stats/route'
 import { GET as personalGET } from '@/app/api/dashboard/personal-stats/route'

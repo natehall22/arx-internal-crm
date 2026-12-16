@@ -3,6 +3,8 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { syncOrgSetterRampGates, syncSetterFloorBonuses } from '@/lib/sync-setter-ramp-core'
 import { verifyCronSecret } from '@/lib/cron-auth'
 import { loadCronOrgIds } from '@/lib/cron-orgs'
+import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { settleEndedHeats } from '@/lib/sisu-heats'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,9 +32,23 @@ export async function GET(request: NextRequest) {
     console.error('[cron/sync-setter-ramp] Failed to load orgs:', err instanceof Error ? err.message : err)
     return NextResponse.json({ error: 'orgs fetch failed' }, { status: 500 })
   }
+  // Sisu heats that have ended are settled here too (one hourly Sisu job, no new cron): final counts for every eligible
+  // rep, qualification, then the heat moves to completed — so winning never depends on a rep opening the page.
+  const heats = { settled: 0, qualified: 0 }
+  for (const orgId of Array.from(cronOrgIds)) {
+    try {
+      if (!(await isOrgFeatureOn(orgId, 'incentives'))) continue
+      const r = await settleEndedHeats(admin, orgId)
+      heats.settled += r.settled
+      heats.qualified += r.qualified
+    } catch (err) {
+      console.error(`[cron/sync-setter-ramp] heat settle error for org ${orgId}:`, err instanceof Error ? err.message : err)
+    }
+  }
+
   const orgIds = Array.from(new Set((orgRows ?? []).map((r) => r.org_id as string))).filter((id) => cronOrgIds.has(id))
   if (orgIds.length === 0) {
-    return NextResponse.json({ orgs: 0, gates: null, floorBonuses: null })
+    return NextResponse.json({ orgs: 0, gates: null, floorBonuses: null, heats })
   }
 
   let weeksSynced = 0
@@ -65,5 +81,6 @@ export async function GET(request: NextRequest) {
     orgs: orgIds.length,
     gates: { weeksSynced },
     floorBonuses: { floorWins, commissionWins, held },
+    heats,
   })
 }

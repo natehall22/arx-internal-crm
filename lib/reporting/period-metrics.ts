@@ -1,12 +1,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { getContactDispositionIdSet, isContactDisposition } from '@/lib/sales-metrics'
+import { doorRepeatMinutes, loadBoardDoors, type DoorTimeBasis } from '@/lib/door-counts'
 import { fetchSupabaseAllPages } from '@/lib/supabase-fetch-all-pages'
 import { loadTestAccountIds } from '@/lib/test-accounts'
 
 /**
- * The dashboard's weekly numbers (doors, contacts, inspections set, sits, sales, calendar appointments),
- * read from the reporting views — the one definition each metric has (docs/reporting.md). The dashboard,
+ * The dashboard's weekly numbers (doors, contacts, inspections set, sits, sales, calendar appointments) — the one
+ * definition each metric has: doors from `canvass_knocks` through the board-door rule (lib/door-counts.ts), the rest
+ * from the reporting views (docs/reporting.md). The dashboard,
  * the team leaderboard and the Sisu page all call this instead of counting `leads` / `scheduled_appointments`
  * / contracts themselves. Callers keep their own who-may-see-whom filtering; this returns org-fenced ROWS
  * with the credited people on them, so that filtering stays in one place per screen.
@@ -14,24 +16,31 @@ import { loadTestAccountIds } from '@/lib/test-accounts'
  * Server-only: the views are readable by the service role only.
  */
 export type PeriodMetricRows = {
-  /** One row per door knock, credited to the person who actually knocked. */
-  doors: Array<{ user_id: string | null; disposition: string | null }>
+  /**
+   * One row per DOOR (lib/door-counts.ts `countBoardDoors`): a pinned knock by the rep at the door, CSV imports out,
+   * a return visit within the company's repeat window folded into the first. `at` = when, on the chosen clock.
+   */
+  doors: Array<{ user_id: string | null; disposition: string | null; at: string }>
   /** Inspections set (booked) in the period. */
-  sets: Array<{ setter_user_id: string | null; closer_user_id: string | null }>
+  sets: Array<{ setter_user_id: string | null; closer_user_id: string | null; at: string }>
   /** Sits (inspection happened with a sit outcome) in the period, one per opportunity. */
-  sits: Array<{ opportunity_id: string; setter_user_id: string | null; closer_user_id: string | null }>
-  /** Signed sales in the period, one per opportunity. */
-  sales: Array<{ opportunity_id: string; setter_user_id: string | null; closer_user_id: string | null }>
+  sits: Array<{ opportunity_id: string; setter_user_id: string | null; closer_user_id: string | null; at: string }>
+  /** Signed sales in the period, one per opportunity (a cancelled job voids its agreement, so it drops out). */
+  sales: Array<{ opportunity_id: string; setter_user_id: string | null; closer_user_id: string | null; at: string }>
   /** Appointments on a closer's calendar in the period (efficiency denominator). */
-  calendar: Array<{ closer_user_id: string }>
+  calendar: Array<{ closer_user_id: string; at: string }>
 }
 
 type Row = Record<string, unknown>
 const s = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
 
+/**
+ * @param args.timeBasis `knock` (default; screens) places a door by the knock time; `receipt` (contests: heats) by the
+ *   server's receipt time, so a phone-backdated knock can never land in a past window.
+ */
 export async function fetchPeriodMetricRows(
   admin: SupabaseClient,
-  args: { orgId: string; startIso: string; endIso: string }
+  args: { orgId: string; startIso: string; endIso: string; timeBasis?: DoorTimeBasis }
 ): Promise<PeriodMetricRows> {
   const { orgId, startIso, endIso } = args
   // `idCol` is a unique tiebreaker: dates alone tie (bulk inserts, split deals), and a tie on a page boundary repeats or skips rows.
@@ -48,9 +57,18 @@ export async function fetchPeriodMetricRows(
         .range(from, to) as never
     )
 
+  // The company's repeat window and contact dispositions (a return visit that made contact keeps the visit a contact).
+  const { data: orgRow } = await admin.from('orgs').select('settings').eq('id', orgId).maybeSingle()
+  const settings = (orgRow as { settings?: { canvass_dispositions?: unknown[] } } | null)?.settings
+  const contactIds = getContactDispositionIdSet(settings?.canvass_dispositions as never)
+
   const [testIds, doors, sets, sits, sales, calendar] = await Promise.all([
     loadTestAccountIds(admin, orgId),
-    page('rpt_canvass_doors', 'knock_id, user_id, disposition, knocked_at', 'knocked_at', 'knock_id'),
+    loadBoardDoors(admin, orgId, { start: startIso, end: endIso }, {
+      basis: args.timeBasis ?? 'knock',
+      repeatMinutes: doorRepeatMinutes(settings),
+      isContact: (d) => isContactDisposition(d, contactIds),
+    }),
     page('rpt_inspection_sets', 'appointment_id, setter_user_id, closer_user_id, set_at', 'set_at', 'appointment_id'),
     page('rpt_sits', 'opportunity_id, setter_user_id, closer_user_id, sat_at', 'sat_at', 'opportunity_id'),
     page('rpt_sales', 'opportunity_id, contract_id, setter_user_id, closer_user_id, signed_at', 'signed_at', 'contract_id'),
@@ -64,14 +82,15 @@ export async function fetchPeriodMetricRows(
     return id && testIds.has(id) ? null : id
   }
 
-  // One sale per opportunity (a split cash/finance deal has two signed agreements).
+  // One sale per opportunity (a split cash/finance deal has two signed agreements). Rows come oldest first, so the
+  // kept row is when the deal was first signed.
   const saleSeen = new Set<string>()
   const saleRows: PeriodMetricRows['sales'] = []
   for (const r of sales) {
     const key = s(r.opportunity_id) ?? s(r.contract_id)
     if (!key || saleSeen.has(key)) continue
     saleSeen.add(key)
-    saleRows.push({ opportunity_id: key, setter_user_id: u(r.setter_user_id), closer_user_id: u(r.closer_user_id) })
+    saleRows.push({ opportunity_id: key, setter_user_id: u(r.setter_user_id), closer_user_id: u(r.closer_user_id), at: s(r.signed_at) ?? startIso })
   }
   const sitSeen = new Set<string>()
   const sitRows: PeriodMetricRows['sits'] = []
@@ -79,21 +98,28 @@ export async function fetchPeriodMetricRows(
     const key = s(r.opportunity_id)
     if (!key || sitSeen.has(key)) continue
     sitSeen.add(key)
-    sitRows.push({ opportunity_id: key, setter_user_id: u(r.setter_user_id), closer_user_id: u(r.closer_user_id) })
+    sitRows.push({ opportunity_id: key, setter_user_id: u(r.setter_user_id), closer_user_id: u(r.closer_user_id), at: s(r.sat_at) ?? startIso })
   }
 
   return {
-    doors: doors.map((r) => ({ user_id: u(r.user_id), disposition: s(r.disposition) })),
-    sets: sets.map((r) => ({ setter_user_id: u(r.setter_user_id), closer_user_id: u(r.closer_user_id) })),
+    doors: doors.map((d) => ({ user_id: u(d.user_id), disposition: d.disposition, at: d.at })),
+    sets: sets.map((r) => ({ setter_user_id: u(r.setter_user_id), closer_user_id: u(r.closer_user_id), at: s(r.set_at) ?? startIso })),
     sits: sitRows,
     sales: saleRows,
     calendar: calendar
       .filter((r) => !s(r.outcome_not_recorded_at))
       .flatMap((r) => {
         const id = u(r.closer_user_id)
-        return id ? [{ closer_user_id: id }] : []
+        return id ? [{ closer_user_id: id, at: s(r.scheduled_for) ?? startIso }] : []
       }),
   }
+}
+
+/** The same rows cut to what had happened before `cutoffIso` (rank "as of this morning" for movement). */
+export function periodRowsBefore(rows: PeriodMetricRows, cutoffIso: string): PeriodMetricRows {
+  const cut = Date.parse(cutoffIso)
+  const before = <T extends { at: string }>(list: T[]) => list.filter((r) => Date.parse(r.at) < cut)
+  return { doors: before(rows.doors), sets: before(rows.sets), sits: before(rows.sits), sales: before(rows.sales), calendar: before(rows.calendar) }
 }
 
 export function countContacts(doors: PeriodMetricRows['doors'], contactDispositionIdSet: Set<string>): number {
@@ -138,19 +164,11 @@ export function summarizePeriodRows(
 }
 
 /**
- * Doors one person knocked in a window — the Sisu badge counters. Same definition as everything else
- * (`rpt_canvass_doors`). Needs the service-role client: the views are not readable with a user token.
+ * Doors one person knocked in a window — the Sisu badge counters and "this week" tiles. The same board-door rule as
+ * every ranked number (lib/door-counts.ts). Needs the service-role client.
  */
 export async function countUserDoors(admin: SupabaseClient, orgId: string, userId: string, range: { start: Date; end: Date }): Promise<number> {
-  const { count, error } = await admin
-    .from('rpt_canvass_doors')
-    .select('knock_id', { count: 'exact', head: true })
-    .eq('org_id', orgId)
-    .eq('user_id', userId)
-    .gte('knocked_at', range.start.toISOString())
-    .lt('knocked_at', range.end.toISOString())
-  if (error) throw new Error(error.message)
-  return count ?? 0
+  return (await loadBoardDoors(admin, orgId, range, { userId })).length
 }
 
 /** Sales one person was credited on (as closer or setter) in a window, once per opportunity. */

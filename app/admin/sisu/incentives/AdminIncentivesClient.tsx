@@ -14,6 +14,7 @@ import type {
   IncentiveCycleCadence,
   BadgeCriteriaType,
 } from '@/lib/types/incentive'
+import { isHeatMetric } from '@/lib/sisu-heat-input'
 import { toast } from '@/components/ui/toast'
 import { confirmDialog } from '@/components/ui/confirm-dialog'
 
@@ -126,7 +127,7 @@ interface BadgeFormState {
 
 // ─── defaults ────────────────────────────────────────────────────────────────
 
-function defaultHeatForm(): HeatFormState {
+function defaultHeatForm(canSetMoney = true): HeatFormState {
   const today = new Date().toISOString().split('T')[0]
   const oneWeek = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]
   return {
@@ -134,7 +135,7 @@ function defaultHeatForm(): HeatFormState {
     description: '',
     trigger_metric: 'inspections_set',
     threshold: '',
-    reward_type: 'cash',
+    reward_type: canSetMoney ? 'cash' : 'recognition',
     reward_amount: '',
     reward_note: '',
     eligible_roles: [],
@@ -211,8 +212,10 @@ function HeatStep1({
           }
           className="w-full px-4 py-2 border border-slate-700 rounded-lg bg-slate-950 text-white placeholder:text-slate-500 [color-scheme:dark]"
         >
-          {(Object.entries(TRIGGER_METRIC_LABELS) as [HeatTriggerMetric, string][]).map(
-            ([value, label]) => (
+          {(Object.entries(TRIGGER_METRIC_LABELS) as [HeatTriggerMetric, string][])
+            // The board's counts only (lib/sisu-heat-input.ts); an old heat keeps showing its own metric.
+            .filter(([value]) => isHeatMetric(value) || value === form.trigger_metric)
+            .map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
@@ -241,9 +244,12 @@ function HeatStep1({
 function HeatStep2({
   form,
   setForm,
+  canSetMoney,
 }: {
   form: HeatFormState
   setForm: React.Dispatch<React.SetStateAction<HeatFormState>>
+  /** Only payroll admins may put money on a heat; others see recognition only (the route enforces the same rule). */
+  canSetMoney: boolean
 }) {
   return (
     <div className="space-y-4">
@@ -251,7 +257,7 @@ function HeatStep2({
       <div>
         <label className="block text-sm font-medium text-slate-300 mb-2">Reward type</label>
         <div className="flex gap-3">
-          {(['cash', 'gift_card', 'recognition'] as HeatRewardType[]).map((rt) => (
+          {((canSetMoney ? ['cash', 'gift_card', 'recognition'] : ['recognition']) as HeatRewardType[]).map((rt) => (
             <button
               key={rt}
               type="button"
@@ -267,6 +273,9 @@ function HeatStep2({
           ))}
         </div>
       </div>
+      {!canSetMoney && (
+        <p className="text-sm text-slate-300">Cash and gift-card rewards are set by an owner, admin or operations.</p>
+      )}
       {form.reward_type !== 'recognition' && (
         <div>
           <label className="block text-sm font-medium text-slate-300 mb-1">
@@ -491,7 +500,8 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
   const [error, setError] = useState<string | null>(null)
 
   // data
-  const [heats, setHeats] = useState<Heat[]>([])
+  const [heats, setHeats] = useState<Array<Heat & { starts_on?: string | null; ends_on?: string | null }>>([])
+  const [canSetMoneyReward, setCanSetMoneyReward] = useState(false)
   const [cycles, setCycles] = useState<IncentiveCycle[]>([])
   const [badges, setBadges] = useState<IncentiveBadge[]>([])
   const [users, setUsers] = useState<SimpleUser[]>([])
@@ -548,6 +558,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
       }
       const data = await res.json()
       setHeats(Array.isArray(data.heats) ? data.heats : [])
+      setCanSetMoneyReward(data.heatOptions?.canSetMoneyReward === true)
       setCycles(Array.isArray(data.cycles) ? data.cycles : [])
       setBadges(Array.isArray(data.badges) ? data.badges : [])
       setUsers(Array.isArray(data.users) ? data.users : [])
@@ -565,12 +576,12 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
 
   const openNewHeat = () => {
     setEditingHeat(null)
-    setHeatForm(defaultHeatForm())
+    setHeatForm(defaultHeatForm(canSetMoneyReward))
     setHeatStep(1)
     setShowHeatModal(true)
   }
 
-  const openEditHeat = (s: Heat) => {
+  const openEditHeat = (s: Heat & { starts_on?: string | null; ends_on?: string | null }) => {
     setEditingHeat(s)
     setHeatForm({
       name: s.name,
@@ -582,8 +593,9 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
       reward_note: s.reward_note ?? '',
       eligible_roles: s.eligible_roles ?? [],
       is_public: s.is_public,
-      starts_at: s.starts_at.split('T')[0],
-      ends_at: s.ends_at.split('T')[0],
+      // Calendar days in the company's zone (from the server), never a UTC slice of the stored instant.
+      starts_at: s.starts_on ?? s.starts_at.split('T')[0],
+      ends_at: s.ends_on ?? s.ends_at.split('T')[0],
       status: s.status,
     })
     setHeatStep(1)
@@ -1307,7 +1319,7 @@ export default function AdminIncentivesClient({ currentUserId, initialTab = 'hea
             </div>
             <div className="p-6">
               {heatStep === 1 && <HeatStep1 form={heatForm} setForm={setHeatForm} />}
-              {heatStep === 2 && <HeatStep2 form={heatForm} setForm={setHeatForm} />}
+              {heatStep === 2 && <HeatStep2 form={heatForm} setForm={setHeatForm} canSetMoney={canSetMoneyReward} />}
               {heatStep === 3 && <HeatStep3 form={heatForm} setForm={setHeatForm} />}
               {heatStep === 4 && <HeatStep4 form={heatForm} />}
             </div>

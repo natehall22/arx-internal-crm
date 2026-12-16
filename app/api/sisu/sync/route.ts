@@ -1,40 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
 import { orgFeatureOffResponse } from '@/lib/org-features-server'
-import { formatReward } from '@/lib/incentive-metrics'
-import { countDoorsKnockedForBadgeAward } from '@/lib/sisu-weekly-doors'
-import { countClosedSalesForBadgeAward } from '@/lib/sisu-monthly-closed-sales'
-import { INSPECTION_SET_APPOINTMENT_TYPE_OR } from '@/lib/inspection-set-metrics'
-import type { Heat, HeatTriggerMetric } from '@/lib/types/incentive'
+import { countDoorsForBadgeAward, countSalesForBadgeAward } from '@/lib/sisu-badge-counts'
+import { countUserInspectionsSet, loadUserSaleSignedAts } from '@/lib/reporting/period-metrics'
+import { syncHeatsForUser } from '@/lib/sisu-heats'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { createServiceClient } from '@/lib/supabase/service'
-import { countUserDoorKnocks } from '@/lib/door-counts'
 
 export const dynamic = 'force-dynamic'
 
 type SyncRequestBody = {
   userId?: unknown
   user_id?: unknown
-}
-
-type UserProfile = {
-  id: string
-  org_id: string
-  role: string
-}
-
-type ExistingAchievement = {
-  id: string
-  spiff_program_id: string
-  current_value: number | string
-  qualified: boolean
-  qualified_at: string | null
-}
-
-type SyncResult = {
-  spiff_program_id: string
-  current_value: number
-  qualified: boolean
-  qualified_at: string | null
 }
 
 type EarnedBadgeRow = {
@@ -49,182 +26,15 @@ type OrgBadgeRow = {
   is_active: boolean
 }
 
-type OpportunityRelation = {
-  owner_user_id: string | null
-  setter_user_id: string | null
-}
-
-type ContractMetricRow = {
-  id: string
-  opportunity_id: string | null
-  project_cost: number | string | null
-  scope_roof_repair: boolean | null
-  scope_gutters: boolean | null
-  scope_siding: boolean | null
-  scope_other: string | null
-  opportunities: OpportunityRelation | OpportunityRelation[] | null
-}
-
-
 function requestedUserId(body: SyncRequestBody): string | null {
   if (typeof body.userId === 'string') return body.userId
   if (typeof body.user_id === 'string') return body.user_id
   return null
 }
 
-function relationIncludesUser(
-  relation: OpportunityRelation | OpportunityRelation[] | null,
-  userId: string,
-) {
-  const opportunity = Array.isArray(relation) ? relation[0] : relation
-  return opportunity?.owner_user_id === userId || opportunity?.setter_user_id === userId
-}
-
-function isEligibleHeat(spiff: Heat, profile: UserProfile) {
-  return (
-    spiff.org_id === profile.org_id &&
-    (spiff.eligible_roles.length === 0 || spiff.eligible_roles.includes(profile.role))
-  )
-}
-
-function hasAttachedUpgrade(contract: ContractMetricRow) {
-  return (
-    contract.scope_roof_repair === true ||
-    contract.scope_gutters === true ||
-    contract.scope_siding === true ||
-    Boolean(contract.scope_other?.trim())
-  )
-}
-
 function toNumber(value: number | string | null | undefined) {
   const parsed = Number(value ?? 0)
   return Number.isFinite(parsed) ? parsed : 0
-}
-
-function uniqueOpportunityCount(contracts: ContractMetricRow[]) {
-  return new Set(
-    contracts
-      .map((contract) => contract.opportunity_id)
-      .filter((opportunityId): opportunityId is string => typeof opportunityId === 'string'),
-  ).size
-}
-
-async function countInspections(
-  admin: ReturnType<typeof createServiceClient>,
-  userId: string,
-  orgId: string,
-  startsAt: string,
-  endsAt: string,
-  completedOnly: boolean,
-) {
-  let query = admin
-    .from('scheduled_appointments')
-    .select('id', { count: 'exact', head: true })
-    .eq('org_id', orgId)
-    .eq('canvasser_user_id', userId)
-    .gte('created_at', startsAt)
-    .lte('created_at', endsAt)
-    .or(INSPECTION_SET_APPOINTMENT_TYPE_OR)
-
-  if (completedOnly) {
-    query = query.eq('status', 'completed')
-  } else {
-    query = query.neq('status', 'cancelled')
-  }
-
-  const { count, error } = await query
-  if (error) throw new Error(error.message)
-  return count ?? 0
-}
-
-async function countDoorsKnocked(
-  admin: ReturnType<typeof createServiceClient>,
-  userId: string,
-  orgId: string,
-  startsAt: string,
-  endsAt: string,
-) {
-  // ONE door count (lib/door-counts.ts): canvass_knocks credited to the rep at the door. Knocks before
-  // ONE_DOOR_COUNT_EFFECTIVE_FROM keep this route's old source-only rule, so past heat progress never restates.
-  // Heats award money, so purpose 'pay' (bulk CSV imports never count; phone contacts are never doors). End stays inclusive.
-  return countUserDoorKnocks(admin, orgId, userId, { start: startsAt, end: endsAt, endInclusive: true }, { purpose: 'pay', legacy: 'source_only' })
-}
-
-async function getAttributedContracts(
-  admin: ReturnType<typeof createServiceClient>,
-  userId: string,
-  orgId: string,
-  startsAt: string,
-  endsAt: string,
-) {
-  const { data, error } = await admin
-    .from('order_form_contracts')
-    .select(
-      [
-        'id',
-        'opportunity_id',
-        'project_cost',
-        'scope_roof_repair',
-        'scope_gutters',
-        'scope_siding',
-        'scope_other',
-        'opportunities(owner_user_id, setter_user_id)',
-      ].join(', '),
-    )
-    .eq('org_id', orgId)
-    .eq('status', 'completed')
-    .in('agreement_type', ['installation', 'repair']) // exclude contingency — matches dashboard SALE_AGREEMENT_TYPES
-    .not('customer_signed_at', 'is', null)
-    .gte('customer_signed_at', startsAt)
-    .lte('customer_signed_at', endsAt)
-
-  if (error) throw new Error(error.message)
-
-  const rows = (data ?? []) as unknown as ContractMetricRow[]
-  return rows.filter((contract) =>
-    relationIncludesUser(contract.opportunities, userId),
-  )
-}
-
-async function computeCurrentValue(
-  admin: ReturnType<typeof createServiceClient>,
-  metric: HeatTriggerMetric,
-  userId: string,
-  orgId: string,
-  startsAt: string,
-  endsAt: string,
-) {
-  if (metric === 'inspections_set') {
-    return countInspections(admin, userId, orgId, startsAt, endsAt, false)
-  }
-
-  if (metric === 'inspections_sat') {
-    return countInspections(admin, userId, orgId, startsAt, endsAt, true)
-  }
-
-  if (metric === 'doors_knocked') {
-    return countDoorsKnocked(admin, userId, orgId, startsAt, endsAt)
-  }
-
-  const contracts = await getAttributedContracts(admin, userId, orgId, startsAt, endsAt)
-
-  if (metric === 'closed_sales') {
-    return uniqueOpportunityCount(contracts)
-  }
-
-  if (metric === 'closed_revenue') {
-    return contracts.reduce((sum, contract) => sum + toNumber(contract.project_cost), 0)
-  }
-
-  if (metric === 'upgrade_attached') {
-    return contracts.filter(hasAttachedUpgrade).length
-  }
-
-  const inspectionsSat = await countInspections(admin, userId, orgId, startsAt, endsAt, true)
-  if (inspectionsSat < 1) return 0
-
-  const closedSales = uniqueOpportunityCount(contracts)
-  return (closedSales / inspectionsSat) * 100
 }
 
 export async function POST(request: NextRequest) {
@@ -248,136 +58,20 @@ export async function POST(request: NextRequest) {
     }
 
     const admin = createServiceClient()
+    const userProfile = { id: profile.id, org_id: profile.org_id as string, role: profile.role as string }
 
-    const userProfile: UserProfile = profile
-    const nowIso = new Date().toISOString()
-
-    const { data: spiffRows, error: spiffError } = await admin
-      .from('spiff_programs')
-      .select('*')
-      .eq('org_id', userProfile.org_id)
-      .eq('status', 'active')
-      .lte('starts_at', nowIso)
-      .gte('ends_at', nowIso)
-
-    if (spiffError) {
-      return NextResponse.json({ error: spiffError.message }, { status: 500 })
+    // Heats: the leaderboard's own counts (lib/sisu-heats.ts), receipt-time doors, atomic qualification.
+    let updated
+    try {
+      updated = await syncHeatsForUser(admin, userProfile)
+    } catch (heatError) {
+      const message = heatError instanceof Error ? heatError.message : 'Failed to update Heat progress'
+      return NextResponse.json({ error: message }, { status: 500 })
     }
 
-    const activeSpiffs = ((spiffRows ?? []) as Heat[]).filter((spiff) =>
-      isEligibleHeat(spiff, userProfile),
-    )
-
-    const spiffIds = activeSpiffs.map((spiff) => spiff.id)
-
-    const updated: SyncResult[] = []
-
-    if (spiffIds.length > 0) {
-      const { data: existingRows, error: existingError } = await admin
-        .from('spiff_achievements')
-        .select('id, spiff_program_id, current_value, qualified, qualified_at')
-        .eq('user_id', userId)
-        .in('spiff_program_id', spiffIds)
-
-      if (existingError) {
-        return NextResponse.json({ error: existingError.message }, { status: 500 })
-      }
-
-      const existingBySpiff = new Map(
-        ((existingRows ?? []) as ExistingAchievement[]).map((row) => [row.spiff_program_id, row]),
-      )
-
-      for (const spiff of activeSpiffs) {
-        const currentValue = await computeCurrentValue(
-          admin,
-          spiff.trigger_metric,
-          userId,
-          userProfile.org_id,
-          spiff.starts_at,
-          spiff.ends_at,
-        )
-        const existing = existingBySpiff.get(spiff.id)
-        const previouslyQualified = existing?.qualified === true
-        const newlyQualified = currentValue >= toNumber(spiff.threshold) && !previouslyQualified
-        const qualified = previouslyQualified || newlyQualified
-        const qualifiedAt = newlyQualified ? nowIso : existing?.qualified_at ?? null
-
-        // Upsert progress metrics — preserve qualified/qualified_at as-is (don't upgrade here)
-        const { data: achievement, error: upsertError } = await admin
-          .from('spiff_achievements')
-          .upsert(
-            {
-              org_id: userProfile.org_id,
-              spiff_program_id: spiff.id,
-              user_id: userId,
-              current_value: currentValue,
-              qualified: previouslyQualified,
-              qualified_at: existing?.qualified_at ?? null,
-            },
-            { onConflict: 'spiff_program_id,user_id' },
-          )
-          .select('spiff_program_id, current_value, qualified, qualified_at')
-          .single()
-
-        if (upsertError || !achievement) {
-          return NextResponse.json(
-            { error: upsertError?.message ?? 'Failed to update Heat progress' },
-            { status: 500 },
-          )
-        }
-
-        // Atomic qualification flip — only the sync that actually flips qualified
-        // false → true sends the notification (prevents duplicate notifications in
-        // concurrent syncs that both read qualified=false before either writes)
-        let didQualify = false
-        if (newlyQualified) {
-          const { data: flipRows, error: flipError } = await admin
-            .from('spiff_achievements')
-            .update({ qualified: true, qualified_at: nowIso, payout_amount: spiff.reward_amount })
-            .eq('spiff_program_id', spiff.id)
-            .eq('user_id', userId)
-            .eq('qualified', false) // optimistic lock
-            .select('id')
-
-          if (flipError) {
-            return NextResponse.json({ error: flipError.message }, { status: 500 })
-          }
-          didQualify = (flipRows?.length ?? 0) > 0
-        }
-
-        if (didQualify) {
-          const reward = formatReward(spiff)
-          // Notification is best-effort — don't 500 on notification failure
-          const { error: notificationError } = await admin.from('notifications').insert({
-            org_id: userProfile.org_id,
-            recipient_user_id: userId,
-            actor_user_id: userId,
-            type: 'sisu_heat_qualified',
-            title: 'You hit it.',
-            body: `You qualified for ${spiff.name}. ${reward}`,
-          })
-          if (notificationError) {
-            console.error('[sisu/sync] Failed to insert heat-qualified notification:', notificationError)
-          } else {
-            // Only push when the in-app notification row landed (keeps channels consistent).
-            const { sendPushToUserBackground } = await import('@/lib/push-apns')
-            sendPushToUserBackground(
-              userId,
-              'You hit it.',
-              `You qualified for ${spiff.name}. ${reward}`,
-              { type: 'spiff' }
-            )
-          }
-        }
-
-        updated.push({
-          spiff_program_id: String(achievement.spiff_program_id),
-          current_value: toNumber(achievement.current_value),
-          qualified: previouslyQualified || didQualify,
-          qualified_at: didQualify ? nowIso : (achievement.qualified_at ? String(achievement.qualified_at) : null),
-        })
-      }
-    }
+    // The company's zone, read once and only if a badge needs it.
+    let zonePromise: Promise<string> | null = null
+    const zone = () => (zonePromise ??= loadOrgTimeZone(admin, userProfile.org_id))
 
     // ── Auto-award first-event badges ─────────────────────────────────────────
     // Fetch all active org badges for criteria types handled here
@@ -430,14 +124,12 @@ export async function POST(request: NextRequest) {
           (b) => b.criteria_type === 'first_inspection_set',
         )
         if (needsInspectionCheck) {
-          const { count, error: inspErr } = await admin
-            .from('scheduled_appointments')
-            .select('id', { count: 'exact', head: true })
-            .eq('org_id', userProfile.org_id)
-            .eq('canvasser_user_id', userId)
-            .or(INSPECTION_SET_APPOINTMENT_TYPE_OR)
-            .neq('status', 'cancelled')
-          hasEverSetInspection = inspErr ? null : (count ?? 0) > 0
+          try {
+            const ever = { start: new Date(0), end: new Date(Date.now() + 24 * 60 * 60 * 1000) }
+            hasEverSetInspection = (await countUserInspectionsSet(admin, userProfile.org_id, userId, ever)) > 0
+          } catch {
+            hasEverSetInspection = null
+          }
         }
 
         // Check first_closed_sale condition once (all-time, no date filter)
@@ -446,18 +138,11 @@ export async function POST(request: NextRequest) {
           (b) => b.criteria_type === 'first_closed_sale',
         )
         if (needsSaleCheck) {
-          const { data: saleData, error: saleErr } = await admin
-            .from('order_form_contracts')
-            .select('id, opportunities!inner(owner_user_id, setter_user_id)')
-            .eq('org_id', userProfile.org_id)
-            .eq('status', 'completed')
-            .in('agreement_type', ['installation', 'repair'])
-            .not('customer_signed_at', 'is', null)
-            .or(`owner_user_id.eq.${userId},setter_user_id.eq.${userId}`, {
-              foreignTable: 'opportunities',
-            })
-            .limit(1)
-          hasEverClosedSale = saleErr ? null : (saleData ?? []).length > 0
+          try {
+            hasEverClosedSale = (await loadUserSaleSignedAts(admin, userProfile.org_id, userId)).length > 0
+          } catch {
+            hasEverClosedSale = null
+          }
         }
 
         let weeklyDoorsKnocked: number | null = null
@@ -466,11 +151,7 @@ export async function POST(request: NextRequest) {
         )
         if (needsWeeklyDoorsCheck) {
           try {
-            weeklyDoorsKnocked = await countDoorsKnockedForBadgeAward(
-              admin,
-              userProfile.org_id,
-              userId,
-            )
+            weeklyDoorsKnocked = await countDoorsForBadgeAward(admin, userProfile.org_id, userId, await zone())
           } catch (doorsErr) {
             console.error('[sisu/sync] weekly doors count error:', doorsErr)
             weeklyDoorsKnocked = null
@@ -483,11 +164,7 @@ export async function POST(request: NextRequest) {
         )
         if (needsMonthlySalesCheck) {
           try {
-            monthlyClosedSales = await countClosedSalesForBadgeAward(
-              admin,
-              userProfile.org_id,
-              userId,
-            )
+            monthlyClosedSales = await countSalesForBadgeAward(admin, userProfile.org_id, userId, await zone())
           } catch (salesErr) {
             console.error('[sisu/sync] monthly closed sales count error:', salesErr)
             monthlyClosedSales = null

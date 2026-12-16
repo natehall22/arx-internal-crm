@@ -19,6 +19,7 @@ import {
   formatPayoutOnPayroll,
 } from '@/lib/incentive-metrics'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
+import { LEADERBOARD_SCOPES, type LeaderboardScope } from '@/lib/dashboard-member-scope'
 import {
   TIME_FRAMES,
   TIME_FRAME_PROSE_LABELS,
@@ -433,9 +434,7 @@ function ThisWeekHero({
   const pct = primaryGoal != null && primaryGoal > 0 ? (primaryValue / primaryGoal) * 100 : null
   const barColor = pct != null ? progressBarColor(pct) : 'bg-blue-500'
 
-  const earnedFromHeats = activeSpiffs
-    .filter(s => s.qualified && s.reward_amount != null)
-    .reduce((sum, s) => sum + (s.reward_amount ?? 0), 0)
+  const earnedFromHeats = cashWonFromHeats(activeSpiffs)
 
   const roleTab: LeaderboardRoleTab = isSetterLike ? 'setters' : 'closers'
   const roleRows = leaderboard?.[roleTab] ?? []
@@ -465,7 +464,7 @@ function ThisWeekHero({
             ${earnedFromHeats.toLocaleString()}
           </p>
           <p className="text-sm font-semibold text-amber-800 mt-2 uppercase tracking-widest">
-            earned this period
+            won in heats · pays after approval
           </p>
           <div className="mt-2">
             <DataRecencyLabel asOf={metricsAsOf} />
@@ -594,6 +593,16 @@ type SisuSyncProgress = {
 }
 
 type MainView = 'stats' | 'leaderboard'
+
+/**
+ * Dollars won in heats: CASH heats the rep qualified for only (gift cards and recognition are not dollars). A win is
+ * waiting for payroll approval, so screens say "won", never "earned" or "paid".
+ */
+function cashWonFromHeats(heats: HeatWithProgress[]): number {
+  return heats
+    .filter((h) => h.qualified && h.reward_type === 'cash')
+    .reduce((sum, h) => sum + (h.payout_amount ?? h.reward_amount ?? 0), 0)
+}
 type LeaderboardRoleTab = 'setters' | 'closers'
 
 type LeaderboardEntry = {
@@ -604,12 +613,19 @@ type LeaderboardEntry = {
   doors_knocked: number
   rank: number
   badge_count?: number
+  /** Server-computed movement (lib/reporting/rankings.ts): previous rank − rank; null = nothing to compare. */
+  rank_change?: number | null
+  previous_rank?: number | null
 }
 
 type LeaderboardResponse = {
   setters: LeaderboardEntry[]
   closers: LeaderboardEntry[]
   asOf?: string
+  scope?: LeaderboardScope
+  /** 'today' while the period runs, 'last_day' for a past period, null when there is no movement. */
+  movementWindow?: 'today' | 'last_day' | null
+  endDate?: string
 }
 
 /** Leaderboard date filter — same option set + custom-range semantics as the dashboard. */
@@ -617,13 +633,18 @@ type LeaderboardFilter = {
   timeFrame: TimeFrame
   customStartDate: string
   customEndDate: string
+  /** Team / Region / National; null = the server's default for this person. */
+  scope: LeaderboardScope | null
 }
 
 const DEFAULT_LEADERBOARD_FILTER: LeaderboardFilter = {
   timeFrame: 'week',
   customStartDate: '',
   customEndDate: '',
+  scope: null,
 }
+
+const SCOPE_LABELS: Record<LeaderboardScope, string> = { team: 'Team', region: 'Region', national: 'National' }
 
 /** A custom range is only usable once both ends are picked. */
 function isFilterReady(filter: LeaderboardFilter) {
@@ -638,14 +659,15 @@ function leaderboardFilterQuery(filter: LeaderboardFilter) {
     params.set('startDate', filter.customStartDate)
     params.set('endDate', filter.customEndDate)
   }
+  if (filter.scope) params.set('scope', filter.scope)
   return params.toString()
 }
 
 /** Stable key for per-filter client state (rank-delta history). */
 function leaderboardFilterKey(filter: LeaderboardFilter) {
-  return filter.timeFrame === 'custom'
-    ? `custom_${filter.customStartDate}_${filter.customEndDate}`
-    : filter.timeFrame
+  const period =
+    filter.timeFrame === 'custom' ? `custom_${filter.customStartDate}_${filter.customEndDate}` : filter.timeFrame
+  return `${period}_${filter.scope ?? 'default'}`
 }
 
 function leaderboardPeriodLabel(filter: LeaderboardFilter) {
@@ -735,47 +757,6 @@ function privateDisplayName(fullName: string) {
 
 function firstNameOnly(fullName: string) {
   return fullName.trim().split(/\s+/).filter(Boolean)[0] ?? 'Unknown'
-}
-
-const LEADERBOARD_RANK_STORAGE_PREFIX = 'sisu_lb_ranks_'
-
-function loadAndSaveRankDeltas(
-  roleTab: LeaderboardRoleTab,
-  rows: LeaderboardEntry[],
-  userId: string,
-  filterKey: string,
-): Map<string, number> {
-  const deltas = new Map<string, number>()
-  if (typeof window === 'undefined' || rows.length === 0) return deltas
-
-  const today = new Date().toISOString().slice(0, 10)
-  // Prefix with userId so different users sharing a browser don't see each other's rank history.
-  // filterKey keeps each date filter's history separate — comparing "all time" ranks against
-  // yesterday's "this week" ranks would report movement that never happened.
-  const key = `${LEADERBOARD_RANK_STORAGE_PREFIX}${userId}_${roleTab}_${filterKey}`
-
-  try {
-    const raw = localStorage.getItem(key)
-    const stored = raw
-      ? (JSON.parse(raw) as { date: string; ranks: Record<string, number> })
-      : null
-
-    if (stored?.date === today && stored.ranks) {
-      for (const entry of rows) {
-        const previousRank = stored.ranks[entry.user_id]
-        if (previousRank != null) {
-          deltas.set(entry.user_id, previousRank - entry.rank)
-        }
-      }
-    }
-
-    const ranks = Object.fromEntries(rows.map((entry) => [entry.user_id, entry.rank]))
-    localStorage.setItem(key, JSON.stringify({ date: today, ranks }))
-  } catch {
-    // Ignore storage errors — rankings still render without deltas.
-  }
-
-  return deltas
 }
 
 function badgeProgressValue(
@@ -1235,14 +1216,16 @@ function LeaderboardMoverRow({
   delta,
   primaryLabel,
   isCurrentUser,
+  windowLabel,
 }: {
   entry: LeaderboardEntry
   delta: number
   primaryLabel: string
   isCurrentUser: boolean
+  windowLabel: string
 }) {
   const deltaLabel =
-    delta > 0 ? `↑${delta} today` : delta < 0 ? `↓${Math.abs(delta)} today` : '— steady'
+    delta > 0 ? `↑${delta} ${windowLabel}` : delta < 0 ? `↓${Math.abs(delta)} ${windowLabel}` : '— steady'
 
   const deltaClass =
     delta > 0
@@ -1351,7 +1334,6 @@ export function LeaderboardSection({
 }) {
   const [viewTab, setViewTab] = useState<LeaderboardViewTab>('rankings')
   const [showFullList, setShowFullList] = useState(false)
-  const [rankDeltas, setRankDeltas] = useState<Map<string, number>>(() => new Map())
   const [profileEntry, setProfileEntry] = useState<LeaderboardEntry | null>(null)
   const [filter, setFilter] = useState<LeaderboardFilter>(DEFAULT_LEADERBOARD_FILTER)
   const [filtered, setFiltered] = useState<{
@@ -1361,7 +1343,8 @@ export function LeaderboardSection({
     error: boolean
   } | null>(null)
 
-  const isDefaultFilter = filter.timeFrame === DEFAULT_LEADERBOARD_FILTER.timeFrame
+  const isDefaultFilter =
+    filter.timeFrame === DEFAULT_LEADERBOARD_FILTER.timeFrame && filter.scope === DEFAULT_LEADERBOARD_FILTER.scope
   const filterKey = leaderboardFilterKey(filter)
   const periodLabel = leaderboardPeriodLabel(filter)
 
@@ -1432,11 +1415,6 @@ export function LeaderboardSection({
   const primaryLabel = activeRoleTab === 'setters' ? 'set' : 'sales'
 
   useEffect(() => {
-    setRankDeltas(loadAndSaveRankDeltas(activeRoleTab, rows, currentUserId, filterKey))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeRoleTab, rows, filterKey])
-
-  useEffect(() => {
     setShowFullList(false)
   }, [activeRoleTab, viewTab, filterKey])
 
@@ -1449,14 +1427,20 @@ export function LeaderboardSection({
     return top.user_id
   })()
 
+  // Top Movers: the server's rank now vs the rank at the start of the period's last day (today while it runs).
+  const movementWindow = activeData?.movementWindow ?? null
+  const moverWindowLabel = movementWindow === 'last_day' ? 'last day' : 'today'
   const moverRows = [...rows]
     .map((entry) => ({
       entry,
-      delta: rankDeltas.get(entry.user_id) ?? 0,
+      delta: entry.rank_change ?? 0,
     }))
     .sort((a, b) => b.delta - a.delta || a.entry.rank - b.entry.rank)
 
   const hasMoverData = moverRows.some((row) => row.delta !== 0)
+  const activeScope: LeaderboardScope | null = filter.scope ?? activeData?.scope ?? null
+  // A period that has ended can't be "first" any more.
+  const periodEnded = activeData?.endDate ? Date.parse(activeData.endDate) <= Date.now() : false
 
   return (
     <section className="space-y-4">
@@ -1486,6 +1470,22 @@ export function LeaderboardSection({
             </button>
           ))}
         </div>
+      </div>
+
+      <div role="group" aria-label="Leaderboard scope" className="grid grid-cols-3 rounded-full border border-surface-line bg-white p-1 text-xs font-bold">
+        {LEADERBOARD_SCOPES.map((scope) => (
+          <button
+            key={scope}
+            type="button"
+            aria-pressed={activeScope === scope}
+            onClick={() => setFilter({ ...filter, scope })}
+            className={`min-h-tap rounded-full px-3 py-1.5 transition ${
+              activeScope === scope ? 'bg-brand-700 text-white' : 'text-ink hover:bg-surface-subtle'
+            }`}
+          >
+            {SCOPE_LABELS[scope]}
+          </button>
+        ))}
       </div>
 
       <LeaderboardFilterControls filter={filter} onChange={setFilter} />
@@ -1522,13 +1522,13 @@ export function LeaderboardSection({
         </div>
       ) : rows.length === 0 || !hasActivity ? (
         <div className="rounded-2xl border border-dashed border-gray-300 bg-surface-subtle p-6 text-center text-sm font-semibold text-gray-700">
-          No activity for {periodLabel} yet. Be the first.
+          {periodEnded ? `No activity for ${periodLabel}.` : `No activity for ${periodLabel} yet. Be the first.`}
         </div>
       ) : viewTab === 'movers' ? (
         <div className="space-y-2">
           {!hasMoverData && (
             <p className="text-xs text-gray-600 text-center pb-1">
-              Movement tracking updates each time you check in today.
+              {movementWindow === null ? 'Movement shows on periods longer than a day.' : `No rank changes ${moverWindowLabel} yet.`}
             </p>
           )}
           {moverRows.map(({ entry, delta }) => (
@@ -1538,6 +1538,7 @@ export function LeaderboardSection({
               delta={delta}
               primaryLabel={primaryLabel}
               isCurrentUser={entry.user_id === currentUserId}
+              windowLabel={moverWindowLabel}
             />
           ))}
         </div>
@@ -1608,9 +1609,7 @@ function StatusBar({
   goal: UserIncentiveGoal | null
 }) {
   const pace = computeOnPaceStatus(metrics, goal)
-  const earnedFromHeats = activeSpiffs
-    .filter((s) => s.qualified && s.reward_amount != null)
-    .reduce((sum, s) => sum + (s.reward_amount ?? 0), 0)
+  const earnedFromHeats = cashWonFromHeats(activeSpiffs)
 
   const roleTab: LeaderboardRoleTab = isSetterLike ? 'setters' : 'closers'
   const roleRows = leaderboard?.[roleTab] ?? []
@@ -1626,7 +1625,7 @@ function StatusBar({
   }[] = []
 
   if (earnedFromHeats > 0) {
-    chips.push({ label: 'Earned', value: `$${earnedFromHeats.toLocaleString()}`, amber: true })
+    chips.push({ label: 'Won', value: `$${earnedFromHeats.toLocaleString()}`, amber: true })
   }
 
   if (myRankEntry) {
@@ -1691,7 +1690,8 @@ function QualificationToast({ heat, onDismiss }: { heat: HeatWithProgress; onDis
             <p className="text-2xl mb-1">🎉</p>
             <p className="font-black text-ink text-lg">You hit it.</p>
             <p className="text-emerald-800 text-sm mt-1">
-              You qualified for <strong>{heat.name}</strong>. {formatReward(heat)} earned.
+              You qualified for <strong>{heat.name}</strong>.{' '}
+              {heat.reward_type === 'cash' ? `${formatReward(heat)} pending payroll approval.` : `${formatReward(heat)}.`}
             </p>
           </div>
           <button onClick={onDismiss} className="text-emerald-800 hover:text-ink text-xl leading-none mt-0.5">×</button>

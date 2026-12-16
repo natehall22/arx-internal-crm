@@ -5,12 +5,11 @@
  *  - UI: the picker renders, the default period costs no extra fetch, changing the
  *    period refetches with the same query params the dashboard uses, and a custom
  *    range only queries once both ends are picked.
- *  - Server scope: who a viewer is allowed to see (lib/dashboard-member-scope.ts),
- *    which is the only thing standing between a rep and other people's numbers.
+ *  - Team / Region / National picker and server-computed Top Movers (scope rules themselves:
+ *    lib/__tests__/sisu-rankings.test.ts).
  */
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { LeaderboardSection } from '@/app/sisu/IncentivesClient'
-import { resolveDashboardMemberScope } from '@/lib/dashboard-member-scope'
 import { isCalendarDateString, isTimeFrame } from '@/lib/time-frames'
 
 type Entry = {
@@ -139,17 +138,52 @@ describe('Sisu leaderboard date filter', () => {
     )
   })
 
-  it('keeps rank-movement history separate per period', async () => {
+  it('Team / Region / National refetch with ?scope= (44px targets, current scope pressed)', async () => {
     renderSection()
-    fireEvent.change(screen.getByLabelText('Leaderboard time period'), {
-      target: { value: 'last_month' },
-    })
+    const group = screen.getByRole('group', { name: 'Leaderboard scope' })
+    const national = screen.getByRole('button', { name: 'National' })
+    expect(group).toContainElement(national)
+    expect(national.className).toMatch(/min-h-tap/)
+    fireEvent.click(national)
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/sisu/leaderboard?timeframe=week&scope=national')
     await screen.findByText('Month W.')
+    expect(screen.getByRole('button', { name: 'National' })).toHaveAttribute('aria-pressed', 'true')
+  })
 
-    const keys = Object.keys(window.localStorage).filter((k) => k.startsWith('sisu_lb_ranks_'))
-    expect(keys).toContain('sisu_lb_ranks_u2_setters_week')
-    expect(keys).toContain('sisu_lb_ranks_u2_setters_last_month')
+  it('Top Movers come from the server (rank_change), not the browser', async () => {
+    render(
+      <LeaderboardSection
+        leaderboard={{
+          ...weekBoard,
+          movementWindow: 'today',
+          setters: [
+            { ...weekBoard.setters[0], rank_change: 0, previous_rank: 1 },
+            { ...weekBoard.setters[1], rank_change: 2, previous_rank: 4 },
+          ],
+        }}
+        loading={false}
+        error={false}
+        activeRoleTab="setters"
+        setActiveRoleTab={() => {}}
+        currentUserId="u2"
+        leaderboardAsOf={new Date(weekBoard.asOf)}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Top Movers' }))
+    expect(screen.getByText('↑2 today')).toBeInTheDocument()
+    expect(Object.keys(window.localStorage).filter((k) => k.startsWith('sisu_lb_ranks_'))).toEqual([])
+  })
+
+  it('a past period with no activity does not say "Be the first"', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ setters: [], closers: [], asOf: '2026-08-25T12:00:00.000Z', endDate: '2026-08-01T04:00:00.000Z' }),
+    })
+    renderSection()
+    fireEvent.change(screen.getByLabelText('Leaderboard time period'), { target: { value: 'last_month' } })
+    expect(await screen.findByText('No activity for last month.')).toBeInTheDocument()
+    expect(screen.queryByText(/Be the first/)).not.toBeInTheDocument()
   })
 
   it('surfaces a failed filtered load instead of showing stale rankings', async () => {
@@ -180,86 +214,5 @@ describe('timeframe / date param guards', () => {
     expect(isCalendarDateString('07/31/2026')).toBe(false)
     expect(isCalendarDateString('')).toBe(false)
     expect(isCalendarDateString(undefined)).toBe(false)
-  })
-})
-
-describe('resolveDashboardMemberScope', () => {
-  function stubClient(rows: { users?: { id: string }[]; teams?: { id: string }[] } = {}) {
-    const calls: { table: string; filters: Record<string, unknown> }[] = []
-    const client = {
-      from(table: string) {
-        const filters: Record<string, unknown> = {}
-        calls.push({ table, filters })
-        const builder: any = {
-          select: () => builder,
-          eq: (col: string, val: unknown) => {
-            filters[col] = val
-            return builder
-          },
-          in: (col: string, val: unknown) => {
-            filters[col] = val
-            return Promise.resolve({
-              data: table === 'users' ? rows.users ?? [] : rows.teams ?? [],
-            })
-          },
-          then: (resolve: (v: unknown) => void) =>
-            resolve({ data: table === 'teams' ? rows.teams ?? [] : rows.users ?? [] }),
-        }
-        return builder
-      },
-    }
-    return { client, calls }
-  }
-
-  it('gives admins the whole org', async () => {
-    const { client } = stubClient()
-    const scope = await resolveDashboardMemberScope(client as any, {
-      id: 'admin-1',
-      org_id: 'org-1',
-      role: 'admin',
-      team_id: null,
-      region_id: null,
-    })
-    expect(scope).toEqual({ orgWide: true, memberIds: [] })
-  })
-
-  it('scopes a rep with a team to that team, org-filtered', async () => {
-    const { client, calls } = stubClient({ users: [{ id: 'a' }, { id: 'b' }] })
-    const scope = await resolveDashboardMemberScope(client as any, {
-      id: 'rep-1',
-      org_id: 'org-1',
-      role: 'canvasser',
-      team_id: 'team-1',
-      region_id: null,
-    })
-    expect(scope.orgWide).toBe(false)
-    expect(new Set(scope.memberIds)).toEqual(new Set(['rep-1', 'a', 'b']))
-    expect(calls[0].filters.org_id).toBe('org-1')
-    expect(calls[0].filters.team_id).toEqual(['team-1'])
-  })
-
-  it('scopes a rep with no team to themselves', async () => {
-    const { client } = stubClient()
-    const scope = await resolveDashboardMemberScope(client as any, {
-      id: 'rep-2',
-      org_id: 'org-1',
-      role: 'canvasser',
-      team_id: null,
-      region_id: null,
-    })
-    expect(scope).toEqual({ orgWide: false, memberIds: ['rep-2'] })
-  })
-
-  it('fails closed for a regional_manager with no region instead of widening to the org', async () => {
-    const { client } = stubClient({ users: [{ id: 'other' }] })
-    const scope = await resolveDashboardMemberScope(client as any, {
-      id: 'rm-1',
-      org_id: 'org-1',
-      role: 'regional_manager',
-      // A stale team_id used to fall through to ORG-WIDE in the dashboard's inline version.
-      team_id: 'team-1',
-      region_id: null,
-    })
-    expect(scope).toEqual({ orgWide: false, memberIds: ['rm-1'] })
   })
 })

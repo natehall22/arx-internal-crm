@@ -54,10 +54,15 @@ const ME = '11111111-1111-4111-8111-111111111111'
 const YOU = '22222222-2222-4222-8222-222222222222'
 const ZONE = 'America/Chicago' // test data only: a non-default zone proves the company's own zone is used
 
+// A pinned field knock (the board-door rule: pin with coordinates, not a CSV import). One pin per knock.
+const knock = (org_id: string, id: string, user_id: string, created_at: string) => ({
+  org_id, id, user_id, created_at, lead_id: `pin-${id}`, source: 'canvass', disposition: 'not_home', leads: { lat: 41.9, lng: -87.6 },
+})
+
 function seed(timezone: string | null = ZONE) {
   mockTables = {
     orgs: [{ id: ORG, timezone }, { id: OTHER_ORG, timezone: 'UTC' }],
-    rpt_canvass_doors: [],
+    canvass_knocks: [],
     rpt_inspection_sets: [],
     rpt_sales: [],
   }
@@ -86,11 +91,11 @@ describe('GET /api/me/training-stats', () => {
 
   it('returns only the caller\'s own counts in their own company, in the contract shape, with no money', async () => {
     at('2026-12-09T18:00:00Z') // noon in Chicago
-    mockTables.rpt_canvass_doors = [
-      { org_id: ORG, knock_id: 'k1', user_id: ME, knocked_at: '2026-12-09T15:00:00.000Z' },
-      { org_id: ORG, knock_id: 'k2', user_id: ME, knocked_at: '2026-12-09T16:00:00.000Z' },
-      { org_id: ORG, knock_id: 'k3', user_id: YOU, knocked_at: '2026-12-09T16:00:00.000Z' },
-      { org_id: OTHER_ORG, knock_id: 'k4', user_id: ME, knocked_at: '2026-12-09T16:00:00.000Z' },
+    mockTables.canvass_knocks = [
+      knock(ORG, 'k1', ME, '2026-12-09T15:00:00.000Z'),
+      knock(ORG, 'k2', ME, '2026-12-09T16:00:00.000Z'),
+      knock(ORG, 'k3', YOU, '2026-12-09T16:00:00.000Z'),
+      knock(OTHER_ORG, 'k4', ME, '2026-12-09T16:00:00.000Z'),
     ]
     mockTables.rpt_inspection_sets = [
       { org_id: ORG, appointment_id: 'a1', setter_user_id: ME, set_at: '2026-12-09T17:00:00.000Z' },
@@ -115,7 +120,7 @@ describe('GET /api/me/training-stats', () => {
       sales: { count: 2, firstSaleDate: '2026-12-05' },
     })
     // every read is fenced to the caller's company
-    for (const t of ['rpt_canvass_doors', 'rpt_inspection_sets', 'rpt_sales']) expect(mockQueried).toContain(`${t}.org_id=${ORG}`)
+    for (const t of ['canvass_knocks', 'rpt_inspection_sets', 'rpt_sales']) expect(mockQueried).toContain(`${t}.org_id=${ORG}`)
   })
 
   it('no sales yet = count 0, firstSaleDate null; a bad stored zone falls back to the app default', async () => {
@@ -128,10 +133,10 @@ describe('GET /api/me/training-stats', () => {
 
   it('"today" is the company\'s calendar day, not the UTC day (evening knocks count; yesterday evening does not)', async () => {
     at('2026-12-10T03:30:00Z') // 9:30pm Dec 9 in Chicago, already Dec 10 in UTC
-    mockTables.rpt_canvass_doors = [
-      { org_id: ORG, knock_id: 'k1', user_id: ME, knocked_at: '2026-12-09T05:59:59.000Z' }, // 11:59:59pm Dec 8 local
-      { org_id: ORG, knock_id: 'k2', user_id: ME, knocked_at: '2026-12-09T06:00:00.000Z' }, // midnight Dec 9 local
-      { org_id: ORG, knock_id: 'k3', user_id: ME, knocked_at: '2026-12-10T03:00:00.000Z' }, // 9pm Dec 9 local
+    mockTables.canvass_knocks = [
+      knock(ORG, 'k1', ME, '2026-12-09T05:59:59.000Z'), // 11:59:59pm Dec 8 local
+      knock(ORG, 'k2', ME, '2026-12-09T06:00:00.000Z'), // midnight Dec 9 local
+      knock(ORG, 'k3', ME, '2026-12-10T03:00:00.000Z'), // 9pm Dec 9 local
     ]
     mockTables.rpt_sales = [
       { org_id: ORG, contract_id: 'c1', opportunity_id: 'o1', setter_user_id: ME, closer_user_id: null, signed_at: '2026-12-10T02:00:00.000Z' },
@@ -150,11 +155,11 @@ describe('GET /api/me/training-stats', () => {
   ])('DST %s: the day edges follow the clock change', async (_label, now, ymd, firstInstant, lastInstant, nextDay) => {
     at(now)
     const before = new Date(new Date(firstInstant).getTime() - 1000).toISOString()
-    mockTables.rpt_canvass_doors = [
-      { org_id: ORG, knock_id: 'k0', user_id: ME, knocked_at: before },
-      { org_id: ORG, knock_id: 'k1', user_id: ME, knocked_at: firstInstant },
-      { org_id: ORG, knock_id: 'k2', user_id: ME, knocked_at: lastInstant },
-      { org_id: ORG, knock_id: 'k3', user_id: ME, knocked_at: nextDay },
+    mockTables.canvass_knocks = [
+      knock(ORG, 'k0', ME, before),
+      knock(ORG, 'k1', ME, firstInstant),
+      knock(ORG, 'k2', ME, lastInstant),
+      knock(ORG, 'k3', ME, nextDay),
     ]
     const body = await (await GET()).json()
     expect(body.date).toBe(ymd)

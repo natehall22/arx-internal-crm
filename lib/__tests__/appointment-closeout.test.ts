@@ -54,9 +54,9 @@ describe('Close out old appointments', () => {
 describe('reports', () => {
   it('closed-out appointments are not in the calendar (efficiency) denominator', async () => {
     const mk = (id: string, closed: boolean) => ({ org_id: ORG, appointment_id: id, closer_user_id: 'c1', scheduled_for: '2026-10-20T14:00:00Z', outcome_not_recorded_at: closed ? '2026-10-23T00:00:00Z' : null })
-    const db = createFakeDb({ rpt_appointments: [mk('a', false), mk('b', true)], rpt_canvass_doors: [], rpt_inspection_sets: [], rpt_sits: [], rpt_sales: [] })
+    const db = createFakeDb({ rpt_appointments: [mk('a', false), mk('b', true)], canvass_knocks: [], rpt_inspection_sets: [], rpt_sits: [], rpt_sales: [] })
     const rows = await fetchPeriodMetricRows(db.client, { orgId: ORG, startIso: '2026-10-18T04:00:00Z', endIso: '2026-10-25T04:00:00Z' })
-    expect(rows.calendar).toEqual([{ closer_user_id: 'c1' }])
+    expect(rows.calendar.map((r) => r.closer_user_id)).toEqual(['c1'])
   })
 })
 

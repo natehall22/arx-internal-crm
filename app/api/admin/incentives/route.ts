@@ -3,10 +3,13 @@ import { requireAuthApi } from '@/lib/auth'
 import { isOrgFeatureOn, orgFeatureOffResponse } from '@/lib/org-features-server'
 import { isSisuAdminRole } from '@/lib/sisu-admin-access'
 import { createServiceClient } from '@/lib/supabase/service'
+import { isPayrollAdminRole } from '@/lib/payroll-admin-access'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
+import { cleanHeatInput, heatDay, HEAT_METRICS } from '@/lib/sisu-heat-input'
 
 export const dynamic = 'force-dynamic'
 
-type AdminContext = { userId: string; orgId: string }
+type AdminContext = { userId: string; orgId: string; role: string }
 
 /**
  * Resolves the caller once — identity, active check, role and org in a single pass.
@@ -27,7 +30,7 @@ async function requireIncentivesAdmin(): Promise<AdminContext | NextResponse> {
   if (!profile.org_id) {
     return NextResponse.json({ error: 'No org found' }, { status: 400 })
   }
-  return { userId: profile.id, orgId: profile.org_id }
+  return { userId: profile.id, orgId: profile.org_id, role: profile.role }
 }
 
 /** Sisu incentives switched off (Settings → Features): heats/badges/payout reads and every write are refused. */
@@ -96,8 +99,18 @@ export async function GET(req: NextRequest) {
   const firstError = spiffsRes.error ?? cyclesRes.error ?? badgesRes.error ?? usersRes.error
   if (firstError) return NextResponse.json({ error: firstError.message }, { status: 500 })
 
+  // Heat dates are calendar days in the company's zone: the edit form shows these, never a UTC slice of the instant.
+  const zone = await loadOrgTimeZone(admin, orgId)
+  const heats = ((spiffsRes.data ?? []) as Array<Record<string, unknown>>).map((h) => ({
+    ...h,
+    starts_on: typeof h.starts_at === 'string' ? heatDay(h.starts_at, zone) : null,
+    ends_on: typeof h.ends_at === 'string' ? heatDay(h.ends_at, zone) : null,
+  }))
+
   return NextResponse.json({
-    heats: spiffsRes.data ?? [],
+    heats,
+    // What this person may set (the form hides what the route would refuse).
+    heatOptions: { metrics: HEAT_METRICS, canSetMoneyReward: isPayrollAdminRole(authResult.role) },
     cycles: cyclesRes.data ?? [],
     badges: badgesRes.data ?? [],
     users: usersRes.data ?? [],
@@ -119,11 +132,17 @@ export async function POST(req: NextRequest) {
   const orgId = authResult.orgId
 
   if (resource === 'heat_program') {
-    const allowed = ['name','description','trigger_metric','threshold','reward_type','reward_amount','reward_note','eligible_roles','is_public','starts_at','ends_at','status']
-    const insertData = Object.fromEntries(Object.entries(rest).filter(([k]) => allowed.includes(k)))
+    // ONE validator (lib/sisu-heat-input.ts): metric allowlist, company-zone days, threshold, status, roles, and only
+    // payroll admins may put money on a heat.
+    const cleaned = cleanHeatInput(rest, {
+      mode: 'create',
+      canSetMoney: isPayrollAdminRole(authResult.role),
+      timeZone: await loadOrgTimeZone(admin, orgId),
+    })
+    if (!cleaned.ok) return NextResponse.json({ error: cleaned.error }, { status: cleaned.status })
     const { data, error } = await admin
       .from('spiff_programs')
-      .insert({ ...insertData, org_id: orgId, created_by: authResult.userId })
+      .insert({ ...cleaned.row, org_id: orgId, created_by: authResult.userId })
       .select()
       .single()
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
@@ -210,11 +229,26 @@ export async function PATCH(req: NextRequest) {
   if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 })
 
   if (resource === 'heat_program') {
-    const allowed = ['name','description','trigger_metric','threshold','reward_type','reward_amount','reward_note','eligible_roles','is_public','starts_at','ends_at','status']
-    const updateData = Object.fromEntries(Object.entries(rest).filter(([k]) => allowed.includes(k)))
+    // The stored heat (this company's) decides what a partial edit results in: a one-sided date change or a new reward
+    // is checked against the whole heat, and an edit that leaves money on it needs a payroll admin.
+    const { data: existing, error: loadError } = await admin
+      .from('spiff_programs')
+      .select('reward_type, reward_amount, starts_at, ends_at')
+      .eq('id', id)
+      .eq('org_id', orgId)
+      .maybeSingle()
+    if (loadError) return NextResponse.json({ error: loadError.message }, { status: 500 })
+    if (!existing) return NextResponse.json({ error: 'Heat not found' }, { status: 404 })
+    const cleaned = cleanHeatInput(rest, {
+      mode: 'patch',
+      existing: { ...existing, reward_amount: existing.reward_amount != null ? Number(existing.reward_amount) : null },
+      canSetMoney: isPayrollAdminRole(authResult.role),
+      timeZone: await loadOrgTimeZone(admin, orgId),
+    })
+    if (!cleaned.ok) return NextResponse.json({ error: cleaned.error }, { status: cleaned.status })
     const { data, error } = await admin
       .from('spiff_programs')
-      .update(updateData)
+      .update(cleaned.row)
       .eq('id', id)
       .eq('org_id', orgId) // prevent cross-org modification
       .select()

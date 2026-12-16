@@ -8,10 +8,8 @@ import { createClient } from '@/lib/supabase/server'
 import Nav from '@/components/Nav'
 import IncentivesClient from './IncentivesClient'
 import { getDateRangeForTimeFrame } from '@/lib/date-ranges'
-import {
-  countClosedSalesForBadgeAward,
-} from '@/lib/sisu-monthly-closed-sales'
-import { countDoorsKnockedForBadgeAward } from '@/lib/sisu-weekly-doors'
+import { countDoorsForBadgeAward, countSalesForBadgeAward } from '@/lib/sisu-badge-counts'
+import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { countUserDoors, countUserInspectionsSet, countUserSales } from '@/lib/reporting/period-metrics'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -31,16 +29,17 @@ export default async function IncentivesPage() {
   await requireOrgFeaturePage(profile.org_id, 'incentives')
   const supabase = createClient()
 
-  const { start: weekStart, end: weekEnd } = getDateRangeForTimeFrame('week', 'America/New_York')
-  // Use ET so goal effective dates match the company's business timezone
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) // YYYY-MM-DD in ET
+  // The company's own week and day (orgs.timezone), so goal effective dates match its business day.
+  const admin = createServiceClient()
+  const zone = await loadOrgTimeZone(admin, profile.org_id)
+  const { start: weekStart, end: weekEnd } = getDateRangeForTimeFrame('week', zone)
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: zone }) // YYYY-MM-DD in the company zone
 
   const metricsAsOf = new Date().toISOString()
 
   // ── Live metrics ─────────────────────────────────────────────────────────────
 
   // This week's inspections set, doors and closed sales — the reporting views, like the dashboard and /reports.
-  const admin = createServiceClient()
   const weekRange = { start: weekStart, end: weekEnd }
   const [inspectionsSet, doorsKnocked, closedSales] = await Promise.all([
     countUserInspectionsSet(admin, profile.org_id, profile.id, weekRange),
@@ -49,8 +48,8 @@ export default async function IncentivesPage() {
   ])
 
   const [closedSalesMonth, doorsKnockedForBadge] = await Promise.all([
-    countClosedSalesForBadgeAward(admin, profile.org_id, profile.id),
-    countDoorsKnockedForBadgeAward(admin, profile.org_id, profile.id),
+    countSalesForBadgeAward(admin, profile.org_id, profile.id, zone),
+    countDoorsForBadgeAward(admin, profile.org_id, profile.id, zone),
   ])
 
   const liveMetrics: LiveMetrics = {
@@ -137,7 +136,8 @@ export default async function IncentivesPage() {
       ...s,
       currentValue: ach ? Number(ach.current_value) : 0,
       qualified: ach?.qualified ?? false,
-      payout_amount: ach?.payout_amount != null ? Number(ach.payout_amount) : null,
+      // Only a CASH heat carries an amount (a win pending payroll approval, not pay).
+      payout_amount: s.reward_type === 'cash' && ach?.payout_amount != null ? Number(ach.payout_amount) : null,
       payroll_pay_date: periodId ? payDateByPeriodId.get(periodId) ?? null : null,
     }
   })

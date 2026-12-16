@@ -14,7 +14,7 @@ import { classicTickers } from '@/lib/dashboard-tickers'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { getContactDispositionIdSet } from '@/lib/sales-metrics'
 import { fetchPeriodMetricRows, summarizePeriodRows } from '@/lib/reporting/period-metrics'
-import { shouldShowUserOnTeamLeaderboard } from '@/lib/dashboard-team-leaderboard'
+import { rankReps, teamScoreboard } from '@/lib/reporting/rankings'
 import { isOrgSuperuserRoleSlug, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { createServiceClient } from '@/lib/supabase/service'
 import { clientOrgProfile, loadOrgProfile } from '@/lib/org-profile'
@@ -289,103 +289,24 @@ export default async function DashboardPage() {
   // Fetch team member stats for managers/admins and team members
   const orgFeatures = await getOrgFeatures(profile.org_id)
   const canvassingOn = orgFeatures.canvassing
-  let teamMemberStats: any[] = []
-  let setterTeamStats: any[] = []
-  let closerTeamStats: any[] = []
-  const canViewTeamLeaderboard =
-    isAdmin || isSalesManager || isRegionalManager || !!profile.team_id
-
-  if (canViewTeamLeaderboard) {
-    let membersQuery = supabase
-      .from('users')
-      .select('id, full_name, role, show_in_reports, active')
-      .eq('org_id', profile.org_id)
-
-    if (isSalesManager && profile.team_id) {
-      membersQuery = membersQuery.eq('team_id', profile.team_id)
-    } else if (isRegionalManager && profile.region_id) {
-      const { data: regionTeams } = await supabase
-        .from('teams')
-        .select('id')
-        .eq('region_id', profile.region_id)
-      const teamIds = regionTeams?.map(t => t.id) || []
-      if (teamIds.length > 0) {
-        membersQuery = membersQuery.in('team_id', teamIds)
-      }
-    } else if (!isAdmin && !isSalesManager && !isRegionalManager && profile.team_id) {
-      membersQuery = membersQuery.eq('team_id', profile.team_id)
-    }
-
-    const { data: allMembers } = await membersQuery
-    // Setter stats only exist for door-knocking companies: otherwise setter rows are neither built nor sent to the browser.
-    const members = canvassingOn ? allMembers : (allMembers ?? []).filter((m) => !isSetterLikeRole(m.role))
-    
-    if (members && members.length > 0) {
-      const built: any[] = []
-      for (const member of members) {
-        // Leads attributed to this member (owner or frozen pin id if user was deleted)
-        const m = summarizePeriodRows(periodRows, new Set([member.id]), {
-          setterLane: isSetterLikeRole(member.role),
-          contactDispositionIdSet,
-        })
-        const { doors: rawDoors, contacts: rawContacts, inspectionsSet, inspectionsReceived, sits, sales: memberSalesCount } = m
-        const finalDoors = rawDoors
-        const finalContacts = rawContacts
-
-        const memberCloseRate = sits > 0 ? (memberSalesCount / sits * 100) : null
-        const memberApptsOnCalendar = m.calendar
-        const memberEfficiency =
-          memberApptsOnCalendar > 0 ? (memberSalesCount / memberApptsOnCalendar * 100) : null
-
-        const statsRow = {
-          id: member.id,
-          name: member.full_name || 'Unknown',
-          role: member.role,
-          doorsKnocked: finalDoors,
-          contacts: finalContacts,
-          inspectionsSet,
-          inspectionsReceived,
-          sits,
-          sales: memberSalesCount,
-          closeRate: memberCloseRate !== null ? memberCloseRate.toFixed(0) : '—',
-          efficiency: memberEfficiency !== null ? memberEfficiency.toFixed(0) : '—',
-        }
-
-        if (
-          shouldShowUserOnTeamLeaderboard(
-            { show_in_reports: member.show_in_reports, active: (member as { active?: boolean }).active },
-            statsRow
-          )
-        ) {
-          built.push(statsRow)
-        }
-      }
-
-      teamMemberStats = built
-
-      setterTeamStats = !canvassingOn ? [] : teamMemberStats
-        .filter((m) => isSetterLikeRole(m.role))
-        .sort((a, b) => {
-          if (b.inspectionsSet !== a.inspectionsSet) return b.inspectionsSet - a.inspectionsSet
-          if (b.sits !== a.sits) return b.sits - a.sits
-          if (b.sales !== a.sales) return b.sales - a.sales
-          return b.doorsKnocked - a.doorsKnocked
-        })
-
-      closerTeamStats = teamMemberStats
-        .filter((m) => !isSetterLikeRole(m.role))
-        .sort((a, b) => {
-          if (b.sales !== a.sales) return b.sales - a.sales
-          if (b.sits !== a.sits) return b.sits - a.sits
-          const crA = a.closeRate === '—' ? -1 : parseFloat(a.closeRate)
-          const crB = b.closeRate === '—' ? -1 : parseFloat(b.closeRate)
-          if (crB !== crA) return crB - crA
-          const effA = a.efficiency === '—' ? -1 : parseFloat(a.efficiency)
-          const effB = b.efficiency === '—' ? -1 : parseFloat(b.efficiency)
-          return effB - effA
-        })
-    }
-  }
+  // Team scoreboard: THE ranking function (lib/reporting/rankings.ts), the same one /api/dashboard/team-stats and the Sisu
+  // leaderboard read, over the rows already loaded above. Scope = the viewer's default (owners/admins the company,
+  // regional managers their region, everyone else their team in the manager chain), so everyone has a scoreboard.
+  const canViewTeamLeaderboard = true
+  const board = teamScoreboard(
+    await rankReps(createServiceClient(), {
+      orgId: profile.org_id,
+      viewer: { id: profile.id, role: profile.role },
+      period: { start: weekStart, end: weekEnd },
+      timeZone: orgTimeZone,
+      roster: 'everyone',
+      rows: periodRows,
+    })
+  )
+  // Setter stats only exist for door-knocking companies: otherwise setter rows are neither built nor sent to the browser.
+  const setterTeamStats = canvassingOn ? board.setterStats : []
+  const closerTeamStats = board.closerStats
+  const teamMemberStats = [...setterTeamStats, ...closerTeamStats]
 
   // Data is already filtered by date in queries, so use directly
   const mine = summarizePeriodRows(periodRows, isAdmin ? null : visibleIds, {

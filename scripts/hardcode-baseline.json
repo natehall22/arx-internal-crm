@@ -96,12 +96,6 @@
   "app/api/public/estimate/config/route.ts": {
     "brand": 1
   },
-  "app/api/sisu/incentives/route.ts": {
-    "timezone": 1
-  },
-  "app/api/sisu/leaderboard/route.ts": {
-    "timezone": 1
-  },
   "app/api/trial-signup/route.ts": {
     "brand": 1,
     "timezone": 1
@@ -135,9 +129,6 @@
   },
   "app/referral-partners/[id]/PartnerDetailClient.tsx": {
     "timezone": 1
-  },
-  "app/sisu/page.tsx": {
-    "timezone": 2
   },
   "app/terms/page.tsx": {
     "brand": 3
@@ -316,12 +307,6 @@
     "timezone": 1
   },
   "lib/setter-ramp-utils.ts": {
-    "timezone": 1
-  },
-  "lib/sisu-monthly-closed-sales.ts": {
-    "timezone": 1
-  },
-  "lib/sisu-weekly-doors.ts": {
     "timezone": 1
   },
   "lib/solar-roof-mask-facets.ts": {

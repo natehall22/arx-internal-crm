@@ -31,7 +31,6 @@
   "lib/canvass-territories.ts": 2,
   "lib/checkups.ts": 1,
   "lib/contact-scope.ts": 1,
-  "lib/dashboard-member-scope.ts": 1,
   "lib/data-health.ts": 1,
   "lib/effective-permissions.ts": 3,
   "lib/exterior-measure-api.ts": 2,

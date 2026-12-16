@@ -1,0 +1,303 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+
+import {
+  defaultLeaderboardScope,
+  loadOrgPeople,
+  resolveScopeMembers,
+  type LeaderboardScope,
+  type OrgPerson,
+} from '@/lib/dashboard-member-scope'
+import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
+import { shouldShowUserOnTeamLeaderboard } from '@/lib/dashboard-team-leaderboard'
+import { startOfDay } from 'date-fns'
+import { fromZonedTime, toZonedTime } from 'date-fns-tz'
+import { isInsideSalesRoleLike } from '@/lib/inside-sales-follow-up'
+import {
+  fetchPeriodMetricRows,
+  getContactDispositionIdSet,
+  periodRowsBefore,
+  summarizePeriodRows,
+  type PeriodMetricRows,
+  type PeriodStats,
+} from '@/lib/reporting/period-metrics'
+
+/**
+ * THE ranking function (owner decision, Nathan 2026-12-15): (company, viewer, scope, period, metric) → ranked rows.
+ * The Sisu leaderboard (web + iPhone), the dashboard Team scoreboard and heats all read their numbers here; nobody
+ * counts doors, sets, sits or sales on their own.
+ *
+ *  - Metrics are COUNTS only: doors, contacts, appointments set, appointments sat, sales. No revenue, no pay.
+ *  - Ties share a rank (1, 1, 3); tied people are listed by name.
+ *  - Movement: `previous_rank` = the rank on the same board with only what had happened before the start of the
+ *    period's last day (today for a current period) — "where you stood this morning". A one-day period has none.
+ */
+
+export const RANK_METRICS = ['doors', 'contacts', 'set', 'sat', 'sales'] as const
+export type RankMetric = (typeof RANK_METRICS)[number]
+export function isRankMetric(v: unknown): v is RankMetric {
+  return typeof v === 'string' && (RANK_METRICS as readonly string[]).includes(v)
+}
+
+export type Lane = 'setters' | 'closers'
+
+/** Roles ranked with closers on the Sisu board (setter-lane roles are decided by {@link laneForPerson}). */
+const CLOSER_ROLES = new Set(['closer', 'sales_rep', 'rep', 'sales_manager', 'regional_manager'])
+
+/**
+ * Which board a person competes on: setters (canvassers, setters, setter managers, regional setter managers, inside
+ * sales / call center by role or custom-role name) rank on appointments set; closers (closers, sales reps, sales and
+ * regional managers) on sales. Owners, admins, operations, subs and field techs are not on the Sisu boards (null).
+ */
+export function laneForPerson(person: { role: string; customRoleName?: string | null; customRoleDisplayName?: string | null }): Lane | null {
+  const role = String(person.role ?? '').toLowerCase().trim()
+  if (isSetterLikeRole(role) || role === 'regional_setter_manager') return 'setters'
+  if (isInsideSalesRoleLike({ role, customRoleName: person.customRoleName, customRoleDisplayName: person.customRoleDisplayName })) return 'setters'
+  if (CLOSER_ROLES.has(role)) return 'closers'
+  return null
+}
+
+export type RankedRow = {
+  user_id: string
+  full_name: string
+  role: string
+  lane: Lane
+  doors: number
+  contacts: number
+  set: number
+  sat: number
+  sales: number
+  /** Dashboard only: inspections booked with this closer, and appointments on their calendar (counts). */
+  inspectionsReceived: number
+  calendar: number
+  primary_metric: number
+  rank: number
+  previous_rank: number | null
+  /** previous_rank − rank: positive = moved up. Null when there is nothing to compare. */
+  rank_change: number | null
+  /** primary_metric before the movement cutoff (null when there is none). */
+  primary_metric_previous: number | null
+}
+
+export type Rankings = {
+  scope: LeaderboardScope
+  scopeFallback: boolean
+  start: string
+  end: string
+  /** Movement compares against this instant; null for a one-day period. */
+  movementSince: string | null
+  /** 'today' when the period is still running, 'last_day' for a past period, null when there is no movement. */
+  movementWindow: 'today' | 'last_day' | null
+  setters: RankedRow[]
+  closers: RankedRow[]
+  /** Distinct deals in the period: sits company-wide, sales touching the people on this board. */
+  sitOpportunities: number
+  saleOpportunities: number
+}
+
+export const metricOf = (stats: PeriodStats, metric: RankMetric): number =>
+  metric === 'doors'
+    ? stats.doors
+    : metric === 'contacts'
+      ? stats.contacts
+      : metric === 'set'
+        ? stats.inspectionsSet
+        : metric === 'sat'
+          ? stats.sits
+          : stats.sales
+
+/** Competition ranking on `value` (ties share a rank), tied people by name. Pure. */
+export function assignRanks<T extends { full_name: string; value: number }>(rows: T[]): Array<T & { rank: number }> {
+  const sorted = [...rows].sort((a, b) => b.value - a.value || a.full_name.localeCompare(b.full_name))
+  let rank = 0
+  let prev: number | null = null
+  return sorted.map((r, i) => {
+    if (prev === null || r.value !== prev) rank = i + 1
+    prev = r.value
+    return { ...r, rank }
+  })
+}
+
+/** Start of the local day that holds the period's last instant (now for a running period). Pure given `now`. */
+export function movementCutoff(start: Date, end: Date, timeZone: string, now: Date = new Date()): { since: string | null; window: 'today' | 'last_day' | null } {
+  const running = now.getTime() < end.getTime()
+  const lastInstant = running ? now : new Date(end.getTime() - 1)
+  const dayStart = startOfLocalDay(lastInstant, timeZone)
+  if (dayStart.getTime() <= start.getTime()) return { since: null, window: null }
+  return { since: dayStart.toISOString(), window: running ? 'today' : 'last_day' }
+}
+
+function startOfLocalDay(at: Date, timeZone: string): Date {
+  // The zone database (date-fns-tz), right on both clock-change days.
+  return fromZonedTime(startOfDay(toZonedTime(at, timeZone)), timeZone)
+}
+
+export type RankArgs = {
+  orgId: string
+  viewer: { id: string; role: string }
+  /** Left out = the viewer's default ({@link defaultLeaderboardScope}). */
+  scope?: LeaderboardScope | null
+  period: { start: Date; end: Date }
+  timeZone: string
+  /** Ranked metric for both boards; left out = setters on appointments set, closers on sales. */
+  rankBy?: RankMetric | null
+  /** `competitors` (Sisu): only people with a board lane. `everyone` (dashboard): every person, non-setters with closers. */
+  roster: 'competitors' | 'everyone'
+  /** Already-read rows for the period (heats pass receipt-time rows); left out = read here. */
+  rows?: PeriodMetricRows
+  now?: Date
+}
+
+/** Custom-role names for the people who have one (inside sales is a custom role at most companies). */
+async function loadCustomRoleNames(admin: SupabaseClient, orgId: string, people: OrgPerson[]) {
+  const names = new Map<string, { name: string | null; display_name: string | null }>()
+  if (!people.some((p) => p.custom_role_id)) return names
+  const { data } = await admin.from('custom_roles').select('id, name, display_name').eq('org_id', orgId)
+  for (const r of (data ?? []) as Array<{ id: string; name: string | null; display_name: string | null }>) names.set(r.id, r)
+  return names
+}
+
+export async function rankReps(admin: SupabaseClient, args: RankArgs): Promise<Rankings> {
+  const scope = args.scope ?? defaultLeaderboardScope(args.viewer.role)
+  const [people, rows, orgRow] = await Promise.all([
+    loadOrgPeople(admin, args.orgId),
+    args.rows
+      ? Promise.resolve(args.rows)
+      : fetchPeriodMetricRows(admin, { orgId: args.orgId, startIso: args.period.start.toISOString(), endIso: args.period.end.toISOString() }),
+    admin.from('orgs').select('settings').eq('id', args.orgId).maybeSingle(),
+  ])
+  const contactDispositionIdSet = getContactDispositionIdSet(
+    ((orgRow.data as { settings?: { canvass_dispositions?: unknown[] } } | null)?.settings?.canvass_dispositions ?? null) as never
+  )
+  const customRoles = await loadCustomRoleNames(admin, args.orgId, people)
+  const resolved = resolveScopeMembers(people, args.viewer.id, scope)
+  const movement = movementCutoff(args.period.start, args.period.end, args.timeZone, args.now)
+  const before = movement.since ? periodRowsBefore(rows, movement.since) : null
+
+  type Candidate = { person: OrgPerson; lane: Lane; stats: PeriodStats; prevStats: PeriodStats | null }
+  const candidates: Candidate[] = []
+  for (const person of people) {
+    if (!resolved.memberIds.has(person.id)) continue
+    const cr = person.custom_role_id ? customRoles.get(person.custom_role_id) : undefined
+    const boardLane = laneForPerson({ role: person.role, customRoleName: cr?.name, customRoleDisplayName: cr?.display_name })
+    const lane: Lane | null = boardLane ?? (args.roster === 'everyone' ? 'closers' : null)
+    if (!lane) continue
+    const opts = { setterLane: lane === 'setters', contactDispositionIdSet }
+    const only = new Set([person.id])
+    const stats = summarizePeriodRows(rows, only, opts)
+    // Inactive / hidden people only appear with credited activity in the window (same rule as before).
+    if (
+      !shouldShowUserOnTeamLeaderboard(person, {
+        doorsKnocked: stats.doors,
+        contacts: stats.contacts,
+        inspectionsSet: stats.inspectionsSet,
+        inspectionsReceived: stats.inspectionsReceived,
+        sits: stats.sits,
+        sales: stats.sales,
+      })
+    )
+      continue
+    candidates.push({ person, lane, stats, prevStats: before ? summarizePeriodRows(before, only, opts) : null })
+  }
+
+  const board = (lane: Lane): RankedRow[] => {
+    const metric: RankMetric = args.rankBy ?? (lane === 'setters' ? 'set' : 'sales')
+    const mine = candidates.filter((c) => c.lane === lane)
+    const name = (c: Candidate) => c.person.full_name || 'Unknown'
+    const nowRanks = assignRanks(mine.map((c) => ({ c, full_name: name(c), value: metricOf(c.stats, metric) })))
+    const prevRank = new Map<string, number>()
+    if (before) {
+      for (const r of assignRanks(mine.map((c) => ({ c, full_name: name(c), value: metricOf(c.prevStats as PeriodStats, metric) })))) {
+        prevRank.set(r.c.person.id, r.rank)
+      }
+    }
+    return nowRanks.map(({ c, rank, value }) => {
+      const previous = before ? prevRank.get(c.person.id) ?? null : null
+      return {
+        user_id: c.person.id,
+        full_name: name(c),
+        role: c.person.role,
+        lane,
+        doors: c.stats.doors,
+        contacts: c.stats.contacts,
+        set: c.stats.inspectionsSet,
+        sat: c.stats.sits,
+        sales: c.stats.sales,
+        inspectionsReceived: c.stats.inspectionsReceived,
+        calendar: c.stats.calendar,
+        primary_metric: value,
+        rank,
+        previous_rank: previous,
+        rank_change: previous === null ? null : previous - rank,
+        primary_metric_previous: c.prevStats ? metricOf(c.prevStats, metric) : null,
+      }
+    })
+  }
+
+  const ids = new Set(candidates.map((c) => c.person.id))
+  return {
+    scope,
+    scopeFallback: resolved.fallback,
+    start: args.period.start.toISOString(),
+    end: args.period.end.toISOString(),
+    movementSince: movement.since,
+    movementWindow: movement.window,
+    setters: board('setters'),
+    closers: board('closers'),
+    sitOpportunities: rows.sits.length,
+    saleOpportunities: new Set(rows.sales.filter((r) => ids.has(r.closer_user_id ?? '') || ids.has(r.setter_user_id ?? '')).map((r) => r.opportunity_id)).size,
+  }
+}
+
+/** One dashboard Team scoreboard row (counts and count-based rates; never dollars). */
+export type TeamStatRow = {
+  id: string
+  name: string
+  role: string
+  rank: number
+  doorsKnocked: number
+  contacts: number
+  inspectionsSet: number
+  /** Appointments booked with this closer in the period (reassignment moves credit). */
+  inspectionsReceived: number
+  sits: number
+  sales: number
+  closeRate: string
+  efficiency: string
+  /** Motion data (same as the Sisu board): rank at the start of the period's last day, and the change since. */
+  previousRank: number | null
+  rankChange: number | null
+}
+
+/** The dashboard Team scoreboard's shape, from the one ranking (the card itself is unchanged). */
+export function teamScoreboard(ranked: Rankings): {
+  teamMemberStats: TeamStatRow[]
+  setterStats: TeamStatRow[]
+  closerStats: TeamStatRow[]
+  distinctDealCounts: { sitOpportunitiesInPeriod: number; saleOpportunitiesInPeriod: number }
+} {
+  const pct = (n: number, d: number) => (d > 0 ? ((n / d) * 100).toFixed(0) : '—')
+  const row = (r: RankedRow): TeamStatRow => ({
+    id: r.user_id,
+    name: r.full_name,
+    role: r.role,
+    rank: r.rank,
+    doorsKnocked: r.doors,
+    contacts: r.contacts,
+    inspectionsSet: r.set,
+    inspectionsReceived: r.inspectionsReceived,
+    sits: r.sat,
+    sales: r.sales,
+    closeRate: pct(r.sales, r.sat),
+    efficiency: pct(r.sales, r.calendar),
+    previousRank: r.previous_rank,
+    rankChange: r.rank_change,
+  })
+  const setterStats = ranked.setters.map(row)
+  const closerStats = ranked.closers.map(row)
+  return {
+    teamMemberStats: [...setterStats, ...closerStats],
+    setterStats,
+    closerStats,
+    distinctDealCounts: { sitOpportunitiesInPeriod: ranked.sitOpportunities, saleOpportunitiesInPeriod: ranked.saleOpportunities },
+  }
+}
