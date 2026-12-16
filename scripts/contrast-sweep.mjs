@@ -580,7 +580,7 @@ if (REPORT || VERBOSE || !CHECK) {
 //   - never white text on a bg-brand-{50,100,200,500,600} fill (use 700+; disabled primaries use opacity, not a light fill)
 //   - never text-brand-{500,600} on a light surface (use 700+) and never text-brand-200 (use 100 on a dark fill, 800+ on white)
 // Dark-themed files and `contrast-ok` lines are left alone.
-const BRAND_DARK_FILES = [/^app\/sisu\/IncentivesClient\.tsx$/, /^app\/admin\/sisu\/SisuHubNav\.tsx$/, /canvass/, /roof-measure/, /pdf/i, /(^|\/)__tests__\//]
+const BRAND_DARK_FILES = [/^app\/admin\/sisu\/SisuHubNav\.tsx$/, /canvass/, /roof-measure/, /pdf/i, /(^|\/)__tests__\//]
 const DARK_LINE = /bg-(gray|slate|zinc)-[789]00|bg-black|bg-ink|bg-brand-[789]00|from-gray-9|bg-\[#[0-3]/
 const brandLight = '(?:50|100|200|500|600)'
 const BRAND_WHITE_ON_LIGHT = new RegExp(`(?<![\\w-])(?:[a-z0-9-]+:)*bg-brand-${brandLight}(?![\\w/-])`)
@@ -646,6 +646,39 @@ for (const file of listFiles()) {
     if (LIGHT_DIS_TEXT.test(line) && LIGHT_DIS_BG.test(line)) brandViolations.push(`${file}:${i + 1} light disabled:text on a light disabled:bg (use disabled:text-ink)`)
     // Dark text that stays dark when disabled looks enabled: disabled:text-ink needs a disabled:bg-* fill (or disabled:no-underline on a link) beside it (2026-12-15).
     if (/(?<![\w-])disabled:text-ink(?![\w-])/.test(line) && !/(?<![\w-])disabled:(?:hover:)?bg-|(?<![\w-])disabled:no-underline/.test(line)) brandViolations.push(`${file}:${i + 1} disabled:text-ink without a disabled:bg-* fill (dark text alone looks enabled; add disabled:bg-gray-200 disabled:cursor-not-allowed)`)
+  })
+}
+// ---------- dark pages and dark <select> (2026-12-15, /sisu shipped dark and unreadable) ----------
+// The sweep above SKIPS any file it judges dark-themed, so a whole page could be built dark and never be checked (/sisu was). So:
+//   - a page root (`min-h-screen` + a dark bg) is only allowed in the files listed here; every other page is light with dark text
+//   - a <select> with a dark fill is invisible: app/globals.css forces `select { color: #111827 !important }`, so text-white loses
+const DARK_PAGE_ALLOWED = [/^app\/admin\/sisu\/layout\.tsx$/, /^app\/tools\/roof-measure\//, /canvass/, /^app\/login\//, /^app\/dev-harness\//, /(^|\/)__tests__\//, /\.test\.tsx?$/]
+const DARK_ROOT = /min-h-screen[^"'`]*\bbg-(?:gray|slate|zinc|neutral|stone)-(?:8|9)\d0\b|min-h-screen[^"'`]*\bbg-black\b|\bbg-(?:gray|slate|zinc|neutral|stone)-(?:8|9)\d0\b[^"'`]*min-h-screen/
+const DARK_FILL = /(?<![\w-])bg-(?:(?:gray|zinc|neutral|stone)-(?:6|7|8|9)\d0|black)(?![\w-])/ // slate-900/950 selects are handled by a dedicated globals.css rule
+for (const file of listFiles()) {
+  if (!/^app\//.test(file) || DARK_PAGE_ALLOWED.some((re) => re.test(file))) continue
+  let src
+  try { src = readFileSync(file, 'utf8') } catch { continue }
+  const lines = src.split('\n')
+  lines.forEach((line, i) => {
+    if (/contrast-ok/.test(line) || (i > 0 && /contrast-ok/.test(lines[i - 1]))) return
+    if (DARK_ROOT.test(line)) brandViolations.push(`${file}:${i + 1} dark page background (the app is light with dark text; use bg-surface-subtle / bg-white, or add the file to DARK_PAGE_ALLOWED with a reason)`)
+  })
+}
+for (const file of listFiles()) {
+  if (EXCLUDED_PATH.some(([re]) => re.test(file)) || /(^|\/)__tests__\//.test(file) || /roof-measure/.test(file)) continue
+  let src
+  try { src = readFileSync(file, 'utf8') } catch { continue }
+  if (!src.includes('<select')) continue
+  const lines = src.split('\n')
+  lines.forEach((line, i) => {
+    if (!line.includes('<select')) return
+    // the tag's className: a literal in the next lines of the tag, or a `className={name}` resolved to `const name = '...'` in the file
+    const tag = lines.slice(i, i + 12).join(' ').replace(/=>/g, '').split('>')[0]
+    let cls = (tag.match(/className="([^"]*)"/) || [])[1] ?? ''
+    const ref = tag.match(/className=\{(\w+)\}/)
+    if (ref) cls += ' ' + ((src.match(new RegExp(`const ${ref[1]}\\s*=\\s*\\n?\\s*['"\`]([^'"\`]*)['"\`]`)) || [])[1] ?? '')
+    if (DARK_FILL.test(cls) && !/contrast-ok/.test(line) && !(i > 0 && /contrast-ok/.test(lines[i - 1]))) brandViolations.push(`${file}:${i + 1} <select> with a dark fill: globals.css forces dark text on every select, so it shows an empty box (use bg-white text-ink)`)
   })
 }
 if (CHECK && brandViolations.length) {

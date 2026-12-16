@@ -127,3 +127,6 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-15 · Moving always-on content (chip, line) into a component with early returns can hide it; check every early return.
 - 2026-12-15 · Grep remote branches' known-redundancy.md before taking a KR number (`git show <branch>:docs/rules/known-redundancy.md`).
 - 2026-12-15 · A helper documented as "THE one" must replace every copy in the same change (grep the URL shape / literal across app, components and lib).
+- 2026-12-15 · /sisu shipped as a whole dark page (gray-950 + text-white) and `contrast-sweep` skipped it as a "dark-themed file", so nothing was ever checked. A page that is dark by design is the bug: the sweep now fails a `min-h-screen` dark root outside `DARK_PAGE_ALLOWED`. Never exempt a whole file from the contrast rules.
+- 2026-12-15 · `app/globals.css` forces `select { color: #111827 !important }`: a `<select>` with a dark fill and `text-white` shows an empty box. Selects are `bg-white text-ink`; the sweep flags a dark-filled select.
+- 2026-12-15 · A logo SVG with a white fill (`/brand/sisu-logo.svg`) vanishes when the page goes light. When changing a page's surface, open every image on it; use a `-dark` variant.

@@ -491,7 +491,7 @@
     "radius": 27
   },
   "app/sisu/loading.tsx": {
-    "radius": 17
+    "radius": 15
   },
   "app/subs/jobs/SubJobsClient.tsx": {
     "card": 4,

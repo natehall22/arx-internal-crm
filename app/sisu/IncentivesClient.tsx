@@ -55,7 +55,7 @@ function formatBonusChipLabel(bonus: ApprovedBonus): string {
 function DataRecencyLabel({ asOf }: { asOf: Date | string | null | undefined }) {
   if (!asOf) return null
   return (
-    <p className="text-[10px] font-medium uppercase tracking-wide text-gray-500">
+    <p className="text-[10px] font-medium uppercase tracking-wide text-gray-600">
       Updated {formatDataRecency(asOf)}
     </p>
   )
@@ -67,8 +67,8 @@ function OnPaceChip({ onPace, label }: { onPace: boolean | null; label: string }
     <span
       className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${
         onPace
-          ? 'border-emerald-500/40 bg-emerald-950/50 text-emerald-300'
-          : 'border-red-500/40 bg-red-950/40 text-red-300'
+          ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+          : 'border-red-600 bg-red-50 text-red-700'
       }`}
     >
       {onPace ? 'On pace' : 'Behind pace'} · {label}
@@ -116,11 +116,11 @@ function initialsFromName(fullName: string) {
 }
 
 function rankBubbleClass(entry: LeaderboardEntry, isCurrentUser: boolean) {
-  if (entry.rank === 1) return 'bg-amber-500 text-white'
-  if (entry.rank === 2) return 'bg-gray-400 text-gray-900'
+  if (entry.rank === 1) return 'bg-amber-500 text-ink'
+  if (entry.rank === 2) return 'bg-gray-300 text-gray-900'
   if (entry.rank === 3) return 'bg-amber-700 text-white'
   if (isCurrentUser) return 'bg-brand-700 text-white'
-  return 'bg-gray-800 text-gray-300'
+  return 'bg-gray-200 text-gray-700'
 }
 
 function formatRoleLabel(role: string) {
@@ -187,7 +187,7 @@ function EarnedTrophyBadge({
 
   return (
     <div
-      className="rounded-2xl border p-4 flex flex-col items-center gap-2 text-center bg-gradient-to-b from-gray-900 to-gray-950"
+      className="rounded-2xl border p-4 flex flex-col items-center gap-2 text-center bg-gradient-to-b from-white to-surface-subtle"
       style={{
         borderColor: `${colorHex}66`,
         boxShadow: `0 0 20px ${colorHex}20`,
@@ -199,9 +199,9 @@ function EarnedTrophyBadge({
       >
         <BadgeIcon badge={badgeStub} size="lg" />
       </div>
-      <p className="text-sm font-bold text-white leading-tight line-clamp-2">{name}</p>
-      {earnedDate && <p className="text-xs text-amber-400/70">Earned {earnedDate}</p>}
-      <span className="text-[9px] font-black uppercase tracking-widest text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 rounded-full px-2 py-0.5">
+      <p className="text-sm font-bold text-ink leading-tight line-clamp-2">{name}</p>
+      {earnedDate && <p className="text-xs text-amber-800">Earned {earnedDate}</p>}
+      <span className="text-[9px] font-black uppercase tracking-widest text-emerald-700 bg-emerald-50 border border-emerald-600 rounded-full px-2 py-0.5">
         EARNED
       </span>
     </div>
@@ -271,13 +271,13 @@ function RepProfileModal({
       role="presentation"
     >
       <div
-        className="w-full max-w-lg rounded-t-3xl bg-gray-950 border-t border-gray-800 p-6 pb-10 max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-lg rounded-t-3xl bg-white border-t border-surface-line p-6 pb-10 max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label={`${entry.full_name} profile`}
       >
-        <div className="mx-auto mb-5 h-1 w-10 rounded-full bg-gray-700" />
+        <div className="mx-auto mb-5 h-1 w-10 rounded-full bg-gray-300" />
 
         <div className="flex items-center gap-3 mb-5">
           <div
@@ -291,8 +291,8 @@ function RepProfileModal({
             {initialsFromName(entry.full_name)}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-lg font-black text-white truncate">{entry.full_name}</p>
-            <span className="inline-flex mt-1 rounded-full border border-gray-700 bg-gray-900 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-gray-300">
+            <p className="text-lg font-black text-ink truncate">{entry.full_name}</p>
+            <span className="inline-flex mt-1 rounded-full border border-gray-300 bg-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-gray-700">
               {formatRoleLabel(entry.role)}
             </span>
           </div>
@@ -304,21 +304,21 @@ function RepProfileModal({
           <StatChip label="Badges" value={badgeCount} />
         </div>
 
-        <h3 className="text-sm font-black text-amber-400 mb-3">🏆 Trophy Case</h3>
+        <h3 className="text-sm font-black text-amber-700 mb-3">🏆 Trophy Case</h3>
 
         {loading ? (
           <div className="grid grid-cols-3 gap-3">
             {[0, 1, 2].map((i) => (
               <div
                 key={i}
-                className="rounded-2xl border border-gray-800 bg-gray-900 p-4 h-32 animate-pulse"
+                className="rounded-2xl border border-surface-line bg-white p-4 h-32 animate-pulse"
               />
             ))}
           </div>
         ) : error ? (
-          <p className="text-sm text-gray-400 italic">Could not load badges.</p>
+          <p className="text-sm text-gray-600 italic">Could not load badges.</p>
         ) : badges.length === 0 ? (
-          <p className="text-sm text-gray-400 italic">No badges yet — on the climb.</p>
+          <p className="text-sm text-gray-600 italic">No badges yet — on the climb.</p>
         ) : (
           <div className="grid grid-cols-3 gap-3">
             {badges.map((b) => (
@@ -351,7 +351,7 @@ function ProgressBar({
 }) {
   const clamped = clamp100(pct)
   return (
-    <div className={`w-full ${height} rounded-full bg-gray-800 overflow-hidden`}>
+    <div className={`w-full ${height} rounded-full bg-gray-200 overflow-hidden`}>
       <div
         className={`h-full rounded-full ${colorClass} transition-all duration-700 ease-out`}
         style={{ width: `${clamped}%` }}
@@ -376,11 +376,11 @@ function StatChip({
   return (
     <div
       className={`min-w-[5.5rem] flex-1 rounded-xl p-3 text-center ${
-        accent ? 'bg-brand-900/40 border border-brand-800/50' : 'bg-gray-800/60 border border-gray-700/40'
+        accent ? 'bg-brand-50 border border-brand-200' : 'bg-gray-100 border border-surface-line'
       }`}
     >
-      <div className="text-lg sm:text-xl font-bold text-white truncate">{value}</div>
-      <div className="text-xs text-gray-300 mt-0.5 truncate">{label}</div>
+      <div className="text-lg sm:text-xl font-bold text-ink truncate">{value}</div>
+      <div className="text-xs text-gray-700 mt-0.5 truncate">{label}</div>
       {updatedAt != null && (
         <div className="mt-1">
           <DataRecencyLabel asOf={updatedAt} />
@@ -451,7 +451,7 @@ function ThisWeekHero({
 
   return (
     <section
-      className="rounded-2xl overflow-hidden border border-gray-800"
+      className="rounded-2xl overflow-hidden border border-surface-line"
       style={{
         background: 'linear-gradient(135deg, #1a1040 0%, #0f172a 60%, #0c1a2e 100%)',
       }}
@@ -463,12 +463,12 @@ function ThisWeekHero({
         {/* Dominant earnings display */}
         <div className="text-center mb-5">
           <p
-            className="text-5xl sm:text-6xl font-black text-amber-400 leading-none tracking-tight"
+            className="text-5xl sm:text-6xl font-black text-amber-700 leading-none tracking-tight"
             style={{ filter: 'drop-shadow(0 0 40px rgba(251,146,60,0.4))' }}
           >
             ${earnedFromHeats.toLocaleString()}
           </p>
-          <p className="text-sm font-semibold text-amber-200/80 mt-2 uppercase tracking-widest">
+          <p className="text-sm font-semibold text-amber-800 mt-2 uppercase tracking-widest">
             earned this period
           </p>
           <div className="mt-2">
@@ -481,25 +481,25 @@ function ThisWeekHero({
           <button
             type="button"
             onClick={onOpenLeaderboard}
-            className="w-full mb-6 rounded-xl border border-brand-500/40 bg-brand-900/50 px-4 py-3 text-left transition hover:border-brand-500/60 hover:bg-brand-900/70 active:scale-[0.99]"
+            className="w-full mb-6 rounded-xl border border-brand-600 bg-brand-50 px-4 py-3 text-left transition hover:border-brand-700 hover:bg-brand-100 active:scale-[0.99]"
           >
             <div className="flex items-center justify-between gap-3">
-              <p className="text-sm font-bold text-white">
+              <p className="text-sm font-bold text-ink">
                 #{myRankEntry.rank} {roleTab === 'setters' ? 'Setters' : 'Closers'}
                 {myRankEntry.rank > 1 && gapBehind > 0 && personAbove != null && (
-                  <span className="text-brand-500 font-medium">
+                  <span className="text-brand-700 font-medium">
                     {' '}
                     · {gapBehind} behind {firstNameOnly(personAbove.full_name)}
                   </span>
                 )}
                 {myRankEntry.rank === 1 && (
-                  <span className="text-amber-300 font-medium"> · Leading the pack</span>
+                  <span className="text-amber-800 font-medium"> · Leading the pack</span>
                 )}
               </p>
-              <span className="text-xs font-semibold text-brand-500 shrink-0">View →</span>
+              <span className="text-xs font-semibold text-brand-700 shrink-0">View →</span>
             </div>
             {leaderboardAsOf != null && (
-              <p className="mt-1.5 text-[10px] text-brand-700/70 uppercase tracking-wide">
+              <p className="mt-1.5 text-[10px] text-brand-800 uppercase tracking-wide">
                 Rankings updated {formatDataRecency(leaderboardAsOf)}
               </p>
             )}
@@ -513,31 +513,31 @@ function ThisWeekHero({
         {/* Primary metric with electric indigo glow */}
         <div className="flex flex-wrap items-end gap-2 sm:gap-3 mb-1">
           <span
-            className="text-5xl sm:text-6xl font-black text-white leading-none"
+            className="text-5xl sm:text-6xl font-black text-ink leading-none"
             style={{ filter: 'drop-shadow(0 0 28px rgba(99,102,241,0.55))' }}
           >
             {primaryValue}
           </span>
           {primaryGoal != null && (
-            <span className="text-2xl font-bold text-gray-400 mb-1">/ {primaryGoal}</span>
+            <span className="text-2xl font-bold text-gray-600 mb-1">/ {primaryGoal}</span>
           )}
         </div>
 
-        <p className="text-sm font-semibold text-gray-200 mb-4">{primaryLabel}</p>
+        <p className="text-sm font-semibold text-gray-800 mb-4">{primaryLabel}</p>
 
         {/* Progress bar */}
         {pct != null ? (
           <>
             <ProgressBar pct={pct} colorClass={barColor} height="h-3" />
-            <p className="text-xs text-gray-300 mt-2">
+            <p className="text-xs text-gray-700 mt-2">
               {primaryValue} of {primaryGoal} —{' '}
               <span
                 className={
                   pct >= 80
-                    ? 'text-emerald-400 font-semibold'
+                    ? 'text-emerald-700 font-semibold'
                     : pct >= 50
-                    ? 'text-amber-400 font-semibold'
-                    : 'text-blue-400 font-semibold'
+                    ? 'text-amber-700 font-semibold'
+                    : 'text-blue-700 font-semibold'
                 }
               >
                 {Math.round(pct)}% to goal
@@ -545,7 +545,7 @@ function ThisWeekHero({
             </p>
           </>
         ) : (
-          <p className="text-xs text-gray-300 mt-1">No goal set — contact your manager to set a target.</p>
+          <p className="text-xs text-gray-700 mt-1">No goal set — contact your manager to set a target.</p>
         )}
 
         {/* On-pace signal */}
@@ -867,19 +867,19 @@ function SpiffCard({
     ? 'border-red-500 animate-pulse shadow-[0_0_24px_rgba(239,68,68,0.35)]'
     : isHurry
     ? 'border-amber-500 shadow-[0_0_16px_rgba(245,158,11,0.2)]'
-    : 'border-gray-700/60'
+    : 'border-gray-300'
 
   return (
     <div
       className={`relative flex-shrink-0 w-[min(18rem,85vw)] sm:w-72 rounded-2xl border p-5 flex flex-col gap-3 transition-all ${
         spiff.qualified
-          ? 'border-emerald-500/60 bg-gradient-to-br from-emerald-950/60 to-gray-900 shadow-[0_0_20px_rgba(16,185,129,0.15)]'
-          : `${urgencyBorderClass} bg-gray-900`
+          ? 'border-emerald-600 bg-gradient-to-br from-emerald-50 to-white shadow-[0_0_20px_rgba(16,185,129,0.15)]'
+          : `${urgencyBorderClass} bg-white`
       } ${isQualificationFlashing ? 'ring-2 ring-emerald-400' : 'ring-0 ring-transparent'}`}
     >
       {/* Urgency badge */}
       {isLastChance && (
-        <div className="absolute top-3 left-3 rounded-full bg-red-500 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white shadow-lg">
+        <div className="absolute top-3 left-3 rounded-full bg-red-600 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white shadow-lg">
           LAST CHANCE
         </div>
       )}
@@ -891,7 +891,7 @@ function SpiffCard({
 
       {/* Qualified badge */}
       {spiff.qualified && (
-        <div className="absolute top-4 right-4 flex items-center justify-center w-8 h-8 rounded-full bg-emerald-500 shadow-lg">
+        <div className="absolute top-4 right-4 flex items-center justify-center w-8 h-8 rounded-full bg-emerald-600 shadow-lg">
           <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
           </svg>
@@ -900,18 +900,18 @@ function SpiffCard({
 
       {/* Header */}
       <div className={`flex items-start justify-between gap-2 pr-0 ${isUrgent ? 'pt-5' : ''}`}>
-        <h3 className="font-bold text-white text-base leading-tight">{spiff.name}</h3>
-        <span className="text-xl font-black text-amber-400 shrink-0">{reward}</span>
+        <h3 className="font-bold text-ink text-base leading-tight">{spiff.name}</h3>
+        <span className="text-xl font-black text-amber-700 shrink-0">{reward}</span>
       </div>
       <div>
         {spiff.description && (
-          <p className="text-xs text-gray-400 mt-1 line-clamp-2">{spiff.description}</p>
+          <p className="text-xs text-gray-600 mt-1 line-clamp-2">{spiff.description}</p>
         )}
       </div>
 
       {/* Metric + threshold */}
-      <div className="text-sm text-gray-300">
-        <span className="font-medium text-white">{heatMetricLabel(spiff.trigger_metric)}</span>
+      <div className="text-sm text-gray-700">
+        <span className="font-medium text-ink">{heatMetricLabel(spiff.trigger_metric)}</span>
         {': '}
         <span className="text-brand-700 font-bold">{spiff.threshold.toLocaleString()}</span>
         {' target'}
@@ -919,16 +919,16 @@ function SpiffCard({
 
       {/* Progress */}
       <div>
-        <div className="flex justify-between items-baseline mb-1.5 text-xs text-gray-400">
+        <div className="flex justify-between items-baseline mb-1.5 text-xs text-gray-600">
           <span>
             {spiff.currentValue.toLocaleString()} / {Number(spiff.threshold).toLocaleString()}
           </span>
-          <span className={pct >= 100 ? 'text-emerald-400 font-semibold' : ''}>{Math.round(pct)}%</span>
+          <span className={pct >= 100 ? 'text-emerald-700 font-semibold' : ''}>{Math.round(pct)}%</span>
         </div>
         <div className="relative">
           <ProgressBar pct={pct} colorClass={barColor} />
           {isSyncing && (
-            <span className="absolute right-1 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-emerald-300 animate-pulse shadow-[0_0_8px_rgba(110,231,183,0.9)]" />
+            <span className="absolute right-1 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-emerald-600 animate-pulse shadow-[0_0_8px_rgba(110,231,183,0.9)]" />
           )}
         </div>
       </div>
@@ -936,14 +936,14 @@ function SpiffCard({
       {/* Footer row */}
       <div className="flex flex-col items-end gap-1 mt-auto pt-1">
         {spiff.qualified && spiff.payout_amount != null && spiff.payout_amount > 0 && (
-          <p className="text-xs font-semibold text-emerald-300 text-right">
+          <p className="text-xs font-semibold text-emerald-800 text-right">
             {formatPayoutOnPayroll(spiff.payout_amount, spiff.payroll_pay_date ?? null)}
           </p>
         )}
         <span className={`text-xs font-medium flex items-center gap-1 ${
-          isUrgent ? 'text-red-400' : countdownLabel === 'Ended' ? 'text-gray-500' : 'text-amber-400'
+          isUrgent ? 'text-red-700' : countdownLabel === 'Ended' ? 'text-gray-600' : 'text-amber-700'
         }`}>
-          {isUrgent && <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse inline-block" />}
+          {isUrgent && <span className="w-1.5 h-1.5 rounded-full bg-red-600 animate-pulse inline-block" />}
           {countdownLabel}
         </span>
       </div>
@@ -966,7 +966,7 @@ function SpiffsSection({
     <section>
       <div className="flex items-center justify-between gap-2 mb-4">
         <div className="flex items-center gap-2">
-          <h2 className="text-base font-bold text-white">Active Heats</h2>
+          <h2 className="text-base font-bold text-ink">Active Heats</h2>
           {spiffs.length > 0 && (
             <span className="rounded-full bg-brand-700 text-white text-xs font-bold px-2 py-0.5">
               {spiffs.length}
@@ -974,17 +974,17 @@ function SpiffsSection({
           )}
         </div>
         {syncing ? (
-          <span className="text-[10px] text-gray-500 uppercase tracking-wide">Syncing…</span>
+          <span className="text-[10px] text-gray-600 uppercase tracking-wide">Syncing…</span>
         ) : (
           <DataRecencyLabel asOf={syncedAt} />
         )}
       </div>
 
       {spiffs.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-gray-700 bg-gray-900/50 p-8 text-center">
+        <div className="rounded-2xl border border-dashed border-gray-300 bg-surface-subtle p-8 text-center">
           <div className="text-4xl mb-3">🎯</div>
-          <p className="font-semibold text-gray-300">No active Heats right now</p>
-          <p className="text-sm text-gray-400 mt-1">
+          <p className="font-semibold text-gray-700">No active Heats right now</p>
+          <p className="text-sm text-gray-600 mt-1">
             Something good is coming. Check back soon.
           </p>
         </div>
@@ -1036,7 +1036,7 @@ function BadgeIcon({
 
   return (
     <div
-      className={`${dim} rounded-full flex items-center justify-center shadow-inner ${dimmed ? 'grayscale opacity-80 bg-gray-700/60' : ''}`}
+      className={`${dim} rounded-full flex items-center justify-center shadow-inner ${dimmed ? 'grayscale opacity-80 bg-gray-200' : ''}`}
       style={dimmed ? undefined : { backgroundColor: `${badge.color_hex}33`, outline: `2px solid ${badge.color_hex}55` }}
     >
       {emoji}
@@ -1048,14 +1048,14 @@ function BadgeItem({ badge }: { badge: BadgeWithEarned }) {
   const criteriaHint = badgeCriteriaHint(badge)
 
   return (
-    <div className="rounded-2xl border border-dashed border-gray-600 bg-gray-900/80 p-3 flex flex-col items-center gap-2 text-center opacity-70">
+    <div className="rounded-2xl border border-dashed border-gray-400 bg-white p-3 flex flex-col items-center gap-2 text-center">
       <div className="relative">
         <BadgeIcon badge={badge} size="sm" dimmed />
         <span className="absolute inset-0 flex items-center justify-center text-[10px]">🔒</span>
       </div>
-      <p className="text-xs font-medium text-gray-300 leading-tight line-clamp-2">{badge.name}</p>
+      <p className="text-xs font-medium text-gray-700 leading-tight line-clamp-2">{badge.name}</p>
       {criteriaHint && (
-        <p className="text-[10px] text-gray-500 leading-tight">{criteriaHint}</p>
+        <p className="text-[10px] text-gray-600 leading-tight">{criteriaHint}</p>
       )}
     </div>
   )
@@ -1084,8 +1084,8 @@ function BadgesSection({
         <div className="flex items-center gap-3">
           <span className="text-2xl">🏆</span>
           <div>
-            <h2 className="text-lg font-black text-white tracking-tight">Trophy Case</h2>
-            <p className="text-xs text-amber-400/80 font-semibold uppercase tracking-widest">
+            <h2 className="text-lg font-black text-ink tracking-tight">Trophy Case</h2>
+            <p className="text-xs text-amber-800 font-semibold uppercase tracking-widest">
               {earned.length} earned
             </p>
           </div>
@@ -1095,10 +1095,10 @@ function BadgesSection({
 
 
       {earned.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-gray-700 bg-gray-900/50 p-8 text-center mb-4">
+        <div className="rounded-2xl border border-dashed border-gray-300 bg-surface-subtle p-8 text-center mb-4">
           <div className="text-4xl mb-2">🎯</div>
-          <p className="font-bold text-white">Start your trophy case</p>
-          <p className="text-sm text-gray-400 mt-1">Hit your first milestone to earn a badge.</p>
+          <p className="font-bold text-ink">Start your trophy case</p>
+          <p className="text-sm text-gray-600 mt-1">Hit your first milestone to earn a badge.</p>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 mb-4">
@@ -1117,7 +1117,7 @@ function BadgesSection({
 
       {locked.length > 0 && (
         <div className="mt-2">
-          <p className="text-xs text-gray-400 font-semibold uppercase tracking-widest mb-3">
+          <p className="text-xs text-gray-600 font-semibold uppercase tracking-widest mb-3">
             Up for grabs · {locked.length}
           </p>
           <div className="grid grid-cols-2 gap-3">
@@ -1136,14 +1136,14 @@ function LeaderboardSkeleton() {
   return (
     <div className="space-y-2">
       {[0, 1, 2].map((row) => (
-        <div key={row} className="rounded-2xl border border-gray-800 bg-gray-900 p-4 animate-pulse">
+        <div key={row} className="rounded-2xl border border-surface-line bg-white p-4 animate-pulse">
           <div className="flex items-center gap-3">
-            <div className="h-8 w-8 rounded-full bg-gray-800" />
+            <div className="h-8 w-8 rounded-full bg-gray-200" />
             <div className="min-w-0 flex-1 space-y-2">
-              <div className="h-3 w-28 rounded bg-gray-800" />
-              <div className="h-2 w-full rounded bg-gray-800" />
+              <div className="h-3 w-28 rounded bg-gray-200" />
+              <div className="h-2 w-full rounded bg-gray-200" />
             </div>
-            <div className="h-7 w-12 rounded bg-gray-800" />
+            <div className="h-7 w-12 rounded bg-gray-200" />
           </div>
         </div>
       ))}
@@ -1176,10 +1176,10 @@ function LeaderboardRow({
     <button
       type="button"
       onClick={onTap}
-      className={`group w-full rounded-2xl border p-4 text-left transition hover:border-gray-600 ${
+      className={`group w-full rounded-2xl border p-4 text-left transition hover:border-gray-500 ${
         isCurrentUser
-          ? 'border-brand-500/70 bg-brand-900/30'
-          : 'border-gray-800 bg-gray-900'
+          ? 'border-brand-600 bg-brand-50'
+          : 'border-surface-line bg-white'
       }`}
     >
       <div className="flex items-center gap-3">
@@ -1191,36 +1191,36 @@ function LeaderboardRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1 min-w-0">
-              <p className="truncate text-sm font-bold text-white">
+              <p className="truncate text-sm font-bold text-ink">
                 {privateDisplayName(entry.full_name)}
               </p>
               {isHustleAward && (
-                <span className="ml-2 text-[10px] rounded-full bg-orange-900/60 text-orange-300 px-2 py-0.5 font-medium shrink-0">
+                <span className="ml-2 text-[10px] rounded-full bg-orange-100 text-orange-800 px-2 py-0.5 font-medium shrink-0">
                   🔥 Hustle
                 </span>
               )}
             </div>
             <div className="shrink-0 text-right">
-              <p className="text-base font-black text-white">{entry.primary_metric}</p>
-              <p className="text-[10px] uppercase tracking-wide text-gray-500">{primaryLabel}</p>
+              <p className="text-base font-black text-ink">{entry.primary_metric}</p>
+              <p className="text-[10px] uppercase tracking-wide text-gray-600">{primaryLabel}</p>
               {entry.rank > 1 && gapToNext > 0 && (
-                <p className="text-[10px] text-gray-500 mt-0.5">
+                <p className="text-[10px] text-gray-600 mt-0.5">
                   {gapToNext} behind #{entry.rank - 1}
                 </p>
               )}
             </div>
           </div>
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-800">
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-200">
             <div
               className="h-full rounded-full bg-brand-500 transition-all duration-700"
               style={{ width: `${clamp100(barPct)}%` }}
             />
           </div>
-          <p className="mt-1.5 text-xs text-gray-500">
+          <p className="mt-1.5 text-xs text-gray-600">
             {entry.doors_knocked.toLocaleString()} doors knocked
           </p>
           {badgeCount > 0 && (
-            <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-400 mt-0.5">
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-amber-700 mt-0.5">
               🏅 {badgeCount} {badgeCount === 1 ? 'badge' : 'badges'}
             </span>
           )}
@@ -1251,31 +1251,31 @@ function LeaderboardMoverRow({
 
   const deltaClass =
     delta > 0
-      ? 'text-emerald-400'
+      ? 'text-emerald-700'
       : delta < 0
-      ? 'text-red-400'
-      : 'text-gray-500'
+      ? 'text-red-700'
+      : 'text-gray-600'
 
   return (
     <div
       className={`rounded-2xl border p-4 ${
         isCurrentUser
-          ? 'border-brand-500/70 bg-brand-900/30'
-          : 'border-gray-800 bg-gray-900'
+          ? 'border-brand-600 bg-brand-50'
+          : 'border-surface-line bg-white'
       }`}
     >
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold text-white">
+          <p className="truncate text-sm font-bold text-ink">
             {privateDisplayName(entry.full_name)}
           </p>
-          <p className="text-xs text-gray-400 mt-0.5">
+          <p className="text-xs text-gray-600 mt-0.5">
             {entry.primary_metric} {primaryLabel}
           </p>
         </div>
         <div className="shrink-0 text-right">
           <p className={`text-lg font-black ${deltaClass}`}>{deltaLabel}</p>
-          <p className="text-[10px] uppercase tracking-wide text-gray-500 mt-0.5">
+          <p className="text-[10px] uppercase tracking-wide text-gray-600 mt-0.5">
             now #{entry.rank}
           </p>
         </div>
@@ -1291,9 +1291,9 @@ function LeaderboardFilterControls({
   filter: LeaderboardFilter
   onChange: (next: LeaderboardFilter) => void
 }) {
-  // Mirrors the dashboard's picker (select + two date inputs) in the Sisu dark theme.
+  // Mirrors the dashboard's picker (select + two date inputs) in the light theme (dark text on white; a global `select` rule forces dark text, so a dark fill made the box look empty).
   const controlClass =
-    'min-h-tap rounded-lg border border-gray-700 bg-gray-900 px-3 py-1.5 text-base font-semibold text-white sm:text-xs focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500'
+    'min-h-tap rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-base font-semibold text-ink sm:text-xs focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500'
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -1304,7 +1304,7 @@ function LeaderboardFilterControls({
         className={controlClass}
       >
         {TIME_FRAMES.map((tf) => (
-          <option key={tf} value={tf} className="bg-gray-900 text-white">
+          <option key={tf} value={tf}>
             {TIME_FRAME_SELECT_LABELS[tf]}
           </option>
         ))}
@@ -1320,7 +1320,7 @@ function LeaderboardFilterControls({
             aria-label="Custom range start date"
             className={controlClass}
           />
-          <span className="text-xs font-semibold text-gray-300">to</span>
+          <span className="text-xs font-semibold text-gray-700">to</span>
           <input
             type="date"
             value={filter.customEndDate}
@@ -1467,15 +1467,15 @@ export function LeaderboardSection({
     <section className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-base font-bold text-white">Leaderboard</h2>
-          <p className="text-xs capitalize text-gray-300">{periodLabel}</p>
+          <h2 className="text-base font-bold text-ink">Leaderboard</h2>
+          <p className="text-xs capitalize text-gray-700">{periodLabel}</p>
           {activeAsOf != null && !activeLoading && (
-            <p className="text-[10px] text-gray-400 mt-0.5 uppercase tracking-wide">
+            <p className="text-[10px] text-gray-600 mt-0.5 uppercase tracking-wide">
               Updated {formatDataRecency(activeAsOf)}
             </p>
           )}
         </div>
-        <div className="grid grid-cols-2 rounded-full border border-gray-800 bg-gray-900 p-1 text-xs font-bold shrink-0">
+        <div className="grid grid-cols-2 rounded-full border border-surface-line bg-white p-1 text-xs font-bold shrink-0">
           {(['setters', 'closers'] as const).map((tab) => (
             <button
               key={tab}
@@ -1484,7 +1484,7 @@ export function LeaderboardSection({
               className={`min-h-tap rounded-full px-3 py-1.5 transition ${
                 activeRoleTab === tab
                   ? 'bg-brand-700 text-white'
-                  : 'text-gray-400 hover:text-white'
+                  : 'text-gray-600 hover:text-ink'
               }`}
             >
               {tab === 'setters' ? 'Setters' : 'Closers'}
@@ -1495,7 +1495,7 @@ export function LeaderboardSection({
 
       <LeaderboardFilterControls filter={filter} onChange={setFilter} />
 
-      <div className="grid grid-cols-2 rounded-full border border-gray-800 bg-gray-900 p-1 text-xs font-bold">
+      <div className="grid grid-cols-2 rounded-full border border-surface-line bg-white p-1 text-xs font-bold">
         {([
           ['rankings', 'Rankings'],
           ['movers', 'Top Movers'],
@@ -1507,7 +1507,7 @@ export function LeaderboardSection({
             className={`min-h-tap rounded-full px-3 py-1.5 transition ${
               viewTab === tab
                 ? 'bg-violet-600 text-white'
-                : 'text-gray-400 hover:text-white'
+                : 'text-gray-600 hover:text-ink'
             }`}
           >
             {label}
@@ -1516,23 +1516,23 @@ export function LeaderboardSection({
       </div>
 
       {!isFilterReady(filter) ? (
-        <div className="rounded-2xl border border-dashed border-gray-700 bg-gray-900/50 p-6 text-center text-sm font-semibold text-gray-300">
+        <div className="rounded-2xl border border-dashed border-gray-300 bg-surface-subtle p-6 text-center text-sm font-semibold text-gray-700">
           Pick a start and end date to see that range.
         </div>
       ) : activeLoading ? (
         <LeaderboardSkeleton />
       ) : activeError ? (
-        <div className="rounded-2xl border border-gray-800 bg-gray-900 p-6 text-center text-sm font-semibold text-gray-300">
+        <div className="rounded-2xl border border-surface-line bg-white p-6 text-center text-sm font-semibold text-gray-700">
           Leaderboard unavailable
         </div>
       ) : rows.length === 0 || !hasActivity ? (
-        <div className="rounded-2xl border border-dashed border-gray-700 bg-gray-900/50 p-6 text-center text-sm font-semibold text-gray-300">
+        <div className="rounded-2xl border border-dashed border-gray-300 bg-surface-subtle p-6 text-center text-sm font-semibold text-gray-700">
           No activity for {periodLabel} yet. Be the first.
         </div>
       ) : viewTab === 'movers' ? (
         <div className="space-y-2">
           {!hasMoverData && (
-            <p className="text-xs text-gray-400 text-center pb-1">
+            <p className="text-xs text-gray-600 text-center pb-1">
               Movement tracking updates each time you check in today.
             </p>
           )}
@@ -1571,7 +1571,7 @@ export function LeaderboardSection({
             <button
               type="button"
               onClick={() => setShowFullList((current) => !current)}
-              className="w-full rounded-xl border border-gray-700 bg-gray-900/80 py-3 text-sm font-semibold text-brand-500 transition hover:border-brand-500/50 hover:text-white"
+              className="w-full rounded-xl border border-gray-300 bg-white py-3 text-sm font-semibold text-brand-700 transition hover:border-brand-700 hover:text-ink"
             >
               {showFullList
                 ? 'Show my neighborhood'
@@ -1665,13 +1665,13 @@ function StatusBar({
           onClick={chip.onClick}
           className={`flex min-h-tap items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
             chip.amber
-              ? 'border-amber-500/40 bg-amber-950/50 text-amber-300'
+              ? 'border-amber-600 bg-amber-50 text-amber-800'
               : chip.onClick
-              ? 'border-brand-500/40 bg-brand-900/50 text-brand-500 hover:border-brand-500/60 cursor-pointer'
-              : 'border-gray-700 bg-gray-900 text-gray-300 cursor-default'
+              ? 'border-brand-600 bg-brand-50 text-brand-700 hover:border-brand-700 cursor-pointer'
+              : 'border-gray-300 bg-white text-gray-700 cursor-default'
           }`}
         >
-          <span className="text-gray-400 font-normal">{chip.label}</span>
+          <span className="text-gray-600 font-normal">{chip.label}</span>
           <span>{chip.value}</span>
           {chip.onClick && <span className="text-brand-700 ml-0.5">→</span>}
         </button>
@@ -1690,16 +1690,16 @@ function QualificationToast({ heat, onDismiss }: { heat: HeatWithProgress; onDis
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-50 p-4 translate-y-0 transition-transform">
-      <div className="max-w-lg mx-auto rounded-2xl bg-emerald-900 border border-emerald-500/50 p-5 shadow-2xl shadow-emerald-900/50">
+      <div className="max-w-lg mx-auto rounded-2xl bg-emerald-50 border border-emerald-600 p-5 shadow-2xl shadow-emerald-900/50">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-2xl mb-1">🎉</p>
-            <p className="font-black text-white text-lg">You hit it.</p>
-            <p className="text-emerald-300 text-sm mt-1">
+            <p className="font-black text-ink text-lg">You hit it.</p>
+            <p className="text-emerald-800 text-sm mt-1">
               You qualified for <strong>{heat.name}</strong>. {formatReward(heat)} earned.
             </p>
           </div>
-          <button onClick={onDismiss} className="text-emerald-500 hover:text-white text-xl leading-none mt-0.5">×</button>
+          <button onClick={onDismiss} className="text-emerald-800 hover:text-ink text-xl leading-none mt-0.5">×</button>
         </div>
       </div>
     </div>
@@ -1860,7 +1860,7 @@ export default function IncentivesClient({
     <main className="max-w-2xl mx-auto px-4 pb-16 pt-6 space-y-8">
       {/* Branded hero header + tab switcher */}
       <div className="space-y-3">
-        <div className="relative overflow-hidden rounded-2xl border border-brand-500/20 bg-gradient-to-br from-gray-950 via-indigo-950/50 to-gray-950 px-4 py-4 shadow-lg shadow-brand-900/25 sm:px-5 sm:py-4">
+        <div className="relative overflow-hidden rounded-2xl border border-brand-200 bg-gradient-to-br from-white via-indigo-50 to-surface-subtle px-4 py-4 shadow-lg shadow-brand-900/25 sm:px-5 sm:py-4">
           <div
             className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-500/50 to-transparent"
             aria-hidden="true"
@@ -1881,7 +1881,7 @@ export default function IncentivesClient({
                 aria-hidden="true"
               />
               <div
-                className="relative flex h-11 w-11 items-center justify-center rounded-full border border-brand-500/30 bg-gray-950 text-sm font-bold text-white ring-1 ring-brand-500/40 sm:h-12 sm:w-12"
+                className="relative flex h-11 w-11 items-center justify-center rounded-full border border-brand-200 bg-white text-sm font-bold text-ink ring-1 ring-brand-500/40 sm:h-12 sm:w-12"
                 aria-hidden="true"
               >
                 {initials}
@@ -1889,26 +1889,26 @@ export default function IncentivesClient({
             </div>
 
             <div className="min-w-0 flex-1">
-              <p className="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-gray-500">
+              <p className="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-gray-600">
                 {greeting}
               </p>
 
               <img
-                src="/brand/sisu-logo.svg"
+                src="/brand/sisu-logo-dark.svg"
                 alt="Sisu"
                 width={116}
                 height={60}
                 className="h-7 w-auto max-w-[min(100%,11rem)] object-contain object-left sm:h-8"
               />
 
-              <p className="mt-1.5 text-[10px] font-bold uppercase tracking-[0.28em] text-amber-400/90 sm:text-[11px]">
+              <p className="mt-1.5 text-[10px] font-bold uppercase tracking-[0.28em] text-amber-800 sm:text-[11px]">
                 GRIT PAYS
               </p>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 rounded-2xl border border-gray-800/80 bg-gray-900/90 p-1 text-sm font-bold shadow-inner shadow-black/20">
+        <div className="grid grid-cols-2 rounded-2xl border border-surface-line bg-white p-1 text-sm font-bold shadow-inner shadow-black/20">
           {([
             ['stats', 'My Sisu'],
             ['leaderboard', 'Leaderboard'],
@@ -1920,7 +1920,7 @@ export default function IncentivesClient({
               className={`min-h-tap rounded-xl px-4 py-2.5 transition-all duration-150 ${
                 mainView === view
                   ? 'bg-brand-700 text-white shadow-md shadow-brand-900/50 ring-1 ring-brand-500/30'
-                  : 'text-gray-400 hover:bg-gray-800/60 hover:text-gray-200'
+                  : 'text-gray-600 hover:bg-gray-100 hover:text-ink'
               }`}
             >
               {label}
