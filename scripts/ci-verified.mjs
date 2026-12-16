@@ -14,23 +14,35 @@ import { fileURLToPath } from 'node:url'
  *  so a red or flaky one on a sha whose full suite is green must not block it. */
 export const ADVISORY_CHECKS = ['phone plan', 'phone affected']
 
+/** A skipped job, or the literal unexpanded name of a skipped matrix job (`phone suite ${{ matrix.shard }}/4`), is not a verdict. */
+const isLiteralName = (name) => String(name).includes('${{')
+
+/** The run that decides a required name: the newest run that is NOT skipped (a later affected-only run on the same sha skips the full-suite
+ *  jobs and must not erase a green full run). null = no run; { skippedOnly: true } = every run was skipped. */
+export function verdictRun(runs, name) {
+  const mine = runs.filter((r) => r.name === name)
+  if (mine.length === 0) return null
+  const real = mine.filter((r) => !(r.status === 'completed' && r.conclusion === 'skipped'))
+  if (real.length === 0) return { skippedOnly: true }
+  return real.reduce((a, b) => (b.id > a.id ? b : a))
+}
+
 /** Pure: names of required checks that are NOT green. `runs` = GitHub check-runs, `statuses` = commit statuses. */
 export function failingChecks(required, runs, statuses) {
   const problems = []
   // Only GitHub Actions' own runs count (another app or a status could otherwise post a check with a required name).
   const actions = runs.filter((r) => r?.app?.slug === 'github-actions')
   for (const name of required) {
-    const mine = actions.filter((r) => r.name === name)
-    if (mine.length === 0) { problems.push(`${name}: no run on this commit`); continue }
-    // A re-run creates a newer check run with the same name: the newest one is the verdict.
-    const latest = mine.reduce((a, b) => (b.id > a.id ? b : a))
+    const latest = verdictRun(actions, name)
+    if (latest === null) { problems.push(`${name}: no run on this commit`); continue }
+    if (latest.skippedOnly) { problems.push(`${name}: skipped`); continue }
     if (latest.status !== 'completed') problems.push(`${name}: still ${latest.status}`)
     else if (latest.conclusion !== 'success') problems.push(`${name}: ${latest.conclusion}`)
   }
   // Any other check run or commit status on the commit that is not green also blocks (a failing check someone added later).
   const known = new Set(required)
   for (const r of actions) {
-    if (known.has(r.name) || ADVISORY_CHECKS.includes(r.name)) continue
+    if (known.has(r.name) || ADVISORY_CHECKS.includes(r.name) || isLiteralName(r.name)) continue
     const latest = actions.filter((x) => x.name === r.name).reduce((a, b) => (b.id > a.id ? b : a))
     if (latest.id !== r.id) continue
     if (latest.status === 'completed' && !['success', 'skipped', 'neutral'].includes(latest.conclusion)) problems.push(`${r.name}: ${latest.conclusion}`)
@@ -50,9 +62,8 @@ export function warningsFor(required, runs, flakyByRun = {}) {
   const actions = runs.filter((r) => r?.app?.slug === 'github-actions')
   for (const name of required) {
     const mine = actions.filter((r) => r.name === name)
-    if (mine.length === 0) continue
-    const latest = mine.reduce((a, b) => (b.id > a.id ? b : a))
-    if (latest.conclusion !== 'success') continue
+    const latest = verdictRun(actions, name)
+    if (!latest || latest.skippedOnly || latest.conclusion !== 'success') continue
     if (mine.some((r) => r.id !== latest.id && ['failure', 'timed_out'].includes(r.conclusion))) out.push(`${name}: green only on a re-run (an earlier attempt on this commit failed)`)
     const n = flakyByRun[latest.id] ?? 0
     if (n > 0) out.push(`${name}: green with ${n} flaky test(s) that passed only on retry; open the run and look`)

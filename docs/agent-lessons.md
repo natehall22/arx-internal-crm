@@ -112,3 +112,8 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-15 · A test for "check before write" must give the matched record something the write would change (an email it lacks); a request with nothing to fill passes even when the order is wrong. Prove it by moving the check after the write and watching the test fail.
 - 2026-12-15 · A helper that a new feature borrows from one feature's internals (the AI connector) belongs in a neutral lib that both import; and a new field on a shared endpoint must fail to a safe value, never a 500 for the whole endpoint.
 - 2026-12-15 · Signed installation agreements live in `order_form_contracts` (joined by `opportunity_id`) plus pre-CRM uploads in `files` tagged `contract` — NOT the empty `contracts` table. An agent told the owner customers had no agreement after checking only `contracts`/`proposals`; before saying a record doesn't exist, grep the codebase for where it is written (`docs/rules/quotes-and-signing.md` → "Where signed agreements live").
+- 2026-12-15 · A skipped matrix job reports only its literal name (`phone suite ${{ matrix.shard }}/4`); a skipped non-matrix job reports `skipped`, which rulesets count as passing. Never treat either as proof.
+- 2026-12-15 · With several run kinds on one sha (affected-only, then full), judge each required name on the newest run that is NOT skipped, and test both orders.
+- 2026-12-15 · A hook path that exists only once a file lands on main needs a fixture where origin/main HAS that file. A text grep is not a test.
+- 2026-12-15 · Stopping CI on main also stops the default-branch cache that branches read; add a cheap warm job.
+- 2026-12-15 · Use `git diff --no-renames` for test-selection diffs, or a moved file hides its old path.

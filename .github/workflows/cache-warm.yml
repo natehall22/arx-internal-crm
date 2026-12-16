@@ -1,0 +1,25 @@
+name: Warm npm cache
+
+# CI (ci.yml) ignores pushes to main (the sha already has its checks), and GitHub only lets a branch READ caches saved on the default
+# branch. This saves the npm cache there: setup-node + npm ci, no tests. Not a required check; nothing about main depends on it.
+on:
+  push:
+    branches: [main]
+    paths: ['package-lock.json']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    name: warm npm cache
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
