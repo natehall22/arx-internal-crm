@@ -379,8 +379,8 @@ function StatChip({
         accent ? 'bg-brand-50 border border-brand-200' : 'bg-gray-100 border border-surface-line'
       }`}
     >
-      <div className="text-lg sm:text-xl font-bold text-ink truncate">{value}</div>
-      <div className="text-xs text-gray-700 mt-0.5 truncate">{label}</div>
+      <div className="text-lg sm:text-xl font-bold text-ink break-words">{value}</div>
+      <div className="text-xs text-gray-700 mt-0.5 break-words">{label}</div>
       {updatedAt != null && (
         <div className="mt-1">
           <DataRecencyLabel asOf={updatedAt} />
@@ -460,7 +460,7 @@ function ThisWeekHero({
         {/* Dominant earnings display */}
         <div className="text-center mb-5">
           <p
-            className="text-5xl sm:text-6xl font-black text-amber-700 leading-none tracking-tight"
+            className="text-5xl sm:text-6xl font-black text-amber-800 leading-none tracking-tight"
           >
             ${earnedFromHeats.toLocaleString()}
           </p>
@@ -531,7 +531,7 @@ function ThisWeekHero({
                   pct >= 80
                     ? 'text-emerald-700 font-semibold'
                     : pct >= 50
-                    ? 'text-amber-700 font-semibold'
+                    ? 'text-amber-800 font-semibold'
                     : 'text-blue-700 font-semibold'
                 }
               >

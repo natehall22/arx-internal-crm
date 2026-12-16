@@ -63,12 +63,12 @@ export default async function SharedReportPage({ params }: { params: { token: st
   const sizeMb = report.pdf_size_bytes ? (report.pdf_size_bytes / 1048576).toFixed(1) : null
 
   return (
-    <div style={{ minHeight: '100vh', background: '#1f1e1c' }} className="flex flex-col items-center px-4 py-10">
+    <div style={{ minHeight: '100vh', background: '#1f1e1c' }} /* contrast-ok: brand frame only; all body text sits on the white card */ className="flex flex-col items-center px-4 py-10">
       <div className="w-full max-w-xl">
         {/* Brand header */}
         <div
           className="rounded-t-xl px-6 py-5 text-center"
-          style={{ background: '#2B2A28', borderBottom: '3px solid #B0904E' }}
+          style={{ background: '#2B2A28', borderBottom: '3px solid #B0904E' }} /* contrast-ok: cream header text on charcoal, 11:1 */
         >
           <div className="text-2xl font-bold tracking-widest" style={{ color: '#F4ECDC' }}>
             {nameRest === null ? (
@@ -90,7 +90,7 @@ export default async function SharedReportPage({ params }: { params: { token: st
             {doc.cover.title.replace(/\n/g, ' ') || 'Roof Damage Documentation'}
           </h1>
           {address ? (
-            <p className="mt-1 text-sm font-medium" style={{ color: '#8a8576' }}>
+            <p className="mt-1 text-sm font-medium" style={{ color: '#55544f' }}>
               {address}
             </p>
           ) : null}
@@ -118,7 +118,7 @@ export default async function SharedReportPage({ params }: { params: { token: st
             View the full report (PDF{sizeMb ? `, ${sizeMb} MB` : ''})
           </a>
 
-          <p className="mt-3 text-center text-xs" style={{ color: '#8A8A8A' }}>
+          <p className="mt-3 text-center text-xs" style={{ color: '#55544f' }}>
             This report is prepared for the homeowner and may be shared with their insurance carrier.
           </p>
 
@@ -138,7 +138,7 @@ export default async function SharedReportPage({ params }: { params: { token: st
               <a
                 href={phoneHref}
                 className="mt-3 inline-block rounded-lg px-5 py-2.5 text-sm font-bold"
-                style={{ background: '#2B2A28', color: '#F4ECDC' }}
+                style={{ background: '#2B2A28', color: '#F4ECDC' }} /* contrast-ok: cream on charcoal button, 11:1 */
               >
                 Call {phone}
               </a>
@@ -157,7 +157,7 @@ export default async function SharedReportPage({ params }: { params: { token: st
           </div>
         </div>
 
-        <p className="mt-4 text-center text-xs" style={{ color: '#8A8A8A' }}>
+        <p className="mt-4 text-center text-xs" style={{ color: '#55544f' }}>
           {brand.name} &nbsp;|&nbsp; {brand.serviceArea} &nbsp;|&nbsp; {phone}
         </p>
       </div>

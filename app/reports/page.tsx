@@ -80,7 +80,7 @@ function Tile({ template, preset, labelled = false }: { template: ReportTemplate
               </div>
               {extra && !labelled && (
                 <div style={{ background: '#e6e4dc', height: 8, borderRadius: 3, marginTop: 3 }}>
-                  <div style={{ background: '#2b0a3d', height: 8, borderRadius: 3, width: `${Math.max(2, ((Number(r[extra.key]) || 0) / max) * 100)}%` }} />
+                  <div style={{ background: '#2b0a3d', height: 8, borderRadius: 3, width: `${Math.max(2, ((Number(r[extra.key]) || 0) / max) * 100)}%` }} /* contrast-ok: bar fill, no text on it */ />
                 </div>
               )}
             </div>

@@ -19,7 +19,7 @@ export default async function PrintBatchPage({ params }: { params: { batchId: st
   const doc = batch ? await loadBatchDocument(admin, profile.org_id, batch) : null
   if (!doc) return <div className="p-8 text-center">Invoice not found</div>
   const showCommunity = !doc.development
-  const th = { background: '#1a365d', color: '#fff', padding: 12, textAlign: 'left' as const, fontSize: 12 }
+  const th = { background: '#1a365d', color: '#fff', padding: 12, textAlign: 'left' as const, fontSize: 12 } // contrast-ok: white on navy table header, 11:1
   const td = { padding: 12, borderBottom: '1px solid #e2e8f0', fontSize: 13, color: '#1a202c' }
   return (
     <html>
@@ -69,7 +69,7 @@ export default async function PrintBatchPage({ params }: { params: { batchId: st
           </table>
           <div style={{ marginLeft: 'auto', width: 300, fontSize: 14 }}>
             {doc.taxCents > 0 ? <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 12px' }}><span>Includes sales tax</span><span>{formatCurrency(doc.taxCents)}</span></div> : null}
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', background: '#1a365d', color: '#fff', fontWeight: 700 }}><span>Total</span><span>{formatCurrency(doc.totalCents)}</span></div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', background: '#1a365d', color: '#fff', fontWeight: 700 }} /* contrast-ok: white on navy total bar, 11:1 */><span>Total</span><span>{formatCurrency(doc.totalCents)}</span></div>
             {doc.paidCents > 0 ? <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 12px' }}><span>Payments Applied</span><span>({formatCurrency(doc.paidCents)})</span></div> : null}
             <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 12px', fontWeight: 700, background: doc.balanceCents <= 0 ? '#2f855a' : '#c53030', color: '#fff' }}><span>Balance Due</span><span>{doc.balanceCents <= 0 ? 'PAID' : formatCurrency(doc.balanceCents)}</span></div>
           </div>
