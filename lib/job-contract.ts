@@ -84,8 +84,11 @@ export type JobContractAnchors = { proposalId: string | null; opportunityId: str
 /**
  * THE rule for "which signed contracts belong to this job": the job's resolved proposal first, then its resolved
  * opportunity (`resolveJobProposalId` / `resolveJobOpportunityId` in lib/job-sold-scope.ts), org-scoped, `completed`
- * only (pending = never signed, voided = replaced). Never an address match: two deals at one address (26-0015/26-0051,
- * 26-0040/26-0049) made the old address lookups show the other deal's contract. Oldest first.
+ * only (pending = never signed, voided = replaced). This query never matches contracts by address (two deals at one address,
+ * 26-0015/26-0051 and 26-0040/26-0049, made the old address lookups show the other deal's contract), BUT the opportunity it
+ * is given may itself come from `resolveJobOpportunityId`'s last-resort address leg, which can be another customer's deal:
+ * a caller that exposes the result outside the job page must check that deal's customer (the AI connector's get_job_summary
+ * does). Oldest first.
  * Returns null when a read failed (callers decide whether that means "none").
  */
 async function loadJobContractRows(

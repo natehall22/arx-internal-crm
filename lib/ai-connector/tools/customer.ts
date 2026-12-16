@@ -47,15 +47,19 @@ export const getCustomer: McpTool = {
     // and only on deals of this customer they may open (canOpenDeal, the Customer File's deal rule). Barred → no key at all,
     // so the answer never reads as "this customer has no agreement". No money here (get_customer has no job-money rule).
     let agreements: Record<string, unknown> = {}
+    const agreementIds: string[] = []
     if (await mayListAgreements(ctx)) {
       const { data: deals } = await orgDb(ctx.admin, ctx.orgId).from('opportunities').select('id, owner_user_id, setter_user_id').eq('customer_id', args.customer_id).limit(100)
       const dealRows = (deals ?? []) as Array<{ id: string; owner_user_id: string | null; setter_user_id: string | null }>
       const refs = await dealRefsFor(ctx.admin, ctx.orgId, dealRows.map((d) => d.id))
       const dealIds = dealRows.filter((d) => canOpenDeal(viewer, refs.get(d.id) ?? { owner_user_id: d.owner_user_id, setter_user_id: d.setter_user_id })).map((d) => d.id)
       const [signed, uploads] = await Promise.all([loadDealSignedAgreements(ctx.admin, ctx.orgId, dealIds), loadDealContractUploads(ctx.admin, ctx.orgId, dealIds)])
-      agreements = signed && uploads
-        ? await agreementsForAi(ctx, signed, uploads, { withMoney: false })
-        : { agreements_note: 'Signed agreements could not be loaded right now; this does not mean there are none.' }
+      if (signed && uploads) {
+        agreements = await agreementsForAi(ctx, signed, uploads, { withMoney: false })
+        agreementIds.push(...dealIds, ...signed.map((a) => a.id), ...uploads.map((u) => u.id))
+      } else {
+        agreements = { agreements_note: 'Signed agreements could not be loaded right now; this does not mean there are none.' }
+      }
     }
     return {
       data: {
@@ -71,7 +75,7 @@ export const getCustomer: McpTool = {
         jobs,
         ...agreements,
       },
-      recordIds: [args.customer_id, ...jobs.map((j) => String(j.id))],
+      recordIds: [args.customer_id, ...jobs.map((j) => String(j.id)), ...agreementIds],
     }
   },
 }

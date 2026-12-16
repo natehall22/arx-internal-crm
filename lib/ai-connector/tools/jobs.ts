@@ -11,12 +11,14 @@ import { AGREEMENTS_NOTE, agreementsForAi, mayListAgreements } from '@/lib/ai-co
 import { loadDealContractUploads } from '@/lib/contracts/signed-agreements'
 import { findJobSignedAgreementRows } from '@/lib/job-contract'
 import { resolveJobOpportunityId, resolveJobProposalId } from '@/lib/job-sold-scope'
+import { canOpenDeal } from '@/lib/threads/api'
+import { loadDeal } from '@/lib/threads/get-thread'
 
 /** Job board access, never for field roles — the same doors as the Jobs pages. */
 async function jobAccess(ctx: ToolContext) {
   const [ops, viewer] = await Promise.all([resolveOpsAccess(ctx.admin, ctx.userId, ctx.profile), resolveThreadViewer(ctx.admin, ctx.profile)])
   if (!ops.canJobBoard || isFieldRole(viewer)) throw new ToolError('denied')
-  return ops
+  return { ops, viewer }
 }
 
 const summarySchema = z.object({ job_id: z.string().regex(ID) }).strict()
@@ -29,7 +31,7 @@ export const getJobSummary: McpTool = {
   schema: summarySchema,
   readOnly: true,
   async run(ctx, args: z.infer<typeof summarySchema>) {
-    const ops = await jobAccess(ctx)
+    const { ops, viewer } = await jobAccess(ctx)
     const db = orgDb(ctx.admin, ctx.orgId)
     const { data: job } = await db.from('production_jobs').select('id, job_number, status, customer_id, address_text, scheduled_date, sale_date, completed_at, materials_status, sale_amount, project_id, linked_proposal_id, accepted_proposal_id').eq('id', args.job_id).maybeSingle()
     if (!job) throw new ToolError('not_found')
@@ -48,18 +50,37 @@ export const getJobSummary: McpTool = {
     const { data: wos } = await db.from('work_orders').select('id, trade, status, scheduled_date, work_order_type').eq('job_id', args.job_id).neq('work_order_type', 'service_visit').order('scheduled_date').limit(20)
     // Signed agreements: the job page's rule (proposal → opportunity → completed contracts, lib/job-contract.ts), only for
     // people the CRM lets open a signed contract PDF (resolveSignedDocBarred). Barred → no key at all. Prices follow sale_amount.
+    // The job door above already refuses sales-doc-barred people (isFieldRole counts pricingBarred), so this gate is
+    // defence-in-depth here; it is unit-tested directly.
     let agreements: Record<string, unknown> = {}
+    const agreementIds: string[] = []
     if (await mayListAgreements(ctx)) {
-      const anchors = j as { project_id?: string | null; linked_proposal_id?: string | null; accepted_proposal_id?: string | null; address_text?: string | null }
+      const anchors = j as { customer_id?: string | null; project_id?: string | null; linked_proposal_id?: string | null; accepted_proposal_id?: string | null; address_text?: string | null }
       const proposalId = await resolveJobProposalId(ctx.admin, ctx.orgId, anchors)
-      const opportunityId = await resolveJobOpportunityId(ctx.admin, ctx.orgId, proposalId, anchors.project_id ?? null, anchors.address_text ?? null)
-      const [signed, uploads] = await Promise.all([
-        findJobSignedAgreementRows(ctx.admin, ctx.orgId, { proposalId, opportunityId }),
-        loadDealContractUploads(ctx.admin, ctx.orgId, opportunityId ? [opportunityId] : []),
-      ])
-      agreements = signed && uploads
-        ? await agreementsForAi(ctx, signed, uploads, { withMoney: ops.canViewJobFinancials })
-        : { agreements_note: 'Signed agreements could not be loaded right now; this does not mean there are none.' }
+      // The resolver's last leg is an address match, which can land on ANOTHER customer's deal at the same address. Resolve
+      // without it first; take the address leg only when the job has a customer to match against.
+      let opportunityId = await resolveJobOpportunityId(ctx.admin, ctx.orgId, proposalId, anchors.project_id ?? null, null)
+      if (!opportunityId && anchors.customer_id) opportunityId = await resolveJobOpportunityId(ctx.admin, ctx.orgId, proposalId, anchors.project_id ?? null, anchors.address_text ?? null)
+      let dealOk = true
+      if (opportunityId) {
+        // The deal must belong to this job's customer, and pass the person's own deal + category scope (loadDeal / canOpenDeal).
+        const deal = await loadDeal(ctx.admin, ctx.orgId, opportunityId, viewer.categoryScope)
+        dealOk = !!deal && canOpenDeal(viewer, deal) && (!anchors.customer_id || deal.customer_id === anchors.customer_id)
+      }
+      if (!dealOk) {
+        agreements = { agreements_note: 'No signed agreement could be matched to this job and its customer here; look the customer up with get_customer.' }
+      } else {
+        const [signed, uploads] = await Promise.all([
+          findJobSignedAgreementRows(ctx.admin, ctx.orgId, { proposalId, opportunityId }),
+          loadDealContractUploads(ctx.admin, ctx.orgId, opportunityId ? [opportunityId] : []),
+        ])
+        if (signed && uploads) {
+          agreements = await agreementsForAi(ctx, signed, uploads, { withMoney: ops.canViewJobFinancials })
+          agreementIds.push(...(opportunityId ? [opportunityId] : []), ...signed.map((a) => a.id), ...uploads.map((u) => u.id))
+        } else {
+          agreements = { agreements_note: 'Signed agreements could not be loaded right now; this does not mean there are none.' }
+        }
+      }
     }
     return {
       data: {
@@ -79,7 +100,7 @@ export const getJobSummary: McpTool = {
         crews: ((wos ?? []) as Array<Record<string, unknown>>).map((w) => ({ id: w.id, trade: w.trade, status: w.status, scheduled_date: w.scheduled_date })),
         ...agreements,
       },
-      recordIds: [args.job_id],
+      recordIds: [args.job_id, ...agreementIds],
     }
   },
 }

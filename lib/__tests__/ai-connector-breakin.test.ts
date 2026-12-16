@@ -366,3 +366,118 @@ describe('signed agreements: listed only for people who may open them on the CRM
     expect(parse(own.text).signed_agreements).toHaveLength(1)
   })
 })
+
+/** A supabase-js query that RETURNS `{ error }` (the client never throws on a failed read). */
+const failingQuery = (): any => {
+  const q: any = new Proxy({}, { get: (_t, p) => (p === 'then' ? (res: (v: unknown) => void) => res({ data: null, error: { message: 'custom_roles: down' } }) : () => q) })
+  return q
+}
+/** The world's client with one table's reads failing ('error' = returned error, 'throw' = crashed client). */
+function failingTable(client: unknown, table: string, mode: 'error' | 'throw') {
+  const c = client as { from: (t: string) => unknown }
+  return new Proxy(c, {
+    get: (t, p) => (p === 'from' ? (name: string) => { if (name !== table) return t.from(name); if (mode === 'throw') throw new Error(`${table}: crashed`); return failingQuery() } : (t as any)[p]),
+  })
+}
+
+describe('resolveSignedDocBarred (the signed-document gate), directly', () => {
+  // get_job_summary's own door already refuses sales-doc-barred people, so there the gate is defence-in-depth and an
+  // integration test cannot reach it: it is proven here, on the real function, plus the get_customer cases above.
+  const profileOf = (w: World, extra: Record<string, unknown>) => ({ ...(w.db.tables.users.find((u) => u.id === ATTACKER_ID) as Record<string, unknown>), ...extra }) as never
+  it('answers by role, custom-role name and sales-doc grants, and refuses whenever the custom role cannot be read', async () => {
+    const { resolveSignedDocBarred } = await import('@/lib/sales-doc-access')
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const { w } = build('operations')
+    const t = w.db.tables as Record<string, Array<Record<string, unknown>>>
+    t.custom_roles = [
+      { id: 'cr-pm', org_id: ORG_B, name: 'project_manager', display_name: 'Project Manager' },
+      { id: 'cr-setter', org_id: ORG_B, name: 'setter_custom', display_name: 'Inside Sales Rep' },
+      { id: 'cr-a', org_id: ORG_A, name: 'project_manager', display_name: 'Project Manager' },
+    ]
+    const db = w.db.client as never
+    expect(await resolveSignedDocBarred(db, profileOf(w, { role: 'admin', custom_role_id: null }))).toBe(false)
+    expect(await resolveSignedDocBarred(db, profileOf(w, { role: 'operations', custom_role_id: 'cr-pm' }))).toBe(false)
+    for (const role of ['setter', 'canvasser', 'inside_sales', 'call_center', 'field_tech']) expect(await resolveSignedDocBarred(db, profileOf(w, { role, custom_role_id: null }))).toBe(true)
+    expect(await resolveSignedDocBarred(db, profileOf(w, { role: 'operations', custom_role_id: 'cr-setter' }))).toBe(true)
+    // Unreadable custom role: a returned {error}, a crash, a missing row, another company's row → barred.
+    expect(await resolveSignedDocBarred(failingTable(w.db.client, 'custom_roles', 'error') as never, profileOf(w, { role: 'operations', custom_role_id: 'cr-pm' }))).toBe(true)
+    expect(await resolveSignedDocBarred(failingTable(w.db.client, 'custom_roles', 'throw') as never, profileOf(w, { role: 'operations', custom_role_id: 'cr-pm' }))).toBe(true)
+    expect(await resolveSignedDocBarred(db, profileOf(w, { role: 'operations', custom_role_id: 'cr-missing' }))).toBe(true)
+    expect(await resolveSignedDocBarred(db, profileOf(w, { role: 'operations', custom_role_id: 'cr-a' }))).toBe(true)
+    // The inside-sales queue grant bars a non-field role (isBarredFromSalesDocAccess with effective grants).
+    t.user_permissions = [
+      { id: 'up-1', user_id: ATTACKER_ID, org_id: ORG_B, permission: { name: 'opportunities:view' } },
+      { id: 'up-2', user_id: ATTACKER_ID, org_id: ORG_B, permission: { name: 'leads:claim_inbound' } },
+    ]
+    expect(await resolveSignedDocBarred(db, profileOf(w, { role: 'operations', custom_role_id: null }))).toBe(true)
+    errors.mockRestore()
+  })
+
+  it('get_customer lists nothing when the custom role read returns an error (the owner with a custom role)', async () => {
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const { w, ctx } = withAgreements('admin')
+    w.db.tables.custom_roles = [{ id: 'cr-pm', org_id: ORG_B, name: 'project_manager', display_name: 'Project Manager' }]
+    const profile = { ...(ctx.profile as Record<string, unknown>), custom_role_id: 'cr-pm' } as never
+    // Control: readable role → listed.
+    expect(parse((await run(byName('get_customer'), { ...ctx, profile }, { customer_id: BRAVO_ROW_ID })).text).signed_agreements).toHaveLength(1)
+    const res = await run(byName('get_customer'), { ...ctx, profile, admin: failingTable(w.db.client, 'custom_roles', 'error') as never }, { customer_id: BRAVO_ROW_ID })
+    expect(res.error).toBe(false)
+    expect(res.text).not.toMatch(/signed_agreements|uploaded_agreements|Pat Bravo|Old signed agreement/)
+    errors.mockRestore()
+  })
+})
+
+describe('get_job_summary agreements: money gate and the address leg', () => {
+  it('a job-board person WITHOUT job money access gets the agreement but no project_cost and no amount', async () => {
+    const { w, ctx } = withAgreements('operations')
+    // The owner's OFF switch for money:record hides job money (resolveOpsAccess.canViewJobFinancials) and keeps the job board.
+    w.db.tables.permission_denials = [{ id: 'pd-1', user_id: ATTACKER_ID, org_id: ORG_B, permission_name: 'money:record' }]
+    const ops = await resolveOpsAccess(w.db.client as never, ATTACKER_ID, ctx.profile)
+    expect(ops.canJobBoard).toBe(true)
+    expect(ops.canViewJobFinancials).toBe(false)
+    const res = await run(byName('get_job_summary'), ctx, { job_id: BRAVO_ROW_ID })
+    expect(res.error).toBe(false)
+    const out = parse(res.text)
+    expect(out.signed_agreements).toHaveLength(1)
+    expect('project_cost' in out.signed_agreements[0]).toBe(false)
+    expect(res.text).not.toMatch(/project_cost|15432|sale_amount/)
+  })
+
+  /** The job has no proposal or project link, so its deal can only come from the resolver's address leg. */
+  function addressOnly(role: string, dealCustomer: string, jobCustomer: string | null) {
+    const b = withAgreements(role)
+    const t = b.w.db.tables as Record<string, Array<Record<string, unknown>>>
+    for (const r of t.production_jobs.filter((x) => x.org_id === ORG_B)) Object.assign(r, { linked_proposal_id: null, accepted_proposal_id: null, project_id: null, customer_id: jobCustomer, address_text: '12 Shared Ln' })
+    for (const r of t.opportunities.filter((x) => x.org_id === ORG_B)) Object.assign(r, { address_text: '12 Shared Ln', customer_id: dealCustomer })
+    return b
+  }
+  const OTHER_CUSTOMER = 'b0b0b0b0-0000-4000-8000-0000000000c2'
+
+  it('two customers at one address: the other customer’s deal is never used, and a job with no customer never takes the address leg', async () => {
+    for (const [dealCustomer, jobCustomer] of [[OTHER_CUSTOMER, BRAVO_ROW_ID], [OTHER_CUSTOMER, null]] as Array<[string, string | null]>) {
+      const { w, ctx } = addressOnly('admin', dealCustomer, jobCustomer)
+      w.db.tables.customers.push({ ...(w.db.tables.customers.find((c) => c.org_id === ORG_B) as Record<string, unknown>), id: OTHER_CUSTOMER })
+      const res = await run(byName('get_job_summary'), ctx, { job_id: BRAVO_ROW_ID })
+      expect(res.error).toBe(false)
+      expect(res.text).not.toMatch(/Pat Bravo|Old signed agreement|pdf_link/)
+    }
+  })
+
+  it('control: the same address match on the job’s OWN customer’s deal is listed', async () => {
+    const { ctx } = addressOnly('admin', BRAVO_ROW_ID, BRAVO_ROW_ID)
+    const out = parse((await run(byName('get_job_summary'), ctx, { job_id: BRAVO_ROW_ID })).text)
+    expect(out.signed_agreements).toHaveLength(1)
+    expect(out.uploaded_agreements).toHaveLength(1)
+  })
+})
+
+describe('agreement reads are audited', () => {
+  it.each([['get_customer', { customer_id: BRAVO_ROW_ID }], ['get_job_summary', { job_id: BRAVO_ROW_ID }]] as Array<[string, unknown]>)('%s: recordIds carry the deal, agreement and upload ids', async (name, args) => {
+    const { w, ctx } = withAgreements('admin')
+    const voidedId = (w.db.tables.order_form_contracts as Array<Record<string, unknown>>).find((r) => r.status === 'voided')!.id
+    const out = await byName(name).run(ctx, byName(name).schema.parse(args) as never)
+    // B's deal, agreement and upload all share BRAVO_ROW_ID in the harness; the voided row's id is never recorded.
+    expect((out.recordIds ?? []).filter((id) => id === BRAVO_ROW_ID).length).toBeGreaterThanOrEqual(name === 'get_customer' ? 4 : 3)
+    expect(out.recordIds).not.toContain(voidedId)
+  })
+})

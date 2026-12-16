@@ -22,9 +22,19 @@ jest.mock('@/lib/auth', () => ({
 
 let db: ReturnType<typeof createFakeDb>
 const signed: string[] = []
+/** How the custom_roles read behaves: supabase-js RETURNS `{ error }` (it does not throw); 'throw' covers a crashed client. */
+let mockRolesMode: 'ok' | 'error' | 'throw' = 'ok'
+const mockFailingQuery = (): any => {
+  const q: any = new Proxy({}, { get: (_t, p) => (p === 'then' ? (res: (v: unknown) => void) => res({ data: null, error: { message: 'custom_roles: down' } }) : () => q) })
+  return q
+}
 jest.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
-    from: (t: string) => (db.client as any).from(t),
+    from: (t: string) => {
+      if (t === 'custom_roles' && mockRolesMode === 'error') return mockFailingQuery()
+      if (t === 'custom_roles' && mockRolesMode === 'throw') throw new Error('custom_roles: client crashed')
+      return (db.client as any).from(t)
+    },
     rpc: (name: string, args: Record<string, unknown>) => (db.client as any).rpc(name, args),
     storage: {
       from: (bucket: string) => ({
@@ -45,6 +55,7 @@ const C_TOKEN = '0b5d2485-9aba-4c1e-8f00-1234567890ab'
 
 beforeEach(() => {
   signed.length = 0
+  mockRolesMode = 'ok'
   db = createFakeDb(
     {
       job_change_orders: [
@@ -67,7 +78,11 @@ beforeEach(() => {
         { id: 'j2', org_id: ORG, project_id: 'p2', assigned_sub_id: 'sub-2', job_packet_pdf_path: `${ORG}/jobs/j2/job-packet-2.pdf` },
       ],
       work_order_photos: [{ id: 'w1', org_id: ORG, storage_path: 'files/work-orders/wo1/work_done_1_0.jpg' }],
-      custom_roles: [{ id: 'cr-canvass', org_id: ORG, name: 'canvasser_custom', display_name: 'Door Canvasser' }],
+      custom_roles: [
+        { id: 'cr-canvass', org_id: ORG, name: 'canvasser_custom', display_name: 'Door Canvasser' },
+        { id: 'cr-pm', org_id: ORG, name: 'project_manager', display_name: 'Project Manager' },
+        { id: 'cr-other-org', org_id: OTHER, name: 'project_manager', display_name: 'Project Manager' },
+      ],
     },
     { rpc: { get_sub_id_for_user: (args) => (args.user_uuid === 'u-sub' ? 'sub-1' : null) } }
   )
@@ -142,6 +157,24 @@ describe('GET /api/files/object', () => {
       expect((await open(`org/${ORG}/logo.png`)).status).toBe(302)
       expect((await open(`proposals/${ORG}/p1/property-1.jpg`)).status).toBe(302)
     }
+  })
+
+  it('fails CLOSED on contracts when the custom role cannot be read (returned error, crash, missing or another company’s row)', async () => {
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {})
+    as('u-pm', 'rep', { custom_role_id: 'cr-pm' })
+    // Control: the role reads fine and is not a field role → the contract opens.
+    expect((await open(`org/${ORG}/contracts/c1.pdf`)).status).toBe(302)
+    mockRolesMode = 'error'
+    expect((await open(`org/${ORG}/contracts/c1.pdf`)).status).toBe(404)
+    mockRolesMode = 'throw'
+    expect((await open(`org/${ORG}/contracts/c1.pdf`)).status).toBe(404)
+    mockRolesMode = 'ok'
+    as('u-pm', 'rep', { custom_role_id: 'cr-missing' })
+    expect((await open(`org/${ORG}/contracts/c1.pdf`)).status).toBe(404)
+    as('u-pm', 'rep', { custom_role_id: 'cr-other-org' })
+    expect((await open(`org/${ORG}/contracts/c1.pdf`)).status).toBe(404)
+    expect(errors.mock.calls.some((c) => String(c[0]).includes('[signed-doc-access]'))).toBe(true)
+    errors.mockRestore()
   })
 
   it('lets subs read only their jobs’ shared files and packet', async () => {
