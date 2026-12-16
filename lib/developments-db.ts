@@ -1,12 +1,13 @@
 /**
- * Developments — the names a company's lots are grouped under (`properties.community`). Per PROPERTY, never per customer:
- * one builder can run several developments at once and one development can have several builders. There is no table; the
+ * Developments — the names a company's lots are grouped under (`properties.community`). Per PROPERTY (the store has no customer-level development):
+ * one builder can run several developments at once and one development can have several builders; pick-lists use {@link listDevelopmentsForCustomer}. There is no table; the
  * list is the distinct names on the company's active properties, compared case- and space-insensitively
  * (lib/properties.ts developmentKey) so "Oak Ridge" and "oak ridge " are one development. Server only.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 import * as React from 'react'
 
+import { NEW_BUILD_CATEGORY } from '@/lib/builder-customer'
 import { developmentKey } from '@/lib/properties'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -40,6 +41,18 @@ export function listDevelopments(admin: SupabaseClient, orgId: string, customerI
   const read = readDevelopments(admin, orgId, customerId)
   cache.set(key, read)
   return read
+}
+
+/**
+ * The ONE pick-list loader for a customer's property or lot (Add a property, edit property, Add lots, and the server's own
+ * spelling match on save). A BUILDER (new-build category) gets only the developments THAT builder has lots in: another builder's
+ * subdivision never shows, and a typed name is never re-spelled to another builder's. Anyone else keeps the company-wide list.
+ * A failed (or empty) category read counts as a builder (the narrow answer is the safe one).
+ */
+export async function listDevelopmentsForCustomer(admin: SupabaseClient, orgId: string, customerId: string): Promise<Development[]> {
+  const { data, error } = await orgDb(admin, orgId).from('customers').select('category').eq('id', customerId).maybeSingle()
+  const builder = !!error || !data || String((data as { category?: string | null } | null)?.category ?? '').trim() === NEW_BUILD_CATEGORY
+  return listDevelopments(admin, orgId, builder ? customerId : null)
 }
 
 async function readDevelopments(admin: SupabaseClient, orgId: string, customerId?: string | null): Promise<Development[]> {

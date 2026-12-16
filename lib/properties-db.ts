@@ -14,7 +14,7 @@ import {
   isPropertiesNotReadyError,
   type Property,
 } from '@/lib/properties'
-import { canonicalDevelopment, listDevelopments, type Development } from '@/lib/developments-db'
+import { canonicalDevelopment, listDevelopmentsForCustomer, type Development } from '@/lib/developments-db'
 import { orgDb } from '@/lib/supabase/org-db'
 
 /**
@@ -92,9 +92,10 @@ export async function loadProperty(admin: SupabaseClient, orgId: string, propert
 }
 
 /** A typed development becomes the company's existing spelling ("oak ridge " → "Oak Ridge"), so there are never two of one. */
-export async function applyKnownDevelopment(admin: SupabaseClient, orgId: string, values: Record<string, unknown>, known?: readonly Development[]): Promise<void> {
+export async function applyKnownDevelopment(admin: SupabaseClient, orgId: string, customerId: string, values: Record<string, unknown>, known?: readonly Development[]): Promise<void> {
   if (typeof values.community !== 'string') return
-  values.community = canonicalDevelopment(values.community, known ?? (await listDevelopments(admin, orgId)))
+  // Matched against THIS customer's list (a builder's own developments), so another builder's spelling is never adopted.
+  values.community = canonicalDevelopment(values.community, known ?? (await listDevelopmentsForCustomer(admin, orgId, customerId)))
 }
 
 const LOTS_NOT_READY = 'Developments and lots turn on once the database update for them is applied.'
@@ -124,7 +125,7 @@ export async function createProperty(
   if (!opts.accessNotes) delete values.access_notes
   const { cols, lots } = await propertyColumns(admin, orgId)
   if (!lots && ('community' in values || 'lot' in values)) return { ok: false, status: 503, error: LOTS_NOT_READY }
-  await applyKnownDevelopment(admin, orgId, values, opts.knownDevelopments)
+  await applyKnownDevelopment(admin, orgId, customerId, values, opts.knownDevelopments)
   const { data, error } = await orgDb(admin, orgId)
     .from('properties')
     .insert({ ...values, customer_id: customerId, source: 'manual', active: true, created_by: userId, updated_by: userId })
@@ -149,7 +150,7 @@ export async function updateProperty(
   if (Object.keys(values).length === 0) return { ok: false, status: 400, error: 'Nothing to save' }
   const { cols, lots } = await propertyColumns(admin, orgId)
   if (!lots && ('community' in values || 'lot' in values)) return { ok: false, status: 503, error: LOTS_NOT_READY }
-  await applyKnownDevelopment(admin, orgId, values, opts.knownDevelopments)
+  await applyKnownDevelopment(admin, orgId, existing.customer_id, values, opts.knownDevelopments)
   const { data, error } = await orgDb(admin, orgId)
     .from('properties')
     .update({ ...values, updated_by: userId })

@@ -14,7 +14,7 @@ jest.mock('@/lib/properties-db', () => ({
   loadCustomerProperties: async () => ({ ready: true, properties: [{ id: 'old', address_text: 'Lot 1, Oak Ridge', community: null, lot: null, lat: 35.1, lng: -80.6 }] }),
   updateProperty: (...a: unknown[]) => updateProperty(...a),
 }))
-jest.mock('@/lib/developments-db', () => ({ ...jest.requireActual('@/lib/developments-db'), listDevelopments: async () => [{ name: 'Oak Ridge', key: 'oak ridge', lots: 1, builders: [] }] }))
+jest.mock('@/lib/developments-db', () => ({ ...jest.requireActual('@/lib/developments-db'), listDevelopmentsForCustomer: async () => [{ name: 'Oak Ridge', key: 'oak ridge', lots: 1, builders: [] }] }))
 jest.mock('@/lib/org-trades', () => {
   const actual = jest.requireActual('@/lib/org-trades')
   return {

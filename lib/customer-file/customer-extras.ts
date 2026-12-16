@@ -12,7 +12,7 @@ import { resolveCustomerAccess, type CustomerAccess } from '@/lib/customer-file/
 import { loadCustomFieldDefinitions, loadCustomFieldValues } from '@/lib/custom-fields-db'
 import { definitionsForViewer, valuesForViewer, type CustomFieldDefinition } from '@/lib/custom-fields'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
-import { listDevelopments } from '@/lib/developments-db'
+import { listDevelopmentsForCustomer } from '@/lib/developments-db'
 import { activeTrades, loadOrgTrades } from '@/lib/org-trades'
 import { loadAreaMeasurements, type AreaMeasurementRow } from '@/lib/area-measure-db'
 import { resolveOpsAccess } from '@/lib/ops-access'
@@ -65,7 +65,7 @@ export async function loadCustomerExtras(admin: SupabaseClient, viewer: ThreadVi
   ])
   const lots = lotsOn
     ? {
-        developments: (await listDevelopments(admin, viewer.orgId)).map((d) => d.name),
+        developments: (await listDevelopmentsForCustomer(admin, viewer.orgId, customerId)).map((d) => d.name),
         trades: activeTrades(await loadOrgTrades(admin, viewer.orgId)).map((t) => ({ slug: t.slug, label: t.label })),
         canCreateJobs: await canMakeJobs(admin, viewer),
         agreements: Object.fromEntries(Array.from(await loadAgreementStatuses(admin, viewer.orgId, customerId).catch(() => new Map<string, AgreementStatus>())).map(([k, v]) => [k.split('|')[1] ?? k, v])),
@@ -109,7 +109,7 @@ export async function loadHeaderExtras(admin: SupabaseClient, viewer: ThreadView
     access.edit ? isOrgFeatureOn(viewer.orgId, 'projectTools') : Promise.resolve(false),
   ])
   const propertyFields = definitionsForViewer(defs.definitions, isFieldRole(viewer)).filter((d) => d.entity === 'property')
-  const lots = lotsOn ? { developments: (await listDevelopments(admin, viewer.orgId)).map((d) => d.name), trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: false } : null
+  const lots = lotsOn ? { developments: (await listDevelopmentsForCustomer(admin, viewer.orgId, customerId)).map((d) => d.name), trades: [], canCreateJobs: false, agreements: {}, canSendAgreement: false } : null
   return {
     access,
     propertiesReady: props.ready,

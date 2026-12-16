@@ -8,7 +8,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { canonicalDevelopment, listDevelopments } from '@/lib/developments-db'
+import { canonicalDevelopment, listDevelopmentsForCustomer } from '@/lib/developments-db'
 import { addManualTrade } from '@/lib/job-trades-db'
 import { LOTS_BATCH, placeholderLotAddress, type LotRow } from '@/lib/lots'
 import { developmentKey } from '@/lib/properties'
@@ -51,8 +51,8 @@ export async function addLots(admin: SupabaseClient, orgId: string, userId: stri
   if (input.trades.some((t) => !allowed.has(t))) return { ok: false, status: 400, error: 'One of those trades is not on your list' }
   if (input.createJobs && tradeSlugs.length === 0) return { ok: false, status: 400, error: 'Pick at least one trade to make jobs' }
 
-  // The company's development names, read once for the whole batch and matched once: every lot gets the same spelling.
-  const known = [...(await listDevelopments(admin, orgId))]
+  // This builder's development names (never another builder's), read once for the whole batch and matched once: every lot gets the same spelling.
+  const known = [...(await listDevelopmentsForCustomer(admin, orgId, customerId))]
   const development = canonicalDevelopment(input.development, known) as string
   if (!known.some((d) => d.key === developmentKey(development))) known.push({ name: development, key: developmentKey(development), lots: 0, builders: [] })
   const loaded = await loadCustomerProperties(admin, orgId, customerId, { includeInactive: true, accessNotes: false })
