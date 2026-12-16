@@ -574,3 +574,21 @@ export async function saveDashboardRoleSettings(
   const { error } = await mergeOrgSettings(admin, orgId, parsed.set, { path: [DASHBOARD_CARDS_SETTINGS_KEY] })
   return error ? { ok: false, error: 'Could not save', status: 500 } : { ok: true, settings: parsed.set }
 }
+
+/**
+ * The menu's "Dashboard" for an ops-only person (role `operations`, not the owner): shown only when role dashboards are on AND
+ * they get the ops preset (office audience + the job board) — the same rule as `roleViewer`. Everyone else's menu item is
+ * unchanged by role dashboards (anyone with a preset already sees it; no preset = no change). Fails closed (false).
+ */
+export async function opsHasRoleDashboard(admin: SupabaseClient, profile: Profile, orgSettings: unknown): Promise<boolean> {
+  try {
+    if (!readDashboardRoleSettings(orgSettings).roleDashboards) return false
+    if (String(profile.role) !== 'operations' || isSuperAdmin(profile)) return false
+    const viewer = await resolveDashboardViewer(admin, profile)
+    if (roleForAudiences(viewer.audiences) !== 'ops') return false
+    return (await resolveOpsAccess(admin, profile.id, profile)).canJobBoard
+  } catch (e) {
+    console.error('opsHasRoleDashboard failed', e)
+    return false
+  }
+}

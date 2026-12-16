@@ -26,7 +26,7 @@ import RoleDashboard from '@/components/dashboard/RoleDashboard'
 import { MotionMemoryProvider } from '@/components/ui/count-to'
 import { motionStartFor } from '@/lib/count-motion-server'
 import type { ReactNode } from 'react'
-import { readDashboardRoleSettings } from '@/lib/dashboard-roles'
+import { readDashboardRoleSettings, roleFrameShowsCommission } from '@/lib/dashboard-roles'
 import { loadPendingPrompts } from '@/lib/dashboard-prompts'
 import { CLASSIC_SECTIONS, applyDashboardWords, cardsForViewer, dashboardCardByKey, dashboardIsEmpty, resolveDashboard, sayDashboardWords, type ClassicSection } from '@/lib/dashboard-cards'
 import { detectOffSeason, loadDashboardCardData, loadRoleDashboard, resolveDashboardViewer } from '@/lib/dashboard-cards-server'
@@ -62,7 +62,8 @@ export default async function DashboardPage() {
         loadPendingPrompts(supabase, profile),
         supabase.from('user_badges').select('id', { count: 'exact', head: true }).eq('org_id', profile.org_id).eq('user_id', profile.id),
       ])
-      const frame = { pendingPrompts: rolePrompts, badgeCount: roleBadges ?? 0, role: profile.role, incentives: roleFeatures.incentives }
+      // The commission widget stays for everyone who had it on the classic dashboard, and only them (roleFrameShowsCommission).
+      const frame = { pendingPrompts: rolePrompts, badgeCount: roleBadges ?? 0, role: profile.role, incentives: roleFeatures.incentives, commission: roleFrameShowsCommission(profile) }
       const render = (classicNode: ReactNode) => (
         <div className="min-h-screen bg-gray-50">
           <Nav />
@@ -331,7 +332,8 @@ export default async function DashboardPage() {
   }
   const { count: openOppsCount } = await openOppsQuery
 
-  const pendingPrompts = await loadPendingPrompts(supabase, profile)
+  // Inside a role dashboard the prompts are already read (RoleFrame draws them; the embedded classic dashboard does not): read once.
+  const pendingPrompts = roleView ? [] : await loadPendingPrompts(supabase, profile)
 
   // Fetch team member stats for managers/admins and team members
   const orgFeatures = await getOrgFeatures(profile.org_id)

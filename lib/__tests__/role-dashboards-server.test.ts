@@ -42,7 +42,7 @@ const loadVisitsPage = jest.fn(async (..._a: unknown[]): Promise<unknown> => ({ 
 jest.mock('@/lib/service-plans-db', () => ({ ...jest.requireActual('@/lib/service-plans-db'), loadVisitsPage: (...a: unknown[]) => loadVisitsPage(...a) }))
 
 import { ReportAccessError } from '@/lib/reporting/run'
-import { cardBounds, dashboardWindow, loadRoleDashboard, roleCardsAllowed, saveDashboardRoleSettings, saveUserDashboardLayout } from '@/lib/dashboard-cards-server'
+import { cardBounds, dashboardWindow, loadRoleDashboard, opsHasRoleDashboard, roleCardsAllowed, saveDashboardRoleSettings, saveUserDashboardLayout } from '@/lib/dashboard-cards-server'
 import { SCOREBOARD_CARD_KEY } from '@/lib/dashboard-roles'
 import { dashboardCardByKey } from '@/lib/dashboard-cards'
 import { resolveOrgProfile } from '@/lib/org-profile'
@@ -266,5 +266,22 @@ describe('review round 1 fixes', () => {
     loadVisitsPage.mockResolvedValueOnce({ visits: [{ status: 'scheduled' }, { status: 'scheduled' }, { status: 'scheduled' }], hasMore: true })
     await saveUserDashboardLayout(admin, person('operations', { ui_prefs: prev }), ON, { ...lawn, servicePlans: true }, { cards: ['needs-you'] })
     expect((setUserPref.mock.calls[1][3] as { cards: string[] }).cards).toEqual(['needs-you'])
+  })
+})
+
+describe('the menu flag for ops-only people (opsHasRoleDashboard)', () => {
+  it('true only with the switch on, for an operations person WITH the job board', async () => {
+    ops.canJobBoard = true
+    expect(await opsHasRoleDashboard(admin, person('operations'), ON)).toBe(true)
+    expect(await opsHasRoleDashboard(admin, person('operations'), {})).toBe(false) // switch off
+    ops.canJobBoard = false
+    expect(await opsHasRoleDashboard(admin, person('operations'), ON)).toBe(false) // no job board = no preset
+  })
+  it('never for anyone else (their menu item does not depend on it)', async () => {
+    ops.canJobBoard = true
+    perms.fullAccess = true
+    expect(await opsHasRoleDashboard(admin, person('admin'), ON)).toBe(false)
+    expect(await opsHasRoleDashboard(admin, person('sales_rep'), ON)).toBe(false)
+    expect(await opsHasRoleDashboard(admin, person('operations', { is_super_admin: true }), ON)).toBe(false)
   })
 })

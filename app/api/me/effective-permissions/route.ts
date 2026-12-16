@@ -12,6 +12,7 @@ import { isPayWeekEnabled } from '@/lib/payroll-flag'
 import { isSuperAdmin } from '@/lib/super-admin'
 import { createServiceClient } from '@/lib/supabase/service'
 import { orgLogoHref } from '@/lib/files/files-object'
+import { opsHasRoleDashboard } from '@/lib/dashboard-cards-server'
 
 export const dynamic = 'force-dynamic'
 
@@ -56,6 +57,13 @@ export async function GET() {
       .then((v) => mayAddCustomerByHand(v, canEditCustomerRecordsFromPermissionNames({ fullAccess, permissionNames }), profile.role as string))
       .catch(() => false)
 
+    // The menu's "Dashboard" for an ops-only person: only when role dashboards are on and they get the ops preset. Read only for
+    // the operations role (nobody else's menu item depends on it); any failure answers false.
+    const roleDashboard = profile.role === 'operations' && !isSuperAdmin(profile)
+      ? await admin.from('orgs').select('settings').eq('id', profile.org_id).maybeSingle()
+          .then(({ data }) => opsHasRoleDashboard(admin, profile as never, (data as { settings?: unknown } | null)?.settings), () => false)
+      : false
+
     const documentBrand = brandDocument(orgBrand)
     const org = await loadNavBranding(admin, profile.org_id as string, documentBrand.name)
 
@@ -69,7 +77,7 @@ export async function GET() {
       // lib/org-features.ts — and the industry profile's words/menu/price book lists, lib/org-profile.ts — read
       // client-side through hooks/useOrgFeatures.ts). `features` is the profile-aware map (one rule, resolveOrgFeatures).
       org,
-      flags: { payWeek: isPayWeekEnabled(), features: orgProfile.features, profile: clientOrgProfile(orgProfile), brand: { ...clientBrandNames(documentBrand), original: usesOriginalCompanyAssets(orgBrand) } },
+      flags: { roleDashboard, payWeek: isPayWeekEnabled(), features: orgProfile.features, profile: clientOrgProfile(orgProfile), brand: { ...clientBrandNames(documentBrand), original: usesOriginalCompanyAssets(orgBrand) } },
     })
   } catch (e) {
     if (e instanceof Error && (e.message === 'Unauthorized' || e.message === 'Account disabled')) {

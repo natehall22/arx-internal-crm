@@ -30,7 +30,7 @@ import {
 import { previewNumber } from '@/lib/numeric-input-draft'
 import GoalBar from '@/components/dashboard/GoalBar'
 import { useInspectionPrompts } from '@/components/dashboard/InspectionPrompts'
-import { showsCommissionWidget } from '@/components/dashboard/RoleFrame'
+import { showsCommissionWidget } from '@/lib/dashboard-roles'
 import TeamScoreboardView, { scoreboardFlags, type TeamMemberStat } from '@/components/dashboard/TeamScoreboardView'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { CLASSIC_SECTIONS, type ClassicSection } from '@/lib/dashboard-cards'
