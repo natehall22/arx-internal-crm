@@ -74,8 +74,8 @@ export default async function DashboardPage() {
           </MotionMemoryProvider>
         </div>
       )
-      // A card company has no classic dashboard to keep: draw now.
-      if (resolveDashboard(orgSettings, resolveOrgProfile(orgSettings).dashboard.cards).mode !== 'classic') return render(null)
+      // A card company has no classic dashboard to keep, and a person who keeps no classic section needs none of its data: draw now.
+      if (role.classicSections.length === 0 || resolveDashboard(orgSettings, resolveOrgProfile(orgSettings).dashboard.cards).mode !== 'classic') return render(null)
       roleView = { render, sections: role.classicSections }
     }
   }

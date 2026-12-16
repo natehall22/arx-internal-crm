@@ -544,6 +544,7 @@ export default function DashboardClient({
   embedded = false,
 }: DashboardClientProps) {
   const show = (section: ClassicSection) => sections.includes(section)
+  const wantsTeamStats = sections.includes('team-scoreboard')
   /** Company feature switches (Settings → Features), resolved on the server: hides Start Canvassing / badges when off. */
   const orgFeatures = useOrgFeatures(serverOrgFeatures)
   const orgProfile = useOrgProfile(serverOrgProfile)
@@ -641,11 +642,12 @@ export default function DashboardClient({
           timeFrame === 'custom'
             ? `&startDate=${encodeURIComponent(customStartDate)}&endDate=${encodeURIComponent(customEndDate)}`
             : ''
+        // The team numbers feed only the scoreboard: not drawn here (hidden, or a role dashboard draws its own card) = not fetched.
         const [teamRes, personalRes] = await Promise.all([
-          fetch(`/api/dashboard/team-stats?timeframe=${tfParam}${rangeParams}`),
+          wantsTeamStats ? fetch(`/api/dashboard/team-stats?timeframe=${tfParam}${rangeParams}`) : Promise.resolve(null),
           fetch(`/api/dashboard/personal-stats?timeframe=${tfParam}${rangeParams}`),
         ])
-        if (teamRes.ok) {
+        if (teamRes && teamRes.ok) {
           const data = await teamRes.json()
           setFilteredSetterStats(data.setterStats || [])
           setFilteredCloserStats(data.closerStats || [])
@@ -676,7 +678,7 @@ export default function DashboardClient({
         }
       }
     },
-    [timeFrame, customStartDate, customEndDate]
+    [timeFrame, customStartDate, customEndDate, wantsTeamStats]
   )
 
   useEffect(() => {

@@ -680,7 +680,7 @@ async function profitMonth(ctx: RoleCtx, card: DashboardCard): Promise<TileData>
   const margin = n(row.ratio_margin)
   const sub = [
     // Margin here = profit before commission ÷ sale price INCLUDING sales tax (rpt_jobs), not the division P&L margin (pre-tax,
-    // KR-98); the card says so.
+    // KR-99); the card says so.
     jobs ? `${margin === null ? '—' : `${Math.round(margin)}%`} margin (profit ÷ sale price incl. sales tax)` : null,
     `${jobs} job${jobs === 1 ? '' : 's'} finished this month`,
     left ? `${left} with no costs logged left out` : null,

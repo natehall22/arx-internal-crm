@@ -2,42 +2,53 @@
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 
-import { COUNT_DURATION_MS, countStart, prefersReducedMotion, tweenValue, withRemembered, writeMotionCookie } from '@/lib/count-motion'
+import { COUNT_DURATION_MS, motionKey, prefersReducedMotion, tweenValue, withRemembered, writeMotionCookie } from '@/lib/count-motion'
 
 /**
  * Where counts are remembered for this person: the server reads the motion cookie (lib/count-motion.ts) and hands the values
- * down, so the server and the browser draw the SAME starting value; the browser writes new values back. Without a provider
- * nothing is remembered (every count starts at 0).
+ * down, so the server and the browser draw the SAME starting value; the browser writes new values back, batched into ONE cookie
+ * write per tick. Without a provider nothing is remembered.
  */
-type MotionStore = { start: Record<string, number>; remember: (key: string, value: number) => void }
+type MotionStore = { start: (key: string) => number | undefined; remember: (key: string, value: number) => void }
 const MotionContext = createContext<MotionStore | null>(null)
 
 export function MotionMemoryProvider({ userId, initial, children }: { userId: string; initial: Record<string, number>; children: ReactNode }) {
   const mem = useRef<Record<string, number>>(initial)
+  const pending = useRef<Record<string, number> | null>(null)
   const [store] = useState<MotionStore>(() => ({
-    start: initial,
-    remember: (key, value) => { mem.current = withRemembered(mem.current, key, value); writeMotionCookie(userId, mem.current) },
+    start: (key) => initial[motionKey(key)],
+    remember: (key, value) => {
+      const first = pending.current === null
+      pending.current = { ...(pending.current ?? {}), [motionKey(key)]: value }
+      if (!first) return
+      setTimeout(() => {
+        mem.current = withRemembered(mem.current, pending.current ?? {}, userId)
+        pending.current = null
+        writeMotionCookie(userId, mem.current)
+      }, 0)
+    },
   }))
   return <MotionContext.Provider value={store}>{children}</MotionContext.Provider>
 }
 
 /**
- * A number that moves (lib/count-motion.ts): it counts from the last value seen to `value`, up or down. With `memoryKey` (and a
- * MotionMemoryProvider) the start is the value this person last saw; otherwise 0. The server draws the same start, so nothing
- * flashes before the count. `instant` = draw `value` at once (a Dollars / Sales toggle snaps, then counts only within a mode).
- * Reduced motion = the final value as soon as the page runs.
+ * A number that moves (lib/count-motion.ts). It counts ONLY from a value this person has already seen: with `memoryKey` and a
+ * remembered value it starts there (the server draws that same start: no flash) and counts up or down to `value`. Anything else
+ * — money, no key, nothing remembered yet — is drawn at its real value from the first paint (never a false 0), and counts only
+ * when the value changes while the page is open. `instant` = always snap (a Dollars / Sales toggle). Reduced motion = no count.
  */
 export function useCountTo(value: number | null, opts: { memoryKey?: string; duration?: number; instant?: boolean } = {}): number | null {
   const { memoryKey, duration = COUNT_DURATION_MS, instant = false } = opts
   const store = useContext(MotionContext)
-  const start = value === null ? null : instant ? value : countStart(memoryKey && store ? store.start[memoryKey] : null)
+  const remembered = !instant && memoryKey && store ? store.start(memoryKey) : undefined
+  const start = value === null ? null : remembered !== undefined && Number.isFinite(remembered) ? remembered : value
   const [shown, setShown] = useState<number | null>(start)
   const shownRef = useRef<number | null>(start)
   useEffect(() => {
     if (value === null) { shownRef.current = null; setShown(null); return }
-    const from = shownRef.current ?? 0
+    const from = shownRef.current ?? value
     if (memoryKey && store) store.remember(memoryKey, value)
-    if (from === value || prefersReducedMotion() || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+    if (instant || from === value || prefersReducedMotion() || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
       shownRef.current = value
       setShown(value)
       return
@@ -84,7 +95,7 @@ export function formatCount(format: CountFormat, n: number, target: number = n):
 
 /**
  * A counting number as plain text (no wrapper element), formatted. null = "—" (could not load; never a false 0).
- * A money number is never remembered, whatever key is passed: it always counts from 0.
+ * A money number is never remembered, whatever key is passed: it is drawn at its real value (and counts only on a live change).
  */
 export function CountTo({ value, format = 'count', memoryKey, duration, instant }: { value: number | null; format?: CountFormat; memoryKey?: string; duration?: number; instant?: boolean }) {
   const shown = useCountTo(value, { memoryKey: format === 'money' ? undefined : memoryKey, duration, instant })

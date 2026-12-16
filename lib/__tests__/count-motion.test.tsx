@@ -2,7 +2,7 @@ import { act, render } from '@testing-library/react'
 
 import { CountTo, MotionMemoryProvider, decimalsOf, formatCount } from '@/components/ui/count-to'
 import { cardShowsMoney } from '@/lib/dashboard-cards'
-import { MOTION_COOKIE, clearMotionMemory, countStart, easeOutCubic, motionFor, parseMotionCookie, rankMoves, readMotionMemory, serializeMotionCookie, tweenValue, withRemembered, writeMotionMemory } from '@/lib/count-motion'
+import { MOTION_COOKIE, MOTION_COOKIE_MAX_BYTES, clearMotionMemory, easeOutCubic, motionKey, motionFor, parseMotionCookie, rankMoves, readMotionMemory, serializeMotionCookie, tweenValue, withRemembered, writeMotionMemory } from '@/lib/count-motion'
 
 describe('count motion rules (pure)', () => {
   it('counts UP when the number rose and DOWN when it dropped, ending exactly on the value', () => {
@@ -14,11 +14,6 @@ describe('count motion rules (pure)', () => {
     expect(tweenValue(20, 10, 1)).toBe(10)
     expect(easeOutCubic(-1)).toBe(0)
     expect(easeOutCubic(2)).toBe(1)
-  })
-  it('starts from the remembered value, else 0', () => {
-    expect(countStart(42)).toBe(42)
-    expect(countStart(null)).toBe(0)
-    expect(countStart(NaN)).toBe(0)
   })
   it('formats like the dashboard (money whole dollars, decimals of the final value)', () => {
     expect(formatCount('money', 1234.4)).toBe('$1,234')
@@ -46,9 +41,11 @@ describe('<CountTo>', () => {
   let frames: FrameRequestCallback[] = []
   let now = 0
   const step = (ms: number) => act(() => { now += ms; const f = frames; frames = []; f.forEach((cb) => cb(now)) })
-  const withMemory = (ui: React.ReactElement, initial: Record<string, number> = {}) => render(<MotionMemoryProvider userId="u1" initial={initial}>{ui}</MotionMemoryProvider>)
+  const mem = (full: Record<string, number>) => Object.fromEntries(Object.entries(full).map(([k, v]) => [motionKey(k), v]))
+  const withMemory = (ui: React.ReactElement, initial: Record<string, number> = {}) => render(<MotionMemoryProvider userId="u1" initial={mem(initial)}>{ui}</MotionMemoryProvider>)
   const cookieMemory = () => parseMotionCookie(document.cookie.split('; ').find((c) => c.startsWith(`${MOTION_COOKIE}=`))?.slice(MOTION_COOKIE.length + 1))
   beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] })
     document.cookie = `${MOTION_COOKIE}=; Max-Age=0; Path=/`
     localStorage.clear()
     frames = []
@@ -58,20 +55,20 @@ describe('<CountTo>', () => {
     jest.spyOn(performance, 'now').mockImplementation(() => now)
     window.matchMedia = jest.fn().mockReturnValue({ matches: false }) as never
   })
-  afterEach(() => jest.restoreAllMocks())
+  afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks() })
+  const flushWrites = () => act(() => { jest.runOnlyPendingTimers() })
 
-  it('first visit counts up from 0, then remembers the value for this person (cookie tagged with the user)', () => {
-    const { container } = withMemory(<CountTo value={100} memoryKey="dash:won" />)
-    expect(container.textContent).toBe('0')
-    step(450)
-    const mid = Number(container.textContent)
-    expect(mid).toBeGreaterThan(50)
-    expect(mid).toBeLessThan(100)
-    step(600)
-    expect(container.textContent).toBe('100')
-    expect(cookieMemory()).toEqual({ u: 'u1', v: { 'dash:won': 100 } })
+  it('nothing remembered yet: the real value from the first paint (never a false 0), then remembered (short key, one write)', () => {
+    const { container } = withMemory(<><CountTo value={100} memoryKey="dash:won" /><CountTo value={7} memoryKey="dash:sent" /></>)
+    expect(container.textContent).toBe('1007')
+    expect(frames).toHaveLength(0)
+    const spy = jest.spyOn(document, 'cookie', 'set')
+    flushWrites()
+    expect(spy).toHaveBeenCalledTimes(1) // both values in ONE cookie write
+    spy.mockRestore()
+    expect(cookieMemory()).toEqual({ u: 'u1', v: { [motionKey('dash:won')]: 100, [motionKey('dash:sent')]: 7 } })
   })
-  it('next visit counts DOWN from the last value seen when the number dropped', () => {
+  it('counts DOWN from the last value seen when the number dropped', () => {
     const { container } = withMemory(<CountTo value={40} memoryKey="dash:won" />, { 'dash:won': 100 })
     expect(container.textContent).toBe('100')
     step(450)
@@ -86,21 +83,25 @@ describe('<CountTo>', () => {
     expect(container.textContent).toBe('10')
     step(1000)
     expect(container.textContent).toBe('20')
-    rerender(<MotionMemoryProvider userId="u1" initial={{ k: 10 }}><CountTo value={5} memoryKey="k" /></MotionMemoryProvider>)
+    rerender(<MotionMemoryProvider userId="u1" initial={mem({ k: 10 })}><CountTo value={5} memoryKey="k" /></MotionMemoryProvider>)
     expect(container.textContent).toBe('20')
     step(1000)
     expect(container.textContent).toBe('5')
   })
-  it('money is NEVER remembered: it counts from 0 even with a key and a stored value, and nothing is written', () => {
-    const { container } = withMemory(<CountTo value={5000} format="money" memoryKey="dash:sold" />, { 'dash:sold': 4000 })
-    expect(container.textContent).toBe('$0')
-    step(1000)
+  it('money: its real value at once, never remembered; a live change counts from the old value', () => {
+    const { container, rerender } = withMemory(<CountTo value={5000} format="money" memoryKey="dash:sold" />, { 'dash:sold': 4000 })
     expect(container.textContent).toBe('$5,000')
+    flushWrites()
     expect(cookieMemory()).toBeNull()
+    rerender(<MotionMemoryProvider userId="u1" initial={{}}><CountTo value={6000} format="money" memoryKey="dash:sold" /></MotionMemoryProvider>)
+    expect(container.textContent).toBe('$5,000')
+    step(1000)
+    expect(container.textContent).toBe('$6,000')
   })
   it('instant (a Dollars / Sales toggle) snaps to the value: no count across modes', () => {
     const { container } = withMemory(<CountTo value={6} instant memoryKey="k" />, { k: 1 })
     expect(container.textContent).toBe('6')
+    expect(frames).toHaveLength(0)
   })
   it('reduced motion: the final value at once, no frames', () => {
     window.matchMedia = jest.fn().mockReturnValue({ matches: true }) as never
@@ -122,12 +123,23 @@ describe('memory store', () => {
     expect(parseMotionCookie('%7Bnot json')).toBeNull()
     expect(parseMotionCookie(encodeURIComponent(JSON.stringify({ u: 'u1', v: { a: 'x', b: 2 } })))).toEqual({ u: 'u1', v: { b: 2 } })
   })
-  it('keeps at most 60 values, dropping the oldest', () => {
+  it('stays under the BYTE cap with realistic crew-uuid row keys, dropping the oldest', () => {
+    const user = '6f1c2a9e-1b7d-4c3e-9a51-2d8f0e4b7c61'
     let m: Record<string, number> = {}
-    for (let i = 0; i < 70; i++) m = withRemembered(m, `k${i}`, i)
-    expect(Object.keys(m)).toHaveLength(60)
-    expect(m.k0).toBeUndefined()
-    expect(m.k69).toBe(69)
+    for (let i = 0; i < 400; i++) {
+      const crew = `${(0x10000000 + i).toString(16)}-4b2a-4c9d-8e7f-${(0x100000000000 + i * 7919).toString(16)}`
+      m = withRemembered(m, { [motionKey(`dash:crews:${crew}:hours`)]: 1234.56 + i }, user)
+      expect(serializeMotionCookie(user, m).length).toBeLessThanOrEqual(MOTION_COOKIE_MAX_BYTES)
+    }
+    expect(MOTION_COOKIE_MAX_BYTES).toBeLessThanOrEqual(2048)
+    const crew399 = `${(0x10000000 + 399).toString(16)}-4b2a-4c9d-8e7f-${(0x100000000000 + 399 * 7919).toString(16)}`
+    expect(m[motionKey(`dash:crews:${crew399}:hours`)]).toBe(1633.56) // newest kept
+    expect(Object.keys(m).length).toBeGreaterThan(50) // short keys: many metrics fit
+  })
+  it('short keys are stable and small', () => {
+    expect(motionKey('dash:crews:6f1c2a9e-1b7d-4c3e-9a51-2d8f0e4b7c61:hours')).toBe(motionKey('dash:crews:6f1c2a9e-1b7d-4c3e-9a51-2d8f0e4b7c61:hours'))
+    expect(motionKey('dash:a').length).toBeLessThanOrEqual(8)
+    expect(motionKey('dash:a')).not.toBe(motionKey('dash:b'))
   })
   it('sign-out clears every capitol.motion key and the cookie', () => {
     localStorage.setItem('capitol.motion.v1:u1:team-scoreboard:order', '[["a"]]')
