@@ -18,6 +18,12 @@ describe('/sisu readability', () => {
     expect(src).not.toMatch(/color-scheme|prefers-color-scheme/)
   })
 
+  it.each(FILES)('%s has no inline dark hex or gradient background and no glow filters', (f) => {
+    const src = read(f)
+    expect(src).not.toMatch(/background(?:Color|Image)?\s*:\s*['"`][^'"`]*(?:#[0-3][0-9a-fA-F]{2}(?:[0-3][0-9a-fA-F]{3})?\b|rgb)/)
+    expect(src).not.toMatch(/drop-shadow\(/)
+  })
+
   it('no light-gray text (gray 200-500) anywhere on the page', () => {
     expect(read('app/sisu/IncentivesClient.tsx')).not.toMatch(/(?<![\w-])(?:hover:)?text-(?:gray|slate|zinc)-(?:100|200|300|400|500)(?![\w-])/)
   })
