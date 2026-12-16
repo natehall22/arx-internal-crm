@@ -116,3 +116,4 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-15 · A conditional assertion proves nothing when every harness role has the same flag; each money gate needs a case where the flag is false, and forcing the gate open must fail a test.
 - 2026-12-15 · Before exposing data through a "resolved" parent (job → opportunity), check every leg of the resolver; a last-resort address match can belong to another customer — match customer_id before returning PII.
 - 2026-12-15 · A second gate behind a stricter earlier door is unreachable by integration tests; test it directly or label it defence-in-depth.
+- 2026-12-15 · When mutation-testing a fail-closed branch, make the rest of the function null-safe first; a null dereference into a closed catch can make a deleted guard look covered.
