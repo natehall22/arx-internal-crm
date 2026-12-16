@@ -9,8 +9,9 @@ import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { toast } from '@/components/ui/toast'
 import type { ContestListItem } from '@/lib/sisu-contests-db'
+import { teamCashCeiling } from '@/lib/sisu-cash'
 
-type FormOptions = { canCreate: boolean; canSetCash: boolean; reps: Array<{ id: string; name: string }>; teams: Array<{ id: string; name: string }>; timeZone: string }
+type FormOptions = { canCreate: boolean; canSetCash: boolean; reps: Array<{ id: string; name: string }>; teams: Array<{ id: string; name: string; members?: number }>; timeZone: string }
 export type ContestsPayload = { available: boolean; message?: string; contests: ContestListItem[]; form?: FormOptions }
 
 const FORMATS = [
@@ -211,6 +212,11 @@ function CreateForm({ form, onDone }: { form: FormOptions; onDone: () => void })
           <button type="button" onClick={() => setTiers((t) => [...t, { place: t.length + 1, cash: '', points: '', prize: '' }])} className="min-h-[44px] rounded-ui border border-surface-line bg-white px-3 text-base font-semibold text-ink">
             Add a place
           </button>
+        )}
+        {format === 'team' && form.canSetCash && tiers.some((t) => Number(t.cash) > 0) && (
+          <p className="text-sm font-semibold text-ink">
+            Team cash is per member who counts: up to ${teamCashCeiling(tiers.map((t) => ({ cash: Number(t.cash) || 0 })), form.teams.filter((t) => teams.includes(t.id)).map((t) => t.members ?? 0)).toLocaleString('en-US')} if every member of the biggest team counts.
+          </p>
         )}
         <p className="text-sm text-ink-muted">Ties share the place: points and prizes go to each, cash is split. A count of 0 never wins.{form.canSetCash ? ' Cash goes on payroll as a pending bonus for the owner to approve.' : ''}</p>
       </fieldset>

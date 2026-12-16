@@ -16,6 +16,9 @@ import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
 import { countUserDoors, countUserInspectionsSet, countUserSales } from '@/lib/reporting/period-metrics'
 import { createServiceClient } from '@/lib/supabase/service'
+import { loadHeatPayDates } from '@/lib/sisu-heats'
+import { contestsAvailable } from '@/lib/sisu-contests-db'
+import { isContestAdmin } from '@/lib/sisu-contest-rules'
 import type {
   Heat,
   HeatAchievement,
@@ -113,35 +116,19 @@ export default async function IncentivesPage() {
     }
   }
 
-  const payrollPeriodIds = new Set<string>()
-  for (const ach of Array.from(achievementMap.values())) {
-    if (ach.payroll_period_id) payrollPeriodIds.add(ach.payroll_period_id)
-  }
-
-  const payDateByPeriodId = new Map<string, string>()
-  if (payrollPeriodIds.size > 0) {
-    const { data: periodRows } = await supabase
-      .from('payroll_periods')
-      .select('id, scheduled_pay_date')
-      .in('id', Array.from(payrollPeriodIds))
-
-    for (const period of periodRows ?? []) {
-      if (period.scheduled_pay_date) {
-        payDateByPeriodId.set(period.id, period.scheduled_pay_date)
-      }
-    }
-  }
+  // The pay date a rep sees comes from THEIR payroll line for the heat (Sisu Phase 2: a cash win becomes a pending bonus
+  // line, key sisu:heat:<heat>:<person>), and only once the owner approved it — never from the old achievement column.
+  const payDateByHeatId = await loadHeatPayDates(admin, profile.org_id, profile.id, eligibleSpiffs.filter((s) => s.reward_type === 'cash' && achievementMap.get(s.id)?.qualified).map((s) => s.id))
 
   const activeSpiffs: HeatWithProgress[] = eligibleSpiffs.map((s) => {
     const ach = achievementMap.get(s.id)
-    const periodId = ach?.payroll_period_id ?? null
     return {
       ...s,
       currentValue: ach ? Number(ach.current_value) : 0,
       qualified: ach?.qualified ?? false,
       // Only a CASH heat carries an amount (a win pending payroll approval, not pay).
       payout_amount: s.reward_type === 'cash' && ach?.payout_amount != null ? Number(ach.payout_amount) : null,
-      payroll_pay_date: periodId ? payDateByPeriodId.get(periodId) ?? null : null,
+      payroll_pay_date: payDateByHeatId.get(s.id) ?? null,
     }
   })
 
@@ -226,14 +213,19 @@ export default async function IncentivesPage() {
     }
   })
 
+  const contestsOn = await contestsAvailable(admin, profile.org_id)
+
   return (
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
-      {/* Sisu Phase 2: contests and the prize store (their pages say so plainly until the database update is applied). */}
+      {/* Sisu Phase 2: contests and the prize store. Before their database update only owners / admins see the buttons
+          (their pages tell them what is waiting); reps and managers see nothing new. */}
+      {(contestsOn || isContestAdmin(profile)) && (
       <nav aria-label="Contests and prizes" className="mx-auto flex max-w-6xl flex-wrap gap-2 px-4 pt-4">
         <Link href="/sisu/contests" className="inline-flex min-h-[44px] items-center rounded-ui bg-brand-700 px-4 text-base font-semibold text-white">Contests</Link>
         <Link href="/sisu/store" className="inline-flex min-h-[44px] items-center rounded-ui border border-surface-line bg-white px-4 text-base font-semibold text-ink">Prize store</Link>
       </nav>
+      )}
       <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
         <IncentivesClient
           profile={profile}

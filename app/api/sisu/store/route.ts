@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-import { CONTESTS_UNAVAILABLE } from '@/lib/sisu-contests-db'
+import { contestsUnavailableFor } from '@/lib/sisu-contests-db'
 import { readJson, sisuRouteAuth } from '@/lib/sisu-route-auth'
 import { actOnRedemption, loadStore, requestRedemption, saveStoreItem } from '@/lib/sisu-store-db'
 
@@ -12,7 +12,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export async function GET() {
   const ctx = await sisuRouteAuth()
   if (ctx instanceof NextResponse) return ctx
-  if (!ctx.available) return NextResponse.json({ available: false, message: CONTESTS_UNAVAILABLE })
+  if (!ctx.available) return NextResponse.json({ available: false, message: contestsUnavailableFor(ctx.actor) })
   return NextResponse.json(await loadStore(ctx.admin, ctx.orgId, ctx.actor))
 }
 
@@ -25,7 +25,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const ctx = await sisuRouteAuth()
   if (ctx instanceof NextResponse) return ctx
-  if (!ctx.available) return NextResponse.json({ error: CONTESTS_UNAVAILABLE }, { status: 409 })
+  if (!ctx.available) return NextResponse.json({ error: contestsUnavailableFor(ctx.actor) }, { status: 409 })
   const body = await readJson(req)
   const id = typeof body.id === 'string' ? body.id : ''
   if (body.action === 'save_item') {

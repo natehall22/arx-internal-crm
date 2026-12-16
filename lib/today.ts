@@ -476,7 +476,7 @@ export async function loadOwnerExceptions(admin: SupabaseClient, orgId: string, 
     console.error('today: leads waiting failed', e)
     return leadsWaitingFailedQueue()
   })
-  // Sisu: wins whose sale was later cancelled (KR-97), prizes to hand out, prize requests (quiet until contests exist).
+  // Sisu: wins whose sale was later cancelled (KR-97), contest cash waiting for a pay week, prizes to hand out, prize requests (quiet until contests exist).
   const sisu = await loadSisuOwnerQueue(admin, orgId).catch((e): Queue | null => {
     console.error('today: sisu review failed', e)
     return null
@@ -511,11 +511,12 @@ export async function loadSisuOwnerQueue(admin: SupabaseClient, orgId: string): 
   const href = '/admin/sisu/contests'
   const items: QueueItem[] = [
     ...review.flags.map((f) => ({ id: `flag-${f.id}`, title: `${f.who}: a counted sale was cancelled`, detail: f.what, href, ref: f.who, note: 'Won before the cancel. Nothing clawed back.' })),
+    ...review.cashWaiting.map((c) => ({ id: `cash-${c.id}`, title: `Contest cash waiting for a pay week: ${c.contest}`, detail: 'Settled. The cash goes on payroll as soon as a week is open (checked every hour).', href, ref: c.contest, note: '' })),
     ...review.prizes.map((p) => ({ id: `prize-${p.id}`, title: `Hand out: ${p.prize}`, detail: `${p.who} · ${p.contest}`, href, ref: p.who, note: 'Contest prize' })),
   ]
   const requestCount = requests.error ? 0 : requests.count ?? 0
   if (requestCount) items.push({ id: 'sisu-requests', title: `${requestCount} prize request${requestCount === 1 ? '' : 's'} waiting`, detail: 'Prize store', href: '/sisu/store', ref: 'Prize store', note: '' })
-  return { ...empty, count: review.flags.length + review.prizes.length + requestCount, items: items.slice(0, LIST_CAP) }
+  return { ...empty, count: review.flags.length + review.cashWaiting.length + review.prizes.length + requestCount, items: items.slice(0, LIST_CAP) }
 }
 
 /**

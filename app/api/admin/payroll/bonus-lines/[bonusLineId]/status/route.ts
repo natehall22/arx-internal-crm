@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthApi } from '@/lib/auth'
-import { isRegionalBonusApproverRole } from '@/lib/payroll-admin-access'
+import { bonusLineNeedsOwner, isRegionalBonusApproverRole, OWNER_ONLY_BONUS_MESSAGE } from '@/lib/payroll-admin-access'
+import { isOwnerProfile } from '@/lib/super-admin'
 import { payrollAdminAllowed } from '@/lib/payroll-admin-api'
 import { isUserInManagerHierarchy } from '@/lib/payroll-statement-access'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -78,7 +79,7 @@ export async function PATCH(
     // Fetch bonus line — include status so we can enforce the state machine
     const { data: bonusLine, error: loadError } = await supabase
       .from('payroll_bonus_lines')
-      .select('id, org_id, payroll_period_id, user_id, status')
+      .select('id, org_id, payroll_period_id, user_id, status, bonus_type')
       .eq('id', params.bonusLineId)
       .eq('org_id', profile.org_id)
       .maybeSingle()
@@ -88,6 +89,11 @@ export async function PATCH(
     }
     if (!bonusLine) {
       return NextResponse.json({ error: 'Bonus line not found' }, { status: 404 })
+    }
+
+    // Sisu contest / heat cash: only an owner moves these lines, whatever else the person may do in payroll.
+    if (bonusLineNeedsOwner(bonusLine.bonus_type as string | null) && !isOwnerProfile(profile as never)) {
+      return NextResponse.json({ error: OWNER_ONLY_BONUS_MESSAGE }, { status: 403 })
     }
 
     // Regional approvers may only approve bonuses for reps in their manager hierarchy — never their own

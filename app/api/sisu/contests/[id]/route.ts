@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-import { cancelContest, CONTESTS_UNAVAILABLE, loadContestBoard } from '@/lib/sisu-contests-db'
+import { cancelContest, contestsUnavailableFor, loadContestBoard } from '@/lib/sisu-contests-db'
 import { readJson, sisuRouteAuth } from '@/lib/sisu-route-auth'
 
 export const dynamic = 'force-dynamic'
@@ -11,7 +11,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   const ctx = await sisuRouteAuth()
   if (ctx instanceof NextResponse) return ctx
-  if (!ctx.available) return NextResponse.json({ available: false, message: CONTESTS_UNAVAILABLE })
+  if (!ctx.available) return NextResponse.json({ available: false, message: contestsUnavailableFor(ctx.actor) })
   if (!UUID.test(params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const board = await loadContestBoard(ctx.admin, ctx.orgId, ctx.actor, params.id)
   if (!board) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -22,7 +22,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   const ctx = await sisuRouteAuth()
   if (ctx instanceof NextResponse) return ctx
-  if (!ctx.available) return NextResponse.json({ error: CONTESTS_UNAVAILABLE }, { status: 409 })
+  if (!ctx.available) return NextResponse.json({ error: contestsUnavailableFor(ctx.actor) }, { status: 409 })
   if (!UUID.test(params.id)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const body = await readJson(req)
   if (body.action !== 'cancel') return NextResponse.json({ error: 'Unknown action' }, { status: 400 })
