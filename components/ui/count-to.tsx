@@ -1,6 +1,5 @@
 'use client'
 
-import { usePathname } from 'next/navigation'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 
 import { COUNT_DURATION_MS, motionKey, prefersReducedMotion, tweenValue, withRemembered, writeMotionCookie } from '@/lib/count-motion'
@@ -103,16 +102,6 @@ export function formatCount(format: CountFormat, n: number, target: number = n):
 export function CountTo({ value, format = 'count', memoryKey, duration, instant }: { value: number | null; format?: CountFormat; memoryKey?: string; duration?: number; instant?: boolean }) {
   const shown = useCountTo(value, { memoryKey: format === 'money' ? undefined : memoryKey, duration, instant })
   return <>{shown === null || value === null ? '—' : formatCount(format, shown, value)}</>
-}
-
-/**
- * A kit tile's count (StatTiles): counts from what this person last saw on THIS screen (key = the path + the tile's own key, so
- * two screens never share a memory); without a MotionMemoryProvider or a tile key, only when it changes while the page is open.
- * Only plain numbers get here: the kit's money is a formatted string, so it is never counted or remembered.
- */
-export function TileCount({ value, tileKey }: { value: number; tileKey?: string }) {
-  const path = usePathname()
-  return <CountTo value={value} memoryKey={tileKey ? `tile:${path ?? ''}:${tileKey}` : undefined} />
 }
 
 export default CountTo

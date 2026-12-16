@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn(), prefetch: jest.fn(), back: jest.fn() }),
-  usePathname: () => '/billing',
+  usePathname: () => '/dashboard',
   useSearchParams: () => new URLSearchParams(),
   notFound: jest.fn(),
   redirect: jest.fn(),
@@ -35,19 +35,22 @@ describe('StatTiles kit: every screen that uses it', () => {
     { key: 'billed', label: 'Billed', value: '$12,400' },
   ]
   it('a count with nothing remembered shows its real value; money and a dash are never counted', () => {
-    const html = renderToStaticMarkup(<StatTiles tiles={tiles} />)
+    const html = renderToStaticMarkup(<StatTiles tiles={tiles} memoryPrefix="scr" />)
     expect(html).toContain('>12<')
     expect(html).toContain('$12,400')
     expect(html).toContain('>—<')
   })
   it('a remembered count starts where this person left it (the browser counts up from there); money stays real', () => {
-    const html = renderToStaticMarkup(withMemory({ 'tile:/billing:open': 5, 'tile:/billing:billed': 99 }, <StatTiles tiles={tiles} />))
+    const html = renderToStaticMarkup(withMemory({ 'scr:open': 5, 'scr:billed': 99 }, <StatTiles tiles={tiles} memoryPrefix="scr" />))
     expect(html).toContain('>5<')
     expect(html).not.toContain('>12<')
     expect(html).toContain('$12,400')
   })
+  it('a screen that passes no prefix is never remembered', () => {
+    expect(renderToStaticMarkup(withMemory({ 'scr:open': 5 }, <StatTiles tiles={[{ key: 'open', label: 'Open', value: 12 }]} />))).toContain('>12<')
+  })
   it('a tile with no key is never remembered', () => {
-    expect(renderToStaticMarkup(withMemory({ 'tile:/billing:': 3 }, <StatTiles tiles={[{ label: 'Open', value: 12 }]} />))).toContain('>12<')
+    expect(renderToStaticMarkup(withMemory({ 'scr:': 3 }, <StatTiles tiles={[{ label: 'Open', value: 12 }]} memoryPrefix="scr" />))).toContain('>12<')
   })
 })
 

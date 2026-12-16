@@ -120,7 +120,7 @@ export default async function TodayPage() {
           title={TITLE[kind]}
           actions={canvassOn ? <Button asChild><Link href="/canvass">Open Canvass</Link></Button> : undefined}
         />
-        {tiles.length > 0 ? <section aria-label="This week"><MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}><StatTiles tiles={tiles} /></MotionMemoryProvider></section> : null}
+        {tiles.length > 0 ? <section aria-label="This week"><MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}><StatTiles tiles={tiles} memoryPrefix="todaytile" /></MotionMemoryProvider></section> : null}
         {/* The day clock: only for someone on a time-tracked crew (or leading one) and only when the company uses the clock. */}
         {orgProfile.features.timeTracking && !myDayHasClock ? <MyDayClock /> : null}
         {finishSetup ? <FinishSetupCard items={finishSetup} /> : null}
