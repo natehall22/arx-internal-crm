@@ -1641,8 +1641,9 @@ export default function JobDetailClient({
               {/** Pipeline — milestones; vertical on small screens, horizontal on lg+. Meaningless on a cancelled job. */}
               {(() => {
                 if (isCancelled) return null
-                // A lot job: Not started → Scheduled → In progress → Done → Invoiced → Paid, the whole lot's stage (lib/lot-stage.ts; the development agreement covers the quote and signature; no deposit).
-                const pipe: { stages: readonly string[]; index: number; nowLabel?: string } = lotJob ? { stages: LOT_STAGE_STEPS.map((s) => LOT_STAGE_LABELS[s]), index: lotJob.stageIndex, nowLabel: LOT_STAGE_LABELS[lotJob.stage] } : pipelineFor(job, { roofing: isRoofingProfile })
+                // A lot job: Not started → Scheduled → In progress → Done → Invoiced → Paid, THIS job's own stage (lib/lot-stage.ts; the lot-wide line goes under it; the development agreement covers the quote and signature; no deposit).
+                const pipe: { stages: readonly string[]; index: number; nowLabel?: string } | null = lotJob && lotJob.stage == null ? null : lotJob && lotJob.stageIndex != null && lotJob.stage ? { stages: LOT_STAGE_STEPS.map((s) => LOT_STAGE_LABELS[s]), index: lotJob.stageIndex, nowLabel: LOT_STAGE_LABELS[lotJob.stage] } : pipelineFor(job, { roofing: isRoofingProfile })
+                if (!pipe) return null // the stage could not be read: the lot card still shows
                 const stages: readonly string[] = pipe.stages
                 const pipelineCurrentIdx = pipe.index
                 const currentLabel = pipe.nowLabel ?? stages[pipelineCurrentIdx] ?? '—'
@@ -1731,6 +1732,7 @@ export default function JobDetailClient({
                         ))}
                       </div>
                     </div>
+                    {lotJob?.lotLine ? <p className="mt-2 text-sm font-semibold text-gray-900" data-testid="lot-stage-line">{lotJob.lotLine}</p> : null}
                   </>
                 )
               })()}

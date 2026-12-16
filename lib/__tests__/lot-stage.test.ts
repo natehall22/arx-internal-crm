@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { buildLanding, stuckReason, type LandingContext, type LandingLot } from '@/lib/development-landing'
-import { developmentProgress, lotStage, lotStepIndex, lotWorkStage, LOT_STAGE_LABELS, progressText, type LotFacts, type LotJobFact } from '@/lib/lot-stage'
+import { developmentProgress, lotLineOf, lotStage, lotStepIndex, lotWorkStage, LOT_STAGE_LABELS, progressText, type LotFacts, type LotJobFact } from '@/lib/lot-stage'
 import type { BoardCrew } from '@/lib/development-board'
 
 const job = (id: string, o: Partial<LotJobFact> = {}): LotJobFact => ({ id, status: 'sold', scheduled_date: null, started_at: null, completed_at: null, created_at: '2026-12-01T12:00:00Z', invoiced: false, paid: false, invoicedCents: null, ...o })
@@ -43,6 +43,42 @@ describe('lotStage: every stage', () => {
     expect(lotWorkStage(facts({ mowing: true, jobs: [job('j1')], crews: [done('a', 'grade')] }))).toBe('done')
     expect(LOT_STAGE_LABELS.mowing).toBe('Mowing until sold')
     expect(lotStepIndex('mowing')).toBe(lotStepIndex('done'))
+  })
+})
+
+describe('crews decide when a job has crews (M1) and invoiced/paid mix (L1)', () => {
+  it('a job marked complete with a crew still to do is NOT done, and that crew stays on the ready list', () => {
+    const f = facts({ jobs: [job('j1', { status: 'complete' })], crews: [done('a', 'grade'), crew('b', 'interior_clean')] })
+    expect(lotStage(f)).toBe('in_progress')
+    expect(buildLanding([L('p1', f)], ctx).ready[0].detail).toBe('interior_clean not scheduled')
+  })
+  it('a job marked complete with all crews done is done; with no crews the job status decides', () => {
+    expect(lotStage(facts({ jobs: [job('j1', { status: 'complete' })], crews: [done('a', 'grade')] }))).toBe('done')
+    expect(lotStage(facts({ jobs: [job('j1', { status: 'complete' })] }))).toBe('done')
+    expect(lotStage(facts({ jobs: [job('j1')], crews: [done('a', 'grade')] }))).toBe('done')
+  })
+  it('one job invoiced and another paid is Invoiced', () => {
+    expect(lotStage(facts({ jobs: [job('j1', { status: 'complete', invoiced: true }), job('j2', { status: 'collected', invoiced: true, paid: true })] }))).toBe('invoiced')
+  })
+  it('lotLineOf says the lot-wide answer next to one job\'s own stage', () => {
+    const f = facts({ jobs: [job('j1'), job('j2')], crews: [done('a', 'grade'), crew('b', 'sod'), crew('c', 'beds', { job_id: 'j2' }), crew('d', 'x', { job_id: 'j2', status: 'completed', completed_at: '2026-12-03T12:00:00Z' })] })
+    expect(lotLineOf(f)).toBe('Lot: In progress · 2 of 4 crews done')
+    expect(lotStage({ jobs: [f.jobs[0]], crews: f.crews.filter((c) => c.job_id === 'j1'), mowing: false })).toBe('in_progress')
+    expect(lotLineOf(facts())).toBe('Lot: Not started')
+  })
+})
+
+describe('crews at work (L3) and the mowing route (L4)', () => {
+  const atWork = crew('a', 'sod', { status: 'in_progress', scheduled_date: '2026-12-15', install_days: 2, assigned_sub_id: 's1' })
+  const f = facts({ jobs: [job('j1', { created_at: '2026-11-01T00:00:00Z' })], crews: [atWork] })
+  it('an in-progress crew whose days cover today is not behind and is on Today by crew', () => {
+    expect(stuckReason(f, ctx)).toBeNull()
+    expect(buildLanding([L('p1', f)], ctx).today[0].items).toHaveLength(1)
+  })
+  it('once its days are over it is behind', () => expect(stuckReason(f, { ...ctx, today: '2026-12-18' })).toBe('Behind: Sod was due Dec 15'))
+  it("today's recurring mowing visits are listed under their crew", () => {
+    const m = buildLanding([L('p1', facts({ mowing: true, mowingToday: [{ id: 'v1', assigned_sub_id: 's1' }, { id: 'v2', assigned_sub_id: null }] }))], ctx)
+    expect(m.today.map((c) => [c.crewName, c.items[0].detail])).toEqual([['Green Crew', 'Mowing'], ['No crew assigned yet', 'Mowing']])
   })
 })
 

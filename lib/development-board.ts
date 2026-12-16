@@ -63,7 +63,7 @@ export type BoardData = {
 }
 
 export type BoardProperty = { id: string; customer_id: string; community: string; lot: string | null; address_text: string }
-export type BoardCrew = { id: string; job_id: string | null; property_id: string | null; trade: string | null; status: string; scheduled_date: string | null; completed_at: string | null; assigned_sub_id?: string | null; created_at?: string | null }
+export type BoardCrew = { id: string; job_id: string | null; property_id: string | null; trade: string | null; status: string; scheduled_date: string | null; completed_at: string | null; assigned_sub_id?: string | null; install_days?: number | string | null; created_at?: string | null }
 
 const naturally = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
 

@@ -137,4 +137,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-16 · A lot's stage was written twice (job page from one job's facts, board from crew cells) and disagreed. One pure function over the lot's facts, one loader both screens call; delete the old helpers and their tests in the same change.
 - 2026-12-16 · Reading a lot's work only through its crew rows hid jobs that had no crews yet ("no job"). Load jobs by `property_id`; crews are an addition, never the way in.
 - 2026-12-16 · A new board money chip reused a wider "may see money" flag than the owner's rule (reports:financials). When a spec says "dollars only with X", grep the page's access flag for it, not the nearest existing one.
-
+- 2026-12-16 · A job's own status short-circuited "done" while one of its crews was still open. When a parent has child rows, the children decide; the parent's flag counts only when there are none.
+- 2026-12-16 · "Mowing" was detected from any plan or visit row, so one-off visits and ended plans counted. Filter recurring (`one_off`), honour `end_date` before the status flips, and decide pause behaviour explicitly.
+- 2026-12-16 · A page stepper showed the whole lot's stage on one job's page, and one failed read hid the whole card. Per-record pages show the record's own state with the rollup as a line; a failed read degrades, never hides.
+- 2026-12-16 · A helper re-read tables other code already owns (invoices, settings, cancelled test). Grep for the existing loader (`loadJobInvoiceFacts`, `loadJobCatchUpSettings`, `jobIsCancelled`) before writing a query.

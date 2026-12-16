@@ -11,7 +11,7 @@
 import { developmentBoardHref } from '@/lib/development-board'
 import { jobIsDone, lotStage, lotWorkStage, type LotFacts } from '@/lib/lot-stage'
 import { lotLabel } from '@/lib/properties'
-import { isTradeComplete } from '@/lib/job-trades'
+import { crewLastDay, isTradeComplete } from '@/lib/job-trades'
 import { workingDaysBetweenDateOnly } from '@/lib/schedule-window'
 
 export type LandingLot = { propertyId: string; customerId: string; customerName: string; community: string; lot: string | null; address: string; facts: LotFacts }
@@ -32,13 +32,13 @@ const itemOf = (l: LandingLot, detail: string, jobId: string | null): LandingIte
   href: jobId ? `/ops/jobs/${jobId}` : developmentBoardHref(l.customerId, l.community),
 })
 
-type Open = { slug: string | null; date: string | null; jobId: string | null; subId: string | null }
+type Open = { slug: string | null; date: string | null; /** Last booked day (a multi-day crew spans several). */ lastDay: string | null; started: boolean; jobId: string | null; subId: string | null }
 
 /** The lot's unfinished work: open crew rows, and live jobs that are not done and have no crew rows yet. */
 function openWork(f: LotFacts): Open[] {
   const crews = f.crews.filter((c) => c.status !== 'cancelled')
-  const open: Open[] = crews.filter((c) => !isTradeComplete(c)).map((c) => ({ slug: c.trade, date: c.scheduled_date, jobId: c.job_id, subId: c.assigned_sub_id ?? null }))
-  for (const j of f.jobs) if (!jobIsDone(j, crews) && !crews.some((c) => c.job_id === j.id)) open.push({ slug: null, date: j.scheduled_date, jobId: j.id, subId: null })
+  const open: Open[] = crews.filter((c) => !isTradeComplete(c)).map((c) => ({ slug: c.trade, date: c.scheduled_date, lastDay: crewLastDay(c), started: c.status === 'in_progress', jobId: c.job_id, subId: c.assigned_sub_id ?? null }))
+  for (const j of f.jobs) if (!jobIsDone(j, crews) && !crews.some((c) => c.job_id === j.id)) open.push({ slug: null, date: j.scheduled_date, lastDay: j.scheduled_date, started: j.status === 'in_progress', jobId: j.id, subId: null })
   return open
 }
 
@@ -60,9 +60,11 @@ export function stuckReason(f: LotFacts, ctx: Pick<LandingContext, 'today' | 'st
   if (stage === 'done' || stage === 'mowing' || stage === 'invoiced' || stage === 'paid') return null
   const open = openWork(f)
   if (open.length === 0) return null
-  const late = open.filter((o) => o.date && o.date < ctx.today).sort((a, b) => (a.date as string).localeCompare(b.date as string))[0]
+  // A crew already at work is not behind while its booked days still cover today; booked now or later is never stuck.
+  const covers = (o: Open) => !!o.date && (o.date >= ctx.today || (o.started && !!o.lastDay && o.lastDay >= ctx.today))
+  const late = open.filter((o) => o.date && !covers(o) && o.date < ctx.today).sort((a, b) => (a.date as string).localeCompare(b.date as string))[0]
   if (late) return `Behind: ${late.slug ? ctx.tradeLabel(late.slug) : 'Work'} was due ${dayText(late.date as string)}`
-  if (open.some((o) => o.date && o.date >= ctx.today)) return null
+  if (open.some(covers)) return null
   const last = lastMovement(f, ctx.toDay)
   if (!last) return null
   const days = workingDaysBetweenDateOnly(last, ctx.today)
@@ -89,10 +91,21 @@ export function buildLanding(lots: readonly LandingLot[], ctx: LandingContext): 
     }
     const why = stuckReason(f, ctx)
     if (why) stuck.push(itemOf(l, why, firstJob(f, open)))
-    for (const o of open.filter((x) => x.date === ctx.today)) {
+    // Open crews booked today, and crews already at work whose booked days cover today.
+    const onToday = open.filter((x) => x.date === ctx.today || (x.started && !!x.date && x.date < ctx.today && !!x.lastDay && x.lastDay >= ctx.today))
+    for (const o of onToday) {
       const key = o.subId ?? ''
       const crew = byCrew.get(key) ?? { crewId: o.subId, crewName: (o.subId && ctx.crewName(o.subId)) || 'No crew assigned yet', items: [] }
       crew.items.push(itemOf(l, o.slug ? ctx.tradeLabel(o.slug) : 'Work', o.jobId))
+      byCrew.set(key, crew)
+    }
+  }
+  // Mowing route: today's visits of the lot's recurring plans, under the crew they are assigned to.
+  for (const l of lots) {
+    for (const v of l.facts.mowingToday ?? []) {
+      const key = v.assigned_sub_id ?? ''
+      const crew = byCrew.get(key) ?? { crewId: v.assigned_sub_id, crewName: (v.assigned_sub_id && ctx.crewName(v.assigned_sub_id)) || 'No crew assigned yet', items: [] }
+      crew.items.push(itemOf(l, 'Mowing', null))
       byCrew.set(key, crew)
     }
   }
