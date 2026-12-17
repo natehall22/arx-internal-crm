@@ -25,6 +25,7 @@ export function snapshotLine(ctx: FileContext): string {
   const parts: string[] = []
   if (cur) parts.push(`Now: ${cur.label}`)
   else if (ctx.job?.status === 'cancelled') parts.push('Cancelled')
+  else if (ctx.activePlan) parts.push('Sold · active plan')
   else parts.push('All steps done')
   if (ctx.proposalCount > 0) parts.push(`${ctx.proposalWord}s ${proposalCountLabel(ctx.proposalCount, ctx.acceptedProposalCount, ctx.signedContract, ctx.declinedProposalCount)}`)
   if (ctx.job?.scheduled_date) parts.push(`Install ${formatDateShort(ctx.job.scheduled_date)}`)

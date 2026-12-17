@@ -8,8 +8,8 @@ export default function Stepper({ ctx, base }: { ctx: FileContext; base: string 
   const { stages } = ctx
   const idx = stages.findIndex((s) => s.state === 'current')
   const allDone = stages.length > 0 && stages.every((s) => s.state === 'done')
-  const n = idx >= 0 ? idx + 1 : allDone ? stages.length : 0
-  const label = idx >= 0 ? stages[idx].label : allDone ? 'Complete' : ''
+  const n = idx >= 0 ? idx + 1 : allDone || ctx.activePlan ? stages.length : 0
+  const label = idx >= 0 ? stages[idx].label : allDone ? 'Complete' : ctx.activePlan ? 'Sold · active plan' : ''
   return (
     <div className="mt-2">
       <div className="sm:hidden" role="group" aria-label="Progress">
