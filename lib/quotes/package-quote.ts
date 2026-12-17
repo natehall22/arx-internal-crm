@@ -97,3 +97,11 @@ export function startDefaultFor(t: { package?: unknown }, d: { startDefault?: un
 export function withStartingLine<T extends { service_plan_template_id?: string | null }>(lines: T[], plan: Extract<StartingPlan, { kind: 'line' }>, id: string): Array<T | ReturnType<typeof packageQuoteLine>> {
   return lines.some((l) => l.service_plan_template_id === plan.template.id) ? lines : [...lines, packageQuoteLine(plan.template, plan.price, plan.start, id)]
 }
+
+/** Package order everywhere: cheapest first (monthly price, none last), then name. Works on a tile (`price`) or a builder template (`defaultPrice`). */
+export function byPackagePrice(a: { name: string; price?: number | null; defaultPrice?: number | null }, b: { name: string; price?: number | null; defaultPrice?: number | null }): number {
+  const pa = a.price ?? a.defaultPrice ?? null
+  const pb = b.price ?? b.defaultPrice ?? null
+  if (pa !== pb) return pa === null ? 1 : pb === null ? -1 : pa - pb
+  return a.name.localeCompare(b.name)
+}

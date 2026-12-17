@@ -4,7 +4,7 @@ import { requireAuthApi } from '@/lib/auth'
 import { tabsFor } from '@/lib/customer-file/access'
 import { mayQuote } from '@/lib/customer-file/quote-href'
 import { loadOrgFeatures } from '@/lib/org-features'
-import { packageQuotable, packageTileOf, type PackageTileData } from '@/lib/quotes/package-quote'
+import { byPackagePrice, packageQuotable, packageTileOf, type PackageTileData } from '@/lib/quotes/package-quote'
 import { isPackageTemplate } from '@/lib/quotes/recurring'
 import { loadTemplates } from '@/lib/service-plans-db'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -34,7 +34,7 @@ export async function GET() {
   if (!mayQuote(tabsFor(viewer, { hasJob: false }), viewer)) return none
   try {
     const { templates } = await loadTemplates(admin, profile.org_id, { activeOnly: true })
-    const packages = templates.filter((t) => isPackageTemplate(t) && packageQuotable(t, features)).map(packageTileOf)
+    const packages = templates.filter((t) => isPackageTemplate(t) && packageQuotable(t, features)).map(packageTileOf).sort(byPackagePrice)
     return NextResponse.json({ packages })
   } catch (e) {
     console.error('[quote-packages] load failed', e)

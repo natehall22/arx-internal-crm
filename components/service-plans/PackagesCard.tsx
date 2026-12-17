@@ -7,7 +7,7 @@ import { Button, Card, CardContent, CardHeader, CardTitle } from '@/components/u
 import NewCustomerPlan from '@/components/service-plans/NewCustomerPlan'
 import PackageTile from '@/components/service-plans/PackageTile'
 import { useOrgFeatures } from '@/hooks/useOrgFeatures'
-import { packageQuotable, packageTileOf } from '@/lib/quotes/package-quote'
+import { byPackagePrice, packageQuotable, packageTileOf } from '@/lib/quotes/package-quote'
 import type { ServicePlanTemplate } from '@/lib/service-plans'
 
 type Load = { ready: boolean; canEdit: boolean; templates: ServicePlanTemplate[] }
@@ -36,7 +36,7 @@ export default function PackagesCard() {
   }, [])
   if (failed) return <p className="text-ui-base text-ink">Packages couldn’t load. Refresh to try again.</p>
   if (!data) return null
-  const packages = data.templates.filter((t) => (t.included_services?.length ?? 0) > 0)
+  const packages = data.templates.filter((t) => (t.included_services?.length ?? 0) > 0).sort((a, b) => byPackagePrice(packageTileOf(a), packageTileOf(b)))
   return (
     <Card>
       <NewCustomerPlan hideTrigger startRef={startRef} planTemplate={quoteFor?.id ?? null} />
