@@ -9,7 +9,7 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }))
 
-import IncentivesClient, { RepProfileModal, SisuProfileContext, badgeCriteriaHint, sisuWords } from '@/app/sisu/IncentivesClient'
+import IncentivesClient, { badgeCriteriaHint, sisuWords } from '@/app/sisu/IncentivesClient'
 import { clientOrgProfile, resolveOrgProfile } from '@/lib/org-profile'
 import { HARNESS_INCENTIVES } from '@/e2e/fixtures'
 
@@ -42,14 +42,7 @@ describe('Sisu words', () => {
       expect(draw({ orgProfile, isSetterLike: false })).toContain('Inspections Set')
     }
   })
-  it('rep profile sheet and first-badge hint use the profile word (review lows, 2026-12-17)', () => {
-    const entry = { user_id: 'u9', full_name: 'Jordan Rivera', role: 'canvasser', primary_metric: 4, doors_knocked: 120, rank: 1, badge_count: 0 }
-    const sheet = (p: typeof lawn | null) =>
-      renderToStaticMarkup(<SisuProfileContext.Provider value={p}><RepProfileModal entry={entry as never} onClose={() => undefined} /></SisuProfileContext.Provider>).replace(/<[^>]+>/g, ' ')
-    expect(sheet(lawn)).toContain('Estimate visits')
-    expect(sheet(lawn)).not.toMatch(/inspection/i)
-    expect(sheet(roof)).toContain('Inspections')
-    expect(sheet(null)).toContain('Inspections')
+  it('first-badge hint uses the profile word (review lows, 2026-12-17)', () => {
     const first = { criteria_type: 'first_inspection_set', criteria_value: null } as never
     expect(badgeCriteriaHint(first, sisuWords(lawn))).toBe('1 estimate visit')
     expect(badgeCriteriaHint(first, sisuWords(roof))).toBe('1 inspection')

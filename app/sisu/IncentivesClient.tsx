@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { useOrgProfile } from '@/hooks/useOrgFeatures'
+import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
 import { inspectionsSetLabel, roofingOr, t, type ClientOrgProfile } from '@/lib/org-profile'
 import type { User } from '@/lib/types/database'
 import type {
@@ -20,6 +20,7 @@ import {
   computeOnPaceStatus,
   formatPayoutOnPayroll,
 } from '@/lib/incentive-metrics'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { CountTo } from '@/components/ui/count-to'
 import { FillBar } from '@/components/ui/fill-bar'
 import { useRankSlide } from '@/components/ui/use-rank-slide'
@@ -276,38 +277,15 @@ export function RepProfileModal({
     }
   }, [entry.user_id])
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      document.body.style.overflow = ''
-    }
-  }, [onClose])
-
   const bubbleClass = rankBubbleClass(entry, false)
   const badgeCount = entry.badge_count ?? 0
   const words = useSisuWords()
+  const showDoors = useOrgFeatures().canvassing
   const primaryLabel = isSetterLikeRole(entry.role) ? words.inspectionsTitle : 'Sales'
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm"
-      onClick={onClose}
-      role="presentation"
-    >
-      <div
-        className="w-full max-w-lg rounded-t-3xl bg-white border-t border-surface-line p-6 pb-10 max-h-[90vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label={`${entry.full_name} profile`}
-      >
-        <div className="mx-auto mb-5 h-1 w-10 rounded-full bg-gray-300" />
-
+    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent title="Rep profile" showClose className="gap-0 max-h-[85dvh]">
         <div className="flex items-center gap-3 mb-5">
           <div
             className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-sm font-black ${bubbleClass}`}
@@ -327,9 +305,9 @@ export function RepProfileModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 mb-6">
+        <div className={`grid gap-2 mb-6 ${showDoors ? 'grid-cols-3' : 'grid-cols-2'}`}>
           <StatChip label={primaryLabel} value={entry.primary_metric} accent />
-          <StatChip label="Doors" value={entry.doors_knocked} />
+          {showDoors && <StatChip label="Doors" value={entry.doors_knocked} />}
           <StatChip label="Badges" value={badgeCount} />
         </div>
 
@@ -362,8 +340,8 @@ export function RepProfileModal({
             ))}
           </div>
         )}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 
