@@ -48,41 +48,56 @@ const TITLE: Record<TodayKind, string> = {
 export default async function TodayPage() {
   const { authUser, profile } = await requireAuth()
   const admin = createServiceClient()
-  const perms = await resolveEffectivePermissionNames(admin, authUser.id, profile)
-  const customRole = (profile as { custom_role_id?: string | null }).custom_role_id
-    ? (await admin.from('custom_roles').select('name, display_name').eq('id', (profile as { custom_role_id: string }).custom_role_id).eq('org_id', profile.org_id).maybeSingle()).data
-    : null
+  // Permissions, the custom role's name and the company's industry profile depend only on who is signed in: one wait for all three.
+  const customRoleId = (profile as { custom_role_id?: string | null }).custom_role_id
+  const [perms, customRole, orgProfile] = await Promise.all([
+    resolveEffectivePermissionNames(admin, authUser.id, profile),
+    customRoleId
+      ? admin.from('custom_roles').select('name, display_name').eq('id', customRoleId).eq('org_id', profile.org_id).maybeSingle().then((r) => r.data)
+      : Promise.resolve(null),
+    // The company's industry profile (lib/org-profile.ts): feature switches + which Today cards, in what order, with what titles.
+    loadOrgProfile(admin, profile.org_id),
+  ])
   const kind = todayKindFor({ role: profile.role, customRoleName: (customRole?.name as string | null) ?? null, customRoleDisplayName: (customRole?.display_name as string | null) ?? null, isSuperuser: isOrgSuperuserRoleSlug(profile.role) || isSuperAdmin(profile), canJobBoard: canAccessJobBoardFromPermissionNames(perms) })
 
-  // The company's industry profile (lib/org-profile.ts): feature switches + which Today cards, in what order, with what titles.
-  const orgProfile = await loadOrgProfile(admin, profile.org_id)
-  // My day reads run alongside the rest of the page's reads (it bails with no reads for a company with neither service plans nor the time clock).
-  const myDayPromise = loadMyDayCards(admin, profile, orgProfile.features).catch((e) => { console.error('today: my day failed', e); return [] as CardData[] })
   // Setters work in the field: on a phone, Today IS the canvass app (unless the company switched door knocking off).
   const canvassOn = kind === 'setter' && orgProfile.features.canvassing
   if (canvassOn && /iPhone|Android|Mobile/i.test(headers().get('user-agent') ?? '')) redirect('/canvass')
 
+  // Everything below depends only on who is signed in, their kind and the profile, never on each other: all of it starts now and
+  // the page waits once, for the slowest read (it used to wait for each in turn). Same loaders, same gates, same catches.
+  // My day (it bails with no reads for a company with neither service plans nor the time clock).
+  const myDayPromise = loadMyDayCards(admin, profile, orgProfile.features).catch((e) => { console.error('today: my day failed', e); return [] as CardData[] })
   // A new company's owner gets a "Finish setup" checklist until every step is done (never the original company; hides itself).
-  // Started here and awaited with the rest of the page, so it runs in parallel with Today's own load.
   const finishSetupPromise = isSuperAdmin(profile) ? loadFinishSetup(admin, profile.org_id, { servicePlansOn: orgProfile.features.servicePlans }).catch((e) => { console.error('today: finish setup failed', e); return null }) : Promise.resolve(null)
   const { start, end } = getDateRangeForTimeFrame('week', DEFAULT_TIMEZONE)
   // A crew member (Field Tech) has no sales numbers: nothing is read for them.
-  const rows = kind === 'crew' ? ({ doors: [], sets: [], sits: [], sales: [], calendar: [] } as unknown as Awaited<ReturnType<typeof fetchPeriodMetricRows>>) : await fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: start.toISOString(), endIso: end.toISOString() })
+  const rowsPromise = kind === 'crew' ? Promise.resolve({ doors: [], sets: [], sits: [], sales: [], calendar: [] } as unknown as Awaited<ReturnType<typeof fetchPeriodMetricRows>>) : fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: start.toISOString(), endIso: end.toISOString() })
   // The ticker's "vs last week": the same loader over the same wall-clock window one week earlier (never a second definition). Crew has no numbers.
   const prevWeek = getPreviousEqualWeekRange(DEFAULT_TIMEZONE)
-  const prevRows = kind === 'crew' || orgProfile.today.ownerTiles ? null : await fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: prevWeek.start.toISOString(), endIso: prevWeek.end.toISOString() }).catch((e) => { console.error('today: last week failed', e); return null })
+  const prevRowsPromise = kind === 'crew' || orgProfile.today.ownerTiles ? Promise.resolve(null) : fetchPeriodMetricRows(admin, { orgId: profile.org_id, startIso: prevWeek.start.toISOString(), endIso: prevWeek.end.toISOString() }).catch((e) => { console.error('today: last week failed', e); return null })
+  // Service companies (industry profile `today.ownerTiles`): this week in their own terms, each number from an existing
+  // loader — today's visit queue, the unpaid-invoices card, and the revenue report (money only for people who see financials).
+  const profileTiles = kind !== 'setter' ? orgProfile.today.ownerTiles : undefined
+  const billedWeekPromise = profileTiles?.includes('billed-week') && hasFinancials(perms)
+    ? loadBilledLast7Days(admin, profile)
+    : Promise.resolve(undefined)
+  const waitingPromise = resolveThreadViewer(admin, profile).then((viewer) => listWaiting(admin, viewer)).catch(() => [])
+  const [rows, prevRows, todayQueues, billedWeek, finishSetup, myDayCards, waiting] = await Promise.all([
+    rowsPromise,
+    prevRowsPromise,
+    loadTodayQueues(admin, profile, { kind, perms, orgProfile }),
+    billedWeekPromise,
+    finishSetupPromise,
+    myDayPromise,
+    waitingPromise,
+  ])
   const opts = { setterLane: kind === 'setter', contactDispositionIdSet: getContactDispositionIdSet(undefined) }
   const mine = summarizePeriodRows(rows, kind === 'owner' || kind === 'ops' ? null : new Set([profile.id]), opts)
 
   const prev = prevRows ? summarizePeriodRows(prevRows, kind === 'owner' || kind === 'ops' ? null : new Set([profile.id]), opts) : null
   const vs = 'vs last week'
-  const { queues, needsYou, needsYouAudience, visitsOn, visitQueues, unpaidInvoices } = await loadTodayQueues(admin, profile, { kind, perms, orgProfile })
-  // Service companies (industry profile `today.ownerTiles`): this week in their own terms, each number from an existing
-  // loader — today's visit queue, the unpaid-invoices card, and the revenue report (money only for people who see financials).
-  const profileTiles = kind !== 'setter' ? orgProfile.today.ownerTiles : undefined
-  const billedWeek = profileTiles?.includes('billed-week') && hasFinancials(perms)
-    ? await loadBilledLast7Days(admin, profile)
-    : undefined
+  const { queues, needsYou, needsYouAudience, visitsOn, visitQueues, unpaidInvoices } = todayQueues
   const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
   const profileTileList = (profileTiles ?? []).flatMap<{ key: string; label: string; value: string | number }>((key) => {
     // No service plans = no visits to count (hide the tile); a failed visits load shows '—', never a false 0.
@@ -106,11 +121,9 @@ export default async function TodayPage() {
             t('Inspections set', mine.inspectionsSet, prev?.inspectionsSet),
             t('Appointments', mine.calendar, prev?.calendar),
           ]
-  const finishSetup = await finishSetupPromise
   // A crew lead's or field tech's "My day" (stops + the time clock), from the same loaders as the dashboard card; nothing for anyone else.
-  const myDay = applyDashboardWords(await myDayPromise, orgProfile.terms)
+  const myDay = applyDashboardWords(myDayCards, orgProfile.terms)
   const myDayHasClock = myDay.some((c) => c.kind === 'list' && c.key === 'my-day' && c.clock === true)
-  const waiting = await resolveThreadViewer(admin, profile).then((viewer) => listWaiting(admin, viewer)).catch(() => [])
 
   return (
     <div className="min-h-screen bg-surface-subtle">
