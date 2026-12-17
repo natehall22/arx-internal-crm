@@ -5,16 +5,14 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import type { ColumnDef } from '@tanstack/react-table'
 import { leadOwnerLabel } from '@/lib/lead-owner-display'
-import { Button } from '@/components/ui/button'
 import { StatusPill } from '@/components/ui/badge'
 import { StatTiles } from '@/components/ui/stat-tiles'
 import { LEAD_WHEN_KEYS, isLeadWhen, leadTickerTiles, leadWhenLabel, type PipelineStats } from '@/lib/pipeline-tiles'
 import { DataTable, type TableFilter, type TableView } from '@/components/ui/data-table'
 import { formatPhone } from '@/lib/format'
 import { useOrgCategories } from '@/hooks/useOrgCategories'
-import { useOrgFeatures, useOrgProfile } from '@/hooks/useOrgFeatures'
+import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { appointmentsWord } from '@/lib/industry-profiles'
-import NewCustomerPlan from '@/components/service-plans/NewCustomerPlan'
 import { activeCategories, categoryLabel } from '@/lib/categories'
 
 type Lead = {
@@ -125,12 +123,10 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
     return () => { live = false }
   }, [])
   const categories = useOrgCategories()
-  // Companies not priced from a roof (lawn, cleaning) start every new caller from one "+ New customer" sheet.
   // Roofing's stage "inspection" shows the company's own visit word elsewhere (value unchanged; roofing reads "inspection" as before).
   const orgTerms = useOrgProfile().terms
   const inspectionWord = orgTerms.inspection.toLowerCase()
   const apptsWord = appointmentsWord(orgTerms.inspection)
-  const startAll = !useOrgFeatures().squaresPricing
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [debounced, setDebounced] = useState(query)
 
@@ -281,7 +277,6 @@ export default function LeadsClient({ profile, canViewInbound, campaigns, leadSo
         <p className="text-ui-base text-ink-muted">{(total + dealRows.length).toLocaleString()} leads</p>
         {dealsNotShown > 0 ? <p className="text-ui-base text-ink">{dealsNotShown.toLocaleString()} {dealsNotShown === 1 ? 'deal' : 'deals'} not shown here (a filter or a later page is on). Clear the filters and go to page 1 to see {dealsNotShown === 1 ? 'it' : 'them'}.</p> : null}
         {pipelineDealsFailed ? <p className="text-ui-base text-ink">Some deals could not be loaded here. Open Opportunities to see them.</p> : null}
-        {startAll ? <NewCustomerPlan size="md" /> : <Button asChild><Link href="/leads/new">New lead</Link></Button>}
       </div>
       <DataTable
         key={`${presetStatus}|${presetWhen}`}

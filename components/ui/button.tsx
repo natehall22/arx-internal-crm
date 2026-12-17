@@ -16,6 +16,7 @@ const buttonVariants = cva(
         danger: 'bg-danger text-white hover:bg-red-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400',
       },
       size: {
+        lg: 'min-h-12 px-6 py-3 text-ui-lg font-semibold',
         md: 'min-h-tap px-4 py-2',
         sm: 'min-h-tap px-3 py-1.5',
         icon: 'min-h-tap min-w-tap',
