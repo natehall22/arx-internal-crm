@@ -19,6 +19,8 @@
 --   priced from that rule: 3-gallon $33.50 / package add-on $22.75 (cost $9.10); 1-gallon $12.41 / package add-on $8.43 (cost $3.37).
 --   Quote settings (orgs.settings.quoteMargin, only if the company has none yet): margin bar on, quick pricing on, goal 30%,
 --   overhead $0, sod waste box 0%, travel fee at 70+ driving miles from the office (owner decision 2026-12-16) using the Travel fee item.
+--   Sales tax (Nathan, 2026-12-16): none on Precision quotes for now, so every NEW item is is_taxable = false (the travel line and
+--   the small-lot charge follow their item). Descriptions are customer-visible: no costs or cost notes in them.
 --   NOT touched: the "Builder" and "test DELETE" lists, Testing Builder, Testing Tester, and every existing item except Default's sod.
 --   Items that already exist on a list with the same name are SKIPPED (never duplicated); the preview says which.
 --
@@ -27,8 +29,8 @@
 --   2. Preview (read-only):  SELECT release_backups.precision_calculator_rates('9e824301-03b7-4776-98bf-1709a505acdb', 'preview');
 --   3. Apply (one transaction): SELECT release_backups.precision_calculator_rates('9e824301-03b7-4776-98bf-1709a505acdb', 'apply');
 --   4. Undo:                 SELECT release_backups.undo_precision_calculator_rates('9e824301-03b7-4776-98bf-1709a505acdb');
--- Backup + undo: every write records the previous AND the applied value. Undo reverts a row only while it still equals the applied
--- value; a created item / list / customer is DELETED only when nothing references it (quote lines, lot work, kits, settings, any
+-- Backup + undo: every write records the previous AND the applied value. Undo reverts or removes a row ONLY while it still equals the
+-- applied value (an edited item / customer / setting is kept and listed); an unedited created item / list / customer is DELETED only when nothing references it (quote lines, lot work, kits, settings, any
 -- foreign key); otherwise it is retired (items: active = false, lists: retired_at) or kept, and listed in the result.
 
 CREATE SCHEMA IF NOT EXISTS release_backups;
@@ -60,9 +62,9 @@ LANGUAGE sql IMMUTABLE AS $$
   site(list_key) AS (VALUES ('horton'), ('builders'))
   SELECT p.list_key, v.name, v.unit, v.price, v.cost, 'Plants', NULL::numeric, NULL::jsonb, v.description, NULL::text[]
     FROM plants p CROSS JOIN (VALUES
-      ('3-gallon plants', 'each', 33.50, 9.10, 'Plant costs include 7% tax.'),
+      ('3-gallon plants', 'each', 33.50, 9.10, NULL::text),
       ('3-gallon plants · package add-on', 'each', 22.75, 9.10, 'Extra 3-gallon plants on a quote that has a plant package.'),
-      ('1-gallon plants', 'each', 12.41, 3.37, 'Plant costs include 7% tax.'),
+      ('1-gallon plants', 'each', 12.41, 3.37, NULL),
       ('1-gallon plants · package add-on', 'each', 8.43, 3.37, 'Extra 1-gallon plants on a quote that has a plant package.'),
       ('Pine straw (bale)', 'each', 10.00, 4.00, NULL),
       ('Tree', 'each', 350.00, NULL, NULL)
@@ -178,6 +180,9 @@ BEGIN
       END IF;
     END LOOP;
     RETURN jsonb_build_object('mode', 'preview', 'wrote_nothing', true, 'org', p_org,
+      'existing_lists_kept', (SELECT coalesce(jsonb_agg(jsonb_build_object('name', name, 'items', (SELECT count(*) FROM pricebook_items i WHERE i.pricebook_id = b.id), 'default', is_default) ORDER BY name), '[]'::jsonb)
+                                FROM pricebooks b WHERE org_id = p_org AND retired_at IS NULL),
+      'note', 'New list "New builders" sits beside the existing "Builder" list, which is left as is (its 10 items keep their prices).',
       'lists', jsonb_build_object('D.R. Horton', CASE WHEN v_horton_list IS NULL THEN 'will be created' ELSE 'exists: ' || v_horton_list END,
                                   'New builders', CASE WHEN v_builders_list IS NULL THEN 'will be created' ELSE 'exists: ' || v_builders_list END,
                                   'Default Pricebook', v_default),
@@ -216,12 +221,13 @@ BEGIN
     INSERT INTO pricebook_items (org_id, pricebook_id, category, item_type, name, unit, unit_price, cost_price, material_cost, is_adder, adder_category,
                                  visibility, show_to_customer, is_taxable, description, coverage_sqft, small_order, components)
     VALUES (p_org, v_list, 'addons', 'addon', r.name, r.unit::unit, r.price, r.cost, r.cost, true, r.section,
-            'all', true, true, r.description, r.coverage, r.small_order, v_parts)
+            'all', true, false, r.description, r.coverage, r.small_order, v_parts)
     RETURNING id INTO v_id;
     IF r.name = 'Travel fee' THEN v_travel := v_id; END IF;
     v_seq := v_seq + 1;
     INSERT INTO release_backups.precision_calc_rates (run_id, seq, org_id, kind, row_id, applied)
-    VALUES (v_run, v_seq, p_org, 'item', v_id, jsonb_build_object('list', r.list_key, 'name', r.name, 'unit_price', r.price, 'cost_price', r.cost));
+    VALUES (v_run, v_seq, p_org, 'item', v_id, jsonb_build_object('list', r.list_key, 'pricebook_id', v_list, 'name', r.name, 'unit_price', r.price, 'cost_price', r.cost,
+                                                                   'active', true, 'is_taxable', false, 'coverage_sqft', r.coverage, 'small_order', r.small_order, 'components', v_parts));
   END LOOP;
   IF v_travel IS NULL THEN SELECT id INTO v_travel FROM pricebook_items WHERE org_id = p_org AND pricebook_id = v_default AND lower(name) = 'travel fee' AND active LIMIT 1; END IF;
 
@@ -245,7 +251,7 @@ BEGIN
       IF v_cust IS NULL THEN
         INSERT INTO customers (org_id, name, category, pricebook_id) VALUES (p_org, r.cname, 'new_build', v_list) RETURNING id INTO v_cust;
         v_seq := v_seq + 1;
-        INSERT INTO release_backups.precision_calc_rates (run_id, seq, org_id, kind, row_id, applied) VALUES (v_run, v_seq, p_org, 'customer', v_cust, jsonb_build_object('name', r.cname, 'pricebook_id', v_list));
+        INSERT INTO release_backups.precision_calc_rates (run_id, seq, org_id, kind, row_id, applied) VALUES (v_run, v_seq, p_org, 'customer', v_cust, jsonb_build_object('name', r.cname, 'category', 'new_build', 'pricebook_id', v_list, 'email', NULL, 'phone', NULL, 'address_text', NULL));
         v_customers := v_customers || jsonb_build_object('name', r.cname, 'created', true, 'id', v_cust);
         CONTINUE;
       END IF;
@@ -300,7 +306,11 @@ BEGIN
       GET DIAGNOSTICS v_n = ROW_COUNT;
       IF v_n = 0 THEN v_kept := v_kept || jsonb_build_object('kind', 'customer price list', 'customer', r.row_id, 'why', 'changed since apply'); END IF;
     ELSIF r.kind = 'customer' THEN
-      IF release_backups.precision_calc_row_in_use('public.customers'::regclass, r.row_id) THEN
+      -- Only while the row still equals what apply wrote; an edited customer is kept as is and listed.
+      IF NOT EXISTS (SELECT 1 FROM customers WHERE id = r.row_id AND org_id = p_org AND name = r.applied->>'name' AND category IS NOT DISTINCT FROM r.applied->>'category'
+                       AND pricebook_id IS NOT DISTINCT FROM (r.applied->>'pricebook_id')::uuid AND email IS NULL AND phone IS NULL AND address_text IS NULL) THEN
+        v_kept := v_kept || jsonb_build_object('kind', 'customer', 'id', r.row_id, 'name', r.applied->>'name', 'why', 'changed since apply: kept as is');
+      ELSIF release_backups.precision_calc_row_in_use('public.customers'::regclass, r.row_id) THEN
         UPDATE customers SET pricebook_id = NULL, updated_at = now() WHERE id = r.row_id AND org_id = p_org AND pricebook_id = (r.applied->>'pricebook_id')::uuid;
         v_kept := v_kept || jsonb_build_object('kind', 'customer', 'id', r.row_id, 'name', r.applied->>'name', 'why', 'has deals, lots or other records: kept (price list cleared)');
       ELSE
@@ -316,7 +326,14 @@ BEGIN
       GET DIAGNOSTICS v_n = ROW_COUNT;
       IF v_n = 0 THEN v_kept := v_kept || jsonb_build_object('kind', 'sod item', 'id', r.row_id, 'why', 'changed since apply'); END IF;
     ELSIF r.kind = 'item' THEN
-      IF release_backups.precision_calc_item_in_use(p_org, r.row_id) THEN
+      -- Only while the item still equals what apply wrote (price, cost, list, tax, coverage, small-order rule, kit, on/off); an edited item is kept and listed.
+      IF NOT EXISTS (SELECT 1 FROM pricebook_items WHERE id = r.row_id AND org_id = p_org
+                       AND name = r.applied->>'name' AND pricebook_id = (r.applied->>'pricebook_id')::uuid
+                       AND unit_price = (r.applied->>'unit_price')::numeric AND cost_price IS NOT DISTINCT FROM (r.applied->>'cost_price')::numeric
+                       AND active = true AND is_taxable = false AND coverage_sqft IS NOT DISTINCT FROM (r.applied->>'coverage_sqft')::numeric
+                       AND small_order IS NOT DISTINCT FROM nullif(r.applied->'small_order', 'null'::jsonb) AND components IS NOT DISTINCT FROM nullif(r.applied->'components', 'null'::jsonb)) THEN
+        v_kept := v_kept || jsonb_build_object('kind', 'item', 'id', r.row_id, 'name', r.applied->>'name', 'why', 'changed since apply: kept as is');
+      ELSIF release_backups.precision_calc_item_in_use(p_org, r.row_id) THEN
         UPDATE pricebook_items SET active = false, updated_at = now() WHERE id = r.row_id AND org_id = p_org;
         v_kept := v_kept || jsonb_build_object('kind', 'item', 'id', r.row_id, 'name', r.applied->>'name', 'why', 'used on a quote / lot / kit: turned off, not deleted');
       ELSE
