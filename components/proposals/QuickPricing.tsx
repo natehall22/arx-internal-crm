@@ -45,6 +45,7 @@ export default function QuickPricing({
   categoryLabel,
   saleCents,
   showCosts,
+  canEditPricebook = false,
   problems,
   onSetQty,
   onChooseSize,
@@ -57,6 +58,8 @@ export default function QuickPricing({
   /** People who may see costs (the builder got the margin payload): the "Our cost each" column shows, and the margin bar (the ONE
    *  margin reading on the screen, QuoteMarginPanel) carries cost, profit, margin and break-even. Nothing here computes a margin. */
   showCosts: boolean
+  /** Who may edit the price book: an item with no cost shows a small "Set in price book" link. Cost is entered ONLY there, never in the quote. */
+  canEditPricebook?: boolean
   problems: readonly CalcProblem[]
   /** Set the quantity of an item's plain line (0 removes it). */
   onSetQty: (item: CalcItem, qty: number) => void
@@ -170,7 +173,7 @@ export default function QuickPricing({
                         <div key={i.id} className="grid grid-cols-2 items-center gap-2 py-2 sm:grid-cols-[1fr_7rem_7rem_7rem]" data-testid="calc-row">
                           <span className="col-span-2 text-base font-medium sm:col-span-1">{i.name}{i.unit ? <span className="text-sm font-normal"> · per {i.unit}</span> : null}</span>
                           <span className="text-base sm:text-right"><span className="sm:hidden">Bill each </span>{formatCents(Math.round(i.unit_price * 100))}</span>
-                          <span className="text-base sm:text-right">{showCosts ? <><span className="sm:hidden">Our cost </span>{cost === null ? 'Enter cost' : formatCents(cost)}</> : null}</span>
+                          <span className="text-base sm:text-right">{showCosts ? <><span className="sm:hidden">Our cost </span>{cost === null ? <span className="text-[#2c2c2a]">No cost set{canEditPricebook ? <> <a href="/admin/proposals" className="text-sm font-semibold text-brand-700 underline" data-testid="set-cost-link">Set in price book</a></> : null}</span> : formatCents(cost)}</> : null}</span>
                           <span className="col-span-2 sm:col-span-1 sm:text-right">
                             {needsBox || multi ? (
                               <button type="button" className="min-h-[44px] w-full rounded-ui border border-gray-300 bg-white px-3 text-base font-semibold" onClick={() => onChooseSize(i)}>

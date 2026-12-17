@@ -20,6 +20,7 @@ import { toast } from '@/components/ui/toast'
 import SalesTaxPicker from '@/components/proposals/SalesTaxPicker'
 import QuoteMarginPanel from '@/components/proposals/QuoteMarginPanel'
 import QuickPricing from '@/components/proposals/QuickPricing'
+import { canEditProposalSettings } from '@/lib/price-list-access'
 import FastStartSheet, { type FastStartDone } from '@/components/proposals/FastStartSheet'
 import { tripChargeDue } from '@/lib/quote-margin'
 import type { BuilderQuoteExtras, BuilderQuoteMargin } from '@/lib/quote-margin-server'
@@ -2256,6 +2257,7 @@ export default function ProposalBuilderPage() {
                   categoryLabel={priceListCategoryLabel}
                   saleCents={Math.round((totals.afterDiscount || 0) * 100)}
                   showCosts={quoteMargin !== null}
+                  canEditPricebook={canEditProposalSettings(userRole)}
                   problems={scratch ? [] : [
                     ...(!form.customer_name?.trim() ? [{ key: 'name', label: 'Customer name is missing', onFix: () => setStep(1) }] : []),
                     ...(!form.customer_phone?.trim() ? [{ key: 'phone', label: 'Phone number is missing', onFix: () => setStep(1) }] : []),

@@ -253,17 +253,18 @@ export async function POST(request: NextRequest) {
         active: true,
       }
 
-      // Add optional cost fields if they have values
-      if (data.material_cost || data.labor_cost) {
+      // Add optional cost fields if they have values (only from people with reports:financials; everyone else's cost fields are ignored)
+      const mayWriteCosts = await canSeeFinancials(adminClient, { id: user.id, role: profile.role, custom_role_id: (profile as { custom_role_id?: string | null }).custom_role_id })
+      if (mayWriteCosts && (data.material_cost || data.labor_cost)) {
         insertData.cost_price = (parseFloat(data.material_cost) || 0) + (parseFloat(data.labor_cost) || 0)
       }
-      if (data.material_cost) {
+      if (mayWriteCosts && data.material_cost) {
         insertData.material_cost = parseFloat(data.material_cost)
       }
-      if (data.labor_cost) {
+      if (mayWriteCosts && data.labor_cost) {
         insertData.labor_cost = parseFloat(data.labor_cost)
       }
-      if (data.profit_margin_percent) {
+      if (mayWriteCosts && data.profit_margin_percent) {
         insertData.profit_margin_percent = parseFloat(data.profit_margin_percent)
       }
       if (commissionPercent !== null) {
@@ -486,17 +487,18 @@ export async function PATCH(request: NextRequest) {
         commission_cap: commissionCap,
       }
 
-      // Add optional cost fields if they have values
-      if (data.material_cost || data.labor_cost) {
+      // Add optional cost fields if they have values (only from people with reports:financials; everyone else's cost fields are ignored)
+      const mayWriteCosts = await canSeeFinancials(adminClient, { id: user.id, role: profile.role, custom_role_id: (profile as { custom_role_id?: string | null }).custom_role_id })
+      if (mayWriteCosts && (data.material_cost || data.labor_cost)) {
         updateData.cost_price = (parseFloat(data.material_cost) || 0) + (parseFloat(data.labor_cost) || 0)
       }
-      if (data.material_cost) {
+      if (mayWriteCosts && data.material_cost) {
         updateData.material_cost = parseFloat(data.material_cost)
       }
-      if (data.labor_cost) {
+      if (mayWriteCosts && data.labor_cost) {
         updateData.labor_cost = parseFloat(data.labor_cost)
       }
-      if (data.profit_margin_percent) {
+      if (mayWriteCosts && data.profit_margin_percent) {
         updateData.profit_margin_percent = parseFloat(data.profit_margin_percent)
       }
 

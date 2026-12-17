@@ -1052,6 +1052,9 @@ export default function AdminProposalsPage() {
                       />
                     </div>
 
+                    {/* Cost, markup and the price calculated from them: only people with reports:financials (the server ignores cost fields from anyone else). */}
+                    {canSeeCosts && (
+                    <>
                     {/* Cost Inputs */}
                     <div className="p-4 bg-gray-50 rounded-lg">
                       <p className="text-sm font-medium text-gray-700 mb-3">Your Costs (per {unitLabelForDisplay(adderForm.unit)})</p>
@@ -1147,6 +1150,8 @@ export default function AdminProposalsPage() {
                         <span className="px-2 bg-white text-gray-700">or set price directly</span>
                       </div>
                     </div>
+                    </>
+                    )}
 
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-2">Selling Price (per {unitLabelForDisplay(adderForm.unit)})</label>

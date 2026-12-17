@@ -22,10 +22,23 @@ describe('quick pricing (staff Items step)', () => {
     expect(screen.queryByTestId('calc-break-even')).toBeNull()
   })
 
+  it('an item with no cost is read-only text "No cost set" (never an input); the price-book link shows only for people who may edit the price book', () => {
+    const noCost = [{ id: 'x', name: 'Mulch', unit: 'yard', unit_price: 50, category: 'addons', adder_category: 'Mulch' }]
+    const { rerender } = render(<QuickPricing items={noCost} lines={[]} categoryLabel={id} saleCents={0} showCosts problems={[]} onSetQty={() => undefined} onChooseSize={() => undefined} />)
+    expect(screen.queryByText(/Enter cost/)).toBeNull()
+    expect(screen.getAllByText(/No cost set/).length).toBeGreaterThan(0)
+    expect(screen.queryByTestId('set-cost-link')).toBeNull()
+    expect(screen.getAllByRole('spinbutton')).toHaveLength(1) // the quantity box only
+    rerender(<QuickPricing items={noCost} lines={[]} categoryLabel={id} saleCents={0} showCosts canEditPricebook problems={[]} onSetQty={() => undefined} onChooseSize={() => undefined} />)
+    expect(screen.getByTestId('set-cost-link').getAttribute('href')).toBe('/admin/proposals')
+  })
+
   it('without cost access: the Quote tile only, no cost column, no break-even (field roles and sales reps)', () => {
     render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} showCosts={false} problems={[]} onSetQty={() => undefined} onChooseSize={() => undefined} />)
     expect(screen.getByTestId('calc-quote').textContent).toBe('$375.00')
     expect(screen.queryByText(/Our cost/)).toBeNull()
+    expect(screen.queryByText(/No cost set/)).toBeNull()
+    expect(screen.queryByTestId('set-cost-link')).toBeNull()
     expect(screen.queryByText('$101.20')).toBeNull()
   })
 
