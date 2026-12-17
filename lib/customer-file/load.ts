@@ -61,6 +61,8 @@ export type FileContext = {
   pinned: ThreadMessage[]
   canViewJobBilling: boolean
   signedContract: boolean
+  /** Won deal with no job but an active recurring service plan on the customer (no step is current; shown as "Active plan"). */
+  activePlan?: boolean
   proposalCount: number
   /** Quotes with status accepted (a signed contract also reads as accepted on the Overview: lib/customer-file/stage.ts). */
   acceptedProposalCount: number
@@ -129,11 +131,20 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
   const signedContract = (contracts.count ?? 0) > 0
 
   const cancelled = job?.status === 'cancelled'
+  // Won, no job: an active recurring plan on the customer means it is sold and running (plans link to the customer, not the deal).
+  const won = dealRow.status === 'won'
+  let activePlan = false
+  if (won && !job) {
+    const { count } = await admin.from('service_plans').select('id', { count: 'exact', head: true }).eq('customer_id', customerId).eq('org_id', viewer.orgId).eq('status', 'active')
+    activePlan = (count ?? 0) > 0
+  }
   const stages = buildStages({
     // The same answer the Sales tab's Deal card reads (visitDone): done once an outcome is logged or the deal is past it.
     inspectionSet: visitDone({ outcome: (outcomeRes.data as { inspection_outcome?: string | null } | null)?.inspection_outcome, hasProposal: proposalCount > 0, signed: signedContract, hasJob: !!job, appointmentCompleted: visits.completed }),
     hasProposal: proposalCount > 0,
     signed: signedContract,
+    won,
+    recurring: activePlan,
     job: job
       ? {
           status: job.status,
@@ -166,6 +177,7 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     job,
     projectId,
     stages,
+    activePlan,
     hasAppointment: visits.booked,
     next: nextAction(stages, cancelled, orgProfile.terms),
     tabs: tabsFor(viewer, { hasJob }),

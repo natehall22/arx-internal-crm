@@ -9,6 +9,10 @@ export type StageInput = {
   inspectionSet: boolean
   hasProposal: boolean
   signed: boolean
+  /** The deal is won (status 'won'): it is past every pre-sale step whatever quote/contract rows exist (a plan sold on the spot has neither). Optional: absent = false. */
+  won?: boolean
+  /** Won, no job, and the customer has an active recurring service plan: the plan's visits are the schedule, so nothing is left to "do" on the deal. */
+  recurring?: boolean
   job: null | {
     status: string
     scheduled: boolean
@@ -24,10 +28,10 @@ export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): Stag
   const j = i.job
   const done = [
     true,
-    i.inspectionSet,
-    i.hasProposal,
-    i.signed,
-    !!j && j.scheduled && !j.cancelled,
+    i.inspectionSet || !!i.won,
+    i.hasProposal || !!i.won,
+    i.signed || !!i.won,
+    (!!j && j.scheduled && !j.cancelled) || (!!i.recurring && !j),
     !!j && j.completed,
     !!j && j.paid,
   ]
@@ -41,7 +45,8 @@ export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): Stag
     ['paid', 'Paid', 'money'],
   ]
   // The current step is the first one not done.
-  const firstOpen = done.findIndex((d) => !d)
+  // A recurring plan has no install to finish or collect on this deal: no step is "current".
+  const firstOpen = i.recurring && !j ? -1 : done.findIndex((d) => !d)
   return defs.map(([key, label, tab], idx) => ({
     key,
     label,
