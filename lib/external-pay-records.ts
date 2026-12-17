@@ -149,6 +149,8 @@ export async function addExternalPayment(admin: SupabaseClient, actor: ExternalP
   if (existing) return sameSubmit(existing, job.id, input.userId, cents, paidOn, kind)
 
   // Commission on a job the CRM already paid: most likely a double count. Only with the owner's explicit confirm. Fails closed.
+  // An override is written into the audit row (confirmCrmPaid + what the CRM had paid).
+  let overrideCrmPaidCents: number | null = null
   if (kind === 'commission') {
     const crm = await loadCrmPaidCents(admin, orgId, [job.id])
     if (crm.failed) return fail(503, 'Could not check what the CRM already paid on this job. Nothing was saved; try again.')
@@ -156,11 +158,12 @@ export async function addExternalPayment(admin: SupabaseClient, actor: ExternalP
     if (crmPaidCents != null && input.confirmCrmPaid !== true) {
       return { ok: false, status: 409, code: 'crm_already_paid', crmPaidCents, error: `The CRM already paid $${(crmPaidCents / 100).toFixed(2)} in commission on this job. Add more anyway?` }
     }
+    if (crmPaidCents != null) overrideCrmPaidCents = crmPaidCents
   }
 
   const id = randomUUID()
   const row = { id, job_id: job.id, user_id: input.userId, payee_name: null, amount: cents / 100, paid_on: paidOn, kind, note, source: 'manual', idempotency_key: key, created_by: actor.id }
-  const audit = await writeAudit(admin, orgId, actor.id, job.id, 'external_payment_add', `Paid outside the CRM: ${(person as { full_name?: string | null }).full_name || 'someone'} $${(cents / 100).toFixed(2)} on ${paidOn}`, null, { ...row, idempotency_key: undefined })
+  const audit = await writeAudit(admin, orgId, actor.id, job.id, 'external_payment_add', `Paid outside the CRM: ${(person as { full_name?: string | null }).full_name || 'someone'} $${(cents / 100).toFixed(2)} on ${paidOn}`, null, { ...row, idempotency_key: undefined, ...(overrideCrmPaidCents != null ? { confirmCrmPaid: true, crm_paid_cents: overrideCrmPaidCents } : {}) })
   if (!audit.ok) return audit
 
   const { data, error } = await db.from('external_pay_records').insert(row).select(COLUMNS).single()

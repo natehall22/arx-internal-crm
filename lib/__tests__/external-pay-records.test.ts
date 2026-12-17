@@ -369,6 +369,18 @@ describe('M1: a job the CRM already paid', () => {
     const ok = await addExternalPayment(db.client as never, OWNER, { ...input, confirmCrmPaid: true }, NOW)
     expect(ok.ok).toBe(true)
     expect(db.tables.external_pay_records).toHaveLength(1)
+    // The override is on record: the audit row says the owner confirmed past the CRM-paid warning, and what the CRM had paid.
+    const audit = db.tables.payroll_override_audit as Row[]
+    expect(audit).toHaveLength(1)
+    expect(audit[0].after_value).toMatchObject({ confirmCrmPaid: true, crm_paid_cents: 92_620 })
+  })
+
+  test('no override, no flag: an ordinary add (or a confirm sent where nothing was paid) records no confirmCrmPaid', async () => {
+    const db = world()
+    expect((await addExternalPayment(db.client as never, OWNER, { ...input, confirmCrmPaid: true }, NOW)).ok).toBe(true)
+    const after = (db.tables.payroll_override_audit as Row[])[0].after_value as Row
+    expect(after).not.toHaveProperty('confirmCrmPaid')
+    expect(after).not.toHaveProperty('crm_paid_cents')
   })
 
   test('a bonus on a CRM-paid job needs no confirm; a job with no pay lines needs none', async () => {
