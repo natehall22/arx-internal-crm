@@ -46,9 +46,8 @@ export default function SigningList({ show: initialShow = null, openId = null }:
   const capped = pageSize !== null && (items?.length ?? 0) >= pageSize
   const now = Date.now() // one instant for the tiles and the list, so "expired" is the same answer in both
   const tiles = signingTiles(items && windows ? computeSigningStats(items, windows, now) : null, capped)
-  useEffect(() => {
-    if (openId && !scrolled.current && items?.some((r) => r.id === openId) && openRow.current) { scrolled.current = true; openRow.current.scrollIntoView?.({ block: 'start' }) }
-  }, [items, openId])
+  // Scroll after the detail has loaded (it makes the page taller, so an earlier scroll would stop short).
+  const scrollToOpen = useCallback(() => { if (!scrolled.current && openRow.current) { scrolled.current = true; openRow.current.scrollIntoView?.({ block: 'start' }) } }, [])
   const listed = (items ?? []).filter((r) => signingMatches(r, show, windows, now))
 
   return (
@@ -91,7 +90,7 @@ export default function SigningList({ show: initialShow = null, openId = null }:
                 <span><span className="block text-base font-semibold">{r.title}</span><span className="block text-base">{[...r.signers].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0)).map((s) => `${s.name} (${LABEL[s.status] ?? s.status})`).join(' · ')}</span></span>
                 <span className={`shrink-0 rounded-full px-2 py-1 text-sm font-semibold ${CHIP[r.status] ?? CHIP.pending}`}>{LABEL[r.status] ?? r.status}</span>
               </button>
-              {open === r.id && <RequestDetail id={r.id} onChanged={load} />}
+              {open === r.id && <RequestDetail id={r.id} onChanged={load} onReady={r.id === openId ? scrollToOpen : undefined} />}
             </li>
           ))}
         </ul>
@@ -101,12 +100,13 @@ export default function SigningList({ show: initialShow = null, openId = null }:
   )
 }
 
-function RequestDetail({ id, onChanged }: { id: string; onChanged: () => void }) {
+function RequestDetail({ id, onChanged, onReady }: { id: string; onChanged: () => void; onReady?: () => void }) {
   const [d, setD] = useState<Detail | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [voiding, setVoiding] = useState(false)
   const [reason, setReason] = useState('')
   const load = useCallback(async () => { const r = await fetch(`/api/signing/requests/${id}`, { cache: 'no-store' }); if (r.ok) setD(await r.json()) }, [id])
+  useEffect(() => { if (d) onReady?.() }, [d, onReady])
   useEffect(() => { void load() }, [load])
   async function act(action: string, extra: Record<string, unknown> = {}, ok = 'Done') {
     setBusy(action + (extra.signerId ?? ''))

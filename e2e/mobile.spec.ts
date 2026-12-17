@@ -1328,8 +1328,8 @@ const SCREENS: Screen[] = [
       // Today's queue opens one request: it starts expanded and is on screen; tapping another row opens it too.
       await p.waitForSelector('text=Reason given: Wrong address')
       const row = p.locator('li', { hasText: 'Access form - Bill Cox' }).first()
-      const top = await row.evaluate((e) => e.getBoundingClientRect().top)
-      if (top < 0 || top > 400) throw new Error(`opened row is not brought into view (top ${top})`)
+      const { top, vh } = await row.evaluate((e) => ({ top: e.getBoundingClientRect().top, vh: window.innerHeight }))
+      if (top < 0 || top > vh * 0.7) throw new Error(`opened row is not brought into view (top ${top} of ${vh})`)
       await p.getByRole('button', { name: /Photo release - Pat Lee/ }).click()
       await expect(p.getByRole('button', { name: /Photo release - Pat Lee/ })).toHaveAttribute('aria-expanded', 'true')
     } }] },
