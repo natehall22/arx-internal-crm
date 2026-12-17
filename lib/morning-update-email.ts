@@ -13,7 +13,7 @@ import { loadCheckupSettings } from '@/lib/checkups'
 import { loadOpenShiftsQueue } from '@/lib/time-tracking-db'
 import { loadCommissionChangesWaitingQueue } from '@/lib/payroll-commission-change'
 import { loadPaymentReversalsQueue } from '@/lib/online-payments/summary'
-import { insuranceClaimsFailedQueue, loadInsuranceClaimsQueue, loadCheckupsDueQueue, loadCrewWeekQueue, loadOpsQueues, loadOwnerExceptions, loadServiceVisitQueues, loadStormHitsQueue, loadUnpaidInvoicesQueue, unpaidInvoicesFailedQueue, type Queue } from '@/lib/today'
+import { insuranceClaimsFailedQueue, loadInsuranceClaimsQueue, loadCheckupsDueQueue, loadCrewWeekQueue, loadOpsQueues, loadOwnerExceptions, loadServiceVisitQueues, visibleVisitQueues, loadStormHitsQueue, loadUnpaidInvoicesQueue, unpaidInvoicesFailedQueue, type Queue } from '@/lib/today'
 import { loadOrgFeatures, type OrgFeatures } from '@/lib/org-features'
 import { applyTodayProfile, loadOrgProfile } from '@/lib/org-profile'
 import { PRODUCT_NAME } from '@/lib/product'
@@ -188,7 +188,7 @@ export async function loadMorningTodayQueues(
   const asProfile = (queues: Queue[]) => applyTodayProfile(queues, { ...orgProfile.today, order: [] }, orgProfile.terms)
   // Service-plan visits (servicePlans switch on only), in both versions: today's crews and this week's skips.
   const visits = orgProfile.features.servicePlans
-    ? await loadServiceVisitQueues(supabase, orgId, now).catch((error): Queue[] => {
+    ? await loadServiceVisitQueues(supabase, orgId, now).then(visibleVisitQueues).catch((error): Queue[] => {
         console.error('morning update: service visits failed', error)
         return [{ id: 'todays-visits', title: "Today's visits", count: 0, empty: 'Visits couldn’t load today.', items: [] }]
       })

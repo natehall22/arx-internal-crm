@@ -620,7 +620,9 @@ export function insuranceClaimsFailedQueue(): Queue {
 /**
  * Service-plan visits (lib/service-plans-db.ts) for companies with the servicePlans switch on: today's visits, one line
  * per crew, and visits skipped in the last 7 days. Email-safe: crew names, plan names and counts, no customer or address.
- * Ids match the industry profiles' planned Today cards ('todays-visits', 'skipped-visits').
+ * Ids match the industry profiles' planned Today cards ('todays-visits', 'skipped-visits'). Both queues are always returned,
+ * even empty: the "Visits left today" tile reads 0 from an empty 'todays-visits' and "—" only when the load failed (no queue).
+ * Card lists drop the empty ones with visibleVisitQueues().
  */
 export async function loadServiceVisitQueues(admin: SupabaseClient, orgId: string, now = new Date(), scope?: CategoryScope): Promise<Queue[]> {
   const today = ymdInZone(now, await loadOrgTimeZone(admin, orgId))
@@ -662,7 +664,12 @@ export async function loadServiceVisitQueues(admin: SupabaseClient, orgId: strin
         return { id: v.id, title: v.planName, detail: note, href: '/ops/schedule?view=visits', ref: v.workOrderNumber ?? 'Visit', note }
       }),
     },
-  ].filter((q) => q.count > 0 || q.items.length > 0)
+  ]
+}
+
+/** The visit queues worth a card: empty ones stay out of card lists (the Today tile still reads the unfiltered list). */
+export function visibleVisitQueues(queues: Queue[]): Queue[] {
+  return queues.filter((q) => q.count > 0 || q.items.length > 0)
 }
 
 /**
