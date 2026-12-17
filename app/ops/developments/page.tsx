@@ -17,7 +17,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Jobs → Developments: every lot of every development, one cell per crew. Property tools must be on (a company without them never sees it). */
-export default async function DevelopmentsPage({ searchParams }: { searchParams: { customer?: string; development?: string } }) {
+export default async function DevelopmentsPage({ searchParams }: { searchParams: { customer?: string; development?: string; show?: string } }) {
   const { authUser, profile } = await requireAuth()
   // A person limited to some work categories does not get this page (it is not split by category).
   if (categoryScopeOf(profile).limited) notFound()
@@ -46,7 +46,7 @@ export default async function DevelopmentsPage({ searchParams }: { searchParams:
       <main className="mx-auto max-w-6xl px-4 py-4 sm:px-6">
         <PageHeader title="Developments" subtitle="Every lot, and where each crew stands on it." />
         {board ? (
-          <DevelopmentBoard board={board} customerId={searchParams.customer ?? ''} development={searchParams.development ?? ''} />
+          <DevelopmentBoard board={board} customerId={searchParams.customer ?? ''} development={searchParams.development ?? ''} show={searchParams.show ?? ''} />
         ) : badBuilder ? (
           <p className="rounded-ui border border-surface-line bg-surface p-4 text-ui-base text-ink">Builder not found. <a href="/ops/developments" className="font-semibold text-brand-800 underline">All developments</a></p>
         ) : (

@@ -67,6 +67,15 @@ describe('grouping and filters', () => {
     expect(filterGroups(groups, { q: '', needsNext: 'sod' }).map((g) => g.development)).toEqual(['Oak'])
     expect(filterGroups(groups, { q: '', needsNext: 'irr' })).toEqual([])
   })
+  it('a chip (`only`) keeps developments holding one of its lots; with needs next, one lot must meet both', () => {
+    const oakLot = groups.find((g) => g.development === 'Oak')!.lots[0].propertyId
+    const pineLot = groups.find((g) => g.development === 'Pine')!.lots[0].propertyId
+    expect(filterGroups(groups, { q: '', needsNext: '', only: new Set([pineLot]) }).map((g) => g.development)).toEqual(['Pine'])
+    expect(filterGroups(groups, { q: '', needsNext: '', only: new Set() })).toEqual([])
+    expect(filterGroups(groups, { q: '', needsNext: 'sod', only: new Set([pineLot]) })).toEqual([])
+    expect(filterGroups(groups, { q: '', needsNext: '', only: null })).toHaveLength(groups.length)
+    expect(oakLot).toBeTruthy()
+  })
 })
 
 describe('detail group comes from the URL, not from how many groups are loaded', () => {

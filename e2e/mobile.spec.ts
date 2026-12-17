@@ -317,15 +317,22 @@ const SCREENS: Screen[] = [
     states: [{ name: 'landing-and-progress', run: async (p) => {
       await p.waitForSelector('[data-testid=landing]')
       if ((await p.getByTestId('active-lots').innerText()) !== '13 lots in 1 development') throw new Error('active count must match the builder file line')
-      for (const id of ['ready', 'today', 'stuck', 'done']) if ((await p.getByTestId(`landing-${id}`).count()) !== 1) throw new Error(`landing list ${id} missing`)
-      // ready: lot 3 (job, no crews yet), 6 (sod open, unbooked), 12 (cleaning open, unbooked); a booked lot is not ready
-      if ((await p.getByTestId('landing-ready').getByTestId('landing-item').count()) !== 3) throw new Error('ready list should have 3 lots')
-      if ((await p.getByTestId('landing-today').getByTestId('landing-item').count()) !== 1) throw new Error('today list should have 1 item')
-      await p.waitForSelector('text=Green Crew')
-      for (const it of await p.getByTestId('landing-item').all()) {
-        const b = await it.boundingBox()
-        if (!b || b.height < 44) throw new Error(`landing item is ${b?.height}px tall`)
+      // one slim row of chips, no lists: ready = lots 3, 6, 12; today = 1 lot
+      if ((await p.getByTestId('landing-item').count()) !== 0) throw new Error('no landing lists on the board any more')
+      const labels = await p.locator('[data-testid=landing] button').allInnerTexts()
+      if (labels.join('|') !== '3 ready to schedule|1 stuck|1 today|2 to invoice') throw new Error(`chips: ${labels.join('|')}`)
+      for (const b of await p.locator('[data-testid=landing] button').all()) {
+        const box = await b.boundingBox()
+        if (!box || box.height < 44) throw new Error(`chip is ${box?.height}px tall`)
       }
+      // the board is above the fold: the development card sits below the search and chips, and the first card starts in the first screen
+      const card = await p.getByTestId('development-card').first().boundingBox()
+      if (!card || card.y > 900) throw new Error(`first development starts ${card?.y}px down`)
+      await p.getByTestId('chip-ready').click()
+      await p.waitForSelector('[data-testid=chip-lots]')
+      if (!(await p.getByTestId('chip-lots').first().innerText()).startsWith('3 of 13 lots')) throw new Error('ready chip should mark 3 of 13 lots')
+      await p.getByTestId('chip-ready').click()
+      if ((await p.getByTestId('chip-lots').count()) !== 0) throw new Error('second tap clears the chip')
       await p.waitForSelector('[data-testid=progress-text]')
       const t = await p.getByTestId('progress-text').innerText()
       if (!t.includes('mowing until sold') || !t.includes('4 not started')) throw new Error(`progress text: ${t}`)

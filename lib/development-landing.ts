@@ -115,3 +115,25 @@ export function buildLanding(lots: readonly LandingLot[], ctx: LandingContext): 
   return { ready: ready.sort(byLabel), today, stuck: stuck.sort(byLabel), doneNotInvoiced: doneNotInvoiced.sort(byLabel) }
 }
 
+
+/** The board's one slim row of chips: each is a named set of lots (never a list). Tapping one filters the board to those lots. */
+export type LandingChipId = 'ready' | 'stuck' | 'today' | 'done'
+export type LandingChip = { id: LandingChipId; label: string; count: number; propertyIds: ReadonlySet<string> }
+
+const idsOf = (items: readonly LandingItem[]) => new Set(items.map((i) => i.propertyId))
+
+/** Pure. Counts are lots (a lot on two crews today counts once). Order = the morning order: ready, stuck, today, to invoice. */
+export function landingChips(landing: Landing): LandingChip[] {
+  const today = new Set(landing.today.flatMap((c) => c.items.map((i) => i.propertyId)))
+  const mk = (id: LandingChipId, ids: ReadonlySet<string>, text: (n: number) => string): LandingChip => ({ id, label: text(ids.size), count: ids.size, propertyIds: ids })
+  return [
+    mk('ready', idsOf(landing.ready), (n) => `${n} ready to schedule`),
+    mk('stuck', idsOf(landing.stuck), (n) => `${n} stuck`),
+    mk('today', today, (n) => `${n} today`),
+    mk('done', idsOf(landing.doneNotInvoiced), (n) => `${n} to invoice`),
+  ]
+}
+
+export function isLandingChipId(v: string | undefined | null): v is LandingChipId {
+  return v === 'ready' || v === 'stuck' || v === 'today' || v === 'done'
+}
