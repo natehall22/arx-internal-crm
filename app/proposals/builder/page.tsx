@@ -5,7 +5,7 @@ import { categoryLabel } from '@/lib/categories'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { formatDate, formatMoney } from '@/lib/format'
-import { packageQuoteLine, startDefaultFor, startingPlan, withStartingLine, type PackageTileData } from '@/lib/quotes/package-quote'
+import { byPackagePrice, packageQuoteLine, withOnlyPackage, startDefaultFor, startingPlan, withStartingLine, type PackageTileData } from '@/lib/quotes/package-quote'
 import PackageTile, { packageMoney } from '@/components/service-plans/PackageTile'
 import { monthYearLabel } from '@/lib/service-packages'
 import Nav from '@/components/Nav'
@@ -275,7 +275,6 @@ export default function ProposalBuilderPage() {
   const savingRef = useRef(false)
   /** Scratch pad lines were moved to the attached customer's price list: say so until the quote is saved. */
   const [listMoved, setListMoved] = useState<{ unmatched: string[] } | null>(null)
-  const [newPlan, setNewPlan] = useState({ templateId: '', price: '', start: '', weekday: '' })
   /** The server's start dates for a new recurring line (company day): a plan a week out, a package the 1st of a month 7+ days out. */
   const [planStartDefaults, setPlanStartDefaults] = useState<{ startDefault: string | null; packageStartDefault: string | null }>({ startDefault: null, packageStartDefault: null })
   /**
@@ -429,7 +428,11 @@ export default function ProposalBuilderPage() {
       setPlanStartDefaults({ startDefault: data.planStartDefault ?? null, packageStartDefault: data.packageStartDefault ?? null })
       const start = startingPlan({ wanted: searchParams.get('plan_template'), proposalId: proposalIdParam, offered: data.servicePlanTemplates || [], startDefault: data.planStartDefault, packageStartDefault: data.packageStartDefault })
       if (start?.kind === 'line') setRecurringLines((prev) => withStartingLine(prev, start, crypto.randomUUID()) as LineItem[])
-      else if (start) setNewPlan((p) => ({ ...p, templateId: start.templateId, price: start.price || p.price, start: p.start || start.start }))
+      else if (start) {
+        // a plan with no price or start date yet: put it on the quote at $0 so the rep types the price on its line card
+        const t = (data.servicePlanTemplates || []).find((x: { id: string }) => x.id === start.templateId)
+        if (t) setRecurringLines((prev) => (prev.some((l) => l.service_plan_template_id === t.id) ? prev : withOnlyPackage(prev, (id) => (data.servicePlanTemplates || []).some((x: { id: string; package?: unknown }) => x.id === id && x.package), packageQuoteLine(t, Number(start.price) || (t.defaultPrice != null && t.defaultPrice > 0 ? t.defaultPrice : 0), start.start, crypto.randomUUID()) as LineItem)))
+      }
       setPriceListId(data.priceListId ?? null)
       setTemplates(data.templates || [])
       setRoofingTypes(data.roofingTypes || [])
@@ -1019,6 +1022,38 @@ export default function ProposalBuilderPage() {
       delete next[item.id]
       return next
     })
+  }
+
+  /** Taxable / Optional switches for one one-time line, shown on the line's own row (an automatic charge has none). */
+  const lineSwitches = (item: LineItem) => {
+    if (item.auto_kind) return null
+    const showTax = taxRateIds !== null && salesTax?.enabled && !customerTaxExempt
+    if (!showTax && !orgFeatures.quoteApproval) return null
+    return (
+      <div className="mt-1 flex flex-wrap items-center gap-x-4 text-base text-[#2c2c2a]">
+        {showTax && (
+          <label className="flex min-h-[44px] items-center gap-2">
+            <input type="checkbox" className="h-5 w-5" checked={item.taxable !== false} onChange={(e) => setLineItems(prev => prev.map(li => (li.id === item.id ? { ...li, taxable: e.target.checked } : li)))} />
+            <span>Taxable</span>
+          </label>
+        )}
+        {orgFeatures.quoteApproval && (
+          <>
+            <label className="flex min-h-[44px] items-center gap-2">
+              <input type="checkbox" className="h-5 w-5" checked={item.is_optional === true} onChange={(e) => setLineItems(prev => prev.map(li => (li.id === item.id ? { ...li, is_optional: e.target.checked, optional_default_on: e.target.checked ? li.optional_default_on === true : false } : li)))} />
+              <span>Customer can choose</span>
+            </label>
+            {item.is_optional ? (
+              <label className="flex min-h-[44px] items-center gap-2 text-sm">
+                <input type="checkbox" className="h-5 w-5" checked={item.optional_default_on === true} onChange={(e) => setLineItems(prev => prev.map(li => (li.id === item.id ? { ...li, optional_default_on: e.target.checked } : li)))} />
+                <span>Included unless they remove it</span>
+              </label>
+            ) : null}
+            {item.is_optional ? <p className="basis-full text-sm text-[#2c2c2a]">The customer sees a checkbox for this on their quote.</p> : null}
+          </>
+        )}
+      </div>
+    )
   }
 
   const removeLineItem = (id: string) => {
@@ -2120,6 +2155,7 @@ export default function ProposalBuilderPage() {
                           <div className="flex-1">
                             <p className="font-medium text-gray-900">{item.name}</p>
                             <p className="text-sm text-gray-700">{item.category}</p>
+                            {lineSwitches(item)}
                             {stale && (
                               <div className="mt-2 p-3 bg-amber-50 border border-amber-300 rounded-lg" data-testid="stale-squares-warning">
                                 <p className="text-sm text-gray-900">
@@ -2250,6 +2286,103 @@ export default function ProposalBuilderPage() {
                   This isn&apos;t saved. Price it here; tap Save as {pwLower} to keep it.
                 </p>
               )}
+        {/* Recurring service (Service plans + Online quote approval): a plan template as a quote line; the plan is made when the customer approves. */}
+        {orgFeatures.servicePlans && orgFeatures.quoteApproval && (planTemplates.length > 0 || recurringLines.length > 0) && (
+          <fieldset className="mb-6 pb-3 border-b border-gray-200" data-testid="recurring-lines">
+            <legend className="text-sm font-medium text-ink mb-1">Recurring service</legend>
+            <p className="text-sm text-[#2c2c2a] mb-2">Not part of the total above. The customer sees it separately, and a service plan starts when they approve.</p>
+            {recurringLines.map((item) => {
+              const tpl = planTemplates.find((t) => t.id === item.service_plan_template_id)
+              return (
+                <div key={item.id} className="mb-3 rounded-lg border border-amber-200 bg-white p-3 text-base text-[#2c2c2a]">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-semibold">{item.name}</div>
+                      {tpl ? <div className="text-sm">{tpl.schedule}</div> : null}
+                    </div>
+                    <button type="button" className="min-h-[44px] px-3 text-base font-semibold text-red-700 underline" onClick={() => setRecurringLines((prev) => prev.filter((li) => li.id !== item.id))}>Remove</button>
+                  </div>
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    <label className="block text-sm">Price {tpl ? tpl.basisLabel : ''}
+                      <input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.unit_price || ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, unit_price: Number(e.target.value) || 0 } : li)))} />
+                      {!(item.unit_price > 0) ? <span className="mt-1 block text-sm font-semibold text-red-700" data-testid="recurring-price-missing">Enter a price</span> : null}
+                    </label>
+                    <label className="block text-sm">Starts
+                      <input type="date" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.plan_start_date ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, plan_start_date: e.target.value || null } : li)))} />
+                    </label>
+                    <label className="block text-sm">Visit day (optional)
+                      <select className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.plan_weekday ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, plan_weekday: e.target.value === '' ? null : Number(e.target.value) } : li)))}>
+                        <option value="">Same as start date</option>
+                        {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => <option key={d} value={i}>{d}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                  {priceLock?.on && tpl && tpl.defaultPrice != null && Math.round(item.unit_price * 100) !== Math.round(tpl.defaultPrice * 100) ? (
+                    <label className="mt-2 block text-sm">Plan price is ${tpl.defaultPrice.toLocaleString()}. Why is it different?
+                      <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, price_reason: e.target.value } : li)))} />
+                    </label>
+                  ) : null}
+                  <div className="mt-1 flex flex-wrap items-center gap-x-4">
+                    <label className="flex min-h-[44px] items-center gap-3">
+                      <input type="checkbox" className="h-5 w-5" checked={item.is_optional === true} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, is_optional: e.target.checked, optional_default_on: e.target.checked ? li.optional_default_on === true : false } : li)))} />
+                      <span>Customer can choose</span>
+                    </label>
+                    {item.is_optional ? (
+                      <label className="flex min-h-[44px] items-center gap-2 text-sm">
+                        <input type="checkbox" className="h-5 w-5" checked={item.optional_default_on === true} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, optional_default_on: e.target.checked } : li)))} />
+                        <span>Included unless they remove it</span>
+                      </label>
+                    ) : null}
+                    {item.is_optional ? <p className="basis-full text-sm text-[#2c2c2a]">The customer sees a checkbox for this on their quote.</p> : null}
+                  </div>
+                </div>
+              )
+            })}
+            {/* Packages as cards (the ONE PackageTile): Add puts it on the quote at its price, starting on the package default date. */}
+            {planTemplates.some((t) => t.package) ? (
+              <ul className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="builder-packages">
+                {[...planTemplates].filter((t) => t.package).sort(byPackagePrice).map((t) => {
+                  const onQuote = recurringLines.some((l) => l.service_plan_template_id === t.id)
+                  return (
+                    <li key={t.id} className="flex flex-col">
+                      <PackageTile pkg={t.package as PackageTileData} selected={onQuote}>
+                        <button
+                          type="button"
+                          className={onQuote ? 'min-h-[44px] flex-1 rounded-ui border border-gray-400 bg-white px-4 text-base font-semibold text-[#2c2c2a]' : 'min-h-[44px] flex-1 rounded-ui bg-[#1f2937] px-4 text-base font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400'}
+                          disabled={!onQuote && !(t.defaultPrice != null && t.defaultPrice > 0)}
+                          onClick={() => {
+                            if (onQuote) { setRecurringLines((prev) => prev.filter((l) => l.service_plan_template_id !== t.id)); return }
+                            if (t.defaultPrice == null || !(t.defaultPrice > 0)) return
+                            const start = startDefaultFor(t, planStartDefaults)
+                            setRecurringLines((prev) => (prev.some((l) => l.service_plan_template_id === t.id) ? prev : withOnlyPackage(prev, (id) => planTemplates.some((x) => x.id === id && x.package), packageQuoteLine(t, t.defaultPrice as number, start, crypto.randomUUID()) as LineItem)))
+                          }}
+                        >{onQuote ? 'Remove from quote' : 'Add to quote'}</button>
+                      </PackageTile>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : null}
+            {planTemplates.some((t) => !t.package) ? (
+              <label className="block text-sm" data-testid="add-recurring">Add a recurring service
+                <select
+                  aria-label="Plan template"
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base text-[#2c2c2a]"
+                  value=""
+                  onChange={(e) => {
+                    const t = planTemplates.find((x) => x.id === e.target.value)
+                    if (!t) return
+                    setRecurringLines((prev) => (prev.some((l) => l.service_plan_template_id === t.id) ? prev : [...prev, packageQuoteLine(t, t.defaultPrice != null && t.defaultPrice > 0 ? t.defaultPrice : 0, startDefaultFor(t, planStartDefaults), crypto.randomUUID())]))
+                  }}
+                >
+                  <option value="">Choose a plan…</option>
+                  {planTemplates.filter((t) => !t.package).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </label>
+            ) : null}
+          </fieldset>
+        )}
+
               {quickPricingOn && (
                 <QuickPricing
                   items={simpleItems}
@@ -2291,6 +2424,19 @@ export default function ProposalBuilderPage() {
                 ))}
               </div>}
 
+              {/* Admin / operations set Taxable / Customer can choose on the base lines in step 4; everyone else gets the same switches here. */}
+              {!simple && !['admin', 'operations'].includes(userRole) && lineItems.some((i) => !i.is_adder && !i.auto_kind) && ((taxRateIds !== null && salesTax?.enabled && !customerTaxExempt) || orgFeatures.quoteApproval) && (
+                <div className="mb-6 rounded-ui border border-gray-200 p-4 text-[#2c2c2a]" data-testid="base-line-switches">
+                  <h3 className="mb-2 font-medium">Main lines</h3>
+                  {lineItems.filter((i) => !i.is_adder && !i.auto_kind).map((item) => (
+                    <div key={item.id} className="border-t border-gray-200 py-1 first:border-t-0">
+                      <p className="font-medium">{item.name}</p>
+                      {lineSwitches(item)}
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {/* Selected adders */}
               {lineItems.filter(i => simple || i.is_adder).length > 0 && (
                 <div className="mb-6 p-4 bg-green-50 rounded-xl border border-green-200">
@@ -2315,6 +2461,7 @@ export default function ProposalBuilderPage() {
                           ) : (
                             <p className="text-xs text-gray-700">${item.unit_price.toLocaleString()} per {perUnitLabel(item.unit)}</p>
                           )}
+                          {lineSwitches(item)}
                           {isAuto && item.small_order_item_id ? (() => {
                             const itemId = item.small_order_item_id
                             const so = readSmallOrder(itemsById.get(itemId)?.small_order)
@@ -2598,19 +2745,23 @@ export default function ProposalBuilderPage() {
               {scratch ? (
                 <button
                   onClick={() => void saveProposal(true)}
-                  disabled={saving}
+                  disabled={saving || recurringLines.some((l) => !(Number(l.unit_price) > 0))}
                   data-testid="scratch-save"
                   className="min-h-[44px] px-8 py-3 bg-brand-700 text-white font-semibold rounded-ui hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink"
                 >
                   {saving ? 'Saving...' : `Save as ${pwLower}`}
                 </button>
               ) : (
+              <div className="flex flex-col items-end gap-1">
+              {recurringLines.some((l) => !(Number(l.unit_price) > 0)) ? <p className="text-base font-semibold text-red-700" data-testid="recurring-price-block">Enter a price on each recurring service to continue.</p> : null}
               <button
                 onClick={() => setStep(6)}
-                className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800"
+                disabled={recurringLines.some((l) => !(Number(l.unit_price) > 0))}
+                className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
               >
                 Review {pw}
               </button>
+              </div>
               )}
             </div>
           </div>
@@ -2641,7 +2792,7 @@ export default function ProposalBuilderPage() {
                     {form.customer_email && <p className="text-ink">{form.customer_email}</p>}
                   </div>
                   <div className="text-right">
-                    <h3 className="text-sm font-medium text-ink uppercase tracking-wider mb-2">Project Total</h3>
+                    <h3 className="text-sm font-medium text-ink uppercase tracking-wider mb-2">{lineItems.length === 0 && recurringLines.length > 0 ? 'Recurring' : 'Project Total'}</h3>
                     {/* A plan / package-only quote has no one-time total: show what the customer pays a month (or visit / year) instead of $0. */}
                     {lineItems.length === 0 && recurringLines.length > 0 ? (
                       <p data-testid="preview-recurring-total" className="text-4xl font-bold" style={{ color: form.accent_color }}>
@@ -2682,6 +2833,20 @@ export default function ProposalBuilderPage() {
                     <h3 className="text-lg font-semibold text-gray-900">Investment Summary</h3>
                     <span className="px-2 py-1 bg-blue-100 text-blue-700 text-xs font-medium rounded">Customer View</span>
                   </div>
+                  {lineItems.length === 0 && recurringLines.length > 0 ? (
+                    <div className="space-y-2" data-testid="summary-recurring-only">
+                      {recurringLines.map((l) => {
+                        const tpl = planTemplates.find((t) => t.id === l.service_plan_template_id)
+                        const unit = tpl?.package ? '/mo' : tpl ? ` ${tpl.basisLabel}` : ''
+                        return (
+                          <div key={l.id} className="flex justify-between gap-3 text-ink">
+                            <span>{l.name}{tpl?.package ? ` · ${tpl.package.termMonths}-month term` : ''}</span>
+                            <span className="text-right font-semibold">{packageMoney(Number(l.unit_price) || 0)}{unit}{tpl?.package?.taxable ? ' + tax' : ''}</span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : (
                   <div className="space-y-2">
                     <div className="flex justify-between text-ink">
                       <span>Subtotal</span>
@@ -2710,6 +2875,22 @@ export default function ProposalBuilderPage() {
                       </span>
                     </div>
                   </div>
+                  )}
+                  {lineItems.length > 0 && recurringLines.length > 0 && (
+                    <div className="mt-4 space-y-2 border-t pt-3" data-testid="summary-recurring">
+                      <h4 className="font-semibold text-gray-900">Recurring service (billed separately)</h4>
+                      {recurringLines.map((l) => {
+                        const tpl = planTemplates.find((t) => t.id === l.service_plan_template_id)
+                        const unit = tpl?.package ? '/mo' : tpl ? ` ${tpl.basisLabel}` : ''
+                        return (
+                          <div key={l.id} className="flex justify-between gap-3 text-ink">
+                            <span>{l.name}{tpl?.package ? ` · ${tpl.package.termMonths}-month term` : ''}</span>
+                            <span className="text-right font-semibold">{packageMoney(Number(l.unit_price) || 0)}{unit}{tpl?.package?.taxable ? ' + tax' : ''}</span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
                   {!simple && <p className="text-xs text-ink mt-4 pt-3 border-t">
                     Note: Customer will only see the total investment amount. Line items and adders are not shown on the customer proposal.
                   </p>}
@@ -2741,164 +2922,6 @@ export default function ProposalBuilderPage() {
               </div>
               
               <div className="space-y-3">
-                {/* Recurring service (Service plans + Online quote approval): a plan template as a quote line; the plan is made when the customer approves. */}
-                {orgFeatures.servicePlans && orgFeatures.quoteApproval && (planTemplates.length > 0 || recurringLines.length > 0) && (
-                  <fieldset className="pb-3 border-b border-amber-200" data-testid="recurring-lines">
-                    <legend className="text-sm font-medium text-amber-900 mb-1">Recurring service</legend>
-                    <p className="text-sm text-[#2c2c2a] mb-2">Not part of the total above. The customer sees it separately, and a service plan starts when they approve.</p>
-                    {recurringLines.map((item) => {
-                      const tpl = planTemplates.find((t) => t.id === item.service_plan_template_id)
-                      return (
-                        <div key={item.id} className="mb-3 rounded-lg border border-amber-200 bg-white p-3 text-base text-[#2c2c2a]">
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <div className="font-semibold">{item.name}</div>
-                              {tpl ? <div className="text-sm">{tpl.schedule}</div> : null}
-                            </div>
-                            <button type="button" className="min-h-[44px] px-3 text-base font-semibold text-red-700 underline" onClick={() => setRecurringLines((prev) => prev.filter((li) => li.id !== item.id))}>Remove</button>
-                          </div>
-                          <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                            <label className="block text-sm">Price {tpl ? tpl.basisLabel : ''}
-                              <input type="number" inputMode="decimal" min="0" step="0.01" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.unit_price || ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, unit_price: Number(e.target.value) || 0 } : li)))} />
-                            </label>
-                            <label className="block text-sm">Starts
-                              <input type="date" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.plan_start_date ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, plan_start_date: e.target.value || null } : li)))} />
-                            </label>
-                            <label className="block text-sm">Visit day (optional)
-                              <select className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={item.plan_weekday ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, plan_weekday: e.target.value === '' ? null : Number(e.target.value) } : li)))}>
-                                <option value="">Same as start date</option>
-                                {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => <option key={d} value={i}>{d}</option>)}
-                              </select>
-                            </label>
-                          </div>
-                          {priceLock?.on && tpl && tpl.defaultPrice != null && Math.round(item.unit_price * 100) !== Math.round(tpl.defaultPrice * 100) ? (
-                            <label className="mt-2 block text-sm">Plan price is ${tpl.defaultPrice.toLocaleString()}. Why is it different?
-                              <input type="text" maxLength={300} className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 px-3 text-base" value={item.price_reason ?? ''} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, price_reason: e.target.value } : li)))} />
-                            </label>
-                          ) : null}
-                          <div className="mt-1 flex flex-wrap items-center gap-x-4">
-                            <label className="flex min-h-[44px] items-center gap-3">
-                              <input type="checkbox" className="h-5 w-5" checked={item.is_optional === true} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, is_optional: e.target.checked, optional_default_on: e.target.checked ? li.optional_default_on === true : false } : li)))} />
-                              <span>Optional for the customer</span>
-                            </label>
-                            {item.is_optional ? (
-                              <label className="flex min-h-[44px] items-center gap-2 text-sm">
-                                <input type="checkbox" className="h-5 w-5" checked={item.optional_default_on === true} onChange={(e) => setRecurringLines((prev) => prev.map((li) => (li.id === item.id ? { ...li, optional_default_on: e.target.checked } : li)))} />
-                                <span>Ticked to start</span>
-                              </label>
-                            ) : null}
-                          </div>
-                        </div>
-                      )
-                    })}
-                    {/* Packages as cards (the ONE PackageTile): Add puts it on the quote at its price, starting on the package default date. */}
-                    {planTemplates.some((t) => t.package) ? (
-                      <ul className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="builder-packages">
-                        {planTemplates.filter((t) => t.package).map((t) => {
-                          const onQuote = recurringLines.some((l) => l.service_plan_template_id === t.id)
-                          return (
-                            <li key={t.id} className="flex flex-col">
-                              <PackageTile pkg={t.package as PackageTileData} selected={onQuote}>
-                                <button
-                                  type="button"
-                                  className="min-h-[44px] flex-1 rounded-ui bg-[#1f2937] px-4 text-base font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-                                  disabled={onQuote || !(t.defaultPrice != null && t.defaultPrice > 0)}
-                                  onClick={() => {
-                                    if (t.defaultPrice == null || !(t.defaultPrice > 0)) return
-                                    const start = startDefaultFor(t, planStartDefaults)
-                                    setRecurringLines((prev) => (prev.some((l) => l.service_plan_template_id === t.id) ? prev : [...prev, packageQuoteLine(t, t.defaultPrice as number, start, crypto.randomUUID())]))
-                                  }}
-                                >{onQuote ? 'On this quote' : 'Add to quote'}</button>
-                              </PackageTile>
-                            </li>
-                          )
-                        })}
-                      </ul>
-                    ) : null}
-                    {planTemplates.some((t) => !t.package) || newPlan.templateId ? (
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-4" data-testid="add-recurring">
-                        <label className="block text-sm">Plan
-                          <select aria-label="Plan template" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={newPlan.templateId} onChange={(e) => { const t = planTemplates.find((x) => x.id === e.target.value); setNewPlan((p) => ({ ...p, templateId: e.target.value, price: t?.defaultPrice != null ? String(t.defaultPrice) : p.price, start: p.start || (t ? startDefaultFor(t, planStartDefaults) : '') })) }}>
-                            <option value="">Choose a plan…</option>
-                            {planTemplates.filter((t) => !t.package || t.id === newPlan.templateId).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                          </select>
-                        </label>
-                        <label className="block text-sm">Price
-                          <input type="number" inputMode="decimal" min="0" step="0.01" aria-label="Plan price" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={newPlan.price} onChange={(e) => setNewPlan((p) => ({ ...p, price: e.target.value }))} />
-                        </label>
-                        <label className="block text-sm">Starts
-                          <input type="date" aria-label="Plan start date" className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 text-base" value={newPlan.start} onChange={(e) => setNewPlan((p) => ({ ...p, start: e.target.value }))} />
-                        </label>
-                        <div className="flex items-end">
-                          <button
-                            type="button"
-                            className="min-h-[44px] w-full rounded-lg bg-[#1f2937] px-4 text-base font-semibold text-white disabled:bg-gray-200 disabled:text-ink disabled:ring-1 disabled:ring-inset disabled:ring-gray-400"
-                            disabled={!newPlan.templateId || !(Number(newPlan.price) > 0) || !newPlan.start}
-                            onClick={() => {
-                              const t = planTemplates.find((x) => x.id === newPlan.templateId)
-                              if (!t) return
-                              setRecurringLines((prev) => [...prev, packageQuoteLine(t, Number(newPlan.price), newPlan.start, crypto.randomUUID())])
-                              setNewPlan({ templateId: '', price: '', start: '', weekday: '' })
-                            }}
-                          >Add recurring service</button>
-                        </div>
-                      </div>
-                    ) : null}
-                  </fieldset>
-                )}
-                {/* Sales tax per line (company rates only): starts from the price-book item's Taxable flag. */}
-                {taxRateIds !== null && salesTax?.enabled && !customerTaxExempt && lineItems.length > 0 && (
-                  <fieldset className="pb-3 border-b border-amber-200">
-                    <legend className="text-sm font-medium text-amber-900 mb-1">Taxable lines</legend>
-                    {lineItems.filter((i) => !i.auto_kind).map((item) => ( // an automatic charge has no taxable / optional switch of its own
-                      <label key={item.id} className="flex min-h-[44px] items-center gap-3 text-base text-[#2c2c2a]">
-                        <input
-                          type="checkbox"
-                          className="h-5 w-5"
-                          checked={item.taxable !== false}
-                          onChange={(e) =>
-                            setLineItems(prev => prev.map(li => (li.id === item.id ? { ...li, taxable: e.target.checked } : li)))
-                          }
-                        />
-                        <span>{item.name}</span>
-                      </label>
-                    ))}
-                  </fieldset>
-                )}
-                {/* Quote approval: lines the customer can tick on their quote link (company switch). */}
-                {orgFeatures.quoteApproval && lineItems.length > 0 && (
-                  <fieldset className="pb-3 border-b border-amber-200">
-                    <legend className="text-sm font-medium text-amber-900 mb-1">Optional for the customer</legend>
-                    {lineItems.filter((i) => !i.auto_kind).map((item) => ( // an automatic charge has no taxable / optional switch of its own
-                      <div key={item.id} className="flex flex-wrap items-center gap-x-4 min-h-[44px] text-base text-[#2c2c2a]">
-                        <label className="flex min-h-[44px] items-center gap-3">
-                          <input
-                            type="checkbox"
-                            className="h-5 w-5"
-                            checked={item.is_optional === true}
-                            onChange={(e) =>
-                              setLineItems(prev => prev.map(li => (li.id === item.id ? { ...li, is_optional: e.target.checked, optional_default_on: e.target.checked ? li.optional_default_on === true : false } : li)))
-                            }
-                          />
-                          <span>{item.name}</span>
-                        </label>
-                        {item.is_optional ? (
-                          <label className="flex min-h-[44px] items-center gap-2 text-sm">
-                            <input
-                              type="checkbox"
-                              className="h-5 w-5"
-                              checked={item.optional_default_on === true}
-                              onChange={(e) =>
-                                setLineItems(prev => prev.map(li => (li.id === item.id ? { ...li, optional_default_on: e.target.checked } : li)))
-                              }
-                            />
-                            <span>Ticked to start</span>
-                          </label>
-                        ) : null}
-                      </div>
-                    ))}
-                  </fieldset>
-                )}
                 {/* Base Price */}
                 <div className="flex justify-between py-2 border-b border-amber-200">
                   <span className="text-amber-900">Base Project Price</span>
