@@ -17,6 +17,8 @@ import { DEFAULT_INSPECTION_OUTCOMES } from '@/lib/inspection-outcomes'
 import { creditLaneWords } from '@/lib/sale-credit-words'
 import { dispositionLabel, inspectionsSetLabel, profileOutcomeRows, resolveOrgProfile, sitsLabel } from '@/lib/org-profile'
 import { doorDropAvailable, printKitBrand } from '@/lib/print-kit'
+import TeamScoreboardView from '@/components/dashboard/TeamScoreboardView'
+import { clientOrgProfile } from '@/lib/org-profile'
 import { SETTINGS_GROUPS, visibleSettingsGroups } from '@/lib/settings-registry'
 
 jest.mock('@/components/Nav', () => ({ __esModule: true, default: () => <nav /> }))
@@ -118,6 +120,19 @@ describe('lawn: leads, dashboard, sale credit, comp plans, time clock', () => {
     expect(read('components/dashboard/TeamScoreboardView.tsx')).toContain('canvassing && showSetterStack')
     expect(src).toContain('useOrgProfile(serverOrgProfile)')
     expect(read('app/dashboard/page.tsx')).toContain('orgProfile={clientOrgProfile(')
+  })
+
+  it('Team scoreboard (role dashboards, 2026-12-16): a lawn company without canvassing sees no doors, contacts or inspection columns', () => {
+    const row = { id: 'p1', name: 'Pat Mower', role: 'sales_rep', doorsKnocked: 0, contacts: 0, inspectionsSet: 0, inspectionsReceived: 1, sits: 1, sales: 1, closeRate: '100', efficiency: '50' }
+    const draw = (profile: typeof lawn, canvassing: boolean) =>
+      render(<TeamScoreboardView orgProfile={clientOrgProfile(profile)} canvassing={canvassing} isManager showSetterStack showCloserStack filteredSetterStats={[row]} filteredCloserStats={[row]} teamMemberCount={1} distinctDealCounts={{ sitOpportunitiesInPeriod: 1, saleOpportunitiesInPeriod: 1 }} loadingStats={false} periodLabel="this week" />).container.textContent ?? ''
+    const lawnText = draw(lawn, false)
+    expect(lawnText).toContain('Salesperson stats')
+    expect(lawnText).toContain('Visits done')
+    expect(lawnText).not.toMatch(/doors|pins|contacts|insp\.|\bset\b|recv\.|\bsits\b|closer|setter/i)
+    // Roofing with canvassing keeps every column (the classic golden pins the markup)
+    const roofText = draw(roof, true)
+    for (const w of ['Doors', 'Contacts', 'Insp. set', 'Insp. recv.', 'Sits', 'Closer stats', 'Setter stats']) expect(roofText).toContain(w)
   })
 
   it('sale credit: one Salesperson lane without canvassing, Setter + Closer with it', () => {

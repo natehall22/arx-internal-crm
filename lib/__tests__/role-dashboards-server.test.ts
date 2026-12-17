@@ -37,6 +37,11 @@ jest.mock('@/lib/reporting/run', () => {
 })
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: async () => 'America/New_York' }))
 jest.mock('@/lib/today', () => ({ ...jest.requireActual('@/lib/today'), loadOwnerExceptions: jest.fn(async () => []), loadOpsQueues: jest.fn(async () => []), loadCloserQueues: jest.fn(async () => []) }))
+const loadOrgProfile = jest.fn()
+jest.mock('@/lib/org-profile', () => {
+  const actual = jest.requireActual('@/lib/org-profile')
+  return { ...actual, loadOrgProfile: (...a: unknown[]) => loadOrgProfile(...a) }
+})
 jest.mock('@/lib/pipeline-stage-db', () => ({ loadViewerStageDeals: jest.fn(async () => []) }))
 const loadVisitsPage = jest.fn(async (..._a: unknown[]): Promise<unknown> => ({ visits: [], hasMore: false }))
 jest.mock('@/lib/service-plans-db', () => ({ ...jest.requireActual('@/lib/service-plans-db'), loadVisitsPage: (...a: unknown[]) => loadVisitsPage(...a) }))
@@ -61,6 +66,7 @@ beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k]
   calls.length = 0
   runReport.mockResolvedValue({ summary: { value: 3 }, rows: [], scanned: 3 })
+  loadOrgProfile.mockResolvedValue(resolveOrgProfile({}))
 })
 
 describe('who gets which preset', () => {
@@ -241,6 +247,19 @@ describe('review round 1 fixes', () => {
     await loadRoleDashboard(admin, person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['deals-by-stage'] } } }), ON, features, NOW)
     expect(loadViewerStageDeals.mock.calls[1][1]).toMatchObject({ role: 'admin' })
   })
+  it('deals by stage counts moving-to-close (in_progress) deals as open; won and lost are not', async () => {
+    const { loadViewerStageDeals } = jest.requireMock('@/lib/pipeline-stage-db') as { loadViewerStageDeals: jest.Mock }
+    loadViewerStageDeals.mockResolvedValueOnce([
+      { id: 'd1', lead_id: null, status: 'open', quoteSent: false },
+      { id: 'd2', lead_id: null, status: 'in_progress', quoteSent: true },
+      { id: 'd3', lead_id: null, status: 'in_progress', quoteSent: false },
+      { id: 'd4', lead_id: null, status: 'won', quoteSent: true },
+      { id: 'd5', lead_id: null, status: 'lost', quoteSent: true },
+    ])
+    perms.fullAccess = true
+    const out = await loadRoleDashboard(admin, person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['deals-by-stage'] } } }), ON, features, NOW)
+    expect(out?.cards[0]).toMatchObject({ kind: 'leaderboard', rows: [{ id: 'lead', values: [2] }, { id: 'quote', values: [1] }] })
+  })
   it('jobs on today’s schedule include the second day of a two-day crew', async () => {
     perms.fullAccess = true
     tables.production_jobs = [
@@ -283,5 +302,65 @@ describe('the menu flag for ops-only people (opsHasRoleDashboard)', () => {
     expect(await opsHasRoleDashboard(admin, person('admin'), ON)).toBe(false)
     expect(await opsHasRoleDashboard(admin, person('sales_rep'), ON)).toBe(false)
     expect(await opsHasRoleDashboard(admin, person('operations', { is_super_admin: true }), ON)).toBe(false)
+  })
+})
+
+describe('open pipeline (owner saw $0 over 259 open deals, 2026-12-16)', () => {
+  // The Opportunities report grouped by status, as the runner answers it: `rows` = deals, `value` = summed estimated value.
+  const byStatus = (rows: Array<[string, number, number]>) => ({ rows: rows.map(([group, n, value]) => ({ group, rows: n, value })), scanned: rows.reduce((t, r) => t + r[1], 0), summary: { value: rows.reduce((t, r) => t + r[2], 0) } })
+  const pipelineCard = async () => {
+    perms.fullAccess = true
+    const out = await loadRoleDashboard(admin, person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['open-pipeline'] } } }), ON, features, NOW)
+    return out!.cards[0]
+  }
+  it('no open deal has an estimated value (ARX: open 120, moving to close 139, all blank) → a dash that says so, never $0', async () => {
+    runReport.mockImplementation(async (_a: unknown, _c: unknown, spec: { filters: unknown[] }) =>
+      spec.filters.length ? byStatus([]) : byStatus([['open', 120, 0], ['in_progress', 139, 0], ['won', 48, 0], ['lost', 107, 0]]))
+    expect(await pipelineCard()).toMatchObject({ kind: 'tile', value: null, sub: '259 open deals · none has an estimated value yet' })
+    // every deal status is read (no `status = open` filter), the valued run asks for estimated_value > 0
+    const specs = runReport.mock.calls.map((c) => c[2] as { dataset: string; groupBy: string; filters: Array<{ column: string }> })
+    expect(specs.every((sp) => sp.dataset === 'opportunities' && sp.groupBy === 'status' && !sp.filters.some((f) => f.column === 'status'))).toBe(true)
+    expect(specs.map((sp) => sp.filters)).toContainEqual([{ column: 'estimated_value', op: 'gt', value: 0 }])
+  })
+  it('moving-to-close deals count; won and lost never do; deals without a value are counted, not summed as 0', async () => {
+    runReport.mockImplementation(async (_a: unknown, _c: unknown, spec: { filters: unknown[] }) =>
+      spec.filters.length
+        ? byStatus([['open', 2, 30000], ['in_progress', 1, 20000], ['won', 5, 99999]])
+        : byStatus([['open', 10, 30000], ['in_progress', 5, 20000], ['won', 5, 99999], ['lost', 3, 0]]))
+    expect(await pipelineCard()).toMatchObject({ kind: 'tile', value: 50000, sub: '15 open deals · 3 with an estimated value' })
+  })
+  it('no open deals at all is a real $0', async () => {
+    runReport.mockImplementation(async () => byStatus([['won', 4, 0]]))
+    expect(await pipelineCard()).toMatchObject({ kind: 'tile', value: 0, sub: 'No open deals.' })
+  })
+})
+
+describe('Today lists on the role dashboard speak the company’s words (Precision saw roofing titles, 2026-12-16)', () => {
+  const lawnProfile = resolveOrgProfile({ profile: { id: 'lawn_landscape', version: 6 } })
+  const ownerQueues = () => [
+    { id: 'overdue-installs', title: 'Installs past their date and not started', count: 1, empty: '', items: [] },
+    { id: 'unscheduled-jobs', title: 'Sold jobs with no install date', count: 5, empty: '', items: [] },
+    { id: 'leads-waiting', title: 'Leads waiting', count: 8, empty: '', items: [] },
+  ]
+  it('needs you: a lawn company reads Today’s own titles and order; roofing is unchanged', async () => {
+    const { loadOwnerExceptions } = jest.requireMock('@/lib/today') as { loadOwnerExceptions: jest.Mock }
+    perms.fullAccess = true
+    const p = person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['needs-you'] } } })
+    loadOwnerExceptions.mockResolvedValueOnce(ownerQueues())
+    loadOrgProfile.mockResolvedValueOnce(lawnProfile)
+    const lawnCard = (await loadRoleDashboard(admin, p, ON, features, NOW))!.cards[0] as { rows: Array<{ title: string; value?: number }>; count: number }
+    expect(lawnCard.rows.map((r) => [r.title, r.value])).toEqual([['Leads waiting', 8], ['Approved projects with no date', 5], ['Projects past their date, not started', 1]])
+    expect(lawnCard.count).toBe(14)
+    expect(lawnCard.rows.map((r) => r.title).join(" ")).not.toMatch(/install|sold job/i)
+    loadOwnerExceptions.mockResolvedValueOnce(ownerQueues())
+    const roofCard = (await loadRoleDashboard(admin, p, ON, features, NOW))!.cards[0] as { rows: Array<{ title: string }> }
+    expect(roofCard.rows.map((r) => r.title)).toEqual(['Installs past their date and not started', 'Sold jobs with no install date', 'Leads waiting'])
+  })
+  it('today’s appointments: named and worded like Today’s list ("Today’s estimate visits")', async () => {
+    const { loadCloserQueues } = jest.requireMock('@/lib/today') as { loadCloserQueues: jest.Mock }
+    loadCloserQueues.mockResolvedValueOnce([{ id: 'today-appointments', title: "Today's appointments", count: 0, empty: 'No more appointments today.', items: [] }])
+    loadOrgProfile.mockResolvedValueOnce(lawnProfile)
+    const p = person('sales_rep', { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['my-appointments-today'] } } })
+    expect((await loadRoleDashboard(admin, p, ON, features, NOW))!.cards[0]).toMatchObject({ kind: 'list', label: "Today's estimate visits", empty: 'No more estimate visits today.' })
   })
 })

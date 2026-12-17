@@ -6,7 +6,9 @@
  */
 import { createFakeDb } from '@/lib/test-helpers/fake-db'
 import {
+  OPEN_DEAL_STATUSES,
   canViewInboundList,
+  dealIsOpen,
   dealStage,
   leadShownInList,
   parseStage,
@@ -39,6 +41,20 @@ function scopeRpc(args: Record<string, unknown>, t: Record<string, R[]>) {
 }
 
 const listedKeys = (items: Array<{ kind: string; id: string }>) => items.map((i) => `${i.kind}:${i.id}`)
+
+describe('open deals: ONE list (forecast, Open pipeline, Deals by stage)', () => {
+  it('open and moving to close (in_progress) are open; won and lost are not', () => {
+    expect([...OPEN_DEAL_STATUSES]).toEqual(['open', 'in_progress'])
+    expect(['open', 'in_progress', 'IN_PROGRESS', 'won', 'lost', null].map(dealIsOpen)).toEqual([true, true, true, false, false, false])
+  })
+  it('no reader restates the list by hand', () => {
+    const fs = require('fs') as typeof import('fs')
+    for (const f of ['lib/forecast-rows.ts', 'lib/dashboard-role-loaders.ts']) {
+      const src = fs.readFileSync(require('path').join(process.cwd(), f), 'utf8')
+      expect(src).not.toMatch(/status\)?\s*===\s*'open'|'open',\s*'in_progress'/)
+    }
+  })
+})
 
 describe('stage rule', () => {
   it('won is a customer (in no pipeline tab); a sent quote is an opportunity (lost included); no quote is a lead', () => {
