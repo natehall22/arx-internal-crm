@@ -130,6 +130,10 @@ describe('lawn: leads, dashboard, sale credit, comp plans, time clock', () => {
     expect(lawnText).toContain('Salesperson stats')
     expect(lawnText).toContain('Visits done')
     expect(lawnText).not.toMatch(/doors|pins|contacts|insp\.|\bset\b|recv\.|\bsits\b|closer|setter/i)
+    // A lawn company that knocks doors (Precision, 2026-12-16): doors and contacts show; the appointment columns use its own word
+    const lawnCanvass = draw(lawn, true)
+    for (const w of ['Doors', 'Contacts', 'Estimate visits set', 'Estimate visits recv.', 'Field rep stats', 'Salesperson stats', 'Visits done']) expect(lawnCanvass).toContain(w)
+    expect(lawnCanvass).not.toMatch(/insp\.|inspection|\bsits\b|closer|setter/i)
     // Roofing with canvassing keeps every column (the classic golden pins the markup)
     const roofText = draw(roof, true)
     for (const w of ['Doors', 'Contacts', 'Insp. set', 'Insp. recv.', 'Sits', 'Closer stats', 'Setter stats']) expect(roofText).toContain(w)

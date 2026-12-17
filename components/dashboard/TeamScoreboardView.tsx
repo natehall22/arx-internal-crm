@@ -2,7 +2,7 @@ import type { Ref } from 'react'
 
 import { CountTo } from '@/components/ui/count-to'
 import { isSetterLikeRole } from '@/lib/dashboard-setter-role'
-import { roofingOr, sitsLabel, type ClientOrgProfile } from '@/lib/org-profile'
+import { inspectionsSetLabel, roofingOr, sitsLabel, t, type ClientOrgProfile } from '@/lib/org-profile'
 
 /** Which stacks a viewer's scoreboard shows (managers see both; a setter the setter stack; everyone else the closer stack). */
 export function scoreboardFlags(role: string | null | undefined): { isManager: boolean; showSetterStack: boolean; showCloserStack: boolean } {
@@ -167,7 +167,7 @@ export default function TeamScoreboardView({
                         <p className={`text-base font-bold tabular-nums ${member.inspectionsSet > 0 ? 'text-amber-600' : 'text-gray-600'}`}>
                           <Cell v={member.inspectionsSet} />
                         </p>
-                        <p className="text-xs text-gray-700">Insp. set</p>
+                        <p className="text-xs text-gray-700">{rw('Insp. set', inspectionsSetLabel(orgProfile))}</p>
                       </div>
                       <div>
                         <p className={`text-base font-bold tabular-nums ${(member.sits ?? 0) > 0 ? 'text-cyan-600' : 'text-gray-600'}`}>
@@ -203,7 +203,7 @@ export default function TeamScoreboardView({
                           ({periodLabel})
                         </span>
                       </th>
-                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">Insp. set</th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">{rw('Insp. set', inspectionsSetLabel(orgProfile))}</th>
                       <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">{sitsLabel(orgProfile)}</th>
                       <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">Sales</th>
                     </tr>
@@ -393,9 +393,9 @@ export default function TeamScoreboardView({
                           ({periodLabel})
                         </span>
                       </th>
-                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">Insp. set</th>
+                      <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">{rw('Insp. set', inspectionsSetLabel(orgProfile))}</th>
                       <th className="px-4 py-3 text-center text-xs font-medium text-gray-700 uppercase tracking-wider">
-                        Insp. recv.
+                        {rw('Insp. recv.', `${t(orgProfile, 'inspection')}s recv.`)}
                         <span className="block font-normal normal-case text-gray-600">({rw('assigned closer', 'assigned salesperson')})</span>
                       </th>
                       </>)}
