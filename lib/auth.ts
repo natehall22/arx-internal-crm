@@ -7,6 +7,7 @@ import { COMPANY_LOOKUP_UNAVAILABLE, deploymentOrgId, fenceAllowsOrg } from '@/l
 import { getRequestCompanyFence } from '@/lib/company-host-server'
 import { checkSupportSession, logSupportEvent, type SupportMarker } from '@/lib/support/access'
 import { SAFE_METHODS, SUPPORT_REQUEST_HEADER, supportCookieFrom, supportRequestRefusal, verifySupportToken } from '@/lib/support/token'
+import { perRequest } from '@/lib/per-request'
 
 export type AuthContext = {
   authUser: {
@@ -101,7 +102,41 @@ async function resolveSupport(): Promise<AuthResolution | null> {
   }
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * The `sub` claim of an access token, read WITHOUT checking the signature — only so the profile read can start while Supabase
+ * checks the token. Never trusted on its own: resolveAuthUncached uses the early read only when the verified user id equals it.
+ */
+export function unverifiedTokenSubject(token: string): string | null {
+  try {
+    const part = token.split('.')[1]
+    if (!part) return null
+    const json = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(part.length / 4) * 4, '=')))
+    const sub = json && typeof json === 'object' ? (json as { sub?: unknown }).sub : null
+    return typeof sub === 'string' && UUID_RE.test(sub) ? sub : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * One auth answer per server request: a page, its server components and helpers that each call requireAuth / getAuthContext share
+ * ONE token check and ONE profile read. `perRequest` is React's request-scoped memo (lib/per-request.ts): it is empty at the start of
+ * every request and never crosses requests, so two people or two companies can never share an answer (a plain call where there is
+ * no request scope, e.g. jest). Keyed on the one boolean, so the support-ignoring answer (getRealAuthContext) is cached apart.
+ * Every caller gets its own copy of the context, so a caller that changes the profile object cannot change another caller's.
+ */
+const resolveAuthOnce = perRequest((ignoreSupport: boolean): Promise<AuthResolution> => resolveAuthUncached({ ignoreSupport }))
+
 async function resolveAuth(opts: { ignoreSupport?: boolean } = {}): Promise<AuthResolution> {
+  const r = await resolveAuthOnce(opts.ignoreSupport === true)
+  if (r.status !== 'ok') return r
+  const c = r.context
+  return { status: 'ok', context: { ...c, authUser: { ...c.authUser }, profile: { ...c.profile } } }
+}
+
+async function resolveAuthUncached(opts: { ignoreSupport?: boolean } = {}): Promise<AuthResolution> {
   if (!opts.ignoreSupport) {
     const support = await resolveSupport()
     if (support) {
@@ -128,6 +163,22 @@ async function resolveAuth(opts: { ignoreSupport?: boolean } = {}): Promise<Auth
     },
   })
 
+  const adminClient = serviceRoleKey
+    ? createSupabaseClient(supabaseUrl, serviceRoleKey, {
+        auth: {
+          autoRefreshToken: false,
+          persistSession: false,
+        },
+      })
+    : null
+  const readProfile = (id: string) => adminClient!.from('users').select('*').eq('id', id)
+
+  // Start the profile read for the id the token claims while Supabase checks the token (one round trip instead of two in a row).
+  // The early answer is used ONLY when the verified user id is that same id; otherwise it is thrown away and read again below.
+  const claimedId = adminClient ? unverifiedTokenSubject(accessToken) : null
+  const earlyProfile = claimedId ? Promise.resolve(readProfile(claimedId)) : null
+  earlyProfile?.catch(() => undefined)
+
   const {
     data: { user },
     error: authError,
@@ -138,22 +189,13 @@ async function resolveAuth(opts: { ignoreSupport?: boolean } = {}): Promise<Auth
     return { status: 'invalid_token' }
   }
 
-  if (!serviceRoleKey) {
+  if (!adminClient) {
     console.error('requireAuth: SUPABASE_SERVICE_ROLE_KEY is not set!')
     return { status: 'config_error' }
   }
 
-  const adminClient = createSupabaseClient(supabaseUrl, serviceRoleKey, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
-    },
-  })
-
-  const { data: profiles, error: profileError } = await adminClient
-    .from('users')
-    .select('*')
-    .eq('id', user.id)
+  const { data: profiles, error: profileError } =
+    earlyProfile && claimedId === user.id ? await earlyProfile : await readProfile(user.id)
 
   const profile = profiles?.[0]
 
