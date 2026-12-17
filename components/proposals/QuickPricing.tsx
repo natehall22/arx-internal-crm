@@ -13,7 +13,7 @@ import { computeQuoteMargin, formatMarginBp, itemUnitCostCents, linesCostCents, 
  * `quoteMargin.quickPricing`; lib/quote-margin.ts). Built from our own pieces (cards, GoalRing, CountTo, the builder's line functions),
  * NOT a second calculator: every tap adds or changes an ordinary quote line through the builder's own functions (`onSetQty` →
  * addLineItem / updateLineItem / removeLineItem), and every number comes from the builder's totals and the one margin function.
- * ARX and every company without the switch never render this.
+ * The original company and every company without the switch never render this.
  *
  * What it gives: service chips (one per price-list category, combinable), summary tiles (Quote; Cost and Profit with the margin ring
  * only for people who may see costs), one-tap packages and kits, rows with Bill each / Our cost each / Qty, the break-even line and

@@ -3,7 +3,7 @@
  * builder instead of their own calculator). PURE: no database, no React. Money is integer cents everywhere.
  *
  * Company setting `orgs.settings.quoteMargin` (owners, Settings → Quotes → Margin and travel; ONE writer `/api/admin/quote-margin`
- * through mergeOrgSettings path ['quoteMargin']). Nothing stored = everything off: no panel, no waste box, no trip rule (ARX and every
+ * through mergeOrgSettings path ['quoteMargin']). Nothing stored = everything off: no panel, no waste box, no trip rule (the original company and every
  * existing company: the builder is unchanged).
  *
  * The panel is staff-only: the builder route sends it only to people who may see price-book costs (`canSeeFinancials`, the same gate
