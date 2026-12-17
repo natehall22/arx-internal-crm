@@ -16,7 +16,7 @@
  * Covered: GET /api/ops/jobs/[id]; the job money-column redactor shared by the job page (JobView), PATCH/POST ops jobs, board;
  * GET+POST /api/jobs/[id]/additional-scope; GET /api/referral-partners/[id]; GET /api/ops/purchase-orders/items;
  * GET /api/commissions/estimator-adders; loadScoreboard (crew bonuses); morning-email revenue; job profit tracker page;
- * payroll gate with the OFF switch; migration scan (an unclassified money-looking production_jobs column fails).
+ * payroll gate with the OFF switch; pay made outside the CRM (owner only); migration scan (an unclassified money-looking production_jobs column fails).
  *
  * TODO (not covered here - route list for the next pass):
  *   - JobView server component itself (mounted with a full React tree; its redaction is the shared function tested here)
@@ -344,6 +344,39 @@ describe('money break-in: job profit tracker page', () => {
       else throw e
     }
     expect({ who: r.name, outcome }).toEqual({ who: r.name, outcome: r === CONTROL ? 'rendered' : 'redirected' })
+  })
+})
+
+describe('money break-in: pay made outside the CRM is owner only (external_pay_records)', () => {
+  // The plain admin CONTROL is NOT an owner here: only `is_super_admin` opens it. The owner case below is the positive control.
+  const OUTSIDE = 7777.77
+  const JOB = '0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b'
+  const withOutside = (t: Record<string, Row[]>) => {
+    t.production_jobs.push({ id: JOB, org_id: ORG, job_number: '26-0051', status: 'collected', payroll_settled_externally_at: '2026-12-03T00:00:00Z' })
+    t.external_pay_records = [{ id: 'ep-1', org_id: ORG, job_id: JOB, user_id: 'u-mate', amount: OUTSIDE, paid_on: '2026-12-02', kind: 'commission', source: 'manual', voided_at: null, created_at: '2026-12-16T00:00:00Z' }]
+  }
+  const body = JSON.stringify({ userId: 'u-mate', amount: '1', paidOn: '2026-12-02', kind: 'commission', idempotencyKey: 'k' })
+
+  test.each([CONTROL, ...ROLES].map((r) => [r.name, r] as const))('GET/POST /api/ops/jobs/[id]/external-payments + void as %s', async (_n, r) => {
+    fresh(r, withOutside)
+    const mod = await import('@/app/api/ops/jobs/[id]/external-payments/route')
+    const voidMod = await import('@/app/api/ops/jobs/[id]/external-payments/[recordId]/void/route')
+    const get = await mod.GET(new Request('http://x'), { params: { id: JOB } })
+    const post = await mod.POST(new Request('http://x', { method: 'POST', headers: { 'content-type': 'application/json' }, body }), { params: { id: JOB } })
+    const voided = await voidMod.POST(new Request('http://x', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reason: 'x' }) }), { params: { id: JOB, recordId: 'ep-1' } })
+    expect(await json(get)).not.toContain(s(OUTSIDE))
+    expect({ who: r.name, statuses: [get.status, post.status, voided.status] }).toEqual({ who: r.name, statuses: [403, 403, 403] })
+    expect(db.writes).toEqual([])
+  })
+
+  test('owner (super admin): sees the payment (positive control)', async () => {
+    fresh(CONTROL, withOutside)
+    ;(current as Record<string, unknown>).is_super_admin = true
+    ;(current as Record<string, unknown>).active = true
+    const mod = await import('@/app/api/ops/jobs/[id]/external-payments/route')
+    const get = await mod.GET(new Request('http://x'), { params: { id: JOB } })
+    expect(get.status).toBe(200)
+    expect(await json(get)).toContain(s(OUTSIDE))
   })
 })
 

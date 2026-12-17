@@ -621,6 +621,8 @@ export default function JobDetailClient({
   const [costSummary, setCostSummary] = useState<JobCostSummary | null>(null)
   /** What payroll paid / computes for this job's commission (undefined = loading, null = not priced yet). */
   const [jobCommission, setJobCommission] = useState<JobCommission | null | undefined>(undefined)
+  /** Bumped when an owner adds or voids a payment made outside the CRM, so the commission figure is read again. */
+  const [commissionVersion, setCommissionVersion] = useState(0)
   useEffect(() => {
     if (!canViewProfitability || !canViewReportFinancials) return
     let cancelled = false
@@ -629,7 +631,7 @@ export default function JobDetailClient({
       .then((d) => { if (!cancelled) setJobCommission(d?.commission ?? null) })
       .catch(() => { if (!cancelled) setJobCommission(null) })
     return () => { cancelled = true }
-  }, [initialJob.id, canViewProfitability, canViewReportFinancials, job.sale_amount])
+  }, [initialJob.id, canViewProfitability, canViewReportFinancials, job.sale_amount, commissionVersion])
   /** Bumped when either card changes the ledger so the other card reloads. */
   const [ledgerVersion, setLedgerVersion] = useState(0)
   const bumpLedgerVersion = useCallback(() => setLedgerVersion((v) => v + 1), [])
@@ -2010,7 +2012,7 @@ export default function JobDetailClient({
 
 
         {job.payroll_settled_externally_at ? (
-          <SettledExternallyCard jobId={job.id} settledAt={job.payroll_settled_externally_at} reason={job.settled_externally_reason ?? null} canUnsettle={isSuperAdmin} />
+          <SettledExternallyCard jobId={job.id} settledAt={job.payroll_settled_externally_at} reason={job.settled_externally_reason ?? null} canUnsettle={isSuperAdmin} canManagePayments={isSuperAdmin} onPaymentsChanged={() => setCommissionVersion((v) => v + 1)} />
         ) : null}
         <JobReadyToPayBanner
           status={job.status}

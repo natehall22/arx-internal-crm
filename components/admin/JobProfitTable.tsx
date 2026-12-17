@@ -69,7 +69,11 @@ const COLUMNS: ColumnDef<ProfitRow, any>[] = [
     cell: (c) => {
       const r = c.row.original
       return r.commission == null ? (
-        <span title="Payroll cannot price this job yet">—</span>
+        r.commissionNote ? (
+          <span>—<span className="block text-ui-sm text-ink">{r.commissionNote}</span></span>
+        ) : (
+          <span title="Payroll cannot price this job yet">—</span>
+        )
       ) : (
         <span>
           {formatMoney(r.commission)}

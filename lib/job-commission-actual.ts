@@ -8,6 +8,12 @@
  *   estimate — the job is not payable yet (waiting on money / install): the same function prices it anyway.
  *   null     — the engine could not price it (no commission base, nobody credited): the screen shows "—", never a guess.
  *
+ * Pay made OUTSIDE the CRM (`external_pay_records`, kind 'commission', not voided; lib/external-pay-records.ts) is part of what
+ * was paid: it is added to the job's figure whatever its source. A job marked paid outside the CRM
+ * (`production_jobs.payroll_settled_externally_at`) is never planned: with outside payments recorded it is 'paid' (their sum,
+ * plus any CRM pay lines); with none it is 'unrecorded' (cents null: the amount is unknown, so no profit figure).
+ * Outside pay is NOT CRM payroll: pay weeks, pay stubs and PAY_LINE_SOURCES never read it.
+ *
  * The commission base itself is lib/job-commission-base.ts (signed contract + change orders, sales tax out, the dealer fee
  * NEVER deducted). Everything here is integer cents. Read-only: nothing is written.
  */
@@ -16,6 +22,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { planPayrollPeriod } from '@/lib/payroll-period-materialization'
 import { lateFundingUntil, nextCutoffAfter, payDateFor } from '@/lib/payroll-week-schedule'
 import { loadPayWeekSchedule } from '@/lib/payroll-week-schedule-server'
+import { isMissingTable } from '@/lib/supabase/errors'
 import { randomUUID } from 'crypto'
 
 import type { JobCommission } from '@/lib/job-commission-actual-shared'
@@ -51,9 +58,35 @@ export async function loadJobCommissions(admin: SupabaseClient, orgId: string, j
   for (const c of (changes ?? []) as Array<{ job_id: string; amount: number | string | null }>) {
     if (paid.has(c.job_id)) paid.set(c.job_id, (paid.get(c.job_id) ?? 0) + toCents(c.amount))
   }
-  for (const [jobId, cents] of Array.from(paid)) out.set(jobId, { cents, source: 'paid' })
+
+  // 1b. Pay made outside the CRM, and which jobs were marked paid outside the CRM. A failed read is an error state, never a
+  //     silent "nothing paid outside" (that would overstate profit). Before the migration the table is missing = none recorded.
+  const [settledRead, externalRead] = await Promise.all([
+    admin.from('production_jobs').select('id, payroll_settled_externally_at').eq('org_id', orgId).in('id', jobIds),
+    admin.from('external_pay_records').select('job_id, amount').eq('org_id', orgId).eq('kind', 'commission').is('voided_at', null).in('job_id', jobIds),
+  ])
+  if (settledRead.error) throw new CommissionUnavailableError(`could not read which jobs were paid outside the CRM: ${settledRead.error.message}`)
+  if (externalRead.error && !isMissingTable(externalRead.error)) throw new CommissionUnavailableError(`could not read pay made outside the CRM: ${externalRead.error.message}`)
+  const settled = new Set(((settledRead.data ?? []) as Array<{ id: string; payroll_settled_externally_at: string | null }>).filter((j) => j.payroll_settled_externally_at).map((j) => j.id))
+  const external = new Map<string, number>()
+  for (const e of (externalRead.error ? [] : externalRead.data ?? []) as Array<{ job_id: string; amount: number | string | null }>) {
+    external.set(e.job_id, (external.get(e.job_id) ?? 0) + toCents(e.amount))
+  }
+
+  for (const [jobId, cents] of Array.from(paid)) out.set(jobId, { cents: cents + (external.get(jobId) ?? 0), source: 'paid' })
+  for (const jobId of jobIds) {
+    if (out.has(jobId) || !settled.has(jobId)) continue
+    const ext = external.get(jobId)
+    out.set(jobId, ext != null ? { cents: ext, source: 'paid' } : { cents: null, source: 'unrecorded' })
+  }
+  // Not planned (a cancelled job): only what was paid, outside the CRM included.
+  for (const jobId of Array.from(paidOnlyJobIds)) {
+    const ext = external.get(jobId)
+    if (!out.has(jobId) && ext != null && jobIds.includes(jobId)) out.set(jobId, { cents: ext, source: 'paid' })
+  }
 
   // 2. Everything else: the payroll planner on the next pay week (nothing is written, no week has to exist).
+  //    Outside pay already made on such a job is added to its figure (payroll would still pay the job: both are real cost).
   const rest = jobIds.filter((id) => !out.has(id) && !paidOnlyJobIds.has(id))
   if (rest.length === 0) return out
   try {
@@ -70,8 +103,11 @@ export async function loadJobCommissions(admin: SupabaseClient, orgId: string, j
       simulate: { period: { id: randomUUID(), cutoff_at: cutoff.toISOString(), scheduled_pay_date: payDateFor(cutoff, schedule) }, includeSettledExternally: false },
     })
     const sum = (rows: Array<{ net_amount: number | string | null }>) => rows.reduce((t, r) => t + toCents(r.net_amount), 0)
-    for (const j of plan.jobs) if (j.rows.length > 0) out.set(j.job.id, { cents: sum(j.rows), source: 'planned' })
-    for (const w of plan.waiting) if (w.rows.length > 0 && !out.has(w.job.id)) out.set(w.job.id, { cents: sum(w.rows), source: 'estimate' })
+    const ext = (id: string) => external.get(id) ?? 0
+    for (const j of plan.jobs) if (j.rows.length > 0) out.set(j.job.id, { cents: sum(j.rows) + ext(j.job.id), source: 'planned' })
+    for (const w of plan.waiting) if (w.rows.length > 0 && !out.has(w.job.id)) out.set(w.job.id, { cents: sum(w.rows) + ext(w.job.id), source: 'estimate' })
+    // Payroll could not price it, but money was paid outside the CRM: that is what was paid.
+    for (const id of rest) if (!out.has(id) && external.has(id)) out.set(id, { cents: external.get(id)!, source: 'paid' })
   } catch (e) {
     // The engine could not run (no pay-week setup, a read failed): say so — the caller shows an error state. Never a silent $0
     // and never a made-up percentage. Jobs already PAID (above) are unaffected, but the caller must not present a partial list as complete.

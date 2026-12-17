@@ -240,7 +240,7 @@ export default async function AdminJobProfitTrackerPage({
       labor,
       misc,
       totalExpenses,
-      commission: commission ? commission.cents / 100 : null,
+      commission: commission?.cents != null ? commission.cents / 100 : null,
       commissionNote: commission ? COMMISSION_SOURCE_LABEL[commission.source] : null,
       grossProfit,
       grossProfitPercent,

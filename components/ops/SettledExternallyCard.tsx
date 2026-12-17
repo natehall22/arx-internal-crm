@@ -3,8 +3,13 @@
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
-/** Shown on a job whose commission was settled outside the CRM. Owners can bring it back (reason required, audited). */
-export default function SettledExternallyCard({ jobId, settledAt, reason, canUnsettle }: { jobId: string; settledAt: string; reason: string | null; canUnsettle: boolean }) {
+import ExternalPaymentsSection from '@/components/ops/ExternalPaymentsSection'
+
+/**
+ * Shown on a job whose commission was settled outside the CRM. Owners can bring it back (reason required, audited) and record
+ * who was paid how much outside the CRM (ExternalPaymentsSection; lib/external-pay-records.ts, owner only).
+ */
+export default function SettledExternallyCard({ jobId, settledAt, reason, canUnsettle, canManagePayments = false, onPaymentsChanged }: { jobId: string; settledAt: string; reason: string | null; canUnsettle: boolean; canManagePayments?: boolean; onPaymentsChanged?: () => void }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [why, setWhy] = useState('')
@@ -49,6 +54,7 @@ export default function SettledExternallyCard({ jobId, settledAt, reason, canUns
           <button type="button" onClick={() => setOpen(true)} className="mt-1 inline-flex min-h-[44px] items-center text-sm font-semibold underline underline-offset-2">Unsettle…</button>
         )
       ) : null}
+      {canManagePayments ? <ExternalPaymentsSection jobId={jobId} onChanged={onPaymentsChanged} /> : null}
     </div>
   )
 }
