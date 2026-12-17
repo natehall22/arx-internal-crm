@@ -24,6 +24,7 @@ export default function AddCostSheet({
   line = null,
   costCodes = null,
   canSeeAmounts = true,
+  prefill = null,
   onClose,
   onSaved,
 }: {
@@ -34,16 +35,21 @@ export default function AddCostSheet({
   costCodes?: CostSheetCode[] | null
   /** A viewer who may not see money adds the line without an amount (office fills it in). */
   canSeeAmounts?: boolean
+  /** Starting values for a NEW cost (the crew row's "Add cost": the sub's name and the trade). Ignored when editing. */
+  prefill?: { description?: string; supplier?: string; cost_type?: JobCostType } | null
   onClose: () => void
   onSaved: () => void
 }) {
   const rw = useRoofingWord()
   const editing = !!line
+  const prefillDescription = prefill?.description ?? ''
+  const prefillSupplier = prefill?.supplier ?? ''
+  const prefillType: JobCostType = prefill?.cost_type ?? 'material'
   const [form, setForm] = useState<Form>(EMPTY)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (!line) return setForm(EMPTY)
+    if (!line) return setForm({ ...EMPTY, description: prefillDescription, supplier: prefillSupplier, cost_type: prefillType })
     const amount = Number(line.amount ?? 0)
     setForm({
       description: line.description,
@@ -53,7 +59,7 @@ export default function AddCostSheet({
       credit: amount < 0,
       code: '',
     })
-  }, [line])
+  }, [line, prefillDescription, prefillSupplier, prefillType])
 
   const amountLocked = editing && line?.amount == null
   const needsAmount = canSeeAmounts && !amountLocked
