@@ -233,21 +233,22 @@ describe('driving miles (travel fee)', () => {
   })
   it('cached per (company, office, job address): the second open makes no Google call; a new address is a new lookup', async () => {
     const stored: Record<string, unknown>[] = []
+    let f: Record<string, unknown> = {}
     const table = {
-      select() { return this },
-      eq(col: string, v: unknown) { (this as { f: Record<string, unknown> }).f = { ...(this as { f?: Record<string, unknown> }).f, [col]: v }; return this },
-      async maybeSingle() { const f = (this as { f: Record<string, unknown> }).f; const hit = stored.find((r) => r.org_id === f.org_id && r.from_key === f.from_key && r.to_key === f.to_key); (this as { f: Record<string, unknown> }).f = {}; return { data: hit ?? null, error: null } },
+      select() { return table },
+      eq(col: string, v: unknown) { f = { ...f, [col]: v }; return table },
+      async maybeSingle() { const hit = stored.find((r) => r.org_id === f.org_id && r.from_key === f.from_key && r.to_key === f.to_key); f = {}; return { data: hit ?? null, error: null } },
       async upsert(row: Record<string, unknown>) { stored.push(row); return { error: null } },
     }
     const admin = { from: () => table } as never
-    const f = jest.fn(() => ok([{ distanceMeters: 119091, condition: 'ROUTE_EXISTS' }]))
-    expect(await drivingMilesCached(admin, 'org-1', 'Office St', '1 Job Rd', { fetchImpl: f as never, apiKey: 'k' })).toBe(74)
+    const g = jest.fn(() => ok([{ distanceMeters: 119091, condition: 'ROUTE_EXISTS' }]))
+    expect(await drivingMilesCached(admin, 'org-1', 'Office St', '1 Job Rd', { fetchImpl: g as never, apiKey: 'k' })).toBe(74)
     __clearDriveDistanceMemory()
-    expect(await drivingMilesCached(admin, 'org-1', 'office st', ' 1  Job Rd ', { fetchImpl: f as never, apiKey: 'k' })).toBe(74)
-    expect(f).toHaveBeenCalledTimes(1)
+    expect(await drivingMilesCached(admin, 'org-1', 'office st', ' 1  Job Rd ', { fetchImpl: g as never, apiKey: 'k' })).toBe(74)
+    expect(g).toHaveBeenCalledTimes(1)
     expect(stored[0]).toMatchObject({ org_id: 'org-1', from_key: addressKey('Office St'), to_key: addressKey('1 Job Rd'), miles: 74 })
-    await drivingMilesCached(admin, 'org-1', 'Office St', '2 Other Rd', { fetchImpl: f as never, apiKey: 'k' })
-    expect(f).toHaveBeenCalledTimes(2)
+    await drivingMilesCached(admin, 'org-1', 'Office St', '2 Other Rd', { fetchImpl: g as never, apiKey: 'k' })
+    expect(g).toHaveBeenCalledTimes(2)
   })
 })
 
