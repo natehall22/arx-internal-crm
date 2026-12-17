@@ -12,6 +12,7 @@
  * Intl / date-fns-tz, so a clock change never adds or loses an hour.
  */
 import { fromZonedTime } from 'date-fns-tz'
+import { isUuid } from '@/lib/uuid'
 
 export const TIME_KINDS = ['work', 'break', 'equipment', 'shift'] as const
 export type TimeKind = (typeof TIME_KINDS)[number]
@@ -515,8 +516,7 @@ export type ClockTap = {
   tappedBy: string | null
 }
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-export const isUuidLike = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v)
+export const isUuidLike = isUuid
 const optUuid = (v: unknown): string | null | false => (v == null || v === '' ? null : isUuidLike(v) ? v : false)
 const isoOk = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v))
 

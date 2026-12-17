@@ -16,14 +16,11 @@ import { loadOrgProfile } from '@/lib/org-profile'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { orgDb } from '@/lib/supabase/org-db'
 import { loadJobNotes } from '@/lib/threads/job-notes'
+import { isUuid } from '@/lib/uuid'
 
 type Profile = Parameters<typeof jobHiddenFrom>[1]
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-export function isUuid(v: unknown): v is string {
-  return typeof v === 'string' && UUID_RE.test(v)
-}
+export { isUuid }
 
 /** The company's own name and its industry profile's one-line description (for the prompt; the name is fenced there). */
 export async function companyLine(admin: SupabaseClient, orgId: string): Promise<CompanyLine> {

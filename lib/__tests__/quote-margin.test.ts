@@ -2,7 +2,9 @@
 import { readFileSync } from 'fs'
 import { join } from 'path'
 
-import { addressKey, fetchDrivingMiles, drivingMilesCached, __clearDriveDistanceMemory } from '@/lib/drive-distance'
+import { addressKey, fetchDrivingMiles, drivingMilesCached, __clearDriveDistanceMemory, FAILED_RETRY_MS } from '@/lib/drive-distance'
+import { settingsForBrowser } from '@/lib/org-settings-browser'
+import { isUuid } from '@/lib/uuid'
 import { mergeSettingsAt } from '@/lib/org-settings'
 import { unitsForArea } from '@/lib/price-list'
 import { stripPricebookCosts } from '@/lib/pricebook-costs'
@@ -250,6 +252,34 @@ describe('driving miles (travel fee)', () => {
     await drivingMilesCached(admin, 'org-1', 'Office St', '2 Other Rd', { fetchImpl: g as never, apiKey: 'k' })
     expect(g).toHaveBeenCalledTimes(2)
   })
+  it('a failed lookup is stored as unknown and not retried for 24 hours (no bill on every open), then retried', async () => {
+    const stored: Record<string, unknown>[] = []
+    let f: Record<string, unknown> = {}
+    const table = {
+      select() { return table },
+      eq(col: string, v: unknown) { f = { ...f, [col]: v }; return table },
+      async maybeSingle() { const hit = stored.find((r) => r.from_key === f.from_key && r.to_key === f.to_key); f = {}; return { data: hit ?? null, error: null } },
+      async upsert(row: Record<string, unknown>) { const i = stored.findIndex((r) => r.from_key === row.from_key && r.to_key === row.to_key); if (i >= 0) stored[i] = row; else stored.push(row); return { error: null } },
+    }
+    const admin = { from: () => table } as never
+    const none = jest.fn(() => ok([{ condition: 'ROUTE_NOT_FOUND' }]))
+    expect(await drivingMilesCached(admin, 'org-1', 'Office', 'Island', { fetchImpl: none as never, apiKey: 'k' })).toBeNull()
+    __clearDriveDistanceMemory()
+    expect(await drivingMilesCached(admin, 'org-1', 'Office', 'Island', { fetchImpl: none as never, apiKey: 'k' })).toBeNull()
+    expect(none).toHaveBeenCalledTimes(1)
+    expect(stored[0]).toMatchObject({ miles: null })
+    stored[0].computed_at = new Date(Date.now() - FAILED_RETRY_MS - 1000).toISOString()
+    __clearDriveDistanceMemory()
+    await drivingMilesCached(admin, 'org-1', 'Office', 'Island', { fetchImpl: none as never, apiKey: 'k' })
+    expect(none).toHaveBeenCalledTimes(2)
+  })
+  it('one budget for the whole lookup: a hanging Routes call is cut off and nothing else is tried after it', async () => {
+    const hang = jest.fn((_u: string, i: RequestInit) => new Promise<Response>((_, rej) => { i.signal?.addEventListener('abort', () => rej(new Error('aborted'))) }))
+    const t0 = Date.now()
+    expect(await fetchDrivingMiles('Office', 'Job', { fetchImpl: hang as never, apiKey: 'k', budgetMs: 50 })).toBeNull()
+    expect(Date.now() - t0).toBeLessThan(1000)
+    expect(hang).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('Profit by builder report', () => {
@@ -288,5 +318,38 @@ describe('Profit by builder report', () => {
     expect(sql).toMatch(/cu\.name AS customer\n   FROM production_jobs j/)
     expect(sql).toMatch(/WITH \(security_invoker = true\)/)
     expect(sql).toMatch(/LEFT JOIN customers cu ON cu\.id = j\.customer_id AND cu\.org_id = j\.org_id/)
+  })
+})
+
+describe('settings sent to browsers never carry the owner-only margin setting', () => {
+  const settings = { profile: { id: 'lawn_landscape' }, quoteMargin: { targetPercent: 30, overheadCents: 2500 }, salesTax: { enabled: true } }
+  it('settingsForBrowser drops quoteMargin and keeps the rest', () => {
+    expect(settingsForBrowser(settings)).toEqual({ profile: { id: 'lawn_landscape' }, salesTax: { enabled: true } })
+    expect(settingsForBrowser(null)).toEqual({})
+  })
+  it('the canvass app (canvassers), the Settings page (sales / regional managers) and the pricing page use it', () => {
+    expect(read('app/api/canvass/data/route.ts')).toMatch(/orgSettings: settingsForBrowser\(org\?\.settings\)/)
+    const s = read('app/api/admin/settings/route.ts')
+    expect(s).toMatch(/settings: settingsForBrowser\(org\?\.settings\)/)
+    expect(s).toMatch(/org: org \? \{ \.\.\.org, settings: settingsForBrowser\(org\.settings\) \}/)
+    expect(read('app/api/admin/pricing/route.ts')).toMatch(/orgSettings: settingsForBrowser\(org\?\.settings\)/)
+  })
+  it('no API route returns org.settings whole any more', () => {
+    const { execFileSync } = require('child_process') as typeof import('child_process')
+    let hits = ''
+    // git grep exits 1 when nothing matches (the pass case)
+    try { hits = execFileSync('git', ['grep', '-nE', '(orgSettings|settings): org\\??\\.settings( \\|\\| \\{\\})?,', '--', 'app/api'], { cwd: process.cwd(), encoding: 'utf8' }).trim() } catch { hits = '' }
+    expect(hits).toBe('')
+  })
+})
+
+describe('one uuid check', () => {
+  it('lib/uuid.ts answers for every former copy', () => {
+    expect(isUuid('11111111-2222-4333-8444-555555555555')).toBe(true)
+    expect(isUuid('nope')).toBe(false)
+    for (const f of ['lib/purchase-orders.ts', 'lib/payroll-pay-week.ts', 'lib/ai/job-context.ts', 'lib/time-tracking.ts', 'lib/hourly-billing.ts', 'lib/quote-margin.ts', 'lib/invoice-document.ts']) {
+      expect(read(f)).toMatch(/from '@\/lib\/uuid'/)
+      expect(read(f)).not.toMatch(/isUuid\w* = \(v: unknown\)/)
+    }
   })
 })

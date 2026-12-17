@@ -10,9 +10,8 @@
  * that strips cost columns). It is never stored, printed or shown on the customer's quote.
  */
 import { readKitComponents } from '@/lib/price-list'
+import { isUuid } from '@/lib/uuid'
 
-// A local copy on purpose: the panel runs in the browser, and the other copies sit in server-heavy files (Known Redundancy KR-103).
-const isUuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
 
 export const QUOTE_MARGIN_SETTINGS_KEY = 'quoteMargin'
 
