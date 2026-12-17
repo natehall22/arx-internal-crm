@@ -18,6 +18,7 @@ import { rankReps, teamScoreboard } from '@/lib/reporting/rankings'
 import { canSeeTeamScoreboard } from '@/lib/dashboard-member-scope'
 import { isOrgSuperuserRoleSlug, isRepLikeCustomerRecordRole } from '@/lib/permissions'
 import { createServiceClient } from '@/lib/supabase/service'
+import { pipelineLeadsViewReady, selectPipelineLeads } from '@/lib/pipeline-leads'
 import { clientOrgProfile, loadOrgProfile } from '@/lib/org-profile'
 import { resolveOpsAccess } from '@/lib/ops-access'
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
@@ -141,196 +142,246 @@ export default async function DashboardPage() {
   const isRegionalManager = profile.role === 'regional_manager'
   const isSalesManager = profile.role === 'sales_manager'
 
-  let dashboardSettings = null
-  
-  const { data: userSettings } = await supabase
-    .from('dashboard_settings')
-    .select('*')
-    .eq('org_id', profile.org_id)
-    .eq('user_id', profile.id)
-    .single()
-  
-  if (userSettings) {
-    dashboardSettings = userSettings.settings
-  } else if (profile.team_id) {
-    const { data: teamSettings } = await supabase
-      .from('dashboard_settings')
-      .select('*')
+  // The classic dashboard's reads, started together and waited for once (they used to run one after another). Each keeps its own
+  // query, scope and fallback; only reads that need another's answer wait for it (the week needs the zone, the scoped counts need
+  // the member ids).
+  // Dashboard layout: the person's own, else their team's, else their region's (the first one that exists, in that order).
+  const settingsPromise = (async () => {
+    const [userRes, teamRes, regionRes] = await Promise.all([
+      supabase
+        .from('dashboard_settings')
+        .select('*')
+        .eq('org_id', profile.org_id)
+        .eq('user_id', profile.id)
+        .single(),
+      profile.team_id
+        ? supabase
+            .from('dashboard_settings')
+            .select('*')
+            .eq('org_id', profile.org_id)
+            .eq('team_id', profile.team_id)
+            .is('user_id', null)
+            .single()
+        : Promise.resolve({ data: null }),
+      profile.region_id
+        ? supabase
+            .from('dashboard_settings')
+            .select('*')
+            .eq('org_id', profile.org_id)
+            .eq('region_id', profile.region_id)
+            .is('team_id', null)
+            .is('user_id', null)
+            .single()
+        : Promise.resolve({ data: null }),
+    ])
+    let found = null
+    if (userRes.data) found = userRes.data.settings
+    else if (teamRes.data) found = teamRes.data.settings
+    if (!found && regionRes.data) found = regionRes.data.settings
+    return found
+  })()
+
+  const teamMemberIdsPromise = (async (): Promise<string[]> => {
+    if (isSalesManager && profile.team_id) {
+      const { data: teamMembers } = await supabase
+        .from('users')
+        .select('id')
+        .eq('team_id', profile.team_id)
+      return teamMembers?.map(m => m.id) || [profile.id]
+    }
+    if (isRegionalManager && profile.region_id) {
+      const { data: regionTeams } = await supabase
+        .from('teams')
+        .select('id')
+        .eq('region_id', profile.region_id)
+      const teamIds = regionTeams?.map(t => t.id) || []
+      const { data: regionMembers } = await supabase
+        .from('users')
+        .select('id')
+        .in('team_id', teamIds)
+      return regionMembers?.map(m => m.id) || [profile.id]
+    }
+    if (isAdmin) return []
+    if (!isRegionalManager && !isSalesManager && profile.team_id) {
+      // Match team-stats / personal-stats: team members see team rollups (incl. closer-set inspections).
+      const { data: teamMembers } = await supabase
+        .from('users')
+        .select('id')
+        .eq('team_id', profile.team_id)
+      return teamMembers?.map(m => m.id) || [profile.id]
+    }
+    return [profile.id]
+  })()
+
+  // This week (Sunday start) in the company's own zone — the same zone /api/dashboard/team-stats and personal-stats use,
+  // so the first paint and the refetch agree.
+  const timePromise = loadOrgTimeZone(createServiceClient(), profile.org_id).then((orgTimeZone) => {
+    const { start: weekStart, end: weekEnd } = getDateRangeForTimeFrame('week', orgTimeZone)
+    // The ticker row's "vs last week": the same loader over the same wall-clock window one week earlier (never a second definition).
+    return { orgTimeZone, weekStart, weekEnd, prevWeek: getPreviousEqualWeekRange(orgTimeZone) }
+  })
+
+  // This period's doors, inspections set, sits, sales and calendar appointments come from the reporting
+  // views (lib/reporting/period-metrics.ts) — one definition each, shared with /reports and the goals page.
+  // Who may see whose numbers stays here: the rows carry the credited people, we filter them below.
+  const periodRowsPromise = timePromise.then(({ weekStart, weekEnd }) =>
+    fetchPeriodMetricRows(createServiceClient(), {
+      orgId: profile.org_id,
+      startIso: weekStart.toISOString(),
+      endIso: weekEnd.toISOString(),
+    })
+  )
+  const prevPeriodRowsPromise = timePromise.then(({ prevWeek }) =>
+    fetchPeriodMetricRows(createServiceClient(), {
+      orgId: profile.org_id,
+      startIso: prevWeek.start.toISOString(),
+      endIso: prevWeek.end.toISOString(),
+    }).catch((e) => { console.error('dashboard: last week failed', e); return null })
+  )
+
+  // Owner / admin all-time lead counts: the company's whole pipeline (no owner filter, and their row security is the company
+  // itself), read from public.pipeline_leads — the same rule as lead_in_pipeline inline (parity-tested), ~60 ms instead of ~770 ms
+  // per count for the original company. Everyone else keeps the row-security read below, unchanged.
+  const adminLeadCount = isAdmin
+    ? (status?: string) => {
+        const admin = createServiceClient()
+        return pipelineLeadsViewReady(admin, profile.org_id).then((viewReady) => {
+          let q = selectPipelineLeads(admin, viewReady, profile.org_id, 'id', { count: 'exact', head: true })
+          if (status) q = q.eq('status', status)
+          return q as Promise<{ count: number | null }>
+        })
+      }
+    : null
+
+  const scopedCountsPromise = teamMemberIdsPromise.then(async (teamMemberIds) => {
+    let projectsQuery = supabase
+      .from('projects')
+      .select('status, created_at, owner_user_id')
       .eq('org_id', profile.org_id)
-      .eq('team_id', profile.team_id)
-      .is('user_id', null)
-      .single()
-    
-    if (teamSettings) dashboardSettings = teamSettings.settings
-  }
-  
-  if (!dashboardSettings && profile.region_id) {
-    const { data: regionSettings } = await supabase
-      .from('dashboard_settings')
-      .select('*')
+
+    // Closers see their own projects only in Account Overview — not the whole team's project count.
+    const projectOwnerScopeIds =
+      !isAdmin && isRepLikeCustomerRecordRole(profile.role) ? [profile.id] : teamMemberIds
+
+    if (!isAdmin) {
+      if (projectOwnerScopeIds.length > 1) {
+        projectsQuery = projectsQuery.in('owner_user_id', projectOwnerScopeIds)
+      } else {
+        projectsQuery = projectsQuery.eq('owner_user_id', profile.id)
+      }
+    }
+
+    // Fetch all-time counts for Account Overview section
+    // These are separate from the weekly stats used for progress tracking
+    let allTimeLeadsQuery = supabase
+      .from('leads')
+      .select('id, status, source', { count: 'exact', head: true })
       .eq('org_id', profile.org_id)
-      .eq('region_id', profile.region_id)
-      .is('team_id', null)
-      .is('user_id', null)
-      .single()
-    
-    if (regionSettings) dashboardSettings = regionSettings.settings
-  }
+      // "Total Leads" = the pipeline rule (public.lead_in_pipeline): contact, booked or inbound. Bare door knocks and Solar pins are out.
+      .eq('lead_in_pipeline', true)
+
+    if (!isAdmin) {
+      if (teamMemberIds.length > 1) {
+        allTimeLeadsQuery = allTimeLeadsQuery.in('owner_user_id', teamMemberIds)
+      } else {
+        allTimeLeadsQuery = allTimeLeadsQuery.eq('owner_user_id', profile.id)
+      }
+    }
+
+    // Count new leads (status = 'new')
+    let newLeadsQuery = supabase
+      .from('leads')
+      .select('id', { count: 'exact', head: true })
+      .eq('org_id', profile.org_id)
+      .eq('status', 'new')
+      .eq('lead_in_pipeline', true)
+
+    if (!isAdmin) {
+      if (teamMemberIds.length > 1) {
+        newLeadsQuery = newLeadsQuery.in('owner_user_id', teamMemberIds)
+      } else {
+        newLeadsQuery = newLeadsQuery.eq('owner_user_id', profile.id)
+      }
+    }
+
+    // Count all-time opportunities
+    let allTimeOppsQuery = supabase
+      .from('opportunities')
+      .select('id, status', { count: 'exact', head: true })
+      .eq('org_id', profile.org_id)
+
+    if (!isAdmin) {
+      if (teamMemberIds.length > 1) {
+        allTimeOppsQuery = allTimeOppsQuery.in('owner_user_id', teamMemberIds)
+      } else {
+        allTimeOppsQuery = allTimeOppsQuery.eq('owner_user_id', profile.id)
+      }
+    }
+
+    // Count open opportunities
+    let openOppsQuery = supabase
+      .from('opportunities')
+      .select('id', { count: 'exact', head: true })
+      .eq('org_id', profile.org_id)
+      .eq('status', 'open')
+
+    if (!isAdmin) {
+      if (teamMemberIds.length > 1) {
+        openOppsQuery = openOppsQuery.in('owner_user_id', teamMemberIds)
+      } else {
+        openOppsQuery = openOppsQuery.eq('owner_user_id', profile.id)
+      }
+    }
+
+    const [{ data: projects }, { count: totalLeadsCount }, { count: newLeadsCount }, { count: totalOppsCount }, { count: openOppsCount }] = await Promise.all([
+      projectsQuery,
+      adminLeadCount ? adminLeadCount() : allTimeLeadsQuery,
+      adminLeadCount ? adminLeadCount('new') : newLeadsQuery,
+      allTimeOppsQuery,
+      openOppsQuery,
+    ])
+    return { projects, totalLeadsCount, newLeadsCount, totalOppsCount, openOppsCount }
+  })
+
+  const [
+    dashboardSettings,
+    teamMemberIds,
+    { orgTimeZone, weekStart, weekEnd },
+    { count: badgeCount },
+    periodRows,
+    prevPeriodRows,
+    { projects, totalLeadsCount, newLeadsCount, totalOppsCount, openOppsCount },
+    // Inside a role dashboard the prompts are already read (RoleFrame draws them; the embedded classic dashboard does not): read once.
+    pendingPrompts,
+    orgFeatures,
+    classicOrgProfile,
+  ] = await Promise.all([
+    settingsPromise,
+    teamMemberIdsPromise,
+    timePromise,
+    supabase
+      .from('user_badges')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', profile.id),
+    periodRowsPromise,
+    prevPeriodRowsPromise,
+    scopedCountsPromise,
+    roleView ? Promise.resolve([]) : loadPendingPrompts(supabase, profile),
+    getOrgFeatures(profile.org_id),
+    loadOrgProfile(createServiceClient(), profile.org_id),
+  ])
 
   const settings = dashboardSettings || {
     widgets: ['stats', 'progress', 'appointments', 'activity'],
     goals: { doors_knocked: 100, inspections: 20, sales: 5 },
   }
-  let teamMemberIds: string[] = [profile.id]
-  if (isSalesManager && profile.team_id) {
-    const { data: teamMembers } = await supabase
-      .from('users')
-      .select('id')
-      .eq('team_id', profile.team_id)
-    teamMemberIds = teamMembers?.map(m => m.id) || [profile.id]
-  } else if (isRegionalManager && profile.region_id) {
-    const { data: regionTeams } = await supabase
-      .from('teams')
-      .select('id')
-      .eq('region_id', profile.region_id)
-    const teamIds = regionTeams?.map(t => t.id) || []
-    const { data: regionMembers } = await supabase
-      .from('users')
-      .select('id')
-      .in('team_id', teamIds)
-    teamMemberIds = regionMembers?.map(m => m.id) || [profile.id]
-  } else if (isAdmin) {
-    teamMemberIds = []
-  } else if (!isRegionalManager && !isSalesManager && profile.team_id) {
-    // Match team-stats / personal-stats: team members see team rollups (incl. closer-set inspections).
-    const { data: teamMembers } = await supabase
-      .from('users')
-      .select('id')
-      .eq('team_id', profile.team_id)
-    teamMemberIds = teamMembers?.map(m => m.id) || [profile.id]
-  }
-
-  // This week (Sunday start) in the company's own zone — the same zone /api/dashboard/team-stats and personal-stats use,
-  // so the first paint and the refetch agree.
-  const orgTimeZone = await loadOrgTimeZone(createServiceClient(), profile.org_id)
-  const { start: weekStart, end: weekEnd } = getDateRangeForTimeFrame('week', orgTimeZone)
-  // The ticker row's "vs last week": the same loader over the same wall-clock window one week earlier (never a second definition).
-  const prevWeek = getPreviousEqualWeekRange(orgTimeZone)
-
-  // This period's doors, inspections set, sits, sales and calendar appointments come from the reporting
-  // views (lib/reporting/period-metrics.ts) — one definition each, shared with /reports and the goals page.
-  // Who may see whose numbers stays here: the rows carry the credited people, we filter them below.
-  const [{ count: badgeCount }, periodRows, prevPeriodRows] = await Promise.all([
-    supabase
-      .from('user_badges')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', profile.id),
-    fetchPeriodMetricRows(createServiceClient(), {
-      orgId: profile.org_id,
-      startIso: weekStart.toISOString(),
-      endIso: weekEnd.toISOString(),
-    }),
-    fetchPeriodMetricRows(createServiceClient(), {
-      orgId: profile.org_id,
-      startIso: prevWeek.start.toISOString(),
-      endIso: prevWeek.end.toISOString(),
-    }).catch((e) => { console.error('dashboard: last week failed', e); return null }),
-  ])
 
   const contactDispositionIdSet = getContactDispositionIdSet(
     (orgSettings as { canvass_dispositions?: any[] } | null | undefined)?.canvass_dispositions
   )
   const visibleIds = new Set([profile.id, ...teamMemberIds])
 
-  let projectsQuery = supabase
-    .from('projects')
-    .select('status, created_at, owner_user_id')
-    .eq('org_id', profile.org_id)
-
-  // Closers see their own projects only in Account Overview — not the whole team's project count.
-  const projectOwnerScopeIds =
-    !isAdmin && isRepLikeCustomerRecordRole(profile.role) ? [profile.id] : teamMemberIds
-
-  if (!isAdmin) {
-    if (projectOwnerScopeIds.length > 1) {
-      projectsQuery = projectsQuery.in('owner_user_id', projectOwnerScopeIds)
-    } else {
-      projectsQuery = projectsQuery.eq('owner_user_id', profile.id)
-    }
-  }
-  const { data: projects } = await projectsQuery
-
-  // Fetch all-time counts for Account Overview section
-  // These are separate from the weekly stats used for progress tracking
-  let allTimeLeadsQuery = supabase
-    .from('leads')
-    .select('id, status, source', { count: 'exact', head: true })
-    .eq('org_id', profile.org_id)
-    // "Total Leads" = the pipeline rule (public.lead_in_pipeline): contact, booked or inbound. Bare door knocks and Solar pins are out.
-    .eq('lead_in_pipeline', true)
-  
-  if (!isAdmin) {
-    if (teamMemberIds.length > 1) {
-      allTimeLeadsQuery = allTimeLeadsQuery.in('owner_user_id', teamMemberIds)
-    } else {
-      allTimeLeadsQuery = allTimeLeadsQuery.eq('owner_user_id', profile.id)
-    }
-  }
-  const { count: totalLeadsCount } = await allTimeLeadsQuery
-
-  // Count new leads (status = 'new')
-  let newLeadsQuery = supabase
-    .from('leads')
-    .select('id', { count: 'exact', head: true })
-    .eq('org_id', profile.org_id)
-    .eq('status', 'new')
-    .eq('lead_in_pipeline', true)
-  
-  if (!isAdmin) {
-    if (teamMemberIds.length > 1) {
-      newLeadsQuery = newLeadsQuery.in('owner_user_id', teamMemberIds)
-    } else {
-      newLeadsQuery = newLeadsQuery.eq('owner_user_id', profile.id)
-    }
-  }
-  const { count: newLeadsCount } = await newLeadsQuery
-
-  // Count all-time opportunities
-  let allTimeOppsQuery = supabase
-    .from('opportunities')
-    .select('id, status', { count: 'exact', head: true })
-    .eq('org_id', profile.org_id)
-  
-  if (!isAdmin) {
-    if (teamMemberIds.length > 1) {
-      allTimeOppsQuery = allTimeOppsQuery.in('owner_user_id', teamMemberIds)
-    } else {
-      allTimeOppsQuery = allTimeOppsQuery.eq('owner_user_id', profile.id)
-    }
-  }
-  const { count: totalOppsCount } = await allTimeOppsQuery
-
-  // Count open opportunities
-  let openOppsQuery = supabase
-    .from('opportunities')
-    .select('id', { count: 'exact', head: true })
-    .eq('org_id', profile.org_id)
-    .eq('status', 'open')
-  
-  if (!isAdmin) {
-    if (teamMemberIds.length > 1) {
-      openOppsQuery = openOppsQuery.in('owner_user_id', teamMemberIds)
-    } else {
-      openOppsQuery = openOppsQuery.eq('owner_user_id', profile.id)
-    }
-  }
-  const { count: openOppsCount } = await openOppsQuery
-
-  // Inside a role dashboard the prompts are already read (RoleFrame draws them; the embedded classic dashboard does not): read once.
-  const pendingPrompts = roleView ? [] : await loadPendingPrompts(supabase, profile)
-
   // Fetch team member stats for managers/admins and team members
-  const orgFeatures = await getOrgFeatures(profile.org_id)
   const canvassingOn = orgFeatures.canvassing
   // Team scoreboard: THE ranking function (lib/reporting/rankings.ts), the same one /api/dashboard/team-stats and the Sisu
   // leaderboard read, over the rows already loaded above. Scope = the viewer's default (owners/admins the company,
@@ -412,7 +463,7 @@ export default async function DashboardPage() {
     return roleView.render(
       <DashboardClient
         orgFeatures={orgFeatures}
-        orgProfile={clientOrgProfile(await loadOrgProfile(createServiceClient(), profile.org_id))}
+        orgProfile={clientOrgProfile(classicOrgProfile)}
         profile={profile}
         stats={stats}
         progress={progress}
@@ -435,7 +486,7 @@ export default async function DashboardPage() {
       <Nav />
         <DashboardClient
           orgFeatures={orgFeatures}
-          orgProfile={clientOrgProfile(await loadOrgProfile(createServiceClient(), profile.org_id))}
+          orgProfile={clientOrgProfile(classicOrgProfile)}
           profile={profile}
           stats={stats}
           progress={progress}
