@@ -718,6 +718,14 @@ export default function UsersPage() {
                       <span className="text-gray-700">Team:</span>
                       <span className="ml-1 text-gray-700">{user.team?.name || '-'}</span>
                     </div>
+                    <div>
+                      <span className="text-gray-700">Region:</span>
+                      <span className="ml-1 text-gray-700">{user.region?.name || '-'}</span>
+                    </div>
+                    <div>
+                      <span className="text-gray-700">Dashboard:</span>
+                      <span className="ml-1 text-gray-700">{(user as any).dashboard_view === 'ops' ? 'Ops' : 'Sales'}</span>
+                    </div>
                     {user.manager && (
                       <div className="col-span-2">
                         <span className="text-gray-700">Reports to:</span>
@@ -795,6 +803,10 @@ export default function UsersPage() {
                           <div className="min-w-0">
                             <p className="font-medium text-gray-900">{user.full_name || 'Unknown'}</p>
                             <p className="text-sm text-gray-700 break-all" title={user.email ?? undefined}>{user.email}</p>
+                            <p className="2xl:hidden text-sm text-gray-700">
+                              {user.manager && <span className="xl:hidden whitespace-nowrap">Reports to {user.manager.full_name || user.manager.email} · </span>}
+                              <span className="whitespace-nowrap">Region {user.region?.name || '-'}</span> · <span className="whitespace-nowrap">{(user as any).dashboard_view === 'ops' ? 'Ops' : 'Sales'} dashboard</span>
+                            </p>
                           </div>
                         </div>
                       </td>
