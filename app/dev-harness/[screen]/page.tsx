@@ -38,6 +38,7 @@ import InstallAccountCard from '@/components/subs/InstallAccountCard'
 import type { ClockState } from '@/components/time/useClock'
 import type { TimeWeek } from '@/lib/time-tracking-db'
 import SettingsBackLink from '@/components/admin/SettingsBackLink'
+import AdminUsersPage from '@/app/admin/users/page'
 import { PageHeader } from '@/components/ui/page-header'
 import WhatsNewView from '@/components/WhatsNewView'
 import { ROLE_GROUPS } from '@/lib/announcements'
@@ -551,6 +552,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
           <FinishSetupCard items={buildFinishSetupItems({ hasLogo: true, pricebookItems: 0, crews: 0, planTemplates: 0, hasPhone: false, hasEmail: true, servicePlansOn: true })} />
         </div>
       )
+    case 'admin-users':
+      return <AdminUsersPage />
     case 'needs-you':
       return <div className="p-3"><NeedsYouList report={HARNESS_NEEDS_YOU as never} canFixPayPlans /></div>
     case 'materials-costs':
