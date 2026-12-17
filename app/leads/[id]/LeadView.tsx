@@ -867,9 +867,6 @@ export default async function LeadView({
           )}
         </div>
 
-        {/* Yard measurement: lawn & landscape companies only (renders nothing otherwise). */}
-        <LeadYardMeasure profile={profile as never} leadId={params.id} />
-
         {/* Referral Info - shows if source is referral */}
         <div className="mb-6">
           <LeadReferralInfo
@@ -1078,6 +1075,9 @@ export default async function LeadView({
             )}
           </div>
         </div>
+
+        {/* Yard measurement: lawn & landscape companies only (renders nothing otherwise). */}
+        <LeadYardMeasure profile={profile as never} leadId={params.id} />
 
         {/* Inspection Status Section */}
         {(lead.status === 'inspection' || (appointments && appointments.length > 0) || (inspectionUpdates && inspectionUpdates.length > 0)) && (
