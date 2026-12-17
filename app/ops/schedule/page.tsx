@@ -17,6 +17,8 @@ import { scheduleViewFor } from '@/lib/schedule-view'
 import { visitFocusFromParam } from '@/lib/visit-tiles'
 import { loadOrgTrades } from '@/lib/org-trades'
 import { isOrgFeatureOn } from '@/lib/org-features-server'
+import { loadOrgProfile } from '@/lib/org-profile'
+import { crewsLiveInSubs, loadSubCrews } from '@/lib/org-crew-list'
 
 function transformCalendarJobs(rows: unknown[]): ProductionCalendarJob[] {
   return (rows || []).map((job: any) => ({
@@ -54,6 +56,8 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
   let calendarTrades: Array<{ slug: string; label: string; active?: boolean }> = []
   if (calendar) {
     const supabase = createClient()
+    // Roofing keeps the legacy `crews` table; every other profile's crews are its sub_contractors (KR-37), the list All work and Visits use.
+    const inSubs = crewsLiveInSubs(await loadOrgProfile(createServiceClient(), profile.org_id))
     const [jobsRes, crewsRes, orgTrades] = await Promise.all([
       supabase
         .from('production_jobs')
@@ -68,13 +72,13 @@ export default async function JobsSchedulePage({ searchParams }: { searchParams?
         .not('scheduled_date', 'is', null)
         .in('status', ['scheduled', 'in_progress'])
         .order('scheduled_date'),
-      supabase.from('crews').select('id, name, color, daily_capacity').eq('org_id', profile.org_id).eq('active', true).order('name'),
+      inSubs ? loadSubCrews(createServiceClient(), profile.org_id) : supabase.from('crews').select('id, name, color, daily_capacity').eq('org_id', profile.org_id).eq('active', true).order('name').then((r) => r.data ?? []),
       loadOrgTrades(createServiceClient(), profile.org_id),
     ])
     // Limited to some work categories: only jobs inside them (job override, else customer).
     const calendarRows = await filterJobsToScope(createServiceClient(), profile.org_id, categoryScopeOf(profile), (jobsRes.data ?? []) as unknown as Array<{ id: string; customer_id?: string | null }>)
     calendarJobs = transformCalendarJobs(calendarRows as unknown[])
-    crews = (crewsRes.data ?? []) as ProductionCalendarCrew[]
+    crews = crewsRes as ProductionCalendarCrew[]
     calendarTrades = orgTrades.map((t) => ({ slug: t.slug, label: t.label, active: t.active }))
   }
 
