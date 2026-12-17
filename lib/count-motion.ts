@@ -34,6 +34,8 @@ export function prefersReducedMotion(): boolean {
  * Memory: only the rank slide's order last seen, in localStorage. Sign-out clears it (`clearMotionMemory`).
  * ------------------------------------------------------------------------ */
 
+/** The cookie the deleted count memory wrote. Only expired now (sign-out), never read or written. */
+export const LEGACY_MOTION_COOKIE = 'capitol_motion'
 export const MOTION_LOCAL_PREFIX = 'capitol.motion.v1:'
 
 function storage(): Storage | null {
@@ -64,6 +66,12 @@ export function writeMotionMemory(key: string, value: unknown): void {
 
 /** Sign-out: forget everything the motion remembered on this device (every `capitol.motion.*` key). */
 export function clearMotionMemory(): void {
+  try {
+    // Transition: the count memory cookie (deleted 2026-12-16) may still sit on this browser. Expire it; remove this line after one release.
+    if (typeof document !== 'undefined') document.cookie = `${LEGACY_MOTION_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`
+  } catch {
+    /* blocked */
+  }
   try {
     const st = storage()
     if (st) for (const k of Object.keys(st)) if (k.startsWith('capitol.motion')) st.removeItem(k)

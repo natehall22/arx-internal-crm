@@ -1,3 +1,5 @@
+import fs from 'fs'
+import path from 'path'
 import { act, render } from '@testing-library/react'
 
 import { CountTo, decimalsOf, formatCount } from '@/components/ui/count-to'
@@ -140,13 +142,49 @@ describe('<CountTo>', () => {
     step(100)
     expect(container.textContent).toBe('100')
   })
+  it('the hold class is removed once mounted (the number is then visible and counting)', () => {
+    const { container } = render(<CountTo value={100} />)
+    expect(container.querySelector('.count-pre')).toBeNull()
+  })
+  it('first mount: a number already visible (a slow load past the 3 s reveal) is not counted from 0', () => {
+    const spy = jest.spyOn(window, 'getComputedStyle').mockReturnValue({ opacity: '1' } as never)
+    const { container } = render(<CountTo value={100} />)
+    spy.mockRestore()
+    expect(container.textContent).toBe('100')
+    expect(container.querySelector('[aria-hidden="true"]')).toBeNull()
+    expect(frames).toHaveLength(0)
+  })
+  it('a live change keeps the wider of the old and new text as its minimum width', () => {
+    const { container, rerender } = render(<CountTo value={1000} />)
+    step(1000)
+    const wide = (container.querySelector('span') as HTMLElement).style.minWidth
+    rerender(<CountTo value={5} />)
+    expect((container.querySelector('span') as HTMLElement).style.minWidth).toBe(wide)
+    step(1000)
+    expect((container.querySelector('span') as HTMLElement).style.minWidth).not.toBe(wide)
+  })
   it('a number that could not load is a dash, never a false 0', () => {
     const { container } = render(<CountTo value={null} />)
     expect(container.textContent).toBe('—')
   })
 })
 
+describe('the hold class has its way out (app/globals.css, app/layout.tsx)', () => {
+  const root = path.join(__dirname, '../..')
+  it('reduced motion, a 3 s safety reveal and a noscript rule all show the real value', () => {
+    const css = fs.readFileSync(path.join(root, 'app/globals.css'), 'utf8')
+    expect(css).toMatch(/\.count-pre \{ opacity: 0; animation: count-pre-reveal 0s linear 3s forwards; \}/)
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.count-pre \{ opacity: 1; animation: none; \} \}/)
+    expect(fs.readFileSync(path.join(root, 'app/layout.tsx'), 'utf8')).toContain('<noscript><style>{\'.count-pre{opacity:1!important;animation:none!important}\'}</style></noscript>')
+  })
+})
+
 describe('what is remembered', () => {
+  it('sign-out also expires the deleted count-memory cookie', () => {
+    document.cookie = 'capitol_motion=x; Path=/'
+    clearMotionMemory()
+    expect(document.cookie).not.toContain('capitol_motion=x')
+  })
   it('sign-out clears every capitol.motion key (the rank order) and nothing else', () => {
     localStorage.setItem('capitol.motion.v1:u1:team-scoreboard:order', '[["a"]]')
     localStorage.setItem('other-app', 'keep')

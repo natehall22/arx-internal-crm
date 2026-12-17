@@ -8,6 +8,7 @@ import { useState } from 'react'
 import DevelopmentGroupCard from '@/components/ops/DevelopmentGroupCard'
 import { groupColumnByDevelopment } from '@/lib/development-board'
 import { formatDate, formatMoney } from '@/lib/format'
+import { JobCatchUpLine } from '@/components/ops/JobCatchUp'
 import { jobNextStepGap } from '@/lib/job-catch-up'
 import { isJobPastDue, JOB_STATUS_CONFIG, resumeStatusForJob } from '@/lib/job-status'
 import { canShowCompletionCertificateBoardLink, opsJobCompletionCertificateHref } from '@/lib/ops-completion-cert-link'
@@ -142,6 +143,7 @@ export function WorkRow({ job, group, ctx }: { job: OpsBoardJob; group: WorkGrou
           ) : null}
           {gap ? <span className="font-semibold text-red-800">{gap}</span> : null}
         </p>
+        {job.catch_up ? <JobCatchUpLine catchUp={job.catch_up} className="mt-1" /> : null}
       </div>
       <div className="flex items-center justify-between gap-3 sm:justify-end">
         <OwnerChip job={job} owners={ctx.owners} />

@@ -1,11 +1,11 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 
 import { cn } from '@/lib/cn'
 import { COUNT_DURATION_MS, prefersReducedMotion, tweenValue } from '@/lib/count-motion'
 
-type CountOpts = { duration?: number; instant?: boolean; /** Dollars: drawn at the real value on open, and counted only when they change while the page is open. */ money?: boolean }
+type CountOpts = { /** The element that holds the number: if it is ALREADY visible when the page runs (a slow load past the 3 s reveal), the first count is skipped (no real, then 0). */ elRef?: RefObject<Element | null>; duration?: number; instant?: boolean; /** Dollars: drawn at the real value on open, and counted only when they change while the page is open. */ money?: boolean }
 
 /**
  * The ONE counter (lib/count-motion.ts rules). Returns the number to draw now and whether the page is ready for the motion.
@@ -16,7 +16,7 @@ type CountOpts = { duration?: number; instant?: boolean; /** Dollars: drawn at t
  *   - A later change counts from what is on screen to the new value, money included.
  */
 export function useCountMotion(value: number | null, opts: CountOpts = {}): { shown: number | null; ready: boolean } {
-  const { duration = COUNT_DURATION_MS, instant = false, money = false } = opts
+  const { duration = COUNT_DURATION_MS, instant = false, money = false, elRef } = opts
   const [shown, setShown] = useState<number | null>(value)
   const [ready, setReady] = useState(false)
   const shownRef = useRef<number | null>(value)
@@ -26,7 +26,9 @@ export function useCountMotion(value: number | null, opts: CountOpts = {}): { sh
     if (value === null) { shownRef.current = null; setShown(null); return }
     const first = !seen.current
     seen.current = true
-    const still = instant || prefersReducedMotion() || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function'
+    const el = elRef?.current
+    const alreadyShown = first && !!el && typeof getComputedStyle === 'function' && Number.parseFloat(getComputedStyle(el).opacity) >= 0.99
+    const still = alreadyShown || instant || prefersReducedMotion() || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function'
     const from = first ? (money || still ? value : 0) : shownRef.current ?? value
     shownRef.current = from
     setShown(from)
@@ -100,14 +102,20 @@ function widthCh(text: string): number {
  */
 export function CountTo({ value, format = 'count', duration, instant, money }: { value: number | null; format?: CountFormat; duration?: number; instant?: boolean; money?: boolean }) {
   const isMoney = money === true || format === 'money'
-  const { shown, ready } = useCountMotion(value, { duration, instant, money: isMoney })
-  if (shown === null || value === null) return <>—</>
-  const final = formatCount(format, value)
-  if (isMoney || instant) return <>{formatCount(format, shown, value)}</>
+  const elRef = useRef<HTMLSpanElement>(null)
+  const { shown, ready } = useCountMotion(value, { duration, instant, money: isMoney, elRef })
+  const final = value === null ? '' : formatCount(format, value)
+  const width = widthCh(final)
+  const lastWidth = useRef(width)
   const counting = ready && shown !== value
+  // On a live change the box keeps the wider of the old and new text, so neighbours do not move while it counts.
+  const minWidth = counting ? Math.max(width, lastWidth.current) : width
+  useEffect(() => { if (!counting) lastWidth.current = width })
+  if (shown === null || value === null) return <>—</>
+  if (isMoney || instant) return <>{formatCount(format, shown, value)}</>
   return (
     <>
-      <span className={cn('inline-block tabular-nums', !ready && 'count-pre')} style={{ minWidth: `${widthCh(final)}ch` }} aria-hidden={counting || undefined}>{formatCount(format, shown, value)}</span>
+      <span className={cn('inline-block tabular-nums', !ready && 'count-pre')} ref={elRef} style={{ minWidth: `${minWidth}ch` }} aria-hidden={counting || undefined}>{formatCount(format, shown, value)}</span>
       {counting ? <span className="sr-only">{final}</span> : null}
     </>
   )

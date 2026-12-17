@@ -1,5 +1,7 @@
 'use client'
 
+import { useRef } from 'react'
+
 import { countPre, decimalsOf, useCountMotion } from '@/components/ui/count-to'
 
 /**
@@ -23,17 +25,18 @@ export default function GoalBar({
   format?: (n: number) => string
   money?: boolean
 }) {
+  const elRef = useRef<HTMLDivElement>(null)
   const percentage = Math.min((current / goal) * 100, 100)
   const isComplete = current >= goal
   const show = format ?? ((n: number) => n)
   const p = 10 ** decimalsOf(current)
-  const { shown: countingCurrent, ready } = useCountMotion(current, { money })
+  const { shown: countingCurrent, ready } = useCountMotion(current, { money, elRef })
   const shownCurrent = countingCurrent === null ? current : Math.round(countingCurrent * p) / p
-  const shownShare = useCountMotion(percentage / 100, { money }).shown ?? percentage / 100
+  const shownShare = useCountMotion(percentage / 100, { money, elRef }).shown ?? percentage / 100
   const shownPercentage = Math.max(0, Math.min(100, shownShare * 100))
 
   return (
-    <div className={`mb-4 ${countPre(ready, money) ?? ''}`.trim()}>
+    <div ref={elRef} className={`mb-4 ${countPre(ready, money) ?? ''}`.trim()}>
       <div className="flex justify-between items-center mb-1">
         <span className="text-sm font-medium text-gray-700">{label}</span>
         <span className={`text-sm font-bold tabular-nums ${isComplete ? 'text-green-600' : 'text-gray-600'}`}>

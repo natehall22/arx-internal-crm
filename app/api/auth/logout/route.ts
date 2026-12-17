@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 
+import { LEGACY_MOTION_COOKIE } from '@/lib/count-motion'
 import { getSupabaseSessionFromCookieStore } from '@/lib/supabase/session-cookie'
 import { clearSessionCookies, revokeSupabaseSession } from '@/lib/supabase/session-refresh'
 
@@ -14,6 +15,8 @@ function cleared(request: NextRequest, res: NextResponse): NextResponse {
     request.cookies.getAll().map((c) => c.name),
     request.nextUrl.protocol === 'https:'
   )
+  // Transition: expire the deleted count-memory cookie if this browser still has it (remove after one release).
+  if (request.cookies.has(LEGACY_MOTION_COOKIE)) res.cookies.set(LEGACY_MOTION_COOKIE, '', { path: '/', maxAge: 0, sameSite: 'lax' })
   res.headers.set('Cache-Control', 'no-store')
   return res
 }

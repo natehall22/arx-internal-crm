@@ -478,11 +478,11 @@ function ThisWeekHero({
           >
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm font-bold text-ink">
-                #<CountTo value={myRankEntry.rank} /> {roleTab === 'setters' ? 'Setters' : 'Closers'}
+                #<CountTo value={myRankEntry.rank} instant /> {roleTab === 'setters' ? 'Setters' : 'Closers'}
                 {myRankEntry.rank > 1 && gapBehind > 0 && personAbove != null && (
                   <span className="text-brand-700 font-medium">
                     {' '}
-                    · <CountTo value={gapBehind} /> behind {firstNameOnly(personAbove.full_name)}
+                    · <CountTo value={gapBehind} instant /> behind {firstNameOnly(personAbove.full_name)}
                   </span>
                 )}
                 {myRankEntry.rank === 1 && (
@@ -1135,13 +1135,10 @@ function LeaderboardRow({
   gapToNext,
   isHustleAward,
   onTap,
-  boardKey,
   rankKey,
 }: {
   /** The row's id for the rank slide (useRankSlide). */
   rankKey: string
-  /** Where this board's numbers are remembered (the role tab + the period / scope), so each board counts from its own last look. */
-  boardKey: string
   entry: LeaderboardEntry
   maxPrimaryMetric: number
   isCurrentUser: boolean
@@ -1188,7 +1185,7 @@ function LeaderboardRow({
               <p className="text-[10px] uppercase tracking-wide text-gray-600">{primaryLabel}</p>
               {entry.rank > 1 && gapToNext > 0 && (
                 <p className="text-[10px] text-gray-600 mt-0.5 tabular-nums">
-                  <CountTo value={gapToNext} /> behind #{entry.rank - 1}
+                  <CountTo value={gapToNext} instant /> behind #{entry.rank - 1}
                 </p>
               )}
             </div>
@@ -1214,14 +1211,12 @@ function LeaderboardRow({
 type LeaderboardViewTab = 'rankings' | 'movers'
 
 function LeaderboardMoverRow({
-  boardKey,
   entry,
   delta,
   primaryLabel,
   isCurrentUser,
   windowLabel,
 }: {
-  boardKey: string
   entry: LeaderboardEntry
   delta: number
   primaryLabel: string
@@ -1546,7 +1541,6 @@ export function LeaderboardSection({
           {moverRows.map(({ entry, delta }) => (
             <LeaderboardMoverRow
               key={entry.user_id}
-              boardKey={boardKey}
               entry={entry}
               delta={delta}
               primaryLabel={primaryLabel}
@@ -1564,7 +1558,6 @@ export function LeaderboardSection({
               return (
                 <LeaderboardRow
                   key={entry.user_id}
-                  boardKey={boardKey}
                   rankKey={entry.user_id}
                   entry={entry}
                   maxPrimaryMetric={maxPrimaryMetric}

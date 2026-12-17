@@ -64,6 +64,21 @@ const CATCH_UP = {
 }
 
 describe('catch-up ON', () => {
+  it('Work list rows carry the one line, amber when stuck', () => {
+    const jobs = HARNESS_OPS_JOBS.map((j, i) => (i === 0 ? { ...j, catch_up: CATCH_UP } : j))
+    const html = renderToStaticMarkup(<OpsClient initialJobs={jobs as never} orgId="org-1" canViewProfitability catchUp={{ enabled: true, stuckDays: 7 }} timeZone="America/New_York" />)
+    expect(html).toContain('Steve · Waiting on permit · 2d')
+    expect(html).toContain('data-testid="catch-up-line"')
+    expect(html.match(/data-testid="catch-up-line"/g)).toHaveLength(1)
+    expect(html).toContain('Stuck ·')
+  })
+  it('Work list: "No owner" in red where the owner would be; nothing when the owner is unknown', () => {
+    const NO_OWNER = { ...CATCH_UP, owner: 'No owner', ownerKind: 'unassigned' as const, ownerUserId: null, ownOwnerUserId: null, line: 'No owner · Waiting on permit · 2d' }
+    const UNKNOWN = { ...CATCH_UP, owner: '', ownerKind: 'unknown' as const, ownerUserId: null, ownOwnerUserId: null, line: 'Waiting on permit · 2d' }
+    const list = (cu: unknown) => renderToStaticMarkup(<OpsClient initialJobs={HARNESS_OPS_JOBS.map((j, i) => (i === 0 ? { ...j, catch_up: cu } : j)) as never} orgId="org-1" canViewProfitability catchUp={{ enabled: true, stuckDays: 7, viewerId: 'u1' }} timeZone="America/New_York" />)
+    expect(list(NO_OWNER)).toMatch(/data-testid="catch-up-no-owner" class="[^"]*text-red-800[^"]*">No owner<\/span> · Waiting on permit · 2d/)
+    expect(list(UNKNOWN)).not.toContain('catch-up-no-owner')
+  })
   it('the job page shows "Where this stands" at the top, with no dollar amounts from it (both fixtures)', () => {
     for (const job of [HARNESS_JOB, HARNESS_JOB_0037]) {
       const html = renderToStaticMarkup(<JobDetailClient initialJob={job as never} {...jobProps} catchUp={CATCH_UP} />)
