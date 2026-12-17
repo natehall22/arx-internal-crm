@@ -143,7 +143,6 @@ export const loadFile = cache(async (customerId: string, dealId: string): Promis
     inspectionSet: visitDone({ outcome: (outcomeRes.data as { inspection_outcome?: string | null } | null)?.inspection_outcome, hasProposal: proposalCount > 0, signed: signedContract, hasJob: !!job, appointmentCompleted: visits.completed }),
     hasProposal: proposalCount > 0,
     signed: signedContract,
-    won,
     recurring: activePlan,
     job: job
       ? {

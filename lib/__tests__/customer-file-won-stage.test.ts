@@ -15,15 +15,15 @@ describe('a won deal never shows a pre-sale stage', () => {
     expect(cur(s)).toBeUndefined()
     expect(nextAction(s, false)).toBeNull()
   })
-  it('won, no plan, no job: past the sale, next is scheduling the work', () => {
-    const s = buildStages({ ...base, won: true })
-    expect(cur(s)).toBe('scheduled')
-    expect(nextAction(s, false)?.label).toBe('Schedule the install')
+  it('won, no plan, no job: exactly as before (not changed)', () => {
+    const s = buildStages(base)
+    expect(cur(s)).toBe('inspection')
+    expect(nextAction(s, false)?.label).toBe('Do the inspection')
   })
   it('won roofing deal with a job is unchanged', () => {
     const job = { status: 'scheduled', scheduled: true, completed: false, paid: false, cancelled: false }
     const a = buildStages({ inspectionSet: true, hasProposal: true, signed: true, job })
-    const b = buildStages({ inspectionSet: true, hasProposal: true, signed: true, won: true, job })
+    const b = buildStages({ inspectionSet: true, hasProposal: true, signed: true, recurring: false, job })
     expect(b).toEqual(a)
   })
 })

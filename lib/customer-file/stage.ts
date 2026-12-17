@@ -9,9 +9,7 @@ export type StageInput = {
   inspectionSet: boolean
   hasProposal: boolean
   signed: boolean
-  /** The deal is won (status 'won'): it is past every pre-sale step whatever quote/contract rows exist (a plan sold on the spot has neither). Optional: absent = false. */
-  won?: boolean
-  /** Won, no job, and the customer has an active recurring service plan: the plan's visits are the schedule, so nothing is left to "do" on the deal. */
+  /** Won, no job, and the customer has an active recurring service plan (a plan sold on the spot has no quote or contract): past every pre-sale step, the plan's visits are the schedule, so nothing is left to "do". Absent = false; every other deal is unchanged. */
   recurring?: boolean
   job: null | {
     status: string
@@ -28,9 +26,9 @@ export function buildStages(i: StageInput, terms: StageTerms = BASE_TERMS): Stag
   const j = i.job
   const done = [
     true,
-    i.inspectionSet || !!i.won,
-    i.hasProposal || !!i.won,
-    i.signed || !!i.won,
+    i.inspectionSet || !!i.recurring,
+    i.hasProposal || !!i.recurring,
+    i.signed || !!i.recurring,
     (!!j && j.scheduled && !j.cancelled) || (!!i.recurring && !j),
     !!j && j.completed,
     !!j && j.paid,
