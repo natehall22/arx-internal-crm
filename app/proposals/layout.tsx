@@ -1,7 +1,5 @@
 export const dynamic = 'force-dynamic'
 
-import { MotionMemoryProvider } from '@/components/ui/count-to'
-import { motionStartFor } from '@/lib/count-motion-server'
 import { requireAuth } from '@/lib/auth'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { isBarredFromSalesDocAccess } from '@/lib/permissions'
@@ -40,5 +38,5 @@ export default async function ProposalsLayout({ children }: { children: React.Re
     notFound()
   }
 
-  return <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>{children}</MotionMemoryProvider>
+  return <>{children}</>
 }

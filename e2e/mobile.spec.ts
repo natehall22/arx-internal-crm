@@ -529,13 +529,11 @@ const SCREENS: Screen[] = [
       { name: 'mine-chip', run: async (p) => { await p.getByRole('button', { name: 'Mine', exact: true }).click(); await p.waitForTimeout(200) } },
       { name: 'on-hold-chip', run: async (p) => { await p.getByRole('button', { name: 'On hold', exact: true }).click(); await p.waitForTimeout(200) } },
       { name: 'done-fold', run: async (p) => { await p.locator('#work-group-done summary').click(); await p.waitForTimeout(200) } },
-      { name: 'old-board', run: async (p) => { await p.getByRole('button', { name: 'Old board', exact: true }).click(); await p.waitForTimeout(300) } },
     ] },
   { name: 'ops-board-lots', path: '/dev-harness/ops-board-lots', ready: 'text=26-0041',
     states: [
       // A development is ONE collapsed row until tapped (it opens by itself when it holds a flagged job or a filter is on).
       { name: 'lots-group', run: async (p) => { const head = p.getByRole('button', { name: /Oak Ridge Estates/ }).first(); if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click(); const more = p.getByRole('button', { name: 'Show lots' }).first(); if (await more.count()) await more.click(); await p.waitForSelector('text=26-0047 >> visible=true') } },
-      { name: 'old-board-lots', run: async (p) => { await p.getByRole('button', { name: 'Old board', exact: true }).click(); await p.waitForSelector('text=Oak Ridge Estates >> visible=true') } },
     ] },
   { name: 'job-page', path: '/dev-harness/job-page', ready: 'text=26-0042', mock: mockJob0037,
     states: [
@@ -1406,7 +1404,6 @@ const SCREENS: Screen[] = [
   })),
   { name: 'catch-up-board', path: '/dev-harness/catch-up-board', ready: "text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true",
     states: [
-      { name: 'old-board', run: async (p) => { await p.getByRole('button', { name: 'Old board', exact: true }).click(); await p.waitForSelector('[data-stuck=true] >> visible=true') } },
       { name: 'stuck-chip', run: async (p) => {
         await p.getByRole('button', { name: 'Stuck', exact: true }).click()
         await p.waitForSelector("text=Crew starts 2026-11-08 and materials aren't marked ordered. >> visible=true")

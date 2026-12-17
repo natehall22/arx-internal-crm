@@ -1,7 +1,7 @@
 'use client'
 
 /**
- * Job catch-up on screen: the one-line summary (board card + list) and the "Where this stands" box (job page).
+ * Job catch-up on screen: the "Where this stands" box (job page).
  * Everything shown is derived in lib/job-catch-up.ts — this file only renders it. No dollar amounts, ever.
  */
 import Link from 'next/link'
@@ -12,23 +12,6 @@ import { formatDateTime } from '@/lib/format'
 import type { CatchUpUpdate, JobCatchUpResult } from '@/lib/job-catch-up'
 
 const INK = 'text-[#2c2c2a]'
-
-/** "Steve · Waiting on permit · 2d" — amber with a "Stuck" tag when it needs someone; "No owner" in red. */
-export function JobCatchUpLine({ catchUp, className = '' }: { catchUp: JobCatchUpResult; className?: string }) {
-  const rest = catchUp.ownerKind === 'unassigned' ? catchUp.line.slice(catchUp.owner.length) : catchUp.line
-  return (
-    <p
-      data-testid="catch-up-line"
-      data-stuck={catchUp.stuck ? 'true' : 'false'}
-      title={catchUp.stuck ? catchUp.reasons.join(' ') : undefined}
-      className={`text-sm leading-snug break-words ${catchUp.stuck ? 'rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-amber-950' : INK} ${className}`}
-    >
-      {catchUp.stuck && <span className="mr-1 font-semibold">Stuck ·</span>}
-      {catchUp.ownerKind === 'unassigned' && <span data-testid="catch-up-no-owner" className="font-semibold text-red-800">{catchUp.owner}</span>}
-      {rest}
-    </p>
-  )
-}
 
 function UpdateRow({ u }: { u: CatchUpUpdate }) {
   return (

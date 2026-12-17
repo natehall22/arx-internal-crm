@@ -1,8 +1,8 @@
 import { act, render } from '@testing-library/react'
 
-import { CountTo, MotionMemoryProvider, decimalsOf, formatCount } from '@/components/ui/count-to'
+import { CountTo, decimalsOf, formatCount } from '@/components/ui/count-to'
 import { cardShowsMoney } from '@/lib/dashboard-cards'
-import { MOTION_COOKIE, MOTION_COOKIE_MAX_BYTES, clearMotionMemory, easeOutCubic, motionKey, motionFor, parseMotionCookie, previousRankOrder, rankMoves, readMotionMemory, serializeMotionCookie, tweenValue, withRemembered, writeMotionMemory } from '@/lib/count-motion'
+import { clearMotionMemory, easeOutCubic, previousRankOrder, rankMoves, readMotionMemory, tweenValue, writeMotionMemory } from '@/lib/count-motion'
 
 describe('count motion rules (pure)', () => {
   it('counts UP when the number rose and DOWN when it dropped, ending exactly on the value', () => {
@@ -46,13 +46,7 @@ describe('<CountTo>', () => {
   let frames: FrameRequestCallback[] = []
   let now = 0
   const step = (ms: number) => act(() => { now += ms; const f = frames; frames = []; f.forEach((cb) => cb(now)) })
-  const mem = (full: Record<string, number>) => Object.fromEntries(Object.entries(full).map(([k, v]) => [motionKey(k), v]))
-  const withMemory = (ui: React.ReactElement, initial: Record<string, number> = {}) => render(<MotionMemoryProvider userId="u1" initial={mem(initial)}>{ui}</MotionMemoryProvider>)
-  const cookieMemory = () => parseMotionCookie(document.cookie.split('; ').find((c) => c.startsWith(`${MOTION_COOKIE}=`))?.slice(MOTION_COOKIE.length + 1))
   beforeEach(() => {
-    jest.useFakeTimers({ doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'] })
-    document.cookie = `${MOTION_COOKIE}=; Max-Age=0; Path=/`
-    localStorage.clear()
     frames = []
     now = 0
     jest.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => { frames.push(cb); return frames.length })
@@ -60,84 +54,92 @@ describe('<CountTo>', () => {
     jest.spyOn(performance, 'now').mockImplementation(() => now)
     window.matchMedia = jest.fn().mockReturnValue({ matches: false }) as never
   })
-  afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks() })
-  const flushWrites = () => act(() => { jest.runOnlyPendingTimers() })
+  afterEach(() => jest.restoreAllMocks())
 
-  it('nothing remembered yet: the real value from the first paint (never a false 0), then remembered (short key, one write)', () => {
-    const { container } = withMemory(<><CountTo value={100} memoryKey="dash:won" /><CountTo value={7} memoryKey="dash:sent" /></>)
-    expect(container.textContent).toBe('1007')
-    expect(frames).toHaveLength(0)
-    const spy = jest.spyOn(document, 'cookie', 'set')
-    flushWrites()
-    expect(spy).toHaveBeenCalledTimes(1) // both values in ONE cookie write
-    spy.mockRestore()
-    expect(cookieMemory()).toEqual({ u: 'u1', v: { [motionKey('dash:won')]: 100, [motionKey('dash:sent')]: 7 } })
-  })
-  it('counts DOWN from the last value seen when the number dropped', () => {
-    const { container } = withMemory(<CountTo value={40} memoryKey="dash:won" />, { 'dash:won': 100 })
-    expect(container.textContent).toBe('100')
-    step(450)
-    const mid = Number(container.textContent)
+  it('animates from 0 on mount and ends exactly on the value', () => {
+    const { container } = render(<CountTo value={100} />)
+    expect(container.textContent).toContain('0')
+    expect(container.textContent).not.toContain('100') // the visible number starts at 0 (the real value waits in the screen-reader text)
+    step(300)
+    const mid = Number(container.querySelector('[aria-hidden="true"]')?.textContent)
+    expect(mid).toBeGreaterThan(0)
     expect(mid).toBeLessThan(100)
-    expect(mid).toBeGreaterThan(40)
     step(600)
-    expect(container.textContent).toBe('40')
+    expect(container.textContent).toBe('100')
   })
-  it('counts UP from the last value when it rose, and between later changes from what is shown', () => {
-    const { container, rerender } = withMemory(<CountTo value={20} memoryKey="k" />, { k: 10 })
-    expect(container.textContent).toBe('10')
+  it('while counting, a screen reader gets the real value, not the moving one', () => {
+    const { container } = render(<CountTo value={1204} />)
+    expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull()
+    expect(container.querySelector('.sr-only')?.textContent).toBe('1,204')
     step(1000)
-    expect(container.textContent).toBe('20')
-    rerender(<MotionMemoryProvider userId="u1" initial={mem({ k: 10 })}><CountTo value={5} memoryKey="k" /></MotionMemoryProvider>)
-    expect(container.textContent).toBe('20')
+    expect(container.querySelector('[aria-hidden="true"]')).toBeNull()
+    expect(container.querySelector('.sr-only')).toBeNull()
+  })
+  it('counts every time it opens (a fresh mount starts from 0 again)', () => {
+    const first = render(<CountTo value={40} />)
     step(1000)
-    expect(container.textContent).toBe('5')
+    expect(first.container.textContent).toBe('40')
+    first.unmount()
+    const second = render(<CountTo value={40} />)
+    expect(second.container.querySelector('[aria-hidden="true"]')?.textContent).toBe('0')
   })
-  it('a number that arrives after the page (a dash until the fetch lands) counts from what this person last saw, then from the latest look', () => {
-    const { container, rerender } = withMemory(<CountTo value={null} memoryKey="ops:sold" />, { 'ops:sold': 4 })
-    expect(container.textContent).toBe('—')
-    const ui = (v: number | null) => <MotionMemoryProvider userId="u1" initial={mem({ 'ops:sold': 4 })}><CountTo value={v} memoryKey="ops:sold" /></MotionMemoryProvider>
-    rerender(ui(10))
-    step(450)
-    expect(Number(container.textContent)).toBeGreaterThan(4)
-    expect(Number(container.textContent)).toBeLessThan(10)
-    step(600)
-    expect(container.textContent).toBe('10')
-    flushWrites()
-    rerender(ui(null)) // the period changes: a dash while it loads
-    expect(container.textContent).toBe('—')
-    rerender(ui(30))
-    step(450)
-    expect(Number(container.textContent)).toBeGreaterThan(10) // from the last look (10), not from the page-load value (4)
-    step(600)
-    expect(container.textContent).toBe('30')
+  it('a percent and hours count from 0 too', () => {
+    const { container } = render(<><CountTo value={42} format="percent" /><CountTo value={3.5} format="hours" /></>)
+    expect(container.textContent).toContain('0%')
+    step(1000)
+    expect(container.textContent).toBe('42%3.5 h')
   })
-  it('a number that arrives late with nothing remembered shows its real value (no count from a false 0)', () => {
-    const { container, rerender } = withMemory(<CountTo value={null} memoryKey="ops:new" />)
-    rerender(<MotionMemoryProvider userId="u1" initial={{}}><CountTo value={10} memoryKey="ops:new" /></MotionMemoryProvider>)
-    expect(container.textContent).toBe('10')
+  it('money is drawn at its real value at once on open: no animation, no held class', () => {
+    const { container } = render(<><CountTo value={5000} format="money" /><CountTo value={7} money /></>)
+    expect(container.textContent).toBe('$5,0007')
     expect(frames).toHaveLength(0)
+    expect(container.querySelector('.count-pre')).toBeNull()
   })
-  it('money: its real value at once, never remembered; a live change counts from the old value', () => {
-    const { container, rerender } = withMemory(<CountTo value={5000} format="money" memoryKey="dash:sold" />, { 'dash:sold': 4000 })
+  it('a live change counts from the old value to the new one (money too)', () => {
+    const { container, rerender } = render(<CountTo value={5000} format="money" />)
+    rerender(<CountTo value={6000} format="money" />)
     expect(container.textContent).toBe('$5,000')
-    flushWrites()
-    expect(cookieMemory()).toBeNull()
-    rerender(<MotionMemoryProvider userId="u1" initial={{}}><CountTo value={6000} format="money" memoryKey="dash:sold" /></MotionMemoryProvider>)
-    expect(container.textContent).toBe('$5,000')
+    step(300)
+    const mid = Number(container.textContent?.replace(/[$,]/g, ''))
+    expect(mid).toBeGreaterThan(5000)
+    expect(mid).toBeLessThan(6000)
     step(1000)
     expect(container.textContent).toBe('$6,000')
+    const n = render(<CountTo value={10} />)
+    step(1000)
+    n.rerender(<CountTo value={4} />)
+    step(300)
+    const down = Number(n.container.querySelector('[aria-hidden="true"]')?.textContent)
+    expect(down).toBeLessThan(10)
+    expect(down).toBeGreaterThan(4)
+    step(1000)
+    expect(n.container.textContent).toBe('4')
   })
-  it('instant (a Dollars / Sales toggle) snaps to the value: no count across modes', () => {
-    const { container } = withMemory(<CountTo value={6} instant memoryKey="k" />, { k: 1 })
+  it('a number that arrives after the page (a dash until the fetch lands) counts from 0 once', () => {
+    const { container, rerender } = render(<CountTo value={null} />)
+    expect(container.textContent).toBe('—')
+    rerender(<CountTo value={10} />)
+    expect(container.querySelector('[aria-hidden="true"]')?.textContent).toBe('0')
+    step(1000)
+    expect(container.textContent).toBe('10')
+  })
+  it('instant (a Dollars / Sales toggle) snaps to the value', () => {
+    const { container } = render(<CountTo value={6} instant />)
     expect(container.textContent).toBe('6')
     expect(frames).toHaveLength(0)
   })
   it('reduced motion: the final value at once, no frames', () => {
     window.matchMedia = jest.fn().mockReturnValue({ matches: true }) as never
-    const { container } = withMemory(<CountTo value={70} memoryKey="k" />, { k: 10 })
+    const { container } = render(<CountTo value={70} />)
     expect(container.textContent).toBe('70')
     expect(frames).toHaveLength(0)
+  })
+  it('the count lasts about 700 ms', () => {
+    const { container } = render(<CountTo value={100} />)
+    step(650)
+    expect(container.textContent).not.toBe('100')
+    step(100)
+    expect(container.textContent).toBe('100')
   })
   it('a number that could not load is a dash, never a false 0', () => {
     const { container } = render(<CountTo value={null} />)
@@ -145,45 +147,18 @@ describe('<CountTo>', () => {
   })
 })
 
-describe('memory store', () => {
-  it('another person’s cookie on a shared browser counts as nothing; junk is ignored', () => {
-    const raw = serializeMotionCookie('u1', { a: 3, b: 4 })
-    expect(motionFor(parseMotionCookie(raw), 'u1')).toEqual({ a: 3, b: 4 })
-    expect(motionFor(parseMotionCookie(raw), 'u2')).toEqual({})
-    expect(parseMotionCookie('%7Bnot json')).toBeNull()
-    expect(parseMotionCookie(encodeURIComponent(JSON.stringify({ u: 'u1', v: { a: 'x', b: 2 } })))).toEqual({ u: 'u1', v: { b: 2 } })
-  })
-  it('stays under the BYTE cap with realistic crew-uuid row keys, dropping the oldest', () => {
-    const user = '6f1c2a9e-1b7d-4c3e-9a51-2d8f0e4b7c61'
-    let m: Record<string, number> = {}
-    for (let i = 0; i < 400; i++) {
-      const crew = `${(0x10000000 + i).toString(16)}-4b2a-4c9d-8e7f-${(0x100000000000 + i * 7919).toString(16)}`
-      m = withRemembered(m, { [motionKey(`dash:crews:${crew}:hours`)]: 1234.56 + i }, user)
-      expect(serializeMotionCookie(user, m).length).toBeLessThanOrEqual(MOTION_COOKIE_MAX_BYTES)
-    }
-    expect(MOTION_COOKIE_MAX_BYTES).toBeLessThanOrEqual(2048)
-    const crew399 = `${(0x10000000 + 399).toString(16)}-4b2a-4c9d-8e7f-${(0x100000000000 + 399 * 7919).toString(16)}`
-    expect(m[motionKey(`dash:crews:${crew399}:hours`)]).toBe(1633.56) // newest kept
-    expect(Object.keys(m).length).toBeGreaterThan(50) // short keys: many metrics fit
-  })
-  it('short keys are stable and small', () => {
-    expect(motionKey('dash:crews:6f1c2a9e-1b7d-4c3e-9a51-2d8f0e4b7c61:hours')).toBe(motionKey('dash:crews:6f1c2a9e-1b7d-4c3e-9a51-2d8f0e4b7c61:hours'))
-    expect(motionKey('dash:a').length).toBeLessThanOrEqual(8)
-    expect(motionKey('dash:a')).not.toBe(motionKey('dash:b'))
-  })
-  it('sign-out clears every capitol.motion key and the cookie', () => {
+describe('what is remembered', () => {
+  it('sign-out clears every capitol.motion key (the rank order) and nothing else', () => {
     localStorage.setItem('capitol.motion.v1:u1:team-scoreboard:order', '[["a"]]')
     localStorage.setItem('other-app', 'keep')
-    document.cookie = `${MOTION_COOKIE}=${serializeMotionCookie('u1', { a: 1 })}; Path=/`
     clearMotionMemory()
     expect(localStorage.getItem('capitol.motion.v1:u1:team-scoreboard:order')).toBeNull()
     expect(localStorage.getItem('other-app')).toBe('keep')
-    expect(document.cookie).not.toContain(`${MOTION_COOKIE}=%7B`)
   })
 })
 
-describe('which cards may be remembered', () => {
-  it('any card showing dollars, or owners-only / financial, never is', () => {
+describe('which cards are money (never counted on open)', () => {
+  it('any card showing dollars, or owners-only / financial, is', () => {
     expect(cardShowsMoney({ kind: 'tile', key: 'x', label: 'X', display: 'money', value: 1, goal: null })).toBe(true)
     expect(cardShowsMoney({ kind: 'tile', key: 'win-rate', label: 'Win rate', display: 'percent', value: 40, goal: null })).toBe(false)
     expect(cardShowsMoney({ kind: 'tile', key: 'jobs-today', label: 'J', display: 'count', value: 3, goal: null })).toBe(false)

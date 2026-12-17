@@ -84,6 +84,8 @@ export default async function RootLayout({
       <head>
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="mobile-web-app-capable" content="yes" />
+        {/* Counting numbers are held back until the page runs; with scripts off the real value shows at once (components/ui/count-to.tsx). */}
+        <noscript><style>{'.count-pre{opacity:1!important;animation:none!important}'}</style></noscript>
       </head>
       <body className="overscroll-none">
         <SupportBanner />

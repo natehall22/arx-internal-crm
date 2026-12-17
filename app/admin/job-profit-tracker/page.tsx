@@ -1,6 +1,4 @@
 import { evaluateJobCollection, sumCollectedCents } from '@/lib/job-collection'
-import { MotionMemoryProvider } from '@/components/ui/count-to'
-import { motionStartFor } from '@/lib/count-motion-server'
 import { collectionInvoiceFields, loadJobInvoiceFacts, type JobInvoiceFacts } from '@/lib/job-invoice-tax'
 import { redirect } from 'next/navigation'
 import Nav from '@/components/Nav'
@@ -270,7 +268,6 @@ export default async function AdminJobProfitTrackerPage({
           </p>
         </div>
 
-        <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
         <JobProfitTable
           key={JSON.stringify(initial)}
           month={month}
@@ -305,7 +302,6 @@ export default async function AdminJobProfitTrackerPage({
             callCenter: isCallCenter(r.job),
           }))}
         />
-        </MotionMemoryProvider>
       </main>
     </div>
   )

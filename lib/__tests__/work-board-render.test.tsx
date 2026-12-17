@@ -42,11 +42,11 @@ const JOBS = [
 const live = JOBS.filter((j) => j.status !== 'cancelled' && j.id !== 'done').map((j) => j.id)
 
 const ids = (html: string) => Array.from(html.matchAll(/data-job-id="([^"]+)"/g)).map((m) => m[1])
-const markup = (view: 'list' | 'board') => rtlRender(<OpsClient initialView={view} initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />).container.innerHTML
+const markup = () => rtlRender(<OpsClient initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />).container.innerHTML
 
 /** The board as a person sees it with every development card tapped open (and its lots shown): nothing may be missing. */
-const renderExpanded = (view: 'list' | 'board') => {
-  const { container } = rtlRender(<OpsClient initialView={view} initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />)
+const renderExpanded = () => {
+  const { container } = rtlRender(<OpsClient initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />)
   for (let i = 0; i < 20; i++) {
     const closed = container.querySelector('button[aria-expanded="false"][aria-label$="Expand"]') as HTMLElement | null
     if (!closed) break
@@ -55,18 +55,18 @@ const renderExpanded = (view: 'list' | 'board') => {
   Array.from(container.querySelectorAll('button')).filter((b) => b.textContent === 'Show lots').forEach((b) => fireEvent.click(b))
   return container.innerHTML
 }
-const render = (view: 'list' | 'board') => renderExpanded(view)
+const render = () => renderExpanded()
 
 describe('Work board: rows keep what the old cards had', () => {
   it('an on-hold row has a Resume button; a To-collect row keeps Email certificate', () => {
-    const html = render('list')
+    const html = render()
     const row = (id: string) => { const i = html.indexOf(`data-job-id="${id}"`); return html.slice(i, html.indexOf('</li>', i)) }
     expect(row('hold')).toContain('Resume →')
     expect(row('collect')).toContain('Email certificate')
     expect(row('collect')).toContain('Collect payment')
   })
   it('an owner we cannot name says "Former user", never a bare mark', () => {
-    const html = rtlRender(<OpsClient initialView="list" initialJobs={[{ ...JOBS[0], owner_user_id: 'gone' }] as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} jobOwners={{ people: [], defaultOwnerId: null }} />).container.innerHTML
+    const html = rtlRender(<OpsClient initialJobs={[{ ...JOBS[0], owner_user_id: 'gone' }] as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} jobOwners={{ people: [], defaultOwnerId: null }} />).container.innerHTML
     expect(html).toContain('Former user')
     expect(html).not.toContain('>?<')
   })
@@ -74,19 +74,20 @@ describe('Work board: rows keep what the old cards had', () => {
 
 describe('Work board: no job is lost', () => {
   it('list: every open job once, no cancelled job; the recent done job is inside the Done fold', () => {
-    const got = ids(render('list'))
+    const got = ids(render())
     for (const id of [...live, 'done']) expect(got.filter((g) => g === id)).toHaveLength(1)
     expect(got).not.toContain('cancelled')
   })
 
-  it('old board: every open job once (columns + On hold lane + Done list), no cancelled job', () => {
-    const got = ids(render('board'))
-    for (const id of [...live, 'done']) expect(got.filter((g) => g === id)).toHaveLength(1)
-    expect(got).not.toContain('cancelled')
+  it('the Old board is gone: no switch, no column board, no view prop', () => {
+    const { container } = rtlRender(<OpsClient initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />)
+    expect(Array.from(container.querySelectorAll('button')).some((b) => /old board/i.test(b.textContent ?? ''))).toBe(false)
+    expect(container.querySelector('[data-column]')).toBeNull()
+    expect(container.querySelector('[data-lane]')).toBeNull()
   })
 
   it('a lot job with no sale amount that is complete is Done, not To collect', () => {
-    const html = render('list')
+    const html = render()
     const done = html.slice(html.indexOf('id="work-group-done"'))
     expect(done).toContain('data-job-id="lot-complete"')
     const collect = html.slice(html.indexOf('id="work-group-to_collect"'), html.indexOf('id="work-group-done"'))
@@ -94,7 +95,7 @@ describe('Work board: no job is lost', () => {
   })
 
   it('stage strip counts equal the jobs in each group', () => {
-    const html = render('list')
+    const html = render()
     const sections = html.split(/<section[^>]*id="work-group-/).slice(1)
     const strip = Array.from(html.matchAll(/href="#work-group-([a-z_]+)"[^>]*>[\s\S]*?<\/a>/g))
     expect(strip.length).toBe(5)
@@ -107,12 +108,12 @@ describe('Work board: no job is lost', () => {
   })
 
   it('a development is collapsed by default (lots behind a tap) and opens by itself on a filter or a flagged job', () => {
-    const html = markup('list')
+    const html = markup()
     expect(html).toContain('Oak Ridge Estates')
     // Collapsed or auto-opened (flagged job): either way the head says which, and a calm one hides its lots.
     const heads = Array.from(html.matchAll(/aria-expanded="(true|false)"[^>]*aria-label="Oak Ridge Estates[^"]*"/g)).map((m) => m[1])
     expect(heads.length).toBeGreaterThan(0)
-    const { container } = rtlRender(<OpsClient initialView="list" initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />)
+    const { container } = rtlRender(<OpsClient initialJobs={JOBS as never} orgId="o" canViewProfitability canViewCompanyTotals timeZone={TZ} />)
     const head = container.querySelector('button[aria-label^="Oak Ridge Estates"]') as HTMLElement
     const wasOpen = head.getAttribute('aria-expanded') === 'true'
     // Open only because a lot is overdue / urgent / stuck; otherwise it must start closed.

@@ -16,6 +16,7 @@ import { formatDate, formatMoney } from '@/lib/format'
 import { JOBBER_FILE_KIND_LABELS, JOBBER_FILE_KINDS, PILOT_CLIENTS, resolveMapping, scrubCardData, targetChoices, type JobberFileKind } from '@/lib/jobber-import/columns'
 import type { FileMatch } from '@/lib/jobber-import/files-match'
 import type { PlanSummary, Problem } from '@/lib/jobber-import/plan'
+import { CountTo } from '@/components/ui/count-to'
 
 type Run = {
   id: string
@@ -479,7 +480,7 @@ function Count({ label, n, sub }: { label: string; n: number; sub?: string }) {
   return (
     <div className="rounded-ui border border-surface-line bg-surface p-3">
       <p className="text-ui-sm font-semibold text-ink">{label}</p>
-      <p className="text-ui-lg font-bold tabular-nums text-ink">{n.toLocaleString()}</p>
+      <p className="text-ui-lg font-bold tabular-nums text-ink"><CountTo value={n} /></p>
       {sub ? <p className="text-ui-sm text-ink">{sub}</p> : null}
     </div>
   )

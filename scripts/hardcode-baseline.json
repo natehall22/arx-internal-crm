@@ -172,9 +172,6 @@
   "components/ops/JobPaymentsCard.tsx": {
     "timezone": 2
   },
-  "components/ops/OpsBoardJobCard.tsx": {
-    "timezone": 1
-  },
   "components/ops/OpsDashboardView.tsx": {
     "timezone": 2
   },

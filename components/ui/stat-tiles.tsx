@@ -22,7 +22,7 @@ type StatTileBase = {
 }
 /**
  * `money: true` = dollars: `value` MUST be the formatted text (a raw number is a type error), and the tile is never counted or
- * remembered. Any other number is a plain count that moves. null = the number could not be loaded: "—" (never a false 0).
+ * counted on open. Any other number is a plain count that moves. null = the number could not be loaded: "—" (never a false 0).
  */
 export type StatTile = StatTileBase &
   (
@@ -38,12 +38,11 @@ const VALUE_TONE: Record<StatTone, string> = { neutral: 'text-ink', good: 'text-
 /**
  * The ONE number-tile row (Today, Dashboard, Billing, the Customer File overview): 2 across on a phone, at most 4 across from sm up.
  * Every tile is a real number from an existing loader; give it an `href` and it is a tap target to the list behind it.
- * A tile whose `value` is a plain NUMBER (a count) moves: it counts up or down when it changes while the page is open, and from the
- * value this person last saw when the screen passes `memoryPrefix`, the page has a MotionMemoryProvider and the tile has a `key`.
- * Money and text arrive as formatted strings, so they are drawn as written, never counted or remembered.
+ * A tile whose `value` is a plain NUMBER (a count) moves: it counts up from 0 every time the page opens, and from the old number to the
+ * new one when it changes while the page is open. Money and text arrive as formatted strings, so they are drawn as written, never counted on open.
  * (Promoted from Today's KpiTiles; the old per-screen Tile/Kpi/Stat copies move onto this as their screens are restyled.)
  */
-export function StatTiles({ tiles, className, compact = false, memoryPrefix }: { tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean; /** A screen name: its keyed count tiles count from what this person last saw (needs a MotionMemoryProvider on the page). Without it a count moves only when it changes while the page is open. */ memoryPrefix?: string }) {
+export function StatTiles({ tiles, className, compact = false }: { tiles: StatTile[]; className?: string; /** Tighter padding and a smaller number; every line (change, hint) is kept. */ compact?: boolean; }) {
   return (
     <div className={cn(compact ? 'grid grid-cols-2 gap-2 sm:grid-cols-4' : 'grid grid-cols-2 gap-3 sm:grid-cols-4', className)}>
       {tiles.map((t, i) => {
@@ -53,7 +52,7 @@ export function StatTiles({ tiles, className, compact = false, memoryPrefix }: {
         const body = (
           <div className={cn(compact ? 'h-full rounded-ui border border-surface-line bg-surface px-3 py-2' : 'h-full rounded-ui border border-surface-line bg-surface p-3', t.href && 'hover:bg-surface-subtle')} title={t.value === null ? 'Couldn’t load' : undefined}>
             <p className="text-ui-sm text-ink-muted">{t.label}</p>
-            <p className={cn(compact ? 'break-words text-ui-lg font-bold tabular-nums' : 'break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'])}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} memoryKey={memoryPrefix && t.key ? `${memoryPrefix}:${t.key}` : undefined} /> : t.value)}</p>
+            <p className={cn(compact ? 'break-words text-ui-lg font-bold tabular-nums' : 'break-words text-ui-xl font-bold tabular-nums', VALUE_TONE[t.tone ?? 'neutral'])}>{t.value === null ? '—' : t.valueNode ?? (typeof t.value === 'number' && !t.money ? <CountTo value={t.value} /> : t.value)}</p>
             {change ? (
               <p data-testid="ticker-change" className={cn('text-ui-sm font-semibold', CHANGE_TONE[change.good === null ? 'none' : change.good ? 'good' : 'bad'])}>
                 {ARROW[change.dir]}{change.dir === 'flat' ? '' : ' '}{change.text}

@@ -33,7 +33,7 @@ export type WorkListContext = {
   targets: WorkBoardTargets
   owners: WorkOwners
   onSchedule: (job: OpsBoardJob) => void
-  /** Put a paused job back where it was (the same status write the old board's Resume button uses). */
+  /** Put a paused job back where it was (the same status write the job page's Resume uses). */
   onResume: (job: OpsBoardJob) => void
   /** Where "Open schedule →" goes (the install Board for service-plan companies). */
   scheduleHref: string
@@ -211,7 +211,7 @@ export function WorkList({
   doneOpen: boolean
   onDoneToggle: (open: boolean) => void
   doneOlder: number
-  /** Say "No jobs match." when nothing is listed (off under the old board, which has its own columns). */
+  /** Say "No jobs match." when nothing is listed. */
   showEmpty?: boolean
 }) {
   const open = groups.filter((g) => g.key !== 'done' && g.jobs.length > 0)

@@ -1,6 +1,4 @@
 import { requireAuth } from '@/lib/auth'
-import { MotionMemoryProvider } from '@/components/ui/count-to'
-import { motionStartFor } from '@/lib/count-motion-server'
 import { createClient } from '@/lib/supabase/server'
 import { createServiceClient } from '@/lib/supabase/service'
 import { PageShell } from '@/components/ui/page-shell'
@@ -157,7 +155,6 @@ export default async function CustomersPage({
 
   return (
     <PageShell width="detail">
-      <MotionMemoryProvider userId={profile.id} initial={motionStartFor(profile.id)}>
       <CustomersPageClient
         customers={customers}
         categories={categories}
@@ -172,7 +169,6 @@ export default async function CustomersPage({
         wonWindow={wonWindow}
         headerActions={!rep ? <NewCustomerPlan size="md" /> : null}
       />
-      </MotionMemoryProvider>
     </PageShell>
   )
 }
