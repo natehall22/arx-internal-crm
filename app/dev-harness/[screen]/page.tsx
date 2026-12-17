@@ -196,6 +196,7 @@ import QuotePriceLockCard from '@/components/admin/QuotePriceLockCard'
 import QuoteMarginCard from '@/components/admin/QuoteMarginCard'
 import QuickPricing from '@/components/proposals/QuickPricing'
 import QuoteMarginPanel from '@/components/proposals/QuoteMarginPanel'
+import FastStartSheet from '@/components/proposals/FastStartSheet'
 import ProposalSnapshotHistory from '@/components/proposals/ProposalSnapshotHistory'
 import type { QuoteView } from '@/lib/quotes/load'
 import InvoiceOnlinePayments from '@/components/billing/InvoiceOnlinePayments'
@@ -1241,6 +1242,8 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <div className="mx-auto max-w-2xl p-4"><PriceApprovalCard proposalId="harness-proposal" /></div>
     case 'price-lock-settings':
       return <div className="mx-auto max-w-2xl p-4"><QuotePriceLockCard /></div>
+    case 'fast-start-sheet':
+      return <FastStartSheet onDone={() => undefined} onClose={() => undefined} />
     case 'quote-margin-settings':
       return <div className="mx-auto max-w-2xl p-4"><QuoteMarginCard /></div>
     case 'quick-pricing':

@@ -1659,6 +1659,10 @@ const SCREENS: Screen[] = [
     await p.route('**/api/admin/quote-margin', (route) => route.fulfill(json({ settings: { panel: true, quickPricing: true, targetPercent: 30, overheadCents: 0, sodWastePercent: 0, tripMinMiles: 70, tripItemId: '11111111-2222-4333-8444-555555555555' }, tripChoices: [{ id: '11111111-2222-4333-8444-555555555555', name: 'Travel fee', rateCents: 15000 }] })))
   } },
   { name: 'quick-pricing', path: '/dev-harness/quick-pricing', ready: 'text=Services on this quote' },
+  { name: 'fast-start-sheet', path: '/dev-harness/fast-start-sheet', ready: 'text=Builder or customer', mock: async (p) => {
+    await p.route('**/api/customers/search**', (route) => route.fulfill(json({ customers: [{ id: 'b1', name: 'D.R. Horton', address_text: null, category: 'new_build' }] })))
+    await p.route('**/api/customers/b1/properties', (route) => route.fulfill(json({ ready: true, properties: [{ id: 'l1', customer_id: 'b1', community: 'Wesley Park', lot: '14', address_text: '14 Oak Ridge Ln', active: true }] })))
+  } },
   { name: 'quote-send-card', path: '/dev-harness/quote-send-card', ready: 'text=Customer approval link', mock: async (p) => {
     await p.route('**/api/proposals/harness-proposal/quote-link', (route) => route.fulfill(json({ opportunityId: 'opp-harness', customerEmail: 'pat@example.test', status: 'draft', optionalCount: 2, totalCents: 180000, deposit: { mode: 'percent', percent: 25, fixedCents: 0, overridden: false, cents: 45000 }, company: { depositMode: 'percent', depositPercent: 25, depositFixedCents: 0 }, problems: [], link: null, approval: null })))
     await p.route('**/api/opportunities/opp-harness/sale-credit', (route) => route.fulfill(json({ closerUserId: 'u1', setterUserId: '', isSelfGenerated: false, locked: false, canChange: true })))
