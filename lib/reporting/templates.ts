@@ -85,6 +85,9 @@ const RAW_TEMPLATES: ReportTemplate[] = [
     spec: base('jobs', { groupBy: 'materials_status', date: { preset: 'all' }, filters: [{ column: 'status', op: 'neq', value: 'cancelled' }] }) },
   { key: 'profit-by-job', title: 'Profit by job', group: 'Money', blurb: 'Profit before commission, job by job.', chart: 'bar', finance: true,
     spec: base('jobs', { groupBy: 'job_number', metric: { kind: 'sum', column: 'profit_before_commission' }, date: { preset: '90d' } }) },
+  // Precision Maintenance's calculator had "Builder profitability"; this is the same grouping over the CRM's own job profit (rpt_jobs).
+  { key: 'profit-by-builder', title: 'Profit by builder', group: 'Money', blurb: 'Finished jobs grouped by customer (builders and homeowners): jobs, sale amount, cost, profit before commission and margin %. Only jobs with a completed date and some cost logged count, so a job still waiting for its costs never shows as pure profit. Margin is profit ÷ sale amount, sales tax included (the same rule as the Profit and margin card).', chart: 'bar', finance: true,
+    spec: base('jobs', { groupBy: 'customer', metric: { kind: 'sum', column: 'sale_amount' }, alsoSum: ['cost_total', 'profit_before_commission'], alsoRatio: ['margin'], date: { preset: 'all' }, filters: [{ column: 'completed_at', op: 'gte', value: '2000-01-01' }, { column: 'status', op: 'neq', value: 'cancelled' }, { column: 'cost_total', op: 'gt', value: 0 }] }) },
   { key: 'profit-by-month', title: 'Profit by month', group: 'Money', blurb: 'Profit before commission over time.', chart: 'line', finance: true,
     spec: base('jobs', { groupBy: '@month', metric: { kind: 'sum', column: 'profit_before_commission' }, date: { preset: 'ytd' }, sortDesc: false }) },
   { key: 'cost-overruns', title: 'Costliest jobs', group: 'Money', blurb: 'Jobs with the highest total cost — spot overruns.', chart: 'none', finance: true,
