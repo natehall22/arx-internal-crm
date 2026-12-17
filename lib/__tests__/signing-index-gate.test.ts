@@ -6,7 +6,6 @@ jest.mock('next/navigation', () => ({ redirect: (to: string) => { throw Object.a
 jest.mock('@/components/Nav', () => ({ __esModule: true, default: () => null }))
 jest.mock('@/lib/auth', () => ({ requireAuth: jest.fn(async () => ({ authUser: { id: 'u1' }, profile: { id: 'u1', org_id: 'o1', role: 'sales_rep', custom_role_id: null } })) }))
 jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
-jest.mock('@/lib/count-motion-server', () => ({ motionStartFor: () => ({}) }))
 jest.mock('@/lib/sales-doc-access', () => ({ resolveSalesDocAccessBarred: jest.fn() }))
 jest.mock('@/lib/effective-permissions', () => ({
   resolveEffectivePermissionNames: jest.fn(),
