@@ -46,7 +46,7 @@ describe('dashboard cards that moved to Today reach the same people', () => {
 
   it('visits left from earlier days + visits with no crew: ops and owner, service-plan companies, same category scope', () => {
     expect(src).toMatch(/const visitCardsOn = kind === 'ops' \|\| kind === 'owner'/)
-    expect(src).toContain('visitsOn && visitCardsOn ? Promise.all([')
+    expect(src).toContain('visitsOn && visitCardsOn ? () => Promise.all([')
     expect(src).toMatch(/loadCarriedOverVisitsQueue\(admin, profile\.org_id, new Date\(\), undefined, categoryScopeOf\(profile\)\)/)
     expect(src).toMatch(/loadUnassignedVisitsQueue\(admin, profile\.org_id, new Date\(\), undefined, categoryScopeOf\(profile\)\)/)
     expect(src).toContain("loadFailedQueue('carried-over-visits'")
@@ -56,7 +56,7 @@ describe('dashboard cards that moved to Today reach the same people', () => {
   })
 
   it('unanswered texts reach office staff (ops) company-wide without the owner-only link; owners keep them in the owner list', () => {
-    expect(src).toMatch(/kind === 'ops' \? loadSmsInboxQueue\(admin, profile\.org_id\)/)
+    expect(src).toMatch(/kind === 'ops' \? \(\) => loadSmsInboxQueue\(admin, profile\.org_id\)/)
     expect(src).toMatch(/href: ''/)
   })
 

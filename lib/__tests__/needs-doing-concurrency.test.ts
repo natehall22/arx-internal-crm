@@ -1,22 +1,31 @@
 /** @jest-environment node */
 /**
- * lib/needs-doing.ts loadTodayQueues runs its reads side by side (one wait for the slowest, not the sum). Pins: every independent
- * read has STARTED before any of them answers; the cards come out in the same order whichever read answers first; the two chained
- * reads still wait for their gate (door collections on the money answer, reminders on "may make a visit"); and a read with no
- * catch of its own still fails the call.
+ * lib/needs-doing.ts loadTodayQueues runs its reads side by side, at most TODAY_QUEUE_CONCURRENCY at a time (so several people
+ * opening Today cannot exhaust the database API's pool). Pins: the cap holds and is filled; every read still runs; the cards come
+ * out in the same order whichever read answers first; the chained reads wait for their gate (unpaid / door collections on the
+ * money answer, reminders on "may make a visit") and the gates sit outside the cap; a read with no catch of its own still fails.
  */
 const q = (id: string, count = 1) => ({ id, title: id, count, items: [], empty: 'none' })
 
 const started: string[] = []
+let inFlight = 0
+let maxInFlight = 0
+const GATES = new Set(['can-bill', 'plan-access'])
 let release: () => void = () => {}
 let gate = new Promise<void>((r) => (release = r))
 /** Per-read delay so the reads answer in the reverse of the order they were asked. */
 const order = new Map<string, number>()
 const slow = <T,>(id: string, value: T) => async (): Promise<T> => {
   started.push(id)
-  await gate
-  await new Promise((r) => setTimeout(r, Math.max(0, 40 - (order.get(id) ?? 0))))
-  return value
+  const counted = !GATES.has(id)
+  if (counted) maxInFlight = Math.max(maxInFlight, ++inFlight)
+  try {
+    await gate
+    await new Promise((r) => setTimeout(r, Math.max(0, 40 - (order.get(id) ?? 0))))
+    return value
+  } finally {
+    if (counted) inFlight -= 1
+  }
 }
 let ownerThrows = false
 
@@ -32,9 +41,14 @@ jest.mock('@/lib/today', () => ({
   loadOpsQueues: () => slow('ops', [q('ops-a')])(),
   loadOwnerExceptions: async () => {
     started.push('owner')
-    await gate
-    if (ownerThrows) throw new Error('owner list failed')
-    return [q('owner-a'), q('owner-b')]
+    maxInFlight = Math.max(maxInFlight, ++inFlight)
+    try {
+      await gate
+      if (ownerThrows) throw new Error('owner list failed')
+      return [q('owner-a'), q('owner-b')]
+    } finally {
+      inFlight -= 1
+    }
   },
   loadServiceVisitQueues: () => slow('visits', [q('todays-visits')])(),
   loadFailedQueue: (id: string) => ({ id, title: id, count: 0, items: [], empty: 'x couldn’t load. Try again.' }),
@@ -62,7 +76,7 @@ jest.mock('@/lib/reminders', () => ({ canSeeAllReminders: () => true, listRemind
 jest.mock('@/lib/service-billing-db', () => ({ loadUnpaidInvoices: async () => ({ rows: [] }) }))
 jest.mock('@/lib/project-tools/org-today', () => ({ orgTodayYmd: async () => '2026-12-01' }))
 
-import { loadTodayQueues } from '@/lib/needs-doing'
+import { loadTodayQueues, TODAY_QUEUE_CONCURRENCY } from '@/lib/needs-doing'
 
 const allOn = { servicePlans: true, projectTools: true, timeTracking: true, customerMessages: true, quickbooks: true, onlinePayments: true, insurance: true, aiConnectorWrites: true, reminders: true }
 const orgProfile = { features: allOn, today: {}, terms: {} } as never
@@ -72,6 +86,8 @@ const flush = () => new Promise((r) => setTimeout(r, 0))
 
 beforeEach(() => {
   started.length = 0
+  inFlight = 0
+  maxInFlight = 0
   order.clear()
   ownerThrows = false
   gate = new Promise<void>((r) => (release = r))
@@ -80,16 +96,20 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks())
 
 describe('Today reads run side by side', () => {
-  it('owner: every independent read starts before any answers; chained reads wait for their gate', async () => {
+  it('owner: at most TODAY_QUEUE_CONCURRENCY reads in flight (cap filled), the gates outside it, every read still runs', async () => {
+    expect(TODAY_QUEUE_CONCURRENCY).toBeGreaterThanOrEqual(6)
+    expect(TODAY_QUEUE_CONCURRENCY).toBeLessThanOrEqual(8)
     const done = loadTodayQueues({} as never, profile, { kind: 'owner', perms, orgProfile })
     await flush()
-    // The gates (money answer, visit access) and every independent read are in flight at once…
-    expect(new Set(started)).toEqual(new Set(['commission', 'blocked', 'can-bill', 'qb', 'qb-stuck', 'shifts', 'reversals', 'claims', 'carried', 'unassigned', 'visits', 'owner', 'needs-you', 'ai', 'plan-access', 'crew-not-done']))
-    // …and the chained ones have not started: they wait for the answer they need.
-    for (const chained of ['unpaid', 'door', 'reminders-mine', 'reminders-others']) expect(started).not.toContain(chained)
+    // The two gates run beside the cap. The first TODAY_QUEUE_CONCURRENCY slots are taken (longest chains first): four reads plus
+    // the unpaid and door-collections slots, which wait on the money gate. Nothing past the cap has started.
+    expect(new Set(started)).toEqual(new Set(['can-bill', 'plan-access', 'needs-you', 'owner', 'commission', 'blocked']))
     release()
     const r = await done
-    expect(started).toEqual(expect.arrayContaining(['unpaid', 'door', 'reminders-mine', 'reminders-others']))
+    // Never more than the cap (+1: the office-visits slot reads its two lists together, as it always did).
+    expect(maxInFlight).toBeLessThanOrEqual(TODAY_QUEUE_CONCURRENCY + 1)
+    expect(maxInFlight).toBeGreaterThanOrEqual(TODAY_QUEUE_CONCURRENCY - 2)
+    for (const id of ['commission', 'blocked', 'qb', 'qb-stuck', 'shifts', 'reversals', 'claims', 'carried', 'unassigned', 'visits', 'ai', 'crew-not-done', 'unpaid', 'door', 'reminders-mine', 'reminders-others']) expect(started).toContain(id)
     // The chained reads got their gate's answer (money true from canBillService, canMakeVisit true from plan access).
     expect(r.queues.map((x) => x.id)).toEqual(expect.arrayContaining(['unpaid-true', 'door', 'reminders-mine-true', 'reminders-others-true']))
   })

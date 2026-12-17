@@ -94,10 +94,14 @@ export default async function OpsPage() {
             }
           })
       : Promise.resolve(),
-    selectJobsWithOwner<{ id: string }>(admin, profile.org_id, jobIds, 'id').then(
-      (rows) => { for (const r of rows) ownerById.set(r.id, r.owner_user_id) },
-      (error) => { console.warn('[ops board] could not read job owners; using the company default', error) },
-    ),
+    (async () => {
+      try {
+        const rows = await selectJobsWithOwner<{ id: string }>(admin, profile.org_id, jobIds, 'id')
+        for (const r of rows) ownerById.set(r.id, r.owner_user_id)
+      } catch (error) {
+        console.warn('[ops board] could not read job owners; using the company default', error)
+      }
+    })(),
   ])
   const categories = await categoriesPromise
 
