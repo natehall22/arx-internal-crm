@@ -19,6 +19,7 @@ import { acceptedSoFar, acceptedValueAllTime, computeProposalStats, proposalTile
 import type { TickerWindows } from '@/lib/ticker-windows'
 import { useOrgProfile } from '@/hooks/useOrgFeatures'
 import { userCanDeleteProposal } from '@/lib/proposal-delete-access'
+import NewQuoteActions from '@/components/proposals/NewQuoteActions'
 
 interface Proposal {
   id: string
@@ -167,7 +168,7 @@ function ProposalsPageInner() {
     <div className="min-h-screen bg-surface-subtle">
       <Nav />
       <main className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-6">
-        <PageHeader title={`${word}s`} subtitle={`Create and manage customer ${word.toLowerCase()}s`} actions={<Button asChild><Link href="/proposals/builder">{`New ${word.toLowerCase()}`}</Link></Button>} />
+        <PageHeader title={`${word}s`} subtitle={`Create and manage customer ${word.toLowerCase()}s`} actions={<NewQuoteActions word={word} />} />
         {error ? <p role="alert" className="text-ui-base text-danger">{error}</p> : null}
         <section aria-label={`${word}s at a glance`}><StatTiles tiles={tiles} /></section>
         {showFinancials && !loading && !error ? <p className="text-ui-base text-ink-muted">{`Accepted value, all time: ${formatMoney(acceptedValue)}`}</p> : null}
