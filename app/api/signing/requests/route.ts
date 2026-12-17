@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { checkAgreementSend, linkDevelopmentAgreement } from '@/lib/development-agreements-db'
 import { voidRequest } from '@/lib/signing/requests/sign'
 import { firstForeignRef } from '@/lib/supabase/org-db'
-import { canSendDocuments, canViewDocuments } from '@/lib/signing/access'
+import { canSendDocuments, signingReadScope } from '@/lib/signing/access'
 import { listSigningRequests } from '@/lib/signing/requests/list'
 import { createRequest, inviteSigners, type NewSigner } from '@/lib/signing/requests/db'
 import { adoptUploadedPdf } from '@/lib/signing/requests/store'
@@ -24,8 +24,9 @@ export async function GET(request: NextRequest) {
   const g = await staffSigningGate(null)
   if ('error' in g) return g.error
   // contracts:view sees the company's documents; a sender without it sees only their own; anyone else nothing.
-  const seeAll = await canViewDocuments(g.admin, g.profile)
-  if (!seeAll && !(await canSendDocuments(g.admin, g.profile))) return json({ error: 'Forbidden' }, 403)
+  const scope = await signingReadScope(g.admin, g.profile)
+  if (!scope) return json({ error: 'Forbidden' }, 403)
+  const seeAll = scope === 'all'
   const url = new URL(request.url)
   const listed = await listSigningRequests(g.admin, { orgId: g.profile.org_id as string, userId: g.userId, seeAll, customerId: url.searchParams.get('customerId'), limit: Number(url.searchParams.get('limit')) || 100 })
   if (!listed.ok) return json({ ready: false, requests: [] })

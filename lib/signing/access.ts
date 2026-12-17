@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-import { effectiveHasPermission, resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { effectiveHasPermission, resolveEffectivePermissionNames, type EffectivePermissionsResult } from '@/lib/effective-permissions'
+import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 
 /**
  * Who may act on a document that is out for signature (through the permission model, no role list of its own):
@@ -34,6 +35,33 @@ export async function canManageTemplates(admin: SupabaseClient, user: { id: stri
 /** Reading the company's sent documents (list, detail, files): `contracts:view`. A sender also sees their own (see `canReadRequest`). */
 export async function canViewDocuments(admin: SupabaseClient, user: { id: string; role: string; custom_role_id?: string | null }): Promise<boolean> {
   return effectiveHasPermission(await resolveEffectivePermissionNames(admin, user.id, user), 'contracts:view')
+}
+
+/**
+ * THE rule for who may read the company's sent forms as staff (the Forms list API, the /signing page, Today's queue): never a person
+ * barred from sales documents (field roles); `contracts:view` reads them all ('all'); `contracts:send` alone reads only the ones they
+ * sent ('own'); anyone else null. Pass `perms` when already loaded to skip a second read. A failed read says null.
+ */
+export type SigningReadScope = 'all' | 'own' | null
+export async function signingReadScope(admin: SupabaseClient, user: { id: string; role: string; custom_role_id?: string | null }, perms?: EffectivePermissionsResult): Promise<SigningReadScope> {
+  try {
+    if (await resolveSalesDocAccessBarred(admin, user.id, user)) return null
+    const p = perms ?? (await resolveEffectivePermissionNames(admin, user.id, user))
+    if (effectiveHasPermission(p, 'contracts:view')) return 'all'
+    return effectiveHasPermission(p, 'contracts:send') ? 'own' : null
+  } catch {
+    return null
+  }
+}
+
+/** Settings -> Forms (saved forms setup): a template manager (`teams:manage`) who can also reach the Forms page (`signingReadScope`'s send rule), so the entry is never a dead end. */
+export async function mayManageSavedForms(admin: SupabaseClient, user: { id: string; role: string; custom_role_id?: string | null }): Promise<boolean> {
+  try {
+    const perms = await resolveEffectivePermissionNames(admin, user.id, user)
+    return effectiveHasPermission(perms, 'teams:manage') && (await signingReadScope(admin, user, perms)) !== null && effectiveHasPermission(perms, 'contracts:send')
+  } catch {
+    return false
+  }
 }
 
 /**

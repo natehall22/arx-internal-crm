@@ -5,10 +5,12 @@ import type { WaitingForSignature } from '@/lib/signing/waiting'
 
 /**
  * Today's "Waiting for a signature" queue: customer, form, sent date; a row opens that form's status (resend, remind, void).
- * Renders nothing when the list is empty. The caller (loadWaitingForSignature) has already decided who may see it.
+ * With nothing waiting: nothing, or a slim Forms link for people who may open the page. The caller (loadWaitingForSignature) has already decided who may see it.
  */
-export default function WaitingForSignatureCard({ items, total }: { items: WaitingForSignature[]; total: number }) {
-  if (items.length === 0) return null
+export default function WaitingForSignatureCard({ items, total, mayOpenForms = false }: { items: WaitingForSignature[]; total: number; /** Allowed to open the Forms page: with nothing waiting they get a slim link to it. */ mayOpenForms?: boolean }) {
+  if (items.length === 0) {
+    return mayOpenForms ? <Link href="/signing" aria-label="Forms" className="inline-flex min-h-tap items-center self-start text-ui-sm font-semibold text-ink underline">Forms: send one or see what was sent</Link> : null
+  }
   return (
     <Card aria-label="Waiting for a signature">
       <CardHeader>
@@ -29,7 +31,7 @@ export default function WaitingForSignatureCard({ items, total }: { items: Waiti
             </li>
           ))}
         </ul>
-        <Link href="/signing" className="mt-1 inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline">
+        <Link href={total > items.length ? '/signing?show=waiting' : '/signing'} className="mt-1 inline-flex min-h-tap items-center text-ui-sm font-semibold text-ink underline">
           {total > items.length ? `See all ${total}` : 'See all forms'}
         </Link>
       </CardContent>

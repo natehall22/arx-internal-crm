@@ -184,3 +184,7 @@ have caught, add ONE line here (date, pattern, the check that would have caught 
 - 2026-12-16 · Memory keys per table cell multiply (people x columns) and one scoreboard can fill the 2 KB motion cookie and evict every headline number. Remember headline numbers only; table cells count on a live change.
 - 2026-12-16 · Decide dollars from the money flag (`k.money`, `StatTile.money`), never from a label containing `$`.
 - 2026-12-16 · A harness `selectOption`/click can run before hydration and be silently dropped, so the next wait hangs. Wrap the action and its first assertion in `expect(...).toPass` (like done-view). Before blaming a fixture date, check whether the screen reads the harness's fixed window (`HARNESS_WEEK`) or the real clock.
+- 2026-12-16 · A page-size cap applied before a filter hides the oldest matching rows (100 newest forms, signed ones crowded out waiting ones). Filter inside the query, then cap.
+- 2026-12-16 · A Settings entry shown to a permission the target page does not accept is a dead end. The entry's gate must be at least as strict as the page's gate.
+- 2026-12-16 · Taking a page out of the menu leaves people who still need it with no way in. Decide the replacement route (a link on Today) for every role that had it before.
+- 2026-12-16 · A deep link (?open=id) that expands a row must also scroll it into view and be tapped in a phone test; "starts expanded" alone is not "opened".
