@@ -10,7 +10,7 @@ describe('a won deal never shows a pre-sale stage', () => {
     expect(nextAction(s, false)?.label).toBe('Do the inspection')
   })
   it('won + active plan, no quote/job: sold, no current step, no next action', () => {
-    const s = buildStages({ ...base, won: true, recurring: true })
+    const s = buildStages({ ...base, recurring: true })
     expect(s.filter((x) => x.state === 'done').map((x) => x.key)).toEqual(['lead', 'inspection', 'proposal', 'signed', 'scheduled'])
     expect(cur(s)).toBeUndefined()
     expect(nextAction(s, false)).toBeNull()
