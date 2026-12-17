@@ -10,6 +10,7 @@ import {
 } from '@/lib/comp-plan-defaults'
 import { compPlanRoleLabel } from '@/lib/comp-plan-roles'
 import { formatDate } from '@/lib/format'
+import { mapLimit } from '@/lib/map-limit'
 import {
   collectParticipants,
   hasResolvableCompPlanForUserOnDate,
@@ -143,17 +144,24 @@ async function loadSaleDatePlanGaps(
   const paid = new Set<string>()
   const projectIds = Array.from(new Set(allJobs.map((j) => j.project_id).filter((v): v is string => Boolean(v))))
   const oppIdByProject = new Map<string, string>()
-  for (let i = 0; i < allJobs.length; i += ID_CHUNK) {
-    const ids = allJobs.slice(i, i + ID_CHUNK).map((j) => j.id)
-    const { data, error } = await admin.from('payroll_job_snapshots').select('job_id').eq('org_id', orgId).in('job_id', ids)
-    if (error) throw error
-    for (const r of data ?? []) paid.add(r.job_id as string)
-  }
-  for (let i = 0; i < projectIds.length; i += ID_CHUNK) {
-    const { data, error } = await admin.from('projects').select('id, opportunity_id').eq('org_id', orgId).in('id', projectIds.slice(i, i + ID_CHUNK))
-    if (error) throw error
-    for (const p of data ?? []) if (p.opportunity_id) oppIdByProject.set(p.id as string, p.opportunity_id as string)
-  }
+  // Paid-job snapshots and the jobs' projects are independent reads: run them together (same chunks, same fail-closed checks).
+  await Promise.all([
+    (async () => {
+      for (let i = 0; i < allJobs.length; i += ID_CHUNK) {
+        const ids = allJobs.slice(i, i + ID_CHUNK).map((j) => j.id)
+        const { data, error } = await admin.from('payroll_job_snapshots').select('job_id').eq('org_id', orgId).in('job_id', ids)
+        if (error) throw error
+        for (const r of data ?? []) paid.add(r.job_id as string)
+      }
+    })(),
+    (async () => {
+      for (let i = 0; i < projectIds.length; i += ID_CHUNK) {
+        const { data, error } = await admin.from('projects').select('id, opportunity_id').eq('org_id', orgId).in('id', projectIds.slice(i, i + ID_CHUNK))
+        if (error) throw error
+        for (const p of data ?? []) if (p.opportunity_id) oppIdByProject.set(p.id as string, p.opportunity_id as string)
+      }
+    })(),
+  ])
   const oppIds = Array.from(new Set(Array.from(oppIdByProject.values())))
   const oppById = new Map<string, { owner_user_id: string | null; setter_user_id: string | null }>()
   for (let i = 0; i < oppIds.length; i += ID_CHUNK) {
@@ -168,7 +176,26 @@ async function loadSaleDatePlanGaps(
   const userById = new Map(users.map((u) => [u.id, u]))
   const covered = (userId: string, ymd: string) =>
     assignments.some((a) => a.user_id === userId && a.effective_from <= ymd && (a.effective_to === null || a.effective_to >= ymd))
-  const engineCache = new Map<string, boolean>()
+  // The engine's own lookup for every (person, sale date) no assignment covers, read side by side up front; the loop below then
+  // walks the jobs in the same order as before, so the list and its order do not change.
+  const uncovered: Array<{ userId: string; ymd: string }> = []
+  const seenKeys = new Set<string>()
+  for (const job of jobs) {
+    const ymd = job.sale_date.slice(0, 10)
+    const oppId = job.project_id ? oppIdByProject.get(job.project_id) : undefined
+    for (const participant of collectParticipants(job, oppId ? oppById.get(oppId) ?? null : null)) {
+      if (!userById.get(participant.userId)) continue
+      if (resolveProducerOverrideAmount(overrides.get(producerOverrideKey(job.id, participant.userId, producerStorageRoleForParticipant(participant.role))), 0)) continue
+      if (covered(participant.userId, ymd)) continue
+      const key = `${participant.userId}|${ymd}`
+      if (!seenKeys.has(key)) {
+        seenKeys.add(key)
+        uncovered.push({ userId: participant.userId, ymd })
+      }
+    }
+  }
+  const engineAnswers = await mapLimit(uncovered, 8, (u) => hasResolvableCompPlanForUserOnDate(admin, orgId, u.userId, u.ymd))
+  const engineCache = new Map<string, boolean>(uncovered.map((u, i) => [`${u.userId}|${u.ymd}`, engineAnswers[i]]))
   const byRole = new Map<string, PayPlanGap>()
   for (const job of jobs) {
     const ymd = job.sale_date.slice(0, 10)
@@ -180,7 +207,6 @@ async function loadSaleDatePlanGaps(
       if (resolveProducerOverrideAmount(overrides.get(producerOverrideKey(job.id, participant.userId, producerStorageRoleForParticipant(participant.role))), 0)) continue
       if (covered(participant.userId, ymd)) continue
       const key = `${participant.userId}|${ymd}`
-      if (!engineCache.has(key)) engineCache.set(key, await hasResolvableCompPlanForUserOnDate(admin, orgId, participant.userId, ymd))
       if (engineCache.get(key)) continue
       const gap =
         byRole.get(user.role) ??

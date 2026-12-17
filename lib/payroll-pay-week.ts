@@ -12,7 +12,8 @@ import { loadEndedPlanPeople, loadPayPlanGaps } from '@/lib/comp-plan-defaults-d
 import { roundMoney } from '@/lib/money'
 import { loadPeriodAdjustments, type PayrollAdjustment } from '@/lib/payroll-adjustments'
 import { loadOpenDisputes } from '@/lib/payroll-disputes'
-import { loadHourlyRoster, loadPlanForWeek, loadWeekPeople, type HourlyRosterRow } from '@/lib/payroll-hours'
+import { loadHourlyRoster, loadPlanForWeek, loadWeekPeople, PLAN_READ_CONCURRENCY, type HourlyRosterRow, type PlanDayCache } from '@/lib/payroll-hours'
+import { mapLimit } from '@/lib/map-limit'
 import { planPayrollPeriod, type PlannedPayoutRow, type WaitingJob } from '@/lib/payroll-period-materialization'
 import { advanceOutstanding, describeAdvanceRule, loadAdvances, planAdvanceRecoveries, type AdvanceRow, type RecoveryItem } from '@/lib/payroll-advances'
 import { buildMultiStateWarnings, loadPayrollStates } from '@/lib/payroll-state-warnings'
@@ -355,15 +356,15 @@ async function loadNames(admin: SupabaseClient, orgId: string, ids: string[]) {
 }
 
 /** Per-unit pay computed live from the comp plans (an open week). `leftOrSaved` = people who may have left mid-week. */
-export async function computeUnitEarnings(admin: SupabaseClient, orgId: string, period: PayWeekPeriod, userIds: string[], leftOrSaved: Set<string> = new Set(), plansSeen?: Map<string, Record<string, unknown> | null>): Promise<UnitEarnings> {
+export async function computeUnitEarnings(admin: SupabaseClient, orgId: string, period: PayWeekPeriod, userIds: string[], leftOrSaved: Set<string> = new Set(), plansSeen?: Map<string, Record<string, unknown> | null>, planCache?: PlanDayCache): Promise<UnitEarnings> {
   const out: UnitEarnings = new Map()
   if (userIds.length === 0) return out
   const window = { startIso: period.windowStartIso, endIso: new Date(period.cutoffAt).toISOString() }
-  for (const userId of userIds) {
-    const assignment = await loadPlanForWeek(admin, userId, orgId, period.cutoffAt, { leftOrSaved: leftOrSaved.has(userId), clock: period.clock })
+  // Read side by side (a few people at a time), then recorded in the userIds order, as the one-by-one loop did.
+  const perUser = await mapLimit(userIds, PLAN_READ_CONCURRENCY, async (userId) => {
+    const assignment = await loadPlanForWeek(admin, userId, orgId, period.cutoffAt, { leftOrSaved: leftOrSaved.has(userId), clock: period.clock, cache: planCache })
     const plan = assignment?.comp_plans as Record<string, unknown> | null
-    plansSeen?.set(userId, plan ?? null)
-    if (!plan) continue
+    if (!plan) return { plan: null, res: null }
     const res = await computePeriodUnitEarningsForUser(admin, {
       orgId,
       userId,
@@ -376,8 +377,13 @@ export async function computeUnitEarnings(admin: SupabaseClient, orgId: string, 
       startIso: window.startIso,
       endIso: window.endIso,
     })
+    return { plan, res }
+  })
+  userIds.forEach((userId, i) => {
+    const { plan, res } = perUser[i]
+    plansSeen?.set(userId, plan ?? null)
     if (res && res.total > 0) out.set(userId, { total: res.total, detail: res })
-  }
+  })
   return out
 }
 
@@ -385,9 +391,9 @@ export async function computeUnitEarnings(admin: SupabaseClient, orgId: string, 
  * Per-unit pay for a week. An OPEN week is computed live; an approved week reads what was stored at approval and is never
  * recalculated. A week locked before per-unit pay was frozen (no `unitsFrozen`) keeps the old live calculation.
  */
-export async function loadWeekUnitEarnings(admin: SupabaseClient, orgId: string, period: PayWeekPeriod, userIds: string[], leftOrSaved: Set<string> = new Set(), plansSeen?: Map<string, Record<string, unknown> | null>): Promise<UnitEarnings> {
+export async function loadWeekUnitEarnings(admin: SupabaseClient, orgId: string, period: PayWeekPeriod, userIds: string[], leftOrSaved: Set<string> = new Set(), plansSeen?: Map<string, Record<string, unknown> | null>, planCache?: PlanDayCache): Promise<UnitEarnings> {
   if (period.status !== 'open' && period.unitsFrozen) return loadStoredUnitEarnings(admin, orgId, period.id, userIds)
-  return computeUnitEarnings(admin, orgId, period, userIds, leftOrSaved, plansSeen)
+  return computeUnitEarnings(admin, orgId, period, userIds, leftOrSaved, plansSeen, planCache)
 }
 
 export type MinimumAsk = { userId: string; minimum: number; commission: number; topUp: number }
@@ -407,7 +413,8 @@ export async function loadWeekMinimums(
   people: Array<{ id: string; active: boolean }>,
   /** Each person's lines for the week WITHOUT a minimum line (composeWeek), from which the plan's basis is summed. */
   linesByUser: Map<string, PayWeekLine[]>,
-  plans: Map<string, Record<string, unknown> | null> = new Map()
+  plans: Map<string, Record<string, unknown> | null> = new Map(),
+  planCache?: PlanDayCache
 ): Promise<{ minimums: WeekMinimum[]; asks: MinimumAsk[]; notMet: Set<string> }> {
   const decisions = await loadMinimumDecisions(admin, orgId, period.id)
   if (period.status !== 'open') {
@@ -420,12 +427,13 @@ export async function loadWeekMinimums(
   const asks: MinimumAsk[] = []
   const notMet = new Set<string>()
   const days = periodLength(period)
+  // Plans not already read this request, side by side; judged below in the people order.
+  const unread = people.filter((p) => plans.get(p.id) === undefined)
+  const read = await mapLimit(unread, PLAN_READ_CONCURRENCY, async (p) => ((await loadPlanForWeek(admin, p.id, orgId, period.cutoffAt, { leftOrSaved: !p.active, clock: period.clock, cache: planCache }))?.comp_plans as Record<string, unknown> | null) ?? null)
+  const readPlans = new Map(unread.map((p, i) => [p, read[i]] as const))
   for (const p of people) {
     let plan = plans.get(p.id)
-    if (plan === undefined) {
-      const a = await loadPlanForWeek(admin, p.id, orgId, period.cutoffAt, { leftOrSaved: !p.active, clock: period.clock })
-      plan = (a?.comp_plans as Record<string, unknown> | null) ?? null
-    }
+    if (plan === undefined) plan = readPlans.get(p) ?? null
     const rule = parseWeeklyMinimum(plan?.weekly_minimum)
     if (!rule) continue
     const commission = minimumBasisTotal(linesByUser.get(p.id) ?? [], rule.basis)
@@ -504,25 +512,33 @@ export type PayWeekFull = {
   recoveries: RecoveryItem[]
 }
 
-export async function loadPayWeek(admin: SupabaseClient, orgId: string, now: Date, periodId?: string | null): Promise<PayWeek> {
-  return (await loadPayWeekFull(admin, orgId, now, periodId)).week
+type BonusRow = { id: string; user_id: string; bonus_type: string; amount: number; description: string | null; status: string }
+type StuckBonus = BonusRow & { fromWeek?: string }
+
+/** Bonuses the setter-ramp sync dropped into an already-approved week can never be paid there: an open week shows them instead. */
+async function loadStuckBonuses(admin: SupabaseClient, orgId: string, period: PayWeekPeriod): Promise<StuckBonus[]> {
+  const out: StuckBonus[] = []
+  const { data: stuck } = await admin.from('payroll_bonus_lines').select('id, user_id, bonus_type, amount, description, status, payroll_period_id').eq('org_id', orgId).eq('status', 'pending_approval').neq('payroll_period_id', period.id).limit(200)
+  const pids = Array.from(new Set((stuck ?? []).map((b) => b.payroll_period_id as string)))
+  const pstat = new Map<string, { status: string; cutoff: string }>()
+  if (pids.length) {
+    const { data: ps } = await admin.from('payroll_periods').select('id, status, cutoff_at').eq('org_id', orgId).in('id', pids)
+    for (const x of ps ?? []) pstat.set(x.id as string, { status: x.status as string, cutoff: x.cutoff_at as string })
+  }
+  for (const b of stuck ?? []) {
+    const ps = pstat.get(b.payroll_period_id as string)
+    if (ps && (ps.status === 'locked' || ps.status === 'paid')) out.push({ ...(b as unknown as BonusRow), fromWeek: cutoffYmd(ps.cutoff, period.clock) })
+  }
+  return out
 }
 
-/** The week plus the plan and per-unit pay it was built from — what Approve commits, so preview and Approve share one read. */
-export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now: Date, periodId?: string | null): Promise<PayWeekFull> {
-  const schedule = await loadPayWeekSchedule(admin, orgId)
-  // Commission changes waiting (an approval was running when hours were paid): put them on the open week before it is shown.
-  const { retryDueCommissionChanges } = await import('@/lib/payroll-commission-change')
-  await retryDueCommissionChanges(admin, orgId).catch((error) => console.error('[pay week] commission change retry failed', { orgId, error }))
-  const period = await resolvePayWeekPeriod(admin, orgId, now, periodId, schedule)
-  const draft = period.status === 'open'
-
+/** The week's commission rows: a draft week is planned (the one calculation Approve runs); an approved week reads its stored lines. */
+async function loadWeekRows(admin: SupabaseClient, orgId: string, period: PayWeekPeriod, draft: boolean, now: Date) {
   let rows: WeekInputs['rows'] = []
   let fullPlan: PayWeekFull['plan'] = null
   let waiting: WaitingJob[] = []
   let conflictJobIds: string[] = []
   let backlog = { jobs: 0, amount: 0, since: period.weekStart }
-
   if (draft) {
     const plan = await planPayrollPeriod(admin, { orgId, periodId: period.id, includeWaiting: true, timeZone: period.clock.timeZone, lateFundingUntil: period.lateFundingUntil, now })
     fullPlan = plan
@@ -550,57 +566,71 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
     if (error) throw error
     rows = (data ?? []) as WeekInputs['rows']
   }
+  return { rows, fullPlan, waiting, conflictJobIds, backlog }
+}
 
+export async function loadPayWeek(admin: SupabaseClient, orgId: string, now: Date, periodId?: string | null): Promise<PayWeek> {
+  return (await loadPayWeekFull(admin, orgId, now, periodId)).week
+}
+
+/** The week plus the plan and per-unit pay it was built from — what Approve commits, so preview and Approve share one read. */
+export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now: Date, periodId?: string | null): Promise<PayWeekFull> {
+  const schedule = await loadPayWeekSchedule(admin, orgId)
+  // Commission changes waiting (an approval was running when hours were paid): put them on the open week before it is shown.
+  const { retryDueCommissionChanges } = await import('@/lib/payroll-commission-change')
+  await retryDueCommissionChanges(admin, orgId).catch((error) => console.error('[pay week] commission change retry failed', { orgId, error }))
+  const period = await resolvePayWeekPeriod(admin, orgId, now, periodId, schedule)
+  const draft = period.status === 'open'
+
+  // Speed (2026-12-16): every read below only READS, and none needs the plan, so they run beside it instead of after it.
+  // Each person's plan is read once per request and shared by the hours roster, per-unit pay, the minimum and the advance floor.
+  const planCache: PlanDayCache = new Map()
+  const weekRef = { id: period.id, cutoff_at: period.cutoffAt, clock: period.clock }
   // Everyone active on any day of the week: read once, shared by the hours roster and per-unit pay.
-  // Adjustments are read beside it so the one jobs read below also covers the jobs they are tied to (no second round trip).
-  const [weekPeople, adjustmentsAll] = await Promise.all([
-    loadWeekPeople(admin, orgId, { id: period.id, cutoff_at: period.cutoffAt, clock: period.clock }),
-    loadPeriodAdjustments(admin, orgId, period.id),
+  const weekPeopleP = loadWeekPeople(admin, orgId, weekRef)
+  // Both halves are awaited together (Promise.all), so a failure in either is never left unhandled.
+  const [{ rows, fullPlan, waiting, conflictJobIds, backlog }, [weekPeople, adjustmentsAll, hours, bonusRes, stuckBonuses, advances]] = await Promise.all([
+    loadWeekRows(admin, orgId, period, draft, now),
+    Promise.all([
+      weekPeopleP,
+      // Adjustments are read beside it so the one jobs read below also covers the jobs they are tied to (no second round trip).
+      loadPeriodAdjustments(admin, orgId, period.id),
+      draft ? weekPeopleP.then((wp) => loadHourlyRoster(admin, orgId, weekRef, wp, planCache)) : loadStoredHours(admin, orgId, period.id),
+      admin.from('payroll_bonus_lines').select('id, user_id, bonus_type, amount, description, status').eq('org_id', orgId).eq('payroll_period_id', period.id),
+      draft ? loadStuckBonuses(admin, orgId, period) : Promise.resolve([] as StuckBonus[]),
+      loadAdvances(admin, orgId),
+    ]),
   ])
-  const jobIds = Array.from(new Set([...rows.map((r) => r.job_id), ...waiting.map((w) => w.job.id), ...adjustmentsAll.map((a) => a.jobId).filter((id): id is string => !!id)]))
+
   const warnings: PayWeekWarning[] = []
-  const [jobs, hours, bonusRes] = await Promise.all([
-    loadJobs(admin, orgId, jobIds),
-    draft ? loadHourlyRoster(admin, orgId, { id: period.id, cutoff_at: period.cutoffAt, clock: period.clock }, weekPeople) : loadStoredHours(admin, orgId, period.id),
-    admin.from('payroll_bonus_lines').select('id, user_id, bonus_type, amount, description, status').eq('org_id', orgId).eq('payroll_period_id', period.id),
-  ])
   if (bonusRes.error) throw bonusRes.error
   // A recovery on an open week is always (re)planned below; never read a stored pending one.
   const adjustments = draft ? adjustmentsAll.filter((a) => !(a.kind === 'advance_recovery' && a.periodId === period.id)) : adjustmentsAll
-  const bonusAll = (bonusRes.data ?? []) as Array<{ id: string; user_id: string; bonus_type: string; amount: number; description: string | null; status: string }>
+  const bonusAll = (bonusRes.data ?? []) as BonusRow[]
   const approvedBonuses = bonusAll.filter((b) => b.status === 'approved' || b.status === 'paid').map((b) => ({ id: b.id, userId: b.user_id, amount: Number(b.amount) || 0, description: b.description, bonusType: b.bonus_type }))
-  const pendingBonuses: Array<(typeof bonusAll)[number] & { fromWeek?: string }> = bonusAll.filter((b) => b.status === 'pending_approval')
-  if (draft) {
-    // Bonuses the setter-ramp sync dropped into an already-approved week can never be paid there: show them here instead.
-    const { data: stuck } = await admin.from('payroll_bonus_lines').select('id, user_id, bonus_type, amount, description, status, payroll_period_id').eq('org_id', orgId).eq('status', 'pending_approval').neq('payroll_period_id', period.id).limit(200)
-    const pids = Array.from(new Set((stuck ?? []).map((b) => b.payroll_period_id as string)))
-    const pstat = new Map<string, { status: string; cutoff: string }>()
-    if (pids.length) {
-      const { data: ps } = await admin.from('payroll_periods').select('id, status, cutoff_at').eq('org_id', orgId).in('id', pids)
-      for (const x of ps ?? []) pstat.set(x.id as string, { status: x.status as string, cutoff: x.cutoff_at as string })
-    }
-    for (const b of stuck ?? []) {
-      const ps = pstat.get(b.payroll_period_id as string)
-      if (ps && (ps.status === 'locked' || ps.status === 'paid')) pendingBonuses.push({ ...(b as unknown as (typeof bonusAll)[number]), fromWeek: cutoffYmd(ps.cutoff, period.clock) })
-    }
-  }
+  const pendingBonuses: StuckBonus[] = [...bonusAll.filter((b) => b.status === 'pending_approval'), ...stuckBonuses]
 
+  const jobIds = Array.from(new Set([...rows.map((r) => r.job_id), ...waiting.map((w) => w.job.id), ...adjustmentsAll.map((a) => a.jobId).filter((id): id is string => !!id)]))
   const peopleIds = Array.from(new Set([...rows.map((r) => r.user_id), ...hours.map((h) => h.user_id), ...approvedBonuses.map((b) => b.userId), ...pendingBonuses.map((b) => b.user_id), ...adjustments.map((a) => a.userId), ...waiting.flatMap((w) => w.rows.map((r) => r.user_id))]))
-  const names = await loadNames(admin, orgId, peopleIds)
-  for (const h of hours) {
-    if (!h.full_name) {
-      const n = (await loadNames(admin, orgId, [h.user_id])).get(h.user_id)
-      h.full_name = n?.name ?? 'Unknown'
-      h.role = n?.role ?? ''
-    }
-    if (!names.has(h.user_id)) names.set(h.user_id, { name: h.full_name, role: h.role })
-  }
   // Per-unit pay: everyone who was active on any day of the week is checked (a unit-plan person with no commission rows and no
   // hours still earns it). An approved week reads what was stored at approval.
   const leftOrSaved = new Set(weekPeople.filter((p) => !p.active).map((p) => p.id))
   const unitIds = Array.from(new Set([...weekPeople.map((u) => u.id), ...rows.map((r) => r.user_id), ...hours.map((h) => h.user_id)]))
   const plansSeen = new Map<string, Record<string, unknown> | null>()
-  const unitEarnings = await loadWeekUnitEarnings(admin, orgId, period, unitIds, new Set([...Array.from(leftOrSaved), ...hours.filter((h) => h.has_entry).map((h) => h.user_id)]), plansSeen)
+  const [jobs, names, unitEarnings] = await Promise.all([
+    loadJobs(admin, orgId, jobIds),
+    loadNames(admin, orgId, peopleIds),
+    loadWeekUnitEarnings(admin, orgId, period, unitIds, new Set([...Array.from(leftOrSaved), ...hours.filter((h) => h.has_entry).map((h) => h.user_id)]), plansSeen, planCache),
+  ])
+  for (const h of hours) {
+    if (!h.full_name) {
+      // Every hours row's person is in peopleIds, so `names` already holds the same read a one-person loadNames would make.
+      const n = names.get(h.user_id)
+      h.full_name = n?.name ?? 'Unknown'
+      h.role = n?.role ?? ''
+    }
+    if (!names.has(h.user_id)) names.set(h.user_id, { name: h.full_name, role: h.role })
+  }
   const units = new Map(Array.from(unitEarnings.entries()).map(([id, v]) => [id, v.total]))
 
   // Weekly minimum ("greater of $X or the commission"): compared with each person's commission lines this week.
@@ -609,7 +639,7 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
   const linesByUser = new Map(before.people.map((p) => [p.userId, p.lines]))
   const minimumPeople = new Map(weekPeople.map((p) => [p.id, { id: p.id, active: p.active }]))
   for (const id of Array.from(linesByUser.keys())) if (!minimumPeople.has(id)) minimumPeople.set(id, { id, active: true })
-  const { minimums, asks: minimumAsks, notMet: minimumNotMet } = await loadWeekMinimums(admin, orgId, period, Array.from(minimumPeople.values()), linesByUser, plansSeen)
+  const { minimums, asks: minimumAsks, notMet: minimumNotMet } = await loadWeekMinimums(admin, orgId, period, Array.from(minimumPeople.values()), linesByUser, plansSeen, planCache)
   for (const p of weekPeople) if (!names.has(p.id) && (minimums.some((m) => m.userId === p.id) || minimumAsks.some((m) => m.userId === p.id))) names.set(p.id, { name: p.full_name, role: p.role })
 
   const composeInputs = { rows, jobs, names, hours, units, bonuses: approvedBonuses, minimums }
@@ -617,15 +647,19 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
 
   // Advances: what this week takes back, from each person's check before recoveries and the weekly minimum that protects it.
   // A draft week plans it (Approve writes exactly this); an approved week already has the stored lines in `adjustments`.
-  const advances = await loadAdvances(admin, orgId)
   let recoveries: RecoveryItem[] = []
   let limitedAdvances = new Set<string>()
   if (draft && advances.length > 0) {
     const pay = new Map(people.map((p) => [p.userId, p.raw]))
     const floors = new Map<string, number>()
-    for (const id of Array.from(new Set(advances.map((a) => a.userId)))) {
-      let plan = plansSeen.get(id)
-      if (plan === undefined) plan = ((await loadPlanForWeek(admin, id, orgId, period.cutoffAt, { leftOrSaved: true, clock: period.clock }))?.comp_plans as Record<string, unknown> | null) ?? null
+    const advanceIds = Array.from(new Set(advances.map((a) => a.userId)))
+    const advancePlans = await mapLimit(advanceIds, PLAN_READ_CONCURRENCY, async (id) => {
+      const seen = plansSeen.get(id)
+      return seen !== undefined ? seen : ((await loadPlanForWeek(admin, id, orgId, period.cutoffAt, { leftOrSaved: true, clock: period.clock, cache: planCache }))?.comp_plans as Record<string, unknown> | null) ?? null
+    })
+    for (let i = 0; i < advanceIds.length; i++) {
+      const id = advanceIds[i]
+      const plan = advancePlans[i]
       const rule = parseWeeklyMinimum(plan?.weekly_minimum)
       // The minimum only protects the check when it is actually paid this week (the office said "not met" = no minimum, no floor).
       if (rule && !minimumNotMet.has(id)) floors.set(id, weekMinimumFor(rule, periodLength(period)))
@@ -650,25 +684,55 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
     for (const b of pendingBonuses) {
       needs.push({ kind: 'bonus', id: b.id, userId: b.user_id, name: names.get(b.user_id)?.name ?? 'Unknown', amount: Number(b.amount) || 0, what: b.description || b.bonus_type.replace(/_/g, ' '), fromWeek: b.fromWeek })
     }
-    const [gaps, ended] = await Promise.all([loadPayPlanGaps(admin, orgId, now), loadEndedPlanPeople(admin, orgId, now)])
+  }
+  // Every read left is independent: run them together, then use them in the same order as before (needs and warnings keep their order).
+  const userIdsOnWeek = people.map((p) => p.userId)
+  const gone = draft ? advances.filter((a) => advanceOutstanding(a) > 0 && !weekPeople.some((p) => p.id === a.userId && p.active)) : []
+  const goneUnnamed = Array.from(new Set(gone.map((a) => a.userId).filter((id) => !names.has(id))))
+  const [draftReads, { data: others }, { data: dirRows }, nextWeek] = await Promise.all([
+    draft
+      ? Promise.all([
+          Promise.all([loadPayPlanGaps(admin, orgId, now), loadEndedPlanPeople(admin, orgId, now)]),
+          loadOpenDisputes(admin, orgId),
+          // First-time payees: nobody has ever been paid a commission line outside this period.
+          admin.from('payroll_payout_lines').select('user_id').eq('org_id', orgId).neq('payroll_period_id', period.id).in('user_id', userIdsOnWeek).limit(5000),
+          loadPayrollStates(admin, orgId, userIdsOnWeek),
+          // Recurring commission the daily run could not write yet (an approval was running, the pay week was off, no open week): the stored result of
+          // that run, READ here — nothing is swept or written from a page load.
+          import('@/lib/payroll-recurring-commission').then((m) => m.loadRecurringCommissionStatus(admin, orgId, now).catch(() => null)),
+          // An advance still owed by someone who is no longer active: their name when it is not on the week already.
+          loadNames(admin, orgId, goneUnnamed),
+          // Time clock: people with clocked hours this week but no pay rate. Read-only; no pay math here.
+          import('@/lib/time-tracking-db')
+            .then((m) =>
+              m.loadClockedWithoutRate(admin, orgId, { fromIso: period.windowStartIso, toIso: new Date(period.cutoffAt).toISOString(), cutoffAt: period.cutoffAt }).catch((e) => {
+                console.error('pay-week: clocked-without-rate check failed', e)
+                return []
+              })
+            ),
+        ])
+      : null,
+    admin.from('payroll_periods').select('id, cutoff_at, scheduled_pay_date, status').eq('org_id', orgId).neq('id', period.id).neq('status', 'cancelled').lte('cutoff_at', now.toISOString()).order('cutoff_at', { ascending: false }).limit(12),
+    admin.from('users').select('id, full_name').eq('org_id', orgId).eq('active', true).order('full_name'),
+    draft ? Promise.resolve(null) : loadNextWeekFixes(admin, orgId, period, schedule),
+  ])
+  if (draft && draftReads) {
+    const [[gaps, ended], disputes, { data: prior }, st, rc, goneNames, noRate] = draftReads
     const noPlan = gaps.filter((g) => g.kind !== 'sale_date').flatMap((g) => g.people.map((p) => p.name))
     const onSaleDate = gaps.filter((g) => g.kind === 'sale_date').flatMap((g) => g.people.map((p) => `${p.name} (${p.detail})`))
     if (onSaleDate.length) needs.push({ kind: 'plans', text: `${onSaleDate.length} ${onSaleDate.length === 1 ? 'person has' : 'people have'} no pay plan on a sale date, so those jobs wait`, names: onSaleDate, href: '/admin/comp-plans' })
     if (noPlan.length) needs.push({ kind: 'plans', text: `${noPlan.length} ${noPlan.length === 1 ? 'person has' : 'people have'} no pay plan, so they are paid nothing`, names: noPlan, href: '/admin/comp-plans' })
     if (ended.length) needs.push({ kind: 'plans', text: `${ended.length} ${ended.length === 1 ? 'person has' : 'people have'} no pay plan because theirs was ended`, names: ended.map((p) => p.name), href: '/admin/comp-plans' })
-    for (const d of await loadOpenDisputes(admin, orgId)) needs.push({ kind: 'dispute', id: d.id, userId: d.userId, name: d.name, label: d.label, message: d.message })
+    for (const d of disputes) needs.push({ kind: 'dispute', id: d.id, userId: d.userId, name: d.name, label: d.label, message: d.message })
     if (conflictJobIds.length) {
       const nums = conflictJobIds.map((id) => jobs.get(id)?.job_number).filter(Boolean) as string[]
       needs.push({ kind: 'conflict', text: 'A self-generated job also has a setter, so the 6% self-generated line was left off', jobNumbers: nums })
     }
 
-    // First-time payees: nobody has ever been paid a commission line outside this period.
-    const { data: prior } = await admin.from('payroll_payout_lines').select('user_id').eq('org_id', orgId).neq('payroll_period_id', period.id).in('user_id', people.map((p) => p.userId)).limit(5000)
     const paidBefore = new Set((prior ?? []).map((r) => r.user_id as string))
     const firstTime = new Set(people.filter((p) => !paidBefore.has(p.userId)).map((p) => p.userId))
     warnings.push(...buildWarnings({ people, firstTimePayees: firstTime, backlogJobs: backlog.jobs, weekStart: period.weekStart }))
     // Paid for a job in another state than the one they are paid in: a heads-up for the payroll provider (no tax math here).
-    const st = await loadPayrollStates(admin, orgId, people.map((p) => p.userId))
     const jobIdsByUser = new Map<string, string[]>()
     for (const p of people) jobIdsByUser.set(p.userId, p.lines.filter((l) => l.kind === 'Commission' && l.jobId).map((l) => l.jobId as string))
     warnings.push(...buildMultiStateWarnings({
@@ -677,20 +741,11 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
       home: st.home,
       companyState: st.companyState,
     }))
-    // Recurring commission the daily run could not write yet (an approval was running, the pay week was off, no open week): the stored result of
-    // that run, READ here — nothing is swept or written from a page load.
-    const rc = await (await import('@/lib/payroll-recurring-commission')).loadRecurringCommissionStatus(admin, orgId, now).catch(() => null)
     if (rc?.pending) warnings.push({ code: 'recurring_waiting', text: `${rc.pending} recurring commission line${rc.pending === 1 ? ' is' : 's are'} waiting to be added to a pay week (they are written each morning).` })
     if (rc?.conflicts.length) warnings.push({ code: 'recurring_conflict', text: `A self-generated plan sale also has a different setter (${rc.conflicts.slice(0, 5).join(', ')}), so no recurring setter share was paid on it.` }) // roofing-ok: setter is a sales role in every industry
     // An advance still owed by someone who is no longer active: nothing will come out of their check any more.
-    const gone = advances.filter((a) => advanceOutstanding(a) > 0 && !weekPeople.some((p) => p.id === a.userId && p.active))
-    for (const a of gone) warnings.push({ code: 'advance_left', text: `${names.get(a.userId)?.name ?? (await loadNames(admin, orgId, [a.userId])).get(a.userId)?.name ?? 'Someone'} is no longer active and still owes ${fmtMoney(advanceOutstanding(a))} of an advance. Stop it from the Advances list if it will not be repaid.` })
-    // Time clock: people with clocked hours this week but no pay rate. Their hours are not paid or costed; approval still goes
-    // through (Nathan, 2026-12-05), but nobody is missed. Read-only; no pay math here.
-    const noRate = await (await import('@/lib/time-tracking-db')).loadClockedWithoutRate(admin, orgId, { fromIso: period.windowStartIso, toIso: new Date(period.cutoffAt).toISOString(), cutoffAt: period.cutoffAt }).catch((e) => {
-      console.error('pay-week: clocked-without-rate check failed', e)
-      return []
-    })
+    for (const a of gone) warnings.push({ code: 'advance_left', text: `${names.get(a.userId)?.name ?? goneNames.get(a.userId)?.name ?? 'Someone'} is no longer active and still owes ${fmtMoney(advanceOutstanding(a))} of an advance. Stop it from the Advances list if it will not be repaid.` })
+    // Time clock: their hours are not paid or costed; approval still goes through (Nathan, 2026-12-05), but nobody is missed.
     for (const p of noRate) warnings.push({ code: 'clock_no_rate', text: `${p.name} — ${p.hours} h clocked, no pay rate set. These hours aren't paid or costed.`, href: '/admin/comp-plans' })
     // Late money still counts until the window closes: approving earlier leaves those jobs for next week.
     if (period.lateFundingUntil && now.getTime() < new Date(period.lateFundingUntil).getTime() && schedule.lateFunding) {
@@ -698,21 +753,8 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
     }
   }
 
-  const { data: others } = await admin.from('payroll_periods').select('id, cutoff_at, scheduled_pay_date, status').eq('org_id', orgId).neq('id', period.id).neq('status', 'cancelled').lte('cutoff_at', now.toISOString()).order('cutoff_at', { ascending: false }).limit(12)
   const earlier = (others ?? []).map((o) => ({ id: o.id as string, weekEnding: cutoffYmd(o.cutoff_at as string, period.clock), payDate: o.scheduled_pay_date as string, status: o.status as string }))
-
-  const { data: dirRows } = await admin.from('users').select('id, full_name').eq('org_id', orgId).eq('active', true).order('full_name')
   const directory = (dirRows ?? []).map((u) => ({ id: u.id as string, name: (u.full_name as string) || 'Unnamed' }))
-
-  let nextWeek: PayWeek['nextWeek'] = null
-  if (!draft) {
-    const nrow = await findWeekNear(admin, orgId, nextWeekCutoff(period.cutoffAt, schedule), schedule, { openOnly: true })
-    if (nrow) {
-      const fixes = await loadPeriodAdjustments(admin, orgId, nrow.id as string)
-      const fnames = await loadNames(admin, orgId, Array.from(new Set(fixes.map((f) => f.userId))))
-      nextWeek = { periodId: nrow.id as string, weekEnding: cutoffYmd(nrow.cutoff_at as string, period.clock), payDate: nrow.scheduled_pay_date as string, fixes: fixes.map((f) => ({ id: f.id, name: fnames.get(f.userId)?.name ?? 'Unknown', amount: f.amount, reason: f.reason })) }
-    }
-  }
 
   const payable = people.filter((p) => p.total > 0)
   const week: PayWeek = {
@@ -735,6 +777,15 @@ export async function loadPayWeekFull(admin: SupabaseClient, orgId: string, now:
     advances: await advanceViews(admin, orgId, advances, recoveries, limitedAdvances, period, draft, names),
   }
   return { week, plan: fullPlan, units: unitEarnings, minimums, recoveries }
+}
+
+/** An approved week shows the open week after it and the fixes already waiting there. */
+async function loadNextWeekFixes(admin: SupabaseClient, orgId: string, period: PayWeekPeriod, schedule: PayWeekSchedule): Promise<PayWeek['nextWeek']> {
+  const nrow = await findWeekNear(admin, orgId, nextWeekCutoff(period.cutoffAt, schedule), schedule, { openOnly: true })
+  if (!nrow) return null
+  const fixes = await loadPeriodAdjustments(admin, orgId, nrow.id as string)
+  const fnames = await loadNames(admin, orgId, Array.from(new Set(fixes.map((f) => f.userId))))
+  return { periodId: nrow.id as string, weekEnding: cutoffYmd(nrow.cutoff_at as string, period.clock), payDate: nrow.scheduled_pay_date as string, fixes: fixes.map((f) => ({ id: f.id, name: fnames.get(f.userId)?.name ?? 'Unknown', amount: f.amount, reason: f.reason })) }
 }
 
 /** Advances still owed or repaid on this week, for the screen. */

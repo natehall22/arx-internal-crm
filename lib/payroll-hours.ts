@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CompPlanForCalc } from '@/lib/calculate-commission-from-plan'
 import { loadActiveCompPlanForUser } from '@/lib/payroll-export'
 import { resolveHourlyRate } from '@/lib/payroll-hourly-rate'
+import { mapLimit } from '@/lib/map-limit'
 import { isPeriodClaimedError, periodRefusalMessage } from '@/lib/payroll-periods'
 import { weekDays } from '@/lib/payroll-week-schedule'
 import { DEFAULT_TIMEZONE } from '@/lib/timezone'
@@ -53,6 +54,9 @@ export function payWeekDays(cutoffAt: string | null | undefined, clock?: WeekClo
   return weekDays(cutoff, { timeZone: clock?.timeZone || DEFAULT_TIMEZONE }, clock?.prevCutoffAt ?? null)
 }
 
+/** How many people's plans one pay-week read asks for at once. */
+export const PLAN_READ_CONCURRENCY = 8
+
 export type WeekPerson = { id: string; full_name: string; role: string; active: boolean }
 
 /**
@@ -78,16 +82,45 @@ export async function loadWeekPeople(supabase: SupabaseClient, orgId: string, pe
 }
 
 /**
+ * Plan reads shared inside ONE pay-week read (key: company, person, day). The hours roster, per-unit pay, the weekly minimum
+ * and the advance floor all ask for the same people's plans; with one cache per request each (person, day) is read once.
+ * Make a fresh `new Map()` per request and never keep it: a plan edited after the request must be seen on the next one.
+ */
+export type PlanDayCache = Map<string, Promise<Awaited<ReturnType<typeof loadActiveCompPlanForUser>>>>
+
+function planOnDay(supabase: SupabaseClient, userId: string, orgId: string, day: string, cache?: PlanDayCache) {
+  if (!cache) return loadActiveCompPlanForUser(supabase, userId, orgId, day)
+  const key = `${orgId}|${userId}|${day}`
+  let p = cache.get(key)
+  if (!p) {
+    p = loadActiveCompPlanForUser(supabase, userId, orgId, day)
+    p.catch(() => cache.delete(key))
+    cache.set(key, p)
+  }
+  return p
+}
+
+/**
  * The plan a person is paid under for this week: the one in force on the cutoff's Eastern date, or — for someone who left
  * during the week — the one in force on their last day (walking back day by day).
+ * The other days are read side by side, then judged in day order: the first day that has a plan wins and the first day whose
+ * read failed throws, exactly as reading them one after another would.
  */
-export async function loadPlanForWeek(supabase: SupabaseClient, userId: string, orgId: string, cutoffAt: string | null | undefined, opts: { leftOrSaved: boolean; clock?: WeekClock }) {
+export async function loadPlanForWeek(supabase: SupabaseClient, userId: string, orgId: string, cutoffAt: string | null | undefined, opts: { leftOrSaved: boolean; clock?: WeekClock; cache?: PlanDayCache }) {
   const { days } = payWeekDays(cutoffAt, opts.clock)
-  const first = await loadActiveCompPlanForUser(supabase, userId, orgId, days[0])
+  const first = await planOnDay(supabase, userId, orgId, days[0], opts.cache)
   if (first || !opts.leftOrSaved) return first
-  for (const day of days.slice(1)) {
-    const a = await loadActiveCompPlanForUser(supabase, userId, orgId, day)
-    if (a) return a
+  // Settled wrappers: a later day failing while an earlier one is awaited is never an unhandled rejection.
+  const rest = days.slice(1).map((day) =>
+    planOnDay(supabase, userId, orgId, day, opts.cache).then(
+      (value) => ({ ok: true as const, value }),
+      (error: unknown) => ({ ok: false as const, error })
+    )
+  )
+  for (const r of rest) {
+    const res = await r
+    if (!res.ok) throw res.error
+    if (res.value) return res.value
   }
   return null
 }
@@ -98,7 +131,9 @@ export async function loadHourlyRoster(
   orgId: string,
   period: { id: string; cutoff_at: string | null; clock?: WeekClock },
   /** Already-loaded people for this week (loadWeekPeople), to skip a second read. */
-  preloadedPeople?: WeekPerson[]
+  preloadedPeople?: WeekPerson[],
+  /** Plan reads shared with the rest of the same pay-week read (see PlanDayCache). */
+  planCache?: PlanDayCache
 ): Promise<HourlyRosterRow[]> {
   const [people, { data: savedRows }] = await Promise.all([
     preloadedPeople ? Promise.resolve(preloadedPeople) : loadWeekPeople(supabase, orgId, period),
@@ -110,10 +145,15 @@ export async function loadHourlyRoster(
   ])
   const savedByUser = new Map((savedRows || []).map((r) => [r.user_id as string, r]))
 
+  // Each person's plan, read side by side (a few at a time); the rows below are built in the people order.
+  const assignments = await mapLimit(people, PLAN_READ_CONCURRENCY, (u) =>
+    loadPlanForWeek(supabase, u.id, orgId, period.cutoff_at, { leftOrSaved: !u.active || Boolean(savedByUser.get(u.id)), clock: period.clock, cache: planCache })
+  )
   const rows: HourlyRosterRow[] = []
-  for (const u of people) {
+  for (let i = 0; i < people.length; i++) {
+    const u = people[i]
     const saved = savedByUser.get(u.id)
-    const assignment = await loadPlanForWeek(supabase, u.id, orgId, period.cutoff_at, { leftOrSaved: !u.active || Boolean(saved), clock: period.clock })
+    const assignment = assignments[i]
     const plan = assignment?.comp_plans as (CompPlanForCalc & { hourly_rate?: number | null; name?: string | null }) | null
     // Saved hours always show (money already typed in is never hidden by a plan change); otherwise only hourly-eligible plans.
     if (!saved && !isHourlyEligiblePlan(plan, assignment?.hourly_rate_override)) continue

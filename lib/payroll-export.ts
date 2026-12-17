@@ -304,9 +304,9 @@ type UserCompRow = {
  * per-request: long enough to keep materialization from re-reading versions once per
  * participant per job, short enough that an amend is visible on the next request.
  */
-const versionCacheByClient = new WeakMap<SupabaseClient, Map<string, CompPlanVersionRow[]>>()
+const versionCacheByClient = new WeakMap<SupabaseClient, Map<string, Promise<CompPlanVersionRow[]>>>()
 
-async function loadCompPlanVersions(
+function loadCompPlanVersions(
   supabase: SupabaseClient,
   orgId: string
 ): Promise<CompPlanVersionRow[]> {
@@ -315,9 +315,19 @@ async function loadCompPlanVersions(
     byOrg = new Map()
     versionCacheByClient.set(supabase, byOrg)
   }
+  // The promise is cached (not the rows), so reads running side by side share one request; a failed read is forgotten.
   const cached = byOrg.get(orgId)
   if (cached) return cached
+  const p = readCompPlanVersions(supabase, orgId)
+  const m = byOrg
+  p.catch(() => {
+    if (m.get(orgId) === p) m.delete(orgId)
+  })
+  byOrg.set(orgId, p)
+  return p
+}
 
+async function readCompPlanVersions(supabase: SupabaseClient, orgId: string): Promise<CompPlanVersionRow[]> {
   const { data, error } = await supabase
     .from('comp_plan_versions')
     .select(
@@ -327,10 +337,7 @@ async function loadCompPlanVersions(
   // Fail closed, same as the assignment read below: a version read that errors must
   // never quietly fall through to today's plan body and restate historical pay.
   if (error) throw error
-
-  const rows = (data || []) as unknown as CompPlanVersionRow[]
-  byOrg.set(orgId, rows)
-  return rows
+  return (data || []) as unknown as CompPlanVersionRow[]
 }
 
 /**
@@ -340,7 +347,7 @@ async function loadCompPlanVersions(
 export async function seedCompPlanVersionsForPreview(supabase: SupabaseClient, orgId: string, planId: string, body: Record<string, unknown>): Promise<void> {
   const real = await loadCompPlanVersions(supabase, orgId)
   const hypothetical = { comp_plan_id: planId, effective_from: COMP_PLAN_VERSION_FLOOR_DATE, ...normalizeCompPlanBody(body) } as unknown as CompPlanVersionRow
-  versionCacheByClient.get(supabase)?.set(orgId, [...real.filter((v) => v.comp_plan_id !== planId), hypothetical])
+  versionCacheByClient.get(supabase)?.set(orgId, Promise.resolve([...real.filter((v) => v.comp_plan_id !== planId), hypothetical]))
 }
 
 type UserPayFlags = { role: string | null; active: boolean | null; isTestAccount: boolean }
