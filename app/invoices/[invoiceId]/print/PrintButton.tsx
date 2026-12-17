@@ -1,6 +1,11 @@
 'use client'
 
-export default function PrintButton() {
+import { useEffect } from 'react'
+
+export default function PrintButton({ invoiceNumber }: { invoiceNumber?: string }) {
+  useEffect(() => {
+    if (invoiceNumber) document.title = `Invoice ${invoiceNumber}`
+  }, [invoiceNumber])
   return (
     <button
       className="print-btn no-print"

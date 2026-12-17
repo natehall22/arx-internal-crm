@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service'
 import { formatCurrency, formatInvoiceDisplayDate } from '@/lib/job-payments'
 import { redirect } from 'next/navigation'
 import PrintButton from './PrintButton'
+import BackLink from '@/components/BackLink'
 import { formatPhone } from '@/lib/format'
 import { callerCanAccessJobBilling } from '@/lib/finance-access'
 import { findPrintableInvoice, loadInvoiceDocument } from '@/lib/invoice-document'
@@ -42,15 +43,15 @@ export default async function PrintInvoicePage({
   const companyContact = doc.company
 
   return (
-    <html>
-      <head>
-        <title>Invoice {invoice.invoice_number}</title>
+    // No <html>/<head>/<body> here: the root layout owns them, and a second <html> inside it breaks React when the
+    // page is reached by a client navigation or Back (client-side exception). The page's own look is scoped to .invoice-print.
+    <div className="invoice-print">
         <style>{`
           @media print {
-            body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .invoice-print { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             .no-print { display: none !important; }
           }
-          body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #333; margin: 0; padding: 0; }
+          .invoice-print { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #333; margin: 0; padding: 0; }
           .page { max-width: 800px; margin: 0 auto; padding: 40px; }
           .header { display: flex; justify-content: space-between; margin-bottom: 40px; }
           .company-name { font-size: 24px; font-weight: bold; color: #1a365d; margin-bottom: 8px; }
@@ -89,9 +90,8 @@ export default async function PrintInvoicePage({
           .payment-text { font-size: 12px; color: #2c5282; line-height: 1.6; }
           .footer { text-align: center; margin-top: 40px; padding-top: 20px; border-top: 1px solid #e2e8f0; font-size: 11px; color: #999; }
         `}</style>
-      </head>
-      <body>
-        <PrintButton />
+        <PrintButton invoiceNumber={String(invoice.invoice_number ?? '')} />
+        <div className="no-print mx-auto max-w-[800px] px-10 pt-4"><BackLink href="/billing" label="Money" /></div>
 
         <div className="page">
           {/* Warning banner - screen only */}
@@ -239,7 +239,6 @@ export default async function PrintInvoicePage({
           </div>
         </div>
 
-      </body>
-    </html>
+    </div>
   )
 }
