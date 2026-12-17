@@ -407,7 +407,7 @@ export async function buildScorecardPayload(
 
   // Payroll's own number per job. If payroll can't run, the screen says so (commissionError) instead of showing $0 commission.
   let commissionError = false
-  const commissionByJob: Map<string, { cents: number }> = new Map()
+  const commissionByJob: Map<string, { cents: number | null }> = new Map()
   if (jobIds.length > 0) {
     try {
       for (const [id, c] of Array.from(await loadJobCommissions(supabase, orgId, jobIds))) commissionByJob.set(id, c)

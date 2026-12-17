@@ -41,15 +41,15 @@ function jobDirectCosts(job: JobEconomicsRow, costs: JobCostSummary): number {
 }
 
 /** Commission cost = what payroll paid / computes (lib/job-commission-actual.ts), never the 18% pool cap. Unpriced = 0 and counted. */
-function jobCommissions(job: JobEconomicsRow, commissions: ReadonlyMap<string, { cents: number } | null>): number {
+function jobCommissions(job: JobEconomicsRow, commissions: ReadonlyMap<string, { cents: number | null } | null>): number {
   const c = commissions.get(job.id)
-  return c ? c.cents / 100 : 0
+  return c?.cents != null ? c.cents / 100 : 0
 }
 
 export function summarizeJobEconomics(
   jobs: JobEconomicsRow[],
   costsByJob: Map<string, JobCostSummary>,
-  commissionByJob: ReadonlyMap<string, { cents: number } | null> = new Map()
+  commissionByJob: ReadonlyMap<string, { cents: number | null } | null> = new Map()
 ): JobEconomicsSummary {
   let totalSale = 0
   let totalCosts = 0
@@ -58,8 +58,9 @@ export function summarizeJobEconomics(
   let jobsMissingCommission = 0
 
   for (const job of jobs) {
-    // A job payroll can't price is "missing", not $0 commission: it stays out of the profit totals and is counted.
-    if (!commissionByJob.get(job.id)) {
+    // A job payroll can't price is "missing", not $0 commission: it stays out of the profit totals and is counted. So is a job
+    // paid outside the CRM with no amount recorded (cents null).
+    if (commissionByJob.get(job.id)?.cents == null) {
       jobsMissingCommission += 1
       const costsOf = costsByJob.get(job.id) ?? EMPTY_JOB_COST_SUMMARY
       if (costsOf.lineCount === 0) jobsMissingCostData += 1

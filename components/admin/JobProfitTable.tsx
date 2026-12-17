@@ -69,7 +69,11 @@ const COLUMNS: ColumnDef<ProfitRow, any>[] = [
     cell: (c) => {
       const r = c.row.original
       return r.commission == null ? (
-        <span title="Payroll cannot price this job yet">—</span>
+        r.commissionNote ? (
+          <span>—<span className="block text-ui-sm text-ink">{r.commissionNote}</span></span>
+        ) : (
+          <span title="Payroll cannot price this job yet">—</span>
+        )
       ) : (
         <span>
           {formatMoney(r.commission)}
@@ -112,7 +116,8 @@ export default function JobProfitTable({
   const m = React.useMemo<TickerMonthDays>(() => month ?? { monthStart: '9999-01-01', today: '9999-01-01', prevStart: '9999-01-01', prevEnd: '9999-01-01' }, [month])
   const ticker = React.useMemo(() => profitTicker(rows, bar.chosen, bar.search, m, oldestLoaded, commissionError), [rows, bar, m, oldestLoaded, commissionError])
   const tiles = React.useMemo(() => profitTiles(ticker, bar.chosen, bar.search), [ticker, bar.chosen, bar.search])
-  const unpriced = ticker.listed.unpriced
+  const unrecorded = ticker.listed.unrecorded
+  const unpriced = ticker.listed.unpriced - unrecorded
   // Only the rows on screen: the note shows when a listed cancelled job has no paid commission.
   const cancelledUnpaid = React.useMemo(() => visibleProfitRows(rows, bar.chosen, bar.search).some((r) => r.jobStatus === 'cancelled' && r.commission == null), [rows, bar])
 
@@ -131,6 +136,11 @@ export default function JobProfitTable({
       {unpriced > 0 && (
         <p className="mb-4 text-sm text-gray-900">
           {unpriced} {unpriced === 1 ? 'job is' : 'jobs are'} not priced by payroll yet (no sale price or nobody credited), so {unpriced === 1 ? 'it is' : 'they are'} left out of commission and profit.
+        </p>
+      )}
+      {unrecorded > 0 && (
+        <p className="mb-4 text-sm text-gray-900">
+          {unrecorded} {unrecorded === 1 ? 'job was' : 'jobs were'} paid outside the CRM with no amount recorded, so {unrecorded === 1 ? 'it is' : 'they are'} left out of commission and profit. An owner can record the payments on the job page.
         </p>
       )}
       {cancelledUnpaid && <p className="mb-4 text-sm text-gray-900">Cancelled jobs are never priced by payroll: a commission shows only where one was already paid.</p>}
