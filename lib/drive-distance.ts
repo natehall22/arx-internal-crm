@@ -7,8 +7,9 @@
  * "Distance unknown — add travel fee?". There is NO straight-line fallback here (a straight line under-reads roads by 15-30%).
  *
  * Cache: one answer per (company, office address, job address) in `quote_drive_distances` (migration 202612160120, NOT applied).
- * A new office or job address is a new key, so it is computed again; nothing else recomputes it. Until the table exists the answer is
- * kept in this server's memory only (still never per keystroke: the builder asks once when it opens).
+ * A new office or job address is a new key, so it is computed again; nothing else recomputes it. A FAILED lookup is stored as
+ * miles NULL ("unknown") and retried only after 24 hours. The whole lookup has one 4-second budget. Until the table exists answers
+ * are kept in this server's memory only (at most 500 address pairs; never per keystroke: the builder asks once when it opens).
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -16,8 +17,18 @@ import { isMissingColumn } from '@/lib/supabase/errors'
 import { orgDb } from '@/lib/supabase/org-db'
 
 const METERS_PER_MILE = 1609.344
-const TIMEOUT_MS = 4000
-const memory = new Map<string, number>()
+/** ONE budget for the whole lookup (Routes, then Distance Matrix if Routes is off), not per call. */
+const BUDGET_MS = 4000
+/** A failed lookup (no route, API off, timeout) is remembered as "unknown" this long, so an address with no route is not billed on every open. */
+export const FAILED_RETRY_MS = 24 * 60 * 60 * 1000
+const MEMORY_CAP = 500
+type Remembered = { miles: number | null; at: number }
+const memory = new Map<string, Remembered>()
+function remember(key: string, miles: number | null) {
+  memory.delete(key)
+  memory.set(key, { miles, at: Date.now() })
+  while (memory.size > MEMORY_CAP) memory.delete(memory.keys().next().value as string)
+}
 
 /** The address as a cache key: trimmed, single spaces, lower case. Line breaks become commas. */
 export function addressKey(address: string): string {
@@ -58,21 +69,21 @@ async function distanceMatrixMeters(from: string, to: string, key: string, f: Dr
 }
 
 /** Driving miles (1 decimal) between two addresses through Google, or null. Never throws. */
-export async function fetchDrivingMiles(from: string, to: string, opts: { fetchImpl?: DriveFetch; apiKey?: string | null } = {}): Promise<number | null> {
+export async function fetchDrivingMiles(from: string, to: string, opts: { fetchImpl?: DriveFetch; apiKey?: string | null; budgetMs?: number } = {}): Promise<number | null> {
   const key = opts.apiKey ?? process.env.GOOGLE_MAPS_API_KEY ?? process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? null
   if (!key || !from.trim() || !to.trim()) return null
   const base = opts.fetchImpl ?? ((u: string, i: RequestInit) => fetch(u, i))
-  const f: DriveFetch = (u, i) => {
-    const ctrl = new AbortController()
-    const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
-    return base(u, { ...i, signal: ctrl.signal }).finally(() => clearTimeout(t))
-  }
+  const ctrl = new AbortController()
+  const deadline = setTimeout(() => ctrl.abort(), opts.budgetMs ?? BUDGET_MS)
+  const f: DriveFetch = (u, i) => base(u, { ...i, signal: ctrl.signal })
   try {
     let meters = await routesApiMeters(from, to, key, f)
     if (meters === 'not_enabled') meters = await distanceMatrixMeters(from, to, key, f)
     return meters === null ? null : Math.round((meters / METERS_PER_MILE) * 10) / 10
   } catch {
     return null
+  } finally {
+    clearTimeout(deadline)
   }
 }
 
@@ -93,24 +104,30 @@ export async function drivingMilesCached(
   const to = addressKey(jobAddress)
   if (!from || !to) return null
   const memKey = `${orgId}|${from}|${to}`
-  if (memory.has(memKey)) return memory.get(memKey) ?? null
+  const fresh = (r: Remembered) => r.miles !== null || Date.now() - r.at < FAILED_RETRY_MS
+  const mem = memory.get(memKey)
+  if (mem && fresh(mem)) return mem.miles
   const db = orgDb(admin, orgId)
   let tableReady = true
-  const { data, error } = await db.from('quote_drive_distances').select('miles').eq('from_key', from).eq('to_key', to).maybeSingle()
+  const { data, error } = await db.from('quote_drive_distances').select('miles, computed_at').eq('from_key', from).eq('to_key', to).maybeSingle()
   if (error) {
     if (isMissingTable(error) || isMissingColumn(error, 'miles')) tableReady = false
     else return null // an unreadable cache is "unknown", never a fresh paid lookup on every open
-  } else if (data && Number.isFinite(Number((data as { miles?: unknown }).miles))) {
-    const miles = Number((data as { miles: unknown }).miles)
-    memory.set(memKey, miles)
-    return miles
+  } else if (data) {
+    const row = data as { miles?: unknown; computed_at?: string | null }
+    const miles = row.miles === null || row.miles === undefined ? null : Number(row.miles)
+    const at = row.computed_at ? Date.parse(row.computed_at) : 0
+    const hit: Remembered = { miles: miles !== null && Number.isFinite(miles) ? miles : null, at: Number.isFinite(at) ? at : 0 }
+    if (fresh(hit)) {
+      remember(memKey, hit.miles)
+      return hit.miles
+    }
   }
   const miles = await fetchDrivingMiles(officeAddress, jobAddress, opts)
-  if (miles === null) return null
-  memory.set(memKey, miles)
+  remember(memKey, miles)
   if (tableReady) {
-    // Two people opening the same quote at once both store the same answer: the unique key keeps one row.
-    await db.from('quote_drive_distances').upsert({ from_key: from, to_key: to, miles, computed_at: new Date().toISOString() }, { onConflict: 'org_id,from_key,to_key', ignoreDuplicates: true })
+    // A failure is stored too (miles NULL) and tried again after FAILED_RETRY_MS. The unique key keeps one row per address pair.
+    await db.from('quote_drive_distances').upsert({ from_key: from, to_key: to, miles, computed_at: new Date().toISOString() }, { onConflict: 'org_id,from_key,to_key' })
   }
   return miles
 }
