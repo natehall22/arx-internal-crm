@@ -38,6 +38,7 @@ import {
   type JobSoldScope,
 } from '@/lib/job-sold-scope'
 import { buildMaterialsOrderList } from '@/lib/materials-order-list'
+import { RUN_SHEET_FOOT } from '@/lib/industry-profiles'
 import { loadHasRoofMaterials, loadOrgProfile, roofingOr, t } from '@/lib/org-profile'
 import {
   applyMaterialOrderOverrides,
@@ -128,6 +129,9 @@ export type JobRunSheetData = {
   proposalNumber: string | null
   homeowner: RunSheetContact
   runningJob: RunSheetContact
+  /** Photo checklist and third sign-off field on the PDF foot, from the company profile (absent = roofing's). */
+  photoChecklist?: readonly string[]
+  signoffLabel?: string
   soldBy: RunSheetContact | null
   measurements: RunSheetMeasurement[]
   fields: Record<RunSheetFieldKey, RunSheetField>
@@ -496,6 +500,8 @@ export async function buildJobRunSheet(
 
   const profile = await loadOrgProfile(admin, orgId)
   const running = runSheetRunningBox(profile, crew, sub)
+  const foot = roofingOr(profile, RUN_SHEET_FOOT.roofing, RUN_SHEET_FOOT.other)
+  fields.tear_off_and_decking.label = foot.prepLabel
 
   return {
     jobId,
@@ -520,6 +526,8 @@ export async function buildJobRunSheet(
         'Unknown',
       phone: clean(customer?.phone),
     },
+    photoChecklist: foot.photoChecklist,
+    signoffLabel: foot.signoffLabel,
     runningJob: {
       label: running.label,
       name: running.name,
