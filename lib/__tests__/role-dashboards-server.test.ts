@@ -17,12 +17,13 @@ jest.mock('@/lib/goals-scorecard', () => ({ getOrgMonthlyGoal: (...a: unknown[])
 const tables: Record<string, unknown[]> = {}
 const calls: Array<{ table: string; ops: string[] }> = []
 const tableErrors: Record<string, { code: string; message: string } | undefined> = {}
+const tableCounts: Record<string, number | undefined> = {}
 jest.mock('@/lib/supabase/org-db', () => ({
   orgDb: () => ({
     from: (table: string) => {
       const rec = { table, ops: [] as string[] }
       calls.push(rec)
-      const result = () => ({ data: tables[table] ?? [], error: tableErrors[table] ?? null, count: (tables[table] ?? []).length })
+      const result = () => ({ data: tables[table] ?? [], error: tableErrors[table] ?? null, count: tableCounts[table] ?? (tables[table] ?? []).length })
       const q: Record<string, unknown> = {}
       for (const m of ['select', 'eq', 'in', 'lte', 'gte', 'or', 'order', 'limit', 'range', 'neq', 'is', 'not', 'lt']) q[m] = (...a: unknown[]) => { rec.ops.push(`${m}:${JSON.stringify(a[0])}`); return q }
       q.then = (ok: (v: unknown) => unknown) => Promise.resolve(result()).then(ok)
@@ -68,6 +69,7 @@ beforeEach(() => {
   ops.canJobBoard = false
   for (const k of Object.keys(tables)) delete tables[k]
   for (const k of Object.keys(tableErrors)) delete tableErrors[k]
+  for (const k of Object.keys(tableCounts)) delete tableCounts[k]
   calls.length = 0
   runReport.mockResolvedValue({ summary: { value: 3 }, rows: [], scanned: 3 })
   loadOrgProfile.mockResolvedValue(resolveOrgProfile({}))
@@ -375,42 +377,57 @@ describe('Today lists on the role dashboard speak the company’s words (Precisi
 })
 
 describe('Win rate = won ÷ (won + lost) for deals closed this month (owner decision 2026-12-17)', () => {
+  const REP = '11111111-2222-4333-8444-555555555555'
   const sale = (opportunity_id: string, closer: string, setter: string | null = null) => ({ opportunity_id, closer_user_id: closer, setter_user_id: setter, at: '2026-12-08T19:58:50Z' })
   const owner = () => { perms.fullAccess = true; return person('admin', { ui_prefs: { dashboardLayout: { role: 'owner', cards: ['win-rate'] } } }) }
   const card = async (p: ReturnType<typeof person>) => (await loadRoleDashboard(admin, p, ON, features, NOW))!.cards[0]
-  it('ARX-like December: 3 won, 2 lost this month = 60%, "3 of 5 closed", December in the company zone', async () => {
+  // The mocked opportunities table answers both reads: the lost count (its length) and the first dated close (its first row).
+  const datedBefore = (n: number) => Array.from({ length: n }, (_, k) => ({ id: `l${k}`, closed_at: k === 0 ? '2026-09-20T15:00:00+00:00' : '2026-12-05T14:00:00+00:00' }))
+  it('ARX-like December, dating covers the month: 3 won, 2 lost = 60%, "3 of 5 closed", December in the company zone', async () => {
     fetchPeriodMetricRows.mockResolvedValueOnce({ doors: [], sets: [], sits: [], sales: [sale('o1', 'nate'), sale('o2', 'caleb'), sale('o3', 'nate')], calendar: [] })
-    tables.opportunities = [{ id: 'l1', closed_at: '2026-10-02T14:00:00Z' }, { id: 'l2', closed_at: '2026-12-03T14:00:00Z' }]
+    tables.opportunities = datedBefore(2)
     expect(await card(owner())).toMatchObject({ kind: 'tile', label: 'Win rate', display: 'percent', value: 60, sub: '3 of 5 closed this month' })
     expect(fetchPeriodMetricRows.mock.calls[0][1]).toMatchObject({ startIso: '2026-12-01T05:00:00.000Z', endIso: '2027-01-01T05:00:00.000Z' })
     const lostRead = calls.find((c) => c.table === 'opportunities')!.ops
     expect(lostRead).toEqual(expect.arrayContaining(['eq:"status"', 'gte:"closed_at"', 'lt:"closed_at"']))
-    expect(lostRead).not.toContain('eq:"owner_user_id"')
+    expect(lostRead.some((o) => o.startsWith('or:'))).toBe(false)
   })
-  it('Precision-like: 2 won in November, nothing closed in December → a dash, never 0%', async () => {
-    tables.opportunities = []
-    expect(await card(owner())).toMatchObject({ value: null, sub: 'No deals closed this month yet · lost deals dated from the first one marked lost' })
-  })
-  it('history began this month (migration applied Dec 10): the card says from when lost deals count', async () => {
-    tables.opportunities = [{ id: 'l1', closed_at: '2026-12-10T15:00:00Z' }]
+  it('dating started mid-month (migration applied Dec 10, Precision\'s first win) → a dash with the note, never 100%', async () => {
+    fetchPeriodMetricRows.mockResolvedValueOnce({ doors: [], sets: [], sits: [], sales: [sale('o1', 'evan')], calendar: [] })
+    tables.opportunities = [{ id: 'w1', closed_at: '2026-12-10T15:00:00+00:00' }]
     const c = await card(owner())
-    expect(c).toMatchObject({ value: 0 })
-    expect((c as { sub: string }).sub).toMatch(/^0 of 1 closed this month · lost deals dated from .*Dec 10/)
+    expect(c).toMatchObject({ value: null })
+    expect((c as { sub: string }).sub).toMatch(/^1 won this month · lost deals dated from .*Dec 10.*, so a rate starts next month$/)
+  })
+  it('dating starts exactly at the month start (company midnight) counts as covered', async () => {
+    tables.opportunities = [{ id: 'l1', closed_at: '2026-12-01T05:00:00+00:00' }]
+    expect(await card(owner())).toMatchObject({ value: 0, sub: '0 of 1 closed this month' })
+  })
+  it('no dated deal at all (migration applied, nothing closed since) → a dash, not a number', async () => {
+    fetchPeriodMetricRows.mockResolvedValueOnce({ doors: [], sets: [], sits: [], sales: [sale('o1', 'nate')], calendar: [] })
+    tables.opportunities = []
+    expect(await card(owner())).toMatchObject({ value: null, sub: '1 won this month · lost deals are not dated yet, so no rate' })
+  })
+  it('covered month with nothing closed → a dash, never 0%', async () => {
+    fetchPeriodMetricRows.mockResolvedValueOnce({ doors: [], sets: [], sits: [], sales: [], calendar: [] })
+    tables.opportunities = [{ id: 'x', closed_at: '2026-10-01T15:00:00+00:00' }]
+    tableCounts.opportunities = 0
+    expect(await card(owner())).toMatchObject({ value: null, sub: 'No deals closed this month yet' })
   })
   it('before the closed_at migration is applied: won is shown, no rate is guessed, nothing throws', async () => {
     fetchPeriodMetricRows.mockResolvedValueOnce({ doors: [], sets: [], sits: [], sales: [sale('o1', 'nate')], calendar: [] })
     tableErrors.opportunities = { code: '42703', message: 'column opportunities.closed_at does not exist' }
     expect(await card(owner())).toMatchObject({ value: null, sub: '1 won this month · lost deals are not dated yet, so no rate' })
   })
-  it('only lost deals → 0% is real ("0 of 2 closed")', async () => {
-    tables.opportunities = [{ id: 'l1', closed_at: '2026-09-01T14:00:00Z' }, { id: 'l2', closed_at: '2026-12-05T14:00:00Z' }]
+  it('only lost deals in a covered month → 0% is real ("0 of 2 closed")', async () => {
+    tables.opportunities = datedBefore(2)
     expect(await card(owner())).toMatchObject({ value: 0, sub: '0 of 2 closed this month' })
   })
-  it('a rep: own won deals and own lost deals only', async () => {
-    fetchPeriodMetricRows.mockResolvedValueOnce({ doors: [], sets: [], sits: [], sales: [sale('o1', 'u1'), sale('o2', 'someone-else'), sale('o3', 'x', 'u1')], calendar: [] })
-    tables.opportunities = [{ id: 'l1', closed_at: '2026-08-01T14:00:00Z' }]
-    const p = person('sales_rep', { ui_prefs: { dashboardLayout: { role: 'sales', cards: ['win-rate'] } } })
+  it('a rep: ONE rule on both sides — deals they closed OR set (won from sales, lost from owner_user_id / setter_user_id)', async () => {
+    fetchPeriodMetricRows.mockResolvedValueOnce({ doors: [], sets: [], sits: [], sales: [sale('o1', REP), sale('o2', 'someone-else'), sale('o3', 'x', REP)], calendar: [] })
+    tables.opportunities = datedBefore(1)
+    const p = person('sales_rep', { id: REP, ui_prefs: { dashboardLayout: { role: 'sales', cards: ['win-rate'] } } })
     expect(await card(p)).toMatchObject({ value: (2 / 3) * 100, sub: '2 of 3 closed this month' })
-    expect(calls.find((c) => c.table === 'opportunities')!.ops).toContain('eq:"owner_user_id"')
+    expect(calls.find((c) => c.table === 'opportunities')!.ops).toContain(`or:"owner_user_id.eq.${REP},setter_user_id.eq.${REP}"`)
   })
 })

@@ -437,15 +437,23 @@ async function sales(ctx: RoleCtx, card: DashboardCard, goal: number | null, mea
   if (measure === 'winRateMonth') {
     // Win rate (owner, 2026-12-17) = won ÷ (won + lost) for deals CLOSED this calendar month in the company's zone.
     //  - Won = sales this month, one per deal: the board's own rule (fetchPeriodMetricRows / summarizePeriodRows, the same count
-    //    the scoreboard and Sisu show; a person's own = deals they closed or set).
-    //  - Lost = deals marked lost this month by `opportunities.closed_at` (migration 202612170100; stamped by the database). Until
-    //    it is applied, lost deals carry no date and the card says so instead of guessing.
+    //    the scoreboard and Sisu show).
+    //  - Lost = deals marked lost this month by `opportunities.closed_at` (migration 202612170100; stamped by the database).
+    //  - ONE attribution rule for both sides: a person's own deal is one they CLOSED or SET (sales: closer_user_id / setter_user_id;
+    //    lost deals: owner_user_id, the deal's closer, / setter_user_id). An owner sees the company.
+    //  - A rate only for a month fully covered by dating: lost deals are dated from the first stamp (the migration's apply, or the
+    //    backfill's oldest date). A month that starts before that, or no stamp at all, is a dash with the note, never a number
+    //    (the first win after the migration must not read 100% for the rest of the month).
+    // A person limited to some work categories gets no role card at all (loadRoleCard returns null before this runs): these
+    // counts are not split by category, so the card fails closed for them rather than showing company numbers.
     const rows = await fetchPeriodMetricRows(ctx.admin, { orgId: ctx.orgId, startIso: win.monthStartIso, endIso: win.nextMonthStartIso })
     const won = summarizePeriodRows(rows, owner ? null : new Set([viewer.userId]), { setterLane: false, contactDispositionIdSet: getContactDispositionIdSet(null) }).sales
     let lostQ = orgDb(ctx.admin, ctx.orgId).from('opportunities').select('id', { count: 'exact', head: true }).eq('status', 'lost').gte('closed_at', win.monthStartIso).lt('closed_at', win.nextMonthStartIso)
-    if (!owner) lostQ = lostQ.eq('owner_user_id', viewer.userId)
-    // When closing dates began (the first deal the database dated): before that day lost deals have no date, so a month that
-    // starts before it undercounts lost deals and the card says from when they are counted.
+    if (!owner) {
+      // The id goes into a PostgREST filter string: only a plain UUID may.
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(viewer.userId)) throw new Error('Invalid user id')
+      lostQ = lostQ.or(`owner_user_id.eq.${viewer.userId},setter_user_id.eq.${viewer.userId}`)
+    }
     const firstQ = orgDb(ctx.admin, ctx.orgId).from('opportunities').select('closed_at').not('closed_at', 'is', null).order('closed_at', { ascending: true }).limit(1)
     const [{ count, error }, first] = await Promise.all([lostQ, firstQ])
     if ((error && isMissingColumn(error, 'closed_at')) || (first.error && isMissingColumn(first.error, 'closed_at'))) {
@@ -454,11 +462,15 @@ async function sales(ctx: RoleCtx, card: DashboardCard, goal: number | null, mea
     if (error) throw error
     if (first.error) throw first.error
     const datedFrom = ((first.data ?? []) as Array<{ closed_at: string | null }>)[0]?.closed_at ?? null
-    const note = !datedFrom || datedFrom > win.monthStartIso ? ` · lost deals dated from ${datedFrom ? formatDateInTimezone(datedFrom, win.timeZone) : 'the first one marked lost'}` : ''
+    const datedMs = datedFrom ? Date.parse(datedFrom) : NaN
+    if (!Number.isFinite(datedMs)) return tile(card, goal, null, { sub: `${won} won this month · lost deals are not dated yet, so no rate` })
+    if (datedMs > Date.parse(win.monthStartIso)) {
+      return tile(card, goal, null, { sub: `${won} won this month · lost deals dated from ${formatDateInTimezone(datedFrom as string, win.timeZone)}, so a rate starts next month` })
+    }
     const lost = count ?? 0
     const closed = won + lost
-    if (closed === 0) return tile(card, goal, null, { sub: `No deals closed this month yet${note}` })
-    return tile(card, goal, (won / closed) * 100, { sub: `${won} of ${closed} closed this month${note}` })
+    if (closed === 0) return tile(card, goal, null, { sub: 'No deals closed this month yet' })
+    return tile(card, goal, (won / closed) * 100, { sub: `${won} of ${closed} closed this month` })
   }
   if (measure === 'wonLost') {
     const r = await ctx.runSpec({ dataset: 'opportunities', mode: 'summary', groupBy: 'status', metric: { kind: 'count' }, date: { preset: '30d' }, filters: [], sortDesc: true })
