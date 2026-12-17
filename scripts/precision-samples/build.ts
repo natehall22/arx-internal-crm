@@ -661,7 +661,7 @@ const COMMERCIAL_PLANS: Array<[number, string, number, number, string]> = [
 ]
 for (const [i, key, price, weekday, start] of COMMERCIAL_PLANS) {
   const cust = histPool[i]
-  makePlan({ key, name: cust.name, tpl: null as unknown as string, seasons: YEAR_WEEKLY, price, basis: 'per_month', weekday, start, fields: {}, planName: 'Commercial grounds maintenance', desc: 'Weekly mow, edge, blow and beds; shrub trim monthly; irrigation check and sprinkler head repairs each visit.' }, cust, cust.propId, { id: EVAN })
+  makePlan({ key, name: cust.name, tpl: null as unknown as string, seasons: YEAR_WEEKLY, price, basis: 'per_month', weekday, start, fields: {}, planName: 'Commercial grounds maintenance', desc: 'Weekly mow, edge, blow and beds; shrub trim monthly; irrigation check and sprinkler head repairs each visit.' }, cust, cust.propId, i % 2 === 0 ? P.kayla : P.marcus)
 }
 
 // Builders --------------------------------------------------------------------------------------------------------------
@@ -730,7 +730,7 @@ const wp = (lot: string) => WESLEY[lot]
 {
   const j190 = lotJob('wesley:190', DRH, wp('190'), 2340, [
     { kind: 'Rough clean', status: 'completed', date: '2026-11-23' }, { kind: 'Final clean', status: 'completed', date: '2026-12-03' }, { kind: 'Touch-up clean', status: 'completed', date: '2026-12-09' },
-  ], { created: at('2026-11-16', '09:00'), invoice: { issued: '2026-12-10' }, po: 'DRH-WP-190', jobStatus: 'complete' })
+  ], { created: at('2026-11-16', '09:00'), invoice: { issued: '2026-12-10', paid: '2026-12-15' }, po: 'DRH-WP-190', jobStatus: 'collected' })
   costs(j190.jobId, '2026-12-09', [['Cleaning supplies', 'material', 92], ['Crew labor (3 visits)', 'labor', 365]])
   const j263 = lotJob('wesley:263', DRH, wp('263'), 2180, [
     { kind: 'Rough clean', status: 'completed', date: '2026-11-09' }, { kind: 'Final clean', status: 'completed', date: '2026-11-18' },
@@ -750,8 +750,8 @@ const wp = (lot: string) => WESLEY[lot]
     { kind: 'Rough clean', status: 'completed', date: '2026-12-01' }, { kind: 'Final clean', status: 'completed', date: '2026-12-11' }, { kind: 'Touch-up clean', status: 'in_progress', date: TODAY },
   ], { created: at('2026-11-24', '09:00'), jobStatus: 'in_progress', po: 'DRH-WP-298' })
   // Mowing until sold on 266 and 291 (builder pays per cut)
-  makePlan({ key: 'lot266', name: 'D.R. Horton', tpl: TPL_WEEKLY, seasons: FL_SEASONS, price: 45, basis: 'per_visit', weekday: 1, start: '2026-11-16', fields: {}, desc: 'Lot 266 - mow until sold, bill D.R. Horton' }, DRH, wp('266').id, { id: EVAN })
-  makePlan({ key: 'lot291', name: 'D.R. Horton', tpl: TPL_WEEKLY, seasons: FL_SEASONS, price: 45, basis: 'per_visit', weekday: 1, start: '2026-11-09', fields: {}, desc: 'Lot 291 - mow until sold, bill D.R. Horton' }, DRH, wp('291').id, { id: EVAN })
+  makePlan({ key: 'lot266', name: 'D.R. Horton', tpl: TPL_WEEKLY, seasons: FL_SEASONS, price: 45, basis: 'per_visit', weekday: 1, start: '2026-11-16', fields: {}, desc: 'Lot 266 - mow until sold, bill D.R. Horton' }, DRH, wp('266').id, P.marcus)
+  makePlan({ key: 'lot291', name: 'D.R. Horton', tpl: TPL_WEEKLY, seasons: FL_SEASONS, price: 45, basis: 'per_visit', weekday: 1, start: '2026-11-09', fields: {}, desc: 'Lot 291 - mow until sold, bill D.R. Horton' }, DRH, wp('291').id, P.marcus)
 }
 // Magnolia Bluff (sample builder, current)
 {
@@ -765,7 +765,7 @@ const wp = (lot: string) => WESLEY[lot]
   lotJob('magnolia:4', GULF, m4, 2290, [
     { kind: 'Rough clean', status: 'completed', date: '2026-11-02' }, { kind: 'Final clean', status: 'completed', date: '2026-11-11' }, { kind: 'Touch-up clean', status: 'completed', date: '2026-11-17' },
   ], { created: at('2026-10-27', '09:00'), jobStatus: 'complete' })
-  makePlan({ key: 'lotmb4', name: 'Gulf Breeze Homes', tpl: TPL_WEEKLY, seasons: FL_SEASONS, price: 45, basis: 'per_visit', weekday: 1, start: '2026-11-23', fields: {}, desc: 'Lot 4 - mow until sold' }, GULF, m4.id, { id: EVAN })
+  makePlan({ key: 'lotmb4', name: 'Gulf Breeze Homes', tpl: TPL_WEEKLY, seasons: FL_SEASONS, price: 45, basis: 'per_visit', weekday: 1, start: '2026-11-23', fields: {}, desc: 'Lot 4 - mow until sold' }, GULF, m4.id, P.marcus)
 }
 
 // Signed jobs across every stage -------------------------------------------------------------------------------------------
@@ -1011,10 +1011,13 @@ for (const [k, vs] of Array.from(byPlanMonth)) {
   const issued = addDaysYmd(nextMonthFirst(month), between(0, 2))
   const total = items.reduce((s, i) => s + i.cents * i.qty, 0)
   const invId = uid(`planinv:${k}`)
-  const novUnpaid = month === '2026-11-01' && (pr.spec.key === 'r2' || pr.spec.key === 'r7' || pr.spec.key === 'lot291')
+  const novUnpaid = month === '2026-11-01' && (pr.spec.key === 'r2' || pr.spec.key === 'r7')
   const late = rnd() < 0.12
-  const payDay = addDaysYmd(issued, late ? between(32, 50) : between(3, 20))
-  const paid = !novUnpaid && payDay <= '2026-12-16'
+  // The REAL builder (D.R. Horton) never carries an open sample invoice: nothing overdue on a real customer, no reminder possible.
+  const realCustomer = pr.cust.id === DR_HORTON
+  let payDay = addDaysYmd(issued, late ? between(32, 50) : between(3, 20))
+  if (realCustomer && payDay > '2026-12-15') payDay = '2026-12-15'
+  const paid = realCustomer || (!novUnpaid && payDay <= '2026-12-16')
   const method = pick(['card', 'ach', 'check'])
   call('pinv', { p: pr.spec.key, m: month, iss: issued, pay: paid ? payDay : null, method })
   add('job_invoices', { id: invId, job_id: null, org_id: ORG, customer_id: pr.cust.id, property_id: pr.propId, invoice_number: null, status: paid ? 'paid' : 'sent', invoice_kind: 'service', issued_at: issued, due_at: addDaysYmd(issued, 15), sent_at: at(issued, '16:00'), subtotal_cents: total, total_cents: total, taxable_subtotal_cents: 0, tax_cents: 0, tax_lines: [], sync_status: 'skipped', internal_note: SAMPLE_NOTE, created_by: P.dana.id, created_at: at(issued, '15:00') })
@@ -1061,6 +1064,9 @@ const real = {
     description: `Sample package — edit or delete. Monthly price $${SILVER_PRICE} is a placeholder between Bronze and Gold: confirm or change it.` },
   items: Object.values(REAL_ITEMS),
 }
+// No real person may be a sample plan's seller (recurring commission reads service_plans.sold_by_user_id).
+for (const [kind, a] of calls) if (kind === 'plan' && !String(a.sold).startsWith('k:user:')) throw new Error(`plan ${a.k} sold by a real user`)
+// No open invoice on the REAL builder.
 const recipe = { lines: LD, calls, real, expect: Object.fromEntries(ORDER.filter((t) => tables.has(t)).map((t) => [t, tables.get(t)!.length])) }
 const json = JSON.stringify(recipe)
 if (json.includes('$DATA$')) throw new Error('recipe contains the dollar-quote tag')

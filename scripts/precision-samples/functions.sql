@@ -52,6 +52,8 @@ CREATE TABLE IF NOT EXISTS release_backups.precision_sample_rows (
   note       text        NULL,
   PRIMARY KEY (run_id, tbl, row_id)
 );
+-- Undo looks rows up by (table, id) for live runs; without this every reference check is a full manifest scan.
+CREATE INDEX IF NOT EXISTS precision_sample_rows_live ON release_backups.precision_sample_rows (tbl, row_id) WHERE undone_at IS NULL;
 
 -- The recipe: {lines: line dictionary, calls: [[kind, args]...] in parent-first order, expect: rows per table}. Generated.
 CREATE OR REPLACE FUNCTION release_backups.precision_sample_recipe()
@@ -231,12 +233,19 @@ END $$;
 
 -- Tables whose rows that point at sample rows are THEMSELVES sample-derived (made by the app or a person on a sample record).
 CREATE OR REPLACE FUNCTION release_backups.precision_sample_derived_tables() RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
-  SELECT ARRAY['work_orders','service_visit_charges','work_order_moves','work_order_status_history','work_order_comments','work_order_photos','photos',
+  SELECT ARRAY['crew_members','work_orders','service_visit_charges','work_order_moves','work_order_status_history','work_order_comments','work_order_photos','photos',
                'service_plan_changes','production_job_changes','job_payroll_state','deal_commission_roles','activities','notifications','customer_messages',
                'threads','thread_members','crew_day_links','crew_day_notes','crew_visit_marks','visit_labor_costs','time_entries','time_entry_changes','reminders',
                'quote_links','proposal_price_changes','portal_login_tokens','portal_login_events','portal_sessions','job_invoices','job_invoice_items',
                'job_payments','invoice_payments','job_cost_lines','proposal_line_items','user_manager_assignments','user_payroll_active_history',
                'user_permissions','announcement_dismissals','table_views','area_measurements','files','documents','job_insurance_stage_log']
+$$;
+
+-- Rows that only exist because of a sample person / crew (their bell notices, permission rows, crew links, clock taps):
+-- deleted with them. Any OTHER row that points at a sample person / crew is a real row and keeps it (switched off).
+CREATE OR REPLACE FUNCTION release_backups.precision_sample_person_tables() RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
+  SELECT ARRAY['notifications','user_manager_assignments','user_payroll_active_history','user_permissions','announcement_dismissals','table_views',
+               'crew_day_links','crew_day_notes','time_entries','time_entry_changes','crew_visit_marks','crew_members']
 $$;
 
 CREATE OR REPLACE FUNCTION release_backups.undo_precision_samples(p_mode text DEFAULT 'preview')
@@ -265,8 +274,9 @@ BEGIN
   -- Rows pointing at sample rows from outside the manifest
   FOR rec IN
     SELECT r.child, r.child_col, r.parent, r.on_delete, count(*) AS c,
-           CASE WHEN r.child = ANY (release_backups.precision_sample_derived_tables()) THEN 'derived (deleted with the samples)'
-                WHEN r.parent = ANY (v_keep_tables) THEN 'real record uses a sample ' || r.parent || ' -> that parent is KEPT and switched off'
+           CASE WHEN r.parent = ANY (v_keep_tables) AND r.child = ANY (release_backups.precision_sample_person_tables()) THEN 'derived (the sample person''s own row, deleted with them)'
+                WHEN r.parent = ANY (v_keep_tables) THEN 'points at a sample ' || r.parent || ': if this row is not also tied to another sample record, it stays and that parent is KEPT and switched off'
+                WHEN r.child = ANY (release_backups.precision_sample_derived_tables()) THEN 'derived (deleted with the samples)'
                 WHEN r.on_delete = 'c' THEN 'cascade (goes with its sample parent)'
                 ELSE 'BLOCKER: a real record points at sample data' END AS verdict
       FROM release_backups.precision_sample_refs() r GROUP BY 1,2,3,4 ORDER BY 6, 1
@@ -290,12 +300,26 @@ BEGIN
     RAISE EXCEPTION 'refused: real records point at sample data (run undo preview for the BLOCKER lines); nothing was deleted';
   END IF;
 
-  -- 1. Keep (switch off) sample people / crews / templates that real records use.
+  -- 1. Record derived rows (repeat: a derived visit can itself have derived children), then delete everything in passes.
+  FOR v_pass IN 1..6 LOOP
+    INSERT INTO release_backups.precision_sample_rows (run_id, seq, tbl, key_col, row_id, kind, org_id, note)
+    SELECT DISTINCT ON (r.child, r.row_id) v_run, 0, r.child, CASE WHEN r.child = 'service_visit_charges' THEN 'work_order_id' ELSE 'id' END, r.row_id, 'derived', v_org, 'via ' || r.child_col || ' -> ' || r.parent
+      FROM release_backups.precision_sample_refs() r
+      JOIN release_backups.precision_sample_rows p ON p.undone_at IS NULL AND p.tbl = r.parent AND p.row_id = r.parent_id AND p.kind <> 'kept'
+     -- Only a link to a sample RECORD (customer, job, plan, visit, invoice ...) makes a row derived. A row that only points at a
+     -- sample person, crew, field or template is a real row: it stays, and that parent is kept and switched off (step 2).
+     WHERE r.child = ANY (release_backups.precision_sample_derived_tables()) AND r.row_id IS NOT NULL
+       AND (NOT (r.parent = ANY (v_keep_tables)) OR r.child = ANY (release_backups.precision_sample_person_tables()))
+    ON CONFLICT (run_id, tbl, row_id) DO NOTHING;
+    GET DIAGNOSTICS v_cnt = ROW_COUNT;
+    EXIT WHEN v_cnt = 0;
+  END LOOP;
+  -- 2. Keep (switch off) sample people / crews / templates / fields that real rows use (rows not in the manifest after step 1).
   -- Any non-derived, non-cascade reference from outside the manifest to the exact row keeps it.
   UPDATE release_backups.precision_sample_rows m SET kind = 'kept', note = 'used by ' || r.child || '.' || r.child_col
     FROM release_backups.precision_sample_refs() r
    WHERE m.undone_at IS NULL AND m.tbl = r.parent AND m.row_id = r.parent_id AND r.parent = ANY (v_keep_tables)
-     AND NOT (r.child = ANY (release_backups.precision_sample_derived_tables())) AND r.on_delete <> 'c';
+     AND r.on_delete <> 'c' AND NOT (r.child = ANY (release_backups.precision_sample_person_tables()));
   UPDATE release_backups.precision_sample_rows m SET kind = 'kept', note = 'used by a real record'
    WHERE m.undone_at IS NULL AND m.tbl = 'custom_field_definitions'
      AND (EXISTS (SELECT 1 FROM public.customers c WHERE c.org_id = v_org AND c.custom_fields ? m.row_id::text AND NOT EXISTS (SELECT 1 FROM release_backups.precision_sample_rows x WHERE x.undone_at IS NULL AND x.tbl = 'customers' AND x.row_id = c.id))
@@ -309,17 +333,6 @@ BEGIN
   UPDATE public.sub_contractors s SET active = false WHERE s.org_id = v_org AND s.id IN (SELECT m.row_id FROM release_backups.precision_sample_rows m WHERE m.undone_at IS NULL AND m.kind = 'kept' AND m.tbl = 'sub_contractors');
   UPDATE public.service_plan_templates t SET active = false WHERE t.org_id = v_org AND t.id IN (SELECT m.row_id FROM release_backups.precision_sample_rows m WHERE m.undone_at IS NULL AND m.kind = 'kept' AND m.tbl = 'service_plan_templates');
 
-  -- 2. Record derived rows (repeat: a derived visit can itself have derived children), then delete everything in passes.
-  FOR v_pass IN 1..6 LOOP
-    INSERT INTO release_backups.precision_sample_rows (run_id, seq, tbl, key_col, row_id, kind, org_id, note)
-    SELECT DISTINCT ON (r.child, r.row_id) v_run, 0, r.child, CASE WHEN r.child = 'service_visit_charges' THEN 'work_order_id' ELSE 'id' END, r.row_id, 'derived', v_org, 'via ' || r.child_col || ' -> ' || r.parent
-      FROM release_backups.precision_sample_refs() r
-      JOIN release_backups.precision_sample_rows p ON p.undone_at IS NULL AND p.tbl = r.parent AND p.kind <> 'kept'
-     WHERE r.child = ANY (release_backups.precision_sample_derived_tables()) AND r.row_id IS NOT NULL
-    ON CONFLICT (run_id, tbl, row_id) DO NOTHING;
-    GET DIAGNOSTICS v_cnt = ROW_COUNT;
-    EXIT WHEN v_cnt = 0;
-  END LOOP;
   -- Derived rows in tables without a uuid id (thread_members etc.) go by cascade with their parents or are listed by preview.
 
   FOR v_pass IN 1..12 LOOP

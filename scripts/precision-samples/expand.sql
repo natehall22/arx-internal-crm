@@ -51,7 +51,11 @@ BEGIN
     WHEN 'user' THEN
       v_id := release_backups.ps_id('user:' || (a->>'k'));
       PERFORM release_backups.ps_ins(p_run, 'auth.users', jsonb_build_object(
+        -- Token / change columns are '' (never NULL) like every existing auth row: NULL there breaks auth.admin.listUsers for the
+        -- whole project. encrypted_password '' = no password (nothing can match it).
         'instance_id', '00000000-0000-0000-0000-000000000000', 'id', v_id, 'aud', 'authenticated', 'role', 'authenticated', 'email', a->>'email',
+        'encrypted_password', '', 'confirmation_token', '', 'recovery_token', '', 'email_change_token_new', '', 'email_change', '',
+        'email_change_token_current', '', 'phone_change', '', 'phone_change_token', '', 'reauthentication_token', '', 'email_change_confirm_status', 0,
         'banned_until', '2999-01-01T00:00:00Z', 'raw_app_meta_data', jsonb_build_object('provider', 'email', 'providers', jsonb_build_array('email'), 'sample', true),
         'raw_user_meta_data', jsonb_build_object('full_name', a->>'name', 'sample', true), 'is_sso_user', false, 'is_anonymous', false,
         'created_at', release_backups.ps_at('2026-01-05', '08:00'), 'updated_at', release_backups.ps_at('2026-01-05', '08:00')));
