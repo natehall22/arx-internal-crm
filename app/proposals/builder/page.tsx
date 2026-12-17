@@ -2424,7 +2424,7 @@ export default function ProposalBuilderPage() {
 
               {/* Admin / operations set Taxable / Customer can choose on the base lines in step 4; everyone else gets the same switches here. */}
               {!simple && !['admin', 'operations'].includes(userRole) && lineItems.some((i) => !i.is_adder && !i.auto_kind) && ((taxRateIds !== null && salesTax?.enabled && !customerTaxExempt) || orgFeatures.quoteApproval) && (
-                <div className="mb-6 rounded-xl border border-gray-200 p-4 text-[#2c2c2a]" data-testid="base-line-switches">
+                <div className="mb-6 rounded-ui border border-gray-200 p-4 text-[#2c2c2a]" data-testid="base-line-switches">
                   <h3 className="mb-2 font-medium">Main lines</h3>
                   {lineItems.filter((i) => !i.is_adder && !i.auto_kind).map((item) => (
                     <div key={item.id} className="border-t border-gray-200 py-1 first:border-t-0">
