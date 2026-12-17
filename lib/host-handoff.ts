@@ -9,17 +9,23 @@
  * Pure parts only (tested in lib/__tests__/host-handoff.test.ts); the screen is MovedHostNotice in the canvass app.
  */
 import { configuredAppHost, parseAppUrl } from '@/lib/app-url'
+import { appBaseDomain, classifyHost } from '@/lib/company-host'
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 
+/** Vercel's own throwaway/legacy hosting addresses: never a place to send anyone to. */
+const HOSTING_SUFFIX = `.${['vercel', 'app'].join('.')}`
+
 /**
- * Where to continue, or null when no hand-off applies: no app address configured, already on it, local development, or a
+ * Where to continue, or null when no hand-off applies: no app address configured, already on it, the configured address is a Vercel hosting address, this is a company address, local development, or a
  * Vercel preview/development deployment (their own throwaway hosts must not send testers to production).
  */
 export function handoffTarget(input: {
   currentUrl: string
   appUrl: string | null | undefined
   vercelEnv?: string | null
+  /** The product domain (APP_BASE_DOMAIN). Defaults to the env reader, which is only set on the server; null = unknown. */
+  baseDomain?: string | null
 }): string | null {
   const appOrigin = parseAppUrl(input.appUrl)
   const appHost = configuredAppHost(input.appUrl)
@@ -33,6 +39,11 @@ export function handoffTarget(input: {
   }
   if (LOCAL_HOSTS.has(here.hostname)) return null
   if (here.host.toLowerCase() === appHost.toLowerCase()) return null
+  // A stale NEXT_PUBLIC_APP_URL must never pull people off a real address onto the old hosting one.
+  if (appHost.toLowerCase().split(':')[0].endsWith(HOSTING_SUFFIX)) return null
+  // A company address (or the product domain itself) is a real address, never an "old" one.
+  const kind = classifyHost(here.hostname, input.baseDomain === undefined ? appBaseDomain() : input.baseDomain).kind
+  if (kind === 'company' || kind === 'apex' || kind === 'invalid') return null
   return `${appOrigin}${here.pathname}${here.search}`
 }
 
