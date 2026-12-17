@@ -41,4 +41,18 @@ describe('crew row Add cost', () => {
     fireEvent.click(buttons[buttons.length - 1]) // the sheet's own submit comes after the row's button
     await waitFor(() => expect(onCostAdded).toHaveBeenCalled())
   })
+
+  it('a viewer without cost amounts saves with no amount field and no amount sent', async () => {
+    const onCostAdded = jest.fn()
+    render(<JobTradesCard jobId="j1" jobLabel="J" canAddCost canSeeAmounts={false} onCostAdded={onCostAdded} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add cost' }))
+    expect(screen.queryByLabelText('Amount')).toBeNull()
+    ;(global.fetch as jest.Mock).mockImplementation(async (url: string, init?: { method?: string }) =>
+      init?.method === 'POST' ? { ok: true, json: async () => ({}) } : { ok: true, json: async () => TRADES })
+    const buttons = screen.getAllByRole('button', { name: 'Add cost' })
+    fireEvent.click(buttons[buttons.length - 1])
+    await waitFor(() => expect(onCostAdded).toHaveBeenCalled())
+    const post = (global.fetch as jest.Mock).mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(JSON.parse(post[1].body)).not.toHaveProperty('amount')
+  })
 })

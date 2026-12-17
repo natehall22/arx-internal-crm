@@ -48,6 +48,8 @@ interface Props {
   onTradesChange?: (trades: JobTradeView[], changed: boolean) => void
   /** Shows "Add cost" on each crew row. Same rule as the cost-lines route: job board + billing access (the page's `canViewJobBilling`). */
   canAddCost?: boolean
+  /** Whether this viewer may see cost amounts (the page's `canViewProfitability`); without it the cost is saved with no amount, as everywhere else. */
+  canSeeAmounts?: boolean
   /** After a cost is saved from a crew row: the page refreshes the job's cost totals and profit. */
   onCostAdded?: () => void
 }
@@ -68,7 +70,7 @@ function formatTradeDate(iso: string): string {
  * has its own day(s), sub, invite and photo link, and is marked done on its own
  * as it finishes. Replaces the single "who and when" card.
  */
-export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, canAddCost = false, onCostAdded }: Props) {
+export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTradesChange, canAddCost = false, canSeeAmounts = true, onCostAdded }: Props) {
   const [trades, setTrades] = useState<JobTradeView[]>([])
   const [canEdit, setCanEdit] = useState(false)
   const [rollEnabled, setRollEnabled] = useState(false)
@@ -379,18 +381,6 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                       </button>
                     )}
                     {canAddCost && (
-                        <button
-                          type="button"
-                          onClick={() => setCostFor(t)}
-                          className="min-h-[44px] rounded-ui border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
-                        >
-                          Add cost
-                        </button>
-                    )}
-                  </div>
-                )}
-                {!editable && canAddCost && (
-                  <div className="mt-3 flex flex-wrap gap-2">
                       <button
                         type="button"
                         onClick={() => setCostFor(t)}
@@ -398,6 +388,18 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
                       >
                         Add cost
                       </button>
+                    )}
+                  </div>
+                )}
+                {!editable && canAddCost && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCostFor(t)}
+                      className="min-h-[44px] rounded-ui border border-gray-300 px-3 text-sm font-medium text-[#2c2c2a] hover:bg-gray-50"
+                    >
+                      Add cost
+                    </button>
                   </div>
                 )}
               </li>
@@ -467,6 +469,7 @@ export default function JobTradesCard({ jobId, jobLabel, readOnly = false, onTra
       {costFor && (
         <AddCostSheet
           jobId={jobId}
+          canSeeAmounts={canSeeAmounts}
           prefill={{ description: costFor.label, supplier: costFor.sub?.company_name ?? '', cost_type: costFor.sub ? 'subcontractor' : 'labor' }}
           onClose={() => setCostFor(null)}
           onSaved={() => {
