@@ -43,7 +43,7 @@ export function isIndustryProfileId(v: unknown): v is IndustryProfileId {
  * - subs: Settings → Subcontractors + the /admin/subs heading. Roofing never says "Crews" here (crews = the per-trade
  *   crews on a job). Lawn says "Crews & subcontractors" (Nathan, 2026-11-30): its own crews live on this list.
  */
-export const TERM_KEYS = ['job', 'jobs', 'jobBoard', 'productionBoard', 'inspection', 'proposal', 'install', 'installed', 'subs', 'sub', 'leadName', 'addOn', 'addOns', 'proposalSettings', 'subLabel'] as const
+export const TERM_KEYS = ['job', 'jobs', 'jobBoard', 'productionBoard', 'inspection', 'proposal', 'install', 'installed', 'subs', 'sub', 'leadName', 'addOn', 'addOns', 'proposalSettings', 'subLabel', 'customerLabel'] as const
 export type TermKey = (typeof TERM_KEYS)[number]
 export type Terms = Record<TermKey, string>
 
@@ -64,6 +64,7 @@ export const TERM_LABELS: Readonly<Record<TermKey, string>> = Object.freeze({
   addOns: 'Price-book items (tab and list; roofing keeps "Adders")',
   proposalSettings: 'Quotes & price book settings heading',
   subLabel: 'Assigned crew on a job card ("Sub: …")',
+  customerLabel: 'Customer box on the job run sheet PDF (roofing keeps "Homeowner")',
 })
 
 /**
@@ -91,6 +92,7 @@ export const BASE_TERMS: Readonly<Terms> = Object.freeze({
   addOns: 'Adders',
   proposalSettings: 'Proposal Settings',
   subLabel: 'Sub',
+  customerLabel: 'Homeowner',
 })
 
 /** Header words that follow the profile: the default (roofing) profile keeps "Install Schedule" / "Manage Subs" exactly. Pure. */
@@ -379,6 +381,7 @@ const lawnLandscape: IndustryProfile = {
     addOns: 'Items',
     proposalSettings: 'Quotes & price book',
     subLabel: 'Crew',
+    customerLabel: 'Customer',
   },
   // Referral partners stay on (Nathan, 2026-11-19): lawn companies track builders, property managers and agents too.
   nav: { order: SERVICE_NAV_ORDER, hidden: SERVICE_NAV_HIDDEN },
@@ -462,7 +465,7 @@ const exteriorCleaning: IndustryProfile = {
     { label: 'Window cleaning', matchKeywords: ['\\bwindows?\\b'] },
     { label: 'Gutter cleaning', matchKeywords: ['gutter'] },
   ],
-  terms: { inspection: 'Estimate', proposal: 'Quote', install: 'Service', installed: 'Done', leadName: 'Customer / company name', addOn: 'Item', addOns: 'Items', proposalSettings: 'Quotes & price book', subs: 'Crews & subcontractors', sub: 'Crew or sub', subLabel: 'Crew' },
+  terms: { inspection: 'Estimate', proposal: 'Quote', install: 'Service', installed: 'Done', leadName: 'Customer / company name', addOn: 'Item', addOns: 'Items', proposalSettings: 'Quotes & price book', subs: 'Crews & subcontractors', sub: 'Crew or sub', subLabel: 'Crew', customerLabel: 'Customer' },
   nav: { order: SERVICE_NAV_ORDER, hidden: SERVICE_NAV_HIDDEN },
   settingsHidden: [LEGACY_CREWS_SCREEN],
   // Words for the price book card: these companies say "items", never "add-ons" (roofing keeps its registry wording).
@@ -562,7 +565,7 @@ const homeBuilder: IndustryProfile = {
     { label: 'HVAC', matchKeywords: ['hvac', 'duct'] },
     { label: 'Finishes', matchKeywords: ['drywall', 'paint', 'trim', 'floor', 'cabinet'] },
   ],
-  terms: { job: 'Project', jobs: 'Projects', jobBoard: 'Project board', productionBoard: 'Project board', inspection: 'Site visit', proposal: 'Bid', install: 'Build', installed: 'Built', subs: 'Trade partners', sub: 'Trade partner', leadName: 'Client / company name', addOn: 'Item', addOns: 'Items', proposalSettings: 'Quotes & price book', subLabel: 'Trade partner' },
+  terms: { job: 'Project', jobs: 'Projects', jobBoard: 'Project board', productionBoard: 'Project board', inspection: 'Site visit', proposal: 'Bid', install: 'Build', installed: 'Built', subs: 'Trade partners', sub: 'Trade partner', leadName: 'Client / company name', addOn: 'Item', addOns: 'Items', proposalSettings: 'Quotes & price book', subLabel: 'Trade partner', customerLabel: 'Client' },
   nav: { order: ['today', 'dashboard', 'jobs', 'customers', 'pipeline', 'money', 'reports', 'sisu'], hidden: ['/inside-sales', '/ops/checkups', '/projects', '/opportunities'] },
   dashboard: { cards: PROJECT_DASHBOARD_CARDS },
   settingsHidden: [LEGACY_CREWS_SCREEN],

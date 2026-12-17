@@ -38,7 +38,7 @@ import {
   type JobSoldScope,
 } from '@/lib/job-sold-scope'
 import { buildMaterialsOrderList } from '@/lib/materials-order-list'
-import { loadHasRoofMaterials } from '@/lib/org-profile'
+import { loadHasRoofMaterials, loadOrgProfile, roofingOr, t } from '@/lib/org-profile'
 import {
   applyMaterialOrderOverrides,
   type DisplayMaterialsOrderItem,
@@ -334,6 +334,23 @@ export function buildCompanyMaterialOrder(
   )
 }
 
+type RunnerRow = { name?: string | null; company_name?: string | null; contact_name?: string | null; phone?: string | null; tracks_time?: boolean | null }
+
+/**
+ * The crew box words follow the company's profile; roofing keeps today's exact words ("Crew" only for a legacy
+ * roofing crew, else "Subcontractor", "Unassigned"). A sub row that tracks time is the company's own crew. Pure.
+ */
+export function runSheetRunningBox(
+  profile: Parameters<typeof t>[0] & { id: string },
+  crew: RunnerRow | null | undefined,
+  sub: RunnerRow | null | undefined
+): { label: string; name: string } {
+  const isRoofing = roofingOr(profile, true, false)
+  const name = clean(crew?.name) || clean(sub?.company_name) || clean(sub?.contact_name) || (isRoofing ? 'Unassigned' : 'Not assigned yet')
+  const label = crew || sub?.tracks_time ? 'Crew' : isRoofing ? 'Subcontractor' : t(profile, 'subLabel')
+  return { label, name }
+}
+
 export async function buildJobRunSheet(
   admin: SupabaseClient,
   orgId: string,
@@ -349,7 +366,7 @@ export async function buildJobRunSheet(
       project_id, accepted_proposal_id, linked_proposal_id,
       customer:customers(name, phone),
       assigned_crew:crews(name, phone),
-      assigned_sub:sub_contractors(company_name, contact_name, phone),
+      assigned_sub:sub_contractors(company_name, contact_name, phone, tracks_time),
       salesperson:users!production_jobs_salesperson_id_fkey(full_name, phone),
       project:projects(opportunity_id, scope_of_work, product_summary, project_review, sold_roof_squares, customers(name), leads(homeowner_name))
     `
@@ -477,8 +494,8 @@ export async function buildJobRunSheet(
     ...changeOrders.filter((co) => !headsUpField.override?.includes(co.body)),
   ]
 
-  const runningName =
-    clean(crew?.name) || clean(sub?.company_name) || clean(sub?.contact_name) || 'Unassigned'
+  const profile = await loadOrgProfile(admin, orgId)
+  const running = runSheetRunningBox(profile, crew, sub)
 
   return {
     jobId,
@@ -495,7 +512,7 @@ export async function buildJobRunSheet(
     permitNumber: clean(job.permit_number),
     proposalNumber: clean(scope?.proposal_number),
     homeowner: {
-      label: 'Homeowner',
+      label: t(profile, 'customerLabel'),
       name:
         clean(customer?.name) ||
         clean(first(project?.customers as any)?.name) ||
@@ -504,8 +521,8 @@ export async function buildJobRunSheet(
       phone: clean(customer?.phone),
     },
     runningJob: {
-      label: crew ? 'Crew' : 'Subcontractor',
-      name: runningName,
+      label: running.label,
+      name: running.name,
       phone: clean(crew?.phone) || clean(sub?.phone),
     },
     soldBy: salesperson
