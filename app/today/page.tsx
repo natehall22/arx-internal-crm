@@ -131,7 +131,7 @@ export default async function TodayPage() {
         {finishSetup ? <FinishSetupCard items={finishSetup} /> : null}
         {myDay.length > 0 ? <CardGrid cards={myDay} /> : null}
         <WaitingOnYou items={waiting} />
-        <WaitingForSignatureCard items={signatures.items} total={signatures.total} mayOpenForms={signatures.mayOpenForms} />
+        <WaitingForSignatureCard items={signatures.items} total={signatures.total} mayOpenForms={signatures.mayOpenForms} maySend={signatures.maySend} />
         {needsYou && needsYou.count > 0 ? <NeedsYouList report={needsYou} canFixPayPlans={isOwnerProfile(profile)} audience={needsYouAudience} /> : null}
         <NeedsDoingList
           needs={queuesToNeeds(queues)}

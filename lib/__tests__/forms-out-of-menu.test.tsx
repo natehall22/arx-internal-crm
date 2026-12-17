@@ -17,6 +17,7 @@ jest.mock('@/lib/effective-permissions', () => ({
   resolveEffectivePermissionNames: jest.fn(),
   effectiveHasPermission: (r: { fullAccess: boolean; permissionNames: Set<string> }, p: string) => r.fullAccess || r.permissionNames.has(p),
 }))
+jest.mock('@/lib/signing/settings-server', () => ({ loadSigningSettings: jest.fn() }))
 jest.mock('@/lib/signing/requests/list', () => ({ listSigningRequests: jest.fn() }))
 jest.mock('@/lib/cron-orgs', () => ({ loadOrgTimeZone: jest.fn(async () => 'America/New_York') }))
 jest.mock('@/lib/supabase/org-db', () => ({ orgDb: () => ({ from: () => ({ select: () => ({ in: async () => ({ data: [{ id: 'c1', name: 'Pat Lee' }] }) }) }) }) }))
@@ -26,6 +27,7 @@ import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
 import { mayManageSavedForms } from '@/lib/signing/access'
 import { resolveSalesDocAccessBarred } from '@/lib/sales-doc-access'
 import { listSigningRequests } from '@/lib/signing/requests/list'
+import { loadSigningSettings } from '@/lib/signing/settings-server'
 
 const flags = { isOpsOnly: false, canSeeOpsDashboard: true, canSeeJobBoard: true, canSeeInsideSales: true, projectsBarred: false, salesDocBarred: false, customerRecords: true, reports: true, isPayrollAdmin: true, earnsPay: false, payWeek: true }
 const navCtx = (o: Partial<NavContext>): NavContext => ({ permsReady: true, role: 'admin', fullAccess: false, permissionNames: new Set(), ...o, flags: { ...flags, ...(o.flags ?? {}) } })
@@ -70,7 +72,7 @@ describe("Today's Waiting for a signature queue", () => {
     perms(['contracts:view'])
     ;(listSigningRequests as jest.Mock).mockResolvedValue({ ok: true, limit: 100, requests: [rows[0]] })
     const r = await loadWaitingForSignature({} as never, profile, undefined, NOW)
-    expect(r).toEqual({ total: 1, mayOpenForms: true, items: [{ id: 'r1', customer: 'Pat Lee', form: 'Photo release', sentOn: 'Dec 14', href: '/signing?open=r1' }] })
+    expect(r).toEqual({ total: 1, mayOpenForms: true, maySend: false, items: [{ id: 'r1', customer: 'Pat Lee', form: 'Photo release', sentOn: 'Dec 14', href: '/signing?open=r1' }] })
     expect(listSigningRequests).toHaveBeenCalledWith(expect.anything(), { orgId: 'o1', userId: 'u1', seeAll: true, waitingOnly: true, now: NOW })
   })
   it('a sender without contracts:view reads only their own', async () => {
@@ -90,7 +92,15 @@ describe("Today's Waiting for a signature queue", () => {
   it('nothing waiting: no rows, but people who may open Forms are told so (slim link); nobody else', async () => {
     perms(['contracts:send'])
     ;(listSigningRequests as jest.Mock).mockResolvedValue({ ok: true, limit: 100, requests: [] })
-    expect(await loadWaitingForSignature({} as never, profile, undefined, NOW)).toEqual({ items: [], total: 0, mayOpenForms: true })
+    ;(loadSigningSettings as jest.Mock).mockResolvedValue({ customDocuments: true })
+    expect(await loadWaitingForSignature({} as never, profile, undefined, NOW)).toEqual({ items: [], total: 0, mayOpenForms: true, maySend: true })
+    // The company switched sending its own documents off: they may open Forms but not send.
+    ;(loadSigningSettings as jest.Mock).mockResolvedValue({ customDocuments: false })
+    expect((await loadWaitingForSignature({} as never, profile, undefined, NOW)).maySend).toBe(false)
+    // contracts:view only (cannot send).
+    ;(loadSigningSettings as jest.Mock).mockResolvedValue({ customDocuments: true })
+    perms(['contracts:view'])
+    expect(await loadWaitingForSignature({} as never, profile, undefined, NOW)).toMatchObject({ mayOpenForms: true, maySend: false })
     perms(['customers:view'])
     expect((await loadWaitingForSignature({} as never, profile, undefined, NOW)).mayOpenForms).toBe(false)
   })
@@ -104,6 +114,9 @@ describe("Today's Waiting for a signature queue", () => {
     expect(container).toBeEmptyDOMElement()
     rerender(<WaitingForSignatureCard items={[]} total={0} mayOpenForms />)
     expect(screen.getByRole('link', { name: 'Forms' }).getAttribute('href')).toBe('/signing')
+    expect(screen.getByRole('link', { name: 'Forms' }).textContent).toBe('Forms: see what was sent')
+    rerender(<WaitingForSignatureCard items={[]} total={0} mayOpenForms maySend />)
+    expect(screen.getByRole('link', { name: 'Forms' }).textContent).toBe('Forms: send one or see what was sent')
     rerender(<WaitingForSignatureCard items={[]} total={0} />)
     rerender(<WaitingForSignatureCard items={[{ id: 'r1', customer: 'Pat Lee', form: 'Photo release', sentOn: 'Dec 14', href: '/signing?open=r1' }]} total={1} />)
     expect(screen.getByText('Pat Lee')).toBeTruthy()

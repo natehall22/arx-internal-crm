@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 import { loadOrgTimeZone } from '@/lib/cron-orgs'
 import type { EffectivePermissionsResult } from '@/lib/effective-permissions'
-import { signingReadScope } from '@/lib/signing/access'
+import { maySendForms, signingReadScope } from '@/lib/signing/access'
 import { listSigningRequests } from '@/lib/signing/requests/list'
 import { orgDb } from '@/lib/supabase/org-db'
 
@@ -22,8 +22,8 @@ export async function loadWaitingForSignature(
   profile: { id: string; org_id: string; role: string; custom_role_id?: string | null },
   perms?: EffectivePermissionsResult,
   now = Date.now()
-): Promise<{ items: WaitingForSignature[]; total: number; mayOpenForms: boolean }> {
-  const none = { items: [] as WaitingForSignature[], total: 0, mayOpenForms: false }
+): Promise<{ items: WaitingForSignature[]; total: number; mayOpenForms: boolean; maySend: boolean }> {
+  const none = { items: [] as WaitingForSignature[], total: 0, mayOpenForms: false, maySend: false }
   try {
     const scope = await signingReadScope(admin, profile, perms)
     if (!scope) return none
@@ -32,7 +32,8 @@ export async function loadWaitingForSignature(
     if (!listed.ok) return none
     const waiting = listed.requests
     // Nothing waiting: Today shows a slim "Forms" link instead (the page is not in the menu), for exactly these people.
-    if (waiting.length === 0) return { ...none, mayOpenForms: true }
+    // "Send" is only promised to people who can: the existing send check (contracts:send + the company's customDocuments switch).
+    if (waiting.length === 0) return { ...none, mayOpenForms: true, maySend: await maySendForms(admin, profile.org_id, profile) }
     const shown = waiting.slice(0, WAITING_SHOWN)
     const ids = Array.from(new Set(shown.map((r) => r.customer_id).filter((v): v is string => !!v)))
     const [zone, customers] = await Promise.all([
@@ -47,7 +48,7 @@ export async function loadWaitingForSignature(
       sentOn: new Date(r.created_at).toLocaleDateString('en-US', { timeZone: zone, month: 'short', day: 'numeric' }),
       href: `/signing?open=${r.id}`,
     }))
-    return { items, total: waiting.length, mayOpenForms: true }
+    return { items, total: waiting.length, mayOpenForms: true, maySend: false }
   } catch {
     return none
   }
