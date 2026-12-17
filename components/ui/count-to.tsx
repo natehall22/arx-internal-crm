@@ -5,18 +5,18 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { cn } from '@/lib/cn'
 import { COUNT_DURATION_MS, prefersReducedMotion, tweenValue } from '@/lib/count-motion'
 
-type CountOpts = { /** The element that holds the number: if it is ALREADY visible when the page runs (a slow load past the 3 s reveal), the first count is skipped (no real, then 0). */ elRef?: RefObject<Element | null>; duration?: number; instant?: boolean; /** Dollars: drawn at the real value on open, and counted only when they change while the page is open. */ money?: boolean }
+type CountOpts = { /** The element that holds the number: if it is ALREADY visible when the page runs (a slow load past the 3 s reveal), the first count is skipped (no real, then 0). */ elRef?: RefObject<Element | null>; duration?: number; instant?: boolean; }
 
 /**
  * The ONE counter (lib/count-motion.ts rules). Returns the number to draw now and whether the page is ready for the motion.
  *
  *   - Server HTML and the first browser render draw the REAL value (so scripts off, screen readers and the server's markup are never a false 0).
- *   - On mount, a non-money number counts from 0 to its value; a number that arrives after the page (a fetch: a dash until then) counts the same way.
- *   - Money, `instant`, reduced motion and "no animation frames" draw the real value at once.
- *   - A later change counts from what is on screen to the new value, money included.
+ *   - On mount, a number (dollars too) counts from 0 to its value; a number that arrives after the page (a fetch: a dash until then) counts the same way.
+ *   - `instant`, reduced motion and "no animation frames" draw the real value at once.
+ *   - A later change counts from what is on screen to the new value.
  */
 export function useCountMotion(value: number | null, opts: CountOpts = {}): { shown: number | null; ready: boolean } {
-  const { duration = COUNT_DURATION_MS, instant = false, money = false, elRef } = opts
+  const { duration = COUNT_DURATION_MS, instant = false, elRef } = opts
   const [shown, setShown] = useState<number | null>(value)
   const [ready, setReady] = useState(false)
   const shownRef = useRef<number | null>(value)
@@ -29,7 +29,7 @@ export function useCountMotion(value: number | null, opts: CountOpts = {}): { sh
     const el = elRef?.current
     const alreadyShown = first && !!el && typeof getComputedStyle === 'function' && Number.parseFloat(getComputedStyle(el).opacity) >= 0.99
     const still = alreadyShown || instant || prefersReducedMotion() || typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function'
-    const from = first ? (money || still ? value : 0) : shownRef.current ?? value
+    const from = first ? (still ? value : 0) : shownRef.current ?? value
     shownRef.current = from
     setShown(from)
     if (still || from === value) {
@@ -94,16 +94,15 @@ function widthCh(text: string): number {
 
 /**
  * A counting number (formatted). null = "—" (could not load; never a false 0).
- * No false 0, no flash: the server HTML and the first render carry the REAL text. A non-money number is wrapped in `.count-pre`,
+ * No false 0, no flash: the server HTML and the first render carry the REAL text. A number is wrapped in `.count-pre`,
  * which app/globals.css holds at opacity 0 only until this component has mounted (so the page never shows "real, then 0, then
  * counting"); with scripts off (a <noscript> rule in the root layout), with reduced motion (a media rule) and after 3 s (a safety
  * animation, should hydration never run) it shows the real value. While counting, the moving text is hidden from screen readers
- * and the real value is read instead. Money and `instant` numbers are plain text: never held, never counted on open.
+ * and the real value is read instead. `instant` numbers are plain text: never held, never counted on open.
  */
-export function CountTo({ value, format = 'count', duration, instant, money }: { value: number | null; format?: CountFormat; duration?: number; instant?: boolean; money?: boolean }) {
-  const isMoney = money === true || format === 'money'
+export function CountTo({ value, format = 'count', duration, instant }: { value: number | null; format?: CountFormat; duration?: number; instant?: boolean }) {
   const elRef = useRef<HTMLSpanElement>(null)
-  const { shown, ready } = useCountMotion(value, { duration, instant, money: isMoney, elRef })
+  const { shown, ready } = useCountMotion(value, { duration, instant, elRef })
   const final = value === null ? '' : formatCount(format, value)
   const width = widthCh(final)
   const lastWidth = useRef(width)
@@ -112,7 +111,7 @@ export function CountTo({ value, format = 'count', duration, instant, money }: {
   const minWidth = counting ? Math.max(width, lastWidth.current) : width
   useEffect(() => { if (!counting) lastWidth.current = width })
   if (shown === null || value === null) return <>—</>
-  if (isMoney || instant) return <>{formatCount(format, shown, value)}</>
+  if (instant) return <>{formatCount(format, shown, value)}</>
   return (
     <>
       <span className={cn('inline-block tabular-nums', !ready && 'count-pre')} ref={elRef} style={{ minWidth: `${minWidth}ch` }} aria-hidden={counting || undefined}>{formatCount(format, shown, value)}</span>

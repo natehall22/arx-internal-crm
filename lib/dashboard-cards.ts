@@ -469,16 +469,3 @@ export function applyDashboardWords(cards: CardData[], terms: { job: string; job
     return { ...c, label: say(c.label), empty: say(c.empty), sub: opt(c.sub) }
   })
 }
-
-/**
- * Does this card show money (dollars), or is it an owners-only / financial card? Such a card's numbers are NEVER remembered in the
- * browser for the count-from-last-seen motion (they count from 0): a shared or stolen device must not hold a company's dollars.
- */
-export function cardShowsMoney(c: CardData): boolean {
-  const def = BY_KEY.get(c.key)
-  if (def && def.money !== null) return true
-  if (c.kind === 'tile') return c.display === 'money' || !!c.ownersOnly || (c.parts ?? []).some((p) => p.display === 'money')
-  if (c.kind === 'leaderboard') return c.columns.some((x) => x.format === 'money')
-  if (c.kind === 'goal') return c.dollars !== null
-  return false
-}

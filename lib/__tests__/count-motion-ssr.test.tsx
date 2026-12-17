@@ -14,17 +14,17 @@ describe('server HTML: the real value is always in the page (never a false 0)', 
   it('a percent keeps its real text', () => {
     expect(renderToStaticMarkup(<CountTo value={12} format="percent" />)).toContain('>12%<')
   })
-  it('money is plain real text: nothing holds it back', () => {
-    expect(renderToStaticMarkup(<CountTo value={5000} format="money" />)).toBe('$5,000')
-    expect(renderToStaticMarkup(<CountTo value={5} money />)).toBe('5')
+  it('money carries its real text in the HTML and is held until mounted, like any count', () => {
+    const html = renderToStaticMarkup(<CountTo value={5000} format="money" />)
+    expect(html).toContain('>$5,000<')
+    expect(html).toContain('count-pre')
   })
   it('a number that could not load is a dash', () => {
     expect(renderToStaticMarkup(<CountTo value={null} />)).toBe('—')
   })
-  it('a bar is drawn at its real share in the HTML, held until mounted; money bars are not held', () => {
+  it('a bar is drawn at its real share in the HTML, held until mounted', () => {
     expect(renderToStaticMarkup(<FillBar share={0.4} />)).toContain('width:40%')
     expect(renderToStaticMarkup(<FillBar share={0.4} />)).toContain('count-pre')
-    expect(renderToStaticMarkup(<FillBar share={0.4} money />)).not.toContain('count-pre')
     expect(countPre(true)).toBeUndefined()
   })
 })
