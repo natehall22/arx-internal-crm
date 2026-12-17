@@ -7,9 +7,9 @@ import type { WaitingForSignature } from '@/lib/signing/waiting'
  * Today's "Waiting for a signature" queue: customer, form, sent date; a row opens that form's status (resend, remind, void).
  * With nothing waiting: nothing, or a slim Forms link for people who may open the page. The caller (loadWaitingForSignature) has already decided who may see it.
  */
-export default function WaitingForSignatureCard({ items, total, mayOpenForms = false }: { items: WaitingForSignature[]; total: number; /** Allowed to open the Forms page: with nothing waiting they get a slim link to it. */ mayOpenForms?: boolean }) {
+export default function WaitingForSignatureCard({ items, total, mayOpenForms = false, maySend = false }: { items: WaitingForSignature[]; total: number; /** Allowed to open the Forms page: with nothing waiting they get a slim link to it. */ mayOpenForms?: boolean; /** May actually send a form (not just read them): the slim link says "send" only then. */ maySend?: boolean }) {
   if (items.length === 0) {
-    return mayOpenForms ? <Link href="/signing" aria-label="Forms" className="inline-flex min-h-tap items-center self-start text-ui-sm font-semibold text-ink underline">Forms: send one or see what was sent</Link> : null
+    return mayOpenForms ? <Link href="/signing" aria-label="Forms" className="inline-flex min-h-tap items-center self-start text-ui-sm font-semibold text-ink underline">{maySend ? 'Forms: send one or see what was sent' : 'Forms: see what was sent'}</Link> : null
   }
   return (
     <Card aria-label="Waiting for a signature">
