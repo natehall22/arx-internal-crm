@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { settingsForBrowser } from '@/lib/org-settings-browser'
 import { demoLockedFeatureIn, demoRefusalText, isDemoOrg } from '@/lib/demo-org'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
@@ -111,8 +112,8 @@ export async function GET(request: NextRequest) {
       // brand fields (settings.brand) are editable only by super admins; the page shows them read-only otherwise
       canEditBrand: isSuperAdmin(profile),
       canEditSalesTax: isSuperAdmin(profile),
-      org: org || {},
-      settings: org?.settings || {},
+      org: org ? { ...org, settings: settingsForBrowser(org.settings) } : {},
+      settings: settingsForBrowser(org?.settings),
     })
   } catch (error) {
     console.error('Settings API error:', error)
