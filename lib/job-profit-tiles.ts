@@ -30,6 +30,8 @@ export type ProfitRow = {
   /** What payroll paid or computes for this job (lib/job-commission-actual.ts); null = not priced yet. */
   commission: number | null
   commissionNote: string | null
+  /** Paid outside the CRM with no amount recorded (lib/job-commission-actual.ts source 'unrecorded'): no commission figure, but not a payroll gap. */
+  commissionUnrecorded?: boolean
   grossProfit: number | null
   grossPercent: number | null
   notes: string | null
@@ -106,16 +108,17 @@ export function visibleProfitRows(all: ProfitRow[], chosen: Record<string, strin
   return applyTableFilters(all, filters, chosen).filter((r) => profitRowMatchesSearch(r, search))
 }
 
-export type ProfitTotals = { count: number; contract: number; finance: number; expenses: number; commission: number; gross: number; grossBase: number; unpriced: number; margin: number | null }
+export type ProfitTotals = { count: number; contract: number; finance: number; expenses: number; commission: number; gross: number; grossBase: number; unpriced: number; /** Of `unpriced`: paid outside the CRM, amount not recorded. */ unrecorded: number; margin: number | null }
 
 /** The ONE sum behind a tile row. Gross profit and margin count only jobs payroll could price (a null gross is left out, never a $0). A cancelled job with nothing paid is left out of `unpriced`. */
 export function computeProfitTotals(rows: readonly ProfitRow[]): ProfitTotals {
-  const t = { count: rows.length, contract: 0, finance: 0, expenses: 0, commission: 0, gross: 0, grossBase: 0, unpriced: 0, margin: null as number | null }
+  const t = { count: rows.length, contract: 0, finance: 0, expenses: 0, commission: 0, gross: 0, grossBase: 0, unpriced: 0, unrecorded: 0, margin: null as number | null }
   for (const r of rows) {
     t.contract += r.saleAmount
     t.finance += r.financeCost
     t.expenses += r.totalExpenses
     if (r.commission != null) t.commission += r.commission
+    else if (r.commissionUnrecorded) { t.unpriced += 1; t.unrecorded += 1 } // paid outside the CRM: no figure until the payments are recorded
     else if (r.jobStatus !== CANCELLED) t.unpriced += 1 // a cancelled job is never priced (no payout): not a gap
     if (r.grossProfit != null) {
       t.gross += r.grossProfit

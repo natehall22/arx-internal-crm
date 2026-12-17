@@ -18,10 +18,11 @@ const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? 
  * CRM on this job, "Add a payment" and Void. Commission payments here are what the profit screens count as paid.
  * `onChanged` runs after a save so the page re-reads the job's commission; the sheet closes first (never refresh under a result).
  */
-export default function ExternalPaymentsSection({ jobId, onChanged }: { jobId: string; onChanged?: () => void }) {
+export default function ExternalPaymentsSection({ jobId, onChanged, onOutsideCommission }: { jobId: string; onChanged?: () => void; /** Live outside commission in cents, each time the list loads (the Unsettle sheet warns on it). */ onOutsideCommission?: (cents: number) => void }) {
   const [records, setRecords] = useState<PayRecord[] | null>(null)
   const [people, setPeople] = useState<Person[]>([])
   const [ready, setReady] = useState(true)
+  const [crmPaidCents, setCrmPaidCents] = useState(0)
   const [loadError, setLoadError] = useState('')
   const [adding, setAdding] = useState(false)
   const [voiding, setVoiding] = useState<PayRecord | null>(null)
@@ -35,10 +36,13 @@ export default function ExternalPaymentsSection({ jobId, onChanged }: { jobId: s
       setRecords(j.records ?? [])
       setPeople(j.people ?? [])
       setReady(j.ready !== false)
+      setCrmPaidCents(Number(j.crmPaidCents) || 0)
+      const recs = (j.records ?? []) as PayRecord[]
+      onOutsideCommission?.(recs.filter((r) => !r.voided_at && r.kind === 'commission').reduce((t, r) => t + Math.round(r.amount * 100), 0))
     } catch (e) {
       setLoadError((e as Error).message)
     }
-  }, [jobId])
+  }, [jobId, onOutsideCommission])
 
   useEffect(() => { void load() }, [load])
 
@@ -69,7 +73,11 @@ export default function ExternalPaymentsSection({ jobId, onChanged }: { jobId: s
       ) : !ready ? (
         <p className="mt-2 text-sm text-ink">Recording these payments is not switched on yet.</p>
       ) : records.length === 0 ? (
-        <p className="mt-2 text-sm text-ink">None recorded. Until they are, this job&apos;s profit has no commission figure.</p>
+        crmPaidCents > 0 ? (
+          <p className="mt-2 text-sm text-ink">The CRM already paid <span className="whitespace-nowrap font-semibold tabular-nums">{formatMoney(crmPaidCents / 100)}</span> on this job. Record a payment here only for money paid on top of that.</p>
+        ) : (
+          <p className="mt-2 text-sm text-ink">None recorded. Until they are, this job&apos;s profit has no commission figure.</p>
+        )
       ) : (
         <>
           <ul className="mt-2 divide-y divide-gray-300">
@@ -90,16 +98,17 @@ export default function ExternalPaymentsSection({ jobId, onChanged }: { jobId: s
             ))}
           </ul>
           <p className="mt-1 text-sm font-semibold text-ink">Commission paid outside the CRM: <span className="whitespace-nowrap tabular-nums">{formatMoney(totalCommission / 100)}</span></p>
+          {crmPaidCents > 0 ? <p className="mt-1 text-sm text-ink">The CRM also paid <span className="whitespace-nowrap tabular-nums">{formatMoney(crmPaidCents / 100)}</span> on this job.</p> : null}
         </>
       )}
 
-      {adding ? <AddPaymentSheet jobId={jobId} people={people} onClose={(didSave) => { setAdding(false); if (didSave) saved() }} /> : null}
+      {adding ? <AddPaymentSheet jobId={jobId} people={people} crmPaidCents={crmPaidCents} onClose={(didSave) => { setAdding(false); if (didSave) saved() }} /> : null}
       {voiding ? <VoidPaymentSheet jobId={jobId} record={voiding} name={nameOf(voiding)} onClose={(didSave) => { setVoiding(null); if (didSave) saved() }} /> : null}
     </section>
   )
 }
 
-function AddPaymentSheet({ jobId, people, onClose }: { jobId: string; people: Person[]; onClose: (saved: boolean) => void }) {
+function AddPaymentSheet({ jobId, people, crmPaidCents: crmPaidAtOpen, onClose }: { jobId: string; people: Person[]; crmPaidCents: number; onClose: (saved: boolean) => void }) {
   // One key per opened sheet: a double tap or a retry after a lost answer saves one row.
   const keyRef = useRef(newKey())
   const busyRef = useRef(false)
@@ -110,6 +119,10 @@ function AddPaymentSheet({ jobId, people, onClose }: { jobId: string; people: Pe
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // The CRM already paid commission on this job: adding more needs an explicit yes (the server refuses without it).
+  const [crmPaid, setCrmPaid] = useState(crmPaidAtOpen)
+  const [confirmCrmPaid, setConfirmCrmPaid] = useState(false)
+  const needsConfirm = kind === 'commission' && crmPaid > 0
 
   const submit = async () => {
     if (busyRef.current) return
@@ -120,9 +133,15 @@ function AddPaymentSheet({ jobId, people, onClose }: { jobId: string; people: Pe
       const r = await fetch(`/api/ops/jobs/${jobId}/external-payments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, amount, paidOn, kind, note, idempotencyKey: keyRef.current }),
+        body: JSON.stringify({ userId, amount, paidOn, kind, note, idempotencyKey: keyRef.current, confirmCrmPaid: needsConfirm && confirmCrmPaid }),
       })
       const j = await r.json().catch(() => ({}))
+      if (r.status === 409 && j?.code === 'crm_already_paid') {
+        // Paid through the CRM since the sheet opened: show the question instead of an error.
+        setCrmPaid(Number(j.crmPaidCents) || 0)
+        setConfirmCrmPaid(false)
+        return
+      }
       if (!r.ok) throw new Error(j?.error || 'Could not save')
       onClose(true)
     } catch (e) {
@@ -133,7 +152,7 @@ function AddPaymentSheet({ jobId, people, onClose }: { jobId: string; people: Pe
     }
   }
 
-  const ok = userId && amount.trim() && paidOn
+  const ok = userId && amount.trim() && paidOn && (!needsConfirm || confirmCrmPaid)
   return (
     <Dialog open onOpenChange={(o) => { if (!o && !busyRef.current) onClose(false) }}>
       <DialogContent title="Add a payment" description="Money paid to one person for this job outside the CRM. It counts in profit, never in a pay week.">
@@ -163,6 +182,15 @@ function AddPaymentSheet({ jobId, people, onClose }: { jobId: string; people: Pe
         <Field label="Note (optional)">
           {(p) => <Textarea {...p} maxLength={500} rows={2} value={note} onChange={(e) => setNote(e.target.value)} />}
         </Field>
+        {needsConfirm ? (
+          <div role="alert" className="border-l-4 border-amber-600 bg-amber-50 p-3 text-sm text-ink">
+            <p className="font-semibold">The CRM already paid {formatMoney(crmPaid / 100)} in commission on this job. Add more anyway?</p>
+            <label className="mt-2 flex min-h-tap items-center gap-3 font-semibold">
+              <input type="checkbox" className="h-5 w-5" checked={confirmCrmPaid} onChange={(e) => setConfirmCrmPaid(e.target.checked)} />
+              Yes, this was paid on top of what the CRM paid
+            </label>
+          </div>
+        ) : null}
         {error ? <p role="alert" className="text-sm text-red-800">{error}</p> : null}
         <DialogFooter>
           <Button type="button" variant="secondary" onClick={() => onClose(false)} disabled={busy}>Cancel</Button>

@@ -14,10 +14,17 @@ import { createFakeDb } from '@/lib/test-helpers/fake-db'
 
 const mockPlan = jest.fn()
 jest.mock('@/lib/payroll-period-materialization', () => ({ planPayrollPeriod: (...a: unknown[]) => mockPlan(...a) }))
+// Only the job DELETE route test below uses these (the lib functions take their client as an argument).
+let mockRouteDb: { client: unknown } | null = null
+jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => mockRouteDb?.client }))
+jest.mock('@/lib/auth', () => ({ requireAuthApi: async () => ({ authUser: { id: 'owner' }, profile: { id: 'owner', org_id: 'org-a', role: 'admin', is_super_admin: true, active: true } }) }))
+jest.mock('@/lib/category-scope', () => ({ ...jest.requireActual('@/lib/category-scope'), jobHiddenFrom: async () => false }))
+jest.mock('@/lib/ops-access', () => ({ ...jest.requireActual('@/lib/ops-access'), resolveOpsAccess: async () => ({ canDeleteProductionJob: true }) }))
 
 import { jobProfitCents } from '@/lib/job-commission-actual-shared'
 import { CommissionUnavailableError, loadJobCommissions } from '@/lib/job-commission-actual'
 import { addExternalPayment, listExternalPayments, mayManageExternalPay, parseExternalPayAmount, validPaidOn, voidExternalPayment } from '@/lib/external-pay-records'
+import { unsettleJob } from '@/lib/job-settlement'
 import { PAY_LINE_SOURCES, personTotalsFromTables } from '@/lib/payroll-week-total'
 
 type Row = Record<string, unknown>
@@ -162,7 +169,7 @@ describe('pay weeks never include pay made outside the CRM', () => {
 
   test('no payroll / pay-stub / export code reads external_pay_records (only the writer and the profit reader do)', () => {
     const root = join(__dirname, '..', '..')
-    const allowed = new Set(['lib/external-pay-records.ts', 'lib/job-commission-actual.ts', 'lib/job-commission-actual-shared.ts' /* a doc comment */])
+    const allowed = new Set(['lib/external-pay-records.ts', 'lib/job-commission-actual.ts', 'lib/job-commission-actual-shared.ts' /* a doc comment */, 'app/api/ops/jobs/[id]/route.ts' /* job delete refuses */, 'lib/job-settlement.ts' /* unsettle refuses */])
     const hits: string[] = []
     const walk = (dir: string) => {
       for (const f of readdirSync(join(root, dir))) {
@@ -307,10 +314,20 @@ describe('input checks', () => {
     expect(parseExternalPayAmount(463.1)).toBe(46_310)
     for (const bad of ['0', '-5', '1.234', 'abc', '', null, '1000000']) expect(parseExternalPayAmount(bad)).toBeNull()
   })
-  test('paid on: a real day, not in the future, not before 2000', () => {
-    expect(validPaidOn('2026-12-02', NOW)).toBe('2026-12-02')
-    expect(validPaidOn('2026-12-17', NOW)).toBe('2026-12-17') // a day of slack for time zones
-    for (const bad of ['2026-12-19', '2026-02-30', '1999-12-31', '12/02/2026', 7]) expect(validPaidOn(bad, NOW)).toBeNull()
+  test('paid on: a real day, not before 2000, not after today in the COMPANY time zone', () => {
+    const NY = 'America/New_York'
+    expect(validPaidOn('2026-12-16', NOW, NY)).toBe('2026-12-16')
+    for (const bad of ['2026-12-17', '2026-02-30', '1999-12-31', '12/02/2026', 7]) expect(validPaidOn(bad, NOW, NY)).toBeNull()
+    // 10 PM on Dec 16 in New York is already Dec 17 in UTC: the company's day decides, not the server's.
+    const lateEvening = new Date('2026-12-17T03:00:00Z')
+    expect(validPaidOn('2026-12-17', lateEvening, NY)).toBeNull()
+    expect(validPaidOn('2026-12-16', lateEvening, NY)).toBe('2026-12-16')
+    expect(validPaidOn('2026-12-17', lateEvening, 'UTC')).toBe('2026-12-17')
+    // Both clock changes: the day is still the company's calendar day.
+    expect(validPaidOn('2026-03-08', new Date('2026-03-08T12:00:00Z'), NY)).toBe('2026-03-08')
+    expect(validPaidOn('2026-11-02', new Date('2026-11-02T04:30:00Z'), NY)).toBeNull() // still Nov 1 in New York
+    // A bad stored zone falls back to the app default, never crashes.
+    expect(validPaidOn('2026-12-16', NOW, 'Not/AZone')).toBe('2026-12-16')
   })
   test('an audit that cannot be written saves nothing', async () => {
     const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -328,5 +345,101 @@ describe('input checks', () => {
     expect(r).toMatchObject({ ok: false, status: 409 })
     expect(db.tables.external_pay_records ?? []).toHaveLength(0)
     spy.mockRestore()
+  })
+})
+
+describe('M1: a job the CRM already paid', () => {
+  const lines = { payroll_payout_lines: [{ org_id: ORG, job_id: JOB, net_amount: 463.1 }, { org_id: ORG, job_id: JOB, net_amount: 463.1 }] }
+  const input = { jobId: JOB, userId: NATHAN, amount: '463.10', paidOn: '2026-12-02', kind: 'commission', idempotencyKey: 'k-crm' }
+
+  test('the list says what the CRM already paid (0 when nothing)', async () => {
+    const paid = await listExternalPayments(world(lines).client as never, OWNER, JOB)
+    expect(paid.ok && paid.value.crmPaidCents).toBe(92_620)
+    const none = await listExternalPayments(world().client as never, OWNER, JOB)
+    expect(none.ok && none.value.crmPaidCents).toBe(0)
+  })
+
+  test('commission is refused without the confirm flag (409 crm_already_paid, amount in it), saved with it', async () => {
+    const db = world(lines)
+    const refused = await addExternalPayment(db.client as never, OWNER, input, NOW)
+    expect(refused).toMatchObject({ ok: false, status: 409, code: 'crm_already_paid', crmPaidCents: 92_620 })
+    if (!refused.ok) expect(refused.error).toContain('$926.20')
+    expect(db.writes).toEqual([])
+    expect((await addExternalPayment(db.client as never, OWNER, { ...input, confirmCrmPaid: 'yes' }, NOW)).ok).toBe(false) // only literal true
+    const ok = await addExternalPayment(db.client as never, OWNER, { ...input, confirmCrmPaid: true }, NOW)
+    expect(ok.ok).toBe(true)
+    expect(db.tables.external_pay_records).toHaveLength(1)
+  })
+
+  test('a bonus on a CRM-paid job needs no confirm; a job with no pay lines needs none', async () => {
+    expect((await addExternalPayment(world(lines).client as never, OWNER, { ...input, kind: 'bonus' }, NOW)).ok).toBe(true)
+    expect((await addExternalPayment(world().client as never, OWNER, input, NOW)).ok).toBe(true)
+  })
+
+  test('the check fails closed: a failed pay-line read saves nothing', async () => {
+    const db = world(lines)
+    const realFrom = ((db.client as unknown) as Client).from.bind(db.client)
+    ;((db.client as unknown) as Client).from = (t: string) => (t === 'payroll_payout_lines' ? failing({ code: '57014', message: 'timeout' }) : realFrom(t))
+    expect(await addExternalPayment(db.client as never, OWNER, input, NOW)).toMatchObject({ ok: false, status: 503 })
+    expect(db.writes).toEqual([])
+  })
+})
+
+describe('L7: the repeat check fails with a clear message, not a 500 throw', () => {
+  test('a failed key lookup answers 503 and saves nothing', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    const db = world()
+    const realFrom = ((db.client as unknown) as Client).from.bind(db.client)
+    ;((db.client as unknown) as Client).from = (t: string) => (t === 'external_pay_records' ? failing({ code: '57014', message: 'timeout' }) : realFrom(t))
+    const r = await addExternalPayment(db.client as never, OWNER, { jobId: JOB, userId: NATHAN, amount: '1', paidOn: '2026-12-02', kind: 'commission', idempotencyKey: 'k' }, NOW)
+    expect(r).toMatchObject({ ok: false, status: 503 })
+    if (!r.ok) expect(r.error).toMatch(/already saved/)
+    expect(db.writes).toEqual([])
+    spy.mockRestore()
+  })
+})
+
+describe('M2: unsettle is refused while outside commission is recorded', () => {
+  test('live outside commission blocks with the amount; voided or bonus-only does not; a failed read refuses', async () => {
+    const blocked = world({ external_pay_records: [pay(), pay({ user_id: EVAN })] })
+    const r = await unsettleJob(blocked.client as never, { orgId: ORG, actorUserId: NATHAN, jobId: JOB, reason: 'x' })
+    expect(r).toMatchObject({ ok: false, status: 409 })
+    if (!r.ok) expect(r.error).toContain('$926.20')
+    expect((blocked.tables.production_jobs as Row[])[0].payroll_settled_externally_at).toBeTruthy()
+    expect(blocked.tables.payroll_override_audit ?? []).toHaveLength(0)
+
+    const free = world({ external_pay_records: [pay({ voided_at: '2026-12-10T00:00:00Z', voided_by: NATHAN, void_reason: 'x' }), pay({ kind: 'bonus' })] })
+    expect(await unsettleJob(free.client as never, { orgId: ORG, actorUserId: NATHAN, jobId: JOB, reason: 'x' })).toEqual({ ok: true })
+
+    const broken = world()
+    const realFrom = ((broken.client as unknown) as Client).from.bind(broken.client)
+    ;((broken.client as unknown) as Client).from = (t: string) => (t === 'external_pay_records' ? failing({ code: '57014', message: 'timeout' }) : realFrom(t))
+    expect(await unsettleJob(broken.client as never, { orgId: ORG, actorUserId: NATHAN, jobId: JOB, reason: 'x' })).toMatchObject({ ok: false, status: 500 })
+    expect((broken.tables.production_jobs as Row[])[0].payroll_settled_externally_at).toBeTruthy()
+  })
+})
+
+describe('L4: a job with outside pay cannot be deleted', () => {
+  const del = async (extra: Record<string, Row[]>) => {
+    const db = world(extra)
+    ;(db.tables.production_jobs as Row[])[0].status = 'on_hold'
+    mockRouteDb = db
+    const { DELETE } = await import('@/app/api/ops/jobs/[id]/route')
+    const res = await DELETE(new Request('http://x', { method: 'DELETE' }), { params: { id: JOB } })
+    return { res, body: await res.json(), db }
+  }
+  afterEach(() => { mockRouteDb = null })
+
+  test('a payment (even a voided one) answers a plain 409 and nothing is deleted', async () => {
+    const { res, body, db } = await del({ external_pay_records: [pay({ voided_at: '2026-12-10T00:00:00Z' })] })
+    expect(res.status).toBe(409)
+    expect(body.error).toMatch(/outside the CRM/)
+    expect((db.tables.production_jobs as Row[]).some((j) => j.id === JOB)).toBe(true)
+  })
+
+  test('control: with no money records the same job is deleted', async () => {
+    const { res, db } = await del({})
+    expect(res.status).toBe(200)
+    expect((db.tables.production_jobs as Row[]).some((j) => j.id === JOB)).toBe(false)
   })
 })

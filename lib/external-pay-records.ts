@@ -15,9 +15,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { randomUUID } from 'crypto'
 
+import { loadCrmPaidCents } from '@/lib/job-commission-actual'
+import { ymdInZone } from '@/lib/payroll-week-schedule'
 import { isSuperAdmin, type SuperAdminProfile } from '@/lib/super-admin'
 import { orgDb } from '@/lib/supabase/org-db'
 import { isMissingTable } from '@/lib/supabase/errors'
+import { orgTimeZone } from '@/lib/timezone'
 
 export const EXTERNAL_PAY_KINDS = ['commission', 'bonus', 'other'] as const
 export type ExternalPayKind = (typeof EXTERNAL_PAY_KINDS)[number]
@@ -38,13 +41,14 @@ export type ExternalPayRecord = {
 }
 
 export type ExternalPayActor = NonNullable<SuperAdminProfile> & { id: string; org_id: string }
-export type ExternalPayResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string }
+export type ExternalPayResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string; code?: 'crm_already_paid'; crmPaidCents?: number }
 
 const COLUMNS = 'id, job_id, user_id, payee_name, amount, paid_on, kind, note, source, created_at, voided_at, void_reason'
 const MAX_NOTE = 500
 const MAX_KEY = 200
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const YMD = /^\d{4}-\d{2}-\d{2}$/
+const KEY_CHECK_FAILED = 'Could not check whether this payment was already saved. Nothing was saved; try again.'
 const NOT_READY = 'Outside payments are not switched on yet (the database update has not been applied).'
 
 const fail = (status: number, error: string) => ({ ok: false as const, status, error })
@@ -62,14 +66,18 @@ export function parseExternalPayAmount(raw: unknown): number | null {
   return cents > 0 && cents < 100_000_000 ? cents : null
 }
 
-/** A real calendar day, not in the future (a day of slack for time zones) and not before 2000. */
-export function validPaidOn(raw: unknown, now: Date = new Date()): string | null {
+/** A real calendar day, not before 2000 and not after today in the COMPANY's time zone (`timeZone` = orgs.timezone). */
+export function validPaidOn(raw: unknown, now: Date, timeZone: string): string | null {
   if (typeof raw !== 'string' || !YMD.test(raw)) return null
   const d = new Date(`${raw}T00:00:00Z`)
   if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== raw) return null
   if (raw < '2000-01-01') return null
-  const latest = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
-  return raw <= latest ? raw : null
+  return raw <= ymdInZone(now, orgTimeZone(timeZone)) ? raw : null
+}
+
+async function companyTimeZone(admin: SupabaseClient, orgId: string): Promise<string> {
+  const { data } = await admin.from('orgs').select('timezone').eq('id', orgId).maybeSingle()
+  return orgTimeZone((data as { timezone?: unknown } | null)?.timezone)
 }
 
 async function loadJob(admin: SupabaseClient, orgId: string, jobId: string) {
@@ -79,7 +87,7 @@ async function loadJob(admin: SupabaseClient, orgId: string, jobId: string) {
 }
 
 /** The job's outside payments (voided ones included, newest first). Owners only. */
-export async function listExternalPayments(admin: SupabaseClient, actor: ExternalPayActor, jobId: string): Promise<ExternalPayResult<{ records: ExternalPayRecord[]; ready: boolean }>> {
+export async function listExternalPayments(admin: SupabaseClient, actor: ExternalPayActor, jobId: string): Promise<ExternalPayResult<{ records: ExternalPayRecord[]; ready: boolean; crmPaidCents: number }>> {
   if (!mayManageExternalPay(actor)) return fail(403, 'Only an owner can see this.')
   const job = await loadJob(admin, actor.org_id, jobId)
   if (!job) return fail(404, 'Job not found')
@@ -89,11 +97,15 @@ export async function listExternalPayments(admin: SupabaseClient, actor: Externa
     .eq('job_id', job.id)
     .order('paid_on', { ascending: false })
     .order('created_at', { ascending: false })
+  // What the CRM itself already paid on the job (pay lines + applied commission changes): many settled jobs were paid through the CRM.
+  const crm = await loadCrmPaidCents(admin, actor.org_id, [job.id])
+  if (crm.failed) return fail(500, 'Could not load what the CRM already paid on this job.')
+  const crmPaidCents = crm.paid.get(job.id) ?? 0
   if (error) {
-    if (isMissingTable(error)) return { ok: true, value: { records: [], ready: false } }
+    if (isMissingTable(error)) return { ok: true, value: { records: [], ready: false, crmPaidCents } }
     return fail(500, 'Could not load the payments.')
   }
-  return { ok: true, value: { records: ((data ?? []) as ExternalPayRecord[]).map((r) => ({ ...r, amount: Number(r.amount) })), ready: true } }
+  return { ok: true, value: { records: ((data ?? []) as ExternalPayRecord[]).map((r) => ({ ...r, amount: Number(r.amount) })), ready: true, crmPaidCents } }
 }
 
 export type AddExternalPaymentInput = {
@@ -104,6 +116,8 @@ export type AddExternalPaymentInput = {
   kind: unknown
   note?: unknown
   idempotencyKey: unknown
+  /** The owner saw "The CRM already paid $X" and chose to add commission anyway. */
+  confirmCrmPaid?: unknown
 }
 
 /** Record one outside payment to one person on one job (the screen's "Add a payment"). */
@@ -116,7 +130,7 @@ export async function addExternalPayment(admin: SupabaseClient, actor: ExternalP
   if (!key || key.length > MAX_KEY) return fail(400, 'Missing form key. Reload the page and try again.')
   const cents = parseExternalPayAmount(input.amount)
   if (cents == null) return fail(400, 'Enter an amount, like 463.10.')
-  const paidOn = validPaidOn(input.paidOn, now)
+  const paidOn = validPaidOn(input.paidOn, now, await companyTimeZone(admin, orgId))
   if (!paidOn) return fail(400, 'Pick the day it was paid (not in the future).')
   const kind = EXTERNAL_PAY_KINDS.find((k) => k === input.kind)
   if (!kind) return fail(400, 'Pick what it was for.')
@@ -131,7 +145,18 @@ export async function addExternalPayment(admin: SupabaseClient, actor: ExternalP
   // A repeat of a submit that already saved (double tap, retry after a lost answer): answer the saved row, write nothing.
   const existing = await findByKey(admin, orgId, key)
   if (existing === 'not_ready') return fail(409, NOT_READY)
+  if (existing === 'failed') return fail(503, KEY_CHECK_FAILED)
   if (existing) return sameSubmit(existing, job.id, input.userId, cents, paidOn, kind)
+
+  // Commission on a job the CRM already paid: most likely a double count. Only with the owner's explicit confirm. Fails closed.
+  if (kind === 'commission') {
+    const crm = await loadCrmPaidCents(admin, orgId, [job.id])
+    if (crm.failed) return fail(503, 'Could not check what the CRM already paid on this job. Nothing was saved; try again.')
+    const crmPaidCents = crm.paid.get(job.id)
+    if (crmPaidCents != null && input.confirmCrmPaid !== true) {
+      return { ok: false, status: 409, code: 'crm_already_paid', crmPaidCents, error: `The CRM already paid $${(crmPaidCents / 100).toFixed(2)} in commission on this job. Add more anyway?` }
+    }
+  }
 
   const id = randomUUID()
   const row = { id, job_id: job.id, user_id: input.userId, payee_name: null, amount: cents / 100, paid_on: paidOn, kind, note, source: 'manual', idempotency_key: key, created_by: actor.id }
@@ -144,7 +169,8 @@ export async function addExternalPayment(admin: SupabaseClient, actor: ExternalP
     if (error?.code === '23505') {
       // Two taps at the same instant: the other one saved it.
       const again = await findByKey(admin, orgId, key)
-      if (again && again !== 'not_ready') return sameSubmit(again, job.id, input.userId, cents, paidOn, kind)
+      if (again && again !== 'not_ready' && again !== 'failed') return sameSubmit(again, job.id, input.userId, cents, paidOn, kind)
+      if (again === 'failed') return fail(503, KEY_CHECK_FAILED)
     }
     if (isMissingTable(error)) return fail(409, NOT_READY)
     console.error('addExternalPayment insert failed', error)
@@ -198,11 +224,12 @@ export async function loadExternalPayPeople(admin: SupabaseClient, orgId: string
     .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
 }
 
-async function findByKey(admin: SupabaseClient, orgId: string, key: string): Promise<ExternalPayRecord | null | 'not_ready'> {
+async function findByKey(admin: SupabaseClient, orgId: string, key: string): Promise<ExternalPayRecord | null | 'not_ready' | 'failed'> {
   const { data, error } = await orgDb(admin, orgId).from('external_pay_records').select(COLUMNS).eq('idempotency_key', key).maybeSingle()
   if (error) {
     if (isMissingTable(error)) return 'not_ready'
-    throw new Error(`external pay: key lookup failed: ${error.message}`)
+    console.error('external pay: key lookup failed', error)
+    return 'failed'
   }
   return data ? ({ ...(data as ExternalPayRecord), amount: Number((data as ExternalPayRecord).amount) }) : null
 }

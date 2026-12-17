@@ -2,6 +2,7 @@ import { jobHiddenFrom } from '@/lib/category-scope'
 import { enrichJobsWithMaterialsNeed } from '@/lib/job-materials-need'
 import { NextResponse } from 'next/server'
 import { createServiceClient } from '@/lib/supabase/service'
+import { isMissingTable } from '@/lib/supabase/errors'
 import { getJobPaymentSummary } from '@/lib/job-payments'
 import { requireAuthApi } from '@/lib/auth'
 import { insuranceFieldsSetInPatch } from '@/lib/org-features'
@@ -320,8 +321,18 @@ export async function DELETE(
         adminClient.from(table).select('id', { count: 'exact', head: true }).eq('job_id', params.id)
       )
     )
-    const moneyCheckFailed = moneyChecks.some((r) => r.error)
+    // Pay recorded outside the CRM (voided rows too: they stay on record, and the table refuses to lose them). Before its
+    // migration the table is missing = none.
+    const outsidePay = await adminClient.from('external_pay_records').select('id', { count: 'exact', head: true }).eq('org_id', profile.org_id).eq('job_id', params.id)
+    const outsidePayFailed = !!outsidePay.error && !isMissingTable(outsidePay.error)
+    const moneyCheckFailed = moneyChecks.some((r) => r.error) || outsidePayFailed
     const hasMoneyRecords = moneyChecks.some((r) => (r.count ?? 0) > 0)
+    if (!outsidePay.error && (outsidePay.count ?? 0) > 0) {
+      return NextResponse.json(
+        { error: 'This job has payments recorded as made outside the CRM, so it cannot be deleted. Use Cancel Job instead — it keeps the record.' },
+        { status: 409 }
+      )
+    }
     if (moneyCheckFailed || hasMoneyRecords || existingJob.payroll_sent_at) {
       if (moneyCheckFailed) console.error('DELETE job: money-record check failed', moneyChecks.map((r) => r.error))
       return NextResponse.json(

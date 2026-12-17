@@ -1,5 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+import { loadOutsideCommissionCents } from '@/lib/job-commission-actual'
+
 const MAX_REASON = 500
 
 export type UnsettleResult =
@@ -33,6 +35,15 @@ export async function unsettleJob(admin: SupabaseClient, input: { orgId: string;
     if ((periods ?? []).some((p) => p.status === 'locked' || p.status === 'paid')) {
       return { ok: false, status: 409, error: 'The CRM already paid this job in an approved week, so there is nothing to bring back.' }
     }
+  }
+
+  // Commission recorded as paid outside the CRM (external_pay_records): bringing the job back would make payroll pay the whole job
+  // again on top of it. Void those payments first. A failed read refuses (fails closed); before the migration there are none.
+  const outside = await loadOutsideCommissionCents(admin, input.orgId, [input.jobId])
+  if (outside.error) return { ok: false, status: 500, error: 'Could not check the payments made outside the CRM. Nothing changed.' }
+  const outsideCents = outside.cents.get(input.jobId)
+  if (outsideCents != null) {
+    return { ok: false, status: 409, error: `$${(outsideCents / 100).toFixed(2)} in commission paid outside the CRM is recorded on this job. Void those payments first, or the next payroll run would pay this job again on top of them.` }
   }
 
   const before = { payroll_settled_externally_at: job.payroll_settled_externally_at, settled_externally_reason: job.settled_externally_reason }

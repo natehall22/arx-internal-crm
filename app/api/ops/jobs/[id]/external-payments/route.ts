@@ -1,7 +1,9 @@
 /**
  * Pay made outside the CRM on one job (owner only; lib/external-pay-records.ts is the one writer and decides who may).
- *   GET  → { records, people, ready }  the job's outside payments (voided ones included) and who can be picked as the payee.
- *   POST { userId, amount, paidOn, kind, note?, idempotencyKey } → { record, repeated }  record one payment.
+ *   GET  → { records, people, ready, crmPaidCents }  the job's outside payments (voided ones included), who can be picked as
+ *        the payee, and what the CRM itself already paid on the job.
+ *   POST { userId, amount, paidOn, kind, note?, idempotencyKey, confirmCrmPaid? } → { record, repeated }  record one payment.
+ *        Commission on a job the CRM already paid answers 409 { code: 'crm_already_paid', crmPaidCents } unless confirmCrmPaid.
  * Never CRM payroll: nothing here touches a pay week.
  */
 import { NextResponse } from 'next/server'
@@ -49,7 +51,8 @@ export async function POST(request: Request, { params }: { params: { id: string 
     kind: body.kind,
     note: body.note,
     idempotencyKey: body.idempotencyKey,
+    confirmCrmPaid: body.confirmCrmPaid === true,
   })
-  if (!res.ok) return NextResponse.json({ error: res.error }, { status: res.status })
+  if (!res.ok) return NextResponse.json({ error: res.error, ...(res.code ? { code: res.code, crmPaidCents: res.crmPaidCents } : {}) }, { status: res.status })
   return NextResponse.json(res.value, { status: res.value.repeated ? 200 : 201 })
 }

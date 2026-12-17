@@ -55,6 +55,8 @@ ALTER TABLE public.external_pay_records ENABLE ROW LEVEL SECURITY;
 -- No policies: signed-in users never read or write this table with their own token. The gated routes use the service client.
 REVOKE ALL ON public.external_pay_records FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON public.external_pay_records TO service_role;
+-- Belt and braces behind the delete trigger: TRUNCATE skips row triggers, so the service role may neither delete nor truncate.
+REVOKE DELETE, TRUNCATE ON public.external_pay_records FROM service_role;
 
 COMMENT ON TABLE public.external_pay_records IS
   'Pay made outside the CRM, per person per job per payment. Counts in job profit (lib/job-commission-actual.ts), never in pay weeks. Void, never delete. Written only by lib/external-pay-records.ts.';
