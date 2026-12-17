@@ -6,6 +6,8 @@
 --
 -- WHAT IT DOES (org 9e824301-03b7-4776-98bf-1709a505acdb only; the function refuses any other company):
 --   Price lists (the existing per-customer price list: pricebooks + customers.pricebook_id; no new store):
+--     Every list names its sod "Sod installation" (like the Default list's existing item), so a quote priced on one list moves to
+--     another by item name (Scratch pad → Save as quote for a builder).
 --     "D.R. Horton"   -> customer D.R. Horton (861521ef-...): Express plant package $375 (cost $101.20), sod $210/pallet (cost $125,
 --                        475 sq ft, NO small-lot fee), Wesley Park site rates (pad 650, slab 400, rough 500, culvert 350, final 500,
 --                        ditch 50, fill dirt 208/load cost 180), kit "One of each phase + culvert & ditch" $2,450, plants, pine straw, trees.
@@ -76,9 +78,9 @@ LANGUAGE sql IMMUTABLE AS $$
   SELECT 'builders', 'New builder plant package', 'package', 469.00, 132.61, 'Plants', NULL, NULL,
          '8 three-gallon plants, 13 one-gallon plants and 4 bales of pine straw, installed.', NULL
   UNION ALL
-  SELECT 'horton', 'Sod', 'pallet', 210.00, 125.00, 'Sod', 475, NULL, 'About 475 sq ft per pallet, installed.', NULL
+  SELECT 'horton', 'Sod installation', 'pallet', 210.00, 125.00, 'Sod', 475, NULL, 'About 475 sq ft per pallet, installed.', NULL
   UNION ALL
-  SELECT 'builders', 'Builder sod', 'pallet', 225.00, 125.00, 'Sod', 475,
+  SELECT 'builders', 'Sod installation', 'pallet', 225.00, 125.00, 'Sod', 475,
          '{"belowQty": 10, "price": 135, "label": "Logistics surcharge · 1–9 pallets"}'::jsonb, 'About 475 sq ft per pallet, installed.', NULL
   UNION ALL
   SELECT s.list_key, v.name, v.unit, v.price, v.cost, 'Site work', NULL, NULL, v.description, NULL

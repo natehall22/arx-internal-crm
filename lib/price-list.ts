@@ -598,3 +598,35 @@ export function priceChangeRefusal(a: { listCents: number; priceCents: number | 
   if (!(a.reason ?? '').trim()) return 'Say why the price is different from the price list'
   return null
 }
+
+/**
+ * Lines priced on one price list, moved to another (Scratch pad → Save as quote for a builder with its own list): each price-book line
+ * takes the item OF THE SAME NAME on the new list (trimmed, case ignored) at that item's price for the line's quantity (size option by
+ * the same option name). A line with no same-name item, or whose size option is missing there, is kept as it was and flagged
+ * `unmatched` so the screen can say so. Typed lines (no item) and automatic charges are left alone (the charges are rebuilt from the
+ * new list's rules). Pure.
+ */
+export function moveLinesToList<L extends { pricebook_item_id?: string | null; name: string; quantity: number; unit_price: number; line_total?: number; auto_kind?: string | null; price_option_key?: string | null; price_option_name?: string | null }>(
+  lines: readonly L[],
+  newItems: ReadonlyArray<{ id: string; name: string; unit_price: number; price_options?: unknown; quantity_breaks?: unknown }>,
+  oldItemName: (itemId: string) => string | null
+): { lines: Array<L & { list_unmatched?: boolean }>; moved: number; unmatched: string[] } {
+  const key = (n: string) => n.trim().toLowerCase()
+  const byName = new Map(newItems.map((i) => [key(i.name), i] as const))
+  const unmatched: string[] = []
+  let moved = 0
+  const out = lines.map((l) => {
+    if (!l.pricebook_item_id || l.auto_kind) return { ...l }
+    const baseName = oldItemName(l.pricebook_item_id) ?? l.name
+    const item = byName.get(key(baseName))
+    if (!item) { unmatched.push(l.name); return { ...l, list_unmatched: true } }
+    const option = l.price_option_name ? readPriceOptions(item.price_options).find((o) => key(o.label) === key(l.price_option_name ?? '')) : null
+    if (l.price_option_name && !option) { unmatched.push(l.name); return { ...l, list_unmatched: true } }
+    const priced = resolveLinePrice({ item: { unit_price: item.unit_price, price_options: item.price_options, quantity_breaks: item.quantity_breaks }, optionKey: option?.key ?? null, qty: Number(l.quantity) })
+    if (!priced.ok) { unmatched.push(l.name); return { ...l, list_unmatched: true } }
+    moved += 1
+    const unit = priced.line.unitPrice
+    return { ...l, pricebook_item_id: item.id, name: lineNameWithOption(item.name, option?.label ?? null), unit_price: unit, line_total: Math.round(unit * Number(l.quantity) * 100) / 100, ...(option ? { price_option_key: option.key, price_option_name: option.label } : {}), list_unmatched: false }
+  })
+  return { lines: out, moved, unmatched }
+}

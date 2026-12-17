@@ -259,7 +259,12 @@ describe('driving miles (travel fee)', () => {
       select() { return table },
       eq(col: string, v: unknown) { f = { ...f, [col]: v }; return table },
       async maybeSingle() { const hit = stored.find((r) => r.from_key === f.from_key && r.to_key === f.to_key); f = {}; return { data: hit ?? null, error: null } },
-      async upsert(row: Record<string, unknown>) { const i = stored.findIndex((r) => r.from_key === row.from_key && r.to_key === row.to_key); if (i >= 0) stored[i] = row; else stored.push(row); return { error: null } },
+      async upsert(row: Record<string, unknown>, o?: { ignoreDuplicates?: boolean }) { const i = stored.findIndex((r) => r.from_key === row.from_key && r.to_key === row.to_key); if (i >= 0) { if (!o?.ignoreDuplicates) stored[i] = row } else stored.push(row); return { error: null } },
+      update(patch: Record<string, unknown>) {
+        const w: Record<string, unknown> = {}
+        const u = { eq(c: string, v: unknown) { w[c] = v; return u }, async is(c: string, v: unknown) { for (const r of stored) if (r.from_key === w.from_key && r.to_key === w.to_key && r[c] === v) Object.assign(r, patch); return { error: null } } }
+        return u
+      },
     }
     const admin = { from: () => table } as never
     const none = jest.fn(() => ok([{ condition: 'ROUTE_NOT_FOUND' }]))
@@ -272,6 +277,12 @@ describe('driving miles (travel fee)', () => {
     __clearDriveDistanceMemory()
     await drivingMilesCached(admin, 'org-1', 'Office', 'Island', { fetchImpl: none as never, apiKey: 'k' })
     expect(none).toHaveBeenCalledTimes(2)
+  })
+  it('a failed lookup never overwrites a good cached answer', async () => {
+    const src = read('lib/drive-distance.ts')
+    const fail = src.slice(src.indexOf('} else {', src.indexOf('if (miles !== null) {')))
+    expect(fail).toMatch(/\.update\(\{ computed_at: now \}\)[^\n]*\.is\('miles', null\)/)
+    expect(fail).toMatch(/ignoreDuplicates: true/)
   })
   it('one budget for the whole lookup: a hanging Routes call is cut off and nothing else is tried after it', async () => {
     const hang = jest.fn((_u: string, i: RequestInit) => new Promise<Response>((_, rej) => { i.signal?.addEventListener('abort', () => rej(new Error('aborted'))) }))

@@ -20,6 +20,7 @@ import { toast } from '@/components/ui/toast'
 import SalesTaxPicker from '@/components/proposals/SalesTaxPicker'
 import QuoteMarginPanel from '@/components/proposals/QuoteMarginPanel'
 import QuickPricing from '@/components/proposals/QuickPricing'
+import FastStartSheet, { type FastStartDone } from '@/components/proposals/FastStartSheet'
 import { tripChargeDue } from '@/lib/quote-margin'
 import type { BuilderQuoteExtras, BuilderQuoteMargin } from '@/lib/quote-margin-server'
 import { formatPhone } from '@/lib/format'
@@ -36,7 +37,7 @@ import {
   taxRatesByIds,
   type SalesTaxSettings,
 } from '@/lib/sales-tax'
-import { describeQuantityBreaks, lineNameWithOption, perUnitLabel, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, unitAllowsFraction, unitLabel as getUnitLabel, unitNeedsQuantity, unitsForArea, type PriceOption } from '@/lib/price-list'
+import { describeQuantityBreaks, lineNameWithOption, moveLinesToList, perUnitLabel, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, unitAllowsFraction, unitLabel as getUnitLabel, unitNeedsQuantity, unitsForArea, type PriceOption } from '@/lib/price-list'
 
 interface PricebookItem {
   id: string
@@ -268,6 +269,11 @@ export default function ProposalBuilderPage() {
   const [quoteMargin, setQuoteMargin] = useState<BuilderQuoteMargin>(null)
   const [quoteExtras, setQuoteExtras] = useState<BuilderQuoteExtras | null>(null)
   const [quantityModalWasteRaw, setQuantityModalWasteRaw] = useState('')
+  /** Scratch pad: Save as quote opens Fast start, then saves these lines onto the deal it made (one save, guarded by savingRef). */
+  const [scratchSheetOpen, setScratchSheetOpen] = useState(false)
+  const savingRef = useRef(false)
+  /** Scratch pad lines were moved to the attached customer's price list: say so until the quote is saved. */
+  const [listMoved, setListMoved] = useState<{ unmatched: string[] } | null>(null)
   const [newPlan, setNewPlan] = useState({ templateId: '', price: '', start: '', weekday: '' })
   /** The server's start dates for a new recurring line (company day): a plan a week out, a package the 1st of a month 7+ days out. */
   const [planStartDefaults, setPlanStartDefaults] = useState<{ startDefault: string | null; packageStartDefault: string | null }>({ startDefault: null, packageStartDefault: null })
@@ -1082,21 +1088,66 @@ export default function ProposalBuilderPage() {
     return principal * (monthlyRate * Math.pow(1 + monthlyRate, months)) / (Math.pow(1 + monthlyRate, months) - 1)
   }
 
-  const saveProposal = async (asDraft: boolean = true) => {
+  /** Scratch pad → Save as quote for a customer priced from another list: keep the deal, move the lines, save nothing yet. */
+  const moveScratchToCustomerList = async (attach: FastStartDone) => {
+    setResolvedOpportunityId(attach.opportunityId)
+    setForm((prev) => ({ ...prev, customer_name: attach.customer.name, customer_phone: attach.customer.phone, customer_email: attach.customer.email, customer_address: attach.customer.address }))
+    setStep(5)
+    if (!attach.priceListId) {
+      setListMoved({ unmatched: lineItems.filter((l) => l.pricebook_item_id && !l.auto_kind).map((l) => l.name) })
+      return
+    }
+    try {
+      const params = new URLSearchParams({ items_for_list: attach.priceListId, opportunity_id: attach.opportunityId })
+      const response = await fetch(`/api/proposals/builder?${params.toString()}`)
+      if (!response.ok) throw new Error('load failed')
+      const data = await response.json()
+      const newItems: PricebookItem[] = [...(data.pricebookItems || []), ...(data.adders || [])]
+      const moved = moveLinesToList(lineItems, newItems, (id) => itemsById.get(id)?.name ?? null)
+      setPricebookItems(data.pricebookItems || [])
+      setAdders(data.adders || [])
+      setPriceListId(data.priceListId ?? attach.priceListId)
+      setLineItems(moved.lines)
+      setListMoved({ unmatched: moved.unmatched })
+    } catch {
+      setListMoved({ unmatched: lineItems.filter((l) => l.pricebook_item_id && !l.auto_kind).map((l) => l.name) })
+    }
+  }
+
+  const saveProposal = async (asDraft: boolean = true, attach?: FastStartDone) => {
+    // Scratch pad: nothing is written until the customer is set through Fast start; its sheet calls back here with the deal.
+    if (scratch && !attach && !resolvedOpportunityId) { setScratchSheetOpen(true); return }
+    // Line prices follow the item row's list: a customer priced from another list (a builder) never gets the scratch list's prices.
+    // Move the lines to their list by item name and stop, so the person checks before saving.
+    if (attach && scratch && (attach.priceListId === undefined || (attach.priceListId ?? null) !== (priceListId ?? null))) {
+      await moveScratchToCustomerList(attach)
+      return
+    }
+    // One save at a time: armed before any await, so a double tap never sends two creates.
+    if (savingRef.current) return
+    const who = attach
+      ? { customer_name: attach.customer.name, customer_phone: attach.customer.phone, customer_email: attach.customer.email, customer_address: attach.customer.address }
+      : { customer_name: form.customer_name, customer_phone: form.customer_phone, customer_email: form.customer_email, customer_address: form.customer_address }
     // Validate required fields
     const missingFields: string[] = []
-    if (!form.customer_name?.trim()) missingFields.push('Customer Name')
-    if (!form.customer_phone?.trim()) missingFields.push('Phone Number')
-    if (!form.customer_address?.trim()) missingFields.push('Address')
+    if (!who.customer_name?.trim()) missingFields.push('Customer Name')
+    if (!who.customer_phone?.trim()) missingFields.push('Phone Number')
+    if (!who.customer_address?.trim()) missingFields.push('Address')
     // Email is only needed to email the quote link (the quote page asks then); text and print work without it.
-    if (!simple && !form.customer_email?.trim()) missingFields.push('Email')
-    
+    if (!simple && !who.customer_email?.trim()) missingFields.push('Email')
+    if (attach) {
+      // The deal exists now: keep it and the customer on the page, so a missing field is fixed in step 1 and saved onto THIS deal.
+      setResolvedOpportunityId(attach.opportunityId)
+      setForm((prev) => ({ ...prev, ...who }))
+    }
+
     if (missingFields.length > 0) {
       toast.error(`Please fill in required fields: ${missingFields.join(', ')}`)
       setStep(1) // Go back to customer info step
       return
     }
 
+    savingRef.current = true
     setSaving(true)
 
     try {
@@ -1113,11 +1164,11 @@ export default function ProposalBuilderPage() {
             : 'sent'
 
       const proposalData = {
-        opportunity_id: effectiveOpportunityId || null,
-        customer_name: form.customer_name,
-        customer_email: form.customer_email,
-        customer_phone: form.customer_phone,
-        customer_address: form.customer_address,
+        opportunity_id: attach?.opportunityId || effectiveOpportunityId || null,
+        customer_name: who.customer_name,
+        customer_email: who.customer_email,
+        customer_phone: who.customer_phone,
+        customer_address: who.customer_address,
         title: form.title,
         status: statusForSave,
         subtotal: totals.subtotal,
@@ -1194,6 +1245,7 @@ export default function ProposalBuilderPage() {
         const data = await response.json()
         console.error('Failed to save proposal:', data.error)
         toast.error(`Failed to save ${pwLower}: ${data.error || 'Unknown error'}`)
+        savingRef.current = false
         setSaving(false)
         return
       }
@@ -1203,6 +1255,7 @@ export default function ProposalBuilderPage() {
       if (priceApproval?.state === 'needed') toast('Saved. This price is below your limit, so it needs an owner’s OK before it can go out.')
       router.replace(`/proposals/${proposal.id}`)
     } catch (error) {
+      savingRef.current = false
       console.error('Error saving proposal:', error)
       toast.error(`Failed to save ${pwLower}: ${error instanceof Error ? error.message : 'Unknown error'}`)
     } finally {
@@ -1276,6 +1329,26 @@ export default function ProposalBuilderPage() {
     lineItems,
   ])
 
+  /** Quick pricing Items step (company switch quoteMargin.quickPricing; simple quotes only). Off = the builder as before. */
+  const quickPricingOn = simple && quoteExtras?.quickPricing === true
+  /** Scratch pad (?scratch=1): price with Quick pricing, nothing written until "Save as quote". Only a NEW quote with no deal. */
+  const scratch = quickPricingOn && searchParams.get('scratch') === '1' && !opportunityId && !proposalIdParam && !editingProposalId
+  // Scratch pad opens on the items; leaving with unsaved lines asks first (the browser's own "Leave site?" prompt).
+  useEffect(() => { if (scratch) setStep((st) => (st === 1 ? 5 : st)) }, [scratch])
+  const scratchUnsaved = scratch && lineItems.length > 0 && !savingRef.current
+  useEffect(() => {
+    if (!scratchUnsaved) return
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    // In-app links (Nav) never fire beforeunload: ask in plain words before following one.
+    const onLink = (e: MouseEvent) => {
+      const a = (e.target as HTMLElement | null)?.closest?.('a[href]')
+      if (a && !window.confirm('This isn’t saved. Leave anyway?')) { e.preventDefault(); e.stopPropagation() }
+    }
+    window.addEventListener('beforeunload', warn)
+    document.addEventListener('click', onLink, true)
+    return () => { window.removeEventListener('beforeunload', warn); document.removeEventListener('click', onLink, true) }
+  }, [scratchUnsaved])
+
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-50">
@@ -1290,8 +1363,6 @@ export default function ProposalBuilderPage() {
   // The item in the quantity box: its size options (if any) and the price the box shows right now.
   // Simple quote: the whole price list in one picker (items and add-ons alike), grouped by each item's own category.
   const simpleItems = [...pricebookItems, ...adders.filter((a) => !pricebookItems.some((p) => p.id === a.id))]
-  /** Quick pricing Items step (company switch quoteMargin.quickPricing; simple quotes only). Off = the builder as before. */
-  const quickPricingOn = simple && quoteExtras?.quickPricing === true
   const simpleCategories = Array.from(
     simpleItems
       .map((i) => i.adder_category || i.category)
@@ -2167,6 +2238,17 @@ export default function ProposalBuilderPage() {
                 </p>
               </div>}
 
+              {listMoved && (
+                <div className="mb-4 rounded-ui border border-amber-300 bg-amber-50 p-3 text-base text-[#2c2c2a]" data-testid="list-moved" role="status">
+                  <p className="font-semibold">Prices changed for this builder — check before sending.</p>
+                  {listMoved.unmatched.length > 0 && <p className="mt-1">Not on their price list, kept at the old price: {listMoved.unmatched.join(', ')}.</p>}
+                </div>
+              )}
+              {scratch && !resolvedOpportunityId && (
+                <p className="mb-4 rounded-ui border border-amber-300 bg-amber-50 p-3 text-base font-medium text-[#2c2c2a]" data-testid="scratch-banner" role="status">
+                  This isn&apos;t saved. Price it here; tap Save as {pwLower} to keep it.
+                </p>
+              )}
               {quickPricingOn && (
                 <QuickPricing
                   items={simpleItems}
@@ -2174,7 +2256,7 @@ export default function ProposalBuilderPage() {
                   categoryLabel={priceListCategoryLabel}
                   saleCents={Math.round((totals.afterDiscount || 0) * 100)}
                   showCosts={quoteMargin !== null}
-                  problems={[
+                  problems={scratch ? [] : [
                     ...(!form.customer_name?.trim() ? [{ key: 'name', label: 'Customer name is missing', onFix: () => setStep(1) }] : []),
                     ...(!form.customer_phone?.trim() ? [{ key: 'phone', label: 'Phone number is missing', onFix: () => setStep(1) }] : []),
                     ...(!form.customer_address?.trim() ? [{ key: 'address', label: 'Property address or lot number is missing', onFix: () => setStep(1) }] : []),
@@ -2511,12 +2593,23 @@ export default function ProposalBuilderPage() {
               >
                 Back
               </button>
+              {scratch ? (
+                <button
+                  onClick={() => void saveProposal(true)}
+                  disabled={saving}
+                  data-testid="scratch-save"
+                  className="min-h-[44px] px-8 py-3 bg-brand-700 text-white font-semibold rounded-ui hover:bg-brand-800 disabled:bg-gray-200 disabled:text-ink"
+                >
+                  {saving ? 'Saving...' : `Save as ${pwLower}`}
+                </button>
+              ) : (
               <button
                 onClick={() => setStep(6)}
                 className="px-8 py-3 bg-brand-700 text-white font-semibold rounded-xl hover:bg-brand-800"
               >
                 Review {pw}
               </button>
+              )}
             </div>
           </div>
         )}
@@ -3349,6 +3442,14 @@ export default function ProposalBuilderPage() {
           </div>
         )}
       </div>
+      {scratchSheetOpen && (
+        <FastStartSheet
+          title={`Save as ${pwLower}`}
+          actionLabel={`Save ${pwLower}`}
+          onClose={() => setScratchSheetOpen(false)}
+          onDone={(r) => { setScratchSheetOpen(false); void saveProposal(true, r) }}
+        />
+      )}
       {quoteMargin && step !== 6 && (
         <>
           {/* Room for the fixed margin bar so it never covers the step's own buttons. */}
