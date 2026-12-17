@@ -9,7 +9,7 @@ import PricebookItemPhotoCell from '@/components/pricebook/PricebookItemPhotoCel
 import PriceListPicker from '@/components/pricebook/PriceListPicker'
 import { stripPricebookCosts } from '@/lib/pricebook-costs'
 import { canSeeFinancials } from '@/lib/financials-access'
-import { readPriceOptions } from '@/lib/price-list'
+import { itemsForList, readPriceOptions } from '@/lib/price-list'
 import { loadPriceLists } from '@/lib/price-list-server'
 
 // Same role rule as the item image route (/api/admin/pricing/items/[id]/image)
@@ -79,8 +79,7 @@ export default async function PricebookPage({ searchParams }: { searchParams?: {
 
   const canEditPhotos = PRICEBOOK_IMAGE_EDIT_ROLES.has(profile.role)
 
-  const itemsByCategory: Record<string, any[]> = items
-    .filter((item) => lists.length < 2 || !selected || item.pricebook_id === selected.id)
+  const itemsByCategory: Record<string, any[]> = itemsForList(items, lists.length, selected?.id ?? null)
     .reduce((acc, item) => {
       if (!acc[item.category]) acc[item.category] = []
       acc[item.category].push(item)
@@ -96,8 +95,12 @@ export default async function PricebookPage({ searchParams }: { searchParams?: {
         {lists.length > 1 && selected ? (
           <PriceListPicker
             value={selected.id}
-            lists={lists.map((l) => ({ id: l.id, label: l.retired_at ? `${l.name} (retired)` : l.name }))}
+            lists={[...lists.filter((l) => !l.retired_at), ...lists.filter((l) => l.retired_at)].map((l) => ({ id: l.id, label: l.retired_at ? `${l.name} (retired)` : l.name }))}
           />
+        ) : null}
+
+        {Object.keys(itemsByCategory).length === 0 ? (
+          <p className="text-base text-gray-900">No items on this price list yet.</p>
         ) : null}
 
         <div className="space-y-8">
