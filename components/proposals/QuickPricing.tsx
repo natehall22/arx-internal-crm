@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react'
 
 import GoalRing from '@/components/ui/goal-ring'
+import { Card } from '@/components/ui/card'
+import { FillBar } from '@/components/ui/fill-bar'
 import { useCountTo } from '@/components/ui/count-to'
 import { formatCents } from '@/lib/format'
 import { readPriceOptions, unitAllowsFraction } from '@/lib/price-list'
@@ -42,10 +44,10 @@ function sectionOf(item: CalcItem, label: (raw: string) => string): string {
 
 function Tile({ title, children, testId }: { title: string; children: React.ReactNode; testId: string }) {
   return (
-    <div className="min-w-0 rounded-xl border border-gray-200 bg-white p-3 text-[#2c2c2a] sm:p-4" data-testid={testId}>
+    <Card className="min-w-0 p-3 text-[#2c2c2a] sm:p-4" data-testid={testId}>
       <p className="text-sm font-semibold uppercase tracking-wider">{title}</p>
       {children}
-    </div>
+    </Card>
   )
 }
 
@@ -104,7 +106,7 @@ export default function QuickPricing({
   return (
     <div className="mb-6 flex flex-col gap-4 text-[#2c2c2a]" data-testid="quick-pricing">
       {/* Include in quote */}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-200 bg-white p-3" data-testid="calc-services">
+      <Card className="flex flex-wrap items-center gap-2 p-3" data-testid="calc-services">
         <span className="text-base font-semibold">Services on this quote</span>
         {sections.map(([k, list]) => {
           const on = included.has(k)
@@ -117,13 +119,13 @@ export default function QuickPricing({
               disabled={locked}
               title={locked ? 'Remove its lines to take it off' : undefined}
               onClick={() => setIncluded((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else { n.add(k); setOpen((o) => new Set(o).add(k)) } return n })}
-              className={`min-h-[44px] rounded-lg border px-4 text-base font-semibold ${on ? 'border-brand-700 bg-brand-50 text-[#2c2c2a]' : 'border-gray-300 bg-white text-[#2c2c2a]'} disabled:bg-brand-50 disabled:text-[#2c2c2a]`}
+              className={`min-h-[44px] rounded-ui border px-4 text-base font-semibold ${on ? 'border-brand-700 bg-brand-50 text-[#2c2c2a]' : 'border-gray-300 bg-white text-[#2c2c2a]'} disabled:bg-brand-50 disabled:text-[#2c2c2a]`}
             >
               {on ? '✓ ' : '+ '}{k}
             </button>
           )
         })}
-      </div>
+      </Card>
 
       {/* Summary tiles */}
       <div className={`grid gap-2 sm:gap-3 ${m ? 'grid-cols-3' : 'grid-cols-1'}`}>
@@ -132,7 +134,7 @@ export default function QuickPricing({
           <>
             <Tile title="Cost" testId="calc-tile-cost">
               <CountMoney cents={m.costCents} testId="calc-cost" />
-              <span className="mt-2 block h-2 overflow-hidden rounded-full bg-gray-200" aria-hidden="true"><span className="block h-full rounded-full bg-brand-700 motion-safe:transition-[width] motion-safe:duration-500" style={{ width: `${costShare}%` }} /></span>
+              <FillBar share={costShare / 100} money className="mt-2 h-2" />
               <p className="mt-1 hidden text-sm sm:block">{m.saleCents > 0 ? `${costShare.toFixed(2)}% of quote` : 'No quote yet'}</p>
             </Tile>
             <Tile title="Profit" testId="calc-tile-profit">
@@ -150,7 +152,7 @@ export default function QuickPricing({
 
       {/* Break-even box */}
       {m && m.status !== 'empty' && (
-        <div className={`rounded-xl border-l-4 p-3 text-base font-semibold ${m.status === 'below_cost' ? 'border-red-600 bg-red-50' : m.status === 'below_target' ? 'border-amber-500 bg-amber-50' : 'border-emerald-600 bg-emerald-50'}`} data-testid="calc-break-even">
+        <div className={`rounded-ui border-l-4 p-3 text-base font-semibold ${m.status === 'below_cost' ? 'border-red-600 bg-red-50' : m.status === 'below_target' ? 'border-amber-500 bg-amber-50' : 'border-emerald-600 bg-emerald-50'}`} data-testid="calc-break-even">
           {m.status === 'below_cost'
             ? <p>Below cost. Charge {formatCents(m.breakEvenShortCents)} more to break even.</p>
             : <p>Break-even · {formatCents(m.costCents)}. {formatCents(m.saleCents - m.costCents)} above cost.</p>}
@@ -161,13 +163,13 @@ export default function QuickPricing({
 
       {/* Fix */}
       {problems.length > 0 && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3" data-testid="calc-fix">
+        <div className="rounded-ui border border-amber-300 bg-amber-50 p-3" data-testid="calc-fix">
           <p className="text-base font-semibold">Before you save</p>
           <ul className="mt-1 flex flex-col gap-1">
             {problems.map((p) => (
               <li key={p.key} className="flex items-center justify-between gap-2 text-base">
                 <span>{p.label}</span>
-                <button type="button" className="min-h-[44px] rounded-lg border border-gray-300 bg-white px-4 text-base font-semibold" onClick={p.onFix}>Fix</button>
+                <button type="button" className="min-h-[44px] rounded-ui border border-gray-300 bg-white px-4 text-base font-semibold" onClick={p.onFix}>Fix</button>
               </li>
             ))}
           </ul>
@@ -184,7 +186,7 @@ export default function QuickPricing({
         const presets = list.filter((i) => PRESET_UNITS.has(i.unit))
         const rows = list.filter((i) => !PRESET_UNITS.has(i.unit))
         return (
-          <section key={k} className="rounded-xl border border-gray-200 bg-white" data-testid={`calc-section-${k}`}>
+          <Card key={k} data-testid={`calc-section-${k}`}>
             <button type="button" aria-expanded={isOpen} className="flex min-h-[44px] w-full items-center justify-between px-4 py-3 text-left text-lg font-semibold" onClick={() => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n })}>
               <span>{k}</span><span aria-hidden="true">{isOpen ? '▲' : '▼'}</span>
             </button>
@@ -195,7 +197,7 @@ export default function QuickPricing({
                     {presets.map((p) => {
                       const q = qtyOf(p.id)
                       return (
-                        <button key={p.id} type="button" className={`min-h-[44px] rounded-lg border px-4 text-base font-semibold ${q > 0 ? 'border-brand-700 bg-brand-50' : 'border-gray-300 bg-white'}`} onClick={() => onSetQty(p, q + 1)}>
+                        <button key={p.id} type="button" className={`min-h-[44px] rounded-ui border px-4 text-base font-semibold ${q > 0 ? 'border-brand-700 bg-brand-50' : 'border-gray-300 bg-white'}`} onClick={() => onSetQty(p, q + 1)}>
                           {p.name} · {formatCents(Math.round(p.unit_price * 100))}{q > 0 ? ` · ${q} on quote` : ''}
                         </button>
                       )
@@ -220,7 +222,7 @@ export default function QuickPricing({
                           <span className="text-base sm:text-right">{margin ? <><span className="sm:hidden">Our cost </span>{cost === null ? 'Enter cost' : formatCents(cost)}</> : null}</span>
                           <span className="col-span-2 sm:col-span-1 sm:text-right">
                             {needsBox || multi ? (
-                              <button type="button" className="min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-base font-semibold" onClick={() => onChooseSize(i)}>
+                              <button type="button" className="min-h-[44px] w-full rounded-ui border border-gray-300 bg-white px-3 text-base font-semibold" onClick={() => onChooseSize(i)}>
                                 {multi ? `${q} · add more` : Number(i.coverage_sqft) > 0 ? 'Sq ft or qty' : 'Choose size'}
                               </button>
                             ) : (
@@ -230,7 +232,7 @@ export default function QuickPricing({
                                 min="0"
                                 step="any"
                                 aria-label={`${i.name} quantity`}
-                                className="min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-right text-base text-[#2c2c2a]"
+                                className="min-h-[44px] w-full rounded-ui border border-gray-300 bg-white px-3 text-right text-base text-[#2c2c2a]"
                                 value={raw}
                                 placeholder="0"
                                 onChange={(e) => {
@@ -258,7 +260,7 @@ export default function QuickPricing({
                 )}
               </div>
             )}
-          </section>
+          </Card>
         )
       })}
     </div>

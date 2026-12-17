@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from 'react'
 
+import { Badge } from '@/components/ui/badge'
 import { BottomBar } from '@/components/ui/bottom-bar'
+import { Card } from '@/components/ui/card'
+import { FillBar } from '@/components/ui/fill-bar'
 import { useCountTo } from '@/components/ui/count-to'
 import { formatCents } from '@/lib/format'
 import { computeQuoteMargin, formatMarginBp, linesCostCents, type CostedItem, type MarginLine, type MarginStatus } from '@/lib/quote-margin'
@@ -26,11 +29,11 @@ export const MARGIN_STATE_WORDS: Record<MarginStatus, string> = {
   target_met: 'Target met',
 }
 
-const STATE_TONE: Record<MarginStatus, string> = {
-  empty: 'bg-gray-100 text-[#2c2c2a] border-gray-300',
-  below_cost: 'bg-red-100 text-red-900 border-red-300',
-  below_target: 'bg-amber-100 text-amber-900 border-amber-300',
-  target_met: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+const STATE_TONE: Record<MarginStatus, 'neutral' | 'danger' | 'warning' | 'success'> = {
+  empty: 'neutral',
+  below_cost: 'danger',
+  below_target: 'warning',
+  target_met: 'success',
 }
 
 function Money({ cents, testId }: { cents: number; testId: string }) {
@@ -73,7 +76,7 @@ export default function QuoteMarginPanel({
     <BottomBar nav inlineAt="never" className="flex-col items-stretch gap-0 px-3 pt-2 text-[#2c2c2a]">
       <div className="w-full" data-testid="quote-margin-panel" aria-label="Margin (staff only)">
         {open && (
-          <div className="mb-2 max-h-[55dvh] overflow-y-auto rounded-xl border border-gray-200 bg-white p-3" data-testid="quote-margin-detail">
+          <Card className="mb-2 max-h-[55dvh] overflow-y-auto p-3" data-testid="quote-margin-detail">
             <p className="text-sm font-medium">Staff only · not on the customer&apos;s quote</p>
             <p className="mt-1 text-base font-semibold" data-testid="quote-margin-headline">{headline}</p>
             {m.targetPriceCents > 0 && (
@@ -88,7 +91,7 @@ export default function QuoteMarginPanel({
                 min="0"
                 step="0.01"
                 aria-label="Overhead for this quote"
-                className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-base text-[#2c2c2a] sm:w-48"
+                className="mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 bg-white px-3 text-base text-[#2c2c2a] sm:w-48"
                 value={overheadRaw}
                 onChange={(e) => setOverheadRaw(e.target.value)}
               />
@@ -98,13 +101,13 @@ export default function QuoteMarginPanel({
                 {uncosted === 1 ? '1 line has' : `${uncosted} lines have`} no cost in the price book, so the cost shown is low.
               </p>
             )}
-          </div>
+          </Card>
         )}
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
-          className="flex min-h-[44px] w-full flex-col gap-1 rounded-lg text-left"
+          className="flex min-h-[44px] w-full flex-col gap-1 rounded-ui text-left"
           data-testid="quote-margin-bar"
         >
           <span className="grid w-full grid-cols-4 gap-2 text-sm">
@@ -114,10 +117,8 @@ export default function QuoteMarginPanel({
             <span className="flex flex-col"><span>Margin</span><span className="whitespace-nowrap font-semibold tabular-nums" data-testid="margin-percent">{formatMarginBp(marginShown === null ? m.marginBp : Math.round(marginShown))}</span></span>
           </span>
           <span className="flex w-full items-center gap-2">
-            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-sm font-semibold ${STATE_TONE[m.status]}`} data-testid="margin-state">{MARGIN_STATE_WORDS[m.status]}</span>
-            <span className="h-2 flex-1 overflow-hidden rounded-full bg-gray-200" aria-hidden="true">
-              <span className={`block h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500 ${m.status === 'below_cost' ? 'bg-red-600' : m.status === 'below_target' ? 'bg-amber-500' : 'bg-emerald-600'}`} style={{ width: `${fill}%` }} />
-            </span>
+            <Badge tone={STATE_TONE[m.status]} className="shrink-0" data-testid="margin-state">{MARGIN_STATE_WORDS[m.status]}</Badge>
+            <FillBar share={fill / 100} money className="h-2 flex-1" barClassName={m.status === 'below_cost' ? 'bg-red-600' : m.status === 'below_target' ? 'bg-amber-500' : 'bg-emerald-600'} />
             <span className="shrink-0 text-sm font-medium">{open ? 'Hide' : 'Details'}</span>
           </span>
         </button>

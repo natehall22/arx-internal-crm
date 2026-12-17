@@ -2480,7 +2480,7 @@ export default function ProposalBuilderPage() {
               const onQuote = lineItems.some((l) => l.pricebook_item_id === trip.item.id)
               const fee = packageMoney(trip.item.unit_price)
               return (
-                <section className="rounded-xl border border-gray-200 bg-white p-4 text-[#2c2c2a]" data-testid="trip-rule">
+                <section className="rounded-ui border border-gray-200 bg-white p-4 text-[#2c2c2a]" data-testid="trip-rule">
                   <h3 className="text-lg font-semibold">{trip.item.name} · {trip.minMiles}+ miles from office</h3>
                   <p className="mt-1 text-base font-medium" data-testid="trip-rule-status">
                     {miles === null ? `Distance unknown — add ${trip.item.name.toLowerCase()}?`
@@ -2493,7 +2493,7 @@ export default function ProposalBuilderPage() {
                   ) : (due || miles === null) && (
                     <button
                       type="button"
-                      className="mt-2 min-h-[44px] w-full rounded-lg bg-[#1f2937] px-4 text-base font-semibold text-white sm:w-auto"
+                      className="mt-2 min-h-[44px] w-full rounded-ui bg-[#1f2937] px-4 text-base font-semibold text-white sm:w-auto"
                       onClick={() => addLineItem({ id: trip.item.id, name: trip.item.name, category: trip.item.category ?? 'General', unit: trip.item.unit, unit_price: trip.item.unit_price, is_adder: true, adder_category: null, visibility: 'all', show_to_customer: true, is_taxable: trip.item.is_taxable, description: trip.item.description }, 1)}
                     >Add {trip.item.name.toLowerCase()} ({fee})</button>
                   )}
