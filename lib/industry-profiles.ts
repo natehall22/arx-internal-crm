@@ -129,8 +129,11 @@ export function manageSubsLabel(terms: Pick<Terms, 'subs'>): string {
   return terms.subs === BASE_TERMS.subs ? 'Manage Subs' : terms.subs
 }
 
-export type NavSectionId = 'today' | 'dashboard' | 'pipeline' | 'jobs' | 'customers' | 'money' | 'reports' | 'sisu'
-/** Today's section order (lib/nav-config.ts NAV_SECTIONS). */
+export type NavSectionId = 'today' | 'dashboard' | 'pipeline' | 'jobs' | 'customers' | 'money' | 'reports' | 'sisu' | 'quotes'
+/**
+ * Today's section order (lib/nav-config.ts NAV_SECTIONS). 'quotes' is the one opt-in section: a profile that lists it in
+ * its order gets Quotes as a main-menu item (and loses the Pipeline sub-item); roofing does not list it, so it never shows.
+ */
 export const BASE_NAV_ORDER: readonly NavSectionId[] = ['today', 'dashboard', 'pipeline', 'jobs', 'customers', 'money', 'reports', 'sisu']
 
 /**
@@ -352,7 +355,7 @@ const PROJECT_DASHBOARD_CARDS: readonly string[] = [
 ]
 
 /** Service companies: Leads (Pipeline) → Customers → Jobs → Money (Billing = Ready to bill / request payment). */
-const SERVICE_NAV_ORDER: readonly NavSectionId[] = ['today', 'dashboard', 'pipeline', 'customers', 'jobs', 'money', 'reports', 'sisu']
+const SERVICE_NAV_ORDER: readonly NavSectionId[] = ['today', 'dashboard', 'pipeline', 'quotes', 'customers', 'jobs', 'money', 'reports', 'sisu']
 // '/opportunities': a service company's deals live in the Customer File (Leads and old deal links open it), so the list is not a menu entry (Nathan, 2026-11-23).
 const SERVICE_NAV_HIDDEN = ['/inside-sales', '/ops/checkups', '/projects', '/opportunities']
 
@@ -592,7 +595,7 @@ const homeBuilder: IndustryProfile = {
     { label: 'Finishes', matchKeywords: ['drywall', 'paint', 'trim', 'floor', 'cabinet'] },
   ],
   terms: { job: 'Project', jobs: 'Projects', jobBoard: 'Project board', productionBoard: 'Project board', inspection: 'Site visit', proposal: 'Bid', install: 'Build', installed: 'Built', subs: 'Trade partners', sub: 'Trade partner', leadName: 'Client / company name', addOn: 'Item', addOns: 'Items', proposalSettings: 'Quotes & price book', subLabel: 'Trade partner', customerLabel: 'Client' },
-  nav: { order: ['today', 'dashboard', 'jobs', 'customers', 'pipeline', 'money', 'reports', 'sisu'], hidden: ['/inside-sales', '/ops/checkups', '/projects', '/opportunities'] },
+  nav: { order: ['today', 'dashboard', 'jobs', 'customers', 'pipeline', 'quotes', 'money', 'reports', 'sisu'], hidden: ['/inside-sales', '/ops/checkups', '/projects', '/opportunities'] },
   dashboard: { cards: PROJECT_DASHBOARD_CARDS },
   settingsHidden: [LEGACY_CREWS_SCREEN],
   // Words for the price book card: these companies say "items", never "add-ons" (roofing keeps its registry wording).

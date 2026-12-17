@@ -25,7 +25,7 @@ import { pageHidden, type ClientOrgProfile } from '@/lib/org-profile'
 import { useAIAssistantLauncher } from '@/components/AIAssistantProvider'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import GlobalSearch from '@/components/search/GlobalSearch'
-import { BarChart3, DollarSign, Filter, Hammer, Home, LayoutDashboard, Lightbulb, MapPin, MoreHorizontal, Search, Trophy, Users, type LucideIcon } from 'lucide-react'
+import { BarChart3, DollarSign, FileText, Filter, Hammer, Home, LayoutDashboard, Lightbulb, MapPin, MoreHorizontal, Search, Trophy, Users, type LucideIcon } from 'lucide-react'
 import NotificationBell from './NotificationBell'
 import FeedbackButton from './FeedbackButton'
 import AnnouncementBanner from './AnnouncementBanner'
@@ -237,7 +237,7 @@ export default function Nav() {
   const openSearch = () => window.dispatchEvent(new Event('arx:open-search'))
   const isActive = (href: string) => pathname === href || pathname?.startsWith(href + '/')
 
-  const sectionIcon: Record<string, LucideIcon> = { today: Home, pipeline: Filter, jobs: Hammer, customers: Users, money: DollarSign, dashboard: LayoutDashboard, reports: BarChart3, sisu: Trophy }
+  const sectionIcon: Record<string, LucideIcon> = { today: Home, pipeline: Filter, jobs: Hammer, customers: Users, money: DollarSign, dashboard: LayoutDashboard, reports: BarChart3, sisu: Trophy, quotes: FileText }
   const BOTTOM_SLOTS = 4 // the rest go in "More" so every label stays readable on a phone
   const tabSections = nav.sections.filter((s) => !s.moreOnly) // Dashboard / Reports / Sisu never take a tab: they live in More
   const bottomSections = tabSections.slice(0, BOTTOM_SLOTS)
