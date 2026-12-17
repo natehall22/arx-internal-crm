@@ -130,7 +130,7 @@ describe('pay statement summary PDF: layout', () => {
     const linkText = r.texts.filter((t) => t.size === 8 && (t.lines as string[]).join('').includes('0123456789abcdef'))
     expect(linkText.length).toBe(1)
     expect((linkText[0].lines as string[]).length).toBeGreaterThan(1)
-    const para = r.texts.find((t) => (t.lines as string[]).join(' ').includes('Deal-level commission'))!
+    const para = r.texts.find((t) => (t.lines as string[]).join(' ').includes('Every line with its dates'))!
     expect(linkText[0].y as number).toBeGreaterThan((para.y as number) + ((para.lines as string[]).length - 1) * (para.lh as number))
   })
 
@@ -239,7 +239,7 @@ describe('small fixes', () => {
     expect(formatNegativePayrollMoney(-0)).toBe('$0.00')
     expect(formatNegativePayrollMoney(25)).toBe('-$25.00')
     const rows = buildSummaryRows(base([]), DEFAULT_PAY_SHEET)
-    expect(rows[rows.length - 1]).toMatchObject({ label: 'Chargebacks', amount: '$0.00', red: false })
+    expect(rows[rows.length - 1]).toMatchObject({ label: 'Commission adjustments', amount: '$0.00', red: false })
   })
 
   it('the screen and email label for the adjustments total uses the same words as the PDF rows', () => {
@@ -270,5 +270,124 @@ describe('logo download', () => {
       jest.dontMock('@/lib/org-logo-serve')
     }
     void loadLogo
+  })
+})
+
+describe('pay statement summary PDF: Detail column says where the pay comes from (2026-12-17)', () => {
+  const { fullWeek, emptyWeek, manyWeek } = jest.requireActual('@/lib/__tests__/fixtures/pay-statement-detail') as typeof import('@/lib/__tests__/fixtures/pay-statement-detail')
+  const DETAIL_X = 36 + 190 + 8
+  /** The PDF's table, read back from what was drawn: [category, detail lines, amount] per drawn row part, in page order. */
+  const table = (s: PayrollStatementPayload, look: StatementLook = LOOK) => {
+    const r = render(s, { look })
+    const out: Array<{ page: number; label: string; detail: string[]; amount: string }> = []
+    const rows = r.boxes.filter((b) => b.w === 720 && b.h >= 26 && !(b.h === 24))
+    for (const b of rows) {
+      const inRow = r.all.filter((t) => t.op === 'text' && t.page === b.page && (t.y as number) === b.y + 17)
+      const label = inRow.find((t) => (t.x as number) === 36 + 8)
+      if (!label) continue
+      out.push({
+        page: b.page,
+        label: (label.lines as string[]).join(' '),
+        detail: inRow.filter((t) => (t.x as number) === DETAIL_X).flatMap((t) => t.lines as string[]),
+        amount: inRow.filter((t) => t.align === 'right').map((t) => (t.lines as string[]).join('')).join(''),
+      })
+    }
+    return { r, out }
+  }
+  const money = (t: string) => Number(t.replace(/[$,]/g, ''))
+
+  it('golden: 3 commission jobs, hourly, sit pay, a bonus, a fix and a chargeback', () => {
+    const { out, r } = table(fullWeek())
+    expect(out.map((o) => [o.label, o.detail, o.amount])).toEqual([
+      ['Commission advance', ['26-0052 · Jordan Miller · 418 Oak Hollow Dr · $1,200.00', '26-0055 · Priya Natarajan · 77 Brook Ln · $837.00', '26-0058 · Sam Ortiz · 12 Ridge Ct · $300.00'], '$2,337.00'],
+      ['Hourly', ['10 regular hrs × $20.00/hr = $200.00', '2 overtime hrs × $30.00/hr = $60.00'], '$260.00'],
+      ['Sit / sale pay', ['2 sit pay × $25.00 = $50.00'], '$50.00'],
+      ['Bonuses', ['Storm week spiff · $150.00'], '$150.00'],
+      ['Correction', ['Gutter credit'], '-$40.00'],
+      ['Commission adjustments', ['Advance recovered: 26-0031 · Dana Reyes · 5 Elm St · -$75.00'], '-$75.00'], // reason hidden without show math
+    ])
+    // the activity count is the number of jobs listed (the setter line on 26-0058 is the same job)
+    expect(r.texts.flatMap((t) => t.lines as string[]).join(' ')).toContain('Period activity: 3 commission deals · 2 sits · 12 hourly hrs · 1 commission adjustment')
+    // detail text is the company's dark ink, never gray
+    const inks = r.all.filter((c) => c.op === 'setTextColor').map((c) => (c.c as number[]).join(','))
+    expect(inks.every((c) => c === '17,17,17' || c === '255,255,255' || c === '185,28,28')).toBe(true)
+  })
+
+  it('amounts are unchanged from before the Detail fix, and every listed item adds up to its row', () => {
+    // Recorded from the code before this change (same fixtures).
+    const before: Record<string, Array<[string, string]>> = {
+      full: [['Commission', '$2,337.00'], ['Hourly', '$260.00'], ['Sit / sale pay', '$50.00'], ['Bonuses', '$150.00'], ['Correction', '-$40.00'], ['Chargebacks', '-$75.00']],
+      empty: [['Commission', '$0.00'], ['Hourly', '$0.00'], ['Chargebacks', '$0.00']],
+      many: [['Commission', '$7,770.00'], ['Hourly', '$0.00'], ['Chargebacks', '$0.00']],
+    }
+    // Only the words changed since (Nathan 2026-12-17, legal); the amounts are compared as recorded.
+    const renamed: Record<string, string> = { Commission: 'Commission advance', Chargebacks: 'Commission adjustments' }
+    for (const k of Object.keys(before)) before[k] = before[k].map(([l, a]) => [renamed[l] ?? l, a])
+    const weeks = { full: fullWeek(), empty: emptyWeek(), many: manyWeek() }
+    for (const [k, s] of Object.entries(weeks)) {
+      const rows = buildSummaryRows(s, DEFAULT_PAY_SHEET)
+      expect(rows.map((x) => [x.label, x.amount])).toEqual(before[k])
+      expect(Math.round(rows.reduce((a, x) => a + money(x.amount), 0) * 100) / 100).toBe(s.totals.netPayout)
+      for (const label of ['Commission advance', 'Bonuses', 'Commission adjustments']) {
+        const row = rows.find((x) => x.label === label)
+        if (!row || !row.detail || !/\$/.test(row.detail)) continue
+        const sum = row.detail.split('\n').reduce((a, l) => a + money(l.slice(l.lastIndexOf('· ') + 2)), 0)
+        expect(Math.round(sum * 100) / 100).toBe(money(row.amount))
+      }
+    }
+  })
+
+  it('golden: a week with nothing says so instead of leaving Detail blank', () => {
+    const { out, r } = table(emptyWeek())
+    expect(out.map((o) => [o.label, o.detail, o.amount])).toEqual([
+      ['Commission advance', ['No commission this week'], '$0.00'],
+      ['Hourly', ['No hours this week'], '$0.00'],
+      ['Commission adjustments', ['None'], '$0.00'],
+    ])
+    expect(r.texts.flatMap((t) => t.lines as string[]).join(' ')).not.toContain('Period activity')
+  })
+
+  it("a company's own words win (pay sheet labels)", () => {
+    const rows = buildSummaryRows(fullWeek(), { labels: { statement_commission: 'Advance on commission', commission_adjustments: 'Recoveries', advance_recovered: 'Recovered' }, showMath: false })
+    expect(rows[0].label).toBe('Advance on commission')
+    expect(rows[rows.length - 1]).toMatchObject({ label: 'Recoveries', detail: 'Recovered: 26-0031 · Dana Reyes · 5 Elm St · -$75.00' })
+  })
+
+  it('with show math on, money taken back also gives its reason', () => {
+    const rows = buildSummaryRows(fullWeek(), { labels: {}, showMath: true })
+    expect(rows[rows.length - 1].detail).toBe('Advance recovered: 26-0031 · Dana Reyes · 5 Elm St, Customer cancelled after install date moved · -$75.00')
+  })
+
+  it('golden: 60 jobs all listed, the row continues on the next page under a repeated header, amount printed once', () => {
+    const { out, r } = table(manyWeek())
+    const pages = Math.max(...r.all.map((c) => c.page))
+    expect(pages).toBeGreaterThan(1)
+    const commission = out.filter((o) => o.label.startsWith('Commission advance'))
+    expect(commission.length).toBeGreaterThan(1)
+    expect(commission[0].label).toBe('Commission advance')
+    expect(commission.slice(1).every((o) => o.label === 'Commission advance (continued)' && o.amount === '')).toBe(true)
+    expect(commission[0].amount).toBe('$7,770.00')
+    const listed = commission.flatMap((o) => o.detail)
+    expect(listed).toHaveLength(60)
+    expect(listed[0]).toBe('26-0100 · Customer Number 1 · 100 Long Meadow Parkway · $100.00')
+    expect(listed[59]).toBe('26-0159 · Customer Number 60 · 159 Long Meadow Parkway · $159.00')
+    expect(listed.join(' ')).not.toMatch(/more/)
+    // a header on every page that holds part of the table; nothing below the bottom margin; no boxes overlap
+    for (const p of Array.from(new Set(commission.map((o) => o.page)))) expect(r.all.some((c) => c.op === 'text' && c.page === p && (c.lines as string[])[0] === 'Category')).toBe(true)
+    for (const b of r.boxes) expect(b.y + b.h).toBeLessThanOrEqual(612 - 36 + 0.01)
+    for (let i = 0; i < r.boxes.length; i++) for (let j = i + 1; j < r.boxes.length; j++) expect(overlaps(r.boxes[i], r.boxes[j])).toBe(false)
+    expect(r.texts.flatMap((t) => t.lines as string[]).join(' ')).toContain('Period activity: 60 commission deals')
+    expect(r.text()).toMatch(/MediaBox \[0 0 792\.? 612\.?\]/) // still landscape
+  })
+
+  it('the email lists the same rows and details as the PDF (one source)', () => {
+    const { buildPayrollStatementEmailHtml } = jest.requireActual('@/lib/payroll-statement-email')
+    const html: string = buildPayrollStatementEmailHtml({ recipientName: 'Taylor', statement: fullWeek(), statementUrl: 'https://crm.summit.example/x', pdfAttached: true })
+    for (const row of buildSummaryRows(fullWeek(), DEFAULT_PAY_SHEET)) {
+      expect(html).toContain(row.amount)
+      for (const line of (row.detail ?? '').split('\n').filter(Boolean)) expect(html).toContain(line.replace(/&/g, '&amp;'))
+    }
+    expect(html).not.toContain('Customer cancelled') // reason only with show math
+    expect(html).not.toMatch(/#6B7280;[^"]*width: 180px/)
   })
 })

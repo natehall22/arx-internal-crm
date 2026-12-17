@@ -57,6 +57,16 @@ const DEFAULT_LABELS: Record<string, string> = {
   advance: 'Advance',
   advance_recovery: 'Advance Repaid',
   recurring_commission: 'Recurring Commission',
+  // Pay statement words (Nathan 2026-12-17, legal): reps and staff never read "chargeback". Display only; code names stay.
+  statement_commission: 'Commission advance',
+  commission_adjustments: 'Commission adjustments',
+  commission_adjustment: 'Commission adjustment',
+  advance_recovered: 'Advance recovered',
+}
+
+/** A pay-document word by key: the company's own label (`orgs.settings.paySheet.labels`) wins, else the default above. Pure. */
+export function payWord(key: string, labels: Record<string, string> = {}): string {
+  return labels[key] ?? DEFAULT_LABELS[key] ?? titleCase(key.replace(/_/g, ' '))
 }
 const titleCase = (s: string) => s.replace(/\b\w/g, (m) => m.toUpperCase())
 

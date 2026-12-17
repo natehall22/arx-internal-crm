@@ -88,7 +88,7 @@ export default function WeeklyPayrollWorksheetPage() {
           <p className="text-gray-600 mt-2 max-w-3xl text-sm">
             Exception-queue preview: jobs are bucketed using install / cleared funding / approved costs, sales rep + comp
             plan assignment, and Wednesday 11:59:59 PM Eastern cutoff rules. Subcontractor pay stays in job costs, not
-            payroll lines. Lock, snapshots, chargebacks, and overrides use the tables added in migration 121.
+            payroll lines. Lock, snapshots, commission adjustments, and overrides use the tables added in migration 121.
           </p>
 
           {loading && <p className="mt-4 text-sm text-gray-700">Loading…</p>}

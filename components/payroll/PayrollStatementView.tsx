@@ -9,6 +9,11 @@ import {
   holdStatusLabel,
 } from '@/lib/payroll-format'
 import { getEasternDateIso } from '@/lib/eastern-datetime'
+import { payWord } from '@/lib/payroll-pay-sheet'
+
+/** Rep-facing words (Nathan 2026-12-17, legal): never "chargeback" on screen; the code names stay. */
+const ADJ_WORD = payWord('commission_adjustments')
+const COMMISSION_WORD = payWord('statement_commission')
 
 type OverrideDraft = Record<string, string>
 
@@ -80,10 +85,10 @@ export default function PayrollStatementView({
           className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-red-900"
           role="alert"
         >
-          <p className="font-semibold">Deficit — chargebacks exceed earnings</p>
+          <p className="font-semibold">Deficit — {ADJ_WORD.toLowerCase()} exceed earnings</p>
           <p className="mt-1 text-sm">
             Net payout {formatPayrollMoney(totals.netPayout)} after{' '}
-            {formatPayrollMoney(totals.chargebacksApplied)} in chargebacks.
+            {formatPayrollMoney(totals.chargebacksApplied)} in {ADJ_WORD.toLowerCase()}.
           </p>
         </div>
       )}
@@ -108,7 +113,7 @@ export default function PayrollStatementView({
       <section>
         <h2 className="text-lg font-semibold text-gray-900 mb-3">Projected breakdown</h2>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-          <BreakdownChip label="Commission" value={formatPayrollMoney(totals.grossCommission)} />
+          <BreakdownChip label={COMMISSION_WORD} value={formatPayrollMoney(totals.grossCommission)} />
           <BreakdownChip label="Hourly" value={formatPayrollMoney(totals.hourlyEarnings)} />
           {totals.periodUnitEarnings > 0 && (
             <BreakdownChip
@@ -126,7 +131,7 @@ export default function PayrollStatementView({
             <BreakdownChip label={adjustmentsLabel(statement.adjustments)} value={formatPayrollMoney(totals.adjustments)} />
           )}
           <BreakdownChip
-            label="Chargebacks"
+            label={ADJ_WORD}
             value={`−${formatPayrollMoney(totals.chargebacksApplied)}`}
           />
           <BreakdownChip label="Status" value={period.status} />
@@ -312,11 +317,11 @@ export default function PayrollStatementView({
 
       {chargebacks.length > 0 && (
         <section>
-          <h2 className="text-lg font-semibold text-gray-900 mb-3">Chargebacks applied</h2>
+          <h2 className="text-lg font-semibold text-gray-900 mb-3">{ADJ_WORD}</h2>
           <ul className="text-sm space-y-2 border rounded-lg divide-y">
             {chargebacks.map((c) => (
               <li key={c.chargebackId} className="px-4 py-2 flex justify-between gap-4">
-                <span className="min-w-0 break-words text-gray-700">{[c.jobLabel, c.reason || 'Chargeback'].filter(Boolean).join(' — ')}</span>
+                <span className="min-w-0 break-words text-gray-700">{`${payWord('advance_recovered')}${[c.jobLabel, c.reason].filter(Boolean).length ? `: ${[c.jobLabel, c.reason].filter(Boolean).join(', ')}` : ''}`}</span>
                 <span className="tabular-nums font-medium text-red-700">
                   −{formatPayrollMoney(c.appliedAmount)}
                 </span>
@@ -327,7 +332,7 @@ export default function PayrollStatementView({
       )}
 
       <footer className="border-t pt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <SummaryCard label="Gross commission" value={formatPayrollMoney(totals.grossCommission)} />
+        <SummaryCard label={COMMISSION_WORD} value={formatPayrollMoney(totals.grossCommission)} />
         <SummaryCard label="Hourly" value={formatPayrollMoney(totals.hourlyEarnings)} />
         {totals.periodUnitEarnings > 0 && (
           <SummaryCard label="Sit / sale pay" value={formatPayrollMoney(totals.periodUnitEarnings)} />
