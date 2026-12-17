@@ -1,0 +1,127 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+
+import { BottomBar } from '@/components/ui/bottom-bar'
+import { useCountTo } from '@/components/ui/count-to'
+import { formatCents } from '@/lib/format'
+import { computeQuoteMargin, formatMarginBp, linesCostCents, type CostedItem, type MarginLine, type MarginStatus } from '@/lib/quote-margin'
+
+/**
+ * Staff-only margin bar on the proposal builder (lib/quote-margin.ts). Rendered only when the builder route sent `quoteMargin`
+ * (company switch on AND the viewer may see price-book costs). Never stored, never on the customer's quote or PDF.
+ *
+ * A slim bar fixed at the bottom (above the phone tab bar): Quote · Cost · Profit · Margin and the state. Tap it to open the full
+ * panel: break-even, "charge $X to reach your goal", and this quote's overhead. Numbers count to their new value when lines change
+ * (the shared motion kit: no memory key, so money is drawn at its real value first and nothing is remembered on the device; reduced
+ * motion = no count).
+ *
+ * Cost = price-book cost x quantity for every counted line (kits: the sum of their parts) + overhead. Overhead starts at the company
+ * default and can be changed for this quote while building (a what-if: not saved; the stored quote has no cost fields).
+ */
+export const MARGIN_STATE_WORDS: Record<MarginStatus, string> = {
+  empty: 'No lines yet',
+  below_cost: 'Below break-even',
+  below_target: 'Below target',
+  target_met: 'Target met',
+}
+
+const STATE_TONE: Record<MarginStatus, string> = {
+  empty: 'bg-gray-100 text-[#2c2c2a] border-gray-300',
+  below_cost: 'bg-red-100 text-red-900 border-red-300',
+  below_target: 'bg-amber-100 text-amber-900 border-amber-300',
+  target_met: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+}
+
+function Money({ cents, testId }: { cents: number; testId: string }) {
+  const shown = useCountTo(cents)
+  return <span className="whitespace-nowrap font-semibold tabular-nums" data-testid={testId}>{formatCents(shown === null ? cents : Math.round(shown))}</span>
+}
+
+export default function QuoteMarginPanel({
+  lines,
+  itemsById,
+  saleCents,
+  targetPercent,
+  overheadCents,
+}: {
+  lines: readonly MarginLine[]
+  itemsById: ReadonlyMap<string, CostedItem>
+  /** The one-time price after discount, before sales tax, in cents. */
+  saleCents: number
+  targetPercent: number
+  overheadCents: number
+}) {
+  const [open, setOpen] = useState(false)
+  const [overheadRaw, setOverheadRaw] = useState((overheadCents / 100).toFixed(2))
+  useEffect(() => setOverheadRaw((overheadCents / 100).toFixed(2)), [overheadCents])
+  const typed = Number(overheadRaw)
+  const overhead = overheadRaw.trim() === '' || !Number.isFinite(typed) || typed < 0 ? 0 : Math.round(typed * 100)
+  const { costCents, uncosted } = linesCostCents(lines, itemsById)
+  const m = computeQuoteMargin({ saleCents, costCents: costCents + overhead, targetPercent })
+  const marginShown = useCountTo(m.marginBp)
+  // How far toward the goal margin this quote is (the bar fills to the goal; past it, full).
+  const fill = m.marginBp === null || targetPercent <= 0 ? (m.marginBp !== null && m.marginBp > 0 ? 100 : 0) : Math.max(0, Math.min(100, (m.marginBp / (targetPercent * 100)) * 100))
+
+  const headline =
+    m.status === 'empty' ? 'Add lines to see the margin.'
+    : m.status === 'below_cost' ? `Below cost. Charge ${formatCents(m.breakEvenShortCents)} more to break even.`
+    : m.status === 'below_target' ? `Below your ${targetPercent}% goal. Charge ${formatCents(m.targetShortCents)} more to reach it.`
+    : `Goal met (${targetPercent}%).`
+
+  return (
+    <BottomBar nav inlineAt="never" className="flex-col items-stretch gap-0 px-3 pt-2 text-[#2c2c2a]">
+      <div className="w-full" data-testid="quote-margin-panel" aria-label="Margin (staff only)">
+        {open && (
+          <div className="mb-2 max-h-[55dvh] overflow-y-auto rounded-xl border border-gray-200 bg-white p-3" data-testid="quote-margin-detail">
+            <p className="text-sm font-medium">Staff only · not on the customer&apos;s quote</p>
+            <p className="mt-1 text-base font-semibold" data-testid="quote-margin-headline">{headline}</p>
+            {m.targetPriceCents > 0 && (
+              <p className="mt-1 text-base" data-testid="margin-target-price">Charge {formatCents(m.targetPriceCents)} to reach your {targetPercent}% goal.</p>
+            )}
+            <p className="mt-1 text-sm">Cost: price book {formatCents(costCents)} + overhead {formatCents(overhead)}.</p>
+            <label className="mt-2 block text-sm">
+              Overhead for this quote ($)
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                step="0.01"
+                aria-label="Overhead for this quote"
+                className="mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-base text-[#2c2c2a] sm:w-48"
+                value={overheadRaw}
+                onChange={(e) => setOverheadRaw(e.target.value)}
+              />
+            </label>
+            {uncosted > 0 && (
+              <p className="mt-2 text-sm" data-testid="margin-uncosted">
+                {uncosted === 1 ? '1 line has' : `${uncosted} lines have`} no cost in the price book, so the cost shown is low.
+              </p>
+            )}
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className="flex min-h-[44px] w-full flex-col gap-1 rounded-lg text-left"
+          data-testid="quote-margin-bar"
+        >
+          <span className="grid w-full grid-cols-4 gap-2 text-sm">
+            <span className="flex flex-col"><span>Quote</span><Money cents={m.saleCents} testId="margin-sale" /></span>
+            <span className="flex flex-col"><span>Cost</span><Money cents={m.costCents} testId="margin-cost" /></span>
+            <span className="flex flex-col"><span>Profit</span><Money cents={m.profitCents} testId="margin-profit" /></span>
+            <span className="flex flex-col"><span>Margin</span><span className="whitespace-nowrap font-semibold tabular-nums" data-testid="margin-percent">{formatMarginBp(marginShown === null ? m.marginBp : Math.round(marginShown))}</span></span>
+          </span>
+          <span className="flex w-full items-center gap-2">
+            <span className={`shrink-0 rounded-full border px-2 py-0.5 text-sm font-semibold ${STATE_TONE[m.status]}`} data-testid="margin-state">{MARGIN_STATE_WORDS[m.status]}</span>
+            <span className="h-2 flex-1 overflow-hidden rounded-full bg-gray-200" aria-hidden="true">
+              <span className={`block h-full rounded-full motion-safe:transition-[width] motion-safe:duration-500 ${m.status === 'below_cost' ? 'bg-red-600' : m.status === 'below_target' ? 'bg-amber-500' : 'bg-emerald-600'}`} style={{ width: `${fill}%` }} />
+            </span>
+            <span className="shrink-0 text-sm font-medium">{open ? 'Hide' : 'Details'}</span>
+          </span>
+        </button>
+      </div>
+    </BottomBar>
+  )
+}
