@@ -12,11 +12,11 @@ import { lotLabel, type Property } from '@/lib/properties'
  * builder on it (New quote) or saves the scratch pad's lines onto it (Scratch pad → Save as quote).
  * Phone first: a full-height bottom sheet on phones (dvh), 44px targets, 16px inputs, dark text.
  */
-export type FastStartDone = { opportunityId: string; customer: { name: string; phone: string; email: string; address: string } }
+/** `priceListId`: the list this customer's quotes are priced from (undefined = could not be read). */
+export type FastStartDone = { opportunityId: string; customer: { name: string; phone: string; email: string; address: string }; priceListId?: string | null }
 
 type Found = { id: string; name: string | null; address_text: string | null; category: string | null }
 
-const newKey = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `k${Date.now()}${Math.random().toString(36).slice(2, 10)}`)
 const input = 'mt-1 min-h-[44px] w-full rounded-ui border border-gray-300 bg-white px-3 text-base text-[#2c2c2a]'
 
 export default function FastStartSheet({ title = 'Start a quote', actionLabel = 'Start quote', onDone, onClose }: { title?: string; actionLabel?: string; onDone: (r: FastStartDone) => void; onClose: () => void }) {
@@ -32,30 +32,33 @@ export default function FastStartSheet({ title = 'Start a quote', actionLabel = 
   const [email, setEmail] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  // One key per open sheet: a second tap or a retry reuses the deal the first one made (server side), and the ref stops a second
-  // request before the first await.
-  const startKey = useRef(newKey())
+  // The ref stops a second request before the first await; a retry or a reopened sheet reuses the empty deal (server side).
   const inFlight = useRef(false)
+  // Only the newest search / lots answer is shown (an older, slower reply never overwrites it).
+  const searchSeq = useRef(0)
+  const lotsSeq = useRef(0)
 
   useEffect(() => {
     if (tab !== 'existing' || picked || q.trim().length < 2) { setFound([]); return }
+    const seq = ++searchSeq.current
     const t = setTimeout(() => {
       void fetch(`/api/customers/search?q=${encodeURIComponent(q.trim())}`, { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : { customers: [] }))
-        .then((d: { customers?: Found[] }) => setFound((d.customers ?? []).slice(0, 8)))
-        .catch(() => setFound([]))
+        .then((d: { customers?: Found[] }) => { if (seq === searchSeq.current) setFound((d.customers ?? []).slice(0, 8)) })
+        .catch(() => { if (seq === searchSeq.current) setFound([]) })
     }, 250)
-    return () => clearTimeout(t)
+    return () => { clearTimeout(t); searchSeq.current++ }
   }, [q, tab, picked])
 
   useEffect(() => {
     setLots(null)
     setLotId('')
+    const seq = ++lotsSeq.current
     if (!picked) return
     void fetch(`/api/customers/${picked.id}/properties`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : { properties: [] }))
-      .then((d: { properties?: Property[] }) => setLots((d.properties ?? []).filter((p) => p.active)))
-      .catch(() => setLots([]))
+      .then((d: { properties?: Property[] }) => { if (seq === lotsSeq.current) setLots((d.properties ?? []).filter((p) => p.active)) })
+      .catch(() => { if (seq === lotsSeq.current) setLots([]) })
   }, [picked])
 
   const ready = tab === 'existing' ? !!picked : name.trim() !== '' && address.trim() !== ''
@@ -66,8 +69,8 @@ export default function FastStartSheet({ title = 'Start a quote', actionLabel = 
     setBusy(true)
     setError(null)
     const body = tab === 'existing'
-      ? { kind: 'existing', customerId: picked!.id, propertyId: lotId || null, startKey: startKey.current }
-      : { kind: 'new', name, address, phone, email, startKey: startKey.current }
+      ? { kind: 'existing', customerId: picked!.id, propertyId: lotId || null }
+      : { kind: 'new', name, address, phone, email }
     try {
       const res = await fetch('/api/proposals/fast-start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const data = (await res.json().catch(() => ({}))) as Partial<FastStartDone> & { error?: string }
@@ -77,7 +80,7 @@ export default function FastStartSheet({ title = 'Start a quote', actionLabel = 
         setBusy(false)
         return
       }
-      onDone({ opportunityId: data.opportunityId, customer: data.customer })
+      onDone({ opportunityId: data.opportunityId, customer: data.customer, priceListId: data.priceListId })
     } catch {
       setError('Could not reach the server. Try again.')
       inFlight.current = false

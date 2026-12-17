@@ -126,8 +126,15 @@ export async function drivingMilesCached(
   const miles = await fetchDrivingMiles(officeAddress, jobAddress, opts)
   remember(memKey, miles)
   if (tableReady) {
-    // A failure is stored too (miles NULL) and tried again after FAILED_RETRY_MS. The unique key keeps one row per address pair.
-    await db.from('quote_drive_distances').upsert({ from_key: from, to_key: to, miles, computed_at: new Date().toISOString() }, { onConflict: 'org_id,from_key,to_key' })
+    const now = new Date().toISOString()
+    if (miles !== null) {
+      // A real answer replaces whatever was there (a stored failure included).
+      await db.from('quote_drive_distances').upsert({ from_key: from, to_key: to, miles, computed_at: now }, { onConflict: 'org_id,from_key,to_key' })
+    } else {
+      // A failure NEVER overwrites a good answer: it refreshes only an earlier failure's time, else inserts if nothing is there.
+      await db.from('quote_drive_distances').update({ computed_at: now }).eq('from_key', from).eq('to_key', to).is('miles', null)
+      await db.from('quote_drive_distances').upsert({ from_key: from, to_key: to, miles: null, computed_at: now }, { onConflict: 'org_id,from_key,to_key', ignoreDuplicates: true })
+    }
   }
   return miles
 }

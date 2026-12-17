@@ -8,9 +8,10 @@
  * creator, lib/new-deal.ts), and the quote itself is saved by the builder's normal save (createProposal). Nothing here writes a
  * proposal.
  *
- * Double tap / retry: the sheet sends a `startKey` (one per open sheet). A deal this person made for this customer (and lot) in the
- * last 10 minutes whose notes carry the same key is REUSED, so a second tap or a retried request opens the same deal. The browser also
- * arms its own guard before the first await.
+ * Double tap / retry / reopen after a lost answer: a Fast start deal this person made for this customer (and lot) in the last 10
+ * minutes that has NO quote yet is REUSED, so a second tap, a retried request or a reopened sheet opens the same empty deal instead of
+ * making another. Once a quote is saved on it, the next Fast start makes a new deal. The browser also arms its own guard before the
+ * first await. Nothing internal is written into the deal's or lead's notes (just "Quote started with Fast start").
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
 
@@ -27,38 +28,35 @@ import { orgDb } from '@/lib/supabase/org-db'
 import type { ThreadViewer } from '@/lib/threads/visibility'
 
 export type FastStartInput =
-  | { kind: 'existing'; customerId: string; propertyId: string | null; startKey: string }
-  | { kind: 'new'; name: string; address: string; phone: string | null; email: string | null; startKey: string }
+  | { kind: 'existing'; customerId: string; propertyId: string | null }
+  | { kind: 'new'; name: string; address: string; phone: string | null; email: string | null }
 
 export type FastStartResult =
   | { ok: true; opportunityId: string; customerId: string; reused: boolean; matchedExisting: boolean }
   | { ok: false; status: number; error: string }
 
 export const FAST_START_REUSE_MS = 10 * 60 * 1000
-const KEY_RE = /^[A-Za-z0-9-]{8,64}$/
 
 /** Pure: the sheet's request, or why not. */
 export function readFastStartInput(body: unknown): FastStartInput | { error: string } {
   const b = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {}
-  const key = typeof b.startKey === 'string' && KEY_RE.test(b.startKey) ? b.startKey : null
-  if (!key) return { error: 'Open the sheet again and retry' }
   const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
   if (b.kind === 'existing') {
     const customerId = text(b.customerId, 64)
     if (!customerId) return { error: 'Pick a customer' }
-    return { kind: 'existing', customerId, propertyId: text(b.propertyId, 64), startKey: key }
+    return { kind: 'existing', customerId, propertyId: text(b.propertyId, 64) }
   }
   if (b.kind === 'new') {
     const name = text(b.name, 120)
     const address = text(b.address, 300)
     if (!name) return { error: 'Enter the customer’s name' }
     if (!address) return { error: 'Enter the address (it sets the travel fee)' }
-    return { kind: 'new', name, address, phone: text(b.phone, 40), email: text(b.email, 254), startKey: key }
+    return { kind: 'new', name, address, phone: text(b.phone, 40), email: text(b.email, 254) }
   }
   return { error: 'Pick a customer or type a new one' }
 }
 
-export const fastStartNote = (key: string) => `Quote started with Fast start [${key}]`
+export const FAST_START_NOTE = 'Quote started with Fast start.'
 
 type Actor = { id: string; org_id: string; role: string; custom_role_id?: string | null; is_super_admin?: boolean | null }
 
@@ -112,8 +110,7 @@ export async function fastStartQuote(admin: SupabaseClient, ctx: { profile: Acto
   const customer = c as { id: string; name: string | null; email: string | null; phone: string | null; address_text: string | null; category: string | null }
   if (!address) address = customer.address_text
 
-  // A second tap / retry from the same sheet: reuse the deal it already made.
-  const note = fastStartNote(input.startKey)
+  // A second tap / retry / reopen: reuse this person's empty Fast start deal for the same customer and lot.
   const { data: recent, error: recentErr } = await db
     .from('opportunities')
     .select('id, notes, property_id')
@@ -123,8 +120,14 @@ export async function fastStartQuote(admin: SupabaseClient, ctx: { profile: Acto
     .order('created_at', { ascending: false })
     .limit(10)
   if (recentErr) return { ok: false, status: 503, error: 'Could not check for a quote you just started. Try again.' }
-  const same = ((recent ?? []) as Array<{ id: string; notes: string | null; property_id: string | null }>).find((o) => (o.notes ?? '').includes(note) && (o.property_id ?? null) === propertyId)
-  if (same) return { ok: true, opportunityId: same.id, customerId, reused: true, matchedExisting }
+  const candidates = ((recent ?? []) as Array<{ id: string; notes: string | null; property_id: string | null }>).filter((o) => o.notes === FAST_START_NOTE && (o.property_id ?? null) === propertyId)
+  if (candidates.length > 0) {
+    const { data: quoted, error: qErr } = await db.from('proposals').select('opportunity_id').in('opportunity_id', candidates.map((o) => o.id))
+    if (qErr) return { ok: false, status: 503, error: 'Could not check for a quote you just started. Try again.' }
+    const has = new Set(((quoted ?? []) as Array<{ opportunity_id: string | null }>).map((q) => q.opportunity_id))
+    const empty = candidates.find((o) => !has.has(o.id))
+    if (empty) return { ok: true, opportunityId: empty.id, customerId, reused: true, matchedExisting }
+  }
 
   const { data: opp, error: insErr } = await insertCustomerDealWithLead(admin, orgId, ctx.profile.id, customer, {
     org_id: orgId,
@@ -135,7 +138,7 @@ export async function fastStartQuote(admin: SupabaseClient, ctx: { profile: Acto
     lat,
     lng,
     ...(propertyId ? { property_id: propertyId } : {}),
-    notes: note,
+    notes: FAST_START_NOTE,
   }, 'id')
   const opportunityId = (opp as { id?: string } | null)?.id
   if (insErr || !opportunityId) return { ok: false, status: 500, error: 'Could not start the quote. Try again.' }

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 
 import { crossSiteWrite } from '@/lib/online-payments/access'
 import { fastStartQuote, fastStartRefusal, readFastStartInput } from '@/lib/fast-start'
+import { resolveQuotePriceList } from '@/lib/price-list-server'
 import { orgDb } from '@/lib/supabase/org-db'
 import { threadAuth } from '@/lib/threads/api'
 
@@ -16,8 +17,9 @@ export async function GET() {
 }
 
 /**
- * POST { kind: 'existing', customerId, propertyId?, startKey } | { kind: 'new', name, address, phone?, email?, startKey }
- * → { opportunityId, customer } — a deal to open the proposal builder on (lib/fast-start.ts; no quote is written here).
+ * POST { kind: 'existing', customerId, propertyId? } | { kind: 'new', name, address, phone?, email? }
+ * → { opportunityId, customer, priceListId } — a deal to open the proposal builder on (lib/fast-start.ts; no quote is written here).
+ * `priceListId` is the list a quote for this customer is priced from (the builder's own rule); Scratch pad moves its lines to it.
  */
 export async function POST(request: Request) {
   if (crossSiteWrite(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
@@ -29,15 +31,18 @@ export async function POST(request: Request) {
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status })
   // What the builder fills in when Scratch pad saves (the deal's own address, the customer's contact).
   const db = orgDb(ctx.admin, ctx.profile.org_id)
-  const [{ data: c }, { data: o }] = await Promise.all([
+  const [{ data: c }, { data: o }, list] = await Promise.all([
     db.from('customers').select('name, phone, email, address_text').eq('id', r.customerId).maybeSingle(),
     db.from('opportunities').select('address_text').eq('id', r.opportunityId).maybeSingle(),
+    resolveQuotePriceList(ctx.admin, ctx.profile.org_id, { customerId: r.customerId }).catch(() => null),
   ])
   const cust = (c ?? {}) as { name?: string | null; phone?: string | null; email?: string | null; address_text?: string | null }
   return NextResponse.json({
     opportunityId: r.opportunityId,
     reused: r.reused,
     matchedExisting: r.matchedExisting,
+    // undefined = could not be read: the builder then opens the deal to check prices instead of saving blind.
+    priceListId: list ? list.id ?? null : undefined,
     customer: { name: cust.name ?? '', phone: cust.phone ?? '', email: cust.email ?? '', address: (o as { address_text?: string | null } | null)?.address_text ?? cust.address_text ?? '' },
   }, { status: r.reused ? 200 : 201 })
 }

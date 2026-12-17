@@ -37,7 +37,7 @@ import {
   taxRatesByIds,
   type SalesTaxSettings,
 } from '@/lib/sales-tax'
-import { describeQuantityBreaks, lineNameWithOption, perUnitLabel, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, unitAllowsFraction, unitLabel as getUnitLabel, unitNeedsQuantity, unitsForArea, type PriceOption } from '@/lib/price-list'
+import { describeQuantityBreaks, lineNameWithOption, moveLinesToList, perUnitLabel, readPriceOptions, readQuantityBreaks, overridesOf, readFrozenSmallOrderRules, readSmallOrder, resolveLinePrice, smallOrderCharges, smallOrderQuoteLine, unitAllowsFraction, unitLabel as getUnitLabel, unitNeedsQuantity, unitsForArea, type PriceOption } from '@/lib/price-list'
 
 interface PricebookItem {
   id: string
@@ -272,6 +272,8 @@ export default function ProposalBuilderPage() {
   /** Scratch pad: Save as quote opens Fast start, then saves these lines onto the deal it made (one save, guarded by savingRef). */
   const [scratchSheetOpen, setScratchSheetOpen] = useState(false)
   const savingRef = useRef(false)
+  /** Scratch pad lines were moved to the attached customer's price list: say so until the quote is saved. */
+  const [listMoved, setListMoved] = useState<{ unmatched: string[] } | null>(null)
   const [newPlan, setNewPlan] = useState({ templateId: '', price: '', start: '', weekday: '' })
   /** The server's start dates for a new recurring line (company day): a plan a week out, a package the 1st of a month 7+ days out. */
   const [planStartDefaults, setPlanStartDefaults] = useState<{ startDefault: string | null; packageStartDefault: string | null }>({ startDefault: null, packageStartDefault: null })
@@ -1086,9 +1088,41 @@ export default function ProposalBuilderPage() {
     return principal * (monthlyRate * Math.pow(1 + monthlyRate, months)) / (Math.pow(1 + monthlyRate, months) - 1)
   }
 
+  /** Scratch pad → Save as quote for a customer priced from another list: keep the deal, move the lines, save nothing yet. */
+  const moveScratchToCustomerList = async (attach: FastStartDone) => {
+    setResolvedOpportunityId(attach.opportunityId)
+    setForm((prev) => ({ ...prev, customer_name: attach.customer.name, customer_phone: attach.customer.phone, customer_email: attach.customer.email, customer_address: attach.customer.address }))
+    setStep(5)
+    if (!attach.priceListId) {
+      setListMoved({ unmatched: lineItems.filter((l) => l.pricebook_item_id && !l.auto_kind).map((l) => l.name) })
+      return
+    }
+    try {
+      const params = new URLSearchParams({ items_for_list: attach.priceListId, opportunity_id: attach.opportunityId })
+      const response = await fetch(`/api/proposals/builder?${params.toString()}`)
+      if (!response.ok) throw new Error('load failed')
+      const data = await response.json()
+      const newItems: PricebookItem[] = [...(data.pricebookItems || []), ...(data.adders || [])]
+      const moved = moveLinesToList(lineItems, newItems, (id) => itemsById.get(id)?.name ?? null)
+      setPricebookItems(data.pricebookItems || [])
+      setAdders(data.adders || [])
+      setPriceListId(data.priceListId ?? attach.priceListId)
+      setLineItems(moved.lines)
+      setListMoved({ unmatched: moved.unmatched })
+    } catch {
+      setListMoved({ unmatched: lineItems.filter((l) => l.pricebook_item_id && !l.auto_kind).map((l) => l.name) })
+    }
+  }
+
   const saveProposal = async (asDraft: boolean = true, attach?: FastStartDone) => {
     // Scratch pad: nothing is written until the customer is set through Fast start; its sheet calls back here with the deal.
     if (scratch && !attach && !resolvedOpportunityId) { setScratchSheetOpen(true); return }
+    // Line prices follow the item row's list: a customer priced from another list (a builder) never gets the scratch list's prices.
+    // Move the lines to their list by item name and stop, so the person checks before saving.
+    if (attach && scratch && (attach.priceListId === undefined || (attach.priceListId ?? null) !== (priceListId ?? null))) {
+      await moveScratchToCustomerList(attach)
+      return
+    }
     // One save at a time: armed before any await, so a double tap never sends two creates.
     if (savingRef.current) return
     const who = attach
@@ -2204,7 +2238,13 @@ export default function ProposalBuilderPage() {
                 </p>
               </div>}
 
-              {scratch && (
+              {listMoved && (
+                <div className="mb-4 rounded-ui border border-amber-300 bg-amber-50 p-3 text-base text-[#2c2c2a]" data-testid="list-moved" role="status">
+                  <p className="font-semibold">Prices changed for this builder — check before sending.</p>
+                  {listMoved.unmatched.length > 0 && <p className="mt-1">Not on their price list, kept at the old price: {listMoved.unmatched.join(', ')}.</p>}
+                </div>
+              )}
+              {scratch && !resolvedOpportunityId && (
                 <p className="mb-4 rounded-ui border border-amber-300 bg-amber-50 p-3 text-base font-medium text-[#2c2c2a]" data-testid="scratch-banner" role="status">
                   This isn&apos;t saved. Price it here; tap Save as {pwLower} to keep it.
                 </p>
