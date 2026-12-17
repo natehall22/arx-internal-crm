@@ -17,14 +17,14 @@ describe('quick pricing (staff Items step)', () => {
     render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} margin={{ targetPercent: 30, overheadCents: 0 }} problems={[]} onSetQty={() => undefined} onChooseSize={() => undefined} />)
     expect(screen.getByTestId('calc-cost').textContent).toBe('$101.20')
     expect(screen.getByTestId('calc-profit').textContent).toBe('$273.80')
-    expect(screen.getByTestId('calc-margin').textContent).toBe('73.0% margin')
+    expect(screen.getByTestId('calc-margin').textContent).toBe('73.0%')
     expect(screen.getByTestId('calc-break-even').textContent).toContain('Break-even · $101.20')
   })
 
   it('without cost access: the Quote tile only, no cost column, no break-even (field roles and sales reps)', () => {
     render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} margin={null} problems={[]} onSetQty={() => undefined} onChooseSize={() => undefined} />)
     expect(screen.getByTestId('calc-quote').textContent).toBe('$375.00')
-    expect(screen.queryByTestId('calc-tile-cost')).toBeNull()
+    expect(screen.queryByTestId('calc-cost')).toBeNull()
     expect(screen.queryByTestId('calc-break-even')).toBeNull()
     expect(screen.queryByText(/Our cost/)).toBeNull()
     expect(screen.queryByText('$101.20')).toBeNull()

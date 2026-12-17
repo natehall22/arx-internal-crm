@@ -2,17 +2,15 @@
 
 import { useMemo, useState } from 'react'
 
-import GoalRing from '@/components/ui/goal-ring'
 import { Card } from '@/components/ui/card'
-import { FillBar } from '@/components/ui/fill-bar'
-import { useCountTo } from '@/components/ui/count-to'
+import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { formatCents } from '@/lib/format'
 import { readPriceOptions, unitAllowsFraction } from '@/lib/price-list'
 import { computeQuoteMargin, formatMarginBp, itemUnitCostCents, linesCostCents, type CostedItem, type MarginLine } from '@/lib/quote-margin'
 
 /**
  * Quick pricing: the proposal builder's Items step for companies that price a lot of small jobs fast (company switch
- * `quoteMargin.quickPricing`; lib/quote-margin.ts). Built from our own pieces (cards, GoalRing, CountTo, the builder's line functions),
+ * `quoteMargin.quickPricing`; lib/quote-margin.ts). Built from our own pieces (Card, StatTiles, the builder's line functions),
  * NOT a second calculator: every tap adds or changes an ordinary quote line through the builder's own functions (`onSetQty` →
  * addLineItem / updateLineItem / removeLineItem), and every number comes from the builder's totals and the one margin function.
  * The original company and every company without the switch never render this.
@@ -40,20 +38,6 @@ const PRESET_UNITS = new Set(['package', 'kit'])
 
 function sectionOf(item: CalcItem, label: (raw: string) => string): string {
   return label(item.adder_category || item.category || 'Other')
-}
-
-function Tile({ title, children, testId }: { title: string; children: React.ReactNode; testId: string }) {
-  return (
-    <Card className="min-w-0 p-3 text-[#2c2c2a] sm:p-4" data-testid={testId}>
-      <p className="text-sm font-semibold uppercase tracking-wider">{title}</p>
-      {children}
-    </Card>
-  )
-}
-
-function CountMoney({ cents, testId }: { cents: number; testId: string }) {
-  const shown = useCountTo(cents)
-  return <p className="mt-1 whitespace-nowrap text-base font-bold tabular-nums sm:text-2xl" data-testid={testId}>{formatCents(shown === null ? cents : Math.round(shown))}</p>
 }
 
 export default function QuickPricing({
@@ -102,6 +86,16 @@ export default function QuickPricing({
   const { costCents, uncosted } = linesCostCents(lines, itemsById)
   const m = margin ? computeQuoteMargin({ saleCents, costCents: costCents + margin.overheadCents, targetPercent: margin.targetPercent }) : null
   const costShare = m && m.saleCents > 0 ? Math.max(0, Math.min(100, (m.costCents / m.saleCents) * 100)) : 0
+  const tiles: StatTile[] = [
+    { label: 'Quote', money: true, value: formatCents(saleCents), valueNode: <span data-testid="calc-quote">{formatCents(saleCents)}</span> },
+    ...(m
+      ? ([
+          { label: 'Cost', money: true, value: formatCents(m.costCents), valueNode: <span data-testid="calc-cost">{formatCents(m.costCents)}</span>, hint: m.saleCents > 0 ? `${costShare.toFixed(2)}% of quote` : 'No quote yet' },
+          { label: 'Profit', money: true, value: formatCents(m.profitCents), valueNode: <span data-testid="calc-profit">{formatCents(m.profitCents)}</span>, tone: m.profitCents < 0 ? 'bad' : 'neutral' },
+          { label: 'Margin', value: formatMarginBp(m.marginBp), valueNode: <span data-testid="calc-margin">{formatMarginBp(m.marginBp)}</span>, hint: `Goal ${margin?.targetPercent}%`, tone: m.status === 'below_cost' ? 'bad' : m.status === 'below_target' ? 'warn' : m.status === 'target_met' ? 'good' : 'neutral' },
+        ] as StatTile[])
+      : []),
+  ]
 
   return (
     <div className="mb-6 flex flex-col gap-4 text-[#2c2c2a]" data-testid="quick-pricing">
@@ -127,28 +121,8 @@ export default function QuickPricing({
         })}
       </Card>
 
-      {/* Summary tiles */}
-      <div className={`grid gap-2 sm:gap-3 ${m ? 'grid-cols-3' : 'grid-cols-1'}`}>
-        <Tile title="Quote" testId="calc-tile-quote"><CountMoney cents={saleCents} testId="calc-quote" /></Tile>
-        {m && (
-          <>
-            <Tile title="Cost" testId="calc-tile-cost">
-              <CountMoney cents={m.costCents} testId="calc-cost" />
-              <FillBar share={costShare / 100} money className="mt-2 h-2" />
-              <p className="mt-1 hidden text-sm sm:block">{m.saleCents > 0 ? `${costShare.toFixed(2)}% of quote` : 'No quote yet'}</p>
-            </Tile>
-            <Tile title="Profit" testId="calc-tile-profit">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <CountMoney cents={m.profitCents} testId="calc-profit" />
-                  <p className="text-sm" data-testid="calc-margin">{formatMarginBp(m.marginBp)} margin</p>
-                </div>
-                <span className="hidden sm:block"><GoalRing share={m.marginBp === null ? null : Math.max(0, m.marginBp / 10000)} label={`${formatMarginBp(m.marginBp)} margin`} size={84} /></span>
-              </div>
-            </Tile>
-          </>
-        )}
-      </div>
+      {/* Summary tiles (the ONE number-tile row) */}
+      <StatTiles compact tiles={tiles} />
 
       {/* Break-even box */}
       {m && m.status !== 'empty' && (
