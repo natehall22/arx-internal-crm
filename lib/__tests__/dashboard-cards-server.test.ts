@@ -232,12 +232,16 @@ describe('the numbers come from the existing sources', () => {
     expect([(byKey(out, 'billed-week') as TileData).value, (byKey(out, 'collected-week') as TileData).value]).toEqual([4200, 3100])
   })
 
-  it('the 30-day win rate keeps its own rolling window (no bounds passed)', async () => {
-    runReport.mockResolvedValue({ summary: null, rows: [{ group: 'Total', value: 40 }], scanned: 10 })
+  it('won vs lost keeps its 30-day rolling window (no bounds passed); win rate no longer reads the 30-day cohort', async () => {
+    runReport.mockResolvedValue({ summary: null, rows: [{ group: 'won', value: 4 }], scanned: 10 })
     await loadDashboardCardData(admin, { profile: profile('admin'), viewer: owner, cards: cardsFor(owner), features: lawn.features, now: NOW })
-    const call = runReport.mock.calls.find(([, , spec]) => spec.dataset === 'opportunities')!
-    expect(call[2].date).toEqual({ preset: '30d' })
-    expect(call[3]).toEqual({})
+    const calls = runReport.mock.calls.filter(([, , spec]) => spec.dataset === 'opportunities')
+    expect(calls.length).toBeGreaterThan(0)
+    for (const call of calls) {
+      expect(call[2]).toMatchObject({ groupBy: 'status', date: { preset: '30d' } })
+      expect(call[3]).toBeUndefined()
+    }
+    expect(calls.some(([, , spec]) => spec.metric.kind === 'rate')).toBe(false)
   })
 
   it('the salespeople leaderboard is one row per user id; the name is only the label', async () => {

@@ -15,6 +15,9 @@ import { REP_LIKE_CUSTOMER_RECORD_ROLES, isRepLikeCustomerRecordRole } from '@/l
 import { dealIsOpen } from '@/lib/pipeline-stage'
 import { loadViewerStageDeals } from '@/lib/pipeline-stage-db'
 import { ReportAccessError } from '@/lib/reporting/run'
+import { fetchPeriodMetricRows, getContactDispositionIdSet, summarizePeriodRows } from '@/lib/reporting/period-metrics'
+import { isMissingColumn } from '@/lib/supabase/errors'
+import { formatDateInTimezone } from '@/lib/timezone'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 import {
@@ -193,7 +196,7 @@ export async function loadRoleCard(ctx: RoleCtx, card: DashboardCard, goal: numb
     case 'goals': return monthGoal(ctx, card)
     case 'needsYou': return needsYou(ctx, card)
     case 'jobsBoard': return jobsBoard(ctx, card, goal, m)
-    case 'deals': return m === 'pipeline' ? openPipeline(ctx, card, goal) : dealsByStage(ctx, card)
+    case 'deals': return dealsByStage(ctx, card)
     case 'profit': return profitMonth(ctx, card)
     default: return null
   }
@@ -387,13 +390,25 @@ export async function resolveWeeklySalesGoal(admin: SupabaseClient, orgId: strin
   return null
 }
 
+/**
+ * Sent quotes still waiting on a customer: Today's own list (lib/today.ts listUnsignedProposals), every quote for an owner, the
+ * person's own for everyone else. ONE read per page: "Quotes waiting on a customer" and "Quotes out (not signed)" share it, so
+ * the two cards can never disagree.
+ */
+const unsignedRead = new WeakMap<RoleCtx, ReturnType<typeof listUnsignedProposals>>()
+function unsignedQuotes(ctx: RoleCtx): ReturnType<typeof listUnsignedProposals> {
+  let p = unsignedRead.get(ctx)
+  if (!p) { p = listUnsignedProposals(ctx.admin, ctx.orgId, isOwner(ctx.viewer) ? {} : { createdBy: ctx.viewer.userId }); unsignedRead.set(ctx, p) }
+  return p
+}
+
 async function sales(ctx: RoleCtx, card: DashboardCard, goal: number | null, measure: string): Promise<CardData> {
   const { win, viewer } = ctx
   const owner = isOwner(viewer)
   // A salesperson sees their own quotes and their own prices; an owner sees every quote and amounts only with financials.
   const showMoney = owner ? viewer.financials : true
   if (measure === 'quotesOut') {
-    const rows = await listUnsignedProposals(ctx.admin, ctx.orgId, owner ? {} : { createdBy: viewer.userId })
+    const rows = await unsignedQuotes(ctx)
     const total = rows.reduce((t, r) => t + (num(r.total) ?? 0), 0)
     return listCard(
       card,
@@ -405,6 +420,57 @@ async function sales(ctx: RoleCtx, card: DashboardCard, goal: number | null, mea
       'Nothing is waiting on a customer.',
       { sub: rows.length && showMoney ? `${usd(total)} waiting in total · oldest first` : rows.length ? 'oldest first' : undefined }
     )
+  }
+  if (measure === 'quotesTotal') {
+    // Open pipeline (owner, 2026-12-17) = the dollars on sent, not-yet-signed quotes: the same rows and the same total as
+    // "Quotes waiting on a customer". A quote with no price is counted, never added as $0.
+    const rows = await unsignedQuotes(ctx)
+    if (rows.length === 0) return tile(card, goal, 0, { sub: 'No quotes waiting on a customer.' })
+    const priced = rows.filter((r) => num(r.total) != null)
+    const total = priced.reduce((t, r) => t + (num(r.total) as number), 0)
+    const n = `${rows.length} quote${rows.length === 1 ? '' : 's'} out, not signed`
+    const unpriced = rows.length - priced.length
+    if (!showMoney) return tile(card, goal, null, { unavailable: n })
+    if (priced.length === 0) return tile(card, goal, null, { sub: `${n} · none has a price` })
+    return tile(card, goal, Math.round(total * 100) / 100, { sub: unpriced ? `${n} · ${unpriced} with no price` : n })
+  }
+  if (measure === 'winRateMonth') {
+    // Win rate (owner, 2026-12-17) = won ÷ (won + lost) for deals CLOSED this calendar month in the company's zone.
+    //  - Won = sales this month, one per deal: the board's own rule (fetchPeriodMetricRows / summarizePeriodRows, the same count
+    //    the scoreboard and Sisu show).
+    //  - Lost = deals marked lost this month by `opportunities.closed_at` (migration 202612170100; stamped by the database).
+    //  - ONE attribution rule for both sides: a person's own deal is one they CLOSED or SET (sales: closer_user_id / setter_user_id;
+    //    lost deals: owner_user_id, the deal's closer, / setter_user_id). An owner sees the company.
+    //  - A rate only for a month fully covered by dating: lost deals are dated from the first stamp (the migration's apply, or the
+    //    backfill's oldest date). A month that starts before that, or no stamp at all, is a dash with the note, never a number
+    //    (the first win after the migration must not read 100% for the rest of the month).
+    // A person limited to some work categories gets no role card at all (loadRoleCard returns null before this runs): these
+    // counts are not split by category, so the card fails closed for them rather than showing company numbers.
+    const rows = await fetchPeriodMetricRows(ctx.admin, { orgId: ctx.orgId, startIso: win.monthStartIso, endIso: win.nextMonthStartIso })
+    const won = summarizePeriodRows(rows, owner ? null : new Set([viewer.userId]), { setterLane: false, contactDispositionIdSet: getContactDispositionIdSet(null) }).sales
+    let lostQ = orgDb(ctx.admin, ctx.orgId).from('opportunities').select('id', { count: 'exact', head: true }).eq('status', 'lost').gte('closed_at', win.monthStartIso).lt('closed_at', win.nextMonthStartIso)
+    if (!owner) {
+      // The id goes into a PostgREST filter string: only a plain UUID may.
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(viewer.userId)) throw new Error('Invalid user id')
+      lostQ = lostQ.or(`owner_user_id.eq.${viewer.userId},setter_user_id.eq.${viewer.userId}`)
+    }
+    const firstQ = orgDb(ctx.admin, ctx.orgId).from('opportunities').select('closed_at').not('closed_at', 'is', null).order('closed_at', { ascending: true }).limit(1)
+    const [{ count, error }, first] = await Promise.all([lostQ, firstQ])
+    if ((error && isMissingColumn(error, 'closed_at')) || (first.error && isMissingColumn(first.error, 'closed_at'))) {
+      return tile(card, goal, null, { sub: `${won} won this month · lost deals are not dated yet, so no rate` })
+    }
+    if (error) throw error
+    if (first.error) throw first.error
+    const datedFrom = ((first.data ?? []) as Array<{ closed_at: string | null }>)[0]?.closed_at ?? null
+    const datedMs = datedFrom ? Date.parse(datedFrom) : NaN
+    if (!Number.isFinite(datedMs)) return tile(card, goal, null, { sub: `${won} won this month · lost deals are not dated yet, so no rate` })
+    if (datedMs > Date.parse(win.monthStartIso)) {
+      return tile(card, goal, null, { sub: `${won} won this month · lost deals dated from ${formatDateInTimezone(datedFrom as string, win.timeZone)}, so a rate starts next month` })
+    }
+    const lost = count ?? 0
+    const closed = won + lost
+    if (closed === 0) return tile(card, goal, null, { sub: 'No deals closed this month yet' })
+    return tile(card, goal, (won / closed) * 100, { sub: `${won} of ${closed} closed this month` })
   }
   if (measure === 'wonLost') {
     const r = await ctx.runSpec({ dataset: 'opportunities', mode: 'summary', groupBy: 'status', metric: { kind: 'count' }, date: { preset: '30d' }, filters: [], sortDesc: true })
@@ -673,24 +739,6 @@ async function dealsByStage(ctx: RoleCtx, card: DashboardCard): Promise<Leaderbo
       { id: 'quote', name: 'Quote sent, not signed', values: [sent] },
     ],
   }
-}
-
-/**
- * Open pipeline: the estimated value of every OPEN deal (OPEN_DEAL_STATUSES: `open` and `in_progress`), from the Opportunities
- * report (own deals for a salesperson, through the runner's scope). A deal with no estimated value is blank, not $0: when no open
- * deal has one, the card is a dash and says so, never "$0" over a full pipeline.
- */
-async function openPipeline(ctx: RoleCtx, card: DashboardCard, goal: number | null): Promise<TileData> {
-  const spec = (filters: ReportSpec['filters']): ReportSpec => ({ dataset: 'opportunities', mode: 'summary', groupBy: 'status', metric: { kind: 'sum', column: 'estimated_value' }, date: { preset: 'all' }, filters, sortDesc: true })
-  const [all, valued] = await Promise.all([ctx.runSpec(spec([])), ctx.runSpec(spec([{ column: 'estimated_value', op: 'gt', value: 0 }]))])
-  const open = (r: ReportResult) => r.rows.filter((x) => dealIsOpen(String(x.group)))
-  const deals = open(all).reduce((t, x) => t + (Number(x.rows) || 0), 0)
-  const withValue = open(valued).reduce((t, x) => t + (Number(x.rows) || 0), 0)
-  const total = open(valued).reduce((t, x) => t + (Number(x.value) || 0), 0)
-  const plural = (n: number) => `${n} open deal${n === 1 ? '' : 's'}`
-  if (deals === 0) return tile(card, goal, 0, { sub: 'No open deals.' })
-  if (withValue === 0) return tile(card, goal, null, { sub: `${plural(deals)} · none has an estimated value yet` })
-  return tile(card, goal, Math.round(total * 100) / 100, { sub: withValue < deals ? `${plural(deals)} · ${withValue} with an estimated value` : plural(deals) })
 }
 
 /**
