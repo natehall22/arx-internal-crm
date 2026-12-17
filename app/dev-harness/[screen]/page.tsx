@@ -193,6 +193,9 @@ import QuoteClient from '@/components/quotes/QuoteClient'
 import QuoteLinkCard from '@/components/quotes/QuoteLinkCard'
 import PriceApprovalCard from '@/components/quotes/PriceApprovalCard'
 import QuotePriceLockCard from '@/components/admin/QuotePriceLockCard'
+import QuoteMarginCard from '@/components/admin/QuoteMarginCard'
+import QuickPricing from '@/components/proposals/QuickPricing'
+import QuoteMarginPanel from '@/components/proposals/QuoteMarginPanel'
 import ProposalSnapshotHistory from '@/components/proposals/ProposalSnapshotHistory'
 import type { QuoteView } from '@/lib/quotes/load'
 import InvoiceOnlinePayments from '@/components/billing/InvoiceOnlinePayments'
@@ -382,6 +385,18 @@ const HARNESS_PAY_VIEW: PayPageView = {
 }
 
 /** Quote approval customer page (components/quotes/QuoteClient.tsx): a lawn quote with two options, one ticked to start. */
+// Calculator-style items + margin bar (Precision's D.R. Horton list, costs as in their calculator). Module constants: stable identity.
+const HARNESS_QP_ITEMS = [
+  { id: 'c-pkg', name: 'D.R. Horton · Express plant package', unit: 'package', unit_price: 375, category: 'Plants', components: [{ itemId: 'c-3g', qty: 5 }, { itemId: 'c-1g', qty: 10 }, { itemId: 'c-inc', qty: 1 }, { itemId: 'c-ps', qty: 3 }] },
+  { id: 'c-3g', name: '3-gallon plants', unit: 'each', unit_price: 33.5, category: 'Plants', cost_price: 9.1 },
+  { id: 'c-1g', name: '1-gallon plants', unit: 'each', unit_price: 12.41, category: 'Plants', cost_price: 3.37 },
+  { id: 'c-inc', name: 'Included 3-gallon plant', unit: 'each', unit_price: 36.81, category: 'Plants', cost_price: 10 },
+  { id: 'c-ps', name: 'Pine straw bales', unit: 'bale', unit_price: 10, category: 'Plants', cost_price: 4 },
+  { id: 'c-sod', name: 'Sod', unit: 'pallet', unit_price: 210, category: 'Sod', cost_price: 125, coverage_sqft: 475 },
+  { id: 'c-pad', name: 'Pad (includes lot scrape)', unit: 'lot', unit_price: 650, category: 'Site work' },
+]
+const HARNESS_QP_LINES = [{ id: 'l1', pricebook_item_id: 'c-pkg', quantity: 1 }]
+
 const HARNESS_QUOTE_VIEW: QuoteView = {
   state: 'open',
   company: { name: 'Precision Maintenance', phone: '555-201-3344', email: 'office@precision.test', logoHref: null },
@@ -1226,6 +1241,15 @@ export default function Harness({ params }: { params: { screen: string } }) {
       return <div className="mx-auto max-w-2xl p-4"><PriceApprovalCard proposalId="harness-proposal" /></div>
     case 'price-lock-settings':
       return <div className="mx-auto max-w-2xl p-4"><QuotePriceLockCard /></div>
+    case 'quote-margin-settings':
+      return <div className="mx-auto max-w-2xl p-4"><QuoteMarginCard /></div>
+    case 'quick-pricing':
+      return (
+        <div className="mx-auto max-w-5xl p-4 pb-40">
+          <QuickPricing items={HARNESS_QP_ITEMS} lines={HARNESS_QP_LINES} categoryLabel={(c) => c} saleCents={37500} showCosts problems={[{ key: 'phone', label: 'Phone number is missing', onFix: () => undefined }]} onSetQty={() => undefined} onChooseSize={() => undefined} />
+          <QuoteMarginPanel lines={HARNESS_QP_LINES} itemsById={new Map(HARNESS_QP_ITEMS.map((i) => [i.id, i]))} saleCents={37500} targetPercent={30} overheadCents={0} />
+        </div>
+      )
     case 'quote-send-card':
       return <div className="mx-auto max-w-2xl p-4"><QuoteLinkCard proposalId="harness-proposal" /></div>
     case 'proposal-snapshot-history':

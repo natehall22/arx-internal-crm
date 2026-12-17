@@ -362,8 +362,7 @@
   },
   "app/ops/OpsClient.tsx": {
     "h1": 1,
-    "radius": 12,
-    "shadow": 1
+    "radius": 9
   },
   "app/ops/calendar/ProductionCalendarClient.tsx": {
     "back": 2,

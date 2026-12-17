@@ -12,6 +12,7 @@ import { ORG_BRAND_COLUMNS, resolveOrgBrand } from '@/lib/org-brand'
 import { invoiceTaxRows } from '@/lib/sales-tax'
 import { invoicePaidCents } from '@/lib/invoice-lines'
 import type { JobInvoice, JobInvoiceItem } from '@/lib/types/invoices'
+import { isUuid } from '@/lib/uuid'
 
 export interface InvoiceBillTo {
   name: string
@@ -79,14 +80,14 @@ const INVOICE_WITH_JOB = '*, production_jobs!inner(org_id)'
  */
 export async function findPrintableInvoice(admin: SupabaseClient, orgId: string, idOrNumber: string): Promise<JobInvoice | null> {
   if (!orgId || !idOrNumber) return null
-  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrNumber)
+  const byId = isUuid(idOrNumber)
   const strip = (row: Record<string, unknown> | null): JobInvoice | null => {
     if (!row) return null
     const { production_jobs: pj, ...rest } = row as Record<string, unknown> & { production_jobs?: { org_id?: string } | null }
     if (rest.job_id ? pj?.org_id !== orgId : rest.org_id !== orgId) return null
     return rest as unknown as JobInvoice
   }
-  if (isUuid) {
+  if (byId) {
     const { data } = await admin
       // org-scope-ok: company filter is .eq('production_jobs.org_id', orgId) on the !inner parent-job join, re-checked in strip()
       .from('job_invoices')

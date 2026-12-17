@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { settingsForBrowser } from '@/lib/org-settings-browser'
 import { createClient } from '@supabase/supabase-js'
 import { createServiceClient } from '@/lib/supabase/service'
 import { stripPricebookCosts } from '@/lib/pricebook-costs'
@@ -167,7 +168,7 @@ export async function GET(request: NextRequest) {
       orgId: profile.org_id,
       pricebooks: pricebooks || [],
       items,
-      orgSettings: org?.settings || {},
+      orgSettings: settingsForBrowser(org?.settings),
     })
   } catch (error) {
     console.error('Pricing API error:', error)

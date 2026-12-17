@@ -64,6 +64,7 @@ export const DATASETS: Record<DatasetKey, Dataset> = {
       c('balance_due', 'Balance due', 'money'), c('aging_bucket', 'How old (unpaid)', 'text', true), c('days_since_sale', 'Days since sale', 'number'),
       c('dealer_fee', 'Lender fee', 'money', true), c('cost_total', 'Total cost', 'money', true),
       c('profit_before_commission', 'Profit before commission', 'money', true), c('category', 'Category'),
+      { ...c('customer', 'Customer / builder'), pendingMigration: '202612160130_rpt_jobs_customer' },
     ],
     // Margin = profit before commission / sale amount (the dashboard's Profit and margin card; blank, never 0, with no sales).
     ratios: [{ key: 'margin', label: 'Margin %', numerator: 'profit_before_commission', denominator: 'sale_amount' }],

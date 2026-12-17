@@ -1,4 +1,5 @@
 import { categoryOrFilter, categoryScopeOf, limitCol } from '@/lib/category-scope'
+import { settingsForBrowser } from '@/lib/org-settings-browser'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { calendarConnectedUserIds } from '@/lib/calendar/connection'
@@ -301,7 +302,7 @@ export async function GET(request: NextRequest) {
       currentUserId: user.id,
       currentUserName: profile.full_name || user.email,
       orgId: profile.org_id,
-      orgSettings: org?.settings || {},
+      orgSettings: settingsForBrowser(org?.settings),
       pinVisibility: visibility,
       inspectionDuration,
       closeDurationMinutes,

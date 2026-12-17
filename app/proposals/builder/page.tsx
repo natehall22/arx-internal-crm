@@ -18,6 +18,10 @@ import { findStaleSquareLines, isPerSquareUnit, keepLinesWhenRoofingTypeChanges 
 import { formatNumericDraft, parseDraftFloat, previewNumber } from '@/lib/numeric-input-draft'
 import { toast } from '@/components/ui/toast'
 import SalesTaxPicker from '@/components/proposals/SalesTaxPicker'
+import QuoteMarginPanel from '@/components/proposals/QuoteMarginPanel'
+import QuickPricing from '@/components/proposals/QuickPricing'
+import { tripChargeDue } from '@/lib/quote-margin'
+import type { BuilderQuoteExtras, BuilderQuoteMargin } from '@/lib/quote-margin-server'
 import { formatPhone } from '@/lib/format'
 import { computeProposalTotals, isPercentageLineItem } from '@/lib/proposal-pricing-visibility'
 import { quoteCustomerFromOpportunity } from '@/lib/proposals/customer-from-opportunity'
@@ -56,6 +60,11 @@ interface PricebookItem {
   quantity_breaks?: unknown
   small_order?: unknown
   coverage_sqft?: number | string | null
+  /** Cost side (present only for people who may see costs; the route strips them otherwise). Read by the margin panel. */
+  cost_price?: number | string | null
+  material_cost?: number | string | null
+  labor_cost?: number | string | null
+  components?: unknown
 }
 
 interface RoofingType {
@@ -116,6 +125,8 @@ interface LineItem {
   small_order_item_id?: string
   /** The area (sq ft) the quantity came from when the rep typed square feet or used Measure yard. */
   measured_sqft?: number | null
+  /** Waste % added to that area before rounding up (client-only, never sent; lib/quote-margin.ts). */
+  waste_percent?: number | null
   /** Price lock: why this price differs from the price book (required below it). */
   price_reason?: string
   /** Recurring service line (a service plan template): kept in `recurringLines`, never in the one-time lines or totals. */
@@ -253,6 +264,10 @@ export default function ProposalBuilderPage() {
   const [recurringLines, setRecurringLines] = useState<LineItem[]>([])
   const [planTemplates, setPlanTemplates] = useState<PlanTemplateOption[]>([])
   const [typedLine, setTypedLine] = useState({ name: '', qty: '1', unit: 'each', price: '', taxable: true })
+  /** Margin panel (staff who may see costs, company switch on), sod waste default and trip rule — lib/quote-margin.ts. */
+  const [quoteMargin, setQuoteMargin] = useState<BuilderQuoteMargin>(null)
+  const [quoteExtras, setQuoteExtras] = useState<BuilderQuoteExtras | null>(null)
+  const [quantityModalWasteRaw, setQuantityModalWasteRaw] = useState('')
   const [newPlan, setNewPlan] = useState({ templateId: '', price: '', start: '', weekday: '' })
   /** The server's start dates for a new recurring line (company day): a plan a week out, a package the 1st of a month 7+ days out. */
   const [planStartDefaults, setPlanStartDefaults] = useState<{ startDefault: string | null; packageStartDefault: string | null }>({ startDefault: null, packageStartDefault: null })
@@ -412,6 +427,8 @@ export default function ProposalBuilderPage() {
       setTemplates(data.templates || [])
       setRoofingTypes(data.roofingTypes || [])
       setFinancingProgramsList(data.financingPrograms || [])
+      setQuoteMargin(data.quoteMargin ?? null)
+      setQuoteExtras(data.quoteExtras ?? null)
       
       // Set default roofing type (but don't auto-populate line items - user should select in step 3)
       if (data.roofingTypes?.length) {
@@ -857,16 +874,30 @@ export default function ProposalBuilderPage() {
     return r.ok ? r.line.unitPrice : Number(item.unit_price) || 0
   }
 
+  /** The quantity box for one item (size options, sq ft coverage, how many). */
+  const openQuantityBox = (item: PricebookItem) => {
+    setQuantityModalOption(null)
+    setQuantityModalSqft(null)
+    setQuantityModalSqftRaw('')
+    setQuantityModalSqftOpen(false)
+    setQuantityModalYard({ state: 'idle' })
+    setQuantityModalWasteRaw(quoteExtras?.sodWastePercent != null ? String(quoteExtras.sodWastePercent) : '')
+    setQuantityModalItem(item)
+    setQuantityModalNumber(isPerSqftUnit(item.unit) ? 100 : 1)
+  }
+
+  /** Calculator layout: set the quantity of an item's plain line (no size option, not automatic); 0 removes it. Same line functions as every other tap. */
+  const setItemQuantity = (item: PricebookItem, qty: number) => {
+    const line = lineItems.find((l) => l.pricebook_item_id === item.id && !l.price_option_key && !l.auto_kind)
+    if (qty <= 0) { if (line) removeLineItem(line.id); return }
+    if (line) updateLineItem(line.id, 'quantity', qty)
+    else addLineItem(item, qty)
+  }
+
   const addLineItem = (item: PricebookItem, quantity?: number) => {
     // An item with size options always asks (which size, and how many); so does an "each" type item with no quantity.
     if ((needsQuantityInput(item.unit) || readPriceOptions(item.price_options).length > 0) && !quantity) {
-      setQuantityModalOption(null)
-      setQuantityModalSqft(null)
-      setQuantityModalSqftRaw('')
-      setQuantityModalSqftOpen(false)
-      setQuantityModalYard({ state: 'idle' })
-      setQuantityModalItem(item)
-      setQuantityModalNumber(isPerSqftUnit(item.unit) ? 100 : 1)
+      openQuantityBox(item)
       return
     }
 
@@ -931,7 +962,7 @@ export default function ProposalBuilderPage() {
       price_option_key: priced.line.optionKey,
       price_option_name: priced.line.optionName,
       price_option_price: priced.line.optionPrice,
-      ...(quantityModalSqft && quantityModalSqft > 0 && unitsForArea(quantityModalSqft, quantityModalItem.coverage_sqft) === qty ? { measured_sqft: quantityModalSqft } : {}),
+      ...(quantityModalSqft && quantityModalSqft > 0 && unitsForArea(quantityModalSqft, quantityModalItem.coverage_sqft, modalWaste) === qty ? { measured_sqft: quantityModalSqft, ...(modalWaste > 0 ? { waste_percent: modalWaste } : {}) } : {}),
       is_adder: quantityModalItem.is_adder,
       show_to_customer: quantityModalItem.show_to_customer ?? false,
       price_type: quantityModalItem.price_type,
@@ -960,7 +991,7 @@ export default function ProposalBuilderPage() {
         // A quantity typed by hand no longer matches the area it was worked out from.
         if (item.measured_sqft && item.pricebook_item_id) {
           const per = Number(itemsById.get(item.pricebook_item_id)?.coverage_sqft)
-          if (unitsForArea(item.measured_sqft, per) !== Number(value)) updated.measured_sqft = null
+          if (unitsForArea(item.measured_sqft, per, item.waste_percent ?? 0) !== Number(value)) { updated.measured_sqft = null; updated.waste_percent = null }
         }
       }
       if (field === 'quantity' || field === 'unit_price') {
@@ -997,10 +1028,13 @@ export default function ProposalBuilderPage() {
   /** Rates applied to this quote: null = legacy single typed rate (form.tax_rate). */
   const appliedTaxRates = taxRateIds === null ? null : taxRatesByIds(salesTax, taxRateIds)
 
+  /** The lines the stored total counts (unticked optional lines are out): the ONE list the totals AND the margin bar read. */
+  const countedLineItems = lineItems.filter((li) => !li.is_optional || li.optional_default_on)
+
   const calculateTotals = () => {
     // One calculation for screen and server (lib/proposal-pricing-visibility → lib/sales-tax), in integer cents.
     // Optional lines the customer starts with unticked are not in the stored total (lib/quotes/pricing.ts agrees).
-    const counted = lineItems.filter((li) => !li.is_optional || li.optional_default_on)
+    const counted = countedLineItems
     const t = computeProposalTotals({
       items: counted,
       discountPercent: form.discount_percent,
@@ -1256,6 +1290,8 @@ export default function ProposalBuilderPage() {
   // The item in the quantity box: its size options (if any) and the price the box shows right now.
   // Simple quote: the whole price list in one picker (items and add-ons alike), grouped by each item's own category.
   const simpleItems = [...pricebookItems, ...adders.filter((a) => !pricebookItems.some((p) => p.id === a.id))]
+  /** Quick pricing Items step (company switch quoteMargin.quickPricing; simple quotes only). Off = the builder as before. */
+  const quickPricingOn = simple && quoteExtras?.quickPricing === true
   const simpleCategories = Array.from(
     simpleItems
       .map((i) => i.adder_category || i.category)
@@ -1272,9 +1308,16 @@ export default function ProposalBuilderPage() {
   const modalBreaks = quantityModalItem && modalOptions.length === 0 ? readQuantityBreaks(quantityModalItem.quantity_breaks) : []
   const modalSmallOrder = quantityModalItem ? readSmallOrder(quantityModalItem.small_order) : null
   const modalCoverage = quantityModalItem && Number(quantityModalItem.coverage_sqft) > 0 ? Number(quantityModalItem.coverage_sqft) : 0
+  /** Waste % for this line (company default, editable here; only when the company set a default — lib/quote-margin.ts). */
+  const modalWasteOn = quoteExtras?.sodWastePercent != null
+  const modalWaste = (() => {
+    if (!modalWasteOn) return 0
+    const n = parseDraftFloat(quantityModalWasteRaw)
+    return n !== null && n >= 0 && n <= 50 ? n : quoteExtras?.sodWastePercent ?? 0
+  })()
   /** Square feet → whole units (sod: 475 sq ft a pallet, rounded up), filled into the quantity box. */
   const applySqftToQuantity = (sqft: number) => {
-    const units = unitsForArea(sqft, modalCoverage)
+    const units = unitsForArea(sqft, modalCoverage, modalWaste)
     if (units === null) return
     setQuantityModalSqft(sqft)
     setQuantityModalNumber(units)
@@ -2124,8 +2167,25 @@ export default function ProposalBuilderPage() {
                 </p>
               </div>}
 
+              {quickPricingOn && (
+                <QuickPricing
+                  items={simpleItems}
+                  lines={lineItems}
+                  categoryLabel={priceListCategoryLabel}
+                  saleCents={Math.round((totals.afterDiscount || 0) * 100)}
+                  showCosts={quoteMargin !== null}
+                  problems={[
+                    ...(!form.customer_name?.trim() ? [{ key: 'name', label: 'Customer name is missing', onFix: () => setStep(1) }] : []),
+                    ...(!form.customer_phone?.trim() ? [{ key: 'phone', label: 'Phone number is missing', onFix: () => setStep(1) }] : []),
+                    ...(!form.customer_address?.trim() ? [{ key: 'address', label: 'Property address or lot number is missing', onFix: () => setStep(1) }] : []),
+                  ]}
+                  onSetQty={(i, q) => setItemQuantity(i as PricebookItem, q)}
+                  onChooseSize={(i) => openQuantityBox(i as PricebookItem)}
+                />
+              )}
+
               {/* Category filter */}
-              <div className="flex gap-2 mb-6 overflow-x-auto pb-2">
+              {!quickPricingOn && <div className="flex gap-2 mb-6 overflow-x-auto pb-2">
                 <button
                   onClick={() => setSelectedAdderCategory('all')}
                   className={`px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap ${
@@ -2145,7 +2205,7 @@ export default function ProposalBuilderPage() {
                     {simple ? priceListCategoryLabel(cat) : cat}
                   </button>
                 ))}
-              </div>
+              </div>}
 
               {/* Selected adders */}
               {lineItems.filter(i => simple || i.is_adder).length > 0 && (
@@ -2310,8 +2370,8 @@ export default function ProposalBuilderPage() {
                 </div>
               )}
 
-              {/* Available adders */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Available adders (quick pricing lists them as rows above instead) */}
+              <div className={quickPricingOn ? 'hidden' : 'grid grid-cols-1 md:grid-cols-2 gap-4'}>
                 {(simple ? simpleItems : adders)
                   .filter(a => selectedAdderCategory === 'all' || (simple ? priceListCategoryLabel(a.adder_category || a.category).toLowerCase() === priceListCategoryLabel(selectedAdderCategory).toLowerCase() : a.adder_category === selectedAdderCategory))
                   .filter(a => !lineItems.find(li => li.pricebook_item_id === a.id))
@@ -2371,7 +2431,7 @@ export default function ProposalBuilderPage() {
                   })}
               </div>
 
-              {(simple ? simpleItems : adders).length === 0 && (
+              {!quickPricingOn && (simple ? simpleItems : adders).length === 0 && (
                 <div className="text-center py-8 text-gray-700">
                   {simple ? 'Your price list has no items yet. Type a line below, or ask your admin to add price list items.' : rw('No add-ons available. Contact admin to add items.', 'Nothing available. Contact admin to add items.')}
                 </div>
@@ -2415,6 +2475,34 @@ export default function ProposalBuilderPage() {
                 >Add line</button>
               </section>
             )}
+
+            {quoteExtras?.trip && (() => {
+              const trip = quoteExtras.trip
+              const miles = quoteExtras.drivingMiles
+              const due = tripChargeDue(miles, trip.minMiles)
+              const onQuote = lineItems.some((l) => l.pricebook_item_id === trip.item.id)
+              const fee = packageMoney(trip.item.unit_price)
+              return (
+                <section className="rounded-ui border border-gray-200 bg-white p-4 text-[#2c2c2a]" data-testid="trip-rule">
+                  <h3 className="text-lg font-semibold">{trip.item.name} · {trip.minMiles}+ miles from office</h3>
+                  <p className="mt-1 text-base font-medium" data-testid="trip-rule-status">
+                    {miles === null ? `Distance unknown — add ${trip.item.name.toLowerCase()}?`
+                      : due ? `${miles} driving miles · ${trip.item.name} ${fee}`
+                      : `${miles} driving miles · no ${trip.item.name.toLowerCase()}`}
+                  </p>
+                  {miles === null && quoteExtras.straightLineMiles != null && <p className="mt-1 text-sm">About {quoteExtras.straightLineMiles} miles straight-line (roads are longer).</p>}
+                  {onQuote ? (
+                    <p className="mt-2 text-base">{trip.item.name} is on this {pw.toLowerCase()}.</p>
+                  ) : (due || miles === null) && (
+                    <button
+                      type="button"
+                      className="mt-2 min-h-[44px] w-full rounded-ui bg-[#1f2937] px-4 text-base font-semibold text-white sm:w-auto"
+                      onClick={() => addLineItem({ id: trip.item.id, name: trip.item.name, category: trip.item.category ?? 'General', unit: trip.item.unit, unit_price: trip.item.unit_price, is_adder: true, adder_category: null, visibility: 'all', show_to_customer: true, is_taxable: trip.item.is_taxable, description: trip.item.description }, 1)}
+                    >Add {trip.item.name.toLowerCase()} ({fee})</button>
+                  )}
+                </section>
+              )
+            })()}
 
             <div className="flex justify-between">
               <button
@@ -3201,8 +3289,28 @@ export default function ProposalBuilderPage() {
                         />
                       </label>
                     )}
-                    {quantityModalSqft && quantityModalSqft > 0 && unitsForArea(quantityModalSqft, modalCoverage) === quantityModalValue && (
-                      <p className="mt-2 text-sm font-medium text-gray-900">{quantityModalSqft.toLocaleString()} sq ft → {quantityModalValue} {getUnitLabel(quantityModalItem.unit)}</p>
+                    {modalWasteOn && (quantityModalSqftOpen || quantityModalSqftRaw !== '') && (
+                      <label className="block mt-3 text-sm text-gray-900">Waste %
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          aria-label="Waste percent"
+                          data-testid="sod-waste"
+                          value={quantityModalWasteRaw}
+                          onChange={(e) => {
+                            const raw = e.target.value
+                            setQuantityModalWasteRaw(raw)
+                            const w = parseDraftFloat(raw)
+                            const waste = w !== null && w >= 0 && w <= 50 ? w : quoteExtras?.sodWastePercent ?? 0
+                            const units = quantityModalSqft && quantityModalSqft > 0 ? unitsForArea(quantityModalSqft, modalCoverage, waste) : null
+                            if (units !== null) setQuantityModalNumber(units)
+                          }}
+                          className="mt-1 w-full min-h-[44px] px-3 border border-gray-300 rounded-ui text-base"
+                        />
+                      </label>
+                    )}
+                    {quantityModalSqft && quantityModalSqft > 0 && unitsForArea(quantityModalSqft, modalCoverage, modalWaste) === quantityModalValue && (
+                      <p className="mt-2 text-sm font-medium text-gray-900">{quantityModalSqft.toLocaleString()} sq ft{modalWaste > 0 ? ` + ${modalWaste}% waste` : ''} → {quantityModalValue} {getUnitLabel(quantityModalItem.unit)}</p>
                     )}
                     {quantityModalYard.state === 'none' && <p className="mt-2 text-sm text-gray-900">No yard has been measured for this customer yet. Type the sq ft, or the {getUnitLabel(quantityModalItem.unit)} straight in the box above. A new build has no house on the map, so typing {getUnitLabel(quantityModalItem.unit)} is fine.</p>}
                     {quantityModalYard.state === 'off' && <p className="mt-2 text-sm text-gray-900">Measure yard is not turned on for your company.</p>}
@@ -3241,6 +3349,19 @@ export default function ProposalBuilderPage() {
           </div>
         )}
       </div>
+      {quoteMargin && step !== 6 && (
+        <>
+          {/* Room for the fixed margin bar so it never covers the step's own buttons. */}
+          <div aria-hidden="true" className="h-36" />
+          <QuoteMarginPanel
+            lines={countedLineItems}
+            itemsById={itemsById}
+            saleCents={Math.round((totals.afterDiscount || 0) * 100)}
+            targetPercent={quoteMargin.targetPercent}
+            overheadCents={quoteMargin.overheadCents}
+          />
+        </>
+      )}
     </div>
   )
 }

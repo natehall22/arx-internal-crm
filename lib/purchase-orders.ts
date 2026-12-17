@@ -11,6 +11,7 @@
  */
 import { JOB_COST_TYPES, normalizeJobCostType, type JobCostType } from '@/lib/job-cost-ledger'
 import type { OrderLine, SupplierOrderRecord } from '@/lib/material-sourcing'
+import { isUuid } from '@/lib/uuid'
 
 export const PO_STATUSES = ['draft', 'sent', 'acknowledged', 'partially_received', 'received', 'billed', 'cancelled'] as const
 export type PoStatus = (typeof PO_STATUSES)[number]
@@ -53,9 +54,8 @@ export type PoDraftInput = {
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-export const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v)
+export { isUuid }
 
 const text = (v: unknown, max: number): string | null => {
   if (typeof v !== 'string') return null

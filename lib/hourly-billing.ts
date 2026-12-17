@@ -19,6 +19,7 @@
 import { mergeIntervals, subtractIntervals, totalSeconds, localYmd, localTimeToInstant, formatDuration, type Interval, type TimeEntry } from '@/lib/time-tracking'
 import { addDaysYmd } from '@/lib/service-plans'
 import { MAX_LINE_HOURS, hasAtMost2Decimals, isYmd, lineTotalCents } from '@/lib/invoice-lines'
+import { isUuid } from '@/lib/uuid'
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Company rules (orgs.settings.hourlyBilling — owners, mergeOrgSettings path ['hourlyBilling'])
@@ -71,8 +72,6 @@ export const DEFAULT_HOURLY_BILLING_SETTINGS: Readonly<HourlyBillingSettings> = 
 }) as Readonly<HourlyBillingSettings>
 
 const MAX_MINIMUM_HOURS = 24
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID_RE.test(v)
 
 function quarterHoursIn(v: unknown, lo: number, hi: number): number | null {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN

@@ -1655,6 +1655,10 @@ const SCREENS: Screen[] = [
   { name: 'price-lock-settings', path: '/dev-harness/price-lock-settings', ready: 'text=Lock prices to the price book', mock: async (p) => {
     await p.route('**/api/admin/quote-pricing', (route) => route.fulfill(json({ settings: { lockPrices: true, repBandPercent: 5, repTypedLines: false }, ready: true })))
   } },
+  { name: 'quote-margin-settings', path: '/dev-harness/quote-margin-settings', ready: 'text=Show the margin bar on quotes', mock: async (p) => {
+    await p.route('**/api/admin/quote-margin', (route) => route.fulfill(json({ settings: { panel: true, quickPricing: true, targetPercent: 30, overheadCents: 0, sodWastePercent: 0, tripMinMiles: 70, tripItemId: '11111111-2222-4333-8444-555555555555' }, tripChoices: [{ id: '11111111-2222-4333-8444-555555555555', name: 'Travel fee', rateCents: 15000 }] })))
+  } },
+  { name: 'quick-pricing', path: '/dev-harness/quick-pricing', ready: 'text=Services on this quote' },
   { name: 'quote-send-card', path: '/dev-harness/quote-send-card', ready: 'text=Customer approval link', mock: async (p) => {
     await p.route('**/api/proposals/harness-proposal/quote-link', (route) => route.fulfill(json({ opportunityId: 'opp-harness', customerEmail: 'pat@example.test', status: 'draft', optionalCount: 2, totalCents: 180000, deposit: { mode: 'percent', percent: 25, fixedCents: 0, overridden: false, cents: 45000 }, company: { depositMode: 'percent', depositPercent: 25, depositFixedCents: 0 }, problems: [], link: null, approval: null })))
     await p.route('**/api/opportunities/opp-harness/sale-credit', (route) => route.fulfill(json({ closerUserId: 'u1', setterUserId: '', isSelfGenerated: false, locked: false, canChange: true })))
