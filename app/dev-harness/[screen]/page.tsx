@@ -1234,7 +1234,7 @@ export default function Harness({ params }: { params: { screen: string } }) {
     case 'quick-pricing':
       return (
         <div className="mx-auto max-w-5xl p-4 pb-40">
-          <QuickPricing items={HARNESS_QP_ITEMS} lines={HARNESS_QP_LINES} categoryLabel={(c) => c} saleCents={37500} margin={{ targetPercent: 30, overheadCents: 0 }} problems={[{ key: 'phone', label: 'Phone number is missing', onFix: () => undefined }]} onSetQty={() => undefined} onChooseSize={() => undefined} />
+          <QuickPricing items={HARNESS_QP_ITEMS} lines={HARNESS_QP_LINES} categoryLabel={(c) => c} saleCents={37500} showCosts problems={[{ key: 'phone', label: 'Phone number is missing', onFix: () => undefined }]} onSetQty={() => undefined} onChooseSize={() => undefined} />
           <QuoteMarginPanel lines={HARNESS_QP_LINES} itemsById={new Map(HARNESS_QP_ITEMS.map((i) => [i.id, i]))} saleCents={37500} targetPercent={30} overheadCents={0} />
         </div>
       )

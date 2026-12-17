@@ -13,26 +13,25 @@ const LINES = [{ id: 'l1', pricebook_item_id: 'pkg', quantity: 1 }]
 const id = (s: string) => s
 
 describe('quick pricing (staff Items step)', () => {
-  it('shows cost, profit and the break-even line to people who may see costs', () => {
-    render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} margin={{ targetPercent: 30, overheadCents: 0 }} problems={[]} onSetQty={() => undefined} onChooseSize={() => undefined} />)
-    expect(screen.getByTestId('calc-cost').textContent).toBe('$101.20')
-    expect(screen.getByTestId('calc-profit').textContent).toBe('$273.80')
-    expect(screen.getByTestId('calc-margin').textContent).toBe('73.0%')
-    expect(screen.getByTestId('calc-break-even').textContent).toContain('Break-even · $101.20')
+  it('with cost access: the "Our cost each" column, and NO margin reading of its own (the margin bar is the one reading)', () => {
+    render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} showCosts problems={[]} onSetQty={() => undefined} onChooseSize={() => undefined} />)
+    expect(screen.getAllByText('Our cost each').length).toBeGreaterThan(0)
+    expect(screen.queryByTestId('calc-cost')).toBeNull()
+    expect(screen.queryByTestId('calc-profit')).toBeNull()
+    expect(screen.queryByTestId('calc-margin')).toBeNull()
+    expect(screen.queryByTestId('calc-break-even')).toBeNull()
   })
 
   it('without cost access: the Quote tile only, no cost column, no break-even (field roles and sales reps)', () => {
-    render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} margin={null} problems={[]} onSetQty={() => undefined} onChooseSize={() => undefined} />)
+    render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} showCosts={false} problems={[]} onSetQty={() => undefined} onChooseSize={() => undefined} />)
     expect(screen.getByTestId('calc-quote').textContent).toBe('$375.00')
-    expect(screen.queryByTestId('calc-cost')).toBeNull()
-    expect(screen.queryByTestId('calc-break-even')).toBeNull()
     expect(screen.queryByText(/Our cost/)).toBeNull()
     expect(screen.queryByText('$101.20')).toBeNull()
   })
 
   it('service chips: a service with lines stays on; adding one opens its rows; a package is one tap', () => {
     const set = jest.fn()
-    render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} margin={null} problems={[]} onSetQty={set} onChooseSize={() => undefined} />)
+    render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} showCosts={false} problems={[]} onSetQty={set} onChooseSize={() => undefined} />)
     const plants = screen.getByRole('button', { name: /✓ Plants/ })
     expect(plants).toHaveAttribute('aria-pressed', 'true')
     expect(plants).toBeDisabled()
@@ -46,7 +45,7 @@ describe('quick pricing (staff Items step)', () => {
   it('typing a quantity updates the line at once; sod opens the sq ft box', () => {
     const set = jest.fn()
     const choose = jest.fn()
-    render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} margin={null} problems={[]} onSetQty={set} onChooseSize={choose} />)
+    render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} showCosts={false} problems={[]} onSetQty={set} onChooseSize={choose} />)
     fireEvent.change(screen.getByLabelText('3-gallon plants quantity'), { target: { value: '4' } })
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ id: 'p3' }), 4)
     fireEvent.click(screen.getByRole('button', { name: /\+ Sod/ }))
@@ -56,7 +55,7 @@ describe('quick pricing (staff Items step)', () => {
 
   it('Fix jumps to what is missing; Collapse / Expand all', () => {
     const fix = jest.fn()
-    render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} margin={null} problems={[{ key: 'phone', label: 'Phone number is missing', onFix: fix }]} onSetQty={() => undefined} onChooseSize={() => undefined} />)
+    render(<QuickPricing items={ITEMS} lines={LINES} categoryLabel={id} saleCents={37500} showCosts={false} problems={[{ key: 'phone', label: 'Phone number is missing', onFix: fix }]} onSetQty={() => undefined} onChooseSize={() => undefined} />)
     fireEvent.click(screen.getByRole('button', { name: 'Fix' }))
     expect(fix).toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Collapse sections' }))
@@ -75,5 +74,26 @@ describe('margin bar', () => {
     fireEvent.click(screen.getByTestId('quote-margin-bar'))
     expect(screen.getByTestId('margin-target-price').textContent).toBe('Charge $144.58 to reach your 30% goal.')
     expect(screen.getByTestId('margin-uncosted').textContent).toContain('1 line has')
+  })
+})
+
+describe('one margin reading per screen', () => {
+  const read = (p: string) => require('fs').readFileSync(require('path').join(process.cwd(), p), 'utf8') as string
+  it('the builder feeds the bar the same counted lines as its totals; quick pricing gets no margin inputs', () => {
+    const page = read('app/proposals/builder/page.tsx')
+    expect(page).toMatch(/const counted = countedLineItems/)
+    expect(page).toMatch(/lines=\{countedLineItems\}/)
+    expect(page).not.toMatch(/margin=\{quoteMargin\}/)
+    expect(read('components/proposals/QuickPricing.tsx')).not.toMatch(/computeQuoteMargin|linesCostCents/)
+  })
+  it('an unticked optional $500-cost line and an overhead what-if move the bar only, and the bar counts only counted lines', () => {
+    const items = new Map([['opt', { id: 'opt', cost_price: 500 }], ['pkg', { id: 'pkg', cost_price: 101.2 }]])
+    const all = [{ pricebook_item_id: 'pkg', quantity: 1 }, { pricebook_item_id: 'opt', quantity: 1, is_optional: true, optional_default_on: false }]
+    const counted = all.filter((l) => !l.is_optional || l.optional_default_on)
+    render(<QuoteMarginPanel lines={counted} itemsById={items} saleCents={37500} targetPercent={30} overheadCents={2500} />)
+    expect(screen.getByTestId('margin-cost').textContent).toBe('$126.20')
+    fireEvent.click(screen.getByTestId('quote-margin-bar'))
+    fireEvent.change(screen.getByLabelText('Overhead for this quote'), { target: { value: '50' } })
+    expect(screen.getByTestId('margin-cost').textContent).toBe('$151.20')
   })
 })

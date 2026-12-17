@@ -1028,10 +1028,13 @@ export default function ProposalBuilderPage() {
   /** Rates applied to this quote: null = legacy single typed rate (form.tax_rate). */
   const appliedTaxRates = taxRateIds === null ? null : taxRatesByIds(salesTax, taxRateIds)
 
+  /** The lines the stored total counts (unticked optional lines are out): the ONE list the totals AND the margin bar read. */
+  const countedLineItems = lineItems.filter((li) => !li.is_optional || li.optional_default_on)
+
   const calculateTotals = () => {
     // One calculation for screen and server (lib/proposal-pricing-visibility → lib/sales-tax), in integer cents.
     // Optional lines the customer starts with unticked are not in the stored total (lib/quotes/pricing.ts agrees).
-    const counted = lineItems.filter((li) => !li.is_optional || li.optional_default_on)
+    const counted = countedLineItems
     const t = computeProposalTotals({
       items: counted,
       discountPercent: form.discount_percent,
@@ -2170,7 +2173,7 @@ export default function ProposalBuilderPage() {
                   lines={lineItems}
                   categoryLabel={priceListCategoryLabel}
                   saleCents={Math.round((totals.afterDiscount || 0) * 100)}
-                  margin={quoteMargin}
+                  showCosts={quoteMargin !== null}
                   problems={[
                     ...(!form.customer_name?.trim() ? [{ key: 'name', label: 'Customer name is missing', onFix: () => setStep(1) }] : []),
                     ...(!form.customer_phone?.trim() ? [{ key: 'phone', label: 'Phone number is missing', onFix: () => setStep(1) }] : []),
@@ -3351,7 +3354,7 @@ export default function ProposalBuilderPage() {
           {/* Room for the fixed margin bar so it never covers the step's own buttons. */}
           <div aria-hidden="true" className="h-36" />
           <QuoteMarginPanel
-            lines={lineItems.filter((li) => !li.is_optional || li.optional_default_on)}
+            lines={countedLineItems}
             itemsById={itemsById}
             saleCents={Math.round((totals.afterDiscount || 0) * 100)}
             targetPercent={quoteMargin.targetPercent}

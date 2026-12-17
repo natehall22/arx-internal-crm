@@ -6,18 +6,17 @@ import { Card } from '@/components/ui/card'
 import { StatTiles, type StatTile } from '@/components/ui/stat-tiles'
 import { formatCents } from '@/lib/format'
 import { readPriceOptions, unitAllowsFraction } from '@/lib/price-list'
-import { computeQuoteMargin, formatMarginBp, itemUnitCostCents, linesCostCents, type CostedItem, type MarginLine } from '@/lib/quote-margin'
+import { itemUnitCostCents, type CostedItem, type MarginLine } from '@/lib/quote-margin'
 
 /**
  * Quick pricing: the proposal builder's Items step for companies that price a lot of small jobs fast (company switch
  * `quoteMargin.quickPricing`; lib/quote-margin.ts). Built from our own pieces (Card, StatTiles, the builder's line functions),
  * NOT a second calculator: every tap adds or changes an ordinary quote line through the builder's own functions (`onSetQty` →
- * addLineItem / updateLineItem / removeLineItem), and every number comes from the builder's totals and the one margin function.
+ * addLineItem / updateLineItem / removeLineItem); it computes no margin (the margin bar is the one reading).
  * The original company and every company without the switch never render this.
  *
- * What it gives: service chips (one per price-list category, combinable), summary tiles (Quote; Cost and Profit with the margin ring
- * only for people who may see costs), one-tap packages and kits, rows with Bill each / Our cost each / Qty, the break-even line and
- * "charge $X to reach your goal", Collapse / Expand all, and Fix for what is missing before the quote can be saved.
+ * What it gives: service chips (one per price-list category, combinable), the Quote tile (people without cost access; everyone else reads the
+ * margin bar), one-tap packages and kits, rows with Bill each / Our cost each / Qty, Collapse / Expand all, and Fix for what is missing before the quote can be saved.
  */
 export type CalcItem = CostedItem & {
   name: string
@@ -45,7 +44,7 @@ export default function QuickPricing({
   lines,
   categoryLabel,
   saleCents,
-  margin,
+  showCosts,
   problems,
   onSetQty,
   onChooseSize,
@@ -55,8 +54,9 @@ export default function QuickPricing({
   categoryLabel: (raw: string) => string
   /** One-time price after discount, before tax (the builder's totals), in cents. */
   saleCents: number
-  /** Goal and overhead, only for people who may see costs (null = the Quote tile only, no cost column). */
-  margin: { targetPercent: number; overheadCents: number } | null
+  /** People who may see costs (the builder got the margin payload): the "Our cost each" column shows, and the margin bar (the ONE
+   *  margin reading on the screen, QuoteMarginPanel) carries cost, profit, margin and break-even. Nothing here computes a margin. */
+  showCosts: boolean
   problems: readonly CalcProblem[]
   /** Set the quantity of an item's plain line (0 removes it). */
   onSetQty: (item: CalcItem, qty: number) => void
@@ -83,19 +83,7 @@ export default function QuickPricing({
   const [open, setOpen] = useState<Set<string>>(() => new Set(sections.map(([k]) => k)))
   const [draft, setDraft] = useState<Record<string, string>>({})
 
-  const { costCents, uncosted } = linesCostCents(lines, itemsById)
-  const m = margin ? computeQuoteMargin({ saleCents, costCents: costCents + margin.overheadCents, targetPercent: margin.targetPercent }) : null
-  const costShare = m && m.saleCents > 0 ? Math.max(0, Math.min(100, (m.costCents / m.saleCents) * 100)) : 0
-  const tiles: StatTile[] = [
-    { label: 'Quote', money: true, value: formatCents(saleCents), valueNode: <span data-testid="calc-quote">{formatCents(saleCents)}</span> },
-    ...(m
-      ? ([
-          { label: 'Cost', money: true, value: formatCents(m.costCents), valueNode: <span data-testid="calc-cost">{formatCents(m.costCents)}</span>, hint: m.saleCents > 0 ? `${costShare.toFixed(2)}% of quote` : 'No quote yet' },
-          { label: 'Profit', money: true, value: formatCents(m.profitCents), valueNode: <span data-testid="calc-profit">{formatCents(m.profitCents)}</span>, tone: m.profitCents < 0 ? 'bad' : 'neutral' },
-          { label: 'Margin', value: formatMarginBp(m.marginBp), valueNode: <span data-testid="calc-margin">{formatMarginBp(m.marginBp)}</span>, hint: `Goal ${margin?.targetPercent}%`, tone: m.status === 'below_cost' ? 'bad' : m.status === 'below_target' ? 'warn' : m.status === 'target_met' ? 'good' : 'neutral' },
-        ] as StatTile[])
-      : []),
-  ]
+  const tiles: StatTile[] = [{ label: 'Quote', money: true, value: formatCents(saleCents), valueNode: <span data-testid="calc-quote">{formatCents(saleCents)}</span> }]
 
   return (
     <div className="mb-6 flex flex-col gap-4 text-[#2c2c2a]" data-testid="quick-pricing">
@@ -121,19 +109,8 @@ export default function QuickPricing({
         })}
       </Card>
 
-      {/* Summary tiles (the ONE number-tile row) */}
-      <StatTiles compact tiles={tiles} />
-
-      {/* Break-even box */}
-      {m && m.status !== 'empty' && (
-        <div className={`rounded-ui border-l-4 p-3 text-base font-semibold ${m.status === 'below_cost' ? 'border-red-600 bg-red-50' : m.status === 'below_target' ? 'border-amber-500 bg-amber-50' : 'border-emerald-600 bg-emerald-50'}`} data-testid="calc-break-even">
-          {m.status === 'below_cost'
-            ? <p>Below cost. Charge {formatCents(m.breakEvenShortCents)} more to break even.</p>
-            : <p>Break-even · {formatCents(m.costCents)}. {formatCents(m.saleCents - m.costCents)} above cost.</p>}
-          {m.targetShortCents > 0 && <p className="mt-1 font-normal">Charge {formatCents(m.targetPriceCents)} to reach your goal ({margin?.targetPercent}%), {formatCents(m.targetShortCents)} more.</p>}
-          {uncosted > 0 && <p className="mt-1 text-sm font-normal">{uncosted === 1 ? '1 line has' : `${uncosted} lines have`} no cost in the price book. Provisional until it is entered.</p>}
-        </div>
-      )}
+      {/* The quote total for people without cost access; with it, the margin bar shows quote, cost, profit and margin. */}
+      {!showCosts && <StatTiles compact tiles={tiles} />}
 
       {/* Fix */}
       {problems.length > 0 && (
@@ -181,19 +158,19 @@ export default function QuickPricing({
                 {rows.length > 0 && (
                   <div className="flex flex-col divide-y divide-gray-200">
                     <div className="hidden grid-cols-[1fr_7rem_7rem_7rem] gap-2 pb-2 text-sm font-semibold sm:grid">
-                      <span>Item</span><span className="text-right">Bill each</span><span className="text-right">{margin ? 'Our cost each' : ''}</span><span className="text-right">Qty</span>
+                      <span>Item</span><span className="text-right">Bill each</span><span className="text-right">{showCosts ? 'Our cost each' : ''}</span><span className="text-right">Qty</span>
                     </div>
                     {rows.map((i) => {
                       const q = qtyOf(i.id)
                       const multi = lines.filter((l) => l.pricebook_item_id === i.id).length > 1 || lines.some((l) => l.pricebook_item_id === i.id && l.price_option_key)
                       const needsBox = readPriceOptions(i.price_options).length > 0 || (Number(i.coverage_sqft) > 0 && q === 0)
-                      const cost = margin ? itemUnitCostCents(i, itemsById) : null
+                      const cost = showCosts ? itemUnitCostCents(i, itemsById) : null
                       const raw = draft[i.id] ?? (q > 0 ? String(q) : '')
                       return (
                         <div key={i.id} className="grid grid-cols-2 items-center gap-2 py-2 sm:grid-cols-[1fr_7rem_7rem_7rem]" data-testid="calc-row">
                           <span className="col-span-2 text-base font-medium sm:col-span-1">{i.name}{i.unit ? <span className="text-sm font-normal"> · per {i.unit}</span> : null}</span>
                           <span className="text-base sm:text-right"><span className="sm:hidden">Bill each </span>{formatCents(Math.round(i.unit_price * 100))}</span>
-                          <span className="text-base sm:text-right">{margin ? <><span className="sm:hidden">Our cost </span>{cost === null ? 'Enter cost' : formatCents(cost)}</> : null}</span>
+                          <span className="text-base sm:text-right">{showCosts ? <><span className="sm:hidden">Our cost </span>{cost === null ? 'Enter cost' : formatCents(cost)}</> : null}</span>
                           <span className="col-span-2 sm:col-span-1 sm:text-right">
                             {needsBox || multi ? (
                               <button type="button" className="min-h-[44px] w-full rounded-ui border border-gray-300 bg-white px-3 text-base font-semibold" onClick={() => onChooseSize(i)}>
