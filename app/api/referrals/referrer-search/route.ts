@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { requireAuthApi } from '@/lib/auth'
 import { isContactScoped, maskPersonName } from '@/lib/contact-scope'
-import { buildIlikeFilterValue } from '@/lib/referral-links'
+import { ilikeContains } from '@/lib/postgrest-quote'
 import { createServiceClient } from '@/lib/supabase/service'
 
 export const dynamic = 'force-dynamic'
@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
 
   const admin = createServiceClient()
   const scoped = await isContactScoped(admin, profile)
-  const pattern = buildIlikeFilterValue(q)
+  const pattern = ilikeContains(q)
 
   const [{ data: customers }, { data: leads }] = await Promise.all([
     admin.from('customers').select('id, name, phone, email, address_text').eq('org_id', profile.org_id)

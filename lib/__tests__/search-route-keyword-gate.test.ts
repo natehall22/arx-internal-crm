@@ -10,7 +10,8 @@ jest.mock('@/lib/supabase/service', () => ({ createServiceClient: () => ({}) }))
 jest.mock('@/lib/customer-file/redirects', () => ({ customerFileDefaultFor: () => null }))
 jest.mock('@/lib/org-profile', () => ({ loadOrgProfile: async () => ({ id: 'org-1', features }) }))
 const org = { hasCustomFields: false }
-jest.mock('@/lib/global-search-details', () => ({ orgHasActiveCustomFields: async () => org.hasCustomFields }))
+const hasCustomFieldsProbe = jest.fn(async () => org.hasCustomFields)
+jest.mock('@/lib/global-search-details', () => ({ orgHasActiveCustomFields: () => hasCustomFieldsProbe() }))
 const detailsViewer = { userId: 'viewer-1', orgId: 'org-1' }
 jest.mock('@/lib/threads/viewer', () => ({ resolveThreadViewer: async () => detailsViewer }))
 import { GET } from '@/app/api/search/route'
@@ -19,6 +20,7 @@ const call = () => GET({ nextUrl: new URL('http://x/api/search?q=sprinkler') } a
 
 beforeEach(() => {
   runSearch.mockClear()
+  hasCustomFieldsProbe.mockClear()
   org.hasCustomFields = false
 })
 
@@ -45,6 +47,8 @@ test('service plans or project tools turn the keyword leg on', async () => {
   await call()
   expect(runSearch.mock.calls[0][5]).toBe('viewer-1')
   expect(runSearch.mock.calls[0][7]).toBe(detailsViewer)
+  // keyword search already turns the details leg on: the custom-field probe is not run
+  expect(hasCustomFieldsProbe).not.toHaveBeenCalled()
   features.servicePlans = false
   features.projectTools = true
   await call()

@@ -4,8 +4,8 @@ import { requireAuthApi } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/service'
 import { canAccessCustomerRecordsFromPermissionNames } from '@/lib/permissions'
 import { resolveEffectivePermissionNames } from '@/lib/effective-permissions'
+import { ilikeContains } from '@/lib/postgrest-quote'
 import {
-  buildIlikeFilterValue,
   formatOpportunityDetail,
   rankAndDedupeLinkTargets,
   type ReferralLinkTarget,
@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ results: [] })
     }
 
-    const pattern = buildIlikeFilterValue(query)
+    const pattern = ilikeContains(query)
 
     // Customers and leads match on the person; opportunities match on address, plus
     // any opportunity belonging to a matched customer/lead so a name search reaches

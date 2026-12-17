@@ -58,13 +58,15 @@ export async function GET(request: NextRequest) {
   if (groups.length === 0) return NextResponse.json({ results: await messageHits() })
 
   try {
-    const [msgs, orgProfile, hasCustomFields] = await Promise.all([messageHits(), loadOrgProfile(admin, profile.org_id), orgHasActiveCustomFields(admin, profile.org_id)])
+    // The viewer is resolved beside the other reads (used only by the details leg).
+    const [msgs, orgProfile, viewer] = await Promise.all([messageHits(), loadOrgProfile(admin, profile.org_id), resolveThreadViewer(admin, profile).catch(() => undefined)])
     // Keyword search over the work itself (trade, line items, work orders, notes) is for companies that sell service plans or project
     // work; every other company gets exactly the number / address / name results it always had (no viewer id = no keyword leg).
     const keywordSearch = !!(orgProfile.features.servicePlans || orgProfile.features.projectTools)
     // Details (custom field values, property notes / gate notes): any company that keyword-searches or has its own custom fields.
     // A company with neither (the roofing company today) gets no details leg, so its results are unchanged.
-    const detailsViewer = keywordSearch || hasCustomFields ? await resolveThreadViewer(admin, profile).catch(() => undefined) : undefined
+    const detailsOn = keywordSearch || (await orgHasActiveCustomFields(admin, profile.org_id))
+    const detailsViewer = detailsOn ? viewer : undefined
     const hits = await runSearch(admin, profile.org_id, q, groups, 20, keywordSearch ? authUser.id : undefined, categoryScopeOf(profile), detailsViewer)
     const fileDefault = customerFileDefaultFor(profile.role, orgProfile.id)
     return NextResponse.json({ results: [...hits.map((h) => ({ ...h, href: hrefForHit(h, fileDefault) })), ...msgs] })
